@@ -8,12 +8,25 @@ Four reads, nothing else:
 - `read_blob` / `read_tree`: bytes from that fetch, straight from the object store, so
   `core.autocrlf` and a working tree never touch what is hashed (data-model §10).
 
-Credentials are the user's own and never pass through dkify (FR-011, R2). Every git runs
-with `os.environ` minus `GIT_ASKPASS`/`SSH_ASKPASS`, plus `GIT_TERMINAL_PROMPT=0`, so a
-missing credential fails at once instead of prompting (the `mesh/backends/git.py` precedent).
-For a github.com URL with `gh` on `PATH`, one `-c credential…helper=!gh auth git-credential`
-lends `gh`'s login to that invocation; `gh` reads `GH_TOKEN` itself. No token is ever in
-`argv`, a message or a file.
+Credentials are the user's own and never pass through dkify (FR-011, R2). For a
+github.com URL with `gh` on `PATH`, `gh auth git-credential` is appended after the user's own
+credential helpers, so a fetch behaves like their `git clone`; if that is refused, the call
+is retried once with the helper list reset to `gh` alone (a stale keychain token). `gh`
+reads `GH_TOKEN` itself. No token is ever in `argv`, a message or a file.
+
+git's environment is the caller's with everything that could redirect or reconfigure it
+removed: the repository-local variables `git rev-parse --local-env-vars` lists (a
+`GIT_DIR` would otherwise send a fetch into the caller's repo), `GIT_CONFIG_PARAMETERS` and
+the `GIT_CONFIG_COUNT`/`KEY_*`/`VALUE_*` set, and `GIT_ASKPASS`/`SSH_ASKPASS`; then
+`GIT_TERMINAL_PROMPT=0`, so a missing credential fails at once instead of prompting. The
+user's transport settings (`GIT_SSH`, `GIT_SSH_COMMAND`, proxies, `GIT_CONFIG_GLOBAL`)
+are kept. Every invocation also refuses the `ext::` transport, disables hooks, checks
+fetched objects with fsck (which rejects `.git`, `..` and duplicate tree entries) and
+abandons a transfer slower than 1000 B/s for 30 s; each call has a 300 s wall clock, after
+which git's whole process group is killed. git 2.24 or later is required, for
+`--end-of-options`, which keeps a URL or ref from ever being read as an option.
+
+Every commit ID, entry name and ref is checked against its grammar before it reaches argv.
 
 git's stderr is classified and discarded, never echoed: a credential helper can print a URL
 with a token in it. Failures are `SourceAccessError` (the FR-012 message), `IntegrityError`
@@ -23,19 +36,45 @@ and operation only). All are raised `from None` and outside any `except` block, 
 """
 from __future__ import annotations
 
+import functools
 import os
+import re
 import shutil
+import signal
 import subprocess
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
-from dkify.marketplace.sources import Source
+from dkify.marketplace.index import SEMVER, name_problem
+from dkify.marketplace.lock import SHA
+from dkify.marketplace.sources import LOCAL_HINT, Source
 
-#: Seconds before one git invocation is abandoned. A fetch of one entry is small.
+#: Seconds before one git invocation is abandoned: a wall-clock backstop behind the
+#: low-speed limit below.
 TIMEOUT = 300
-#: Removed from git's environment: either could open a prompt or run a program dkify did
-#: not choose. `GIT_TERMINAL_PROMPT=0` is added.
-_DROPPED_ENV = ("GIT_ASKPASS", "SSH_ASKPASS")
+#: The oldest git with `--end-of-options`.
+MIN_VERSION = (2, 24)
+#: `git rev-parse --local-env-vars` (git 2.52), hard-coded so nothing runs at import.
+LOCAL_ENV = (
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT", "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE",
+    "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE", "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS",
+    "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE", "GIT_COMMON_DIR",
+)
+#: Removed as well: either could open a prompt or run a program dkify did not choose.
+_ASKPASS = ("GIT_ASKPASS", "SSH_ASKPASS")
+_CONFIG_PAIRS = ("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")
+#: Config for every invocation (see the module docstring).
+CONFIG = (
+    "-c", "protocol.ext.allow=never",
+    "-c", "core.hooksPath=/dev/null",
+    "-c", "fetch.fsckObjects=true",
+    "-c", "http.lowSpeedLimit=1000",
+    "-c", "http.lowSpeedTime=30",
+    "-c", "gc.auto=0",
+    "-c", "maintenance.auto=false",
+)
 #: stderr fragments (lowercased) that mean "you may not read this", not "it is broken".
 AUTH_PATTERNS = (
     "authentication failed",
@@ -54,9 +93,13 @@ AUTH_PATTERNS = (
 #: stderr fragments that mean the server does not have (or will not serve) the object.
 MISSING_PATTERNS = ("not our ref", "couldn't find remote ref", "no such remote ref",
                     "unadvertised object")
+#: stderr fragments from fsck rejecting fetched objects.
+INTEGRITY_PATTERNS = ("fsck error", "index-pack failed", "object check failed",
+                      "invalid object", "bad tree")
 #: Regular files. Symlinks (120000) and submodules (160000) are refused (data-model §10).
 _FILE_MODES = {"100644": False, "100755": True}
 GH_HELPER = "!gh auth git-credential"
+_HELPER_KEY = "credential.https://github.com.helper"
 
 
 class SourceError(RuntimeError):
@@ -68,18 +111,18 @@ class SourceAccessError(SourceError):
     """The user's credentials cannot read the source (FR-012), or a local path is not a
     git repository."""
 
-    def __init__(self, label: str, *, local: bool = False):
+    def __init__(self, label: str, *, local: bool = False, hint: str | None = None):
         self.repo = label
         if local:
             message = f"cannot read {label}: not a git repository; check `marketplace.sources`"
         else:
             message = f"needs read access to {label}; run `gh auth login`"
-        super().__init__(message)
+        super().__init__(message + (f" ({hint})" if hint else ""))
 
 
 class IntegrityError(SourceError):
     """Fetched content is not what was asked for: a moved tag, a missing commit, a hash
-    mismatch, or a symlink or submodule inside an entry."""
+    mismatch, objects fsck rejects, or a symlink, submodule or `.git` inside an entry."""
 
 
 @dataclass(frozen=True)
@@ -89,41 +132,106 @@ class TreeFile:
     executable: bool = False
 
 
+# ---------- argument grammar: nothing unchecked reaches argv ----------
+
+def check_sha(sha: object) -> str:
+    if not (isinstance(sha, str) and SHA.match(sha)):
+        raise ValueError("not a full lowercase commit ID")  # never the value [NOLOG]
+    return sha
+
+
+def check_name(name: object) -> str:
+    if name_problem(name) is not None:
+        raise ValueError("not a valid entry name")
+    assert isinstance(name, str)
+    return name
+
+
+def check_ref(ref: object) -> str:
+    """A release tag, `<name>--v<semver>`."""
+    name, sep, version = ref.partition("--v") if isinstance(ref, str) else ("", "", "")
+    if not sep or name_problem(name) is not None or not SEMVER.match(version):
+        raise ValueError("not a release tag <name>--v<version>")
+    assert isinstance(ref, str)
+    return ref
+
+
+# ---------- the process boundary ----------
+
 def environment() -> dict[str, str]:
-    """git's environment: the caller's, minus the askpass programs, never prompting."""
-    env = {k: v for k, v in os.environ.items() if k not in _DROPPED_ENV}
+    """git's environment (see the module docstring)."""
+    env = {k: v for k, v in os.environ.items()
+           if k not in LOCAL_ENV and k not in _ASKPASS and not k.startswith(_CONFIG_PAIRS)}
     env["GIT_TERMINAL_PROMPT"] = "0"
     return env
 
 
-def credential_args(url: str) -> list[str]:
+def credential_args(url: str, *, reset: bool = False) -> list[str]:
     """Per-invocation config lending `gh`'s login to a github.com fetch (research R2).
 
-    The empty value resets the helper list for github.com, so exactly `gh` answers. Without
-    `gh` on PATH, git's own configured helpers apply unchanged. Neither form carries a token.
+    By default `gh` is appended after the user's own helpers. `reset=True` first empties
+    the list, so `gh` alone answers. Without `gh` on PATH, git's configured helpers apply
+    unchanged. Neither form carries a token.
     """
     if url.startswith("https://github.com/") and shutil.which("gh"):
-        key = "credential.https://github.com.helper"
-        return ["-c", f"{key}=", "-c", f"{key}={GH_HELPER}"]
+        return (["-c", f"{_HELPER_KEY}="] if reset else []) + ["-c", f"{_HELPER_KEY}={GH_HELPER}"]
     return []
+
+
+def _kill_group(proc: subprocess.Popen) -> None:
+    if os.name == "posix":
+        with suppress(OSError):
+            os.killpg(proc.pid, signal.SIGKILL)
+    with suppress(OSError):
+        proc.kill()
 
 
 def _spawn(argv: list[str], *, cwd: Path | None, input: bytes | None,
            timeout: float) -> subprocess.CompletedProcess:
-    """The one place a process starts. Tests wrap it to record argv."""
-    return subprocess.run(argv, cwd=str(cwd) if cwd else None, input=input,
-                          stdin=None if input is not None else subprocess.DEVNULL,
-                          capture_output=True, env=environment(), timeout=timeout, check=False)
+    """The one place a process starts. Tests wrap it to record argv.
+
+    git runs in its own session, so a timeout kills the whole group: a transport helper
+    (`ssh`, `git-remote-https`) is never left running after dkify gives up.
+    """
+    proc = subprocess.Popen(argv, cwd=str(cwd) if cwd else None,
+                            stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=environment(),
+                            start_new_session=(os.name == "posix"))
+    try:
+        out, err = proc.communicate(input, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _kill_group(proc)
+        with suppress(subprocess.TimeoutExpired):
+            proc.communicate(timeout=5)
+        raise
+    return subprocess.CompletedProcess(argv, proc.returncode, out, err)
+
+
+@functools.cache
+def _version(exe: str) -> tuple[int, int] | None:
+    """git's `(major, minor)`, or None if it cannot be read. Checked once per process."""
+    try:
+        proc = _spawn([exe, "version"], cwd=None, input=None, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    m = re.search(rb"(\d+)\.(\d+)", proc.stdout or b"")
+    return (int(m.group(1)), int(m.group(2))) if m else None
 
 
 def _run(args: list[str], *, what: str, op: str, source: Source | None = None,
-         cwd: Path | None = None, input: bytes | None = None) -> subprocess.CompletedProcess:
+         cwd: Path | None = None, input: bytes | None = None,
+         reset: bool = False) -> subprocess.CompletedProcess:
     """Run git. A process that could not start or timed out is a `SourceError`; the exit
     status is the caller's to classify."""
     exe = shutil.which("git")
     if exe is None:
         raise SourceError("git is required to read marketplace sources; install git") from None
-    argv = [exe, *(credential_args(source.url) if source is not None else []), *args]
+    version = _version(exe)
+    if version is None or version < MIN_VERSION:
+        raise SourceError("git 2.24 or later is required to read marketplace sources; "
+                          "upgrade git") from None
+    creds = credential_args(source.url, reset=reset) if source is not None else []
+    argv = [exe, *CONFIG, *creds, *args]
     failure = None
     try:
         proc = _spawn(argv, cwd=cwd, input=input, timeout=TIMEOUT)
@@ -152,34 +260,56 @@ def _preflight(source: Source) -> None:
         raise SourceAccessError(source.label, local=True) from None
 
 
-def _classify(source: Source, proc: subprocess.CompletedProcess, op: str) -> SourceError:
+def _stderr(proc: subprocess.CompletedProcess) -> str:
+    return (proc.stderr or b"").decode("utf-8", "replace").lower()
+
+
+def _classify(source: Source, err: str, code: int, op: str) -> SourceError:
     """Map a failed remote git to a named error. stderr is read here and dropped. [NOLOG]"""
-    err = (proc.stderr or b"").decode("utf-8", "replace").lower()
+    hint = LOCAL_HINT if source.maybe_local else None
+    if any(p in err for p in INTEGRITY_PATTERNS):
+        return IntegrityError(f"{source.label}: the fetched objects failed git's integrity "
+                              "checks; refused")
     if _local_path(source) is not None:
         return SourceAccessError(source.label, local=True)
     if any(p in err for p in AUTH_PATTERNS):
-        return SourceAccessError(source.label)
-    return SourceError(f"could not read {source.label}: git {op} failed (exit {proc.returncode}); "
-                       "check your network and `marketplace.sources`")
+        return SourceAccessError(source.label, hint=hint)
+    return SourceError(f"could not read {source.label}: git {op} failed (exit {code}); "
+                       "check your network and `marketplace.sources`"
+                       + (f" ({hint})" if hint else ""))
 
 
-def _remote(source: Source, args: list[str], op: str) -> subprocess.CompletedProcess:
+def _remote(source: Source, args: list[str], op: str, *,
+            missing_ok: bool = False) -> subprocess.CompletedProcess | None:
+    """Run a git that talks to the source. With `gh` lending a github.com login, an access
+    failure is retried once with the helper list reset to `gh` alone (R2). With
+    `missing_ok`, a server that lacks the wanted object returns None."""
     _preflight(source)
-    proc = _run(args, what=source.label, op=op, source=source)
-    if proc.returncode != 0:
-        raise _classify(source, proc, op) from None
-    return proc
+    can_retry = bool(credential_args(source.url))
+    for reset in (False, True):
+        proc = _run(args, what=source.label, op=op, source=source, reset=reset)
+        if proc.returncode == 0:
+            return proc
+        err = _stderr(proc)
+        if missing_ok and any(p in err for p in MISSING_PATTERNS):
+            return None
+        error = _classify(source, err, proc.returncode, op)
+        if isinstance(error, SourceAccessError) and can_retry and not reset:
+            continue
+        raise error from None
+    raise AssertionError("unreachable")
 
 
-def _parse_ls_remote(out: bytes) -> dict[str, str]:
+def _parse_ls_remote(source: Source, out: bytes) -> dict[str, str]:
     """`<sha>\\t<ref>` lines to {ref: commit}, a peeled `<ref>^{}` line winning over the
-    tag object it peels (an annotated tag's own ID is not a commit)."""
+    tag object it peels (an annotated tag's own ID is not a commit). Every ID must be a
+    full commit ID, or the listing is refused."""
     refs: dict[str, str] = {}
     peeled: dict[str, str] = {}
     for line in out.decode("utf-8", "replace").splitlines():
         sha, _, ref = line.partition("\t")
-        if not ref:
-            continue
+        if not ref or not SHA.match(sha):
+            raise IntegrityError(f"{source.label} returned a malformed ref listing") from None
         if ref.endswith("^{}"):
             peeled[ref[:-3]] = sha
         else:
@@ -190,15 +320,19 @@ def _parse_ls_remote(out: bytes) -> dict[str, str]:
 def ls_remote_tags(source: Source, name: str | None = None) -> dict[str, str]:
     """Release tags at the source, `{tag: commit sha}`; only `<name>--v*` when `name` is
     given (research R1)."""
-    pattern = f"refs/tags/{name}--v*" if name else "refs/tags/*"
-    proc = _remote(source, ["ls-remote", "--tags", source.url, pattern], "ls-remote")
-    return {ref[len("refs/tags/"):]: sha for ref, sha in _parse_ls_remote(proc.stdout).items()}
+    pattern = f"refs/tags/{check_name(name)}--v*" if name is not None else "refs/tags/*"
+    proc = _remote(source, ["ls-remote", "--tags", "--end-of-options", source.url, pattern],
+                   "ls-remote")
+    assert proc is not None
+    return {ref[len("refs/tags/"):]: sha
+            for ref, sha in _parse_ls_remote(source, proc.stdout).items()}
 
 
 def head(source: Source) -> str:
     """The commit the source's default branch points at."""
-    proc = _remote(source, ["ls-remote", source.url, "HEAD"], "ls-remote")
-    sha = _parse_ls_remote(proc.stdout).get("HEAD")
+    proc = _remote(source, ["ls-remote", "--end-of-options", source.url, "HEAD"], "ls-remote")
+    assert proc is not None
+    sha = _parse_ls_remote(source, proc.stdout).get("HEAD")
     if not sha:
         raise SourceError(f"{source.label} has no default branch to read") from None
     return sha
@@ -220,6 +354,9 @@ def fetch_commit(source: Source, sha: str, dest: Path, *, ref: str | None = None
     Either way the commit must then exist locally, or the pin no longer holds:
     `IntegrityError`, whose message names `ref` (a validated tag) and the short SHA.
     """
+    check_sha(sha)
+    if ref is not None:
+        check_ref(ref)
     _preflight(source)
     dest.parent.mkdir(parents=True, exist_ok=True)
     proc = _run(["init", "-q", "--bare", str(dest)], what="marketplace cache", op="init")
@@ -228,13 +365,11 @@ def fetch_commit(source: Source, sha: str, dest: Path, *, ref: str | None = None
     wanted = [sha] + ([f"refs/tags/{ref}"] if ref else [])
     missing = False
     for want in wanted:
-        proc = _run(["-C", str(dest), "fetch", "-q", "--depth", "1", "--no-tags", source.url, want],
-                    what=source.label, op="fetch", source=source)
-        if proc.returncode == 0:
+        fetched = _remote(source, ["-C", str(dest), "fetch", "-q", "--depth", "1", "--no-tags",
+                                   "--no-recurse-submodules", "--end-of-options", source.url, want],
+                          "fetch", missing_ok=True)
+        if fetched is not None:
             break
-        err = (proc.stderr or b"").decode("utf-8", "replace").lower()
-        if not any(p in err for p in MISSING_PATTERNS):
-            raise _classify(source, proc, "fetch") from None
         missing = True
     present = _local(dest, ["cat-file", "-e", f"{sha}^{{commit}}"], "cat-file", ok=(0, 1, 128))
     if present.returncode != 0:
@@ -246,6 +381,7 @@ def fetch_commit(source: Source, sha: str, dest: Path, *, ref: str | None = None
 
 def read_blob(repo: Path, sha: str, path: str) -> bytes | None:
     """The bytes of `path` at `sha`, or None when there is no such file."""
+    check_sha(sha)
     proc = _local(repo, ["cat-file", "blob", f"{sha}:{path}"], "cat-file", ok=(0, 1, 128))
     return proc.stdout if proc.returncode == 0 else None
 
@@ -253,10 +389,11 @@ def read_blob(repo: Path, sha: str, path: str) -> bytes | None:
 def read_tree(repo: Path, sha: str, path: str, *, what: str = "entry") -> list[TreeFile]:
     """Every file under `path` at `sha`, relative to `path`; empty when `path` is absent.
 
-    A symlink or submodule anywhere under `path` is an `IntegrityError`: a symlink in a
-    fetched entry could point outside it (data-model §10). The message never quotes a path
-    from the fetched tree. [NOLOG]
+    A symlink, submodule or `.git` segment (any case) anywhere under `path` is an
+    `IntegrityError`: each could point outside the entry or be taken for a repository
+    (data-model §10). The message never quotes a path from the fetched tree. [NOLOG]
     """
+    check_sha(sha)
     prefix = path.strip("/")
     listing = _local(repo, ["ls-tree", "-r", "-z", "--full-tree", sha, "--", prefix], "ls-tree")
     items: list[tuple[str, str, bool]] = []
@@ -270,15 +407,18 @@ def read_tree(repo: Path, sha: str, path: str, *, what: str = "entry") -> list[T
         full = name.decode("utf-8", "surrogateescape")
         if not full.startswith(prefix + "/"):
             continue
-        items.append((full[len(prefix) + 1:], oid, _FILE_MODES[mode]))
+        relpath = full[len(prefix) + 1:]
+        if any(part.lower() == ".git" for part in relpath.split("/")):
+            raise IntegrityError(f"{what} contains a .git path; refused") from None
+        items.append((relpath, oid, _FILE_MODES[mode]))
     if not items:
         return []
     batch = _local(repo, ["cat-file", "--batch"], "cat-file",
                    input=b"".join(oid.encode("ascii") + b"\n" for _, oid, _ in items))
     out, pos, files = batch.stdout, 0, []
-    for relpath, oid, executable in items:
+    for relpath, _oid, executable in items:
         header_end = out.index(b"\n", pos)
-        _oid, _kind, size = out[pos:header_end].decode("ascii").split(" ")
+        _found, _kind, size = out[pos:header_end].decode("ascii").split(" ")
         start = header_end + 1
         data = out[start:start + int(size)]
         pos = start + int(size) + 1
