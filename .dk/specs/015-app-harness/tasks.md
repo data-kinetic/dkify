@@ -58,7 +58,7 @@ A001 applies throughout: the **command ID** is `<name>-<verb>` (`dataset-onboard
 
 *The MVP. After this phase, `dkify init` and `dkify upgrade` render a harness and record it.*
 
-- [ ] T009 [US1] [needs:T008] Add the upgrade step `app_harnesses`, directly after `preflight`:
+- [x] T009 [US1] [needs:T008] Add the upgrade step `app_harnesses`, directly after `preflight`:
   - It discovers and validates every harness, checks `requires`, builds the app plan, and checks collisions against manifest rows and the planned core paths (`command_path(root, name)` for the catalog × agents).
   - On any error it prints every error and raises `typer.Exit(1)`, under `--check` too.
   - It prints the override warnings (FR-012), under `--check` too, and stores `ctx.app_plan`, `ctx.registry` and `ctx.vanished` (the vanished owners plus the owners of zero-skill harnesses).
@@ -68,8 +68,8 @@ A001 applies throughout: the **command ID** is `<name>-<verb>` (`dataset-onboard
   - Test: an `.dk/overrides/commands/dataset-onboard.md` file is ignored, the render still comes from SKILL.md, and `upgrade` and `upgrade --check` each print a warning naming the file.
 
   (FR-010, FR-012, FR-017–020, R3, R4) — `src/dkify/scaffold/upgrade_steps.py`, `tests/test_upgrade_steps.py`, `tests/test_app_harness_upgrade.py`
-- [ ] T010 [P] [US1] [needs:T008] Add the init step `app_harnesses`, directly after `resolve_packs` and before `interactive_walk` and `write_config`. It uses the same validate, requires, plan and collision block as T009, prints the same override warnings, and exits 1 before any write. `agent_surfaces` applies `ctx.app_plan`, and `record_manifest` records it. Update the exact step order in `test_init_steps_are_named_and_ordered`. Tests: `dkify init` on a project with `harness/dataset` renders 12 files and records 12 `app:dataset` rows; `init` with an override file for `dataset-onboard` prints the warning; `init` with `requires.dkify` unmet (version monkeypatched to `3.0.2`) exits 1, names the harness, range and version, and writes nothing (FR-010, FR-012, FR-020, FR-021). — `src/dkify/scaffold/init_steps.py`, `tests/test_init_steps.py`, `tests/test_app_harness_render.py`
-- [ ] T011 [US1] [needs:T009,T010] [kind:test] Black-box US-1 through CliRunner on `scaffold_factory(agents=("claude","codex","goose"))` with the 4-skill pilot harness:
+- [x] T010 [P] [US1] [needs:T008] Add the init step `app_harnesses`, directly after `resolve_packs` and before `interactive_walk` and `write_config`. It uses the same validate, requires, plan and collision block as T009, prints the same override warnings, and exits 1 before any write. `agent_surfaces` applies `ctx.app_plan`, and `record_manifest` records it. Update the exact step order in `test_init_steps_are_named_and_ordered`. Tests: `dkify init` on a project with `harness/dataset` renders 12 files and records 12 `app:dataset` rows; `init` with an override file for `dataset-onboard` prints the warning; `init` with `requires.dkify` unmet (version monkeypatched to `3.0.2`) exits 1, names the harness, range and version, and writes nothing (FR-010, FR-012, FR-020, FR-021). — `src/dkify/scaffold/init_steps.py`, `tests/test_init_steps.py`, `tests/test_app_harness_render.py`
+- [x] T011 [US1] [needs:T009,T010] [kind:test] Black-box US-1 through CliRunner on `scaffold_factory(agents=("claude","codex","goose"))` with the 4-skill pilot harness:
   - One `upgrade` gives exactly 12 renders at `.claude/skills/dataset-<verb>/SKILL.md`, `.codex/skills/dataset-<verb>/SKILL.md` and `.goose/recipes/dataset-<verb>.yaml`, and 12 rows with owner `app:dataset`, a repo-relative `source` and a non-empty `source_sha256` (SC-001). No rendered path or frontmatter contains a dotted command ID.
   - A second `upgrade` changes 0 files, and `upgrade --check` exits 0 (SC-002).
   - Claude and codex frontmatter holds only `name`+`description`, and `name` is the command ID (`dataset-onboard`).
@@ -77,11 +77,11 @@ A001 applies throughout: the **command ID** is `<name>-<verb>` (`dataset-onboard
   - The render bytes are identical across two fresh projects (FR-016).
 
   — `tests/test_app_harness_render.py`
-- [ ] T012 [US1] [needs:T009,T010] [intent:verify] SC-006 regression gate. For projects with no `harness/`, assert that `upgrade --check` exits 0 **before** any golden comparison (lesson, 2026-09-26). Then re-run the existing init and upgrade goldens and confirm they pass **unchanged**, with no golden file regenerated. Evidence: the pytest output of both step suites and `git diff --quiet -- tests/golden`. — `tests/test_init_steps.py`, `tests/test_upgrade_steps.py`
+- [x] T012 [US1] [needs:T009,T010] [intent:verify] SC-006 regression gate. For projects with no `harness/`, assert that `upgrade --check` exits 0 **before** any golden comparison (lesson, 2026-09-26). Then re-run the existing init and upgrade goldens and confirm they pass **unchanged**, with no golden file regenerated. Evidence: the pytest output of both step suites and `git diff --quiet -- tests/golden`. — `tests/test_init_steps.py`, `tests/test_upgrade_steps.py`
 
 ## Phase 4 — US-2: Detect a stale render in CI (P1)
 
-- [ ] T013 [US2] [needs:T009] [kind:test] Stale detection:
+- [x] T013 [US2] [needs:T009] [kind:test] Stale detection:
   - Edit `harness/dataset/skills/onboard/SKILL.md`. `upgrade --check` exits non-zero, names exactly the 3 `dataset-onboard` renders and writes nothing (tree hash unchanged). `upgrade` then rewrites them, and `--check` exits 0 (SC-003, FR-017).
   - A hand-edited render is reported as locally modified and kept.
   - Changing only `version` in `harness.yaml` reports nothing stale.

@@ -16,14 +16,14 @@ Parallelism: after Stage 1, Stages 2→3 and Stage 4 run in parallel (disjoint f
 
 ---
 
-## Stage 1 — Foundation: registry, harness model, render plumbing ⏳
+## Stage 1 — Foundation: registry, harness model, render plumbing ✅
 
 **Entry gate**: feature branch created and tasks.md generated (PR #471 merged to main)
 **Exit gate type**: code-only-safe
 **Exit gate**: code + unit tests pass, no user-visible change, full suite editable and wheel mode green + PR merged
 **Task range**: T001, T002, T003, T004, T005, T006, T007, T008, T029
 **Delegated via**: /dk-implement
-**PR**: not opened
+**PR**: #486, merged to main as 8060639 (closed 2026-09-28)
 **Evidence** (rebased on main 45e1476, dkify 3.0.0rc3): editable suite 6278 passed, 0 failed, 59 skipped. Wheel-mode suite (fresh venv, non-editable wheel) 6277 passed, 0 failed, 60 skipped; the 8 install-mode failures on the old base are gone with the rc3 fixes. `check-frozen-schemas.py` passes; `dkify tag check` passes [NOLOG] and [FROZN]; `upgrade --check` output is byte-identical to main's (its only drift is the gitignored `.env.example`, absent in a fresh worktree). Review amendment: A003.
 
 - ✅ T001 — Add the make_harness(root, name, skills=..., cli=..., rules=..., extra=...) fixture helper
@@ -43,18 +43,25 @@ Parallelism: after Stage 1, Stages 2→3 and Stage 4 run in parallel (disjoint f
 
 ## Stage 2 — Rendering live in init and upgrade (US-1, US-2) ⏳
 
-**Entry gate**: Stage 1 merged + post-merge validation passed
+**Entry gate**: Stage 1 merged + post-merge validation passed (met: PR #486 on main 8060639)
 **Exit gate type**: runtime-green
 **Exit gate**: all tests pass in editable and wheel mode, upgrade --check pure on the rc1/2.5.1/2.6.0 fixtures + PR merged
 **Task range**: T009, T010, T011, T012, T013
-**Delegated via**: /dk-implement
-**PR**: not opened
+**Delegated via**: /dk-implement (gate discipline by hand, feature set explicitly)
+**PR**: not opened; all 5 tasks done on branch `worktree-agent-ac3d873e4cf40a552` (65d177a..b3ab66e), awaiting PR and close
+**Evidence** (on main 8060639, dkify 3.0.0rc3): editable suite 6307 passed, 0 failed, 59 skipped. Wheel-mode suite (fresh venv, non-editable wheel): 6306 passed, 0 failed, 60 skipped (the one extra skip is editable-only, as in Stage 1). `check-frozen-schemas.py` passes; `dkify tag check` passes [NOLOG] and [FROZN]. SC-006: on the rc1, 2.5.1 and 2.6.0 fixtures `upgrade --check` gives the same exit code, output and tree with and without the new step, and `--check` exits 0 after the apply; `git diff --quiet 8060639 -- tests/golden` holds (no golden changed).
 
-- ⏳ T009 — Add the upgrade step app_harnesses, directly after preflight
-- ⏳ T010 — Add the init step app_harnesses, directly after resolve_packs and before interactive_walk and write_config
-- ⏳ T011 — Black-box US-1 through CliRunner on scaffold_factory(agents=("claude","codex","goose")) with the 4-skill pilot…
-- ⏳ T012 — SC-006 regression gate
-- ⏳ T013 — Stale detection
+- ✅ T009 — Add the upgrade step app_harnesses, directly after preflight
+- ✅ T010 — Add the init step app_harnesses, directly after resolve_packs and before interactive_walk and write_config
+- ✅ T011 — Black-box US-1 through CliRunner on scaffold_factory(agents=("claude","codex","goose")) with the 4-skill pilot…
+- ✅ T012 — SC-006 regression gate
+- ✅ T013 — Stale detection
+
+**Notes for review**:
+- T013 needed one source change its row did not list: the refresh table classifies a hand-edited render `local`, which core output never names, so the upgrade summary now lists `locally modified` renders of `app:` owners only (core and pack output unchanged).
+- An empty `harness/<name>/` (for example an un-checked-out git submodule) has no `harness.yaml`, so it counts as a **removed** harness: `upgrade` prunes its pristine renders and keeps its edited ones (FR-019). The authoring guide (T026) must say so.
+- Review of PR #488, fixed on this branch: init writes app renders through the refresh table, not `Mode.INIT`, so a hand-made or edited file at a render path is kept and reported, and only `--force` replaces it, after a backup under `.dk/.upgrade-backup/`. A removed harness's pristine rows at a path a successor renders are handed over rather than counted as a collision; an edited one refuses with the fix named. A003's rule prints only for namespace refusals. The `--packs` plan's paths are checked in the pre-write step. Override warnings print once when the interactive walk re-checks.
+- The validator requires a non-empty `skills` list, so a zero-skill harness is invalid and the "owners of zero-skill harnesses" half of `ctx.vanished` is unreachable today; T016's "a zero-skill harness prunes its renders" case needs a ruling in Stage 3.
 
 **Deferred from Stage 2** (with explicit reason + natural reschedule):
 - (none yet)
@@ -145,6 +152,7 @@ Parallelism: after Stage 1, Stages 2→3 and Stage 4 run in parallel (disjoint f
 
 | Change | Where | Reversal |
 |---|---|---|
+| Stage 1: no runtime state changed | — | — |
 
 (Populated as each stage closes. Empty until Stage 1 closes.)
 
@@ -165,4 +173,4 @@ Parallelism: after Stage 1, Stages 2→3 and Stage 4 run in parallel (disjoint f
 
 ## Next action
 
-Run `/dk-stage exec` to start Stage 1 (T001–T008, T029) once PR #471 is merged to main.
+Open the Stage 2 PR from `worktree-agent-ac3d873e4cf40a552` (T009–T013), then `/dk-stage close` Stage 2 once it merges; Stage 3 (T014–T018) starts after that. Stage 4 (T019–T022, T030) runs in parallel.

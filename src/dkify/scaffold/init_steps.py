@@ -98,6 +98,11 @@ class InitCtx:
     core_artifacts: list[Any] = field(init=False)
     init_manifest: Any = field(init=False)
     fresh_commands: bool = field(init=False)
+    #: Spec 015: the app render plan, and the agents and packs it was checked against.
+    app_plan: list[Any] = field(default_factory=list, init=False)
+    app_inputs: tuple = field(default=(), init=False)
+    app_handover: dict = field(default_factory=dict, init=False)
+    app_backup_dir: Path | None = field(default=None, init=False)
 
 
 def _apply_core(ctx: InitCtx, artifacts: list[Any]):
@@ -183,6 +188,79 @@ def resolve_packs(ctx: InitCtx) -> None:
     console.print(
         f"Initializing [bold]{ctx.name}[/bold] with agents: [cyan]{', '.join(ctx.agents)}[/cyan]\n"
     )
+
+
+def app_harnesses(ctx: InitCtx, *, warn: bool = True) -> None:
+    """Spec 015: validate, plan and check every harness before `write_config` writes.
+
+    The same block as upgrade's `app_harnesses` step. Packs selected on this run are not
+    in `.dk/config.yaml` yet, so they are registered here too. Any error exits 1 with
+    every error printed, before init writes anything (FR-020).
+    """
+    from dkify.scaffold import manifest as mf
+    from dkify.scaffold.upgrade_steps import app_harness_gate
+
+    packs = {slug: ctx.pack_registry[slug] for slug in ctx.selected_packs
+             if slug in ctx.pack_registry}
+    gate = app_harness_gate(ctx.project_root, ctx.templates_dir, ctx.agents,
+                            mf.load(ctx.project_root), extra_packs=packs, warn=warn)
+    ctx.app_plan = gate.plan
+    ctx.app_handover = gate.handover
+    ctx.app_inputs = (tuple(ctx.agents), tuple(ctx.selected_packs))
+
+
+def _apply_app(ctx: InitCtx, artifacts: list[Any]) -> list[str]:
+    """Write app renders through the refresh table, never `Mode.INIT`; return what was written.
+
+    Init replaces its own generated surface, but an app render path is not init's to
+    claim: a file there that dkify did not record for this owner is `untracked`
+    (clarification Q2) and an edited recorded render is `local` or `conflict`. Those are
+    kept and reported; `--force` replaces them only after a backup under
+    `.dk/.upgrade-backup/`, as upgrade does.
+    """
+    from dkify import __version__
+    from dkify.scaffold import manifest as mf
+    from dkify.scaffold.refresh import IncompleteSetupError, Mode, Status, apply
+    from dkify.scaffold.upgrade_steps import record_handover
+
+    ctx.init_manifest = mf.load(ctx.project_root)
+    backup_dir = None
+    if ctx.force:
+        if ctx.app_backup_dir is None:
+            # One backup folder per init run, however many agents it renders for.
+            n = 0
+            while (ctx.project_root / ".dk" / ".upgrade-backup" / f"{n:03d}").exists():
+                n += 1
+            ctx.app_backup_dir = ctx.project_root / ".dk" / ".upgrade-backup" / f"{n:03d}"
+        backup_dir = ctx.app_backup_dir
+    report = apply(artifacts, ctx.init_manifest, ctx.project_root, mode=Mode.UPGRADE,
+                   force=ctx.force, backup_dir=backup_dir, dkify_version=__version__)
+    record_handover(ctx.init_manifest, report, ctx.app_handover, __version__)
+    mf.save(ctx.project_root, ctx.init_manifest, dkify_version=__version__)
+    blocked = report.of(Status.BLOCKED)
+    if blocked:
+        raise IncompleteSetupError((o.artifact.rel for o in blocked),
+                                   retry="the same dkify init command with --force")
+    for o in report.of(Status.CONFLICT, Status.UNTRACKED, Status.LOCAL):
+        rel = o.artifact.rel
+        if o.note == "forced":
+            saved = backup_dir.relative_to(ctx.project_root) / rel
+            console.print(f"[yellow]{rel}: replaced a file dkify did not write; "
+                          f"the old bytes are in {saved}[/yellow]", highlight=False)
+        elif o.status is Status.LOCAL:
+            # `--force` keeps a hand-edited render too, so it is not offered as the fix.
+            console.print(f"[yellow]{rel}: kept — the recorded {o.artifact.owner} render "
+                          "was edited by hand; delete it and rerun `dkify upgrade` to get "
+                          "the render back[/yellow]", highlight=False, soft_wrap=True)
+        else:
+            console.print(f"[yellow]{rel}: kept — this file is not the recorded "
+                          f"{o.artifact.owner} render, so it was left as it is; "
+                          "`dkify upgrade --force` replaces it after a backup[/yellow]",
+                          highlight=False, soft_wrap=True)
+    written = (Status.ADD, Status.UPDATE, Status.CONFLICT, Status.UNTRACKED)
+    return [o.artifact.rel for o in report.outcomes
+            if o.status in written and (o.status in (Status.ADD, Status.UPDATE)
+                                        or o.note == "forced")]
 
 
 def resolve_mesh(ctx: InitCtx) -> None:
@@ -319,6 +397,11 @@ def interactive_walk(ctx: InitCtx) -> None:
     if ctx.mesh_mode == "on-gh-custom" and (not ctx.mesh_remote):
         console.print("[red]--mesh-remote URL is required for on-gh-custom[/red]")
         raise typer.Exit(1)
+    if ctx.app_inputs and ctx.app_inputs != (tuple(ctx.agents), tuple(ctx.selected_packs)):
+        # The walk changed the agents or packs the app plan was checked against. Check
+        # again, still before `write_config` writes anything. The override warnings were
+        # printed the first time.
+        app_harnesses(ctx, warn=False)
 
 
 def write_config(ctx: InitCtx) -> None:
@@ -530,6 +613,11 @@ def agent_surfaces(ctx: InitCtx) -> None:
         agent_plan = [art for art in ctx.core_artifacts if art.rel in command_paths]
         _apply_core(ctx, agent_plan)
         ctx.files_created.extend(art.rel for art in agent_plan)
+        # App renders (spec 015) go with this agent's commands, before its extras, so
+        # goose's slash-commands block lists them as upgrade's does.
+        app_plan = [art for art in ctx.app_plan if art.agent == agent_name]
+        if app_plan:
+            ctx.files_created.extend(_apply_app(ctx, app_plan))
         if agent_name == "claude":
             extras_plan = [a for a in ctx.core_artifacts if a.agent == "claude" and
                            (a.rel.startswith(".claude/hooks/") or a.rel == ".claude/settings.json")]
@@ -785,6 +873,7 @@ INIT_STEPS: tuple[Step, ...] = (
     Step("parse_flags", parse_flags),
     Step("existing_dk", existing_dk),
     Step("resolve_packs", resolve_packs),
+    Step("app_harnesses", app_harnesses),
     Step("resolve_mesh", resolve_mesh),
     Step("detect_stack", detect_stack),
     Step("interactive_walk", interactive_walk),
