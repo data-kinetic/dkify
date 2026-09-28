@@ -10,8 +10,9 @@ them, drive them through Chrome DevTools, file what breaks, fix it, and re-test 
 list is empty. It is long-running and stateful — every phase checkpoints, and a dead
 session resumes from that checkpoint rather than starting over.
 
-Run `dkify check --debug-config` to seed the audit config from the installed wheel
-when `.dk/debug-e2e-config.json` is absent, then complete the project-specific fields.
+Start with Phase 0 below. When `.dk/debug-e2e-config.json` is absent, Phase 0 seeds
+it with `dkify check --debug-config`, then introspects the project and confirms the
+completed configuration with the user. A fresh seed is only a template.
 
 ## The phases
 

@@ -109,7 +109,7 @@
       "agent": "claude",
       "class": "generated",
       "owner": "core",
-      "sha256": "3d1de48aec4947859797771344998642ba25a92a23421e883e30149f9daecb9f",
+      "sha256": "1475d4453975fedf35d5d76a16f17246e69e5c3b83bd5900046a0b7fe34bc443",
       "source": "templates/commands/dk-debug.md",
       "version": "3.0.0rc1"
     },
@@ -277,7 +277,7 @@
       "agent": "codex",
       "class": "generated",
       "owner": "core",
-      "sha256": "3d1de48aec4947859797771344998642ba25a92a23421e883e30149f9daecb9f",
+      "sha256": "1475d4453975fedf35d5d76a16f17246e69e5c3b83bd5900046a0b7fe34bc443",
       "source": "templates/commands/dk-debug.md",
       "version": "3.0.0rc1"
     },
@@ -394,7 +394,7 @@
     ".dk/commands/reference/dk-debug/config.md": {
       "class": "generated",
       "owner": "core",
-      "sha256": "62220ffe98c79b9bdf83a0b9fc0e1e422c20aa476c5852498f6d307e69c87262",
+      "sha256": "fc2fb853b2bec975d07f61c64bd2190ef8d730c35a70ccc549bd0b5e1d12d73d",
       "source": "templates/commands/reference/dk-debug/config.md",
       "version": "3.0.0rc1"
     },
@@ -921,7 +921,7 @@
       "agent": "goose",
       "class": "generated",
       "owner": "core",
-      "sha256": "dec56ec06dd565434b52b901cfb2aa342c62afa718fe8c617ca4b6a0d308a23e",
+      "sha256": "621ea72529485d6bb9f600e71bf1b25c41ea0f6b6e7dc5339850ec9d743a51b0",
       "source": "templates/commands/dk-debug.md",
       "version": "3.0.0rc1"
     },
