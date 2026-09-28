@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 from .. import schema as schema_mod
+from ..errors import UnmappedRefused
 from . import plan as planner
 
 
@@ -70,6 +71,13 @@ def sync(client, feature, maptable, *, dry_run, require_schema=True,
         "updated": [],
         "skipped": [],
     }
+    # link-only means "never create": a ref nobody linked stops the whole push, dry run
+    # included, before any write -- a partial push would leave the view half-updated.
+    if report["unmapped"]:
+        refs = ", ".join(report["unmapped"])
+        raise UnmappedRefused(
+            f"stage_items is link-only and {refs} has no linked Plane item; push writes "
+            "nothing until it is linked (see report.unmapped_remedy)", result=result)
     if dry_run:
         planner.validate_plan(actions, completed)
         result["skipped"] = [a.local_ref for a in actions]

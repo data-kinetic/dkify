@@ -105,6 +105,19 @@ class ConflictError(PlaneError):
     exit_code = EXIT_CONFLICT
 
 
+class UnmappedRefused(ConflictError):
+    """`push` under `stage_items: link-only` found a stage or epic with no linked Plane
+    item. It writes nothing (dry run included) until a person links it: exit 7,
+    conflict-needs-human. `result` is the push report, whose `report.unmapped_remedy`
+    names the `plane-cli link` to run for each ref."""
+
+    kind = "unmapped"
+
+    def __init__(self, message, *, result):
+        super().__init__(message)
+        self.result = result
+
+
 class DryRunViolation(PlaneError):
     """Raised if a mutation is attempted while --dry-run is active. A programming
     guard, not a user-facing condition — it means a code path tried to write under

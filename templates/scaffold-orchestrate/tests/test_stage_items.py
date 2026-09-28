@@ -494,12 +494,17 @@ def test_cli_dry_run_push_plans_stage_items(feat, tmp_path, monkeypatch, capsys,
                    "--workspace", "dkc", "--project", "p1", "--map", str(map_path),
                    "--specs-root", str(tmp_path / "specs"), "--stage-items", stage_items])
     out = json.loads(capsys.readouterr().out)
-    assert rc == 0, out
-    planned = out["result"]["planned"]
+    if stage_items == "link-only":      # nothing is linked: refused, with the plan attached
+        assert rc == 7 and out["error"]["kind"] == "unmapped", out
+        result = out["partial"]
+    else:
+        assert rc == 0, out
+        result = out["result"]
+    planned = result["planned"]
     stage_creates = [a for a in planned if a["local_ref"].startswith("stage:")]
     assert len(stage_creates) == expected_stage_creates
     assert not any(a["plane_type"] == "cycle" for a in planned)
-    report = out["result"]["report"]
+    report = result["report"]
     assert report["unmapped"] == unmapped
     assert report["stage_source"] == "dkify"
     assert {a["local_ref"]: a["parent_ref"] for a in planned}["specs/demo/tasks.md#T003"] == (
@@ -652,7 +657,9 @@ def plane(tmp_path, monkeypatch, capsys):
                 "schema_cache": cache}))
         rc = cli.main(argv + ["--json", "--map", str(map_path),
                               "--specs-root", str(tmp_path / "specs")])
-        return rc, json.loads(capsys.readouterr().out), http, map_path
+        captured = capsys.readouterr()
+        run.stderr = captured.err
+        return rc, json.loads(captured.out), http, map_path
 
     return run
 
@@ -870,20 +877,33 @@ def _seed_links(plane, stages):
         assert rc == 0, out
 
 
-def _seeded_dry_run(plane):
-    rc, out, http, _ = plane(["push", "--dry-run", *BOUND, "--feature", "demo",
-                              "--stage-items", "link-only", "--task-items", "none"],
-                             items=SEEDED)
-    assert rc == 0, out
-    return out["result"]
+# This repo's own `plane:` settings, as `.dk/config.yaml` carries them.
+REPO_PLANE_BLOCK = {"enabled": False, "stage_maps_to": "work_item",
+                    "stage_items": "link-only", "task_items": "none"}
+
+
+def _repo_config():
+    """Write the config into the directory the CLI runs from (the project root)."""
+    import yaml
+    os.makedirs(".dk", exist_ok=True)
+    with open(".dk/config.yaml", "w", encoding="utf-8") as fh:
+        yaml.safe_dump({"plane": REPO_PLANE_BLOCK}, fh)
+
+
+def _seeded_push(plane, *flags):
+    """A BARE push (no item flags) unless `flags` override the config."""
+    return plane(["push", *BOUND, "--feature", "demo", *flags], items=SEEDED)
 
 
 def test_seeded_project_fully_linked_plans_zero_new_items(feat, tmp_path, fake_dkify, plane):
+    _repo_config()
     _seven_stage_view(tmp_path, fake_dkify)
     _seed_links(plane, SEEDED_LINKS)
 
-    result = _seeded_dry_run(plane)
+    rc, out, _, _ = _seeded_push(plane, "--dry-run")
 
+    assert rc == 0, out
+    result = out["result"]
     creates = [a for a in result["planned"] if a["op"].startswith("create")]
     assert creates == []
     # every planned action updates one of the seeded items, each at most once
@@ -892,23 +912,58 @@ def test_seeded_project_fully_linked_plans_zero_new_items(feat, tmp_path, fake_d
     assert len(targets) == len(set(targets))
     assert all("name" not in a["payload"] for a in result["planned"])
     report = result["report"]
+    assert (report["stage_items"], report["task_items"]) == ("link-only", "none")
     assert report["unmapped"] == [] and report["unmapped_remedy"] == []
     assert report["shared_stage_items"] == {
         "w77": ["stage:demo/2", "stage:demo/3", "stage:demo/7"]}
 
 
-def test_seeded_project_with_an_unlinked_stage_creates_nothing_and_says_how(
-        feat, tmp_path, fake_dkify, plane):
+@pytest.mark.parametrize("dry_run", [True, False], ids=["dry-run", "push"])
+def test_seeded_project_with_an_unlinked_stage_refuses_and_says_how(
+        feat, tmp_path, fake_dkify, plane, dry_run):
+    """link-only never creates, so an unlinked stage stops the push: exit 7 (conflict,
+    needs a human), nothing written, and the `plane-cli link` to run on stderr and in the
+    JSON (`partial.report.unmapped_remedy`)."""
+    _repo_config()
     _seven_stage_view(tmp_path, fake_dkify)
     _seed_links(plane, [s for s in SEEDED_LINKS if s != "5"])
 
-    result = _seeded_dry_run(plane)
+    rc, out, http, _ = _seeded_push(plane, *(["--dry-run"] if dry_run else []))
 
-    assert [a for a in result["planned"] if a["op"].startswith("create")] == []
-    assert result["report"]["unmapped"] == ["stage:demo/5"]
-    [remedy] = result["report"]["unmapped_remedy"]
-    assert "stage:demo/5" in remedy
+    assert rc == 7, out
+    assert out["ok"] is False and out["error"]["kind"] == "unmapped"
+    assert "stage:demo/5" in out["error"]["message"]
+    assert http.patches == []                       # and _PlaneHTTP refuses any POST
+    report = out["partial"]["report"]
+    assert report["unmapped"] == ["stage:demo/5"]
+    [remedy] = report["unmapped_remedy"]
     assert "plane-cli link stage:demo/5 <PROJECT>-<seq>" in remedy
+    assert "plane-cli link stage:demo/5 <PROJECT>-<seq>" in plane.stderr
+    assert [a for a in out["partial"]["planned"] if a["op"].startswith("create")] == []
+
+
+def test_an_explicit_flag_overrides_the_config(feat, tmp_path, fake_dkify, plane):
+    """The config says link-only; `--stage-items create` wins, so S5 gets an item."""
+    _repo_config()
+    _seven_stage_view(tmp_path, fake_dkify)
+    _seed_links(plane, [s for s in SEEDED_LINKS if s != "5"])
+
+    rc, out, _, _ = _seeded_push(plane, "--dry-run", "--stage-items", "create")
+
+    assert rc == 0, out
+    creates = [a["local_ref"] for a in out["result"]["planned"] if a["op"].startswith("create")]
+    assert creates == ["stage:demo/5"]              # task_items still `none`, from the config
+    assert out["result"]["report"]["stage_items"] == "create"
+
+
+def test_without_config_or_flags_the_default_is_create(feat, tmp_path, fake_dkify, plane):
+    _seven_stage_view(tmp_path, fake_dkify)
+
+    rc, out, _, _ = _seeded_push(plane, "--dry-run")
+
+    assert rc == 0, out
+    report = out["result"]["report"]
+    assert (report["stage_items"], report["task_items"]) == ("create", "create")
 
 
 def test_link_only_does_not_create_an_unlinked_epic(feat, tmp_path):
@@ -921,3 +976,17 @@ def test_link_only_does_not_create_an_unlinked_epic(feat, tmp_path):
     assert actions == []
     assert report["unmapped"] == ["specs/demo/", "stage:demo/1", "stage:demo/3"]
     assert "plane-cli link specs/demo/ <PROJECT>-<seq>" in report["unmapped_remedy"][0]
+
+
+@pytest.mark.parametrize("verb", ["pull", "reconcile"])
+def test_pull_and_reconcile_read_the_config_too(feat, tmp_path, fake_dkify, plane, verb):
+    """Both report, neither refuses: an unlinked stage is listed, not an error."""
+    _repo_config()
+    _seven_stage_view(tmp_path, fake_dkify)
+
+    rc, out, http, _ = plane([verb, *BOUND, "--feature", "demo"], items=SEEDED)
+
+    assert rc == 0, out
+    report = out["result"]["report"] if verb == "pull" else out["result"]["drift"]["report"]
+    assert (report["stage_items"], report["task_items"]) == ("link-only", "none")
+    assert http.patches == []

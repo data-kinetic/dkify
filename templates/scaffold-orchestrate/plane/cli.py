@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import sys
 
 from . import endpoints as ep
 from . import schema as schema_mod
@@ -21,6 +22,7 @@ from .auth import Authenticator
 from .client import PlaneClient, parse_ref
 from .config import Config, DEFAULT_BASE_URL
 from .errors import (PlaneError, BadArgsError, ConfigError, ConflictError, NotFoundError,
+                     UnmappedRefused,
                      UnknownRefError, EXIT_OK, EXIT_CONFIG)
 from .http import HttpClient
 from .jsonout import emit_ok, emit_error
@@ -98,7 +100,7 @@ def _dispatch(args, cfg):
     if verb == "schema":
         cache = reconcile.refresh_schema(client, maptable)
         return emit_ok(verb, {"schema_cache": cache}, feature=cfg.feature)
-    stages = {"stage_items": args.stage_items, "task_items": args.task_items}
+    stages = _item_settings(args)
     if verb in ("pull", "push", "sync"):
         stages["stage_view"] = load_stage_view(os.path.join(args.specs_root, cfg.feature))
     if verb == "pull":
@@ -106,7 +108,13 @@ def _dispatch(args, cfg):
         return emit_ok(verb, drift, feature=cfg.feature,
                        rate=client.http.limiter.snapshot(), dry_run=True)
     if verb in ("push", "sync"):
-        result = reconcile.sync(client, feature, maptable, dry_run=cfg.dry_run, **stages)
+        try:
+            result = reconcile.sync(client, feature, maptable, dry_run=cfg.dry_run,
+                                    **stages)
+        except UnmappedRefused as exc:
+            for line in exc.result["report"]["unmapped_remedy"]:
+                print(f"plane-cli: {line}", file=sys.stderr)
+            return emit_error(verb, exc, feature=cfg.feature, partial=exc.result)
         if not cfg.dry_run:
             maptable.save()
         return emit_ok(verb, result, feature=cfg.feature,
@@ -240,9 +248,7 @@ def _bind(args, cfg, feature, maptable, client):
 
 def _reconcile_map(args, cfg, feature, maptable, client):
     delivered = _deliver_merged(args, cfg, maptable, client) if args.merged else []
-    remote_index, drift = reconcile.pull(client, feature, maptable,
-                                         stage_items=args.stage_items,
-                                         task_items=args.task_items)
+    remote_index, drift = reconcile.pull(client, feature, maptable, **_item_settings(args))
     pruned = []
     if args.prune:
         for link in list(maptable.links()):
@@ -444,6 +450,35 @@ def _enrich(args, cfg):
                     start_date=base.isoformat(), target_date_for=target_date_for,
                     dry_run=args.dry_run)
     return emit_ok("enrich", result, dry_run=args.dry_run)
+
+
+ITEM_SETTINGS = ("stage_items", "task_items")
+
+
+def _item_settings(args):
+    """`stage_items` and `task_items`: the flag, else `plane.*` in the project's
+    `.dk/config.yaml` (`--config`), else `create`.
+
+    The config is read here, not only by the skill, so a bare `plane-cli push` in a
+    project that says `link-only` / `none` cannot create items. Like every other path
+    this CLI takes, `--config` is relative to the project root it runs from.
+    """
+    block = _plane_config(args.config)
+    return {key: getattr(args, key) or block.get(key) or "create" for key in ITEM_SETTINGS}
+
+
+def _plane_config(path):
+    """The `plane:` block of a dkify config; `{}` when the file does not exist."""
+    import yaml
+    if not os.path.isfile(path):
+        return {}
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = yaml.safe_load(fh) or {}
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"cannot read {path}: {exc}") from None
+    block = data.get("plane") if isinstance(data, dict) else None
+    return block if isinstance(block, dict) else {}
 
 
 def _ws_key_env_map():
@@ -761,13 +796,18 @@ def _build_parser():
     p.add_argument("--dry-run", dest="dry_run", action="store_true")
     p.add_argument("--confirm-writes", dest="confirm_writes", action="store_true",
                    help="(bind) confirm Epic/work-item endpoints and ungate writes")
-    p.add_argument("--stage-items", dest="stage_items", default="create",
+    p.add_argument("--config", default=".dk/config.yaml",
+                   help="(push/sync/pull/reconcile) the dkify config whose plane.stage_items "
+                        "and plane.task_items apply when the flags below are not given")
+    p.add_argument("--stage-items", dest="stage_items", default=None,
                    choices=["create", "link-only"],
-                   help="(push/sync/pull) create a work item per unlinked stage, or only "
-                        "update linked ones and report the rest as unmapped")
-    p.add_argument("--task-items", dest="task_items", default="create",
+                   help="(push/sync/pull/reconcile) overrides plane.stage_items: create a "
+                        "work item per unlinked stage, or link-only: create none, and "
+                        "refuse a push (exit 7) while a stage or the epic is unlinked")
+    p.add_argument("--task-items", dest="task_items", default=None,
                    choices=["create", "none"],
-                   help="(push/sync/pull/reconcile) give every task its own work item "
+                   help="(push/sync/pull/reconcile) overrides plane.task_items: give "
+                        "every task its own work item "
                         "under its stage, or none: tasks stay in tasks.md and each stage "
                         "item carries their progress")
     p.add_argument("--stage-maps-to", dest="stage_maps_to",
