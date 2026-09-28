@@ -1,0 +1,107 @@
+"""Merged files: dkify owns only the marked block (AGENTS.md, .gitignore) or its own
+entries (agent hook settings). Everything else in those files belongs to the project."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from dkify import paths, render
+
+MD_START, MD_END = "<!-- dk:generated:start -->", "<!-- dk:generated:end -->"
+SH_START, SH_END = "# dk:generated:start", "# dk:generated:end"
+HOOK_PREFIX = "dkify hook "
+EDIT_MATCHER = {"claude": "Edit|Write|MultiEdit|NotebookEdit", "codex": "apply_patch|Edit|Write"}
+
+
+def replace_block(existing: str, block: str, start: str, end: str) -> str:
+    wrapped = f"{start}\n{block.rstrip()}\n{end}"
+    if start in existing and end in existing:
+        head, rest = existing.split(start, 1)
+        tail = rest.split(end, 1)[1]
+        return f"{head}{wrapped}{tail}"
+    sep = "" if not existing else ("\n" if existing.endswith("\n") else "\n\n")
+    return f"{existing}{sep}{wrapped}\n"
+
+
+def agents_block(project: Path, cfg: dict, stack: str) -> str:
+    layer, template = paths.resolve("templates/agents-block.md", project)
+    agents = [a for a in cfg.get("agents", []) if a in render.AGENTS]
+    commands = render.load_sources("commands", project)
+    command_lines = "\n".join(f"- `/{c.name}` — {c.meta.get('description', '').strip()}" for c in commands)
+    tags = cfg.get("tags") or {}
+    if tags:
+        tag_lines = "| Tag | Rule | Severity |\n|---|---|---|\n" + "\n".join(
+            f"| `[{name}]` | {spec.get('title', '')} | {spec.get('severity', 'error')} |"
+            for name, spec in sorted(tags.items())
+            if isinstance(spec, dict) and spec.get("active", True)
+        )
+    else:
+        tag_lines = "No principle tags are active. `dkify tag list` shows what can be added."
+    attribution = project / ".dk" / "memory" / "attribution.md"
+    attribution_line = (
+        "Follow `.dk/memory/attribution.md` for commit and PR authorship; the commit-msg hook enforces it."
+        if attribution.is_file()
+        else "No dkify attribution rule: follow this repo's own conventions."
+    )
+    rows = {
+        "claude": "Claude Code: hooks block (exit 2) edits without a plan and feed tag violations back.",
+        "codex": "Codex: the same hooks, after you approve them once in `/hooks` (untrusted projects skip them).",
+        "omp": "OMP: the `.omp/extensions/dkify.ts` extension blocks and feeds back the same way.",
+    }
+    enforcement = "\n".join(f"- {rows[a]}" for a in agents)
+    enforcement += "\n- CI (`dkify check`) runs the same gates on every PR, whoever wrote it; it fails closed."
+    return (
+        template.read_text()
+        .replace("@@AGENTS@@", ", ".join(agents) or "none")
+        .replace("@@STACK@@", stack)
+        .replace("@@COMMANDS@@", command_lines)
+        .replace("@@TAGS@@", tag_lines)
+        .replace("@@ENFORCEMENT@@", enforcement)
+        .replace("@@ATTRIBUTION@@", attribution_line)
+    )
+
+
+def claude_md(existing: str) -> str:
+    if "@AGENTS.md" in existing:
+        return existing
+    return "@AGENTS.md\n" + (f"\n{existing}" if existing else "")
+
+
+def gitignore(existing: str, patterns: list[str]) -> str:
+    return replace_block(existing, "\n".join(patterns), SH_START, SH_END)
+
+
+def hook_entries(agent: str) -> dict[str, list]:
+    def cmd(name: str) -> dict:
+        return {"type": "command", "command": f"{HOOK_PREFIX}{name}", "timeout": 30}
+
+    edit = EDIT_MATCHER[agent]
+    return {
+        "PreToolUse": [{"matcher": edit, "hooks": [cmd("plan-gate")]}],
+        "PostToolUse": [{"matcher": edit, "hooks": [cmd("tag-gate")]}],
+        "SessionStart": [{"matcher": "startup|resume|clear|compact", "hooks": [cmd("brief")]}],
+        "Stop": [{"hooks": [cmd("stop")]}],
+    }
+
+
+def merge_hooks(existing_text: str, agent: str) -> str:
+    """Replace dkify's own hook entries (command starts with `dkify hook `); keep everyone else's."""
+    data = json.loads(existing_text) if existing_text.strip() else {}
+    hooks = data.setdefault("hooks", {})
+    for event in list(hooks):
+        kept = []
+        for group in hooks[event]:
+            inner = [h for h in group.get("hooks", []) if not str(h.get("command", "")).startswith(HOOK_PREFIX)]
+            if inner:
+                kept.append({**group, "hooks": inner})
+        if kept:
+            hooks[event] = kept
+        else:
+            del hooks[event]
+    if agent in EDIT_MATCHER:  # any other value only strips dkify's entries
+        for event, groups in hook_entries(agent).items():
+            hooks.setdefault(event, []).extend(groups)
+    if not hooks:
+        del data["hooks"]
+    return json.dumps(data, indent=2) + "\n"

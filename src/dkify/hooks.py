@@ -1,0 +1,160 @@
+"""Agent hook entry point: `dkify hook <name>` reads the hook payload (JSON) on stdin.
+
+One implementation for every agent. Claude Code and Codex share the payload and
+exit-code contract (exit 2 blocks PreToolUse; on PostToolUse and Stop it feeds stderr
+back to the agent). OMP's extension (.omp/extensions/dkify.ts) calls the same entry.
+
+What these hooks cannot catch: writes made through the shell (`sed -i`, redirects),
+edits in sessions where hooks are not trusted (Codex before /hooks approval), and
+agents with no hook surface. CI runs `dkify check` on every PR for exactly that reason.
+Budget: < 80 ms. Nothing here imports yaml or touches the network.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+from dkify import paths
+
+BLOCK = 2
+PRE_PLAN = {"spec.md", "plan.md", "research.md", "data-model.md", "quickstart.md", "clarify.md", "README.md"}
+PRE_PLAN_DIRS = {"checklists", "contracts", "memory"}
+_PATCH_FILE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$", re.M)
+
+
+def _payload() -> dict:
+    try:
+        data = json.load(sys.stdin)
+        return data if isinstance(data, dict) else {}
+    except (ValueError, OSError):
+        return {}
+
+
+def edited_paths(payload: dict) -> list[str]:
+    tool_input = payload.get("tool_input") or {}
+    found = [tool_input.get(k) for k in ("file_path", "notebook_path", "path")]
+    patch = tool_input.get("patch") or tool_input.get("input") or tool_input.get("command") or ""
+    if isinstance(patch, list):
+        patch = "\n".join(map(str, patch))
+    if isinstance(patch, str):
+        found += _PATCH_FILE.findall(patch)
+    return [p for p in found if isinstance(p, str) and p]
+
+
+def current_branch(root: Path) -> str | None:
+    try:
+        out = subprocess.run(["git", "branch", "--show-current"], cwd=root, capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return out.stdout.strip() or None
+
+
+def active_feature(root: Path) -> str | None:
+    """The feature whose spec dir matches the current branch (NNN-name)."""
+    branch = current_branch(root)
+    if branch and (root / ".dk" / "specs" / branch).is_dir():
+        return branch
+    return None
+
+
+def plan_gate_reason(root: Path, rel: str) -> str | None:
+    parts = Path(rel).parts
+    if len(parts) >= 3 and parts[:2] == (".dk", "specs"):
+        feature = parts[2]
+        if len(parts) == 3 or parts[3] in PRE_PLAN or parts[3] in PRE_PLAN_DIRS:
+            return None
+        if not (root / ".dk" / "specs" / feature / "plan.md").is_file():
+            return f"{rel}: feature {feature} has no plan.md yet. Run /dk-plan first (spec, research and contracts are exempt)."
+        return None
+    if parts and parts[0] in (".dk", ".claude", ".codex", ".agents", ".omp", ".github"):
+        return None
+    if rel in ("AGENTS.md", "CLAUDE.md") or rel.endswith(".md") and parts[0] == "docs":
+        return None
+    feature = active_feature(root)
+    if feature and not (root / ".dk" / "specs" / feature / "plan.md").is_file():
+        return (f"{rel}: branch {feature} is a dkify feature with no plan.md. Write the plan first "
+                f"(/dk-plan), or switch branch for an unrelated fix.")
+    return None
+
+
+def plan_gate(root: Path, payload: dict) -> int:
+    from dkify import config  # tomllib only
+
+    mode = config.get(config.load(root)[0], "guards.plan_gate", "feature")
+    if mode == "off":
+        return 0
+    for raw in edited_paths(payload):
+        path = Path(raw)
+        try:
+            rel = str(path.resolve().relative_to(root)) if path.is_absolute() else str(path)
+        except ValueError:
+            continue  # outside the project: not this gate's business
+        reason = plan_gate_reason(root, rel)
+        if reason:
+            print(f"BLOCKED by dkify plan-gate: {reason}", file=sys.stderr)
+            return BLOCK
+    return 0
+
+
+def tag_gate(root: Path, payload: dict) -> int:
+    from dkify import config
+
+    cfg = config.load(root)[0]
+    if not any(isinstance(t, dict) and t.get("active", True) for t in (cfg.get("tags") or {}).values()):
+        return 0
+    try:
+        from dkify import tags
+    except ImportError:
+        return 0
+    files = [p for p in edited_paths(payload)]
+    violations = tags.check(root, cfg, files=files or None, severity="error")
+    if violations:
+        lines = "\n".join(f"- [{v['tag']}] {v['path']}:{v.get('line', '')} {v['message']}" for v in violations)
+        print(f"dkify tag-gate: fix these, or change the tag rule — never switch it off:\n{lines}", file=sys.stderr)
+        return BLOCK
+    return 0
+
+
+def brief(root: Path, payload: dict) -> int:
+    lines = []
+    feature = active_feature(root)
+    if feature:
+        lines.append(f"dkify: working on feature {feature} (.dk/specs/{feature}/).")
+        status = root / ".dk" / "specs" / feature / "stage-status.md"
+        if status.is_file():
+            nxt = [l for l in status.read_text().splitlines() if l.startswith("**Next action**")]
+            if nxt:
+                lines.append(nxt[-1])
+    else:
+        lines.append("dkify: no active feature on this branch. /dk-specify starts one.")
+    lines.append("Read .dk/memory/principles.md and lessons.md before non-trivial work.")
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "\n".join(lines)}}))
+    return 0
+
+
+def stop(root: Path, payload: dict) -> int:
+    try:
+        from dkify import nudge
+    except ImportError:
+        return 0
+    return nudge.on_stop(root, payload)
+
+
+HANDLERS = {"plan-gate": plan_gate, "tag-gate": tag_gate, "brief": brief, "stop": stop}
+
+
+def run(name: str) -> int:
+    payload = _payload()
+    cwd = Path(payload.get("cwd") or ".")
+    root = paths.find_project(cwd)
+    if root is None:
+        return 0  # not a dkify project: never interfere
+    try:
+        return HANDLERS[name](root, payload)
+    except Exception as exc:  # a broken hook must say so, not silently allow or block
+        print(f"dkify hook {name} failed: {exc!r}", file=sys.stderr)
+        return 1

@@ -1,0 +1,94 @@
+# dkify packaged defaults. Layers, lowest to highest:
+#   this file < ~/.dk/config.toml < .dk/config.toml < .dk/config.local.toml
+# Tables merge key by key; arrays and scalars replace. `dkify config explain <key>`
+# prints the comment above a key.
+
+# Agents dkify renders skills, workers and hooks for: claude, codex, omp.
+agents = ["claude", "codex"]
+
+# Project stack. "auto" re-detects on every `dkify sync`: python, uv-workspace, node, go, rust, none.
+stack = "auto"
+
+# Commit the rendered agent files instead of gitignoring them (turn on for repos used by cloud agents).
+commit_renders = false
+
+[guards]
+# plan-gate: feature (on a feature branch, code edits need that feature's plan.md), off.
+plan_gate = "feature"
+
+[gates]
+# Gate preset: auto (from the stack), python, uv-workspace, node, go, rust, or none.
+preset = "auto"
+# Extra gates appended after the preset: [{ name = "e2e", run = "pnpm e2e", timeout_s = 600 }].
+extra = []
+
+# Lanes, cheapest first. Escalation climbs one rung and never goes down.
+[lanes.fast]
+# Bulk and mechanical work: setup, tests, renames.
+claude = "haiku"
+codex = "gpt-5.6-luna"
+omp = "@dk-fast"
+
+[lanes.docs]
+# Documentation and prose.
+claude = "haiku"
+codex = "gpt-5.6-luna"
+omp = "@dk-docs"
+
+[lanes.mid]
+# Ordinary code.
+claude = "sonnet"
+codex = "gpt-5.6-terra"
+omp = "@dk-mid"
+
+[lanes.premium]
+# Design, refactors, high-risk changes.
+claude = "opus"
+codex = "gpt-6-astra"
+omp = "@dk-premium"
+
+[lanes.judge]
+# Review and verdicts only; never writes code.
+claude = "opus"
+codex = "gpt-6-astra"
+omp = "@dk-judge"
+
+[jev]
+# off | shadow | enforce | auto (auto = shadow when OPENROUTER_API_KEY is set, else off).
+mode = "auto"
+
+[swarm]
+# Parallel workers per wave. Worktrees are always created one at a time.
+max_workers = 4
+# Use Claude Code agent teams (experimental) instead of plain parallel subagents.
+claude_teams = false
+
+[nudge]
+# off | suggest (print and notify) | auto (deliver). /dk-swarm and /dk-auto run in auto.
+mode = "suggest"
+# Who writes the nudge: auto (the first configured agent CLI), claude, codex, or openrouter.
+via = "auto"
+# Nudges in a row without progress before handing back to a human.
+max_consecutive = 3
+# Hard ceiling per hour.
+max_per_hour = 6
+
+[capture]
+# What to keep when a task runs: failures (full logs on failure only), all, or off.
+mode = "failures"
+# Per-run size cap in megabytes; logs keep head and tail beyond it.
+max_mb = 20
+
+[retention]
+# Days to keep task attempts (tasks.jsonl), failure bundles and success bundles.
+tasks_days = 90
+failures_days = 60
+success_days = 14
+
+[marketplace]
+# Plugin and harness sources, e.g. ["data-kinetic/dkify-plugins"]. Visibility belongs to the source.
+sources = []
+
+[ops]
+# Set by `dkify connect`. Enables the DK-OS connector (dkify-ops).
+enabled = false

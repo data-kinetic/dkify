@@ -1,0 +1,74 @@
+"""Everything dkify prints goes through here: human lines, or NDJSON with --json.
+
+Principle 2: the CLI emits, it never hides. Every event is also appended to
+`.dk/runs/events.jsonl` when the command runs inside a dkify project.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+JSON = False  # set once by the CLI from --json
+_project: Path | None = None
+
+
+def configure(*, json_mode: bool, project: Path | None) -> None:
+    global JSON, _project
+    JSON = json_mode
+    _project = project
+
+
+def _now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%S%z")
+
+
+def event(kind: str, message: str = "", /, *, log: bool = True, **data: object) -> None:
+    """One state change. Printed as a human line (or NDJSON) and logged to events.jsonl."""
+    record = {"ts": _now(), "event": kind, **data}
+    if message:
+        record["message"] = message
+    if JSON:
+        print(json.dumps(record, default=str), flush=True)
+    elif message:
+        print(message, flush=True)
+    if log:
+        _append_event(record)
+
+
+def say(message: str) -> None:
+    """Human-only line (suppressed in --json mode)."""
+    if not JSON:
+        print(message, flush=True)
+
+
+def warn(message: str, **data: object) -> None:
+    if JSON:
+        print(json.dumps({"ts": _now(), "event": "warning", "message": message, **data}), flush=True)
+    else:
+        print(f"warning: {message}", file=sys.stderr, flush=True)
+
+
+def result(payload: dict, human: str | None = None) -> None:
+    """The final answer of a command. JSON mode prints the payload; human mode prints `human`."""
+    if JSON:
+        print(json.dumps({"event": "result", **payload}, default=str), flush=True)
+    elif human is not None:
+        print(human, flush=True)
+
+
+def _append_event(record: dict) -> None:
+    if _project is None or os.environ.get("DKIFY_NO_EVENTS"):
+        return
+    runs = _project / ".dk" / "runs"
+    if not (_project / ".dk").is_dir():
+        return
+    try:
+        runs.mkdir(parents=True, exist_ok=True)
+        with (runs / "events.jsonl").open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(record, default=str) + "\n")
+    except OSError:
+        pass  # logging must never break the command it describes

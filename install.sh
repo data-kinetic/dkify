@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Install dkify from the tip of main (or DKIFY_REF), stamped with its commit, then write
+# the central share (~/.dk/share) and re-sync every registered project.
+#
+#   gh api -H 'Accept: application/vnd.github.raw' repos/data-kinetic/dkify/contents/install.sh | bash
+#   DKIFY_SOURCE=~/Code/dkify-v3 bash install.sh      # from a local checkout
+#
+# Main is the release: there are no channels and no pins. Re-run this to update; every
+# project picks the update up through `dkify setup --sync-all`.
+# The body is functions and the last line calls main, so a truncated download runs nothing.
+set -euo pipefail
+
+DKIFY_REPO="${DKIFY_REPO:-data-kinetic/dkify}"
+
+die() { echo "dkify install: $*" >&2; exit 1; }
+
+main() {
+  command -v uv >/dev/null 2>&1 || die "uv is required: https://docs.astral.sh/uv/getting-started/installation/"
+  command -v git >/dev/null 2>&1 || die "git is required"
+
+  local ref="${DKIFY_REF:-main}" work checkout url sha
+  work="$(mktemp -d "${TMPDIR:-/tmp}/dkify-install-XXXXXX")"
+  trap "rm -rf '$work'" EXIT
+  checkout="$work/dkify"
+
+  if [ -n "${DKIFY_SOURCE:-}" ]; then
+    [ -d "$DKIFY_SOURCE" ] || die "DKIFY_SOURCE is not a directory: $DKIFY_SOURCE"
+    url="file://$(cd "$DKIFY_SOURCE" && pwd)"
+  else
+    url="https://github.com/$DKIFY_REPO.git"
+  fi
+  local -a git_cmd=(git)
+  if [ -z "${DKIFY_SOURCE:-}" ] && command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+    git_cmd=(git -c credential.helper= -c 'credential.helper=!gh auth git-credential')
+  fi
+  "${git_cmd[@]}" clone --quiet --depth 1 --branch "$ref" "$url" "$checkout" \
+    || die "could not fetch '$ref' from ${DKIFY_SOURCE:-$DKIFY_REPO} (internal repo? run 'gh auth login')"
+
+  sha="$(git -C "$checkout" rev-parse HEAD)"
+  printf '{"sha": "%s", "ref": "%s"}\n' "$sha" "$ref" > "$checkout/src/dkify/_build.json"
+  echo "dkify install: $ref at ${sha:0:12}" >&2
+  uv tool install --force --quiet --python 3.12 "$checkout" >&2 \
+    || die "uv tool install failed; the previous installation, if any, is unchanged"
+
+  local bin
+  bin="$(uv tool dir --bin 2>/dev/null || echo "$HOME/.local/bin")"
+  "$bin/dkify" setup --sync-all || die "dkify setup failed"
+
+  local found
+  found="$(command -v dkify 2>/dev/null || true)"
+  if [ -z "$found" ]; then
+    echo "dkify install: $bin is not on PATH; add it to use 'dkify'." >&2
+  elif [ "$(cd "$(dirname "$found")" && pwd -P)/dkify" != "$(cd "$bin" && pwd -P)/dkify" ]; then
+    echo "dkify install: warning: '$found' is first on PATH, not $bin/dkify." >&2
+  fi
+  echo "Installed dkify $("$bin/dkify" --version | cut -d' ' -f2-) — run 'dkify init' in a repo."
+}
+
+main "$@"

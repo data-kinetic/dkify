@@ -1,0 +1,300 @@
+"""setup, init and sync: the only commands that write agent surfaces.
+
+- `setup` mirrors the packaged share into ~/.dk/share (install.sh runs it).
+- `init` creates the thin project layer, then syncs. It is atomic: any failure puts the
+  tree back exactly as it was.
+- `sync` re-resolves every shared source and re-renders what changed. It never
+  overwrites a file it did not write, or one edited since it wrote it.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import tempfile
+import time
+from pathlib import Path
+
+from dkify import __version__, config, context, emit, paths, render, stack
+
+SYNC_RECORD = ".dk/.sync.json"
+PROJECT_CONFIG = """\
+# dkify project config. `dkify config` shows every value and which layer set it;
+# `dkify config explain <key>` says what a key does. Local-only values go in
+# .dk/config.local.toml (gitignored).
+agents = {agents}
+"""
+
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+class Transaction:
+    """Records every write so a failure can restore the tree exactly."""
+
+    def __init__(self, root: Path, dry_run: bool = False):
+        self.root = root
+        self.dry_run = dry_run
+        self.originals: dict[Path, bytes | None] = {}
+        self.made_dirs: list[Path] = []
+        self.changes: list[tuple[str, str]] = []  # (action, rel)
+
+    def _remember(self, path: Path) -> None:
+        if path not in self.originals:
+            self.originals[path] = path.read_bytes() if path.exists() else None
+
+    def _mkdirs(self, path: Path) -> None:
+        missing = []
+        parent = path.parent
+        while not parent.exists():
+            missing.append(parent)
+            parent = parent.parent
+        for d in reversed(missing):
+            d.mkdir()
+            self.made_dirs.append(d)
+
+    def write(self, rel: str, content: str | bytes, action: str = "write") -> None:
+        data = content.encode() if isinstance(content, str) else content
+        path = self.root / rel
+        if path.is_file() and path.read_bytes() == data:
+            return
+        self.changes.append((action if path.exists() else "create", rel))
+        if self.dry_run:
+            return
+        self._remember(path)
+        self._mkdirs(path)
+        tmp = path.with_name(f".{path.name}.dkify-tmp")
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+
+    def delete(self, rel: str) -> None:
+        path = self.root / rel
+        if not path.exists():
+            return
+        self.changes.append(("delete", rel))
+        if self.dry_run:
+            return
+        self._remember(path)
+        path.unlink()
+        for parent in path.parents:
+            if parent == self.root or not parent.is_dir() or any(parent.iterdir()):
+                break
+            parent.rmdir()
+
+    def mkdir(self, rel: str) -> None:
+        path = self.root / rel
+        if path.is_dir() or self.dry_run:
+            return
+        self._mkdirs(path / "x")
+
+    def rollback(self) -> None:
+        for path, data in self.originals.items():
+            if data is None:
+                path.unlink(missing_ok=True)
+            else:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+        for d in reversed(self.made_dirs):
+            try:
+                d.rmdir()
+            except OSError:
+                pass
+
+
+# --------------------------------------------------------------------------- setup
+
+
+def setup(sync_all: bool = False) -> int:
+    home = paths.dk_home()
+    home.mkdir(parents=True, exist_ok=True)
+    target = paths.central_share()
+    staging = Path(tempfile.mkdtemp(prefix=".share-", dir=home))
+    shutil.copytree(paths.PACKAGE_SHARE, staging, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
+    (staging / "VERSION").write_text(f"{__version__}\n")
+    old = home / f".share-old-{os.getpid()}"
+    if target.exists():
+        os.replace(target, old)
+    os.replace(staging, target)
+    shutil.rmtree(old, ignore_errors=True)
+    emit.event("setup.share", f"central share: {target} ({__version__})", path=str(target), version=__version__)
+    machine = home / "config.toml"
+    if not machine.exists():
+        machine.write_text("# Machine layer: applies to every project on this machine.\n")
+        emit.event("setup.config", f"machine config: {machine}", path=str(machine))
+    if sync_all:
+        return sync_registered()
+    return 0
+
+
+def registered_projects() -> list[Path]:
+    registry = paths.dk_home() / "projects.txt"
+    if not registry.is_file():
+        return []
+    return [Path(line) for line in dict.fromkeys(registry.read_text().split("\n")) if line.strip()]
+
+
+def register(project: Path) -> None:
+    registry = paths.dk_home() / "projects.txt"
+    registry.parent.mkdir(parents=True, exist_ok=True)
+    known = registered_projects()
+    if project not in known:
+        with registry.open("a") as fh:
+            fh.write(f"{project}\n")
+
+
+def sync_registered() -> int:
+    worst = 0
+    for project in registered_projects():
+        if not (project / ".dk" / "config.toml").is_file():
+            emit.event("sync.skip", f"skip {project}: no longer a dkify project", project=str(project))
+            continue
+        emit.say(f"— {project}")
+        worst = max(worst, sync(project))
+    return worst
+
+
+# --------------------------------------------------------------------------- init
+
+
+def init(root: Path, agents: list[str] | None, force: bool = False) -> int:
+    root = root.resolve()
+    if not root.is_dir():
+        emit.event("init.error", f"not a directory: {root}", path=str(root))
+        return 2
+    if (root / ".dk" / "config.toml").exists() and not force:
+        emit.event("init.exists", f"{root} is already a dkify project; run `dkify sync`", path=str(root))
+        return 1
+    chosen = agents or config.get(config.load(None)[0], "agents", ["claude", "codex"])
+    unknown = [a for a in chosen if a not in render.AGENTS]
+    if unknown:
+        emit.event("init.error", f"unknown agent(s): {', '.join(unknown)}; choose from {', '.join(render.AGENTS)}")
+        return 2
+    if paths.git_root(root) is None:
+        emit.warn(f"{root} is not a git repository; task verify and swarm need git")
+    started = time.monotonic()
+    tx = Transaction(root)
+    try:
+        if not (root / ".dk" / "config.toml").exists():
+            tx.write(".dk/config.toml", PROJECT_CONFIG.format(agents=json.dumps(chosen)))
+        for filename, (_, path) in paths.list_shared("memory", root, ".md").items():
+            if not (root / ".dk" / "memory" / filename).exists():
+                tx.write(f".dk/memory/{filename}", path.read_bytes())
+        tx.mkdir(".dk/specs")
+        code = sync(root, tx=tx, quiet=True)
+        if code:
+            raise RuntimeError("sync refused during init")
+    except BaseException as exc:
+        tx.rollback()
+        emit.event("init.failed", f"init failed, tree restored: {exc}", error=str(exc))
+        return 1
+    register(root)
+    elapsed = time.monotonic() - started
+    created = sum(1 for action, _ in tx.changes if action == "create")
+    emit.result(
+        {"project": str(root), "agents": chosen, "files_created": created, "elapsed_s": round(elapsed, 3)},
+        f"dkify {__version__}: {root.name} ready for {', '.join(chosen)} — {created} files, {elapsed:.2f}s.\n"
+        "Next: /dk-constitution, then /dk-specify <brief>.",
+    )
+    return 0
+
+
+# --------------------------------------------------------------------------- sync
+
+
+def _load_record(root: Path) -> dict:
+    try:
+        return json.loads((root / SYNC_RECORD).read_text())
+    except (OSError, ValueError):
+        return {"files": {}}
+
+
+def sync(root: Path, *, check: bool = False, force: bool = False, tx: Transaction | None = None,
+         quiet: bool = False) -> int:
+    """Re-render. With check=True nothing is written; the exit code says whether anything would change."""
+    cfg, _ = config.load(root)
+    project_stack = stack.effective(root, cfg.get("stack"))
+    own = tx or Transaction(root, dry_run=check)
+    record = _load_record(root)
+    known: dict[str, dict] = record.get("files", {})
+    desired = render.render_all(root, cfg)
+    new_record: dict[str, dict] = {}
+    refused: list[str] = []
+    backup = root / ".dk" / "runs" / "backup" / time.strftime("%Y%m%d-%H%M%S")
+
+    for rel, (content, label) in sorted(desired.items()):
+        path = root / rel
+        data = content.encode()
+        entry = {"sha256": sha256(data), "source": label}
+        if path.exists():
+            current = sha256(path.read_bytes())
+            mine = known.get(rel)
+            if mine is None or current != mine.get("sha256"):
+                if current == entry["sha256"]:
+                    new_record[rel] = entry  # identical content: adopt the record, nothing to write
+                    continue
+                if not force:
+                    why = "was not written by dkify" if mine is None else "was edited since dkify wrote it"
+                    refused.append(rel)
+                    emit.warn(f"{rel} {why}; kept. Put your version in .dk/overrides/ to make it the source, "
+                              "or rerun with --force (backs it up first)", path=rel)
+                    if mine is not None:
+                        new_record[rel] = mine
+                    continue
+                if not check:
+                    backup.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(path, backup / rel.replace("/", "__"))
+        own.write(rel, data)
+        new_record[rel] = entry
+
+    for rel, mine in known.items():
+        if rel in desired:
+            continue
+        path = root / rel
+        if path.exists() and sha256(path.read_bytes()) != mine.get("sha256") and not force:
+            emit.warn(f"{rel} is no longer rendered but was edited; kept", path=rel)
+            continue
+        own.delete(rel)
+
+    # merged files: dkify owns only its block or its own entries
+    agents = cfg.get("agents", [])
+    agents_md = root / "AGENTS.md"
+    own.write("AGENTS.md", context.replace_block(
+        agents_md.read_text() if agents_md.exists() else "", context.agents_block(root, cfg, project_stack),
+        context.MD_START, context.MD_END))
+    if "claude" in agents:
+        claude_md = root / "CLAUDE.md"
+        own.write("CLAUDE.md", context.claude_md(claude_md.read_text() if claude_md.exists() else ""))
+        settings = ".claude/settings.json" if cfg.get("commit_renders") else ".claude/settings.local.json"
+        other = ".claude/settings.local.json" if cfg.get("commit_renders") else ".claude/settings.json"
+        existing = root / settings
+        own.write(settings, context.merge_hooks(existing.read_text() if existing.exists() else "", "claude"))
+        if (root / other).exists() and context.HOOK_PREFIX in (root / other).read_text():
+            own.write(other, context.merge_hooks((root / other).read_text(), "none"))
+    if "codex" in agents:
+        hooks = root / ".codex" / "hooks.json"
+        own.write(".codex/hooks.json", context.merge_hooks(hooks.read_text() if hooks.exists() else "", "codex"))
+    ignore = [".dk/runs/", ".dk/config.local.toml"]
+    if not cfg.get("commit_renders"):
+        ignore = [p for p in render.owned_globs(cfg) if p not in ignore] + ignore
+        ignore.append(".claude/settings.local.json")
+    gi = root / ".gitignore"
+    own.write(".gitignore", context.gitignore(gi.read_text() if gi.exists() else "", sorted(set(ignore))))
+
+    changed = [c for c in own.changes if c[1] != SYNC_RECORD]
+    if not check:
+        own.write(SYNC_RECORD, json.dumps({"version": __version__, "stack": project_stack, "files": new_record},
+                                          indent=2, sort_keys=True) + "\n")
+    for action, rel in changed:
+        emit.event(f"sync.{action}", f"  {action:<7} {rel}", path=rel, check=check)
+    verb = "would change" if check else "changed"
+    (emit.result if not quiet else (lambda payload, human=None: None))(
+        {"project": str(root), "stack": project_stack, "changed": len(changed), "refused": refused, "check": check},
+        f"{'up to date' if not changed else f'{len(changed)} file(s) {verb}'}"
+        + (f"; {len(refused)} kept (see warnings)" if refused else ""),
+    )
+    if check:
+        return 1 if changed else 0
+    return 0

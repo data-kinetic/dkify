@@ -1,0 +1,160 @@
+"""dkify command line. Stdlib argparse; each command's module is imported only when run,
+so `dkify --version` and the hooks stay fast."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from dkify import __version__, build_sha, emit, paths
+
+
+def _project_or_die() -> Path:
+    project = paths.find_project()
+    if project is None:
+        emit.event("error", "not inside a dkify project (no .dk/config.toml); run `dkify init`", log=False)
+        raise SystemExit(2)
+    return project
+
+
+# ----------------------------------------------------------------------------- commands
+
+
+def cmd_setup(args: argparse.Namespace) -> int:
+    from dkify import scaffold
+
+    return scaffold.setup(sync_all=args.sync_all)
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    from dkify import scaffold
+
+    agents = [a.strip() for a in args.agents.split(",")] if args.agents else None
+    return scaffold.init(Path(args.path), agents, force=args.force)
+
+
+def cmd_sync(args: argparse.Namespace) -> int:
+    from dkify import scaffold
+
+    if args.all:
+        return scaffold.sync_registered()
+    return scaffold.sync(_project_or_die(), check=args.check, force=args.force)
+
+
+def cmd_config(args: argparse.Namespace) -> int:
+    from dkify import config
+
+    project = paths.find_project()
+    try:
+        if args.action in (None, "show"):
+            cfg, origin = config.load(project)
+            if emit.JSON:
+                emit.result({"config": cfg, "origin": origin})
+            else:
+                width = max(map(len, origin), default=0)
+                for key in sorted(origin):
+                    emit.say(f"{key:<{width}}  {config.get(cfg, key)!r:<32}  [{origin[key]}]")
+                for problem in config.unknown_keys(project):
+                    emit.warn(f"unknown key {problem}")
+            return 0
+        if args.action == "get":
+            cfg, origin = config.load(project)
+            value = config.get(cfg, args.key)
+            emit.result({"key": args.key, "value": value, "layer": origin.get(args.key)}, repr(value))
+            return 0 if value is not None else 1
+        if args.action == "explain":
+            docs = config.explanations()
+            text = docs.get(args.key) or docs.get(args.key.rsplit(".", 1)[0])
+            emit.result({"key": args.key, "doc": text}, text or f"no documentation for {args.key}")
+            return 0 if text else 1
+        target = paths.dk_home() / "config.toml" if args.machine else None
+        if target is None:
+            if project is None:
+                emit.event("error", "not inside a dkify project; use --machine for the machine layer", log=False)
+                return 2
+            target = project / ".dk" / ("config.local.toml" if args.local else "config.toml")
+        value = None if args.action == "unset" else config.parse_value(args.value)
+        config.set_value(target, args.key, value)
+        emit.event("config.set", f"{args.key} = {value!r} in {target}", key=args.key, value=value, file=str(target))
+        return 0
+    except config.ConfigError as exc:
+        emit.event("error", str(exc), log=False)
+        return 2
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    from dkify import doctor
+
+    return doctor.run(paths.find_project())
+
+
+def cmd_hook(args: argparse.Namespace) -> int:
+    from dkify import hooks
+
+    return hooks.run(args.name)
+
+
+# ----------------------------------------------------------------------------- parser
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="dkify", description="The agent does the work; dkify reports and verifies.")
+    sha = build_sha()
+    parser.add_argument("--version", action="version", version=f"dkify {__version__}" + (f" ({sha[:12]})" if sha else ""))
+    parser.add_argument("--json", action="store_true", help="emit NDJSON events instead of human lines")
+    sub = parser.add_subparsers(dest="command", metavar="<command>")
+
+    p = sub.add_parser("setup", help="write the central share (~/.dk/share); install.sh runs this")
+    p.add_argument("--sync-all", action="store_true", help="then re-sync every registered project")
+    p.set_defaults(fn=cmd_setup)
+
+    p = sub.add_parser("init", help="make this repo a dkify project (<1s, offline, atomic)")
+    p.add_argument("path", nargs="?", default=".")
+    p.add_argument("--agents", help="comma list: claude,codex,omp (default from config)")
+    p.add_argument("--force", action="store_true", help="re-run on an existing project")
+    p.set_defaults(fn=cmd_init)
+
+    p = sub.add_parser("sync", help="re-resolve shared files and re-render agent surfaces")
+    p.add_argument("--check", action="store_true", help="write nothing; exit 1 if anything would change")
+    p.add_argument("--force", action="store_true", help="overwrite edited renders (backed up first)")
+    p.add_argument("--all", action="store_true", help="every project registered on this machine")
+    p.set_defaults(fn=cmd_sync)
+
+    p = sub.add_parser("config", help="show, get, set, unset or explain config (layered)")
+    p.add_argument("action", nargs="?", choices=["show", "get", "set", "unset", "explain"])
+    p.add_argument("key", nargs="?")
+    p.add_argument("value", nargs="?")
+    where = p.add_mutually_exclusive_group()
+    where.add_argument("--machine", action="store_true", help="edit ~/.dk/config.toml")
+    where.add_argument("--local", action="store_true", help="edit .dk/config.local.toml (gitignored)")
+    p.set_defaults(fn=cmd_config)
+
+    p = sub.add_parser("doctor", help="environment, budgets and drift, each finding with its fix")
+    p.set_defaults(fn=cmd_doctor)
+
+    p = sub.add_parser("hook", help="agent hook entry point (reads the hook payload on stdin)")
+    p.add_argument("name", choices=["plan-gate", "tag-gate", "brief", "stop"])
+    p.set_defaults(fn=cmd_hook)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command == "config" and args.action in ("get", "explain", "unset") and not args.key:
+        parser.error(f"config {args.action} needs a key")
+    if args.command == "config" and args.action == "set" and (not args.key or args.value is None):
+        parser.error("config set needs a key and a value")
+    emit.configure(json_mode=args.json, project=paths.find_project())
+    if not getattr(args, "fn", None):
+        parser.print_help()
+        return 0
+    try:
+        return args.fn(args) or 0
+    except KeyboardInterrupt:
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main())
