@@ -199,8 +199,6 @@ def test_init_is_offline_and_leaves_git_history_alone(dk, repo):
     assert git(repo, "rev-parse", "HEAD") == head
 
 
-@pytest.mark.xfail(strict=True, reason="--json is only accepted before the subcommand; dk-specify's body runs "
-                   "`dkify feature new <name> --json`. Needs a cli.py change outside this harness's remit.")
 def test_json_flag_accepted_after_subcommand(dk, make_repo):
     repo = make_repo("empty")
     dk.init(repo)
@@ -248,7 +246,8 @@ def test_settings_local_stays_ignored_with_commit_renders(dk, make_repo):
     files = committable(repo)
     assert ".claude/settings.local.json" not in files, files
     assert ".claude/skills/dk-specify/SKILL.md" in files and ".dk/.sync.json" in files
-    assert len(files) <= FILE_BUDGET * 2
+    renders = [f for f in files if f.startswith((".claude/", ".agents/", ".codex/", ".omp/"))]
+    assert len(files) - len(renders) <= FILE_BUDGET, files
 
 
 def test_fresh_clone_renders_on_first_sync(dk, make_repo, tmp_path):
