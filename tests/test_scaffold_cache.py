@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 
+import pytest
 import yaml
 from typer.testing import CliRunner
 
@@ -50,6 +51,34 @@ def test_factory_copies_are_independent(scaffold_factory):
     second = scaffold_factory()
     assert first != second
     assert (second / ".dk/memory/lessons.md").read_text() != "mutated\n"
+
+
+def test_a_failed_build_leaves_no_cache_entry(scaffold_factory, _scaffold_cache, monkeypatch):
+    """A build that raises is not cached, half-made or whole; the next call rebuilds (#498)."""
+    from dkify import commands
+
+    # A `pre_init` file no other test uses gives this test its own cache key, so the build
+    # really runs here whatever this worker has already cached.
+    inputs = {"pre_init": {"regression-498.txt": "cache poison\n"}}
+    root = _scaffold_cache["root"]
+    before = sorted(p.name for p in root.iterdir()) if root.exists() else []
+    trees = dict(_scaffold_cache["trees"])
+
+    def broken(templates_dir):
+        raise RuntimeError("catalog unavailable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(commands, "load_catalog", broken)
+        with pytest.raises(AssertionError, match="catalog unavailable"):
+            scaffold_factory(**inputs)
+
+    assert sorted(p.name for p in root.iterdir()) == before
+    assert _scaffold_cache["trees"] == trees
+
+    project = scaffold_factory(**inputs)
+    assert (project / ".dk/manifest.json").is_file()
+    assert (project / "regression-498.txt").read_text() == "cache poison\n"
+    assert len(_scaffold_cache["trees"]) == len(trees) + 1
 
 
 def test_rc1_fixture_is_an_rc1_consumer(rc1_project):
