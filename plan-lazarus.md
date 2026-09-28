@@ -372,6 +372,8 @@ The formats are carried over **verbatim** from specs 015 and 016 and PR #504 (de
 | `plugin add`, `update`, `remove`, `list`, `exec` | All-or-nothing; the lock is written last. `exec` runs the plugin runtime in its own environment. |
 | `marketplace new`, `validate`, `build`, `publish` | `validate` has codes MK001–MK016. `build` **generates native catalogs** (`.claude-plugin/marketplace.json`, read by Claude, Codex and OMP, plus `.agents/plugins/marketplace.json`), pinned by tag and sha, never for a customer scope. `publish` bumps the version, validates, commits, creates the immutable tag and prints the push command. |
 
+**Extensions.** `harness.yaml` and `plugin.yaml` accept an optional `extensions:` mapping of namespace → mapping (e.g. `extensions.dk` for DK's verbs, schedules, dashboards, classification). dkify checks only its shape and that no secret is present; the owner validates the contents against its own schema. One manifest per harness, and `dkify harness verify` keeps working.
+
 **Rendering.** One skill layout for all three kinds: `skills/<verb>/SKILL.md`. It is rendered to every agent by the same resolver as core skills, and the per-owner rendered-from record enables offline verify.
 
 **Git and cache.**

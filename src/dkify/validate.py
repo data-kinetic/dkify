@@ -432,7 +432,26 @@ def reserved_reason(name: str, core: frozenset[str], *, harness: bool) -> str | 
 
 
 HARNESS_KEYS = frozenset({"$schema", "name", "version", "requires", "cli", "skills", "rules", "gates",
-                          "worktree_setup"})
+                          "worktree_setup", "extensions"})
+_NAMESPACE = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
+
+
+def extension_problems(doc: dict, file: str) -> list[Problem]:
+    """`extensions:` carries an owner's own keys (e.g. `extensions.dk`: verbs, schedules,
+    dashboards). dkify checks only its shape and that no secret is in it; the owner's tool
+    validates the contents against its own schema."""
+    ext = doc.get("extensions")
+    if ext is None:
+        return []
+    if not isinstance(ext, dict):
+        return [Problem(file, "extensions", "must be a mapping of namespace -> mapping")]
+    out: list[Problem] = []
+    for i, (ns, body) in enumerate(ext.items()):
+        if not isinstance(ns, str) or not _NAMESPACE.match(ns):
+            out.append(Problem(file, f"extensions.<key #{i}>", "namespace must be kebab-case, e.g. dk"))
+        elif not isinstance(body, dict):
+            out.append(Problem(file, f"extensions.{ns}", "must be a mapping"))
+    return out + secret_findings(ext, file, "extensions")
 
 
 def load_harness(root: Path, *, core: frozenset[str] = frozenset(), name: str | None = None,
@@ -448,6 +467,7 @@ def load_harness(root: Path, *, core: frozenset[str] = frozenset(), name: str | 
     if not isinstance(doc, dict):
         return None, [Problem(file, "", "must be a mapping")]
     out = unknown_keys(doc, HARNESS_KEYS, "", file) + _missing(doc, frozenset({"name", "version", "requires", "skills"}), "", file)
+    out += extension_problems(doc, file)
     if "$schema" in doc and not isinstance(doc["$schema"], str):
         out.append(Problem(file, "$schema", "must be a string"))
     declared = doc.get("name")
@@ -544,7 +564,8 @@ def load_harness(root: Path, *, core: frozenset[str] = frozenset(), name: str | 
     ), []
 
 
-PLUGIN_KEYS = frozenset({"schema", "name", "version", "description", "requires", "commands", "config", "runtime"})
+PLUGIN_KEYS = frozenset({"schema", "name", "version", "description", "requires", "commands", "config", "runtime",
+                         "extensions"})
 
 
 def discover_skills(root: Path, name: str, file: str, core: frozenset[str]) -> tuple[list[Skill], list[Problem]]:
@@ -588,6 +609,7 @@ def load_plugin(root: Path, *, core: frozenset[str] = frozenset(), name: str | N
         return None, [Problem(file, "", "must be a mapping")]
     out = unknown_keys(doc, PLUGIN_KEYS, "", file)
     out += _missing(doc, frozenset({"schema", "name", "version", "description", "requires"}), "", file)
+    out += extension_problems(doc, file)
     if "schema" in doc and doc["schema"] != PLUGIN_SCHEMA:
         out.append(Problem(file, "schema", f"must be {PLUGIN_SCHEMA}"))
     if "commands" in doc:

@@ -100,6 +100,16 @@
           "description": "The console script `dkify plugin exec` runs."
         }
       }
+    },
+    "extensions": {
+      "type": "object",
+      "description": "Owner-defined keys by namespace (e.g. extensions.dk). dkify checks only the shape and that no secret is present; the owner validates the contents.",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+      },
+      "additionalProperties": {
+        "type": "object"
+      }
     }
   }
 }
