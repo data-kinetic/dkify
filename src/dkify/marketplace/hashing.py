@@ -55,7 +55,7 @@ def content_hash(files: Iterable[tuple[str, bytes]]) -> str:
             # Position-free and value-free: the path came from a fetched tree. [NOLOG]
             raise ValueError(f"non-canonical path in content hash: {why}")
         if relpath in seen:
-            raise ValueError(f"duplicate path in content hash: {relpath}")
+            raise ValueError("duplicate path in content hash")  # never the path [NOLOG]
         seen[relpath] = data
     digest = hashlib.sha256()
     for relpath in sorted(seen):

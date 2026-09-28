@@ -507,3 +507,47 @@ def test_an_unreadable_lock_file_is_the_named_error(tmp_path):
     path.mkdir(parents=True)  # a directory where the file should be: read_text raises OSError
     with pytest.raises(index.InvalidDocument, match="cannot be read"):
         lock.load(tmp_path)
+
+
+# ---------- second review: lowercase tokens that fit the slug grammar [NOLOG] ----------
+
+#: A lowercase, slug-shaped credential: it passes `NAME`, so only the redact test catches it.
+SLUG_TOKEN = "xoxb-" + "123456789012" + "-abcdefghijkl"
+
+
+def test_a_slug_shaped_token_is_not_a_valid_name():
+    assert index.NAME.match(SLUG_TOKEN)
+    assert index.name_problem(SLUG_TOKEN) is not None
+
+
+def test_a_slug_shaped_token_never_reaches_an_index_or_lock_message():
+    msgs = [str(p) for p in index.check_document(_index(_entry(name=SLUG_TOKEN), _entry(name=SLUG_TOKEN)))]
+    assert msgs and all(SLUG_TOKEN not in m for m in msgs)
+    assert not any("duplicate" in m for m in msgs)
+    row = {**lock.Lock({"echo": _lock_entry("echo")}).to_dict()["entries"]["echo"],
+           "ref": f"{SLUG_TOKEN}--v1.0.0"}
+    locked = lock.check_document({"schema": "dk.lock.v1", "entries": {SLUG_TOKEN: row}})
+    assert locked and all(SLUG_TOKEN not in str(p) for p in locked)
+    assert locked[0].key == "entries.<entry #0>"
+
+
+def test_a_duplicate_path_error_names_no_path():
+    with pytest.raises(ValueError) as err:
+        content_hash([(SLUG_TOKEN, b"1"), (SLUG_TOKEN, b"2")])
+    assert SLUG_TOKEN not in str(err.value) and "duplicate path" in str(err.value)
+
+
+def test_unknown_key_positions_are_stable_whether_or_not_dkify_is_present():
+    with_dkify = {"dkify": ">=1.0", **_plugin(), "files": {}}
+    without = {**_plugin(), "files": {}}
+
+    def labels(doc):
+        return [p.key for p in plugin.check_document(doc) if p.key.startswith("<key")]
+
+    assert labels(with_dkify) == ["<key #9>"] and labels(without) == ["<key #8>"]
+    assert [p.key for p in plugin.check_document(with_dkify)].count("dkify") == 1
+
+
+@pytest.mark.parametrize("path", ["./.", ".//", "././"])
+def test_a_dotted_root_path_is_refused(path):
+    assert _messages(_index(_entry(path=path)))

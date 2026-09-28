@@ -88,7 +88,7 @@
             "type": "string",
             "minLength": 1,
             "not": {
-              "pattern": "(^/|(^|/)\\.\\.(/|$)|\\\\|^\\./?$)"
+              "pattern": "(^/|(^|/)\\.\\.(/|$)|\\\\|^(\\.?/)*\\.?$)"
             },
             "description": "The command body, a .md file inside the entry. Relative POSIX path; no leading '/', no '..', not '.' itself.",
             "pattern": "\\.md$"
@@ -102,7 +102,7 @@
         "type": "string",
         "minLength": 1,
         "not": {
-          "pattern": "(^/|(^|/)\\.\\.(/|$)|\\\\|^\\./?$)"
+          "pattern": "(^/|(^|/)\\.\\.(/|$)|\\\\|^(\\.?/)*\\.?$)"
         },
         "description": "A config example, seeded to .dk/plugins/<name>/ without '.example'. Relative POSIX path; no leading '/', no '..', not '.' itself.",
         "pattern": "(^|/)[^/]+\\.example\\.yaml$(?!\\n)"
@@ -120,7 +120,7 @@
           "type": "string",
           "minLength": 1,
           "not": {
-            "pattern": "(^/|(^|/)\\.\\.(/|$)|\\\\|^\\./?$)"
+            "pattern": "(^/|(^|/)\\.\\.(/|$)|\\\\|^(\\.?/)*\\.?$)"
           },
           "description": "A directory inside the entry holding pyproject.toml. Relative POSIX path; no leading '/', no '..', not '.' itself."
         },

@@ -70,9 +70,22 @@ def reserved_name(name: str) -> bool:
     return name == "dk" or name.startswith("dk-")
 
 
+def is_secret(value: str) -> bool:
+    """Whether the ledger's `redact()` would change `value`: the one credential test every
+    marketplace format uses (FR-007). [NOLOG]"""
+    from dkify.ledger.store import redact
+
+    return redact(value) != value
+
+
 def name_problem(name: object) -> str | None:
-    """Why `name` cannot be an entry or plugin name, or None."""
-    if not isinstance(name, str) or not NAME.match(name):
+    """Why `name` cannot be an entry or plugin name, or None.
+
+    A credential-shaped name is refused even when it fits the slug grammar (a lowercase
+    `xoxb-…` token does), so no message ever interpolates it: callers show a refused name
+    by position only. [NOLOG]
+    """
+    if not isinstance(name, str) or not NAME.match(name) or is_secret(name):
         return "must be a lowercase slug: letters, digits and single dashes, starting with a letter"
     if reserved_name(name):
         return "is reserved for core (dk, dk-*)"
@@ -90,7 +103,7 @@ def relative_path_problem(value: object) -> str | None:
         return "must be relative, not absolute"
     if ".." in path.parts:
         return "must not contain '..'"
-    if value in (".", "./"):
+    if all(part in ("", ".") for part in value.split("/")):
         return "must name a directory or file, not the root"
     return None
 

@@ -24,6 +24,7 @@ from dkify.marketplace.index import (
     SEMVER,
     InvalidDocument,
     Problem,
+    is_secret,
     name_problem,
     relative_path_problem,
     specifier_problem,
@@ -223,7 +224,9 @@ def check_document(doc: object, file: str = MANIFEST) -> list[Problem]:
     if not isinstance(doc, dict):
         return [Problem(file, "", "must be a mapping")]
     # `dkify:` is dk.pack.v1's top-level range; name where it went rather than "unknown".
-    out = unknown_keys({k: v for k, v in doc.items() if k != "dkify"}, TOP_KEYS, "", file)
+    # Positions count every key in the document, so `<key #i>` is stable whether or not a
+    # `dkify:` key sits before it; `dkify` itself is named, since it is a known key.
+    out = [p for p in unknown_keys(doc, TOP_KEYS | {"dkify"}, "", file)]
     if "dkify" in doc:
         out.append(Problem(file, "dkify", "moved to requires.dkify in dk.plugin.v1"))
     out += [Problem(file, k, "is required") for k in sorted(REQUIRED - set(doc))]
@@ -279,9 +282,7 @@ def _load_yaml(text: str, file: str) -> Any:
 # ---------- secret values (FR-007) ----------
 
 def _is_secret(value: str) -> bool:
-    from dkify.ledger.store import redact
-
-    return redact(value) != value
+    return is_secret(value)
 
 
 def _label(key: object, i: int) -> str:

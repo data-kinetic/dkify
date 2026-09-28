@@ -482,3 +482,15 @@ def test_mcp_server_names_in_a_row_use_the_agent_key_grammar(tmp_path):
     row = {**_GOOD_ROW, "requires_mcp_servers": ["google_workspace"], "requires_env": ["GOOGLE_KEY"]}
     p.write_text(json.dumps({"schema": 2, "entries": {}, "sources": {"plugin:echo": row}}))
     assert mf.load(tmp_path).state == "ok"
+
+
+def test_a_slug_shaped_token_owner_is_shown_by_position_only(tmp_path):
+    """[NOLOG] `xoxb-...` fits the slug grammar; it must still never reach `problem` or repr."""
+    token = "xoxb-" + "123456789012" + "-abcdefghijkl"
+    p = mf.manifest_path(tmp_path)
+    p.parent.mkdir(parents=True)
+    row = {**_GOOD_ROW, "ref": f"{token}--v1.0.0"}
+    p.write_text(json.dumps({"schema": 2, "entries": {}, "sources": {f"plugin:{token}": row}}))
+    m = mf.load(tmp_path)
+    assert m.state == "invalid" and m.problem.startswith("sources.<owner #0>")
+    assert token not in m.problem and token not in repr(m) and token not in mf.refusal(m)

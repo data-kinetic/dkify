@@ -446,7 +446,7 @@ _NON_BLANK = {"type": "string", "pattern": r"\S"}
 
 def _relative_path(description: str, suffix: str | None = None) -> dict:
     schema = {"type": "string", "minLength": 1,
-              "not": {"pattern": r"(^/|(^|/)\.\.(/|$)|\\|^\./?$)"},
+              "not": {"pattern": r"(^/|(^|/)\.\.(/|$)|\\|^(\.?/)*\.?$)"},
               "description": description + " Relative POSIX path; no leading '/', no '..', "
                                            "not '.' itself."}
     if suffix:
