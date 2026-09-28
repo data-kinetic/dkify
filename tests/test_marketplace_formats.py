@@ -9,7 +9,7 @@ import pathlib
 
 import pytest
 
-from dkify.marketplace import index
+from dkify.marketplace import index, plugin
 from dkify.marketplace.hashing import CONTENT_HASH, content_hash
 
 
@@ -183,3 +183,130 @@ def test_to_dict_round_trips_through_parse():
     doc = _index(_entry(), scope="customer:acme", description="d")
     assert index.parse(doc).to_dict() == doc
     assert index.parse(index.parse(doc).to_dict()) == index.parse(doc)
+
+
+# ---------- plugin manifest (T004, dk.plugin.v1, FR-005..FR-007) ----------
+
+#: A credential-shaped string the ledger's redact() scrubs. Built at runtime so the
+#: literal never sits in the tree as a whole token. [NOLOG]
+SENTINEL = "ghp_" + "Z" * 36
+
+
+def _plugin(**kw) -> dict:
+    base = {
+        "schema": "dk.plugin.v1", "name": "hubspot", "version": "1.0.0",
+        "description": "HubSpot CRM through the HubSpot Agent CLI",
+        "requires": {"dkify": ">=3.2,<4", "env": ["HUBSPOT_SERVICE_KEY"], "mcp_servers": []},
+        "commands": [{"verb": "setup", "description": "Install and authenticate.",
+                      "body": "commands/setup.md"}],
+        "config": ["config/hubspot.example.yaml"],
+        "runtime": {"path": "runtime", "entry": "dk-hubspot"},
+    }
+    base.update(kw)
+    return base
+
+
+def _plugin_messages(doc) -> list[str]:
+    return [f"{p.key}: {p.message}" for p in plugin.check_document(doc)]
+
+
+def test_the_contract_example_parses():
+    parsed = plugin.parse(_plugin())
+    assert parsed.requires == plugin.PluginRequires(">=3.2,<4", ("HUBSPOT_SERVICE_KEY",), ())
+    assert parsed.command_ids == ("hubspot-setup",)
+    assert parsed.runtime == plugin.Runtime("runtime", "dk-hubspot")
+    assert plugin.Plugin.seeded_name(parsed.config[0]) == "hubspot.yaml"
+
+
+def test_command_ids_are_dashed_never_dotted():
+    parsed = plugin.parse(_plugin(commands=[
+        {"verb": "setup", "description": "a", "body": "commands/setup.md"},
+        {"verb": "sync-contacts", "description": "b", "body": "commands/sync.md"}]))
+    assert parsed.command_ids == ("hubspot-setup", "hubspot-sync-contacts")
+
+
+def test_optional_sections_may_be_absent():
+    doc = _plugin(requires={"dkify": ">=3.2"})
+    del doc["config"], doc["runtime"]
+    parsed = plugin.parse(doc)
+    assert parsed.requires.env == () and parsed.config == () and parsed.runtime is None
+
+
+def test_the_pack_top_level_dkify_key_is_named_as_moved():
+    doc = _plugin(dkify=">=1.0")
+    assert _plugin_messages(doc) == ["dkify: moved to requires.dkify in dk.plugin.v1"]
+
+
+@pytest.mark.parametrize("env", [["hubspot_key"], ["HUBSPOT_KEY=abc"], ["1KEY"]])
+def test_requires_env_holds_names_and_never_echoes_a_value(env):
+    msgs = _plugin_messages(_plugin(requires={"dkify": ">=3.2", "env": env}))
+    assert msgs == ["requires.env[0]: must be a NAME like HUBSPOT_SERVICE_KEY, never a value (FR-007)"]
+    assert env[0] not in " ".join(msgs)
+
+
+@pytest.mark.parametrize("patch, message", [
+    ({"commands": []}, "commands: must be a non-empty list"),
+    ({"commands": [{"verb": "Setup", "description": "a", "body": "c.md"}]},
+     "commands[0].verb: must be a lowercase slug"),
+    ({"commands": [{"verb": "a", "description": "a", "body": "c.md"},
+                   {"verb": "a", "description": "b", "body": "d.md"}]},
+     "commands[1].verb: duplicate verb a"),
+    ({"commands": [{"verb": "a", "description": "a", "body": "../c.md"}]},
+     "commands[0].body: must not contain '..'"),
+    ({"commands": [{"verb": "a", "description": "a", "body": "c.txt"}]},
+     "commands[0].body: must be a .md file inside the entry"),
+    ({"commands": [{"verb": "a", "body": "c.md"}]}, "commands[0].description: is required"),
+    ({"config": ["config/hubspot.yaml"]}, "config[0]: must name a *.example.yaml file"),
+    ({"config": ["a/x.example.yaml", "b/x.example.yaml"]}, "config[1]: seeds x.yaml twice"),
+    ({"runtime": {"path": "/abs", "entry": "dk-hubspot"}}, "runtime.path: must be relative, not absolute"),
+    ({"runtime": {"path": "runtime"}}, "runtime.entry: is required"),
+    ({"runtime": {"path": "runtime", "entry": "dk hubspot"}}, "runtime.entry: must be a console-script name"),
+    ({"requires": {"dkify": ">=3.2", "mcp_servers": ["Bad Name"]}},
+     "requires.mcp_servers[0]: must be a lowercase slug"),
+    ({"requires": {"dkify": ">=3.2", "services": []}}, "requires.services: is not a known key"),
+    ({"requires": {"env": []}}, "requires.dkify: is required"),
+    ({"name": "dk-crm"}, "name: is reserved for core (dk, dk-*)"),
+    ({"version": "1.0"}, "version: must be semver MAJOR.MINOR.PATCH[-pre]"),
+    ({"schema": "dk.pack.v1"}, "schema: must be dk.plugin.v1"),
+    ({"files": {}}, "files: is not a known key"),
+])
+def test_each_shape_rule_is_named(patch, message):
+    assert _plugin_messages(_plugin(**patch)) == [message]
+
+
+def test_a_plugin_parse_reports_every_problem():
+    with pytest.raises(index.InvalidDocument) as err:
+        plugin.parse(_plugin(name="dk", version="x", commands=[]))
+    assert {p.key for p in err.value.problems} == {"name", "version", "commands"}
+    with pytest.raises(index.InvalidDocument, match="is not valid YAML"):
+        plugin.loads("commands: [", "plugin.yaml")
+
+
+def test_plugin_to_dict_round_trips_through_parse():
+    doc = _plugin()
+    doc["requires"] = {"dkify": ">=3.2,<4", "env": ["HUBSPOT_SERVICE_KEY"]}  # empty lists are omitted
+    assert plugin.parse(doc).to_dict() == doc
+    minimal = _plugin(requires={"dkify": ">=3.2"})
+    del minimal["config"], minimal["runtime"]
+    assert plugin.parse(minimal).to_dict() == minimal
+
+
+def test_a_secret_value_in_the_manifest_names_file_and_key_never_the_value():
+    """[NOLOG] FR-007: the redact() patterns decide; the finding carries no content."""
+    doc = _plugin(description=f"token {SENTINEL}")
+    findings = plugin.secret_findings(doc, "plugins/hubspot/plugin.yaml")
+    assert [(f.file, f.key) for f in findings] == [("plugins/hubspot/plugin.yaml", "description")]
+    assert SENTINEL not in str(findings[0]) and SENTINEL not in repr(findings)
+    assert plugin.secret_findings(_plugin(), "plugin.yaml") == []
+
+
+def test_a_secret_nested_in_a_config_example_is_found_by_key_path():
+    text = f"hubspot:\n  portal: 123\n  auth:\n    - token: {SENTINEL}\n"
+    findings = plugin.scan_config_example(text, "config/hubspot.example.yaml")
+    assert [f.key for f in findings] == ["hubspot.auth[0].token"]
+    assert SENTINEL not in " ".join(map(str, findings))
+
+
+def test_a_config_example_without_secrets_is_clean_and_bad_yaml_is_named():
+    assert plugin.scan_config_example("portal_id: 123\ntoken: ${HUBSPOT_SERVICE_KEY}\n", "x.example.yaml") == []
+    assert [p.message for p in plugin.scan_config_example("a: [", "x.example.yaml")] == ["is not valid YAML"]
