@@ -1,0 +1,324 @@
+"""Black-box: the implement loop (`dkify task begin|verify|abandon`) in throwaway git repos.
+
+Each test runs the real `dkify` entry point with DKIFY_HOME in a temp dir.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+FEATURE = "001-demo"
+TASKS_REL = f".dk/specs/{FEATURE}/tasks.md"
+
+
+def sh(cwd: Path, *argv: str) -> str:
+    out = subprocess.run(argv, cwd=cwd, capture_output=True, text=True)
+    assert out.returncode == 0, f"{argv}: {out.stderr}"
+    return out.stdout
+
+
+class Repo:
+    def __init__(self, root: Path, home: Path):
+        self.root = root
+        self.env = {**os.environ, "DKIFY_HOME": str(home), "DKIFY_AGENT": "test-agent",
+                    "PATH": os.path.dirname(sys.executable) + os.pathsep + os.environ.get("PATH", ""),
+                    "PYTHONDONTWRITEBYTECODE": "1", "GIT_CONFIG_NOSYSTEM": "1"}
+        for key in ("VIRTUAL_ENV", "CLAUDECODE", "PYTHONPATH"):
+            self.env.pop(key, None)
+
+    def dk(self, *argv: str, expect: int | None = None) -> subprocess.CompletedProcess:
+        out = subprocess.run([sys.executable, "-m", "dkify", *argv], cwd=self.root, env=self.env,
+                             capture_output=True, text=True, timeout=120)
+        if expect is not None:
+            assert out.returncode == expect, f"dkify {' '.join(argv)} -> {out.returncode}\n{out.stdout}\n{out.stderr}"
+        return out
+
+    def write(self, rel: str, text: str) -> Path:
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    def git(self, *argv: str) -> str:
+        return sh(self.root, "git", *argv)
+
+    def commit_all(self, message: str) -> None:
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", message)
+
+    def attempts(self) -> list[dict]:
+        path = self.root / ".dk/runs/tasks.jsonl"
+        return [json.loads(l) for l in path.read_text().splitlines()] if path.is_file() else []
+
+    def head(self) -> str:
+        return self.git("rev-parse", "HEAD").strip()
+
+
+def make_repo(tmp_path: Path, tasks_md: str, config: str = "", files: dict[str, str] | None = None) -> Repo:
+    root = tmp_path / "proj"
+    root.mkdir()
+    repo = Repo(root, tmp_path / "home")
+    repo.git("init", "-q", "-b", "main")
+    repo.git("config", "user.name", "Test")
+    repo.git("config", "user.email", "test@example.com")
+    repo.git("config", "commit.gpgsign", "false")
+    for rel, text in (files or {}).items():
+        repo.write(rel, text)
+    repo.dk("init", ".", "--agents", "claude", expect=0)
+    if config:
+        cfg = root / ".dk/config.toml"
+        cfg.write_text(cfg.read_text() + "\n" + config)
+    repo.write(TASKS_REL, tasks_md)
+    repo.commit_all("setup")
+    return repo
+
+
+PY_TASKS = """# Tasks
+
+## Phase 1 — Core
+
+- [ ] T001 Add calc — `calc.py`, `test_calc.py`
+- [ ] T002 [needs:T001] Add more — `more.py`
+- [ ] ⏸ T003 (deferred: later) Park this — `park.py`
+"""
+
+PYPROJECT = '[project]\nname = "fixture"\nversion = "0"\n'
+
+
+@pytest.fixture
+def pyrepo(tmp_path: Path) -> Repo:
+    repo = make_repo(tmp_path, PY_TASKS, config='[rollback]\nprotected_paths = ["evidence/"]\n',
+                     files={"pyproject.toml": PYPROJECT, ".gitignore": "__pycache__/\n.pytest_cache/\n"})
+    repo.write("notes.txt", "pre-existing untracked\n")
+    return repo
+
+
+def test_green_commits_only_task_paths_and_ticks(pyrepo: Repo) -> None:
+    pyrepo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    pyrepo.write("calc.py", "def add(a, b):\n    return a + b\n")
+    pyrepo.write("test_calc.py", "from calc import add\n\ndef test_add():\n    assert add(2, 2) == 4\n")
+    out = pyrepo.dk("task", "verify", "T001", expect=0)
+    assert "done: T001 committed" in out.stdout
+    committed = pyrepo.git("show", "--name-only", "--format=", "HEAD").split()
+    assert sorted(committed) == sorted(["calc.py", "test_calc.py", TASKS_REL])
+    message = pyrepo.git("log", "-1", "--format=%B")
+    assert message.startswith("T001: Add calc")
+    run_id = pyrepo.git("log", "-1", "--format=%(trailers:key=Run-Id,valueonly)").strip()
+    assert run_id
+    assert "- [x] T001" in (pyrepo.root / TASKS_REL).read_text()
+    assert (pyrepo.root / "notes.txt").exists()
+    assert "notes.txt" in pyrepo.git("status", "--porcelain")
+    [line] = pyrepo.attempts()
+    assert line["outcome"] == "done" and line["commit"] == pyrepo.head() and line["run_id"] == run_id
+    assert line["agent"] == "test-agent" and line["attempt"] == 1
+    log = pyrepo.root / line["gates"][0]["log"]
+    assert log.is_file() and "1 passed" in log.read_text()
+    assert not (pyrepo.root / ".dk/runs/current/T001.json").exists()
+
+
+def test_red_rolls_back_keeps_attempt_untracked_and_protected(pyrepo: Repo) -> None:
+    pyrepo.write("existing.py", "ORIGINAL = 1\n")
+    pyrepo.commit_all("existing")
+    before = pyrepo.head()
+    pyrepo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    pyrepo.write("calc.py", "def add(a, b):\n    return a - b\n")
+    pyrepo.write("test_calc.py", "from calc import add\n\ndef test_add():\n    assert add(2, 2) == 4\n")
+    pyrepo.write("existing.py", "ORIGINAL = 2\n")
+    pyrepo.write("evidence/corpus.bin", "precious\n")
+    pyrepo.write(f".dk/specs/{FEATURE}/memory/notes.md", "agent notes\n")
+    out = pyrepo.dk("task", "verify", "T001", expect=1)
+    assert "red:" in out.stdout and "pytest" in out.stdout and "dkify task verify T001" in out.stdout
+    assert pyrepo.head() == before
+    assert not (pyrepo.root / "calc.py").exists() and not (pyrepo.root / "test_calc.py").exists()
+    assert (pyrepo.root / "existing.py").read_text() == "ORIGINAL = 1\n"
+    assert (pyrepo.root / "notes.txt").read_text() == "pre-existing untracked\n"
+    assert (pyrepo.root / "evidence/corpus.bin").read_text() == "precious\n"
+    assert (pyrepo.root / f".dk/specs/{FEATURE}/memory/notes.md").exists()
+    line = pyrepo.attempts()[-1]
+    assert line["outcome"] == "gate_failed"
+    assert line["gates"][-1]["name"] == "pytest" and line["gates"][-1]["passed"] is False
+    assert (pyrepo.root / line["gates"][-1]["log"]).is_file()
+    ref = line["attempt_ref"]
+    assert ref == f"refs/dkify/attempts/{line['run_id']}/T001"
+    saved = pyrepo.git("show", f"{ref}:calc.py")
+    assert "a - b" in saved
+    assert "evidence/corpus.bin" not in pyrepo.git("ls-tree", "-r", "--name-only", ref)
+    # the task stays open; a fixed second attempt goes green as attempt 2
+    pyrepo.write("calc.py", "def add(a, b):\n    return a + b\n")
+    pyrepo.write("test_calc.py", "from calc import add\n\ndef test_add():\n    assert add(2, 2) == 4\n")
+    pyrepo.dk("task", "verify", "T001", expect=0)
+    assert pyrepo.attempts()[-1]["attempt"] == 2
+    assert "evidence/corpus.bin" not in pyrepo.git("show", "--name-only", "--format=", "HEAD")
+    assert (pyrepo.root / "evidence/corpus.bin").exists()
+
+
+def test_begin_refuses_held_and_unmet_needs(pyrepo: Repo) -> None:
+    out = pyrepo.dk("task", "begin", "T003", "--feature", FEATURE, expect=2)
+    assert "deferred" in out.stdout + out.stderr
+    out = pyrepo.dk("task", "begin", "T002", "--feature", FEATURE, expect=2)
+    assert "T001 (not landed)" in out.stdout + out.stderr
+    out = pyrepo.dk("task", "verify", "T001", expect=2)
+    assert "task begin T001" in out.stdout + out.stderr
+
+
+def test_empty_done_and_untouched_declared_outputs_rejected(pyrepo: Repo) -> None:
+    pyrepo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    out = pyrepo.dk("task", "verify", "T001", expect=1)
+    assert "changed nothing" in out.stdout
+    assert pyrepo.attempts()[-1]["rejected"] == "empty_done"
+    pyrepo.write("other.py", "x = 1\n")
+    out = pyrepo.dk("task", "verify", "T001", expect=1)
+    assert "none of the declared outputs" in out.stdout
+    assert not (pyrepo.root / "other.py").exists()
+    assert pyrepo.attempts()[-1]["rejected"] == "declared_untouched"
+
+
+def test_abandon_rolls_back_and_records(pyrepo: Repo) -> None:
+    before = pyrepo.head()
+    pyrepo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    pyrepo.write("calc.py", "half written\n")
+    pyrepo.dk("task", "abandon", "T001", expect=0)
+    assert not (pyrepo.root / "calc.py").exists() and pyrepo.head() == before
+    assert (pyrepo.root / "notes.txt").exists()
+    line = pyrepo.attempts()[-1]
+    assert line["outcome"] == "abandoned" and line["attempt_ref"]
+
+
+GEN_TASKS = "# Tasks\n\n- [ ] T001 Generate — `gen/`\n"
+
+
+def test_rollback_refuses_beyond_max_files(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path, GEN_TASKS, config='[gates]\npreset = "none"\nextra = [{ name = "red", run = "sh -c \'exit 1\'" }]\n')
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    for i in range(101):
+        repo.write(f"gen/f{i:03d}.txt", "x\n")
+    out = repo.dk("task", "verify", "T001", expect=1)
+    assert "REFUSED" in out.stdout and "101 files" in out.stdout
+    assert len(list((repo.root / "gen").iterdir())) == 101
+    line = repo.attempts()[-1]
+    assert line["outcome"] == "gate_failed" and line["rollback"] == "refused" and line["attempt_ref"] is None
+
+
+def test_missing_tool_is_env_failed_not_rolled_back(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path, GEN_TASKS,
+                     config='[gates]\npreset = "none"\nextra = [{ name = "lint", run = "dkify-no-such-tool-xyz --check" }]\n')
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    repo.write("gen/a.txt", "work\n")
+    out = repo.dk("task", "verify", "T001", expect=1)
+    assert "env_failed" in out.stdout and "Nothing was rolled back" in out.stdout
+    assert (repo.root / "gen/a.txt").exists()
+    line = repo.attempts()[-1]
+    assert line["outcome"] == "env_failed" and line["blockers"] == ["T001-B001"]
+    assert line["gates"][0]["exit"] == 127
+    blockers = (repo.root / f".dk/specs/{FEATURE}/memory/blockers.md").read_text()
+    assert "## T001-B001 — environment failure (tool_missing)" in blockers
+    # a second identical failure does not duplicate the blocker
+    repo.dk("task", "verify", "T001", expect=1)
+    assert (repo.root / f".dk/specs/{FEATURE}/memory/blockers.md").read_text().count("T001-B001") == 1
+
+
+def test_exit_127_at_runtime_is_env_failed(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path, GEN_TASKS,
+                     config='[gates]\npreset = "none"\nextra = [{ name = "gone", run = "sh -c \'exit 127\'" }]\n')
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    repo.write("gen/a.txt", "work\n")
+    repo.dk("task", "verify", "T001", expect=1)
+    assert repo.attempts()[-1]["outcome"] == "env_failed"
+    assert (repo.root / "gen/a.txt").exists()
+
+
+def test_forbid_output_fails_a_zero_test_run(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path, GEN_TASKS, config=(
+        '[gates]\npreset = "none"\n'
+        'extra = [{ name = "tests", run = "echo collected 0 items", forbid_output = ["collected 0 items"] }]\n'))
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    repo.write("gen/a.txt", "work\n")
+    out = repo.dk("task", "verify", "T001", expect=1)
+    assert "forbidden 'collected 0 items'" in out.stdout
+    assert not (repo.root / "gen/a.txt").exists()
+    assert repo.attempts()[-1]["outcome"] == "gate_failed"
+
+
+def test_attribution_dkify_sets_author_and_trailer(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path, GEN_TASKS, config='attribution = "dkify"\n[gates]\npreset = "none"\n')
+    # attribution is a top-level key, so it must precede the tables: rewrite the config cleanly
+    cfg = repo.root / ".dk/config.toml"
+    cfg.write_text('agents = ["claude"]\nattribution = "dkify"\n\n[gates]\npreset = "none"\n')
+    repo.commit_all("config")
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    repo.write("gen/a.txt", "work\n")
+    repo.dk("task", "verify", "T001", expect=0)
+    assert repo.git("log", "-1", "--format=%an <%ae>").strip() == "Dkify by Data Kinetic <dkify@datakinetic.com>"
+    body = repo.git("log", "-1", "--format=%B").rstrip()
+    assert body.endswith("Co-Authored-By: Dkify <dkify@datakinetic.com>")
+    assert repo.git("log", "-1", "--format=%(trailers:key=Run-Id,valueonly)").strip()
+
+
+def test_json_mode_and_attempt_schema(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path, GEN_TASKS, config='[gates]\npreset = "none"\nextra = [{ name = "ok", run = "true" }]\n')
+    out = repo.dk("--json", "task", "begin", "T001", "--feature", FEATURE, expect=0)
+    events = [json.loads(l) for l in out.stdout.splitlines()]
+    assert events[-1]["event"] == "result" and events[-1]["task"] == "T001"
+    repo.write("gen/a.txt", "work\n")
+    out = repo.dk("task", "verify", "T001", "--json", expect=0)
+    events = [json.loads(l) for l in out.stdout.splitlines()]
+    assert any(e["event"] == "gate.result" and e["name"] == "ok" for e in events)
+    [line] = repo.attempts()
+    required = {"schema": str, "ts": str, "feature": str, "task": str, "attempt": int, "run_id": str, "agent": str,
+                "lane": str, "outcome": str, "gates": list, "files": list, "blockers": list, "duration_ms": int}
+    for key, kind in required.items():
+        assert isinstance(line[key], kind), key
+    assert line["schema"] == "dk.task-attempt.v1" and line["lane"] == "mid"
+    assert set(line["gates"][0]) >= {"name", "exit", "passed", "ms", "log"}
+    assert line["files"] == ["gen/a.txt"]
+
+
+def test_gates_list_and_run(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path, GEN_TASKS, config='[gates]\npreset = "none"\nextra = [{ name = "ok", run = "true" }]\n')
+    out = repo.dk("gates", "list", expect=0)
+    assert "ok" in out.stdout and "preset: none" in out.stdout
+    repo.dk("gates", "run", expect=0)
+
+
+def test_pre_dirty_files_staged_adds_and_deletions(tmp_path: Path) -> None:
+    tasks_md = "# Tasks\n\n- [ ] T001 Rework — `a.txt`, `b.txt`, `c.txt`\n- [ ] T002 Rework again — `b.txt`\n"
+    repo = make_repo(tmp_path, tasks_md, config='[gates]\npreset = "none"\nextra = [{ name = "red", run = "false" }]\n',
+                     files={"a.txt": "a0\n", "b.txt": "b0\n", "user.txt": "u0\n"})
+    repo.write("user.txt", "user's own edit\n")          # dirty before begin, never the task's
+    repo.write("a.txt", "a-dirty\n")                     # dirty before begin, then changed by the task
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    repo.write("a.txt", "a-task\n")
+    (repo.root / "b.txt").unlink()
+    repo.write("c.txt", "c-new\n")
+    repo.git("add", "c.txt")
+    repo.dk("task", "verify", "T001", expect=1)
+    assert (repo.root / "a.txt").read_text() == "a-dirty\n"
+    assert (repo.root / "b.txt").read_text() == "b0\n"
+    assert not (repo.root / "c.txt").exists() and "c.txt" not in repo.git("ls-files")
+    assert (repo.root / "user.txt").read_text() == "user's own edit\n"
+    assert "user.txt" not in repo.attempts()[-1]["files"]
+    # green path: a deletion is committed, the user's unrelated dirty file is not
+    repo.dk("task", "abandon", "T001", expect=0)
+    cfg = repo.root / ".dk/config.toml"
+    cfg.write_text(cfg.read_text().replace('run = "false"', 'run = "true"'))
+    repo.git("commit", "-q", "-m", "green gate", "--", ".dk/config.toml")
+    repo.dk("task", "begin", "T002", "--feature", FEATURE, expect=0)
+    (repo.root / "b.txt").unlink()
+    repo.dk("task", "verify", "T002", expect=0)
+    committed = repo.git("show", "--name-status", "--format=", "HEAD")
+    assert "D\tb.txt" in committed and "user.txt" not in committed and ".dk/config.toml" not in committed
+
+
+def test_verify_refuses_when_agent_committed(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path, GEN_TASKS, config='[gates]\npreset = "none"\n')
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    repo.write("gen/a.txt", "x\n")
+    repo.commit_all("agent committed")
+    out = repo.dk("task", "verify", "T001", expect=2)
+    assert "HEAD moved" in out.stdout + out.stderr and "git reset --soft" in out.stdout + out.stderr

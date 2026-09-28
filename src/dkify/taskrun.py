@@ -1,0 +1,795 @@
+"""The implement loop: `dkify task begin` → the agent works → `dkify task verify` (or `abandon`).
+
+    begin    refuse held rows and rows whose [needs:] have not landed; snapshot HEAD and
+             the untracked set (plus a copy of any file already dirty) BEFORE the agent writes
+    verify   reject an empty "done" or one that left every declared output untouched;
+             preflight and run the gates;
+             GREEN → commit only the task's paths + the tick, trailer `Run-Id:`, attribution
+             RED   → save the attempt to refs/dkify/attempts/<run_id>/<task> (HEAD untouched),
+                     then roll back ONLY what the task changed. Pipeline and protected paths
+                     are never touched, and a rollback that would remove > max_files files or
+                     > max_mb MB is refused and reported (a blanket `git clean -fd` once
+                     deleted an 8.6 GB evidence corpus and `.claude/` — SEV-1)
+             ENV   → a missing tool, credentials, quota: outcome env_failed, a blocker, the
+                     tree is left as it is. No model can fix the environment.
+    abandon  roll back as above and record `abandoned`.
+
+Every outcome is one `dk.task-attempt.v1` line in `.dk/runs/tasks.jsonl`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import time
+from dataclasses import dataclass, field
+from fnmatch import fnmatch
+from pathlib import Path
+
+from dkify import emit, gates, paths, runlog
+
+# Never committed as task work, never saved to an attempt ref, never rolled back.
+PIPELINE_PATHS = (".dk/runs/", ".dk/telemetry/", ".dk/specs/", ".dk/graph/", ".dk/memory/", ".dk/plans/",
+                  ".dk/bugs/", ".dk/packs/", ".dk/overrides/", ".dk/config.local.toml", ".dk/.sync.json")
+LANDED = ("done", "merged")
+KIND_LANE = {"setup": "fast", "test": "fast", "docs": "docs", "refactor": "premium", "code": "mid"}
+SUBJECT_MAX = 72
+
+
+class TaskError(Exception):
+    """A precondition failed. Exit 2 with the message, which names the remedy."""
+
+
+# ----------------------------------------------------------------------------- git
+
+
+def git(project: Path, *args: str, env: dict | None = None, check: bool = True, binary: bool = False,
+        input: bytes | None = None) -> str | bytes:
+    full_env = {**os.environ, **(env or {})}
+    try:
+        out = subprocess.run(["git", *args], cwd=project, capture_output=True, env=full_env, input=input, timeout=300)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise gates.GitError(f"git {' '.join(args)}: {exc}") from None
+    if check and out.returncode != 0:
+        raise gates.GitError(f"git {' '.join(args[:3])}: {out.stderr.decode(errors='replace').strip()}")
+    return out.stdout if binary else out.stdout.decode(errors="replace")
+
+
+def _z(text: str) -> list[str]:
+    return [p for p in text.split("\0") if p]
+
+
+def head(project: Path) -> str:
+    return str(git(project, "rev-parse", "HEAD")).strip()
+
+
+def untracked(project: Path) -> list[str]:
+    return sorted(_z(str(git(project, "ls-files", "--others", "--exclude-standard", "-z"))))
+
+
+def is_pipeline(rel: str) -> bool:
+    return any(rel.startswith(p) or rel == p.rstrip("/") for p in PIPELINE_PATHS)
+
+
+def is_protected(rel: str, protected: list[str]) -> bool:
+    if is_pipeline(rel) or rel == ".git" or rel.startswith(".git/"):
+        return True
+    for pattern in protected:
+        pattern = pattern.strip()
+        if not pattern:
+            continue
+        if pattern.endswith("/") and (rel.startswith(pattern) or rel == pattern.rstrip("/")):
+            return True
+        if rel == pattern or rel.startswith(pattern.rstrip("/") + "/") or fnmatch(rel, pattern):
+            return True
+    return False
+
+
+def _hash(project: Path, rel: str) -> str | None:
+    path = project / rel
+    if not path.is_file() and not path.is_symlink():
+        return None
+    return str(git(project, "hash-object", "--", rel)).strip()
+
+
+# ----------------------------------------------------------------------------- config, identity
+
+
+def settings(cfg: dict) -> dict:
+    rollback = cfg.get("rollback", {}) if isinstance(cfg.get("rollback"), dict) else {}
+    return {
+        "protected": [str(p) for p in rollback.get("protected_paths", []) or []],
+        "max_files": int(rollback.get("max_files", 100)),
+        "max_bytes": int(float(rollback.get("max_mb", 100)) * 1024 * 1024),
+        "attribution": cfg.get("attribution", "none"),
+    }
+
+
+def detect_agent() -> str:
+    explicit = os.environ.get("DKIFY_AGENT")
+    if explicit:
+        return explicit
+    if os.environ.get("CLAUDECODE") or os.environ.get("CLAUDE_CODE_ENTRYPOINT"):
+        return "claude"
+    if any(k.startswith("CODEX_") for k in os.environ):
+        return "codex"
+    if os.environ.get("OMP") or os.environ.get("OMP_SESSION_ID"):
+        return "omp"
+    return "unknown"
+
+
+def lane_for(row) -> str:
+    """The row's [model:] marker, else the allocation rule table by kind."""
+    return row.model or KIND_LANE.get(row.kind, "mid")
+
+
+# ----------------------------------------------------------------------------- attribution
+
+
+@dataclass
+class Attribution:
+    author: str | None = None
+    trailer: str = ""
+
+
+def parse_attribution(text: str) -> Attribution:
+    """`Author: Name <email>` on one line; the first fenced block after a line starting
+    `Trailer` is appended verbatim to the end of the commit message. See memory/attribution.md."""
+    found = Attribution()
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        bare = line.strip().lstrip("-* ").replace("**", "")
+        m = re.match(r"(?i)author\s*[:—-]\s*`?(?P<v>[^`<>]+<[^<>@\s]+@[^<>\s]+>)`?\s*$", bare)
+        if m and not found.author:
+            found.author = m.group("v").strip()
+        if re.match(r"(?i)trailer\b", bare) and not found.trailer:
+            block, inside = [], False
+            for follow in lines[i + 1:]:
+                if follow.strip().startswith("```"):
+                    if inside:
+                        break
+                    inside = True
+                    continue
+                if inside:
+                    block.append(follow.strip())
+            found.trailer = "\n".join(block).strip()
+    return found
+
+
+def attribution(project: Path, cfg: dict) -> Attribution:
+    if settings(cfg)["attribution"] != "dkify":
+        return Attribution()
+    own = project / ".dk" / "memory" / "attribution.md"
+    source = own if own.is_file() else (paths.resolve("memory/attribution.md", project) or (None, None))[1]
+    if source is None:
+        return Attribution()
+    return parse_attribution(Path(source).read_text(encoding="utf-8"))
+
+
+def commit_message(task_id: str, description: str, run_id: str, attrib: Attribution) -> str:
+    subject = f"{task_id}: {' '.join(description.split())}"
+    if len(subject) > SUBJECT_MAX:
+        subject = subject[: SUBJECT_MAX - 1].rstrip() + "…"
+    run_line = f"Run-Id: {run_id}"
+    if not attrib.trailer:
+        return f"{subject}\n\n{run_line}\n"
+    paragraphs = attrib.trailer.split("\n\n")
+    last = paragraphs[-1].splitlines()
+    if last and all(re.match(r"^[A-Za-z][A-Za-z0-9-]*: ", l) for l in last):
+        paragraphs[-1] = "\n".join([run_line, *last])  # stays a git trailer; the block still ends the message
+        return f"{subject}\n\n" + "\n\n".join(paragraphs) + "\n"
+    return f"{subject}\n\n{attrib.trailer}\n\n{run_line}\n"
+
+
+# ----------------------------------------------------------------------------- blockers
+
+
+BLOCKER_HEAD = re.compile(r"^##\s+(?P<id>T\d+-B(?P<n>\d+))\s+—\s+(?P<title>.+?)(?:\s+\((?P<date>\d{4}-\d{2}-\d{2})\))?\s*$")
+
+
+def blockers_file(spec_dir: Path) -> Path:
+    return spec_dir / "memory" / "blockers.md"
+
+
+def add_blocker(spec_dir: Path, task_id: str, title: str, *, workaround: str = "none yet", status: str = "Active",
+                affects: list[str] | None = None, detail: str = "") -> tuple[str, bool]:
+    """Append `## T004-B001 — title (date)`. Idempotent: the same task + title returns the
+    existing id. Ids are task-scoped so parallel lanes never collide (#358)."""
+    path = blockers_file(spec_dir)
+    text = path.read_text(encoding="utf-8") if path.is_file() else "# Blockers\n"
+    highest = 0
+    for line in text.splitlines():
+        m = BLOCKER_HEAD.match(line)
+        if m and m.group("id").startswith(task_id + "-"):
+            if m.group("title").strip() == title.strip():
+                return m.group("id"), False
+            highest = max(highest, int(m.group("n")))
+    bid = f"{task_id}-B{highest + 1:03d}"
+    entry = (f"\n## {bid} — {title.strip()} ({time.strftime('%Y-%m-%d')})\n"
+             f"**Workaround**: {workaround}\n**Status**: {status}\n**Affects**: {', '.join(affects or [task_id])}\n")
+    if detail:
+        entry += f"\n{detail.strip()}\n"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(".blockers.md.tmp")
+    tmp.write_text(text.rstrip("\n") + "\n" + entry, encoding="utf-8")
+    os.replace(tmp, path)
+    return bid, True
+
+
+# ----------------------------------------------------------------------------- state
+
+
+def current_dir(project: Path) -> Path:
+    return runlog.runs_dir(project) / "current"
+
+
+def _write_json(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def open_tasks(project: Path) -> dict[str, dict]:
+    found = {}
+    base = current_dir(project)
+    if base.is_dir():
+        for path in sorted(base.glob("T*.json")):
+            try:
+                found[path.stem] = json.loads(path.read_text())
+            except ValueError:
+                continue
+    return found
+
+
+def load_row(project: Path, feature: str | None, task_id: str):
+    from dkify import features, tasks
+
+    try:
+        spec_dir = features.resolve(project, feature)
+    except features.FeatureError as exc:
+        raise TaskError(str(exc)) from None
+    tasks_md = spec_dir / "tasks.md"
+    if not tasks_md.is_file():
+        raise TaskError(f"{tasks_md.relative_to(project)} does not exist; /dk-tasks writes it")
+    parsed = tasks.parse(tasks_md)
+    row = parsed.by_id().get(task_id)
+    if row is None:
+        raise TaskError(f"{task_id} is not a task in {tasks_md.relative_to(project)}")
+    return spec_dir, tasks_md, parsed, row
+
+
+def unmet_dependencies(project: Path, feature: str, parsed, row) -> list[tuple[str, str]]:
+    """[(dep, why)] for every [needs:] that has not landed. Kept in one place so the shared
+    task-state reader can replace it without touching the loop."""
+    rows = parsed.by_id()
+    latest = runlog.latest_by_task(project, feature)
+    waiting = []
+    for dep in row.needs:
+        other = rows.get(dep)
+        if other is None:
+            waiting.append((dep, "not a task"))
+        elif other.held:
+            waiting.append((dep, other.held))
+        elif other.done:
+            continue
+        elif latest.get(dep, {}).get("outcome") in LANDED:
+            continue
+        elif latest.get(dep, {}).get("outcome") == "awaiting_merge":
+            waiting.append((dep, "awaiting merge"))
+        else:
+            waiting.append((dep, "not landed"))
+    return waiting
+
+
+@dataclass
+class Changes:
+    files: list[str]                              # task paths: non-pipeline, tracked diff + new untracked
+    touched: list[str]                            # everything that changed, pipeline included
+    tracked: list[str] = field(default_factory=list)
+    new_untracked: list[str] = field(default_factory=list)
+
+
+def changes(project: Path, snap: dict) -> Changes:
+    pre = snap["pre_sha"]
+    dirty: dict[str, str | None] = snap.get("dirty", {})
+    diff = set(_z(str(git(project, "diff", "--name-only", "-z", "--no-renames", pre))))
+    tracked = set()
+    for rel in diff | set(dirty):
+        if rel in dirty:
+            if _hash(project, rel) == dirty[rel]:
+                continue  # already dirty before begin, and the task left it alone
+        tracked.add(rel)
+    before = set(snap.get("untracked", []))
+    new = {rel for rel in untracked(project) if rel not in before}
+    touched = sorted(tracked | new)
+    return Changes(files=[r for r in touched if not is_pipeline(r)], touched=touched,
+                   tracked=sorted(tracked), new_untracked=sorted(new))
+
+
+def declared_touched(declared: list[str], touched: list[str]) -> tuple[list[str], list[str]]:
+    hit, missed = [], []
+    for decl in declared:
+        if decl.endswith("/"):
+            ok = any(t.startswith(decl.removeprefix("./")) for t in touched)
+        else:
+            ok = decl.removeprefix("./") in touched
+        (hit if ok else missed).append(decl)
+    return hit, missed
+
+
+# ----------------------------------------------------------------------------- rollback
+
+
+@dataclass
+class RollbackPlan:
+    restore: list[str]      # tracked, exists at pre_sha → checkout
+    rewrite: list[str]      # dirty before begin → write the saved blob back
+    remove: list[str]       # created by the task (untracked, or added to the index)
+    skipped: list[str]      # protected
+    remove_bytes: int = 0
+
+
+def plan_rollback(project: Path, snap: dict, ch: Changes, protected: list[str]) -> RollbackPlan:
+    dirty = snap.get("dirty", {})
+    at_pre = set()
+    if ch.tracked:
+        at_pre = set(_z(str(git(project, "ls-tree", "-r", "--name-only", "-z", snap["pre_sha"], "--", *ch.tracked))))
+    plan = RollbackPlan([], [], [], [])
+    for rel in ch.tracked:
+        if is_protected(rel, protected):
+            plan.skipped.append(rel)
+        elif rel in dirty:
+            plan.rewrite.append(rel)
+        elif rel in at_pre:
+            plan.restore.append(rel)
+        else:
+            plan.remove.append(rel)
+    for rel in ch.new_untracked:
+        (plan.skipped if is_protected(rel, protected) else plan.remove).append(rel)
+    for rel in plan.remove:
+        try:
+            plan.remove_bytes += (project / rel).lstat().st_size
+        except OSError:
+            pass
+    return plan
+
+
+def guard(plan: RollbackPlan, limits: dict) -> str | None:
+    if len(plan.remove) > limits["max_files"]:
+        return f"rollback would remove {len(plan.remove)} files (limit {limits['max_files']})"
+    if plan.remove_bytes > limits["max_bytes"]:
+        return (f"rollback would remove {plan.remove_bytes / 1048576:.1f} MB "
+                f"(limit {limits['max_bytes'] / 1048576:.0f} MB)")
+    return None
+
+
+def apply_rollback(project: Path, snap: dict, plan: RollbackPlan) -> None:
+    for chunk in _chunks(plan.restore):
+        git(project, "checkout", snap["pre_sha"], "--", *chunk)
+    for rel in plan.rewrite:
+        blob = snap["dirty"][rel]
+        target = project / rel
+        if blob is None:
+            target.unlink(missing_ok=True)
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(git(project, "cat-file", "blob", blob, binary=True))
+    staged = [r for r in plan.remove if r not in set(snap.get("untracked", []))]
+    for chunk in _chunks(staged):
+        git(project, "rm", "--cached", "-q", "--ignore-unmatch", "--", *chunk)
+    for rel in plan.remove:
+        target = project / rel
+        if target.is_symlink() or target.is_file():
+            target.unlink()
+
+
+def _chunks(items: list[str], size: int = 200):
+    for i in range(0, len(items), size):
+        yield items[i:i + size]
+
+
+def save_attempt(project: Path, snap: dict, run_id: str, task_id: str, files: list[str], why: str) -> str | None:
+    """Commit the task's paths to refs/dkify/attempts/<run_id>/<task> through a temporary
+    index. HEAD, the index and the working tree are not touched."""
+    if not files:
+        return None
+    index = runlog.run_dir(project, run_id) / "attempt.index"
+    env = {"GIT_INDEX_FILE": str(index)}
+    try:
+        git(project, "read-tree", snap["pre_sha"], env=env)
+        for chunk in _chunks(files):
+            git(project, "add", "-A", "--", *chunk, env=env)
+        tree = str(git(project, "write-tree", env=env)).strip()
+        message = f"{task_id}: preserve {why} attempt {run_id} — never merged\n\nRun-Id: {run_id}\n"
+        commit = str(git(project, "commit-tree", tree, "-p", snap["pre_sha"], "-m", message, env=env)).strip()
+        ref = f"refs/dkify/attempts/{run_id}/{task_id}"
+        git(project, "update-ref", ref, commit)
+        return ref
+    finally:
+        index.unlink(missing_ok=True)
+
+
+def write_diff(project: Path, snap: dict, run_id: str, ch: Changes, cfg: dict) -> str | None:
+    """The diff at failure, for the capture bundle."""
+    try:
+        text = str(git(project, "diff", "--no-renames", snap["pre_sha"], "--", *ch.tracked)) if ch.tracked else ""
+    except gates.GitError:
+        return None
+    if ch.new_untracked:
+        text += "\n# new untracked files:\n" + "\n".join(f"#   {r}" for r in ch.new_untracked) + "\n"
+    if not text.strip():
+        return None
+    target = runlog.run_dir(project, run_id) / "diff.patch"
+    target.write_text(gates.cap(gates.redact(text), gates._max_bytes(cfg)), encoding="utf-8")
+    return str(target.relative_to(project))
+
+
+# ----------------------------------------------------------------------------- begin
+
+
+def begin(project: Path, task_id: str, feature: str | None) -> int:
+    spec_dir, tasks_md, parsed, row = load_row(project, feature, task_id)
+    feature_name = spec_dir.name
+    if paths.git_root(project) is None:
+        raise TaskError("not a git repository; the implement loop commits and rolls back with git")
+    opened = open_tasks(project)
+    if task_id in opened:
+        pointer = opened[task_id]
+        emit.result({"task": task_id, "feature": pointer["feature"], "run_id": pointer["run_id"], "already_open": True},
+                    f"{task_id} is already open (run {pointer['run_id']}); do the work, then `dkify task verify {task_id}`")
+        return 0
+    if opened:
+        others = ", ".join(opened)
+        raise TaskError(f"{others} is open in this working tree; finish it with `dkify task verify` or "
+                        "`dkify task abandon` first (parallel tasks need their own worktree: /dk-swarm)")
+    if row.done:
+        raise TaskError(f"{task_id} is already ticked in {tasks_md.relative_to(project)}")
+    if row.held:
+        raise TaskError(f"{task_id} is {row.held} ({row.glyph}); held rows never run — clear the glyph to release it")
+    waiting = unmet_dependencies(project, feature_name, parsed, row)
+    if waiting:
+        why = ", ".join(f"{d} ({w})" for d, w in waiting)
+        raise TaskError(f"{task_id} waits on {why}; land those first (`dkify task begin {waiting[0][0]}`)")
+    pre = head(project)
+    dirty: dict[str, str | None] = {}
+    for rel in _z(str(git(project, "diff", "--name-only", "-z", "--no-renames", "HEAD"))):
+        if is_pipeline(rel):
+            continue
+        path = project / rel
+        dirty[rel] = str(git(project, "hash-object", "-w", "--", rel)).strip() if path.is_file() else None
+    run_id = runlog.new_run_id()
+    now = time.time()
+    snap = {"schema": "dk.task-snapshot.v1", "run_id": run_id, "feature": feature_name, "task": task_id,
+            "pre_sha": pre, "untracked": untracked(project), "dirty": dirty, "begun": now, "attempt_started": now,
+            "lane": lane_for(row), "agent": detect_agent()}
+    _write_json(runlog.run_dir(project, run_id) / "snapshot.json", snap)
+    _write_json(current_dir(project) / f"{task_id}.json",
+                {"task": task_id, "feature": feature_name, "run_id": run_id, "pre_sha": pre, "begun": now})
+    emit.event("task.begin", f"{task_id} open: {row.description}", task=task_id, feature=feature_name, run_id=run_id,
+               pre_sha=pre, lane=snap["lane"], declared=row.files, untracked=len(snap["untracked"]), dirty=len(dirty))
+    if dirty:
+        emit.warn(f"{len(dirty)} tracked file(s) were already modified; a copy is kept and rollback restores it")
+    emit.result({"task": task_id, "feature": feature_name, "run_id": run_id, "pre_sha": pre, "lane": snap["lane"],
+                 "declared": row.files},
+                f"next: do {task_id} (touch {', '.join(row.files) or 'what it describes'}), do not commit or tick, "
+                f"then `dkify task verify {task_id}`")
+    return 0
+
+
+# ----------------------------------------------------------------------------- verify / abandon
+
+
+def _open(project: Path, task_id: str) -> tuple[dict, dict]:
+    pointer_path = current_dir(project) / f"{task_id}.json"
+    if not pointer_path.is_file():
+        raise TaskError(f"{task_id} is not open; run `dkify task begin {task_id}` before doing the work")
+    pointer = json.loads(pointer_path.read_text())
+    snap_path = runlog.runs_dir(project) / pointer["run_id"] / "snapshot.json"
+    if not snap_path.is_file():
+        raise TaskError(f"snapshot for {task_id} is missing ({snap_path.relative_to(project)}); "
+                        f"`dkify task abandon {task_id} --forget` closes it without touching the tree")
+    return pointer, json.loads(snap_path.read_text())
+
+
+def _rotate(project: Path, task_id: str, snap: dict) -> str:
+    """After a non-green verify the task stays open under a fresh run id, so the next attempt
+    gets its own logs and its own attempt ref."""
+    run_id = runlog.new_run_id()
+    fresh = {**snap, "run_id": run_id, "attempt_started": time.time()}
+    _write_json(runlog.run_dir(project, run_id) / "snapshot.json", fresh)
+    pointer_path = current_dir(project) / f"{task_id}.json"
+    pointer = json.loads(pointer_path.read_text())
+    _write_json(pointer_path, {**pointer, "run_id": run_id})
+    return run_id
+
+
+def _close(project: Path, task_id: str) -> None:
+    (current_dir(project) / f"{task_id}.json").unlink(missing_ok=True)
+
+
+def _record(project: Path, snap: dict, row, outcome: str, **extra: object) -> dict:
+    prior = sum(1 for a in runlog.attempts(project, snap["feature"]) if a.get("task") == snap["task"])
+    fields = {
+        "feature": snap["feature"], "task": snap["task"], "attempt": prior + 1, "run_id": snap["run_id"],
+        "agent": detect_agent() if detect_agent() != "unknown" else snap.get("agent", "unknown"),
+        "lane": lane_for(row) if row is not None else snap.get("lane"),
+        "outcome": outcome, "gates": [], "files": [], "commit": None, "attempt_ref": None, "blockers": [],
+        "duration_ms": int((time.time() - snap.get("attempt_started", snap.get("begun", time.time()))) * 1000),
+    }
+    if os.environ.get("DKIFY_WAVE"):
+        wave = os.environ["DKIFY_WAVE"]
+        fields["wave"] = int(wave) if wave.isdigit() else wave
+    if os.environ.get("DKIFY_SWARM_RUN"):
+        fields["swarm_run"] = os.environ["DKIFY_SWARM_RUN"]
+    fields.update(extra)
+    return runlog.record_attempt(project, **fields)
+
+
+def _env_failed(project: Path, snap: dict, spec_dir: Path, row, results: list, category: str, reason: str,
+                signature: str, ch: Changes | None) -> int:
+    title = f"environment failure ({category}) — {reason}"
+    bid, _ = add_blocker(spec_dir, snap["task"], title,
+                         detail=f"Not escalated: no model can fix this. Signature: `{signature}`")
+    emit.event("blocker.add", f"  blocker {bid}: {title}", task=snap["task"], blocker=bid,
+               file=str(blockers_file(spec_dir).relative_to(project)))
+    _record(project, snap, row, "env_failed", gates=[r.record() for r in results],
+            files=ch.files if ch else [], blockers=[bid], env_category=category, signature=signature)
+    run_id = snap["run_id"]
+    _rotate(project, snap["task"], snap)
+    emit.result({"task": snap["task"], "outcome": "env_failed", "run_id": run_id, "blocker": bid,
+                 "category": category, "reason": reason},
+                f"env_failed: {reason}. Nothing was rolled back — your changes are still in the tree.\n"
+                f"next: fix the environment ({signature}), then `dkify task verify {snap['task']}` again; "
+                f"blocker {bid} is in {blockers_file(spec_dir).relative_to(project)}")
+    return 1
+
+
+def _red(project: Path, snap: dict, row, ch: Changes, cfg: dict, why: str, results: list,
+         extra: dict | None = None) -> int:
+    """Save the attempt, roll back what the task changed, record gate_failed."""
+    limits = settings(cfg)
+    run_id = snap["run_id"]
+    task_id = snap["task"]
+    plan = plan_rollback(project, snap, ch, limits["protected"])
+    diff = write_diff(project, snap, run_id, ch, cfg)
+    refused = guard(plan, limits)
+    attempt_ref = None
+    if refused:
+        emit.event("task.rollback.refused", f"  rollback REFUSED: {refused}; nothing was removed",
+                   task=task_id, run_id=run_id, remove=len(plan.remove), bytes=plan.remove_bytes)
+    else:
+        saveable = [r for r in ch.files if not is_protected(r, limits["protected"])]
+        attempt_ref = save_attempt(project, snap, run_id, task_id, saveable, "gate_failed")
+        apply_rollback(project, snap, plan)
+        emit.event("task.rollback", f"  rolled back {len(plan.restore) + len(plan.rewrite)} restored, "
+                   f"{len(plan.remove)} removed" + (f", {len(plan.skipped)} protected kept" if plan.skipped else "")
+                   + (f"; attempt saved at {attempt_ref}" if attempt_ref else ""),
+                   task=task_id, run_id=run_id, restored=plan.restore + plan.rewrite, removed=plan.remove,
+                   protected=plan.skipped, attempt_ref=attempt_ref)
+    _record(project, snap, row, "gate_failed", gates=[r.record() if hasattr(r, "record") else r for r in results],
+            files=ch.files, attempt_ref=attempt_ref, diff=diff,
+            rollback="refused" if refused else "done", **(extra or {}))
+    _rotate(project, task_id, snap)
+    log = next((r.log for r in results if hasattr(r, "log") and r.log and not r.passed), None)
+    if refused:
+        nxt = (f"red: {why}. The rollback was refused ({refused}) so your changes are still in the tree.\n"
+               f"next: remove what should not be there (or add it to [rollback] protected_paths), then "
+               f"`dkify task verify {task_id}` again, or `dkify task abandon {task_id}`")
+    else:
+        nxt = (f"red: {why}" + (f" — see {log}" if log else "") + ".\n"
+               f"The tree is back where {task_id} started; the attempt is kept at {attempt_ref or '(nothing to keep)'}"
+               f" (`git diff {snap['pre_sha'][:12]} {attempt_ref}` shows it).\n"
+               + (f"next: `git checkout {attempt_ref} -- .` brings the attempt back; fix it and run "
+                  if attempt_ref else "next: fix and run ")
+               + f"`dkify task verify {task_id}` again, or `dkify task abandon {task_id}`")
+    emit.result({"task": task_id, "outcome": "gate_failed", "run_id": run_id, "reason": why, "log": log,
+                 "attempt_ref": attempt_ref, "rollback": "refused" if refused else "done", "diff": diff}, nxt)
+    return 1
+
+
+def verify(project: Path, task_id: str, feature: str | None) -> int:
+    from dkify import config, tasks
+
+    pointer, snap = _open(project, task_id)
+    if feature and features_name(project, feature) != snap["feature"]:
+        raise TaskError(f"{task_id} was opened in {snap['feature']}, not {feature}")
+    spec_dir, tasks_md, parsed, row = load_row(project, snap["feature"], task_id)
+    cfg, _ = config.load(project)
+    run_id = snap["run_id"]
+    current = head(project)
+    if current != snap["pre_sha"]:
+        raise TaskError(f"HEAD moved from {snap['pre_sha'][:12]} to {current[:12]} since `task begin`; the agent must "
+                        f"not commit. `git reset --soft {snap['pre_sha'][:12]}` hands the changes back to verify")
+    try:
+        ch = changes(project, snap)
+    except gates.GitError as exc:
+        raise TaskError(f"git could not list what {task_id} changed ({exc}); refusing green") from None
+    emit.event("task.verify", f"{task_id} verify (run {run_id}): {len(ch.files)} changed file(s)",
+               task=task_id, run_id=run_id, files=ch.files)
+
+    # G3: an empty done, or a change row that touched none of its declared outputs, is not done.
+    exempt = row.intent == "verify" or row.kind == "docs"
+    if not ch.files and not exempt:
+        emit.event("task.rejected", f"  rejected: {task_id} changed nothing outside the pipeline", task=task_id)
+        _record(project, snap, row, "gate_failed", gates=[{"name": "changes", "exit": 1, "passed": False, "ms": 0,
+                "log": None, "reason": "no change outside .dk/"}], rejected="empty_done")
+        _rotate(project, task_id, snap)
+        emit.result({"task": task_id, "outcome": "gate_failed", "reason": "empty_done"},
+                    f"rejected: {task_id} changed nothing. next: do the work, then `dkify task verify {task_id}`; "
+                    f"if it truly needs no change, mark the row [intent:verify]")
+        return 1
+    untouched: list[str] = []
+    if row.intent == "change" and row.files and ch.files:
+        hit, untouched = declared_touched(row.files, ch.touched)
+        if not hit:
+            why = f"none of the declared outputs were touched ({', '.join(row.files)})"
+            emit.event("task.rejected", f"  rejected: {why}", task=task_id, declared=row.files)
+            return _red(project, snap, row, ch, cfg, why,
+                        [{"name": "declared-outputs", "exit": 1, "passed": False, "ms": 0, "log": None, "reason": why}],
+                        {"rejected": "declared_untouched"})
+        if untouched:
+            emit.warn(f"declared output(s) not touched: {', '.join(untouched)}", task=task_id, untouched=untouched)
+
+    try:
+        _, gate_list = gates.configured(project, cfg)
+    except gates.GateConfigError as exc:
+        raise TaskError(str(exc)) from None
+    context = {"DK_TASK_ID": task_id, "DK_FEATURE": snap["feature"], "DK_PRE_SHA": snap["pre_sha"], "DK_RUN_ID": run_id}
+    results = gates.run_all(project, gate_list, run_id=run_id, changed=ch.files, context=context, cfg=cfg)
+    outcome = gates.verdict(results)
+    extra = {"untouched_declared": untouched} if untouched else {}
+
+    if outcome == "unavailable":
+        bad = next(r for r in results if r.outcome == "unavailable")
+        return _env_failed(project, snap, spec_dir, row, results, bad.env_category or "tool_missing",
+                           f"gate {bad.name}: {bad.reason}", bad.signature or bad.reason, ch)
+    if outcome in ("fail", "timeout"):
+        bad = next(r for r in results if not r.passed)
+        return _red(project, snap, row, ch, cfg, bad.reason or f"{bad.name} failed", results,
+                    {**extra, "failure": outcome})
+
+    # GREEN: commit only the task's paths plus the tick.
+    original = tasks_md.read_bytes()
+    ticked = tasks.tick(tasks_md, task_id)
+    tasks_rel = str(tasks_md.relative_to(project))
+    protected = settings(cfg)["protected"]
+    kept = [r for r in ch.files if is_protected(r, protected)]
+    if kept:
+        emit.warn(f"{len(kept)} changed file(s) under protected paths are left uncommitted: {', '.join(kept[:5])}")
+    commit_paths = sorted({r for r in ch.files if r not in kept} | ({tasks_rel} if ticked else set()))
+    attrib = attribution(project, cfg)
+    message = commit_message(task_id, row.description, run_id, attrib)
+    try:
+        for chunk in _chunks(commit_paths):
+            git(project, "add", "-A", "--", *chunk)
+        argv = ["commit", "-q", "-F", "-"]
+        if attrib.author:
+            argv.append(f"--author={attrib.author}")
+        git(project, *argv, "--", *commit_paths, input=message.encode())
+        sha = head(project)
+    except gates.GitError as exc:
+        tasks_md.write_bytes(original)
+        _record(project, snap, row, "gate_failed", gates=[r.record() for r in results]
+                + [{"name": "git-commit", "exit": 1, "passed": False, "ms": 0, "log": None, "reason": str(exc)}],
+                files=ch.files, **extra)
+        _rotate(project, task_id, snap)
+        emit.result({"task": task_id, "outcome": "gate_failed", "reason": f"commit failed: {exc}"},
+                    f"gates passed but the commit failed: {exc}\nnext: fix the commit hook or repo state, then "
+                    f"`dkify task verify {task_id}` again (nothing was rolled back)")
+        return 1
+    _record(project, snap, row, "done", gates=[r.record() for r in results], files=ch.files, commit=sha, **extra)
+    _close(project, task_id)
+    emit.event("task.done", f"{task_id} green: committed {sha[:12]} ({len(ch.files)} file(s)"
+               + (", ticked" if ticked else "") + ")", task=task_id, commit=sha, files=ch.files, run_id=run_id)
+    emit.result({"task": task_id, "outcome": "done", "commit": sha, "run_id": run_id, "files": ch.files,
+                 "untouched_declared": untouched},
+                f"done: {task_id} committed as {sha[:12]}. next: `dkify task begin <next task>`")
+    return 0
+
+
+def features_name(project: Path, feature: str) -> str:
+    from dkify import features
+
+    try:
+        return features.resolve(project, feature).name
+    except features.FeatureError as exc:
+        raise TaskError(str(exc)) from None
+
+
+def abandon(project: Path, task_id: str, feature: str | None, forget: bool = False) -> int:
+    from dkify import config
+
+    pointer_path = current_dir(project) / f"{task_id}.json"
+    if forget:
+        if not pointer_path.is_file():
+            raise TaskError(f"{task_id} is not open")
+        _close(project, task_id)
+        emit.result({"task": task_id, "forgotten": True}, f"{task_id} closed; the tree was not touched")
+        return 0
+    pointer, snap = _open(project, task_id)
+    cfg, _ = config.load(project)
+    limits = settings(cfg)
+    try:
+        row = load_row(project, snap["feature"], task_id)[3]
+    except TaskError:
+        row = None
+    if head(project) != snap["pre_sha"]:
+        raise TaskError(f"HEAD moved since `task begin`; abandon rolls back to {snap['pre_sha'][:12]} only when "
+                        "HEAD is still there. Reset it first, or `--forget` to close without touching the tree")
+    ch = changes(project, snap)
+    plan = plan_rollback(project, snap, ch, limits["protected"])
+    refused = guard(plan, limits)
+    if refused:
+        emit.event("task.rollback.refused", f"  rollback REFUSED: {refused}; nothing was removed", task=task_id)
+        emit.result({"task": task_id, "outcome": None, "rollback": "refused", "reason": refused},
+                    f"abandon refused: {refused}. next: remove what should not be there, or add it to "
+                    f"[rollback] protected_paths, then `dkify task abandon {task_id}` again")
+        return 1
+    saveable = [r for r in ch.files if not is_protected(r, limits["protected"])]
+    attempt_ref = save_attempt(project, snap, snap["run_id"], task_id, saveable, "abandoned")
+    apply_rollback(project, snap, plan)
+    _record(project, snap, row, "abandoned", files=ch.files, attempt_ref=attempt_ref, rollback="done")
+    _close(project, task_id)
+    emit.event("task.abandoned", f"{task_id} abandoned: {len(plan.restore) + len(plan.rewrite)} restored, "
+               f"{len(plan.remove)} removed", task=task_id, attempt_ref=attempt_ref, removed=plan.remove)
+    emit.result({"task": task_id, "outcome": "abandoned", "attempt_ref": attempt_ref},
+                f"abandoned {task_id}; tree is back where it started" +
+                (f", the work is kept at {attempt_ref}" if attempt_ref else ""))
+    return 0
+
+
+# ----------------------------------------------------------------------------- CLI
+
+
+def _project() -> Path:
+    project = paths.find_project()
+    if project is None:
+        raise TaskError("not inside a dkify project (no .dk/config.toml); run `dkify init`")
+    return project
+
+
+def _handler(action: str):
+    def run(args: argparse.Namespace) -> int:
+        if getattr(args, "json", False) and not emit.JSON:
+            emit.configure(json_mode=True, project=paths.find_project())
+        task_id = args.task.upper()
+        try:
+            project = _project()
+            if action == "begin":
+                return begin(project, task_id, args.feature)
+            if action == "verify":
+                return verify(project, task_id, args.feature)
+            return abandon(project, task_id, args.feature, forget=args.forget)
+        except TaskError as exc:
+            emit.event("error", str(exc), log=False)
+            return 2
+        except gates.GitError as exc:
+            emit.event("error", f"git failed: {exc}", log=False)
+            return 2
+    return run
+
+
+def register(sub) -> None:
+    p = sub.add_parser("task", help="the implement loop: begin a task, verify it (commit or roll back), or abandon it")
+    tsub = p.add_subparsers(dest="task_action", metavar="<action>")
+    helps = {
+        "begin": "snapshot the tree and open a task (refuses held rows and unmet [needs:])",
+        "verify": "check the change, run the gates; green commits + ticks, red saves the attempt and rolls back",
+        "abandon": "roll back what the task changed (the attempt is kept under refs/dkify/attempts/)",
+    }
+    for action, text in helps.items():
+        q = tsub.add_parser(action, help=text)
+        q.add_argument("task", help="task id, e.g. T012")
+        q.add_argument("--feature", help="feature name, number or slug (default: the current branch's feature)")
+        q.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="emit NDJSON")
+        if action == "abandon":
+            q.add_argument("--forget", action="store_true",
+                           help="close the open task without touching the tree or recording an attempt")
+        q.set_defaults(fn=_handler(action))
+    p.set_defaults(fn=lambda args: (p.print_help(), 2)[1])
+    gates.register_cli(sub)
