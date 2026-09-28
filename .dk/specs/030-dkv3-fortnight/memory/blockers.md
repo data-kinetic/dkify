@@ -38,3 +38,7 @@
 - T009-B002 — FR-017 names no source for declared cycles; chose plane.cycles in .dk/config.yaml; populate manifest has no parent field, so stage items are flat and push parents them (Resolved)
 - T009-B001 — no orchestrate venv in the task worktree; ran /tmp/t008_orch with `PYTHONPATH=templates/scaffold-orchestrate` so this worktree's `plane` package is the one imported (verified via `plane.sync.generate.__file__`) (Resolved)
 - T009-B002 — FR-017 names no source for "declared" cycles. The generator reads `plane.cycles` in `.dk/config.yaml` (`{key, name, start?, end?}`), emits them unassigned, and emits no `cycles` key otherwise. The populate manifest has no `parent` field, so generated stage items are flat (`<feature>-stage-<n>`, named `F · Stage <n> — <title>`, ✅ → Verifying); a review note says `plane-cli push` parents them as `stage:F/<n>`. The `delivery` *module* stays — it is not a cycle. T010/T011 may document `plane.cycles` (Resolved)
+- T010-B001 — no .dk/.venv in worktree; built /tmp/t010_venv (Resolved)
+- T010-B002 — upgrade's manifest.json diff was a gitignored-file worktree artifact; reverted, upgrade --check clean (Resolved)
+- T010-B003 — 11 golden fixtures recaptured (config hash only) (Resolved)
+- T010-B004 — doctor takes --stage-maps-to; T011 should pass it from dk-plane.md (Resolved)
