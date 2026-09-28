@@ -79,6 +79,7 @@ def test_init_steps_are_named_and_ordered():
         "parse_flags",
         "existing_dk",
         "resolve_packs",
+        "app_harnesses",
         "resolve_mesh",
         "detect_stack",
         "interactive_walk",

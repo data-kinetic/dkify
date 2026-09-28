@@ -347,3 +347,76 @@ def test_override_files_for_app_commands_are_named(tmp_path):
     _, plan = plan_for(tmp_path)
     assert all(b"x" != a.render() for a in plan)
     assert json.dumps([a.source for a in plan]).count(".dk/overrides") == 0
+
+
+# ---------- T010: `dkify init` renders and records harnesses ----------
+
+INIT_FLAGS = ("--no-git", "--no-interactive", "--no-github-ci", "--no-runtime")
+
+
+def _init(root, monkeypatch, agents=AGENTS, *extra):
+    from typer.testing import CliRunner
+
+    from dkify.cli import app
+
+    monkeypatch.chdir(root)
+    return CliRunner().invoke(app, ["init", "demo", "--ai", ",".join(agents), *INIT_FLAGS, *extra])
+
+
+def test_init_renders_twelve_files_and_records_twelve_rows(tmp_path, monkeypatch):
+    make_harness(tmp_path, "dataset", skills=PILOT)
+    result = _init(tmp_path, monkeypatch)
+    assert result.exit_code == 0, result.output
+    rows = {rel: e for rel, e in mf.load(tmp_path).entries.items() if e.owner == "app:dataset"}
+    assert len(rows) == 12
+    for verb in PILOT:
+        cid = f"dataset-{verb}"
+        for rel in (f".claude/skills/{cid}/SKILL.md", f".codex/skills/{cid}/SKILL.md",
+                    f".goose/recipes/{cid}.yaml"):
+            assert (tmp_path / rel).is_file() and rel in rows
+            assert rows[rel].source == f"harness/dataset/skills/{verb}/SKILL.md"
+            assert rows[rel].source_sha256
+
+
+def test_init_warns_about_an_override_for_an_app_command(tmp_path, monkeypatch):
+    make_harness(tmp_path, "dataset", skills=PILOT)
+    override = tmp_path / ".dk/overrides/commands/dataset-onboard.md"
+    override.parent.mkdir(parents=True)
+    override.write_text("OVERRIDDEN\n")
+    # The override is the only thing in the existing .dk/, so init needs --force.
+    result = _init(tmp_path, monkeypatch, ("claude",), "--force")
+    assert result.exit_code == 0, result.output
+    assert ".dk/overrides/commands/dataset-onboard.md" in result.output
+    assert "OVERRIDDEN" not in (tmp_path / ".claude/skills/dataset-onboard/SKILL.md").read_text()
+
+
+def test_init_refuses_an_unmet_requires_before_any_write(tmp_path, monkeypatch):
+    import dkify
+
+    make_harness(tmp_path, "dataset", skills=PILOT, extra={"requires": {"dkify": ">=3.1,<4"}})
+    monkeypatch.setattr(dkify, "__version__", "3.0.2")
+    before = mf.tree_hash(tmp_path)
+    result = _init(tmp_path, monkeypatch)
+    assert result.exit_code == 1, result.output
+    flat = " ".join(result.output.split())
+    assert "dataset" in flat and ">=3.1,<4" in flat and "3.0.2" in flat
+    assert mf.tree_hash(tmp_path) == before
+    assert not (tmp_path / ".dk").exists()
+
+
+def test_init_refuses_a_refused_harness_before_any_write(tmp_path, monkeypatch):
+    make_harness(tmp_path, "data", skills={"set-onboard": "x\n"})
+    make_harness(tmp_path, "data-set", skills={"onboard": "y\n"})
+    result = _init(tmp_path, monkeypatch, ("claude",))
+    assert result.exit_code == 1, result.output
+    assert "in either order" in " ".join(result.output.split())
+    assert not (tmp_path / ".dk").exists() and not (tmp_path / ".claude").exists()
+
+
+def test_init_refuses_a_harness_overlapping_a_selected_pack(tmp_path, monkeypatch):
+    make_harness(tmp_path, "ci-tools", skills={"lint": "Lint.\n"})
+    result = _init(tmp_path, monkeypatch, ("claude",), "--packs", "ci")
+    assert result.exit_code == 1, result.output
+    flat = " ".join(result.output.split())
+    assert "pack:ci" in flat and "app:ci-tools" in flat and "in either order" in flat
+    assert not (tmp_path / ".dk").exists()

@@ -98,6 +98,9 @@ class InitCtx:
     core_artifacts: list[Any] = field(init=False)
     init_manifest: Any = field(init=False)
     fresh_commands: bool = field(init=False)
+    #: Spec 015: the app render plan, and the agents and packs it was checked against.
+    app_plan: list[Any] = field(default_factory=list, init=False)
+    app_inputs: tuple = field(default=(), init=False)
 
 
 def _apply_core(ctx: InitCtx, artifacts: list[Any]):
@@ -183,6 +186,24 @@ def resolve_packs(ctx: InitCtx) -> None:
     console.print(
         f"Initializing [bold]{ctx.name}[/bold] with agents: [cyan]{', '.join(ctx.agents)}[/cyan]\n"
     )
+
+
+def app_harnesses(ctx: InitCtx) -> None:
+    """Spec 015: validate, plan and check every harness before `write_config` writes.
+
+    The same block as upgrade's `app_harnesses` step. Packs selected on this run are not
+    in `.dk/config.yaml` yet, so they are registered here too. Any error exits 1 with
+    every error printed, before init writes anything (FR-020).
+    """
+    from dkify.scaffold import manifest as mf
+    from dkify.scaffold.upgrade_steps import app_harness_gate
+
+    packs = {slug: ctx.pack_registry[slug] for slug in ctx.selected_packs
+             if slug in ctx.pack_registry}
+    gate = app_harness_gate(ctx.project_root, ctx.templates_dir, ctx.agents,
+                            mf.load(ctx.project_root), extra_packs=packs)
+    ctx.app_plan = gate.plan
+    ctx.app_inputs = (tuple(ctx.agents), tuple(ctx.selected_packs))
 
 
 def resolve_mesh(ctx: InitCtx) -> None:
@@ -319,6 +340,10 @@ def interactive_walk(ctx: InitCtx) -> None:
     if ctx.mesh_mode == "on-gh-custom" and (not ctx.mesh_remote):
         console.print("[red]--mesh-remote URL is required for on-gh-custom[/red]")
         raise typer.Exit(1)
+    if ctx.app_inputs and ctx.app_inputs != (tuple(ctx.agents), tuple(ctx.selected_packs)):
+        # The walk changed the agents or packs the app plan was checked against. Check
+        # again, still before `write_config` writes anything.
+        app_harnesses(ctx)
 
 
 def write_config(ctx: InitCtx) -> None:
@@ -528,6 +553,9 @@ def agent_surfaces(ctx: InitCtx) -> None:
             ]
         }
         agent_plan = [art for art in ctx.core_artifacts if art.rel in command_paths]
+        # App renders (spec 015) go with this agent's commands, before its extras, so
+        # goose's slash-commands block lists them as upgrade's does.
+        agent_plan += [art for art in ctx.app_plan if art.agent == agent_name]
         _apply_core(ctx, agent_plan)
         ctx.files_created.extend(art.rel for art in agent_plan)
         if agent_name == "claude":
@@ -785,6 +813,7 @@ INIT_STEPS: tuple[Step, ...] = (
     Step("parse_flags", parse_flags),
     Step("existing_dk", existing_dk),
     Step("resolve_packs", resolve_packs),
+    Step("app_harnesses", app_harnesses),
     Step("resolve_mesh", resolve_mesh),
     Step("detect_stack", detect_stack),
     Step("interactive_walk", interactive_walk),
