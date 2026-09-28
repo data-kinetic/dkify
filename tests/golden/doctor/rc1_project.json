@@ -1,5 +1,10 @@
 [
   [
+    "DK054",
+    "warn",
+    "project version pin differs or is invalid"
+  ],
+  [
     "DK009",
     "info",
     "legacy .dk/commands/ bodies present; run dkify upgrade"
