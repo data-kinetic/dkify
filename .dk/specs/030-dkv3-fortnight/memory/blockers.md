@@ -36,3 +36,5 @@
 - T046-B001 — .dk/.venv absent in worktree; used _dkv3/dkify/.dk/.venv with PYTHONPATH=src (Resolved)
 - T046-B001 — .dk/.venv absent in this worktree; ran pytest with `_dkv3/dkify/.dk/.venv` and PYTHONPATH=src (same as T045-B001) (Resolved)
 - T047-B001 — T012 (DKOSPLAT-60, unmerged on its own branch) creates the same '## Since 3.0.0rc4' section; used its identical header and intro so the merge conflict resolves by keeping both bullets (Resolved)
+- T048-B001 — .dk/.venv absent in worktree; used _dkv3/dkify/.dk/.venv with PYTHONPATH=src (Resolved)
+- T048-B002 — plan §9's 'recovery that skips superseded' control cannot affect the #484 test (no row exists); planted skipped-recovery for #484 and a superseded/discarded-blind recovery against the any-row test instead (Resolved)
