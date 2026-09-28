@@ -240,7 +240,9 @@ def upsert_payload(project_root: Path, payload: dict, *, source: str) -> None:
             (
                 run_id,
                 payload.get("parent_run_id"),
-                _command(str(payload.get("command") or "dkd")),
+                # A payload with no command is a distributor record; `dk-dkd` is the
+                # spelling this column has always held for it.
+                _command(str(payload.get("command") or "dk-dkd")),
                 payload.get("kind") or "task",
                 payload.get("agent"),
                 alias,

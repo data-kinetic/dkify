@@ -109,6 +109,13 @@ Parallelism: after Stage 1, Stages 2→3 and Stage 4 run in parallel (disjoint f
 - `sync()` adds `withheld` and `withheld_by` only when N > 0, so an all-core report keeps the bytes the pinned DK-OS run-sync fixture records.
 - `LOCAL_ONLY` in `command_registry.py` is keyed by owner kind; spec 016's `PLUGIN_COMMAND_LOCAL_ONLY` is one entry, with no change at any refusal site.
 
+**Review of #493 (fixed on this branch, after rebasing onto Stage 2)**:
+- Withholding fails closed. `runtime.invoke.build` stamps the resolved owner on `Run.result.command_owner`, and `command_registry.wire_refusal` honours an `app:` stamp whatever the registry says later. With no stamp, only core, pack and unowned `dk-*`/`dk.*` spellings may be sent; anything else is withheld as `unowned-command-local-only` (a second named refusal), including after a failed registry build. Sync, telemetry export, `runs submit` and the `withheld` count all use this one rule. Tests cover a deleted, corrupt or pack-refused harness, stamped and unstamped, and the empty-registry fallback.
+- `runs list` and `runs submit` resolve the project from the nearest `.dk/config.yaml`; `runs list` never creates the store, and exits 1 outside a project or without a ledger.
+- `profile_overrides` skips only names the project's registry owns as `app:`, reported once per process on stderr. Any other unknown name still raises `CatalogError`.
+- `upsert_payload` with no command writes `dk-dkd` again, as before this stage.
+- Intended: an unknown BARE verb (`review`) is no longer rewritten to `dk-review`. The contract promises the bare-alias rewrite for core verbs only (`plan` -> `dk-plan`), and rewriting any other bare word to `dk-<word>` is the shape guess FR-009 forbids. Every caller of the `dk.review` pseudo-command spells it `dk.review`, which still normalizes, so routing's `complex_work` is unchanged for it.
+
 **Deferred from Stage 4** (with explicit reason + natural reschedule):
 - (none yet)
 
