@@ -101,6 +101,34 @@ def test_register_refuses_a_second_owner_of_an_id():
     assert r.resolve("data-set-onboard").owner == Owner("app", "data")
 
 
+PACK_DATA = (Owner("pack", "data"), {"data-set"})
+APP_DATA_SET = (Owner("app", "data-set"), {"data-set-onboard"})
+APP_DATA = (Owner("app", "data"), {"data-set-onboard"})
+
+
+@pytest.mark.parametrize("first,second", [
+    (PACK_DATA, APP_DATA_SET), (APP_DATA_SET, PACK_DATA),
+    (APP_DATA, APP_DATA_SET), (APP_DATA_SET, APP_DATA),
+    ((Owner("app", "data"), {"data-set-x"}), (Owner("app", "data-set"), {"data-set-y"})),
+    ((Owner("app", "data-set"), {"data-set-y"}), (Owner("app", "data"), {"data-set-x"})),
+], ids=["pack-then-app", "app-then-pack", "data-then-data-set", "data-set-then-data",
+        "disjoint-ids-forward", "disjoint-ids-reverse"])
+def test_overlapping_namespaces_are_refused_in_either_order(first, second):
+    r = Registry()
+    r.register(*first)
+    with pytest.raises(RegistryConflict) as exc:
+        r.register(*second)
+    assert str(first[0]) in str(exc.value) and str(second[0]) in str(exc.value)
+    assert second[0] not in r.owners()
+
+
+def test_a_namespace_sharing_only_a_string_prefix_is_not_an_overlap():
+    r = Registry()
+    r.register(Owner("app", "data"), {"data-onboard"})
+    r.register(Owner("app", "dataset"), {"dataset-onboard"})
+    assert r.resolve("dataset-onboard").owner == Owner("app", "dataset")
+
+
 @pytest.mark.parametrize("name", ["dk", "dk-foo", "plan", "specify"])
 def test_register_refuses_core_namespaces_and_core_verbs(registry, name):
     with pytest.raises(RegistryConflict, match="core"):

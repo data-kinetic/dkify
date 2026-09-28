@@ -117,6 +117,13 @@ class Registry:
             elif owner.name in self.core_verbs:
                 problems.append(f"namespace {owner.name!r} of {owner} is a core verb "
                                 f"(the bare alias of dk-{owner.name}), owned by core")
+            # The namespace against IDs already registered, so refusal does not depend on
+            # the order owners arrive in: pack `data` owning `data-set` refuses a later app
+            # `data-set` exactly as app `data-set` refuses a later pack `data-set` ID.
+            for cid, other in sorted(self._ids.items()):
+                if other != owner and (cid == owner.name or cid.startswith(prefix)):
+                    problems.append(f"namespace {owner.name!r} of {owner} overlaps {cid!r} "
+                                    f"of {other}")
         for cid in sorted(ids):
             if not cid.startswith(prefix):
                 problems.append(f"{cid!r} is outside {owner}'s namespace {prefix!r}")
@@ -124,6 +131,12 @@ class Registry:
             other = self._holder(cid)
             if other is not None and other != owner:
                 problems.append(f"{cid!r} of {owner} is already owned by {other}")
+            elif owner != CORE:
+                # And each new ID against namespaces already registered (the same overlap,
+                # seen from the other side).
+                for ns, other in sorted(self._namespaces.items()):
+                    if other != owner and other != CORE and cid.startswith(f"{ns}-"):
+                        problems.append(f"{cid!r} of {owner} lies in namespace {ns!r} of {other}")
         for alias, target in sorted(aliases.items()):
             if target not in ids:
                 problems.append(f"alias {alias!r} of {owner} targets {target!r}, not one of its IDs")
