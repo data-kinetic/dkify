@@ -4,7 +4,7 @@
 **Feature dir**: .dk/specs/030-dkv3-fortnight/
 **Pipeline state**: in-progress
 **Current stage pointer**: Stage 2
-**Last updated by**: /dk-implement (stage 2) at 2026-09-28T19:45:00Z
+**Last updated by**: /dk-implement (stage 2) at 2026-09-29T00:30:00Z
 
 ## Dashboard
 
@@ -56,17 +56,17 @@ The pointer is singular: on a stage branch it names that branch's stage.
 **PR**: not opened
 
 - ✅ T014 — Byte-identity first (FR-024)
-- ⏳ T015 — Red first
-- ⏳ T016 — Parser
-- ⏳ T017 — Judge (new module)
-- ⏳ T018 — v2 view and schema
-- ⏳ T019 — Writer
-- ⏳ T020 — Sources
-- ⏳ T021 — Verbs
-- ⏳ T022 — Command body and templates
-- ⏳ T024 — Dogfood (SC-005)
-- ⏳ T025 — Append-only
-- ⏳ T026 — Exit gate
+- ✅ T015 — Red first
+- ✅ T016 — Parser
+- ✅ T017 — Judge (new module)
+- ✅ T018 — v2 view and schema
+- ✅ T019 — Writer
+- ✅ T020 — Sources
+- ✅ T021 — Verbs
+- ✅ T022 — Command body and templates
+- ✅ T024 — Dogfood (SC-005)
+- ✅ T025 — Append-only
+- ✅ T026 — Exit gate
 
 **Deferred from Stage 2** (with explicit reason + natural reschedule):
 - ⏸ T023 — Plane contract test (FR-027) — `[blocked-by-dependency]` needs T001 + T006 (Stage 1) and T021 (this stage) on one base; outside both exit gates (analyze A4) — reschedule: ships with whichever of Stage 1 / Stage 2 merges second
@@ -220,4 +220,4 @@ The pointer is singular: on a stage branch it names that branch's stage.
 
 ## Next action
 
-**Stage 2 stopped at T015 — the Claude account hit its monthly spend limit** (429 "You've hit your monthly spend limit", 2026-09-28 ~19:18Z; the session limit resets 22:20 Europe/Paris, the monthly cap needs raising at claude.ai/settings/usage). T014 landed (its first gate failed only on 8 SIGINT tests because the engine was launched with SIGINT ignored — see memory/blockers.md T014-B002 — re-gated green: 6848 passed, adopted). **Resume point: T015.** Once spend is available: from this worktree, with no other gate suite running and NOT from a `nohup`/`&` shell, run `dkify implement run --agent claude --stage --headless -f 030-dkv3-fortnight`. T023 stays deferred.
+Stage 2 (DKOSPLAT-77 part 1 of 3) T014–T022, T024–T026 landed; exit gate recorded in `.dk/plans/2026-09-28-dkosplat-77b-stage-evidence.md`. T023 stays deferred (ships with whichever of Stage 1 / Stage 2 merges second). Review the draft `[DKOSPLAT-77] … (part 1 of 3)` PR (base `release/3.0`, stacked on #505). After merge, `/dk-stage close` for Stage 2 (Stage 3 becomes eligible; Stage 7 also needs Stage 4).
