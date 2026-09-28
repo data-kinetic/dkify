@@ -296,3 +296,27 @@ def test_ci_workflow_belongs_to_the_project_after_seeding(dk, make_repo):
     dk.ok("init", "--force", "--ci", cwd=repo)
     assert (repo / CI).read_text() == "# ours now\n"
     assert CI in committable(repo)
+
+
+def test_memory_is_seeded_once_and_stays_the_projects(dk, make_repo):
+    repo = make_repo("python")
+    dk.init(repo)
+    memory = repo / ".dk" / "memory"
+    assert {p.name for p in memory.iterdir()} >= {"principles.md", "lessons.md", "decisions.md"}
+    (memory / "lessons.md").write_text("# Lessons\n\n- ours\n")
+    dk.ok("sync", cwd=repo)
+    dk.ok("init", "--force", cwd=repo)
+    assert (memory / "lessons.md").read_text() == "# Lessons\n\n- ours\n"
+    assert ".dk/memory/principles.md" in agents_block(repo) and ".dk/memory/lessons.md" in agents_block(repo)
+
+
+def test_agents_block_tells_the_truth_about_attribution(dk, make_repo):
+    repo = make_repo("empty")
+    dk.init(repo)
+    assert "No dkify attribution rule" in agents_block(repo)
+    (dk.home / "config.toml").write_text('attribution = "dkify"\n')
+    other = make_repo("python")
+    dk.init(other)
+    block = agents_block(other)
+    assert (other / ".dk" / "memory" / "attribution.md").is_file()
+    assert "`dkify task verify` writes it into every commit it makes" in block and "commit-msg" not in block

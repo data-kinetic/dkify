@@ -139,3 +139,15 @@ def test_plan_gate_p95_latency(dk, project):
         times.append(res.elapsed * 1000)
     p95 = statistics.quantiles(times, n=20)[-1]
     assert p95 < HOOK_P95_MS * SLACK, f"plan-gate p95 {p95:.1f} ms (budget {HOOK_P95_MS} ms × {SLACK}); runs: {sorted(times)}"
+
+
+def test_init_with_omp_wires_the_extension(dk, project):
+    """OMP guards are the rendered extension: init with omp writes it, from the shipped source."""
+    ext = project / ".omp" / "extensions" / "dkify.ts"
+    shipped = Path(__file__).resolve().parents[2] / "src" / "dkify" / "share" / "hooks" / "omp-dkify.ts"
+    assert ext.read_text() == shipped.read_text()
+    text = ext.read_text()
+    for hook in ("plan-gate", "tag-gate", "brief", "stop"):
+        assert f'"{hook}"' in text, hook
+    assert ".omp/extensions/dkify.ts" in (project / ".gitignore").read_text()
+    dk.ok("sync", "--check", cwd=project)
