@@ -2,3 +2,14 @@
 
 <!-- Append blockers encountered during implementation -->
 - T014-B001 — .dk/.venv absent in worktree; used the gate's `uv run --extra dev` interpreter instead (Resolved)
+
+## T014-B002 — Engine launched with SIGINT ignored; 8 signal tests failed the gate (2026-09-28)
+**Workaround**: the first S2 launch went through `nohup … &`, which sets SIGINT to ignored; every gate subprocess inherited it, so `tests/dkd/test_sigint_bookkeeping.py`, `test_auto_orphan` signal cases, `test_distributor` passthrough and `test_arc_limits[SIGINT]` failed (reproduced with `trap '' INT`: 3 failed vs 13 passed). T014's retained attempt was re-gated in a normal shell (6848 passed, 60 skipped) and adopted.
+**Status**: Resolved
+**Affects**: T014
+
+## T015-B001 — Claude monthly spend limit reached (2026-09-28)
+**Workaround**: none — headless `claude -p` returns 429 "You've hit your monthly spend limit".
+**Status**: Active
+**Affects**: T015–T026 (Stage 2), and every later stage
+**Unblocks when**: the monthly cap is raised at claude.ai/settings/usage (session limit resets 22:20 Europe/Paris). Resume at T015 per stage-status.md "Next action".

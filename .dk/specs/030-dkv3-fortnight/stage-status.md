@@ -4,7 +4,7 @@
 **Feature dir**: .dk/specs/030-dkv3-fortnight/
 **Pipeline state**: in-progress
 **Current stage pointer**: Stage 2
-**Last updated by**: /dk-stage init at 2026-09-28T12:40:00Z
+**Last updated by**: /dk-implement (stage 2) at 2026-09-28T19:45:00Z
 
 ## Dashboard
 
@@ -55,7 +55,7 @@ The pointer is singular: on a stage branch it names that branch's stage.
 **Delegated via**: /dk-implement
 **PR**: not opened
 
-- ⏳ T014 — Byte-identity first (FR-024)
+- ✅ T014 — Byte-identity first (FR-024)
 - ⏳ T015 — Red first
 - ⏳ T016 — Parser
 - ⏳ T017 — Judge (new module)
@@ -220,4 +220,4 @@ The pointer is singular: on a stage branch it names that branch's stage.
 
 ## Next action
 
-Run `/dk-stage exec` to start Stage 2 on this branch (wave 1; Stage 1 and the other wave-1 stage run from their own branches).
+**Stage 2 stopped at T015 — the Claude account hit its monthly spend limit** (429 "You've hit your monthly spend limit", 2026-09-28 ~19:18Z; the session limit resets 22:20 Europe/Paris, the monthly cap needs raising at claude.ai/settings/usage). T014 landed (its first gate failed only on 8 SIGINT tests because the engine was launched with SIGINT ignored — see memory/blockers.md T014-B002 — re-gated green: 6848 passed, adopted). **Resume point: T015.** Once spend is available: from this worktree, with no other gate suite running and NOT from a `nohup`/`&` shell, run `dkify implement run --agent claude --stage --headless -f 030-dkv3-fortnight`. T023 stays deferred.
