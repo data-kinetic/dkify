@@ -10,7 +10,11 @@
   token, not the URLs (which may carry userinfo or query-string credentials).
 - Module docstring and `docs/user-guide/arc-worker.md` describe the behaviour.
 
-Both-set and neither-set paths are unchanged.
+The neither-set path is unchanged. The both-set path differs in one respect: the token
+is now `.strip()`ped before use, so a token with surrounding whitespace is sent trimmed.
+That is an improvement: a trailing newline (e.g. from a secret file) used to make
+`http.client` reject the `Authorization` header. A token without surrounding whitespace
+is sent exactly as before.
 
 ## How disabled delivery is recorded
 
