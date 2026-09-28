@@ -77,6 +77,45 @@ def test_render_is_stable():
     assert render(schemas["dk.run.v1"]) == render(schemas["dk.run.v1"])
 
 
+# --- dk.app-harness.v1, dk.app-harness-cli.v1 (spec 015) ------------------------
+
+def test_the_app_harness_contracts_are_exported_and_drift_checked():
+    """Both are in EXPORTS, so the drift test above covers them."""
+    schemas = build_all()
+    assert schemas["dk.app-harness.v1"]["$id"].endswith("/dk.app-harness.v1.json")
+    assert schemas["dk.app-harness-cli.v1"]["$id"].endswith("/dk.app-harness-cli.v1.json")
+    assert "dk.app-harness.v1" not in drift(SCHEMA_DIR)
+    assert "dk.app-harness-cli.v1" not in drift(SCHEMA_DIR)
+
+
+def test_the_app_harness_schema_is_built_from_the_validator_constants():
+    from dkify.app_harness import validate as v
+
+    schema = load("dk.app-harness.v1")
+    assert set(schema["properties"]) == v.TOP_KEYS
+    assert set(schema["required"]) == v.REQUIRED
+    assert schema["properties"]["name"]["pattern"] == v.NAME.pattern
+    assert set(schema["properties"]["skills"]["items"]["properties"]) == v.SKILL_KEYS
+    assert schema["properties"]["cli"]["properties"]["contract"]["const"] == v.CLI_CONTRACT
+
+
+@pytest.mark.parametrize("document,valid", [
+    ({"contract": "dk.app-harness-cli.v1", "commands": []}, True),
+    ({"contract": "dk.app-harness-cli.v1", "version": 2,
+      "commands": [{"name": "catalog lint", "description": "Lint.", "hidden": False}, {"name": "onboard"}]}, True),
+    ({"contract": "dk.app-harness-cli.v0", "commands": []}, False),
+    ({"contract": "dk.app-harness-cli.v1"}, False),
+    ({"commands": []}, False),
+    ({"contract": "dk.app-harness-cli.v1", "commands": [{"description": "no name"}]}, False),
+    ({"contract": "dk.app-harness-cli.v1", "commands": [{"name": "Catalog"}]}, False),
+    ({"contract": "dk.app-harness-cli.v1", "commands": [{"name": "catalog  lint"}]}, False),
+    ({"contract": "dk.app-harness-cli.v1", "commands": [{"name": "onboard", "description": 3}]}, False),
+])
+def test_the_describe_schema_states_the_cli_contract(document, valid):
+    errors = list(jsonschema.Draft202012Validator(load("dk.app-harness-cli.v1")).iter_errors(document))
+    assert (errors == []) is valid, [e.message for e in errors]
+
+
 # --- dk.run.v1 ---------------------------------------------------------------
 
 def a_real_run() -> Run:

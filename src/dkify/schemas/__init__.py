@@ -317,6 +317,121 @@ def pack_schema() -> dict:
     }
 
 
+# --- dk.app-harness.v1, dk.app-harness-cli.v1 (spec 015) -----------------------
+
+def app_harness_schema() -> dict:
+    """harness.yaml. Built from app_harness/validate.py's constants, so the two cannot disagree.
+
+    The shape only: a harness that satisfies it can still be refused for rules a JSON
+    Schema cannot state (the name equals its directory, paths resolve inside it, each
+    SKILL.md carries a description, reserved names, unique verbs, collisions).
+    """
+    from dkify.app_harness import validate as v
+
+    string_list = {"type": "array", "items": {"type": "string"}}
+    properties = {
+        "$schema": {"type": "string", "description": "Ignored; lets an editor validate the file."},
+        "name": {
+            "type": "string",
+            "pattern": v.NAME.pattern,
+            "description": "Must equal the harness directory name. Not dk, dk-*, a core verb, "
+                           "or a reserved plugin name.",
+        },
+        "version": {"type": "string", "pattern": v.SEMVER.pattern},
+        "requires": {
+            "type": "object",
+            "required": sorted(v.REQUIRES_REQUIRED),
+            "additionalProperties": False,
+            "properties": {
+                "dkify": {"type": "string",
+                          "description": "A PEP 440 specifier set, e.g. '>=3.1.0rc1,<4'."},
+                "plugins": {**string_list, "description": "Accepted; not resolved in 3.1."},
+            },
+        },
+        "cli": {
+            "type": "object",
+            "required": sorted(v.CLI_KEYS),
+            "additionalProperties": False,
+            "properties": {
+                "command": {"type": "array", "minItems": 1,
+                            "items": {"type": "string", "minLength": 1},
+                            "description": "An argv, run by subprocess only."},
+                "contract": {"const": v.CLI_CONTRACT},
+            },
+        },
+        "skills": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+                "type": "object",
+                "required": sorted(v.SKILL_REQUIRED),
+                "additionalProperties": False,
+                "properties": {
+                    "verb": {"type": "string", "pattern": v.NAME.pattern,
+                             "description": "Unique in the harness; the command ID is <name>-<verb>."},
+                    "source": {"type": "string", "minLength": 1,
+                               "description": "A SKILL.md inside the harness, with a frontmatter "
+                                              "description."},
+                    "lane": {"description": "Reserved (#431): accepted and ignored."},
+                },
+            },
+        },
+        "rules": {"type": "string", "minLength": 1,
+                  "description": "A file inside the harness, linked from the context block."},
+        "gates": {**string_list, "description": "Accepted; not executed in 3.1."},
+        "worktree_setup": {**string_list, "description": "Reserved (#424): accepted and ignored."},
+    }
+    if set(properties) != v.TOP_KEYS:
+        raise AssertionError("dk.app-harness.v1 and the validator disagree on top-level keys")
+    return {
+        "$schema": DIALECT,
+        "$id": f"{BASE_URI}/{v.SCHEMA}.json",
+        "title": "dkify app harness declaration",
+        "description": (
+            "harness/<name>/harness.yaml. Authoritative validation lives in "
+            "dkify.app_harness.validate; this projection lets an app check the shape "
+            "without importing dkify."
+        ),
+        "type": "object",
+        "required": sorted(v.REQUIRED),
+        "additionalProperties": False,
+        "properties": properties,
+    }
+
+
+def app_harness_cli_schema() -> dict:
+    """The `--describe --json` document a harness CLI prints (FR-002)."""
+    from dkify.app_harness import validate as v
+
+    return {
+        "$schema": DIALECT,
+        "$id": f"{BASE_URI}/{v.CLI_CONTRACT}.json",
+        "title": "dkify app harness CLI describe document",
+        "description": (
+            "Printed on stdout by `<cli.command> --describe --json`. Exit codes: 0 success, "
+            "1 the operation failed, 2 usage error, 3 an unmet precondition or environment "
+            "problem. Other keys, at either level, are allowed and ignored."
+        ),
+        "type": "object",
+        "required": sorted(v.CLI_DESCRIBE_REQUIRED),
+        "properties": {
+            "contract": {"const": v.CLI_CONTRACT},
+            "commands": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["name"],
+                    "properties": {
+                        "name": {"type": "string", "pattern": v.CLI_COMMAND_NAME.pattern,
+                                 "description": "Space-separated words, e.g. 'catalog lint'."},
+                        "description": {"type": "string"},
+                    },
+                },
+            },
+        },
+    }
+
+
 # --- dk.plugin.registration.v1 -----------------------------------------------
 
 def registration_schema() -> dict:
@@ -483,6 +598,8 @@ EXPORTS = {
     "dk.triage.v1": triage_schema,
     "dk.findings.v1": findings_schema,
     "dk.pack.v1": pack_schema,
+    "dk.app-harness.v1": app_harness_schema,
+    "dk.app-harness-cli.v1": app_harness_cli_schema,
     "dk.plugin.registration.v1": registration_schema,
     "dk.run.v1": run_schema,
     "dk.mesh.v1": mesh_schema,

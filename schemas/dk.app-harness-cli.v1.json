@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.datakinetic.com/dkify/dk.app-harness-cli.v1.json",
+  "title": "dkify app harness CLI describe document",
+  "description": "Printed on stdout by `<cli.command> --describe --json`. Exit codes: 0 success, 1 the operation failed, 2 usage error, 3 an unmet precondition or environment problem. Other keys, at either level, are allowed and ignored.",
+  "type": "object",
+  "required": [
+    "commands",
+    "contract"
+  ],
+  "properties": {
+    "contract": {
+      "const": "dk.app-harness-cli.v1"
+    },
+    "commands": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*( [a-z][a-z0-9-]*)*$",
+            "description": "Space-separated words, e.g. 'catalog lint'."
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
