@@ -425,4 +425,22 @@ exist. dkify had already reasoned its way to provision-on-demand for the distrib
 applies it to the venv its own gates depend on.
 **Tags**: `[GITOP]`, `[TESTE]`, `[SPEND]`
 
-<!-- Next ID: D026 -->
+## D026 — Plugins are integrations, harnesses are tooling; private first, public wired (2026-09-27)
+
+**Context**: Packs mixed two things: integrations with external systems (HubSpot, Gmail,
+Plaid, Plane) and domain tooling (finance close, cap table, pitch). Both shipped inside the
+wheel, so every project carried all of them and nothing could be private. Proposal v3
+(`.dk/plans/plugins-and-app-harnesses.md`) was approved on 2026-09-25; the split was ruled
+on 2026-09-27.
+**Decision**: A plugin wraps one external system; a harness is tooling for a line of work
+and names its plugins. Plane, HubSpot, Google (Gmail and Drive), Slack and Plaid become
+plugins; `connectors` splits. `cf`, `cap`, `gtm`, `pitch`, `ops`, `kw` and `ci` become
+harnesses in the private marketplace. Everything is private for now; the public source
+`data-kinetic/dkify-plugins` exists empty and the public path is built and tested against a
+fixture. Visibility belongs to the source, never the entry. Spec 013 is amended by A003.
+**Rationale**: Integrations are shared across harnesses and carry credentials; tooling
+encodes a job. Separating them lets a harness depend on exactly the systems it uses, and
+lets private and customer work live in sources git already access-controls.
+**Tags**: `[NOLOG]`
+
+<!-- Next ID: D027 -->
