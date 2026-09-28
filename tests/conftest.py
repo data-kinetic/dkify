@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import tarfile
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -78,21 +79,33 @@ def scaffold_factory(_scaffold_cache, tmp_path, monkeypatch):
                mf.tree_hash(_find_templates_dir()), pre_init)
         trees = _scaffold_cache["trees"]
         if key not in trees:
-            source = _scaffold_cache["root"] / str(len(trees))
-            source.mkdir(parents=True)
-            for relative, content in pre_init:
-                path = source / relative
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(content)
-            with monkeypatch.context() as init_patch:
-                init_patch.chdir(source)
-                result = CliRunner().invoke(
-                    app, ["init", "demo", "--ai", ",".join(agents), "--profile", profile,
-                          "--distributor", distributor, "--no-git", "--no-interactive", *extra]
-                )
-            assert result.exit_code == 0, result.output
-            # Goose records absolute paths; the copy must generate its own local block.
-            (source / ".goose/slash-commands.yaml").unlink(missing_ok=True)
+            # Build beside the cache and rename into place, so a failed `init` (or a test that
+            # patched the catalog first, #498) leaves no half-made entry for the next call to
+            # trip over. The cache root is per xdist worker (`getbasetemp`), and the staging
+            # name is unique, so no two builds share a directory.
+            root = _scaffold_cache["root"]
+            root.mkdir(parents=True, exist_ok=True)
+            staging = Path(tempfile.mkdtemp(prefix=".building-", dir=root))
+            try:
+                for relative, content in pre_init:
+                    path = staging / relative
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(content)
+                with monkeypatch.context() as init_patch:
+                    init_patch.chdir(staging)
+                    result = CliRunner().invoke(
+                        app, ["init", "demo", "--ai", ",".join(agents), "--profile", profile,
+                              "--distributor", distributor, "--no-git", "--no-interactive",
+                              *extra]
+                    )
+                assert result.exit_code == 0, result.output
+                # Goose records absolute paths; the copy must generate its own local block.
+                (staging / ".goose/slash-commands.yaml").unlink(missing_ok=True)
+                source = root / str(len(trees))
+                os.replace(staging, source)
+            except BaseException:
+                shutil.rmtree(staging, ignore_errors=True)
+                raise
             trees[key] = source
         calls += 1
         target = Path(destination) if destination is not None else tmp_path / f"proj{calls}"

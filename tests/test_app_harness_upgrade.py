@@ -550,7 +550,12 @@ def test_a_reserved_harness_name_is_refused(scaffold_factory, tmp_path, monkeypa
 
 @pytest.fixture
 def hyphenated_core_verb(monkeypatch):
-    """A catalog with `dk-release-notes`: no core verb is hyphenated today (SC-005)."""
+    """Install a catalog with `dk-release-notes`: no core verb is hyphenated today (SC-005).
+
+    Returns the installer rather than patching at setup, so a test can scaffold its project
+    with the REAL catalog first: `init` under this catalog fails ("Unknown core command"),
+    and a scaffold built after the patch would test that failure instead (#498).
+    """
     import dataclasses
 
     from dkify import commands
@@ -561,13 +566,14 @@ def hyphenated_core_verb(monkeypatch):
         specs = real(templates_dir)
         return (*specs, dataclasses.replace(specs[0], name="dk-release-notes"))
 
-    monkeypatch.setattr(commands, "load_catalog", with_release_notes)
+    return lambda: monkeypatch.setattr(commands, "load_catalog", with_release_notes)
 
 
 @pytest.mark.parametrize("mode", MODES)
 def test_an_id_equal_to_a_core_bare_alias_is_refused(scaffold_factory, tmp_path, monkeypatch,
                                                      mode, hyphenated_core_verb):
     root = _project_for(mode, scaffold_factory, tmp_path, monkeypatch)
+    hyphenated_core_verb()  # after the scaffold: only the run under test sees the verb
     make_harness(root, "release", skills={"notes": "Notes.\n"})
     _assert_refused(root, mode, ["harness release", "'release-notes'",
                                  "the bare alias of dk-release-notes"])
