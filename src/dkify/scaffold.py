@@ -160,6 +160,14 @@ def sync_registered() -> int:
 # --------------------------------------------------------------------------- init
 
 
+def seed_ci(root: Path, tx: Transaction, ci: bool = False) -> None:
+    """CI is the backstop for what hooks cannot see. Seeded once, then the project's own: sync
+    never rewrites it. Written with --ci, `ci = true`, or when the repo already has .github/."""
+    wants = ci or config.get(config.load(root)[0], "ci") is True or (root / ".github").is_dir()
+    if wants and not (root / CI_WORKFLOW).exists():
+        tx.write(CI_WORKFLOW, paths.resolve("templates/github-ci.yml", root)[1].read_bytes())
+
+
 def init(root: Path, agents: list[str] | None, force: bool = False, ci: bool = False) -> int:
     root = root.resolve()
     if not root.is_dir():
@@ -192,11 +200,7 @@ def init(root: Path, agents: list[str] | None, force: bool = False, ci: bool = F
             if seed:
                 tx.write(".dk/memory/attribution.md", seed[1].read_bytes())
         tx.mkdir(".dk/specs")
-        # CI is the backstop for what hooks cannot see. Seeded once, then the project's own:
-        # sync never rewrites it. Written with --ci, `ci = true`, or when the repo has .github/.
-        wants_ci = ci or config.get(config.load(root)[0], "ci") is True or (root / ".github").is_dir()
-        if wants_ci and not (root / CI_WORKFLOW).exists():
-            tx.write(CI_WORKFLOW, paths.resolve("templates/github-ci.yml", root)[1].read_bytes())
+        seed_ci(root, tx, ci)
         code = sync(root, tx=tx, quiet=True)
         if code:
             raise RuntimeError("sync refused during init")
