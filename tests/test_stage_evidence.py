@@ -35,9 +35,9 @@ fails the same way — exit 2, because the verb does not exist
     FAILED tests/test_stage_evidence.py::test_claimed_warns_but_passes_without_strict
     8 failed in 2.46s
 
-T016–T021 build the parser, the judge, the v2 view and the verb. As each case starts
-passing its strict marker turns that into a red suite, and the marker comes off; T026
-(the exit gate) requires none to remain. That sequence is the evidence the gate does
+T016–T021 built the parser, the judge, the v2 view and the verb. As each case started
+passing its strict marker turned that into a red suite, and the marker came off; T021
+(the verb) removed the last of them, and T026 (the exit gate) requires none to remain. That sequence is the evidence the gate does
 what it was cut for.
 """
 
@@ -60,11 +60,6 @@ runner = CliRunner()
 FEATURE = "042-demo"
 CI_URL = "https://github.com/acme/demo/actions/runs/1234"
 RECORDED = "2026-09-28T20:00:00Z"
-
-#: Red first (SC-001). Strict, so a case that starts passing fails the suite until its
-#: marker is removed — the marker cannot outlive the fix unnoticed.
-RED = pytest.mark.xfail(strict=True, reason="030 T015 red first: `dkify feature verify` "
-                        "and derived closure land in T016–T021")
 
 STAGE_STATUS = """# Stage Status — {feature}
 
@@ -159,7 +154,6 @@ CASES = [
 ]
 
 
-@RED
 @pytest.mark.parametrize("mark, sha_key, conclusion, closure, strict_exit", CASES)
 def test_closure_under_strict(repo, monkeypatch, mark, sha_key, conclusion, closure, strict_exit):
     sha = {"main": repo["main"], "side": repo["side"], "absent": "0" * 40, None: None}[sha_key]
@@ -177,7 +171,6 @@ def test_closure_under_strict(repo, monkeypatch, mark, sha_key, conclusion, clos
     assert stage["state"] == ("closed" if mark == "✅" else "open")
 
 
-@RED
 def test_strict_names_the_failing_stage_and_why(repo, monkeypatch):
     _write(repo, mark="✅", sha=repo["side"])
 
@@ -187,7 +180,6 @@ def test_strict_names_the_failing_stage_and_why(repo, monkeypatch):
     assert "Stage 1" in result.output and "contradicted" in result.output
 
 
-@RED
 def test_claimed_warns_but_passes_without_strict(repo, monkeypatch):
     _write(repo, mark="✅")
 
