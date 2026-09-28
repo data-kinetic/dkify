@@ -20,8 +20,13 @@ runner = CliRunner()
 AGENTS = ("claude", "codex", "goose")
 
 
-def _tree(root) -> str:
-    return mf.tree_hash(root, ignore=mf.TREE_IGNORE + (".git",))
+def _tree(root) -> tuple:
+    """File contents AND directories: `tree_hash` sees files only, so an empty directory
+    created by a "writes nothing" command would otherwise pass unnoticed."""
+    ignore = mf.TREE_IGNORE + (".git",)
+    dirs = sorted(p.relative_to(root).as_posix() for p in root.rglob("*")
+                  if p.is_dir() and not set(p.relative_to(root).parts) & set(ignore))
+    return mf.tree_hash(root, ignore=ignore), dirs
 
 
 def _checks(report) -> dict:
@@ -123,6 +128,72 @@ def test_stderr_is_cut_to_twenty_lines_and_redacted(scaffold_factory, tmp_path):
     failure = _one(root)["d"].failures[0]
     assert secret not in failure
     assert "line 18" in failure and "line 19" not in failure
+
+
+SECRET = "sk-ant-api03-" + "Q" * 40
+
+
+def test_a_token_straddling_the_cut_is_redacted_before_the_cut(scaffold_factory, tmp_path):
+    """[NOLOG] Cut first, and the token's head is too short to be recognised."""
+    pad = "x" * (v.STDERR_CHARS - 20)
+    root, _ = _project(scaffold_factory, tmp_path, agents=("claude",), exit_code=1,
+                       stderr=f"{pad} {SECRET}\n")
+    failure = _one(root)["d"].failures[0]
+    assert "QQQQQQ" not in failure and "sk-ant-api03-Q" not in failure
+    assert v.clip(f"{pad} {SECRET}") == v.clip(f"{pad} {SECRET}")[:v.STDERR_CHARS]
+
+
+def test_the_echoed_contract_value_is_redacted(scaffold_factory, tmp_path):
+    root, _ = _project(scaffold_factory, tmp_path, agents=("claude",), contract=SECRET)
+    failure = _one(root)["d"].failures[0]
+    assert "does not match" in failure and "QQQQ" not in failure
+
+
+def _script(tmp_path, body: str) -> list[str]:
+    import sys
+    import textwrap
+
+    path = tmp_path / "cli.py"
+    path.write_text(textwrap.dedent(body))
+    return [sys.executable, str(path)]
+
+
+def test_a_grandchild_in_its_own_session_cannot_stretch_the_timeout(scaffold_factory, tmp_path,
+                                                                    monkeypatch):
+    """It escapes the process group kill and holds stdout; verify must not wait on it."""
+    import time
+
+    monkeypatch.setattr(v, "DESCRIBE_TIMEOUT", 1)
+    argv = _script(tmp_path, """
+        import subprocess, sys, time
+        subprocess.Popen([sys.executable, "-c", "import time; time.sleep(8)"],
+                         start_new_session=True)
+        time.sleep(30)
+    """)
+    root = scaffold_factory(agents=("claude",))
+    make_harness(root, "dataset", cli=argv)
+    started = time.monotonic()
+    d = _one(root)["d"]
+    assert time.monotonic() - started < 4
+    assert d.failures == ("--describe --json timed out after 1s and was killed",)
+
+
+def test_a_background_child_left_on_stdout_does_not_fail_a_good_describe(scaffold_factory,
+                                                                        tmp_path, monkeypatch):
+    import time
+
+    monkeypatch.setattr(v, "DESCRIBE_TIMEOUT", 2)
+    argv = _script(tmp_path, """
+        import json, subprocess, sys
+        subprocess.Popen([sys.executable, "-c", "import time; time.sleep(20)"])
+        sys.stdout.write(json.dumps({"contract": "dk.app-harness-cli.v1", "commands": []}))
+    """)
+    root = scaffold_factory(agents=("claude",))
+    make_harness(root, "dataset", cli=argv)
+    started = time.monotonic()
+    d = _one(root)["d"]
+    assert time.monotonic() - started < 2
+    assert d.status == "pass", d.failures
 
 
 def test_a_cli_that_cannot_start_fails_d(scaffold_factory, tmp_path):
@@ -410,6 +481,47 @@ def test_the_command_exits_2_when_it_cannot_run(scaffold_factory, tmp_path, monk
     result = _cli([])
     assert result.exit_code == 2 and "not a dkify project" in result.output
     assert list(bare.iterdir()) == []
+
+
+@pytest.mark.parametrize("ai", [[], ["gemini"]])
+def test_no_supported_agent_is_a_usage_error(scaffold_factory, ai):
+    """Mirrors upgrade's refusal: with no agent there is nothing to verify."""
+    import yaml
+
+    root = scaffold_factory(agents=("claude",))
+    make_harness(root, "dataset")
+    config = root / ".dk/config.yaml"
+    doc = yaml.safe_load(config.read_text())
+    doc["ai"] = ai
+    config.write_text(yaml.safe_dump(doc, sort_keys=False))
+    result = _cli(["dataset"])
+    assert result.exit_code == 2, result.output
+    assert "no supported agent" in result.output
+
+
+def test_verify_never_refreshes_the_catalogue(scaffold_factory, monkeypatch):
+    """With a key set and a stale snapshot, `harness` is exempt from the network refresh."""
+    from dkify.config import refresh
+
+    calls = []
+
+    def fetch(**kwargs):
+        calls.append(kwargs)
+        raise AssertionError("network")
+
+    monkeypatch.delenv("DK_NO_REFRESH", raising=False)  # conftest turns refresh off
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-" + "x" * 30)
+    monkeypatch.setattr(refresh, "settings", lambda root=None: (True, 0))
+    monkeypatch.setattr(refresh, "snapshot_age", lambda: None)
+    monkeypatch.setattr(refresh, "fetch", fetch)
+    root = scaffold_factory(agents=("claude",))
+    make_harness(root, "dataset")
+    for argv in ([], ["dataset"], ["--json"]):
+        _cli(argv)
+    assert calls == []
+    # The stubs are live: a command that is not exempt does try to fetch.
+    runner.invoke(app, ["profile", "show"])
+    assert len(calls) == 1
 
 
 def test_a_project_without_harnesses_verifies_nothing_and_exits_0(scaffold_factory):

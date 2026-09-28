@@ -19,8 +19,13 @@ AGENTS = ("claude", "codex", "goose")
 PILOT = {v: f"Do the {v} step.\n" for v in ("onboard", "status", "doctor", "retire")}
 
 
-def _tree(root) -> str:
-    return mf.tree_hash(root, ignore=mf.TREE_IGNORE + (".git",))
+def _tree(root) -> tuple:
+    """File contents AND directories: `tree_hash` sees files only, so an empty directory
+    created by a refused run would otherwise pass unnoticed."""
+    ignore = mf.TREE_IGNORE + (".git",)
+    dirs = sorted(p.relative_to(root).as_posix() for p in root.rglob("*")
+                  if p.is_dir() and not set(p.relative_to(root).parts) & set(ignore))
+    return mf.tree_hash(root, ignore=ignore), dirs
 
 
 def _app_rows(root, owner="app:dataset") -> dict:
@@ -513,13 +518,13 @@ def _run(mode, *, packs=(), force=False):
 
 def _assert_refused(root, mode, needles, *, packs=(), force=False):
     """Every run exits 1 before writing (tree hash unchanged) and names `needles`."""
-    before = mf.tree_hash(root, ignore=mf.TREE_IGNORE + (".git",))
+    before = _tree(root)
     for result in _run(mode, packs=packs, force=force):
         assert result.exit_code == 1, result.output
         flat = " ".join(result.output.split())
         for needle in needles:
             assert needle in flat, (needle, flat)
-        assert mf.tree_hash(root, ignore=mf.TREE_IGNORE + (".git",)) == before
+        assert _tree(root) == before
 
 
 @pytest.mark.parametrize("mode", MODES)
@@ -637,6 +642,12 @@ def test_a_hand_made_file_at_a_render_path_is_untracked_kept_and_drift(scaffold_
     assert mine.read_bytes() == b"MY OWN SKILL\n"
     assert rel in " ".join(first.output.split())
     assert rel not in mf.load(root).entries
+    if mode == "upgrade":
+        flat = " ".join(first.output.split())
+        assert ("a file dkify did not write sits where app:dataset renders: move it aside "
+                "and rerun `dkify upgrade`, or `dkify upgrade --force` to replace it "
+                "(backed up first)") in flat
+        assert "--adopt" not in flat and "predates" not in flat
 
     check = runner.invoke(app, ["upgrade", "--check"])
     assert check.exit_code == 1 and rel in check.output
@@ -700,3 +711,27 @@ def test_a_prerelease_satisfies_only_a_range_that_admits_it(scaffold_factory, mo
         assert "requires dkify >=3.1, but this is dkify 3.1.0rc1" in " ".join(check.output.split())
         assert runner.invoke(app, ["upgrade"]).exit_code == 1
         assert _state(root) == before
+
+
+# ---------- review: `--adopt` never adopts a hand-made file as a harness render ----------
+
+
+def test_adopt_leaves_a_hand_made_file_at_a_render_path_untracked(scaffold_factory):
+    root = scaffold_factory(agents=("claude",))
+    make_harness(root, "dataset")
+    rel = ".claude/skills/dataset-onboard/SKILL.md"
+    mine = root / rel
+    mine.parent.mkdir(parents=True)
+    mine.write_bytes(b"MINE\n")
+    runner.invoke(app, ["upgrade"])
+
+    adopt = runner.invoke(app, ["upgrade", "--adopt"])
+    assert "a file dkify did not write sits where app:dataset renders" in " ".join(
+        adopt.output.split())
+    assert rel not in mf.load(root).entries
+    assert mine.read_bytes() == b"MINE\n"
+    check = runner.invoke(app, ["upgrade", "--check"])
+    assert check.exit_code == 1 and rel in check.output
+    verify = runner.invoke(app, ["harness", "verify", "dataset"])
+    assert verify.exit_code == 1
+    assert f"untracked: {rel} exists with no manifest row" in verify.output

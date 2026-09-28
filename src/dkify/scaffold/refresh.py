@@ -374,6 +374,12 @@ def apply(
             # CHECK exits above without changing even this in-memory provenance.
             _record(m, art, None, dkify_version, merge_verified=False)
 
+        # An untracked file at an app render path is not a pre-manifest dkify file: app
+        # renders did not exist before the manifest recorded them. Adopting it would label
+        # hand-made bytes as the harness's render, so it stays untracked (spec 015 Q2).
+        if adopt and status is Status.UNTRACKED and art.owner.startswith("app:"):
+            report.outcomes.append(Outcome(art, status, diff, note="not adopted"))
+            continue
         # --adopt records what dkify WOULD write, then leaves the file alone. See the module
         # docstring for why it must not be the on-disk hash.
         if adopt and status in (Status.UNTRACKED, Status.CONFLICT, Status.LOCAL):

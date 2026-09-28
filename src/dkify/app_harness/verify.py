@@ -191,35 +191,57 @@ def _clean_env(project_root: Path) -> dict[str, str]:
     return env
 
 
-def _stderr_head(stderr: bytes) -> str:
+def clip(text: str) -> str:
+    """Redact, THEN cut to the first 20 lines and 2,000 characters [NOLOG].
+
+    Cutting first could leave a token too short for the redactor to recognise, and the
+    rest of the secret would print in clear.
+    """
     from dkify.ledger.store import redact_text
 
-    text = stderr.decode("utf-8", "replace")
-    head = "\n".join(text.splitlines()[:STDERR_LINES])[:STDERR_CHARS]
-    return redact_text(head)
+    return "\n".join(redact_text(text).splitlines()[:STDERR_LINES])[:STDERR_CHARS]
+
+
+#: How long to wait for the killed CLI to be reaped. Its output goes to files, so a
+#: grandchild that escaped the process group and still holds them cannot block this.
+_REAP_TIMEOUT = 5
 
 
 def _describe(project_root: Path, cli: HarnessCli) -> tuple[list[list[str]] | None, str]:
-    """The described command names as word lists, or None and why the call failed."""
+    """The described command names as word lists, or None and why the call failed.
+
+    Output goes to anonymous temporary files, not pipes: verify waits for the CLI's own
+    process only, so a background child left holding stdout (a daemon, or a grandchild in
+    a session of its own) can neither stretch the timeout nor turn a success into one.
+    """
+    import tempfile
+
     argv = [*cli.command, "--describe", "--json"]
-    try:
-        proc = subprocess.Popen(argv, cwd=project_root, stdin=subprocess.DEVNULL,
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                env=_clean_env(project_root), start_new_session=True)
-    except OSError as exc:
-        return None, f"could not start {cli.command[0]!r}: {exc.strerror or exc}"
-    try:
-        stdout, stderr = proc.communicate(timeout=DESCRIBE_TIMEOUT)
-    except subprocess.TimeoutExpired:
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except OSError:
-            proc.kill()
-        proc.communicate()
-        return None, f"--describe --json timed out after {DESCRIBE_TIMEOUT}s and was killed"
+            proc = subprocess.Popen(argv, cwd=project_root, stdin=subprocess.DEVNULL,
+                                    stdout=out, stderr=err, env=_clean_env(project_root),
+                                    start_new_session=True)
+        except OSError as exc:
+            return None, f"could not start {cli.command[0]!r}: {exc.strerror or exc}"
+        try:
+            proc.wait(timeout=DESCRIBE_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except OSError:
+                proc.kill()
+            try:
+                proc.wait(timeout=_REAP_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                pass
+            return None, f"--describe --json timed out after {DESCRIBE_TIMEOUT}s and was killed"
+        out.seek(0)
+        err.seek(0)
+        stdout, stderr = out.read(), err.read()
 
     def failed(why: str) -> tuple[None, str]:
-        head = _stderr_head(stderr)
+        head = clip(stderr.decode("utf-8", "replace"))
         return None, f"{why} (exit {proc.returncode})" + (f"; stderr: {head}" if head else "")
 
     # The exit code first: a CLI that did not run is not one that describes nothing.
@@ -241,7 +263,8 @@ def _contract_problems(doc) -> list[str]:
         return ["the document must be an object"]
     problems = [f"{k!r} is required" for k in sorted(CLI_DESCRIBE_REQUIRED - set(doc))]
     if "contract" in doc and doc["contract"] != CLI_CONTRACT:
-        problems.append(f"contract is {doc['contract']!r}, not {CLI_CONTRACT!r}")
+        # The value is the CLI's output: redacted and cut like its stderr [NOLOG].
+        problems.append(f"contract is {clip(repr(doc['contract']))}, not {CLI_CONTRACT!r}")
     commands = doc.get("commands")
     if "commands" in doc and not isinstance(commands, list):
         problems.append("commands must be a list")
@@ -450,6 +473,12 @@ def verify(project_root: Path, name: str | None = None) -> list[VerifyReport]:
 
     templates_dir = _find_templates_dir()
     agents = _agents(root)
+    if not agents:
+        # As upgrade refuses: with no agent there is no render to check, and passing
+        # vacuously would let CI go green on nothing.
+        raise VerifyUsageError(
+            ".dk/config.yaml:ai names no supported agent (claude, codex or goose), so there "
+            "are no renders to verify; select one with `dkify config set ai '[claude]'`")
     found = assess(root, templates_dir, agents, manifest,
                    other_paths=_pack_paths(root, templates_dir, agents))
     valid = {h.name: h for h in found.harnesses}

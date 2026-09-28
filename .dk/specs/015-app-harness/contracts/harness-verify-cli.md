@@ -27,7 +27,8 @@ Exit codes (FR-026):
 |---|---|
 | 0 | Every check is `pass` or `n/a`. |
 | 1 | Any check has status `fail`. |
-| 2 | Usage error: `NAME` is not a harness and not a vanished `app:` owner, the directory is not a dkify project (`.dk/` is absent), or the manifest is corrupt or from the future. |
+| 2 | Usage error: `NAME` is not a harness and not a vanished `app:` owner, the directory is not a dkify project (`.dk/` is absent), the manifest is corrupt or from the future, or `.dk/config.yaml:ai` names no supported agent. |
+| 3 | Not verify's own code: the global version-pin guard refused before verify ran, because the installed dkify is not the version `.dk/config.yaml` pins. It prints the `uvx dkify@<pin>` command to run instead. CI that runs verify should run the pinned dkify (the authoring guide, T026, says so). |
 
 Human output has one line per check (`✓ a schema`, `✗ d cli: skill onboard names "catalog lnt" — not in --describe`) and a closing line of the form `dataset: 1 of 5 checks failed`.
 

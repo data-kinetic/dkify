@@ -528,6 +528,16 @@ def _seed_update_pointer(art: Artifact, templates_dir: Path) -> str | None:
     return None
 
 
+def _print_app_untracked(outcome) -> None:
+    """A hand-made file where a harness renders: never adopted, never a pre-manifest file."""
+    console.print(
+        f"\n[yellow]?[/yellow] {outcome.artifact.rel}: a file dkify did not write sits where "
+        f"{outcome.artifact.owner} renders: move it aside and rerun `dkify upgrade`, or "
+        "`dkify upgrade --force` to replace it (backed up first).",
+        highlight=False, soft_wrap=True,
+    )
+
+
 def _adopt_summary(report, added: list[str], extras_updated: list[str], blocked: list[str],
                    *, verbose: bool) -> None:
     """What `--adopt` did — wrote the manifest — and what it left for `dkify upgrade` (#287).
@@ -545,6 +555,9 @@ def _adopt_summary(report, added: list[str], extras_updated: list[str], blocked:
     if verbose:
         for rel in pending:
             console.print(f"    [cyan]>[/cyan] {rel}")
+    for o in report.outcomes:
+        if o.note == "not adopted":
+            _print_app_untracked(o)
     for reason in blocked:
         console.print(f"\n[yellow]Blocked:[/yellow] {reason}")
     if wrote:
@@ -1990,6 +2003,15 @@ def summary(ctx: UpgradeCtx) -> None:
             console.print(f"    [cyan]~[/cyan] {p}")
         for p in (skipped if verbose else []):
             console.print(f"    [dim]·[/dim] {p}")
+
+    # A hand-made file where a harness renders is not a pre-manifest dkify file, and
+    # `--adopt` never records one (refresh.apply), so it gets its own advice (spec 015 Q2).
+    app_untracked = [] if force else [o for o in untracked
+                                      if o.artifact.owner.startswith("app:")]
+    if app_untracked:
+        untracked = [o for o in untracked if not o.artifact.owner.startswith("app:")]
+    for o in app_untracked:
+        _print_app_untracked(o)
 
     if untracked:
         # UNDER `--force` THESE WERE WRITTEN. `refresh.apply` writes an UNTRACKED artifact
