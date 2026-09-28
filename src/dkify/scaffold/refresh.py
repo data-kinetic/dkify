@@ -518,10 +518,15 @@ def reconcile_dropped(
     `reconcile_owners` names owners to reconcile although the plan has none of their
     files: planned-with-no-files. It is the one exception to "an omitted plan is not a
     removal plan" (spec 015 FR-019), and callers pass only `app:` owners whose
-    `harness.yaml` is gone (or which declare no skills), never a pack owner.
+    `harness.yaml` is gone (or which declare no skills). Anything but an `app:` owner
+    raises `ValueError`, so a pack owner cannot enter by accident: the pack rule is held
+    by structure, not by convention.
 
     `Mode.CHECK` reports and writes nothing, so `upgrade --check` stays CI-usable.
     """
+    stray = sorted(o for o in reconcile_owners if not o.startswith("app:"))
+    if stray:
+        raise ValueError(f"reconcile_owners takes app: owners only, not {stray}")
     plan = list(plan)
     planned = {a.rel for a in plan}
     # Only reconcile owners whose plans were included. A core-only upgrade does
