@@ -8,6 +8,34 @@ dkd tree have all changed shape, so this is a major release. Upgrade steps, befo
 after config examples and opt-outs are in
 [Upgrading to 3.0](user-guide/upgrading-to-3.0.md).
 
+## Since 3.0.0rc4
+
+Merged after the `v3.0.0rc4` tag. The version is not bumped here; the next release declares
+it. Entries are appended, one per stage of spec 030.
+
+- **Run sync neither loses nor mis-states a run (DKOSPLAT-75, #483, #484).**
+  - A feature state that returns to an earlier value now reaches DK-OS (#483). Previously,
+    ticking a task, syncing, and then unticking it queued nothing, because the old state's
+    idempotency key was already `accepted`, so DK-OS stayed at the newer state. A recurring
+    state is now queued under a new key. An identical re-save still queues nothing. Rows
+    queued or accepted before this change keep their keys, byte for byte.
+  - A run saved while another process holds the local store now reaches DK-OS exactly once
+    (#484). Previously the run was kept in the ledger with no sync row, and nothing ever
+    queued it again. `dkify runs sync` now first queues every ended, non-dry-run run that has
+    no sync row for the bound destination, and its report gains `recovered: N` (0 when there
+    is nothing to recover). A run you discarded is never re-queued. A checkout enrolled after
+    it already had runs sends them on its first `runs sync`.
+  - When the save cannot queue the export, stderr now names the exception class and the
+    remedy: ``fleet: operational export is pending (<ExceptionClass>); local run retained —
+    run `dkify runs sync` to send it``. The exception's text is never printed.
+  - `fixtures/contracts/dkos-run-sync/v1.json` gains a recurring-state interaction, and every
+    `handled` report now includes `recovered`. The earlier interactions are unchanged.
+  - `scripts/record-dkos-run-sync-live.py` records a live exchange with DK-OS staging (and
+    refuses any other host), with the bearer token redacted.
+    `tests/test_dkos_run_sync_live_fixture.py` validates that recording. It **skips with a
+    named reason** until a holder of a `dkos:runs:write` credential commits one, and that
+    skip is not a pass.
+
 ## 3.0.0rc4
 
 A maintenance candidate on top of rc3. There is nothing to migrate: `dkify upgrade` only moves the pin.
