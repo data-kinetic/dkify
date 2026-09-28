@@ -4,7 +4,7 @@
 **Feature dir**: .dk/specs/030-dkv3-fortnight/
 **Pipeline state**: in-progress
 **Current stage pointer**: Stage 1
-**Last updated by**: /dk-stage init at 2026-09-28T12:40:00Z
+**Last updated by**: /dk-implement (stage 1) at 2026-09-28T11:25:00Z
 
 ## Dashboard
 
@@ -27,7 +27,7 @@ The pointer is singular: on a stage branch it names that branch's stage.
 **Delegated via**: /dk-implement
 **PR**: not opened
 
-- ⏳ T001 — CI first (L038, FR-020)
+- ✅ T001 — CI first (L038, FR-020)
 - ⏳ T002 — Red first
 - ⏳ T003 — Resolve completed states by group with a name fallback (`schema._map_states` → `completed_ids`, R3), add `Done…
 - ⏳ T004 — Validate the dry-run plan against the Done guard, so a manifest that asks for `state
@@ -220,4 +220,4 @@ The pointer is singular: on a stage branch it names that branch's stage.
 
 ## Next action
 
-Run `/dk-stage exec` to start Stage 1 (then Stages 2 and 4 from their own branches — wave 1).
+Continue Stage 1 once the Claude session limit resets (T001 landed as 5e20169, gate re-run green alone): `dkify implement run --agent claude --stage --headless -f 030-dkv3-fortnight`, with no other gate suite running concurrently (see memory/blockers.md T001-B003). Then Stages 2 and 4 from their own branches.
