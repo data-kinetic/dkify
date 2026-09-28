@@ -13,12 +13,18 @@ stage as a fact rather than as an instruction the model may or may not follow.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from dkify.stage_evidence import Closure
 
 STAGE_STATUS = "stage-status.md"
 SCHEMA = "dk.stage-status.v1"
+#: v1 plus each stage's closure and evidence (030 FR-023); v1 itself never changes (FR-024).
+SCHEMA_V2 = "dk.stage-status.v2"
 #: The wire vocabulary of `dk.stage-status.v1`; `dkify.feature_sync` builds the schema
 #: from these, so the document and the schema cannot disagree.
 STAGE_STATES = {"✅": "closed", "⏳": "open", "⏸": "deferred", "⛔": "blocked"}
@@ -93,11 +99,23 @@ class Stage:
     exit_gate_type: str = ""
     #: The stage's `**Closed by**:` line, parsed; None when absent or malformed.
     evidence: StageEvidence | None = None
+    #: The judge's verdict on the claim, set by `StageStatus.judge`. Closure needs git as
+    #: well as the file, so reading the file alone leaves it None; it is never written back.
+    judgement: Closure | None = field(default=None, compare=False, repr=False)
 
     @property
     def closed(self) -> bool:
         # The ✅ mark — the claim — and nothing else, whatever the evidence says (FR-024).
         return self.mark == "✅"
+
+    @property
+    def closure(self) -> str | None:
+        """`verified | claimed | unverifiable | contradicted | open`; None until judged."""
+        return self.judgement.closure if self.judgement else None
+
+    @property
+    def verified(self) -> bool:
+        return self.closure == "verified"
 
     def deferred(self) -> list[str]:
         return sorted(tid for tid, mark in self.rows.items() if mark == "⏸")
@@ -112,6 +130,10 @@ class StageStatus:
     stages: list[Stage] = field(default_factory=list)
     #: `**Last updated by**: … at <ts>`, else the `(as of <date>)` title, verbatim.
     updated: str = ""
+    #: The directory the file was read from — where git is asked about the evidence.
+    root: Path | None = field(default=None, compare=False, repr=False)
+    #: The ref `judge` checked ancestry against; None before judging, or without git.
+    default_branch: str | None = field(default=None, compare=False, repr=False)
 
     def stage(self, number: int | None) -> Stage | None:
         return next((s for s in self.stages if s.number == number), None)
@@ -170,6 +192,29 @@ class StageStatus:
         }
 
 
+    def judge(self, root: Path | None = None) -> StageStatus:
+        """Derive every stage's closure (030 FR-022) against the default branch of the
+        repository holding `root` (default: the directory the file was read from).
+        Resolves the branch once for all stages; returns self."""
+        from dkify.stage_evidence import default_branch, judge
+
+        root = Path(root) if root is not None else self.root
+        self.default_branch = default_branch(root) if root is not None else None
+        for s in self.stages:
+            s.judgement = judge(s, root or Path("."), self.default_branch)
+        return self
+
+    def to_dict_v2(self, feature: str, root: Path | None = None) -> dict:
+        """`dk.stage-status.v2`: `to_dict(feature)` unchanged, plus `default_branch` and, on
+        every stage, `closure`, `closure_reason` and `evidence` (null without a line)."""
+        self.judge(root)
+        doc = self.to_dict(feature)
+        for view, s in zip(doc["stages"], self.stages):
+            view.update(closure=s.closure, closure_reason=s.judgement.reason,
+                        evidence=asdict(s.evidence) if s.evidence else None)
+        return {**doc, "schema": SCHEMA_V2, "default_branch": self.default_branch}
+
+
 def _updated_at(text: str) -> str | None:
     """RFC 3339 UTC, from a `Last updated` timestamp (zoneless read as UTC) or an `as of`
     date (00:00Z). None when there is neither, rather than a time nobody wrote."""
@@ -196,7 +241,7 @@ def read_stage_status(feature_dir: Path) -> StageStatus:
         return StageStatus(exists=False, next_action="Run `/dk-stage` — no stage-status.md yet")
 
     text = path.read_text()
-    status = StageStatus(exists=True)
+    status = StageStatus(exists=True, root=Path(feature_dir))
 
     m = _STATE.search(text)
     if m:
