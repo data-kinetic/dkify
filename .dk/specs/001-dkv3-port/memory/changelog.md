@@ -5,3 +5,4 @@
 - 2026-09-29 — /dk-plan: plan.md, research.md (R1–R5), contracts/cli.md, contracts/stage-view.md; decisions D001–D003.
 - 2026-09-29 — /dk-tasks: 18 tasks, graph clean, 7 waves (widest 4).
 - 2026-09-29 — /dk-analyze --fix: 1 round; critical 0, high 0, medium 2 (A1 fixed, A5 = B1 budget), low 1.
+- 2026-09-29 — Stage 3 (DKOSPLAT-75): T008 cdecc63, T009 6f9a188, T010 21da0b3 landed via task verify; core lines 10,964 (+8, within budget). Stage not closed: a close needs a person.
