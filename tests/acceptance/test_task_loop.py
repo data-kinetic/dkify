@@ -384,3 +384,16 @@ def test_red_rolls_back_a_declared_gitignore_edit(tmp_path):
     (repo.root / ".gitignore").write_text(before + "var/\n")
     repo.dk("task", "verify", "T001", "--feature", FEATURE, expect=1)
     assert (repo.root / ".gitignore").read_text() == before
+
+
+def test_undeclared_sync_managed_change_is_not_absorbed_by_an_open_task(tmp_path):
+    """tilly-tally: a background `setup --sync-all` rewrote AGENTS.md while T011 was open, and
+    verify committed it into T011. Undeclared sync-managed changes are not the task's."""
+    repo = make_repo(tmp_path, "- [ ] T001 Add the thing — `src/thing.py`\n", config=GREEN)
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    repo.write("src/thing.py", "x = 1\n")
+    agents = repo.root / "AGENTS.md"
+    agents.write_text(agents.read_text() + "\nre-rendered by a background sync\n")
+    repo.dk("task", "verify", "T001", "--feature", FEATURE, expect=0)
+    assert "AGENTS.md" not in repo.git("show", "--stat", "--format=", "HEAD")
+    assert repo.git("status", "--porcelain").strip() == "M AGENTS.md"  # left for its owner

@@ -322,7 +322,9 @@ def review(project: Path, feature: str | None = None, since: datetime | None = N
     matrix = {v: {"green": 0, "red": 0} for v in ("pass", "fail", "uncertain")}
     for p in pairs:
         matrix[p["verdict"]]["green" if p["gates_green"] else "red"] += 1
-    agree = matrix["pass"]["green"] + matrix["fail"]["red"] + matrix["uncertain"]["red"]
+    # agreement is measured on decisive verdicts only: "uncertain" is Jev declining to call it
+    agree = matrix["pass"]["green"] + matrix["fail"]["red"]
+    decisive = sum(matrix[v]["green"] + matrix[v]["red"] for v in ("pass", "fail"))
 
     nudges = [n for n in read_jsonl(runs_dir(project) / "nudges.jsonl")
               if (feature is None or n.get("feature") in (None, feature))
@@ -367,7 +369,9 @@ def review(project: Path, feature: str | None = None, since: datetime | None = N
             "matrix": matrix,
             "flagged_but_gates_green": [p for p in pairs if p["verdict"] != "pass" and p["gates_green"]],
             "passed_but_gates_red": [p for p in pairs if p["verdict"] == "pass" and not p["gates_green"]],
-            "agreement": _rate(agree, len(pairs)),
+            "agreement": _rate(agree, decisive),
+            "decisive": decisive,
+            "uncertain": matrix["uncertain"]["green"] + matrix["uncertain"]["red"],
         },
         "lanes": lane_rows,
         "median_task_ms": _median(task_ms) if task_ms else None,
@@ -413,7 +417,8 @@ def review_markdown(data: dict) -> str:
     out += [f"- `{name}` × {count}" for name, count in data["gate_failures"].items()] or ["- none"]
     j = data["jev"]
     out += ["", "### Jev vs gates", "",
-            f"Agreement: **{_pct(j['agreement'])}** over {j['judged']} judged attempts.", "",
+            f"Agreement: **{_pct(j['agreement'])}** over {j['decisive']} decisive verdict(s) "
+            f"({j['uncertain']} uncertain, {j['judged']} judged in all).", "",
             "| Jev \\ gates | green | red |", "|---|---|---|"]
     out += [f"| {v} | {j['matrix'][v]['green']} | {j['matrix'][v]['red']} |" for v in ("pass", "fail", "uncertain")]
     for label, rows in (("Jev flagged, gates passed", j["flagged_but_gates_green"]),

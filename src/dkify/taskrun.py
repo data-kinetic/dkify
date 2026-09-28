@@ -285,7 +285,11 @@ class Changes:
     new_untracked: list[str] = field(default_factory=list)
 
 
-def changes(project: Path, snap: dict) -> Changes:
+def changes(project: Path, snap: dict, declared: list[str] | None = None) -> Changes:
+    """What this task changed. A sync-managed file (AGENTS.md, .gitignore, renders …) belongs to
+    the task only when its row declares it; otherwise its change came from `dkify sync` (often
+    a background `setup --sync-all`) or an earlier task, and is neither committed nor rolled
+    back here (tilly-tally: undeclared AGENTS.md and .gitignore landed in unrelated commits)."""
     pre = snap["pre_sha"]
     dirty: dict[str, str | None] = snap.get("dirty", {})
     diff = set(_z(str(git(project, "diff", "--name-only", "-z", "--no-renames", pre))))
@@ -298,7 +302,9 @@ def changes(project: Path, snap: dict) -> Changes:
     before = set(snap.get("untracked", []))
     new = {rel for rel in untracked(project) if rel not in before}
     touched = sorted(tracked | new)
-    return Changes(files=[r for r in touched if not is_pipeline(r)], touched=touched,
+    declared = declared or []
+    return Changes(files=[r for r in touched if not is_pipeline(r)
+                          and (not is_sync_managed(r) or declared_touched(declared, [r])[0])], touched=touched,
                    tracked=sorted(tracked), new_untracked=sorted(new))
 
 
@@ -660,7 +666,7 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
                         f"not commit. `git reset --soft {snap['pre_sha'][:12]}` hands the changes back to verify")
     try:
         with v.spans("changes"):
-            ch = v.ch = changes(project, snap)
+            ch = v.ch = changes(project, snap, v.row.files)
     except gates.GitError as exc:
         raise TaskError(f"git could not list what {task_id} changed ({exc}); refusing green") from None
     emit.event("task.verify", f"{task_id} verify (run {run_id}): {len(ch.files)} changed file(s)",
@@ -668,8 +674,7 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
 
     # G3: an empty done, or a change row that touched none of its declared outputs, is not done.
     exempt = row.intent == "verify" or row.kind == "docs"
-    own = [r for r in ch.files if not is_sync_managed(r) or declared_touched(row.files, [r])[0]]
-    if not own and not exempt:
+    if not ch.files and not exempt:
         emit.event("task.rejected", f"  rejected: {task_id} changed nothing outside the pipeline", task=task_id)
         v.record("gate_failed", gates=[{"name": "changes", "exit": 1, "passed": False, "ms": 0,
                  "log": None, "reason": "no change outside .dk/"}], rejected="empty_done")
@@ -779,7 +784,7 @@ def abandon(project: Path, task_id: str, feature: str | None, forget: bool = Fal
     if head(project) != snap["pre_sha"]:
         raise TaskError(f"HEAD moved since `task begin`; abandon rolls back to {snap['pre_sha'][:12]} only when "
                         "HEAD is still there. Reset it first, or `--forget` to close without touching the tree")
-    ch = changes(project, snap)
+    ch = changes(project, snap, row.files if row else [])
     plan = plan_rollback(project, snap, ch, limits["protected"])
     refused = guard(plan, limits)
     if refused:

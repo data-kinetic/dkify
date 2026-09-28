@@ -334,3 +334,17 @@ def test_init_writes_env_example_and_ignores_secrets(dk, make_repo):
     assert ignored.stdout.split() == [".env", ".env.local"]
     assert ".env.example" in committable(repo)
     dk.ok("sync", "--check", cwd=repo)
+
+
+def test_sync_all_defers_a_project_with_an_open_task(dk, make_repo):
+    repo = make_repo("node")
+    dk.init(repo)
+    (repo / ".dk/runs/current").mkdir(parents=True, exist_ok=True)
+    (repo / ".dk/runs/current/T011.json").write_text("{}")
+    agents = (repo / "AGENTS.md").read_text()
+    (repo / ".dk/overrides/commands").mkdir(parents=True)
+    (repo / ".dk/overrides/commands/dk-specify.md").write_text("---\nname: dk-specify\ndescription: x\n---\nbody $ARGUMENTS\n")
+    res = dk("sync", "--all", cwd=repo)
+    assert "T011 is open" in res.stdout
+    assert (repo / "AGENTS.md").read_text() == agents
+    assert "body" not in (repo / ".claude/skills/dk-specify/SKILL.md").read_text()

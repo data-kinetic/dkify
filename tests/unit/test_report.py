@@ -56,7 +56,8 @@ def test_review_metrics_on_fixture(project: Path) -> None:
     assert jev["matrix"]["uncertain"] == {"green": 1, "red": 0}
     assert [p["task"] for p in jev["flagged_but_gates_green"]] == ["T003"]
     assert [p["task"] for p in jev["passed_but_gates_red"]] == ["T002"]
-    assert jev["agreement"] == round(1 / 3, 3)
+    assert jev["agreement"] == 0.5  # decisive verdicts only: pass/green agrees, pass/red does not
+    assert jev["decisive"] == 2 and jev["uncertain"] == 1
     lanes = {l["lane"]: l for l in data["lanes"]}
     assert lanes["fast"]["attempts"] == 4 and lanes["fast"]["succeeded"] == 1
     assert lanes["mid"]["success_rate"] == 1.0

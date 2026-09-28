@@ -170,6 +170,11 @@ def sync_registered() -> int:
         if not (project / ".dk" / "config.toml").is_file():
             emit.event("sync.skip", f"skip {project}: no longer a dkify project", project=str(project))
             continue
+        open_tasks = sorted(p.stem for p in (project / ".dk" / "runs" / "current").glob("*.json"))
+        if open_tasks:  # never re-render under an agent mid-task: its verify would see the change
+            emit.event("sync.deferred", f"skip {project}: task {', '.join(open_tasks)} is open; "
+                       "run `dkify sync` there when it is verified", project=str(project), tasks=open_tasks)
+            continue
         emit.say(f"— {project}")
         worst = max(worst, sync(project))
     return worst

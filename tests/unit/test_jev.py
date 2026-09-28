@@ -356,7 +356,7 @@ def test_coverage_end_to_end(project, monkeypatch):
 
     monkeypatch.setattr(jev, "_post", post)
     assert cli.main(["jev", "coverage", "--feature", "001"]) == 0
-    doc = json.loads((project / ".dk" / "specs" / "001-auth" / "coverage.jev.json").read_text())
+    doc = json.loads((project / ".dk" / "runs" / "jev" / "001-auth.coverage.json").read_text())
     assert doc["requirements"]["FR-001"]["status"] == "covered"
     assert doc["requirements"]["FR-002"]["status"] == "weak"
     assert doc["summary"]["uncited"] == ["FR-002"]
@@ -379,7 +379,7 @@ def test_kinds_only_trusts_high_confidence_and_caches(project, monkeypatch):
     monkeypatch.setattr(jev, "_post", post)
     assert cli.main(["jev", "kinds", "--feature", "001"]) == 0
     assert set(calls[0]["questions"]) == {"T002", "T003"}          # T001 has [kind:]
-    doc = json.loads((project / ".dk" / "specs" / "001-auth" / "kinds.jev.json").read_text())
+    doc = json.loads((project / ".dk" / "runs" / "jev" / "001-auth.kinds.json").read_text())
     assert doc["kinds"]["T002"] == {"kind": "docs", "confidence": 0.95, "use": True}
     assert doc["kinds"]["T003"]["use"] is False
     assert cli.main(["jev", "kinds", "--feature", "001"]) == 0

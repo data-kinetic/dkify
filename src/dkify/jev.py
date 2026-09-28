@@ -801,7 +801,7 @@ def cmd_coverage(args: argparse.Namespace) -> int:
         return _plan_fail(project, "coverage", fdir.name, exc, spend)
     doc.update(schema="dk.jev.coverage.v1", feature=fdir.name, thresholds=dict(COVERAGE_THRESHOLDS),
                spend=spend.as_dict())
-    _write_json(fdir / "coverage.jev.json", doc)
+    _write_json(_cache(project, fdir, "coverage"), doc)
     log(project, {"kind": "coverage", "feature": fdir.name, "verdict": doc["summary"],
                   "scores": {k: v["covered"] for k, v in doc["requirements"].items()},
                   "model": spend.model, "cost_estimate": spend.as_dict()["cost_usd"]})
@@ -812,8 +812,15 @@ def cmd_coverage(args: argparse.Namespace) -> int:
                  f"cited by {','.join(v['cited_by']) or '-'}")
     s = doc["summary"]
     emit.result(doc, f"coverage {fdir.name}: {s['covered']} covered, {s['weak']} weak, {s['gap']} gap of {s['total']}; "
-                     f"${spend.as_dict()['cost_usd']:.5f} -> {(fdir / 'coverage.jev.json').relative_to(project)}")
+                     f"${spend.as_dict()['cost_usd']:.5f} -> {_cache(project, fdir, 'coverage').relative_to(project)}")
     return 0
+
+
+def _cache(project: Path, fdir: Path, kind: str) -> Path:
+    """Re-computable Jev output: gitignored under .dk/runs/jev/, never in the spec dir."""
+    path = project / ".dk" / "runs" / "jev" / f"{fdir.name}.{kind}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
 
 
 def cmd_kinds(args: argparse.Namespace) -> int:
@@ -823,7 +830,7 @@ def cmd_kinds(args: argparse.Namespace) -> int:
     project, fdir, st = setup
     tasks_md = fdir / "tasks.md"
     digest = hashlib.sha256(tasks_md.read_bytes()).hexdigest()
-    cache = fdir / "kinds.jev.json"
+    cache = _cache(project, fdir, "kinds")
     try:
         cached = json.loads(cache.read_text()) if cache.is_file() else None
     except ValueError:
