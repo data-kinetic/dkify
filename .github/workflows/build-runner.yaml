@@ -5,7 +5,7 @@ name: build-runner
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, release/3.0]  # 3.x runner image for DK-OS keeps building after the 3.5 cutover
     tags: ['v*']
   workflow_dispatch:
 
