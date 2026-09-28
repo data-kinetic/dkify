@@ -27,7 +27,7 @@ DK-OS (NestJS)                                      E2B sandbox · template dkos
 | Deterministic pipeline tools: task state, waves, gates, commit or rollback, merge, tags, stage, Jev | **dkify** | The same code as the local developer loop; the driver calls the CLI and never re-implements it |
 | Model gateway for single structured calls: judge verdicts, nudges, classifiers; tiers; classification routing; redaction; logs | **dk-core** (dk-harnesses), consumed at a pinned tag | Already built, 99% covered. Needs one change: no Postgres (R0) |
 | Agent loop: conversations, tools, worktree workspace, persistence, cost metrics | **OpenHands SDK** (pinned) | Not ours to build |
-| Driver, `dk.execution.v3`, events and result, checkpoints, image, E2B template | **dkos-runtime** (new repo) | Python 3.12 and ~500 MB of dependencies, which must never reach the dkify core |
+| Driver, `dk.execution.v3`, events and result, checkpoints, image, E2B template | **dk-os** (`infra/e2b/runner`, `infra/e2b/dkos-runtime`, `packages/contracts/dkify`) | Beside the E2B templates, the sandbox provider and the vendored contracts it already has; one PR changes both sides of v3. Python 3.12 and ~500 MB of dependencies stay out of the dkify core |
 | Dispatch, per-run keys, egress policy, PR opening, event and result ingest | **DK-OS** | The control plane |
 
 ## 2. Principles
@@ -177,8 +177,8 @@ resume    fresh sandbox: prepare at checkpointSha, continue from phase/wave
 | Stage | Delivers | Exit gate | Size |
 |---|---|---|---|
 | **R0** | dk-core agentkit without Postgres (§3), in dk-harnesses | both stores pass the suite; `dk-core--v0.2.0` tagged | M |
-| **R1** | `dkos-runtime` repo skeleton; the `dk.execution.v3` schemas and fixtures; an acceptance harness with fake OpenHands (scripted conversations), fake DK-OS endpoints and fake LiteLLM; dkify `task verify --dry-run` | fixture round-trip; the harness drives a scripted brief → tasks run with zero network | S–M |
-| **R2** | Image (python:3.12-slim, pinned OpenHands, dkify, dk-core, `compileall`) and E2B template via the Template SDK (4 vCPU / 8 GiB, no start command); `dk-hosted prepare`; a weekly pin-bump job | the E2B sandbox cold-starts in under 10 s to `dk-hosted --version`; `prepare` on a fixture repo verifies pins and a clean tree | M |
+| **R1** | dk-os spec + `infra/e2b/runner` skeleton; the `dk.execution.v3` schemas and fixtures; an acceptance harness with fake OpenHands (scripted conversations), fake DK-OS endpoints and fake LiteLLM; dkify `task verify --dry-run` | fixture round-trip; the harness drives a scripted brief → tasks run with zero network | S–M |
+| **R2** | Image and template `infra/e2b/dkos-runtime` (python:3.12-slim, pinned OpenHands, `compileall`), built by the existing `e2b-templates.yaml`, which stages the dkify wheel (as today) and the dk-core wheel (`dk-core--v0.2.0`, same pattern) (4 vCPU / 8 GiB, no start command); `dk-hosted prepare`; a weekly pin-bump job | the E2B sandbox cold-starts in under 10 s to `dk-hosted --version`; `prepare` on a fixture repo verifies pins and a clean tree | M |
 | **R3** | The planning phases (brief → spec → clarify → plan → tasks → analyze) with checkpoints and events | on staging, the fixture brief reaches `tasks.md` and `build-plan.md` with `graph check` clean; resume after a killed sandbox continues from the checkpoint | M |
 | **R4** | Implement: worktrees, the Stop-hook gate, escalation, env blockers, `swarm merge`, judge and nudge via dk-core, stage close with `autoclose = local` | on the fixture feature, 2 waves × 3 tasks go green; an injected red task escalates once; an injected conflict aborts only its lane; `report review` reads the result's `tasks[]` | L |
 | **R5** | Delivery (push branch, final judge), `dk.execution.result.v3`, event poster (ported from 3.x `dkify.execution`), plus the DK-OS side (§7) | on staging, a brief becomes a draft PR opened by DK-OS; events and cost show in DK-OS; no secret in any event (scanned) | M |
@@ -210,7 +210,7 @@ resume    fresh sandbox: prepare at checkpointSha, continue from phase/wave
 
 | # | Decision | Recommendation |
 |---|---|---|
-| RD1 | Repo | **`dkos-runtime`**, separate from dkify and dk-harnesses |
+| RD1 | Repo | **dk-os** (decided 2026-09-28, replacing a separate `dkos-runtime` repo): `infra/e2b/dkos-runtime/` (template), `infra/e2b/runner/` (driver, its own uv project), `packages/contracts/dkify/schemas/*.v3.json`. It reuses `e2b-templates.yaml` (pinned private-wheel staging, immutable `main-<sha>` builds), `packages/sandbox` (`e2b-provider.ts`, `litellm-key.ts`, `github-grant.ts`) and the contracts drift tests. It lands as its own dk-os spec, coordinated with `002-dkos-v3-platform` |
 | RD2 | dk-core consumption | **A pinned per-package tag** (`dk-core--v0.2.0`) plus the R0 store protocol; no `dk-agentkit` split until a third consumer exists |
 | RD3 | Default backend | **The native OpenHands agent through the DK-OS LiteLLM proxy**; ACP Claude Code / Codex per request |
 | RD4 | Judge and nudge | **dk-core `agents.run`** (structured, routed, budgeted), not OpenHands `run_goal` |
