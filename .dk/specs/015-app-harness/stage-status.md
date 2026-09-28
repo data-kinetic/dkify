@@ -3,12 +3,12 @@
 **Branch**: per-stage worktree branches off `main` (`feat/015-sN-<slug>`), one PR each
 **Feature dir**: .dk/specs/015-app-harness/
 **Pipeline state**: implementing
-**Current stage pointer**: Stage 1 (all 9 tasks done on branch `worktree-agent-a88aa82567f91e870`; awaiting PR and close)
+**Current stage pointer**: Stage 3 (Stages 1 and 2 closed: PR #486 merged as 8060639, PR #488 merged as 37ed441; all 5 Stage 3 tasks done on branch `worktree-agent-a02515e3688bb5bf5`, awaiting PR). Stage 4 runs in parallel.
 **Last updated by**: /dk-implement T001-T008,T029 at 2026-09-28
 
 ## Dashboard
 
-Stage 1 ⏳  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
+Stage 1 ✅  Stage 2 ✅  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 
 Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 
@@ -70,21 +70,33 @@ Parallelism: after Stage 1, Stages 2→3 and Stage 4 run in parallel (disjoint f
 
 ## Stage 3 — Verify, removal, namespaces, requires (US-3..US-6) ⏳
 
-**Entry gate**: Stage 2 merged + post-merge validation passed
+**Entry gate**: Stage 2 merged + post-merge validation passed (met: PR #488 on main 37ed441)
 **Exit gate type**: runtime-green
 **Exit gate**: all tests pass in editable and wheel mode + PR merged
 **Task range**: T014, T015, T016, T017, T018
-**Delegated via**: /dk-implement
-**PR**: not opened
+**Delegated via**: /dk-implement (gate discipline by hand, feature set explicitly 015-app-harness)
+**PR**: not opened; all 5 tasks done on branch `worktree-agent-a02515e3688bb5bf5` (9af35f2..3f7533e), awaiting PR and close
+**Evidence** (on main 37ed441, dkify 3.0.0rc4): editable suite 6403 passed, 0 failed, 59 skipped. Wheel-mode suite (fresh py3.12 venv, the non-editable wheel from `scripts/build-release.py`, `env -u PYTHONPATH … -n auto --dist worksteal`): 6402 passed, 0 failed, 60 skipped (the one extra skip is editable-only, as in Stages 1 and 2; the first run caught one wheel-only failure, fixed in 3f7533e). `check-frozen-schemas.py` passes; `dkify tag check` passes [NOLOG] and [FROZN]. `upgrade --check` on this repo (no `harness/`) is byte-identical to main's output and exit code (its only drift is the gitignored `.env.example`). `git diff --quiet 37ed441 -- tests/golden` holds (no golden changed).
 
-- ⏳ T014 — Add app_harness.verify with checks a–e
-- ⏳ T015 — Add the dkify harness verify  typer group and register it in cli.py
-- ⏳ T016 — Removal and blocking through upgrade
-- ⏳ T017 — SC-005, one test per case, each run through both init and upgrade, asserting that the command refuses before w…
-- ⏳ T018 — Monkeypatch dkify.__version__ to 3.0.2 with requires.dkify
+- ✅ T014 — Add app_harness.verify with checks a–e
+- ✅ T015 — Add the dkify harness verify  typer group and register it in cli.py
+- ✅ T016 — Removal and blocking through upgrade
+- ✅ T017 — SC-005, one test per case, each run through both init and upgrade, asserting that the command refuses before w…
+- ✅ T018 — Monkeypatch dkify.__version__ to 3.0.2 with requires.dkify
+
+**Notes for review**:
+- Verify and the init/upgrade pre-write step read one assessment: `app_harness.assess` was extracted from `app_harness_gate` (no behaviour change), and `core_command_paths` moved to `app_harness.plan`. A collision fails check (a) for both owners it names, whichever one the registry refused.
+- Check (c) classifies every expected render and every `app:<name>` row with `refresh.classify` against a fresh render; only `UPTODATE`, recorded under the harness's own owner, passes. A test sets the row's `source_sha256` to the edited source's hash, and verify still reports the render stale.
+- Check (d) runs on an invalid harness too (its cli block and every readable skill), so a failing (a) does not hide (d). (c) is n/a when (a) fails; (b) is n/a when the range does not parse. For a vanished owner only (c) applies.
+- Check (e) also scans the decoded strings of a goose recipe, where a `skip-checks: true` line sits after an escaped newline.
+- `harness` is exempt from the automatic catalogue refresh (`config/refresh.maybe`), so verify makes no network call. It opens no store and writes nothing (tree-hash tests).
+- Owner ruling, amendment A004: a zero-skill harness is invalid and blocks the run, and its renders are kept. The unreachable zero-skill branch of `app_harness_gate` is removed.
+- T016 says `upgrade --packs <slug>`, but `--packs` is a boolean flag ("refresh installed packs"). The test installs `cap` in config and runs `upgrade --packs`.
+- On upgrade, a hand-made file at a render path is kept and reported as untracked, and `upgrade` exits 1 ("Upgrade incomplete; version pin retained"), as for any untracked file; `init` exits 0 (Stage 2). The untracked hint suggests `--adopt`, which would record the render's hash for the hand-made file; verify would then report it `locally modified`.
+- Against the installed wheel, the version pin refuses a pin/version mismatch (exit 3) before `harness verify` runs; the T018 verify test pins the project to the running version.
 
 **Deferred from Stage 3** (with explicit reason + natural reschedule):
-- (none yet)
+- (none)
 
 ---
 
