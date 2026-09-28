@@ -18,3 +18,5 @@
 - T005-B002 — dk:verifying fallback required populate.py (outside the row's file list) so generated Verifying items are not silently dropped (Resolved)
 - T005-B001 — no orchestrate venv in the task worktree; reused the CI-equivalent uv venv at /tmp/t004_orch (Resolved)
 - T005-B002 — the `dk:verifying` fallback needed `populate.py` (not in the row's file list): `generate` emits `Verifying`, which `populate` silently dropped on a project without that state. Populate now resolves Verifying by `STATE_CANDIDATES` and falls back to the label; `require_writable` fails closed when neither the state nor the label exists (Resolved)
+- T006-B001 — shared /tmp/t004_orch venv pointed at the removed T004 worktree; built /tmp/t006_orch (Resolved)
+- T006-B002 — headings parser missed the trailing stage mark real stage-status.md uses; now split off so the ✅ fallback works (Resolved)
