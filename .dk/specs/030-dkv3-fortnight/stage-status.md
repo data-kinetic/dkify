@@ -53,7 +53,7 @@ The pointer is singular: on a stage branch it names that branch's stage.
 **Exit gate**: T026 — `tests/test_stage_evidence.py` red on origin/main, green after; v1 byte-identity green; `test_schemas.py` dual validation of `dk.stage-status.v2` green; `dkify upgrade --check` clean + PR `[DKOSPLAT-77] … (part 1 of 3)` merged
 **Task range**: T014-T026
 **Delegated via**: /dk-implement
-**PR**: not opened
+**PR**: https://github.com/data-kinetic/dkify/pull/507 (draft, base release/3.0)
 
 - ✅ T014 — Byte-identity first (FR-024)
 - ✅ T015 — Red first
