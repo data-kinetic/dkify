@@ -2,9 +2,9 @@
 
 **Branch**: per-stage worktree branches off `main` (`feat/016-sN-<slug>`), one PR each
 **Feature dir**: .dk/specs/016-marketplace-plugins/
-**Pipeline state**: init
+**Pipeline state**: Stage 1 implemented; awaiting PR and merge
 **Current stage pointer**: Stage 1
-**Last updated by**: /dk-stage init at 2026-09-28
+**Last updated by**: /dk-implement (Stage 1, branch `feat/016-s1-formats-2`) at 2026-09-28
 
 ## Dashboard
 
@@ -23,18 +23,20 @@ Parallelism: Stages 1→2→3→4→5 are sequential (shared `install.py`, `plug
 **Exit gate**: unit tests pass; no user-visible change; full suite editable and wheel mode green; `check-frozen-schemas.py` passes; PR merged
 **Task range**: T001-T008
 **Delegated via**: /dk-implement
-**PR**: not opened
+**PR**: not opened (branch `feat/016-s1-formats-2`, not pushed)
+
+**Evidence (2026-09-28)**: editable suite 6536 passed, 59 skipped, 0 failed; wheel suite (`uv build --wheel`, non-editable, fresh venv) 6535 passed, 60 skipped, 0 failed; `check-frozen-schemas.py` exit 0; `python -m dkify.schemas --check` OK (25 schemas); `dkify tag check` exit 0 ([NOLOG], [FROZN]); `dkify upgrade --check` output identical to main's (only the gitignored `.env.example` line).
 
 **Note**: T001 is verify-only: record DEP-1..5 real signatures in plan.md, and renumber the doctor block from DK057 (#479 took DK056). T008's frozen-contract pin already exists as `.dk/scripts/check-frozen-schemas.py` (015 T002): reuse it, don't add a second pin.
 
-- ⏳ T001 — Confirm DEP-1 to DEP-5 are merged on `main` (`reconcile_dropped(reconcile_owners=)`, `command_names.command_id…
-- ⏳ T002 — Create the `dkify.marketplace` package (a thin `__init__.py` holding only the package docstring; callers impor…
-- ⏳ T003 — Implement `index.py`
-- ⏳ T004 — Implement `plugin.py`
-- ⏳ T005 — Implement `lock.py`
-- ⏳ T006 — Add the per-owner `sources` record to `.dk/manifest.json` (rendered-from sha, content_hash, source, visibility…
-- ⏳ T007 — Register `marketplace: {sources: [str]}` in CONFIG_SCHEMA (absent = private default)
-- ⏳ T008 — Export `dk.marketplace.v1`, `dk.plugin.v1` and `dk.lock.v1` through the schema projection, regenerate the thre…
+- ✅ T001 — Confirm DEP-1 to DEP-5 are merged on `main` (`reconcile_dropped(reconcile_owners=)`, `command_names.command_id…
+- ✅ T002 — Create the `dkify.marketplace` package (a thin `__init__.py` holding only the package docstring; callers impor…
+- ✅ T003 — Implement `index.py`
+- ✅ T004 — Implement `plugin.py`
+- ✅ T005 — Implement `lock.py`
+- ✅ T006 — Add the per-owner `sources` record to `.dk/manifest.json` (rendered-from sha, content_hash, source, visibility…
+- ✅ T007 — Register `marketplace: {sources: [str]}` in CONFIG_SCHEMA (absent = private default)
+- ✅ T008 — Export `dk.marketplace.v1`, `dk.plugin.v1` and `dk.lock.v1` through the schema projection, regenerate the thre…
 
 **Deferred from Stage 1** (with explicit reason + natural reschedule):
 - (none yet)
@@ -95,7 +97,7 @@ Parallelism: Stages 1→2→3→4→5 are sequential (shared `install.py`, `plug
 - ⏳ T019 — Put `plugin:<name>` owners into the upgrade plan
 - ⏳ T020 — Write `test_check_makes_no_network_or_git_call` (socket connect and `marketplace.git` subprocess patched to fa…
 - ⏳ T021 — Add the upgrade regression with a plugin installed
-- ⏳ T022 — Add doctor checks DK056–DK063 (lock parse, lock/rows mismatch, re-render required, missing `requires.env`, mis…
+- ⏳ T022 — Add doctor checks DK057–DK064 (lock parse, lock/rows mismatch, re-render required, missing `requires.env`, mis…
 - ⏳ T023 — Extend `dkify check`
 - ⏳ T034 — Implement `dkify plugin update <name>`
 - ⏳ T035 — Implement `dkify plugin remove <name> `
@@ -134,7 +136,7 @@ Parallelism: Stages 1→2→3→4→5 are sequential (shared `install.py`, `plug
 **Delegated via**: /dk-swarm
 **PR**: not opened
 
-**Note**: T024 adds PLUGIN_COMMAND_LOCAL_ONLY to the LOCAL_ONLY table beside app/unowned (015 Stage 4's `wire_refusal`), not a second mechanism.
+**Note**: T024 adds `LOCAL_ONLY["plugin"]` (`plugin-command-local-only`) to the LOCAL_ONLY table beside app/unowned (015 Stage 4's `wire_refusal`), not a second mechanism.
 
 - ⏳ T024 — Implement `leak.py`
 - ⏳ T025 — Apply the leak check to operational run sync
@@ -215,4 +217,4 @@ Parallelism: Stages 1→2→3→4→5 are sequential (shared `install.py`, `plug
 
 ## Next action
 
-Run `/dk-stage exec` to start Stage 1 (T001-T008) on branch `feat/016-s1-formats` off main 5937dd3.
+Push `feat/016-s1-formats-2`, open the Stage 1 PR (T001-T008) against main, and merge it; Stage 1 is not closed until then. After merge, cut `feat/016-s2-sources` from main for Stage 2 (T009-T013).
