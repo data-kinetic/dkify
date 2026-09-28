@@ -36,8 +36,11 @@ rule as `manifest.json`, `scaffold/manifest.py:_serialize`).
 | `sources.<owner>.ref` | string | ref rendered from |
 | `sources.<owner>.sha` | string | SHA rendered from |
 | `sources.<owner>.content_hash` | string | content hash rendered from |
+| `sources.<owner>.source` | string | the source location rendered from, verbatim (as in the lock) |
 | `sources.<owner>.visibility` | `public \| private` | from the index at that SHA |
 | `sources.<owner>.scope` | string \| null | from the index at that SHA |
+| `sources.<owner>.requires_env` | string[] | env-var names from `plugin.yaml` at that SHA (names only) |
+| `sources.<owner>.requires_mcp_servers` | string[] | MCP server names from `plugin.yaml` at that SHA |
 
 `manifest.json` `schema` is `2` when `sources` is non-empty, else `1` (research R10).
 
@@ -63,7 +66,8 @@ rule as `manifest.json`, `scaffold/manifest.py:_serialize`).
 ## Migration Notes
 
 - New file. A project with no plugins has no `.dk/dkify.lock`. `init` does not create one, and
-  `upgrade` does not either.
+  `upgrade` does not either. Saving a lock with no entries (the last `plugin remove`)
+  deletes the file rather than writing `entries: {}` (T005).
 - `.dk/dkify.lock` is added to the scaffold's list of committed dkify files (not `.gitignore`d).
 
 ## Tags

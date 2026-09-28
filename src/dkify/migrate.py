@@ -208,6 +208,9 @@ def migrate_command(
             "that version recorded. Upgrade dkify instead.[/dim]"
         )
         raise typer.Exit(1)
+    if manifest_state == "invalid":
+        console.print(mf.refusal(mf.load(project_root)), style="red", markup=False, soft_wrap=True)
+        raise typer.Exit(1)
 
     needs_choice = manifest_state in ("absent", "corrupt") and not (adopt or force)
 

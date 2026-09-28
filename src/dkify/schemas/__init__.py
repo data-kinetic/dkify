@@ -432,6 +432,184 @@ def app_harness_cli_schema() -> dict:
     }
 
 
+# --- dk.marketplace.v1, dk.plugin.v1, dk.lock.v1 (spec 016) --------------------
+#
+# Built from the constants in dkify.marketplace.{index,plugin,lock}, the modules that
+# validate these documents, so a projection and its validator cannot disagree on a key or
+# a pattern. Each schema states the shape only; the validator adds what JSON Schema
+# cannot say (unique names, a range that parses, paths that stay inside the entry).
+
+#: `dk` and `dk-*` are core's (FR-006). Stated as a `not`, so `dkify` stays a valid name.
+_CORE_RESERVED = {"not": {"pattern": "^dk(-|$)"}}
+_NON_BLANK = {"type": "string", "pattern": r"\S"}
+
+
+def _relative_path(description: str, suffix: str | None = None) -> dict:
+    schema = {"type": "string", "minLength": 1,
+              "not": {"pattern": r"(^/|(^|/)\.\.(/|$)|\\|^(\.?/)*\.?$)"},
+              "description": description + " Relative POSIX path; no leading '/', no '..', "
+                                           "not '.' itself."}
+    if suffix:
+        schema["pattern"] = suffix
+    return schema
+
+
+def marketplace_schema() -> dict:
+    """`marketplace.yaml` at the root of a marketplace repo (spec 016 FR-001..FR-003)."""
+    from dkify.marketplace import index as v
+
+    slug = {"type": "string", "pattern": v.NAME.pattern}
+    entry_properties = {
+        "name": {**slug, **_CORE_RESERVED,
+                 "description": "Entry name and command namespace; unique in the index."},
+        "kind": {"enum": list(v.KINDS)},
+        "path": _relative_path("Directory holding plugin.yaml or harness.yaml."),
+        "version": {"type": "string", "pattern": v.SEMVER.pattern,
+                    "description": "Current released version; tagged <name>--v<version>."},
+        "requires": {
+            "type": "object",
+            "required": sorted(v.REQUIRES_KEYS),
+            "additionalProperties": False,
+            "properties": {"dkify": {**_NON_BLANK,
+                                     "description": "A PEP 440 specifier set, e.g. '>=3.2,<4'."}},
+        },
+        "description": {**_NON_BLANK, "description": "One line."},
+    }
+    if set(entry_properties) != v.ENTRY_KEYS:
+        raise AssertionError("dk.marketplace.v1 entries and the validator disagree on keys")
+    properties = {
+        "schema": {"const": v.SCHEMA},
+        "name": slug,
+        "visibility": {"enum": list(v.VISIBILITIES),
+                       "description": "Applies to every entry; an entry never carries its own."},
+        "scope": {"type": ["string", "null"], "pattern": v.SCOPE.pattern,
+                  "description": "customer:<slug>; only on a private source (FR-003)."},
+        "description": {"type": "string"},
+        "entries": {
+            "type": "array",
+            "description": "May be empty. An entry-level visibility or scope is refused (FR-002).",
+            "items": {"type": "object", "required": sorted(v.ENTRY_REQUIRED),
+                      "additionalProperties": False, "properties": entry_properties},
+        },
+    }
+    if set(properties) != v.TOP_KEYS:
+        raise AssertionError("dk.marketplace.v1 and the validator disagree on top-level keys")
+    return {
+        "$schema": DIALECT,
+        "$id": f"{BASE_URI}/{v.SCHEMA}.json",
+        "title": "dkify marketplace index",
+        "description": (
+            "marketplace.yaml at the root of a marketplace git repo. Authoritative "
+            "validation lives in dkify.marketplace.index; this projection lets a "
+            "marketplace check the shape without importing dkify."
+        ),
+        "type": "object",
+        "required": sorted(v.REQUIRED),
+        "additionalProperties": False,
+        "properties": properties,
+        "if": {"required": ["visibility"], "properties": {"visibility": {"const": "public"}}},
+        "then": {"properties": {"scope": {"type": "null"}}},
+    }
+
+
+def plugin_schema() -> dict:
+    """`plugin.yaml` at a plugin entry's path (spec 016 FR-005..FR-007)."""
+    from dkify.marketplace import plugin as v
+
+    slug = {"type": "string", "pattern": v.NAME.pattern}
+    requires = {
+        "dkify": {**_NON_BLANK, "description": "A PEP 440 specifier set, checked against dkify."},
+        "env": {"type": "array", "items": {"type": "string", "pattern": v.ENV_NAME.pattern},
+                "description": "Environment variable NAMES; never values (FR-007)."},
+        "mcp_servers": {"type": "array",
+                        "items": {"type": "string", "pattern": v.MCP_SERVER.pattern},
+                        "description": "MCP server names doctor checks are configured."},
+    }
+    command = {
+        "verb": {**slug, "description": "Unique in the plugin; the command ID is <name>-<verb>."},
+        "description": _NON_BLANK,
+        "body": _relative_path("The command body, a .md file inside the entry.", r"\.md$"),
+    }
+    runtime = {
+        "path": _relative_path("A directory inside the entry holding pyproject.toml."),
+        "entry": {"type": "string", "pattern": v.ENTRY_POINT.pattern,
+                  "description": "The console script `dkify plugin exec` runs."},
+    }
+    if set(requires) != v.REQUIRES_KEYS or set(command) != v.COMMAND_KEYS or set(runtime) != v.RUNTIME_KEYS:
+        raise AssertionError("dk.plugin.v1 and the validator disagree on nested keys")
+    properties = {
+        "schema": {"const": v.SCHEMA},
+        "name": {**slug, **_CORE_RESERVED, "description": "Equals the index entry name."},
+        "version": {"type": "string", "pattern": v.SEMVER.pattern},
+        "description": _NON_BLANK,
+        "requires": {"type": "object", "required": sorted(v.REQUIRES_REQUIRED),
+                     "additionalProperties": False, "properties": requires},
+        "commands": {"type": "array", "minItems": 1,
+                     "items": {"type": "object", "required": sorted(v.COMMAND_KEYS),
+                               "additionalProperties": False, "properties": command}},
+        "config": {"type": "array",
+                   "items": _relative_path("A config example, seeded to .dk/plugins/<name>/ "
+                                           "without '.example'.", v.CONFIG_PATH.pattern)},
+        "runtime": {"type": "object", "required": sorted(v.RUNTIME_KEYS),
+                    "additionalProperties": False, "properties": runtime},
+    }
+    if set(properties) != v.TOP_KEYS:
+        raise AssertionError("dk.plugin.v1 and the validator disagree on top-level keys")
+    return {
+        "$schema": DIALECT,
+        "$id": f"{BASE_URI}/{v.SCHEMA}.json",
+        "title": "dkify plugin manifest",
+        "description": (
+            "plugin.yaml in a marketplace entry; evolves dk.pack.v1. Authoritative validation, "
+            "including the secret-value scan, lives in dkify.marketplace.plugin."
+        ),
+        "type": "object",
+        "required": sorted(v.REQUIRED),
+        "additionalProperties": False,
+        "properties": properties,
+    }
+
+
+def lock_schema() -> dict:
+    """`.dk/dkify.lock`, the committed pin for each installed entry (spec 016 FR-021)."""
+    from dkify.marketplace import hashing, index
+    from dkify.marketplace import lock as v
+
+    entry = {
+        "kind": {"enum": list(v.KINDS)},
+        "source": {**_NON_BLANK, "description": "A configured source location, verbatim."},
+        "ref": {"type": "string", "description": "The requested tag, <name>--v<version>."},
+        "version": {"type": "string", "pattern": v.SEMVER.pattern},
+        "sha": {"type": "string", "pattern": v.SHA.pattern,
+                "description": "The resolved commit; authoritative."},
+        "content_hash": {"type": "string", "pattern": hashing.CONTENT_HASH.pattern,
+                         "description": "sha256 over the entry subtree (data-model §10)."},
+    }
+    if set(entry) != v.ENTRY_KEYS:
+        raise AssertionError("dk.lock.v1 and the validator disagree on entry keys")
+    return {
+        "$schema": DIALECT,
+        "$id": f"{BASE_URI}/{v.SCHEMA}.json",
+        "title": "dkify lock",
+        "description": (
+            ".dk/dkify.lock, written with sorted keys and no timestamp. Authoritative "
+            "validation lives in dkify.marketplace.lock."
+        ),
+        "type": "object",
+        "required": sorted(v.TOP_KEYS),
+        "additionalProperties": False,
+        "properties": {
+            "schema": {"const": v.SCHEMA},
+            "entries": {
+                "type": "object",
+                "propertyNames": {"pattern": index.NAME.pattern, **_CORE_RESERVED},
+                "additionalProperties": {"type": "object", "required": sorted(v.ENTRY_KEYS),
+                                         "additionalProperties": False, "properties": entry},
+            },
+        },
+    }
+
+
 # --- dk.plugin.registration.v1 -----------------------------------------------
 
 def registration_schema() -> dict:
@@ -600,6 +778,9 @@ EXPORTS = {
     "dk.pack.v1": pack_schema,
     "dk.app-harness.v1": app_harness_schema,
     "dk.app-harness-cli.v1": app_harness_cli_schema,
+    "dk.marketplace.v1": marketplace_schema,
+    "dk.plugin.v1": plugin_schema,
+    "dk.lock.v1": lock_schema,
     "dk.plugin.registration.v1": registration_schema,
     "dk.run.v1": run_schema,
     "dk.mesh.v1": mesh_schema,

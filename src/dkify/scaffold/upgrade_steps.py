@@ -944,6 +944,9 @@ def preflight(ctx: UpgradeCtx) -> None:
             "  Refusing to interpret it — upgrading dkify is the fix: [cyan]pip install -U dkify[/cyan]"
         )
         raise typer.Exit(1)
+    if manifest_obj.state == "invalid":
+        console.print(mf.refusal(manifest_obj), style="red", markup=False, soft_wrap=True)
+        raise typer.Exit(1)
     if manifest_obj.state == "corrupt":
         console.print(
             "[yellow].dk/manifest.json is unreadable; treating every file as yours for this run.[/yellow]\n"

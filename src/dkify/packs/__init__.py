@@ -199,6 +199,7 @@ def _aggregate_env(project_root: Path, manifest: dict):
     from dkify.scaffold.owned import env_artifact
     from dkify.scaffold.refresh import apply
     m = mf.load(project_root)
+    mf.require_writable(m)  # before .env.example is touched, not only before the save
     report = apply([env_artifact(project_root, _read_project_config(project_root), [manifest])],
                    m, project_root, dkify_version=__version__)
     mf.save(project_root, m, dkify_version=__version__)
@@ -705,6 +706,11 @@ def scaffold_pack(
     quiet: bool = False,
 ) -> list[str]:
     """Scaffold a pack into the project. Returns the list of created file paths."""
+    from dkify.scaffold import manifest as mf
+
+    # Before the first write: a pack whose files were copied and rendered and then refused
+    # at the manifest save would be left on disk with nothing recording it.
+    mf.require_writable(mf.load(project_root))
     templates_dir = templates_dir or _find_templates_dir()
     packs = available_packs(templates_dir)
     if name not in packs:
@@ -813,6 +819,7 @@ def scaffold_pack(
         from dkify.scaffold.refresh import apply
 
         m = mf.load(project_root)
+        mf.require_writable(m)
         report = apply([mcp_artifact(project_root, agent, extra_packs=[manifest])
                         for agent in agents], m, project_root, dkify_version=__version__)
         created.extend(o.artifact.rel for o in report.of(Status.MERGED))
@@ -876,7 +883,7 @@ def _record_pack_manifest(
     except Exception:  # pragma: no cover — bookkeeping must not break an install
         return
     m = mf.load(project_root)
-    if m.state == "future":
+    if m.state in mf.REFUSED_STATES:
         return
     from dkify.scaffold.refresh import record_existing
     for art in plan:
@@ -996,6 +1003,9 @@ def add_pack(
     if not (project_root / ".dk").is_dir():
         console.print("[red]No .dk/ here. Run `dkify init` first.[/red]")
         raise typer.Exit(1)
+    from dkify.scaffold import manifest as mf
+
+    mf.require_writable(mf.load(project_root))  # refuse before the picker, not mid-install
     cfg = _read_project_config(project_root)
     agents = [a.strip().lower() for a in ai.split(",")] if ai else list(cfg.get("ai") or ["claude"])
 
@@ -1099,6 +1109,7 @@ def refresh_pack(
     registry = available_packs(templates_dir)
     agents = list(cfg.get("ai") or ["claude"])
     manifest_obj = mf.load(project_root)
+    mf.require_writable(manifest_obj)
 
     plan = []
     for target in targets:

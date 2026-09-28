@@ -101,6 +101,17 @@ def manifest(ctx: "DoctorCtx") -> list[Finding]:
                 "pip install -U dkify",
             )
         )
+    elif m.state == "invalid":
+        findings.append(
+            Finding(
+                "error",
+                "DK004",
+                "the manifest has a sources row this dkify cannot trust",
+                f"{m.problem}. Refusing to interpret or rewrite it: rebuilding it would drop "
+                "the plugin's rendered-from record.",
+                "fix or remove that row in .dk/manifest.json",
+            )
+        )
     else:
         if m.state == "absent":
             if config_path.exists():

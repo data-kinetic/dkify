@@ -452,10 +452,10 @@ def verify(project_root: Path, name: str | None = None) -> list[VerifyReport]:
     manifest = mf.load(root)
     if manifest.state == "corrupt":
         raise VerifyUsageError(".dk/manifest.json is unreadable; `dkify upgrade --adopt` rebuilds it")
-    if manifest.state == "future":
-        raise VerifyUsageError(
-            f".dk/manifest.json was written by a newer dkify (schema {manifest.schema}; "
-            f"this build understands {mf.SCHEMA_VERSION})")
+    if manifest.state in mf.REFUSED_STATES:
+        # `future`, or `invalid` (an untrusted `sources` row): reading either as a manifest
+        # with no `app:` owner would report a clean project that is not one.
+        raise VerifyUsageError(mf.refusal(manifest))
 
     base = root / "harness"
     declared = sorted(p.name for p in base.iterdir()

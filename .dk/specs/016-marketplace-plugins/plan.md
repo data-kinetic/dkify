@@ -55,17 +55,17 @@ active tags.
 ## Dependency gate: spec 015
 
 016 **cannot start implementation** until spec 015 has landed DEP-1 to DEP-5. `.dk/specs/015-*`
-does not exist in this tree at `ddc1d5d`. Stage S0 is the gate. It checks each dependency
+has since merged (#486, #488, #493). Stage S0 is the gate. It checks each dependency
 against 015's merged code and records the shapes it finds, and this plan adapts to them rather
 than forking (spec, "Dependencies").
 
-| Dep | What 016 calls | Shape specified in 015's kit (`.dk/specs/015-app-harness/`, commit 514af48); T001 confirms it on `main` |
+| Dep | What 016 calls | Confirmed on `main` at 5937dd3 (T001, 2026-09-28) |
 |---|---|---|
-| DEP-1 | open owners and whole-owner removal | `Entry.owner` accepts any `<kind>:<name>`; `reconcile_dropped(…, reconcile_owners: frozenset[str] = frozenset())` (015 T004). `plugin remove` passes `reconcile_owners={"plugin:<name>"}`, so pristine rows are pruned and edited ones kept unless `--force` |
-| DEP-2 | non-`dk-` command IDs | `command_names.command_id(value, registry)` at every read and write site; writers refuse `unknown`, readers keep it verbatim; `Run.command` holds the resolved ID. The refusal constants live in `command_registry.py`: 015's `APP_COMMAND_LOCAL_ONLY` and 016's sibling `PLUGIN_COMMAND_LOCAL_ONLY = "plugin-command-local-only"` (D-016-20) |
-| DEP-3 | the command registry | `command_registry.Owner(kind, name)`; `Registry.build(project_root)`; `Registry.register(owner, ids, aliases=())` refusing a held namespace or ID; `Registry.resolve(value) -> Resolution(id, owner, via)` with `via` in `core`, `exact`, `alias`, `unknown`, in that order. 016 adds one source to `Registry.build`: each installed plugin from `manifest.sources`, as `Owner("plugin", <name>)` with dashed IDs and no aliases. `plugin add` builds the registry and calls `register` for the new owner before any write, so a collision refuses with nothing changed. Reserved names come from 015's `app_harness/validate.RESERVED` |
-| DEP-4 | the render path | `INTEGRATIONS[agent]().render_command(command_id, description, body)`, the call `build_pack_plan` already makes; for goose also `escape_body_braces=True` (015 R13, D032), which keeps `$ARGUMENTS` |
-| DEP-5 | `requires.dkify` enforcement | the check in `app_harness/validate.py`, `SpecifierSet(spec).contains(Version(__version__))` with default pre-release handling. If 015 keeps it private, T001 records its name and 016 imports it; 016 never writes a second specifier check |
+| DEP-1 | open owners and whole-owner removal | `dkify.scaffold.refresh.reconcile_dropped(plan, m, project_root, *, prefixes, retired=(), mode=Mode.UPGRADE, reconcile_owners=frozenset()) -> list[Orphan]`. `Entry.owner` accepts any `<kind>:<name>`. **Today it raises `ValueError` for any `reconcile_owners` entry that is not `app:<name>`.** T035 extends that guard to admit `plugin:<name>` owners by the same mechanism (no second path), and `plugin remove` passes `reconcile_owners={"plugin:<name>"}`, so pristine rows are pruned and edited ones kept unless `--force`. T034 is unaffected: update drops rows through the owner's plan, not `reconcile_owners` |
+| DEP-2 | non-`dk-` command IDs | `dkify.command_names.command_id(value, registry, *, strict=True) -> str` raises `ValueError("Unknown command: …")` for an ID no owner resolves (writers); `recorded_command_id(value, registry) -> str` is the reader form and never raises |
+| DEP-3 | the command registry | `dkify.command_registry`: `Owner(kind, name)`; `Registry.register(owner, ids, aliases=())` raises `RegistryConflict(problems)`; `Registry.resolve(value) -> Resolution(id, owner, via)`; `Registry.copy()`; `Registry.build(project_root, templates_dir=None)`, which never raises and keeps its refusals on `.refusals`; `Registry.core_and_packs(project_root, templates_dir=None)`. The named local-only refusals are a table, `LOCAL_ONLY: dict[kind, LocalOnly]` (`LOCAL_ONLY["app"]` = `app-command-local-only`), plus the separate fail-closed `UNOWNED` (`unowned-command-local-only`), read through `wire_refusal(command, registry, owner=None) -> LocalOnly \| None` and `local_only(command, registry)`. 016's plugin refusal is **`PLUGIN_COMMAND_LOCAL_ONLY` plus `LOCAL_ONLY["plugin"]`** (`plugin-command-local-only`, D-016-20), mirroring the app pair (`APP_COMMAND_LOCAL_ONLY` and `LOCAL_ONLY["app"]`): no call-site change. 016 adds one source to `Registry.build`: each installed plugin from `manifest.sources`, as `Owner("plugin", <name>)` with dashed IDs and no aliases. `plugin add` builds the registry and calls `register` for the new owner before any write, so a collision refuses with nothing changed. Reserved names: there is no single `RESERVED` constant. They come from `dkify.app_harness.validate.reserved_reason(name, verbs) -> str \| None` (`dk`, `dk-*`, core verbs) and `RESERVED_PLUGIN_NAMES` (`plane`, `hubspot`, `google`, `slack`, `plaid`, reserved as *harness* names) |
+| DEP-4 | the render path | `INTEGRATIONS[agent]().render_command(command_id, description, body)`; goose's adds keyword-only `literal_body=False, escape_body_braces=False`. Precedent: `dkify/app_harness/plan.py:44` passes `escape_body_braces=True` for goose only (D032), which keeps `$ARGUMENTS` |
+| DEP-5 | `requires.dkify` enforcement | `dkify.app_harness.validate.requires_error(name, dkify_range, version=None) -> HarnessError \| None`. It uses packaging's **default** pre-release handling, so `3.1.0rc1` fails `>=3.1` and passes `>=3.1.0rc1` (research R6, corrected). 016 imports it and never writes a second specifier check |
 
 When the DK-OS handoff (deferred until after 016) adds a wire version that admits
 `<name>-<verb>`, the `plugin-command-local-only` refusal for public-source plugin command
@@ -76,7 +76,7 @@ records turns into "sent", with no change to the leak predicate.
 ```
 src/dkify/
 ├── marketplace/                  # NEW package — everything plugin/marketplace-specific
-│   ├── __init__.py               # public names only
+│   ├── __init__.py               # package docstring only; callers import submodules
 │   ├── hashing.py                # content_hash(files) — data-model §10; the ONE definition
 │   ├── index.py                  # dk.marketplace.v1 dataclasses, parse, schema validation
 │   ├── plugin.py                 # dk.plugin.v1 dataclasses, parse, FR-006/FR-007 checks
@@ -97,7 +97,7 @@ src/dkify/
 ├── scaffold/manifest.py          # `sources` record; SCHEMA_VERSION 2, written only when non-empty
 ├── scaffold/upgrade_steps.py     # plugin owners in the plan; offline classification; re-render rules
 ├── packs/__init__.py             # RETIRED_PACKS: connectors → named error; report on upgrade
-├── doctor_checks/plugins.py      # NEW: DK056–DK063
+├── doctor_checks/plugins.py      # NEW: DK057–DK064
 ├── doctor_checks/__init__.py     # register the checks
 ├── check.py                      # lock + env checks
 ├── schemas/__init__.py           # EXPORTS += dk.marketplace.v1, dk.plugin.v1, dk.lock.v1
@@ -118,7 +118,7 @@ tests/
 │   ├── public/                   # marketplace.yaml, plugins/echo/…, history.yaml
 │   ├── private/                  # marketplace.yaml, plugins/hubspot-fixture/…, history.yaml
 │   ├── defects/                  # one history step per SC-007 defect class
-│   └── live-private.yaml, live-public.yaml   # copies of the two live indexes (FR-001)
+│   └── live-private.yaml, live-public.yaml   # hand-written to mirror the live index shape (FR-001)
 ├── marketplace_fixtures.py       # marketplace_factory: replay history → real git repo + tags
 ├── test_marketplace_formats.py   # index / plugin / lock / hash (pure)
 ├── test_marketplace_git.py       # ls-remote/fetch against fixtures; auth error mapping; no token in argv
@@ -229,7 +229,7 @@ marketplace test. Test names carry the tags they prove (`[NOLOG]`, `[IDMPT]`).
 | SC-011 | `test_no_token_anywhere::test_sweep` `[NOLOG]` | a sentinel `GH_TOKEN` value set for the whole lifecycle; grep of captured output, logs, the project tree and the cache finds zero |
 | FR-031 | `test_claude_settings_untouched` | pre-seeded `extraKnownMarketplaces`/`enabledPlugins` are byte-identical after add, update, remove and upgrade |
 | FR-022 | `test_plugin_lifecycle::test_moved_tag_is_refused` | retag the fixture; update refuses; the tree is unchanged |
-| US8 upgrade | `test_connectors_retired::test_existing_install_is_kept_and_reported` | the 3.0.0rc1 scaffold with connectors; upgrade keeps the files; doctor DK062 |
+| US8 upgrade | `test_connectors_retired::test_existing_install_is_kept_and_reported` | the 3.0.0rc1 scaffold with connectors; upgrade keeps the files; doctor DK063 |
 
 Also:
 
@@ -252,11 +252,11 @@ Each stage merges before the next is cut (lessons, 2026-09-20, "Stacked PRs lose
 | **S1** Formats | `hashing`, `index`, `plugin`, `lock`; manifest `sources` + conditional schema 2; three schema exports; `marketplace` config key | `test_marketplace_formats`, `test_schemas` drift, the live-index fixtures validate, frozen-contract check |
 | **S2** Git and cache | `sources`, `git`, `cache`, `resolve`; fixture marketplaces + `marketplace_factory` | `test_marketplace_git` (tags, fetch, auth error mapping, no token in `argv`, cold/warm cache, half-written cache ignored) |
 | **S3** Add and list | `install` add with the transaction; config seed; env names; render via DEP-4; registration via DEP-3; `plugin_cli` add/list; `init` default sources | US1, US4, US7 (add), SC-004, SC-006 |
-| **S4** Update, remove and upgrade | `plugin update` (+`--rerender`), `plugin remove` (after update, because both edit `install.py`), upgrade integration, offline `--check`, doctor DK056–DK063, `check` | US2, US5, US7 (remove), SC-001, SC-002, SC-005, SC-008, FR-022, FR-031 |
+| **S4** Update, remove and upgrade | `plugin update` (+`--rerender`), `plugin remove` (after update, because both edit `install.py`), upgrade integration, offline `--check`, doctor DK057–DK064, `check` | US2, US5, US7 (remove), SC-001, SC-002, SC-005, SC-008, FR-022, FR-031 |
 | **S5** Runtime | runtime venv in the cache, `plugin exec` | a fixture plugin with a runtime runs through `plugin exec` on a cold and a warm cache; never in `.dk/.venv` (a test asserts `.dk/.venv` is unchanged) |
 | **S6** Leak rule | `leak` + every IN sender + the `withheld` states + refusal output | `test_leak_rule` (SC-003), `test_no_token_anywhere` (SC-011); flip `[NOLEAK]` to `active: true` in `.dk/tags.yaml`, and `dkify tag check` passes |
 | **S7** Validate | `marketplace validate` MK001–MK015 | `test_marketplace_validate` (SC-007, US6, US9) |
-| **S8** Retire connectors and pilots | delete `templates/packs/connectors/`; `RETIRED_PACKS`; DK062; move the `test_schemas.py:229` mapping-form case to a synthetic pack; docs (`plugins.md`, `commands.md`, `migrating.md`); release notes | `test_connectors_retired` (SC-009, US8); full suite; `dkify upgrade --check` on this repo reads "Up to date" |
+| **S8** Retire connectors and pilots | delete `templates/packs/connectors/`; `RETIRED_PACKS`; DK063; move the `test_schemas.py:229` mapping-form case to a synthetic pack; docs (`plugins.md`, `commands.md`, `migrating.md`); release notes | `test_connectors_retired` (SC-009, US8); full suite; `dkify upgrade --check` on this repo reads "Up to date" |
 | **X1** (cross-repo, `data-kinetic/dkify-marketplace-private`) | `plugins/hubspot/` and `plugins/google/` from the connectors pack's two halves (setup body, runtime, tests), `marketplace.yaml` entries, tags `hubspot--v1.0.0` and `google--v1.0.0`, CI running `dkify marketplace validate` | the repo's CI is green on validate; manual SC-001 on a machine with access. It lands after S7 (needs validate) and before the 3.2 tag |
 
 S5 depends on S4, because the runtime (T039) extends `install.py` after remove (T035). Only
@@ -272,11 +272,17 @@ S6 and S7 depend on nothing later than S1–S2, so they can run in parallel work
 - **Order**: 015 (3.1) ships → S0–S8 merge → X1 publishes the tags → `3.2.0rc1` → an early
   adopter runs `plugin add hubspot`/`google` and `pack remove connectors` → `3.2.0`.
 - **Existing projects**: `upgrade` adds nothing to config (D-016-02). The absent key means
-  the private default. A `pack:connectors` owner is reported by upgrade and DK062 and is never
+  the private default. A `pack:connectors` owner is reported by upgrade and DK063 and is never
   deleted (D-016-13).
 - **Rollback**: a project can go back to 3.1 only after `dkify plugin remove` for every
-  plugin. A 3.1 dkify refuses a schema-2 manifest (`state="future"`) rather than corrupting
-  it (research R10). The release notes say so.
+  plugin, and only to **3.1.0 or later**. From 3.1.0 every manifest writer refuses a
+  schema-2 manifest (`manifest.save` raises `ManifestRefused` for `state="future"` or a
+  newer schema on disk, and the command exits 1), so nothing corrupts it (research R10).
+  **3.0.0rc4 and older are not safe**: their `load` also returns `future`, but several
+  load-then-save paths never check it (`pack add` through `_aggregate_env` and the MCP
+  merge, `pack refresh`, the configure CI seed, `makefiles.install_pack`), so they rewrite a
+  schema-2 manifest as schema 1 and drop every entry and the `sources` record. The release
+  notes say so.
 - **DK-OS**: nothing to deploy. DK-OS v3 supersedes Carbon, and the registration handoff in
   spec.md is deferred until after 016.
 

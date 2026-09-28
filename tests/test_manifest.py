@@ -330,3 +330,167 @@ def test_no_manifest_source_is_an_absolute_path(tmp_path, monkeypatch):
         (rel, e.source) for rel, e in mf.load(tmp_path).entries.items() if e.source.startswith("/")
     ]
     assert not absolute, f"manifest rows carrying an absolute source: {absolute}"
+
+
+# ---------- the rendered-from `sources` record (spec 016 T006, R10, D037) ----------
+
+
+def _rendered_from(**kw) -> mf.RenderedFrom:
+    base = dict(ref="echo--v1.0.0", sha="0" * 40, content_hash="sha256:" + "1" * 64,
+                source="data-kinetic/dkify-plugins", visibility="public")
+    base.update(kw)
+    return mf.RenderedFrom(**base)
+
+
+#: What the schema-1 writer on `main` produced for this manifest, byte for byte. Written
+#: out literally so a change to `_serialize` cannot move both sides of the comparison.
+_SCHEMA_1_BYTES = """{
+  "dkify_version": "3.1.0",
+  "entries": {
+    ".claude/commands/dk-plan.md": {
+      "agent": "claude",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "source": "templates/commands/dk-plan.md"
+    }
+  },
+  "migrations": [
+    "m1"
+  ],
+  "schema": 1,
+  "tombstones": [
+    ".dk/memory/lessons.md"
+  ]
+}
+"""
+
+
+def test_a_manifest_without_plugins_is_byte_identical_to_the_schema_1_writer(tmp_path):
+    m = mf.Manifest(entries={".claude/commands/dk-plan.md": _entry(agent="claude")},
+                    tombstones=[".dk/memory/lessons.md"], migrations=["m1"])
+    mf.save(tmp_path, m, dkify_version="3.1.0")
+    assert mf.manifest_path(tmp_path).read_text() == _SCHEMA_1_BYTES
+    loaded = mf.load(tmp_path)
+    assert loaded.state == "ok" and loaded.schema == 1 and loaded.sources == {}
+    assert mf.save(tmp_path, loaded, dkify_version="3.1.0") is False
+
+
+def test_this_repos_committed_manifest_round_trips_unchanged():
+    """The dogfood manifest was written by the schema-1 writer; reading and re-serialising
+    it must reproduce every byte, or every existing project would churn on upgrade."""
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parents[1]
+    committed = mf.manifest_path(root).read_text()
+    m = mf.load(root)
+    assert m.state == "ok" and not m.sources
+    assert mf._serialize(m, "") == committed
+
+
+def test_sources_write_schema_2_and_round_trip(tmp_path):
+    row = _rendered_from(visibility="private", scope="customer:acme",
+                         requires_env=["HUBSPOT_SERVICE_KEY"], requires_mcp_servers=["hubspot"])
+    m = mf.Manifest(entries={"a": _entry(owner="plugin:echo")}, sources={"plugin:echo": row})
+    mf.save(tmp_path, m)
+    raw = json.loads(mf.manifest_path(tmp_path).read_text())
+    assert raw["schema"] == 2 == mf.SCHEMA_VERSION
+    assert raw["sources"]["plugin:echo"] == {
+        "ref": "echo--v1.0.0", "sha": "0" * 40, "content_hash": "sha256:" + "1" * 64,
+        "source": "data-kinetic/dkify-plugins", "visibility": "private",
+        "scope": "customer:acme", "requires_env": ["HUBSPOT_SERVICE_KEY"],
+        "requires_mcp_servers": ["hubspot"],
+    }
+    loaded = mf.load(tmp_path)
+    assert loaded.state == "ok" and loaded.schema == 2
+    assert loaded.sources == {"plugin:echo": row}
+    assert mf.save(tmp_path, loaded) is False
+
+
+def test_dropping_the_last_source_writes_schema_1_again(tmp_path):
+    m = mf.Manifest(sources={"plugin:echo": _rendered_from()})
+    mf.save(tmp_path, m)
+    m.sources.clear()
+    mf.save(tmp_path, m)
+    raw = json.loads(mf.manifest_path(tmp_path).read_text())
+    assert raw["schema"] == 1 and "sources" not in raw
+
+
+def test_a_newer_schema_than_2_is_still_refused(tmp_path):
+    p = mf.manifest_path(tmp_path)
+    p.parent.mkdir(parents=True)
+    p.write_text(json.dumps({"schema": 3, "entries": {}, "sources": {}}))
+    assert mf.load(tmp_path).state == "future"
+
+
+_GOOD_ROW = {"ref": "echo--v1.0.0", "sha": "a" * 40, "content_hash": "sha256:" + "b" * 64,
+             "source": "data-kinetic/dkify-plugins", "visibility": "public"}
+#: Built at runtime so the literal never sits in the tree whole. [NOLOG]
+_TOKEN = "ghp_" + "Q" * 36
+
+
+@pytest.mark.parametrize("sources, problem", [
+    ([], "sources: must be an object keyed by plugin:<name>"),
+    ({"pack:echo": _GOOD_ROW}, "sources.<owner #0>: the owner must be plugin:<name>"),
+    ({"plugin:dk-x": _GOOD_ROW}, "sources.<owner #0>: the owner must be plugin:<name>"),
+    ({"plugin:echo": "not a row"}, "sources.plugin:echo: must be an object"),
+    ({"plugin:echo": {"ref": "echo--v1.0.0"}}, "sources.plugin:echo.sha: is required and must be a non-empty string"),
+    ({"plugin:echo": {**_GOOD_ROW, "visibility": "org"}},
+     "sources.plugin:echo.visibility: must be private or public"),
+    ({"plugin:echo": {**_GOOD_ROW, "ref": "other--v1.0.0"}},
+     "sources.plugin:echo.ref: must be echo--v<version>"),
+    ({"plugin:echo": {**_GOOD_ROW, "sha": "abc"}},
+     "sources.plugin:echo.sha: must be a full lowercase commit ID"),
+    ({"plugin:echo": {**_GOOD_ROW, "content_hash": "sha256:xyz"}},
+     "sources.plugin:echo.content_hash: must be sha256:<64 hex>"),
+    ({"plugin:echo": {**_GOOD_ROW, "scope": "customer:acme"}},
+     "sources.plugin:echo.scope: is allowed only on a private source"),
+    ({"plugin:echo": {**_GOOD_ROW, "requires_env": "HUBSPOT_KEY"}},
+     "sources.plugin:echo.requires_env: must be a list of names"),
+    ({"plugin:echo": {**_GOOD_ROW, "extra": 1}}, "sources.plugin:echo.<key #5>: is not a known key"),
+])
+def test_an_untrusted_sources_row_is_refused_and_named(tmp_path, sources, problem):
+    """Not `corrupt`: a corrupt manifest is rebuilt without the row, which drops the
+    plugin's record. `invalid` is refused like `future`, and names row and key."""
+    p = mf.manifest_path(tmp_path)
+    p.parent.mkdir(parents=True)
+    p.write_text(json.dumps({"schema": 2, "entries": {}, "sources": sources}))
+    m = mf.load(tmp_path)
+    assert (m.state, m.problem) == ("invalid", problem)
+    assert problem in mf.refusal(m) and "Fix or remove that row" in mf.refusal(m)
+
+
+@pytest.mark.parametrize("sources", [
+    {"plugin:" + _TOKEN: _GOOD_ROW},
+    {_TOKEN: _GOOD_ROW},
+    {"plugin:echo": {**_GOOD_ROW, _TOKEN: "x"}},
+    {"plugin:echo": {**_GOOD_ROW, "sha": _TOKEN}},
+])
+def test_a_refusal_never_echoes_an_owner_key_or_value(tmp_path, sources):
+    """[NOLOG] An owner or key that fails validation is shown by position only."""
+    p = mf.manifest_path(tmp_path)
+    p.parent.mkdir(parents=True)
+    p.write_text(json.dumps({"schema": 2, "entries": {}, "sources": sources}))
+    m = mf.load(tmp_path)
+    assert m.state == "invalid"
+    assert _TOKEN not in mf.refusal(m) and _TOKEN not in repr(m)
+
+
+def test_mcp_server_names_in_a_row_use_the_agent_key_grammar(tmp_path):
+    p = mf.manifest_path(tmp_path)
+    p.parent.mkdir(parents=True)
+    row = {**_GOOD_ROW, "requires_mcp_servers": ["google_workspace"], "requires_env": ["GOOGLE_KEY"]}
+    p.write_text(json.dumps({"schema": 2, "entries": {}, "sources": {"plugin:echo": row}}))
+    assert mf.load(tmp_path).state == "ok"
+
+
+def test_a_slug_shaped_token_owner_is_shown_by_position_only(tmp_path):
+    """[NOLOG] `xoxb-...` fits the slug grammar; it must still never reach `problem` or repr."""
+    token = "xoxb-" + "123456789012" + "-abcdefghijkl"
+    p = mf.manifest_path(tmp_path)
+    p.parent.mkdir(parents=True)
+    row = {**_GOOD_ROW, "ref": f"{token}--v1.0.0"}
+    p.write_text(json.dumps({"schema": 2, "entries": {}, "sources": {f"plugin:{token}": row}}))
+    m = mf.load(tmp_path)
+    assert m.state == "invalid" and m.problem.startswith("sources.<owner #0>")
+    assert token not in m.problem and token not in repr(m) and token not in mf.refusal(m)

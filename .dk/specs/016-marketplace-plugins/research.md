@@ -109,8 +109,11 @@ tree at `ddc1d5d`.
 ## R6 — Version ranges and semver
 
 - **Decision**: `requires.dkify` is a PEP 440 specifier set (`>=3.2,<4`) checked with
-  `packaging.specifiers.SpecifierSet` against `dkify.__version__`, with `prereleases=True`
-  so an `rc` build satisfies `>=3.2` once it is `3.2.0rc1`. Entry and plugin `version` fields
+  `packaging.specifiers.SpecifierSet` against `dkify.__version__`, through 015's
+  `app_harness.validate.requires_error` (DEP-5). **Corrected at T001:** that function uses
+  packaging's *default* pre-release handling, not `prereleases=True`, so `3.2.0rc1` fails
+  `>=3.2` and passes `>=3.2.0rc1`. 016 does not change it. Whether an rc should satisfy the
+  final range is an open question for 015's T026 guide. Entry and plugin `version` fields
   are strict semver `MAJOR.MINOR.PATCH` with optional `-prerelease` (regex, no dependency).
   `packaging` is already a runtime dependency (`pyproject.toml:24`).
 - **Rationale**: packs already write `dkify: '>=1.0'`, a PEP 440 shape; keeping one syntax
@@ -178,9 +181,15 @@ code. Decision on mechanism:
   not per row" and leaves the row shape (and every existing reader of rows) untouched. The
   conditional version is the compatibility decision. A project with no plugins stays
   byte-identical and readable by 3.1. A project with plugins is refused by an older dkify
-  (`load` returns `state="future"` for `schema > SCHEMA_VERSION`, `manifest.py:209`), and that
-  refusal is the right outcome: a 3.1 dkify that rewrote the file would drop `sources` and
-  would not know what the `plugin:` rows were.
+  (`load` returns `state="future"` for `schema > SCHEMA_VERSION`), and that refusal is the
+  right outcome: a dkify that rewrote the file would drop `sources` and would not know what
+  the `plugin:` rows were. **Corrected in the Stage 1 review:** `load` returning `future` is
+  not enough, because several load-then-save paths never check `state`. The minimum safe
+  version is **3.1.0**, which ships the `manifest.save` guard (it refuses a `future` or
+  `invalid` manifest in memory or on disk) before any schema-2 writer exists. 3.0.0rc4 and
+  older can clobber a schema-2 manifest through `pack add` (`_aggregate_env`), writing
+  schema 1 with only `.env.example`. A malformed `sources` row is refused the same way
+  (`state="invalid"`), never read as `corrupt`, which would rebuild the manifest without it.
 - **Alternatives considered**: always writing 2, which makes every 3.2 upgrade lock out
   teammates still on 3.1, including projects that never install a plugin. Adding `sources`
   without a bump, which lets 3.1 silently drop the record on its next write.
