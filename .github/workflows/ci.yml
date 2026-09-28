@@ -1,0 +1,43 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Sync
+        run: uv sync --locked
+
+      - name: Tests
+        run: uv run pytest
+
+      - name: Budget — dkify --version < 60 ms
+        run: |
+          set -euo pipefail
+          bin=".venv/bin/dkify"
+          "$bin" --version >/dev/null   # warm the bytecode cache
+          best=999999
+          for _ in 1 2 3 4 5; do
+            start=$(date +%s%N); "$bin" --version >/dev/null; end=$(date +%s%N)
+            ms=$(( (end - start) / 1000000 )); [ "$ms" -lt "$best" ] && best=$ms
+          done
+          echo "dkify --version: best of 5 = ${best} ms (budget 60 ms)"
+          [ "$best" -lt 60 ] || { echo "::error title=budget::dkify --version took ${best} ms (budget 60 ms)"; exit 1; }
