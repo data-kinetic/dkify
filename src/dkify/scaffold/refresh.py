@@ -126,6 +126,10 @@ class Artifact:
     refresh_untouched: bool = False
     # An explicitly declared additive transform for a PRESENT seed only.
     transform: Callable[[bytes], bytes] | None = None
+    #: Hash of the single source file this render came from, recorded as the manifest row's
+    #: `source_sha256`. Only app renders set it (spec 015 FR-013); core and pack artifacts
+    #: leave it None, so their manifest bytes are unchanged.
+    source_sha256: str | None = None
 
 
 @dataclass
@@ -450,6 +454,7 @@ def _record(m: mf.Manifest, art: Artifact, sha: str | None, version: str, *, mer
         sha256=None if art.volatile else ((mf.contribution_hash(art.render().decode()) if merge_verified else None) if art.kind == "merge" else sha),
         cls=art.kind,  # type: ignore[arg-type]
         source=art.source,
+        source_sha256=art.source_sha256,
         owner=art.owner,
         agent=art.agent,
         version=version,
@@ -494,6 +499,7 @@ def reconcile_dropped(
     prefixes: tuple[str, ...],
     retired: tuple[str, ...] = (),
     mode: Mode = Mode.UPGRADE,
+    reconcile_owners: frozenset[str] = frozenset(),
 ) -> list[Orphan]:
     """Remove files under `prefixes` that dkify wrote and the plan no longer contains.
 
@@ -509,13 +515,18 @@ def reconcile_dropped(
     installed keeps a project documenting a capability that was deleted. The hash check
     below is what makes that safe — an edited copy reports as `kept`, like any other.
 
+    `reconcile_owners` names owners to reconcile although the plan has none of their
+    files: planned-with-no-files. It is the one exception to "an omitted plan is not a
+    removal plan" (spec 015 FR-019), and callers pass only `app:` owners whose
+    `harness.yaml` is gone (or which declare no skills), never a pack owner.
+
     `Mode.CHECK` reports and writes nothing, so `upgrade --check` stays CI-usable.
     """
     plan = list(plan)
     planned = {a.rel for a in plan}
     # Only reconcile owners whose plans were included. A core-only upgrade does
     # not describe the installed packs, including packs unavailable in this wheel.
-    planned_owners = {a.owner for a in plan}
+    planned_owners = {a.owner for a in plan} | set(reconcile_owners)
     orphans: list[Orphan] = []
 
     from dkify.scaffold.artifacts import KNOWN_PRISTINE_UNTRACKED, RETIRED_UNTRACKED, RETIRED_GENERATED
