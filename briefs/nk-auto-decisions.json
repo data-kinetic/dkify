@@ -1,0 +1,273 @@
+{
+  "version": "1.0",
+  "input": "Port the DK v3 fortnight dkify work (feature 030: DKOSPLAT-60, -75, -77 S2/S3/S7, -61, -64, lessons #492 / T029-B001 / doctor codes) from release/3.0 to dkify 3.5 main, spec-driven",
+  "repo": "data-kinetic/dkify@main 3eb8210 (3.5.0)",
+  "started_at": "2026-09-29T01:12:00Z",
+  "completed_at": "2026-09-29T01:40:00Z",
+  "items": [
+    "DKOSPLAT-60",
+    "DKOSPLAT-75",
+    "DKOSPLAT-77",
+    "DKOSPLAT-61",
+    "DKOSPLAT-64"
+  ],
+  "lessons_recalled": [
+    "L001",
+    "L005",
+    "L006",
+    "L007",
+    "L014",
+    "L025",
+    "L033",
+    "L034",
+    "L036",
+    "L038",
+    "L040"
+  ],
+  "lessons_recorded": [
+    "L041"
+  ],
+  "phases": {
+    "lessons_recall": {
+      "recalled": [
+        "L001",
+        "L005",
+        "L006",
+        "L033",
+        "L036",
+        "L038",
+        "L040"
+      ],
+      "applied_to": {
+        "DKOSPLAT-61": [
+          "L036"
+        ],
+        "DKOSPLAT-77": [
+          "L005",
+          "L033"
+        ],
+        "DKOSPLAT-75": [
+          "L006"
+        ],
+        "all": [
+          "L001",
+          "L040"
+        ]
+      }
+    },
+    "frame": {
+      "items": [
+        {
+          "slug": "plane-stage-view",
+          "repo": "dkify (core half) + dkify-marketplace-private (plugin)",
+          "patterns": [
+            "negative-gate proof"
+          ],
+          "tags": [
+            "NODUP",
+            "GATENEG"
+          ],
+          "autonomous_decisions": [
+            {
+              "question": "Where does DKOSPLAT-60 land on 3.5?",
+              "chosen": "core: pinned stage view + consumer contract; client: the plane plugin (B2)",
+              "reasoning": "plugins-harness.md \u00a76.1: Plane is not ported to core; it lives in dkify-marketplace-private"
+            }
+          ]
+        },
+        {
+          "slug": "seam-integrity",
+          "repo": "dkify (seam) + dkify-ops (C3)",
+          "patterns": [
+            "fail-loud boundary"
+          ],
+          "tags": [
+            "LOUD",
+            "GATENEG"
+          ],
+          "autonomous_decisions": [
+            {
+              "question": "Is #484 applicable without a sqlite store?",
+              "chosen": "its failure class is: a silent dropped/torn seam line",
+              "reasoning": "emit._append_event swallows OSError; mirror counts torn lines; dkify-ops can only sync what core wrote"
+            }
+          ]
+        },
+        {
+          "slug": "stage-evidence-plan-gate",
+          "repo": "dkify",
+          "patterns": [
+            "negative-gate proof"
+          ],
+          "tags": [
+            "PROOF",
+            "GATENEG",
+            "LOUD"
+          ],
+          "autonomous_decisions": [
+            {
+              "question": "CLI verb names",
+              "chosen": "dkify stage evidence / dkify stage verify",
+              "reasoning": "3.5 has a stage group and no feature evidence/verify; one group owns stages"
+            },
+            {
+              "question": "Evidence markdown format",
+              "chosen": "3.0's **Closed by**: line verbatim",
+              "reasoning": "adopt keeps .dk/specs/** from 3.x projects; one format across versions"
+            },
+            {
+              "question": "Stage view contract",
+              "chosen": "copy dk.stage-status.v1 verbatim from release/3.0; generate v2 from code",
+              "reasoning": "one contract for the Plane plugin and DK-OS across 3.0 and 3.5 (plan \u00a75: contracts copied verbatim)"
+            },
+            {
+              "question": "Plan-gate default",
+              "chosen": "new mode 'branch' as default; 'feature' keeps today's behaviour",
+              "reasoning": "030 chose stricter-by-default; 3.5 today gates nothing off a feature branch; HOLD MERGE banner for blast radius"
+            }
+          ]
+        },
+        {
+          "slug": "attribution-enforced",
+          "repo": "dkify",
+          "patterns": [
+            "negative-gate proof"
+          ],
+          "tags": [
+            "ATTRB",
+            "GATENEG",
+            "LOUD"
+          ],
+          "autonomous_decisions": [
+            {
+              "question": "#438 false positives",
+              "chosen": "not applicable",
+              "reasoning": "3.5 has no repo-policy detector and attribution defaults to none"
+            },
+            {
+              "question": "Read all identities",
+              "chosen": "parse 3.x 'Author identity' form; several identities is an error",
+              "reasoning": "ran the consumer: 3.x file -> author=None; two Author lines -> silent first pick"
+            }
+          ]
+        },
+        {
+          "slug": "context-memory-truth",
+          "repo": "dkify",
+          "patterns": [
+            "incident -> spec -> lint"
+          ],
+          "tags": [
+            "NODUP",
+            "GATENEG"
+          ],
+          "autonomous_decisions": [
+            {
+              "question": "#462 without recover",
+              "chosen": "swarm merge of append-only memory files",
+              "reasoning": "merge_lane aborts a lane on any non-tasks.md conflict"
+            },
+            {
+              "question": "Doctor codes DK065/DK066",
+              "chosen": "named findings with check= ids",
+              "reasoning": "3.5 doctor has no numeric codes"
+            }
+          ]
+        }
+      ]
+    },
+    "reuse": {
+      "DKOSPLAT-60": {
+        "needs": 3,
+        "reuse_as_is": 0,
+        "extend": 2,
+        "genuine_gap": 1,
+        "gap_proofs": [
+          "grep -rn 'stage-status.v|task_ids' src tests -> 0"
+        ]
+      },
+      "DKOSPLAT-75": {
+        "needs": 3,
+        "reuse_as_is": 0,
+        "extend": 3,
+        "genuine_gap": 0,
+        "gap_proofs": []
+      },
+      "DKOSPLAT-77": {
+        "needs": 11,
+        "reuse_as_is": 4,
+        "extend": 7,
+        "genuine_gap": 0,
+        "gap_proofs": [
+          "grep 'Closed by|closure|stage verify|stage evidence' over src tests schemas .github capabilities.toml -> 0"
+        ],
+        "decisions": [
+          "L005 catch: default_branch/changed_files exist in tags.py; moved from gap to reuse"
+        ]
+      },
+      "DKOSPLAT-61": {
+        "needs": 9,
+        "reuse_as_is": 1,
+        "extend": 8,
+        "genuine_gap": 0,
+        "gap_proofs": [
+          "grep 'banned|finalize|commit-msg|hooksPath' src tests .github -> only gitsrc core.hooksPath=/dev/null"
+        ]
+      },
+      "DKOSPLAT-64": {
+        "needs": 7,
+        "reuse_as_is": 0,
+        "extend": 6,
+        "genuine_gap": 1,
+        "gap_proofs": [
+          "grep is_symlink over all src: none on scaffold._sync/Transaction.write path"
+        ]
+      }
+    },
+    "environment": {
+      "environments": [
+        "developer machine (claude/codex/omp)",
+        "CI dk.yml",
+        "DK-OS runtime image",
+        "every registered project via setup --sync-all"
+      ],
+      "asymmetries": [
+        "commit-msg hook local only; CI range check covers the rest",
+        "codex hooks need trust; CI is the backstop"
+      ]
+    },
+    "runtime_health": {
+      "applicable": false,
+      "reason": "CLI; no backend process; telemetry only via emit.event -> events.jsonl"
+    },
+    "baseline": {
+      "suite": "uv run pytest on 3eb8210",
+      "note": "timing budgets (--version median, hook p95) are load-sensitive on this shared host (load avg 8-20); DKIFY_BUDGET_SLACK exists for exactly this",
+      "result": "full suite on 3eb8210: 1 failure (tests/unit/test_gitsrc.py::test_timeout_kills_the_process_group, and test_version_is_fast in a first -x run) under host load avg 8-20; both pass 3/3 on re-run in isolation. No purelib/.pth fixture exists (the #492 lesson does not apply)."
+    },
+    "draft": {
+      "briefs": [
+        "briefs/00-dkv3-port-to-3.5.md"
+      ]
+    },
+    "preflight": {
+      "per_brief": [
+        {
+          "blockers_found": 4,
+          "blockers_fixed": 4,
+          "nits": 4,
+          "passes": 3,
+          "ready": true
+        }
+      ]
+    },
+    "gate": {
+      "briefs_shipped": 1
+    },
+    "lessons_record": {
+      "recorded": [
+        "L041: a gap proof you did not run is not a proof \u2014 the default-branch helper was in tags.py"
+      ]
+    }
+  }
+}
