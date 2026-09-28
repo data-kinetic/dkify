@@ -502,3 +502,11 @@ Tags: CLI, contracts, output, testing, NOLOG
 **Root cause**: A subprocess that did not run was indistinguishable from one that found nothing. The exit code and stderr were never read, and the standing exception stopped anyone asking why the test failed here and nowhere else.
 **Lesson**: Every probe checks its return code before trusting its output, and reports "did not run" as its own finding. A test that fails on exactly one platform is a bug report about that platform until someone reads the traceback; do not carry an exception across gates without a root cause. Build fixture venvs with `symlinks=True` on macOS.
 **Tags**: doctor, subprocess, venv, macOS, uv, testing, NOLOG
+
+## 2026-09-27 — Test the install mode users get before the tag, not after [NOLOG]
+
+**Context**: v3.0.0rc1 and v3.0.0rc2 were both tagged, then failed their release runs; rc3 became the next candidate.
+**What happened**: Eight tests failed only against the non-editable wheel: there a version-pin mismatch refuses, while editable only warns. PR CI ran the suite editable only, so the first wheel-mode run was release.yml, serial (~40 min), after the tag. Tests also read the developer's real `~/.dk`; a bootstrapped dkd runtime changed doctor goldens and was stubbed reader by reader.
+**Root cause**: The gate that exercised the shipped artifact ran after the irreversible step (a published tag is never moved). Machine state was isolated per symptom instead of per cause.
+**Lesson**: Run the suite against the exact non-editable wheel on every PR, dispatch `release.yml` on the merged SHA, and tag only that SHA after it passes; the tag run enforces this. Give every test an empty HOME (conftest `_hermetic_home`) rather than stubbing each reader of `~/.dk`, and prove a removed stub is redundant by running with a populated real HOME and the fixture disabled.
+**Tags**: release, wheel, install-mode, editable, tags, ci, hermetic, home, testing, NOLOG

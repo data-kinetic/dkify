@@ -315,9 +315,13 @@ rc3 is what rc1 consumers upgrade into. (`v3.0.0rc2` carried the same code, but 
 ## Release and adoption
 
 `v3.0.0rc1` and `v3.0.0rc2` were tagged but their release runs did not complete;
-`3.0.0rc3` is the next candidate. A tag push runs `release.yml`, which now refuses a tag that does not
-match `pyproject.toml`, builds the wheel and source archive, runs the suite against the
-exact installed wheel, and for an `rc` tag publishes a GitHub prerelease. The stable
+`3.0.0rc3` is the next candidate. Releases are now tested, then tagged: `release.yml` is
+dispatched on the merged commit first, and a tag push refuses any tag that does not match
+`pyproject.toml` or that names a commit no successful dispatched run has tested. It then
+builds the wheel and source archive, runs the suite in parallel against the exact
+installed wheel, and for an `rc` tag publishes a GitHub prerelease. Pull requests run the
+same wheel-mode suite, sharded. The procedure is in
+[release-baseline.md, "Cutting a release"](release-baseline.md#cutting-a-release-test-then-tag). The stable
 `v3.0.0` tag additionally needs the shared certification in
 [release-baseline.md](release-baseline.md). The open issues in the `3.0.0` milestone are listed under
 [Known gaps](user-guide/upgrading-to-3.0.md#known-gaps).
