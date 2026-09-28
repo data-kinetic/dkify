@@ -41,3 +41,22 @@ def test_writable_event_log_is_silent(project, capsys):
     emit.event("x.ok", "fine")
     assert capsys.readouterr().err == ""
     assert json.loads((project / ".dk" / "runs" / "events.jsonl").read_text())["event"] == "x.ok"
+
+
+def test_attempt_line_is_one_append(tmp_path, monkeypatch):
+    """A line bigger than the text layer's buffer must still reach tasks.jsonl in one write(2),
+    or two parallel swarm workers can interleave inside it."""
+    from dkify import runlog
+
+    real, calls = os.write, []
+
+    def counting(fd, data):
+        calls.append(len(data))
+        return real(fd, data)
+
+    monkeypatch.setattr(os, "write", counting)
+    big = [{"name": f"g{i}", "exit": 0, "passed": True, "log": "x" * 200} for i in range(300)]  # ~70 KB
+    runlog.record_attempt(tmp_path, feature="001-x", task="T001", outcome="done", gates=big)
+    text = (tmp_path / ".dk" / "runs" / "tasks.jsonl").read_text()
+    assert len(calls) == 1 and calls[0] == len(text.encode()) > 65536, calls
+    assert json.loads(text)["gates"] == big
