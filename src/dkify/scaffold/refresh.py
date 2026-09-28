@@ -374,6 +374,12 @@ def apply(
             # CHECK exits above without changing even this in-memory provenance.
             _record(m, art, None, dkify_version, merge_verified=False)
 
+        # An untracked file at an app render path is not a pre-manifest dkify file: app
+        # renders did not exist before the manifest recorded them. Adopting it would label
+        # hand-made bytes as the harness's render, so it stays untracked (spec 015 Q2).
+        if adopt and status is Status.UNTRACKED and art.owner.startswith("app:"):
+            report.outcomes.append(Outcome(art, status, diff, note="not adopted"))
+            continue
         # --adopt records what dkify WOULD write, then leaves the file alone. See the module
         # docstring for why it must not be the on-disk hash.
         if adopt and status in (Status.UNTRACKED, Status.CONFLICT, Status.LOCAL):
@@ -518,9 +524,9 @@ def reconcile_dropped(
     `reconcile_owners` names owners to reconcile although the plan has none of their
     files: planned-with-no-files. It is the one exception to "an omitted plan is not a
     removal plan" (spec 015 FR-019), and callers pass only `app:` owners whose
-    `harness.yaml` is gone (or which declare no skills). Anything but an `app:` owner
-    raises `ValueError`, so a pack owner cannot enter by accident: the pack rule is held
-    by structure, not by convention.
+    `harness.yaml` is gone (a zero-skill harness is invalid and blocks the run instead,
+    amendment A004). Anything but an `app:` owner raises `ValueError`, so a pack owner
+    cannot enter by accident: the pack rule is held by structure, not by convention.
 
     `Mode.CHECK` reports and writes nothing, so `upgrade --check` stays CI-usable.
     """

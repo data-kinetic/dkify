@@ -6,7 +6,9 @@ makes. Planning reads each SKILL.md once and never runs or imports app code (FR-
 """
 from __future__ import annotations
 
+import copy
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -108,3 +110,124 @@ def override_warnings(project_root: Path, harnesses: Iterable[AppHarness]) -> li
             if (root / rel).is_file():
                 found.append(rel)
     return sorted(found)
+
+
+def core_command_paths(project_root: Path, templates_dir: Path, agents: Iterable[str]) -> dict[str, str]:
+    """Every core command render path (catalog x agents, plus shared skills) -> `core`.
+
+    A pure function of the catalog and the agents, so the pre-write step and verify can
+    check app paths against core without building the core plan (research R3).
+    """
+    from dkify.agents import INTEGRATIONS
+    from dkify.agents.base import SHARED_SKILLS
+    from dkify.commands import load_catalog
+
+    root = Path(project_root)
+    names = [s.name for s in load_catalog(templates_dir)] + [n for n, _, _ in SHARED_SKILLS]
+    paths: dict[str, str] = {}
+    for agent in agents:
+        if agent not in INTEGRATIONS:
+            continue
+        integration = INTEGRATIONS[agent]()
+        for name in names:
+            rel = integration.command_path(root, name).relative_to(root)
+            paths[rel.as_posix()] = "core"
+    return paths
+
+
+@dataclass
+class Assessment:
+    """Every harness in a project, checked and planned; nothing written.
+
+    `init`, `upgrade` (through `app_harness_gate`) and `dkify harness verify` all read
+    this one assessment, so they cannot disagree about what is invalid or who collides.
+    """
+
+    harnesses: list[AppHarness]
+    plan: list
+    registry: Registry | None
+    #: `app:` owners in the manifest whose `harness.yaml` is gone.
+    vanished: frozenset[str]
+    #: FR-003-FR-008 findings of every harness, as `discover` collected them.
+    invalid: list[HarnessError] = field(default_factory=list)
+    #: `requires.dkify` against the running dkify, one per valid harness that fails it.
+    requires: list[HarnessError] = field(default_factory=list)
+    #: Refusals of the packs `extra_packs` named (init's selection), already worded.
+    packs: list[str] = field(default_factory=list)
+    #: An edited render of a vanished owner at a path a harness now renders.
+    leftovers: list[HarnessError] = field(default_factory=list)
+    #: FR-008 / FR-032 collisions, each naming both owners.
+    collisions: list[HarnessError] = field(default_factory=list)
+    #: Whether any refusal is the registry's own (a namespace overlap, amendment A003).
+    namespace: bool = False
+    #: rel -> the successor's artifact, for a pristine row of a vanished owner.
+    handover: dict = field(default_factory=dict)
+
+    def errors(self) -> list[str]:
+        """Every error, in the order the pre-write step prints them."""
+        return ([str(e) for e in self.invalid] + [str(e) for e in self.requires]
+                + self.packs + [str(e) for e in self.leftovers]
+                + [str(e) for e in self.collisions])
+
+
+def assess(project_root: Path, templates_dir: Path, agents: Iterable[str], manifest: Manifest,
+           *, extra_packs: Mapping[str, dict] | None = None,
+           other_paths: Mapping[str, str] | None = None) -> Assessment:
+    """Discover, validate, check `requires`, plan and check collisions. Only reads.
+
+    - `extra_packs` are packs init is about to install, not in `.dk/config.yaml` yet.
+    - `other_paths` (rel -> owner) are further planned paths, such as the pack plan.
+    - A manifest row of a vanished `app:` owner at a path this plan renders is that
+      owner's leftover, about to be pruned: a pristine one is handed over to the new
+      owner (`handover`), and an edited one is an error naming the fix.
+    """
+    from dkify.app_harness.discover import discover, register, vanished_owners
+    from dkify.app_harness.validate import requires_error
+    from dkify.command_registry import Owner, Registry, RegistryConflict, pack_command_ids
+    from dkify.scaffold import manifest as mf
+
+    root = Path(project_root)
+    agents = list(agents)
+    vanished = vanished_owners(manifest, root)
+    if not (root / "harness").is_dir() and not vanished:
+        return Assessment([], [], None, frozenset())
+
+    registry = Registry.build(root, templates_dir)
+    harnesses, invalid = discover(root, core_verbs=registry.core_verbs)
+    out = Assessment(harnesses, [], registry, vanished, invalid=list(invalid))
+    out.requires = [e for h in harnesses
+                    if (e := requires_error(h.name, h.requires_dkify)) is not None]
+    for slug, pack in sorted((extra_packs or {}).items()):
+        ids, aliases = pack_command_ids(slug, pack)
+        try:
+            registry.register(Owner("pack", slug), ids, aliases)
+        except RegistryConflict as exc:
+            out.namespace = True
+            out.packs += [f"pack {slug}: {p}" for p in exc.problems]
+    out.plan = build_app_plan(root, harnesses, agents)
+
+    # A vanished owner's rows at the paths this plan renders are not another owner's
+    # files: that owner is gone and its pristine rows are pruned this run.
+    leftovers: set[str] = set()
+    for art in out.plan:
+        entry = manifest.entries.get(art.rel)
+        if entry is None or entry.owner not in vanished:
+            continue
+        leftovers.add(art.rel)
+        path = root / art.rel
+        if not path.exists() or (entry.sha256 is not None
+                                 and mf.sha256_file(path) == entry.sha256):
+            out.handover[art.rel] = art
+        else:
+            out.leftovers.append(HarnessError(
+                art.owner[4:], art.rel,
+                f"is an edited render of removed {entry.owner}, where {art.owner} now "
+                "renders; delete or rename the edited file, then rerun"))
+    view = copy.copy(manifest)
+    view.entries = {rel: e for rel, e in manifest.entries.items() if rel not in leftovers}
+
+    paths = {**core_command_paths(root, templates_dir, agents), **(other_paths or {})}
+    out.collisions = collisions(out.plan, view, registry, paths, harnesses=harnesses)
+    # The subset of those the registry itself refuses: a namespace overlap (A003).
+    out.namespace = out.namespace or bool(register(registry.copy(), harnesses))
+    return out

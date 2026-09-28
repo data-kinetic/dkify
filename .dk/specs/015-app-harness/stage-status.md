@@ -3,12 +3,12 @@
 **Branch**: per-stage worktree branches off `main` (`feat/015-sN-<slug>`), one PR each
 **Feature dir**: .dk/specs/015-app-harness/
 **Pipeline state**: implementing
-**Current stage pointer**: Stage 1 (all 9 tasks done on branch `worktree-agent-a88aa82567f91e870`; awaiting PR and close)
-**Last updated by**: /dk-implement T001-T008,T029 at 2026-09-28
+**Current stage pointer**: Stage 3 (Stages 1 and 2 closed: PR #486 merged as 8060639, PR #488 merged as 37ed441; all 5 Stage 3 tasks done, PR #496 from `feat/015-s3-verify` in review). Stage 4 runs in parallel.
+**Last updated by**: /dk-implement T014-T018 (Stage 3, with the PR #496 review fixes) at 2026-09-28
 
 ## Dashboard
 
-Stage 1 ⏳  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
+Stage 1 ✅  Stage 2 ✅  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 
 Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 
@@ -41,14 +41,14 @@ Parallelism: after Stage 1, Stages 2→3 and Stage 4 run in parallel (disjoint f
 
 ---
 
-## Stage 2 — Rendering live in init and upgrade (US-1, US-2) ⏳
+## Stage 2 — Rendering live in init and upgrade (US-1, US-2) ✅
 
 **Entry gate**: Stage 1 merged + post-merge validation passed (met: PR #486 on main 8060639)
 **Exit gate type**: runtime-green
 **Exit gate**: all tests pass in editable and wheel mode, upgrade --check pure on the rc1/2.5.1/2.6.0 fixtures + PR merged
 **Task range**: T009, T010, T011, T012, T013
 **Delegated via**: /dk-implement (gate discipline by hand, feature set explicitly)
-**PR**: not opened; all 5 tasks done on branch `worktree-agent-ac3d873e4cf40a552` (65d177a..b3ab66e), awaiting PR and close
+**PR**: #488, merged to main as 37ed441 (closed 2026-09-28)
 **Evidence** (on main 8060639, dkify 3.0.0rc3): editable suite 6307 passed, 0 failed, 59 skipped. Wheel-mode suite (fresh venv, non-editable wheel): 6306 passed, 0 failed, 60 skipped (the one extra skip is editable-only, as in Stage 1). `check-frozen-schemas.py` passes; `dkify tag check` passes [NOLOG] and [FROZN]. SC-006: on the rc1, 2.5.1 and 2.6.0 fixtures `upgrade --check` gives the same exit code, output and tree with and without the new step, and `--check` exits 0 after the apply; `git diff --quiet 8060639 -- tests/golden` holds (no golden changed).
 
 - ✅ T009 — Add the upgrade step app_harnesses, directly after preflight
@@ -70,21 +70,45 @@ Parallelism: after Stage 1, Stages 2→3 and Stage 4 run in parallel (disjoint f
 
 ## Stage 3 — Verify, removal, namespaces, requires (US-3..US-6) ⏳
 
-**Entry gate**: Stage 2 merged + post-merge validation passed
+**Entry gate**: Stage 2 merged + post-merge validation passed (met: PR #488 on main 37ed441)
 **Exit gate type**: runtime-green
 **Exit gate**: all tests pass in editable and wheel mode + PR merged
 **Task range**: T014, T015, T016, T017, T018
-**Delegated via**: /dk-implement
-**PR**: not opened
+**Delegated via**: /dk-implement (gate discipline by hand, feature set explicitly 015-app-harness)
+**PR**: #496 from `feat/015-s3-verify` (commits 9af35f2 onward), in review; review fixes committed on top
+**Evidence** (on main 37ed441, dkify 3.0.0rc4, with the review fixes, at 1b5eb53): editable suite 6411 passed, 0 failed, 59 skipped. Wheel-mode suite (fresh py3.12 venv, the non-editable wheel from `scripts/build-release.py` at 1b5eb53, `env -u PYTHONPATH … -n auto --dist worksteal`): 6410 passed, 0 failed, 60 skipped (the one extra skip is editable-only, as in Stages 1 and 2). `check-frozen-schemas.py` passes; `dkify tag check` passes [NOLOG] and [FROZN]. `upgrade --check` on this repo (no `harness/`) is byte-identical to main's output and exit code (its only drift is the gitignored `.env.example`). `git diff --quiet 37ed441 -- tests/golden` holds (no golden changed).
 
-- ⏳ T014 — Add app_harness.verify with checks a–e
-- ⏳ T015 — Add the dkify harness verify  typer group and register it in cli.py
-- ⏳ T016 — Removal and blocking through upgrade
-- ⏳ T017 — SC-005, one test per case, each run through both init and upgrade, asserting that the command refuses before w…
-- ⏳ T018 — Monkeypatch dkify.__version__ to 3.0.2 with requires.dkify
+- ✅ T014 — Add app_harness.verify with checks a–e
+- ✅ T015 — Add the dkify harness verify  typer group and register it in cli.py
+- ✅ T016 — Removal and blocking through upgrade
+- ✅ T017 — SC-005, one test per case, each run through both init and upgrade, asserting that the command refuses before w…
+- ✅ T018 — Monkeypatch dkify.__version__ to 3.0.2 with requires.dkify
+
+**Notes for review**:
+- Verify and the init/upgrade pre-write step read one assessment: `app_harness.assess` was extracted from `app_harness_gate` (no behaviour change), and `core_command_paths` moved to `app_harness.plan`. A collision fails check (a) for both owners it names, whichever one the registry refused.
+- Check (c) classifies every expected render and every `app:<name>` row with `refresh.classify` against a fresh render; only `UPTODATE`, recorded under the harness's own owner, passes. A test sets the row's `source_sha256` to the edited source's hash, and verify still reports the render stale.
+- Check (d) runs on an invalid harness too (its cli block and every readable skill), so a failing (a) does not hide (d). (c) is n/a when (a) fails; (b) is n/a when the range does not parse. For a vanished owner only (c) applies.
+- Check (e) also scans the decoded strings of a goose recipe, where a `skip-checks: true` line sits after an escaped newline.
+- `harness` is exempt from the automatic catalogue refresh (`config/refresh.maybe`), so verify makes no network call. It opens no store and writes nothing (tree-hash tests).
+- Owner ruling, amendment A004: a zero-skill harness is invalid and blocks the run, and its renders are kept. The unreachable zero-skill branch of `app_harness_gate` is removed.
+- T016 says `upgrade --packs <slug>`, but `--packs` is a boolean flag ("refresh installed packs"). The test installs `cap` in config and runs `upgrade --packs`.
+- On upgrade, a hand-made file at a render path is kept and reported as untracked, and `upgrade` exits 1 ("Upgrade incomplete; version pin retained"), as for any untracked file; `init` exits 0 (Stage 2).
+- Against the installed wheel, the version pin refuses a pin/version mismatch (exit 3) before `harness verify` runs; the T018 verify test pins the project to the running version. The verify contract now documents exit 3 as the global pin guard's refusal.
+- **Intentional strictness**: verify always checks app render paths against the installed packs' planned paths; `upgrade` does so only with `--packs` (a bare upgrade checks manifest rows only).
+- Review of PR #496, fixed on this branch:
+  - The describe call writes stdout and stderr to anonymous temp files, not pipes, and waits for the CLI's own process only. A grandchild in its own session cannot stretch the timeout, and an exit-0 CLI that leaves a background child is not reported as a timeout.
+  - [NOLOG] stderr, and the CLI's echoed `contract` value, are redacted first and cut after, so a token straddling the cut is never printed in part.
+  - An untracked file at an app render path gets its own hint ("a file dkify did not write sits where app:<name> renders: …"), not the pre-manifest `--adopt` advice, and `upgrade --adopt` never records it: it stays untracked, `upgrade --check` still exits 1 and verify still reports it.
+  - Verify exits 2 when `.dk/config.yaml:ai` names no supported agent, as upgrade refuses.
+  - A test with `OPENROUTER_API_KEY` set and the fetch stubbed pins the `harness` refresh exemption; "writes nothing" tests also compare directory listings.
+
+**For T026 (authoring guide)**:
+- Authors pin `requires.dkify: ">=3.1.0rc1,<4"` for the pre-release pilot: `>=3.1` rejects `3.1.0rc1`.
+- CI runs the pinned dkify (`uvx dkify@<pin> harness verify`); a mismatch exits 3 from the pin guard, before verify runs.
+- To remove every render of a harness, delete its `harness.yaml` (FR-019, A004); an empty `harness/<name>/` counts as removed.
 
 **Deferred from Stage 3** (with explicit reason + natural reschedule):
-- (none yet)
+- (none)
 
 ---
 
@@ -186,4 +210,4 @@ Parallelism: after Stage 1, Stages 2→3 and Stage 4 run in parallel (disjoint f
 
 ## Next action
 
-Open the Stage 2 PR from `worktree-agent-ac3d873e4cf40a552` (T009–T013), then `/dk-stage close` Stage 2 once it merges; Stage 3 (T014–T018) starts after that. Stage 4 (T019–T022, T030) runs in parallel.
+Merge PR #496 (Stage 3, T014–T018) once its review fixes are approved, then `/dk-stage close` Stage 3. Stage 4 (T019–T022, T030) runs in parallel; Stage 5 waits for Stages 2 and 4.

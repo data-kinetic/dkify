@@ -6,6 +6,7 @@ FR-010, FR-012, FR-017-FR-020, SC-003, US-2; amendment A003. Every input is buil
 """
 from __future__ import annotations
 
+import pytest
 import yaml
 from typer.testing import CliRunner
 
@@ -18,8 +19,13 @@ AGENTS = ("claude", "codex", "goose")
 PILOT = {v: f"Do the {v} step.\n" for v in ("onboard", "status", "doctor", "retire")}
 
 
-def _tree(root) -> str:
-    return mf.tree_hash(root, ignore=mf.TREE_IGNORE + (".git",))
+def _tree(root) -> tuple:
+    """File contents AND directories: `tree_hash` sees files only, so an empty directory
+    created by a refused run would otherwise pass unnoticed."""
+    ignore = mf.TREE_IGNORE + (".git",)
+    dirs = sorted(p.relative_to(root).as_posix() for p in root.rglob("*")
+                  if p.is_dir() and not set(p.relative_to(root).parts) & set(ignore))
+    return mf.tree_hash(root, ignore=ignore), dirs
 
 
 def _app_rows(root, owner="app:dataset") -> dict:
@@ -361,3 +367,371 @@ def test_a_version_only_change_reports_nothing_stale(scaffold_factory):
     assert check.exit_code == 0, check.output
     assert _named_app_paths(check.output) == set()
     assert _tree(root) == before
+
+
+# ---------- T016: US-4, removal and blocking through `upgrade` ----------
+
+
+def _rendered_pilot(scaffold_factory):
+    root = _pilot(scaffold_factory)
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+    return root
+
+
+def _state(root) -> tuple[str, bytes]:
+    return _tree(root), (root / ".dk/manifest.json").read_bytes()
+
+
+def test_a_removed_skill_prunes_its_pristine_renders_and_keeps_an_edited_one(scaffold_factory):
+    root = _rendered_pilot(scaffold_factory)
+    edited = ".codex/skills/dataset-retire/SKILL.md"
+    (root / edited).write_text((root / edited).read_text() + "my note\n")
+    make_harness(root, "dataset", skills={v: b for v, b in PILOT.items() if v != "retire"})
+
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+    rows = _app_rows(root)
+    for rel in (".claude/skills/dataset-retire/SKILL.md", ".goose/recipes/dataset-retire.yaml"):
+        assert not (root / rel).exists() and rel not in rows
+    assert (root / edited).read_text().endswith("my note\n") and edited in rows
+    flat = " ".join(result.output.split())
+    assert "orphans" in flat and edited in flat
+    assert len(rows) == 10  # 9 live renders + the kept edited one
+
+
+def test_a_deleted_harness_prunes_every_pristine_render_and_keeps_every_edited_one(
+        scaffold_factory):
+    """SC-004: 100% of pristine renders pruned, 100% of edited ones kept with their rows."""
+    root = _rendered_pilot(scaffold_factory)
+    rows = _app_rows(root)
+    edited = sorted(rows)[::4]
+    for rel in edited:
+        (root / rel).write_text((root / rel).read_text() + "local\n")
+    (root / "harness/dataset/harness.yaml").unlink()
+
+    before = _state(root)
+    check = runner.invoke(app, ["upgrade", "--check"])
+    assert check.exit_code != 0, check.output
+    flat = " ".join(check.output.split())
+    for rel in set(rows) - set(edited):
+        assert rel in flat, rel  # every would-be prune is named
+    assert _state(root) == before
+
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+    after = _app_rows(root)
+    assert sorted(after) == edited
+    for rel in set(rows) - set(edited):
+        assert not (root / rel).exists()
+    for rel in edited:
+        assert (root / rel).read_text().endswith("local\n")
+
+
+def test_an_invalid_harness_changes_no_file_of_any_owner(scaffold_factory):
+    """FR-020 after a render: a now-invalid harness blocks; nothing is written or pruned."""
+    root = _rendered_pilot(scaffold_factory)
+    source = root / "harness/dataset/skills/onboard/SKILL.md"
+    source.write_text(source.read_text() + "A change upgrade would render.\n")
+    make_harness(root, "dataset", skills={**PILOT, "status": {"description": None}},
+                 extra={"lanes": 2})
+    (root / ".claude/skills/dk-plan/SKILL.md").unlink()  # core work upgrade would do
+    before = _state(root)
+    for argv in (["upgrade", "--check"], ["upgrade"], ["upgrade", "--packs"]):
+        result = runner.invoke(app, argv)
+        assert result.exit_code == 1, result.output
+        assert "lanes" in result.output and "skills[1].source" in result.output
+        assert _state(root) == before
+
+
+def test_upgrade_packs_with_an_installed_pack_still_includes_the_app_plan(scaffold_factory):
+    """`--packs` refreshes packs; an app owner is never mistaken for an omitted one."""
+    root = _rendered_pilot(scaffold_factory)
+    _set_packs(root, ["cap"])
+    result = runner.invoke(app, ["upgrade", "--packs"])
+    assert result.exit_code == 0, result.output
+    rows = mf.load(root).entries
+    assert len([e for e in rows.values() if e.owner == "app:dataset"]) == 12
+    assert [e for e in rows.values() if e.owner == "pack:cap"]
+    again = runner.invoke(app, ["upgrade", "--packs", "--check"])
+    assert again.exit_code == 0, again.output
+
+
+def test_a_zero_skill_harness_blocks_the_run_and_keeps_its_renders(scaffold_factory):
+    """Owner ruling (amendment A004): zero skills is invalid and blocks; it never prunes."""
+    root = _rendered_pilot(scaffold_factory)
+    path = root / "harness/dataset/harness.yaml"
+    doc = yaml.safe_load(path.read_text())
+    doc["skills"] = []
+    path.write_text(yaml.safe_dump(doc, sort_keys=False))
+    rows = _app_rows(root)
+    before = _state(root)
+    for argv in (["upgrade", "--check"], ["upgrade"]):
+        result = runner.invoke(app, argv)
+        assert result.exit_code == 1, result.output
+        assert "skills: must be a non-empty list" in result.output
+        assert _state(root) == before
+    assert _app_rows(root).keys() == rows.keys()
+    for rel in rows:
+        assert (root / rel).is_file()
+
+
+def test_the_gate_never_hands_on_a_valid_harness_as_vanished(scaffold_factory):
+    """Only a harness whose harness.yaml is gone is reconciled with no files (FR-019)."""
+    from dkify.scaffold.upgrade_steps import app_harness_gate
+
+    root = _rendered_pilot(scaffold_factory)
+    gate = app_harness_gate(root, _templates(), list(AGENTS), mf.load(root))
+    assert gate.vanished == frozenset()
+    (root / "harness/dataset/harness.yaml").unlink()
+    gate = app_harness_gate(root, _templates(), list(AGENTS), mf.load(root))
+    assert gate.vanished == frozenset({"app:dataset"})
+
+
+# ---------- T017: US-5 / SC-005, every namespace case through init and upgrade ----------
+
+INIT_FLAGS = ("--no-git", "--no-interactive", "--no-github-ci", "--no-runtime")
+MODES = ("init", "upgrade")
+
+
+def _project_for(mode, scaffold_factory, tmp_path, monkeypatch, *, packs=()):
+    """`upgrade`: a scaffolded project. `init`: an empty directory. Either is the cwd."""
+    if mode == "upgrade":
+        root = scaffold_factory(agents=("claude",))
+        if packs:
+            _set_packs(root, packs)
+        return root
+    root = tmp_path / "fresh"
+    root.mkdir()
+    monkeypatch.chdir(root)
+    return root
+
+
+def _run(mode, *, packs=(), force=False):
+    if mode == "init":
+        argv = ["init", "demo", "--ai", "claude", *INIT_FLAGS]
+        if packs:
+            argv += ["--packs", ",".join(packs)]
+        return [runner.invoke(app, argv + (["--force"] if force else []))]
+    return [runner.invoke(app, ["upgrade", "--check"]), runner.invoke(app, ["upgrade"])]
+
+
+def _assert_refused(root, mode, needles, *, packs=(), force=False):
+    """Every run exits 1 before writing (tree hash unchanged) and names `needles`."""
+    before = _tree(root)
+    for result in _run(mode, packs=packs, force=force):
+        assert result.exit_code == 1, result.output
+        flat = " ".join(result.output.split())
+        for needle in needles:
+            assert needle in flat, (needle, flat)
+        assert _tree(root) == before
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("name, reason", [
+    ("dk", "is reserved for core (dk, dk-*)"),
+    ("dk-foo", "is reserved for core (dk, dk-*)"),
+    # `plane` is reserved for a plugin, and is also a core verb (dk-plane), which the
+    # validator reports first.
+    ("plane", "is a core verb (the bare alias of dk-plane)"),
+    ("hubspot", "is reserved for a plugin"),
+    ("google", "is reserved for a plugin"),
+    ("slack", "is reserved for a plugin"),
+    ("plaid", "is reserved for a plugin"),
+    ("plan", "is a core verb (the bare alias of dk-plan)"),
+    ("specify", "is a core verb (the bare alias of dk-specify)"),
+])
+def test_a_reserved_harness_name_is_refused(scaffold_factory, tmp_path, monkeypatch, mode, name,
+                                            reason):
+    root = _project_for(mode, scaffold_factory, tmp_path, monkeypatch)
+    make_harness(root, name, skills={"go": "Go.\n"})
+    _assert_refused(root, mode, [f"'{name}' {reason}"])
+
+
+@pytest.fixture
+def hyphenated_core_verb(monkeypatch):
+    """A catalog with `dk-release-notes`: no core verb is hyphenated today (SC-005)."""
+    import dataclasses
+
+    from dkify import commands
+
+    real = commands.load_catalog
+
+    def with_release_notes(templates_dir):
+        specs = real(templates_dir)
+        return (*specs, dataclasses.replace(specs[0], name="dk-release-notes"))
+
+    monkeypatch.setattr(commands, "load_catalog", with_release_notes)
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_an_id_equal_to_a_core_bare_alias_is_refused(scaffold_factory, tmp_path, monkeypatch,
+                                                     mode, hyphenated_core_verb):
+    root = _project_for(mode, scaffold_factory, tmp_path, monkeypatch)
+    make_harness(root, "release", skills={"notes": "Notes.\n"})
+    _assert_refused(root, mode, ["harness release", "'release-notes'",
+                                 "the bare alias of dk-release-notes"])
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_render_path_owned_by_core_is_refused(scaffold_factory, tmp_path, monkeypatch, mode):
+    """`lessons` + `learned` renders where core's shared `lessons-learned` skill lives."""
+    root = _project_for(mode, scaffold_factory, tmp_path, monkeypatch)
+    make_harness(root, "lessons", skills={"learned": "Mine.\n"})
+    _assert_refused(root, mode, [".claude/skills/lessons-learned/SKILL.md of app:lessons",
+                                 "already owned by core"])
+
+
+def _record(root, rel, owner) -> None:
+    manifest = mf.load(root)
+    manifest.entries[rel] = mf.Entry(sha256="0" * 64, cls="generated", source="x", owner=owner)
+    mf.save(root, manifest, dkify_version=manifest.dkify_version)
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("owner", ["pack:cap", "app:other"])
+def test_a_render_path_recorded_for_another_owner_is_refused(scaffold_factory, mode, owner):
+    """A pack's row, or another (still present) harness's row, at the render path.
+
+    `init` meets a manifest only when it re-initialises (`--force`) over a project.
+    """
+    root = scaffold_factory(agents=("claude",))
+    make_harness(root, "dataset")
+    if owner == "app:other":
+        make_harness(root, "other", skills={"thing": "Thing.\n"})
+    rel = ".claude/skills/dataset-onboard/SKILL.md"
+    _record(root, rel, owner)
+    _assert_refused(root, mode, [f"{rel} of app:dataset is already owned by {owner}"],
+                    force=mode == "init")
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_an_id_coincidence_between_harnesses_is_refused(scaffold_factory, tmp_path, monkeypatch,
+                                                       mode):
+    root = _project_for(mode, scaffold_factory, tmp_path, monkeypatch)
+    make_harness(root, "data", skills={"set-onboard": "x\n"})
+    make_harness(root, "data-set", skills={"onboard": "y\n"})
+    _assert_refused(root, mode, ["'data-set-onboard' of app:data-set is already owned by app:data"])
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_harness_named_after_an_installed_pack_is_refused(scaffold_factory, tmp_path,
+                                                           monkeypatch, mode):
+    root = _project_for(mode, scaffold_factory, tmp_path, monkeypatch, packs=("cap",))
+    make_harness(root, "cap", skills={"forecast": "Forecast.\n"})
+    _assert_refused(root, mode, ["app:cap", "pack:cap"],
+                    packs=("cap",) if mode == "init" else ())
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_hand_made_file_at_a_render_path_is_untracked_kept_and_drift(scaffold_factory, tmp_path,
+                                                                      monkeypatch, mode):
+    """Clarification Q2: not a collision. Kept and reported, counted as drift by
+    `upgrade --check`, and replaced only by `--force`, after a backup."""
+    root = _project_for(mode, scaffold_factory, tmp_path, monkeypatch)
+    make_harness(root, "dataset")
+    rel = ".claude/skills/dataset-onboard/SKILL.md"
+    mine = root / rel
+    mine.parent.mkdir(parents=True, exist_ok=True)
+    mine.write_bytes(b"MY OWN SKILL\n")
+
+    first = _run(mode)[-1]
+    # `init` keeps it and succeeds (Stage 2 review); `upgrade` keeps it and, as for any
+    # untracked file, reports the run incomplete.
+    assert first.exit_code == (0 if mode == "init" else 1), first.output
+    assert mine.read_bytes() == b"MY OWN SKILL\n"
+    assert rel in " ".join(first.output.split())
+    assert rel not in mf.load(root).entries
+    if mode == "upgrade":
+        flat = " ".join(first.output.split())
+        assert ("a file dkify did not write sits where app:dataset renders: move it aside "
+                "and rerun `dkify upgrade`, or `dkify upgrade --force` to replace it "
+                "(backed up first)") in flat
+        assert "--adopt" not in flat and "predates" not in flat
+
+    check = runner.invoke(app, ["upgrade", "--check"])
+    assert check.exit_code == 1 and rel in check.output
+
+    forced = runner.invoke(app, ["upgrade", "--force"])
+    assert forced.exit_code == 0, forced.output
+    backups = list((root / ".dk/.upgrade-backup").glob(f"*/{rel}"))
+    assert [b.read_bytes() for b in backups] == [b"MY OWN SKILL\n"]
+    assert b"MY OWN SKILL" not in mine.read_bytes()
+    assert mf.load(root).entries[rel].owner == "app:dataset"
+
+
+# ---------- T018: US-6, `requires.dkify` is enforced (FR-021) ----------
+
+
+def _require(root, dkify_range: str) -> None:
+    path = root / "harness/dataset/harness.yaml"
+    doc = yaml.safe_load(path.read_text())
+    doc["requires"]["dkify"] = dkify_range
+    path.write_text(yaml.safe_dump(doc, sort_keys=False))
+
+
+def test_an_unmet_requires_writes_prunes_and_records_nothing(scaffold_factory, monkeypatch):
+    """With a pending render, a would-be prune and pending core work, nothing moves."""
+    import dkify
+
+    root = _rendered_pilot(scaffold_factory)
+    source = root / "harness/dataset/skills/onboard/SKILL.md"
+    source.write_text(source.read_text() + "A pending change.\n")
+    make_harness(root, "dataset", skills={v: b for v, b in PILOT.items() if v != "retire"})
+    (root / ".claude/skills/dk-plan/SKILL.md").unlink()
+    _require(root, ">=3.1,<4")
+    monkeypatch.setattr(dkify, "__version__", "3.0.2")
+    before = _state(root)
+    for argv in (["upgrade", "--check"], ["upgrade"], ["upgrade", "--packs"]):
+        result = runner.invoke(app, argv)
+        assert result.exit_code == 1, result.output
+        flat = " ".join(result.output.split())
+        assert "harness dataset" in flat and ">=3.1,<4" in flat and "3.0.2" in flat
+        assert _state(root) == before
+
+
+@pytest.mark.parametrize("dkify_range, ok", [(">=3.1", False), (">=3.1.0rc1", True),
+                                             (">=3.1.0rc1,<4", True)])
+def test_a_prerelease_satisfies_only_a_range_that_admits_it(scaffold_factory, monkeypatch,
+                                                            dkify_range, ok):
+    import dkify
+
+    root = _pilot(scaffold_factory)
+    _require(root, dkify_range)
+    monkeypatch.setattr(dkify, "__version__", "3.1.0rc1")
+    before = _state(root)
+    check = runner.invoke(app, ["upgrade", "--check"])
+    if ok:
+        assert "requires dkify" not in check.output
+        result = runner.invoke(app, ["upgrade"])
+        assert result.exit_code == 0, result.output
+        assert len(_app_rows(root)) == 12
+    else:
+        assert check.exit_code == 1, check.output
+        assert "requires dkify >=3.1, but this is dkify 3.1.0rc1" in " ".join(check.output.split())
+        assert runner.invoke(app, ["upgrade"]).exit_code == 1
+        assert _state(root) == before
+
+
+# ---------- review: `--adopt` never adopts a hand-made file as a harness render ----------
+
+
+def test_adopt_leaves_a_hand_made_file_at_a_render_path_untracked(scaffold_factory):
+    root = scaffold_factory(agents=("claude",))
+    make_harness(root, "dataset")
+    rel = ".claude/skills/dataset-onboard/SKILL.md"
+    mine = root / rel
+    mine.parent.mkdir(parents=True)
+    mine.write_bytes(b"MINE\n")
+    runner.invoke(app, ["upgrade"])
+
+    adopt = runner.invoke(app, ["upgrade", "--adopt"])
+    assert "a file dkify did not write sits where app:dataset renders" in " ".join(
+        adopt.output.split())
+    assert rel not in mf.load(root).entries
+    assert mine.read_bytes() == b"MINE\n"
+    check = runner.invoke(app, ["upgrade", "--check"])
+    assert check.exit_code == 1 and rel in check.output
+    verify = runner.invoke(app, ["harness", "verify", "dataset"])
+    assert verify.exit_code == 1
+    assert f"untracked: {rel} exists with no manifest row" in verify.output

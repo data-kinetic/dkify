@@ -1,7 +1,7 @@
 # Task Breakdown: 015-app-harness
 
 **Branch**: `worktree-agent-a5863539641d02570`
-**Spec**: [spec.md](spec.md) · **Amendments**: [amendments.md](amendments.md) (A001, A002 — owner rulings)
+**Spec**: [spec.md](spec.md) · **Amendments**: [amendments.md](amendments.md) (A001, A002, A004 — owner rulings; A003 — Stage 1 review)
 **Plan**: [plan.md](plan.md) · **Research**: [research.md](research.md) · **Data model**: [data-model.md](data-model.md)
 
 ## Task Format
@@ -90,7 +90,7 @@ A001 applies throughout: the **command ID** is `<name>-<verb>` (`dataset-onboard
 
 ## Phase 5 — US-3: Verify a harness in the app's CI (P1)
 
-- [ ] T014 [US3] [needs:T008] Add `app_harness.verify` with checks a–e:
+- [x] T014 [US3] [needs:T008] Add `app_harness.verify` with checks a–e:
   - (a) schema, FR-003–008, and collisions.
   - (b) `requires`.
   - (c) `refresh.classify` scoped to `app:<name>`, where only `UPTODATE` passes (Q1).
@@ -102,7 +102,7 @@ A001 applies throughout: the **command ID** is `<name>-<verb>` (`dataset-onboard
   Verify builds `VerifyReport`/`Check` and reports every failing check. Tests use fake CLIs for: ok, a missing command, a multi-word longest-prefix match, `--help` naming nothing, non-JSON output, a wrong `contract`, exit 3 with stderr, a nonexistent argv, and a hang with the timeout monkeypatched to 1 second. Further tests: a `[Skip CI]` render, a `skip-checks: true` line, and n/a on a harness with no `cli` block (FR-023–027, R9).
 
   — `src/dkify/app_harness/verify.py`, `tests/test_app_harness_verify.py`
-- [ ] T015 [US3] [needs:T014] Add the `dkify harness verify [NAME] [--json]` typer group and register it in `cli.py`:
+- [x] T015 [US3] [needs:T014] Add the `dkify harness verify [NAME] [--json]` typer group and register it in `cli.py`:
   - With no `NAME`, it verifies every discovered harness plus every vanished `app:` owner, where only check (c) applies.
   - Exit codes: `2` for an unknown name, no `.dk/`, or a corrupt or future manifest; `1` for any fail; `0` otherwise.
   - Human output has one line per check and a closing `N of M checks failed` line. `--json` prints `{"schema": "dk.harness-verify.v1", "harnesses": [...]}`.
@@ -112,19 +112,19 @@ A001 applies throughout: the **command ID** is `<name>-<verb>` (`dataset-onboard
 
 ## Phase 6 — US-4: Remove a skill or a whole harness safely (P2)
 
-- [ ] T016 [US4] [needs:T013] [kind:test] Removal and blocking through `upgrade`:
+- [x] T016 [US4] [needs:T013] [kind:test] Removal and blocking through `upgrade`:
   - Removing `retire` from `harness.yaml` deletes its pristine renders and rows, and an edited one is kept and reported (FR-018).
   - Deleting `harness.yaml` prunes 100% of the pristine `app:dataset` renders and keeps and reports 100% of the edited ones with their rows (FR-019, SC-004).
   - `upgrade --check` after the delete reports the would-be prunes, exits non-zero and writes nothing.
   - An invalid `harness.yaml` exits 1 with its errors and changes 0 files of any owner (tree hash plus manifest bytes) (FR-020).
   - `upgrade --packs <slug>` still includes the app plan, so no app owner is treated as omitted.
-  - A zero-skill harness prunes its renders.
+  - A zero-skill harness blocks the run, and its existing renders are kept (amendment A004).
 
   — `tests/test_app_harness_upgrade.py`
 
 ## Phase 7 — US-5: Keep command namespaces unambiguous (P2)
 
-- [ ] T017 [US5] [needs:T016] [kind:test] SC-005, one test per case, each run through both `init` and `upgrade`, asserting that the command refuses before writing (tree hash unchanged) and names the reserved namespace or both owners:
+- [x] T017 [US5] [needs:T016] [kind:test] SC-005, one test per case, each run through both `init` and `upgrade`, asserting that the command refuses before writing (tree hash unchanged) and names the reserved namespace or both owners:
   - the harness names `dk`, `dk-foo` and `plane`, and each of `hubspot`, `google`, `slack` and `plaid`;
   - the harness names `plan` and `specify` (core verbs, so the bare aliases stay unambiguous), and an ID equal to a core bare alias (a catalog fixture with a hyphenated core verb, since none exists today);
   - a render path already owned by a core row, by an installed pack's row, and by another harness;
@@ -136,7 +136,7 @@ A001 applies throughout: the **command ID** is `<name>-<verb>` (`dataset-onboard
 
 ## Phase 8 — US-6: Enforce the dkify version a harness requires (P2)
 
-- [ ] T018 [US6] [needs:T015,T017] [kind:test] Monkeypatch `dkify.__version__` to `3.0.2` with `requires.dkify: ">=3.1,<4"`. `upgrade`, `upgrade --check` and `harness verify` each exit non-zero (`init` is covered in T010), name the harness, its range and the running version, and write, prune and re-record nothing. `3.1.0rc1` fails `>=3.1` and passes `>=3.1.0rc1` (FR-021). — `tests/test_app_harness_upgrade.py`, `tests/test_app_harness_verify.py`
+- [x] T018 [US6] [needs:T015,T017] [kind:test] Monkeypatch `dkify.__version__` to `3.0.2` with `requires.dkify: ">=3.1,<4"`. `upgrade`, `upgrade --check` and `harness verify` each exit non-zero (`init` is covered in T010), name the harness, its range and the running version, and write, prune and re-record nothing. `3.1.0rc1` fails `>=3.1` and passes `>=3.1.0rc1` (FR-021). — `tests/test_app_harness_upgrade.py`, `tests/test_app_harness_verify.py`
 
 ## Phase 9 — US-7: Record app command runs in the local ledger (P2)
 

@@ -44,3 +44,18 @@ Each amendment states exactly what it changes. Where an owner ruling changed the
 **Applies to**: FR-008, FR-032. Stage 2 (`init`/`upgrade` refusals) and the authoring guide (T026) state this rule.
 
 **Decision log**: none; this is a rule tightening found in review, not a new design decision.
+
+## A004: A zero-skill harness is invalid and blocks; it never prunes (2026-09-28, owner ruling)
+
+**History**: T009 asked the `app_harnesses` step to hand `reconcile_dropped` "the vanished owners plus the owners of zero-skill harnesses", and T016 listed the case "a zero-skill harness prunes its renders". The validator (T005, FR-005) already requires a non-empty `skills` list, so a zero-skill harness never reached the plan, and the zero-skill half of `ctx.vanished` was unreachable code. The Stage 2 agent flagged the contradiction, and the owner ruled on it before Stage 3.
+
+**Change** (not applied to spec.md; this amendment is the statement of the rule):
+
+1. A harness whose `skills` list is empty is **invalid**. Like any invalid harness (FR-020), it makes `init`, `upgrade` and `upgrade --check` exit 1 with its error before any write, and `dkify harness verify` fails its check (a).
+2. It **never prunes**. Its existing renders and manifest rows are kept byte-identical, because no file of any owner is written, pruned or re-recorded in a blocked run.
+3. The only `app:` owner reconciled with no planned files remains one whose `harness.yaml` is gone (FR-019). The unreachable zero-skill branch was removed from `app_harness_gate`, so `reconcile_owners` receives vanished owners only.
+4. T016's case reads: "a zero-skill harness blocks the run, and its existing renders are kept".
+
+**Applies to**: FR-005, FR-019, FR-020, T009, T016. To remove every render of a harness, delete its `harness.yaml` (FR-019); the authoring guide (T026) says so.
+
+**Decision log**: none; this is the owner's ruling on a contradiction inside the kit, not a new design decision.
