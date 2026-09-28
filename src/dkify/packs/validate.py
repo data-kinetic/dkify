@@ -102,6 +102,19 @@ def _check_mapping(data: Any, allowed: set[str], where: str, errors: list[PackEr
     return data
 
 
+def _reserved_slug(slug: str) -> str | None:
+    """Why `slug` may not name a pack's command namespace, or None (spec 015 FR-032)."""
+    if slug == "dk" or slug.startswith("dk-"):
+        return "is reserved for core (dk, dk-*)"
+    from dkify.commands import load_catalog
+    from dkify.template_paths import find_templates_dir
+
+    verbs = {s.name[3:] for s in load_catalog(find_templates_dir()) if s.name.startswith("dk-")}
+    if slug in verbs:
+        return f"is a core verb (the bare alias of dk-{slug})"
+    return None
+
+
 def validate_manifest(data: Any, *, dirname: str | None = None, source: str = "pack.yaml") -> list[PackError]:
     """Every problem with this manifest, not just the first.
 
@@ -130,6 +143,10 @@ def validate_manifest(data: Any, *, dirname: str | None = None, source: str = "p
         if not _SLUG_RE.match(slug):
             errors.append(PackError("slug", f"{slug!r} is not a valid slug",
                                     "lowercase, 2-32 chars, letters/digits/hyphen, leading letter"))
+        elif (reason := _reserved_slug(slug)) is not None:
+            # A pack's slug is its command namespace (FR-032): it may not shadow core.
+            errors.append(PackError("slug", f"{slug!r} {reason}",
+                                    "choose a slug that is not dk, dk-*, or a core command's verb"))
         elif dirname is not None and slug != dirname:
             # The directory is how everything else finds the pack. A manifest that names
             # itself something else installs under one name and is looked up under another.

@@ -504,3 +504,57 @@ def test_actual_goose_dynamic_empty_arguments_reach_headless_provider(tmp_path, 
         if process.poll() is None:
             os.killpg(process.pid, signal.SIGKILL); process.wait(timeout=5)
         server.shutdown(); server.server_close(); thread.join(timeout=5)
+
+
+# ---------- escape_body_braces: app bodies reach the agent byte-exact (spec 015 FR-011) ----------
+
+
+def _instructions(rendered: str) -> str:
+    return yaml.safe_load(rendered)["instructions"]
+
+
+def test_default_path_renders_of_every_core_command_are_unchanged():
+    """The keyword is opt-in: every core recipe still hashes to its init golden."""
+    import hashlib
+    import json
+
+    from dkify.commands import load_catalog, strip_frontmatter
+    from dkify.scaffold.init import _find_templates_dir
+
+    templates = _find_templates_dir()
+    golden = json.loads((Path(__file__).parent / "golden/init/full-three-off.json").read_text())
+    specs = load_catalog(templates)
+    assert specs
+    g = GooseIntegration()
+    for spec in specs:
+        body = strip_frontmatter((templates / "commands" / f"{spec.name}.md").read_text())[1]
+        default = g.render_installed_command(spec.name, spec.summary, body)
+        assert g.render_command(spec.name, spec.summary, body, escape_body_braces=False) == \
+            g.render_command(spec.name, spec.summary, body)
+        assert hashlib.sha256(default.encode()).hexdigest() == \
+            golden["entries"][f".goose/recipes/{spec.name}.yaml"], spec.name
+
+
+def test_escape_body_braces_keeps_the_body_byte_exact_and_arguments_live():
+    g = GooseIntegration()
+    body = ("Load {{ table }} then {% if body_flag %}maybe{% endif %} and {% raw %}r{% endraw %}."
+            "\nArgs: $ARGUMENTS\n")
+    rendered = g.render_command("dataset-onboard", "Onboard", body, escape_body_braces=True)
+    # Nothing of the body's own is left for goose's template pass to evaluate.
+    for live in ("{{ table }}", "{% if body_flag", "{% raw", "{% endraw"):
+        assert live not in rendered
+    # Reference decodings of the two things dkify adds: the parameter and the report block.
+    ref = _instructions(g.render_command("c", "d", "A$ARGUMENTSB"))
+    report = _instructions(g.render_command("c", "d", "A"))[1:]
+    parameter = ref[1:ref.index("B" + report)]
+    assert "arguments" in parameter
+    expected = body.rstrip().replace("$ARGUMENTS", parameter) + report
+    assert _instructions(rendered) == expected
+    recipe = yaml.safe_load(rendered)
+    assert [p["key"] for p in recipe["parameters"]] == ["arguments", "dk_result_path"]
+
+
+def test_the_default_path_leaves_body_braces_live():
+    """What the keyword protects against: without it the body's Jinja stays live."""
+    rendered = GooseIntegration().render_command("x", "d", "Load {{ x }}.")
+    assert "{{ x }}" in rendered

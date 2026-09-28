@@ -1201,3 +1201,92 @@ def test_config_yaml_already_stamped_at_current_version_is_not_treated_as_a_down
     result = runner.invoke(app, ["upgrade"])
     assert result.exit_code == 0, result.output
     assert yaml.safe_load(config_path.read_text())["version"] == __version__
+
+
+# ---------- spec 015: app provenance and vanished-owner reconciliation (T004) ----------
+
+from dkify.scaffold import refresh as rf  # noqa: E402
+
+_APP_SKILL = ".claude/skills/dataset-onboard/SKILL.md"
+_PACK_SKILL = ".claude/skills/cap.setup/SKILL.md"
+
+
+def _tracked(root: Path, rel: str, owner: str, content: bytes = b"rendered\n") -> mf.Entry:
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+    return mf.Entry(sha256=mf.sha256_file(path), cls="generated", source="x", owner=owner,
+                    agent="claude")
+
+
+def test_a_vanished_app_owner_is_reconciled_when_named(tmp_path):
+    m = mf.Manifest(entries={_APP_SKILL: _tracked(tmp_path, _APP_SKILL, "app:dataset")})
+    orphans = rf.reconcile_dropped([], m, tmp_path, prefixes=(".claude/skills/",),
+                                   reconcile_owners=frozenset({"app:dataset"}))
+    assert orphans == [rf.Orphan(_APP_SKILL, "removed")]
+    assert not (tmp_path / _APP_SKILL).exists()
+    assert not (tmp_path / _APP_SKILL).parent.exists()
+    assert _APP_SKILL not in m.entries
+
+
+def test_an_edited_render_of_a_vanished_app_owner_is_kept(tmp_path):
+    m = mf.Manifest(entries={_APP_SKILL: _tracked(tmp_path, _APP_SKILL, "app:dataset")})
+    (tmp_path / _APP_SKILL).write_text("edited by hand\n")
+    orphans = rf.reconcile_dropped([], m, tmp_path, prefixes=(".claude/skills/",),
+                                   reconcile_owners=frozenset({"app:dataset"}))
+    assert orphans == [rf.Orphan(_APP_SKILL, "kept")]
+    assert (tmp_path / _APP_SKILL).read_text() == "edited by hand\n"
+    assert _APP_SKILL in m.entries
+
+
+def test_reconcile_owners_is_dry_under_check(tmp_path):
+    m = mf.Manifest(entries={_APP_SKILL: _tracked(tmp_path, _APP_SKILL, "app:dataset")})
+    orphans = rf.reconcile_dropped([], m, tmp_path, prefixes=(".claude/skills/",),
+                                   mode=rf.Mode.CHECK, reconcile_owners=frozenset({"app:dataset"}))
+    assert orphans == [rf.Orphan(_APP_SKILL, "removed")]
+    assert (tmp_path / _APP_SKILL).exists() and _APP_SKILL in m.entries
+
+
+def test_without_reconcile_owners_a_vanished_app_owner_is_skipped(tmp_path):
+    m = mf.Manifest(entries={_APP_SKILL: _tracked(tmp_path, _APP_SKILL, "app:dataset")})
+    assert rf.reconcile_dropped([], m, tmp_path, prefixes=(".claude/skills/",)) == []
+    assert (tmp_path / _APP_SKILL).exists()
+
+
+def test_an_omitted_pack_owner_is_still_skipped(tmp_path):
+    """The 2026-09-12 rule: an omitted pack plan is not a removal plan."""
+    m = mf.Manifest(entries={
+        _PACK_SKILL: _tracked(tmp_path, _PACK_SKILL, "pack:cap"),
+        _APP_SKILL: _tracked(tmp_path, _APP_SKILL, "app:dataset"),
+    })
+    orphans = rf.reconcile_dropped([], m, tmp_path, prefixes=(".claude/skills/",),
+                                   reconcile_owners=frozenset({"app:dataset"}))
+    assert orphans == [rf.Orphan(_APP_SKILL, "removed")]
+    assert (tmp_path / _PACK_SKILL).exists() and _PACK_SKILL in m.entries
+
+
+@pytest.mark.parametrize("owner", ["pack:cap", "core", "plugin:x", "app", "app:"])
+def test_reconcile_owners_refuses_anything_but_an_app_owner(tmp_path, owner):
+    """An omitted pack plan is not a removal plan: enforced, not assumed."""
+    m = mf.Manifest(entries={_PACK_SKILL: _tracked(tmp_path, _PACK_SKILL, "pack:cap")})
+    with pytest.raises(ValueError, match="app: owners only"):
+        rf.reconcile_dropped([], m, tmp_path, prefixes=(".claude/skills/",),
+                             reconcile_owners=frozenset({"app:dataset", owner}))
+    assert (tmp_path / _PACK_SKILL).exists() and _PACK_SKILL in m.entries
+
+
+def test_source_sha256_is_recorded_for_app_renders_only(tmp_path):
+    m = mf.Manifest()
+    core = rf.Artifact(rel=PLAN_SKILL, kind="generated", render=lambda: b"core\n",
+                       source="templates/commands/dk-plan.md", agent="claude")
+    app_art = rf.Artifact(rel=_APP_SKILL, kind="generated", render=lambda: b"app\n",
+                          source="harness/dataset/skills/onboard/SKILL.md", owner="app:dataset",
+                          agent="claude", source_sha256="ab" * 32)
+    rf._record(m, core, "c" * 64, "3.1.0")
+    rf._record(m, app_art, "d" * 64, "3.1.0")
+    mf.save(tmp_path, m, dkify_version="3.1.0")
+    rows = json.loads((tmp_path / ".dk/manifest.json").read_text())["entries"]
+    assert "source_sha256" not in rows[PLAN_SKILL]
+    assert rows[_APP_SKILL]["source_sha256"] == "ab" * 32
+    assert rows[_APP_SKILL]["owner"] == "app:dataset"
+    assert mf.load(tmp_path).entries[_APP_SKILL].source_sha256 == "ab" * 32

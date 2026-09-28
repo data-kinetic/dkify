@@ -2,9 +2,9 @@
 
 **Branch**: per-stage worktree branches off `main` (`feat/015-sN-<slug>`), one PR each
 **Feature dir**: .dk/specs/015-app-harness/
-**Pipeline state**: init
-**Current stage pointer**: Stage 1
-**Last updated by**: /dk-stage init at 2026-09-28T03:52Z
+**Pipeline state**: implementing
+**Current stage pointer**: Stage 1 (all 9 tasks done on branch `worktree-agent-a88aa82567f91e870`; awaiting PR and close)
+**Last updated by**: /dk-implement T001-T008,T029 at 2026-09-28
 
 ## Dashboard
 
@@ -24,16 +24,17 @@ Parallelism: after Stage 1, Stages 2→3 and Stage 4 run in parallel (disjoint f
 **Task range**: T001, T002, T003, T004, T005, T006, T007, T008, T029
 **Delegated via**: /dk-implement
 **PR**: not opened
+**Evidence** (rebased on main 45e1476, dkify 3.0.0rc3): editable suite 6278 passed, 0 failed, 59 skipped. Wheel-mode suite (fresh venv, non-editable wheel) 6277 passed, 0 failed, 60 skipped; the 8 install-mode failures on the old base are gone with the rc3 fixes. `check-frozen-schemas.py` passes; `dkify tag check` passes [NOLOG] and [FROZN]; `upgrade --check` output is byte-identical to main's (its only drift is the gitignored `.env.example`, absent in a fresh worktree). Review amendment: A003.
 
-- ⏳ T001 — Add the make_harness(root, name, skills=..., cli=..., rules=..., extra=...) fixture helper
-- ⏳ T002 — Pin the four frozen wire contracts (dk.execution.v2, dk.run.sync.v2, dk.run.v2, dk.routing.v1) by sha256, taki…
-- ⏳ T003 — Add the command registry (research R11)
-- ⏳ T004 — Refresh plumbing
-- ⏳ T005 — Create the read-only app_harness package with model.py and validate.py
-- ⏳ T006 — Export app_harness_schema() and app_harness_cli_schema(), built from validate.py's constants, and register the…
-- ⏳ T007 — Add command_bodies.app_body(project_root, skill) -> Resolved with source="app", and widen Resolved.source to i…
-- ⏳ T008 — Add app_harness.discover and app_harness.plan
-- ⏳ T029 — Add the keyword escape_body_braces
+- ✅ T001 — Add the make_harness(root, name, skills=..., cli=..., rules=..., extra=...) fixture helper
+- ✅ T002 — Pin the four frozen wire contracts (dk.execution.v2, dk.run.sync.v2, dk.run.v2, dk.routing.v1) by sha256, taki…
+- ✅ T003 — Add the command registry (research R11)
+- ✅ T004 — Refresh plumbing
+- ✅ T005 — Create the read-only app_harness package with model.py and validate.py
+- ✅ T006 — Export app_harness_schema() and app_harness_cli_schema(), built from validate.py's constants, and register the…
+- ✅ T007 — Add command_bodies.app_body(project_root, skill) -> Resolved with source="app", and widen Resolved.source to i…
+- ✅ T008 — Add app_harness.discover and app_harness.plan
+- ✅ T029 — Add the keyword escape_body_braces
 
 **Deferred from Stage 1** (with explicit reason + natural reschedule):
 - (none yet)

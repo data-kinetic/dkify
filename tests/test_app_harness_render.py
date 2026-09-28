@@ -1,0 +1,349 @@
+"""App render planning: discover, register, build_app_plan, collisions, overrides.
+
+FR-008, FR-010-013, FR-015, FR-016. Nothing here is wired into init or upgrade yet
+(spec 015 stage 1); these are the pure building blocks those steps will call. [NOHRN]
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+
+import pytest
+import yaml
+
+from dkify.app_harness import (
+    build_app_plan,
+    collisions,
+    discover,
+    override_warnings,
+    register,
+    vanished_owners,
+)
+from dkify.app_harness.validate import core_verbs
+from dkify.command_registry import CORE, Owner, Registry
+from dkify.scaffold import manifest as mf
+from tests.app_harness_fixtures import make_harness
+
+AGENTS = ("claude", "codex", "goose")
+PILOT = {v: f"Do the {v} step.\n" for v in ("onboard", "status", "doctor", "retire")}
+
+
+def plan_for(root, agents=AGENTS):
+    harnesses, errors = discover(root)
+    assert errors == []
+    return harnesses, build_app_plan(root, harnesses, agents)
+
+
+# ---------- discover / vanished_owners / register ----------
+
+
+def test_discover_finds_only_direct_children_with_harness_yaml(tmp_path):
+    assert discover(tmp_path) == ([], [])
+    make_harness(tmp_path, "dataset")
+    make_harness(tmp_path, "beta")
+    (tmp_path / "harness/notes").mkdir()
+    make_harness(tmp_path / "harness/dataset", "nested")  # harness/dataset/harness/nested
+    (tmp_path / "harness/README.md").write_text("x")
+    harnesses, errors = discover(tmp_path)
+    assert errors == [] and [h.name for h in harnesses] == ["beta", "dataset"]
+
+
+def test_discover_collects_every_invalid_harness_error(tmp_path):
+    make_harness(tmp_path, "dataset")
+    make_harness(tmp_path, "plan")
+    make_harness(tmp_path, "broken", skills={"x": {"description": None}}, extra={"lanes": 1})
+    harnesses, errors = discover(tmp_path)
+    assert [h.name for h in harnesses] == ["dataset"]
+    assert sorted((e.harness, e.where) for e in errors) == [
+        ("broken", "lanes"), ("broken", "skills[0].source"), ("plan", "name")]
+
+
+def test_vanished_owners_are_app_owners_whose_harness_yaml_is_gone(tmp_path):
+    make_harness(tmp_path, "dataset")
+    entry = lambda owner: mf.Entry(sha256="0" * 64, cls="generated", source="x", owner=owner)  # noqa: E731
+    m = mf.Manifest(entries={"a": entry("app:dataset"), "b": entry("app:gone"),
+                             "c": entry("pack:cap"), "d": entry("core")})
+    assert vanished_owners(m, tmp_path) == {"app:gone"}
+
+
+def test_register_and_build_register_valid_harnesses_only(tmp_path):
+    make_harness(tmp_path, "dataset", skills=PILOT)
+    make_harness(tmp_path, "broken", extra={"lanes": 1})
+    registry = Registry.build(tmp_path)
+    app = Owner("app", "dataset")
+    assert registry.ids(app) == {f"dataset-{v}" for v in PILOT}
+    assert registry.resolve("dataset-onboard").owner == app
+    assert registry.resolve("broken-onboard").owner is None
+    assert registry.resolve("dk-plan").owner == CORE
+
+
+# ---------- build_app_plan ----------
+
+
+def test_the_pilot_plans_twelve_renders_with_provenance(tmp_path):
+    make_harness(tmp_path, "dataset", skills=PILOT)
+    _, plan = plan_for(tmp_path)
+    assert len(plan) == 12
+    assert {a.owner for a in plan} == {"app:dataset"} and {a.kind for a in plan} == {"generated"}
+    rels = [a.rel for a in plan]
+    assert rels == [f".claude/skills/dataset-{v}/SKILL.md" if a == "claude" else
+                    f".codex/skills/dataset-{v}/SKILL.md" if a == "codex" else
+                    f".goose/recipes/dataset-{v}.yaml"
+                    for v in sorted(PILOT) for a in AGENTS]
+    for art in plan:
+        verb = art.rel.split("dataset-")[1].split("/")[0].split(".")[0]
+        src = tmp_path / f"harness/dataset/skills/{verb}/SKILL.md"
+        assert art.source == f"harness/dataset/skills/{verb}/SKILL.md"
+        assert art.source_sha256 == hashlib.sha256(src.read_bytes()).hexdigest()
+    assert not any("." in a.rel.split("/")[2].removesuffix(".yaml") for a in plan)
+
+
+def test_the_plan_is_sorted_and_deterministic(tmp_path):
+    make_harness(tmp_path / "a", "zeta", skills={"b": "1", "a": "2"})
+    make_harness(tmp_path / "a", "alpha", skills={"z": "3"})
+    make_harness(tmp_path / "b", "zeta", skills={"a": "2", "b": "1"})
+    make_harness(tmp_path / "b", "alpha", skills={"z": "3"})
+    _, first = plan_for(tmp_path / "a")
+    _, second = plan_for(tmp_path / "b")
+    assert [a.rel for a in first] == [a.rel for a in second]
+    assert [a.rel for a in first][:3] == [".claude/skills/alpha-z/SKILL.md",
+                                          ".codex/skills/alpha-z/SKILL.md",
+                                          ".goose/recipes/alpha-z.yaml"]
+    assert [a.render() for a in first] == [a.render() for a in second]
+    assert [a.render() for a in first] == [a.render() for a in plan_for(tmp_path / "a")[1]]
+
+
+def test_frontmatter_keys_are_dropped_and_siblings_never_read(tmp_path):
+    make_harness(tmp_path, "dataset", skills={"onboard": {
+        "body": "Onboard the dataset.\n",
+        "description": "Onboard a dataset.",
+        "frontmatter": {"allowed-tools": ["Bash"], "model": "opus", "name": "other"},
+        "siblings": {"helper.py": "SIBLING-SECRET = 1\n", "example.md": "SIBLING-EXAMPLE\n"}}})
+    _, plan = plan_for(tmp_path)
+    for art in plan:
+        text = art.render().decode()
+        assert "SIBLING" not in text and "allowed-tools" not in text and "opus" not in text
+        assert "Onboard the dataset." in text
+    claude = next(a for a in plan if a.agent == "claude").render().decode()
+    front = yaml.safe_load(claude.split("---")[1])
+    assert front == {"name": "dataset-onboard", "description": "Onboard a dataset."}
+    codex = next(a for a in plan if a.agent == "codex").render().decode()
+    assert yaml.safe_load(codex.split("---")[1]) == front
+
+
+def test_a_single_agent_project_plans_only_its_own_renders(tmp_path):
+    make_harness(tmp_path, "dataset", skills=PILOT)
+    harnesses, _ = discover(tmp_path)
+    plan = build_app_plan(tmp_path, harnesses, ["codex"])
+    assert len(plan) == 4 and {a.agent for a in plan} == {"codex"}
+
+
+def test_a_harness_without_cli_plans_normally_and_runs_nothing(tmp_path, monkeypatch):
+    import subprocess
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("planning must never start a process")
+
+    monkeypatch.setattr(subprocess, "run", refuse)
+    monkeypatch.setattr(subprocess, "Popen", refuse)
+    make_harness(tmp_path, "dataset")
+    make_harness(tmp_path, "tools", cli=["definitely-not-a-binary"])
+    harnesses, plan = plan_for(tmp_path)
+    assert [h.cli is None for h in harnesses] == [True, False]
+    assert len(plan) == 6 and all(a.render() for a in plan)
+
+
+def test_a_goose_render_carries_the_body_byte_exact(tmp_path):
+    body = ("Load {{ table }} from $ARGUMENTS.\n{% raw %}{{ kept }}{% endraw %}\n"
+            "{% if x %}literal{% endif %}\n")
+    make_harness(tmp_path, "dataset", skills={"onboard": {"body": body}})
+    _, plan = plan_for(tmp_path, agents=("goose",))
+    rendered = plan[0].render().decode()
+    for live in ("{{ table }}", "{% raw", "{{ kept }}", "{% if x"):
+        assert live not in rendered
+    recipe = yaml.safe_load(rendered)
+    from dkify.agents.goose import GooseIntegration
+
+    g = GooseIntegration()
+    ref = yaml.safe_load(g.render_command("c", "d", "A$ARGUMENTSB"))["instructions"]
+    report = yaml.safe_load(g.render_command("c", "d", "A"))["instructions"][1:]
+    parameter = ref[1:ref.index("B" + report)]
+    assert recipe["instructions"] == body.rstrip().replace("$ARGUMENTS", parameter) + report
+    assert recipe["title"] == "dataset-onboard"
+
+
+@pytest.mark.parametrize("body", [
+    "---\nStep: one\n---\nDo it.\n",       # a mapping: once silently deleted
+    "---\nHello, a rule\n---\nDo it.\n",   # a scalar: once raised CatalogError
+])
+def test_the_frontmatter_is_stripped_exactly_once(tmp_path, body):
+    """A body that itself opens with a `---` block reaches every agent intact."""
+    from dkify.agents.goose import GooseIntegration
+
+    make_harness(tmp_path, "dataset", skills={"onboard": {"body": body}})
+    _, plan = plan_for(tmp_path)
+    renders = {a.agent: a.render().decode() for a in plan}
+    for agent in ("claude", "codex"):
+        head, _, rest = renders[agent].partition("---\n\n")
+        assert yaml.safe_load(head.removeprefix("---\n")) == {
+            "name": "dataset-onboard", "description": "The onboard command."}
+        assert rest == body.strip() + "\n"
+    g = GooseIntegration()
+    report = yaml.safe_load(g.render_command("c", "d", "A"))["instructions"][1:]
+    assert yaml.safe_load(renders["goose"])["instructions"] == body.rstrip() + report
+
+
+# ---------- collisions ----------
+
+
+def _entry(owner):
+    return mf.Entry(sha256="0" * 64, cls="generated", source="x", owner=owner, agent="claude")
+
+
+RENDER = ".claude/skills/dataset-onboard/SKILL.md"
+
+
+@pytest.mark.parametrize("owner", ["core", "pack:cap", "app:other"])
+def test_a_render_path_recorded_by_another_owner_collides(tmp_path, owner):
+    make_harness(tmp_path, "dataset")
+    _, plan = plan_for(tmp_path)
+    m = mf.Manifest(entries={RENDER: _entry(owner)})
+    found = collisions(plan, m, Registry.core_and_packs(tmp_path), {})
+    assert [(e.harness, e.where) for e in found] == [("dataset", "collision")]
+    assert "app:dataset" in found[0].message and owner in found[0].message
+
+
+def test_a_render_path_planned_by_core_or_a_pack_collides(tmp_path):
+    make_harness(tmp_path, "dataset")
+    _, plan = plan_for(tmp_path)
+    found = collisions(plan, mf.Manifest(), Registry.core_and_packs(tmp_path),
+                       {RENDER: "core", ".goose/recipes/dataset-onboard.yaml": "pack:cap"})
+    assert len(found) == 2
+    assert all("app:dataset" in e.message for e in found)
+    assert {"core" in e.message or "pack:cap" in e.message for e in found} == {True}
+
+
+def test_its_own_rows_and_an_unowned_file_are_not_collisions(tmp_path):
+    make_harness(tmp_path, "dataset")
+    _, plan = plan_for(tmp_path)
+    (tmp_path / RENDER).parent.mkdir(parents=True)
+    (tmp_path / RENDER).write_text("hand-made, no owner\n")
+    m = mf.Manifest(entries={".codex/skills/dataset-onboard/SKILL.md": _entry("app:dataset")})
+    assert collisions(plan, m, Registry.core_and_packs(tmp_path), {}) == []
+
+
+# One row per registry refusal kind (FR-008, FR-032, amendment A003). Each row builds a
+# registry and harnesses, and the test holds `register()` and `collisions()` to the same
+# verdict: whatever registration refuses, collisions reports, naming both owners.
+
+
+def _pack(slug, *ids):
+    def setup(registry):
+        registry.register(Owner("pack", slug), set(ids))
+    return setup
+
+
+def _core(*ids):
+    def setup(_):
+        fresh = Registry()
+        fresh.register(CORE, {"dk-plan", *ids})
+        return fresh
+    return setup
+
+
+REFUSALS = [
+    # (label, harnesses {name: verbs}, registry setup, kind substring, other owner)
+    ("id coincidence between harnesses", {"data": ["set-onboard"], "data-set": ["onboard"]},
+     None, "is already owned by app:data", "app:data"),
+    ("prefix overlap between harnesses", {"data": ["set-x"], "data-set": ["y"]},
+     None, "lies in namespace 'data' of app:data", "app:data"),
+    ("prefix overlap with a pack namespace", {"data": ["set-x"]},
+     _pack("data-set", "data-set-run"), "overlaps 'data-set-run' of pack:data-set", "pack:data-set"),
+    ("new namespace under a pack", {"data-set": ["y"]},
+     _pack("data", "data-set"), "overlaps 'data-set' of pack:data", "pack:data"),
+    ("pack slug as harness name", {"cap": ["onboard"]},
+     _pack("cap", "cap-setup"), "namespace 'cap' of app:cap is already owned by pack:cap", "pack:cap"),
+    ("ci-tools under pack ci", {"ci-tools": ["run"]},
+     _pack("ci", "ci-tools"), "overlaps 'ci-tools' of pack:ci", "pack:ci"),
+    ("id another owner holds", {"dataset": ["onboard"]},
+     lambda r: r.register(Owner("plugin", "data"), {"data-x"}) or None, None, None),
+    ("core verb as harness name", {"plan": ["x"]},
+     None, "is a core verb (the bare alias of dk-plan), owned by core", "core"),
+    ("id equal to a core bare alias", {"release": ["notes"]},
+     _core("dk-release-notes"), "is a core bare alias (dk-release-notes), owned by core", "core"),
+]
+
+
+@pytest.mark.parametrize("label,layout,setup,kind,other", REFUSALS, ids=[r[0] for r in REFUSALS])
+def test_collisions_reports_exactly_what_the_registry_refuses(tmp_path, label, layout, setup,
+                                                                kind, other):
+    from dkify.app_harness import validate_harness
+
+    registry = Registry.core_and_packs(tmp_path)
+    if setup is not None:
+        registry = setup(registry) or registry
+    harnesses = []
+    for name, verbs in layout.items():
+        hdir = make_harness(tmp_path, name, skills={v: "x" for v in verbs})
+        # Core-verb names are refused by validation too; bypass it to reach the registry.
+        harness, errors = validate_harness(hdir, core_verbs=frozenset())
+        assert errors == [], errors
+        harnesses.append(harness)
+    plan = build_app_plan(tmp_path, harnesses, ["claude"])
+
+    refused = register(registry.copy(), harnesses)
+    found = collisions(plan, mf.Manifest(), registry, {}, harnesses=harnesses)
+    assert set(refused) <= set(found)
+    if kind is None:  # control row: a non-overlapping owner refuses nothing
+        assert refused == [] and found == []
+        return
+    assert refused, label
+    hit = [e for e in found if kind in e.message]
+    assert hit, [e.message for e in found]
+    assert all(other in e.message and "app:" in e.message for e in hit)
+
+
+def test_build_keeps_refusals_instead_of_discarding_them(tmp_path):
+    make_harness(tmp_path, "data", skills={"set-x": "x"})
+    make_harness(tmp_path, "data-set", skills={"y": "y"})
+    registry = Registry.build(tmp_path)
+    assert registry.resolve("data-set-x").owner == Owner("app", "data")
+    assert registry.resolve("data-set-y").owner is None
+    assert {r.owner for r in registry.refusals} == {"app:data-set"}
+    assert all(r.message.endswith("of app:data") and "app:data-set" in r.message
+               for r in registry.refusals)
+    harnesses, _ = discover(tmp_path)
+    found = collisions([], mf.Manifest(), Registry.core_and_packs(tmp_path), {}, harnesses=harnesses)
+    assert {r.message for r in registry.refusals} <= {e.message for e in found}
+
+
+def test_collisions_trial_registers_on_a_copy(tmp_path):
+    make_harness(tmp_path, "dataset")
+    harnesses, _ = discover(tmp_path)
+    registry = Registry.core_and_packs(tmp_path)
+    collisions([], mf.Manifest(), registry, {}, harnesses=harnesses)
+    assert registry.resolve("dataset-onboard").owner is None
+
+
+def test_a_registry_that_already_holds_the_harness_reports_nothing(tmp_path):
+    make_harness(tmp_path, "dataset", skills=PILOT)
+    harnesses, plan = plan_for(tmp_path)
+    assert collisions(plan, mf.Manifest(), Registry.build(tmp_path), {}, harnesses=harnesses) == []
+
+
+# ---------- override warnings ----------
+
+
+def test_override_files_for_app_commands_are_named(tmp_path):
+    make_harness(tmp_path, "dataset", skills=PILOT)
+    harnesses, _ = discover(tmp_path)
+    assert override_warnings(tmp_path, harnesses) == []
+    ov = tmp_path / ".dk/overrides/commands"
+    ov.mkdir(parents=True)
+    for name in ("dataset-onboard.md", "dataset-retire.md", "dk-plan.md", "dataset-nope.md"):
+        (ov / name).write_text("x")
+    assert override_warnings(tmp_path, harnesses) == [
+        ".dk/overrides/commands/dataset-onboard.md", ".dk/overrides/commands/dataset-retire.md"]
+    _, plan = plan_for(tmp_path)
+    assert all(b"x" != a.render() for a in plan)
+    assert json.dumps([a.source for a in plan]).count(".dk/overrides") == 0

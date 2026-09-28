@@ -428,7 +428,12 @@ class GooseIntegration(AgentIntegration):
         except (ValueError, KeyError, TypeError, AttributeError):
             return Envelope(ok=returncode == 0, exit_code=returncode, note="Goose usage unavailable")
 
-    def render_command(self, command_name: str, description: str, body: str, *, literal_body: bool = False) -> str:
+    def render_command(self, command_name: str, description: str, body: str, *,
+                       literal_body: bool = False, escape_body_braces: bool = False) -> str:
+        """Render a recipe. `escape_body_braces` is for bodies dkify did not write (app
+        skills, spec 015 FR-011, D032): the body's own `{`/`}` reach the agent byte-exact
+        instead of being evaluated by goose's MiniJinja pass, while `$ARGUMENTS` still maps
+        to the `arguments` parameter and the reporting block is still appended."""
         if not literal_body:
             body = command_body(body)
         if command_name == "dk-auto":
@@ -440,13 +445,13 @@ class GooseIntegration(AgentIntegration):
         # goose substitutes parameters with Jinja `{{ name }}`; map dk's $ARGUMENTS
         # onto the single `arguments` parameter.
         instructions = json.dumps(body, ensure_ascii=True)[1:-1]
-        if literal_body:
+        if literal_body or escape_body_braces:
             # Context/diffs may contain Jinja-looking text. Escape braces in the
             # YAML source before Goose's template pass; YAML restores exact bytes.
+            # Done before `$ARGUMENTS` is substituted: that substitution is ours.
             instructions = instructions.replace("{", r"\u007b").replace("}", r"\u007d")
-        else:
-            instructions = instructions.replace("$ARGUMENTS", _escaped_parameter(ARGUMENTS_PARAM))
         if not literal_body:
+            instructions = instructions.replace("$ARGUMENTS", _escaped_parameter(ARGUMENTS_PARAM))
             instructions += json.dumps(REPORTING_BLOCK, ensure_ascii=True)[1:-1].replace("{{ dk_result_path }}", _escaped_parameter(RESULT_PATH_PARAM))
         recipe = {
             "version": RECIPE_VERSION,

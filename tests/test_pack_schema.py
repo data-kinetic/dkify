@@ -191,3 +191,28 @@ def test_pack_new_scaffolds_a_manifest_that_passes_its_own_gate(tmp_path, monkey
     assert validate_manifest(data, dirname="brandnew") == []
     # and the whole tree still loads with it present
     assert "brandnew" in available_packs(templates)
+
+
+# ---------- spec 015 FR-032: a pack slug is a command namespace ----------
+
+
+@pytest.mark.parametrize("slug,reason", [
+    ("dk", "reserved for core"),
+    ("dk-extra", "reserved for core"),
+    ("graph", "core verb"),
+    ("plan", "core verb"),
+])
+def test_a_slug_that_shadows_core_is_refused(slug, reason):
+    """The graph probe: `pack add`/`pack new` refuse it before anything is installed."""
+    errors = validate_manifest({**VALID, "slug": slug, "name": slug,
+                                "commands": [{"name": f"{slug}.run"}]}, dirname=slug)
+    assert [e.field for e in errors if e.field == "slug"] == ["slug"]
+    assert any(reason in e.message for e in errors)
+    with pytest.raises(PackManifestError):
+        assert_valid({**VALID, "slug": slug, "name": slug}, dirname=slug)
+
+
+def test_every_shipped_slug_is_clear_of_core():
+    for slug in available_packs():
+        assert not [e for e in validate_manifest({**VALID, "slug": slug}, dirname=slug)
+                    if e.field == "slug"], slug
