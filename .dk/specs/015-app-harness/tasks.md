@@ -102,7 +102,7 @@ A001 applies throughout: the **command ID** is `<name>-<verb>` (`dataset-onboard
   Verify builds `VerifyReport`/`Check` and reports every failing check. Tests use fake CLIs for: ok, a missing command, a multi-word longest-prefix match, `--help` naming nothing, non-JSON output, a wrong `contract`, exit 3 with stderr, a nonexistent argv, and a hang with the timeout monkeypatched to 1 second. Further tests: a `[Skip CI]` render, a `skip-checks: true` line, and n/a on a harness with no `cli` block (FR-023–027, R9).
 
   — `src/dkify/app_harness/verify.py`, `tests/test_app_harness_verify.py`
-- [ ] T015 [US3] [needs:T014] Add the `dkify harness verify [NAME] [--json]` typer group and register it in `cli.py`:
+- [x] T015 [US3] [needs:T014] Add the `dkify harness verify [NAME] [--json]` typer group and register it in `cli.py`:
   - With no `NAME`, it verifies every discovered harness plus every vanished `app:` owner, where only check (c) applies.
   - Exit codes: `2` for an unknown name, no `.dk/`, or a corrupt or future manifest; `1` for any fail; `0` otherwise.
   - Human output has one line per check and a closing `N of M checks failed` line. `--json` prints `{"schema": "dk.harness-verify.v1", "harnesses": [...]}`.

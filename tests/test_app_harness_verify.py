@@ -330,3 +330,92 @@ def test_usage_errors(scaffold_factory, tmp_path):
 def test_the_check_ids_match_the_contract():
     assert [c for c, _ in v.CHECKS] == ["a", "b", "c", "d", "e"]
     assert v.DESCRIBE_TIMEOUT == 60
+
+
+# ---------- T015: `dkify harness verify [NAME] [--json]` ----------
+
+
+def _cli(argv):
+    return runner.invoke(app, ["harness", "verify", *argv])
+
+
+def test_the_command_exits_0_on_a_coherent_harness_and_writes_nothing(scaffold_factory,
+                                                                     tmp_path):
+    root, _ = _project(scaffold_factory, tmp_path, commands=[{"name": "onboard"}],
+                       skills=lambda argv: {"onboard": f"{_invoke(argv)} onboard x\n"})
+    before = _tree(root)
+    for argv in ([], ["dataset"], ["--json"]):
+        result = _cli(argv)
+        assert result.exit_code == 0, result.output
+    assert _tree(root) == before
+    lines = _cli(["dataset"]).output.splitlines()
+    assert lines == ["dataset", "  ✓ a schema", "  ✓ b requires", "  ✓ c renders",
+                     "  ✓ d cli", "  ✓ e ci-skip", "dataset: 0 of 5 checks failed"]
+
+
+def test_the_command_exits_1_on_any_failed_check(scaffold_factory):
+    root = scaffold_factory(agents=("claude",))
+    make_harness(root, "dataset", skills={"onboard": "Ship [skip ci].\n"})
+    before = _tree(root)
+    result = _cli([])
+    assert result.exit_code == 1, result.output
+    assert "  ✗ c renders: missing: .claude/skills/dataset-onboard/SKILL.md" in result.output
+    assert "  - d cli: n/a (no cli block)" in result.output
+    assert result.output.rstrip().endswith("dataset: 1 of 5 checks failed")
+    assert _tree(root) == before
+
+
+def test_json_output_is_one_verify_document(scaffold_factory):
+    root = scaffold_factory(agents=("claude",))
+    make_harness(root, "dataset")
+    result = _cli(["--json"])
+    assert result.exit_code == 1
+    doc = json.loads(result.output)
+    assert doc["schema"] == "dk.harness-verify.v1"
+    [report] = doc["harnesses"]
+    assert report["harness"] == "dataset" and report["vanished"] is False
+    assert [(c["id"], c["status"]) for c in report["checks"]] == [
+        ("a", "pass"), ("b", "pass"), ("c", "fail"), ("d", "n/a"), ("e", "pass")]
+
+
+def test_the_command_verifies_a_vanished_owner(scaffold_factory):
+    root = scaffold_factory(agents=("claude",))
+    make_harness(root, "dataset")
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+    (root / "harness/dataset/harness.yaml").unlink()
+    before = _tree(root)
+    for argv in ([], ["dataset"]):
+        result = _cli(argv)
+        assert result.exit_code == 1, result.output
+        assert "dataset (removed: harness.yaml is gone)" in result.output
+        assert "would prune: .claude/skills/dataset-onboard/SKILL.md" in result.output
+    assert _tree(root) == before
+
+
+def test_the_command_exits_2_when_it_cannot_run(scaffold_factory, tmp_path, monkeypatch):
+    root = scaffold_factory(agents=("claude",))
+    make_harness(root, "dataset")
+    unknown = _cli(["nope"])
+    assert unknown.exit_code == 2 and "'nope' is not a harness" in unknown.output
+    manifest = root / ".dk/manifest.json"
+    original = manifest.read_bytes()
+    manifest.write_text("{corrupt")
+    assert _cli([]).exit_code == 2
+    manifest.write_text(json.dumps({"schema": 99, "entries": {}}))
+    assert _cli(["dataset"]).exit_code == 2
+    manifest.write_bytes(original)
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    monkeypatch.chdir(bare)
+    result = _cli([])
+    assert result.exit_code == 2 and "not a dkify project" in result.output
+    assert list(bare.iterdir()) == []
+
+
+def test_a_project_without_harnesses_verifies_nothing_and_exits_0(scaffold_factory):
+    root = scaffold_factory(agents=("claude",))
+    before = _tree(root)
+    result = _cli([])
+    assert result.exit_code == 0, result.output
+    assert "No harness" in result.output
+    assert _tree(root) == before
