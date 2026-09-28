@@ -194,6 +194,11 @@ def validate_manifest(data: Any, *, dirname: str | None = None, source: str = "p
                     else:
                         errors.append(PackError(f"{where}.name", f"{name!r} is not namespaced",
                                                 f"must start with '{slug}-'"))
+                elif isinstance(slug, str) and not re.fullmatch(
+                        rf"{re.escape(slug)}-[a-z0-9]+(-[a-z0-9]+)*", str(name)):
+                    errors.append(PackError(f"{where}.name", f"{name!r} is not a command ID",
+                                            f"'{slug}-<cmd>': lowercase letters and digits "
+                                            "in hyphen-separated words"))
 
     requires = _check_mapping(data.get("requires"), REQUIRES_KEYS, "requires", errors)
     for key in ("services", "env", "mcp", "consumes", "commands"):

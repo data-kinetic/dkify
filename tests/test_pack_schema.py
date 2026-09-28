@@ -103,6 +103,20 @@ def test_a_dotted_command_name_is_refused_with_the_dashed_form():
     assert "rename to demo-setup" in str(errors[0])
 
 
+@pytest.mark.parametrize("name", ["demo-", "demo-a.b", "demo--x", "demo-Setup", "demo-x-",
+                                  "demo-a_b"])
+def test_a_command_name_outside_the_id_grammar_is_refused(name):
+    """FR-033: `<slug>-<cmd>` in lowercase hyphen-separated words, nothing else."""
+    errors = _errs(commands=[{"name": name, "description": "d"}])
+    assert [(e.field, e.message) for e in errors] == [
+        ("commands[0].name", f"{name!r} is not a command ID")]
+
+
+@pytest.mark.parametrize("name", ["demo-setup", "demo-a-b2", "demo-2fa"])
+def test_a_command_name_in_the_id_grammar_is_accepted(name):
+    assert _errs(commands=[{"name": name, "description": "d"}]) == []
+
+
 def test_a_dashed_command_name_of_another_pack_is_not_namespaced():
     errors = _errs(commands=[{"name": "other-setup", "description": "d"}])
     assert [e.hint for e in errors] == ["must start with 'demo-'"]
