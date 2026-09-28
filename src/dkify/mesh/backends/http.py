@@ -548,6 +548,21 @@ class HttpBackend:
 
     # ---------- sync ----------
 
+    def _set_aside(self, path: Path) -> Path:
+        """Move a queued entry under UNSUPPORTED_REL without overwriting different evidence:
+        an identical copy already there is the same entry; different bytes get `<key>.<n>`."""
+        directory = self.queue_dir / UNSUPPORTED_REL
+        directory.mkdir(parents=True, exist_ok=True)
+        data, target, n = path.read_bytes(), directory / path.name, 1
+        while target.exists():
+            if target.read_bytes() == data:
+                path.unlink()
+                return target
+            target = directory / f"{path.stem}.{n}{path.suffix}"
+            n += 1
+        path.replace(target)
+        return target
+
     def sync(self) -> SyncReport:
         """Replay only entries bound to this exact destination; retain every failure."""
         import fcntl
@@ -582,9 +597,7 @@ class HttpBackend:
                     # Queued for Carbon (an `import` from `mesh migrate`); DK-OS has no such
                     # route, so it can never drain. Kept as evidence under UNSUPPORTED_REL,
                     # out of the pending count, and reported by the sync that moved it (#372).
-                    target = self.queue_dir / UNSUPPORTED_REL / path.name
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    path.replace(target)
+                    self._set_aside(path)
                     set_aside += 1
                     continue
                 except (ValueError, KeyError, TypeError, OSError, MeshConflict, MeshForbidden):

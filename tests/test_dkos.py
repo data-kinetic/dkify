@@ -68,7 +68,7 @@ def api():
 
 
 def test_the_slug_is_the_membership_that_matches_the_clerk_org(api):
-    assert dkos.resolve_org_slug(api, TOKEN, clerk_org_id="org_globex") == ("globex", True)
+    assert dkos.resolve_org_slug(api, TOKEN, clerk_org_id="org_globex") == "globex"
     path, headers = _Session.seen[-1]
     # Discovery is the one call allowed to go without the org header.
     assert path == "/v1/session" and "X-DKOS-Org" not in headers
@@ -83,7 +83,7 @@ def test_no_matching_membership_is_refused_with_one_remedy_never_guessed(api, cl
 
 
 def test_an_explicit_slug_is_confirmed_against_the_session(api):
-    assert dkos.resolve_org_slug(api, TOKEN, clerk_org_id="org_acme", explicit="acme") == ("acme", True)
+    assert dkos.resolve_org_slug(api, TOKEN, clerk_org_id="org_acme", explicit="acme") == "acme"
     assert _Session.seen[-1][1]["X-DKOS-Org"] == "acme"
     with pytest.raises(dkos.OrgSlugError, match="not the credential's organization"):
         dkos.resolve_org_slug(api, TOKEN, clerk_org_id="org_acme", explicit="globex")
@@ -93,16 +93,26 @@ def test_an_explicit_slug_is_confirmed_against_the_session(api):
         dkos.resolve_org_slug(api, TOKEN, clerk_org_id="org_acme", explicit="bad slug\r\nX: y")
 
 
-def test_an_explicit_slug_survives_an_unreachable_control_plane_unconfirmed():
-    assert dkos.resolve_org_slug("http://127.0.0.1:9", TOKEN, clerk_org_id="org_acme",
-                                 explicit="acme") == ("acme", False)
-    with pytest.raises(dkos.OrgSlugError, match="unreachable"):
-        dkos.resolve_org_slug("http://127.0.0.1:9", TOKEN, clerk_org_id="org_acme")
+def test_an_unreachable_control_plane_confirms_nothing():
+    """Fail closed: a slug DK-OS did not confirm is never returned, explicit or not."""
+    for explicit in ("acme", None):
+        with pytest.raises(dkos.OrgSlugError, match="retry when DK-OS is reachable"):
+            dkos.resolve_org_slug("http://127.0.0.1:9", TOKEN, clerk_org_id="org_acme", explicit=explicit)
+
+
+def test_a_positive_confirmation_is_remembered_for_the_process(api):
+    dkos._CONFIRMED.clear()
+    for _ in range(3):
+        assert dkos.resolve_org_slug(api, TOKEN, clerk_org_id="org_acme", explicit="acme") == "acme"
+    assert len(_Session.seen) == 1
+    assert all(TOKEN not in "".join(memo) for memo in dkos._CONFIRMED)  # [NOLOG]
+    with pytest.raises(dkos.OrgSlugError):  # a refusal is never remembered as a pass
+        dkos.resolve_org_slug(api, TOKEN, clerk_org_id="org_acme", explicit="globex")
 
 
 def test_a_selected_org_wins_over_the_membership_match(api):
     _Session.default_org = _org("globex", "org_globex")
-    assert dkos.resolve_org_slug(api, TOKEN, clerk_org_id="org_globex") == ("globex", True)
+    assert dkos.resolve_org_slug(api, TOKEN, clerk_org_id="org_globex") == "globex"
     with pytest.raises(dkos.OrgSlugError, match="not the credential's organization"):
         dkos.resolve_org_slug(api, TOKEN, clerk_org_id="org_acme")
 
@@ -125,7 +135,7 @@ def test_an_org_api_key_verifies_with_its_slug_as_the_header(api, monkeypatch):
     assert _Session.seen[-1][1]["X-DKOS-Org"] == "acme"
     monkeypatch.delenv("DK_ORG_SLUG")
     assert dkos.credential_health(api, KEY, org_slug="acme", api_key=True) == "ok"
-    assert dkos.resolve_org_slug(api, KEY, clerk_org_id="org_acme", explicit="acme", api_key=True) == ("acme", True)
+    assert dkos.resolve_org_slug(api, KEY, clerk_org_id="org_acme", explicit="acme", api_key=True) == "acme"
 
 
 def test_credential_health_reads_the_session(api):
@@ -251,3 +261,72 @@ def test_auth_login_verifies_an_org_api_key_with_its_org_slug_flag(tmp_path, mon
     assert saved.exit_code == 0, saved.output
     assert _Session.seen[-1][1]["X-DKOS-Org"] == "acme" and auth.load().token == KEY
     assert "Carbon" not in saved.output and KEY not in saved.output
+
+
+# ---------- answers that are not a confirmation ----------
+
+
+class _Bad(BaseHTTPRequestHandler):
+    mode = "timeout"
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):  # noqa: N802
+        import time
+        if self.__class__.mode == "timeout":
+            time.sleep(1.5)
+            return
+        if self.__class__.mode == "reset":
+            import socket
+            import struct
+            self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            self.connection.close()
+            return
+        payload = b"ok, you are in"  # a 200 that is not a session
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+
+@pytest.fixture
+def bad(monkeypatch):
+    monkeypatch.setattr(dkos, "TIMEOUT_S", 0.5)
+    dkos._CONFIRMED.clear()
+    server = HTTPServer(("127.0.0.1", 0), _Bad)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.mark.parametrize("mode", ["timeout", "reset", "not-json"])
+def test_an_override_dk_os_cannot_confirm_is_refused_before_any_write(bad, mode, tmp_path, monkeypatch):
+    """Re-review blocker: a timeout, a reset or a non-JSON 200 is "could not confirm",
+    never "confirmed" — the backend refuses rather than write under the override."""
+    from dkify.mesh.backends import MeshForbidden, resolve_backend
+
+    _Bad.mode = mode
+    monkeypatch.setenv("DK_CREDENTIALS", str(tmp_path / "none.json"))
+    monkeypatch.setenv("DK_API_TOKEN", TOKEN)
+    monkeypatch.setenv("DK_ORG_ID", "org_acme")
+    monkeypatch.setenv("DK_API_BASE", bad)
+    monkeypatch.setenv("DK_ORG_SLUG", "acme")
+    monkeypatch.delenv("DK_PROFILE", raising=False)
+    with pytest.raises(MeshForbidden, match="could not confirm org slug 'acme'.*retry") as exc:
+        resolve_backend({"mesh": {"mode": "on-http"}}, mesh_root=tmp_path)
+    assert TOKEN not in str(exc.value)
+    assert not dkos._CONFIRMED
+
+
+def test_mesh_init_writes_nothing_when_dk_os_cannot_confirm(project, bad):
+    """Re-review blocker: an unconfirmed slug stored at init would be trusted forever."""
+    _Bad.mode = "not-json"
+    before = (project / ".dk" / "config.yaml").read_bytes()
+    auth.save(auth.Credential(org_id="org_acme", token=TOKEN, api_base=bad))
+    for args in ((), ("--org-slug", "acme")):
+        result = _init(*args)
+        assert result.exit_code == 1 and "retry when DK-OS is reachable" in " ".join(result.output.split())
+        assert (project / ".dk" / "config.yaml").read_bytes() == before

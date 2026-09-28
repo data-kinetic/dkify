@@ -118,26 +118,38 @@ def _key_remedy() -> str:
             "(or run `dkify mesh init --mode on-http --org-slug <slug>`)")
 
 
-def resolve_org_slug(api_base: str, token: str, *, clerk_org_id: str,
-                     explicit: str | None = None, api_key: bool = False) -> tuple[str, bool]:
-    """The DK-OS slug for this credential's org, and whether DK-OS confirmed it.
+#: Confirmations this process has already had from DK-OS, so a command that resolves the
+#: backend more than once pays for `GET /v1/session` once. Only positive answers are kept,
+#: and the token is held as a digest, never as itself. [NOLOG]
+_CONFIRMED: set[tuple[str, str, str, str]] = set()
 
-    With `explicit`, that slug is sent as `X-DKOS-Org` and checked against
-    `GET /v1/session`'s `selected_org` when DK-OS can be reached (and kept, unconfirmed,
-    when it cannot — it was chosen, not guessed). Without it, the session is read with no
-    header: a Clerk session or OAuth token then gets `selected_org: null` and every
-    membership, and the slug is the one whose `clerk_org_id` is the credential's org. An
-    org API key is refused (401) without the header, so it needs `explicit`. Anything
-    else is an `OrgSlugError`: a wrong org header is a 403 on every later call, and a
-    picked-at-random membership would be a write into somebody else's org.
+
+def resolve_org_slug(api_base: str, token: str, *, clerk_org_id: str,
+                     explicit: str | None = None, api_key: bool = False) -> str:
+    """The DK-OS slug for this credential's org — only ever one DK-OS confirmed.
+
+    FAIL CLOSED. dkify never stores, and never sends a request under, a slug DK-OS has
+    not confirmed for the credential's org. With `explicit`, that slug is sent as
+    `X-DKOS-Org` and must come back as `GET /v1/session`'s `selected_org`, belonging to
+    `clerk_org_id`. Without it, the session is read with no header: a Clerk session or
+    OAuth token gets `selected_org: null` and every membership, and the slug is the one
+    whose `clerk_org_id` is the credential's org. An org API key is refused (401) without
+    the header, so it needs `explicit`. Anything else — unreachable, a timeout, a reset, a
+    malformed or non-JSON answer — is an `OrgSlugError`, not a slug.
     """
+    import hashlib
+
     remedy = f"pass --org-slug <slug> or set {SLUG_ENV}"
     if explicit:
         if not valid_slug(explicit):
             raise OrgSlugError(f"invalid DK-OS org slug {explicit!r} — {remedy}")
+        memo = (api_base.rstrip("/"), clerk_org_id, explicit, hashlib.sha256(token.encode()).hexdigest())
+        if memo in _CONFIRMED:
+            return explicit
         status, body = request(api_base, token, "GET", "session", org_slug=explicit)
         if status == 0:
-            return explicit, False
+            raise OrgSlugError(f"could not confirm org slug {explicit!r} with DK-OS (no usable answer "
+                               "from GET /v1/session) — retry when DK-OS is reachable")
         selected = _org(body.get("selected_org")) if status == 200 and isinstance(body, dict) else None
         if selected is None or selected["slug"] != explicit:
             raise OrgSlugError(f"DK-OS did not accept org slug {explicit!r} for this credential "
@@ -145,26 +157,27 @@ def resolve_org_slug(api_base: str, token: str, *, clerk_org_id: str,
         if clerk_org_id and selected.get("clerk_org_id") != clerk_org_id:
             raise OrgSlugError(f"org slug {explicit!r} is not the credential's organization "
                                f"({clerk_org_id}) — {remedy}, or log in to that org")
-        return explicit, True
+        _CONFIRMED.add(memo)
+        return explicit
     status, body = request(api_base, token, "GET", "session")
     if status == 401 and api_key:
         raise OrgSlugError(f"DK-OS could not look up the org slug for this credential — {_key_remedy()}")
     if status != 200 or not isinstance(body, dict) or not isinstance(body.get("memberships"), list):
-        reason = "unreachable" if status == 0 else f"HTTP {status}"
+        reason = "no usable answer — retry when DK-OS is reachable" if status == 0 else f"HTTP {status}"
         raise OrgSlugError(f"could not read the DK-OS session to find the org slug ({reason}) — {remedy}")
     selected = _org(body.get("selected_org"))
     if selected is not None:
         if clerk_org_id and selected.get("clerk_org_id") != clerk_org_id:
             raise OrgSlugError(f"DK-OS selected org {selected['slug']!r}, which is not the credential's "
                                f"organization ({clerk_org_id}) — {remedy}")
-        return selected["slug"], True
+        return selected["slug"]
     if not clerk_org_id:
         raise OrgSlugError(f"the credential names no organization to look up — {remedy}")
     slugs = {org["slug"] for member in body["memberships"] if isinstance(member, dict)
              for org in [_org(member.get("org"))] if org and org.get("clerk_org_id") == clerk_org_id}
     if len(slugs) != 1:
         raise OrgSlugError(f"DK-OS lists no single membership for organization {clerk_org_id} — {remedy}")
-    return slugs.pop(), True
+    return slugs.pop()
 
 
 def credential_health(api_base: str, token: str, *, org_slug: str | None = None,

@@ -184,17 +184,16 @@ def _org_slug(project_root: Path, *, explicit: str | None, api_base: str | None,
     # A stored slug is reused (and re-confirmed) only for the org it was resolved for.
     stored = mesh.get("org_slug") if mesh.get("org_id") == clerk else None
     try:
-        slug, confirmed = dkos.resolve_org_slug(
+        slug = dkos.resolve_org_slug(
             base, credential.token, clerk_org_id=clerk,
             # A known slug is sent as `X-DKOS-Org`, which is how an org API key verifies.
             explicit=explicit or os.environ.get(dkos.SLUG_ENV) or stored or None,
             api_key=dkos.is_org_api_key(credential),
         )
     except dkos.OrgSlugError as exc:
+        # Nothing is written: an unconfirmed slug stored here would be trusted forever.
         output.error(exc, console=console)
         raise typer.Exit(1)
-    if not confirmed:
-        output.warn(f"org slug {slug} kept unconfirmed — DK-OS was unreachable", console=console)
     return slug, clerk
 
 

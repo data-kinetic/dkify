@@ -603,7 +603,7 @@ def _confirm(monkeypatch, answer=None):
         calls.append((clerk_org_id, explicit))
         if answer is not None:
             raise dkos.OrgSlugError(answer)
-        return explicit, True
+        return explicit
 
     monkeypatch.setattr(dkos, "resolve_org_slug", confirm)
     return calls
@@ -659,6 +659,24 @@ def test_a_carbon_queued_import_is_set_aside_once_and_reported(api, tmp_path, mo
     assert backend.pending() == 0 and handler.seen == []
     assert (backend.queue_dir / http.UNSUPPORTED_REL / f"{key}.json").is_file()
     assert "moved to" not in backend.sync().message  # reported by the sync that moved it
+
+
+def test_setting_aside_never_overwrites_different_evidence(api, tmp_path):
+    from dkify.mesh.backends import http
+
+    server, _handler = api
+    backend = _backend(server, tmp_path)
+    backend.queue_dir.mkdir(parents=True)
+    aside = backend.queue_dir / http.UNSUPPORTED_REL
+    aside.mkdir()
+    (aside / "k.json").write_text('{"first": 1}')
+    for body in ('{"second": 2}', '{"third": 3}', '{"first": 1}'):
+        entry = backend.queue_dir / "k.json"
+        entry.write_text(body)
+        backend._set_aside(entry)
+        assert not entry.exists()
+    assert {p.name: p.read_text() for p in aside.iterdir()} == {
+        "k.json": '{"first": 1}', "k.1.json": '{"second": 2}', "k.2.json": '{"third": 3}'}
 
 
 def test_read_only_is_a_flag_not_a_mode(tmp_path):

@@ -56,9 +56,10 @@ def _org_slug(mesh: dict, credential, api_base: str) -> str:
     # `mesh.org_id` equals `credential.org_id` here: resolve_backend refused otherwise.
     override = os.environ.get(dkos.SLUG_ENV) or ""
     if override and override != stored:
-        # An override was not resolved for this org by `mesh init`; confirm it now. An
-        # unreachable DK-OS keeps it — nothing reaches the server unconfirmed, because
-        # the next resolution (the queue's drain included) confirms it again.
+        # An override was not confirmed for this org by `mesh init`; confirm it now, or
+        # refuse. Fail closed: a DK-OS that cannot answer does not vouch for it, and the
+        # write that follows would go out under an org nobody confirmed. A positive answer
+        # is remembered for the rest of the process.
         try:
             dkos.resolve_org_slug(api_base, credential.token, clerk_org_id=credential.org_id,
                                   explicit=override, api_key=dkos.is_org_api_key(credential))

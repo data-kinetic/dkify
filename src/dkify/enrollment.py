@@ -42,16 +42,24 @@ def peek_binding(root):
     leave the store's bytes and mtime alone. None when there is none or it is unreadable."""
     import json
     import sqlite3
-    from dkify.store.db import db_path, open_store
-    if not db_path(Path(root)).exists():
+    from dkify.store.db import db_path
+    path = db_path(Path(root))
+    if not path.exists():
         return None
+    # Read-only, and no `open_store`: that connects AND migrates (WAL mode, schema, ALTERs,
+    # a `schema_migrations` row). A read-only connection to a WAL database still creates
+    # `-wal`/`-shm` when they are absent, so without them — which means the last writer
+    # checkpointed and there is nothing in a WAL to miss — the file is opened immutable.
+    wal = path.with_name(path.name + '-wal').exists()
+    uri = f'{path.resolve().as_uri()}?mode=ro' + ('' if wal else '&immutable=1')
     try:
-        # A plain SELECT through the store, as DK046 reads it; `load_binding` would CREATE
-        # the table first, which is a write.
-        with open_store(Path(root)) as connection:
+        connection = sqlite3.connect(uri, uri=True)
+        try:
             row = connection.execute('SELECT payload FROM fleet_client_state WHERE id=?', (_key(root),)).fetchone()
+        finally:
+            connection.close()
         value = json.loads(row[0]) if row else None
-    except (sqlite3.Error, OSError, ValueError, TypeError):
+    except (sqlite3.Error, ValueError, TypeError):
         return None
     return value if isinstance(value, dict) and value.get('state') == 'registered' else None
 

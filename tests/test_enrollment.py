@@ -182,11 +182,23 @@ def test_doctor_reports_a_carbon_era_enrollment_without_writing(tmp_path):
     from types import SimpleNamespace
     from dkify.doctor_checks.mesh import mesh
     from dkify.store.db import db_path
+    import sqlite3
     _carbon_era_binding(tmp_path)
-    before = db_path(tmp_path).stat().st_mtime_ns
+    path = db_path(tmp_path)
+
+    def evidence():
+        # Existence of every sidecar, the main file's bytes and mtime, and the table list
+        # (read immutably, so the observation itself cannot write).
+        with sqlite3.connect(f'{path.resolve().as_uri()}?mode=ro&immutable=1', uri=True) as con:
+            tables = sorted(r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'"))
+        return ({s: path.with_name(path.name + s).exists() for s in ('-wal', '-shm', '-journal')},
+                path.read_bytes(), path.stat().st_mtime_ns, tables)
+
+    before = evidence()
     ctx = SimpleNamespace(config={'mesh': {'mode': 'off'}}, project_root=tmp_path, project_name='dkify')
     [finding] = [f for f in mesh(ctx) if f.code == 'DK056']
     assert finding.remedy == 'dkify mesh init --mode on-http --tag dk && dkify mesh enroll'
-    assert db_path(tmp_path).stat().st_mtime_ns == before
+    assert evidence() == before
+    assert e.peek_binding(tmp_path)['org_id'] == 'org_test' and evidence() == before
     fresh = SimpleNamespace(config={'mesh': {'mode': 'off'}}, project_root=tmp_path / 'fresh', project_name='x')
     assert not [f for f in mesh(fresh) if f.code == 'DK056']
