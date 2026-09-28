@@ -1,0 +1,83 @@
+"""Budgets are gates (principle 8): a regression fails the build, it does not get a ticket."""
+
+from __future__ import annotations
+
+import ast
+import statistics
+import subprocess
+import sys
+
+from conftest import REPO, SLACK, agents_block
+
+SRC = REPO / "src" / "dkify"
+VERSION_MEDIAN_MS = 60
+CORE_LINES = 8000
+AGENTS_BLOCK_BYTES = 8 * 1024
+
+
+def test_version_is_fast(dk, tmp_path):
+    dk.ok("--version", cwd=tmp_path)  # warm
+    times = [dk.ok("--version", cwd=tmp_path).elapsed * 1000 for _ in range(10)]
+    median = statistics.median(times)
+    assert median < VERSION_MEDIAN_MS * SLACK, f"--version median {median:.1f} ms; runs {sorted(times)}"
+
+
+def test_version_output(dk, tmp_path):
+    out = dk.ok("--version", cwd=tmp_path).stdout
+    assert out.startswith("dkify 3.")
+
+
+def test_core_line_budget():
+    lines = sum(1 for path in SRC.rglob("*.py") for line in path.read_text().splitlines() if line.strip())
+    assert lines <= CORE_LINES, f"src/dkify is {lines} non-blank Python lines (budget {CORE_LINES})"
+
+
+def test_agents_block_budget(dk, make_repo):
+    repo = make_repo("uv-workspace")
+    dk.init(repo)
+    size = len(agents_block(repo).encode())
+    assert size < AGENTS_BLOCK_BYTES, f"AGENTS.md block is {size} bytes (budget {AGENTS_BLOCK_BYTES})"
+
+
+def _module_level_imports(tree: ast.AST):
+    """Import nodes that run at import time: everything not inside a function body."""
+    stack = list(ast.iter_child_nodes(tree))
+    while stack:
+        node = stack.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            continue
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            yield node
+        stack.extend(ast.iter_child_nodes(node))
+
+
+def test_no_module_level_yaml_import():
+    offenders = []
+    for path in sorted(SRC.rglob("*.py")):
+        for node in _module_level_imports(ast.parse(path.read_text(), str(path))):
+            names = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""]
+            if any(n == "yaml" or n.startswith("yaml.") for n in names):
+                offenders.append(f"{path.relative_to(REPO)}:{node.lineno}")
+    assert not offenders, "import yaml inside the function that needs it: " + ", ".join(offenders)
+
+
+def test_hook_and_version_paths_never_import_yaml(dk, tmp_path):
+    """The fast paths must not pay for PyYAML even indirectly."""
+    probe = tmp_path / "probe.py"
+    probe.write_text(
+        "import sys\nfrom dkify import cli, hooks, config, paths, emit\n"
+        "cli.build_parser()\nprint('yaml' in sys.modules)\n"
+    )
+    out = subprocess.run([sys.executable, str(probe)], capture_output=True, text=True,
+                         env=dk.env, cwd=tmp_path)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip() == "False"
+
+
+def test_doctor_self_prints_the_ledger(dk, tmp_path):
+    res = dk("--json", "doctor", "--self", cwd=tmp_path)
+    rows = {e["capability"]: e for e in res.events() if e.get("event") == "doctor.capability"}
+    assert rows["scaffold"]["status"] == "green" and rows["scaffold"]["tests"]
+    summary = res.result()
+    assert summary["green"] >= 1
+    assert res.returncode == (1 if summary["red"] else 0)

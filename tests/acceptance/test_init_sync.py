@@ -1,0 +1,266 @@
+"""init and sync on every fixture: exit codes, budgets, idempotence, atomicity, and the
+promise that a project's own files are never taken over."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import tomllib
+
+import pytest
+
+from conftest import (ALL_AGENTS, EXISTING_AGENTS, EXISTING_CLAUDE, EXPECTED_STACK, SLACK, USER_HOOK,
+                      agents_block, committable, git, snapshot)
+
+INIT_BUDGET_S = 1.0
+FILE_BUDGET = 25
+
+
+def test_init_exits_zero_within_budget(dk, repo):
+    dk.setup()
+    res = dk.ok("init", "--agents", ALL_AGENTS, cwd=repo)
+    assert res.elapsed < INIT_BUDGET_S * SLACK, f"init took {res.elapsed:.3f}s (budget {INIT_BUDGET_S}s)"
+    assert (repo / ".dk" / "config.toml").is_file()
+    for rel in (".claude/skills/dk-specify/SKILL.md", ".agents/skills/dk-specify/SKILL.md",
+                ".claude/agents/dk-worker-mid.md", ".codex/agents/dk-worker-mid.toml",
+                ".omp/agents/dk-worker-mid.md", ".codex/hooks.json", "AGENTS.md", "CLAUDE.md"):
+        assert (repo / rel).is_file(), rel
+
+
+def test_committed_file_budget(dk, repo):
+    dk.init(repo)
+    files = committable(repo)
+    assert len(files) <= FILE_BUDGET, f"{len(files)} committable files:\n" + "\n".join(files)
+    # renders are gitignored, the project layer is not
+    assert ".dk/config.toml" in files and "AGENTS.md" in files
+    assert not any(f.startswith((".claude/skills/", ".agents/skills/", ".omp/", ".dk/runs/")) for f in files), files
+
+
+def test_init_force_and_second_sync_change_nothing(dk, repo):
+    dk.init(repo)
+    before = snapshot(repo)
+    dk.ok("init", "--force", "--agents", ALL_AGENTS, cwd=repo)
+    assert snapshot(repo) == before
+    res = dk.ok("--json", "sync", cwd=repo)
+    assert res.result()["changed"] == 0
+    assert snapshot(repo) == before
+
+
+def test_sync_check_clean_after_init(dk, repo):
+    dk.init(repo)
+    before = snapshot(repo)
+    res = dk("sync", "--check", cwd=repo)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert snapshot(repo) == before
+
+
+def test_sync_check_reports_drift_and_writes_nothing(dk, make_repo):
+    repo = make_repo("python")
+    dk.init(repo)
+    (repo / ".dk" / "config.toml").write_text('agents = ["claude"]\n')
+    before = snapshot(repo)
+    res = dk("--json", "sync", "--check", cwd=repo)
+    assert res.returncode == 1
+    assert res.result()["changed"] > 0
+    assert snapshot(repo) == before
+
+
+def test_stack_detected(dk, repo, kind):
+    dk.init(repo)
+    record = json.loads((repo / ".dk" / ".sync.json").read_text())
+    assert record["stack"] == EXPECTED_STACK[kind]
+    assert f"Stack: {EXPECTED_STACK[kind]}." in agents_block(repo)
+
+
+def test_stack_redetected_on_sync(dk, make_repo):
+    repo = make_repo("empty")
+    dk.init(repo)
+    (repo / "go.mod").write_text("module example.com/late\n\ngo 1.22\n")
+    dk.ok("sync", cwd=repo)
+    assert json.loads((repo / ".dk" / ".sync.json").read_text())["stack"] == "go"
+    assert "Stack: go." in agents_block(repo)
+
+
+def test_existing_repo_content_preserved(dk, make_repo):
+    repo = make_repo("existing")
+    ci_before = (repo / ".github/workflows/ci.yml").read_bytes()
+    lint_before = (repo / "commitlint.config.js").read_bytes()
+    settings_before = (repo / ".claude/settings.json").read_bytes()
+    dk.init(repo)
+
+    agents = (repo / "AGENTS.md").read_text()
+    assert agents.startswith(EXISTING_AGENTS), "own AGENTS.md content must stay, above the block"
+    assert agents.count("<!-- dk:generated:start -->") == 1
+    claude = (repo / "CLAUDE.md").read_text()
+    assert "@AGENTS.md" in claude and EXISTING_CLAUDE in claude
+    assert (repo / ".github/workflows/ci.yml").read_bytes() == ci_before
+    assert (repo / "commitlint.config.js").read_bytes() == lint_before
+    # renders are gitignored, so dkify's hooks go to settings.local.json; settings.json is the user's
+    assert (repo / ".claude/settings.json").read_bytes() == settings_before
+    local = json.loads((repo / ".claude/settings.local.json").read_text())
+    assert "dkify hook plan-gate" in json.dumps(local)
+    gitignore = (repo / ".gitignore").read_text()
+    assert gitignore.startswith("node_modules/\n")
+
+    # a second sync keeps all of it, and edits outside the markers survive
+    (repo / "AGENTS.md").write_text(agents + "\nTrailing team note.\n")
+    dk.ok("sync", cwd=repo)
+    text = (repo / "AGENTS.md").read_text()
+    assert text.startswith(EXISTING_AGENTS) and text.endswith("Trailing team note.\n")
+
+
+def test_user_hook_preserved_when_dkify_writes_settings_json(dk, make_repo):
+    repo = make_repo("existing")
+    dk.init(repo)
+    dk.ok("config", "set", "commit_renders", "true", cwd=repo)
+    dk.ok("sync", cwd=repo)
+    settings = json.loads((repo / ".claude/settings.json").read_text())
+    assert settings["permissions"] == {"allow": ["Bash(make:*)"]}
+    post = [h for group in settings["hooks"]["PostToolUse"] for h in group["hooks"]]
+    assert USER_HOOK in post
+    assert any(h["command"] == "dkify hook tag-gate" for h in post)
+    local = repo / ".claude/settings.local.json"
+    assert not local.exists() or "dkify hook" not in local.read_text()
+    # and a second sync does not duplicate dkify's entries
+    dk.ok("sync", cwd=repo)
+    again = json.loads((repo / ".claude/settings.json").read_text())
+    assert again == settings
+
+
+def test_project_config_is_minimal(dk, repo):
+    dk.init(repo)
+    text = (repo / ".dk" / "config.toml").read_text()
+    assert tomllib.loads(text) == {"agents": ["claude", "codex", "omp"]}
+    assert len([l for l in text.splitlines() if l.strip() and not l.startswith("#")]) == 1
+
+
+def test_init_fault_restores_tree(dk, repo):
+    dk.setup()
+    before = snapshot(repo)
+    res = dk("init", "--agents", ALL_AGENTS, cwd=repo, env={"DKIFY_FAULT": "sync"})
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert "restored" in res.stdout + res.stderr
+    assert snapshot(repo) == before
+
+
+def test_init_with_directory_at_render_path_restores_tree(dk, make_repo):
+    repo = make_repo("python")
+    (repo / ".omp" / "agents" / "dk-worker-premium.md").mkdir(parents=True)
+    dk.setup()
+    before = snapshot(repo)
+    res = dk("init", "--agents", ALL_AGENTS, cwd=repo)
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert snapshot(repo) == before
+
+
+def test_sync_fault_restores_tree(dk, make_repo):
+    repo = make_repo("node")
+    dk.init(repo)
+    override = repo / ".dk" / "overrides" / "commands" / "dk-specify.md"
+    override.parent.mkdir(parents=True)
+    override.write_text("---\nname: dk-specify\ndescription: overridden\n---\n\nLocal body.\n")
+    before = snapshot(repo)
+    res = dk("sync", cwd=repo, env={"DKIFY_FAULT": "sync"})
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert snapshot(repo) == before
+    events = (repo / ".dk" / "runs" / "events.jsonl").read_text()
+    assert "sync.failed" in events
+
+
+def test_sync_with_directory_at_render_path_restores_tree(dk, make_repo):
+    repo = make_repo("go")
+    dk.init(repo)
+    override = repo / ".dk" / "overrides" / "commands" / "dk-specify.md"
+    override.parent.mkdir(parents=True)
+    override.write_text("---\nname: dk-specify\ndescription: overridden\n---\n\nLocal body.\n")
+    # a later render (sorted after the skills) is blocked by a directory
+    target = repo / ".omp" / "agents" / "dk-worker-premium.md"
+    target.unlink()
+    target.mkdir()
+    before = snapshot(repo)
+    res = dk("sync", cwd=repo)
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert snapshot(repo) == before
+
+
+def test_reinit_refused_without_force(dk, repo):
+    dk.init(repo)
+    before = snapshot(repo)
+    res = dk("init", "--agents", "claude", cwd=repo)
+    assert res.returncode == 2, res.stdout + res.stderr
+    assert "--force" in res.stdout + res.stderr or "sync" in res.stdout + res.stderr
+    assert snapshot(repo) == before
+
+
+def test_init_is_offline_and_leaves_git_history_alone(dk, repo):
+    head = git(repo, "rev-parse", "HEAD")
+    dk.init(repo)  # the socket guard in dk() fails the test on any connect
+    assert git(repo, "rev-parse", "HEAD") == head
+
+
+@pytest.mark.xfail(strict=True, reason="--json is only accepted before the subcommand; dk-specify's body runs "
+                   "`dkify feature new <name> --json`. Needs a cli.py change outside this harness's remit.")
+def test_json_flag_accepted_after_subcommand(dk, make_repo):
+    repo = make_repo("empty")
+    dk.init(repo)
+    res = dk("sync", "--json", cwd=repo)
+    assert res.returncode == 0
+
+
+def test_socket_guard_is_armed(dk, tmp_path):
+    """The offline assertions mean something only if the guard fires in child Pythons."""
+    code = "import socket\ntry:\n    socket.create_connection(('192.0.2.1', 80), timeout=0.1)\nexcept OSError as e:\n    print(e)\n"
+    out = subprocess.run([sys.executable, "-c", code], env=dk.env, capture_output=True, text=True, cwd=tmp_path)
+    assert "network is forbidden" in out.stdout
+    assert dk.socket_log.read_text().strip()
+    dk.socket_log.unlink()
+
+
+def test_init_force_with_new_agents_updates_config(dk, make_repo):
+    repo = make_repo("python")
+    dk.init(repo)
+    dk.ok("init", "--force", "--agents", "claude", cwd=repo)
+    assert tomllib.loads((repo / ".dk" / "config.toml").read_text())["agents"] == ["claude"]
+    assert not (repo / ".codex" / "agents").exists() and not (repo / ".omp").exists()
+    assert dk("sync", "--check", cwd=repo).returncode == 0
+
+
+def test_dropping_an_agent_unwires_its_hooks(dk, make_repo):
+    repo = make_repo("existing")
+    dk.init(repo)
+    (repo / ".dk" / "config.toml").write_text('agents = ["omp"]\n')
+    dk.ok("sync", cwd=repo)
+    codex = repo / ".codex" / "hooks.json"
+    assert not codex.exists() or "dkify hook" not in codex.read_text()
+    local = repo / ".claude" / "settings.local.json"
+    assert not local.exists() or "dkify hook" not in local.read_text()
+    assert USER_HOOK in json.loads((repo / ".claude" / "settings.json").read_text())["hooks"]["PostToolUse"][0]["hooks"]
+    assert not (repo / ".claude" / "skills").exists()
+    assert (repo / ".agents" / "skills" / "dk-specify" / "SKILL.md").is_file(), "OMP alone still needs a skill copy"
+
+
+def test_settings_local_stays_ignored_with_commit_renders(dk, make_repo):
+    repo = make_repo("node")
+    dk.init(repo)
+    dk.ok("config", "set", "commit_renders", "true", cwd=repo)
+    dk.ok("sync", cwd=repo)
+    files = committable(repo)
+    assert ".claude/settings.local.json" not in files, files
+    assert ".claude/skills/dk-specify/SKILL.md" in files and ".dk/.sync.json" in files
+    assert len(files) <= FILE_BUDGET * 2
+
+
+def test_fresh_clone_renders_on_first_sync(dk, make_repo, tmp_path):
+    repo = make_repo("uv-workspace")
+    dk.init(repo)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "dkify init")
+    clone = tmp_path / "clone"
+    git(tmp_path, "clone", "-q", str(repo), str(clone))
+    assert not (clone / ".claude" / "skills").exists()
+    assert dk("sync", "--check", cwd=clone).returncode == 1
+    dk.ok("sync", cwd=clone)
+    files = lambda root: {k: v for k, v in snapshot(root).items() if v != "dir"}  # noqa: E731 — git drops empty dirs
+    assert files(clone) == files(repo)
+    assert git(clone, "status", "--porcelain") == ""

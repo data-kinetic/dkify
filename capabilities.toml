@@ -1,0 +1,213 @@
+# The capability ledger (plan-lazarus.md §9 item 8). One table per capability from §8.
+#   status  green   proven by the tests listed (at least one)
+#           red     should work at this stage and does not; `notes` says what is missing
+#           planned not built yet
+#   stage   L0…L13 (core), C1…C5 (dkify-ops), R1…R5 (dkos-runtime)
+#   tests   pytest node ids that prove it (tests/test_capabilities.py checks every one exists)
+# A stage closes only when its rows are green. `dkify doctor --self` prints this ledger.
+
+[install]
+status = "planned"
+stage = "L1"
+tests = []
+notes = "install.sh from the working tree into a throwaway UV_TOOL_DIR and HOME is not exercised yet (§9.1); the suite runs the dev venv's console script."
+
+[budgets]
+status = "green"
+stage = "L1"
+tests = [
+  "tests/acceptance/test_budgets.py::test_version_is_fast",
+  "tests/acceptance/test_budgets.py::test_core_line_budget",
+  "tests/acceptance/test_budgets.py::test_agents_block_budget",
+  "tests/acceptance/test_budgets.py::test_no_module_level_yaml_import",
+  "tests/acceptance/test_budgets.py::test_hook_and_version_paths_never_import_yaml",
+  "tests/acceptance/test_init_sync.py::test_init_exits_zero_within_budget",
+  "tests/acceptance/test_init_sync.py::test_committed_file_budget",
+  "tests/acceptance/test_hooks.py::test_plan_gate_p95_latency",
+]
+
+[ledger]
+status = "green"
+stage = "L1"
+tests = [
+  "tests/test_capabilities.py::test_every_row_is_well_formed",
+  "tests/test_capabilities.py::test_every_listed_test_exists",
+  "tests/test_capabilities.py::test_green_rows_have_tests",
+  "tests/acceptance/test_budgets.py::test_doctor_self_prints_the_ledger",
+]
+
+[offline]
+status = "green"
+stage = "L1"
+tests = [
+  "tests/acceptance/test_init_sync.py::test_socket_guard_is_armed",
+  "tests/acceptance/test_init_sync.py::test_init_is_offline_and_leaves_git_history_alone",
+]
+
+[emit-json]
+status = "red"
+stage = "L1"
+tests = ["tests/acceptance/test_init_sync.py::test_json_flag_accepted_after_subcommand"]
+notes = "--json works only before the subcommand; dk-specify's body runs `dkify feature new <name> --json` (xfail, strict)."
+
+[scaffold]
+status = "green"
+stage = "L2"
+tests = [
+  "tests/acceptance/test_init_sync.py::test_init_exits_zero_within_budget",
+  "tests/acceptance/test_init_sync.py::test_init_force_and_second_sync_change_nothing",
+  "tests/acceptance/test_init_sync.py::test_sync_check_clean_after_init",
+  "tests/acceptance/test_init_sync.py::test_sync_check_reports_drift_and_writes_nothing",
+  "tests/acceptance/test_init_sync.py::test_stack_detected",
+  "tests/acceptance/test_init_sync.py::test_stack_redetected_on_sync",
+  "tests/acceptance/test_init_sync.py::test_existing_repo_content_preserved",
+  "tests/acceptance/test_init_sync.py::test_user_hook_preserved_when_dkify_writes_settings_json",
+  "tests/acceptance/test_init_sync.py::test_project_config_is_minimal",
+  "tests/acceptance/test_init_sync.py::test_init_fault_restores_tree",
+  "tests/acceptance/test_init_sync.py::test_init_with_directory_at_render_path_restores_tree",
+  "tests/acceptance/test_init_sync.py::test_sync_fault_restores_tree",
+  "tests/acceptance/test_init_sync.py::test_sync_with_directory_at_render_path_restores_tree",
+  "tests/acceptance/test_init_sync.py::test_reinit_refused_without_force",
+  "tests/acceptance/test_init_sync.py::test_init_force_with_new_agents_updates_config",
+  "tests/acceptance/test_init_sync.py::test_dropping_an_agent_unwires_its_hooks",
+  "tests/acceptance/test_init_sync.py::test_settings_local_stays_ignored_with_commit_renders",
+  "tests/acceptance/test_init_sync.py::test_fresh_clone_renders_on_first_sync",
+]
+
+[central-share]
+status = "green"
+stage = "L2"
+tests = [
+  "tests/acceptance/test_override.py::test_central_share_beats_packaged",
+  "tests/acceptance/test_override.py::test_removing_overrides_restores_central",
+  "tests/acceptance/test_override.py::test_setup_sync_all_reaches_every_registered_project",
+]
+
+[local-override]
+status = "green"
+stage = "L2"
+tests = [
+  "tests/acceptance/test_override.py::test_project_override_reaches_every_surface",
+  "tests/acceptance/test_override.py::test_machine_override_loses_to_project",
+  "tests/acceptance/test_override.py::test_removing_overrides_restores_central",
+  "tests/acceptance/test_override.py::test_edited_render_is_kept_with_a_warning",
+  "tests/acceptance/test_override.py::test_sync_force_backs_up_the_edited_render",
+  "tests/acceptance/test_override.py::test_hand_made_file_at_render_path_is_never_adopted",
+]
+
+[one-body-agents]
+status = "green"
+stage = "L2"
+tests = [
+  "tests/acceptance/test_override.py::test_project_override_reaches_every_surface",
+  "tests/acceptance/test_init_sync.py::test_init_exits_zero_within_budget",
+]
+
+[config]
+status = "green"
+stage = "L2"
+tests = [
+  "tests/acceptance/test_config.py::test_layers_and_provenance",
+  "tests/acceptance/test_config.py::test_get_reports_value_and_layer",
+  "tests/acceptance/test_config.py::test_set_edits_one_line_and_keeps_comments",
+  "tests/acceptance/test_config.py::test_set_into_a_new_table_and_unset",
+  "tests/acceptance/test_config.py::test_set_local_and_machine_layers",
+  "tests/acceptance/test_config.py::test_set_outside_a_project_needs_machine",
+  "tests/acceptance/test_config.py::test_set_refuses_to_write_unreadable_toml",
+  "tests/acceptance/test_config.py::test_explain_returns_the_defaults_comment",
+  "tests/acceptance/test_config.py::test_unknown_key_warns",
+  "tests/acceptance/test_config.py::test_broken_toml_is_a_usage_error",
+]
+
+[context]
+status = "green"
+stage = "L2"
+tests = [
+  "tests/acceptance/test_init_sync.py::test_existing_repo_content_preserved",
+  "tests/acceptance/test_init_sync.py::test_stack_detected",
+  "tests/acceptance/test_budgets.py::test_agents_block_budget",
+]
+
+[pipeline]
+status = "planned"
+stage = "L3"
+tests = []
+notes = "15 skill bodies and skill lint; only dk-specify ships today."
+
+[guardrails]
+status = "green"
+stage = "L4"
+tests = [
+  "tests/acceptance/test_hooks.py::test_fixtures_are_recorded_for_every_agent",
+  "tests/acceptance/test_hooks.py::test_code_edit_without_plan_is_blocked",
+  "tests/acceptance/test_hooks.py::test_spec_edit_is_allowed_before_plan",
+  "tests/acceptance/test_hooks.py::test_code_edit_allowed_once_plan_exists",
+  "tests/acceptance/test_hooks.py::test_outside_a_dkify_project_is_allowed",
+  "tests/acceptance/test_hooks.py::test_main_branch_is_not_gated",
+  "tests/acceptance/test_hooks.py::test_codex_relative_paths_resolve_against_cwd",
+  "tests/acceptance/test_hooks.py::test_plan_gate_off",
+  "tests/acceptance/test_hooks.py::test_garbage_payload_never_blocks",
+  "tests/acceptance/test_hooks.py::test_brief_prints_session_context",
+  "tests/acceptance/test_hooks.py::test_rendered_hook_settings_call_the_same_entry",
+  "tests/acceptance/test_hooks.py::test_plan_gate_p95_latency",
+]
+notes = "plan-gate and brief, on Claude, Codex and OMP payloads. tag-gate, stop and commit-msg are L4/L12 work."
+
+[guardrails-omp-wiring]
+status = "red"
+stage = "L4"
+tests = []
+notes = "share/hooks/omp-dkify.ts is not shipped, so render silently writes no .omp/extensions/dkify.ts: OMP sessions run unguarded."
+
+[implement-with-gates]
+status = "planned"
+stage = "L6"
+tests = []
+
+[waves]
+status = "planned"
+stage = "L8"
+tests = []
+notes = "graph waves (L5) and the coordinated swarm (L8)."
+
+[tags]
+status = "planned"
+stage = "L12"
+tests = []
+
+[memory]
+status = "planned"
+stage = "L12"
+tests = []
+notes = "init seeds .dk/memory/; the lessons cap and memory hygiene are L12."
+
+[attribution]
+status = "planned"
+stage = "L12"
+tests = []
+
+[plugins-harness]
+status = "planned"
+stage = "L11"
+tests = []
+
+[task-log-review-dashboard]
+status = "planned"
+stage = "L9"
+tests = []
+notes = "tasks.jsonl lands in L6; report review and the dashboard in L9."
+
+[watch-nudge]
+status = "planned"
+stage = "L10"
+tests = []
+
+[dkos-connector]
+status = "planned"
+stage = "C1"
+tests = []
+
+[runtime]
+status = "planned"
+stage = "R1"
+tests = []

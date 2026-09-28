@@ -87,10 +87,11 @@ def plan_gate(root: Path, payload: dict) -> int:
     mode = config.get(config.load(root)[0], "guards.plan_gate", "feature")
     if mode == "off":
         return 0
+    cwd = Path(payload.get("cwd") or ".")
     for raw in edited_paths(payload):
-        path = Path(raw)
+        path = cwd / raw  # Codex patch paths are relative to the session's cwd, not the project root
         try:
-            rel = str(path.resolve().relative_to(root)) if path.is_absolute() else str(path)
+            rel = str(path.resolve().relative_to(root))
         except ValueError:
             continue  # outside the project: not this gate's business
         reason = plan_gate_reason(root, rel)

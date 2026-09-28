@@ -1,0 +1,141 @@
+"""Hook contract, from recorded payloads (tests/fixtures/hooks/<agent>/*.json).
+
+`{cwd}` and `{file}` in a fixture are filled in here. Claude and OMP send an absolute
+`tool_input.file_path`; Codex's apply_patch sends a patch body whose paths are relative
+to `cwd`. The OMP shape is what `.omp/extensions/dkify.ts` forwards from `tool_call`.
+Exit 2 blocks; the reason goes to stderr.
+"""
+
+from __future__ import annotations
+
+import json
+import statistics
+from pathlib import Path
+
+import pytest
+
+from conftest import REPO, SLACK
+
+FIXTURES = REPO / "tests" / "fixtures" / "hooks"
+EDIT_FIXTURE = {"claude": "pre_tool_use_edit.json", "codex": "pre_tool_use_apply_patch.json", "omp": "tool_call_edit.json"}
+AGENTS = tuple(EDIT_FIXTURE)
+HOOK_P95_MS = 80
+FEATURE = "001-demo"
+
+
+def payload(agent: str, name: str, *, cwd: Path, file: str = "") -> str:
+    text = (FIXTURES / agent / name).read_text()
+    fill = lambda s: json.dumps(str(s))[1:-1]  # noqa: E731 — JSON-escape into the string literal
+    data = text.replace("{cwd}", fill(cwd)).replace("{file}", fill(file))
+    json.loads(data)
+    return data
+
+
+def edit(agent: str, root: Path, rel: str, cwd: Path | None = None) -> str:
+    cwd = cwd or root
+    target = (root / rel).relative_to(cwd).as_posix() if agent == "codex" else str(root / rel)
+    return payload(agent, EDIT_FIXTURE[agent], cwd=cwd, file=target)
+
+
+@pytest.fixture
+def project(dk, make_repo):
+    repo = make_repo("python")
+    dk.init(repo)
+    res = dk.ok("--json", "feature", "new", "demo", cwd=repo)
+    assert res.result()["feature"] == FEATURE
+    assert (repo / ".dk" / "specs" / FEATURE).is_dir()
+    return repo
+
+
+def test_fixtures_are_recorded_for_every_agent():
+    for agent, name in EDIT_FIXTURE.items():
+        data = json.loads((FIXTURES / agent / name).read_text())
+        assert data["cwd"] == "{cwd}" and "tool_name" in data and "tool_input" in data
+
+
+@pytest.mark.parametrize("agent", AGENTS)
+def test_code_edit_without_plan_is_blocked(dk, project, agent):
+    res = dk("hook", "plan-gate", cwd=project, stdin=edit(agent, project, "src/x.py"))
+    assert res.returncode == 2, res.stdout + res.stderr
+    assert "BLOCKED" in res.stderr and FEATURE in res.stderr
+
+
+@pytest.mark.parametrize("agent", AGENTS)
+def test_spec_edit_is_allowed_before_plan(dk, project, agent):
+    res = dk("hook", "plan-gate", cwd=project, stdin=edit(agent, project, f".dk/specs/{FEATURE}/spec.md"))
+    assert res.returncode == 0, res.stderr
+
+
+@pytest.mark.parametrize("agent", AGENTS)
+def test_code_edit_allowed_once_plan_exists(dk, project, agent):
+    (project / ".dk" / "specs" / FEATURE / "plan.md").write_text("# Plan\n")
+    res = dk("hook", "plan-gate", cwd=project, stdin=edit(agent, project, "src/x.py"))
+    assert res.returncode == 0, res.stderr
+
+
+@pytest.mark.parametrize("agent", AGENTS)
+def test_outside_a_dkify_project_is_allowed(dk, make_repo, agent):
+    plain = make_repo("python", name="plain")
+    res = dk("hook", "plan-gate", cwd=plain, stdin=edit(agent, plain, "src/x.py"))
+    assert (res.returncode, res.stderr) == (0, "")
+
+
+@pytest.mark.parametrize("agent", AGENTS)
+def test_main_branch_is_not_gated(dk, make_repo, agent):
+    repo = make_repo("python")
+    dk.init(repo)
+    res = dk("hook", "plan-gate", cwd=repo, stdin=edit(agent, repo, "src/x.py"))
+    assert res.returncode == 0, res.stderr
+
+
+def test_codex_relative_paths_resolve_against_cwd(dk, project):
+    spec_dir = project / ".dk" / "specs" / FEATURE
+    res = dk("hook", "plan-gate", cwd=spec_dir, stdin=edit("codex", project, f".dk/specs/{FEATURE}/spec.md", spec_dir))
+    assert res.returncode == 0, res.stderr
+    src = project / "src"
+    src.mkdir(exist_ok=True)
+    res = dk("hook", "plan-gate", cwd=src, stdin=edit("codex", project, "src/x.py", src))
+    assert res.returncode == 2 and "BLOCKED" in res.stderr
+
+
+def test_plan_gate_off(dk, project):
+    dk.ok("config", "set", "--local", "guards.plan_gate", "off", cwd=project)
+    res = dk("hook", "plan-gate", cwd=project, stdin=edit("claude", project, "src/x.py"))
+    assert res.returncode == 0
+
+
+def test_garbage_payload_never_blocks(dk, project):
+    for stdin in ("", "not json", "[]"):
+        res = dk("hook", "plan-gate", cwd=project, stdin=stdin)
+        assert res.returncode == 0, (stdin, res.stderr)
+
+
+@pytest.mark.parametrize("agent", AGENTS)
+def test_brief_prints_session_context(dk, project, agent):
+    res = dk("hook", "brief", cwd=project, stdin=payload(agent, "session_start.json", cwd=project))
+    assert res.returncode == 0, res.stderr
+    out = json.loads(res.stdout)
+    context = out["hookSpecificOutput"]["additionalContext"]
+    assert out["hookSpecificOutput"]["hookEventName"] == "SessionStart"
+    assert FEATURE in context and "principles.md" in context
+
+
+def test_rendered_hook_settings_call_the_same_entry(dk, project):
+    claude = json.loads((project / ".claude" / "settings.local.json").read_text())
+    codex = json.loads((project / ".codex" / "hooks.json").read_text())
+    for settings in (claude, codex):
+        commands = {h["command"] for g in settings["hooks"]["PreToolUse"] for h in g["hooks"]}
+        assert "dkify hook plan-gate" in commands
+    assert "apply_patch" in codex["hooks"]["PreToolUse"][0]["matcher"]
+
+
+def test_plan_gate_p95_latency(dk, project):
+    stdin = edit("claude", project, "src/x.py")
+    dk("hook", "plan-gate", cwd=project, stdin=stdin)  # warm the page cache
+    times = []
+    for _ in range(20):
+        res = dk("hook", "plan-gate", cwd=project, stdin=stdin)
+        assert res.returncode == 2
+        times.append(res.elapsed * 1000)
+    p95 = statistics.quantiles(times, n=20)[-1]
+    assert p95 < HOOK_P95_MS * SLACK, f"plan-gate p95 {p95:.1f} ms (budget {HOOK_P95_MS} ms × {SLACK}); runs: {sorted(times)}"

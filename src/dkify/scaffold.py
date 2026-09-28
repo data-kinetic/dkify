@@ -166,7 +166,7 @@ def init(root: Path, agents: list[str] | None, force: bool = False) -> int:
         return 2
     if (root / ".dk" / "config.toml").exists() and not force:
         emit.event("init.exists", f"{root} is already a dkify project; run `dkify sync`", path=str(root))
-        return 1
+        return 2
     chosen = agents or config.get(config.load(None)[0], "agents", ["claude", "codex"])
     unknown = [a for a in chosen if a not in render.AGENTS]
     if unknown:
@@ -177,8 +177,11 @@ def init(root: Path, agents: list[str] | None, force: bool = False) -> int:
     started = time.monotonic()
     tx = Transaction(root)
     try:
-        if not (root / ".dk" / "config.toml").exists():
+        project_config = root / ".dk" / "config.toml"
+        if not project_config.exists():
             tx.write(".dk/config.toml", PROJECT_CONFIG.format(agents=json.dumps(chosen)))
+        elif agents:  # `init --force --agents …` changes the agent list, not only the renders
+            tx.write(".dk/config.toml", config.edit_text(project_config.read_text(), "agents", chosen))
         for filename, (_, path) in paths.list_shared("memory", root, ".md").items():
             if not (root / ".dk" / "memory" / filename).exists():
                 tx.write(f".dk/memory/{filename}", path.read_bytes())
@@ -209,6 +212,19 @@ def init(root: Path, agents: list[str] | None, force: bool = False) -> int:
 # --------------------------------------------------------------------------- sync
 
 
+def _unwire(root: Path, tx: Transaction, *rels: str) -> None:
+    """Strip dkify's hook entries from an agent's settings; delete the file if nothing else is left."""
+    for rel in rels:
+        path = root / rel
+        if not path.is_file() or context.HOOK_PREFIX not in path.read_text():
+            continue
+        left = context.merge_hooks(path.read_text(), "none")
+        if json.loads(left):
+            tx.write(rel, left)
+        else:
+            tx.delete(rel)
+
+
 def _load_record(root: Path) -> dict:
     try:
         return json.loads((root / SYNC_RECORD).read_text())
@@ -218,10 +234,23 @@ def _load_record(root: Path) -> dict:
 
 def sync(root: Path, *, check: bool = False, force: bool = False, tx: Transaction | None = None,
          quiet: bool = False) -> int:
-    """Re-render. With check=True nothing is written; the exit code says whether anything would change."""
+    """Re-render. With check=True nothing is written; the exit code says whether anything would change.
+    A standalone sync is atomic like init: any failure restores every file it touched."""
+    if tx is not None:  # inside init: init owns the rollback
+        return _sync(root, check=check, force=force, tx=tx, quiet=quiet)
+    own = Transaction(root, dry_run=check)
+    try:
+        return _sync(root, check=check, force=force, tx=own, quiet=quiet)
+    except Exception as exc:
+        own.rollback()
+        emit.event("sync.failed", f"sync failed, tree restored: {exc!r}", error=repr(exc))
+        return 1
+
+
+def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool) -> int:
     cfg, _ = config.load(root)
     project_stack = stack.effective(root, cfg.get("stack"))
-    own = tx or Transaction(root, dry_run=check)
+    own = tx
     record = _load_record(root)
     known: dict[str, dict] = record.get("files", {})
     desired = render.render_all(root, cfg)
@@ -276,18 +305,22 @@ def sync(root: Path, *, check: bool = False, force: bool = False, tx: Transactio
         other = ".claude/settings.local.json" if cfg.get("commit_renders") else ".claude/settings.json"
         existing = root / settings
         own.write(settings, context.merge_hooks(existing.read_text() if existing.exists() else "", "claude"))
-        if (root / other).exists() and context.HOOK_PREFIX in (root / other).read_text():
-            own.write(other, context.merge_hooks((root / other).read_text(), "none"))
+        _unwire(root, own, other)
+    else:  # claude dropped: unwire dkify's hooks, keep the user's
+        _unwire(root, own, ".claude/settings.json", ".claude/settings.local.json")
     if "codex" in agents:
         hooks = root / ".codex" / "hooks.json"
         own.write(".codex/hooks.json", context.merge_hooks(hooks.read_text() if hooks.exists() else "", "codex"))
-    ignore = [".dk/runs/", ".dk/config.local.toml"]
+    else:
+        _unwire(root, own, ".codex/hooks.json")
+    ignore = [".dk/runs/", ".dk/config.local.toml", ".claude/settings.local.json"]  # local is personal, always
     if not cfg.get("commit_renders"):
         ignore = [p for p in render.owned_globs(cfg) if p not in ignore] + ignore
-        ignore.append(".claude/settings.local.json")
     gi = root / ".gitignore"
     own.write(".gitignore", context.gitignore(gi.read_text() if gi.exists() else "", sorted(set(ignore))))
 
+    if os.environ.get("DKIFY_FAULT") == "sync":  # test seam: prove a failure mid-sync restores the tree
+        raise RuntimeError("injected fault (DKIFY_FAULT=sync)")
     changed = [c for c in own.changes if c[1] != SYNC_RECORD]
     if not check:
         own.write(SYNC_RECORD, json.dumps({"version": __version__, "stack": project_stack, "files": new_record},

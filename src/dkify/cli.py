@@ -86,6 +86,8 @@ def cmd_config(args: argparse.Namespace) -> int:
 def cmd_doctor(args: argparse.Namespace) -> int:
     from dkify import doctor
 
+    if args.self_check:
+        return doctor.run_self()
     return doctor.run(paths.find_project())
 
 
@@ -172,6 +174,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(fn=cmd_config)
 
     p = sub.add_parser("doctor", help="environment, budgets and drift, each finding with its fix")
+    p.add_argument("--self", dest="self_check", action="store_true",
+                   help="print dkify's own capability ledger (capabilities.toml; source checkouts only)")
     p.set_defaults(fn=cmd_doctor)
 
     p = sub.add_parser("feature", help="create a feature: .dk/specs/NNN-name/ and its branch")

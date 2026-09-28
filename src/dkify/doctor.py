@@ -63,3 +63,26 @@ def run(project: Path | None) -> int:
     emit.result({"findings": len(findings), "errors": errors},
                 "doctor: all clear" if not findings else f"doctor: {len(findings)} finding(s), {errors} error(s)")
     return 1 if findings else 0
+
+
+LEDGER = Path(__file__).resolve().parents[2] / "capabilities.toml"
+
+
+def run_self(ledger: Path = LEDGER) -> int:
+    """dkify's own capability ledger: what is proven, what is red, what is still planned."""
+    import tomllib
+
+    if not ledger.is_file():
+        emit.event("error", f"no capability ledger at {ledger} (it ships only in a source checkout)", log=False)
+        return 2
+    rows = tomllib.loads(ledger.read_text())
+    for name, row in rows.items():
+        tests = row.get("tests", [])
+        note = f" — {row['notes']}" if row.get("status") == "red" and row.get("notes") else ""
+        emit.event("doctor.capability", f"{row.get('status', '?'):<8} {row.get('stage', '?'):<4} {name}"
+                   f" ({len(tests)} test{'s' if len(tests) != 1 else ''}){note}",
+                   capability=name, status=row.get("status"), stage=row.get("stage"), tests=tests, log=False)
+    counts = {s: sum(1 for r in rows.values() if r.get("status") == s) for s in ("green", "red", "planned")}
+    emit.result({"ledger": str(ledger), **counts},
+                f"ledger: {counts['green']} green, {counts['red']} red, {counts['planned']} planned")
+    return 1 if counts["red"] else 0

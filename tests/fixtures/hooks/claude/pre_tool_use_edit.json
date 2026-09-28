@@ -1,0 +1,14 @@
+{
+  "session_id": "5f0c2a8e-8d1b-4a53-9a1e-2f4f5d1c9b10",
+  "transcript_path": "/home/user/.claude/projects/fixture/5f0c2a8e.jsonl",
+  "cwd": "{cwd}",
+  "permission_mode": "default",
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Edit",
+  "tool_input": {
+    "file_path": "{file}",
+    "old_string": "x = 1",
+    "new_string": "x = 2",
+    "replace_all": false
+  }
+}

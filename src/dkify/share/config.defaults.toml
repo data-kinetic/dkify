@@ -26,33 +26,33 @@ preset = "auto"
 # Extra gates appended after the preset: [{ name = "e2e", run = "pnpm e2e", timeout_s = 600 }].
 extra = []
 
-# Lanes, cheapest first. Escalation climbs one rung and never goes down.
+# Lanes, cheapest first; escalation climbs one rung and never goes down.
+# fast: bulk and mechanical work (setup, tests, renames).
 [lanes.fast]
-# Bulk and mechanical work: setup, tests, renames.
 claude = "haiku"
 codex = "gpt-5.6-luna"
 omp = "@dk-fast"
 
+# docs: documentation and prose.
 [lanes.docs]
-# Documentation and prose.
 claude = "haiku"
 codex = "gpt-5.6-luna"
 omp = "@dk-docs"
 
+# mid: ordinary code.
 [lanes.mid]
-# Ordinary code.
 claude = "sonnet"
 codex = "gpt-5.6-terra"
 omp = "@dk-mid"
 
+# premium: design, refactors, high-risk changes.
 [lanes.premium]
-# Design, refactors, high-risk changes.
 claude = "opus"
 codex = "gpt-6-astra"
 omp = "@dk-premium"
 
+# judge: review and verdicts only; never writes code.
 [lanes.judge]
-# Review and verdicts only; never writes code.
 claude = "opus"
 codex = "gpt-6-astra"
 omp = "@dk-judge"
