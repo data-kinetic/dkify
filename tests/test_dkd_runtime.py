@@ -380,3 +380,15 @@ def test_symlinked_home_builds_canonical_generation_and_reuses_it(tmp_path, monk
     assert installs == [generation]
     child = real_run([str(generation / 'bin/dkd')], capture_output=True, text=True, check=True)
     assert Path(child.stdout.strip()).resolve().is_relative_to(generation)
+
+
+def test_ready_answers_none_when_the_interpreter_probe_fails(monkeypatch, tmp_path):
+    """ready() is an inspect. A base-interpreter probe that fails means 'not ready', and
+    must not raise into doctor, routing or distributor status."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    def broken(_selected):
+        raise dkd_runtime.RuntimeUnavailable("Selected Python failed its base interpreter check")
+
+    monkeypatch.setattr(dkd_runtime, "_base_interpreter", broken)
+    assert dkd_runtime.ready() is None

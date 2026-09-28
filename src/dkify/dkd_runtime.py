@@ -105,8 +105,16 @@ def _ready(path: Path, expected: dict) -> Path | None:
 
 
 def ready() -> Path | None:
-    """Inspect the current generation without locks, writes, prompts or installation."""
-    return _ready(runtime_dir(), identity())
+    """Inspect the current generation without locks, writes, prompts or installation.
+
+    An interpreter that fails its identity probe means the runtime is not ready; an
+    inspect must answer None, not raise into doctor, routing or status callers.
+    """
+    try:
+        expected = identity()
+    except (RuntimeUnavailable, OSError):
+        return None
+    return _ready(runtime_dir(), expected)
 
 
 def _build(path: Path, expected: dict) -> dict:
