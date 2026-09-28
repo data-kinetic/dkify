@@ -122,3 +122,7 @@ B001 — Jev coverage pre-pass skipped: OPENROUTER_API_KEY not set; full manual 
 - Behaviour to know: a checkout enrolled AFTER it had runs backfills them on the first `runs sync` (FR-036 as written).
 - `fixtures/contracts/dkos-run-sync/v1.json` was regenerated: the only change is `"recovered": 0` in every `handled` report (no exchange, body or key moved). README documents the field. T044 regenerates again for the recurrence interaction.
 - The #484 xfail stays: with its save-message assertions removed it passes (sent once, recovered 1 then 0), so only T043's message is left red.
+
+## T043 — save message (2026-09-28)
+- `Ledger.save` on a failed enqueue writes `fleet: operational export is pending (<ExceptionClass>); local run retained — run \`dkify runs sync\` to send it` — class name only, never `str(exc)` ([NOLOG]). The #484 xfail marker is removed; the test passes (sent once, recovered 1 then 0).
+- The negative assertions in the config_error / app-run tests now match the lowercase message.

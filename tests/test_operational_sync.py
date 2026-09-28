@@ -542,7 +542,7 @@ def test_config_error_outcome_ledger_save_does_not_report_pending(tmp_path, monk
     monkeypatch.setattr(ledger, "_export_telemetry", lambda run: None)
     ledger.save(run)
     captured = capsys.readouterr()
-    assert "Operational export is pending" not in captured.err
+    assert "operational export is pending" not in captured.err
 
 
 def test_nonfinal_and_unbound_do_not_enqueue(tmp_path, monkeypatch):
@@ -626,7 +626,7 @@ def test_saving_an_app_run_says_nothing_misleading(tmp_path, monkeypatch, capsys
     monkeypatch.setenv('DK_TELEMETRY', '0')
     make_harness(tmp_path, 'dataset')
     Ledger(tmp_path).save(_app_run())
-    assert 'Operational export is pending' not in capsys.readouterr().err
+    assert 'operational export is pending' not in capsys.readouterr().err
     assert _queued(tmp_path) == []
 
 
@@ -888,8 +888,6 @@ connection.execute('COMMIT')
 '''
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason='#484: a locked enqueue loses the run; nothing recovers it (T042, T043)')
 def test_a_run_saved_while_another_process_holds_the_store_reaches_dkos_once(tmp_path, monkeypatch, capsys):
     """#484 (US-12): the run commits to the ledger, then another process holds `BEGIN
     IMMEDIATE` for longer than `busy_timeout` while `save` enqueues it. The local run is

@@ -85,8 +85,12 @@ class Ledger:
             try:
                 from dkify.operational_sync import enqueue
                 enqueue(self.project_root, run)
-            except Exception:
-                sys.stderr.write("fleet: Operational export is pending; local run retained\n")
+            except Exception as exc:
+                # The class only: a sqlite message can carry a path or a value. [NOLOG]
+                sys.stderr.write(
+                    f"fleet: operational export is pending ({type(exc).__name__}); local run retained "
+                    "— run `dkify runs sync` to send it\n"
+                )
             self._export_telemetry(run)
         return path
 
