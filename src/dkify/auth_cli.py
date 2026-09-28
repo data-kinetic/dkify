@@ -118,9 +118,9 @@ def _login_api_key(token: str, org: str, api_base: str, profile: str) -> None:
 
     # Verify before storing. A credential that is saved and then turns out not to work
     # sends the user looking at their mesh config instead of at their token.
-    from dkify.dkos import credential_health
+    from dkify.dkos import credential_health, known_slug
 
-    health = credential_health(api_base, token)
+    health = credential_health(api_base, token, org_slug=known_slug() or None, api_key=True)
     if health != "ok":
         console.print(f"[red]That credential did not work:[/red] {health}")
         console.print("  Nothing was saved.")
@@ -203,9 +203,9 @@ def _login_browser(
     # token, so it is provably valid; a non-ok health here is almost always an
     # org-scoping question, and throwing away a fresh token would force a second trip
     # through the browser to recover from something `auth status` could have explained.
-    from dkify.dkos import credential_health
+    from dkify.dkos import credential_health, known_slug
 
-    health = credential_health(api_base, tokens.access_token)
+    health = credential_health(api_base, tokens.access_token, org_slug=known_slug() or None)
     if health != "ok":
         console.print(f"  [yellow]saved, but DK-OS said:[/yellow] {health}")
         console.print("  [dim]the credential is good; check the org id. dkify auth status[/dim]\n")
@@ -256,9 +256,10 @@ def cmd_status(profile: str = typer.Option("default", "--profile"),
     if not check:
         return
 
-    from dkify.dkos import credential_health
+    from dkify.dkos import credential_health, is_org_api_key, known_slug
 
-    health = credential_health(credential.api_base, credential.token)
+    health = credential_health(credential.api_base, credential.token, org_slug=known_slug() or None,
+                               api_key=is_org_api_key(credential))
     colour = "green" if health == "ok" else "yellow"
     console.print(f"\n  [{colour}]{health}[/{colour}]\n")
     if health != "ok":

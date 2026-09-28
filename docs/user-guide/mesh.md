@@ -12,7 +12,10 @@ credential carries.
 membership whose `clerk_org_id` is your credential's org. If none matches, or more
 than one does, it stops and asks for the slug. It never picks one. To name the slug
 yourself, pass `--org-slug <slug>` or set `DK_ORG_SLUG`, which also overrides the
-stored value for any command. A project configured for Carbon has `mesh.org_id` and
+stored value for any command. An org API key must name its slug this way, because
+DK-OS verifies a key only inside its own org. Without the header it answers 401, and
+dkify tells you to set the slug rather than reporting the key as rejected. A project
+configured for Carbon has `mesh.org_id` and
 no slug. `dkify mesh check` and `dkify doctor` (DK040) tell you to run
 `dkify mesh init --mode on-http --tag <tag>` once.
 

@@ -176,7 +176,9 @@ def _org_slug(project_root: Path, *, explicit: str | None, api_base: str | None,
         slug, confirmed = dkos.resolve_org_slug(
             base, credential.token,
             clerk_org_id=str(org or mesh.get("org_id") or credential.org_id or ""),
-            explicit=explicit or os.environ.get(dkos.SLUG_ENV) or None,
+            # A known slug is sent as `X-DKOS-Org`, which is how an org API key verifies.
+            explicit=explicit or os.environ.get(dkos.SLUG_ENV) or mesh.get("org_slug") or None,
+            api_key=dkos.is_org_api_key(credential),
         )
     except dkos.OrgSlugError as exc:
         output.error(exc, console=console)

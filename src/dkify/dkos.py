@@ -90,17 +90,44 @@ def configured_slug(mesh: dict | None) -> str:
     return str(os.environ.get(SLUG_ENV) or (mesh or {}).get("org_slug") or "")
 
 
+def is_org_api_key(credential) -> bool:
+    """An org API key (`dkos_<prefix>_<secret>`, or saved by `auth login --token`) rather
+    than a Clerk session or OAuth token. Only a key needs `X-DKOS-Org` on `/v1/session`."""
+    return getattr(credential, "source", "") == "api-key" or str(getattr(credential, "token", "")).startswith("dkos_")
+
+
+def known_slug(project_root=None) -> str:
+    """`DK_ORG_SLUG`, else this directory's `mesh.org_slug`, else "". Never raises."""
+    from pathlib import Path
+
+    try:
+        from dkify.config import read_config
+
+        mesh = read_config(Path(project_root or Path.cwd())).get("mesh")
+    except Exception:  # noqa: BLE001 — no project here is the normal case for `auth`
+        mesh = None
+    return configured_slug(mesh if isinstance(mesh, dict) else None)
+
+
 def _org(value) -> dict | None:
     return value if isinstance(value, dict) and valid_slug(value.get("slug")) else None
 
 
+def _key_remedy() -> str:
+    return (f"an org API key is verified only inside its own org — set {SLUG_ENV} "
+            "(or run `dkify mesh init --mode on-http --org-slug <slug>`)")
+
+
 def resolve_org_slug(api_base: str, token: str, *, clerk_org_id: str,
-                     explicit: str | None = None) -> tuple[str, bool]:
+                     explicit: str | None = None, api_key: bool = False) -> tuple[str, bool]:
     """The DK-OS slug for this credential's org, and whether DK-OS confirmed it.
 
-    With `explicit`, that slug is checked against `GET /v1/session` when DK-OS can be
-    reached (and kept, unconfirmed, when it cannot — it was chosen, not guessed). Without
-    it, the slug is the membership whose `clerk_org_id` is the credential's org. Anything
+    With `explicit`, that slug is sent as `X-DKOS-Org` and checked against
+    `GET /v1/session`'s `selected_org` when DK-OS can be reached (and kept, unconfirmed,
+    when it cannot — it was chosen, not guessed). Without it, the session is read with no
+    header: a Clerk session or OAuth token then gets `selected_org: null` and every
+    membership, and the slug is the one whose `clerk_org_id` is the credential's org. An
+    org API key is refused (401) without the header, so it needs `explicit`. Anything
     else is an `OrgSlugError`: a wrong org header is a 403 on every later call, and a
     picked-at-random membership would be a write into somebody else's org.
     """
@@ -119,12 +146,20 @@ def resolve_org_slug(api_base: str, token: str, *, clerk_org_id: str,
             raise OrgSlugError(f"org slug {explicit!r} is not the credential's organization "
                                f"({clerk_org_id}) — {remedy}, or log in to that org")
         return explicit, True
-    if not clerk_org_id:
-        raise OrgSlugError(f"the credential names no organization to look up — {remedy}")
     status, body = request(api_base, token, "GET", "session")
+    if status == 401 and api_key:
+        raise OrgSlugError(f"DK-OS could not look up the org slug for this credential — {_key_remedy()}")
     if status != 200 or not isinstance(body, dict) or not isinstance(body.get("memberships"), list):
         reason = "unreachable" if status == 0 else f"HTTP {status}"
         raise OrgSlugError(f"could not read the DK-OS session to find the org slug ({reason}) — {remedy}")
+    selected = _org(body.get("selected_org"))
+    if selected is not None:
+        if clerk_org_id and selected.get("clerk_org_id") != clerk_org_id:
+            raise OrgSlugError(f"DK-OS selected org {selected['slug']!r}, which is not the credential's "
+                               f"organization ({clerk_org_id}) — {remedy}")
+        return selected["slug"], True
+    if not clerk_org_id:
+        raise OrgSlugError(f"the credential names no organization to look up — {remedy}")
     slugs = {org["slug"] for member in body["memberships"] if isinstance(member, dict)
              for org in [_org(member.get("org"))] if org and org.get("clerk_org_id") == clerk_org_id}
     if len(slugs) != 1:
@@ -132,11 +167,14 @@ def resolve_org_slug(api_base: str, token: str, *, clerk_org_id: str,
     return slugs.pop(), True
 
 
-def credential_health(api_base: str, token: str, *, org_slug: str | None = None) -> str:
+def credential_health(api_base: str, token: str, *, org_slug: str | None = None,
+                      api_key: bool = False) -> str:
     """"ok", or why not — the `auth login`/`auth status --check` probe.
 
-    `GET /v1/session` needs no org, so it answers the one question a credential check is
-    for. An org API key must name its org even here; `DK_ORG_SLUG` supplies it.
+    `GET /v1/session` needs no org for a Clerk session or OAuth token. An org API key is
+    verified only inside its own org, so the slug (`org_slug`, else `DK_ORG_SLUG`) is sent
+    whenever it is known; a key that has none gets a 401, which names that remedy rather
+    than calling the key rejected.
     """
     org_slug = org_slug or os.environ.get(SLUG_ENV) or None
     try:
@@ -145,12 +183,12 @@ def credential_health(api_base: str, token: str, *, org_slug: str | None = None)
         return f"auth: {exc}"
     if status == 200 and isinstance(body, dict) and isinstance(body.get("principal"), dict):
         return "ok"
+    if status == 401 and api_key and not org_slug:
+        return f"auth: GET /v1/session: 401 — {_key_remedy()}"
     if status == 401:
         return "auth: GET /v1/session: 401 — credential rejected; use dkify auth login"
     if status == 403:
         return "auth: GET /v1/session: 403 — refused for this organization"
-    if status == 400 and not org_slug:
-        return f"auth: GET /v1/session: 400 — an org API key must name its org; set {SLUG_ENV}"
     if status == 0:
         return f"unreachable: {api_base}: network request failed"
     return f"unreachable: GET /v1/session: HTTP {status}"

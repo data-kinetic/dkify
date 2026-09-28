@@ -10,6 +10,7 @@ from typer.testing import CliRunner
 from dkify import auth, dkos
 
 TOKEN = "test-bearer-value"
+KEY = "dkos_test_notasecret"
 
 
 def _org(slug, clerk):
@@ -24,6 +25,9 @@ MEMBERSHIPS = [{"org": _org("acme", "org_acme"), "role": "member"},
 class _Session(BaseHTTPRequestHandler):
     seen: list = []
     status = 200
+    #: DK-OS always selects the org named by the header; this simulates a deployment that
+    #: also selects one without it (the membership test must then use `selected_org`).
+    default_org = None
 
     def log_message(self, *args):
         pass
@@ -36,11 +40,15 @@ class _Session(BaseHTTPRequestHandler):
             status, body = 404, {"error": "not_found"}
         elif self.__class__.status != 200:
             status, body = self.__class__.status, {"error": "unauthorized"}
+        elif self.headers.get("Authorization") == f"Bearer {KEY}" and not slug:
+            # DK-OS main: an org API key is verified only inside its own org.
+            status, body = 401, {"error": "unauthorized"}
         elif slug and selected is None:
             status, body = 403, {"error": "forbidden"}
         else:
             status, body = 200, {"principal": {"subject": "user_1", "kind": "oauth", "audience": "a"},
-                                 "memberships": MEMBERSHIPS, "selected_org": selected, "scopes": []}
+                                 "memberships": MEMBERSHIPS,
+                                 "selected_org": selected or self.__class__.default_org, "scopes": []}
         payload = json.dumps(body).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
@@ -51,7 +59,7 @@ class _Session(BaseHTTPRequestHandler):
 
 @pytest.fixture
 def api():
-    _Session.seen, _Session.status = [], 200
+    _Session.seen, _Session.status, _Session.default_org = [], 200, None
     server = HTTPServer(("127.0.0.1", 0), _Session)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_address[1]}"
@@ -90,6 +98,34 @@ def test_an_explicit_slug_survives_an_unreachable_control_plane_unconfirmed():
                                  explicit="acme") == ("acme", False)
     with pytest.raises(dkos.OrgSlugError, match="unreachable"):
         dkos.resolve_org_slug("http://127.0.0.1:9", TOKEN, clerk_org_id="org_acme")
+
+
+def test_a_selected_org_wins_over_the_membership_match(api):
+    _Session.default_org = _org("globex", "org_globex")
+    assert dkos.resolve_org_slug(api, TOKEN, clerk_org_id="org_globex") == ("globex", True)
+    with pytest.raises(dkos.OrgSlugError, match="not the credential's organization"):
+        dkos.resolve_org_slug(api, TOKEN, clerk_org_id="org_acme")
+
+
+def test_an_org_api_key_without_a_slug_is_told_to_name_it_not_that_it_was_rejected(api, monkeypatch):
+    monkeypatch.delenv("DK_ORG_SLUG", raising=False)
+    health = dkos.credential_health(api, KEY, api_key=True)
+    assert "DK_ORG_SLUG" in health and "--org-slug" in health and "rejected" not in health
+    assert KEY not in health
+    with pytest.raises(dkos.OrgSlugError, match="DK_ORG_SLUG"):
+        dkos.resolve_org_slug(api, KEY, clerk_org_id="org_acme", api_key=True)
+    # A Clerk token's 401 is still a rejected credential.
+    _Session.status = 401
+    assert "credential rejected" in dkos.credential_health(api, TOKEN)
+
+
+def test_an_org_api_key_verifies_with_its_slug_as_the_header(api, monkeypatch):
+    monkeypatch.setenv("DK_ORG_SLUG", "acme")
+    assert dkos.credential_health(api, KEY, api_key=True) == "ok"
+    assert _Session.seen[-1][1]["X-DKOS-Org"] == "acme"
+    monkeypatch.delenv("DK_ORG_SLUG")
+    assert dkos.credential_health(api, KEY, org_slug="acme", api_key=True) == "ok"
+    assert dkos.resolve_org_slug(api, KEY, clerk_org_id="org_acme", explicit="acme", api_key=True) == ("acme", True)
 
 
 def test_credential_health_reads_the_session(api):
@@ -143,6 +179,18 @@ def test_mesh_init_takes_an_explicit_slug_from_the_flag_or_the_environment(proje
         assert yaml.safe_load((project / ".dk" / "config.yaml").read_text())["mesh"]["org_slug"] == "acme"
     finally:
         MEMBERSHIPS.pop()
+
+
+def test_mesh_init_with_an_org_api_key_needs_and_uses_the_slug(project, monkeypatch):
+    base = auth.load().api_base
+    auth.save(auth.Credential(org_id="org_acme", token=KEY, api_base=base, source="api-key"))
+    result = _init()
+    assert result.exit_code == 1 and "DK_ORG_SLUG" in result.output and KEY not in result.output
+    assert "org_slug" not in yaml.safe_load((project / ".dk" / "config.yaml").read_text())["mesh"]
+    monkeypatch.setenv("DK_ORG_SLUG", "acme")
+    assert _init().exit_code == 0
+    assert yaml.safe_load((project / ".dk" / "config.yaml").read_text())["mesh"]["org_slug"] == "acme"
+    assert _Session.seen[-1][1]["X-DKOS-Org"] == "acme"
 
 
 def test_mesh_init_without_a_resolvable_slug_writes_nothing(project):
