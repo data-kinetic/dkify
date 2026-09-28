@@ -10,7 +10,8 @@
     ".dk/specs/011-identity-and-attribution/tasks.md": "8ffd8d7ec9aa67ff385c09b3f28a0a9d469646e5191d819c63375c9cc0ce8d30",
     ".dk/specs/013-pack-harness-catalog/tasks.md": "aa84f880d23ff06810989d824cd32b41a1dd31f23c592e4f03587cd95dd4bf5d",
     ".dk/specs/014-auto-adopt/tasks.md": "b53f157777759cca75d21d7a9cb17631e0640d43d2b9cca1d6b4553ab0a02406",
-    ".dk/specs/015-app-harness/tasks.md": "2f77ca87173e77b40b64e1990141ef9c6a9202461cf0bb2bc03fbf985bc0f1e2"
+    ".dk/specs/015-app-harness/tasks.md": "2f77ca87173e77b40b64e1990141ef9c6a9202461cf0bb2bc03fbf985bc0f1e2",
+    ".dk/specs/016-marketplace-plugins/tasks.md": "58ab8f1678781a1d7cc0bda797beb9b0b44807722b0942d8da7fb5af2a75afe8"
   },
   "nodes": [
     {
@@ -57,6 +58,11 @@
       "id": "feature:015-app-harness",
       "type": "feature",
       "label": "015-app-harness"
+    },
+    {
+      "id": "feature:016-marketplace-plugins",
+      "type": "feature",
+      "label": "016-marketplace-plugins"
     },
     {
       "id": "file:\"dk.auto\"",
@@ -109,6 +115,21 @@
       "label": ".dk/secrets.yaml"
     },
     {
+      "id": "file:.dk/specs/016-marketplace-plugins/contracts/cli.md",
+      "type": "file",
+      "label": ".dk/specs/016-marketplace-plugins/contracts/cli.md"
+    },
+    {
+      "id": "file:.dk/specs/016-marketplace-plugins/memory/changelog.md",
+      "type": "file",
+      "label": ".dk/specs/016-marketplace-plugins/memory/changelog.md"
+    },
+    {
+      "id": "file:.dk/specs/016-marketplace-plugins/plan.md",
+      "type": "file",
+      "label": ".dk/specs/016-marketplace-plugins/plan.md"
+    },
+    {
       "id": "file:.dk/tags.yaml",
       "type": "file",
       "label": ".dk/tags.yaml"
@@ -137,6 +158,11 @@
       "id": "file:AGENTS.md",
       "type": "file",
       "label": "AGENTS.md"
+    },
+    {
+      "id": "file:CLAUDE.md",
+      "type": "file",
+      "label": "CLAUDE.md"
     },
     {
       "id": "file:README.md",
@@ -199,6 +225,11 @@
       "label": "docs/releases-3.1.md"
     },
     {
+      "id": "file:docs/releases-3.2.md",
+      "type": "file",
+      "label": "docs/releases-3.2.md"
+    },
+    {
       "id": "file:docs/tech/agents.md",
       "type": "file",
       "label": "docs/tech/agents.md"
@@ -234,6 +265,16 @@
       "label": "docs/user-guide/implement.md"
     },
     {
+      "id": "file:docs/user-guide/migrating.md",
+      "type": "file",
+      "label": "docs/user-guide/migrating.md"
+    },
+    {
+      "id": "file:docs/user-guide/plugins.md",
+      "type": "file",
+      "label": "docs/user-guide/plugins.md"
+    },
+    {
       "id": "file:docs/user-guide/swarm.md",
       "type": "file",
       "label": "docs/user-guide/swarm.md"
@@ -259,9 +300,24 @@
       "label": "schemas/dk.app-harness.v1.json"
     },
     {
+      "id": "file:schemas/dk.lock.v1.json",
+      "type": "file",
+      "label": "schemas/dk.lock.v1.json"
+    },
+    {
+      "id": "file:schemas/dk.marketplace.v1.json",
+      "type": "file",
+      "label": "schemas/dk.marketplace.v1.json"
+    },
+    {
       "id": "file:schemas/dk.pack.v1.json",
       "type": "file",
       "label": "schemas/dk.pack.v1.json"
+    },
+    {
+      "id": "file:schemas/dk.plugin.v1.json",
+      "type": "file",
+      "label": "schemas/dk.plugin.v1.json"
     },
     {
       "id": "file:schemas/dk.run.v1.json",
@@ -287,6 +343,11 @@
       "id": "file:src/dkify/auto_cli.py",
       "type": "file",
       "label": "src/dkify/auto_cli.py"
+    },
+    {
+      "id": "file:src/dkify/check.py",
+      "type": "file",
+      "label": "src/dkify/check.py"
     },
     {
       "id": "file:src/dkify/cli.py",
@@ -319,9 +380,44 @@
       "label": "src/dkify/config/migrate.py"
     },
     {
+      "id": "file:src/dkify/config/registry.py",
+      "type": "file",
+      "label": "src/dkify/config/registry.py"
+    },
+    {
       "id": "file:src/dkify/doctor.py",
       "type": "file",
       "label": "src/dkify/doctor.py"
+    },
+    {
+      "id": "file:src/dkify/doctor_checks/__init__.py",
+      "type": "file",
+      "label": "src/dkify/doctor_checks/__init__.py"
+    },
+    {
+      "id": "file:src/dkify/doctor_checks/plugins.py",
+      "type": "file",
+      "label": "src/dkify/doctor_checks/plugins.py"
+    },
+    {
+      "id": "file:src/dkify/execution/contract.py",
+      "type": "file",
+      "label": "src/dkify/execution/contract.py"
+    },
+    {
+      "id": "file:src/dkify/execution/poster.py",
+      "type": "file",
+      "label": "src/dkify/execution/poster.py"
+    },
+    {
+      "id": "file:src/dkify/feature_cli.py",
+      "type": "file",
+      "label": "src/dkify/feature_cli.py"
+    },
+    {
+      "id": "file:src/dkify/feature_sync.py",
+      "type": "file",
+      "label": "src/dkify/feature_sync.py"
     },
     {
       "id": "file:src/dkify/graph/build.py",
@@ -344,6 +440,81 @@
       "label": "src/dkify/ledger/store.py"
     },
     {
+      "id": "file:src/dkify/local_worker.py",
+      "type": "file",
+      "label": "src/dkify/local_worker.py"
+    },
+    {
+      "id": "file:src/dkify/marketplace/__init__.py",
+      "type": "file",
+      "label": "src/dkify/marketplace/__init__.py"
+    },
+    {
+      "id": "file:src/dkify/marketplace/cache.py",
+      "type": "file",
+      "label": "src/dkify/marketplace/cache.py"
+    },
+    {
+      "id": "file:src/dkify/marketplace/git.py",
+      "type": "file",
+      "label": "src/dkify/marketplace/git.py"
+    },
+    {
+      "id": "file:src/dkify/marketplace/hashing.py",
+      "type": "file",
+      "label": "src/dkify/marketplace/hashing.py"
+    },
+    {
+      "id": "file:src/dkify/marketplace/index.py",
+      "type": "file",
+      "label": "src/dkify/marketplace/index.py"
+    },
+    {
+      "id": "file:src/dkify/marketplace/install.py",
+      "type": "file",
+      "label": "src/dkify/marketplace/install.py"
+    },
+    {
+      "id": "file:src/dkify/marketplace/leak.py",
+      "type": "file",
+      "label": "src/dkify/marketplace/leak.py"
+    },
+    {
+      "id": "file:src/dkify/marketplace/lock.py",
+      "type": "file",
+      "label": "src/dkify/marketplace/lock.py"
+    },
+    {
+      "id": "file:src/dkify/marketplace/plugin.py",
+      "type": "file",
+      "label": "src/dkify/marketplace/plugin.py"
+    },
+    {
+      "id": "file:src/dkify/marketplace/resolve.py",
+      "type": "file",
+      "label": "src/dkify/marketplace/resolve.py"
+    },
+    {
+      "id": "file:src/dkify/marketplace/sources.py",
+      "type": "file",
+      "label": "src/dkify/marketplace/sources.py"
+    },
+    {
+      "id": "file:src/dkify/marketplace/validate.py",
+      "type": "file",
+      "label": "src/dkify/marketplace/validate.py"
+    },
+    {
+      "id": "file:src/dkify/marketplace_cli.py",
+      "type": "file",
+      "label": "src/dkify/marketplace_cli.py"
+    },
+    {
+      "id": "file:src/dkify/operational_sync.py",
+      "type": "file",
+      "label": "src/dkify/operational_sync.py"
+    },
+    {
       "id": "file:src/dkify/packs/__init__.py",
       "type": "file",
       "label": "src/dkify/packs/__init__.py"
@@ -364,6 +535,16 @@
       "label": "src/dkify/pipeline/implement.py"
     },
     {
+      "id": "file:src/dkify/plugin_cli.py",
+      "type": "file",
+      "label": "src/dkify/plugin_cli.py"
+    },
+    {
+      "id": "file:src/dkify/runs_cli.py",
+      "type": "file",
+      "label": "src/dkify/runs_cli.py"
+    },
+    {
       "id": "file:src/dkify/runtime/invoke.py",
       "type": "file",
       "label": "src/dkify/runtime/invoke.py"
@@ -382,6 +563,16 @@
       "id": "file:src/dkify/scaffold/init_steps.py",
       "type": "file",
       "label": "src/dkify/scaffold/init_steps.py"
+    },
+    {
+      "id": "file:src/dkify/scaffold/manifest.py",
+      "type": "file",
+      "label": "src/dkify/scaffold/manifest.py"
+    },
+    {
+      "id": "file:src/dkify/scaffold/owned.py",
+      "type": "file",
+      "label": "src/dkify/scaffold/owned.py"
     },
     {
       "id": "file:src/dkify/scaffold/refresh.py",
@@ -407,6 +598,11 @@
       "id": "file:src/dkify/store/schema.sql",
       "type": "file",
       "label": "src/dkify/store/schema.sql"
+    },
+    {
+      "id": "file:src/dkify/task_sync.py",
+      "type": "file",
+      "label": "src/dkify/task_sync.py"
     },
     {
       "id": "file:src/dkify/telemetry/__init__.py",
@@ -489,6 +685,56 @@
       "label": "templates/packs/"
     },
     {
+      "id": "file:templates/packs/connectors/bootstrap.md",
+      "type": "file",
+      "label": "templates/packs/connectors/bootstrap.md"
+    },
+    {
+      "id": "file:templates/packs/connectors/commands/connectors.setup.md",
+      "type": "file",
+      "label": "templates/packs/connectors/commands/connectors.setup.md"
+    },
+    {
+      "id": "file:templates/packs/connectors/config.example.yaml",
+      "type": "file",
+      "label": "templates/packs/connectors/config.example.yaml"
+    },
+    {
+      "id": "file:templates/packs/connectors/pack.yaml",
+      "type": "file",
+      "label": "templates/packs/connectors/pack.yaml"
+    },
+    {
+      "id": "file:templates/packs/connectors/runtime/connectors/__init__.py",
+      "type": "file",
+      "label": "templates/packs/connectors/runtime/connectors/__init__.py"
+    },
+    {
+      "id": "file:templates/packs/connectors/runtime/connectors/__main__.py",
+      "type": "file",
+      "label": "templates/packs/connectors/runtime/connectors/__main__.py"
+    },
+    {
+      "id": "file:templates/packs/connectors/runtime/connectors/gog.py",
+      "type": "file",
+      "label": "templates/packs/connectors/runtime/connectors/gog.py"
+    },
+    {
+      "id": "file:templates/packs/connectors/runtime/connectors/hubspot.py",
+      "type": "file",
+      "label": "templates/packs/connectors/runtime/connectors/hubspot.py"
+    },
+    {
+      "id": "file:templates/packs/connectors/runtime/pyproject.toml",
+      "type": "file",
+      "label": "templates/packs/connectors/runtime/pyproject.toml"
+    },
+    {
+      "id": "file:templates/packs/connectors/runtime/tests/test_connectors.py",
+      "type": "file",
+      "label": "templates/packs/connectors/runtime/tests/test_connectors.py"
+    },
+    {
       "id": "file:templates/scaffold/tasks-template.md",
       "type": "file",
       "label": "templates/scaffold/tasks-template.md"
@@ -514,9 +760,94 @@
       "label": "tests/fixtures/dotted_auto/"
     },
     {
+      "id": "file:tests/fixtures/marketplaces/defects/history.yaml",
+      "type": "file",
+      "label": "tests/fixtures/marketplaces/defects/history.yaml"
+    },
+    {
+      "id": "file:tests/fixtures/marketplaces/defects/marketplace.yaml",
+      "type": "file",
+      "label": "tests/fixtures/marketplaces/defects/marketplace.yaml"
+    },
+    {
+      "id": "file:tests/fixtures/marketplaces/live-private.yaml",
+      "type": "file",
+      "label": "tests/fixtures/marketplaces/live-private.yaml"
+    },
+    {
+      "id": "file:tests/fixtures/marketplaces/live-public.yaml",
+      "type": "file",
+      "label": "tests/fixtures/marketplaces/live-public.yaml"
+    },
+    {
+      "id": "file:tests/fixtures/marketplaces/private/history.yaml",
+      "type": "file",
+      "label": "tests/fixtures/marketplaces/private/history.yaml"
+    },
+    {
+      "id": "file:tests/fixtures/marketplaces/private/marketplace.yaml",
+      "type": "file",
+      "label": "tests/fixtures/marketplaces/private/marketplace.yaml"
+    },
+    {
+      "id": "file:tests/fixtures/marketplaces/private/plugins/hubspot-fixture/commands/setup.md",
+      "type": "file",
+      "label": "tests/fixtures/marketplaces/private/plugins/hubspot-fixture/commands/setup.md"
+    },
+    {
+      "id": "file:tests/fixtures/marketplaces/private/plugins/hubspot-fixture/hubspot.example.yaml",
+      "type": "file",
+      "label": "tests/fixtures/marketplaces/private/plugins/hubspot-fixture/hubspot.example.yaml"
+    },
+    {
+      "id": "file:tests/fixtures/marketplaces/private/plugins/hubspot-fixture/plugin.yaml",
+      "type": "file",
+      "label": "tests/fixtures/marketplaces/private/plugins/hubspot-fixture/plugin.yaml"
+    },
+    {
+      "id": "file:tests/fixtures/marketplaces/public/history.yaml",
+      "type": "file",
+      "label": "tests/fixtures/marketplaces/public/history.yaml"
+    },
+    {
+      "id": "file:tests/fixtures/marketplaces/public/marketplace.yaml",
+      "type": "file",
+      "label": "tests/fixtures/marketplaces/public/marketplace.yaml"
+    },
+    {
+      "id": "file:tests/fixtures/marketplaces/public/plugins/echo/commands/ping.md",
+      "type": "file",
+      "label": "tests/fixtures/marketplaces/public/plugins/echo/commands/ping.md"
+    },
+    {
+      "id": "file:tests/fixtures/marketplaces/public/plugins/echo/commands/say.md",
+      "type": "file",
+      "label": "tests/fixtures/marketplaces/public/plugins/echo/commands/say.md"
+    },
+    {
+      "id": "file:tests/fixtures/marketplaces/public/plugins/echo/plugin.yaml",
+      "type": "file",
+      "label": "tests/fixtures/marketplaces/public/plugins/echo/plugin.yaml"
+    },
+    {
+      "id": "file:tests/fixtures/marketplaces/public/plugins/echo/runtime/echo_runtime/__init__.py",
+      "type": "file",
+      "label": "tests/fixtures/marketplaces/public/plugins/echo/runtime/echo_runtime/__init__.py"
+    },
+    {
+      "id": "file:tests/fixtures/marketplaces/public/plugins/echo/runtime/pyproject.toml",
+      "type": "file",
+      "label": "tests/fixtures/marketplaces/public/plugins/echo/runtime/pyproject.toml"
+    },
+    {
       "id": "file:tests/fixtures/pack-cap-3.0.0rc2.tar.gz",
       "type": "file",
       "label": "tests/fixtures/pack-cap-3.0.0rc2.tar.gz"
+    },
+    {
+      "id": "file:tests/marketplace_fixtures.py",
+      "type": "file",
+      "label": "tests/marketplace_fixtures.py"
     },
     {
       "id": "file:tests/test_app_harness_context.py",
@@ -564,6 +895,16 @@
       "label": "tests/test_auto_pipeline.py"
     },
     {
+      "id": "file:tests/test_check.py",
+      "type": "file",
+      "label": "tests/test_check.py"
+    },
+    {
+      "id": "file:tests/test_claude_settings_untouched.py",
+      "type": "file",
+      "label": "tests/test_claude_settings_untouched.py"
+    },
+    {
       "id": "file:tests/test_command_names.py",
       "type": "file",
       "label": "tests/test_command_names.py"
@@ -589,6 +930,11 @@
       "label": "tests/test_config_migrate.py"
     },
     {
+      "id": "file:tests/test_config_registry.py",
+      "type": "file",
+      "label": "tests/test_config_registry.py"
+    },
+    {
       "id": "file:tests/test_config_resolve.py",
       "type": "file",
       "label": "tests/test_config_resolve.py"
@@ -597,6 +943,11 @@
       "id": "file:tests/test_config_types.py",
       "type": "file",
       "label": "tests/test_config_types.py"
+    },
+    {
+      "id": "file:tests/test_connectors_retired.py",
+      "type": "file",
+      "label": "tests/test_connectors_retired.py"
     },
     {
       "id": "file:tests/test_context.py",
@@ -617,6 +968,16 @@
       "id": "file:tests/test_doctor_config.py",
       "type": "file",
       "label": "tests/test_doctor_config.py"
+    },
+    {
+      "id": "file:tests/test_execution_poster.py",
+      "type": "file",
+      "label": "tests/test_execution_poster.py"
+    },
+    {
+      "id": "file:tests/test_feature_sync.py",
+      "type": "file",
+      "label": "tests/test_feature_sync.py"
     },
     {
       "id": "file:tests/test_frozen_contracts.py",
@@ -654,6 +1015,36 @@
       "label": "tests/test_init_steps.py"
     },
     {
+      "id": "file:tests/test_leak_rule.py",
+      "type": "file",
+      "label": "tests/test_leak_rule.py"
+    },
+    {
+      "id": "file:tests/test_local_worker.py",
+      "type": "file",
+      "label": "tests/test_local_worker.py"
+    },
+    {
+      "id": "file:tests/test_manifest.py",
+      "type": "file",
+      "label": "tests/test_manifest.py"
+    },
+    {
+      "id": "file:tests/test_marketplace_formats.py",
+      "type": "file",
+      "label": "tests/test_marketplace_formats.py"
+    },
+    {
+      "id": "file:tests/test_marketplace_git.py",
+      "type": "file",
+      "label": "tests/test_marketplace_git.py"
+    },
+    {
+      "id": "file:tests/test_marketplace_validate.py",
+      "type": "file",
+      "label": "tests/test_marketplace_validate.py"
+    },
+    {
       "id": "file:tests/test_no_adhoc_config_reads.py",
       "type": "file",
       "label": "tests/test_no_adhoc_config_reads.py"
@@ -662,6 +1053,16 @@
       "id": "file:tests/test_no_orphan_config_keys.py",
       "type": "file",
       "label": "tests/test_no_orphan_config_keys.py"
+    },
+    {
+      "id": "file:tests/test_no_token_anywhere.py",
+      "type": "file",
+      "label": "tests/test_no_token_anywhere.py"
+    },
+    {
+      "id": "file:tests/test_operational_sync.py",
+      "type": "file",
+      "label": "tests/test_operational_sync.py"
     },
     {
       "id": "file:tests/test_pack_deprecation.py",
@@ -674,9 +1075,34 @@
       "label": "tests/test_pack_schema.py"
     },
     {
+      "id": "file:tests/test_plugin_exec.py",
+      "type": "file",
+      "label": "tests/test_plugin_exec.py"
+    },
+    {
+      "id": "file:tests/test_plugin_lifecycle.py",
+      "type": "file",
+      "label": "tests/test_plugin_lifecycle.py"
+    },
+    {
+      "id": "file:tests/test_plugin_offline_check.py",
+      "type": "file",
+      "label": "tests/test_plugin_offline_check.py"
+    },
+    {
+      "id": "file:tests/test_runs_cli.py",
+      "type": "file",
+      "label": "tests/test_runs_cli.py"
+    },
+    {
       "id": "file:tests/test_schemas.py",
       "type": "file",
       "label": "tests/test_schemas.py"
+    },
+    {
+      "id": "file:tests/test_task_sync.py",
+      "type": "file",
+      "label": "tests/test_task_sync.py"
     },
     {
       "id": "file:tests/test_tasks_render.py",
@@ -4214,6 +4640,689 @@
         "phase": "US-10: Migrate dotted pack command IDs to dashes (P2)",
         "intent": "change",
         "story": "US10"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T001",
+      "type": "task",
+      "label": "[docs]  Confirm DEP-1 to DEP-5 are merged on `main` (`reconcile_dropped(reconcile_owners=)`, `command_names.command_id`, `command_registry` with `Owner`/`Registry.build`/`register`/`resolve` and `APP_",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T001",
+        "done": false,
+        "parallel": false,
+        "phase": "Setup (S0: gate on spec 015)",
+        "intent": "verify"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T002",
+      "type": "task",
+      "label": "Create the `dkify.marketplace` package (a thin `__init__.py` holding only the package docstring; callers import submodules directly, as `dkify.scaffold` does, so no later row has to edit a shared barr",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T002",
+        "done": false,
+        "parallel": false,
+        "phase": "Foundational (S1 formats, S2 git and cache)",
+        "intent": "change"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T003",
+      "type": "task",
+      "label": "Implement `index.py`: `dk.marketplace.v1` dataclasses, parse and validation (entry-level `visibility`/`scope` invalid, `scope` only on private, `kind: plugin|harness`, semver `version`, slug rule refu",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T003",
+        "done": false,
+        "parallel": false,
+        "phase": "Foundational (S1 formats, S2 git and cache)",
+        "intent": "change"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T004",
+      "type": "task",
+      "label": "Implement `plugin.py`: `dk.plugin.v1` dataclasses and parse (`requires.dkify` replacing top-level `dkify:`, verbs, `requires.env` names, `requires.mcp_servers`, `*.example.yaml` config examples, optio",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T004",
+        "done": false,
+        "parallel": false,
+        "phase": "Foundational (S1 formats, S2 git and cache)",
+        "intent": "change"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T005",
+      "type": "task",
+      "label": "Implement `lock.py`: `dk.lock.v1` read and write of `.dk/dkify.lock` (one row per entry: source, ref, sha, content_hash; rows sorted by name; no timestamp; byte-stable rewrite) (FR-021)",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T005",
+        "done": false,
+        "parallel": false,
+        "phase": "Foundational (S1 formats, S2 git and cache)",
+        "intent": "change"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T006",
+      "type": "task",
+      "label": "Add the per-owner `sources` record to `.dk/manifest.json` (rendered-from sha, content_hash, source, visibility, scope, and the `requires_env` and `requires_mcp_servers` name lists that offline check a",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T006",
+        "done": false,
+        "parallel": true,
+        "phase": "Foundational (S1 formats, S2 git and cache)",
+        "intent": "change"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T007",
+      "type": "task",
+      "label": "Register `marketplace: {sources: [str]}` in `CONFIG_SCHEMA`, with the absent key meaning the private default (FR-008, D-016-02)",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T007",
+        "done": false,
+        "parallel": true,
+        "phase": "Foundational (S1 formats, S2 git and cache)",
+        "intent": "change"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T008",
+      "type": "task",
+      "label": "Export `dk.marketplace.v1`, `dk.plugin.v1` and `dk.lock.v1` through the schema projection, regenerate the three JSON files, validate real `to_dict()` output against them, and add `test_frozen_contract",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T008",
+        "done": false,
+        "parallel": false,
+        "phase": "Foundational (S1 formats, S2 git and cache)",
+        "intent": "change"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T009",
+      "type": "task",
+      "label": "Implement `sources.py`: the effective source list (FR-009 default when absent), `owner/repo` and any git location including a local path mapped to a fetch URL, and malformed/duplicate detection that D",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T009",
+        "done": false,
+        "parallel": false,
+        "phase": "Foundational (S1 formats, S2 git and cache)",
+        "intent": "change"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T010",
+      "type": "task",
+      "label": "Build the fixture marketplaces and the `marketplace_factory` fixture that replays `history.yaml` into a real git repo with `<name>--v<version>` tags: a public source with plugin `echo` (v1.0.0, and v1",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T010",
+        "done": false,
+        "parallel": false,
+        "phase": "Foundational (S1 formats, S2 git and cache)",
+        "intent": "change"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T011",
+      "type": "task",
+      "label": "Implement `git.py`, the only module that spawns git: `ls_remote_tags`, `fetch_commit` (shallow), `read_blob`, `list_tree`; environment from `os.environ` minus `GIT_ASKPASS`/`SSH_ASKPASS` plus `GIT_TER",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T011",
+        "done": false,
+        "parallel": false,
+        "phase": "Foundational (S1 formats, S2 git and cache)",
+        "intent": "change"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T012",
+      "type": "task",
+      "label": "Implement `cache.py` source materialisation: the per-user cache root (research R3), atomic materialise of `(name, sha)`, re-hash on every use against the lock, a half-written directory ignored; cold a",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T012",
+        "done": false,
+        "parallel": false,
+        "phase": "Foundational (S1 formats, S2 git and cache)",
+        "intent": "change"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T013",
+      "type": "task",
+      "label": "Implement `resolve.py`: `name[@version]` plus `--source` to `Resolved(entry, source, ref, sha)`; not-found lists the sources searched; a name in two sources is refused until `--source` (D-016-04); a `",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T013",
+        "done": false,
+        "parallel": false,
+        "phase": "Foundational (S1 formats, S2 git and cache)",
+        "intent": "change"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T014",
+      "type": "task",
+      "label": "Implement the install `Changeset` (`writes`, `deletes`, `manifest`, `lock`) and `apply()`: snapshot every touched path, write files, then `manifest.json`, then `dkify.lock` last; on any exception rest",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T014",
+        "done": false,
+        "parallel": false,
+        "phase": "US1 + US4: install a plugin; missing access is a hard error (P1) (S3)",
+        "intent": "change",
+        "story": "US1"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T015",
+      "type": "task",
+      "label": "Implement install `add`: `requires.dkify` via DEP-5, `Registry.build` then `Registry.register(Owner(\"plugin\", <name>), ids)` via DEP-3 before any write (reserved names, core verbs and collisions refus",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T015",
+        "done": false,
+        "parallel": false,
+        "phase": "US1 + US4: install a plugin; missing access is a hard error (P1) (S3)",
+        "intent": "change",
+        "story": "US1"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T016",
+      "type": "task",
+      "label": "Add `dkify plugin add` and `dkify plugin list` (offline; state `ok`, `re-render required` or `drift`) with human output and `--json` (`dk.plugin.result.v1`, `dk.plugin.list.v1`) through `emit_json`, a",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T016",
+        "done": false,
+        "parallel": false,
+        "phase": "US1 + US4: install a plugin; missing access is a hard error (P1) (S3)",
+        "intent": "change",
+        "story": "US1"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T017",
+      "type": "task",
+      "label": "Prove missing access changes nothing: `test_access_failure_changes_nothing[add]` compares a tree hash before and after, asserts the stem `needs read access to <repo>; run \\`gh auth login\\``, and asser",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T017",
+        "done": false,
+        "parallel": false,
+        "phase": "US1 + US4: install a plugin; missing access is a hard error (P1) (S3)",
+        "intent": "change",
+        "story": "US4"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T018",
+      "type": "task",
+      "label": "Make `dkify init` write `marketplace: {sources: [data-kinetic/dkify-marketplace-private]}` explicitly, and leave `upgrade` adding nothing to existing configs (FR-009, D-016-02)",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T018",
+        "done": false,
+        "parallel": true,
+        "phase": "US1 + US4: install a plugin; missing access is a hard error (P1) (S3)",
+        "intent": "change",
+        "story": "US1"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T019",
+      "type": "task",
+      "label": "Put `plugin:<name>` owners into the upgrade plan: when the lock row equals `manifest.sources[owner]`, classify rows from disk against `Entry.sha256` only (no git, no cache read); when they differ, `--",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T019",
+        "done": false,
+        "parallel": false,
+        "phase": "US2: CI verifies installed plugins offline (P1) (S4)",
+        "intent": "change",
+        "story": "US2"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T020",
+      "type": "task",
+      "label": "Write `test_check_makes_no_network_or_git_call` (socket connect and `marketplace.git` subprocess patched to fail, cache emptied), the hand-edited-render LOCAL case, the lock-moved \"re-render required\"",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T020",
+        "done": false,
+        "parallel": false,
+        "phase": "US2: CI verifies installed plugins offline (P1) (S4)",
+        "intent": "change",
+        "story": "US2"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T021",
+      "type": "task",
+      "label": "Add the upgrade regression with a plugin installed: bare, `--check` and `--packs` upgrades on claude, codex and goose surfaces leave plugin rows intact (lessons 2026-09-12)",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T021",
+        "done": false,
+        "parallel": false,
+        "phase": "US2: CI verifies installed plugins offline (P1) (S4)",
+        "intent": "change",
+        "story": "US2"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T022",
+      "type": "task",
+      "label": "Add doctor checks DK056\u2013DK063 (lock parse, lock/rows mismatch, re-render required, missing `requires.env`, missing `requires.mcp_servers`, `requires.dkify` excluded, `connectors` retired, malformed or",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T022",
+        "done": false,
+        "parallel": false,
+        "phase": "US2: CI verifies installed plugins offline (P1) (S4)",
+        "intent": "change",
+        "story": "US2"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T023",
+      "type": "task",
+      "label": "Extend `dkify check`: the lock parses, every lock row has manifest rows, each plugin's `requires.env` names are set via `scaffold/env.py`, and each `requires.mcp_servers` name is configured for an age",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T023",
+        "done": false,
+        "parallel": true,
+        "phase": "US2: CI verifies installed plugins offline (P1) (S4)",
+        "intent": "change",
+        "story": "US2"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T024",
+      "type": "task",
+      "label": "Implement `leak.py`: `RecordView`, `Refusal`, `Provenance.load` (manifest + lock, offline) and `classify` with rules 1\u20133 of the leak-rule contract, fail-closed `source unknown` for a non-core command ",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T024",
+        "done": false,
+        "parallel": false,
+        "phase": "US3: private content never leaves (P1) (S6)",
+        "intent": "change",
+        "story": "US3"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T025",
+      "type": "task",
+      "label": "Apply the leak check to operational run sync: in `enqueue()` for non-`dk-*` commands insert the row as `withheld` with the refusal as receipt, and in `sync()` classify each pending row before `_reques",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T025",
+        "done": false,
+        "parallel": true,
+        "phase": "US3: private content never leaves (P1) (S6)",
+        "intent": "change",
+        "story": "US3"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T026",
+      "type": "task",
+      "label": "Feed the v2 `feature` section's task-node files into the `RecordView` and withhold the whole envelope when the section carries private content (inventory `feature_sync`)",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T026",
+        "done": false,
+        "parallel": false,
+        "phase": "US3: private content never leaves (P1) (S6)",
+        "intent": "change",
+        "story": "US3"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T027",
+      "type": "task",
+      "label": "Apply the leak check to feature publication before the `features/sync` POST (task-row files plus artifact paths), add the `withheld` publication state, and report refusals in `dkify feature publish/sy",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T027",
+        "done": false,
+        "parallel": true,
+        "phase": "US3: private content never leaves (P1) (S6)",
+        "intent": "change",
+        "story": "US3"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T028",
+      "type": "task",
+      "label": "Apply the leak check per outbox item before `post_to_sink`: move a refused item to `outbox/withheld/`, append one `withheld` line to `sent.jsonl`, and report it in `telemetry flush` and `telemetry sta",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T028",
+        "done": false,
+        "parallel": true,
+        "phase": "US3: private content never leaves (P1) (S6)",
+        "intent": "change",
+        "story": "US3"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T029",
+      "type": "task",
+      "label": "Apply the leak check in the local worker before `\u2026/events` and `\u2026/result`, abandoning the lease with reason `leak-rule refusal` (inventory `worker`)",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T029",
+        "done": false,
+        "parallel": true,
+        "phase": "US3: private content never leaves (P1) (S6)",
+        "intent": "change",
+        "story": "US3"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T030",
+      "type": "task",
+      "label": "Apply the leak check before the DK-OS result `_post`, exiting with the refusal on stderr instead of posting (inventory `execution_ingest`)",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T030",
+        "done": false,
+        "parallel": true,
+        "phase": "US3: private content never leaves (P1) (S6)",
+        "intent": "change",
+        "story": "US3"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T031",
+      "type": "task",
+      "label": "Apply the leak check in `dkify runs submit` before the `runs/dispatch` POST (exit 1 with the refusal line), refuse a plugin command ID there and in `execution/contract._admit` with `plugin-command-loc",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T031",
+        "done": false,
+        "parallel": false,
+        "phase": "US3: private content never leaves (P1) (S6)",
+        "intent": "change",
+        "story": "US3"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T032",
+      "type": "task",
+      "label": "Write the SC-003 suite parametrised over `INVENTORY_IN`: `test_private_record_is_withheld`, `test_public_record_is_sent` (a core record touching a public plugin file), `test_rest_of_batch_is_sent`, `t",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T032",
+        "done": false,
+        "parallel": false,
+        "phase": "US3: private content never leaves (P1) (S6)",
+        "intent": "change",
+        "story": "US3"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T033",
+      "type": "task",
+      "label": "Flip `[NOLEAK]` to `active: true`, run `dkify tag check` until it passes, and refresh the generated context files that list active tags (plan S6 exit gate)",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T033",
+        "done": false,
+        "parallel": false,
+        "phase": "US3: private content never leaves (P1) (S6)",
+        "intent": "change",
+        "story": "US3"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T034",
+      "type": "task",
+      "label": "Implement `dkify plugin update <name>[@version] [--force] [--rerender]`: not-installed and already-at-version messages; a same-ref SHA or hash mismatch is `tag moved: \u2026` with nothing written; otherwis",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T034",
+        "done": false,
+        "parallel": false,
+        "phase": "US5: update and remove a plugin (P2) (S4)",
+        "intent": "change",
+        "story": "US5"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T035",
+      "type": "task",
+      "label": "Implement `dkify plugin remove <name> [--force]`: whole-owner removal via DEP-1 (`reconcile_owners={\"plugin:<name>\"}`), the `sources` record and the lock row (the plugin then drops out of the next `Re",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T035",
+        "done": false,
+        "parallel": false,
+        "phase": "US5: update and remove a plugin (P2) (S4)",
+        "intent": "change",
+        "story": "US5"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T036",
+      "type": "task",
+      "label": "Cover the update/remove edges: `test_update_drops_rows_the_new_version_no_longer_renders` (SC-008), `test_moved_tag_is_refused` (FR-022), `test_access_failure_changes_nothing[update,rerender]` (SC-004",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T036",
+        "done": false,
+        "parallel": false,
+        "phase": "US5: update and remove a plugin (P2) (S4)",
+        "intent": "change",
+        "story": "US5"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T037",
+      "type": "task",
+      "label": "Prove dkify never writes Claude marketplace keys: pre-seeded `extraKnownMarketplaces` and `enabledPlugins` in `.claude/settings.json` are byte-identical after add, update, remove and upgrade (FR-031)",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T037",
+        "done": false,
+        "parallel": true,
+        "phase": "US5: update and remove a plugin (P2) (S4)",
+        "intent": "change",
+        "story": "US5"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T038",
+      "type": "task",
+      "label": "Write `test_public_lifecycle_without_credentials` (`HOME`, `GH_TOKEN` and `gh` removed; add, `upgrade --check`, update, remove against the public fixture) and `test_adding_public_source_is_one_line` (",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T038",
+        "done": false,
+        "parallel": false,
+        "phase": "US7: the public path works (P2)",
+        "intent": "change",
+        "story": "US7"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T039",
+      "type": "task",
+      "label": "Build a plugin's runtime venv in the cache with `uv` (research R4), pinned to the lock SHA and rebuilt when the pin changes; `add` and `update` prepare it before the transaction; never touch `.dk/.ven",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T039",
+        "done": false,
+        "parallel": false,
+        "phase": "US1 runtime: plugin code in its own environment (P1) (S5)",
+        "intent": "change",
+        "story": "US1"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T040",
+      "type": "task",
+      "label": "Add `dkify plugin exec <name> [-- args\u2026]`: build the environment on a cold cache (FR-012 error without access), pass `DK_PROJECT_ROOT` and `DK_PLUGIN_CONFIG`, `os.execv` on POSIX and `subprocess.run` ",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T040",
+        "done": false,
+        "parallel": false,
+        "phase": "US1 runtime: plugin code in its own environment (P1) (S5)",
+        "intent": "change",
+        "story": "US1"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T041",
+      "type": "task",
+      "label": "Implement `validate.py` structural checks, reporting all findings: MK001 index schema, MK002 entry visibility/scope, MK003 public scope, MK004 path and manifest (plugin via `dk.plugin.v1`; harness via",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T041",
+        "done": false,
+        "parallel": false,
+        "phase": "US6 + US9: marketplace authors validate a source (P2, P3) (S7)",
+        "intent": "change",
+        "story": "US6"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T042",
+      "type": "task",
+      "label": "Add the tag checks: MK007 current version has no tag, MK008 local tag differs from `origin` (skipped with a named notice when there is no `origin`), MK009 content changed since the current tag without",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T042",
+        "done": false,
+        "parallel": false,
+        "phase": "US6 + US9: marketplace authors validate a source (P2, P3) (S7)",
+        "intent": "change",
+        "story": "US6"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T043",
+      "type": "task",
+      "label": "Add the public-source checks: MK011 customer name (case-insensitive whole word, from `--customer-names <file>`; the refusal names entry and file, never the name), MK012 dependency outside this source,",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T043",
+        "done": false,
+        "parallel": false,
+        "phase": "US6 + US9: marketplace authors validate a source (P2, P3) (S7)",
+        "intent": "change",
+        "story": "US6"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T044",
+      "type": "task",
+      "label": "Add `dkify marketplace validate [<path>] [--customer-names <file>] [--json]` (`dk.marketplace.validate.v1`), register the sub-app, and add the defect fixture history so `test_refuses[<defect>]` covers",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T044",
+        "done": false,
+        "parallel": false,
+        "phase": "US6 + US9: marketplace authors validate a source (P2, P3) (S7)",
+        "intent": "change",
+        "story": "US6"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T045",
+      "type": "task",
+      "label": "Add `RETIRED_PACKS` so `dkify pack add connectors` fails with the stem naming `dkify plugin add hubspot` and `dkify plugin add google`, and make `upgrade` keep an existing `pack:connectors` owner and ",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T045",
+        "done": false,
+        "parallel": false,
+        "phase": "US8: hubspot and google replace connectors (P2) (S8)",
+        "intent": "change",
+        "story": "US8"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T046",
+      "type": "task",
+      "label": "**Entry condition: X1 is done** (hubspot and google are tagged in `data-kinetic/dkify-marketplace-private` and its validate CI is green); X1 is cross-repo, so it is checked by hand and recorded in `st",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T046",
+        "done": false,
+        "parallel": false,
+        "phase": "US8: hubspot and google replace connectors (P2) (S8)",
+        "intent": "change",
+        "story": "US8"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T047",
+      "type": "task",
+      "label": "Write the SC-011 sweep `[NOLOG]`: a sentinel `GH_TOKEN` set for a full private-fixture lifecycle (add, check, update, exec, remove, upgrade); grep captured output, logs, the project tree and the cache",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T047",
+        "done": false,
+        "parallel": false,
+        "phase": "Polish & Cross-Cutting (S8)",
+        "intent": "change"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T048",
+      "type": "task",
+      "label": "[docs] Write the plugins user guide (sources, add/update/remove/list/exec, the lock, offline check, leak-rule refusals, validate for marketplace authors) and add entries to the commands reference and ",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T048",
+        "done": false,
+        "parallel": true,
+        "phase": "Polish & Cross-Cutting (S8)",
+        "intent": "change"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T049",
+      "type": "task",
+      "label": "[docs] Write the 3.2 release notes: plugins and marketplaces, manifest schema 2 (older dkify refuses rather than corrupts), connectors retired, public plugin command records withheld until a wire vers",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T049",
+        "done": false,
+        "parallel": true,
+        "phase": "Polish & Cross-Cutting (S8)",
+        "intent": "change"
+      }
+    },
+    {
+      "id": "task:016-marketplace-plugins/T050",
+      "type": "task",
+      "label": "Run the full suite (`.dk/.venv/bin/pytest -q`), `python -m dkify.schemas --check`, `dkify tag check`, and `dkify upgrade --check` on this repo, which must read \"Up to date\"; record the evidence in the",
+      "attrs": {
+        "feature": "016-marketplace-plugins",
+        "task_id": "T050",
+        "done": false,
+        "parallel": false,
+        "phase": "Polish & Cross-Cutting (S8)",
+        "intent": "verify"
       }
     }
   ],
@@ -15570,6 +16679,3502 @@
       "from": "task:015-app-harness/T034",
       "to": "task:015-app-harness/T033",
       "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T001",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T001",
+      "to": "file:.dk/specs/016-marketplace-plugins/contracts/cli.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T001",
+      "to": "file:.dk/specs/016-marketplace-plugins/plan.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T002",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T002",
+      "to": "task:016-marketplace-plugins/T003",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_marketplace_formats.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T002",
+      "to": "task:016-marketplace-plugins/T004",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_marketplace_formats.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T002",
+      "to": "task:016-marketplace-plugins/T005",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_marketplace_formats.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T002",
+      "to": "task:016-marketplace-plugins/T001",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T002",
+      "to": "file:src/dkify/marketplace/__init__.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T002",
+      "to": "file:src/dkify/marketplace/hashing.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T002",
+      "to": "file:tests/test_marketplace_formats.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T003",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T003",
+      "to": "task:016-marketplace-plugins/T004",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_marketplace_formats.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T003",
+      "to": "task:016-marketplace-plugins/T005",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_marketplace_formats.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T003",
+      "to": "task:016-marketplace-plugins/T001",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: Foundational (S1 formats, S2 git and cache)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T003",
+      "to": "task:016-marketplace-plugins/T002",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T003",
+      "to": "file:src/dkify/marketplace/index.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T003",
+      "to": "file:tests/fixtures/marketplaces/live-private.yaml",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T003",
+      "to": "file:tests/fixtures/marketplaces/live-public.yaml",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T003",
+      "to": "file:tests/test_marketplace_formats.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T004",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T004",
+      "to": "task:016-marketplace-plugins/T005",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_marketplace_formats.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T004",
+      "to": "task:016-marketplace-plugins/T001",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: Foundational (S1 formats, S2 git and cache)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T004",
+      "to": "task:016-marketplace-plugins/T003",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T004",
+      "to": "file:src/dkify/marketplace/plugin.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T004",
+      "to": "file:tests/test_marketplace_formats.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T005",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T005",
+      "to": "task:016-marketplace-plugins/T001",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: Foundational (S1 formats, S2 git and cache)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T005",
+      "to": "task:016-marketplace-plugins/T004",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T005",
+      "to": "file:src/dkify/marketplace/lock.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T005",
+      "to": "file:tests/test_marketplace_formats.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T006",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T006",
+      "to": "task:016-marketplace-plugins/T001",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T006",
+      "to": "file:src/dkify/scaffold/manifest.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T006",
+      "to": "file:tests/test_manifest.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T007",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T007",
+      "to": "task:016-marketplace-plugins/T001",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T007",
+      "to": "file:src/dkify/config/registry.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T007",
+      "to": "file:tests/test_config_registry.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T008",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T008",
+      "to": "task:016-marketplace-plugins/T046",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/schemas/__init__.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T008",
+      "to": "task:016-marketplace-plugins/T001",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: Foundational (S1 formats, S2 git and cache)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T008",
+      "to": "task:016-marketplace-plugins/T003",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T008",
+      "to": "task:016-marketplace-plugins/T004",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T008",
+      "to": "task:016-marketplace-plugins/T005",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T008",
+      "to": "file:schemas/dk.lock.v1.json",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T008",
+      "to": "file:schemas/dk.marketplace.v1.json",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T008",
+      "to": "file:schemas/dk.plugin.v1.json",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T008",
+      "to": "file:src/dkify/schemas/__init__.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T008",
+      "to": "file:tests/test_schemas.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T009",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T009",
+      "to": "task:016-marketplace-plugins/T011",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_marketplace_git.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T009",
+      "to": "task:016-marketplace-plugins/T012",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_marketplace_git.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T009",
+      "to": "task:016-marketplace-plugins/T013",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_marketplace_git.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T009",
+      "to": "task:016-marketplace-plugins/T001",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: Foundational (S1 formats, S2 git and cache)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T009",
+      "to": "task:016-marketplace-plugins/T007",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T009",
+      "to": "file:src/dkify/marketplace/sources.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T009",
+      "to": "file:tests/test_marketplace_git.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T010",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T010",
+      "to": "task:016-marketplace-plugins/T039",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/fixtures/marketplaces/public/history.yaml"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T010",
+      "to": "task:016-marketplace-plugins/T001",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: Foundational (S1 formats, S2 git and cache)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T010",
+      "to": "task:016-marketplace-plugins/T003",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T010",
+      "to": "task:016-marketplace-plugins/T004",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T010",
+      "to": "file:tests/conftest.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T010",
+      "to": "file:tests/fixtures/marketplaces/private/history.yaml",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T010",
+      "to": "file:tests/fixtures/marketplaces/private/marketplace.yaml",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T010",
+      "to": "file:tests/fixtures/marketplaces/private/plugins/hubspot-fixture/commands/setup.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T010",
+      "to": "file:tests/fixtures/marketplaces/private/plugins/hubspot-fixture/hubspot.example.yaml",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T010",
+      "to": "file:tests/fixtures/marketplaces/private/plugins/hubspot-fixture/plugin.yaml",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T010",
+      "to": "file:tests/fixtures/marketplaces/public/history.yaml",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T010",
+      "to": "file:tests/fixtures/marketplaces/public/marketplace.yaml",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T010",
+      "to": "file:tests/fixtures/marketplaces/public/plugins/echo/commands/ping.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T010",
+      "to": "file:tests/fixtures/marketplaces/public/plugins/echo/commands/say.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T010",
+      "to": "file:tests/fixtures/marketplaces/public/plugins/echo/plugin.yaml",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T010",
+      "to": "file:tests/marketplace_fixtures.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T011",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T011",
+      "to": "task:016-marketplace-plugins/T012",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_marketplace_git.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T011",
+      "to": "task:016-marketplace-plugins/T013",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_marketplace_git.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T011",
+      "to": "task:016-marketplace-plugins/T001",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: Foundational (S1 formats, S2 git and cache)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T011",
+      "to": "task:016-marketplace-plugins/T009",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T011",
+      "to": "task:016-marketplace-plugins/T010",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T011",
+      "to": "file:src/dkify/marketplace/git.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T011",
+      "to": "file:tests/test_marketplace_git.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T012",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T012",
+      "to": "task:016-marketplace-plugins/T013",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_marketplace_git.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T012",
+      "to": "task:016-marketplace-plugins/T039",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/marketplace/cache.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T012",
+      "to": "task:016-marketplace-plugins/T001",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: Foundational (S1 formats, S2 git and cache)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T012",
+      "to": "task:016-marketplace-plugins/T002",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T012",
+      "to": "task:016-marketplace-plugins/T011",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T012",
+      "to": "file:src/dkify/marketplace/cache.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T012",
+      "to": "file:tests/test_marketplace_git.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T013",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T013",
+      "to": "task:016-marketplace-plugins/T001",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: Foundational (S1 formats, S2 git and cache)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T013",
+      "to": "task:016-marketplace-plugins/T011",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T013",
+      "to": "file:src/dkify/marketplace/resolve.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T013",
+      "to": "file:tests/test_marketplace_git.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T014",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T014",
+      "to": "task:016-marketplace-plugins/T015",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/marketplace/install.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T014",
+      "to": "task:016-marketplace-plugins/T016",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_plugin_lifecycle.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T014",
+      "to": "task:016-marketplace-plugins/T017",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_plugin_lifecycle.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T014",
+      "to": "task:016-marketplace-plugins/T020",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_plugin_lifecycle.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T014",
+      "to": "task:016-marketplace-plugins/T034",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/marketplace/install.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T014",
+      "to": "task:016-marketplace-plugins/T035",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/marketplace/install.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T014",
+      "to": "task:016-marketplace-plugins/T036",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_plugin_lifecycle.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T014",
+      "to": "task:016-marketplace-plugins/T038",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_plugin_lifecycle.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T014",
+      "to": "task:016-marketplace-plugins/T039",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/marketplace/install.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T014",
+      "to": "task:016-marketplace-plugins/T002",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T014",
+      "to": "task:016-marketplace-plugins/T003",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T014",
+      "to": "task:016-marketplace-plugins/T004",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T014",
+      "to": "task:016-marketplace-plugins/T005",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T014",
+      "to": "task:016-marketplace-plugins/T006",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T014",
+      "to": "task:016-marketplace-plugins/T007",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T014",
+      "to": "task:016-marketplace-plugins/T008",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T014",
+      "to": "task:016-marketplace-plugins/T009",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T014",
+      "to": "task:016-marketplace-plugins/T010",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T014",
+      "to": "task:016-marketplace-plugins/T011",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T014",
+      "to": "task:016-marketplace-plugins/T012",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T014",
+      "to": "task:016-marketplace-plugins/T013",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T014",
+      "to": "file:src/dkify/marketplace/install.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T014",
+      "to": "file:tests/test_plugin_lifecycle.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T015",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T015",
+      "to": "task:016-marketplace-plugins/T016",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_plugin_lifecycle.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T015",
+      "to": "task:016-marketplace-plugins/T017",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_plugin_lifecycle.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T015",
+      "to": "task:016-marketplace-plugins/T020",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_plugin_lifecycle.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T015",
+      "to": "task:016-marketplace-plugins/T024",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/command_registry.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T015",
+      "to": "task:016-marketplace-plugins/T034",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/marketplace/install.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T015",
+      "to": "task:016-marketplace-plugins/T035",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/marketplace/install.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T015",
+      "to": "task:016-marketplace-plugins/T036",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_plugin_lifecycle.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T015",
+      "to": "task:016-marketplace-plugins/T038",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_plugin_lifecycle.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T015",
+      "to": "task:016-marketplace-plugins/T039",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/marketplace/install.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T015",
+      "to": "task:016-marketplace-plugins/T002",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T015",
+      "to": "task:016-marketplace-plugins/T003",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T015",
+      "to": "task:016-marketplace-plugins/T004",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T015",
+      "to": "task:016-marketplace-plugins/T005",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T015",
+      "to": "task:016-marketplace-plugins/T006",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T015",
+      "to": "task:016-marketplace-plugins/T007",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T015",
+      "to": "task:016-marketplace-plugins/T008",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T015",
+      "to": "task:016-marketplace-plugins/T009",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T015",
+      "to": "task:016-marketplace-plugins/T010",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T015",
+      "to": "task:016-marketplace-plugins/T011",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T015",
+      "to": "task:016-marketplace-plugins/T012",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T015",
+      "to": "task:016-marketplace-plugins/T013",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T015",
+      "to": "task:016-marketplace-plugins/T014",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T015",
+      "to": "file:src/dkify/command_registry.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T015",
+      "to": "file:src/dkify/marketplace/install.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T015",
+      "to": "file:src/dkify/scaffold/owned.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T015",
+      "to": "file:tests/test_command_registry.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T015",
+      "to": "file:tests/test_plugin_lifecycle.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T016",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T016",
+      "to": "task:016-marketplace-plugins/T017",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_plugin_lifecycle.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T016",
+      "to": "task:016-marketplace-plugins/T020",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_plugin_lifecycle.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T016",
+      "to": "task:016-marketplace-plugins/T034",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_plugin_lifecycle.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T016",
+      "to": "task:016-marketplace-plugins/T035",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_plugin_lifecycle.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T016",
+      "to": "task:016-marketplace-plugins/T036",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_plugin_lifecycle.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T016",
+      "to": "task:016-marketplace-plugins/T038",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_plugin_lifecycle.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T016",
+      "to": "task:016-marketplace-plugins/T040",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/plugin_cli.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T016",
+      "to": "task:016-marketplace-plugins/T044",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/cli.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T016",
+      "to": "task:016-marketplace-plugins/T002",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T016",
+      "to": "task:016-marketplace-plugins/T003",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T016",
+      "to": "task:016-marketplace-plugins/T004",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T016",
+      "to": "task:016-marketplace-plugins/T005",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T016",
+      "to": "task:016-marketplace-plugins/T006",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T016",
+      "to": "task:016-marketplace-plugins/T007",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T016",
+      "to": "task:016-marketplace-plugins/T008",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T016",
+      "to": "task:016-marketplace-plugins/T009",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T016",
+      "to": "task:016-marketplace-plugins/T010",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T016",
+      "to": "task:016-marketplace-plugins/T011",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T016",
+      "to": "task:016-marketplace-plugins/T012",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T016",
+      "to": "task:016-marketplace-plugins/T013",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T016",
+      "to": "task:016-marketplace-plugins/T015",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T016",
+      "to": "file:src/dkify/cli.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T016",
+      "to": "file:src/dkify/plugin_cli.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T016",
+      "to": "file:tests/test_plugin_lifecycle.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T017",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T017",
+      "to": "task:016-marketplace-plugins/T020",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_plugin_lifecycle.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T017",
+      "to": "task:016-marketplace-plugins/T034",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_plugin_lifecycle.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T017",
+      "to": "task:016-marketplace-plugins/T035",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_plugin_lifecycle.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T017",
+      "to": "task:016-marketplace-plugins/T036",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_plugin_lifecycle.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T017",
+      "to": "task:016-marketplace-plugins/T038",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_plugin_lifecycle.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T017",
+      "to": "task:016-marketplace-plugins/T002",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T017",
+      "to": "task:016-marketplace-plugins/T003",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T017",
+      "to": "task:016-marketplace-plugins/T004",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T017",
+      "to": "task:016-marketplace-plugins/T005",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T017",
+      "to": "task:016-marketplace-plugins/T006",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T017",
+      "to": "task:016-marketplace-plugins/T007",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T017",
+      "to": "task:016-marketplace-plugins/T008",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T017",
+      "to": "task:016-marketplace-plugins/T009",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T017",
+      "to": "task:016-marketplace-plugins/T010",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T017",
+      "to": "task:016-marketplace-plugins/T011",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T017",
+      "to": "task:016-marketplace-plugins/T012",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T017",
+      "to": "task:016-marketplace-plugins/T013",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T017",
+      "to": "task:016-marketplace-plugins/T016",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T017",
+      "to": "file:tests/test_plugin_lifecycle.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T018",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T018",
+      "to": "task:016-marketplace-plugins/T002",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T018",
+      "to": "task:016-marketplace-plugins/T003",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T018",
+      "to": "task:016-marketplace-plugins/T004",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T018",
+      "to": "task:016-marketplace-plugins/T005",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T018",
+      "to": "task:016-marketplace-plugins/T006",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T018",
+      "to": "task:016-marketplace-plugins/T007",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T018",
+      "to": "task:016-marketplace-plugins/T008",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T018",
+      "to": "task:016-marketplace-plugins/T009",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T018",
+      "to": "task:016-marketplace-plugins/T010",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T018",
+      "to": "task:016-marketplace-plugins/T011",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T018",
+      "to": "task:016-marketplace-plugins/T012",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T018",
+      "to": "task:016-marketplace-plugins/T013",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 + US4: install a plugin; missing access is a hard error (P1) (S3)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T018",
+      "to": "file:src/dkify/scaffold/init_steps.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T018",
+      "to": "file:tests/test_init.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T019",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T019",
+      "to": "task:016-marketplace-plugins/T020",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_plugin_offline_check.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T019",
+      "to": "task:016-marketplace-plugins/T045",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/scaffold/upgrade_steps.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T019",
+      "to": "task:016-marketplace-plugins/T014",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US2: CI verifies installed plugins offline (P1) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T019",
+      "to": "task:016-marketplace-plugins/T015",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US2: CI verifies installed plugins offline (P1) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T019",
+      "to": "task:016-marketplace-plugins/T016",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T019",
+      "to": "task:016-marketplace-plugins/T017",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US2: CI verifies installed plugins offline (P1) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T019",
+      "to": "task:016-marketplace-plugins/T018",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US2: CI verifies installed plugins offline (P1) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T019",
+      "to": "file:src/dkify/scaffold/upgrade_steps.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T019",
+      "to": "file:tests/test_plugin_offline_check.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T019",
+      "to": "file:tests/test_upgrade_steps.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T020",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T020",
+      "to": "task:016-marketplace-plugins/T034",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_plugin_lifecycle.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T020",
+      "to": "task:016-marketplace-plugins/T035",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_plugin_lifecycle.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T020",
+      "to": "task:016-marketplace-plugins/T036",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_plugin_lifecycle.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T020",
+      "to": "task:016-marketplace-plugins/T038",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_plugin_lifecycle.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T020",
+      "to": "task:016-marketplace-plugins/T014",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US2: CI verifies installed plugins offline (P1) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T020",
+      "to": "task:016-marketplace-plugins/T015",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US2: CI verifies installed plugins offline (P1) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T020",
+      "to": "task:016-marketplace-plugins/T016",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US2: CI verifies installed plugins offline (P1) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T020",
+      "to": "task:016-marketplace-plugins/T017",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US2: CI verifies installed plugins offline (P1) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T020",
+      "to": "task:016-marketplace-plugins/T018",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US2: CI verifies installed plugins offline (P1) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T020",
+      "to": "task:016-marketplace-plugins/T019",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T020",
+      "to": "file:tests/test_plugin_lifecycle.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T020",
+      "to": "file:tests/test_plugin_offline_check.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T021",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T021",
+      "to": "task:016-marketplace-plugins/T014",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US2: CI verifies installed plugins offline (P1) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T021",
+      "to": "task:016-marketplace-plugins/T015",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US2: CI verifies installed plugins offline (P1) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T021",
+      "to": "task:016-marketplace-plugins/T016",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US2: CI verifies installed plugins offline (P1) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T021",
+      "to": "task:016-marketplace-plugins/T017",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US2: CI verifies installed plugins offline (P1) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T021",
+      "to": "task:016-marketplace-plugins/T018",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US2: CI verifies installed plugins offline (P1) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T021",
+      "to": "task:016-marketplace-plugins/T019",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T021",
+      "to": "file:tests/test_upgrade.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T022",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T022",
+      "to": "task:016-marketplace-plugins/T014",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US2: CI verifies installed plugins offline (P1) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T022",
+      "to": "task:016-marketplace-plugins/T015",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US2: CI verifies installed plugins offline (P1) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T022",
+      "to": "task:016-marketplace-plugins/T016",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US2: CI verifies installed plugins offline (P1) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T022",
+      "to": "task:016-marketplace-plugins/T017",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US2: CI verifies installed plugins offline (P1) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T022",
+      "to": "task:016-marketplace-plugins/T018",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US2: CI verifies installed plugins offline (P1) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T022",
+      "to": "task:016-marketplace-plugins/T019",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T022",
+      "to": "file:src/dkify/doctor_checks/__init__.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T022",
+      "to": "file:src/dkify/doctor_checks/plugins.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T022",
+      "to": "file:tests/test_doctor.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T023",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T023",
+      "to": "task:016-marketplace-plugins/T014",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US2: CI verifies installed plugins offline (P1) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T023",
+      "to": "task:016-marketplace-plugins/T015",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US2: CI verifies installed plugins offline (P1) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T023",
+      "to": "task:016-marketplace-plugins/T016",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T023",
+      "to": "task:016-marketplace-plugins/T017",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US2: CI verifies installed plugins offline (P1) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T023",
+      "to": "task:016-marketplace-plugins/T018",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US2: CI verifies installed plugins offline (P1) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T023",
+      "to": "file:src/dkify/check.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T023",
+      "to": "file:tests/test_check.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T024",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T024",
+      "to": "task:016-marketplace-plugins/T032",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_leak_rule.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T024",
+      "to": "task:016-marketplace-plugins/T005",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T024",
+      "to": "task:016-marketplace-plugins/T006",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T024",
+      "to": "task:016-marketplace-plugins/T019",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T024",
+      "to": "task:016-marketplace-plugins/T020",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T024",
+      "to": "task:016-marketplace-plugins/T021",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T024",
+      "to": "task:016-marketplace-plugins/T022",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T024",
+      "to": "task:016-marketplace-plugins/T023",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T024",
+      "to": "file:src/dkify/command_registry.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T024",
+      "to": "file:src/dkify/marketplace/leak.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T024",
+      "to": "file:tests/test_leak_rule.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T025",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T025",
+      "to": "task:016-marketplace-plugins/T026",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/operational_sync.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T025",
+      "to": "task:016-marketplace-plugins/T019",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T025",
+      "to": "task:016-marketplace-plugins/T020",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T025",
+      "to": "task:016-marketplace-plugins/T021",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T025",
+      "to": "task:016-marketplace-plugins/T022",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T025",
+      "to": "task:016-marketplace-plugins/T023",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T025",
+      "to": "task:016-marketplace-plugins/T024",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T025",
+      "to": "file:src/dkify/operational_sync.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T025",
+      "to": "file:tests/test_operational_sync.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T026",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T026",
+      "to": "task:016-marketplace-plugins/T019",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T026",
+      "to": "task:016-marketplace-plugins/T020",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T026",
+      "to": "task:016-marketplace-plugins/T021",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T026",
+      "to": "task:016-marketplace-plugins/T022",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T026",
+      "to": "task:016-marketplace-plugins/T023",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T026",
+      "to": "task:016-marketplace-plugins/T025",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T026",
+      "to": "file:src/dkify/feature_sync.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T026",
+      "to": "file:src/dkify/operational_sync.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T026",
+      "to": "file:tests/test_feature_sync.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T027",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T027",
+      "to": "task:016-marketplace-plugins/T019",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T027",
+      "to": "task:016-marketplace-plugins/T020",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T027",
+      "to": "task:016-marketplace-plugins/T021",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T027",
+      "to": "task:016-marketplace-plugins/T022",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T027",
+      "to": "task:016-marketplace-plugins/T023",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T027",
+      "to": "task:016-marketplace-plugins/T024",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T027",
+      "to": "file:src/dkify/feature_cli.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T027",
+      "to": "file:src/dkify/task_sync.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T027",
+      "to": "file:tests/test_task_sync.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T028",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T028",
+      "to": "task:016-marketplace-plugins/T019",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T028",
+      "to": "task:016-marketplace-plugins/T020",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T028",
+      "to": "task:016-marketplace-plugins/T021",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T028",
+      "to": "task:016-marketplace-plugins/T022",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T028",
+      "to": "task:016-marketplace-plugins/T023",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T028",
+      "to": "task:016-marketplace-plugins/T024",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T028",
+      "to": "file:src/dkify/telemetry/flush.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T028",
+      "to": "file:tests/test_telemetry_cli.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T029",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T029",
+      "to": "task:016-marketplace-plugins/T019",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T029",
+      "to": "task:016-marketplace-plugins/T020",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T029",
+      "to": "task:016-marketplace-plugins/T021",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T029",
+      "to": "task:016-marketplace-plugins/T022",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T029",
+      "to": "task:016-marketplace-plugins/T023",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T029",
+      "to": "task:016-marketplace-plugins/T024",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T029",
+      "to": "file:src/dkify/local_worker.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T029",
+      "to": "file:tests/test_local_worker.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T030",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T030",
+      "to": "task:016-marketplace-plugins/T019",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T030",
+      "to": "task:016-marketplace-plugins/T020",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T030",
+      "to": "task:016-marketplace-plugins/T021",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T030",
+      "to": "task:016-marketplace-plugins/T022",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T030",
+      "to": "task:016-marketplace-plugins/T023",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T030",
+      "to": "task:016-marketplace-plugins/T024",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T030",
+      "to": "file:src/dkify/execution/poster.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T030",
+      "to": "file:tests/test_execution_poster.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T031",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T031",
+      "to": "task:016-marketplace-plugins/T019",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T031",
+      "to": "task:016-marketplace-plugins/T020",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T031",
+      "to": "task:016-marketplace-plugins/T021",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T031",
+      "to": "task:016-marketplace-plugins/T022",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T031",
+      "to": "task:016-marketplace-plugins/T023",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T031",
+      "to": "task:016-marketplace-plugins/T025",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T031",
+      "to": "file:src/dkify/execution/contract.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T031",
+      "to": "file:src/dkify/runs_cli.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T031",
+      "to": "file:tests/test_runs_cli.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T032",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T032",
+      "to": "task:016-marketplace-plugins/T019",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T032",
+      "to": "task:016-marketplace-plugins/T020",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T032",
+      "to": "task:016-marketplace-plugins/T021",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T032",
+      "to": "task:016-marketplace-plugins/T022",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T032",
+      "to": "task:016-marketplace-plugins/T023",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T032",
+      "to": "task:016-marketplace-plugins/T026",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T032",
+      "to": "task:016-marketplace-plugins/T027",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T032",
+      "to": "task:016-marketplace-plugins/T028",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T032",
+      "to": "task:016-marketplace-plugins/T029",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T032",
+      "to": "task:016-marketplace-plugins/T030",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T032",
+      "to": "task:016-marketplace-plugins/T031",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T032",
+      "to": "file:tests/test_leak_rule.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T033",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T033",
+      "to": "task:016-marketplace-plugins/T019",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T033",
+      "to": "task:016-marketplace-plugins/T020",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T033",
+      "to": "task:016-marketplace-plugins/T021",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T033",
+      "to": "task:016-marketplace-plugins/T022",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T033",
+      "to": "task:016-marketplace-plugins/T023",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US3: private content never leaves (P1) (S6)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T033",
+      "to": "task:016-marketplace-plugins/T032",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T033",
+      "to": "file:.dk/tags.yaml",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T033",
+      "to": "file:.goosehints",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T033",
+      "to": "file:AGENTS.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T033",
+      "to": "file:CLAUDE.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T034",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T034",
+      "to": "task:016-marketplace-plugins/T035",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/marketplace/install.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T034",
+      "to": "task:016-marketplace-plugins/T036",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_plugin_lifecycle.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T034",
+      "to": "task:016-marketplace-plugins/T038",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_plugin_lifecycle.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T034",
+      "to": "task:016-marketplace-plugins/T039",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/marketplace/install.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T034",
+      "to": "task:016-marketplace-plugins/T040",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/plugin_cli.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T034",
+      "to": "task:016-marketplace-plugins/T016",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T034",
+      "to": "task:016-marketplace-plugins/T019",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T034",
+      "to": "task:016-marketplace-plugins/T024",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T034",
+      "to": "task:016-marketplace-plugins/T025",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T034",
+      "to": "task:016-marketplace-plugins/T026",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T034",
+      "to": "task:016-marketplace-plugins/T027",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T034",
+      "to": "task:016-marketplace-plugins/T028",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T034",
+      "to": "task:016-marketplace-plugins/T029",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T034",
+      "to": "task:016-marketplace-plugins/T030",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T034",
+      "to": "task:016-marketplace-plugins/T031",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T034",
+      "to": "task:016-marketplace-plugins/T032",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T034",
+      "to": "task:016-marketplace-plugins/T033",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T034",
+      "to": "file:src/dkify/marketplace/install.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T034",
+      "to": "file:src/dkify/plugin_cli.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T034",
+      "to": "file:tests/test_plugin_lifecycle.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T035",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T035",
+      "to": "task:016-marketplace-plugins/T036",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_plugin_lifecycle.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T035",
+      "to": "task:016-marketplace-plugins/T038",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_plugin_lifecycle.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T035",
+      "to": "task:016-marketplace-plugins/T039",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/marketplace/install.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T035",
+      "to": "task:016-marketplace-plugins/T040",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/plugin_cli.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T035",
+      "to": "task:016-marketplace-plugins/T024",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T035",
+      "to": "task:016-marketplace-plugins/T025",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T035",
+      "to": "task:016-marketplace-plugins/T026",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T035",
+      "to": "task:016-marketplace-plugins/T027",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T035",
+      "to": "task:016-marketplace-plugins/T028",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T035",
+      "to": "task:016-marketplace-plugins/T029",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T035",
+      "to": "task:016-marketplace-plugins/T030",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T035",
+      "to": "task:016-marketplace-plugins/T031",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T035",
+      "to": "task:016-marketplace-plugins/T032",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T035",
+      "to": "task:016-marketplace-plugins/T033",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T035",
+      "to": "task:016-marketplace-plugins/T034",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T035",
+      "to": "file:src/dkify/marketplace/install.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T035",
+      "to": "file:src/dkify/plugin_cli.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T035",
+      "to": "file:tests/test_plugin_lifecycle.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T036",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T036",
+      "to": "task:016-marketplace-plugins/T038",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_plugin_lifecycle.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T036",
+      "to": "task:016-marketplace-plugins/T024",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T036",
+      "to": "task:016-marketplace-plugins/T025",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T036",
+      "to": "task:016-marketplace-plugins/T026",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T036",
+      "to": "task:016-marketplace-plugins/T027",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T036",
+      "to": "task:016-marketplace-plugins/T028",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T036",
+      "to": "task:016-marketplace-plugins/T029",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T036",
+      "to": "task:016-marketplace-plugins/T030",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T036",
+      "to": "task:016-marketplace-plugins/T031",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T036",
+      "to": "task:016-marketplace-plugins/T032",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T036",
+      "to": "task:016-marketplace-plugins/T033",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T036",
+      "to": "task:016-marketplace-plugins/T035",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T036",
+      "to": "file:tests/test_plugin_lifecycle.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T037",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T037",
+      "to": "task:016-marketplace-plugins/T024",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T037",
+      "to": "task:016-marketplace-plugins/T025",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T037",
+      "to": "task:016-marketplace-plugins/T026",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T037",
+      "to": "task:016-marketplace-plugins/T027",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T037",
+      "to": "task:016-marketplace-plugins/T028",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T037",
+      "to": "task:016-marketplace-plugins/T029",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T037",
+      "to": "task:016-marketplace-plugins/T030",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T037",
+      "to": "task:016-marketplace-plugins/T031",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T037",
+      "to": "task:016-marketplace-plugins/T032",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T037",
+      "to": "task:016-marketplace-plugins/T033",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US5: update and remove a plugin (P2) (S4)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T037",
+      "to": "task:016-marketplace-plugins/T035",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T037",
+      "to": "file:tests/test_claude_settings_untouched.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T038",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T038",
+      "to": "task:016-marketplace-plugins/T034",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US7: the public path works (P2)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T038",
+      "to": "task:016-marketplace-plugins/T035",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US7: the public path works (P2)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T038",
+      "to": "task:016-marketplace-plugins/T036",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T038",
+      "to": "task:016-marketplace-plugins/T037",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US7: the public path works (P2)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T038",
+      "to": "file:tests/test_plugin_lifecycle.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T039",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T039",
+      "to": "task:016-marketplace-plugins/T040",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_plugin_exec.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T039",
+      "to": "task:016-marketplace-plugins/T012",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T039",
+      "to": "task:016-marketplace-plugins/T035",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T039",
+      "to": "task:016-marketplace-plugins/T038",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 runtime: plugin code in its own environment (P1) (S5)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T039",
+      "to": "file:src/dkify/marketplace/cache.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T039",
+      "to": "file:src/dkify/marketplace/install.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T039",
+      "to": "file:tests/fixtures/marketplaces/public/history.yaml",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T039",
+      "to": "file:tests/fixtures/marketplaces/public/plugins/echo/runtime/echo_runtime/__init__.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T039",
+      "to": "file:tests/fixtures/marketplaces/public/plugins/echo/runtime/pyproject.toml",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T039",
+      "to": "file:tests/test_plugin_exec.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T040",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T040",
+      "to": "task:016-marketplace-plugins/T038",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US1 runtime: plugin code in its own environment (P1) (S5)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T040",
+      "to": "task:016-marketplace-plugins/T039",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T040",
+      "to": "file:src/dkify/plugin_cli.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T040",
+      "to": "file:tests/test_plugin_exec.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T041",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T041",
+      "to": "task:016-marketplace-plugins/T042",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/marketplace/validate.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T041",
+      "to": "task:016-marketplace-plugins/T043",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/marketplace/validate.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T041",
+      "to": "task:016-marketplace-plugins/T044",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_marketplace_validate.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T041",
+      "to": "task:016-marketplace-plugins/T008",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T041",
+      "to": "task:016-marketplace-plugins/T010",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T041",
+      "to": "task:016-marketplace-plugins/T039",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US6 + US9: marketplace authors validate a source (P2, P3) (S7)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T041",
+      "to": "task:016-marketplace-plugins/T040",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US6 + US9: marketplace authors validate a source (P2, P3) (S7)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T041",
+      "to": "file:src/dkify/marketplace/validate.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T041",
+      "to": "file:tests/test_marketplace_validate.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T042",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T042",
+      "to": "task:016-marketplace-plugins/T043",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/marketplace/validate.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T042",
+      "to": "task:016-marketplace-plugins/T044",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_marketplace_validate.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T042",
+      "to": "task:016-marketplace-plugins/T039",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US6 + US9: marketplace authors validate a source (P2, P3) (S7)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T042",
+      "to": "task:016-marketplace-plugins/T040",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US6 + US9: marketplace authors validate a source (P2, P3) (S7)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T042",
+      "to": "task:016-marketplace-plugins/T041",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T042",
+      "to": "file:src/dkify/marketplace/validate.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T042",
+      "to": "file:tests/test_marketplace_validate.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T043",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T043",
+      "to": "task:016-marketplace-plugins/T044",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_marketplace_validate.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T043",
+      "to": "task:016-marketplace-plugins/T039",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US6 + US9: marketplace authors validate a source (P2, P3) (S7)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T043",
+      "to": "task:016-marketplace-plugins/T040",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US6 + US9: marketplace authors validate a source (P2, P3) (S7)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T043",
+      "to": "task:016-marketplace-plugins/T042",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T043",
+      "to": "file:src/dkify/marketplace/validate.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T043",
+      "to": "file:tests/test_marketplace_validate.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T044",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T044",
+      "to": "task:016-marketplace-plugins/T039",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US6 + US9: marketplace authors validate a source (P2, P3) (S7)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T044",
+      "to": "task:016-marketplace-plugins/T040",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US6 + US9: marketplace authors validate a source (P2, P3) (S7)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T044",
+      "to": "task:016-marketplace-plugins/T043",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T044",
+      "to": "file:src/dkify/cli.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T044",
+      "to": "file:src/dkify/marketplace_cli.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T044",
+      "to": "file:tests/fixtures/marketplaces/defects/history.yaml",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T044",
+      "to": "file:tests/fixtures/marketplaces/defects/marketplace.yaml",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T044",
+      "to": "file:tests/test_marketplace_validate.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T045",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T045",
+      "to": "task:016-marketplace-plugins/T046",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_connectors_retired.py"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T045",
+      "to": "task:016-marketplace-plugins/T041",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US8: hubspot and google replace connectors (P2) (S8)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T045",
+      "to": "task:016-marketplace-plugins/T042",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US8: hubspot and google replace connectors (P2) (S8)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T045",
+      "to": "task:016-marketplace-plugins/T043",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US8: hubspot and google replace connectors (P2) (S8)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T045",
+      "to": "task:016-marketplace-plugins/T044",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T045",
+      "to": "file:src/dkify/packs/__init__.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T045",
+      "to": "file:src/dkify/scaffold/upgrade_steps.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T045",
+      "to": "file:tests/test_connectors_retired.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T046",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T046",
+      "to": "task:016-marketplace-plugins/T041",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US8: hubspot and google replace connectors (P2) (S8)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T046",
+      "to": "task:016-marketplace-plugins/T042",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US8: hubspot and google replace connectors (P2) (S8)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T046",
+      "to": "task:016-marketplace-plugins/T043",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US8: hubspot and google replace connectors (P2) (S8)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T046",
+      "to": "task:016-marketplace-plugins/T044",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US8: hubspot and google replace connectors (P2) (S8)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T046",
+      "to": "task:016-marketplace-plugins/T045",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T046",
+      "to": "file:src/dkify/schemas/__init__.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T046",
+      "to": "file:templates/packs/connectors/bootstrap.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T046",
+      "to": "file:templates/packs/connectors/commands/connectors.setup.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T046",
+      "to": "file:templates/packs/connectors/config.example.yaml",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T046",
+      "to": "file:templates/packs/connectors/pack.yaml",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T046",
+      "to": "file:templates/packs/connectors/runtime/connectors/__init__.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T046",
+      "to": "file:templates/packs/connectors/runtime/connectors/__main__.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T046",
+      "to": "file:templates/packs/connectors/runtime/connectors/gog.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T046",
+      "to": "file:templates/packs/connectors/runtime/connectors/hubspot.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T046",
+      "to": "file:templates/packs/connectors/runtime/pyproject.toml",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T046",
+      "to": "file:templates/packs/connectors/runtime/tests/test_connectors.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T046",
+      "to": "file:tests/test_connectors_retired.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T046",
+      "to": "file:tests/test_schemas.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T047",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T047",
+      "to": "task:016-marketplace-plugins/T040",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T047",
+      "to": "task:016-marketplace-plugins/T045",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: Polish & Cross-Cutting (S8)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T047",
+      "to": "task:016-marketplace-plugins/T046",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T047",
+      "to": "file:tests/test_no_token_anywhere.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T048",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T048",
+      "to": "task:016-marketplace-plugins/T045",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: Polish & Cross-Cutting (S8)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T048",
+      "to": "task:016-marketplace-plugins/T046",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T048",
+      "to": "file:docs/user-guide/commands.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T048",
+      "to": "file:docs/user-guide/migrating.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T048",
+      "to": "file:docs/user-guide/plugins.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T049",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T049",
+      "to": "task:016-marketplace-plugins/T045",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: Polish & Cross-Cutting (S8)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T049",
+      "to": "task:016-marketplace-plugins/T046",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T049",
+      "to": "file:docs/releases-3.2.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T050",
+      "to": "feature:016-marketplace-plugins",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T050",
+      "to": "task:016-marketplace-plugins/T033",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T050",
+      "to": "task:016-marketplace-plugins/T037",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T050",
+      "to": "task:016-marketplace-plugins/T038",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T050",
+      "to": "task:016-marketplace-plugins/T045",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: Polish & Cross-Cutting (S8)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T050",
+      "to": "task:016-marketplace-plugins/T046",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: Polish & Cross-Cutting (S8)"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T050",
+      "to": "task:016-marketplace-plugins/T047",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T050",
+      "to": "task:016-marketplace-plugins/T048",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T050",
+      "to": "task:016-marketplace-plugins/T049",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:016-marketplace-plugins/T050",
+      "to": "file:.dk/specs/016-marketplace-plugins/memory/changelog.md",
+      "type": "touches-file",
       "source": "declared"
     }
   ],

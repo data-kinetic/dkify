@@ -555,4 +555,71 @@ and deciding by row rather than by plan keeps the 2026-09-12 lesson intact. Auto
 on the mechanism; the migration itself is the owner's ruling.
 **Tags**: `[VERSN]`, `[TESTE]`
 
-<!-- Next ID: D034 -->
+## D034 — The lock's content hash carries a length per file (2026-09-27)
+
+**Context**: Clarification Q1 for spec 016 defined the content hash as sha256 over sorted
+`(relative path, NUL, raw bytes)`. Planning found that layout ambiguous: files `a`=`X` and
+`b`=`Y` serialise to the same bytes as the single file `a`=`Xb\0Y`.
+**Decision**: Each file contributes `relpath || 0x00 || u64be(len(bytes)) || bytes`, in sorted
+path order. Symlinks and submodules inside an entry are refused.
+**Rationale**: A hash that two different trees can share cannot detect a moved tag. The length
+field is the smallest change that makes the encoding unambiguous and keeps Q1's properties
+(independent of git and of line-ending settings).
+**Tags**: `[NOLOG]`
+
+## D035 — `<name>-<verb>` run records are not forced onto frozen `^dk-` wire contracts (2026-09-27)
+
+**Context**: `dk.run.sync.v1`, `dk.run.sync.v2` and `dk.run.v2` constrain `run.command` to `dk`
+command IDs, and spec 016 must keep them byte-identical (SC-010). A plugin command record
+therefore cannot be projected onto any existing wire contract.
+**Decision**: In 3.2, a public-source plugin command record is withheld with the named
+refusal `plugin-command-local-only`, a sibling of spec 015's `app-command-local-only`, defined
+beside it in `command_registry.py` and applied at the same edges. It is distinct from a
+leak-rule refusal.
+Core-command records that touch public plugin files are sent as usual. 016 adds no wire
+version. The deferred DK-OS handoff lifts this without changing the leak predicate.
+Plugin command IDs are dashed (`hubspot-setup`, owner ruling 2026-09-27), and plugin
+registration targets DK-OS v3, not Carbon, deferred until after 016.
+**Rationale**: Changing a frozen contract is a non-goal. A silent drop or a
+`ValueError` inside `project_sync_run` would be worse than a named refusal.
+**Tags**: `[NOLOG]`, `[VERSN]`
+
+## D036 — The leak rule covers publication destinations, not processors (2026-09-27)
+
+**Context**: FR-027 says the rule covers "every outbound path". The inventory also found LLM
+provider calls (distributor), agent CLIs, `gh issue create` from agent skills, and
+`store serve --tailscale`.
+**Decision**: The rule applies to run sync, feature sync, task sync, the telemetry sinks, the
+worker and ingest result paths, and runs dispatch. The others are listed as N/A in
+`016/contracts/leak-rule.md`, each with its reason. A test fails when a new network module is
+added without being classified.
+**Rationale**: Model providers and agent CLIs process the user's own work in the same way as
+the agent that reads the files, and `store serve` answers the user's own tailnet. Refusing them
+would break the product without protecting anything the ruling named (telemetry, Carbon,
+marketplace builds and exports). Listing them keeps the exclusion visible for owner review.
+**Tags**: `[NOLOG]`
+
+## D037 — Manifest schema 2 is written only when a plugin is installed (2026-09-27)
+
+**Context**: Clarification Q2 puts a per-owner rendered-from record in `.dk/manifest.json`.
+dkify 3.1 refuses to read a manifest whose schema is newer than its own.
+**Decision**: `.dk/manifest.json` gains a `sources` object. The file is written as `schema: 2`
+only when `sources` is non-empty, and as `schema: 1` otherwise.
+**Rationale**: Projects without plugins stay byte-identical and readable by 3.1. Projects with
+plugins are refused by an older dkify, where the alternative is being silently corrupted by
+one that drops `sources` and cannot interpret `plugin:` rows.
+**Tags**: `[VERSN]`
+
+## D038 — Rendered plugin commands call `dkify plugin exec`, never a cache path (2026-09-27)
+
+**Context**: Plugin runtimes live in a per-user cache keyed by SHA (Clarification Q3). A
+rendered command body that named that path would differ per machine.
+**Decision**: A plugin command `<name>-<verb>` (dashed, for example `hubspot-setup`) is rendered
+with a body that invokes `dkify plugin exec <name> -- <args>`. That command
+resolves the pin from the lock, builds the environment on a cold cache and runs the entry
+script by subprocess.
+**Rationale**: Committed renders stay byte-identical across machines, so `upgrade --check`
+stays offline and honest, and one command is responsible for FR-012's error on a fresh clone.
+**Tags**: `[NOLOG]`
+
+<!-- Next ID: D039 -->

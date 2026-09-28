@@ -34,6 +34,22 @@ tags:
     guidance: |
       Redact before logging. Log an identifier, never the credential itself.
 
+  # Spec 016 (marketplaces and plugins). Inactive until S6 lands the test it runs: a tag
+  # whose check cannot pass yet would fail `dkify tag check` for every contributor. S6's exit
+  # gate flips `active: true`.
+  - id: NOLEAK
+    title: Private-source content never reaches an outbound destination
+    category: security
+    severity: error
+    active: false
+    enforce:
+      - kind: command
+        run: ".dk/.venv/bin/pytest -q tests/test_leak_rule.py"
+        must_exit: 0
+    guidance: |
+      Every outbound sender calls `dkify.marketplace.leak.Provenance.classify` before it
+      serialises a record, and a new network module is classified in the leak inventory.
+
   - id: TYPED
     title: Strict typing — no escape hatches
     category: code-quality

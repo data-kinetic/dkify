@@ -130,6 +130,7 @@ Generated from `.dk/tags.yaml`. Edit that file — this one is rewritten. `dkify
 
 | Tag | Principle |
 |-----|-----------|
+| `[NOLEAK]` | Private-source content never reaches an outbound destination |
 | `[TYPED]` | Strict typing — no escape hatches |
 | `[TESTD]` | Every behaviour change carries a test |
 | `[NOTODO]` | No TODO or FIXME left in shipped source |
