@@ -183,3 +183,63 @@ def test_the_pack_rule_is_not_weakened(scaffold_factory):
     result = runner.invoke(app, ["upgrade"])
     assert result.exit_code == 0, result.output
     assert (root / rel).is_file() and rel in mf.load(root).entries
+
+
+# ---------- T013: US-2, a stale render fails the check ----------
+
+
+def _named_app_paths(output: str) -> set[str]:
+    return {tok for line in output.splitlines() for tok in line.split()
+            if tok.startswith((".claude/", ".codex/", ".goose/")) and "dataset-" in tok}
+
+
+def test_an_edited_skill_makes_check_name_exactly_its_three_renders(scaffold_factory):
+    root = _pilot(scaffold_factory)
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+    source = root / "harness/dataset/skills/onboard/SKILL.md"
+    source.write_text(source.read_text() + "One more step.\n")
+    before, manifest = _tree(root), (root / ".dk/manifest.json").read_bytes()
+
+    check = runner.invoke(app, ["upgrade", "--check"])
+    assert check.exit_code != 0, check.output
+    assert _named_app_paths(check.output) == set(_renders(root, "dataset-onboard"))
+    assert _tree(root) == before
+    assert (root / ".dk/manifest.json").read_bytes() == manifest
+
+    applied = runner.invoke(app, ["upgrade"])
+    assert applied.exit_code == 0, applied.output
+    for rel in _renders(root, "dataset-onboard"):
+        assert "One more step." in (root / rel).read_text()
+    again = runner.invoke(app, ["upgrade", "--check"])
+    assert again.exit_code == 0, again.output
+
+
+def test_a_hand_edited_render_is_reported_and_kept(scaffold_factory):
+    root = _pilot(scaffold_factory)
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+    render = root / ".codex/skills/dataset-status/SKILL.md"
+    render.write_text(render.read_text() + "my local note\n")
+
+    check = runner.invoke(app, ["upgrade", "--check"])
+    # Core semantics for `upgrade --check` (clarification Q1): a local edit is not drift.
+    assert check.exit_code == 0, check.output
+    applied = runner.invoke(app, ["upgrade"])
+    assert applied.exit_code == 0, applied.output
+    flat = " ".join(applied.output.split())
+    assert "locally modified" in flat and ".codex/skills/dataset-status/SKILL.md" in flat
+    assert render.read_text().endswith("my local note\n")
+    assert _app_rows(root)[".codex/skills/dataset-status/SKILL.md"].sha256 != mf.sha256_file(render)
+
+
+def test_a_version_only_change_reports_nothing_stale(scaffold_factory):
+    root = _pilot(scaffold_factory)
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+    path = root / "harness/dataset/harness.yaml"
+    doc = yaml.safe_load(path.read_text())
+    doc["version"] = "0.2.0"
+    path.write_text(yaml.safe_dump(doc, sort_keys=False))
+    before = _tree(root)
+    check = runner.invoke(app, ["upgrade", "--check"])
+    assert check.exit_code == 0, check.output
+    assert _named_app_paths(check.output) == set()
+    assert _tree(root) == before

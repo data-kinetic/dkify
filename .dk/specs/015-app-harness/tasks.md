@@ -81,7 +81,7 @@ A001 applies throughout: the **command ID** is `<name>-<verb>` (`dataset-onboard
 
 ## Phase 4 — US-2: Detect a stale render in CI (P1)
 
-- [ ] T013 [US2] [needs:T009] [kind:test] Stale detection:
+- [x] T013 [US2] [needs:T009] [kind:test] Stale detection:
   - Edit `harness/dataset/skills/onboard/SKILL.md`. `upgrade --check` exits non-zero, names exactly the 3 `dataset-onboard` renders and writes nothing (tree hash unchanged). `upgrade` then rewrites them, and `--check` exits 0 (SC-003, FR-017).
   - A hand-edited render is reported as locally modified and kept.
   - Changing only `version` in `harness.yaml` reports nothing stale.

@@ -1951,6 +1951,16 @@ def summary(ctx: UpgradeCtx) -> None:
         console.print(f"  [yellow]orphans[/yellow]:   {len(kept)}  [dim](left this profile but edited — kept)[/dim]")
         for o in kept:
             console.print(f"      [dim]{o.rel}[/dim]")
+    # Spec 015 US-2: a hand-edited app render is kept and said so. Its SKILL.md is the
+    # source of truth, so the edit is worth naming; it is still not drift (Q1). Scoped to
+    # `app:` owners, so core and pack output is unchanged (SC-006).
+    edited_app = [o for o in report.of(Status.LOCAL)
+                  if o.note != "adopted" and o.artifact.owner.startswith("app:")]
+    if edited_app:
+        console.print(f"  [yellow]locally modified[/yellow]: {len(edited_app)}  "
+                      "[dim](app renders edited by hand — kept)[/dim]")
+        for o in edited_app:
+            console.print(f"      [dim]{o.artifact.rel}[/dim]", highlight=False)
 
     if check_only or verbose:
         for p in added:
