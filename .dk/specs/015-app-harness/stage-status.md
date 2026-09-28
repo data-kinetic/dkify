@@ -59,6 +59,8 @@ Parallelism: after Stage 1, Stages 2→3 and Stage 4 run in parallel (disjoint f
 
 **Notes for review**:
 - T013 needed one source change its row did not list: the refresh table classifies a hand-edited render `local`, which core output never names, so the upgrade summary now lists `locally modified` renders of `app:` owners only (core and pack output unchanged).
+- An empty `harness/<name>/` (for example an un-checked-out git submodule) has no `harness.yaml`, so it counts as a **removed** harness: `upgrade` prunes its pristine renders and keeps its edited ones (FR-019). The authoring guide (T026) must say so.
+- Review of PR #488, fixed on this branch: init writes app renders through the refresh table, not `Mode.INIT`, so a hand-made or edited file at a render path is kept and reported, and only `--force` replaces it, after a backup under `.dk/.upgrade-backup/`. A removed harness's pristine rows at a path a successor renders are handed over rather than counted as a collision; an edited one refuses with the fix named. A003's rule prints only for namespace refusals. The `--packs` plan's paths are checked in the pre-write step. Override warnings print once when the interactive walk re-checks.
 - The validator requires a non-empty `skills` list, so a zero-skill harness is invalid and the "owners of zero-skill harnesses" half of `ctx.vanished` is unreachable today; T016's "a zero-skill harness prunes its renders" case needs a ruling in Stage 3.
 
 **Deferred from Stage 2** (with explicit reason + natural reschedule):

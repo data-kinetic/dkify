@@ -509,3 +509,84 @@ def test_us1_init_then_check_is_clean(tmp_path, monkeypatch):
     assert _init(tmp_path, monkeypatch).exit_code == 0
     check = _upgrade("--check")
     assert check.exit_code == 0, check.output
+
+
+# ---------- review: init never overwrites a file it does not own ----------
+
+HAND_MADE = ".claude/skills/dataset-onboard/SKILL.md"
+
+
+def test_init_keeps_and_reports_a_hand_made_file_at_a_render_path(tmp_path, monkeypatch):
+    make_harness(tmp_path, "dataset", skills=PILOT)
+    mine = tmp_path / HAND_MADE
+    mine.parent.mkdir(parents=True)
+    mine.write_text("MY HAND MADE SKILL\n")
+    result = _init(tmp_path, monkeypatch, ("claude",))
+    # Untracked (clarification Q2): kept and reported; init itself succeeds.
+    assert result.exit_code == 0, result.output
+    assert mine.read_text() == "MY HAND MADE SKILL\n"
+    flat = " ".join(result.output.split())
+    assert HAND_MADE in flat and "kept" in flat
+    assert HAND_MADE not in mf.load(tmp_path).entries
+    assert not (tmp_path / ".dk/.upgrade-backup").exists()
+    # ...and counted as drift, so CI sees it.
+    check = _upgrade("--check")
+    assert check.exit_code == 1, check.output
+    assert HAND_MADE in check.output
+
+
+def test_init_force_backs_up_a_hand_made_file_before_replacing_it(tmp_path, monkeypatch):
+    make_harness(tmp_path, "dataset", skills=PILOT)
+    mine = tmp_path / HAND_MADE
+    mine.parent.mkdir(parents=True)
+    mine.write_bytes(b"MY HAND MADE SKILL\n")
+    result = _init(tmp_path, monkeypatch, ("claude",), "--force")
+    assert result.exit_code == 0, result.output
+    backups = list((tmp_path / ".dk/.upgrade-backup").glob(f"*/{HAND_MADE}"))
+    assert len(backups) == 1 and backups[0].read_bytes() == b"MY HAND MADE SKILL\n"
+    assert "Do the onboard step." in mine.read_text()
+    assert mf.load(tmp_path).entries[HAND_MADE].owner == "app:dataset"
+
+
+def test_init_force_keeps_an_edited_recorded_render(tmp_path, monkeypatch):
+    make_harness(tmp_path, "dataset", skills=PILOT)
+    assert _init(tmp_path, monkeypatch, ("claude",)).exit_code == 0
+    render = tmp_path / HAND_MADE
+    edited = render.read_bytes() + b"my edit\n"
+    render.write_bytes(edited)
+    result = _init(tmp_path, monkeypatch, ("claude",), "--force")
+    assert result.exit_code == 0, result.output
+    assert render.read_bytes() == edited
+    assert HAND_MADE in " ".join(result.output.split())
+
+
+# ---------- review: the interactive walk re-checks before any write ----------
+
+
+def _walk_returns(monkeypatch, **changes):
+    from dkify import configure_steps
+
+    monkeypatch.setattr(configure_steps, "walk",
+                        lambda w, steps: {**w.values, **changes})
+
+
+def test_the_walk_changing_agents_re_checks_and_warns_once(tmp_path, monkeypatch):
+    make_harness(tmp_path, "dataset", skills=PILOT)
+    override = tmp_path / ".dk/overrides/commands/dataset-onboard.md"
+    override.parent.mkdir(parents=True)
+    override.write_text("OVERRIDDEN\n")
+    _walk_returns(monkeypatch, ai=["claude", "codex"])
+    result = _init(tmp_path, monkeypatch, ("claude",), "--force", "--interactive")
+    assert result.exit_code == 0, result.output
+    assert result.output.count(".dk/overrides/commands/dataset-onboard.md is ignored") == 1
+    # The plan was rebuilt for the agents the walk chose.
+    assert (tmp_path / ".codex/skills/dataset-onboard/SKILL.md").is_file()
+
+
+def test_the_walk_adding_an_overlapping_pack_refuses_before_any_write(tmp_path, monkeypatch):
+    make_harness(tmp_path, "ci-tools", skills={"lint": "Lint.\n"})
+    _walk_returns(monkeypatch, packs=["ci"])
+    result = _init(tmp_path, monkeypatch, ("claude",), "--interactive")
+    assert result.exit_code == 1, result.output
+    assert "pack:ci" in " ".join(result.output.split())
+    assert not (tmp_path / ".dk").exists()

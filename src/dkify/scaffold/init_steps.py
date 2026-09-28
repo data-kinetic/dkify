@@ -101,6 +101,7 @@ class InitCtx:
     #: Spec 015: the app render plan, and the agents and packs it was checked against.
     app_plan: list[Any] = field(default_factory=list, init=False)
     app_inputs: tuple = field(default=(), init=False)
+    app_handover: dict = field(default_factory=dict, init=False)
 
 
 def _apply_core(ctx: InitCtx, artifacts: list[Any]):
@@ -188,7 +189,7 @@ def resolve_packs(ctx: InitCtx) -> None:
     )
 
 
-def app_harnesses(ctx: InitCtx) -> None:
+def app_harnesses(ctx: InitCtx, *, warn: bool = True) -> None:
     """Spec 015: validate, plan and check every harness before `write_config` writes.
 
     The same block as upgrade's `app_harnesses` step. Packs selected on this run are not
@@ -201,9 +202,58 @@ def app_harnesses(ctx: InitCtx) -> None:
     packs = {slug: ctx.pack_registry[slug] for slug in ctx.selected_packs
              if slug in ctx.pack_registry}
     gate = app_harness_gate(ctx.project_root, ctx.templates_dir, ctx.agents,
-                            mf.load(ctx.project_root), extra_packs=packs)
+                            mf.load(ctx.project_root), extra_packs=packs, warn=warn)
     ctx.app_plan = gate.plan
+    ctx.app_handover = gate.handover
     ctx.app_inputs = (tuple(ctx.agents), tuple(ctx.selected_packs))
+
+
+def _apply_app(ctx: InitCtx, artifacts: list[Any]) -> list[str]:
+    """Write app renders through the refresh table, never `Mode.INIT`; return what was written.
+
+    Init replaces its own generated surface, but an app render path is not init's to
+    claim: a file there that dkify did not record for this owner is `untracked`
+    (clarification Q2) and an edited recorded render is `local` or `conflict`. Those are
+    kept and reported; `--force` replaces them only after a backup under
+    `.dk/.upgrade-backup/`, as upgrade does.
+    """
+    from dkify import __version__
+    from dkify.scaffold import manifest as mf
+    from dkify.scaffold.refresh import IncompleteSetupError, Mode, Status, apply
+    from dkify.scaffold.upgrade_steps import hand_over
+
+    ctx.init_manifest = mf.load(ctx.project_root)
+    mine = {art.rel for art in artifacts}
+    hand_over(ctx.init_manifest, {rel: art for rel, art in ctx.app_handover.items()
+                                  if rel in mine})
+    backup_dir = None
+    if ctx.force:
+        n = 0
+        while (ctx.project_root / ".dk" / ".upgrade-backup" / f"{n:03d}").exists():
+            n += 1
+        backup_dir = ctx.project_root / ".dk" / ".upgrade-backup" / f"{n:03d}"
+    report = apply(artifacts, ctx.init_manifest, ctx.project_root, mode=Mode.UPGRADE,
+                   force=ctx.force, backup_dir=backup_dir, dkify_version=__version__)
+    mf.save(ctx.project_root, ctx.init_manifest, dkify_version=__version__)
+    blocked = report.of(Status.BLOCKED)
+    if blocked:
+        raise IncompleteSetupError((o.artifact.rel for o in blocked),
+                                   retry="the same dkify init command with --force")
+    for o in report.of(Status.CONFLICT, Status.UNTRACKED, Status.LOCAL):
+        rel = o.artifact.rel
+        if o.note == "forced":
+            saved = backup_dir.relative_to(ctx.project_root) / rel
+            console.print(f"[yellow]{rel}: replaced a file dkify did not write; "
+                          f"the old bytes are in {saved}[/yellow]", highlight=False)
+        else:
+            console.print(f"[yellow]{rel}: kept — this file is not the recorded "
+                          f"{o.artifact.owner} render, so it was left as it is; "
+                          "`dkify upgrade --force` replaces it after a backup[/yellow]",
+                          highlight=False, soft_wrap=True)
+    written = (Status.ADD, Status.UPDATE, Status.CONFLICT, Status.UNTRACKED)
+    return [o.artifact.rel for o in report.outcomes
+            if o.status in written and (o.status in (Status.ADD, Status.UPDATE)
+                                        or o.note == "forced")]
 
 
 def resolve_mesh(ctx: InitCtx) -> None:
@@ -342,8 +392,9 @@ def interactive_walk(ctx: InitCtx) -> None:
         raise typer.Exit(1)
     if ctx.app_inputs and ctx.app_inputs != (tuple(ctx.agents), tuple(ctx.selected_packs)):
         # The walk changed the agents or packs the app plan was checked against. Check
-        # again, still before `write_config` writes anything.
-        app_harnesses(ctx)
+        # again, still before `write_config` writes anything. The override warnings were
+        # printed the first time.
+        app_harnesses(ctx, warn=False)
 
 
 def write_config(ctx: InitCtx) -> None:
@@ -553,11 +604,13 @@ def agent_surfaces(ctx: InitCtx) -> None:
             ]
         }
         agent_plan = [art for art in ctx.core_artifacts if art.rel in command_paths]
-        # App renders (spec 015) go with this agent's commands, before its extras, so
-        # goose's slash-commands block lists them as upgrade's does.
-        agent_plan += [art for art in ctx.app_plan if art.agent == agent_name]
         _apply_core(ctx, agent_plan)
         ctx.files_created.extend(art.rel for art in agent_plan)
+        # App renders (spec 015) go with this agent's commands, before its extras, so
+        # goose's slash-commands block lists them as upgrade's does.
+        app_plan = [art for art in ctx.app_plan if art.agent == agent_name]
+        if app_plan:
+            ctx.files_created.extend(_apply_app(ctx, app_plan))
         if agent_name == "claude":
             extras_plan = [a for a in ctx.core_artifacts if a.agent == "claude" and
                            (a.rel.startswith(".claude/hooks/") or a.rel == ".claude/settings.json")]

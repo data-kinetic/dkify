@@ -153,8 +153,111 @@ def test_a_render_path_owned_by_another_owner_is_refused(scaffold_factory):
     before = _tree(root)
     result = runner.invoke(app, ["upgrade", "--check"])
     assert result.exit_code == 1, result.output
-    assert "pack:other" in " ".join(result.output.split())
+    flat = " ".join(result.output.split())
+    assert "pack:other" in flat
+    # A path collision is not a namespace overlap, so A003's rule is not printed.
+    assert "in either order" not in flat
     assert _tree(root) == before
+
+
+def test_a_planned_pack_path_is_checked_before_any_write(scaffold_factory):
+    """`--packs` paths are checked in the pre-write step, not after `commands` writes."""
+    import typer
+    import pytest
+
+    from dkify.scaffold.upgrade_steps import app_harness_gate
+
+    root = _pilot(scaffold_factory)
+    with pytest.raises(typer.Exit):
+        app_harness_gate(root, _templates(), ["claude"], mf.load(root),
+                         other_paths={".claude/skills/dataset-onboard/SKILL.md": "pack:cap"})
+
+
+def _templates():
+    from dkify.scaffold.init import _find_templates_dir
+
+    return _find_templates_dir()
+
+
+# ---------- review: a removed harness does not block its successor ----------
+
+
+def _successor(scaffold_factory, *, edit: bool):
+    import shutil
+
+    root = scaffold_factory(agents=("claude",))
+    make_harness(root, "data", skills={"set-onboard": "x\n"})
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+    rel = ".claude/skills/data-set-onboard/SKILL.md"
+    if edit:
+        (root / rel).write_text((root / rel).read_text() + "my edit\n")
+    shutil.rmtree(root / "harness/data")
+    make_harness(root, "data-set", skills={"onboard": "y\n"})
+    return root, rel
+
+
+def test_a_successor_takes_over_a_pristine_render_of_a_removed_harness(scaffold_factory):
+    root, rel = _successor(scaffold_factory, edit=False)
+    before = _tree(root)
+    check = runner.invoke(app, ["upgrade", "--check"])
+    assert check.exit_code == 1, check.output
+    assert _tree(root) == before
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+    rows = mf.load(root).entries
+    assert rows[rel].owner == "app:data-set"
+    assert rows[rel].source == "harness/data-set/skills/onboard/SKILL.md"
+    assert "y" in (root / rel).read_text()
+    assert not [r for r, e in rows.items() if e.owner == "app:data"]
+    again = runner.invoke(app, ["upgrade", "--check"])
+    assert again.exit_code == 0, again.output
+
+
+def test_a_successor_identical_render_still_changes_owner(scaffold_factory):
+    """Same bytes under the new owner: the file stays, but its row moves."""
+    import shutil
+
+    root = scaffold_factory(agents=("claude",))
+    same = {"body": "Body.\n", "description": "Same."}
+    make_harness(root, "data", skills={"set-onboard": same})
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+    rel = ".claude/skills/data-set-onboard/SKILL.md"
+    rendered = (root / rel).read_bytes()
+    shutil.rmtree(root / "harness/data")
+    make_harness(root, "data-set", skills={"onboard": same})
+    check = runner.invoke(app, ["upgrade", "--check"])
+    assert check.exit_code == 1, check.output  # the manifest row is pending
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+    assert (root / rel).read_bytes() == rendered
+    assert mf.load(root).entries[rel].owner == "app:data-set"
+    assert runner.invoke(app, ["upgrade", "--check"]).exit_code == 0
+
+
+def test_an_edited_render_of_a_removed_harness_blocks_its_successor_with_the_fix(scaffold_factory):
+    root, rel = _successor(scaffold_factory, edit=True)
+    before = _tree(root)
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 1, result.output
+    flat = " ".join(result.output.split())
+    assert rel in flat and "app:data" in flat and "delete or rename" in flat
+    assert "in either order" not in flat
+    assert _tree(root) == before
+    (root / rel).unlink()
+    retry = runner.invoke(app, ["upgrade"])
+    assert retry.exit_code == 0, retry.output
+    assert mf.load(root).entries[rel].owner == "app:data-set"
+
+
+def test_an_empty_harness_directory_counts_as_removed(scaffold_factory):
+    """An un-checked-out submodule leaves `harness/<name>/` empty: its renders prune."""
+    import shutil
+
+    root = _pilot(scaffold_factory)
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+    shutil.rmtree(root / "harness/dataset")
+    (root / "harness/dataset").mkdir()
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+    assert not _app_rows(root)
 
 
 def test_a_deleted_harness_prunes_its_pristine_renders(scaffold_factory):
