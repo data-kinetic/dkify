@@ -2,6 +2,10 @@
 from __future__ import annotations
 
 import re
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from dkify.command_registry import Registry
 
 
 def normalize_command(value: str) -> str:
@@ -13,6 +17,23 @@ def normalize_command(value: str) -> str:
     if not re.fullmatch(r"dk-[a-z][a-z0-9-]*", candidate):
         raise ValueError(f"Invalid dk command: {value}")
     return candidate
+
+
+def command_id(value: str, registry: "Registry", *, strict: bool = True) -> str:
+    """Resolve any command ID through the command registry (spec 015 FR-031).
+
+    Core spellings (`dk-plan`, `dk.plan`, `plan`) go through `normalize_command`; a
+    registered app or pack ID comes back verbatim; a pack's legacy dotted ID becomes its
+    dashed ID. Ownership comes from the registry, never from the string's shape, so a
+    dashed app ID never reaches `normalize_command` and is never rewritten to `dk-<id>`.
+
+    An unknown ID raises `ValueError` when `strict` (writers refuse it) and is returned
+    verbatim otherwise (readers keep what was stored).
+    """
+    resolution = registry.resolve(value)
+    if resolution.owner is None and strict:
+        raise ValueError(f"Unknown command: {value}")
+    return resolution.id
 
 
 def to_v1_command(value: str) -> str:

@@ -1,0 +1,159 @@
+"""The command registry: ownership by lookup, never by shape (spec 015 FR-009, FR-031, FR-032).
+
+One test per FR-031 resolution row, the open owner kinds (spec 016's extension point),
+and every FR-032 refusal. [NOLOG]
+"""
+from __future__ import annotations
+
+import pytest
+import yaml
+
+from dkify.command_names import command_id, normalize_command
+from dkify.command_registry import CORE, Owner, Registry, RegistryConflict, pack_command_ids
+from dkify.scaffold.init import _find_templates_dir
+
+APP = Owner("app", "dataset")
+
+
+@pytest.fixture
+def registry(tmp_path) -> Registry:
+    r = Registry.core_and_packs(tmp_path)
+    r.register(APP, {"dataset-onboard", "dataset-catalog-lint"})
+    return r
+
+
+@pytest.mark.parametrize("value", ["dk-plan", "dk.plan", "plan", "/dk-plan", " dk-plan "])
+def test_core_spellings_resolve_to_core(registry, value):
+    res = registry.resolve(value)
+    assert (res.id, res.owner, res.via) == ("dk-plan", CORE, "core")
+    assert command_id(value, registry) == "dk-plan"
+
+
+def test_registered_app_id_is_returned_verbatim(registry):
+    res = registry.resolve("dataset-onboard")
+    assert (res.id, res.owner, res.via) == ("dataset-onboard", APP, "exact")
+    assert str(res.owner) == "app:dataset"
+
+
+def test_registered_app_id_never_reaches_normalize_command(registry, monkeypatch):
+    def refuse(value):
+        raise AssertionError(f"normalize_command saw {value!r}")
+
+    monkeypatch.setattr("dkify.command_registry.normalize_command", refuse)
+    assert command_id("dataset-onboard", registry) == "dataset-onboard"
+
+
+def test_pack_legacy_dotted_id_resolves_through_its_alias(tmp_path):
+    r = Registry()
+    r.register(CORE, {"dk-plan"})
+    ids, aliases = pack_command_ids("cap", {"commands": [{"name": "cap.setup"}]})
+    r.register(Owner("pack", "cap"), ids, aliases)
+    alias = r.resolve("cap.setup")
+    assert (alias.id, str(alias.owner), alias.via) == ("cap-setup", "pack:cap", "alias")
+    exact = r.resolve("cap-setup")
+    assert (exact.id, exact.via) == ("cap-setup", "exact")
+    assert r.aliases_of("cap-setup") == {"cap.setup"}
+
+
+def test_an_unregistered_dashed_id_is_unknown(tmp_path):
+    r = Registry.core_and_packs(tmp_path)
+    res = r.resolve("dataset-onboard")
+    assert (res.id, res.owner, res.via) == ("dataset-onboard", None, "unknown")
+    # Writers refuse it; readers keep it verbatim.
+    with pytest.raises(ValueError, match="Unknown command"):
+        command_id("dataset-onboard", r)
+    assert command_id("dataset-onboard", r, strict=False) == "dataset-onboard"
+    # The shape-based rewrite this replaces would have invented a core ID.
+    assert normalize_command("dataset-onboard") == "dk-dataset-onboard"
+
+
+def test_an_unknown_core_spelling_is_unknown_and_kept_verbatim(tmp_path):
+    r = Registry.core_and_packs(tmp_path)
+    assert r.resolve("dk-no-such").via == "unknown"
+    assert command_id("dk.no.such", r, strict=False) == "dk.no.such"
+
+
+def test_a_new_owner_kind_needs_no_code_change():
+    """Spec 016 registers `plugin:<name>` owners; resolution is unchanged."""
+    r = Registry()
+    r.register(CORE, {"dk-plan"})
+    plugin = Owner("plugin", "x")
+    r.register(plugin, {"x-y"})
+    res = r.resolve("x-y")
+    assert (res.id, res.owner, res.via) == ("x-y", plugin, "exact")
+    assert str(plugin) == "plugin:x"
+
+
+def test_register_refuses_a_second_owner_of_a_namespace():
+    r = Registry()
+    r.register(Owner("app", "data"), {"data-onboard"})
+    with pytest.raises(RegistryConflict, match=r"namespace 'data'.*pack:data.*app:data"):
+        r.register(Owner("pack", "data"), {"data-sync"})
+
+
+def test_register_refuses_a_second_owner_of_an_id():
+    """`data` + `set-onboard` against `data-set` + `onboard` (FR-008)."""
+    r = Registry()
+    r.register(Owner("app", "data"), {"data-set-onboard"})
+    with pytest.raises(RegistryConflict) as exc:
+        r.register(Owner("app", "data-set"), {"data-set-onboard"})
+    assert "app:data-set" in str(exc.value) and "app:data" in str(exc.value)
+    assert r.resolve("data-set-onboard").owner == Owner("app", "data")
+
+
+@pytest.mark.parametrize("name", ["dk", "dk-foo", "plan", "specify"])
+def test_register_refuses_core_namespaces_and_core_verbs(registry, name):
+    with pytest.raises(RegistryConflict, match="core"):
+        registry.register(Owner("app", name), {f"{name}-x"})
+
+
+def test_register_refuses_an_id_equal_to_a_core_bare_alias():
+    """No registered ID may equal a core bare alias, so `plan` keeps meaning `dk-plan`."""
+    r = Registry()
+    r.register(CORE, {"dk-release-notes"})
+    with pytest.raises(RegistryConflict, match="release-notes.*core"):
+        r.register(Owner("app", "release"), {"release-notes"})
+
+
+def test_core_refuses_a_verb_another_owner_already_holds():
+    r = Registry()
+    r.register(Owner("app", "release"), {"release-notes"})
+    with pytest.raises(RegistryConflict, match="app:release"):
+        r.register(CORE, {"dk-release-notes"})
+
+
+def test_register_refuses_an_id_outside_the_owner_namespace():
+    r = Registry()
+    with pytest.raises(RegistryConflict, match="outside"):
+        r.register(Owner("app", "dataset"), {"other-onboard"})
+
+
+def test_a_refused_registration_records_nothing():
+    r = Registry()
+    r.register(Owner("app", "data"), {"data-a"})
+    with pytest.raises(RegistryConflict):
+        r.register(Owner("app", "other"), {"other-ok", "data-a"})
+    assert r.resolve("other-ok").via == "unknown"
+    assert Owner("app", "other") not in r.owners()
+
+
+def test_core_and_packs_registers_the_catalog_and_installed_packs(tmp_path):
+    (tmp_path / ".dk").mkdir()
+    (tmp_path / ".dk/config.yaml").write_text(yaml.safe_dump({"name": "demo", "packs": ["cap"]}))
+    r = Registry.core_and_packs(tmp_path)
+    catalog = {p.stem for p in (_find_templates_dir() / "commands").glob("dk-*.md")}
+    assert r.ids(CORE) == frozenset(catalog)
+    shipped = yaml.safe_load((_find_templates_dir() / "packs/cap/pack.yaml").read_text())
+    names = [c["name"] if isinstance(c, dict) else c for c in shipped["commands"]]
+    cap = Owner("pack", "cap")
+    assert r.ids(cap) == {n.replace(".", "-") for n in names}
+    for name in names:
+        res = r.resolve(name)
+        assert res.owner == cap and "." not in res.id
+
+
+def test_pack_command_ids_accepts_both_spellings():
+    ids, aliases = pack_command_ids("cap", {"commands": ["cap.setup", {"name": "cap-run"}, "other.x"]})
+    assert ids == {"cap-setup", "cap-run"}
+    assert aliases == {"cap.setup": "cap-setup", "cap.run": "cap-run"}
+
