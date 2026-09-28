@@ -7,8 +7,8 @@ project, or when a config key is not doing what you expected.
 
 **FIRST**: Check if `.dk/debug-e2e-config.json` exists at the project root.
 
-- **If it exists**: Read it, parse it, store as `CONFIG`, and skip to Argument Parsing.
-- **If it does NOT exist**: Auto-generate it by introspecting the project (steps below), write the result to `.dk/debug-e2e-config.json`, then store as `CONFIG`.
+- **If it is an existing, completed project config**: Read it, parse it, store as `CONFIG`, and skip to Argument Parsing.
+- **If it does NOT exist, was freshly seeded, or still contains template fields**: Follow every Auto-Generation Step below, including project introspection and user confirmation. File existence alone does not mean configuration is complete. Write the confirmed result to `.dk/debug-e2e-config.json`, then store as `CONFIG`.
 
 ### Auto-Generation Steps
 

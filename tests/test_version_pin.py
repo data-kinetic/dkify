@@ -413,3 +413,34 @@ def test_failed_required_index_migration_retains_pin(scaffold_factory, monkeypat
     assert result.exit_code == 1
     assert "pin retained" in result.output
     assert read_config(root)["version"] == "3.0.0"
+
+
+@pytest.mark.parametrize('argv,expected,text', [
+    (['upgrade', '--check'], 1, 'Upgrade summary'),
+    (['doctor', '--deprecations'], 0, 'remove in'),
+    (['graph', 'build', '--help'], 0, 'Usage:'),
+    (['upgrade', '--help'], 0, 'Usage:'),
+])
+def test_root_no_refresh_preserves_wheel_recovery_and_help(tmp_path, monkeypatch, argv, expected, text):
+    project(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
+    monkeypatch.setattr(pin, 'installed_identity', lambda: WHEEL)
+    before = snapshot(tmp_path)
+    result = runner.invoke(app, ['--no-refresh', *argv])
+    assert result.exit_code == expected, result.output
+    assert text.lower() in result.output.lower()
+    assert snapshot(tmp_path) == before
+
+
+@pytest.mark.parametrize('private_args', [[], ['secret-positional', '--token=secret-value'], ['--token', '--help']])
+def test_root_no_refresh_still_refuses_with_safe_command_remedy(tmp_path, monkeypatch, private_args):
+    project(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
+    monkeypatch.setattr(pin, 'installed_identity', lambda: WHEEL)
+    result = runner.invoke(app, ['--no-refresh', 'graph', 'build', *private_args])
+    assert result.exit_code == 3, result.output
+    assert 'uvx dkify@3.0.0 graph build' in result.output
+    assert 'secret' not in result.output
+    assert '--token' not in result.output

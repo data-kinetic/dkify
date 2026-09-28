@@ -712,8 +712,9 @@ class UpgradeCtx:
         else:
             added.append(f"{dst_rel}/ (refreshed)" if existed else dst_rel)
             for rel in edited_retired:
-                added.append(f"{dst_rel}/{rel} (edited retired file backed up)")
-                console.print(f"[yellow]{dst_rel}/{rel}: edited retired file backed up before refresh[/yellow]", highlight=False)
+                action = "would back up" if dry else "backed up"
+                added.append(f"{dst_rel}/{rel} (edited retired file: {action})")
+                console.print(f"[yellow]{dst_rel}/{rel}: edited retired file {action} before refresh[/yellow]", highlight=False)
 
 
 def preflight(ctx: UpgradeCtx) -> None:
@@ -1148,11 +1149,18 @@ def sparse_config(ctx: UpgradeCtx) -> None:
             continue
         if candidate != projected:
             count, overrides, inheritance = counts(projected, candidate)
-            message = f"{'would reduce' if ctx.dry else 'reduced'} {rel}: {count} keys → {overrides} overrides ({inheritance})"
+            if inheritance == "none":
+                message = f"{'would migrate' if ctx.dry else 'migrated'} {rel} to explicit replacement ({count} keys)"
+            else:
+                message = f"{'would reduce' if ctx.dry else 'reduced'} {rel}: {count} keys → {overrides} overrides ({inheritance})"
             dropped_comments = removed_comments(projected, candidate)
             if dropped_comments:
                 message += f"; removed {dropped_comments} comment line(s) on removed keys"
-            ctx.added.append(message)
+            # These sources already exist, including ones projected by lane migration.
+            # Count each path once as an update, never as a newly created file.
+            if rel in ctx.added:
+                ctx.added.remove(rel)
+            ctx.extras_updated.append(rel)
             console.print(message, markup=False)
             writes[rel] = candidate
     # Unsafe custom sources never reach here; also guard every earlier lane write.
@@ -1769,6 +1777,7 @@ def summary(ctx: UpgradeCtx) -> None:
         return
 
     updated = report.of(Status.UPDATE)
+    updated_paths = {o.artifact.rel for o in updated} | set(extras_updated)
     forced_conflicts = [o for o in report.of(Status.CONFLICT) if o.note == "forced"]
     conflicts = [o for o in report.of(Status.CONFLICT) if o.note != "forced"]
     untracked = report.of(Status.UNTRACKED)
@@ -1776,7 +1785,7 @@ def summary(ctx: UpgradeCtx) -> None:
 
     console.print("\n[bold]Upgrade summary[/bold]" + ("  [dim](--check: nothing written)[/dim]" if check_only else ""))
     console.print(f"  [green]added[/green]:     {len(added)}")
-    console.print(f"  [cyan]updated[/cyan]:   {len(updated)}")
+    console.print(f"  [cyan]updated[/cyan]:   {len(updated_paths)}")
     console.print(f"  [dim]unchanged[/dim]: {len(skipped)}")
     if forced_conflicts:
         console.print(f"  [cyan]replaced conflicts (backed up)[/cyan]: {len(forced_conflicts)}")
@@ -1816,6 +1825,8 @@ def summary(ctx: UpgradeCtx) -> None:
             console.print(f"    [green]+[/green] {p}")
         for o in updated:
             console.print(f"    [cyan]~[/cyan] {o.artifact.rel}")
+        for p in sorted(set(extras_updated) - {o.artifact.rel for o in updated}):
+            console.print(f"    [cyan]~[/cyan] {p}")
         for p in (skipped if verbose else []):
             console.print(f"    [dim]·[/dim] {p}")
 
@@ -1993,7 +2004,7 @@ def summary(ctx: UpgradeCtx) -> None:
     if ctx.pin_blocked:
         console.print("\n[yellow]Upgrade incomplete; version pin retained.[/yellow]")
         raise typer.Exit(1)
-    if added or updated:
+    if added or updated_paths:
         console.print("\n[green]Upgrade complete.[/green]")
     else:
         console.print("\n[green]Already up to date.[/green]")

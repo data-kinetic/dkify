@@ -99,7 +99,7 @@ def test_historical_check_apply_settle(tmp_path, monkeypatch, version):
     before = _tree(root)
     checked = runner.invoke(app, ["upgrade", "--check"])
     assert checked.exit_code == 1, checked.output
-    assert "would reduce .dk/" in checked.output
+    assert "would migrate .dk/" in checked.output or "would reduce .dk/" in checked.output
     assert _tree(root) == before
     applied = runner.invoke(app, ["upgrade"])
     assert applied.exit_code == 0, applied.output

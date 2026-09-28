@@ -123,14 +123,17 @@ def upgrade_version(project_root: Path) -> str:
 
 class PinGroup(TyperGroup):
     def parse_args(self, ctx, args):
-        # Click consumes these before invoking the callback. Capture them for help and
-        # command-path discovery; never print arbitrary positionals or option values.
+        # Refresh uses raw argv for its side-effect exemptions. Pin discovery uses
+        # the parsed tail, so root options cannot hide a recovery command or help.
         ctx.meta["pin_argv"] = tuple(args)
-        return super().parse_args(ctx, args)
+        remaining = super().parse_args(ctx, args)
+        ctx.meta["pin_command_args"] = tuple(remaining)
+        return remaining
 
 
 def enforce(ctx) -> None:
-    argv = ctx.meta.get("pin_argv", ())
+    argv = ((ctx.invoked_subcommand, *ctx.meta.get("pin_command_args", ()))
+            if ctx.invoked_subcommand else ())
     if (ctx.resilient_parsing or not argv
             or any(tuple(argv[:len(prefix)]) == prefix for prefix in EXEMPT)):
         return

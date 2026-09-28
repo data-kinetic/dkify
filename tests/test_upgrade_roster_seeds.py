@@ -272,7 +272,7 @@ def test_upgrade_names_an_edited_seed_with_an_available_update(old_project):
     assert "would reduce" not in result.output
     # Rich wraps (and folds) a long installed path — a wheel's site-packages path is long
     # enough to split mid-path — so match it with all whitespace removed; paths have none.
-    assert "reduced .dk/prices.yaml" in result.output
+    assert "migrated .dk/prices.yaml to explicit replacement" in result.output
 
 
 def test_upgrade_says_nothing_extra_for_a_seed_it_just_refreshed(old_project):
@@ -313,7 +313,7 @@ def test_upgrade_names_a_pristine_seed_without_calling_it_edited(old_project):
     # Left alone — not authorized, correctly — but for #414's rename of the row to its lane.
     assert _payload(prices.read_text()) == yaml.safe_load(pristine_old.replace("flash:", "fast:"))
     assert yaml.safe_load(prices.read_text())["_dk"]["inherit"] == "none"
-    assert "reduced .dk/prices.yaml" in result.output
+    assert "migrated .dk/prices.yaml to explicit replacement" in result.output
     assert "kept your edited" not in result.output
 
 
