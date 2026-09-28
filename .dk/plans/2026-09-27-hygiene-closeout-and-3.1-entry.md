@@ -146,7 +146,7 @@ Q5. **Evidence layout.** Accept B2 option (a), copying the referenced `.superpow
 
 ### Q3 as answered, and what it changes
 
-> **Resolved 2026-09-27:** reading 1 was wrong. Plane is a **plugin**. The split is recorded in [2026-09-27-plugin-harness-split.md](2026-09-27-plugin-harness-split.md), spec 013 A003 and decision D026. The analysis below is kept for the record.
+> **Resolved 2026-09-27:** reading 1 was wrong. Plane is a **plugin**. The split is recorded in [2026-09-27-plugin-harness-split.md](2026-09-27-plugin-harness-split.md), spec 013 A003 and decision D027. The analysis below is kept for the record.
 
 The owner's answer: *"no, these are native dkify harnesses; `harness/<name>/` is for the harnesses we build, e.g. plane. This also allows future harnesses to leverage dkify without being in the dkify repo."*
 

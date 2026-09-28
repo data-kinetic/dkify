@@ -425,7 +425,7 @@ exist. dkify had already reasoned its way to provision-on-demand for the distrib
 applies it to the venv its own gates depend on.
 **Tags**: `[GITOP]`, `[TESTE]`, `[SPEND]`
 
-## D026 — Plugins are integrations, harnesses are tooling; private first, public wired (2026-09-27)
+## D027 — Plugins are integrations, harnesses are tooling; private first, public wired (2026-09-27)
 
 **Context**: Packs mixed two things: integrations with external systems (HubSpot, Gmail,
 Plaid, Plane) and domain tooling (finance close, cap table, pitch). Both shipped inside the
@@ -443,4 +443,4 @@ encodes a job. Separating them lets a harness depend on exactly the systems it u
 lets private and customer work live in sources git already access-controls.
 **Tags**: `[NOLOG]`
 
-<!-- Next ID: D027 -->
+<!-- Next ID: D028 -->

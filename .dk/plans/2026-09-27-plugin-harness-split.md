@@ -78,4 +78,4 @@ The public path is therefore fully built and tested, and never configured by def
 - **Q-A.** Accepted: `connectors` becomes the `hubspot` and `google` plugins.
 - **Q-B.** `ci` goes in the **org-private** marketplace, not a customer scope.
 - **Q-C.** `data-kinetic/dkify-plugins` created now, public and empty (index only).
-- **Q-D.** Accepted: packs become private marketplace harnesses in 3.4. #439 and #443 edited; spec 013 amended by A003; project decision D026.
+- **Q-D.** Accepted: packs become private marketplace harnesses in 3.4. #439 and #443 edited; spec 013 amended by A003; project decision D027.
