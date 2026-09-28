@@ -33,3 +33,4 @@
 - T045-B002 — DK-OS exposes no image SHA over the API; the recorder takes --image from the operator (Resolved)
 - T045-B001 — .dk/.venv absent in this worktree, and the main dkify checkout's venv lacks rfc8785/jsonschema; ran pytest with `_dkv3/dkify/.dk/.venv` and PYTHONPATH=src (Resolved)
 - T045-B002 — DK-OS reports no image SHA over its API (no version/build field in openapi.json), so the recorder takes `--image` from the operator, who reads it from the staging `api` pod (Resolved — by design, documented in the README)
+- T046-B001 — .dk/.venv absent in worktree; used _dkv3/dkify/.dk/.venv with PYTHONPATH=src (Resolved)
