@@ -6,6 +6,7 @@ FR-010, FR-012, FR-017-FR-020, SC-003, US-2; amendment A003. Every input is buil
 """
 from __future__ import annotations
 
+import pytest
 import yaml
 from typer.testing import CliRunner
 
@@ -480,3 +481,169 @@ def test_the_gate_never_hands_on_a_valid_harness_as_vanished(scaffold_factory):
     (root / "harness/dataset/harness.yaml").unlink()
     gate = app_harness_gate(root, _templates(), list(AGENTS), mf.load(root))
     assert gate.vanished == frozenset({"app:dataset"})
+
+
+# ---------- T017: US-5 / SC-005, every namespace case through init and upgrade ----------
+
+INIT_FLAGS = ("--no-git", "--no-interactive", "--no-github-ci", "--no-runtime")
+MODES = ("init", "upgrade")
+
+
+def _project_for(mode, scaffold_factory, tmp_path, monkeypatch, *, packs=()):
+    """`upgrade`: a scaffolded project. `init`: an empty directory. Either is the cwd."""
+    if mode == "upgrade":
+        root = scaffold_factory(agents=("claude",))
+        if packs:
+            _set_packs(root, packs)
+        return root
+    root = tmp_path / "fresh"
+    root.mkdir()
+    monkeypatch.chdir(root)
+    return root
+
+
+def _run(mode, *, packs=(), force=False):
+    if mode == "init":
+        argv = ["init", "demo", "--ai", "claude", *INIT_FLAGS]
+        if packs:
+            argv += ["--packs", ",".join(packs)]
+        return [runner.invoke(app, argv + (["--force"] if force else []))]
+    return [runner.invoke(app, ["upgrade", "--check"]), runner.invoke(app, ["upgrade"])]
+
+
+def _assert_refused(root, mode, needles, *, packs=(), force=False):
+    """Every run exits 1 before writing (tree hash unchanged) and names `needles`."""
+    before = mf.tree_hash(root, ignore=mf.TREE_IGNORE + (".git",))
+    for result in _run(mode, packs=packs, force=force):
+        assert result.exit_code == 1, result.output
+        flat = " ".join(result.output.split())
+        for needle in needles:
+            assert needle in flat, (needle, flat)
+        assert mf.tree_hash(root, ignore=mf.TREE_IGNORE + (".git",)) == before
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("name, reason", [
+    ("dk", "is reserved for core (dk, dk-*)"),
+    ("dk-foo", "is reserved for core (dk, dk-*)"),
+    # `plane` is reserved for a plugin, and is also a core verb (dk-plane), which the
+    # validator reports first.
+    ("plane", "is a core verb (the bare alias of dk-plane)"),
+    ("hubspot", "is reserved for a plugin"),
+    ("google", "is reserved for a plugin"),
+    ("slack", "is reserved for a plugin"),
+    ("plaid", "is reserved for a plugin"),
+    ("plan", "is a core verb (the bare alias of dk-plan)"),
+    ("specify", "is a core verb (the bare alias of dk-specify)"),
+])
+def test_a_reserved_harness_name_is_refused(scaffold_factory, tmp_path, monkeypatch, mode, name,
+                                            reason):
+    root = _project_for(mode, scaffold_factory, tmp_path, monkeypatch)
+    make_harness(root, name, skills={"go": "Go.\n"})
+    _assert_refused(root, mode, [f"'{name}' {reason}"])
+
+
+@pytest.fixture
+def hyphenated_core_verb(monkeypatch):
+    """A catalog with `dk-release-notes`: no core verb is hyphenated today (SC-005)."""
+    import dataclasses
+
+    from dkify import commands
+
+    real = commands.load_catalog
+
+    def with_release_notes(templates_dir):
+        specs = real(templates_dir)
+        return (*specs, dataclasses.replace(specs[0], name="dk-release-notes"))
+
+    monkeypatch.setattr(commands, "load_catalog", with_release_notes)
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_an_id_equal_to_a_core_bare_alias_is_refused(scaffold_factory, tmp_path, monkeypatch,
+                                                     mode, hyphenated_core_verb):
+    root = _project_for(mode, scaffold_factory, tmp_path, monkeypatch)
+    make_harness(root, "release", skills={"notes": "Notes.\n"})
+    _assert_refused(root, mode, ["harness release", "'release-notes'",
+                                 "the bare alias of dk-release-notes"])
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_render_path_owned_by_core_is_refused(scaffold_factory, tmp_path, monkeypatch, mode):
+    """`lessons` + `learned` renders where core's shared `lessons-learned` skill lives."""
+    root = _project_for(mode, scaffold_factory, tmp_path, monkeypatch)
+    make_harness(root, "lessons", skills={"learned": "Mine.\n"})
+    _assert_refused(root, mode, [".claude/skills/lessons-learned/SKILL.md of app:lessons",
+                                 "already owned by core"])
+
+
+def _record(root, rel, owner) -> None:
+    manifest = mf.load(root)
+    manifest.entries[rel] = mf.Entry(sha256="0" * 64, cls="generated", source="x", owner=owner)
+    mf.save(root, manifest, dkify_version=manifest.dkify_version)
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("owner", ["pack:cap", "app:other"])
+def test_a_render_path_recorded_for_another_owner_is_refused(scaffold_factory, mode, owner):
+    """A pack's row, or another (still present) harness's row, at the render path.
+
+    `init` meets a manifest only when it re-initialises (`--force`) over a project.
+    """
+    root = scaffold_factory(agents=("claude",))
+    make_harness(root, "dataset")
+    if owner == "app:other":
+        make_harness(root, "other", skills={"thing": "Thing.\n"})
+    rel = ".claude/skills/dataset-onboard/SKILL.md"
+    _record(root, rel, owner)
+    _assert_refused(root, mode, [f"{rel} of app:dataset is already owned by {owner}"],
+                    force=mode == "init")
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_an_id_coincidence_between_harnesses_is_refused(scaffold_factory, tmp_path, monkeypatch,
+                                                       mode):
+    root = _project_for(mode, scaffold_factory, tmp_path, monkeypatch)
+    make_harness(root, "data", skills={"set-onboard": "x\n"})
+    make_harness(root, "data-set", skills={"onboard": "y\n"})
+    _assert_refused(root, mode, ["'data-set-onboard' of app:data-set is already owned by app:data"])
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_harness_named_after_an_installed_pack_is_refused(scaffold_factory, tmp_path,
+                                                           monkeypatch, mode):
+    root = _project_for(mode, scaffold_factory, tmp_path, monkeypatch, packs=("cap",))
+    make_harness(root, "cap", skills={"forecast": "Forecast.\n"})
+    _assert_refused(root, mode, ["app:cap", "pack:cap"],
+                    packs=("cap",) if mode == "init" else ())
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_hand_made_file_at_a_render_path_is_untracked_kept_and_drift(scaffold_factory, tmp_path,
+                                                                      monkeypatch, mode):
+    """Clarification Q2: not a collision. Kept and reported, counted as drift by
+    `upgrade --check`, and replaced only by `--force`, after a backup."""
+    root = _project_for(mode, scaffold_factory, tmp_path, monkeypatch)
+    make_harness(root, "dataset")
+    rel = ".claude/skills/dataset-onboard/SKILL.md"
+    mine = root / rel
+    mine.parent.mkdir(parents=True, exist_ok=True)
+    mine.write_bytes(b"MY OWN SKILL\n")
+
+    first = _run(mode)[-1]
+    # `init` keeps it and succeeds (Stage 2 review); `upgrade` keeps it and, as for any
+    # untracked file, reports the run incomplete.
+    assert first.exit_code == (0 if mode == "init" else 1), first.output
+    assert mine.read_bytes() == b"MY OWN SKILL\n"
+    assert rel in " ".join(first.output.split())
+    assert rel not in mf.load(root).entries
+
+    check = runner.invoke(app, ["upgrade", "--check"])
+    assert check.exit_code == 1 and rel in check.output
+
+    forced = runner.invoke(app, ["upgrade", "--force"])
+    assert forced.exit_code == 0, forced.output
+    backups = list((root / ".dk/.upgrade-backup").glob(f"*/{rel}"))
+    assert [b.read_bytes() for b in backups] == [b"MY OWN SKILL\n"]
+    assert b"MY OWN SKILL" not in mine.read_bytes()
+    assert mf.load(root).entries[rel].owner == "app:dataset"

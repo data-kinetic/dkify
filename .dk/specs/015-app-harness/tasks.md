@@ -124,7 +124,7 @@ A001 applies throughout: the **command ID** is `<name>-<verb>` (`dataset-onboard
 
 ## Phase 7 — US-5: Keep command namespaces unambiguous (P2)
 
-- [ ] T017 [US5] [needs:T016] [kind:test] SC-005, one test per case, each run through both `init` and `upgrade`, asserting that the command refuses before writing (tree hash unchanged) and names the reserved namespace or both owners:
+- [x] T017 [US5] [needs:T016] [kind:test] SC-005, one test per case, each run through both `init` and `upgrade`, asserting that the command refuses before writing (tree hash unchanged) and names the reserved namespace or both owners:
   - the harness names `dk`, `dk-foo` and `plane`, and each of `hubspot`, `google`, `slack` and `plaid`;
   - the harness names `plan` and `specify` (core verbs, so the bare aliases stay unambiguous), and an ID equal to a core bare alias (a catalog fixture with a hyphenated core verb, since none exists today);
   - a render path already owned by a core row, by an installed pack's row, and by another harness;
