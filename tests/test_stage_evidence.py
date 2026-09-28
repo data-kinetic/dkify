@@ -51,6 +51,7 @@ from typer.testing import CliRunner
 
 from dkify.cli import app
 from dkify.pipeline.stage import StageEvidence, read_stage_status
+from dkify.stage_evidence import CLOSURES, REASON_MAX, closure_reason, default_branch, judge
 
 runner = CliRunner()
 FEATURE = "042-demo"
@@ -246,3 +247,85 @@ def test_only_the_first_line_counts_and_only_inside_its_own_stage(tmp_path):
         "Stage 2.\n", f"Stage 2.\n\n**Closed by**: {SHA} · CI {CI_URL} · success · recorded {RECORDED}\n")
     (tmp_path / "stage-status.md").write_text(text)
     assert read_stage_status(tmp_path).stage(1).evidence is None
+
+
+# ---------- the judge: closure table, default branch, reason (T017) ----------
+
+def _stage(repo: dict, *, mark: str, sha: str | None = None, conclusion: str = "success"):
+    _write(repo, mark=mark, sha=sha, conclusion=conclusion)
+    return read_stage_status(repo["root"] / ".dk" / "specs" / FEATURE).stage(1)
+
+
+# (mark, evidence sha key or None, CI conclusion, closure, a phrase the reason must carry)
+TABLE = [
+    pytest.param("⏳", None, "success", "open", None, id="1-no-mark-no-evidence"),
+    pytest.param("⏳", "main", "success", "open", "not marked", id="1-no-mark-evidence-kept"),
+    pytest.param("✅", None, "success", "claimed", "no **Closed by**", id="2-claimed"),
+    pytest.param("✅", "absent", "success", "unverifiable", "git fetch", id="3-not-local"),
+    pytest.param("✅", "side", "success", "contradicted", "not on main", id="4-off-branch"),
+    pytest.param("✅", "main", "failure", "contradicted", "CI concluded failure", id="4-ci-failed"),
+    pytest.param("✅", "side", "failure", "contradicted", "not on main", id="4-off-branch-first"),
+    pytest.param("✅", "main", "success", "verified", None, id="5-verified"),
+]
+
+
+@pytest.mark.parametrize("mark, sha_key, conclusion, closure, phrase", TABLE)
+def test_the_closure_table_first_match_wins(repo, mark, sha_key, conclusion, closure, phrase):
+    sha = {"main": repo["main"], "side": repo["side"], "absent": "0" * 40, None: None}[sha_key]
+    stage = _stage(repo, mark=mark, sha=sha, conclusion=conclusion)
+    branch = default_branch(repo["root"])
+
+    got = judge(stage, repo["root"], branch)
+
+    assert got.closure == closure and closure in CLOSURES
+    assert got.verified is (closure == "verified")
+    assert stage.closed is (mark == "✅")  # FR-024: the judge never moves the claim
+    if phrase is None:
+        assert got.reason is None
+    else:
+        assert phrase in got.reason and len(got.reason) <= REASON_MAX
+    assert closure_reason(stage, repo["root"], branch) == got.reason
+
+
+def test_default_branch_falls_back_to_main_without_origin(repo):
+    assert default_branch(repo["root"]) == "main"
+
+
+def test_default_branch_is_origin_head_when_there_is_one(repo, tmp_path):
+    clone = tmp_path / "clone"
+    subprocess.run(["git", "clone", "-q", str(repo["root"]), str(clone)], check=True,
+                   capture_output=True)
+    assert default_branch(clone) == "origin/main"
+
+    # Judged against origin/main: a commit only on the clone's local main is off-branch.
+    _git(clone, "commit", "-q", "--allow-empty", "-m", "local only")
+    local = _git(clone, "rev-parse", "HEAD")
+    (clone / ".dk" / "specs" / FEATURE).mkdir(parents=True, exist_ok=True)
+    stage = _stage({"root": clone}, mark="✅", sha=local)
+    got = judge(stage, clone, default_branch(clone))
+    assert (got.closure, got.reason) == ("contradicted", f"sha {local[:12]}… not on origin/main")
+
+
+def test_without_git_evidence_is_unverifiable_and_says_why(tmp_path, repo):
+    bare = tmp_path / "no-git"
+    (bare / ".dk" / "specs" / FEATURE).mkdir(parents=True)
+    stage = _stage({"root": bare}, mark="✅", sha=repo["main"])
+
+    assert default_branch(bare) is None
+    got = judge(stage, bare, None)
+    assert got.closure == "unverifiable" and "no git repository" in got.reason
+    # Rows 1 and 2 need no git at all.
+    assert judge(_stage({"root": bare}, mark="✅"), bare, None).closure == "claimed"
+    assert judge(_stage({"root": bare}, mark="⏳"), bare, None).closure == "open"
+
+
+def test_a_default_branch_that_does_not_resolve_is_unverifiable_not_contradicted(repo):
+    stage = _stage(repo, mark="✅", sha=repo["main"])
+    got = judge(stage, repo["root"], "trunk")
+    assert got.closure == "unverifiable" and "trunk does not resolve" in got.reason
+
+
+def test_a_long_reason_is_bounded(repo):
+    stage = _stage(repo, mark="✅", sha=repo["main"], conclusion="x" * 300)
+    got = judge(stage, repo["root"], "main")
+    assert got.closure == "contradicted" and len(got.reason) == REASON_MAX
