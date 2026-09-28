@@ -98,3 +98,40 @@ DKIFY_REGENERATE_CONTRACT_FIXTURES=1 .dk/.venv/bin/pytest tests/test_dkos_run_sy
 
 If DK-OS has to change too, write `v2.json` alongside this file and point the test's
 `FIXTURE` at it, rather than editing `v1.json`.
+
+## Live staging recordings
+
+`v1.json` is recorded against a loopback DK-OS. A live recording shows the same semantics
+from DK-OS staging itself (US-13), made by the client that shipped:
+
+```bash
+DK_API_BASE=https://api.staging.datakinetic.com \
+    .dk/.venv/bin/python scripts/record-dkos-run-sync-live.py --image <DK-OS api image>
+```
+
+It is opt-in and needs a human: run it from a checkout enrolled with staging whose
+credential carries `dkos:runs:write`. It refuses unless `DK_API_BASE` is
+`https://api.staging.datakinetic.com` and the enrollment names that endpoint, and it queues
+its runs in a scratch store, so the checkout's own queue is untouched. DK-OS does not report
+its image over the API: read it from the staging `api` pod and pass it as `--image`.
+
+It writes `live-staging-<date>.json` (`schema: dk.dkos-run-sync.live.v1`) here with three
+interactions, each one `dkify runs sync` drain of a run id of its own:
+
+- (a) a new run is stored: `200`, `replayed: false`;
+- (b) the identical bytes re-sent (the accepted row put back to `pending`, as a lost
+  receipt leaves it): `200`, `replayed: true`;
+- (c) the same key with other bytes (`run.attempt` + 1): `409 idempotency_key_reused`,
+  held as `conflicted` and named in the report's `held` list.
+
+Redaction is `v1.json`'s — `Bearer <REDACTED>`, `<mutation:N>`, `dkify/<version>` — and
+the `GET /v1/session` body, which names the principal and its memberships, is not recorded.
+A recording that holds the token anywhere is refused before it is written. One that does
+not show (a), (b) and (c) is kept as `*.failed.json` for review and gets no row below.
+`coverage` records what authenticated `GET /v1/capabilities` answered; the script's runs
+carry no feature section, so a recording covers bare-run envelopes and says so.
+
+The script adds one row per recording:
+
+| date | recording | DK-OS image | dkify | coverage |
+|---|---|---|---|---|
