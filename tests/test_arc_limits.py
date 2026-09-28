@@ -315,6 +315,11 @@ def test_serve_sigterm_closes_cleanly(tmp_path):
         # below stays at 10 s; a clean exit took at most 2.9 s at that load.
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
+            if process.poll() is not None:
+                pytest.fail(
+                    f"ARC service exited {process.returncode} during startup: "
+                    + process.stderr.read().decode(errors="replace")[-2000:]
+                )
             try:
                 urlopen(f"http://127.0.0.1:{port}/executions/check/1", timeout=0.5)
             except HTTPError as response:
@@ -334,25 +339,26 @@ def test_serve_sigterm_closes_cleanly(tmp_path):
             process.wait(timeout=5)
 
 
-
-def test_sigterm_is_not_lost_when_delivered_inside_a_swallowing_callback():
-    """SIGTERM must stop the server wherever the main thread happens to be.
+@pytest.mark.parametrize("signum", ["SIGTERM", "SIGINT"])
+def test_stop_signal_is_not_lost_when_delivered_inside_a_swallowing_callback(signum):
+    """SIGTERM and SIGINT must stop the server wherever the main thread happens to be.
 
     Python runs a signal handler at the next bytecode boundary in the main
-    thread, and that can be inside a weakref callback or a `__del__` — the
-    release-run hang caught it in `WeakSet._remove` for `threading._dangling`,
-    as a finished handler thread was collected. An exception raised there is
-    printed as "Exception ignored in ..." and discarded. A handler that stops
-    the server by raising `KeyboardInterrupt` therefore loses the signal, and
-    `serve_forever` polls on indefinitely.
+    thread, and that can be inside a weakref callback or a `__del__`. The
+    release-run hang (#485) caught it in `WeakSet._remove` for
+    `threading._dangling`, as a finished handler thread was collected. An
+    exception raised there is printed as "Exception ignored in ..." and
+    discarded. A handler that stops the server by raising `KeyboardInterrupt`
+    therefore loses the signal, and `serve_forever` polls on indefinitely.
 
-    This delivers a real SIGTERM, in the main thread, from inside a weakref
+    This delivers a real signal, in the main thread, from inside a weakref
     callback on the serve loop. It does not depend on timing or load.
     """
     import signal
     import weakref
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+    number = getattr(signal, signum)
     closed = threading.Event()
     delivered = threading.Event()
 
@@ -365,7 +371,7 @@ def test_sigterm_is_not_lost_when_delivered_inside_a_swallowing_callback():
                 delivered.set()
                 doomed = Tracked()
                 # Keep the ref alive: a callback only fires if its ref outlives the referent.
-                ref = weakref.ref(doomed, lambda _: signal.raise_signal(signal.SIGTERM))
+                ref = weakref.ref(doomed, lambda _: signal.raise_signal(number))
                 del doomed
                 assert ref() is None
 
@@ -374,7 +380,7 @@ def test_sigterm_is_not_lost_when_delivered_inside_a_swallowing_callback():
             closed.set()
 
     probe = Probe(("127.0.0.1", 0), BaseHTTPRequestHandler)
-    previous = signal.getsignal(signal.SIGTERM)
+    previous = {n: signal.getsignal(n) for n in (signal.SIGTERM, signal.SIGINT)}
 
     def safety_net():
         # Before the fix the signal is swallowed; do not hang the suite on it.
@@ -390,8 +396,36 @@ def test_sigterm_is_not_lost_when_delivered_inside_a_swallowing_callback():
 
     assert delivered.is_set()
     assert closed.is_set()
-    assert elapsed < 5, f"SIGTERM was lost; stopped only by the safety net after {elapsed:.1f}s"
-    assert signal.getsignal(signal.SIGTERM) is previous
+    assert elapsed < 5, f"{signum} was lost; stopped only by the safety net after {elapsed:.1f}s"
+    assert {n: signal.getsignal(n) for n in previous} == previous
+    assert not [t for t in threading.enumerate() if t.name == "arc-sigterm"]
+
+
+def test_serve_loop_failure_releases_the_signal_waiter():
+    """An in-process caller must not leak the waiter when serving ends without a signal."""
+    import signal
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    shutdowns = []
+
+    class Failing(ThreadingHTTPServer):
+        def service_actions(self):
+            raise RuntimeError("serve loop failed")
+
+        def shutdown(self):
+            shutdowns.append(True)
+            super().shutdown()
+
+    failing = Failing(("127.0.0.1", 0), BaseHTTPRequestHandler)
+    previous = {n: signal.getsignal(n) for n in (signal.SIGTERM, signal.SIGINT)}
+
+    with pytest.raises(RuntimeError, match="serve loop failed"):
+        server.run_until_terminated(failing)
+
+    assert not [t for t in threading.enumerate() if t.name == "arc-sigterm"]
+    assert shutdowns == []  # already stopped: the waiter must not call shutdown()
+    assert {n: signal.getsignal(n) for n in previous} == previous
+
 
 def test_limited_launcher_leaves_no_truncated_bytecode(tmp_path):
     """The file limit must not reach the interpreter's bytecode cache.

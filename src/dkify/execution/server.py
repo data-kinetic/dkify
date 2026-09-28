@@ -463,30 +463,45 @@ def make_server(
 def run_until_terminated(server):
     """Serve until SIGTERM or SIGINT, then close the store and release ownership.
 
-    The SIGTERM handler must not raise. Python runs it at the next bytecode
+    Neither handler may raise. Python runs a signal handler at the next bytecode
     boundary in the main thread, which can be inside a weakref callback or a
     `__del__` (for instance `threading._dangling` dropping a finished handler
     thread). An exception raised there is reported as "ignored" and discarded,
     so a handler that raised `KeyboardInterrupt` lost the signal and the server
-    never stopped. Setting an event cannot be swallowed; a waiter thread turns
-    it into `shutdown()`, which must not be called from the serving thread.
+    never stopped (#485). Setting an event cannot be swallowed; a waiter thread
+    turns it into `shutdown()`, which must not be called from the serving thread.
     """
     import signal
 
     stop = threading.Event()
+    stopped = False
 
-    def stopper():
+    def waiter():
         stop.wait()
-        server.shutdown()
+        if not stopped:
+            server.shutdown()
 
-    threading.Thread(target=stopper, name="arc-sigterm", daemon=True).start()
-    previous = signal.signal(signal.SIGTERM, lambda *_: stop.set())
+    def request_stop(*_):
+        stop.set()
+
+    watcher = threading.Thread(target=waiter, name="arc-sigterm", daemon=True)
+    watcher.start()
+    previous_term = signal.signal(signal.SIGTERM, request_stop)
+    try:
+        previous_int = signal.signal(signal.SIGINT, request_stop)
+    except BaseException:
+        signal.signal(signal.SIGTERM, previous_term)
+        raise
     try:
         server.serve_forever()
-    except KeyboardInterrupt:
-        pass  # SIGINT from an interactive terminal.
     finally:
+        # serve_forever has returned, so the waiter must not call shutdown():
+        # release it so an in-process caller does not leak the thread.
+        stopped = True
+        stop.set()
+        watcher.join(timeout=5)
         try:
             server.server_close()
         finally:
-            signal.signal(signal.SIGTERM, previous)
+            signal.signal(signal.SIGINT, previous_int)
+            signal.signal(signal.SIGTERM, previous_term)
