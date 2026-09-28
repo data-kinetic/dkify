@@ -523,6 +523,11 @@ def test_verify_never_refreshes_the_catalogue(scaffold_factory, monkeypatch):
     """With a key set and a stale snapshot, `harness` is exempt from the network refresh."""
     from dkify.config import refresh
 
+    # Scaffold first: on a cold scaffold cache `scaffold_factory` runs `dkify init`, which
+    # is not exempt and would hit the stub below before the commands under test run.
+    root = scaffold_factory(agents=("claude",))
+    make_harness(root, "dataset")
+
     calls = []
 
     def fetch(**kwargs):
@@ -534,8 +539,6 @@ def test_verify_never_refreshes_the_catalogue(scaffold_factory, monkeypatch):
     monkeypatch.setattr(refresh, "settings", lambda root=None: (True, 0))
     monkeypatch.setattr(refresh, "snapshot_age", lambda: None)
     monkeypatch.setattr(refresh, "fetch", fetch)
-    root = scaffold_factory(agents=("claude",))
-    make_harness(root, "dataset")
     for argv in ([], ["dataset"], ["--json"]):
         _cli(argv)
     assert calls == []
