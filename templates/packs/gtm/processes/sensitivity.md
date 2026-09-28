@@ -1,6 +1,6 @@
 # Process: sensitivity
 
-**Skill:** `/gtm.sensitivity` · **Goal:** the diligence-proofing answer to "which assumptions is this case
+**Skill:** `/gtm-sensitivity` · **Goal:** the diligence-proofing answer to "which assumptions is this case
 resting on, and by how much?" — a tornado of each load-bearing driver's effect on M24 ARR + valuation.
 
 ## Steps
@@ -13,7 +13,7 @@ resting on, and by how much?" — a tornado of each load-bearing driver's effect
      swings sit on assumptions vs actuals.
 2. Drivers covered: expansion depth (use-cases/account), key accounts landed, active partners, key-account
    land probability, partner conversion rate, entry multiple (valuation only), and use-case pricing.
-3. The report is a `*latest.md` under `outputs/gtm/`, so `/gtm.validate` reconciles its Base column to the
+3. The report is a `*latest.md` under `outputs/gtm/`, so `/gtm-validate` reconciles its Base column to the
    ledger automatically.
 
 ## Output

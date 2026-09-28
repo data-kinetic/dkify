@@ -1,4 +1,4 @@
-# Process — `/ci.run` (the gated deterministic DAG)
+# Process — `/ci-run` (the gated deterministic DAG)
 
 Build the cited World Model stage-by-stage, gating each stage before advancing. The deterministic core is
 `network=none` and re-runs byte-equal — no network, no agentic calls. Read `.dk/packs/ci/memory/principles.md`
@@ -50,6 +50,6 @@ stopped.
   `--resume`. Don't keep re-running a stage that failed twice.
 - **A stage reaching outside its `network` grant** is denied pre-request (`[NETAL]`) — a hard stop.
 - **Any `UNCITED` number reaching a materialized output** is a hard stop by design.
-- This is deterministic only — it does NOT run the agentic enrichments (`/ci.acquire`), fill gaps
-  (`/ci.gaps`), build decks (`/ci.deck`), or publish (`/ci.materialize`). It is the front door; the other
+- This is deterministic only — it does NOT run the agentic enrichments (`/ci-acquire`), fill gaps
+  (`/ci-gaps`), build decks (`/ci-deck`), or publish (`/ci-materialize`). It is the front door; the other
   `ci.*` commands are the specialized stages.

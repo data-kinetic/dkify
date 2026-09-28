@@ -1,4 +1,4 @@
-# Process — `/ci.target` (add a target to the live universe, end-to-end)
+# Process — `/ci-target` (add a target to the live universe, end-to-end)
 
 Add a drug or a company to the **live universe** with no hand-edit of any pipeline file. A thin
 orchestrator — every mechanic already exists (discover, run, materialize, validate, cowork); the judgment

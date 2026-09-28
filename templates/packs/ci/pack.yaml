@@ -7,19 +7,19 @@ summary: Pharma patent-cliff customer intelligence
 description: "Pharma patent-cliff customer-intelligence harness — a cited World Model of at-risk drugs (LOE cliffs, erosion, buyers, competitive threats, archetype-specific BehaviorLabs defense plays), per-drug client decks (HTML), and Metabase boards. Agent-driven via skills; anti-fabrication: every figure is cited-or-GAP."
 
 commands:
-  - { name: ci.setup,       description: "One-time setup — runtime venv, provision the ci DB + apply schema, check the claude CLI + API keys." }
-  - { name: ci.discover,    description: "Assemble the live drug universe from SEC EDGAR + FDA Orange Book (live-only; CI_LIVE_ACQUIRE=1 + UA, else no-op → fixtures)." }
-  - { name: ci.run,         description: "Run the gated deterministic DAG (catalog → model → loe → market → competitors → ranking …) with resumable state." }
-  - { name: ci.acquire,     description: "Live DATA FETCH — raw pulls from SEC EDGAR / FDA Orange Book / openFDA (discover/edgar/portfolio/orangebook); no-op unless CI_LIVE_ACQUIRE=1 + UA." }
-  - { name: ci.enrich,      description: "Agentic enrichment DAG (classify → epi/drug-revenue/biologics → buyers/successor → kol) via cowork; pins cited intelligence. Needs claude CLI + network." }
-  - { name: ci.materialize, description: "Materialize analysis artifacts into the shared Postgres read model as an append-only snapshot." }
-  - { name: ci.target,      description: "Add a drug/company to the live universe end-to-end (resolve → verify → admit → re-rank → enrich → materialize → gate → promote)." }
-  - { name: ci.deck,        description: "Synthesize per-drug client decks (WOW-led → red-team → 008 gate) → outputs/decks/<id>.html (+ .pptx with --pptx) + the live snapshot." }
-  - { name: ci.export,      description: "Export a company's cliff drugs as cited structured JSON (client hand-off / audit) from the live snapshot." }
-  - { name: ci.gaps,        description: "One-screen GAP / run-state brief from on-disk artifacts (DB-independent); classifies gaps fixable vs structural." }
-  - { name: ci.verify,      description: "Run a single named gate (ci verify <gate>) — cited-or-GAP, substring-verified, no fabrication." }
-  - { name: ci.sync,        description: "Push the World Model to HubSpot CRM (dry-run by default; real upsert needs --commit + CI_HUBSPOT_ENABLE=1 + token)." }
-  - { name: ci.dashboard,   description: "Provision Metabase boards (cliff map, call list, company rollups) from the ci read model." }
+  - { name: ci-setup,       description: "One-time setup — runtime venv, provision the ci DB + apply schema, check the claude CLI + API keys." }
+  - { name: ci-discover,    description: "Assemble the live drug universe from SEC EDGAR + FDA Orange Book (live-only; CI_LIVE_ACQUIRE=1 + UA, else no-op → fixtures)." }
+  - { name: ci-run,         description: "Run the gated deterministic DAG (catalog → model → loe → market → competitors → ranking …) with resumable state." }
+  - { name: ci-acquire,     description: "Live DATA FETCH — raw pulls from SEC EDGAR / FDA Orange Book / openFDA (discover/edgar/portfolio/orangebook); no-op unless CI_LIVE_ACQUIRE=1 + UA." }
+  - { name: ci-enrich,      description: "Agentic enrichment DAG (classify → epi/drug-revenue/biologics → buyers/successor → kol) via cowork; pins cited intelligence. Needs claude CLI + network." }
+  - { name: ci-materialize, description: "Materialize analysis artifacts into the shared Postgres read model as an append-only snapshot." }
+  - { name: ci-target,      description: "Add a drug/company to the live universe end-to-end (resolve → verify → admit → re-rank → enrich → materialize → gate → promote)." }
+  - { name: ci-deck,        description: "Synthesize per-drug client decks (WOW-led → red-team → 008 gate) → outputs/decks/<id>.html (+ .pptx with --pptx) + the live snapshot." }
+  - { name: ci-export,      description: "Export a company's cliff drugs as cited structured JSON (client hand-off / audit) from the live snapshot." }
+  - { name: ci-gaps,        description: "One-screen GAP / run-state brief from on-disk artifacts (DB-independent); classifies gaps fixable vs structural." }
+  - { name: ci-verify,      description: "Run a single named gate (ci verify <gate>) — cited-or-GAP, substring-verified, no fabrication." }
+  - { name: ci-sync,        description: "Push the World Model to HubSpot CRM (dry-run by default; real upsert needs --commit + CI_HUBSPOT_ENABLE=1 + token)." }
+  - { name: ci-dashboard,   description: "Provision Metabase boards (cliff map, call list, company rollups) from the ci read model." }
 
 requires:
   services: [postgres, metabase]
@@ -28,10 +28,10 @@ requires:
     - NCBI_API_KEY            # PubMed / epidemiology enrichment
     - OPENFDA_API_KEY         # biosimilar / Drugs@FDA enrichment
     - CI_DB_PASSWORD          # password for the provisioned ci Postgres role
-    - METABASE_ADMIN_PASSWORD # Metabase admin (generated on first ci.dashboard run)
+    - METABASE_ADMIN_PASSWORD # Metabase admin (generated on first ci-dashboard run)
     - ANTHROPIC_API_KEY       # fallback only — prefers the `claude` CLI (Max subscription) on host
-    - HUBSPOT_TOKEN           # optional — only for ci.sync (CRM egress; dry-run without it)
-  mcp: [hubspot]              # optional — read-side CRM via the HubSpot MCP (ci.sync writes via HUBSPOT_TOKEN)
+    - HUBSPOT_TOKEN           # optional — only for ci-sync (CRM egress; dry-run without it)
+  mcp: [hubspot]              # optional — read-side CRM via the HubSpot MCP (ci-sync writes via HUBSPOT_TOKEN)
 
 runtime:
   package: ci

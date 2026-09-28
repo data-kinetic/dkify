@@ -24,7 +24,7 @@ def _make_templates_with_pack(tmp_path: Path) -> Path:
     (pack_dir / "runtime" / "demo").mkdir(parents=True)
     (pack_dir / "memory" / "principles.md").write_text("# demo principles\n")
     (pack_dir / "runtime" / "demo" / "__init__.py").write_text("")
-    (pack_dir / "commands" / "demo.setup.md").write_text("## User Input\n$ARGUMENTS\nSet up demo.\n")
+    (pack_dir / "commands" / "demo-setup.md").write_text("## User Input\n$ARGUMENTS\nSet up demo.\n")
     (pack_dir / "config.example.yaml").write_text("name: demo\ndb:\n  engine: postgres\n")
     # A SECOND *.example.yaml — guards the scaffolder's generalization (copy EVERY
     # *.example.yaml -> .dk-<slug>/*.yaml, not just config.example.yaml).
@@ -40,7 +40,7 @@ def _make_templates_with_pack(tmp_path: Path) -> Path:
                 "slug": "demo",
                 "summary": "A demo pack.",
                 "description": "A demo pack.",
-                "commands": [{"name": "demo.setup", "description": "Set up demo."}],
+                "commands": [{"name": "demo-setup", "description": "Set up demo."}],
                 "requires": {"services": ["postgres"], "env": ["DEMO_API_KEY"], "mcp": ["hubspot"]},
                 "runtime": {"package": "demo"},
             }
@@ -93,7 +93,7 @@ def test_init_with_pack_scaffolds_harness(tmp_path, monkeypatch):
     assert (tmp_path / ".dk" / "runtime-base" / "dk_runtime" / "db.py").is_file()
 
     # Command rendered for the agent.
-    assert (tmp_path / ".claude" / "skills" / "demo.setup" / "SKILL.md").is_file()
+    assert (tmp_path / ".claude" / "skills" / "demo-setup" / "SKILL.md").is_file()
 
     # Pack recorded in config.
     config = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())
@@ -188,7 +188,7 @@ def test_check_reports_pack_env_and_services(tmp_path, monkeypatch):
 
 def test_init_with_real_ci_pack(tmp_path, monkeypatch):
     """The real `ci` pack scaffolds end-to-end: both example yamls land, the runtime is
-    vendored, the ci.setup command renders, and config/env are recorded.
+    vendored, the ci-setup command renders, and config/env are recorded.
 
     This is the multi-`*.example.yaml` generalization regression guard against a real pack:
     `ci` ships config.example.yaml AND capabilities.example.yaml and relies on both copying."""
@@ -211,10 +211,10 @@ def test_init_with_real_ci_pack(tmp_path, monkeypatch):
     assert (dk_ci / "runtime" / "ci" / "__main__.py").is_file()
     # Shared runtime base vendored.
     assert (tmp_path / ".dk" / "runtime-base" / "dk_runtime" / "db.py").is_file()
-    # ci.setup command rendered for the claude agent.
-    assert (tmp_path / ".claude" / "skills" / "ci.setup" / "SKILL.md").is_file()
+    # ci-setup command rendered for the claude agent.
+    assert (tmp_path / ".claude" / "skills" / "ci-setup" / "SKILL.md").is_file()
     # The reconciled skills (agentic enrichment + add-target + CRM sync) also render.
-    for skill in ("ci.enrich", "ci.target", "ci.discover", "ci.export", "ci.sync"):
+    for skill in ("ci-enrich", "ci-target", "ci-discover", "ci-export", "ci-sync"):
         assert (tmp_path / ".claude" / "skills" / skill / "SKILL.md").is_file(), skill
     # Pack recorded in config.
     config = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())
@@ -244,7 +244,7 @@ def test_pack_new_creates_skeleton(tmp_path, monkeypatch):
     assert result.exit_code == 0, result.output
     pack_dir = templates / "packs" / "fresh"
     assert (pack_dir / "pack.yaml").is_file()
-    assert (pack_dir / "commands" / "fresh.setup.md").is_file()
+    assert (pack_dir / "commands" / "fresh-setup.md").is_file()
     manifest = yaml.safe_load((pack_dir / "pack.yaml").read_text())
     assert manifest["slug"] == "fresh"
 

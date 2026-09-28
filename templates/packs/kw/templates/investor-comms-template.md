@@ -2,7 +2,7 @@
 
 **[ORG NAME] · confidential · as of [DATE]**
 
-> Per-contact correspondence detail. Built by `/kw.comms [slug]`. Thread-by-thread
+> Per-contact correspondence detail. Built by `/kw-comms [slug]`. Thread-by-thread
 > summaries with extracted commitments — summaries only, cite Gmail thread IDs.
 > Newest first.
 

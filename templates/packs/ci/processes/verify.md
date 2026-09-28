@@ -1,4 +1,4 @@
-# Process — `/ci.verify` (single-gate cited-or-GAP verification)
+# Process — `/ci-verify` (single-gate cited-or-GAP verification)
 
 `ci verify <gate>` re-runs ONE named gate from `validate.GATES` against the produced artifacts — the
 cited-or-GAP check that catches what a regex can't: a fabricated proof number, an invented competitor, a
@@ -18,7 +18,7 @@ Others include `model`, `loe`, `competitors`, `exclusivity`, `revtrend`, `erosio
 `earnings`, `people`, `swot`, `companies`, `coverage`, `blfit`, `triggers`, `lifecycle`, … (see the list).
 
 ## Prerequisites
-- The produced artifacts the gate reads exist (`/ci.run` for the deterministic stages; `/ci.deck` for the
+- The produced artifacts the gate reads exist (`/ci-run` for the deterministic stages; `/ci-deck` for the
   `deck` gate; the materialized/pinned outputs for derived gates). Produce first, then verify.
 
 ## Steps
@@ -35,7 +35,7 @@ Others include `model`, `loe`, `competitors`, `exclusivity`, `revtrend`, `erosio
 - **One gate per invocation.** `ci verify` takes a single gate name; it is not `verify decks`/`verify
   data`. Run it once per gate you want to check.
 - **It never edits the fix in.** On a defect it reports the field/finding and you fix the producer:
-  a `deck` failure → `/ci.deck`; a dishonest value → `/ci.acquire`/`/ci.gaps` + `/ci.materialize`.
+  a `deck` failure → `/ci-deck`; a dishonest value → `/ci-acquire`/`/ci-gaps` + `/ci-materialize`.
 - **Verify the produced output, not the edited function.** If you fixed code but didn't re-produce, the
   gate (correctly) still flags the old value — re-run the producer, then re-verify.
 - **A failing gate may not salvage in one pass.** If the same gate keeps failing, the fix is a root-cause

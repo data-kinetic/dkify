@@ -8,7 +8,7 @@ complete, empty store.
 **Nothing here reads the pack's own secrets.** `tmp_store` redirects the token store as well
 as the data store. Pointing a suite at `secrets/tokens.json` leaks live bearer credentials
 into test output, and — the quieter cost — real state silently overrides fixture state, so a
-sync test starts passing or failing depending on when the operator last ran `/cf.sync`.
+sync test starts passing or failing depending on when the operator last ran `/cf-sync`.
 
 **Layout.** A pack resolves from either `.dk/packs/cf/` or `.dk-<slug>/`, so nothing here may
 count directory levels or name a layout. The repo root is found by walking up for a marker;

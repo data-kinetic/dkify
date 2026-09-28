@@ -1,6 +1,6 @@
 # Process: unitecon
 
-**Command:** `/gtm.unitecon` · **Goal:** gross margin, LTV, CAC, payback.
+**Command:** `/gtm-unitecon` · **Goal:** gross margin, LTV, CAC, payback.
 
 ## Steps
 1. `python -m gtm unitecon [scenario]`. Margins from `config.yaml: pricing`; LTV from the gross-retention

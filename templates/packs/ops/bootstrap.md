@@ -10,12 +10,12 @@ the renewal windows across all three. Human-curated in, aggregated out.
 ## Getting started
 
 ```bash
-/ops.setup                 # build the runtime, read the ledger headers
-/ops.entities              # the register
-/ops.insurance             # the programme
-/ops.vendors               # the contract book
-/ops.renewals              # what needs a decision, and by when
-/ops.facts                 # emit the cross-pack feed
+/ops-setup                 # build the runtime, read the ledger headers
+/ops-entities              # the register
+/ops-insurance             # the programme
+/ops-vendors               # the contract book
+/ops-renewals              # what needs a decision, and by when
+/ops-facts                 # emit the cross-pack feed
 ```
 
 ## Before you fill anything in
@@ -27,7 +27,7 @@ an employee beyond the fact a document exists.** These files are committed.
 ## The window
 
 `windows.expiring_days` defaults to 90. It must be longer than your longest contractual notice
-period, or `/ops.renewals` will surface a renewal only after the chance to cancel it has passed.
+period, or `/ops-renewals` will surface a renewal only after the chance to cancel it has passed.
 
 ## Scope
 

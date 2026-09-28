@@ -1,4 +1,4 @@
-# Process — `/ci.discover` (live universe assembly)
+# Process — `/ci-discover` (live universe assembly)
 
 Assemble / refresh the live at-risk drug universe — the prerequisite to a live (non-fixture) run. Read
 `.dk/packs/ci/memory/principles.md` first.
@@ -39,4 +39,4 @@ and is **NOT ranked** (we never rank an ungrounded number). A GAP is a valid out
   chasing an "empty" discovery; otherwise the fixtures drive the run.
 - **GAP is valid** — a molecule with no verifiable revenue is unranked, not fabricated.
 - **A UA is mandatory live** — SEC 403s unidentified clients; set `SEC_USER_AGENT`.
-- After assembly, `/ci.run` builds the cited World Model → `/ci.materialize` publishes it.
+- After assembly, `/ci-run` builds the cited World Model → `/ci-materialize` publishes it.

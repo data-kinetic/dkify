@@ -2,7 +2,7 @@
 
 <!-- Next ID: G001 -->
 
-> Durable record of growth-model / GTM decisions and reconciliations. Written by `gtm.validate` and the
+> Durable record of growth-model / GTM decisions and reconciliations. Written by `gtm-validate` and the
 > modeling commands. One entry per decision; cite the source for every figure.
 >
 > Format (newest first):

@@ -41,9 +41,9 @@
 ## Process rules
 
 - **Idempotent.** Re-running a command for a period overwrites that period's report cleanly;
-  it never appends duplicates. `cf.sync` is incremental (cursor-based) and upserts.
+  it never appends duplicates. `cf-sync` is incremental (cursor-based) and upserts.
 - **Template-driven.** Every report is built from a `.dk/packs/cf/templates/*` file, so the
   reconciliation / close / spend / runway outputs stay consistent over time.
-- **Sync before you reconcile.** `cf.reconcile`, `cf.validate`, `cf.close`, `cf.spend`,
-  and `cf.runway` all read the local store; run `cf.sync` first so it is current.
+- **Sync before you reconcile.** `cf-reconcile`, `cf-validate`, `cf-close`, `cf-spend`,
+  and `cf-runway` all read the local store; run `cf-sync` first so it is current.
 - **Record surprises** in `memory/lessons.md`.

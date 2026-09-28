@@ -1,6 +1,6 @@
 # Process: allocate
 
-**Skill:** `/gtm.allocate` · **Goal:** challenge the use of funds — evaluate spend patterns (direct vs
+**Skill:** `/gtm-allocate` · **Goal:** challenge the use of funds — evaluate spend patterns (direct vs
 programmatic-partner vs key hires) on the ARR + capital efficiency they actually produce, and recommend the
 best split. The diligence-grade answer to "are we spending the raise the right way?"
 
@@ -17,7 +17,7 @@ best split. The diligence-grade answer to "are we spending the raise the right w
    bottoms-up), **model impact vs the current plan**, and the **efficiency frontier** (direct-head sweep,
    universe-saturation point marked).
 3. The report is a `*latest.md` under `outputs/gtm/`; per-scenario raises are kept in **table cells** so the
-   `/gtm.validate` headline/superseded lint never false-positives — and `validate` exempts the exploratory
+   `/gtm-validate` headline/superseded lint never false-positives — and `validate` exempts the exploratory
    `allocation` practice from those checks anyway.
 
 ## Output
@@ -25,7 +25,7 @@ best split. The diligence-grade answer to "are we spending the raise the right w
 
 ## Rules
 - **Report-only.** The harness never mutates `use_of_funds` or `raise.canonical`. To adopt a recommendation,
-  set `use_of_funds.allocations` (explicit bottoms-up lines) + `raise.canonical`, then re-run + `/gtm.validate`.
+  set `use_of_funds.allocations` (explicit bottoms-up lines) + `raise.canonical`, then re-run + `/gtm-validate`.
 - Inputs live in `config.yaml: capital_planning` (role costs, partner-programmatic budget, key-hire loaded
   costs, fixed lines, buffer, optimizer bounds, archetypes) — all ASSUMPTION, tunable.
 - **Funding-only model:** direct heads conflate role types at one loaded rate; per-role rates are a future

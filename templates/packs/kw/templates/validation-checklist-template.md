@@ -1,6 +1,6 @@
 # Validation Checklist — [TRACK]
 
-**Run [DATE] · `/kw.validate`**
+**Run [DATE] · `/kw-validate`**
 
 > The consistency gate. A track is "done" only when every box is checked.
 

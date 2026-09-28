@@ -3,7 +3,7 @@
 **[ORG NAME] · confidential**
 
 > Chronological log of correspondence across all contacts. Built/refreshed by
-> `/kw.comms`. **Newest first.** Each row cites a Gmail thread ID for retrieval —
+> `/kw-comms`. **Newest first.** Each row cites a Gmail thread ID for retrieval —
 > summaries only, never raw email bodies. Commitments/asks quoted verbatim where
 > possible.
 

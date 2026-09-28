@@ -1,4 +1,4 @@
-# Process — `/ci.dashboard` (Metabase provisioning)
+# Process — `/ci-dashboard` (Metabase provisioning)
 
 Turn the materialized Postgres read model into three Metabase boards — a Cliff Map, a Call List, and
 Company Rollups — programmatically and idempotently. Read `.dk/packs/ci/memory/principles.md`.
@@ -7,7 +7,7 @@ Company Rollups — programmatically and idempotently. Read `.dk/packs/ci/memory
 - Shared services up: `dkify services up metabase` (machine-global Postgres + Metabase) — there is no
   per-harness docker-compose.
 - DB provisioned for this project: `dkify services provision <project> ci`.
-- Data materialized: `/ci.materialize` (a live `is_live=true` snapshot).
+- Data materialized: `/ci-materialize` (a live `is_live=true` snapshot).
 
 ## How it works (`runtime/ci/metabase.py`)
 Stdlib-only Metabase REST client (find-or-create):
@@ -24,7 +24,7 @@ Stdlib-only Metabase REST client (find-or-create):
 1. `python -m ci dashboard`.
 2. On first run, note the printed admin password (also appended to `.env.local`). Open the Metabase URL.
 3. Confirm all three boards render and the headline numbers match the live snapshot.
-4. Re-run any time after `/ci.materialize` — idempotent (reuses the DB connection, cards, and dashboards).
+4. Re-run any time after `/ci-materialize` — idempotent (reuses the DB connection, cards, and dashboards).
 
 ## The three boards
 - **Cliff Map** — drugs by months-to-LOE × revenue-at-risk (the at-risk universe at a glance).
@@ -36,4 +36,4 @@ Stdlib-only Metabase REST client (find-or-create):
   creation notice).
 - Cards are read-only SQL pinned to the live snapshot; provisioning never mutates the `ci` tables.
 - To change a card/board, edit the specs in `metabase.py` and re-run — the PUT updates in place.
-- Needs a materialized live snapshot first (`/ci.materialize`); re-run after each materialize to refresh.
+- Needs a materialized live snapshot first (`/ci-materialize`); re-run after each materialize to refresh.

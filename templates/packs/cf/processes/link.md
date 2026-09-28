@@ -1,12 +1,12 @@
 # Process: link
 
-**Command:** `/cf.link` · **Goal:** obtain a Plaid access token for a bank and store it safely.
+**Command:** `/cf-link` · **Goal:** obtain a Plaid access token for a bank and store it safely.
 
 ## Inputs
-- A ready runtime (`/cf.setup` done) and valid `.env.local` credentials.
+- A ready runtime (`/cf-setup` done) and valid `.env.local` credentials.
 
 ## Steps
-1. `bash .dk/packs/cf/scripts/bash/check-prerequisites.sh` — abort to `/cf.setup` if the runtime
+1. `bash .dk/packs/cf/scripts/bash/check-prerequisites.sh` — abort to `/cf-setup` if the runtime
    isn't ready.
 2. Start the Link server in the background: `.dk/.venv/bin/python -m cf link`.
    It serves `runtime/templates/index.html` and exposes `/api/create_link_token` and

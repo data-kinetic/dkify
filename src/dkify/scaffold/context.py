@@ -15,7 +15,7 @@ consequences, both found by reading a real deployment's files rather than the ge
      without being named, because neither has a file in the repo that hints it exists. An agent
      cannot invoke what it has never heard of, so those features were shipped and unreachable.
   2. IT NEVER MENTIONED THE PROJECT'S OWN PACKS. A project with seven packs installed described
-     none of their commands, so `cf.spend` and `gtm.sync` were as invisible as the mesh.
+     none of their commands, so `cf-spend` and `gtm-sync` were as invisible as the mesh.
 
 So the block is BUILT, not written: every core command comes from the command catalog
 (`dkify.commands`, read out of the templates' own frontmatter) and every pack

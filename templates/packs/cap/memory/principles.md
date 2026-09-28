@@ -25,5 +25,5 @@ bound them cannot be checked by the person who negotiated it.
 
 `reconciles_against.expected_*` is typed in from the executed paperwork, deliberately, rather
 than computed from the same instruments it checks. A total derived from its own inputs agrees
-with them every time. If the targets are not set, `/cap.reconcile` refuses rather than
+with them every time. If the targets are not set, `/cap-reconcile` refuses rather than
 reporting green.

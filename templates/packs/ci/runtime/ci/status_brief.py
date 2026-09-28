@@ -27,7 +27,7 @@ def main() -> int:
     T = _load(AO / "targets.json") or []
     n = len(T)
     if not n:
-        print("· .ci: no materialized targets on disk — run `ci.run all` (then materialize).")
+        print("· .ci: no materialized targets on disk — run `ci-run all` (then materialize).")
         return 0
 
     def miss(pred):
@@ -54,16 +54,16 @@ def main() -> int:
     print(f"  gaps: revenue {rev_gap}/{n} · epi {epi_gap}/{n} (pin {len(epi_pin)}) · archetype {arch_gap}/{n}"
           f"  ·  decks {decks}")
     print(f"  run: {ok} stages ✅" + (f" · ⛔ {', '.join(bad)}" if bad else "")
-          + "  ·  read `.ci/reference/` + `ci.gaps` / `ci.deck` / `ci.verify`")
+          + "  ·  read `.ci/reference/` + `ci-gaps` / `ci-deck` / `ci-verify`")
 
-    # add-target (011): admitted (ranked / GAP) + staged counts — `ci.target add "<drug|company>"`
+    # add-target (011): admitted (ranked / GAP) + staged counts — `ci-target add "<drug|company>"`
     uni = _load(DISC / "universe.pipeline.json") or {}
     admitted = [m for m in uni.get("molecules", []) if "admission" in m]
     if admitted:
         ranked = sum(1 for m in admitted if m.get("admission") == "ranked")
         staged = len((_load(DISC / "staging.json") or {}).get("staged", []))
-        print(f"  ci.target: {len(admitted)} added ({ranked} ranked / {len(admitted) - ranked} GAP)"
-              + (f" · {staged} staged" if staged else "") + "  ·  `ci.target add \"<drug|company>\"`")
+        print(f"  ci-target: {len(admitted)} added ({ranked} ranked / {len(admitted) - ranked} GAP)"
+              + (f" · {staged} staged" if staged else "") + "  ·  `ci-target add \"<drug|company>\"`")
     return 0
 
 

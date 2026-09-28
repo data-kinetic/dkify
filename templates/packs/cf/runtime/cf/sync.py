@@ -63,8 +63,8 @@ def _render_accounts_md(conn) -> None:
     lines = [
         "# Linked Accounts",
         "",
-        "> Registry of the Plaid Items linked to this harness. Written by `/cf.link` and refreshed",
-        "> by `/cf.sync`. **Identifiers only — never tokens.** Access tokens live in",
+        "> Registry of the Plaid Items linked to this harness. Written by `/cf-link` and refreshed",
+        "> by `/cf-sync`. **Identifiers only — never tokens.** Access tokens live in",
         "> `secrets/tokens.json` (gitignored). Accounts are identified by institution + `mask`.",
         "",
         f"**Last sync:** {dt.datetime.now().isoformat(timespec='seconds')}",
@@ -84,7 +84,7 @@ def _render_accounts_md(conn) -> None:
         )
     lines += ["", "## Notes", "",
               "- One row per Plaid **account** (an Item can expose several accounts).",
-              "- A Plaid item error (e.g. `ITEM_LOGIN_REQUIRED`) means re-link via `/cf.link`.",
+              "- A Plaid item error (e.g. `ITEM_LOGIN_REQUIRED`) means re-link via `/cf-link`.",
               ""]
     (cf_root() / "memory" / "accounts.md").write_text("\n".join(lines))
 
@@ -92,7 +92,7 @@ def _render_accounts_md(conn) -> None:
 def main():
     items = tokens.items()
     if not items:
-        print("No linked accounts. Run /cf.link first.")
+        print("No linked accounts. Run /cf-link first.")
         return 1
 
     client = make_client()
@@ -112,7 +112,7 @@ def main():
 
     print(f"\n  Synced {totals['added']} new / {totals['modified']} modified transactions.")
     print(f"  Store: {n} transactions ({lo} → {hi}); cash position ${cash:,.2f}.")
-    print("\n  Next: /cf.reconcile")
+    print("\n  Next: /cf-reconcile")
     return 0
 
 

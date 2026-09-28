@@ -1,4 +1,4 @@
-# Process — `/gtm.forecast` (realistic Base case)
+# Process — `/gtm-forecast` (realistic Base case)
 
 Bottoms-up, motion-driven revenue forecast — the **realistic Base case**. Grounded in CRM actuals + the
 go-forward `pricing` matrix + (optionally) the configured target universe.
@@ -15,8 +15,8 @@ The motion series are **net-new on top of the confirmed base** (the q0 level is 
 current production isn't double-counted).
 
 ## Steps
-1. Refresh inputs: `/gtm.crm` (CRM actuals → win rate, motion split, confirmed base) and (optionally)
-   `/gtm.targets` (universe → key accounts + units).
+1. Refresh inputs: `/gtm-crm` (CRM actuals → win rate, motion split, confirmed base) and (optionally)
+   `/gtm-targets` (universe → key accounts + units).
 2. `python -m gtm forecast` → `outputs/gtm/growth/forecast-<date>.md`.
 3. Read the headline M24 ARR and the grounding line. Sanity-check it lands **between** Conservative and
    Aggressive — that's the "realistic" band. If it exceeds Aggressive, the motion drivers are too hot;

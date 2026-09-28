@@ -112,7 +112,7 @@ def test_pack_add_reports_refusal_and_records_partial_install(scaffold_factory, 
     m = mf.load(root)
     assert m.entries[rel].sha256 is None
     assert m.entries['.dk/packs/demo/pack.yaml'].sha256
-    assert m.entries['.claude/skills/demo.setup/SKILL.md'].sha256
+    assert m.entries['.claude/skills/demo-setup/SKILL.md'].sha256
     path.unlink()
     retry = runner.invoke(app, ['pack', 'add', 'demo', '--yes'])
     assert retry.exit_code == 0, retry.output

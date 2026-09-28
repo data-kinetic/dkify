@@ -1,4 +1,4 @@
-# Process — `/ci.acquire` (live external acquisition)
+# Process — `/ci-acquire` (live external acquisition)
 
 Fetch facts from the real external sources and pin them for the pipeline. `ci acquire` is the raw
 data-acquisition verb — SEC EDGAR, FDA Orange Book, openFDA Drugs@FDA, PubMed — all routed through the
@@ -29,7 +29,7 @@ cowork stages and consume what `acquire` fetches — they are NOT subcommands of
 1. `python -m ci acquire [discover|edgar|portfolio|orangebook] <TICKER>`.
 2. In fixture mode it reports which keys are present and stops. Live, it fetches the named source and pins
    each fact as a `[WCIT]` line.
-3. Re-run the consuming stages + `/ci.materialize`; verify the new values in the materialized output. A
+3. Re-run the consuming stages + `/ci-materialize`; verify the new values in the materialized output. A
    pin changes nothing the dashboard serves until then.
 
 Report: source · ticker · what was fetched, and any GAP (a source that returned nothing + why).

@@ -1,6 +1,6 @@
 # Process: Discover
 
-> Find every source document and record where it lives. Backs `/kw.discover`.
+> Find every source document and record where it lives. Backs `/kw-discover`.
 
 ## Inputs
 - `.dk/packs/kw/config.yaml` — `sources:` (which systems to search), `tracks:`,

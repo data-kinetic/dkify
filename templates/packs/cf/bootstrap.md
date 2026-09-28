@@ -7,7 +7,7 @@ Read this once before running any `cf.*` command.
 A spec-driven harness that connects your company's **real bank accounts via Plaid** and turns
 the feed into reconciliations and finance reports. It follows the dkify pack conventions: a
 `config.yaml`, a `memory/` log, bash helpers, a `principles.md` bar, and slash commands
-(`/cf.setup`, `/cf.link`, ...).
+(`/cf-setup`, `/cf-link`, ...).
 
 The one difference from a pure-bash pack: `.dk/packs/cf` has a **Python runtime** (`runtime/`)
 because Plaid ships an SDK, not a CLI. The commands are still the orchestration layer; they
@@ -31,21 +31,21 @@ Reports are written to the repo-root `outputs/` folder.
 
 ## First run
 
-1. **`/cf.setup`** — installs the Plaid SDK into the project's one interpreter (`.dk/.venv`,
+1. **`/cf-setup`** — installs the Plaid SDK into the project's one interpreter (`.dk/.venv`,
    built by `.dk/scripts/bash/setup-runtime.sh`). One-time; there is no per-pack venv.
-2. **`/cf.link`** — opens a local page (`http://127.0.0.1:4242`) running Plaid Link. Connect
+2. **`/cf-link`** — opens a local page (`http://127.0.0.1:4242`) running Plaid Link. Connect
    the operating account; the access token is exchanged and saved to `secrets/tokens.json`.
-3. **`/cf.sync`** — pulls balances + transactions into `data/store.db`.
-4. **`/cf.reconcile`** — matches deposits to the expected financing inflows in
+3. **`/cf-sync`** — pulls balances + transactions into `data/store.db`.
+4. **`/cf-reconcile`** — matches deposits to the expected financing inflows in
    `config.yaml: financing.safes`; writes a report and resolves open items (documented-but-
    unconfirmed tranches, unknown amounts) from actual deposits.
-5. Then any of **`/cf.validate`**, **`/cf.close`**, **`/cf.spend`**, **`/cf.runway`**.
+5. Then any of **`/cf-validate`**, **`/cf-close`**, **`/cf-spend`**, **`/cf-runway`**.
 
 ## Testing safely first
 
 `PLAID_ENV=production` in `.env.local` reads **real** accounts. To rehearse the full flow
 without a real bank, temporarily set `PLAID_ENV=sandbox` (with a Plaid **sandbox** secret) and
-link a Plaid test institution in `/cf.link` — the Link page, token exchange, sync, and
+link a Plaid test institution in `/cf-link` — the Link page, token exchange, sync, and
 reconcile all work identically against sandbox data. Switch back to production when ready.
 
 ## The bar

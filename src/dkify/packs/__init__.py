@@ -723,7 +723,7 @@ def scaffold_pack(
     dest.mkdir(parents=True, exist_ok=True)
     # `scripts` was absent from this list, so `templates/packs/cf/scripts/bash/*.sh` —
     # setup-runtime.sh, common.sh, check-prerequisites.sh, verify-folder.sh — had never reached
-    # a single project. cf's own `cf.setup` command tells the operator to run one of them.
+    # a single project. cf's own `cf-setup` command tells the operator to run one of them.
     # `secrets` carries only a .gitkeep; it is here so the directory exists (and is ignored)
     # before anything tries to write a token into it.
     # `ledgers` and `scenarios` are seeded, not generated — see `artifacts.build_pack_plan`.
@@ -1275,7 +1275,7 @@ def new_pack(
         "slug": name,
         "summary": f"TODO: one line, under 100 chars — this is the picker row.",
         "description": f"TODO: describe the {name} domain harness.",
-        "commands": [{"name": f"{name}.setup", "description": "Set up the pack runtime."}],
+        "commands": [{"name": f"{name}-setup", "description": "Set up the pack runtime."}],
         "requires": {"services": [], "env": [], "mcp": []},
         "runtime": {"package": name},
     }
@@ -1289,7 +1289,7 @@ def new_pack(
     # `## User Input` LAST, matching every shipped command. A model's prompt cache is a
     # prefix cache, so the one section that changes per invocation belongs at the end —
     # the skeleton teaches the layout rather than leaving a pack author to copy the old one.
-    (dest / "commands" / f"{name}.setup.md").write_text(
+    (dest / "commands" / f"{name}-setup.md").write_text(
         "## Overview\n\nTODO: describe what this command does.\n\n"
         "## User Input\n\n```text\n$ARGUMENTS\n```\n"
     )

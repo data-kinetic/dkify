@@ -2,7 +2,7 @@
 
 **{{COMPANY}} · {{RANGE}} · confidential**
 
-> Built by `/cf.close`. Opening/closing balances are reconstructed from current Plaid
+> Built by `/cf-close`. Opening/closing balances are reconstructed from current Plaid
 > balances rolled backward over transaction movements. The tie-out below must pass.
 
 ## Balance summary
@@ -24,6 +24,6 @@
 ## Notes
 
 - Closing cash is across linked **depository** accounts. Link every operating account via
-  `/cf.link` for a complete picture.
+  `/cf-link` for a complete picture.
 - Plaid returns point-in-time balances; opening/closing are derived, not statement-stamped.
   Tie to the bank statement before signing off (see the checklist).

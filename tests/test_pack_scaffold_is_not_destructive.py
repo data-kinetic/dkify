@@ -51,7 +51,7 @@ def test_pack_scripts_reach_the_project(tmp_path, monkeypatch):
     """THE OTHER BUG: `scripts` was missing from the copied-tree list.
 
     `templates/packs/cf/scripts/bash/*.sh` had therefore never reached a single project, while
-    cf's own `cf.setup` command tells the operator to run one of them.
+    cf's own `cf-setup` command tells the operator to run one of them.
     """
     monkeypatch.chdir(tmp_path)
     _init(tmp_path, "cf")

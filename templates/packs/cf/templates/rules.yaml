@@ -1,4 +1,4 @@
-# Spend categorization rules for /cf.spend and /cf.close.
+# Spend categorization rules for /cf-spend and /cf-close.
 # A transaction whose name OR merchant_name contains a key (case-insensitive substring) is
 # assigned that category. Rules win over Plaid's personal_finance_category. First match wins
 # in file order, so put more specific needles first.

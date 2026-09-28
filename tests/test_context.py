@@ -92,7 +92,7 @@ def test_block_names_only_the_profiles_commands():
 
 
 def test_block_names_every_command_of_every_installed_pack():
-    """The block never mentioned packs at all, so `cf.spend` was as invisible as the mesh."""
+    """The block never mentioned packs at all, so `cf-spend` was as invisible as the mesh."""
     manifest = {
         "slug": "demo",
         "summary": "A demo pack",
@@ -320,7 +320,7 @@ def test_init_context_block_lists_the_packs_it_just_installed(tmp_path, monkeypa
     """
     _init(tmp_path, monkeypatch, "claude", "--distributor", "off", "--packs", "cap")
     body = (tmp_path / "AGENTS.md").read_text()
-    assert "`/cap.run`" in body
+    assert "`/cap-run`" in body
 
 
 def test_reinit_with_force_keeps_prose_outside_the_block(tmp_path, monkeypatch):

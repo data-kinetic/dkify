@@ -79,7 +79,7 @@ def cmd_all():
                docs.team, docs.termsheet):
         rc |= docs.emit(fn)
     rc |= deck.generate()
-    print("\n  All Series A assets regenerated. Next: /pitch.validate")
+    print("\n  All Series A assets regenerated. Next: /pitch-validate")
     return rc
 
 

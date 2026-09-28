@@ -49,23 +49,23 @@ Postgres is unreachable. There is no per-pack docker-compose for the DB.
 
 ## First run
 
-1. `/ci.setup` — install the runtime into the shared `.dk/.venv` + provision the `ci` DB + apply the
+1. `/ci-setup` — install the runtime into the shared `.dk/.venv` + provision the `ci` DB + apply the
    schema; check the `claude` CLI + API keys.
-2. `/ci.run` — run the gated deterministic DAG over the vendored fixtures
+2. `/ci-run` — run the gated deterministic DAG over the vendored fixtures
    (catalog → model → loe → market → competitors → ranking → …), resumable from `data/run/state.json`.
-3. `/ci.materialize` — materialize the analysis artifacts into the shared Postgres read model as an
+3. `/ci-materialize` — materialize the analysis artifacts into the shared Postgres read model as an
    append-only snapshot (fixture/draft runs never clobber the live snapshot).
-4. `/ci.deck` — synthesize per-drug client decks (WOW-led → red-team → gate) → `outputs/decks/<id>.html`
+4. `/ci-deck` — synthesize per-drug client decks (WOW-led → red-team → gate) → `outputs/decks/<id>.html`
    (add `--pptx` for an editable PowerPoint) + the live snapshot.
-5. `/ci.verify` — adversarial cited-or-GAP verification of the data + decks.
-6. `/ci.dashboard` — provision the Metabase boards (cliff map, call list, company rollups) — the human view.
+5. `/ci-verify` — adversarial cited-or-GAP verification of the data + decks.
+6. `/ci-dashboard` — provision the Metabase boards (cliff map, call list, company rollups) — the human view.
 
 **Going live (beyond the fixtures — needs `CI_LIVE_ACQUIRE=1`/`CI_LIVE_UNIVERSE=1` + `SEC_USER_AGENT` + the `claude` CLI):**
-- `/ci.discover` — assemble the live drug universe (SEC EDGAR + FDA Orange Book) — the prerequisite to a non-fixture run.
-- `/ci.acquire` — the live raw DATA FETCH (SEC/FDA/openFDA pulls).
-- `/ci.enrich` — the AGENTIC layer on top: classify → epi/drug-revenue/biologics → buyers/successor → kol, each cowork-driven + pinned (resumable; `--force` to re-run). Then re-`/ci.materialize`.
-- `/ci.target add "<drug|company>"` — add one drug/company end-to-end to a new live snapshot.
-- `/ci.export <ticker>` — cited structured JSON for client hand-off / audit. `/ci.sync` — push the World Model to HubSpot CRM (dry-run unless `--commit`).
+- `/ci-discover` — assemble the live drug universe (SEC EDGAR + FDA Orange Book) — the prerequisite to a non-fixture run.
+- `/ci-acquire` — the live raw DATA FETCH (SEC/FDA/openFDA pulls).
+- `/ci-enrich` — the AGENTIC layer on top: classify → epi/drug-revenue/biologics → buyers/successor → kol, each cowork-driven + pinned (resumable; `--force` to re-run). Then re-`/ci-materialize`.
+- `/ci-target add "<drug|company>"` — add one drug/company end-to-end to a new live snapshot.
+- `/ci-export <ticker>` — cited structured JSON for client hand-off / audit. `/ci-sync` — push the World Model to HubSpot CRM (dry-run unless `--commit`).
 
 > Agentic stages (`acquire`, `deck`) shell the `claude` CLI for Max-plan work and must run with it on
 > PATH (a Max subscription), falling back to `ANTHROPIC_API_KEY`. Any harness that shells `claude`

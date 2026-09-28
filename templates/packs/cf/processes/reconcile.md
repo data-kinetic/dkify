@@ -1,10 +1,10 @@
 # Process: reconcile
 
-**Command:** `/cf.reconcile` · **Goal:** match bank deposits to expected financing inflows and
+**Command:** `/cf-reconcile` · **Goal:** match bank deposits to expected financing inflows and
 resolve the open items.
 
 ## Inputs
-- A current store (`/cf.sync`).
+- A current store (`/cf-sync`).
 - Expected inflows in `config.yaml: financing.safes`.
 
 ## Steps

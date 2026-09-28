@@ -1,6 +1,6 @@
 # Process: comms
 
-**Skill:** `/kw.comms [slug]` · **Goal:** review a contact's correspondence and maintain the comms log.
+**Skill:** `/kw-comms [slug]` · **Goal:** review a contact's correspondence and maintain the comms log.
 
 ## Inputs
 - `.dk/packs/kw/config.yaml: contacts` (each contact's `search_terms`).
@@ -23,7 +23,7 @@
 5. Record every thread ID in `.dk/packs/kw/memory/sources.md` (status FOUND). Mark
    contacts with no correspondence as `NOT FOUND` — never drop them.
 6. Update each contact's **Last contact** date, then refresh `contacts.md` (or
-   note to run `/kw.contacts`).
+   note to run `/kw-contacts`).
 7. Cross-link any finding that bears on a track fact to `memory/decisions.md`
    and record any surprise in `memory/lessons.md`.
 

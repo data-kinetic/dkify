@@ -1,4 +1,4 @@
-# Process — `/gtm.targets` (target universe)
+# Process — `/gtm-targets` (target universe)
 
 *Optional.* Pull a named **target universe** (key accounts + expansion units) from an intelligence
 backend and turn it into the key-account / expansion grounding for the key-account (FDE) motion. If
@@ -18,7 +18,7 @@ The `Source:` line in the report records which answered, so provenance is always
    - `data/ci-universe-<date>.json` (gitignored cache)
    - `outputs/gtm/targets/target-universe-<date>.md` (named accounts + units + coverage)
 3. Eyeball the report: accounts ranked by `exposure`, each with expansion-unit count, tier, archetype.
-4. Run `/gtm.forecast` to fold the universe into the key-account motion.
+4. Run `/gtm-forecast` to fold the universe into the key-account motion.
 5. Log the pull (date, source, account/unit counts) in `memory/sources.md`.
 
 ## Mapping into the model
