@@ -28,6 +28,9 @@ COMMANDS = {
     "upgrade": ["upgrade"],
     "upgrade --check": ["upgrade", "--check"],
     "upgrade --force": ["upgrade", "--force"],
+    "upgrade --adopt": ["upgrade", "--adopt"],
+    "upgrade --packs": ["upgrade", "--packs"],
+    "context refresh": ["context", "refresh"],
     "harness verify": ["harness", "verify"],
     "harness verify --json": ["harness", "verify", "--json"],
 }
