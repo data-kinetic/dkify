@@ -51,7 +51,10 @@ from typer.testing import CliRunner
 
 from dkify.cli import app
 from dkify.pipeline.stage import StageEvidence, read_stage_status, write_evidence
-from dkify.stage_evidence import CLOSURES, REASON_MAX, closure_reason, default_branch, judge
+from dkify import stage_evidence
+from dkify.stage_evidence import (
+    CLOSURES, REASON_MAX, EvidenceUnavailable, closure_reason, collect, default_branch, judge,
+)
 
 runner = CliRunner()
 FEATURE = "042-demo"
@@ -466,3 +469,223 @@ def test_a_missing_stage_or_an_unwritable_line_writes_nothing(tmp_path):
 
     assert path.read_bytes() == TWO_STAGES.encode()
     assert [p.name for p in tmp_path.iterdir()] == ["stage-status.md"]
+
+
+# ── T020: evidence sources — gh, the Actions environment, manual (research R6) ──────────
+#
+# `gh` is the one fake, and it sits at the process boundary: a PATH-shimmed script that
+# prints canned JSON and logs its argv. git stays real.
+
+GH_SHIM = """#!/bin/sh
+echo "$@" >> "$GH_SHIM_DIR/calls"
+case "$1 $2" in
+  "pr view") f=pr ;;
+  "run list") f=runs ;;
+  *) echo "unexpected gh call: $*" >&2; exit 99 ;;
+esac
+[ -f "$GH_SHIM_DIR/sleep" ] && sleep "$(cat "$GH_SHIM_DIR/sleep")"
+if [ -f "$GH_SHIM_DIR/$f.exit" ]; then
+  cat "$GH_SHIM_DIR/$f.err" >&2
+  exit "$(cat "$GH_SHIM_DIR/$f.exit")"
+fi
+cat "$GH_SHIM_DIR/$f.json"
+"""
+ACTIONS_ENV = {"GITHUB_SERVER_URL": "https://github.com", "GITHUB_REPOSITORY": "acme/demo",
+               "GITHUB_RUN_ID": "987"}
+
+
+def _run_row(conclusion: str = "success", workflow: str = "ci", status: str = "completed",
+             run_id: int = 1) -> dict:
+    return {"url": f"https://github.com/acme/demo/actions/runs/{run_id}",
+            "conclusion": conclusion if status == "completed" else "",
+            "workflowName": workflow, "status": status}
+
+
+@pytest.fixture
+def gh(tmp_path: Path, monkeypatch):
+    """Install the shim as `gh` ahead of the real one; returns its state directory."""
+    shim = tmp_path / "gh-shim"
+    (shim / "bin").mkdir(parents=True)
+    script = shim / "bin" / "gh"
+    script.write_text(GH_SHIM)
+    script.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{shim / 'bin'}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("GH_SHIM_DIR", str(shim))
+
+    class State:
+        dir = shim
+
+        def pr(self, payload: dict) -> None:
+            (shim / "pr.json").write_text(json.dumps(payload))
+
+        def runs(self, rows: list[dict]) -> None:
+            (shim / "runs.json").write_text(json.dumps(rows))
+
+        def fail(self, verb: str, err: str, code: int = 1) -> None:
+            (shim / f"{verb}.exit").write_text(str(code))
+            (shim / f"{verb}.err").write_text(err)
+
+        def calls(self) -> list[str]:
+            path = shim / "calls"
+            return path.read_text().splitlines() if path.exists() else []
+
+    return State()
+
+
+def _no_gh(monkeypatch, tmp_path: Path) -> None:
+    """A PATH that has git but no gh."""
+    bare = tmp_path / "no-gh"
+    bare.mkdir()
+    (bare / "git").symlink_to(subprocess.run(["which", "git"], capture_output=True, text=True,
+                                             check=True).stdout.strip())
+    monkeypatch.setenv("PATH", str(bare))
+
+
+def test_manual_values_are_recorded_as_manual_and_need_nothing(repo, monkeypatch, tmp_path):
+    _no_gh(monkeypatch, tmp_path)
+    ev = collect(repo["root"], sha="HEAD", ci_url=CI_URL, ci_conclusion="failure", env={})
+    assert (ev.sha, ev.ci_url, ev.ci_conclusion, ev.source) == (
+        repo["main"], CI_URL, "failure", "manual")
+    assert StageEvidence.parse(ev.line()) == ev  # the recorded line reads back
+
+
+def test_a_short_sha_resolves_to_forty_hex(repo, gh):
+    ev = collect(repo["root"], sha=repo["side"][:8], ci_url=CI_URL, ci_conclusion="success")
+    assert ev.sha == repo["side"]
+    assert gh.calls() == []  # manual never asks gh
+
+
+def test_actions_builds_this_runs_url(repo, gh):
+    ev = collect(repo["root"], sha="HEAD", ci_conclusion="success", env=ACTIONS_ENV)
+    assert ev.source == "actions"
+    assert ev.ci_url == "https://github.com/acme/demo/actions/runs/987"
+    assert StageEvidence.parse(ev.line()).source == "actions"
+    assert gh.calls() == []
+
+
+def test_a_ci_conclusion_outside_actions_without_a_url_names_the_remedy(repo, gh):
+    with pytest.raises(EvidenceUnavailable, match="GITHUB_RUN_ID.*--ci-url"):
+        collect(repo["root"], sha="HEAD", ci_conclusion="success", env={})
+
+
+def test_pr_through_gh_takes_the_merge_commit_and_its_ci(repo, gh):
+    gh.pr({"state": "MERGED", "url": "https://github.com/acme/demo/pull/7",
+           "mergeCommit": {"oid": repo["main"]}})
+    gh.runs([_run_row("success", "ci", run_id=5), _run_row("skipped", "docs", run_id=6)])
+
+    ev = collect(repo["root"], pr=7)
+
+    assert (ev.sha, ev.ci_url, ev.ci_conclusion, ev.source) == (
+        repo["main"], "https://github.com/acme/demo/actions/runs/5", "success", "gh")
+    assert gh.calls() == [
+        "pr view 7 --json mergeCommit,url,state",
+        f"run list --commit {repo['main']} --json url,conclusion,workflowName,status"]
+
+
+def test_sha_alone_asks_gh_for_the_run(repo, gh):
+    gh.runs([_run_row("success")])
+    ev = collect(repo["root"], sha="HEAD", env={})
+    assert (ev.sha, ev.source) == (repo["main"], "gh")
+    assert gh.calls() == [f"run list --commit {repo['main']} --json url,conclusion,workflowName,status"]
+
+
+@pytest.mark.parametrize("rows, url_id, conclusion", [
+    ([_run_row("success", "ci", run_id=1), _run_row("failure", "lint", run_id=2)], 2, "failure"),
+    ([_run_row("cancelled", "ci", run_id=3), _run_row("success", "lint", run_id=4)], 3, "failure"),
+    ([_run_row("skipped", "ci", run_id=1), _run_row("success", "lint", run_id=2)], 1, "success"),
+    ([_run_row("action_required", "ci", run_id=8)], 8, "action_required"),
+    # A workflow that ran twice for the commit counts by its newest run (gh lists newest first).
+    ([_run_row("success", "ci", run_id=9), _run_row("failure", "ci", run_id=1)], 9, "success"),
+], ids=["any-failure", "cancelled-is-failure", "skipped-passes", "passed-through", "newest-wins"])
+def test_several_runs_aggregate(repo, gh, rows, url_id, conclusion):
+    gh.runs(rows)
+    ev = collect(repo["root"], sha="HEAD", env={})
+    assert (ev.ci_url.rsplit("/", 1)[1], ev.ci_conclusion) == (str(url_id), conclusion)
+
+
+def test_workflow_selects_the_run_when_several_ran(repo, gh):
+    gh.runs([_run_row("failure", "lint", run_id=2), _run_row("success", "ci", run_id=1)])
+    ev = collect(repo["root"], sha="HEAD", workflow="ci", env={})
+    assert (ev.ci_url.rsplit("/", 1)[1], ev.ci_conclusion) == ("1", "success")
+    with pytest.raises(EvidenceUnavailable, match="no CI run of workflow 'deploy'.*ran: ci, lint"):
+        collect(repo["root"], sha="HEAD", workflow="deploy", env={})
+
+
+def _refuses(repo: dict, match: str, **kw) -> None:
+    """Exit 2, naming the remedy — and nothing in the stage file changes."""
+    status = repo["root"] / ".dk" / "specs" / FEATURE / "stage-status.md"
+    _write(repo, mark="⏳")
+    before = status.read_bytes()
+    with pytest.raises(EvidenceUnavailable, match=match) as info:
+        collect(repo["root"], **{"env": {}, **kw})
+    assert info.value.exit_code == 2
+    assert status.read_bytes() == before
+
+
+def test_no_gh_exits_two_naming_the_remedy(repo, monkeypatch, tmp_path):
+    _no_gh(monkeypatch, tmp_path)
+    _refuses(repo, r"gh is not on PATH.*--sha S --ci-url U --ci-conclusion C", pr=7)
+    _refuses(repo, r"gh is not on PATH", sha="HEAD")
+
+
+def test_unauthenticated_gh_exits_two_naming_the_remedy(repo, gh):
+    gh.fail("pr", "To get started with GitHub CLI, please run:  gh auth login\n", code=4)
+    _refuses(repo, r"`gh pr view` failed: To get started.*`gh auth login`", pr=7)
+
+
+@pytest.mark.parametrize("payload, match", [
+    ({"state": "OPEN", "mergeCommit": None}, r"PR #7 is not merged \(state OPEN\)"),
+    ({"state": "MERGED", "mergeCommit": None}, "PR #7 reports no merge commit"),
+], ids=["open", "no-merge-commit"])
+def test_an_unmerged_pr_exits_two(repo, gh, payload, match):
+    gh.pr(payload)
+    _refuses(repo, match, pr=7)
+
+
+@pytest.mark.parametrize("rows, match", [
+    ([], "no CI run for"),
+    ([_run_row(status="in_progress"), _run_row("success", "lint")], "CI still running"),
+], ids=["no-run", "still-running"])
+def test_no_finished_ci_exits_two(repo, gh, rows, match):
+    gh.runs(rows)
+    _refuses(repo, match, sha="HEAD")
+
+
+def test_an_unresolvable_sha_exits_two(repo, gh):
+    _refuses(repo, "'deadbeef' does not resolve to a commit here", sha="deadbeef",
+             ci_url=CI_URL, ci_conclusion="success")
+
+
+@pytest.mark.parametrize("kw, match", [
+    ({}, "exactly one of --pr N or --sha S"),
+    ({"pr": 7, "sha": "HEAD"}, "exactly one of --pr N or --sha S"),
+    ({"pr": 7, "ci_conclusion": "success"}, "go with --sha S"),
+    ({"sha": "HEAD", "ci_url": CI_URL}, "--ci-url needs --ci-conclusion"),
+    ({"sha": "HEAD", "ci_url": CI_URL, "ci_conclusion": "green"}, "not a GitHub conclusion"),
+    ({"sha": "HEAD", "ci_url": "http://ci", "ci_conclusion": "success"}, "https:// URL"),
+], ids=["neither", "both", "pr-with-ci", "url-alone", "bad-conclusion", "not-https"])
+def test_inconsistent_inputs_exit_two(repo, gh, kw, match):
+    _refuses(repo, match, **kw)
+    assert gh.calls() == []
+
+
+def test_a_hung_gh_times_out_and_exits_two(repo, gh, monkeypatch):
+    monkeypatch.setattr(stage_evidence, "SOURCE_TIMEOUT_S", 0.5)
+    (gh.dir / "sleep").write_text("5")
+    gh.runs([_run_row("success")])
+    _refuses(repo, r"`gh run list` timed out after 0.5s", sha="HEAD")
+
+
+def test_every_source_subprocess_is_bounded_by_thirty_seconds(repo, monkeypatch):
+    seen = []
+    real = subprocess.run
+
+    def spy(argv, **kw):
+        seen.append((argv[0], kw.get("timeout")))
+        return real(argv, **kw)
+
+    monkeypatch.setattr(stage_evidence.subprocess, "run", spy)
+    collect(repo["root"], sha="HEAD", ci_url=CI_URL, ci_conclusion="success")
+    assert stage_evidence.SOURCE_TIMEOUT_S == 30
+    assert seen == [("git", 30)]
+
