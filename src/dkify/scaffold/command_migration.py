@@ -50,7 +50,7 @@ def _read(root, rel, expected):
 
 def plan_migration(root: Path, manifest: mf.Manifest, templates: Path) -> Migration:
     plan = Migration()
-    if manifest.state == 'future':
+    if manifest.state in mf.REFUSED_STATES:
         plan.blocked.append('command migration requires a supported manifest schema')
         return plan
     from dkify.scaffold.command_release_hashes import KNOWN_RELEASE_BODIES

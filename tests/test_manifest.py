@@ -423,18 +423,62 @@ def test_a_newer_schema_than_2_is_still_refused(tmp_path):
     assert mf.load(tmp_path).state == "future"
 
 
-@pytest.mark.parametrize("sources", [
-    [],
-    {"plugin:echo": "not a row"},
-    {"plugin:echo": {"ref": "echo--v1.0.0"}},
-    {"plugin:echo": {"ref": "r", "sha": "s", "content_hash": "c", "source": "x",
-                     "visibility": "secret"}},
-    {"plugin:echo": {"ref": "r", "sha": "s", "content_hash": "c", "source": "x",
-                     "visibility": "public", "requires_env": "HUBSPOT_KEY"}},
+_GOOD_ROW = {"ref": "echo--v1.0.0", "sha": "a" * 40, "content_hash": "sha256:" + "b" * 64,
+             "source": "data-kinetic/dkify-plugins", "visibility": "public"}
+#: Built at runtime so the literal never sits in the tree whole. [NOLOG]
+_TOKEN = "ghp_" + "Q" * 36
+
+
+@pytest.mark.parametrize("sources, problem", [
+    ([], "sources: must be an object keyed by plugin:<name>"),
+    ({"pack:echo": _GOOD_ROW}, "sources.<owner #0>: the owner must be plugin:<name>"),
+    ({"plugin:dk-x": _GOOD_ROW}, "sources.<owner #0>: the owner must be plugin:<name>"),
+    ({"plugin:echo": "not a row"}, "sources.plugin:echo: must be an object"),
+    ({"plugin:echo": {"ref": "echo--v1.0.0"}}, "sources.plugin:echo.sha: is required and must be a non-empty string"),
+    ({"plugin:echo": {**_GOOD_ROW, "visibility": "org"}},
+     "sources.plugin:echo.visibility: must be private or public"),
+    ({"plugin:echo": {**_GOOD_ROW, "ref": "other--v1.0.0"}},
+     "sources.plugin:echo.ref: must be echo--v<version>"),
+    ({"plugin:echo": {**_GOOD_ROW, "sha": "abc"}},
+     "sources.plugin:echo.sha: must be a full lowercase commit ID"),
+    ({"plugin:echo": {**_GOOD_ROW, "content_hash": "sha256:xyz"}},
+     "sources.plugin:echo.content_hash: must be sha256:<64 hex>"),
+    ({"plugin:echo": {**_GOOD_ROW, "scope": "customer:acme"}},
+     "sources.plugin:echo.scope: is allowed only on a private source"),
+    ({"plugin:echo": {**_GOOD_ROW, "requires_env": "HUBSPOT_KEY"}},
+     "sources.plugin:echo.requires_env: must be a list of names"),
+    ({"plugin:echo": {**_GOOD_ROW, "extra": 1}}, "sources.plugin:echo.<key #5>: is not a known key"),
 ])
-def test_an_unreadable_sources_record_makes_the_manifest_corrupt(tmp_path, sources):
-    """Fail closed: a dropped row would read as "no plugin here" to the leak rule."""
+def test_an_untrusted_sources_row_is_refused_and_named(tmp_path, sources, problem):
+    """Not `corrupt`: a corrupt manifest is rebuilt without the row, which drops the
+    plugin's record. `invalid` is refused like `future`, and names row and key."""
     p = mf.manifest_path(tmp_path)
     p.parent.mkdir(parents=True)
     p.write_text(json.dumps({"schema": 2, "entries": {}, "sources": sources}))
-    assert mf.load(tmp_path).state == "corrupt"
+    m = mf.load(tmp_path)
+    assert (m.state, m.problem) == ("invalid", problem)
+    assert problem in mf.refusal(m) and "Fix or remove that row" in mf.refusal(m)
+
+
+@pytest.mark.parametrize("sources", [
+    {"plugin:" + _TOKEN: _GOOD_ROW},
+    {_TOKEN: _GOOD_ROW},
+    {"plugin:echo": {**_GOOD_ROW, _TOKEN: "x"}},
+    {"plugin:echo": {**_GOOD_ROW, "sha": _TOKEN}},
+])
+def test_a_refusal_never_echoes_an_owner_key_or_value(tmp_path, sources):
+    """[NOLOG] An owner or key that fails validation is shown by position only."""
+    p = mf.manifest_path(tmp_path)
+    p.parent.mkdir(parents=True)
+    p.write_text(json.dumps({"schema": 2, "entries": {}, "sources": sources}))
+    m = mf.load(tmp_path)
+    assert m.state == "invalid"
+    assert _TOKEN not in mf.refusal(m) and _TOKEN not in repr(m)
+
+
+def test_mcp_server_names_in_a_row_use_the_agent_key_grammar(tmp_path):
+    p = mf.manifest_path(tmp_path)
+    p.parent.mkdir(parents=True)
+    row = {**_GOOD_ROW, "requires_mcp_servers": ["google_workspace"], "requires_env": ["GOOGLE_KEY"]}
+    p.write_text(json.dumps({"schema": 2, "entries": {}, "sources": {"plugin:echo": row}}))
+    assert mf.load(tmp_path).state == "ok"

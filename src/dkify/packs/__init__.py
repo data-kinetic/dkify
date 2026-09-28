@@ -199,6 +199,7 @@ def _aggregate_env(project_root: Path, manifest: dict):
     from dkify.scaffold.owned import env_artifact
     from dkify.scaffold.refresh import apply
     m = mf.load(project_root)
+    mf.require_writable(m)  # before .env.example is touched, not only before the save
     report = apply([env_artifact(project_root, _read_project_config(project_root), [manifest])],
                    m, project_root, dkify_version=__version__)
     mf.save(project_root, m, dkify_version=__version__)
@@ -813,6 +814,7 @@ def scaffold_pack(
         from dkify.scaffold.refresh import apply
 
         m = mf.load(project_root)
+        mf.require_writable(m)
         report = apply([mcp_artifact(project_root, agent, extra_packs=[manifest])
                         for agent in agents], m, project_root, dkify_version=__version__)
         created.extend(o.artifact.rel for o in report.of(Status.MERGED))
@@ -876,7 +878,7 @@ def _record_pack_manifest(
     except Exception:  # pragma: no cover — bookkeeping must not break an install
         return
     m = mf.load(project_root)
-    if m.state == "future":
+    if m.state in mf.REFUSED_STATES:
         return
     from dkify.scaffold.refresh import record_existing
     for art in plan:
@@ -1099,6 +1101,7 @@ def refresh_pack(
     registry = available_packs(templates_dir)
     agents = list(cfg.get("ai") or ["claude"])
     manifest_obj = mf.load(project_root)
+    mf.require_writable(manifest_obj)
 
     plan = []
     for target in targets:

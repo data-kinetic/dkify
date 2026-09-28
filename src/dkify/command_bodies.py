@@ -79,6 +79,8 @@ def select(project_root: Path, name: str, *, templates_dir: Path | None = None,
     state = manifest.load(root)
     if state.state == 'future':
         raise ValueError('Command manifest was written by a newer dkify')
+    if state.state == 'invalid':
+        raise ValueError(manifest.refusal(state))
     if MIGRATION not in state.migrations:
         candidates.extend((root / '.dk/commands' / f'{n}.md', 'legacy')
                           for n in (name, legacy_name(name)))

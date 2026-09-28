@@ -276,7 +276,7 @@ def _record_initial_manifest(
         # rows; starting from a fresh Manifest here silently dropped every one of them, so
         # `dkify pack refresh` had no history for any pack file and could never refresh one.
         m = mf.load(project_root)
-        if m.state in ("future", "corrupt"):
+        if m.state in ("future", "corrupt", "invalid"):
             return
         m.state = "ok"
         from dkify.scaffold.refresh import record_existing

@@ -64,7 +64,7 @@ def _print_updates_report(project_root: Path) -> None:
     from dkify.scaffold.refresh import Mode, Status, apply
 
     m = load_manifest(project_root)
-    if m.state in ("future", "corrupt"):
+    if m.state in ("future", "corrupt", "invalid"):
         console.print(
             f"[yellow]updates: manifest is {m.state}; cannot compare against current templates.[/yellow]"
         )

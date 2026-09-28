@@ -486,6 +486,7 @@ def install_github_ci(project_root: Path, templates_dir: Path, *, restore_missin
     art = Artifact(CI_REL, "seeded", lambda: render_ci(src.read_text(), project_root).encode(),
                    "templates/scaffold/github-ci.yml")
     m = mf.load(project_root)
+    mf.require_writable(m)
     # A configure answer of yes supersedes an earlier deletion. Automatic init
     # and upgrade retain the ordinary seeded-file tombstone policy.
     if restore_missing:
