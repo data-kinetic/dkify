@@ -138,6 +138,7 @@ New, once per owner (research R10):
 "sources": {
   "plugin:hubspot": {
     "ref": "hubspot--v1.0.0", "sha": "…", "content_hash": "sha256:…",
+    "source": "data-kinetic/dkify-marketplace-private",
     "visibility": "private", "scope": null,
     "requires_env": ["HUBSPOT_SERVICE_KEY"], "requires_mcp_servers": []
   }

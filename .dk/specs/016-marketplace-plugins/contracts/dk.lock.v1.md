@@ -36,6 +36,7 @@ rule as `manifest.json`, `scaffold/manifest.py:_serialize`).
 | `sources.<owner>.ref` | string | ref rendered from |
 | `sources.<owner>.sha` | string | SHA rendered from |
 | `sources.<owner>.content_hash` | string | content hash rendered from |
+| `sources.<owner>.source` | string | the source location rendered from, verbatim (as in the lock) |
 | `sources.<owner>.visibility` | `public \| private` | from the index at that SHA |
 | `sources.<owner>.scope` | string \| null | from the index at that SHA |
 | `sources.<owner>.requires_env` | string[] | env-var names from `plugin.yaml` at that SHA (names only) |

@@ -330,3 +330,111 @@ def test_no_manifest_source_is_an_absolute_path(tmp_path, monkeypatch):
         (rel, e.source) for rel, e in mf.load(tmp_path).entries.items() if e.source.startswith("/")
     ]
     assert not absolute, f"manifest rows carrying an absolute source: {absolute}"
+
+
+# ---------- the rendered-from `sources` record (spec 016 T006, R10, D037) ----------
+
+
+def _rendered_from(**kw) -> mf.RenderedFrom:
+    base = dict(ref="echo--v1.0.0", sha="0" * 40, content_hash="sha256:" + "1" * 64,
+                source="data-kinetic/dkify-plugins", visibility="public")
+    base.update(kw)
+    return mf.RenderedFrom(**base)
+
+
+#: What the schema-1 writer on `main` produced for this manifest, byte for byte. Written
+#: out literally so a change to `_serialize` cannot move both sides of the comparison.
+_SCHEMA_1_BYTES = """{
+  "dkify_version": "3.1.0",
+  "entries": {
+    ".claude/commands/dk-plan.md": {
+      "agent": "claude",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "source": "templates/commands/dk-plan.md"
+    }
+  },
+  "migrations": [
+    "m1"
+  ],
+  "schema": 1,
+  "tombstones": [
+    ".dk/memory/lessons.md"
+  ]
+}
+"""
+
+
+def test_a_manifest_without_plugins_is_byte_identical_to_the_schema_1_writer(tmp_path):
+    m = mf.Manifest(entries={".claude/commands/dk-plan.md": _entry(agent="claude")},
+                    tombstones=[".dk/memory/lessons.md"], migrations=["m1"])
+    mf.save(tmp_path, m, dkify_version="3.1.0")
+    assert mf.manifest_path(tmp_path).read_text() == _SCHEMA_1_BYTES
+    loaded = mf.load(tmp_path)
+    assert loaded.state == "ok" and loaded.schema == 1 and loaded.sources == {}
+    assert mf.save(tmp_path, loaded, dkify_version="3.1.0") is False
+
+
+def test_this_repos_committed_manifest_round_trips_unchanged():
+    """The dogfood manifest was written by the schema-1 writer; reading and re-serialising
+    it must reproduce every byte, or every existing project would churn on upgrade."""
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parents[1]
+    committed = mf.manifest_path(root).read_text()
+    m = mf.load(root)
+    assert m.state == "ok" and not m.sources
+    assert mf._serialize(m, "") == committed
+
+
+def test_sources_write_schema_2_and_round_trip(tmp_path):
+    row = _rendered_from(visibility="private", scope="customer:acme",
+                         requires_env=["HUBSPOT_SERVICE_KEY"], requires_mcp_servers=["hubspot"])
+    m = mf.Manifest(entries={"a": _entry(owner="plugin:echo")}, sources={"plugin:echo": row})
+    mf.save(tmp_path, m)
+    raw = json.loads(mf.manifest_path(tmp_path).read_text())
+    assert raw["schema"] == 2 == mf.SCHEMA_VERSION
+    assert raw["sources"]["plugin:echo"] == {
+        "ref": "echo--v1.0.0", "sha": "0" * 40, "content_hash": "sha256:" + "1" * 64,
+        "source": "data-kinetic/dkify-plugins", "visibility": "private",
+        "scope": "customer:acme", "requires_env": ["HUBSPOT_SERVICE_KEY"],
+        "requires_mcp_servers": ["hubspot"],
+    }
+    loaded = mf.load(tmp_path)
+    assert loaded.state == "ok" and loaded.schema == 2
+    assert loaded.sources == {"plugin:echo": row}
+    assert mf.save(tmp_path, loaded) is False
+
+
+def test_dropping_the_last_source_writes_schema_1_again(tmp_path):
+    m = mf.Manifest(sources={"plugin:echo": _rendered_from()})
+    mf.save(tmp_path, m)
+    m.sources.clear()
+    mf.save(tmp_path, m)
+    raw = json.loads(mf.manifest_path(tmp_path).read_text())
+    assert raw["schema"] == 1 and "sources" not in raw
+
+
+def test_a_newer_schema_than_2_is_still_refused(tmp_path):
+    p = mf.manifest_path(tmp_path)
+    p.parent.mkdir(parents=True)
+    p.write_text(json.dumps({"schema": 3, "entries": {}, "sources": {}}))
+    assert mf.load(tmp_path).state == "future"
+
+
+@pytest.mark.parametrize("sources", [
+    [],
+    {"plugin:echo": "not a row"},
+    {"plugin:echo": {"ref": "echo--v1.0.0"}},
+    {"plugin:echo": {"ref": "r", "sha": "s", "content_hash": "c", "source": "x",
+                     "visibility": "secret"}},
+    {"plugin:echo": {"ref": "r", "sha": "s", "content_hash": "c", "source": "x",
+                     "visibility": "public", "requires_env": "HUBSPOT_KEY"}},
+])
+def test_an_unreadable_sources_record_makes_the_manifest_corrupt(tmp_path, sources):
+    """Fail closed: a dropped row would read as "no plugin here" to the leak rule."""
+    p = mf.manifest_path(tmp_path)
+    p.parent.mkdir(parents=True)
+    p.write_text(json.dumps({"schema": 2, "entries": {}, "sources": sources}))
+    assert mf.load(tmp_path).state == "corrupt"

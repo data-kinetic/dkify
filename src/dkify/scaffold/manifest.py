@@ -32,7 +32,13 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Iterable, Literal
 
-SCHEMA_VERSION = 1
+#: The newest schema this build reads. A manifest is WRITTEN as 1 unless it carries a
+#: `sources` record, and as 2 only then (spec 016 research R10, D037): a project with no
+#: plugins stays byte-identical and readable by a dkify that knows only 1, and a project
+#: with plugins is refused by that dkify (`state="future"`) rather than rewritten without
+#: the record it does not understand.
+SCHEMA_VERSION = 2
+BASE_SCHEMA = 1
 MANIFEST_REL = ".dk/manifest.json"
 
 #: What dkify may do to a file on a later run. Declared as data, and consulted in one place, so
@@ -90,8 +96,50 @@ class Entry:
 
 
 @dataclass
+class RenderedFrom:
+    """What one marketplace owner's rows were rendered from, once per owner (spec 016 §7).
+
+    The lock (`.dk/dkify.lock`) is what the project asked for; this is what is on disk.
+    When the two differ a re-render is required. `visibility` and `scope` come from the
+    source's index at `sha` and let the leak rule decide provenance offline; the two name
+    lists come from `plugin.yaml` at `sha` so `check` and `doctor` work on a cold cache.
+    Names only, never values. [NOLOG]
+    """
+
+    ref: str
+    sha: str
+    content_hash: str
+    source: str
+    visibility: Literal["private", "public"]
+    scope: str | None = None
+    requires_env: list[str] = field(default_factory=list)
+    requires_mcp_servers: list[str] = field(default_factory=list)
+
+
+_RENDERED_FROM_REQUIRED = ("ref", "sha", "content_hash", "source", "visibility")
+
+
+def _rendered_from(data: object) -> RenderedFrom | None:
+    """One `sources` row, or None when it is not one this build can trust."""
+    if not isinstance(data, dict):
+        return None
+    if not all(isinstance(data.get(k), str) and data[k] for k in _RENDERED_FROM_REQUIRED):
+        return None
+    if data["visibility"] not in ("private", "public"):
+        return None
+    scope = data.get("scope")
+    names = {k: data.get(k, []) for k in ("requires_env", "requires_mcp_servers")}
+    if (scope is not None and not isinstance(scope, str)) or not all(
+            isinstance(v, list) and all(isinstance(n, str) for n in v) for v in names.values()):
+        return None
+    return RenderedFrom(**{k: data[k] for k in _RENDERED_FROM_REQUIRED}, scope=scope,
+                        requires_env=list(names["requires_env"]),
+                        requires_mcp_servers=list(names["requires_mcp_servers"]))
+
+
+@dataclass
 class Manifest:
-    schema: int = SCHEMA_VERSION
+    schema: int = BASE_SCHEMA
     dkify_version: str = ""
     entries: dict[str, Entry] = field(default_factory=dict)
     #: Seed tombstones (issue #32). A `.dk/` seed a project DELIBERATELY deleted stays
@@ -100,6 +148,9 @@ class Manifest:
     #: when the seed is written again (presence wins), so re-seeding is a decision, not a trap.
     tombstones: list[str] = field(default_factory=list)
     migrations: list[str] = field(default_factory=list)
+    #: Per-owner rendered-from records, keyed by owner (`plugin:<name>`). Empty for every
+    #: project without a marketplace plugin, and then not written at all.
+    sources: dict[str, RenderedFrom] = field(default_factory=dict)
     #: How `load` fared. Callers branch on this rather than on exceptions, because every
     #: failure mode here has a sane conservative answer and none of them should stop an upgrade.
     #:   ok       read and understood
@@ -233,6 +284,19 @@ def load(project_root: Path) -> Manifest:
         tombstones = []
     tombstones = [t for t in tombstones if isinstance(t, str)]
 
+    # A `sources` row says where a plugin's files came from, and the leak rule decides
+    # provenance from it, so an unreadable one makes the whole manifest untrusted rather
+    # than being dropped (which would read as "no plugin here").
+    raw_sources = raw.get("sources", {})
+    if not isinstance(raw_sources, dict):
+        return Manifest(state="corrupt")
+    sources: dict[str, RenderedFrom] = {}
+    for owner, data in raw_sources.items():
+        row = _rendered_from(data)
+        if row is None:
+            return Manifest(state="corrupt")
+        sources[owner] = row
+
     return Manifest(
         schema=schema,
         dkify_version=raw.get("dkify_version", ""),
@@ -240,6 +304,7 @@ def load(project_root: Path) -> Manifest:
         tombstones=tombstones,
         migrations=[v for v in raw.get("migrations", []) if isinstance(v, str)]
         if isinstance(raw.get("migrations", []), list) else [],
+        sources=sources,
         state="ok",
     )
 
@@ -268,7 +333,7 @@ def untombstone(m: Manifest, rel: str) -> bool:
 
 def _serialize(m: Manifest, dkify_version: str) -> str:
     payload = {
-        "schema": SCHEMA_VERSION,
+        "schema": SCHEMA_VERSION if m.sources else BASE_SCHEMA,
         "dkify_version": dkify_version or m.dkify_version,
         "tombstones": sorted(set(m.tombstones)),
         "migrations": sorted(set(m.migrations)),
@@ -281,6 +346,10 @@ def _serialize(m: Manifest, dkify_version: str) -> str:
             for rel, e in sorted(m.entries.items())
         },
     }
+    # Only when non-empty: a manifest with no plugin stays byte-identical to what a
+    # schema-1 dkify writes (R10).
+    if m.sources:
+        payload["sources"] = {owner: asdict(row) for owner, row in sorted(m.sources.items())}
     # Sorted keys and a trailing newline: this file is committed, so its diffs are read by
     # people. An unstable serialisation would make every upgrade look like it touched
     # everything. No timestamp, for the same reason — a `generated_at` field would guarantee
