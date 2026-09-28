@@ -407,6 +407,8 @@ The frozen contracts (`dk.run.v2`, `dk.run.sync.v2`) and the mesh and run-sync w
 
 ## 6. dkos-runtime (OpenHands SDK on E2B: plan → spec → PR)
 
+> **Detailed plan: [plan-runtime.md](plan-runtime.md)** (stages R0–R6, the dk-core store change, the v3 contract, DK-OS side). It supersedes the summary below where they differ.
+
 **Image.** `ghcr.io/data-kinetic/dkos-runtime:<sha>` is our own build from `python:3.12-slim`. It is pinned by digest and wrapped in an E2B template (Template SDK, `fromImage`, 4 vCPU / 8 GiB, **no start command**, so per-run secrets are injected at `commands.run`).
 
 It contains:

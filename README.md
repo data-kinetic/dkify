@@ -14,4 +14,4 @@ Then, in your agent: `/dk-specify <brief>` → `/dk-clarify` → `/dk-plan` → 
 - **Emits, never hides.** Every command prints what it did (`--json` for NDJSON); every change lands in `.dk/runs/events.jsonl`.
 - **Offline by default.** Connecting to DK-OS (`dkify connect`) is opt-in.
 
-The rebuild plan is [`plan-lazarus.md`](plan-lazarus.md).
+The rebuild plan is [`_research/plan-lazarus.md`](_research/plan-lazarus.md); the DK-OS runtime plan is [`_research/plan-runtime.md`](_research/plan-runtime.md).
