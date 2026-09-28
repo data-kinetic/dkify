@@ -67,3 +67,40 @@ A stage earns `**Closed by**:` only through `dkify feature evidence F --stage N 
 (or `--sha … --ci-url … --ci-conclusion …`) with a merge commit and a CI run that can be
 named. Stages of `030` closed before Stage 2 reaches `main` are recorded that way once it
 merges; until then `verify` reports them as `claimed`.
+
+## Exit gate (DKOSPLAT-77b)
+
+- [x] **Exit gate** — run 2026-09-29 by T026 on the Stage 2 branch at `66bb26c` (T014–T022,
+  T024, T025 landed), against `origin/main` at `5ca9863`. Every command below ran as
+  `env -u VIRTUAL_ENV COLUMNS=80 uv run --quiet --extra dev …` — the gate's install, since
+  `.dk/.venv` does not exist in a fresh worktree.
+
+| check | on `origin/main` (`5ca9863`) | after (this branch) |
+|---|---|---|
+| `pytest tests/test_stage_evidence.py` | red — collection error, exit 2 | green — 68 passed, no `xfail` left |
+| `dkify feature verify --strict` | exit 2, `No such command 'verify'.` | the verb exists (dogfood above) |
+| v1 byte-identity, `test_feature_sync.py::test_v1_output_is_byte_identical_to_its_pin` (FR-024) | — | green |
+| `pytest tests/test_schemas.py -k v2` — `dk.stage-status.v2` dual validation (FR-025) | — | green — 11 passed |
+| `pytest tests/test_schemas.py tests/test_feature_sync.py tests/test_feature_cli.py` | — | green — 216 passed |
+| `dkify upgrade --check` | drift — `+ .env.example` | `Up to date.`, exit 0 |
+
+Red, from a scratch worktree of `origin/main` with this branch's test file copied in:
+
+```
+tests/test_stage_evidence.py:53: in <module>
+    from dkify.pipeline.stage import StageEvidence, read_stage_status, write_evidence
+E   ImportError: cannot import name 'StageEvidence' from 'dkify.pipeline.stage'
+1 error in 1.45s
+```
+
+The per-case red — each of the eight closure cases failing on the missing `verify` verb under
+`--runxfail` — is quoted in the module docstring of `tests/test_stage_evidence.py` (T015).
+
+**`upgrade --check` was not clean on `origin/main` either.** `.env.example` is the committed,
+value-free template dkify writes while `jev.mode` is on (`jev.ensure_jev_env_example`), but
+this repo's `.gitignore` line `.env.*` ignored it. So no checkout ever had one, and every
+fresh worktree reported `+ .env.example` as drift. T026 adds `!.env.example` after `.env.*`
+and commits the file (only the `OPENROUTER_API_KEY=` name, no value [NOLOG]). The manifest row
+changes only in `version`; its hash was already this content. The `upgrade` run also
+tombstoned the gitignored `.dk/debug-sweep-config.json`, the same fresh-worktree artifact as
+T022-B002. That tombstone was not kept.
