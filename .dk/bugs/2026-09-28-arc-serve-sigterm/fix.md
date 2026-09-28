@@ -29,6 +29,15 @@
     `test_serve_loop_failure_releases_the_signal_waiter` covers the exception path. On the
     previous loop, the SIGINT case failed ("SIGINT was lost ... 10.0s") and the waiter test
     failed (leaked `arc-sigterm` threads); both pass now.
+  - **An inherited SIGINT ignore is kept** (review of #491). CPython leaves SIGINT ignored
+    when it starts with SIG_IGN (nohup, `serve &` from a script, some supervisors). ARC now
+    takes SIGINT only when Python would handle it, and restores it only if it took it.
+    A previous handler of `None` (one installed by a C extension) is left in place rather
+    than restored, which would raise `TypeError`. Two new tests cover this:
+    `test_inherited_sigint_ignore_is_respected` (a SIGINT under SIG_IGN leaves the server
+    running until SIGTERM, and SIG_IGN is still set) and
+    `test_handlers_installed_outside_python_do_not_break_shutdown`. On f21fabc they fail
+    with "SIGINT stopped the server despite SIG_IGN" and `TypeError`.
   - **Faster failure at startup.** The startup probe in `test_serve_sigterm_closes_cleanly`
     checks `process.poll()` and fails at once with the server's stderr if it died during
     startup, instead of waiting out the 30 s.

@@ -401,6 +401,73 @@ def test_stop_signal_is_not_lost_when_delivered_inside_a_swallowing_callback(sig
     assert not [t for t in threading.enumerate() if t.name == "arc-sigterm"]
 
 
+def test_inherited_sigint_ignore_is_respected():
+    """Under nohup or `serve &` from a script, SIGINT is SIG_IGN and must not stop ARC.
+
+    Only SIGTERM stops it then, and SIG_IGN is still in place afterwards.
+    """
+    import signal
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    calls = []
+
+    class Probe(ThreadingHTTPServer):
+        def service_actions(self):
+            calls.append(True)
+            if len(calls) == 1:
+                signal.raise_signal(signal.SIGINT)
+            elif len(calls) == 3:
+                signal.raise_signal(signal.SIGTERM)
+
+    probe = Probe(("127.0.0.1", 0), BaseHTTPRequestHandler)
+    original = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        timer = threading.Timer(15, probe.shutdown)  # safety net only
+        timer.start()
+        try:
+            server.run_until_terminated(probe)
+        finally:
+            timer.cancel()
+        assert len(calls) >= 3, "SIGINT stopped the server despite SIG_IGN"
+        assert signal.getsignal(signal.SIGINT) is signal.SIG_IGN
+    finally:
+        signal.signal(signal.SIGINT, original)
+
+
+def test_handlers_installed_outside_python_do_not_break_shutdown(monkeypatch):
+    """A C extension's handler reads back as None, which signal.signal cannot restore.
+
+    ARC must still stop on SIGTERM, leave SIGINT alone, and never raise TypeError.
+    """
+    import signal
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    real_signal, real_getsignal = signal.signal, signal.getsignal
+    installed = []
+
+    def fake_signal(signum, handler):
+        installed.append((signum, handler))
+        real_signal(signum, handler)
+        return None  # what CPython reports for a handler it did not install
+
+    def fake_getsignal(signum):
+        return None if signum == signal.SIGINT else real_getsignal(signum)
+
+    class Probe(ThreadingHTTPServer):
+        def service_actions(self):
+            signal.raise_signal(signal.SIGTERM)
+
+    probe = Probe(("127.0.0.1", 0), BaseHTTPRequestHandler)
+    original = real_getsignal(signal.SIGTERM)
+    monkeypatch.setattr(signal, "signal", fake_signal)
+    monkeypatch.setattr(signal, "getsignal", fake_getsignal)
+    try:
+        server.run_until_terminated(probe)
+    finally:
+        real_signal(signal.SIGTERM, original)
+    assert [signum for signum, _ in installed] == [signal.SIGTERM]
+
+
 def test_serve_loop_failure_releases_the_signal_waiter():
     """An in-process caller must not leak the waiter when serving ends without a signal."""
     import signal

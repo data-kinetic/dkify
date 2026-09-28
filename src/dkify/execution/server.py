@@ -484,14 +484,26 @@ def run_until_terminated(server):
     def request_stop(*_):
         stop.set()
 
+    def restore(signum, previous):
+        # None means a handler installed outside Python, which signal.signal
+        # cannot reinstate; leave ours rather than raise TypeError.
+        if previous is not None:
+            signal.signal(signum, previous)
+
     watcher = threading.Thread(target=waiter, name="arc-sigterm", daemon=True)
     watcher.start()
     previous_term = signal.signal(signal.SIGTERM, request_stop)
-    try:
-        previous_int = signal.signal(signal.SIGINT, request_stop)
-    except BaseException:
-        signal.signal(signal.SIGTERM, previous_term)
-        raise
+    # An inherited SIG_IGN (nohup, `serve &` from a script, some supervisors)
+    # means SIGINT must not stop us; a handler from outside Python is not ours
+    # to replace either. Only take SIGINT when Python itself would handle it.
+    previous_int = signal.getsignal(signal.SIGINT)
+    owns_sigint = previous_int not in (signal.SIG_IGN, None)
+    if owns_sigint:
+        try:
+            signal.signal(signal.SIGINT, request_stop)
+        except BaseException:
+            restore(signal.SIGTERM, previous_term)
+            raise
     try:
         server.serve_forever()
     finally:
@@ -503,5 +515,6 @@ def run_until_terminated(server):
         try:
             server.server_close()
         finally:
-            signal.signal(signal.SIGINT, previous_int)
-            signal.signal(signal.SIGTERM, previous_term)
+            if owns_sigint:
+                restore(signal.SIGINT, previous_int)
+            restore(signal.SIGTERM, previous_term)
