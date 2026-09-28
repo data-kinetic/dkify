@@ -182,6 +182,11 @@ def init(root: Path, agents: list[str] | None, force: bool = False) -> int:
         for filename, (_, path) in paths.list_shared("memory", root, ".md").items():
             if not (root / ".dk" / "memory" / filename).exists():
                 tx.write(f".dk/memory/{filename}", path.read_bytes())
+        if config.get(config.load(None)[0], "attribution") == "dkify" \
+                and not (root / ".dk" / "memory" / "attribution.md").exists():
+            seed = paths.resolve("templates/attribution.md", root)
+            if seed:
+                tx.write(".dk/memory/attribution.md", seed[1].read_bytes())
         tx.mkdir(".dk/specs")
         code = sync(root, tx=tx, quiet=True)
         if code:

@@ -202,8 +202,13 @@ def main(argv: list[str] | None = None) -> int:
         from dkify import hooks
 
         return hooks.run(argv[1]) if argv[1] in hooks.HANDLERS else 2
+    # --json is accepted anywhere on the line; subcommands that also declare it would
+    # otherwise reset the global flag through argparse's subparser defaults.
+    json_mode = "--json" in argv
+    argv = [a for a in argv if a != "--json"]
     parser = build_parser()
     args = parser.parse_args(argv)
+    args.json = json_mode
     if args.command == "config" and args.action in ("get", "explain", "unset") and not args.key:
         parser.error(f"config {args.action} needs a key")
     if args.command == "config" and args.action == "set" and (not args.key or args.value is None):

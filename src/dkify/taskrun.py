@@ -138,7 +138,7 @@ class Attribution:
 
 def parse_attribution(text: str) -> Attribution:
     """`Author: Name <email>` on one line; the first fenced block after a line starting
-    `Trailer` is appended verbatim to the end of the commit message. See memory/attribution.md."""
+    `Trailer` is appended verbatim to the end of the commit message. See templates/attribution.md."""
     found = Attribution()
     lines = text.splitlines()
     for i, line in enumerate(lines):
@@ -164,7 +164,7 @@ def attribution(project: Path, cfg: dict) -> Attribution:
     if settings(cfg)["attribution"] != "dkify":
         return Attribution()
     own = project / ".dk" / "memory" / "attribution.md"
-    source = own if own.is_file() else (paths.resolve("memory/attribution.md", project) or (None, None))[1]
+    source = own if own.is_file() else (paths.resolve("templates/attribution.md", project) or (None, None))[1]
     if source is None:
         return Attribution()
     return parse_attribution(Path(source).read_text(encoding="utf-8"))
