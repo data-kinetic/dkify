@@ -14,3 +14,4 @@
 **Affects**: T015–T026 (Stage 2), and every later stage
 **Unblocks when**: the monthly cap is raised at claude.ai/settings/usage (session limit resets 22:20 Europe/Paris). Resume at T015 per stage-status.md "Next action".
 - T016-B001 — .dk/.venv absent in worktree; ran the gate's `uv run --extra dev` command instead (Resolved)
+- T017-B001 — .dk/.venv absent; ran the gates.yaml pytest command instead (Resolved)
