@@ -115,6 +115,8 @@ def setup(sync_all: bool = False) -> int:
     shutil.copytree(paths.PACKAGE_SHARE, staging, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
     (staging / "VERSION").write_text(f"{__version__}\n")
     old = home / f".share-old-{os.getpid()}"
+    if (target / "entries").is_dir():  # the content-addressed entry cache survives a re-setup
+        os.replace(target / "entries", staging / "entries")
     if target.exists():
         os.replace(target, old)
     os.replace(staging, target)
@@ -212,14 +214,23 @@ def _load_record(root: Path) -> dict:
 
 
 def sync(root: Path, *, check: bool = False, force: bool = False, tx: Transaction | None = None,
-         quiet: bool = False) -> int:
-    """Re-render. With check=True nothing is written; the exit code says whether anything would change."""
+         quiet: bool = False, lock_entries: dict | None = None) -> int:
+    """Re-render. With check=True nothing is written; the exit code says whether anything would change.
+
+    `lock_entries` renders a pending lock (plugin/harness install writes the lock last)."""
     cfg, _ = config.load(root)
     project_stack = stack.effective(root, cfg.get("stack"))
     own = tx or Transaction(root, dry_run=check)
     record = _load_record(root)
     known: dict[str, dict] = record.get("files", {})
-    desired = render.render_all(root, cfg)
+    owners: dict[str, dict] = {}  # per-owner rendered-from record (harnesses, plugins)
+    try:
+        desired = render.render_all(root, cfg, lock_entries=lock_entries, owners=owners)
+    except render.BlockedError as exc:
+        for problem in exc.problems:
+            emit.event("sync.blocked", f"  blocked: {problem}", problem=problem, log=False)
+        emit.event("sync.refused", "nothing written: fix the harness/plugin problems above", log=False)
+        return 1
     new_record: dict[str, dict] = {}
     refused: list[str] = []
     backup = root / ".dk" / "runs" / "backup" / time.strftime("%Y%m%d-%H%M%S")
@@ -262,7 +273,7 @@ def sync(root: Path, *, check: bool = False, force: bool = False, tx: Transactio
     agents = cfg.get("agents", [])
     agents_md = root / "AGENTS.md"
     own.write("AGENTS.md", context.replace_block(
-        agents_md.read_text() if agents_md.exists() else "", context.agents_block(root, cfg, project_stack),
+        agents_md.read_text() if agents_md.exists() else "", context.agents_block(root, cfg, project_stack, owners=owners),
         context.MD_START, context.MD_END))
     if "claude" in agents:
         claude_md = root / "CLAUDE.md"
@@ -278,15 +289,17 @@ def sync(root: Path, *, check: bool = False, force: bool = False, tx: Transactio
         own.write(".codex/hooks.json", context.merge_hooks(hooks.read_text() if hooks.exists() else "", "codex"))
     ignore = [".dk/runs/", ".dk/config.local.toml"]
     if not cfg.get("commit_renders"):
-        ignore = [p for p in render.owned_globs(cfg) if p not in ignore] + ignore
+        ignore = [p for p in render.owned_globs(cfg) + render.entry_globs(desired) if p not in ignore] + ignore
         ignore.append(".claude/settings.local.json")
     gi = root / ".gitignore"
     own.write(".gitignore", context.gitignore(gi.read_text() if gi.exists() else "", sorted(set(ignore))))
 
     changed = [c for c in own.changes if c[1] != SYNC_RECORD]
+    if check and owners != record.get("owners", {}):
+        changed.append(("rerender", "harness/plugin rendered-from record"))
     if not check:
-        own.write(SYNC_RECORD, json.dumps({"version": __version__, "stack": project_stack, "files": new_record},
-                                          indent=2, sort_keys=True) + "\n")
+        own.write(SYNC_RECORD, json.dumps({"version": __version__, "stack": project_stack, "files": new_record,
+                                           "owners": owners}, indent=2, sort_keys=True) + "\n")
     for action, rel in changed:
         emit.event(f"sync.{action}", f"  {action:<7} {rel}", path=rel, check=check)
     verb = "would change" if check else "changed"

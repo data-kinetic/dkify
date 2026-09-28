@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.datakinetic.com/dkify/dk.marketplace.v1.json",
+  "title": "dkify marketplace index",
+  "description": "marketplace.yaml at the root of a marketplace git repo. Authoritative validation lives in dkify.validate; this projection lets a marketplace check the shape without importing dkify.",
+  "type": "object",
+  "required": [
+    "entries",
+    "name",
+    "schema",
+    "visibility"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "dk.marketplace.v1"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$(?!\\n)"
+    },
+    "visibility": {
+      "enum": [
+        "private",
+        "public"
+      ],
+      "description": "Applies to every entry; an entry never carries its own."
+    },
+    "scope": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^customer:[a-z][a-z0-9]*(-[a-z0-9]+)*$(?!\\n)",
+      "description": "customer:<slug>; only on a private source (FR-003)."
+    },
+    "description": {
+      "type": "string"
+    },
+    "entries": {
+      "type": "array",
+      "description": "May be empty. An entry-level visibility or scope is refused (FR-002).",
+      "items": {
+        "type": "object",
+        "required": [
+          "description",
+          "kind",
+          "name",
+          "path",
+          "requires",
+          "version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$(?!\\n)",
+            "not": {
+              "pattern": "^dk(-|$)"
+            },
+            "description": "Entry name and command namespace; unique in the index."
+          },
+          "kind": {
+            "enum": [
+              "harness",
+              "plugin"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "not": {
+              "pattern": "(^/|(^|/)\\.\\.(/|$)|\\\\|^(\\.?/)*\\.?$)"
+            },
+            "description": "Directory holding plugin.yaml or harness.yaml. Relative POSIX path; no leading '/', no '..', not '.' itself."
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$(?!\\n)",
+            "description": "Current released version; tagged <name>--v<version>."
+          },
+          "requires": {
+            "type": "object",
+            "required": [
+              "dkify"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "dkify": {
+                "type": "string",
+                "pattern": "\\S",
+                "description": "A PEP 440 specifier set, e.g. '>=3.2,<4'."
+              }
+            }
+          },
+          "description": {
+            "type": "string",
+            "pattern": "\\S",
+            "description": "One line."
+          }
+        }
+      }
+    }
+  },
+  "if": {
+    "required": [
+      "visibility"
+    ],
+    "properties": {
+      "visibility": {
+        "const": "public"
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "scope": {
+        "type": "null"
+      }
+    }
+  }
+}

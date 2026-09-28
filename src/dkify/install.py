@@ -1,0 +1,373 @@
+"""Install, update, remove and eject marketplace entries: one transaction for both kinds.
+
+    resolve (network)  ->  cache (content-addressed, re-hashed)  ->  validate  ->
+    Transaction: seed config (if absent) -> render every agent (sync) -> lock LAST
+
+Any failure before the lock restores the project tree byte for byte. An interrupted run
+leaves lock != rendered-from record, which `plugin list` / `sync --check` report as
+"re-render required" rather than "up to date".
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import time
+from pathlib import Path
+
+from dkify import emit, gitsrc, lock, paths, validate
+
+RESULT_SCHEMA = "dk.plugin.result.v1"
+
+
+def _fail(message: str, code: int = 1, **data: object) -> int:
+    emit.event("error", message, log=False, **data)
+    return code
+
+
+def _locked(project: Path) -> dict[str, dict] | None:
+    try:
+        return lock.load(project)
+    except lock.LockError as exc:
+        _fail(str(exc))
+        return None
+
+
+def _record_files(project: Path) -> dict[str, dict]:
+    try:
+        return json.loads((project / ".dk" / ".sync.json").read_text()).get("files", {})
+    except (OSError, ValueError):
+        return {}
+
+
+def owner_files(project: Path, owner: str) -> dict[str, str]:
+    """rel -> state (`ok` | `edited` | `missing`) for every file the record gives `owner`."""
+    from dkify.render import owner_of
+
+    out = {}
+    for rel, rec in _record_files(project).items():
+        if owner_of(rec.get("source", "")) != owner:
+            continue
+        path = project / rel
+        if not path.is_file():
+            out[rel] = "missing"
+        elif hashlib.sha256(path.read_bytes()).hexdigest() != rec.get("sha256"):
+            out[rel] = "edited"
+        else:
+            out[rel] = "ok"
+    return out
+
+
+def entry_state(project: Path, name: str, row: dict) -> str:
+    """ok | re-render required | drift."""
+    if lock.state(name, row, lock.owners_record(project)) != "ok":
+        return "re-render required"
+    files = owner_files(project, f"{row['kind']}:{name}")
+    return "drift" if any(s != "ok" for s in files.values()) else "ok"
+
+
+def _apply(project: Path, kind: str, name: str, new_lock: dict[str, dict], *, entry=None,
+           force: bool = False, extra=None) -> tuple[int, list[str], list[str]]:
+    """The transaction. Returns (code, written rels, seeded rels)."""
+    from dkify import scaffold
+
+    tx = scaffold.Transaction(project)
+    seeded: list[str] = []
+    try:
+        if extra is not None:
+            extra(tx)
+        for example in (entry.config if entry is not None else ()):
+            base = Path(example).name.replace(".example.yaml", ".yaml")
+            rel = f".dk/plugins/{name}/{base}"
+            if not (project / rel).exists():
+                tx.write(rel, (entry.root / example).read_bytes())
+                seeded.append(rel)
+        if scaffold.sync(project, tx=tx, quiet=True, force=force, lock_entries=new_lock):
+            raise RuntimeError("sync refused; see the problems above")
+        lock.write(project, new_lock, tx=tx)  # LAST
+    except BaseException as exc:  # noqa: BLE001 - anything, including ^C, restores the tree
+        tx.rollback()
+        return _fail(f"{kind} {name}: nothing changed ({exc})"), [], []
+    return 0, [rel for _, rel in tx.changes], seeded
+
+
+def _stage(project: Path, release: gitsrc.Release) -> tuple[validate.Entry | None, str]:
+    """Cache the release and validate it from the cache. (entry, content_hash)."""
+    target, digest = gitsrc.store(release.name, release.sha, list(release.files), {
+        "visibility": release.visibility, "scope": release.scope, "source": release.source.location,
+        "ref": release.ref, "kind": release.kind})
+    core = validate.core_names(project)
+    entry, problems = validate.load_entry(release.kind, target, core=core, name=release.name,
+                                          file_prefix=f"{release.kind}:{release.name}")
+    for p in problems:
+        emit.event("error", f"  {p}", log=False)
+    if entry is not None and (why := validate.requires_problem(entry.requires_dkify)):
+        emit.event("error", f"{release.kind}:{release.name}: {why}", log=False)
+        entry = None
+    return entry, digest
+
+
+def _finish(project: Path, action: str, release: gitsrc.Release, digest: str, entry, written, seeded) -> int:
+    missing_env = [n for n in entry.requires_env if not os.environ.get(n)]
+    payload = {"schema": RESULT_SCHEMA, "action": action, "kind": release.kind, "name": release.name,
+               "version": release.version, "source": release.source.location, "ref": release.ref,
+               "sha": release.sha, "content_hash": digest, "written": written, "seeded": seeded,
+               "commands": sorted(entry.command_ids), "requires_env": list(entry.requires_env),
+               "env_missing": missing_env, "visibility": release.visibility, "scope": release.scope}
+    emit.event(f"{release.kind}.{action}", f"{release.kind} {release.name} {release.version} "
+               f"({release.ref} @ {release.sha[:12]}) from {release.source.label}", **{
+                   k: payload[k] for k in ("name", "version", "ref", "sha", "source")})
+    human = [f"{action}ed {release.kind} {release.name} {release.version}: " + ", ".join(
+        f"/{c}" for c in sorted(entry.command_ids))]
+    if seeded:
+        human.append("seeded config: " + ", ".join(seeded))
+    if entry.requires_env:
+        human.append("needs env: " + ", ".join(entry.requires_env)
+                     + (f" (not set here: {', '.join(missing_env)})" if missing_env else ""))
+    emit.result(payload, "\n".join(human))
+    return 0
+
+
+def _source_errors():
+    return (gitsrc.SourceError, gitsrc.ResolveError, gitsrc.SourceConfigError, ValueError)
+
+
+def add(project: Path, kind: str, request: str, *, source: str | None = None) -> int:
+    locked = _locked(project)
+    if locked is None:
+        return 1
+    try:
+        name, version = gitsrc.parse_request(request)
+    except gitsrc.ResolveError as exc:
+        return _fail(str(exc), 2)
+    if name in locked:
+        row = locked[name]
+        if row["kind"] != kind:
+            return _fail(f"{name} is already installed as a {row['kind']}")
+        if version in (None, row["version"]):
+            emit.result({"schema": RESULT_SCHEMA, "action": "add", "name": name, "noop": True,
+                         "version": row["version"]}, f"{kind} {name} {row['version']} is already installed")
+            return 0
+        return _fail(f"{name} is locked at {row['version']}; run `dkify {kind} update {name}@{version}`")
+    if kind == "harness" and (project / "harness" / name).exists():
+        return _fail(f"harness/{name}/ already exists in this repo; a marketplace harness cannot share its name")
+    problem = None
+    try:
+        release = gitsrc.resolve(request, gitsrc.configured(project), kind=kind, choose=source, project=project)
+        entry, digest = _stage(project, release)
+    except _source_errors() as exc:
+        problem = str(exc)
+    if problem:
+        return _fail(problem)
+    if entry is None:
+        return _fail(f"{kind} {name}: refused; nothing changed")
+    new_lock = {**locked, name: lock.row(kind, release.source.location, name, release.version, release.sha, digest)}
+    code, written, seeded = _apply(project, kind, name, new_lock, entry=entry)
+    return code or _finish(project, "add", release, digest, entry, written, seeded)
+
+
+def update(project: Path, kind: str, requests: list[str], *, force: bool = False) -> int:
+    locked = _locked(project)
+    if locked is None:
+        return 1
+    if not requests:
+        requests = sorted(n for n, r in locked.items() if r["kind"] == kind)
+        if not requests:
+            emit.result({"schema": RESULT_SCHEMA, "action": "update", "noop": True}, f"no {kind}s installed")
+            return 0
+    worst = 0
+    for request in requests:
+        worst = max(worst, _update_one(project, kind, request, force=force))
+        locked = lock.load(project)
+    return worst
+
+
+def _update_one(project: Path, kind: str, request: str, *, force: bool) -> int:
+    locked = lock.load(project)
+    try:
+        name, version = gitsrc.parse_request(request)
+    except gitsrc.ResolveError as exc:
+        return _fail(str(exc), 2)
+    row = locked.get(name)
+    if row is None or row["kind"] != kind:
+        return _fail(f"{kind} {name} is not installed; run `dkify {kind} add {name}`")
+    problem = None
+    try:
+        release = gitsrc.resolve(request, gitsrc.configured(project), kind=kind, choose=row["source"], project=project)
+        if release.version == row["version"] and release.sha != row["sha"]:
+            raise gitsrc.IntegrityError(f"tag moved: {release.ref} in {release.source.label} now points at "
+                                        f"{release.sha[:12]}, the lock pins {row['sha'][:12]}; refused")
+        entry, digest = _stage(project, release)
+        if release.sha == row["sha"] and digest != row["content_hash"]:
+            raise gitsrc.IntegrityError(f"content changed: {release.ref} in {release.source.label} no longer "
+                                        "matches the lock's content hash; refused")
+    except _source_errors() as exc:
+        problem = str(exc)
+    if problem:
+        return _fail(problem)
+    if entry is None:
+        return _fail(f"{kind} {name}: refused; nothing changed")
+    if release.sha == row["sha"] and entry_state(project, name, row) == "ok" and not force:
+        emit.result({"schema": RESULT_SCHEMA, "action": "update", "name": name, "noop": True,
+                     "version": row["version"]}, f"{kind} {name} {row['version']} is up to date")
+        return 0
+    new_lock = {**locked, name: lock.row(kind, release.source.location, name, release.version, release.sha, digest)}
+    code, written, seeded = _apply(project, kind, name, new_lock, entry=entry, force=force)
+    return code or _finish(project, "update", release, digest, entry, written, seeded)
+
+
+def _dependents(project: Path, name: str, locked: dict) -> list[str]:
+    """Harnesses (repo-local or installed) whose requires.plugins names `name`."""
+    core = validate.core_names(project)
+    found = []
+    base = project / "harness"
+    if base.is_dir():
+        for child in sorted(base.iterdir()):
+            if (child / validate.HARNESS_FILE).is_file():
+                entry, _ = validate.load_harness(child, core=core)
+                if entry is not None and name in entry.requires_plugins:
+                    found.append(f"app:{child.name}")
+    for other, row in sorted(locked.items()):
+        if row["kind"] != "harness":
+            continue
+        cache = gitsrc.cached(other, row["sha"], row["content_hash"])
+        entry = validate.load_harness(cache, core=core, name=other)[0] if cache else None
+        if entry is not None and name in entry.requires_plugins:
+            found.append(f"harness:{other}")
+    return found
+
+
+def _backup_edited(project: Path, owner: str) -> list[str]:
+    edited = [rel for rel, s in owner_files(project, owner).items() if s == "edited"]
+    if edited:
+        backup = project / ".dk" / "runs" / "backup" / time.strftime("%Y%m%d-%H%M%S")
+        backup.mkdir(parents=True, exist_ok=True)
+        for rel in edited:
+            shutil.copy2(project / rel, backup / rel.replace("/", "__"))
+        emit.event("backup", f"backed up {len(edited)} edited render(s) to {backup}", path=str(backup))
+    return edited
+
+
+def remove(project: Path, kind: str, name: str, *, force: bool = False) -> int:
+    locked = _locked(project)
+    if locked is None:
+        return 1
+    row = locked.get(name)
+    if row is None or row["kind"] != kind:
+        return _fail(f"{kind} {name} is not installed")
+    try:
+        if kind == "plugin" and (needs := _dependents(project, name, locked)):
+            return _fail(f"{', '.join(needs)} require{'s' if len(needs) == 1 else ''} plugin {name}; "
+                         "remove or change them first")
+    except gitsrc.SourceError as exc:
+        return _fail(str(exc))
+    owner = f"{kind}:{name}"
+    edited = [rel for rel, s in owner_files(project, owner).items() if s == "edited"]
+    if edited and not force:
+        return _fail(f"{owner}: {len(edited)} render(s) edited since dkify wrote them "
+                     f"({', '.join(edited)}); rerun with --force (backs them up first)")
+    if force:
+        _backup_edited(project, owner)
+    new_lock = {n: r for n, r in locked.items() if n != name}
+    code, written, _ = _apply(project, kind, name, new_lock, force=force)
+    if code:
+        return code
+    kept = sorted(str(p.relative_to(project)) for p in (project / ".dk" / "plugins" / name).glob("*")) \
+        if (project / ".dk" / "plugins" / name).is_dir() else []
+    emit.event(f"{kind}.remove", f"removed {kind} {name}", name=name)
+    emit.result({"schema": RESULT_SCHEMA, "action": "remove", "kind": kind, "name": name, "removed": written,
+                 "kept": kept}, f"removed {kind} {name}" + (f"; kept your config: {', '.join(kept)}" if kept else ""))
+    return 0
+
+
+def eject(project: Path, name: str) -> int:
+    """Copy an installed marketplace harness into harness/<name>/ (owner harness: -> app:)
+    and drop its lock row. The only way to fork one."""
+    locked = _locked(project)
+    if locked is None:
+        return 1
+    row = locked.get(name)
+    if row is None or row["kind"] != "harness":
+        return _fail(f"harness {name} is not installed from a marketplace")
+    target = project / "harness" / name
+    if target.exists():
+        return _fail(f"harness/{name}/ already exists; nothing changed")
+    problem = None
+    try:
+        cache = gitsrc.cached(name, row["sha"], row["content_hash"])
+        files = gitsrc.dir_files(cache) if cache else None
+    except gitsrc.SourceError as exc:
+        problem, files = str(exc), None
+    if problem:
+        return _fail(problem)
+    if files is None:
+        return _fail(f"harness {name} is not in this machine's cache; run `dkify harness update {name}` first")
+
+    def copy(tx) -> None:
+        for rel, data in files:
+            tx.write(f"harness/{name}/{rel}", data)
+
+    new_lock = {n: r for n, r in locked.items() if n != name}
+    code, written, _ = _apply(project, "harness", name, new_lock, extra=copy)
+    if code:
+        return code
+    emit.event("harness.eject", f"ejected harness {name} into harness/{name}/ (owner app:{name})", name=name)
+    emit.result({"schema": RESULT_SCHEMA, "action": "eject", "kind": "harness", "name": name, "written": written},
+                f"harness {name} is now repo-local at harness/{name}/; edit it there and run `dkify sync`")
+    return 0
+
+
+def list_rows(project: Path, kind: str) -> list[dict]:
+    locked = lock.load(project)
+    return [{"name": n, "kind": r["kind"], "version": r["version"], "source": r["source"], "sha": r["sha"],
+             "ref": r["ref"], "state": entry_state(project, n, r)}
+            for n, r in sorted(locked.items()) if r["kind"] == kind]
+
+
+def plugin_exec(project: Path, name: str, args: list[str]) -> int:
+    """Run the plugin's runtime entry with `uv run --project <copy>` in its own environment,
+    as a child process; never inside dkify. The runtime is copied out of the (hashed) cache
+    once per sha, so uv's venv and lockfile never alter the cached entry."""
+    import subprocess
+
+    locked = _locked(project)
+    if locked is None:
+        return 1
+    row = locked.get(name)
+    if row is None or row["kind"] != "plugin":
+        return _fail(f"plugin {name} is not installed", 2)
+    problem = None
+    try:
+        cache = gitsrc.cached(name, row["sha"], row["content_hash"])
+    except gitsrc.SourceError as exc:
+        problem, cache = str(exc), None
+    if problem:
+        return _fail(problem)
+    if cache is None:
+        return _fail(f"plugin {name} is not in this machine's cache; run `dkify plugin update {name}`")
+    entry, problems = validate.load_plugin(cache, core=validate.core_names(project), name=name)
+    if entry is None:
+        return _fail("; ".join(map(str, problems)))
+    if not entry.runtime:
+        return _fail(f"plugin {name} declares no runtime", 2)
+    uv = shutil.which("uv")
+    if uv is None:
+        return _fail("`dkify plugin exec` needs uv on PATH (https://docs.astral.sh/uv/)", 2)
+    runtime = paths.dk_home() / "share" / "runtimes" / name / row["sha"]
+    if not runtime.is_dir():
+        runtime.parent.mkdir(parents=True, exist_ok=True)
+        tmp = runtime.parent / f".{row['sha']}.tmp-{os.getpid()}"
+        shutil.rmtree(tmp, ignore_errors=True)
+        shutil.copytree(cache / entry.runtime["path"], tmp, symlinks=False)
+        try:
+            os.replace(tmp, runtime)
+        except OSError:
+            shutil.rmtree(tmp, ignore_errors=True)  # a concurrent copy won; identical content
+    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
+    env.update({"DK_PROJECT_ROOT": str(project), "DK_PLUGIN_CONFIG": str(project / ".dk" / "plugins" / name),
+                "UV_PROJECT_ENVIRONMENT": str(runtime / ".venv")})
+    argv = [uv, "run", "--quiet", "--project", str(runtime), entry.runtime["entry"], *args]
+    emit.event("plugin.exec", "", name=name, entry=entry.runtime["entry"], log=True)
+    return subprocess.run(argv, cwd=project, env=env).returncode
