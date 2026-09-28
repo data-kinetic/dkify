@@ -14,16 +14,26 @@ derives one closure per stage (FR-022). The table, first match wins (data-model.
 The default branch is `origin/HEAD`, falling back to `main` (research R6). With no git
 repository every ✅ stage with evidence is `unverifiable`, and the reason says so.
 
-Nothing here writes: closure is computed at read time and never stored.
+Nothing here writes: closure is computed at read time and never stored. `collect` is the
+other half — it gathers the evidence `write_evidence` records, from `gh`, the Actions
+environment or the operator (research R6), and raises `EvidenceUnavailable` (exit 2, with
+the remedy) rather than guess.
 """
 
 from __future__ import annotations
 
+import json
+import os
+import re
+import shutil
+import subprocess
+from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 from dkify.pipeline import gitops
-from dkify.pipeline.stage import Stage
+from dkify.pipeline.stage import Stage, StageEvidence
 
 #: The closure vocabulary, in table order — the `dk.stage-status.v2` enum is built from it.
 CLOSURES = ("verified", "claimed", "unverifiable", "contradicted", "open")
@@ -108,3 +118,171 @@ def _derive(stage: Stage, root: Path, branch: str | None) -> tuple[str, str | No
     if ev.ci_conclusion != "success":
         return "contradicted", _bounded(f"CI concluded {ev.ci_conclusion}, not success: {ev.ci_url}")
     return "verified", None
+
+
+# ── Evidence sources (research R6, contracts/feature-cli.md) ─────────────────────────────
+
+#: Every subprocess a source runs — `git rev-parse`, `gh pr view`, `gh run list` — is bounded.
+SOURCE_TIMEOUT_S = 30
+#: GitHub's conclusion vocabulary, passed through verbatim (data-model.md StageEvidence).
+CI_CONCLUSIONS = ("success", "failure", "cancelled", "timed_out", "skipped", "neutral",
+                  "action_required", "stale")
+_FAILED = ("failure", "cancelled", "timed_out")
+_PASSED = ("success", "skipped")
+_SHA40 = re.compile(r"^[0-9a-f]{40}$")
+_MANUAL_REMEDY = "or record it by hand with --sha S --ci-url U --ci-conclusion C"
+
+
+class EvidenceUnavailable(Exception):
+    """No evidence could be gathered. The message names the remedy; nothing is written."""
+
+    exit_code = 2
+
+
+def _run(root: Path, argv: list[str]) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(argv, cwd=str(root), capture_output=True, text=True,
+                              check=False, timeout=SOURCE_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        raise EvidenceUnavailable(
+            f"`{' '.join(argv[:3])}` timed out after {SOURCE_TIMEOUT_S}s — retry, "
+            f"{_MANUAL_REMEDY}") from None
+    except OSError as exc:
+        raise EvidenceUnavailable(f"could not run {argv[0]}: {exc}") from None
+
+
+def resolve_sha(root: Path, rev: str) -> str:
+    """`rev` (`HEAD`, a short SHA, a ref) as the 40-hex commit it names here."""
+    proc = _run(root, ["git", "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"])
+    sha = proc.stdout.strip()
+    if proc.returncode != 0 or not _SHA40.match(sha):
+        raise EvidenceUnavailable(
+            f"{rev!r} does not resolve to a commit here — `git fetch`, or pass the full SHA")
+    return sha
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _conclusion(value: str) -> str:
+    if value not in CI_CONCLUSIONS:
+        raise EvidenceUnavailable(
+            f"--ci-conclusion {value!r} is not a GitHub conclusion: {', '.join(CI_CONCLUSIONS)}")
+    return value
+
+
+def _gh(root: Path, *args: str) -> object:
+    """Parsed JSON from `gh <args>`; exit 2 naming the remedy when gh cannot answer."""
+    if shutil.which("gh") is None:
+        raise EvidenceUnavailable(f"gh is not on PATH — install gh and `gh auth login`, "
+                                  f"{_MANUAL_REMEDY}")
+    proc = _run(root, ["gh", *args])
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout).strip().splitlines()
+        raise EvidenceUnavailable(
+            f"`gh {' '.join(args[:2])}` failed{': ' + detail[0] if detail else ''} — "
+            f"`gh auth login`, {_MANUAL_REMEDY}")
+    try:
+        return json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        raise EvidenceUnavailable(f"`gh {' '.join(args[:2])}` did not return JSON") from None
+
+
+def _merge_commit(root: Path, pr: int) -> str:
+    view = _gh(root, "pr", "view", str(pr), "--json", "mergeCommit,url,state")
+    if not isinstance(view, dict) or view.get("state") != "MERGED":
+        state = view.get("state") if isinstance(view, dict) else None
+        raise EvidenceUnavailable(
+            f"PR #{pr} is not merged (state {state or 'unknown'}) — merge it, then record "
+            "the evidence")
+    sha = (view.get("mergeCommit") or {}).get("oid", "")
+    if not _SHA40.match(sha):
+        raise EvidenceUnavailable(f"PR #{pr} reports no merge commit — pass --sha S instead")
+    return sha
+
+
+def _ci_run(root: Path, sha: str, workflow: str | None) -> tuple[str, str]:
+    """`(url, conclusion)` of the CI that judged `sha` (A-003).
+
+    `gh` lists newest first; a workflow that ran more than once for the commit counts by its
+    newest run. `--workflow W` takes W's run. Otherwise the runs aggregate: any failed run
+    gives `failure` (its URL), all passed gives `success`, anything else passes through."""
+    runs = _gh(root, "run", "list", "--commit", sha, "--json",
+               "url,conclusion,workflowName,status")
+    latest: dict[str, dict] = {}
+    for run in runs if isinstance(runs, list) else []:
+        latest.setdefault(run.get("workflowName", ""), run)
+    if workflow is not None:
+        if workflow not in latest:
+            ran = ", ".join(sorted(latest)) or "none"
+            raise EvidenceUnavailable(
+                f"no CI run of workflow {workflow!r} for {_short(sha)} (ran: {ran})")
+        latest = {workflow: latest[workflow]}
+    if not latest:
+        raise EvidenceUnavailable(
+            f"no CI run for {sha} — push it and let CI run, {_MANUAL_REMEDY}")
+    chosen = list(latest.values())
+    if any(run.get("status") != "completed" for run in chosen):
+        raise EvidenceUnavailable(f"CI still running for {_short(sha)} — record it once it ends")
+    for run in chosen:
+        if run.get("conclusion") in _FAILED:
+            return run["url"], "failure"
+    for run in chosen:
+        if run.get("conclusion") not in _PASSED:
+            if run.get("conclusion") not in CI_CONCLUSIONS:
+                raise EvidenceUnavailable(
+                    f"gh reported conclusion {run.get('conclusion')!r} for {run.get('url')}, "
+                    f"which is not one GitHub documents — {_MANUAL_REMEDY}")
+            return run["url"], run["conclusion"]
+    return chosen[0]["url"], "success"
+
+
+def collect(root: Path, *, pr: int | None = None, sha: str | None = None,
+            ci_url: str | None = None, ci_conclusion: str | None = None,
+            workflow: str | None = None,
+            env: Mapping[str, str] | None = None) -> StageEvidence:
+    """The evidence for one stage, from the first source the inputs select (R6):
+
+    - `--sha S --ci-url U --ci-conclusion C`           → `manual`
+    - `--sha S --ci-conclusion C` inside Actions        → `actions` (this run's URL)
+    - `--pr N`, or `--sha S` alone                      → `gh`
+
+    Raises `EvidenceUnavailable` (exit 2) with the remedy when no source can answer."""
+    env = os.environ if env is None else env
+    if (pr is None) == (sha is None):
+        raise EvidenceUnavailable("pass exactly one of --pr N or --sha S")
+    if pr is not None and (ci_url or ci_conclusion):
+        raise EvidenceUnavailable("--ci-url/--ci-conclusion go with --sha S, not --pr N")
+    if ci_url is not None and ci_conclusion is None:
+        raise EvidenceUnavailable("--ci-url needs --ci-conclusion")
+
+    if pr is not None:
+        commit = _merge_commit(root, pr)
+        url, conclusion = _ci_run(root, commit, workflow)
+        return StageEvidence(sha=commit, ci_url=url, ci_conclusion=conclusion,
+                             recorded_at=_now(), source="gh")
+
+    commit = resolve_sha(root, sha)
+    if ci_conclusion is None:
+        url, conclusion = _ci_run(root, commit, workflow)
+        return StageEvidence(sha=commit, ci_url=url, ci_conclusion=conclusion,
+                             recorded_at=_now(), source="gh")
+
+    conclusion = _conclusion(ci_conclusion)
+    if ci_url is not None:
+        if not ci_url.startswith("https://") or any(c.isspace() for c in ci_url):
+            raise EvidenceUnavailable(f"--ci-url must be an https:// URL, got {ci_url!r}")
+        return StageEvidence(sha=commit, ci_url=ci_url, ci_conclusion=conclusion,
+                             recorded_at=_now(), source="manual")
+
+    needed = ("GITHUB_SERVER_URL", "GITHUB_REPOSITORY", "GITHUB_RUN_ID")
+    missing = [name for name in needed if not env.get(name)]
+    if missing:
+        raise EvidenceUnavailable(
+            f"--ci-conclusion without --ci-url needs the Actions environment "
+            f"({', '.join(missing)} unset) — pass --ci-url U too")
+    url = f"{env['GITHUB_SERVER_URL'].rstrip('/')}/{env['GITHUB_REPOSITORY']}" \
+          f"/actions/runs/{env['GITHUB_RUN_ID']}"
+    return StageEvidence(sha=commit, ci_url=url, ci_conclusion=conclusion,
+                         recorded_at=_now(), source="actions")
