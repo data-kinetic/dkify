@@ -16,6 +16,7 @@ import json
 import os
 import re
 import urllib.error
+import time
 import urllib.request
 
 from dkify import __version__
@@ -120,8 +121,12 @@ def _key_remedy() -> str:
 
 #: Confirmations this process has already had from DK-OS, so a command that resolves the
 #: backend more than once pays for `GET /v1/session` once. Only positive answers are kept,
-#: and the token is held as a digest, never as itself. [NOLOG]
-_CONFIRMED: set[tuple[str, str, str, str]] = set()
+#: each until its expiry, so a long-lived process (an MCP server, `store serve`) confirms
+#: again after a membership or slug changes server-side. The token is held as a digest,
+#: never as itself. [NOLOG]
+CONFIRMATION_TTL_S = 15 * 60
+_CONFIRMED: dict[tuple[str, str, str, str], float] = {}
+_clock = time.monotonic
 
 
 def resolve_org_slug(api_base: str, token: str, *, clerk_org_id: str,
@@ -144,8 +149,9 @@ def resolve_org_slug(api_base: str, token: str, *, clerk_org_id: str,
         if not valid_slug(explicit):
             raise OrgSlugError(f"invalid DK-OS org slug {explicit!r} — {remedy}")
         memo = (api_base.rstrip("/"), clerk_org_id, explicit, hashlib.sha256(token.encode()).hexdigest())
-        if memo in _CONFIRMED:
+        if _CONFIRMED.get(memo, 0.0) > _clock():
             return explicit
+        _CONFIRMED.pop(memo, None)
         status, body = request(api_base, token, "GET", "session", org_slug=explicit)
         if status == 0:
             raise OrgSlugError(f"could not confirm org slug {explicit!r} with DK-OS (no usable answer "
@@ -157,7 +163,7 @@ def resolve_org_slug(api_base: str, token: str, *, clerk_org_id: str,
         if clerk_org_id and selected.get("clerk_org_id") != clerk_org_id:
             raise OrgSlugError(f"org slug {explicit!r} is not the credential's organization "
                                f"({clerk_org_id}) — {remedy}, or log in to that org")
-        _CONFIRMED.add(memo)
+        _CONFIRMED[memo] = _clock() + CONFIRMATION_TTL_S
         return explicit
     status, body = request(api_base, token, "GET", "session")
     if status == 401 and api_key:

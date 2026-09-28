@@ -17,7 +17,14 @@ any command. An override that is not the stored pair is confirmed against
 `GET /v1/session` before it is used, and refused when DK-OS cannot confirm it. A slug
 is only ever stored or sent once DK-OS has confirmed it for the credential's org: if
 DK-OS is unreachable, times out or answers with something other than a session,
-`mesh init` writes nothing and asks you to retry when DK-OS is reachable. An org API key must name its slug this way,
+`mesh init` writes nothing and asks you to retry when DK-OS is reachable.
+
+A `DK_ORG_SLUG` exported globally applies to every project. In a project whose stored
+slug differs, it has to be confirmed first, so while DK-OS is unreachable that
+project's mesh commands refuse to run. Before #372 they queued the write. To fix it,
+unset `DK_ORG_SLUG` for that project, or run `dkify mesh init --mode on-http` while
+DK-OS is reachable so the project stores the slug you mean. A confirmation is reused
+within one process for 15 minutes. An org API key must name its slug this way,
 because DK-OS verifies a key only inside its own org. Without the header it answers
 401, and dkify tells you to set the slug rather than reporting the key as rejected.
 `dkify auth login --token … --org-slug <slug>` verifies a key the same way.

@@ -573,6 +573,7 @@ class HttpBackend:
         if not self.writable:
             raise MeshReadOnly("mesh is configured read-only")
         drained, failed, set_aside = 0, 0, 0
+        stuck: list[str] = []
         conflicts = [f"legacy-unbound:{path.name}" for path in self.legacy_queue_dir.glob("*.json")]
         with (self.queue_dir / "sync.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
@@ -597,7 +598,13 @@ class HttpBackend:
                     # Queued for Carbon (an `import` from `mesh migrate`); DK-OS has no such
                     # route, so it can never drain. Kept as evidence under UNSUPPORTED_REL,
                     # out of the pending count, and reported by the sync that moved it (#372).
-                    self._set_aside(path)
+                    # A move that fails leaves it pending, says why, and the drain goes on.
+                    try:
+                        self._set_aside(path)
+                    except OSError as exc:
+                        failed += 1
+                        stuck.append(f"{path.name} ({exc.strerror or type(exc).__name__})")
+                        continue
                     set_aside += 1
                     continue
                 except (ValueError, KeyError, TypeError, OSError, MeshConflict, MeshForbidden):
@@ -612,4 +619,7 @@ class HttpBackend:
         if set_aside:
             message += (f"; {set_aside} queued operation(s) DK-OS does not expose (mesh import) "
                         f"moved to {self.queue_dir / UNSUPPORTED_REL} — kept, never sent")
+        if stuck:
+            message += (f"; {len(stuck)} queued operation(s) DK-OS does not expose could not be set "
+                        f"aside and stay pending: {', '.join(stuck)}")
         return SyncReport(pushed=drained > 0, conflicts=conflicts, message=message)

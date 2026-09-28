@@ -110,6 +110,27 @@ def test_a_positive_confirmation_is_remembered_for_the_process(api):
         dkos.resolve_org_slug(api, TOKEN, clerk_org_id="org_acme", explicit="globex")
 
 
+def test_a_confirmation_expires_so_long_lived_processes_confirm_again(api, monkeypatch):
+    dkos._CONFIRMED.clear()
+    now = [1000.0]
+    monkeypatch.setattr(dkos, "_clock", lambda: now[0])
+    dkos.resolve_org_slug(api, TOKEN, clerk_org_id="org_acme", explicit="acme")
+    now[0] += dkos.CONFIRMATION_TTL_S - 1
+    dkos.resolve_org_slug(api, TOKEN, clerk_org_id="org_acme", explicit="acme")
+    assert len(_Session.seen) == 1
+    now[0] += 2  # past 15 minutes: DK-OS is asked again
+    dkos.resolve_org_slug(api, TOKEN, clerk_org_id="org_acme", explicit="acme")
+    assert len(_Session.seen) == 2
+    # And a slug DK-OS stopped confirming is refused, not served from a stale cache.
+    now[0] += dkos.CONFIRMATION_TTL_S + 1
+    MEMBERSHIPS[0]["org"]["slug"] = "acme-renamed"
+    try:
+        with pytest.raises(dkos.OrgSlugError):
+            dkos.resolve_org_slug(api, TOKEN, clerk_org_id="org_acme", explicit="acme")
+    finally:
+        MEMBERSHIPS[0]["org"]["slug"] = "acme"
+
+
 def test_a_selected_org_wins_over_the_membership_match(api):
     _Session.default_org = _org("globex", "org_globex")
     assert dkos.resolve_org_slug(api, TOKEN, clerk_org_id="org_globex") == "globex"

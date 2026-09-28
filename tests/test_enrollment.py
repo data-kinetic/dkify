@@ -194,11 +194,28 @@ def test_doctor_reports_a_carbon_era_enrollment_without_writing(tmp_path):
         return ({s: path.with_name(path.name + s).exists() for s in ('-wal', '-shm', '-journal')},
                 path.read_bytes(), path.stat().st_mtime_ns, tables)
 
-    before = evidence()
     ctx = SimpleNamespace(config={'mesh': {'mode': 'off'}}, project_root=tmp_path, project_name='dkify')
-    [finding] = [f for f in mesh(ctx) if f.code == 'DK056']
-    assert finding.remedy == 'dkify mesh init --mode on-http --tag dk && dkify mesh enroll'
+    assert path.read_bytes()[18:20] == bytes([2, 2])  # the store is in WAL mode
+
+    # No `-shm`: a read-only connection would create one — a write — so it is not opened,
+    # and DK056 is skipped rather than bought with a write.
+    before = evidence()
+    assert not any(before[0].values())
+    assert e.peek_binding(tmp_path) is None and not [f for f in mesh(ctx) if f.code == 'DK056']
     assert evidence() == before
-    assert e.peek_binding(tmp_path)['org_id'] == 'org_test' and evidence() == before
+
+    # With a live writer holding `-wal`/`-shm`, the read-only SELECT sees the binding and
+    # still changes nothing.
+    writer = sqlite3.connect(path)
+    try:
+        writer.execute('SELECT 1 FROM fleet_client_state').fetchall()
+        before = evidence()
+        assert before[0]['-wal'] and before[0]['-shm']
+        [finding] = [f for f in mesh(ctx) if f.code == 'DK056']
+        assert finding.remedy == 'dkify mesh init --mode on-http --tag dk && dkify mesh enroll'
+        assert e.peek_binding(tmp_path)['org_id'] == 'org_test'
+        assert evidence() == before
+    finally:
+        writer.close()
     fresh = SimpleNamespace(config={'mesh': {'mode': 'off'}}, project_root=tmp_path / 'fresh', project_name='x')
     assert not [f for f in mesh(fresh) if f.code == 'DK056']

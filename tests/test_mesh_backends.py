@@ -661,6 +661,28 @@ def test_a_carbon_queued_import_is_set_aside_once_and_reported(api, tmp_path, mo
     assert "moved to" not in backend.sync().message  # reported by the sync that moved it
 
 
+def test_a_set_aside_that_fails_leaves_it_pending_and_the_drain_goes_on(api, tmp_path, monkeypatch):
+    from dkify.mesh.backends import http
+
+    server, handler = api
+    backend = _backend(server, tmp_path)
+    handler.routes[("POST", "/v1/mesh/handoffs")] = (200, {"id": "h1"})
+    monkeypatch.setattr(http, "DKOS_ROUTES", http.DKOS_ROUTES + (("POST", "import"),))
+    stuck = backend._enqueue("import", body={"schema": "dk.mesh.import.v1"})
+    monkeypatch.undo()
+    backend._enqueue("request", method="POST", path="handoffs", if_match=None,
+                     body={"fromProject": "a", "toProject": "b", "topic": "t"})
+
+    def refuse(path):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(backend, "_set_aside", refuse)
+    report = backend.sync()
+    assert report.pushed  # the other entry still drained
+    assert f"{stuck}.json (Permission denied)" in report.message and "stay pending" in report.message
+    assert backend.pending() == 1 and (backend.queue_dir / f"{stuck}.json").is_file()
+
+
 def test_setting_aside_never_overwrites_different_evidence(api, tmp_path):
     from dkify.mesh.backends import http
 

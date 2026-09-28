@@ -47,13 +47,19 @@ def peek_binding(root):
     if not path.exists():
         return None
     # Read-only, and no `open_store`: that connects AND migrates (WAL mode, schema, ALTERs,
-    # a `schema_migrations` row). A read-only connection to a WAL database still creates
-    # `-wal`/`-shm` when they are absent, so without them — which means the last writer
-    # checkpointed and there is nothing in a WAL to miss — the file is opened immutable.
-    wal = path.with_name(path.name + '-wal').exists()
-    uri = f'{path.resolve().as_uri()}?mode=ro' + ('' if wal else '&immutable=1')
+    # a `schema_migrations` row). A read-only connection to a WAL database creates `-shm`
+    # (and `-wal`) when they are absent — a write — so with no `-shm` there it is not
+    # opened at all. Skipping DK056 is acceptable; a write or a torn read is not.
     try:
-        connection = sqlite3.connect(uri, uri=True)
+        with path.open('rb') as handle:
+            header = handle.read(20)
+    except OSError:
+        return None
+    in_wal = len(header) == 20 and header[18] == 2 and header[19] == 2
+    if in_wal and not path.with_name(path.name + '-shm').exists():
+        return None
+    try:
+        connection = sqlite3.connect(f'{path.resolve().as_uri()}?mode=ro', uri=True)
         try:
             row = connection.execute('SELECT payload FROM fleet_client_state WHERE id=?', (_key(root),)).fetchone()
         finally:
