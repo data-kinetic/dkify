@@ -124,14 +124,17 @@ Generated from `.dk/tags.yaml`. Edit that file — this one is rewritten. `dkify
 | Tag | Principle | Enforcement | Severity |
 |-----|-----------|-------------|----------|
 | `[NOLOG]` | No secrets, tokens, or credentials in logs | grep: absent | error |
+| `[FROZN]` | Frozen wire contracts stay byte-identical | python3 .dk/scripts/check-frozen-schemas.py (sha256 pins) | error |
 
 ## Available Tags
 
 | Tag | Principle |
 |-----|-----------|
+| `[NOLEAK]` | Private-source content never reaches an outbound destination |
 | `[TYPED]` | Strict typing — no escape hatches |
 | `[TESTD]` | Every behaviour change carries a test |
 | `[NOTODO]` | No TODO or FIXME left in shipped source |
+| `[NOHRN]` | dkify never writes under an app's harness/ directory |
 
 ## Efficiency budgets
 

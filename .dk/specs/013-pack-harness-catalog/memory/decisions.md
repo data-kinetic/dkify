@@ -24,3 +24,7 @@ updating this file.
 
 > **Amended.** D011 is superseded in part by A001 in [amendments.md](../amendments.md)
 > — `/v1/catalog` survives, `/v1/runs` does not. See also A002 on sequencing.
+>
+> **Amended.** D001, D003, D005, D013, D015, D016 and NFR-002 are amended by A003
+> (plugins are integrations, harnesses are tooling, marketplaces by visibility).
+
