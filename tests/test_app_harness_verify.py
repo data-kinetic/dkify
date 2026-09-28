@@ -440,6 +440,14 @@ def test_verify_fails_an_unmet_requires_and_writes_nothing(scaffold_factory, mon
     make_harness(root, "dataset")
     assert runner.invoke(app, ["upgrade"]).exit_code == 0
     _require(root, ">=3.1,<4")
+    # The project is pinned to the dkify that runs it, so the installed wheel's pin check
+    # (which refuses a mismatch before any command runs) lets verify reach check (b).
+    import yaml
+
+    config = root / ".dk/config.yaml"
+    doc = yaml.safe_load(config.read_text())
+    doc["version"] = "3.0.2"
+    config.write_text(yaml.safe_dump(doc, sort_keys=False))
     monkeypatch.setattr(dkify, "__version__", "3.0.2")
     before = _tree(root)
     result = _cli(["dataset"])
