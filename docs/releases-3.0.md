@@ -8,6 +8,36 @@ dkd tree have all changed shape, so this is a major release. Upgrade steps, befo
 after config examples and opt-outs are in
 [Upgrading to 3.0](user-guide/upgrading-to-3.0.md).
 
+## Since 3.0.0rc4
+
+Merged after the `v3.0.0rc4` tag. The version is not bumped here; the next release declares
+it. Entries are appended, one per stage of spec 030.
+
+- **`/dk-plane`: a stage is one work item, and dkify never writes Done (DKOSPLAT-60).**
+  Each stage in a feature's `stage-status.md` is now one Plane work item, `F · Stage <n> —
+  <title>`, parented to the feature's epic and keyed by `stage:F/<n>`, with the stage's
+  tasks parented to it. A second push changes nothing. Stages were previously mapped to
+  cycles, and a synthetic cycle was generated for every feature; that cycle is gone, and
+  `plane.cycles` in `.dk/config.yaml` now emits only the cycles you declare.
+  - A merged stage or a ticked task moves to the project's Verifying state, or gets the
+    `dk:verifying` label when the project has none. Any write whose state falls in Plane's
+    completed group (resolved by group, falling back to the name) is refused before the
+    request with `DoneStateRefused`, and `push --dry-run` fails on a manifest that asks
+    for Done. Only the validator moves work to Done.
+  - `plane-cli link stage:F/<n> <PROJECT>-<seq>` adopts a hand-made item instead of
+    creating a duplicate. `plane-cli ref` prints an item's `<PROJECT>-<seq>` from the API,
+    and with `--subject` the `[<PROJECT>-<seq>] <subject>` PR title. `plane-cli reconcile
+    --merged <item>` moves a merged item to Verifying and drops `dk:in-flight`.
+    `--stage-items link-only` (config `plane.stage_items`) creates no stage items and
+    reports the unlinked stages as unmapped.
+  - `dkify upgrade` migrates `plane.stage_maps_to: cycle` to `work_item` and says so. Any
+    other value is left alone with a warning. `plane-cli doctor --stage-maps-to <value>`
+    reports anything but `work_item` as an error. Existing `plane:` blocks gain
+    `stage_items`, a `verifying` label and a `verifying` state mapping.
+  - Until stage evidence lands (DKOSPLAT-77), closure is read from the ✅ mark and the
+    report says `closure_source: mark`. Without `dkify` on `PATH`, stages are read from
+    the headings and tasks are not parented; the report says that too.
+
 ## 3.0.0rc4
 
 A maintenance candidate on top of rc3. There is nothing to migrate: `dkify upgrade` only moves the pin.
