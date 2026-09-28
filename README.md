@@ -7,6 +7,8 @@ gh api -H 'Accept: application/vnd.github.raw' repos/data-kinetic/dkify/contents
 cd your-repo && dkify init            # < 1 s, offline, ~10 files
 ```
 
+Re-run the same line to update: `main` is the release. On dkify 3.x? Run `dkify adopt` in each project — see [UPGRADING.md](UPGRADING.md).
+
 Then, in your agent: `/dk-specify <brief>` → `/dk-clarify` → `/dk-plan` → `/dk-tasks` → `/dk-analyze` → `/dk-implement` or `/dk-swarm` — or `/dk-auto <brief>` to plan and `/dk-build` to build every stage to completion.
 
 - **Installed once, overridable per repo.** Commands, templates and agent definitions live in `~/.dk/share`. Put your own version at the same path under `.dk/overrides/` and it wins.
