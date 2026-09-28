@@ -51,7 +51,7 @@ The ideas worth keeping add up to about 5–8k lines, buried in 69k lines of mac
    - `init` and `sync` (rendered files)
    - `feature new`
    - `task verify`: commit on green, scoped rollback on red
-   - `swarm prepare` and `merge`
+   - `swarm prepare`, `merge` and `abort`
    - `plugin` and `harness` install and remove, `harness new`
    - `marketplace build` and `publish`
 4. **Central once, override locally.** `.dk/overrides/<rel>` → `~/.dk/share/<rel>` → packaged copy. A file in the repo always wins.
@@ -132,7 +132,7 @@ External formats stay YAML, exactly as specified: `harness.yaml`, `plugin.yaml` 
 setup · init · sync [--all|--check] · doctor · config … · check · connect
 feature new
 tasks [--json] · graph check|waves|blast|path|why · stage status|next|close
-task begin|verify|abandon · swarm prepare|merge|status
+task begin|verify|abandon · swarm prepare|report|merge|status|abort
 tag check|list · jev gate|coverage|kinds · hook <name>
 report [review|log|issue] · dashboard [--serve] · watch pr|feature|ci|session · nudge
 harness new|verify|add|update|eject|list · plugin add|update|remove|list|exec

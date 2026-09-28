@@ -25,7 +25,7 @@ CLI = {
     "graph": {"check", "waves", "blast", "path", "why"},
     "stage": {"status", "next", "close"},
     "task": {"begin", "verify", "abandon"},
-    "swarm": {"prepare", "merge", "status"},
+    "swarm": {"prepare", "report", "merge", "status", "abort"},
     "tag": {"check", "list"},
     "jev": {"gate", "coverage", "kinds"},
     "hook": {"plan-gate", "tag-gate", "brief", "stop"},
