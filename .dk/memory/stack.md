@@ -20,6 +20,7 @@
 | Command catalog | frontmatter-declared | — | `templates/commands/*.md` IS the registry (`commands.py`); profiles minimal/dev/full filter; dk.conductor in dev/full |
 | Task graph | `dk.graph.v1` JSON | — | `.dk/graph/graph.json`; `[needs:]` declared edges + inferred file-conflict edges; `waves()` orders topologically, cycle/missing-dep diagnostics |
 | Gated task engine | `dk.run.v1` + gitops | — | `pipeline/implement.py`: pre-sha → agent → gates → commit/rollback; ledger is the record, tasks.md tick is the human view |
+| App harness (015, planned 3.1) | `harness/<name>/harness.yaml` → `refresh.Artifact` owner `app:<name>` | `dk.app-harness.v1` / `dk.app-harness-cli.v1` | read-only `dkify.app_harness` + `dkify.command_registry`; renders through `command_bodies.app_body`; harness CLI by subprocess only |
 
 ## Patterns
 
@@ -57,3 +58,11 @@
 - **Telemetry safety shapes** (new): total-whitelist projection (scrub in shape,
   validate with hand-rolled checker), outbox + detached flush, append-only sent journal,
   three-key consent + `DK_TELEMETRY=0` kill switch.
+- **App harnesses (015, planned)**: `harness/<name>/` is app-owned and never written.
+  Skills become ordinary `refresh.Artifact`s (owner `app:<name>`, `source_sha256` set)
+  so the core classify/apply/reconcile table governs them; command ID `<name>-<verb>`
+  everywhere, owned by the command registry (D028); invalid harness → `app_harnesses` step
+  blocks init/upgrade/check before any write; IDs go through
+  `command_names.command_id(value, registry)`, app IDs never through `normalize_command`;
+  app runs withheld from `dk.run.sync.*` and refused by hosted dispatch
+  (`app-command-local-only`); dotted pack IDs migrate per manifest row (D033).

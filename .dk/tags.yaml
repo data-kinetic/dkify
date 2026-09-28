@@ -70,6 +70,35 @@ tags:
         must: absent
         message: "a TODO marker is still in shipped source"
 
+  # --- project-specific (015-app-harness, D029) -------------------------------
+  - id: FROZN
+    title: Frozen wire contracts stay byte-identical
+    category: architecture
+    severity: error
+    active: true
+    enforce:
+      - kind: command
+        run: "git diff --quiet v3.0.0rc2 -- schemas/dk.execution.v2.json schemas/dk.run.sync.v2.json schemas/dk.run.v2.json schemas/dk.routing.v1.json"
+        must_exit: 0
+    guidance: |
+      dk.execution.v2, dk.run.sync.v2, dk.run.v2 and dk.routing.v1 are frozen. A change
+      that needs a new shape ships a NEW schema version; it never edits these files.
+
+  - id: NOHRN
+    title: dkify never writes under an app's harness/ directory
+    category: architecture
+    severity: error
+    # Activated by the 015 task that adds tests/test_app_harness_readonly.py; a command
+    # check on a file that does not exist yet would fail every `dkify tag check`.
+    active: false
+    enforce:
+      - kind: command
+        run: ".dk/.venv/bin/pytest -q tests/test_app_harness_readonly.py"
+        must_exit: 0
+    guidance: |
+      harness/<name>/ belongs to the app. Read it; render elsewhere; never create,
+      modify or delete a path beneath it — not in init, upgrade, check or verify.
+
 # Efficiency budgets — what the HARNESS spends, rather than how the code looks.
 #
 # `enforcement` is stated per budget and is deliberately honest:

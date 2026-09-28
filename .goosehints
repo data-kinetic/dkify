@@ -79,6 +79,7 @@ Constraints this project enforces. Apply them while writing code, not after — 
 | Tag | Principle | Enforcement |
 |-----|-----------|-------------|
 | `[NOLOG]` | No secrets, tokens, or credentials in logs | grep: absent |
+| `[FROZN]` | Frozen wire contracts stay byte-identical | git diff --quiet v3.0.0rc2 -- schemas/dk.execution.v2.json schemas/dk.run.sync.v2.json schemas/dk.run.v2.json schemas/dk.routing.v1.json |
 
 ## Attribution
 

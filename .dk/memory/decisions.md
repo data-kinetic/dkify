@@ -443,4 +443,116 @@ encodes a job. Separating them lets a harness depend on exactly the systems it u
 lets private and customer work live in sources git already access-controls.
 **Tags**: `[NOLOG]`
 
-<!-- Next ID: D028 -->
+## D028 — Command IDs are `<name>-<verb>` everywhere, owned by registry (2026-09-27)
+
+**Context**: Spec 015 planning found that a dotted command ID (`dataset.onboard`) fails in two
+of three agents: Codex's `$` mention stops at the dot, goose's bare-name recipe lookup reads
+`.onboard` as a file extension, and the Agent Skills standard forbids dots in a skill `name`.
+Planning proposed keeping a dotted ID with a dashed render slug. The owner ruled on 2026-09-27
+instead: one dashed ID, no dotted ID anywhere. The same ruling made DK-OS v3 the control plane
+in place of Carbon, with its handoff deferred until after spec 016 (spec 015 amendment A002).
+**Decision**: A command ID is `<name>-<verb>` in the manifest, the ledger, reports, the context
+block, verify, every render path and frontmatter `name`, and it is what the user types. The
+grammar is `[a-z][a-z0-9]*(-[a-z0-9]+)*`, and IDs are capped at 64 characters. Ownership is
+resolved by one command registry (`command_registry.py`), never by string shape: `dk-*` is core
+only, and `<name>-<verb>` is an app command only when `<name>` is a registered `app:<name>`
+owner. Owner kinds are open, so spec 016 registers `plugin:<name>` without changing resolution.
+No harness, pack or plugin name may be `dk`, start with `dk-`, or equal a core verb, and no ID may
+equal a core bare alias, so `plan` keeps meaning `dk-plan`. `normalize_command` keeps its legacy
+rewrites for the `dk` namespace only. Dotted pack IDs (`cap.setup`) migrate to dashes through
+`dkify upgrade` (D033). Historical ledger rows keep their stored IDs, and queries accept both
+forms. App runs stay local under the named refusal `app-command-local-only`. Recorded as spec 015
+amendments A001 and A002.
+**Rationale**: A dashed ID is the only form every agent can invoke explicitly and the standard
+allows, and one ID with one spelling needs no slug function and no ID-versus-invocation table.
+A dash cannot distinguish `dataset-onboard` from a bare core alias, or harness `data` +
+`set-onboard` from `data-set` + `onboard`, so ownership must come from a registry that refuses
+both collisions up front. Rejected: a dotted ID with a dashed slug (the planning proposal: one
+command, two names) and shape-based detection (ambiguous by construction).
+**Tags**: `[VERSN]`
+
+## D029 — `dkify runs list` is the local listing SC-009 measures (2026-09-27)
+
+**Context**: SC-009 requires that an app run appear in "`dkify runs` listing and filter output".
+Today `runs_cli.py` is hosted-only (`submit`, `status`, `cancel`, `sync`). Every local listing
+reads `Ledger.index()`, and that call raises as soon as the ledger holds one app run.
+**Decision**: Add `dkify runs list [--command ID] [--json]` over `Ledger.index()`. `--command`
+matches the resolved ID and its registry aliases, after `command_names.command_id()`, and never
+rewrites a stored ID. At the ledger sites that raise today, `canonical_name` is replaced with
+`command_id()`.
+**Rationale**: This is the smallest surface on which SC-009 can be measured, and it reuses the one
+index reader. Rejected: satisfying SC-009 through `auto status` or `conductor` output. That
+tests the criterion by proxy and leaves the spec's named surface missing.
+**Tags**: `[TESTE]`
+
+## D030 — Tags for 015-app-harness: `[FROZN]` active, `[NOHRN]` defined (2026-09-27)
+
+**Context**: `/dk-plan` 015 reviewed `.dk/tags.yaml` against the spec. `[VERSN]` and `[ZVAL]`
+already describe the new schemas, but they are not in `tags.yaml` because they have no runnable
+check here. The spec adds two constraints that can be tested: four frozen schema files must stay
+byte-identical, and nothing may be written under `harness/`.
+**Decision**: Add `[FROZN]` as active, enforced by
+`git diff --quiet v3.0.0rc2 -- <4 files>`, which passes today. Add `[NOHRN]` as defined but
+inactive, enforced by `pytest tests/test_app_harness_readonly.py`. The 015 task that creates
+that test also activates the tag, in the same commit. Leave `[TESTD]` inactive: it runs the full
+suite on every `tag check --changed` hook.
+**Rationale**: A tag must declare a check that can run (`tags.yaml`). A check on a file that does
+not exist yet would fail every `dkify tag check`. CI clones without tags lose the `git diff`
+baseline, so `tests/test_frozen_contracts.py` pins sha256 values as a second guard.
+**Tags**: `[FROZN]`, `[NOHRN]`
+
+## D031 — App harness validation is a pre-write step; its schemas come from the validator (2026-09-27)
+
+**Context**: FR-020 requires that an invalid harness block `init`, `upgrade` and `upgrade --check`
+before any write. The upgrade's first write happens in the `commands` step (the body migration),
+and the init's first write happens in `write_config`. `jsonschema` is dev-only (D004).
+**Decision**: Add a new step, `app_harnesses`, after `preflight` in upgrade and after
+`resolve_packs` in init. It discovers and validates every harness, plans the renders and checks
+collisions, then exits 1 with every error it found. A hand-rolled, collect-all validator in
+`app_harness/validate.py` owns the constants. `dk.app-harness.v1` and `dk.app-harness-cli.v1` are
+built from those constants in `dkify.schemas.EXPORTS` and covered by the drift test, following
+the `pack_schema()` precedent. App renders are ordinary `refresh.Artifact`s with owner
+`app:<name>`. `reconcile_dropped` gains one keyword parameter, `reconcile_owners`, which accepts
+only `app:` owners whose `harness.yaml` is gone.
+**Rationale**: Every file dkify writes would go through one decision table, and the only new
+exception is the one FR-019 sanctions. Validating inside `core_plan` would come after the
+`commands` migration had already written.
+**Tags**: `[ZVAL]`, `[VERSN]`
+
+## D032 — goose app renders escape the body's braces and keep `$ARGUMENTS` (2026-09-27)
+
+**Context**: goose recipes are MiniJinja templates. Its `render_command` default path maps
+`$ARGUMENTS` to the `arguments` parameter and appends the dk result-reporting block, but leaves
+any `{{ }}` or `{% %}` in the body to be evaluated. Its `literal_body` path escapes every brace
+but drops argument passing and result reporting. An app SKILL.md is not dkify's text and may
+contain template-looking content. (Spec 015 analyze finding A2.)
+**Decision**: goose's `render_command` gains `escape_body_braces: bool = False`. When true, the
+body's own braces are escaped, then `$ARGUMENTS` is substituted and the reporting block appended
+as on the default path. App renders always pass it; core and pack renders never do, so their
+bytes are unchanged. App renders use each integration's existing `render_command`, the call
+`build_pack_plan` makes, and claude and codex need no change.
+**Rationale**: The body reaches the agent byte-exact while app commands still take arguments and
+report like core commands. One keyword on one renderer, no new render path. Autonomous decision.
+**Tags**: `[TESTE]`
+
+## D033 — Dotted pack command IDs migrate per manifest row, tested on the rc1 fixture (2026-09-27)
+
+**Context**: D028 makes every command ID dashed, but installed packs rendered `cap.setup` and
+similar, and `packs/validate.py` required the `<slug>.` prefix. The lesson "an omitted pack plan
+is not a removal plan" (2026-09-12) forbids deleting pack renders because a plan left them out.
+The rc1 fixture has no pack installed.
+**Decision**: Rename every pack command in the wheel to `<slug>-<cmd>` and make the validator
+require it. A new upgrade step, `pack_command_ids`, decides per manifest row: a pristine dotted
+`pack:<slug>` render is removed with its row and the pack plan writes its dashed render; an edited
+one is reported and kept with its row. It runs whatever `--packs` says, and under `--check`
+reports and writes nothing. Typed `CommandId` config references are rewritten through the existing
+`normalize_command_ids` migration using the registry's pack aliases; tag `applies_to` scopes are
+free strings and match through those aliases instead. Ledger rows are never
+rewritten. The test overlays a `pack add cap` captured from the `v3.0.0rc2` tag onto the rc1
+fixture. `dk.pack.v1` keeps its version, since only a description string changes.
+**Rationale**: Per-row, hash-gated removal is the same safety rule every other retirement uses,
+and deciding by row rather than by plan keeps the 2026-09-12 lesson intact. Autonomous decision
+on the mechanism; the migration itself is the owner's ruling.
+**Tags**: `[VERSN]`, `[TESTE]`
+
+<!-- Next ID: D034 -->
