@@ -1,0 +1,2646 @@
+{
+ "repo": "dk-alchemy",
+ "snapshot": "main @ 941d24fe801e9e16fc54eb353581a5db2f4a38d2 (VERSION 2.0.854, scaffold dkify 2.5.1, CI image dkify 4dc5757)",
+ "target": "Common baseline shared with dkify 3.0.0rc3 (version of record) and DK-OS v3; 83 items from out/manifests/*.yaml via pres/baseline-items.json; truth ledger wins where manifests are wrong.",
+ "spec_dir": ".dk/specs/063-unify-baseline/",
+ "generated": "2026-09-28",
+ "counts_by_state": {
+  "partial": 37,
+  "missing": 23,
+  "met": 22,
+  "n-a": 1
+ },
+ "counts_by_tier_state": {
+  "advanced/met": 3,
+  "advanced/missing": 1,
+  "advanced/partial": 3,
+  "minimum/met": 10,
+  "minimum/missing": 8,
+  "minimum/partial": 14,
+  "standard/met": 9,
+  "standard/missing": 14,
+  "standard/n-a": 1,
+  "standard/partial": 20
+ },
+ "external_dependencies": [
+  {
+   "id": "DKIFY-RC3-IMAGE",
+   "what": "dkify runner image for the version of record (3.0.0rc3, commit abe65074b6e2a94ac4a26f82c5cdaa01082a558e) is published at ghcr.io/data-kinetic/dkify and its sha256 digest resolved (`docker buildx imagetools inspect`)."
+  },
+  {
+   "id": "DKIFY-HOOKFIX",
+   "what": "dkify release (call it 3.0.0rc4) carrying gaps-before-sharing #1: plan-before-edit.sh and tag-check.sh exit 2, tag-check exits 2 with 'dkify not installed' instead of 0, hook tests pin 2, PreToolUse matcher Edit|Write|MultiEdit, code-path plan check scoped to the active feature via stage-status.md. Published as a runner image too."
+  },
+  {
+   "id": "DKIFY-ANNOT",
+   "what": "dkify `tag check --format github` (or equivalent) emitting `::error file=,line=,title=[TAG]::... — fix: ...` and a step summary. Until then Alchemy wraps dkify output (S13)."
+  },
+  {
+   "id": "DKIFY-SPEND",
+   "what": "dkify enforces SPEND at spend time (gap 11), or ships `enforcement: scored` in its template. Until then Alchemy relabels (S06)."
+  },
+  {
+   "id": "DKIFY-ATTR",
+   "what": "dkify ships a generated commit-msg hook + CI trailer/author check (gap 5). Alchemy's local hook (S16) is replaced by the generated one when it lands."
+  },
+  {
+   "id": "DKIFY-TAGSMD",
+   "what": "dkify renders `.dk/memory/tags.md` as class `generated` (no seeded hand section). Until then S05 shrinks the hand section to a pointer."
+  },
+  {
+   "id": "DKOS-WO1",
+   "what": "Work order to DK-OS v3: pin the three dk-alchemy reusable workflows in `.github/workflows/standards.yaml` by SHA (today `@main`, TL-101) before Alchemy changes `consumer-standards-check` `unknown` semantics (S10)."
+  },
+  {
+   "id": "GH-ADMIN",
+   "what": "Org/repo admin actions no workflow can take: create team `platform-gitops-approvers`, apply ruleset changes (add `gitops-approvals`, `attribution` contexts), mint a fine-grained read-only token (Administration: read) stored in Doppler as GITHUB_RULESET_READ_TOKEN."
+  }
+ ],
+ "stages": [
+  {
+   "id": "S00",
+   "title": "Spec, stage-status and work orders",
+   "path_class": "unclassified-ignore (.dk/specs/**, .dk/plans/**)",
+   "files": [
+    ".dk/specs/063-unify-baseline/{spec,plan,tasks,stage-status}.md",
+    ".dk/specs/063-unify-baseline/memory/{context,blockers,changelog}.md",
+    ".dk/plans/work-orders/README.md",
+    ".dk/plans/work-orders/2026-10-01-dkify-unify-asks.md (DKIFY-HOOKFIX, -ANNOT, -SPEND, -ATTR, -TAGSMD)",
+    ".dk/plans/work-orders/2026-10-01-dkos-pin-alchemy-reusables.md (DKOS-WO1)"
+   ],
+   "entry": "Plan approved by the platform owner; next free spec number confirmed (`ls .dk/specs` -> 062 is highest, so 063).",
+   "exit": "PR merged; stage-status.md lists S00-S20 with PR/merge-SHA slots and a non-empty `## Next action`; both work orders carry `**Status**: open` (freshness plan rule judges them).",
+   "depends_on": [],
+   "effort": "S"
+  },
+  {
+   "id": "S01",
+   "title": "dkify runner pin -> 3.0.0rc3 by digest",
+   "path_class": "unclassified-ignore (.github/**)",
+   "files": [
+    ".github/workflows/principle-tags.yaml:49-63",
+    ".github/dkify-pin.json (new)"
+   ],
+   "entry": "DKIFY-RC3-IMAGE resolved; `dkify tag check --severity error` run locally from the rc3 wheel against main is green (else fix tags in this PR, never deactivate).",
+   "exit": "principle-tags green on the PR and on the main push; planted-NOLOG step still red->green; `dkify --version` asserted equal to .github/dkify-pin.json.",
+   "depends_on": [
+    "S00",
+    "DKIFY-RC3-IMAGE"
+   ],
+   "effort": "S",
+   "recurring": "Runbook R1: repeat S01 (pin) then S02 (upgrade) as a pair for every dkify release the org adopts; pin first so CI checks the tree with the new loader before the scaffold changes."
+  },
+  {
+   "id": "S02",
+   "title": "dkify upgrade 2.5.1 -> 3.0.x (scaffold-owned files only)",
+   "path_class": "unclassified-ignore (.claude/**, .goose/**, .goosehints, .dk/**, AGENTS.md)",
+   "files": [
+    "everything `dkify upgrade` writes: .claude/hooks/{plan-before-edit,cross-repo-edit,tag-check,session-name,session-end}.sh, .claude/settings.json (merge), .claude/skills/**, .goose/recipes/**, .goosehints, AGENTS.md generated block, .dk/commands/**, .dk/templates/**, .dk/memory/attribution.md, .dk/models.yaml lane migration, .dk/manifest.json, .dk/config.yaml version"
+   ],
+   "entry": "S01 merged. `dkify upgrade --check` output saved to the PR. Target release = first with DKIFY-HOOKFIX if cut; otherwise rc3 and R1 re-run when it lands.",
+   "exit": "Diff contains only manifest-listed files + .dk/manifest.json + .dk/config.yaml (verified by listing `git diff --name-only` against manifest entries in the PR body); `dkify upgrade --check` reads 'Up to date'; `dkify check` exits 0; principle-tags green; `dkify graph adopt` run for in-flight features 060 and 062 so require_refinement does not refuse them.",
+   "depends_on": [
+    "S01"
+   ],
+   "effort": "M"
+  },
+  {
+   "id": "S03",
+   "title": "Context files: CLAUDE.md pointer, AGENTS.md header, dkify check in CI, agent deny-list",
+   "path_class": "unclassified-ignore (CLAUDE.md, AGENTS.md, .dk/config.yaml, .claude/settings.json, .github/**)",
+   "files": [
+    ".dk/config.yaml:1-9 (add `claude` to ai:, rewrite comment)",
+    "CLAUDE.md (rendered pointer: `@AGENTS.md` only)",
+    "AGENTS.md:1-114 (hand header)",
+    ".claude/settings.json (hand `permissions.deny`)",
+    ".github/workflows/principle-tags.yaml (new step `dkify check` + planted stale byte)"
+   ],
+   "entry": "S02 merged.",
+   "exit": "CLAUDE.md is exactly the generated pointer; `dkify check` step green and its planted-stale negative red->green; AGENTS.md hand header cites only defined, active tags.",
+   "depends_on": [
+    "S02"
+   ],
+   "effort": "S"
+  },
+  {
+   "id": "S04",
+   "title": "Hook contract self-test (CI twin for hooks)",
+   "path_class": "unclassified-ignore (.github/**)",
+   "files": [
+    ".github/scripts/test-hook-contract.sh (new)",
+    ".github/fixtures/hook-contract/** (payload JSON, planless feature, planted NOLOG)",
+    ".github/workflows/ci-trigger-policy.yaml (new job `hook-contract`)"
+   ],
+   "entry": "S03 merged and the scaffold on main carries DKIFY-HOOKFIX (run R1 first if S02 went out on rc3).",
+   "exit": "`hook-contract` job green on PR; each of its negative cases observed failing in the PR's first commit (commit 1 = test only against a deliberately broken hook copy, commit 2 = real hooks).",
+   "depends_on": [
+    "S03",
+    "DKIFY-HOOKFIX"
+   ],
+   "effort": "M"
+  },
+  {
+   "id": "S05",
+   "title": "Memory prose repair",
+   "path_class": "unclassified-ignore (.dk/memory/**, .gitattributes, .github/path-classifier.yaml ignore entry, docs/conventions/repo-layout.md)",
+   "files": [
+    ".dk/memory/constitution.md",
+    ".dk/memory/tags.md:1-151",
+    ".dk/memory/principles.md:24 + new rule",
+    ".dk/memory/decisions.md (renumber duplicates)",
+    ".dk/memory/index.md (rendered)",
+    ".dk/memory/progress.md",
+    ".dk/memory/issue-label-system.md",
+    ".dk/memory/lessons.md",
+    ".gitattributes (new) + `\".gitattributes\"` in .github/path-classifier.yaml ignore_paths + docs/conventions/repo-layout.md entry",
+    ".github/scripts/render-decision-index.py (new; used by S07)"
+   ],
+   "entry": "S02 merged (upgrade may refresh generated blocks in these files).",
+   "exit": "Every contradiction listed in the per-item detail for BL-REPO-04/05/06/08/09/13 resolved; `grep -c '^## D043' decisions.md` = 1; index.md has one line per decision.",
+   "depends_on": [
+    "S02"
+   ],
+   "effort": "M"
+  },
+  {
+   "id": "S06",
+   "title": "Tag and gate config honesty",
+   "path_class": "unclassified-ignore (.dk/tags.yaml, .dk/gates.yaml, .dk/models.yaml)",
+   "files": [
+    ".dk/tags.yaml:420-445 (VERLOG title/guidance)",
+    ".dk/tags.yaml:493-501 (SPEND)",
+    ".dk/gates.yaml:32-35",
+    ".dk/models.yaml (retired agent columns)"
+   ],
+   "entry": "S02 merged (lane migration applied).",
+   "exit": "principle-tags green; `dkify tag list` shows VERLOG with the deferred-ledger title; SPEND labelled scored.",
+   "depends_on": [
+    "S02"
+   ],
+   "effort": "S"
+  },
+  {
+   "id": "S07",
+   "title": "Memory integrity gate [MEMSYN] + .dk/memory under [FRESH]",
+   "path_class": "unclassified-ignore (.github/**, .dk/tags.yaml, docs/reference/freshness.yaml)",
+   "files": [
+    ".github/scripts/check-memory-integrity.py (new, --selftest)",
+    ".github/fixtures/memory-integrity/** (new)",
+    ".github/workflows/ci-trigger-policy.yaml (job `memory-integrity`)",
+    ".dk/tags.yaml (new tag MEMSYN, active in this commit)",
+    "docs/reference/freshness.yaml:130-134 (new `dk-memory` rule ahead of `dk-state`)",
+    ".github/fixtures/freshness/** (memory fixtures)"
+   ],
+   "entry": "S05 and S06 merged (the gate would be red on today's tree).",
+   "exit": "MEMSYN active and green in the same commit; freshness selftest includes the stale-memory fixture; freshness baseline unchanged or smaller.",
+   "depends_on": [
+    "S05",
+    "S06"
+   ],
+   "effort": "M"
+  },
+  {
+   "id": "S08",
+   "title": "Governance objects: ruleset export + drift, CODEOWNERS, gitops two-approver check",
+   "path_class": "unclassified-ignore (.github/**, .dk/scripts/**)",
+   "files": [
+    ".github/rulesets/protect-main.json (new, exported)",
+    ".github/workflows/ruleset-drift.yaml (new)",
+    ".github/scripts/check-ruleset-drift.py (new, --selftest)",
+    ".github/CODEOWNERS (new)",
+    ".github/gitops-approvers.txt (new)",
+    ".github/workflows/path-classifier.yaml (job `gitops-approvals`, trigger pull_request_review)",
+    ".github/scripts/check-gitops-approvals.py (new, --selftest)",
+    ".dk/scripts/bash/apply-branch-protection.sh:6-10 (contract comment -> points at the export)"
+   ],
+   "entry": "GH-ADMIN: team + token exist.",
+   "exit": "Export equals live (drift job green); `gitops-approvals` added to protect-main required contexts by admin and the export updated in the same PR; selftests red->green.",
+   "depends_on": [
+    "S00",
+    "GH-ADMIN"
+   ],
+   "effort": "M"
+  },
+  {
+   "id": "S09",
+   "title": "Workflow hygiene gate [CIHYG]",
+   "path_class": "unclassified-ignore (.github/**, .dk/tags.yaml)",
+   "files": [
+    ".github/scripts/check-workflow-hygiene.py (new; reuses check-scaffold-conformance.py C6/C8 logic)",
+    ".github/fixtures/workflow-hygiene/**",
+    "14 workflows gain top-level permissions",
+    "7 files: codeql-action pinned by SHA",
+    "4 workflows gain concurrency",
+    ".github/workflows/ci-trigger-policy.yaml (job `workflow-hygiene`)",
+    ".dk/tags.yaml (CIHYG active)"
+   ],
+   "entry": "S08 merged (H5 reads .github/rulesets/protect-main.json); S01 merged (H6 digest rule).",
+   "exit": "CIHYG active and green in the same commit; every rule H1-H8 has a rejecting fixture observed red.",
+   "depends_on": [
+    "S08",
+    "S01"
+   ],
+   "effort": "M"
+  },
+  {
+   "id": "S10",
+   "title": "Fail-closed gate [LOUD]: required lint, security-scan legs, vacuous passes, skip-green",
+   "path_class": "unclassified-ignore (.github/**, .dk/tags.yaml)",
+   "files": [
+    ".github/workflows/yaml-lint.yaml:28-73",
+    ".github/yamllint.yaml (new)",
+    ".github/fixtures/yamllint/{bad,good}.yaml",
+    ".github/workflows/security-scan.yaml:52-58,98-110",
+    ".github/checkov/baseline.json (new)",
+    ".github/workflows/webhook-app-drift.yaml:66-90",
+    ".github/workflows/gh-projects-sync.yaml:~75",
+    ".github/workflows/argocd-sync-check.yaml:~140-149",
+    ".github/workflows/promotion-lint.yaml:~113",
+    ".github/workflows/kyverno-policy-check.yaml:~406-411",
+    ".github/scripts/check-pr-trigger-policy.py:54-55",
+    ".github/workflows/consumer-standards-check.yaml:~24,243 (input on-unknown)",
+    ".github/scripts/check-fail-closed.py (new, --selftest)",
+    ".github/fail-closed-allowlist.yaml (new: every remaining soft site with reason + expiry)",
+    ".dk/tags.yaml (LOUD active)"
+   ],
+   "entry": "S09 merged (avoids workflow edit conflicts). DKOS-WO1 done before the consumer-standards default flips (else ship the input with default `warn` and flip later).",
+   "exit": "`lint`, `Scan for secrets`, `Infrastructure policy check` can fail (fixtures observed red); LOUD active and green; allowlist has an expiry per entry.",
+   "depends_on": [
+    "S09"
+   ],
+   "effort": "M"
+  },
+  {
+   "id": "S11",
+   "title": "[PINEX] covers workflows: pinned Doppler CLI",
+   "path_class": "unclassified-ignore (.github/**, .dk/tags.yaml)",
+   "files": [
+    ".github/workflows/webhook-app-drift.yaml:53-56",
+    ".github/workflows/assign-version.yaml:108",
+    ".github/scripts/check-pinned-executables.py:27-60 (SCAN_GLOBS + pipe-to-shell rule)",
+    ".github/fixtures/pinex/** (new workflow fixtures)",
+    ".dk/tags.yaml:259-285 (PINEX title/guidance)"
+   ],
+   "entry": "S10 merged (same files).",
+   "exit": "PINEX green over k8s/** and .github/workflows/**; selftest rejects `curl ... | sh` in a scheduled workflow fixture.",
+   "depends_on": [
+    "S10"
+   ],
+   "effort": "S"
+  },
+  {
+   "id": "S12",
+   "title": "Image CVE scans block CRITICAL-fixable",
+   "path_class": "unclassified-ignore (.github/**, .trivyignore)",
+   "files": [
+    "build-alert-series-sweep.yaml:~97",
+    "build-grafana-github-webhook.yaml:~137",
+    "build-litellm-database.yaml:~108",
+    "build-platform-api.yaml:~164",
+    "build-postgres-rag-age.yaml:~122",
+    ".trivyignore (expiring entries)"
+   ],
+   "entry": "S09 merged. Current CRITICAL-fixable findings per image listed from the last main SARIF.",
+   "exit": "All 7 image builds (ddns, probe already) exit 1 on CRITICAL-fixable; each .trivyignore entry has `exp:` date and an issue; any Dockerfile remediation is a separate PR in its own path class (staging-first / manual-promotion-only), never folded in here.",
+   "depends_on": [
+    "S09"
+   ],
+   "effort": "M"
+  },
+  {
+   "id": "S13",
+   "title": "Emissions helper + required providers + ratchet [EMIT]",
+   "path_class": "unclassified-ignore (.github/**, .dk/tags.yaml)",
+   "files": [
+    ".github/scripts/lib/dk_emit.py (new)",
+    ".github/scripts/lib/dk_emit.sh (new)",
+    ".github/scripts/check-emissions.py (new, --selftest)",
+    ".github/emissions-baseline.txt (new, shrink-only)",
+    "required-context providers: path-classifier.yaml, yaml-lint.yaml, principle-tags.yaml, security-scan.yaml, ci-trigger-policy.yaml (13 jobs)",
+    ".dk/tags.yaml (EMIT active)"
+   ],
+   "entry": "S10 merged (yaml-lint already on `-f github`).",
+   "exit": "Every required-context provider writes a step summary and file/line annotations for path-bearing findings; baseline lists only non-migrated workflows; EMIT active.",
+   "depends_on": [
+    "S10"
+   ],
+   "effort": "M"
+  },
+  {
+   "id": "S14",
+   "title": "Emissions rollout to all PR workflows",
+   "path_class": "unclassified-ignore (.github/**)",
+   "files": [
+    "remaining PR-triggered workflows and the .github/scripts/check-*.py they call",
+    ".github/emissions-baseline.txt -> empty"
+   ],
+   "entry": "S13 merged.",
+   "exit": "Step summaries 46/46 PR workflows; `::error file=` on every finding that has a path; baseline empty.",
+   "depends_on": [
+    "S13"
+   ],
+   "effort": "L"
+  },
+  {
+   "id": "S15",
+   "title": "Version ledger: batch the bot, drop the legacy VERSION-bump path",
+   "path_class": "unclassified-ignore (.github/**, scripts/**)",
+   "files": [
+    ".github/workflows/assign-version.yaml:45-56",
+    "scripts/dk-alchemy-3/ledger_check.py:~335-380",
+    "scripts/dk-alchemy-3/tests/test_ledger_check.py",
+    "scripts/dk-alchemy-3/tests/test_assign_version.py (batch case)"
+   ],
+   "entry": "S05/S06 merged (constitution + VERLOG text already say 'bot assigns').",
+   "exit": "assign-version runs on schedule + dispatch only; one PR numbers all Unreleased sections; a human PR editing VERSION fails ledger-check; tests red->green.",
+   "depends_on": [
+    "S05",
+    "S06"
+   ],
+   "effort": "S"
+  },
+  {
+   "id": "S16",
+   "title": "Attribution enforcement [ATTRB]",
+   "path_class": "unclassified-ignore (.dk/scripts/**, .github/**, AGENTS.md, .dk/tags.yaml)",
+   "files": [
+    ".dk/scripts/git/commit-msg (new)",
+    ".github/scripts/check-attribution.py (new, --selftest)",
+    ".github/fixtures/attribution/**",
+    ".github/workflows/path-classifier.yaml (job `attribution`)",
+    "AGENTS.md hand header (one line: `git config core.hooksPath .dk/scripts/git`)",
+    ".dk/tags.yaml (ATTRB active)"
+   ],
+   "entry": "S02 merged (attribution.md regenerated). Decide the heuristic list of agent markers with the owner.",
+   "exit": "`attribution` job green on the PR's own commits (the PR must itself comply); fixtures red->green; ATTRB active.",
+   "depends_on": [
+    "S02"
+   ],
+   "effort": "M"
+  },
+  {
+   "id": "S17",
+   "title": "PR template, issue linkage, labels file + sync",
+   "path_class": "unclassified-ignore (.github/**)",
+   "files": [
+    ".github/pull_request_template.md (new)",
+    ".github/scripts/check-pr-linkage.py (new, --selftest)",
+    ".github/workflows/path-classifier.yaml (job `pr-linkage`)",
+    ".github/labels.yml (new, exported from src/platform-api/src/platform_api/routers/labels.py LABEL_TAXONOMY)",
+    ".github/scripts/export-label-taxonomy.py (new; reads src, writes nothing under src)",
+    ".github/workflows/labels-sync.yaml (new)"
+   ],
+   "entry": "S08 merged.",
+   "exit": "Template in use on the PR itself; linkage + label-parity selftests red->green; labels-sync dry run shows zero diff.",
+   "depends_on": [
+    "S08"
+   ],
+   "effort": "M"
+  },
+  {
+   "id": "S18",
+   "title": "Origin headers on every workflow [ORIGN]",
+   "path_class": "unclassified-ignore (.github/**, .dk/tags.yaml)",
+   "files": [
+    "all 59 .github/workflows/*.y*ml (header line `# Origin: ...`)",
+    ".github/scripts/check-workflow-hygiene.py (rule H9)",
+    ".dk/tags.yaml (ORIGN active)"
+   ],
+   "entry": "S12, S14 merged (last broad workflow edit, avoids conflicts).",
+   "exit": "59/59 workflows carry `# Origin:` in the first 15 lines; ORIGN active.",
+   "depends_on": [
+    "S12",
+    "S14"
+   ],
+   "effort": "M"
+  },
+  {
+   "id": "S19",
+   "title": "[GATENEG] obligation 1: every tagged gate proves it can fail",
+   "path_class": "unclassified-ignore (.github/**, .dk/tags.yaml)",
+   "files": [
+    ".github/scripts/check-gateneg-placement.py (obligation-1 leg)",
+    ".github/gateneg-fixture-baseline.txt (new, shrink-only)",
+    ".github/fixtures/gateneg/**",
+    ".dk/tags.yaml:305-330 (GATENEG guidance)"
+   ],
+   "entry": "S10 merged.",
+   "exit": "Checker rejects a tagged workflow with no selftest or with the selftest after the real check; baseline lists today's gaps only.",
+   "depends_on": [
+    "S10"
+   ],
+   "effort": "M"
+  },
+  {
+   "id": "S20",
+   "title": "CI run metrics + close-out scorecard",
+   "path_class": "unclassified-ignore (.github/**, .dk/specs/**)",
+   "files": [
+    ".github/workflows/ci-metrics.yaml (new)",
+    ".github/scripts/ci_metrics.py (new, --selftest)",
+    ".github/fixtures/ci-metrics/runs.json",
+    ".dk/specs/063-unify-baseline/scorecard.md"
+   ],
+   "entry": "S08, S13 merged; all other stages merged or explicitly deferred in stage-status.",
+   "exit": "First weekly metrics run green with non-empty numbers; scorecard lists all 83 items with final state and merge SHA.",
+   "depends_on": [
+    "S08",
+    "S13"
+   ],
+   "effort": "M"
+  }
+ ],
+ "items": [
+  {
+   "baseline_id": "BL-REPO-01",
+   "item": "AGENTS.md",
+   "tier": "minimum",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/AGENTS.md:1-114 (114 hand-written lines)",
+    "dk-alchemy/AGENTS.md:115 (generated block begins)",
+    "dk-alchemy/AGENTS.md:12-16 (hand text apologising for generated block naming CLAUDE.md/GEMINI.md/QWEN.md at :125)",
+    "dk-alchemy/AGENTS.md:57-60 ('hook ... blocks an edit without one' — contradicted, TL-045)",
+    "dk-alchemy/AGENTS.md:55 (cites [SECRT], undefined in tags.yaml)",
+    "dk-alchemy/AGENTS.md:3 ('platform control plane', TL-005)",
+    "dk-alchemy/AGENTS.md:71-73 ('six commands have diverged', drifted TL-147)"
+   ],
+   "target": "One AGENTS.md: hand header states only true, current facts and cites only active tags; generated block from dkify 3.x (no per-agent-copy boilerplate). DK-OS v3 is the reference for adoption, dkify for the mechanism.",
+   "change": "S02: upgrade re-renders the generated block (3.0 writes a CLAUDE.md pointer, so the CLAUDE/GEMINI/QWEN sentence disappears). S03 edits the hand header: (a) delete :12-16; (b) :6-10 -> 'CLAUDE.md is a one-line pointer (`@AGENTS.md`) rendered by dkify; never add content to it'; (c) :3 -> 'The infrastructure plane: K3s on Proxmox, ArgoCD GitOps ... It hosts DK's services; the agent-run control plane is DK-OS v3.'; (d) rule 3 :55 drop `[SECRT]` (keep `[NOLOG]` `[SEGMN]`); (e) rule 4 :57-62 -> 'A Claude PreToolUse hook blocks (exit 2) an edit under a .dk/specs/<feature>/ that has no plan.md; for code paths it is a reminder. The gate of record is CI (`principle-tags`).'; (f) :71-73 drop the 'six commands have diverged' clause, keep 'invoke dkify, not the Skill tool — a Skill call has no process boundary'.",
+   "test": "S07 `memory-integrity` leg M4: every `[TAG]` in the AGENTS.md hand header must exist and be active in .dk/tags.yaml. Negative fixture `.github/fixtures/memory-integrity/agents-cites-undefined.md` (cites [SECRT]) must be rejected; positive control accepted. S03 `dkify check` rejects a stale generated block.",
+   "effort": "S",
+   "stage": "S03",
+   "depends_on": [
+    "S02"
+   ],
+   "arrives_via": "dkify-upgrade+applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-REPO-02",
+   "item": "CLAUDE.md",
+   "tier": "minimum",
+   "state": "missing",
+   "evidence": [
+    "dk-alchemy/AGENTS.md:6-10 (CLAUDE.md deleted at 2.0.693)",
+    "dk-alchemy/.dk/config.yaml:2-9 (`claude` deliberately absent from ai:)",
+    "dk-alchemy/.dk/manifest.json:1036 (manifest still lists deleted CLAUDE.md as merge-class)",
+    "TL-014, TL-015"
+   ],
+   "target": "CLAUDE.md exists and is exactly the dkify 3.x pointer (`@AGENTS.md`), as in DK-OS v3. Alchemy's reason for deleting it (a drifted second copy) no longer applies because the pointer carries no content.",
+   "change": "S03: add `claude` to `ai:` in .dk/config.yaml and replace the comment at :2-7 with 'claude renders CLAUDE.md as a pointer to AGENTS.md (dkify 3.x); do not add content to it'. Run `dkify context refresh`; commit the rendered CLAUDE.md. If 3.x renders anything beyond the pointer block, stop and file it on the dkify work order rather than hand-editing. CLAUDE.md is already in path-classifier ignore_paths (:378).",
+   "test": "S03 step in principle-tags.yaml: `test \"$(grep -v '^<!--' CLAUDE.md | sed '/^\\s*$/d')\" = '@AGENTS.md'`; negative: the same assertion run on `.github/fixtures/context/claude-two-lines.md` must fail (step asserts non-zero).",
+   "effort": "S",
+   "stage": "S03",
+   "depends_on": [
+    "S02"
+   ],
+   "arrives_via": "dkify-upgrade+applied-here",
+   "alchemy_source": null,
+   "notes": "Also re-enables Claude-rendered skills under .claude/ from the same templates; check the S03 diff for any file dkify now writes that Alchemy hand-maintains (.claude/skills/dk.* orchestrators are unlisted and untouched)."
+  },
+  {
+   "baseline_id": "BL-REPO-03",
+   "item": ".goosehints / .codex / other agent surfaces",
+   "tier": "standard",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/.goosehints:1-186 (entirely one generated block)",
+    "dk-alchemy/.dk/manifest.json (.goosehints merge-class; sha256 does NOT match the file today)",
+    "dk-alchemy/.dk/config.yaml:8-9 (ai: goose only; no .codex)"
+   ],
+   "target": "Every agent surface is rendered from the same templates and byte-identical to the manifest.",
+   "change": "S02 re-renders .goosehints; S03 adds `dkify check` to CI so a hand edit or stale render fails.",
+   "test": "S03: `dkify check` step, plus a planted stale byte (`printf x >> .goosehints` in the job workspace) that must make `dkify check` exit non-zero before the file is restored.",
+   "effort": "S",
+   "stage": "S03",
+   "depends_on": [
+    "S02"
+   ],
+   "arrives_via": "dkify-upgrade+applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-REPO-04",
+   "item": ".dk/memory/principles.md",
+   "tier": "minimum",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/.dk/memory/principles.md:6-12 (the bar)",
+    "dk-alchemy/.dk/memory/principles.md:24 ('Present the plan, wait for approval' — contradicted by /dk-auto and /dk.supervisor, TL-082)",
+    "TL-167 (rule 7 'scaffold commits land alone' absent outside dkify)"
+   ],
+   "target": "principles.md states the bar and rules that match how autonomous modes actually run, and includes the scaffold-PR rule.",
+   "change": "S05: replace :24 with 'Interactive sessions present the plan and wait for approval. Autonomous runs (/dk-auto, /dk.supervisor) proceed and escalate only on the four triggers in AGENTS.md.'; append rule '### 6. Scaffold changes land alone — commits from `dkify upgrade`/`init` contain only manifest-listed files, pass `dkify upgrade --check`, and land as their own PR.'",
+   "test": "S07 leg M7: principles.md must contain the three bar criteria and must not contain the phrase 'wait for approval' without 'Autonomous'; fixture `principles-no-autonomy.md` rejected.",
+   "effort": "S",
+   "stage": "S05",
+   "depends_on": [
+    "S02"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-REPO-05",
+   "item": ".dk/memory/lessons.md",
+   "tier": "minimum",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/.dk/memory/lessons.md (541 lines, 42 dated entries)",
+    "dk-alchemy/.dk/memory/lessons.md:5-15 (format template)",
+    "grep: 29 entries carry **Root cause**, 37 carry **Tags** -> ~13 entries off-format",
+    "TL-012 (DK-OS 56 lines is best-in-class)"
+   ],
+   "target": "Every entry has Context / What happened / Root cause / Lesson / Tags; lessons already turned into a runnable tag are archived with a one-line pointer so the live file stays short (DK-OS shape).",
+   "change": "S05: normalise the ~13 off-format entries (add the missing bold fields from the entry's own text; no new claims). Move entries whose lesson is now enforced by a tag or gate into `.dk/memory/lessons-archive.md`, leaving `- <date> <title> — enforced by [TAG] / <workflow>` in an 'Enforced lessons' section. Target < 300 lines.",
+   "test": "S07 leg M5: every `## YYYY-MM-DD` entry in lessons.md has the five bold fields; fixture `lessons-missing-root-cause.md` rejected, conforming fixture accepted.",
+   "effort": "M",
+   "stage": "S05",
+   "depends_on": [
+    "S02"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-REPO-06",
+   "item": ".dk/memory/decisions.md",
+   "tier": "minimum",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/.dk/memory/decisions.md:49,65,72,80,88,106,113,121 (D043 x5, D044 x3)",
+    "D045 x2 (same grep)",
+    "dk-alchemy/.dk/memory/decisions.md:7 (`<!-- Next ID: D076 -->`)",
+    "dk-alchemy/.dk/memory/index.md:1-8 (only a commented example)",
+    "TL-011, alch-C-04"
+   ],
+   "target": "Decision IDs unique and CI-checked; index.md is a rendered one-line-per-decision view.",
+   "change": "S05: keep the earliest-dated occurrence of each duplicated ID; renumber the other 7 (4xD043, 2xD044, 1xD045) to D076-D082 with a heading suffix '(was D043 until 2026-10, renumbered for uniqueness)'; set Next ID to D083. `git grep -n 'D04[345]'` outside decisions.md and disambiguate each citation by title (list them in the PR body). Add `.github/scripts/render-decision-index.py` (reads `^## (D\\d{3})\\s+—\\s+(.*?)\\s+—` headings, writes `- <ID> <title> — active|superseded-by:<ID>`) and commit its output as index.md.",
+   "test": "S07 legs M1 (unique IDs) and M2 (`render-decision-index.py --check` = index.md byte-equal). Fixtures: `decisions-dup.md` (two `## D001`) rejected; `index-stale.md` rejected; clean pair accepted.",
+   "effort": "M",
+   "stage": "S05",
+   "depends_on": [
+    "S02"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-REPO-07",
+   "item": ".dk/memory/attribution.md",
+   "tier": "standard",
+   "state": "met",
+   "evidence": [
+    "dk-alchemy/.dk/memory/attribution.md:1-20 (identity + fixed trailer)",
+    "dk-alchemy/.dk/manifest.json (generated-class, sha256 matches)"
+   ],
+   "target": "Single statement of agent identity (dkify's). Enforcement is BL-WORK-19.",
+   "change": "S02 re-renders it from 3.x. No hand change.",
+   "test": "Covered by S03 `dkify check` (stale bytes fail).",
+   "effort": "S",
+   "stage": "S02",
+   "depends_on": [
+    "S01"
+   ],
+   "arrives_via": "dkify-upgrade",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-REPO-08",
+   "item": ".dk/memory/tags.md",
+   "tier": "standard",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/.dk/memory/tags.md:13-15 (header)",
+    "dk-alchemy/.dk/memory/tags.md:16-33 (hand 'Active Tags' table lists [TYPED],[VERSN],[ZVAL],[RBAC],[IDMPT],[AUDIT],[SECRT],[DRYBK],[PKI],[TESTE] — inactive or undefined in tags.yaml)",
+    "dk-alchemy/.dk/memory/tags.md:152-195 (generated block, accurate)",
+    "dk-alchemy/.dk/tags.yaml:15 ('tags.md is generated FROM this file')",
+    "dk-alchemy/.dk/manifest.json (tags.md seeded; hash differs)",
+    "TL-033, TL-034, alch-C-09"
+   ],
+   "target": "Hand section is a short pointer that defers to the generated block (DK-OS v3 shape); ideally the whole file is generated (DKIFY-TAGSMD).",
+   "change": "S05: replace :1-151 with: title; one paragraph 'The table below is generated from .dk/tags.yaml by dkify. Do not add tag tables by hand. Constraints that cannot yet be checked are guidelines and live in constitution.md §Guidelines.'; keep the Spec056 amendment as a one-line pointer to D053. Move the unregistered project tags ([WAVE], [TIER], [COUPLE]) to a new 'Guidelines (not yet runnable)' section in constitution.md, unbracketed.",
+   "test": "S07 leg M3: outside the dk:generated markers tags.md contains no table row matching `^\\|\\s*`\\[[A-Z]{3,6}\\]`; fixture `tags-hand-table.md` rejected.",
+   "effort": "S",
+   "stage": "S05",
+   "depends_on": [
+    "S02"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": "When DKIFY-TAGSMD lands, S05's pointer is replaced by the generated file at the next R1 run."
+  },
+  {
+   "baseline_id": "BL-REPO-09",
+   "item": ".dk/memory/constitution.md",
+   "tier": "advanced",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/.dk/memory/constitution.md:74 (lists 8 active tags; tags.yaml has 12 — missing GATENEG, APPCON, VERLOG, FRESH)",
+    "dk-alchemy/.dk/memory/constitution.md:70 (cites [SECRT], undefined)",
+    "dk-alchemy/.dk/memory/constitution.md:34 ('[GATENEG] as a guideline until the matching tag is active' — active since 2026-09-18, TL-161)",
+    "dk-alchemy/.dk/memory/constitution.md:37 (VERSION bump in the same commit — contradicts AGENTS.md:40 rule 1, TL-096)",
+    "dk-alchemy/.dk/memory/constitution.md:35 (two approvers on .gitops/** — unenforced, TL-135)",
+    "dk-alchemy/.dk/memory/constitution.md:11 ('platform control plane', TL-005)"
+   ],
+   "target": "Alchemy is the only repo with a constitution (TL-037) and the source of the 'guidelines live here, runnable constraints live in tags.yaml' split. Target: every bracketed tag is defined and active, the active list equals tags.yaml, and no line contradicts AGENTS.md.",
+   "change": "S05: :74 -> exact list of the 12 active ids (plus MEMSYN/CIHYG/LOUD/EMIT/ATTRB/ORIGN as each later stage activates them — the S07 gate forces the update); :70 drop [SECRT] (rule stays, unbracketed); :34 -> 'A new CI gate ships with a negative fixture that proves it fails closed [GATENEG].'; :37 -> 'Ledger: every visible platform change appends `## Unreleased` to CHANGELOG.md; VERSION is assigned after merge by assign-version.yaml. PRs never touch VERSION [VERLOG].'; :35 -> '... Two approvers on `.gitops/**` (CODEOWNERS + the `gitops-approvals` check).' (true after S08; if S05 merges first, add '(enforcement lands in spec 063 S08)'); :11 -> 'infrastructure plane'. Add '## Guidelines (not yet runnable)' holding [WAVE]/[TIER]/[COUPLE] unbracketed. Bump Version 1.1.0 / Last Amendment.",
+   "test": "S07 legs M4 (bracketed tags defined+active) and M6 (active list == tags.yaml active set). Fixtures `constitution-missing-fresh.md` and `constitution-cites-secrt.md` rejected.",
+   "effort": "S",
+   "stage": "S05",
+   "depends_on": [
+    "S02"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": "Source for P3's 'guidelines vs runnable constraints' split. dkify should ship constitution.md in its scaffold (TL-037) and DK-OS/dkify adopt the S07 memory-integrity checker.",
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-REPO-10",
+   "item": ".dk/plans/YYYY-MM-DD-<topic>.md",
+   "tier": "minimum",
+   "state": "met",
+   "evidence": [
+    "dk-alchemy/.dk/plans/ (90 dated plans)",
+    "dk-alchemy/.dk/memory/principles.md:18-24",
+    "dk-alchemy/.github/path-classifier.yaml:354 (stray `specs/**` entry, alch-D-17)",
+    "dk-alchemy/docs/reference/freshness.yaml:130-134 (.dk/plans excluded from the dk-state exemption, so the plan rule judges them)"
+   ],
+   "target": "Plans only under .dk/plans; freshness judges them (Alchemy is the source of the plan-status freshness rule, D071).",
+   "change": "S02 removes the 2.0.0 hook's root fallbacks (plan-before-edit.sh:34-44 accepted todo.md/*.plan.md). No other change.",
+   "test": "Existing FRESH selftest (plan older than 30 days without done/superseded -> finding). S04 hook-contract asserts a root `todo.md` no longer satisfies the plan hook.",
+   "effort": "S",
+   "stage": "S02",
+   "depends_on": [
+    "S01"
+   ],
+   "arrives_via": "dkify-upgrade",
+   "alchemy_source": "Port the plan/spec status freshness rule (docs/reference/freshness.yaml + check-freshness.py) to DK-OS and dkify.",
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-REPO-11",
+   "item": ".dk/specs/<NNN-feature>/{spec,plan,tasks}.md",
+   "tier": "standard",
+   "state": "met",
+   "evidence": [
+    "dk-alchemy/.dk/specs/060-v3-tree-freshness/{spec,plan,tasks}.md"
+   ],
+   "target": "As baseline.",
+   "change": "None.",
+   "test": "S07 leg M8 (active spec has spec/plan/tasks).",
+   "effort": "S",
+   "stage": "S07",
+   "depends_on": [
+    "S05"
+   ],
+   "arrives_via": "n/a",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-REPO-12",
+   "item": ".dk/specs/<NNN-feature>/stage-status.md",
+   "tier": "standard",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/.dk/specs/060-v3-tree-freshness/stage-status.md:1-15 (dashboard: S1-S13 closed)",
+    "dk-alchemy/.dk/specs/060-v3-tree-freshness/stage-status.md:402-404 ('Next action: Run /dk-stage exec to start Stage 1' — stale; Stage 1 merged as 7af6b471)"
+   ],
+   "target": "'Next action' is never empty and never points at a closed stage (dkos-C-04).",
+   "change": "S05: rewrite 060's Next action to the real next step (S14 traffic window / S15). S07 adds the check.",
+   "test": "S07 leg M9: for each non-archived spec with stage-status.md, `## Next action` body non-empty and does not name a stage marked ✅ in the dashboard; fixture `stage-status-stale-next.md` rejected.",
+   "effort": "S",
+   "stage": "S07",
+   "depends_on": [
+    "S05"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-REPO-13",
+   "item": ".dk/specs/<NNN-feature>/memory/{context,blockers,changelog}.md",
+   "tier": "advanced",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/.dk/specs/060-v3-tree-freshness/memory/{context,blockers,changelog}.md (present)",
+    "no .gitattributes anywhere in the tree (find)",
+    "TL best-in-class: DK-OS .gitattributes (dkos-C-02)"
+   ],
+   "target": "Feature memory files merge with `merge=union` so parallel agents append without conflict.",
+   "change": "S05: new root `.gitattributes`: `.dk/specs/*/memory/*.md merge=union`. Same PR: add `\".gitattributes\"` to `ignore_paths` in .github/path-classifier.yaml (a new root path fails the classifier closed otherwise — alch-A-03) and list it in docs/conventions/repo-layout.md (check-repo-layout.py gates that doc).",
+   "test": "S07 leg M10: `git check-attr merge -- .dk/specs/060-v3-tree-freshness/memory/context.md` prints `union`; negative: run the leg in a temp repo copy without .gitattributes and assert failure.",
+   "effort": "S",
+   "stage": "S05",
+   "depends_on": [
+    "S02"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": "Port from DK-OS v3."
+  },
+  {
+   "baseline_id": "BL-REPO-14",
+   "item": ".dk/plans/work-orders/",
+   "tier": "advanced",
+   "state": "missing",
+   "evidence": [
+    "no .dk/plans/work-orders/ directory (ls .dk/plans)",
+    "glossary 'Work order' (DK-OS example 2026-09-24-dkify-split-and-enrolment.md)"
+   ],
+   "target": "Cross-repo asks are files under .dk/plans/work-orders/ with To/From and Today/Ask/Acceptance items.",
+   "change": "S00: create .dk/plans/work-orders/README.md (format copied from DK-OS) and two work orders: to dkify (DKIFY-HOOKFIX, -ANNOT, -SPEND, -ATTR, -TAGSMD) and to DK-OS (DKOS-WO1).",
+   "test": "Existing FRESH plan rule: a work order without a live `**Status**:` header is a finding (add fixture `.github/fixtures/freshness/work-order-no-status.md` in S07).",
+   "effort": "S",
+   "stage": "S00",
+   "depends_on": [],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": "Port from DK-OS v3."
+  },
+  {
+   "baseline_id": "BL-REPO-15",
+   "item": ".dk/tags.yaml",
+   "tier": "minimum",
+   "state": "met",
+   "evidence": [
+    "dk-alchemy/.dk/tags.yaml:1-17 (enforce[] rule; refused at load)",
+    "dk-alchemy/.dk/tags.yaml:19-470 (15 tags, 12 active, all severity error)",
+    "dk-alchemy/.github/workflows/principle-tags.yaml:49-80 (CI runs them)",
+    "TL-022, TL-027, TL-044"
+   ],
+   "target": "Alchemy is best-in-class for P3 (TL-023/044). Target unchanged; later stages add MEMSYN, CIHYG, LOUD, EMIT, ATTRB, ORIGN, each activated in the commit that makes it green.",
+   "change": "S06 honesty edits (VERLOG, SPEND); tag additions ride their stages.",
+   "test": "Existing planted-NOLOG step; each new tag's own --selftest.",
+   "effort": "S",
+   "stage": "S06",
+   "depends_on": [
+    "S02"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": "dkify's scaffold tags.yaml should offer GATENEG, FRESH and (after S10) LOUD as generic starters with their checkers (TL-142); DK-OS should replace its 15 `[ ! -f test ] ||` guards with Alchemy-style command legs.",
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-REPO-16",
+   "item": ".dk/gates.yaml",
+   "tier": "standard",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/.dk/gates.yaml:32-35 (tags gate enumerates 10 tags; omits APPCON and FRESH)",
+    "dk-alchemy/.dk/gates.yaml:21-30 (ruff/mypy diff-scoped by design)",
+    "no forbid_output on any gate"
+   ],
+   "target": "Per-task gates run every active tag (no hand list to drift) and refuse vacuous output.",
+   "change": "S06: tags gate -> `command: \"dkify tag check --changed --severity error --quiet\"`, keep `must_exit: 0`, `timeout_s: 180`; add `forbid_output: [\"no active tags\", \"0 checks\"]` (confirm the exact dkify 3.x zero-check wording in the PR and quote it in a comment). Leave ruff/mypy as is (their header explains B004).",
+   "test": "S07 leg M11: gates.yaml `tags` gate must not contain `--tag` (or its --tag set must equal the active set); fixture `gates-enumerated.yaml` rejected.",
+   "effort": "S",
+   "stage": "S06",
+   "depends_on": [
+    "S02"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-REPO-17",
+   "item": ".dk/models.yaml",
+   "tier": "standard",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/.dk/models.yaml:22-30 (pre-3.0 aliases impl-premium/impl-mid/docs-cheap)",
+    "dk-alchemy/.dk/models.yaml:26-29 (columns for retired agents cursor/gemini/qwen)",
+    "TL-087, TL-170"
+   ],
+   "target": "3.0 lanes fast/docs/mid/premium/judge mapped for claude, codex, goose only.",
+   "change": "S02: `dkify upgrade` runs config/lane_migrate.py (renames aliases in models.yaml and `[model:...]` markers). S06: delete the cursor/gemini/qwen columns by hand (seeded file).",
+   "test": "S07 leg M12: no `impl-premium|impl-mid|docs-cheap|bulk-mechanical` in .dk/models.yaml or non-archived .dk/specs/*/tasks.md; no model column outside {claude, codex, goose}; fixture rejected.",
+   "effort": "S",
+   "stage": "S06",
+   "depends_on": [
+    "S02"
+   ],
+   "arrives_via": "dkify-upgrade+applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-REPO-18",
+   "item": ".claude/settings.json",
+   "tier": "minimum",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/.claude/settings.json:3-13 (PreToolUse Edit|Write -> plan-before-edit only)",
+    "dk-alchemy/.claude/settings.json:14-33 (SessionStart: mesh + distributor briefs)",
+    "dk-alchemy/.claude/settings.json:34-44 (PostToolUse tag-check)",
+    "no cross-repo-edit, session-name or SessionEnd (TL-040, TL-049)"
+   ],
+   "target": "The 3.x hook set wired exactly as the hook contract (dkify is the reference, TL-040).",
+   "change": "S02: upgrade merges the 3.x hooks block (file is merge-class and untouched, sha matches manifest). Keep the distributor-status-brief SessionStart entry. S03 adds a hand `permissions.deny` block (see BL-WORK-15).",
+   "test": "S04 hook-contract leg H-S: `jq` asserts PreToolUse{plan-before-edit, cross-repo-edit}, PostToolUse{tag-check}, SessionStart{session-name, mesh-status-brief}, SessionEnd{session-end}; fixture settings without SessionEnd rejected.",
+   "effort": "S",
+   "stage": "S02",
+   "depends_on": [
+    "S01"
+   ],
+   "arrives_via": "dkify-upgrade",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-REPO-19",
+   "item": ".dk/manifest.json",
+   "tier": "standard",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/.dk/manifest.json:2 (dkify_version 2.5.1; 142 entries 125/13/4)",
+    "dk-alchemy/.dk/manifest.json:1036 (lists deleted CLAUDE.md; tombstones [])",
+    ".goosehints hash mismatch vs manifest",
+    "no workflow runs `dkify check` (grep .github/workflows)"
+   ],
+   "target": "Manifest true to the tree; CI fails on stale generated bytes.",
+   "change": "S02 refreshes the manifest; S03 re-creates CLAUDE.md so the entry is true; S03 adds to principle-tags.yaml after the tag check: `dkify check` (fails on STALE) and `dkify upgrade --check | grep -q 'Up to date'`.",
+   "test": "S03: planted stale byte in a generated file (copy of .claude/hooks/tag-check.sh modified in the workspace) -> `dkify check` must exit non-zero; restore -> 0.",
+   "effort": "S",
+   "stage": "S03",
+   "depends_on": [
+    "S02"
+   ],
+   "arrives_via": "dkify-upgrade+applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-REPO-20",
+   "item": "Scaffold/install commits contain only scaffold-owned files and land as their own PR (dkify principle 7).",
+   "tier": "standard",
+   "state": "partial",
+   "evidence": [
+    "TL-167 (rule 7 only in dkify principles)",
+    "no CI check in any repo"
+   ],
+   "target": "Scaffold/install commits contain only scaffold-owned files and land as their own PR — mechanically checked.",
+   "change": "S02 is executed as the model scaffold PR. S05 adds the principle. S09 rule H8 `scaffold-purity`: if a PR changes any manifest entry of class `generated`, every changed path must be a manifest entry, `.dk/manifest.json` or `.dk/config.yaml`; else ::error 'split: scaffold files land alone (principle 6)'. A hand edit to a generated file in a normal PR also trips it (desired).",
+   "test": "S09 fixtures: changed-path lists `mixed.txt` (generated hook + src file) rejected, `pure.txt` accepted.",
+   "effort": "M",
+   "stage": "S09",
+   "depends_on": [
+    "S08",
+    "S02"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": "Port the checker to dkify's scaffold CI template."
+  },
+  {
+   "baseline_id": "BL-REPO-21",
+   "item": "Put .dk/memory under the freshness gate (Alchemy exempts it today, alch-C-05).",
+   "tier": "standard",
+   "state": "missing",
+   "evidence": [
+    "dk-alchemy/docs/reference/freshness.yaml:130-134 (`dk-state`: signal none, include .dk/**, exclude specs/plans)",
+    "dk-alchemy/.dk/memory/progress.md:5 (last written 2026-08-26)",
+    "dk-alchemy/.dk/memory/issue-label-system.md:7 (2026-05-15 snapshot contradicting the classifier, alch-A-11)",
+    "TL-011, alch-C-05"
+   ],
+   "target": "Every .dk/memory file is judged by a freshness rule: append-only logs by index/format sync (S07), everything else by a date budget or a live Status header.",
+   "change": "S05 first fixes the stale files (progress.md -> `**Status**: idle — /dk.drive has no backlog; last checkpoint 2026-08-26` + date; issue-label-system.md -> `**Status**: superseded by .github/labels.yml (S17) and .github/path-classifier.yaml`). S07: add rule `dk-memory` before `dk-state` in freshness.yaml: include `.dk/memory/**`, exclude `decisions.md`, `lessons*.md`, `index.md` (covered by MEMSYN); signal `date` with a 90-day budget read from `**Last reviewed**: YYYY-MM-DD` or a `**Status**: superseded|idle` header.",
+   "test": "S07: freshness selftest fixture `.github/fixtures/freshness/dk-memory/stale.md` (Last reviewed 120 days ago, no Status) must be a finding; fresh control passes; baseline unchanged or shrinking.",
+   "effort": "M",
+   "stage": "S07",
+   "depends_on": [
+    "S05"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-REPO-22",
+   "item": ".dk/** except .dk/*.sqlite, raw run logs, .venv",
+   "tier": "standard",
+   "state": "met",
+   "evidence": [
+    "dk-alchemy/.gitignore:67-68,77,121-127 (.dk/runs/, .dk/telemetry/, .dk/.venv/, .dk/dkify.sqlite*)"
+   ],
+   "target": "As baseline.",
+   "change": "None.",
+   "test": "S07 leg M13: `git ls-files .dk | grep -E '\\.sqlite|/runs/|\\.venv/'` is empty; fixture list with a sqlite path rejected.",
+   "effort": "S",
+   "stage": "S07",
+   "depends_on": [
+    "S05"
+   ],
+   "arrives_via": "n/a",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-HOOK-01",
+   "item": "An edit under .dk/specs/<feature>/ needs that feature's plan.md; pre-plan artifacts (spec.md, clarify output, plan.md) are exempt.",
+   "tier": "minimum",
+   "state": "missing",
+   "evidence": [
+    "dk-alchemy/.claude/hooks/plan-before-edit.sh:4-5 (`cat > /dev/null` — discards the path)",
+    "dk-alchemy/.claude/hooks/plan-before-edit.sh:10-44 (any plan anywhere, incl. root todo.md/*.plan.md)",
+    "dk-alchemy/.claude/hooks/plan-before-edit.sh:56 (exit 1: non-blocking)",
+    "dk-alchemy/.claude/settings.json:5 (matcher Edit|Write)",
+    ".dk/plans holds 90 files -> the hook can never fire (TL-081)",
+    "dk-alchemy/.dk/manifest.json (generated, version 2.0.0, untouched)"
+   ],
+   "target": "dkify 3.x feature-scoped hook, exit 2, code paths scoped to the active feature via stage-status.md (hook-contract fix). dkify is the source.",
+   "change": "S02 (with DKIFY-HOOKFIX in the release): upgrade overwrites the untouched 2.0.0 file. No local edits — the fix belongs upstream (AGENTS.md:15-16 says the same).",
+   "test": "S04 hook-contract cases: (1) payload `{\"tool_input\":{\"file_path\":\"$PWD/.dk/specs/999-fixture/tasks.md\"}}` with no plan -> exit 2 and stderr contains `plan.md`; (2) same with `.dk/specs/999-fixture/plan.md` present -> 0; (3) `spec.md` -> 0; (4) root `todo.md` present does not satisfy (1). Commit 1 of the PR runs the cases against the 2.0.0 hook copy in fixtures and must show red.",
+   "effort": "S",
+   "stage": "S04",
+   "depends_on": [
+    "S02",
+    "DKIFY-HOOKFIX"
+   ],
+   "arrives_via": "dkify-upgrade",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-HOOK-02",
+   "item": "Warn when a write lands outside the session's project; a hook cannot judge whether that is instrumental or a new mandate.",
+   "tier": "standard",
+   "state": "missing",
+   "evidence": [
+    "TL-040 (Alchemy has no cross-repo-edit hook)",
+    "dk-alchemy/.claude/settings.json:3-13"
+   ],
+   "target": "Warn-only cross-repo hook from dkify 3.x.",
+   "change": "S02 upgrade adds it.",
+   "test": "S04: payload with file_path `/tmp/elsewhere/x.py` -> exit 0 and stderr non-empty mentioning the project; in-repo path -> exit 0 and empty stderr.",
+   "effort": "S",
+   "stage": "S04",
+   "depends_on": [
+    "S02"
+   ],
+   "arrives_via": "dkify-upgrade",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-HOOK-03",
+   "item": "Run `dkify tag check --changed --severity error`; on failure tell the agent to fix the violation or change the tag, never to switch it off.",
+   "tier": "minimum",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/.claude/hooks/tag-check.sh:4-16 (honest header)",
+    "dk-alchemy/.claude/hooks/tag-check.sh:28-29 ('do not switch a tag off')",
+    "dk-alchemy/.claude/hooks/tag-check.sh:19-20 (exit 0 when dkify or tags.yaml absent)",
+    "dk-alchemy/.claude/hooks/tag-check.sh:30 (exit 1)",
+    "alch-B-01, alch-B-03"
+   ],
+   "target": "exit 2 on violation (stderr reaches the agent); exit 2 with 'dkify not installed' instead of 0.",
+   "change": "S02 with DKIFY-HOOKFIX.",
+   "test": "S04: plant `src/__plant__.py` with a NOLOG violation (git-add it so --changed sees it) -> exit 2, stderr contains 'do not switch a tag off'; PATH without dkify -> exit 2, stderr contains 'not installed'; clean tree -> 0.",
+   "effort": "S",
+   "stage": "S04",
+   "depends_on": [
+    "S02",
+    "DKIFY-HOOKFIX"
+   ],
+   "arrives_via": "dkify-upgrade",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-HOOK-04",
+   "item": "Name the session for its mandate (<org>/[<program>/]<project>/<focus>); append spawn to ~/.dk/sessions.jsonl; brief cross-repo status.",
+   "tier": "standard",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/.claude/settings.json:14-33 (mesh + distributor briefs; no session-name.sh)",
+    "dk-alchemy/AGENTS.md:245-290 (naming grammar is documented)"
+   ],
+   "target": "SessionStart names the session and appends to ~/.dk/sessions.jsonl.",
+   "change": "S02 upgrade adds session-name.sh (keep the distributor brief).",
+   "test": "S04: run session-name.sh with `{\"session_id\":\"t-1\"}` and HOME=$(mktemp -d) -> $HOME/.dk/sessions.jsonl gains one line with `t-1`.",
+   "effort": "S",
+   "stage": "S04",
+   "depends_on": [
+    "S02"
+   ],
+   "arrives_via": "dkify-upgrade",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-HOOK-05",
+   "item": "The harness, not the agent, records session close (P7). Alchemy defines no SessionEnd hook today (alch-B-06).",
+   "tier": "standard",
+   "state": "missing",
+   "evidence": [
+    "dk-alchemy/.claude/settings.json:1-46 (no SessionEnd)",
+    "dk-alchemy/AGENTS.md:283-284 ('only the SessionEnd hook can observe' close)",
+    "TL-049, TL-074, alch-B-06"
+   ],
+   "target": "SessionEnd hook records close (P7: the harness, not the agent).",
+   "change": "S02 upgrade adds session-end.sh + SessionEnd wiring.",
+   "test": "S04: settings has SessionEnd -> session-end.sh; running it with `{\"session_id\":\"t-1\"}` after the session-name case appends a close record for t-1; missing session_id -> exit 0 and no write.",
+   "effort": "S",
+   "stage": "S04",
+   "depends_on": [
+    "S02"
+   ],
+   "arrives_via": "dkify-upgrade",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-HOOK-06",
+   "item": "sed -i / shell writes bypass Edit|Write matchers -> CI tag check over the whole tree",
+   "tier": "standard",
+   "state": "met",
+   "evidence": [
+    "dk-alchemy/.github/workflows/principle-tags.yaml:17-21 (PR unfiltered + push main)",
+    "dk-alchemy/.github/workflows/principle-tags.yaml:63 (whole tree)",
+    "dk-alchemy/.github/workflows/principle-tags.yaml:65-80 (planted NOLOG)",
+    "TL-044"
+   ],
+   "target": "Alchemy is the only live CI twin (source).",
+   "change": "S01 refreshes the pin; no other change.",
+   "test": "Existing planted-NOLOG step.",
+   "effort": "S",
+   "stage": "S01",
+   "depends_on": [
+    "S00",
+    "DKIFY-RC3-IMAGE"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": "principle-tags.yaml is the template for dkify's scaffold ci.yml fix (gap 2) and for DK-OS's no-op tag step: pinned image, whole tree, planted violation first.",
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-HOOK-07",
+   "item": "Codex and Goose have no hooks -> same CI gates apply to every PR regardless of author",
+   "tier": "standard",
+   "state": "met",
+   "evidence": [
+    "dk-alchemy/.dk/config.yaml:8-9 (goose only)",
+    "dk-alchemy/AGENTS.md:243 ('goose cannot enforce it')",
+    "principle-tags, path-classifier, ci-trigger-policy run on every PR regardless of author"
+   ],
+   "target": "As baseline.",
+   "change": "None.",
+   "test": "n/a (CI gates are author-agnostic by construction).",
+   "effort": "S",
+   "stage": "-",
+   "depends_on": [],
+   "arrives_via": "n/a",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-HOOK-08",
+   "item": "hooks exit 0 when dkify is missing -> CI runs dkify from a pinned image",
+   "tier": "standard",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/.github/workflows/principle-tags.yaml:55 (PIN=4dc5757..., dkify 2026-09-10)",
+    "dk-alchemy/.github/workflows/principle-tags.yaml:58 (image by tag, not digest)",
+    "TL-093 (17 days and a major version behind rc3)"
+   ],
+   "target": "CI runs the version of record from a digest-pinned image.",
+   "change": "S01: replace :55-58 with `IMAGE=\"ghcr.io/data-kinetic/dkify@sha256:<digest>\"  # dkify 3.0.0rc3 abe65074`; create `.github/dkify-pin.json` `{\"version\":\"3.0.0rc3\",\"commit\":\"abe65074b6e2a94ac4a26f82c5cdaa01082a558e\",\"digest\":\"sha256:...\"}`; read IMAGE from it with `jq`.",
+   "test": "S01 step: `test \"$(dkify --version | awk '{print $NF}')\" = \"$(jq -r .version .github/dkify-pin.json)\"`; S09 rule H6 rejects any `ghcr.io/data-kinetic/dkify:` reference without `@sha256:` (fixture).",
+   "effort": "S",
+   "stage": "S01",
+   "depends_on": [
+    "S00",
+    "DKIFY-RC3-IMAGE"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-HOOK-09",
+   "item": "Hooks are plain bash, read the JSON payload from stdin, and never discard it (the old hook `cat > /dev/null`-ed the path it needed).",
+   "tier": "standard",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/.claude/hooks/plan-before-edit.sh:4-5 (`cat > /dev/null`)",
+    "TL-050"
+   ],
+   "target": "Hooks read stdin and keep the payload.",
+   "change": "S02 upgrade replaces the hook.",
+   "test": "S04 leg: `grep -l 'cat > /dev/null' .claude/hooks/*.sh` must be empty; fixture hook containing it rejected.",
+   "effort": "S",
+   "stage": "S04",
+   "depends_on": [
+    "S02"
+   ],
+   "arrives_via": "dkify-upgrade",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-HOOK-10",
+   "item": "Each hook's header states what it cannot catch.",
+   "tier": "standard",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/.claude/hooks/tag-check.sh:1-16 (states its gap)",
+    "dk-alchemy/.claude/hooks/plan-before-edit.sh:1-6 (2.0.0, no limits stated)",
+    "TL-041"
+   ],
+   "target": "Every hook header states what it cannot catch.",
+   "change": "S02 upgrade (3.x headers carry 'HONEST LIMIT').",
+   "test": "S04 leg: each .claude/hooks/*.sh has a line matching `(?i)honest limit|cannot catch|does not catch|walks straight past` in its first 40 lines; fixture without it rejected.",
+   "effort": "S",
+   "stage": "S04",
+   "depends_on": [
+    "S02"
+   ],
+   "arrives_via": "dkify-upgrade",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-HOOK-11",
+   "item": "Tests assert the blocking exit code (today tests pin 1 — change to 2).",
+   "tier": "standard",
+   "state": "missing",
+   "evidence": [
+    "no test in the repo exercises .claude/hooks/* (grep)",
+    "dkify's own tests pin exit 1 (gap 1)"
+   ],
+   "target": "Tests assert exit 2 for every blocking case, in this repo's CI, pre-merge.",
+   "change": "S04: `.github/scripts/test-hook-contract.sh` (cases listed under HOOK-01..05/09/10) + job `hook-contract` in ci-trigger-policy.yaml (unfiltered PR, 5-minute timeout, standard concurrency, step summary via S13 helper once available). Tag the job [GATENEG].",
+   "test": "The job is its own negative test: first commit points it at `.github/fixtures/hook-contract/legacy-hooks/` (the 2.0.0/2.5.1 hooks) and must be red; second commit points it at `.claude/hooks/` and must be green. GATENEG placement check accepts it (pull_request).",
+   "effort": "M",
+   "stage": "S04",
+   "depends_on": [
+    "S03",
+    "DKIFY-HOOKFIX"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": "Port to dkify's scaffold as a generated test so every repo carries the hook CI twin."
+  },
+  {
+   "baseline_id": "BL-CI-G-01",
+   "item": "A pull_request trigger is never restricted by base branch.",
+   "tier": "minimum",
+   "state": "met",
+   "evidence": [
+    "dk-alchemy/.github/workflows/ci-trigger-policy.yaml:1-9 (origin #1144)",
+    "dk-alchemy/.github/scripts/check-pr-trigger-policy.py",
+    "TL-051, TL-052"
+   ],
+   "target": "Alchemy is the source (self-applied, with selftest).",
+   "change": "S10 fixes the checker's vacuous pass on an empty glob (check-pr-trigger-policy.py:54-55 -> exit 2).",
+   "test": "Existing selftest + S10 empty-glob fixture must exit 2.",
+   "effort": "S",
+   "stage": "S10",
+   "depends_on": [
+    "S09"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": "Port check-pr-trigger-policy.py + its job to dkify and DK-OS unchanged.",
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-CI-G-02",
+   "item": "Workflows that provide a required check carry no `paths:` filter; never rename them (add jobs instead).",
+   "tier": "minimum",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/.github/workflows/codeql.yml:6-14",
+    "dk-alchemy/.github/workflows/yaml-lint.yaml:3-8",
+    "dk-alchemy/.github/workflows/security-scan.yaml:15-25 (header convention only)",
+    "dk-alchemy/.github/workflows/grafana-folder-validation.yaml:17 (never rename)",
+    "alch-A-05, alch-CI-03 (no checker)"
+   ],
+   "target": "Mechanically: every required context has exactly one provider, whose PR trigger has no paths/paths-ignore/branches.",
+   "change": "S09 rule H5 in check-workflow-hygiene.py: read contexts from `.github/rulesets/protect-main.json` (S08); map each to `name:` of a job (or `jobs.<id>.name`) in a workflow; fail if none (renamed provider), more than one, or if the provider's `pull_request` has `paths`, `paths-ignore` or `branches`.",
+   "test": "S09 fixtures: provider for `lint` with `paths:` rejected; ruleset naming `lint-renamed` with no provider rejected; clean accepted.",
+   "effort": "M",
+   "stage": "S09",
+   "depends_on": [
+    "S08"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": "Alchemy is the source of the rule; the checker is new and should be ported with the ruleset export pattern.",
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-CI-G-03",
+   "item": "group: ${{ github.workflow }}-${{ github.ref }}; cancel-in-progress only for pull_request. Never cancel main/schedule — a cancelled main run reads as verified.",
+   "tier": "minimum",
+   "state": "partial",
+   "evidence": [
+    "50/59 workflows carry the standard block (catalogue)",
+    "missing on non-reusable: argocd-sync-check, enrollment-audit, grafana-dashboards, postgres-restore-test (the 5 workflow_call callees are n/a)",
+    "dk-alchemy/.github/workflows/ci-trigger-policy.yaml:26-31 (the convention)",
+    "TL-140 (Alchemy best: never cancels main)"
+   ],
+   "target": "Standard block everywhere a workflow can be triggered directly; never cancel push/schedule.",
+   "change": "S09: add to the 4 workflows `concurrency: {group: ${{ github.workflow }}-${{ github.ref }}, cancel-in-progress: ${{ github.event_name == 'pull_request' }}}` (postgres-restore-test and argocd-sync-check: `cancel-in-progress: false`). Rule H3: a non-reusable workflow must have a concurrency block and `cancel-in-progress` must be `false` or exactly the PR-only expression if it has push/schedule triggers.",
+   "test": "S09 fixture: push:main workflow with `cancel-in-progress: true` rejected; missing block rejected.",
+   "effort": "S",
+   "stage": "S09",
+   "depends_on": [
+    "S08"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": "dkify ci.yml should copy this block (it cancels main today).",
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-CI-G-04",
+   "item": "timeout-minutes on every job",
+   "tier": "minimum",
+   "state": "met",
+   "evidence": [
+    "parsed all 59: every job without `uses:` has timeout-minutes (self-enrollment-check's only job calls a reusable, where timeout-minutes is not allowed)",
+    "ci-dk-alchemy-07 (sweep 9fd1d0e1)"
+   ],
+   "target": "As baseline (Alchemy source for P10 cost controls).",
+   "change": "S09 rule H2 keeps it true.",
+   "test": "S09 fixture: job without timeout-minutes rejected; reusable-calling job exempt.",
+   "effort": "S",
+   "stage": "S09",
+   "depends_on": [
+    "S08"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-CI-G-05",
+   "item": "top-level permissions: contents: read; widen per job",
+   "tier": "minimum",
+   "state": "missing",
+   "evidence": [
+    "14/59 lack top-level permissions: argocd-sync-check, build-ddns, build-observability, build-platform-api, build-probe, consumer-coupling-check, error-docs-lint, grafana-dashboards, kubeconform, kustomize-validate, kyverno-policy-check, lint-node-config, postgres-restore-test, yaml-lint",
+    "TL-141"
+   ],
+   "target": "Top-level `permissions: contents: read` on all 59; widen per job only.",
+   "change": "S09: add top-level `permissions: {contents: read}` to the 14. Per-job widening, from each file's steps: build-ddns/build-platform-api/build-probe push jobs `packages: write`; SARIF-uploading jobs `security-events: write` + `actions: read`; build-observability publish job `id-token: write` only if it uses npm provenance (check the step); others read-only. Rule H1: top-level `permissions` present and not `write-all`.",
+   "test": "S09 fixtures: workflow without top-level permissions rejected; `permissions: write-all` rejected. Each widened workflow must go green on the S09 PR (proves no job lost a needed scope).",
+   "effort": "M",
+   "stage": "S09",
+   "depends_on": [
+    "S08"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-CI-G-06",
+   "item": "Third-party actions pinned by full SHA + version comment; grouped Dependabot",
+   "tier": "minimum",
+   "state": "partial",
+   "evidence": [
+    "codeql-action/{init,analyze,upload-sarif}@v4 — 9 uses: codeql.yml:45,50; security-scan.yaml:76,109; build-alert-series-sweep.yaml:84; build-grafana-github-webhook.yaml:125; build-litellm-database.yaml:96; build-platform-api.yaml:151; build-postgres-rag-age.yaml:110",
+    "dk-alchemy/.github/dependabot.yml:56-65 (grouped github-actions updates — met)",
+    "dk-alchemy/.github/workflows/security-scan.yaml:53,68 (trufflehog '# main', trivy-action '# master': SHA of a branch)",
+    "alch-CI-03 (C8 enforced for consumers, not self-applied)"
+   ],
+   "target": "Every third-party action pinned by full SHA with a release-version comment; grouped Dependabot (present).",
+   "change": "S09: pin the 9 codeql-action uses to the SHA of the current v4 release tag with `# v4.x.y`; re-pin trufflehog and trivy-action to release-tag SHAs with version comments. Rule H4 = self-apply check-scaffold-conformance.py's C8 rule to .github/workflows (import its function rather than copy).",
+   "test": "S09 fixtures: `uses: foo/bar@v1` rejected; SHA without version comment rejected; `./.github/workflows/x.yaml` and `docker://...@sha256:` accepted.",
+   "effort": "S",
+   "stage": "S09",
+   "depends_on": [
+    "S08"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": "Alchemy (with DK-OS) is the reference for pinning; dkify (4/30 pinned, no Dependabot) should port dependabot.yml's actions group and this checker.",
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-CI-G-07",
+   "item": "Org tooling consumed as a pinned image digest, never a moving tag",
+   "tier": "standard",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/.github/workflows/principle-tags.yaml:9-11,55-58 (dkify pulled as ghcr.io/data-kinetic/dkify:<commit sha> — immutable by convention, not a digest)",
+    "TL-092"
+   ],
+   "target": "Org tooling by digest; version recorded in one place.",
+   "change": "S01 (see BL-HOOK-08): digest + .github/dkify-pin.json.",
+   "test": "S09 rule H6 fixture: `ghcr.io/data-kinetic/dkify:abc` rejected, `@sha256:` accepted.",
+   "effort": "S",
+   "stage": "S01",
+   "depends_on": [
+    "DKIFY-RC3-IMAGE"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": "Alchemy + DK-OS (packages/contracts/dkify/dkify-pin.json) are the sources; the pin file shape here copies DK-OS.",
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-CI-G-08",
+   "item": "Bot PRs opened with a GitHub App token (GITHUB_TOKEN PRs trigger no checks)",
+   "tier": "standard",
+   "state": "met",
+   "evidence": [
+    "dk-alchemy/.github/workflows/open-gitops-pr.yaml:4-6",
+    "dk-alchemy/.github/workflows/assign-version.yaml:27-35",
+    "freshness-weekly App token (alch-CI-07)",
+    "TL-099, TL-125"
+   ],
+   "target": "Alchemy is the source.",
+   "change": "S09 rule H7 keeps it true.",
+   "test": "S09 fixture: a workflow that runs `gh pr create` with `GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}` rejected.",
+   "effort": "S",
+   "stage": "S09",
+   "depends_on": [
+    "S08"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": "Port the App-token PR pattern (assign-version.yaml:94-128) to dkify/DK-OS bots.",
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-CI-G-09",
+   "item": "`|| true` on a gating command (Alchemy lint: yamllint || true, then grep 'error')",
+   "tier": "minimum",
+   "state": "missing",
+   "evidence": [
+    "dk-alchemy/.github/workflows/yaml-lint.yaml:59 (`yamllint -f colored k8s/ grafana/ || true`)",
+    "dk-alchemy/.github/workflows/yaml-lint.yaml:62 (verdict = grep -c 'error')",
+    "REQ context `lint`; TL-060"
+   ],
+   "target": "Required lint fails on yamllint's own exit code and annotates file/line.",
+   "change": "S10: move the heredoc config (:31-54) to `.github/yamllint.yaml`; pin `pip install yamllint==<current>`; replace :56-73 with a selftest step then `yamllint -c .github/yamllint.yaml -f github k8s/ grafana/` (exit 1 on any error; `-f github` gives ::error file=,line= annotations — also P6). Keep the job name `lint` (required context).",
+   "test": "S10 selftest step first: `yamllint -c .github/yamllint.yaml .github/fixtures/yamllint/bad.yaml` (duplicate key) must exit 1 and good.yaml exit 0. LOUD checker (check-fail-closed.py rule F1) rejects `|| true` on a gating line; fixture copy of the old step rejected.",
+   "effort": "S",
+   "stage": "S10",
+   "depends_on": [
+    "S09"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-CI-G-10",
+   "item": "continue-on-error / soft_fail on a required leg",
+   "tier": "minimum",
+   "state": "missing",
+   "evidence": [
+    "dk-alchemy/.github/workflows/security-scan.yaml:54 (TruffleHog continue-on-error)",
+    "dk-alchemy/.github/workflows/security-scan.yaml:105 (Checkov soft_fail, 278 findings)",
+    "dk-alchemy/.github/workflows/security-scan.yaml:67-74 (Trivy SARIF leg exit-code 0; the :81-90 CRITICAL leg blocks)",
+    "REQ contexts `Scan for secrets`, `Infrastructure policy check`; TL-061, alch-CI-06"
+   ],
+   "target": "No required leg can be soft: TruffleHog verified secrets fail; Checkov fails on NEW findings against a committed, shrink-only baseline.",
+   "change": "S10: delete `continue-on-error: true` at :54 (it already runs `--only-verified`). Checkov: generate `.github/checkov/baseline.json` from main (`checkov -d k8s/ --framework kubernetes --skip-check CKV_K8S_21,CKV_K8S_22,CKV_K8S_28,CKV_K8S_43 --create-baseline`), set `baseline: .github/checkov/baseline.json` and remove `soft_fail`. Add a step that fails if the baseline's finding count grew vs main (shrink-only, same rule as FRESH). The Trivy SARIF leg stays report-only and is listed in `.github/fail-closed-allowlist.yaml` with reason 'SARIF feed; CRITICAL leg :81-90 is the gate' and expiry tied to #912.",
+   "test": "S10 selftests: `.github/fixtures/checkov/new-violation/deploy.yaml` (privileged: true, not in baseline) must fail Checkov-with-baseline; LOUD rule F2 rejects `continue-on-error: true` / `soft_fail: true` on any job that supplies a required context (reads the S08 export); fixture copies of the old steps rejected.",
+   "effort": "M",
+   "stage": "S10",
+   "depends_on": [
+    "S09",
+    "S08"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-CI-G-11",
+   "item": "exit 0 when the checking tool is missing (dkify scaffold ci.yml template — ships to every repo)",
+   "tier": "minimum",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/.claude/hooks/tag-check.sh:19 (exit 0 when dkify missing)",
+    "dk-alchemy/.github/workflows/consumer-standards-check.yaml:24,243 (missing token -> verdict unknown -> green; inherited by DK-OS)",
+    "dk-alchemy/.github/workflows/principle-tags.yaml:54 (`set -euo pipefail`: missing image fails — met)",
+    "alch-CI-08, ci-emissions S22-S23"
+   ],
+   "target": "A missing checking tool or credential never yields green on an automatic trigger.",
+   "change": "Hook: S02 with DKIFY-HOOKFIX. Reusable: S10 adds `inputs.on-unknown` (`fail`|`warn`) to consumer-standards-check.yaml and consumer-enrollment-check.yaml; `fail` exits 1 with `::error title=[LOUD]::verdict unknown — no checkout token; fix: grant ...`. Default `warn` until DKOS-WO1 pins the reusables by SHA, then default flips to `fail` in the same S10 PR if WO1 is done, else in a follow-up tracked in stage-status.",
+   "test": "S10 fixture caller workflow invoking the reusable with no token and `on-unknown: fail` must go red (run via `act`-free script test of the verdict function with an empty token); LOUD rule F3.",
+   "effort": "M",
+   "stage": "S10",
+   "depends_on": [
+    "S09",
+    "DKOS-WO1",
+    "DKIFY-HOOKFIX"
+   ],
+   "arrives_via": "dkify-upgrade+applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-CI-G-12",
+   "item": "treating 'zero suites/checks ran' as success (DK-OS make test: 'all 0 suites passed')",
+   "tier": "minimum",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/.github/scripts/check-pr-trigger-policy.py:54-55 (WARN + return 0 on empty glob)",
+    "dk-alchemy/.github/workflows/promotion-lint.yaml:~113 ('No services enrolled - skipping')",
+    "dk-alchemy/.github/workflows/argocd-sync-check.yaml:~140-149 (Unknown not failing; zero apps -> PASS)",
+    "dk-alchemy/.github/workflows/kyverno-policy-check.yaml:~406-411 (no rendered manifests -> skip)",
+    "ci-dk-alchemy-08, ci-emissions S20/S24/S26/S28"
+   ],
+   "target": "Zero items evaluated is a failure (exit 2 'cannot evaluate'), except where the empty state is itself declared and printed.",
+   "change": "S10: check-pr-trigger-policy.py:54-55 -> print `::error` and return 2; argocd-sync-check: `apps == 0` -> fail, `Unknown` sync -> fail on push; kyverno: overlay that fails to render -> fail (kustomize-validate already builds them, so this is a real regression signal); promotion-lint: pass on zero enrollments only when docs/staging-enrollment-registry.yaml has `pilot: false` explicitly, and print `::notice title=[LOUD]::0 services enrolled (declared)`.",
+   "test": "Each script/step gets an empty-input fixture that must exit non-zero (selftest). LOUD rule F4: a `.github/scripts/check-*.py` without an empty-input case in its --selftest is listed as a finding (ratchet via allowlist).",
+   "effort": "M",
+   "stage": "S10",
+   "depends_on": [
+    "S09"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-CI-G-13",
+   "item": "test-guarded checks `[ ! -f <test> ] || …` that pass when the test is deleted",
+   "tier": "minimum",
+   "state": "met",
+   "evidence": [
+    "`grep -n '\\[ ! -f' .dk/tags.yaml` -> none"
+   ],
+   "target": "As baseline (DK-OS has 15 such guards; Alchemy none).",
+   "change": "S10 LOUD rule F5 keeps it true: a tags.yaml command leg matching `\\[ ! -f .* \\] \\|\\|` is rejected.",
+   "test": "S10 fixture tags.yaml with a guarded leg rejected.",
+   "effort": "S",
+   "stage": "S10",
+   "depends_on": [
+    "S09"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-CI-G-14",
+   "item": "skip-green on a missing secret on automatic triggers ([LOUD], alch-D-06)",
+   "tier": "minimum",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/.github/workflows/webhook-app-drift.yaml:74-77 (missing DOPPLER_TOKEN -> warning, exit 0; triggers PR + weekly schedule)",
+    "dk-alchemy/.github/workflows/webhook-app-drift.yaml:87-90 (unreadable scope -> exit 0)",
+    "dk-alchemy/.github/workflows/gh-projects-sync.yaml:~75 (PAT missing -> skip)",
+    "dk-alchemy/.github/workflows/argocd-sync-check.yaml:3-19 ([LOUD] reference fix)",
+    "alch-A-15, alch-D-06"
+   ],
+   "target": "Skip-green only on manual dispatch; automatic triggers fail loudly (Alchemy's own [LOUD] rule applied everywhere).",
+   "change": "S10: webhook-app-drift both branches -> `echo \"::error title=[LOUD]::DOPPLER_TOKEN missing — cannot verify FR-016 App permissions; fix: set the repo secret (operator-stage-0.md §4)\"; exit 1` unless `github.event_name == 'workflow_dispatch'`. gh-projects-sync: fail on missing token (a silent card-sync outage is the LOUD case).",
+   "test": "LOUD rule F3: in a workflow whose triggers include pull_request/push/schedule, `exit 0` within 3 lines after a `-z \"${...TOKEN` / secret test and not guarded by `workflow_dispatch` is rejected; fixture = the current webhook-app-drift step.",
+   "effort": "S",
+   "stage": "S10",
+   "depends_on": [
+    "S09"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": "Register [LOUD] as a runnable tag (S10). dkify/DK-OS should port check-fail-closed.py; DK-OS's standards 'unknown -> green' is the first consumer.",
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-CI-G-15",
+   "item": "Unrecognized or mixed paths fail the path classifier (.github/path-classifier.yaml)",
+   "tier": "minimum",
+   "state": "met",
+   "evidence": [
+    "dk-alchemy/.github/workflows/path-classifier.yaml:193-200 (unrecognized or mixed -> ::error, exit 1; single audited override label)",
+    "dk-alchemy/.github/path-classifier.yaml:303-440 (ignore_paths)",
+    "TL-053, alch-A-02..04"
+   ],
+   "target": "Alchemy is the source.",
+   "change": "None (S05 adds the `.gitattributes` ignore entry the rule requires).",
+   "test": "Existing classifier tests run by path-classifier.yaml (alch-D-03).",
+   "effort": "S",
+   "stage": "-",
+   "depends_on": [],
+   "arrives_via": "n/a",
+   "alchemy_source": "DK-OS consumes it in warn mode; the port is flipping DK-OS to block once its classifier config is complete.",
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-CI-G-16",
+   "item": "Shallow clone fails freshness rather than guessing (exit 2)",
+   "tier": "minimum",
+   "state": "met",
+   "evidence": [
+    "dk-alchemy/.github/scripts/check-freshness.py:51,434 (CannotEvaluate -> exit 2 on shallow clone)",
+    "dk-alchemy/.github/workflows/principle-tags.yaml:41-44 (fetch-depth 0)",
+    "TL-054"
+   ],
+   "target": "Alchemy is the source.",
+   "change": "None.",
+   "test": "Existing FRESH selftest.",
+   "effort": "S",
+   "stage": "-",
+   "depends_on": [],
+   "arrives_via": "n/a",
+   "alchemy_source": "Port check-freshness.py + freshness.yaml pattern.",
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-CI-G-17",
+   "item": "Every tag declares enforce[] (grep must:absent | command must_exit:0 | file_exists | manual); none -> refused at load",
+   "tier": "minimum",
+   "state": "met",
+   "evidence": [
+    "dk-alchemy/.dk/tags.yaml:8-9",
+    "TL-022"
+   ],
+   "target": "As baseline.",
+   "change": "None.",
+   "test": "dkify loader tests (upstream).",
+   "effort": "S",
+   "stage": "-",
+   "depends_on": [],
+   "arrives_via": "n/a",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-CI-G-18",
+   "item": "manual legs report SKIP, never PASS",
+   "tier": "minimum",
+   "state": "met",
+   "evidence": [
+    "dk-alchemy/AGENTS.md:202-209 (SIGOBS/GITOP/VERLOG manual legs report SKIP)",
+    "TL-028"
+   ],
+   "target": "Alchemy is the source (largest use of manual legs).",
+   "change": "None.",
+   "test": "dkify tag runner tests (upstream).",
+   "effort": "S",
+   "stage": "-",
+   "depends_on": [],
+   "arrives_via": "n/a",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-CI-G-19",
+   "item": "Activate a tag only in the commit that makes its check pass (alch-D-12)",
+   "tier": "minimum",
+   "state": "met",
+   "evidence": [
+    "dk-alchemy/.dk/tags.yaml:247-258 (PINEX registered inactive, activated with its check)",
+    "dk-alchemy/.dk/tags.yaml:446-457 (FRESH activated in S1's commit)",
+    "principle-tags runs the whole tree on the activating PR, so a red activation cannot merge"
+   ],
+   "target": "Alchemy is the source.",
+   "change": "Every new tag in this plan (MEMSYN S07, CIHYG S09, LOUD S10, EMIT S13, ATTRB S16, ORIGN S18) is registered `active: true` only in the commit that lands its green checker.",
+   "test": "principle-tags on each of those PRs.",
+   "effort": "S",
+   "stage": "S07",
+   "depends_on": [
+    "S02"
+   ],
+   "arrives_via": "n/a",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-CI-G-20",
+   "item": "Budgets say how they are enforced — hard (refused at spend time) or scored (measured after); SPEND says hard but only warns today",
+   "tier": "minimum",
+   "state": "missing",
+   "evidence": [
+    "dk-alchemy/.dk/tags.yaml:493-501 (SPEND enforcement: hard, on_exceed: halt, $100/run)",
+    "TL-032 (dkify budgets.py/invoke.py only warn)"
+   ],
+   "target": "Budget labels are honest: SPEND is `scored`/`warn` until dkify enforces it.",
+   "change": "S06: SPEND -> `enforcement: scored`, `on_exceed: warn`, comment 'dkify warns only (budgets.py); flip back to hard when DKIFY-SPEND lands'. MDLFL and PARLL stay hard (enforced in code).",
+   "test": "S07 leg M14: a budget with `enforcement: hard` must be in {MDLFL, PARLL} (constant in the checker, citing dkify budgets.py); fixture with SPEND hard rejected.",
+   "effort": "S",
+   "stage": "S06",
+   "depends_on": [
+    "S02",
+    "DKIFY-SPEND"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-CI-G-21",
+   "item": "CI tag job: dkify tag check --severity error on every PR and main push, from the pinned image",
+   "tier": "minimum",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/.github/workflows/principle-tags.yaml:17-21,63 (every PR + main push, --severity error)",
+    "dk-alchemy/.github/workflows/principle-tags.yaml:55 (stale pin)",
+    "TL-044, TL-093"
+   ],
+   "target": "Alchemy is the source; target is the same job on the version of record.",
+   "change": "S01.",
+   "test": "Existing planted-NOLOG + S01 version assertion.",
+   "effort": "S",
+   "stage": "S01",
+   "depends_on": [
+    "DKIFY-RC3-IMAGE"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": "Port principle-tags.yaml as-is to DK-OS (replacing its no-op) and to dkify's scaffold ci.yml.",
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-CI-G-22",
+   "item": "Every gate ships a deliberately broken fixture and a self-test that must reject it (and accept a good one), reachable from a pull_request workflow.",
+   "tier": "standard",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/.github/scripts/check-gateneg-placement.py:1-23 (placement only)",
+    "dk-alchemy/.dk/tags.yaml:305-330 (two obligations; only #2 checked)",
+    "23 workflows self-test; 26 carry [GATENEG] (catalogue)",
+    "TL-023, alch-CI-04"
+   ],
+   "target": "Both obligations checked: (1) a negative fixture/selftest runs and runs first, (2) pre-merge placement. Alchemy is the source.",
+   "change": "S19: add obligation-1 leg to check-gateneg-placement.py: for each [GATENEG] workflow, some step before the gate step runs `--selftest`, references `.github/fixtures/**`, or plants a violation (reuse check-step-order.py's step-order logic); current gaps written to `.github/gateneg-fixture-baseline.txt` (shrink-only).",
+   "test": "S19 fixtures: tagged workflow with no selftest rejected; selftest after the real check rejected; compliant accepted; a baseline that grew rejected.",
+   "effort": "M",
+   "stage": "S19",
+   "depends_on": [
+    "S10"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": "Port check-gateneg-placement.py (both legs) and the [GATENEG] tag to dkify/DK-OS.",
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-CI-G-23",
+   "item": "One file maps changed paths to classes (infra-direct-to-main, staging-first, gitops-two-approver, manual-promotion-only, npm-publish; mixed-requires-split emitted); fail closed; one labelled override.",
+   "tier": "advanced",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/.github/path-classifier.yaml:63-71 (gitops-two-approver: required_approving_review_count 2)",
+    "dk-alchemy/.dk/memory/constitution.md:35",
+    "dk-alchemy/.dk/scripts/bash/apply-branch-protection.sh:6-10 (contract: 0 approvals)",
+    "no CODEOWNERS (find)",
+    "TL-135, alch-A-07"
+   ],
+   "target": "Classifier is best-in-class (source); the two-approver class is enforced in-repo.",
+   "change": "S08: `.github/CODEOWNERS`: `/.gitops/ @data-kinetic/platform-gitops-approvers`; `.github/gitops-approvers.txt` (logins; avoids needing read:org). New job `gitops-approvals` in path-classifier.yaml (trigger adds `pull_request_review: [submitted, dismissed]`): if classification is gitops-two-approver, count latest APPROVED reviews by distinct listed logins, excluding the PR author; < 2 -> `::error title=[GITOP]::.gitops change has N/2 approvals — fix: request review from .github/gitops-approvers.txt`; other classes pass with a summary line. Admin adds `gitops-approvals` to protect-main (GH-ADMIN) and the export is updated in the same PR. Update apply-branch-protection.sh:6-10 to 'main protection is the ruleset in .github/rulesets/protect-main.json'.",
+   "test": "S08 `check-gitops-approvals.py --selftest` with review JSON fixtures: 1 approval -> fail; 2 from the same login -> fail; author self-approval not counted; 2 distinct listed -> pass; non-gitops class -> pass.",
+   "effort": "M",
+   "stage": "S08",
+   "depends_on": [
+    "GH-ADMIN"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-CI-G-24",
+   "item": "emissions",
+   "tier": "minimum",
+   "state": "missing",
+   "evidence": [
+    "step summaries 6/59 (alert-delivery-gate, assign-version, consumer-enrollment-check, consumer-standards-check, grafana-dashboards, path-classifier)",
+    "::error file= 4/59 (consumer-coupling-check, consumer-enrollment-check, kyverno-policy-check, promotion-lint); line= 1/59",
+    "dk-alchemy/.github/workflows/consumer-coupling-check.yaml:152 (the one file+line+fix annotation)",
+    "TL-063..065, ci-dk-alchemy-03"
+   ],
+   "target": "Every PR workflow writes a one-screen verdict to $GITHUB_STEP_SUMMARY; every path-bearing finding is `::error file=,line=,title=[TAG]::what — fix: how`. No repo is strong on P6 today; Alchemy becomes the source.",
+   "change": "S13: `.github/scripts/lib/dk_emit.py` — `error(path, line, tag, what, fix)`, `warning(...)`, `summary(title, verdict, rows)`; escapes `%`, `\\r`, `\\n` per the workflow-command spec; `dk_emit.sh` wrapper for bash steps. Migrate required providers first (path-classifier classify+ledger-check, yaml-lint via -f github, principle-tags by parsing `dkify tag check` output until DKIFY-ANNOT, security-scan leg verdict table, ci-trigger-policy's 13 jobs' scripts). `check-emissions.py`: PR-triggered workflow must write the summary and its scripts must use dk_emit; non-compliant listed in `.github/emissions-baseline.txt` (shrink-only). S14 migrates the rest to an empty baseline.",
+   "test": "S13: dk_emit selftest golden output (path with spaces, message with newline and %); check-emissions fixtures: PR workflow without summary not in baseline rejected; baseline growth rejected.",
+   "effort": "L",
+   "stage": "S13",
+   "depends_on": [
+    "S10",
+    "DKIFY-ANNOT"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": "dk_emit.py is the shared helper gap 9 asks for; port it into dkify's templates so DK-OS/dkify workflows use the same format.",
+   "notes": "S14 carries the rollout (L)."
+  },
+  {
+   "baseline_id": "BL-CI-G-25",
+   "item": "PRs write '## Unreleased'; a bot assigns VERSION after merge via App PR. One place sets each version; CI passes no override (alch-D-11).",
+   "tier": "standard",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/.github/workflows/assign-version.yaml:1-41 (deferred ledger, App PR)",
+    "dk-alchemy/AGENTS.md:40-47 (rule 1: never touch VERSION)",
+    "dk-alchemy/.dk/memory/constitution.md:37 and .dk/tags.yaml:420-445 (VERLOG: bump VERSION in the same commit — contradicted, TL-096)",
+    "dk-alchemy/scripts/dk-alchemy-3/ledger_check.py:~335-380 (legacy VERSION-bump form still accepted, alch-A-18)",
+    "dk-alchemy/.github/workflows/assign-version.yaml:45-50 (runs on every main push touching CHANGELOG)",
+    "126/257 commits since 2026-09-22 are version-bot commits, each a PR running the unfiltered PR set (TL-097)"
+   ],
+   "target": "Alchemy is the source for 'one place per version, bot assigns after merge'. Target: prose agrees, legacy path closed, bot batched.",
+   "change": "S05 constitution :37; S06 VERLOG title -> 'Every platform change appends `## Unreleased` to CHANGELOG.md; VERSION is assigned after merge' and guidance rewritten (no 'same commit'). S15: assign-version `on:` -> `schedule: - cron: '41 */3 * * 1-5'` + `workflow_dispatch` (drop push; assign_version.py already numbers every Unreleased section in one pass, :97); ledger_check.py: a PR that changes VERSION fails unless the author is the dk-auto-promoter App; keep the job name `ledger-check`.",
+   "test": "S15 tests: test_ledger_check.py human PR bumping VERSION -> fail, App PR -> pass; test_assign_version.py two Unreleased sections -> two consecutive numbers in one commit. Metric check in S20: bot commits <= 10% of main commits over 14 days.",
+   "effort": "S",
+   "stage": "S15",
+   "depends_on": [
+    "S05",
+    "S06"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": "Port assign-version.yaml + ledger_check.py to repos that hand-bump versions.",
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-CI-G-26",
+   "item": "flake rate by workflow (re-runs that pass with no code change)",
+   "tier": "standard",
+   "state": "missing",
+   "evidence": [
+    "no metrics workflow or script in .github/",
+    "ci-emissions.md §6 (API access needed)"
+   ],
+   "target": "flake rate by workflow computed weekly from the Actions API and published as a step summary + JSON artifact.",
+   "change": "S20: `.github/workflows/ci-metrics.yaml` (schedule `23 6 * * 1`, workflow_dispatch; permissions actions:read, pull-requests:read, checks:read, contents:read) runs `.github/scripts/ci_metrics.py`. Flake = runs with run_attempt > 1 whose conclusion flipped failure->success at the same head_sha, per workflow, 30 days. Missing API access -> exit 2 (LOUD).",
+   "test": "S20 selftest on `.github/fixtures/ci-metrics/runs.json` (recorded API pages) reproduces known numbers; empty input -> exit 2.",
+   "effort": "M",
+   "stage": "S20",
+   "depends_on": [
+    "S08",
+    "S13"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-CI-G-27",
+   "item": "runner minutes per PR, by workflow",
+   "tier": "standard",
+   "state": "missing",
+   "evidence": [
+    "no metrics workflow or script in .github/",
+    "ci-emissions.md §6 (API access needed)"
+   ],
+   "target": "runner minutes per PR computed weekly from the Actions API and published as a step summary + JSON artifact.",
+   "change": "S20: `.github/workflows/ci-metrics.yaml` (schedule `23 6 * * 1`, workflow_dispatch; permissions actions:read, pull-requests:read, checks:read, contents:read) runs `.github/scripts/ci_metrics.py`. Minutes = sum of job durations per PR, split by actor (dk-auto-promoter[bot] vs human) to size the version-bot cost. Missing API access -> exit 2 (LOUD).",
+   "test": "S20 selftest on `.github/fixtures/ci-metrics/runs.json` (recorded API pages) reproduces known numbers; empty input -> exit 2.",
+   "effort": "S",
+   "stage": "S20",
+   "depends_on": [
+    "S08",
+    "S13"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-CI-G-28",
+   "item": "time to green per PR",
+   "tier": "standard",
+   "state": "missing",
+   "evidence": [
+    "no metrics workflow or script in .github/",
+    "ci-emissions.md §6 (API access needed)"
+   ],
+   "target": "time to green per PR computed weekly from the Actions API and published as a step summary + JSON artifact.",
+   "change": "S20: `.github/workflows/ci-metrics.yaml` (schedule `23 6 * * 1`, workflow_dispatch; permissions actions:read, pull-requests:read, checks:read, contents:read) runs `.github/scripts/ci_metrics.py`. Time to green = first PR push to the last required context (from .github/rulesets/protect-main.json) succeeding. Missing API access -> exit 2 (LOUD).",
+   "test": "S20 selftest on `.github/fixtures/ci-metrics/runs.json` (recorded API pages) reproduces known numbers; empty input -> exit 2.",
+   "effort": "S",
+   "stage": "S20",
+   "depends_on": [
+    "S08",
+    "S13"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-CI-G-29",
+   "item": "checks that ran vs checks required, per PR (catches",
+   "tier": "standard",
+   "state": "missing",
+   "evidence": [
+    "no metrics workflow or script in .github/",
+    "ci-emissions.md §6 (API access needed)"
+   ],
+   "target": "checks that ran vs checks required computed weekly from the Actions API and published as a step summary + JSON artifact.",
+   "change": "S20: `.github/workflows/ci-metrics.yaml` (schedule `23 6 * * 1`, workflow_dispatch; permissions actions:read, pull-requests:read, checks:read, contents:read) runs `.github/scripts/ci_metrics.py`. Ran vs required = required contexts (export) absent from the PR head's check-runs; any hit is also emitted as ::warning. Missing API access -> exit 2 (LOUD).",
+   "test": "S20 selftest on `.github/fixtures/ci-metrics/runs.json` (recorded API pages) reproduces known numbers; empty input -> exit 2.",
+   "effort": "S",
+   "stage": "S20",
+   "depends_on": [
+    "S08",
+    "S13"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-CI-G-30",
+   "item": "share of failures whose annotation led to a fix without human input",
+   "tier": "standard",
+   "state": "missing",
+   "evidence": [
+    "no metrics workflow or script in .github/",
+    "ci-emissions.md §6 (API access needed)"
+   ],
+   "target": "share of failures whose annotation led to a fix computed weekly from the Actions API and published as a step summary + JSON artifact.",
+   "change": "S20: `.github/workflows/ci-metrics.yaml` (schedule `23 6 * * 1`, workflow_dispatch; permissions actions:read, pull-requests:read, checks:read, contents:read) runs `.github/scripts/ci_metrics.py`. Annotation yield = failed runs whose annotations carry a path / all failed runs, and (proxy) the next commit touches an annotated path without a human review comment in between. Label it a proxy. Missing API access -> exit 2 (LOUD).",
+   "test": "S20 selftest on `.github/fixtures/ci-metrics/runs.json` (recorded API pages) reproduces known numbers; empty input -> exit 2.",
+   "effort": "S",
+   "stage": "S20",
+   "depends_on": [
+    "S08",
+    "S13"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-WORK-01",
+   "item": "3+ steps -> plan file first; clear-root-cause bug fixes may skip (significant bugs get .dk/bugs/<date>/{report,fix}.md)",
+   "tier": "standard",
+   "state": "met",
+   "evidence": [
+    "dk-alchemy/.dk/memory/principles.md:16-26 (3+ steps -> plan; bug carve-out)",
+    "dk-alchemy/.dk/bugs/ (present)"
+   ],
+   "target": "As baseline.",
+   "change": "S05 restates the approval sentence (BL-REPO-04).",
+   "test": "n/a (S04 hook test covers the plan gate).",
+   "effort": "S",
+   "stage": "S05",
+   "depends_on": [
+    "S02"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-WORK-02",
+   "item": "implement/swarm refuse without a refinement certificate fingerprinting spec/plan/tasks (require_refinement)",
+   "tier": "standard",
+   "state": "missing",
+   "evidence": [
+    "Alchemy runs the 2.5.1 harness; require_refinement() is dkify 3.x (repos/dkify/src/dkify/pipeline/refinement.py:320)",
+    "TL-070"
+   ],
+   "target": "implement/swarm refuse without a refinement certificate.",
+   "change": "S02 upgrade. S02 exit: operator runs `dkify graph adopt` for in-flight 060 and 062 (explicit adoption certificate) and records it in their stage-status.",
+   "test": "S02 exit evidence: `dkify implement` on `.dk/specs/999-fixture/` (no certificate) refuses non-zero; output pasted into the PR. (Ledger is local SQLite, so this is an exit-gate check, not CI.)",
+   "effort": "S",
+   "stage": "S02",
+   "depends_on": [
+    "S01"
+   ],
+   "arrives_via": "dkify-upgrade",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-WORK-03",
+   "item": "each phase runs as its own process (dk-auto) so every boundary is a resumable checkpoint",
+   "tier": "standard",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/.dk/commands/dk-auto.md (2.5.1 rendering)",
+    "TL-076 (3.x runs one process per phase)"
+   ],
+   "target": "Each phase its own process.",
+   "change": "S02 upgrade.",
+   "test": "Upstream dkify tests; none here.",
+   "effort": "S",
+   "stage": "S02",
+   "depends_on": [
+    "S01"
+   ],
+   "arrives_via": "dkify-upgrade",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-WORK-04",
+   "item": "drive phases through the CLI, not an in-context skill call — a skill call has no process boundary",
+   "tier": "standard",
+   "state": "met",
+   "evidence": [
+    "dk-alchemy/AGENTS.md:70-73 ('invoke dkify, not the Skill tool')",
+    "TL-146"
+   ],
+   "target": "As baseline.",
+   "change": "S03 drops the stale 'six commands diverged' justification (TL-147).",
+   "test": "n/a",
+   "effort": "S",
+   "stage": "S03",
+   "depends_on": [
+    "S02"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-WORK-05",
+   "item": "One stage = one PR. stage-status.md records each stage's PR URL and merge SHA and a non-empty Next action.",
+   "tier": "minimum",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/.dk/specs/060-v3-tree-freshness/stage-status.md:9-12,25-31 (19 stages, PR + merge SHA per stage)",
+    "dk-alchemy/.dk/specs/060-v3-tree-freshness/stage-status.md:402-404 (Next action stale)"
+   ],
+   "target": "One stage = one PR; stage-status records PR URL, merge SHA and a live Next action (DK-OS best). This plan itself follows it (S00-S20).",
+   "change": "S05 fixes 060's Next action; S07 checks it.",
+   "test": "S07 leg M9 (see BL-REPO-12) + leg M15: every ✅ stage section cites `#\\d+` and a 7-40 hex SHA; fixture missing SHA rejected.",
+   "effort": "S",
+   "stage": "S07",
+   "depends_on": [
+    "S05"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-WORK-06",
+   "item": "CODEOWNERS + ruleset required reviews",
+   "tier": "standard",
+   "state": "missing",
+   "evidence": [
+    "no CODEOWNERS (find)",
+    "dk-alchemy/.dk/scripts/bash/apply-branch-protection.sh:7 (0 approvals)",
+    "alch-A-07"
+   ],
+   "target": "CODEOWNERS + required reviews for .gitops/**.",
+   "change": "S08 (see BL-CI-G-23).",
+   "test": "S08 gitops-approvals selftest.",
+   "effort": "M",
+   "stage": "S08",
+   "depends_on": [
+    "GH-ADMIN"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-WORK-07",
+   "item": "sub-issues + `Closes #n` in PR body",
+   "tier": "standard",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/.dk/memory/constitution.md:43 ('Closes #<n>:' first commit)",
+    "36 of 941 commits since July use it (alch-A-12)",
+    "dk-alchemy/.claude/skills/dk-taskstoissues/SKILL.md:20 ('Blocked by' as text)"
+   ],
+   "target": "PR body links its issue with a closing keyword; sub-issues from dk-taskstoissues (upstream).",
+   "change": "S17: PR template field `Closes #`; job `pr-linkage` in path-classifier.yaml (unfiltered; events opened/edited/synchronize/labeled): body must match `(?i)(closes|fixes|resolves|refs) #\\d+` or carry label `no-issue` (warning, audited like the classifier override). Sub-issue creation is filed on the dkify work order.",
+   "test": "S17 `check-pr-linkage.py --selftest`: empty body -> fail; `Closes #12` -> pass; `no-issue` label -> pass with ::warning.",
+   "effort": "S",
+   "stage": "S17",
+   "depends_on": [
+    "S08"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-WORK-08",
+   "item": "PR template with stage/spec/plan links",
+   "tier": "standard",
+   "state": "missing",
+   "evidence": [
+    "no .github/pull_request_template.md (find)",
+    "dk-alchemy/.github/ISSUE_TEMPLATE/consumer-coupling-tracking.md (issue template exists, TL-131)"
+   ],
+   "target": "PR template with spec/plan/stage links.",
+   "change": "S17: `.github/pull_request_template.md` sections: Stage (`063/S07`), links to spec.md / plan.md / stage-status.md, Path class (from the classifier comment), Closes #, CHANGELOG `## Unreleased` line or 'n/a (ignore class)', Negative test added (name it), Attribution (bot author + trailer).",
+   "test": "S17: check-repo-layout.py requires the template file (fixture tree without it rejected).",
+   "effort": "S",
+   "stage": "S17",
+   "depends_on": [
+    "S08"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-WORK-09",
+   "item": "versioned ruleset export (gh api) in repo",
+   "tier": "standard",
+   "state": "missing",
+   "evidence": [
+    "dk-alchemy/.github/workflows/path-classifier.yaml:26 and security-scan.yaml:24 (point at live ruleset 12974058 via gh api)",
+    "TL-123 (unverifiable from the repo), TL-134"
+   ],
+   "target": "Ruleset versioned in repo; drift detected.",
+   "change": "S08: `.github/rulesets/protect-main.json` = `gh api repos/data-kinetic/dk-alchemy/rulesets/12974058 | jq 'del(.id,.node_id,._links,.created_at,.updated_at,.current_user_can_bypass)'`; `ruleset-drift.yaml` (daily schedule + PR on `.github/rulesets/**` + dispatch) runs `check-ruleset-drift.py` with GITHUB_RULESET_READ_TOKEN from Doppler (pinned CLI per S11 pattern); missing token fails on schedule/PR (LOUD).",
+   "test": "S08 `check-ruleset-drift.py --selftest`: identical -> pass; extra bypass actor -> fail; removed required context -> fail; token missing -> exit 2.",
+   "effort": "M",
+   "stage": "S08",
+   "depends_on": [
+    "GH-ADMIN"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": "Port to DK-OS and dkify (their rulesets are equally invisible)."
+  },
+  {
+   "baseline_id": "BL-WORK-10",
+   "item": "committed labels file + sync workflow",
+   "tier": "standard",
+   "state": "missing",
+   "evidence": [
+    "dk-alchemy/.dk/memory/issue-label-system.md:17,172 ('convention, not enforced')",
+    "canonical taxonomy: src/platform-api/src/platform_api/routers/labels.py LABEL_TAXONOMY (alch-A-10)"
+   ],
+   "target": "Committed labels file + sync workflow, with one source of truth.",
+   "change": "S17: `.github/scripts/export-label-taxonomy.py` imports LABEL_TAXONOMY (read-only; no src/ change keeps the PR single-class) and writes `.github/labels.yml`; `labels-sync.yaml` (push to main on .github/labels.yml, weekly schedule, dispatch; permissions issues:write) applies it with `gh label create --force` and never deletes; a parity step fails if labels.yml != export output.",
+   "test": "S17 selftest: labels.yml edited by hand (fixture) -> parity fails; clean -> pass; sync dry-run prints zero diff.",
+   "effort": "M",
+   "stage": "S17",
+   "depends_on": [
+    "S08"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-WORK-11",
+   "item": "waves come from the dependency graph (dk-graph), never from [P] markers; conflicts abort, not auto-resolve",
+   "tier": "standard",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/.dk/commands/dk-graph.md (2.5.1)",
+    "dk-alchemy/.dk/specs/060-v3-tree-freshness/stage-status.md:9-12 (parallelism from plan text, not from the graph)",
+    "TL-084"
+   ],
+   "target": "Waves from dk-graph with inferred conflicts-with edges; conflicts abort.",
+   "change": "S02 upgrade (3.x graph). Stages S05-S19 of this plan are run as graph waves.",
+   "test": "Upstream tests.",
+   "effort": "S",
+   "stage": "S02",
+   "depends_on": [
+    "S01"
+   ],
+   "arrives_via": "dkify-upgrade",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-WORK-12",
+   "item": "one agent per git worktree; one session per tree, named <org>/[<program>/]<project>/<focus>",
+   "tier": "standard",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/AGENTS.md:245-290 (session grammar, DK051-053)",
+    "dk-alchemy/.claude/settings.json:14-33 (no session-name hook)"
+   ],
+   "target": "Named session per worktree, recorded by hook.",
+   "change": "S02 upgrade (session-name hook).",
+   "test": "S04 session-name case (BL-HOOK-04).",
+   "effort": "S",
+   "stage": "S04",
+   "depends_on": [
+    "S02"
+   ],
+   "arrives_via": "dkify-upgrade",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-WORK-13",
+   "item": "one throwaway test DB per worktree (PR",
+   "tier": "standard",
+   "state": "n-a",
+   "evidence": [
+    "dk-alchemy/src/platform-api/tests/conftest.py:99 (tests stub the lifespan that would connect to Postgres/Redis)",
+    "no DB-backed test suite in the repo"
+   ],
+   "target": "Not applicable while no suite needs a database. If one is added, copy DK-OS scripts/test-db.sh (throwaway Postgres per worktree).",
+   "change": "None.",
+   "test": "n/a",
+   "effort": "S",
+   "stage": "-",
+   "depends_on": [],
+   "arrives_via": "n/a",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-WORK-14",
+   "item": "hard caps, e.g. 4 workers / 4 worktrees (PARLL)",
+   "tier": "standard",
+   "state": "met",
+   "evidence": [
+    "dk-alchemy/.dk/tags.yaml:~515-521 (PARLL hard 4/4)",
+    "TL-089 (enforced in dkify swarm)"
+   ],
+   "target": "As baseline.",
+   "change": "None (S02 brings the 3.x swarm that reads it).",
+   "test": "Upstream tests.",
+   "effort": "S",
+   "stage": "-",
+   "depends_on": [],
+   "arrives_via": "dkify-upgrade",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-WORK-15",
+   "item": "sub-agents cannot push; publishing is a human (or App) step — today a regex denylist in dkd only; enforce with branch protection instead",
+   "tier": "standard",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/.github/workflows/assign-version.yaml:17-25 (ruleset enforces pull_request, required_status_checks, non_fast_forward even for the App)",
+    "dk-alchemy/.claude/skills/dk.supervisor/SKILL.md:2 (brief -> merged PR)",
+    "dk-alchemy/.dk/scripts/bash/apply-branch-protection.sh:7 (0 approvals)",
+    "TL-091"
+   ],
+   "target": "Branch protection is the real control (not a denylist); prose says so; local agents also carry a deny-list for the obvious bypasses.",
+   "change": "S08 export makes the enforcement visible. S03 adds to .claude/settings.json (hand part of the merge file): `\"permissions\": {\"deny\": [\"Bash(git push --force:*)\", \"Bash(git push origin main:*)\", \"Bash(gh pr merge --admin:*)\", \"Bash(gh api -X PUT repos/*/rulesets/*:*)\"]}`. S05 restates the claim in constitution/AGENTS: 'agent sessions may open PRs and merge on green; required checks and the ruleset are the control'.",
+   "test": "S04 leg: jq asserts the four deny entries; fixture settings without them rejected. S08 drift check fails if `pull_request`/`required_status_checks` rules disappear from the live ruleset.",
+   "effort": "S",
+   "stage": "S03",
+   "depends_on": [
+    "S02",
+    "S08"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-WORK-16",
+   "item": "Tasks carry [model:<lane>] / [fallback:<lane>]; lanes (impl-premium, impl-mid, docs-cheap) map to each CLI's model id. Budgets SPEND, MDLFL, PARLL, CTXBG.",
+   "tier": "standard",
+   "state": "partial",
+   "evidence": [
+    "dk-alchemy/.dk/models.yaml:22-30 (pre-3.0 aliases)",
+    "dk-alchemy/.dk/tags.yaml:493-535 (SPEND/MDLFL/PARLL/CTXBG/REREAD declared)",
+    "TL-087, TL-032"
+   ],
+   "target": "3.0 lanes; budgets declared with honest enforcement labels.",
+   "change": "S02 lane migration; S06 SPEND relabel and retired columns.",
+   "test": "S07 legs M12 and M14.",
+   "effort": "S",
+   "stage": "S06",
+   "depends_on": [
+    "S02"
+   ],
+   "arrives_via": "dkify-upgrade+applied-here",
+   "alchemy_source": null,
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-WORK-17",
+   "item": "supervisor runs brief -> merged PR and escalates on exactly four triggers (destructive, unresolvable ambiguity, …)",
+   "tier": "advanced",
+   "state": "met",
+   "evidence": [
+    "dk-alchemy/.claude/skills/dk.supervisor/SKILL.md:79,92 (four escalation triggers; options/impact/recommendation)",
+    "dk-alchemy/AGENTS.md:80",
+    "TL-144"
+   ],
+   "target": "Alchemy is the only repo with it (source).",
+   "change": "None.",
+   "test": "n/a (behavioural).",
+   "effort": "S",
+   "stage": "-",
+   "depends_on": [],
+   "arrives_via": "n/a",
+   "alchemy_source": "Package /dk.supervisor + critics as an optional dkify pack so DK-OS/dkify can adopt the four-trigger escalation contract.",
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-WORK-18",
+   "item": "critic subagents end with a machine-parseable VERDICT line; irreversible items need an ADR + two-critic quorum",
+   "tier": "advanced",
+   "state": "met",
+   "evidence": [
+    "dk-alchemy/.claude/agents/architecture-critic.md:37-39, completeness-critic.md:38-39, po-critic.md:34 (VERDICT lines)",
+    "dk-alchemy/.claude/skills/dk.drive/SKILL.md:98 (ADR + two-critic quorum; idle — no .dk/backlog.md)",
+    "TL-145"
+   ],
+   "target": "Alchemy is the source.",
+   "change": "None.",
+   "test": "S07 leg M16: each .claude/agents/*critic*.md and delivery-reviewer.md instructs `VERDICT: pass|revise|escalate`; fixture without it rejected.",
+   "effort": "S",
+   "stage": "S07",
+   "depends_on": [
+    "S05"
+   ],
+   "arrives_via": "n/a",
+   "alchemy_source": "Ship with the dk.supervisor pack.",
+   "notes": null
+  },
+  {
+   "baseline_id": "BL-WORK-19",
+   "item": "attribution",
+   "tier": "minimum",
+   "state": "missing",
+   "evidence": [
+    "dk-alchemy/.dk/memory/attribution.md:6-20 (identity + trailer)",
+    "dk-alchemy/AGENTS.md:211-235 (banned trailers listed)",
+    "dk-alchemy/.dk/distributor.yaml:152 (commit_identity — distributor off)",
+    "no hook or CI check (alch-A-16)",
+    "TL-106, TL-157 (~40 commits under a human identity, DK-OS)"
+   ],
+   "target": "One bot author + fixed trailer, enforced by a commit-msg hook and a CI check on PR commits.",
+   "change": "S16: `.dk/scripts/git/commit-msg` (bash; enabled with `git config core.hooksPath .dk/scripts/git`, one line added to the AGENTS.md hand header): reject banned trailers (list parsed from attribution.md); if author email is dkify@datakinetic.com require the exact three-line trailer. `.github/scripts/check-attribution.py` + job `attribution` in path-classifier.yaml over `base..head`: banned trailers fail; bot-authored commits need the trailer; commits carrying agent markers (Run-Id trailer, `Co-Authored-By: Dkify`, `Generated with`) must be bot-authored. Register [ATTRB] (command: `python3 .github/scripts/check-attribution.py --selftest`). Admin adds `attribution` to required contexts (GH-ADMIN).",
+   "test": "S16 selftest fixtures: message with `Co-Authored-By: Claude` rejected; bot author without trailer rejected; human author with agent marker rejected; human plain commit accepted; bot with exact trailer accepted. The S16 PR's own commits must pass.",
+   "effort": "M",
+   "stage": "S16",
+   "depends_on": [
+    "S02",
+    "DKIFY-ATTR",
+    "GH-ADMIN"
+   ],
+   "arrives_via": "applied-here",
+   "alchemy_source": null,
+   "notes": "Agents working this plan must commit per attribution.md; harness-appended per-model trailers will fail the S16 check by design."
+  },
+  {
+   "baseline_id": "BL-WORK-20",
+   "item": "telemetry",
+   "tier": "advanced",
+   "state": "met",
+   "evidence": [
+    "dk-alchemy/.dk/config.yaml:77-83 (telemetry.enabled false; otlp off)",
+    "TL-109/110 (3.x consent keys, DK_TELEMETRY=0)"
+   ],
+   "target": "Off by default; standalone. DK-OS W5 (run-sync endpoint) is irrelevant while off.",
+   "change": "S02 upgrade migrates config keys; verify `enabled: false` survives.",
+   "test": "S02 exit: `grep -A1 '^telemetry:' .dk/config.yaml` shows enabled false.",
+   "effort": "S",
+   "stage": "S02",
+   "depends_on": [
+    "S01"
+   ],
+   "arrives_via": "dkify-upgrade",
+   "alchemy_source": null,
+   "notes": null
+  }
+ ],
+ "alchemy_specific": [
+  {
+   "id": "AX-01",
+   "issue": "Hook exit codes: plan-before-edit and tag-check exit 1 (non-blocking); tag-check exits 0 without dkify",
+   "evidence": "plan-before-edit.sh:56; tag-check.sh:19,30",
+   "baseline_ids": [
+    "BL-HOOK-01",
+    "BL-HOOK-03",
+    "BL-HOOK-11"
+   ],
+   "stages": [
+    "S02",
+    "S04"
+   ]
+  },
+  {
+   "id": "AX-02",
+   "issue": "2.0.0 plan hook can never fire: any of 90 plans satisfies it; discards stdin",
+   "evidence": "plan-before-edit.sh:4-44; .dk/plans (90)",
+   "baseline_ids": [
+    "BL-HOOK-01",
+    "BL-HOOK-09",
+    "BL-HOOK-10"
+   ],
+   "stages": [
+    "S02",
+    "S04"
+   ]
+  },
+  {
+   "id": "AX-03",
+   "issue": "No SessionEnd hook, though AGENTS.md says only SessionEnd can record close",
+   "evidence": "settings.json:1-46; AGENTS.md:283-284",
+   "baseline_ids": [
+    "BL-HOOK-05"
+   ],
+   "stages": [
+    "S02",
+    "S04"
+   ]
+  },
+  {
+   "id": "AX-04",
+   "issue": "Constitution lists 8 of 12 active tags; cites undefined [SECRT] (also AGENTS.md:55)",
+   "evidence": "constitution.md:70,74",
+   "baseline_ids": [
+    "BL-REPO-09",
+    "BL-REPO-01"
+   ],
+   "stages": [
+    "S05",
+    "S07"
+   ]
+  },
+  {
+   "id": "AX-05",
+   "issue": "tags.md hand table diverged from tags.yaml",
+   "evidence": "tags.md:16-33 vs 152-195",
+   "baseline_ids": [
+    "BL-REPO-08"
+   ],
+   "stages": [
+    "S05",
+    "S07"
+   ]
+  },
+  {
+   "id": "AX-06",
+   "issue": "index.md empty",
+   "evidence": "index.md:1-8",
+   "baseline_ids": [
+    "BL-REPO-06"
+   ],
+   "stages": [
+    "S05",
+    "S07"
+   ]
+  },
+  {
+   "id": "AX-07",
+   "issue": "Duplicate decision IDs D043x5, D044x3 (and D045x2)",
+   "evidence": "decisions.md:49-121",
+   "baseline_ids": [
+    "BL-REPO-06"
+   ],
+   "stages": [
+    "S05",
+    "S07"
+   ]
+  },
+  {
+   "id": "AX-08",
+   "issue": "progress.md stale (2026-08-26); issue-label-system.md stale (2026-05-15)",
+   "evidence": "progress.md:5; issue-label-system.md:7",
+   "baseline_ids": [
+    "BL-REPO-21"
+   ],
+   "stages": [
+    "S05"
+   ]
+  },
+  {
+   "id": "AX-09",
+   "issue": ".dk/memory exempt from the freshness gate",
+   "evidence": "docs/reference/freshness.yaml:130-134",
+   "baseline_ids": [
+    "BL-REPO-21"
+   ],
+   "stages": [
+    "S07"
+   ]
+  },
+  {
+   "id": "AX-10",
+   "issue": "Constitution/VERLOG say bump VERSION in the same commit; AGENTS.md rule 1 says never touch VERSION",
+   "evidence": "constitution.md:37; tags.yaml:420-445; AGENTS.md:40",
+   "baseline_ids": [
+    "BL-CI-G-25"
+   ],
+   "stages": [
+    "S05",
+    "S06",
+    "S15"
+   ]
+  },
+  {
+   "id": "AX-11",
+   "issue": "Required `lint` uses `|| true` + grep 'error'",
+   "evidence": "yaml-lint.yaml:59,62",
+   "baseline_ids": [
+    "BL-CI-G-09"
+   ],
+   "stages": [
+    "S10"
+   ]
+  },
+  {
+   "id": "AX-12",
+   "issue": "security-scan soft legs (TruffleHog continue-on-error, Checkov soft_fail)",
+   "evidence": "security-scan.yaml:54,105",
+   "baseline_ids": [
+    "BL-CI-G-10"
+   ],
+   "stages": [
+    "S10"
+   ]
+  },
+  {
+   "id": "AX-13",
+   "issue": "Image CVE scans report-only in 5 of 7 image builds",
+   "evidence": "build-{alert-series-sweep,grafana-github-webhook,litellm-database,platform-api,postgres-rag-age}.yaml exit-code \"0\"",
+   "baseline_ids": [
+    "BL-CI-G-10"
+   ],
+   "stages": [
+    "S12"
+   ],
+   "change": "Flip the CRITICAL leg to `exit-code: \"1\"` (keep `ignore-unfixed: true`, `severity: CRITICAL`) in the 5 workflows. Current CRITICAL-fixable findings that cannot be fixed inside the stage go to .trivyignore as `CVE-... exp:YYYY-MM-DD # <issue>` (Trivy honours `exp:`). Base-image bumps are separate PRs in their own path class.",
+   "test": "S12: LOUD rule F2b (added to check-fail-closed.py in this PR) rejects `exit-code: \"0\"` on any Trivy step that sets `severity` (a gate leg, as opposed to the SARIF feed); fixture = the old build-platform-api step. A second leg rejects any .trivyignore entry without `exp:`. A real image scan is not used as the fixture because it is slow and its CVE set changes over time."
+  },
+  {
+   "id": "AX-14",
+   "issue": "github/codeql-action@v4 unpinned (9 uses, 7 files)",
+   "evidence": "codeql.yml:45,50 etc.",
+   "baseline_ids": [
+    "BL-CI-G-06"
+   ],
+   "stages": [
+    "S09"
+   ]
+  },
+  {
+   "id": "AX-15",
+   "issue": "14 workflows without top-level permissions",
+   "evidence": "see BL-CI-G-05",
+   "baseline_ids": [
+    "BL-CI-G-05"
+   ],
+   "stages": [
+    "S09"
+   ]
+  },
+  {
+   "id": "AX-16",
+   "issue": "webhook-app-drift skip-green on missing/under-scoped Doppler token (PR + schedule)",
+   "evidence": "webhook-app-drift.yaml:74-77,87-90",
+   "baseline_ids": [
+    "BL-CI-G-14"
+   ],
+   "stages": [
+    "S10"
+   ]
+  },
+  {
+   "id": "AX-17",
+   "issue": "`curl | sh` Doppler installer in a scheduled workflow and in assign-version, against [PINEX]'s intent (checker scope is k8s/** only)",
+   "evidence": "webhook-app-drift.yaml:53-56; assign-version.yaml:108; check-pinned-executables.py:27-30",
+   "baseline_ids": [
+    "BL-CI-G-06",
+    "BL-CI-G-07"
+   ],
+   "stages": [
+    "S11"
+   ],
+   "change": "Replace both installers with `dopplerhq/cli-action@<40-char SHA> # v3.x` (pinned action, checksum-verified by the action) — or a `releases/download/<tag>/` URL plus `sha256sum -c` against a committed checksum. Extend check-pinned-executables.py: SCAN_GLOBS += `.github/workflows/*.y*ml`; new rule: a `run:` line piping an http(s) fetch into `sh|bash|sudo sh` is a finding in any workflow; retitle PINEX 'No job (scheduled or CI) executes an unpinned fetched executable' and update guidance with the 2026-09-11 origin plus this extension.",
+   "test": "S11 selftest fixtures: `.github/fixtures/pinex/workflow-curl-sh.yaml` (the current webhook-app-drift step) rejected; pinned-action form accepted; `curl ... | jq` (data, not executable) accepted."
+  },
+  {
+   "id": "AX-18",
+   "issue": "Two-approver rule on .gitops/** enforced by nothing",
+   "evidence": "path-classifier.yaml:63-71; constitution.md:35; apply-branch-protection.sh:7",
+   "baseline_ids": [
+    "BL-CI-G-23",
+    "BL-WORK-06"
+   ],
+   "stages": [
+    "S08"
+   ]
+  },
+  {
+   "id": "AX-19",
+   "issue": "Live ruleset not in repo",
+   "evidence": "path-classifier.yaml workflow :26; security-scan.yaml:24",
+   "baseline_ids": [
+    "BL-WORK-09"
+   ],
+   "stages": [
+    "S08"
+   ]
+  },
+  {
+   "id": "AX-20",
+   "issue": "Annotation file=/line= coverage 4/59 and 1/59",
+   "evidence": "consumer-coupling-check.yaml:152 is the only full example",
+   "baseline_ids": [
+    "BL-CI-G-24"
+   ],
+   "stages": [
+    "S13",
+    "S14"
+   ]
+  },
+  {
+   "id": "AX-21",
+   "issue": "Step summaries 6/59",
+   "evidence": "see BL-CI-G-24",
+   "baseline_ids": [
+    "BL-CI-G-24"
+   ],
+   "stages": [
+    "S13",
+    "S14"
+   ]
+  },
+  {
+   "id": "AX-22",
+   "issue": "Version-bot cost: 49% of commits since Sep 22, each running the unfiltered PR suite",
+   "evidence": "assign-version.yaml:45-50; TL-097",
+   "baseline_ids": [
+    "BL-CI-G-25",
+    "BL-CI-G-27"
+   ],
+   "stages": [
+    "S15",
+    "S20"
+   ]
+  },
+  {
+   "id": "AX-23",
+   "issue": "'Origin' header convention: 1/59 workflows literally carry it; 18/59 cite an issue in the header",
+   "evidence": "ci-trigger-policy.yaml:3; TL-102",
+   "baseline_ids": [
+    "BL-HOOK-10 (analogous: headers state provenance/limits)",
+    "P11"
+   ],
+   "stages": [
+    "S18"
+   ],
+   "change": "Every workflow's first 15 lines carry `# Origin: <issue/PR/spec/incident id> — <one clause>` or `# Origin: none — <why it exists>`. Sources: the 18 headers that already cite an issue, tags.yaml/lessons.md origins (about 16 rule-to-incident pairs, TL-103), and `git log --follow --diff-filter=A` for the rest. check-workflow-hygiene.py rule H9; register [ORIGN].",
+   "test": "S18 fixture workflow without an Origin line rejected; `# Origin: none — utility` accepted."
+  },
+  {
+   "id": "AX-24",
+   "issue": "dkify runner pin 4dc5757 (2026-09-10), 17 days and a major version behind rc3; by tag, not digest",
+   "evidence": "principle-tags.yaml:55-58",
+   "baseline_ids": [
+    "BL-HOOK-08",
+    "BL-CI-G-07",
+    "BL-CI-G-21"
+   ],
+   "stages": [
+    "S01"
+   ]
+  },
+  {
+   "id": "AX-25",
+   "issue": "Manifest lists deleted CLAUDE.md; .goosehints and tags.md hashes drift from manifest",
+   "evidence": "manifest.json:1036",
+   "baseline_ids": [
+    "BL-REPO-19",
+    "BL-REPO-03"
+   ],
+   "stages": [
+    "S02",
+    "S03"
+   ]
+  },
+  {
+   "id": "AX-26",
+   "issue": "gates.yaml tags gate omits APPCON and FRESH",
+   "evidence": "gates.yaml:32-35",
+   "baseline_ids": [
+    "BL-REPO-16"
+   ],
+   "stages": [
+    "S06"
+   ]
+  },
+  {
+   "id": "AX-27",
+   "issue": "Vacuous passes: trigger-policy checker on empty glob, promotion-lint, argocd Unknown/zero apps, kyverno render skip",
+   "evidence": "check-pr-trigger-policy.py:54-55 etc.",
+   "baseline_ids": [
+    "BL-CI-G-12"
+   ],
+   "stages": [
+    "S10"
+   ]
+  },
+  {
+   "id": "AX-28",
+   "issue": "consumer-standards `unknown` is green, and DK-OS calls it @main",
+   "evidence": "consumer-standards-check.yaml:24,243; TL-101",
+   "baseline_ids": [
+    "BL-CI-G-11"
+   ],
+   "stages": [
+    "S10"
+   ]
+  },
+  {
+   "id": "AX-29",
+   "issue": "060 stage-status 'Next action' points at Stage 1, which merged",
+   "evidence": "stage-status.md:402-404",
+   "baseline_ids": [
+    "BL-REPO-12",
+    "BL-WORK-05"
+   ],
+   "stages": [
+    "S05",
+    "S07"
+   ]
+  }
+ ]
+}
