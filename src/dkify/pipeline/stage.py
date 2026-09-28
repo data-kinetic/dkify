@@ -12,7 +12,9 @@ stage as a fact rather than as an instruction the model may or may not follow.
 
 from __future__ import annotations
 
+import os
 import re
+import sys
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -83,6 +85,13 @@ class StageEvidence:
         return cls(sha=m.group("sha"), ci_url=m.group("ci_url"),
                    ci_conclusion=m.group("ci_conclusion"),
                    recorded_at=m.group("recorded_at"), source=m.group("source") or "gh")
+
+    def line(self) -> str:
+        """The `**Closed by**:` line `parse` reads back. `source` is written unless it is
+        `gh`, so an `actions` record does not read back as `gh`."""
+        source = "" if self.source == "gh" else f" · source: {self.source}"
+        return (f"**Closed by**: {self.sha} · CI {self.ci_url} · {self.ci_conclusion}"
+                f" · recorded {self.recorded_at}{source}")
 
 
 @dataclass
@@ -291,3 +300,59 @@ def read_stage_status(feature_dir: Path) -> StageStatus:
         status.stages.append(stage)
 
     return status
+
+
+def write_evidence(feature_dir: Path, stage: int, evidence: StageEvidence) -> str:
+    """Record `evidence` as stage `stage`'s one `**Closed by**:` line (030 FR-021).
+
+    Returns `unchanged` when the stage already holds exactly one line with the same SHA
+    and CI conclusion (nothing is written), `replaced` when it held other evidence — each
+    replaced line is printed on stderr as `replaced: <line>` — and `recorded` otherwise.
+    An existing line is replaced where it stands; a new one goes after the stage's
+    `**Exit gate**:` line, or after its heading when it has none. Only that stage's
+    section changes: every other byte of the file is written back as it was read.
+
+    Raises `LookupError` when the stage is not in the file, and `ValueError` for evidence
+    whose line the reader would not parse back — that would record no evidence at all.
+    """
+    line = evidence.line()
+    if StageEvidence.parse(line) != evidence:
+        raise ValueError(f"not a valid **Closed by**: line: {line}")
+    path = Path(feature_dir) / STAGE_STATUS
+    # Bytes, not read_text(): universal newlines would rewrite every CRLF in the file.
+    text = path.read_bytes().decode("utf-8")
+    heading = next((m for m in _HEADING.finditer(text) if int(m.group("n")) == stage), None)
+    if heading is None:
+        raise LookupError(f"Stage {stage} is not in {path}")
+
+    # The section is the heading line through the next `## ` heading — the reader's bounds.
+    start = heading.start()
+    heading_end = text.find("\n", start) + 1 or len(text)
+    after = _SECTION_END.search(text, heading_end)
+    end = after.start() if after else len(text)
+    lines = text[start:end].splitlines(keepends=True)
+
+    existing = [i for i, ln in enumerate(lines) if _CLOSED_BY_LINE.match(ln)]
+    if len(existing) == 1:
+        old = StageEvidence.parse(lines[existing[0]])
+        if old and (old.sha, old.ci_conclusion) == (evidence.sha, evidence.ci_conclusion):
+            return "unchanged"
+
+    newline = "\r\n" if "\r\n" in text else "\n"
+    if existing:
+        for i in existing:
+            print(f"replaced: {lines[i].rstrip()}", file=sys.stderr)
+        first = lines[existing[0]]
+        lines[existing[0]] = line + first[len(first.rstrip("\r\n")):]
+        # Exactly one line per stage: any further ones go, and the first is the one kept.
+        lines = [ln for i, ln in enumerate(lines) if i not in existing[1:]]
+    else:
+        gate = next((i for i, ln in enumerate(lines) if _EXIT_GATE.match(ln)), 0)
+        if not lines[gate].endswith("\n"):  # the file ended on that line
+            lines[gate] += newline
+        lines.insert(gate + 1, line + newline)
+
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_bytes((text[:start] + "".join(lines) + text[end:]).encode("utf-8"))
+    os.replace(tmp, path)
+    return "replaced" if existing else "recorded"

@@ -50,7 +50,7 @@ import pytest
 from typer.testing import CliRunner
 
 from dkify.cli import app
-from dkify.pipeline.stage import StageEvidence, read_stage_status
+from dkify.pipeline.stage import StageEvidence, read_stage_status, write_evidence
 from dkify.stage_evidence import CLOSURES, REASON_MAX, closure_reason, default_branch, judge
 
 runner = CliRunner()
@@ -329,3 +329,140 @@ def test_a_long_reason_is_bounded(repo):
     stage = _stage(repo, mark="✅", sha=repo["main"], conclusion="x" * 300)
     got = judge(stage, repo["root"], "main")
     assert got.closure == "contradicted" and len(got.reason) == REASON_MAX
+
+
+# ---------- the writer: one `**Closed by**:` line per stage (T019) ----------
+
+#: Two stages with a `## Next action` tail, so a write to either has bytes on both sides
+#: of it that must survive untouched. Stage 2 has no exit gate: its line goes after the heading.
+TWO_STAGES = """# Stage Status — 042-demo
+
+**Pipeline state**: in-progress
+**Current stage pointer**: Stage 2
+
+---
+
+## Stage 1 — Parser and judge ✅
+
+**Entry gate**: feature branch created
+**Exit gate type**: runtime-green
+**Exit gate**: T003 — suite green
+**Task range**: T001-T003
+
+- ✅ T001 — Parser
+
+---
+
+## Stage 2 — Verbs ⏳
+
+- ⏳ T004 — Verbs
+
+---
+
+## Next action
+
+Stage 2.
+"""
+
+
+def _evidence(sha: str = SHA, conclusion: str = "success", source: str = "gh") -> StageEvidence:
+    return StageEvidence(sha=sha, ci_url=CI_URL, ci_conclusion=conclusion,
+                         recorded_at=RECORDED, source=source)
+
+
+def _file(tmp_path: Path, text: str = TWO_STAGES) -> Path:
+    path = tmp_path / "stage-status.md"
+    path.write_bytes(text.encode())
+    return path
+
+
+def _outside(text: str, stage: int) -> tuple[str, str]:
+    """The bytes before and after stage `stage`'s section — what a write must not touch."""
+    head = text.index(f"## Stage {stage} ")
+    tail = text.index("\n## ", head + 1) + 1
+    return text[:head], text[tail:]
+
+
+@pytest.mark.parametrize("stage, anchor", [
+    (1, "**Exit gate**: T003 — suite green\n"), (2, "## Stage 2 — Verbs ⏳\n")],
+    ids=["after-exit-gate", "after-heading"])
+def test_a_new_line_lands_in_its_stage_and_nothing_else_moves(tmp_path, capsys, stage, anchor):
+    path = _file(tmp_path)
+
+    assert write_evidence(tmp_path, stage, _evidence()) == "recorded"
+
+    text = path.read_bytes().decode()
+    assert text == TWO_STAGES.replace(anchor, anchor + _evidence().line() + "\n")
+    assert _outside(text, stage) == _outside(TWO_STAGES, stage)  # FR-021: byte for byte
+    assert read_stage_status(tmp_path).stage(stage).evidence == _evidence()
+    assert capsys.readouterr().err == ""
+
+
+def test_the_same_sha_and_conclusion_is_a_no_op(tmp_path, capsys):
+    path = _file(tmp_path)
+    write_evidence(tmp_path, 1, _evidence())
+    before = path.read_bytes()
+
+    # A later recording time and another source are still the same evidence (Q2).
+    again = StageEvidence(sha=SHA, ci_url=CI_URL, ci_conclusion="success",
+                          recorded_at="2026-09-29T08:00:00Z", source="manual")
+    assert write_evidence(tmp_path, 1, again) == "unchanged"
+    assert path.read_bytes() == before
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("change", [{"sha": "f" * 40}, {"conclusion": "failure"}],
+                         ids=["other-sha", "other-conclusion"])
+def test_different_evidence_replaces_the_line_in_place_and_says_so(tmp_path, capsys, change):
+    path = _file(tmp_path)
+    write_evidence(tmp_path, 1, _evidence())
+    first = path.read_bytes().decode()
+
+    assert write_evidence(tmp_path, 1, _evidence(**change)) == "replaced"
+
+    text = path.read_bytes().decode()
+    assert text == first.replace(_evidence().line(), _evidence(**change).line())
+    assert text.count("**Closed by**:") == 1
+    assert capsys.readouterr().err == f"replaced: {_evidence().line()}\n"
+
+
+def test_a_stage_holding_several_lines_is_left_with_exactly_one(tmp_path, capsys):
+    malformed = f"**Closed by**: {SHA[:12]} · CI {CI_URL} · success"
+    dupe = _evidence(sha="f" * 40).line()
+    _file(tmp_path, TWO_STAGES.replace("**Task range**: T001-T003\n",
+                                       f"{malformed}\n**Task range**: T001-T003\n{dupe}\n"))
+
+    # Two lines are not "the same evidence", even when one of them matches.
+    assert write_evidence(tmp_path, 1, _evidence(sha="f" * 40)) == "replaced"
+
+    text = (tmp_path / "stage-status.md").read_text()
+    assert text == TWO_STAGES.replace("**Task range**: T001-T003\n",
+                                      f"{dupe}\n**Task range**: T001-T003\n")
+    assert capsys.readouterr().err == f"replaced: {malformed}\nreplaced: {dupe}\n"
+
+
+def test_crlf_and_a_file_without_a_final_newline_survive(tmp_path):
+    text = TWO_STAGES.replace("\n## Next action\n\nStage 2.\n", "").rstrip("\n").replace("\n", "\r\n")
+    path = _file(tmp_path, text)
+
+    write_evidence(tmp_path, 2, _evidence())
+    write_evidence(tmp_path, 1, _evidence(source="actions"))
+
+    got = path.read_bytes().decode()
+    assert "\n" not in got.replace("\r\n", "")  # no bare LF introduced
+    assert got.startswith(text[:text.index("## Stage 1")])
+    status = read_stage_status(tmp_path)
+    assert status.stage(1).evidence == _evidence(source="actions")  # `actions` round-trips
+    assert status.stage(2).evidence == _evidence()
+
+
+def test_a_missing_stage_or_an_unwritable_line_writes_nothing(tmp_path):
+    path = _file(tmp_path)
+
+    with pytest.raises(LookupError, match="Stage 9"):
+        write_evidence(tmp_path, 9, _evidence())
+    with pytest.raises(ValueError, match="not a valid"):
+        write_evidence(tmp_path, 1, _evidence(sha=SHA[:12]))  # the reader would drop it
+
+    assert path.read_bytes() == TWO_STAGES.encode()
+    assert [p.name for p in tmp_path.iterdir()] == ["stage-status.md"]
