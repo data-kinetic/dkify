@@ -182,3 +182,15 @@ def test_dry_run_on_a_copy_of_the_real_3x_dkify(dk, tmp_path):
     assert snapshot(copy) == before
     out = res.result()
     assert ("create", ".dk/config.toml") in {tuple(c) for c in out["changes"]}
+
+
+def test_project_memory_survives_even_when_3x_called_it_generated(dk, legacy):
+    """dk-harnesses: 3.x listed .dk/memory/attribution.md as a pristine *generated* file, so
+    adopt deleted the very rule the commit trailer and the ATTRB check read."""
+    rule = "# Attribution\n\nAuthor: Dkify by Data Kinetic <dkify@datakinetic.com>\n"
+    (legacy / ".dk/memory/attribution.md").write_text(rule)
+    manifest = json.loads((legacy / ".dk/manifest.json").read_text())
+    manifest["entries"][".dk/memory/attribution.md"] = {"class": "generated", "owner": "core", "sha256": sha(rule)}
+    (legacy / ".dk/manifest.json").write_text(json.dumps(manifest))
+    dk.ok("adopt", cwd=legacy)
+    assert (legacy / ".dk/memory/attribution.md").read_text() == rule

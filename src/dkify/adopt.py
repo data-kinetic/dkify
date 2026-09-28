@@ -183,7 +183,9 @@ def plan(root: Path) -> dict:
         pristine = _sha(path) == entry.get("sha256")
         if rel.startswith(".github/"):
             out["kept"].append((rel, "3.x CI workflow kept; 3.5 seeds .github/workflows/dk.yml beside it"))
-        elif kind == "seeded" and rel.startswith(".dk/memory/"):
+        elif rel.startswith(".dk/memory/"):
+            # project memory is never deleted, whatever class 3.x gave it: attribution.md was
+            # "generated" in 3.x, yet it is the rule 3.5's commit trailer and ATTRB check read
             continue
         elif pristine:
             out["deletes"].append(rel)
