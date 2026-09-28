@@ -1,0 +1,23 @@
+# Decisions
+
+Numbered, dated, never rewritten — supersede an old decision with a new one.
+
+<!-- ## D001 — <title> (YYYY-MM-DD)
+**Decision**: …
+**Why**: …
+**Consequences**: … -->
+
+## D001 — dkify 3.5 carries feature 030's stage-status contract verbatim (2026-09-29)
+**Decision**: `schemas/dk.stage-status.v1.json` is copied byte for byte from release/3.0; v2 is generated from `dkify.stage` per 030's contract; evidence uses 3.0's `**Closed by**:` line.
+**Why**: the Plane plugin and DK-OS read one contract across 3.0 and 3.5, and `dkify adopt` keeps 3.x specs.
+**Consequences**: 3.5 `stage` gains `evidence` and `verify`; a 3.5-native stage shape is ruled out.
+
+## D002 — The plan gate's default is `branch` (2026-09-29)
+**Decision**: `guards.plan_gate = "branch"`: off a feature branch, a code edit needs a plan added or changed on this branch. `feature` is the 3.5.0 behaviour.
+**Why**: 3.5.0 gates nothing off a feature branch, a wider hole than 3.x's D209.
+**Consequences**: every 3.5 project gets the stricter rule at the next install; the PR is held for sign-off.
+
+## D003 — One attribution module owns the rule (2026-09-29)
+**Decision**: `dkify/attribution.py` holds the parser (moved from taskrun), the ban list, the finalizer, the range check and the git-hook install; every commit site and the hook call it.
+**Why**: 030 FR-006/FR-040: one parser, one finalizer, one ban list.
+**Consequences**: `taskrun.parse_attribution` moves; its two callers are updated.
