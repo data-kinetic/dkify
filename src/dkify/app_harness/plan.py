@@ -25,7 +25,6 @@ def build_app_plan(project_root: Path, harnesses: Iterable[AppHarness],
     """One artifact per skill per agent, sorted by harness, verb, then agent."""
     from dkify.agents import INTEGRATIONS
     from dkify.command_bodies import app_body
-    from dkify.commands import strip_frontmatter
     from dkify.scaffold.refresh import Artifact
 
     root = Path(project_root)
@@ -34,8 +33,11 @@ def build_app_plan(project_root: Path, harnesses: Iterable[AppHarness],
     for harness in sorted(harnesses, key=lambda h: h.name):
         for skill in sorted(harness.skills, key=lambda s: s.verb):
             resolved = app_body(root, skill)
-            # Every frontmatter key but `description` (already on the skill) is dropped.
-            body = strip_frontmatter(resolved.text)[1]
+            # The whole SKILL.md goes to `render_command`, whose `command_body()` strips
+            # the frontmatter exactly once: every key but `description` (already on the
+            # skill) is dropped. Stripping here too would strip a second time and delete,
+            # or choke on, a `---` block that opens the body itself (FR-011).
+            body = resolved.text
             for agent in agent_names:
                 integration = INTEGRATIONS[agent]()
                 # goose templates the recipe; an app body is not dkify's text (D032).

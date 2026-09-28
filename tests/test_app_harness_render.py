@@ -182,6 +182,27 @@ def test_a_goose_render_carries_the_body_byte_exact(tmp_path):
     assert recipe["title"] == "dataset-onboard"
 
 
+@pytest.mark.parametrize("body", [
+    "---\nStep: one\n---\nDo it.\n",       # a mapping: once silently deleted
+    "---\nHello, a rule\n---\nDo it.\n",   # a scalar: once raised CatalogError
+])
+def test_the_frontmatter_is_stripped_exactly_once(tmp_path, body):
+    """A body that itself opens with a `---` block reaches every agent intact."""
+    from dkify.agents.goose import GooseIntegration
+
+    make_harness(tmp_path, "dataset", skills={"onboard": {"body": body}})
+    _, plan = plan_for(tmp_path)
+    renders = {a.agent: a.render().decode() for a in plan}
+    for agent in ("claude", "codex"):
+        head, _, rest = renders[agent].partition("---\n\n")
+        assert yaml.safe_load(head.removeprefix("---\n")) == {
+            "name": "dataset-onboard", "description": "The onboard command."}
+        assert rest == body.strip() + "\n"
+    g = GooseIntegration()
+    report = yaml.safe_load(g.render_command("c", "d", "A"))["instructions"][1:]
+    assert yaml.safe_load(renders["goose"])["instructions"] == body.rstrip() + report
+
+
 # ---------- collisions ----------
 
 
