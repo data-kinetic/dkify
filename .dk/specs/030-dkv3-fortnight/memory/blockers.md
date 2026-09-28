@@ -10,6 +10,6 @@
 
 ## T015-B001 — Claude monthly spend limit reached (2026-09-28)
 **Workaround**: none — headless `claude -p` returns 429 "You've hit your monthly spend limit".
-**Status**: Active
+**Status**: Resolved
 **Affects**: T015–T026 (Stage 2), and every later stage
 **Unblocks when**: the monthly cap is raised at claude.ai/settings/usage (session limit resets 22:20 Europe/Paris). Resume at T015 per stage-status.md "Next action".

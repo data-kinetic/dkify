@@ -1,0 +1,192 @@
+"""Stage closure from recorded evidence — the planted violation (030 Stage 2, DKOSPLAT-77b). [NOLOG]
+
+A ✅ in `stage-status.md` is a keystroke. Before this stage nothing asked whether the
+stage it sits on was merged or whether CI passed: a stage whose `**Closed by**:` SHA
+lives only on a side branch, or whose CI run failed, reads exactly as closed as one that
+landed green, and no command exits non-zero over it. US-6 / FR-022 / FR-023 give every
+stage a derived closure and make `dkify feature verify --strict` the gate that fails it.
+
+Every case below runs against a real `git init` repository in `tmp_path` — a real
+`main`, a real side branch, real `merge-base --is-ancestor` — because a judge tested
+against a mocked git proves only that it agrees with the mock.
+
+REPRODUCTION THEN REGRESSION. These arrive (T015) carrying `xfail(strict=True)`. Run
+against `origin/main` (5ca9863) from a scratch worktree with `--runxfail`, every case
+fails the same way — exit 2, because the verb does not exist
+(2026-09-28):
+
+    $ git worktree add --detach /tmp/s2-red origin/main
+    $ cp tests/test_stage_evidence.py /tmp/s2-red/tests/
+    $ cd /tmp/s2-red && uv run --extra dev python -m pytest tests/test_stage_evidence.py -q --runxfail
+    >       assert result.exit_code == 0, result.output
+    E       AssertionError: Usage: dkify feature [OPTIONS] COMMAND [ARGS]...
+    E         Try 'dkify feature --help' for help.
+    E         ╭─ Error ─────────────────────────────────────────────────────────╮
+    E         │ No such command 'verify'.                                       │
+    E         ╰─────────────────────────────────────────────────────────────────╯
+    E       assert 2 == 0
+    FAILED tests/test_stage_evidence.py::test_closure_under_strict[main-sha-success-verified]
+    FAILED tests/test_stage_evidence.py::test_closure_under_strict[side-branch-sha-contradicted]
+    FAILED tests/test_stage_evidence.py::test_closure_under_strict[failed-ci-contradicted]
+    FAILED tests/test_stage_evidence.py::test_closure_under_strict[mark-without-evidence-claimed]
+    FAILED tests/test_stage_evidence.py::test_closure_under_strict[sha-not-local-unverifiable]
+    FAILED tests/test_stage_evidence.py::test_closure_under_strict[no-mark-open-evidence-kept]
+    FAILED tests/test_stage_evidence.py::test_strict_names_the_failing_stage_and_why
+    FAILED tests/test_stage_evidence.py::test_claimed_warns_but_passes_without_strict
+    8 failed in 2.46s
+
+T016–T021 build the parser, the judge, the v2 view and the verb. As each case starts
+passing its strict marker turns that into a red suite, and the marker comes off; T026
+(the exit gate) requires none to remain. That sequence is the evidence the gate does
+what it was cut for.
+"""
+
+import json
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from dkify.cli import app
+
+runner = CliRunner()
+FEATURE = "042-demo"
+CI_URL = "https://github.com/acme/demo/actions/runs/1234"
+RECORDED = "2026-09-28T20:00:00Z"
+
+#: Red first (SC-001). Strict, so a case that starts passing fails the suite until its
+#: marker is removed — the marker cannot outlive the fix unnoticed.
+RED = pytest.mark.xfail(strict=True, reason="030 T015 red first: `dkify feature verify` "
+                        "and derived closure land in T016–T021")
+
+STAGE_STATUS = """# Stage Status — {feature}
+
+**Pipeline state**: in-progress
+**Current stage pointer**: Stage 2
+**Last updated by**: /dk-stage close (stage 1) at 2026-09-28T20:00:00Z
+
+---
+
+## Stage 1 — Parser and judge {mark}
+
+**Entry gate**: feature branch created
+**Exit gate type**: runtime-green
+**Exit gate**: T003 — suite green
+{closed_by}**Task range**: T001-T003
+
+- {mark} T001 — Parser
+- {mark} T002 — Judge
+- {mark} T003 — Exit gate
+
+---
+
+## Next action
+
+Stage 2.
+"""
+
+
+def _git(repo: Path, *args: str) -> str:
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    return subprocess.run(
+        ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+         "-c", "commit.gpgsign=false", *args],
+        cwd=repo, env=env, check=True, capture_output=True, text=True,
+    ).stdout.strip()
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> dict:
+    """A real repository: two commits on `main`, one on a side branch that never merged.
+
+    No `origin` remote, so the default branch falls back to `main` (research R6).
+    """
+    root = tmp_path / "repo"
+    root.mkdir()
+    _git(root, "init", "-q", "-b", "main")
+    (root / "README.md").write_text("demo\n")
+    _git(root, "add", "README.md")
+    _git(root, "commit", "-q", "-m", "init")
+    (root / "src.py").write_text("x = 1\n")
+    _git(root, "add", "src.py")
+    _git(root, "commit", "-q", "-m", "stage 1 merged")
+    merged = _git(root, "rev-parse", "HEAD")
+
+    _git(root, "checkout", "-q", "-b", "side")
+    (root / "side.py").write_text("y = 2\n")
+    _git(root, "add", "side.py")
+    _git(root, "commit", "-q", "-m", "never merged")
+    side = _git(root, "rev-parse", "HEAD")
+    _git(root, "checkout", "-q", "main")
+
+    (root / ".dk" / "specs" / FEATURE).mkdir(parents=True)
+    return {"root": root, "main": merged, "side": side}
+
+
+def _write(repo: dict, *, mark: str, sha: str | None = None, conclusion: str = "success") -> None:
+    closed_by = (f"**Closed by**: {sha} · CI {CI_URL} · {conclusion} · recorded {RECORDED}\n"
+                 if sha else "")
+    path = repo["root"] / ".dk" / "specs" / FEATURE / "stage-status.md"
+    path.write_text(STAGE_STATUS.format(feature=FEATURE, mark=mark, closed_by=closed_by))
+
+
+def _verify(repo: dict, monkeypatch, *flags: str):
+    monkeypatch.chdir(repo["root"])
+    return runner.invoke(app, ["feature", "verify", FEATURE, *flags])
+
+
+def _stage_one(result) -> dict:
+    view = json.loads(result.stdout)
+    assert view["schema"] == "dk.stage-status.v2"
+    return next(s for s in view["stages"] if s["id"] == 1)
+
+
+# (mark, evidence sha key or None, CI conclusion, closure, --strict exit)
+CASES = [
+    pytest.param("✅", "main", "success", "verified", 0, id="main-sha-success-verified"),
+    pytest.param("✅", "side", "success", "contradicted", 1, id="side-branch-sha-contradicted"),
+    pytest.param("✅", "main", "failure", "contradicted", 1, id="failed-ci-contradicted"),
+    pytest.param("✅", None, "success", "claimed", 1, id="mark-without-evidence-claimed"),
+    pytest.param("✅", "absent", "success", "unverifiable", 1, id="sha-not-local-unverifiable"),
+    pytest.param("⏳", "main", "success", "open", 0, id="no-mark-open-evidence-kept"),
+]
+
+
+@RED
+@pytest.mark.parametrize("mark, sha_key, conclusion, closure, strict_exit", CASES)
+def test_closure_under_strict(repo, monkeypatch, mark, sha_key, conclusion, closure, strict_exit):
+    sha = {"main": repo["main"], "side": repo["side"], "absent": "0" * 40, None: None}[sha_key]
+    _write(repo, mark=mark, sha=sha, conclusion=conclusion)
+
+    result = _verify(repo, monkeypatch, "--strict", "--json")
+
+    assert result.exit_code == strict_exit, (
+        f"exit {result.exit_code}, want {strict_exit} — {result.output}")
+    stage = _stage_one(result)
+    assert stage["closure"] == closure
+    # FR-022 / clarification Q3: evidence is reported whatever the closure, open included.
+    assert (stage["evidence"] or {}).get("sha") == sha
+    # FR-024: closure is additive; the v1 `state` still follows the ✅ mark.
+    assert stage["state"] == ("closed" if mark == "✅" else "open")
+
+
+@RED
+def test_strict_names_the_failing_stage_and_why(repo, monkeypatch):
+    _write(repo, mark="✅", sha=repo["side"])
+
+    result = _verify(repo, monkeypatch, "--strict")
+
+    assert result.exit_code == 1, result.output
+    assert "Stage 1" in result.output and "contradicted" in result.output
+
+
+@RED
+def test_claimed_warns_but_passes_without_strict(repo, monkeypatch):
+    _write(repo, mark="✅")
+
+    result = _verify(repo, monkeypatch)
+
+    assert result.exit_code == 0, result.output
+    assert "Stage 1" in result.output and "claimed" in result.output
