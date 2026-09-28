@@ -146,13 +146,20 @@ def parse_value(raw: str) -> object:
 
 def set_value(path: Path, dotted: str, value: object | None) -> None:
     """Write (or with value=None remove) one key in a TOML file, editing only its line."""
+    text = edit_text(path.read_text() if path.exists() else "", dotted, value)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+def edit_text(text: str, dotted: str, value: object | None) -> str:
+    """`set_value` without the write, so a Transaction can own it."""
     table, _, key = dotted.rpartition(".")
-    lines = path.read_text().splitlines() if path.exists() else []
+    lines = text.splitlines()
     start, end = _section(lines, table)
     key_re = re.compile(rf"^\s*{re.escape(key)}\s*=")
     if start is None:
         if value is None:
-            return
+            return text
         new = [f"{key} = {format_value(value)}"]
         if table:
             lines += (["", f"[{table}]"] if lines else [f"[{table}]"]) + new
@@ -173,8 +180,7 @@ def set_value(path: Path, dotted: str, value: object | None) -> None:
             lines.insert(insert, f"{key} = {format_value(value)}")
     text = "\n".join(lines).rstrip("\n") + "\n"
     tomllib.loads(text)  # never write a file we cannot read back
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
+    return text
 
 
 def _section(lines: list[str], table: str) -> tuple[int | None, int]:
