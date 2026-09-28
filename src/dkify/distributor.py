@@ -1382,7 +1382,9 @@ def cmd_sync_models(
     bootstrap: Optional[bool] = _BOOTSTRAP_OPTION,
 ):
     """Probe each provider's /v1/models endpoint and report alias coverage."""
-    args = ["list-models"]
+    # dkd exposes the catalogue probe as `route --list-models`; there is no top-level
+    # `list-models` command, and passing one fails with "No such command".
+    args = ["route", "--list-models"]
     if json_out:
         args.append("--json")
     project_root = Path.cwd()

@@ -10,7 +10,7 @@
     ".dk/specs/011-identity-and-attribution/tasks.md": "8ffd8d7ec9aa67ff385c09b3f28a0a9d469646e5191d819c63375c9cc0ce8d30",
     ".dk/specs/013-pack-harness-catalog/tasks.md": "aa84f880d23ff06810989d824cd32b41a1dd31f23c592e4f03587cd95dd4bf5d",
     ".dk/specs/014-auto-adopt/tasks.md": "b53f157777759cca75d21d7a9cb17631e0640d43d2b9cca1d6b4553ab0a02406",
-    ".dk/specs/015-app-harness/tasks.md": "2f77ca87173e77b40b64e1990141ef9c6a9202461cf0bb2bc03fbf985bc0f1e2",
+    ".dk/specs/015-app-harness/tasks.md": "ba6a245343d0954c68ab4fe1239febdce0bab5ed3fe66143dc91c58bcade46b5",
     ".dk/specs/016-marketplace-plugins/tasks.md": "58ab8f1678781a1d7cc0bda797beb9b0b44807722b0942d8da7fb5af2a75afe8"
   },
   "nodes": [

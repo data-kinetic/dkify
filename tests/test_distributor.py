@@ -1824,3 +1824,27 @@ def _age_effective_prices(root, when):
         if isinstance(row, dict) and "last_verified" in row:
             row["last_verified"] = when
     write_yaml(path, raw, original=path.read_text())
+
+
+def test_sync_models_passes_dkd_a_command_dkd_actually_has(tmp_path, monkeypatch):
+    """The passthrough was faked in every sync-models test, so `list-models`, which dkd
+    never had, shipped for the life of the command. Resolve the real argv against dkd's
+    own CLI instead of trusting a string."""
+    from typer.testing import CliRunner as _Runner
+
+    from dkd.cli import app as dkd_app
+    import dkify.distributor as distributor
+
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    seen: list[list[str]] = []
+    monkeypatch.setattr(distributor, "_passthrough", lambda args, **_: seen.append(list(args)) or 1)
+
+    for extra in ([], ["--json"]):
+        runner.invoke(app, ["distributor", "sync-models", *extra])
+    assert seen, "sync-models never reached dkd"
+    for args in seen:
+        result = _Runner().invoke(dkd_app, [*args, "--help"])
+        assert result.exit_code == 0, (args, result.output)
+        assert "No such command" not in result.output
+

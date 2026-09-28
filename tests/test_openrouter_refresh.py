@@ -409,11 +409,11 @@ def test_sync_probes_and_stamps_independent_of_optional_cache(isolated, monkeypa
         app, ["--no-refresh", "distributor", "sync-models", "--json"]
     )
     assert result.exit_code == 0, result.output
-    assert events == [("list-models", "--json"), "stamp"]
+    assert events == [("route", "--list-models", "--json"), "stamp"]
     events.clear()
     result = runner.invoke(app, ["distributor", "sync-models", "--json"])
     assert result.exit_code == 0, result.output
-    assert events == [("list-models", "--json"), "stamp", "cache"]
+    assert events == [("route", "--list-models", "--json"), "stamp", "cache"]
     events.clear()
     monkeypatch.setattr(
         dist, "_passthrough", lambda args, **kwargs: events.append("failed-probe") or 7
