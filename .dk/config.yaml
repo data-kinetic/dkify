@@ -43,12 +43,15 @@ plane:
     blocked: dk:blocked
     delivered: dk:delivered
     hold: dk:hold
+    verifying: dk:verifying
   state_map:
     in_progress: In Progress
     review: In Review
     review_label_fallback: true
+    verifying: Verifying
+    verifying_label_fallback: true
   feature_maps_to: epic
-  stage_maps_to: cycle
+  stage_maps_to: work_item
   profiles: {}
   populate:
     default_manifest: .dk/integrations/plane/example-populate.yaml
@@ -69,6 +72,7 @@ plane:
   driver:
     agent: null
     model: null
+  stage_items: create
 telemetry:
   enabled: false
   org_id: null

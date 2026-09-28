@@ -42,3 +42,7 @@
 - T010-B002 — upgrade's manifest.json diff was a gitignored-file worktree artifact; reverted, upgrade --check clean (Resolved)
 - T010-B003 — 11 golden fixtures recaptured (config hash only) (Resolved)
 - T010-B004 — doctor takes --stage-maps-to; T011 should pass it from dk-plane.md (Resolved)
+- T010-B001 — no `.dk/.venv` in the task worktree; built a CI-equivalent uv venv at /tmp/t010_venv (`-e .[dev]` + distributor) and ran the orchestrate suite with /tmp/t008_orch and `PYTHONPATH=templates/scaffold-orchestrate` (Resolved)
+- T010-B002 — `dkify upgrade` in the worktree also touched `.dk/manifest.json` (an `.env.example` version bump and a `.dk/debug-sweep-config.json` tombstone): both files are gitignored and absent in a fresh worktree, so that diff was an artifact, not this task's change. Reverted it; the config migration adds no manifest change, and `dkify upgrade --check` is clean against HEAD's manifest (Resolved)
+- T010-B003 — the new `plane:` defaults change `.dk/config.yaml`'s hash in 11 golden fixtures (`tests/golden/init/*`, `tests/golden/upgrade/*`, outside the row's file list); recaptured with `DKIFY_CAPTURE_GOLDEN=1` — only config hashes moved (Resolved)
+- T010-B004 — plane-cli never reads config itself, so the doctor check takes `--stage-maps-to <plane.stage_maps_to>` (error finding + exit 3 on `cycle` or any non-`work_item` value). T011, which rewrites `dk-plane.md`, should pass that flag in the skill's `doctor` invocation (Resolved — handed to T011)

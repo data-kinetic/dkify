@@ -130,14 +130,20 @@ def default_plane_block(*, enabled: bool = False, agent: str | None = None,
             "blocked": "dk:blocked",
             "delivered": "dk:delivered",
             "hold": "dk:hold",
+            "verifying": "dk:verifying",
         },
         "state_map": {
             "in_progress": "In Progress",
             "review": "In Review",
             "review_label_fallback": True,
+            "verifying": "Verifying",
+            "verifying_label_fallback": True,
         },
         "feature_maps_to": "epic",
-        "stage_maps_to": "cycle",
+        # A stage is a work item parented to the feature's epic, never a cycle: a cycle
+        # is a time-box, and the validator alone moves work to Done.
+        "stage_maps_to": "work_item",
+        "stage_items": "create",
         "profiles": {},
         "populate": {
             "default_manifest": ".dk/integrations/plane/example-populate.yaml",

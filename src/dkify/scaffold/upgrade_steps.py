@@ -435,7 +435,7 @@ def _ensure_store_block(config: dict) -> bool:
 
 def _ensure_plane_block(
     config: dict, *, enable: bool = False, agent: str | None = None,
-    model: str | None = None,
+    model: str | None = None, notes: list[tuple[str, str]] | None = None,
 ) -> bool:
     """Add or backfill the `plane:` block. Return True if changed.
 
@@ -448,6 +448,14 @@ def _ensure_plane_block(
     For an existing block, backfill any missing top-level keys from the canonical
     default so older projects gain the richer schema (rate limits, profiles,
     populate/lifecycle/overview) without clobbering user-set values.
+
+    Nested mappings (`labels`, `state_map`, …) are backfilled one level down the same
+    way, so an existing block gains `labels.verifying` and `state_map.verifying`.
+
+    `stage_maps_to: cycle` was the default before stages became work items (030 FR-018)
+    and was the only value ever written, so it is migrated to `work_item`; any other
+    value that is not `work_item` is left alone and warned about. Both are appended to
+    `notes` as `(kind, message)` with kind `migrated` or `warning`, for the caller to print.
 
     Also migrates a legacy `linear:` block away (the Linear MCP orchestrator was
     retired in favor of Plane).
@@ -472,6 +480,23 @@ def _ensure_plane_block(
             if key not in block:
                 block[key] = value
                 changed = True
+            elif isinstance(value, dict) and isinstance(block[key], dict):
+                for sub_key, sub_value in value.items():
+                    if sub_key not in block[key]:
+                        block[key][sub_key] = sub_value
+                        changed = True
+        stage_maps_to = block.get("stage_maps_to")
+        if stage_maps_to == "cycle":
+            block["stage_maps_to"] = "work_item"
+            changed = True
+            if notes is not None:
+                notes.append(("migrated", (
+                    "plane.stage_maps_to: cycle -> work_item "
+                    "(stages are work items under the feature's epic)")))
+        elif stage_maps_to != "work_item" and notes is not None:
+            notes.append(("warning", (
+                f"plane.stage_maps_to: {stage_maps_to!r} is not "
+                "supported — the only value is `work_item`; left unchanged")))
         if agent is not None:
             driver = block.setdefault("driver", {"agent": None, "model": None})
             if driver.get("agent") != agent or driver.get("model") != model:
@@ -1826,10 +1851,18 @@ def config_blocks(ctx: UpgradeCtx) -> None:
     if _ensure_distributor_block(config, mode=effective_distributor_mode):
         config_changed = True
 
+    plane_notes: list[tuple[str, str]] = []
     if _ensure_plane_block(
-        config, enable=install_plane, agent=plane_agent, model=plane_model
+        config, enable=install_plane, agent=plane_agent, model=plane_model,
+        notes=plane_notes,
     ):
         config_changed = True
+    for kind, note in plane_notes:
+        if kind == "migrated":
+            console.print(f"[cyan]{'would migrate' if dry else 'migrated'}[/cyan] {note}",
+                          highlight=False, soft_wrap=True)
+        else:
+            console.print(f"[yellow]warning[/yellow] {note}", highlight=False, soft_wrap=True)
 
     if _ensure_execution_block(config):
         config_changed = True

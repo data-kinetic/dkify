@@ -30,6 +30,39 @@ def test_doctor_without_creds_returns_ok_envelope(monkeypatch):
     assert out["result"]["creds_present"] is False
 
 
+def _doctor(*extra):
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        rc = cli.main(["doctor", "--workspace", "dkc", "--api-key-env", "DOES_NOT_EXIST",
+                       *extra])
+    return rc, json.loads(buf.getvalue())
+
+
+def test_doctor_reports_stage_maps_to_cycle_as_unsupported(monkeypatch):
+    monkeypatch.delenv("DOES_NOT_EXIST", raising=False)
+    rc, out = _doctor("--stage-maps-to", "cycle")
+    assert rc == 3  # EXIT_CONFIG
+    finding, = out["result"]["findings"]
+    assert finding["severity"] == "error"
+    assert finding["code"] == "stage_maps_to_cycle"
+    assert "dkify upgrade" in finding["remedy"]
+    assert out["result"]["creds_present"] is False  # the rest of doctor still reported
+
+
+def test_doctor_accepts_stage_maps_to_work_item(monkeypatch):
+    monkeypatch.delenv("DOES_NOT_EXIST", raising=False)
+    rc, out = _doctor("--stage-maps-to", "work_item")
+    assert rc == 0
+    assert out["result"]["findings"] == []
+
+
+def test_doctor_rejects_unknown_stage_maps_to(monkeypatch):
+    monkeypatch.delenv("DOES_NOT_EXIST", raising=False)
+    rc, out = _doctor("--stage-maps-to", "module")
+    assert rc == 3
+    assert out["result"]["findings"][0]["code"] == "stage_maps_to_unknown"
+
+
 def test_no_verb_prints_help_returns_ok():
     buf = io.StringIO()
     with redirect_stdout(buf):

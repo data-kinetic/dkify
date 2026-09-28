@@ -4,7 +4,7 @@
   "post_check_exit": 0,
   "post_check_writes_nothing": true,
   "snapshot": {
-    "config_sha256": "5668ade9ce18c4cc4c99ed33cdeda9469eac8357d6f70e5237783a454fb12032",
+    "config_sha256": "c7b683e91360e25bdc01a77c829674cdae1b34a398b9bd784e4518f6d400c1f9",
     "distributor_tree": null,
     "entries": {
       ".claude/hooks/cross-repo-edit.sh": "6e78f088a556302467a8ae0a225474b3e77e51dd14a51b88988d9006820ddd03",

@@ -200,6 +200,74 @@ def test_upgrade_backfills_expanded_plane_keys(tmp_path, monkeypatch):
     assert "lifecycle" in plane and "populate" in plane and "overview" in plane
 
 
+def test_init_maps_stages_to_work_items(tmp_path, monkeypatch):
+    # 030 FR-018: a stage is a work item under the feature's epic, never a cycle.
+    monkeypatch.chdir(tmp_path)
+    runner.invoke(app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off"])
+    plane = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())["plane"]
+    assert plane["stage_maps_to"] == "work_item"
+    assert plane["stage_items"] == "create"
+    assert plane["labels"]["verifying"] == "dk:verifying"
+    assert plane["state_map"]["verifying"] == "Verifying"
+    assert plane["state_map"]["verifying_label_fallback"] is True
+
+
+def _plane_block_with(tmp_path, **overrides) -> Path:
+    runner.invoke(app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off"])
+    config_path = tmp_path / ".dk" / "config.yaml"
+    config = yaml.safe_load(config_path.read_text())
+    config["plane"].update(overrides)
+    config_path.write_text(yaml.dump(config))
+    return config_path
+
+
+def test_upgrade_migrates_unedited_cycle_default(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    # The pre-030 block: the old default, and no verifying label/state or stage_items.
+    config_path = _plane_block_with(
+        tmp_path, stage_maps_to="cycle",
+        labels={"ready": "dk:ready", "hold": "my:hold"},
+        state_map={"in_progress": "Doing"},
+    )
+    config = yaml.safe_load(config_path.read_text())
+    del config["plane"]["stage_items"]
+    config_path.write_text(yaml.dump(config))
+
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+    assert "plane.stage_maps_to: cycle -> work_item" in result.output
+    plane = yaml.safe_load(config_path.read_text())["plane"]
+    assert plane["stage_maps_to"] == "work_item"
+    assert plane["stage_items"] == "create"
+    # Nested keys are backfilled; the user's own values survive.
+    assert plane["labels"]["verifying"] == "dk:verifying"
+    assert plane["labels"]["hold"] == "my:hold"
+    assert plane["state_map"]["verifying"] == "Verifying"
+    assert plane["state_map"]["in_progress"] == "Doing"
+
+    again = runner.invoke(app, ["upgrade"])
+    assert again.exit_code == 0, again.output
+    assert "stage_maps_to" not in again.output
+
+
+def test_upgrade_dry_run_reports_cycle_migration_without_writing(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    config_path = _plane_block_with(tmp_path, stage_maps_to="cycle")
+    result = runner.invoke(app, ["upgrade", "--dry-run"])
+    assert result.exit_code == 1, result.output  # --dry-run is --check: pending is non-zero
+    assert "would migrate plane.stage_maps_to: cycle -> work_item" in result.output
+    assert yaml.safe_load(config_path.read_text())["plane"]["stage_maps_to"] == "cycle"
+
+
+def test_upgrade_warns_on_other_stage_maps_to_and_keeps_it(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    config_path = _plane_block_with(tmp_path, stage_maps_to="module")
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+    assert "warning" in result.output and "'module'" in result.output
+    assert yaml.safe_load(config_path.read_text())["plane"]["stage_maps_to"] == "module"
+
+
 def test_upgrade_migrates_legacy_linear_block(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     runner.invoke(app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off"])

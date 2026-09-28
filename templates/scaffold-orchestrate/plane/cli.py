@@ -21,7 +21,7 @@ from .auth import Authenticator
 from .client import PlaneClient, parse_ref
 from .config import Config, DEFAULT_BASE_URL
 from .errors import (PlaneError, BadArgsError, ConfigError, ConflictError, NotFoundError,
-                     UnknownRefError, EXIT_OK)
+                     UnknownRefError, EXIT_OK, EXIT_CONFIG)
 from .http import HttpClient
 from .jsonout import emit_ok, emit_error
 from .local.artifacts import load_feature, load_stage_view
@@ -118,6 +118,8 @@ def _dispatch(args, cfg):
 
 # --------------------------------------------------------------------------- #
 def _doctor(args, cfg):
+    """Report config, creds and reachability. An `error` finding makes the exit code
+    EXIT_CONFIG while the envelope still carries everything else doctor learned."""
     result = {
         "base_url": cfg.base_url,
         "workspace_slug": cfg.workspace_slug,
@@ -126,6 +128,7 @@ def _doctor(args, cfg):
         "map_path": cfg.map_path,
         "creds_present": False,
         "reachable": None,
+        "findings": _config_findings(args),
     }
     try:
         cfg.resolve_secret()
@@ -133,7 +136,7 @@ def _doctor(args, cfg):
         result["auth_mode"] = cfg.auth_mode
     except PlaneError as exc:
         result["creds_note"] = exc.message
-        return emit_ok("doctor", result, dry_run=True)
+        return _doctor_exit(result)
 
     if cfg.workspace_slug:
         client = _build_client(cfg, writes_confirmed=False)
@@ -144,7 +147,36 @@ def _doctor(args, cfg):
         except PlaneError as exc:
             result["reachable"] = False
             result["reach_error"] = exc.to_dict()
-    return emit_ok("doctor", result, dry_run=True)
+    return _doctor_exit(result)
+
+
+def _config_findings(args):
+    """Findings about the `plane:` config values the skill passed in."""
+    findings = []
+    if args.stage_maps_to == "cycle":
+        findings.append({
+            "severity": "error",
+            "code": "stage_maps_to_cycle",
+            "message": "plane.stage_maps_to: cycle is unsupported — a stage is a work "
+                       "item parented to the feature's epic, not a cycle",
+            "remedy": "dkify upgrade (migrates the old `cycle` default to `work_item`)",
+        })
+    elif args.stage_maps_to not in (None, "work_item"):
+        findings.append({
+            "severity": "error",
+            "code": "stage_maps_to_unknown",
+            "message": f"plane.stage_maps_to: {args.stage_maps_to!r} is unsupported — "
+                       "the only value is `work_item`",
+            "remedy": "set plane.stage_maps_to: work_item in .dk/config.yaml",
+        })
+    return findings
+
+
+def _doctor_exit(result):
+    rc = emit_ok("doctor", result, dry_run=True)
+    if any(f["severity"] == "error" for f in result["findings"]):
+        return EXIT_CONFIG
+    return rc
 
 
 def _status(cfg, feature, maptable):
@@ -732,6 +764,8 @@ def _build_parser():
                    choices=["create", "link-only"],
                    help="(push/sync/pull) create a work item per unlinked stage, or only "
                         "update linked ones and report the rest as unmapped")
+    p.add_argument("--stage-maps-to", dest="stage_maps_to",
+                   help="(doctor) the plane.stage_maps_to config value to check")
     p.add_argument("--prune", action="store_true",
                    help="(reconcile) drop links whose remote is gone")
     p.add_argument("--json", action="store_true", help="JSON output (always on)")
