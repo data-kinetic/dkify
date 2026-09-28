@@ -37,6 +37,25 @@ def load_binding(root, *, include_pending=False):
     return value if value and (include_pending or value.get('state') == 'registered') else None
 
 
+def peek_binding(root):
+    """The registered binding, read without writing anything — for `doctor`, which must
+    leave the store's bytes and mtime alone. None when there is none or it is unreadable."""
+    import json
+    import sqlite3
+    from dkify.store.db import db_path, open_store
+    if not db_path(Path(root)).exists():
+        return None
+    try:
+        # A plain SELECT through the store, as DK046 reads it; `load_binding` would CREATE
+        # the table first, which is a write.
+        with open_store(Path(root)) as connection:
+            row = connection.execute('SELECT payload FROM fleet_client_state WHERE id=?', (_key(root),)).fetchone()
+        value = json.loads(row[0]) if row else None
+    except (sqlite3.Error, OSError, ValueError, TypeError):
+        return None
+    return value if isinstance(value, dict) and value.get('state') == 'registered' else None
+
+
 def normalize_remote(remote):
     value = (remote or '').strip()
     if re.match(r'^[^/@:]+@[^/:]+:', value):
@@ -166,6 +185,13 @@ def automatic_session(root, agent):
     from dkify.runtime.local_context import ENV_KEY
     binding = None if os.environ.get(ENV_KEY) else load_binding(root)
     if not binding:
+        yield None
+        return
+    if not binding.get('org_slug'):
+        # Enrolled with Carbon before #372. Its fleet routes are gone from this endpoint, so
+        # registering would only fail on every run; say what fixes it instead. (DK056)
+        sys.stderr.write('fleet: this checkout was enrolled with Carbon; local execution continues, '
+                         'but it is not registered with DK-OS — run `dkify mesh enroll`\n')
         yield None
         return
     session = managed_session(root, repository_id=binding['repository_id'], agent=agent,

@@ -49,6 +49,7 @@ DK046 local sqlite store · DK047 launcher ownership · DK048 shared venv behind
 DK049 a machine-local file (`.goose/slash-commands.yaml`) tracked by git ·
 DK054 project version pin mismatch or invalid pin ·
 DK055 a project check that raised unexpectedly ·
+DK056 a checkout enrolled with Carbon, before DK-OS (#372) ·
 DK050–DK053 the agent session roster: the namespace registry, names it does not recognise,
 two sessions in one working tree, and sessions past their declared exit criteria.
 """

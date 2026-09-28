@@ -105,7 +105,7 @@ def test_new_hosted_init_requires_explicit_tag_before_config_or_network(tmp_path
         def health(self): return "ok"
     calls = []
     monkeypatch.setattr("dkify.mesh.cli._backend", lambda *a, **kw: calls.append(True) or Target())
-    monkeypatch.setattr("dkify.mesh.cli._org_slug", lambda *a, **kw: calls.append(True) or "acme")
+    monkeypatch.setattr("dkify.mesh.cli._org_slug", lambda *a, **kw: calls.append(True) or ("acme", "org_1"))
     output = CliRunner().invoke(mesh_app, ["init", "--mode", "on-http"])
     assert output.exit_code != 0 and "Pass --tag" in Text.from_ansi(output.output).plain and not calls
     assert yaml.safe_load(config.read_text())["mesh"]["mode"] == "off"

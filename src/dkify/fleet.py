@@ -122,6 +122,8 @@ class FleetState:
     dkify_install_drift: int | None = 0  # None = could not be compared
     dkify_repo: Path | None = None
     hosted_probe: dict[str, int | str] = field(default_factory=dict)  # path -> status
+    #: Why the hosted probe did not run for want of a DK-OS org slug (#372); "" when it ran.
+    hosted_probe_skipped: str = ""
     credential_has_expiry: bool | None = None
     #: Every writable checkout claiming each mesh project name.
     project_claims: dict[str, tuple[str, ...]] = field(default_factory=dict)
@@ -278,6 +280,14 @@ def detect_hosted_mesh(state: FleetState) -> Iterator[Finding]:
     credential was perfectly valid. A check that hit one path would have called that
     healthy — fail-closed and broken are the same shape from outside.
     """
+    if state.hosted_probe_skipped:
+        yield Finding(
+            "medium",
+            "dkify",
+            "hosted-mesh-org-slug",
+            "Hosted mesh was not probed: no single DK-OS org slug for the credential's org",
+            state.hosted_probe_skipped,
+        )
     for path, status in sorted(state.hosted_probe.items()):
         if status == 200:
             continue
@@ -661,18 +671,30 @@ def installed_package_drift(repo: Path) -> int | None:
     return sum(expected.get(p) != actual.get(p) for p in expected.keys() | actual.keys())
 
 
-def fleet_org_slug(repos: Iterable[Path]) -> str:
-    """The DK-OS org slug the fleet probes with (#372): `DK_ORG_SLUG`, else the one slug
-    the roster's projects agree on. Several, or none, is "" — a probe is skipped rather
-    than aimed at an org chosen at random."""
+def fleet_org_slug(repos: Iterable[Path], org_id: str) -> tuple[str, str]:
+    """`(slug, why_not)` for the fleet's hosted probe (#372).
+
+    `DK_ORG_SLUG`, else the one slug the roster's projects stored for the credential's org
+    (`mesh.org_id`). None, or several that disagree, is `("", reason)`: the probe is
+    skipped — and reported — rather than aimed at an org chosen at random.
+    """
     from dkify.config import read_config
     from dkify.dkos import SLUG_ENV
 
     if os.environ.get(SLUG_ENV):
-        return os.environ[SLUG_ENV]
-    slugs = {str((read_config(repo).get("mesh") or {}).get("org_slug") or "")
-             for repo in repos if (repo / ".dk" / "config.yaml").is_file()} - {""}
-    return slugs.pop() if len(slugs) == 1 else ""
+        return os.environ[SLUG_ENV], ""
+    slugs = set()
+    for repo in repos:
+        if (repo / ".dk" / "config.yaml").is_file():
+            mesh = read_config(repo).get("mesh") or {}
+            if mesh.get("org_slug") and mesh.get("org_id") == org_id:
+                slugs.add(str(mesh["org_slug"]))
+    if len(slugs) == 1:
+        return slugs.pop(), ""
+    remedy = f"set {SLUG_ENV}, or run `dkify mesh init --mode on-http` in a hosted project"
+    if slugs:
+        return "", f"roster projects store different slugs for {org_id} ({', '.join(sorted(slugs))}) — {remedy}"
+    return "", f"no roster project stores a DK-OS org slug for {org_id or 'the credential'} — {remedy}"
 
 
 def probe_hosted_mesh(

@@ -12,6 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+import yaml
 
 from dkify import fleet
 
@@ -415,3 +416,27 @@ def test_an_unmerged_branch_is_not_recorded_as_a_repo_error(tmp_path):
 
     assert not any("merge-base" in e for e in state.errors), state.errors
     assert "wip" not in state.merged_branches
+
+
+def test_the_hosted_probe_slug_is_the_one_stored_for_the_credentials_org(tmp_path, monkeypatch):
+    """#372 review: a skipped hosted probe is reported, never silent."""
+    monkeypatch.delenv("DK_ORG_SLUG", raising=False)
+
+    def repo(name, mesh):
+        path = tmp_path / name
+        (path / ".dk").mkdir(parents=True)
+        (path / ".dk" / "config.yaml").write_text(yaml.safe_dump({"name": name, "mesh": mesh}))
+        return path
+
+    a = repo("a", {"mode": "on-http", "org_slug": "acme", "org_id": "org_1"})
+    b = repo("b", {"mode": "on-http", "org_slug": "globex", "org_id": "org_2"})
+    c = repo("c", {"mode": "on-http", "org_slug": "acme-eu", "org_id": "org_1"})
+    assert fleet.fleet_org_slug([a, b], "org_1") == ("acme", "")
+    slug, why = fleet.fleet_org_slug([a, b, c], "org_1")
+    assert slug == "" and "acme, acme-eu" in why and "DK_ORG_SLUG" in why
+    slug, why = fleet.fleet_org_slug([b], "org_1")
+    assert slug == "" and "no roster project" in why and "mesh init --mode on-http" in why
+    monkeypatch.setenv("DK_ORG_SLUG", "override")
+    assert fleet.fleet_org_slug([b], "org_1") == ("override", "")
+    [finding] = list(fleet.detect_hosted_mesh(fleet.FleetState(hosted_probe_skipped=why)))
+    assert finding.slug == "hosted-mesh-org-slug" and "DK_ORG_SLUG" in finding.evidence

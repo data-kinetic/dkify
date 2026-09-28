@@ -8,16 +8,28 @@ path. DK-OS selects the org by its slug, not by the Clerk org id (`org_…`) tha
 credential carries.
 
 `dkify mesh init --mode on-http --tag <fleet-tag>` finds the slug and stores it as
-`mesh.org_slug` in `.dk/config.yaml`. It reads `GET /v1/session` and takes the
-membership whose `clerk_org_id` is your credential's org. If none matches, or more
-than one does, it stops and asks for the slug. It never picks one. To name the slug
-yourself, pass `--org-slug <slug>` or set `DK_ORG_SLUG`, which also overrides the
-stored value for any command. An org API key must name its slug this way, because
-DK-OS verifies a key only inside its own org. Without the header it answers 401, and
-dkify tells you to set the slug rather than reporting the key as rejected. A project
-configured for Carbon has `mesh.org_id` and
-no slug. `dkify mesh check` and `dkify doctor` (DK040) tell you to run
-`dkify mesh init --mode on-http --tag <tag>` once.
+`mesh.org_slug` in `.dk/config.yaml`, next to the Clerk org id it belongs to
+(`mesh.org_id`). It reads `GET /v1/session` and takes the membership whose
+`clerk_org_id` is your credential's org. If none matches, or more than one does, it
+stops and asks for the slug. It never picks one. To name the slug yourself, pass
+`--org-slug <slug>` or set `DK_ORG_SLUG`, which also overrides the stored value for
+any command. An override that is not the stored pair is confirmed against
+`GET /v1/session` before it is used. An org API key must name its slug this way,
+because DK-OS verifies a key only inside its own org. Without the header it answers
+401, and dkify tells you to set the slug rather than reporting the key as rejected.
+`dkify auth login --token … --org-slug <slug>` verifies a key the same way.
+
+The slug is used only while the credential still belongs to the org it was stored
+for. After `dkify auth login --org <another org>`, mesh commands refuse to run rather
+than send the new org's token with the old org's slug. A project configured for
+Carbon has `mesh.org_id` and no slug. In both cases `dkify mesh check` and
+`dkify doctor` (DK040) tell you to run `dkify mesh init --mode on-http --tag <tag>`.
+That command rebinds to the credential's current org. It keeps `mesh.read_only` as
+it is unless you pass `--read-only` or `--no-read-only`.
+
+A checkout enrolled with Carbon has no DK-OS org slug in its enrollment. Each run
+prints that it is not registered with DK-OS and continues locally, and `dkify doctor`
+reports it as DK056. Run `dkify mesh enroll` again to register it.
 
 `dkify mesh enroll` registers the checkout with DK-OS. It finds your repository
 through `GET /v1/projects` and `GET /v1/projects/:id/repositories`, then publishes the
@@ -28,7 +40,10 @@ repository is linked to more than one project.
 Reads and writes behave as before. Writes carry `If-Match` revisions and
 `Idempotency-Key`s. Writes made while DK-OS is unreachable are queued and drained by
 `dkify mesh sync`, and reads fall back to the cache and say so. Writes queued before
-this change still drain.
+this change still drain. An `import` queued by `mesh migrate` for Carbon cannot drain,
+because DK-OS has no import route. The next `dkify mesh sync` moves each one to an
+`unsupported/` directory inside the queue and says so once. They no longer count as
+pending, and that directory can be deleted to discard them.
 
 DK-OS does not yet expose some operations, and dkify refuses them before sending with
 "not available on this control plane":

@@ -163,6 +163,7 @@ def test_mesh_init_stores_the_looked_up_slug_and_keeps_comments(project):
     assert result.exit_code == 0, result.output
     text = (project / ".dk" / "config.yaml").read_text()
     assert yaml.safe_load(text)["mesh"]["org_slug"] == "acme"
+    assert yaml.safe_load(text)["mesh"]["org_id"] == "org_acme"  # the pair, stored together
     assert "# the hosted mesh" in text and "# set by mesh init" in text
     assert TOKEN not in result.output
 
@@ -209,3 +210,44 @@ def test_doctor_names_mesh_init_for_a_carbon_era_config(project):
     ctx = SimpleNamespace(config=config, project_root=project, project_name="demo")
     findings = [f for f in mesh(ctx) if f.code == "DK040"]
     assert findings and findings[0].remedy == "dkify mesh init --mode on-http --tag dk"
+
+
+def _mesh(project):
+    return yaml.safe_load((project / ".dk" / "config.yaml").read_text())["mesh"]
+
+
+def test_mesh_init_rebinds_to_the_credentials_new_org_not_the_stored_one(project):
+    """Review blocker: after `auth login --org <other>`, `mesh init` is the remedy — so it
+    must resolve for the credential's org, not re-confirm the stale stored pair."""
+    assert _init().exit_code == 0 and _mesh(project)["org_slug"] == "acme"
+    auth.save(auth.Credential(org_id="org_globex", token=TOKEN, api_base=auth.load().api_base))
+    from dkify.mesh.backends import MeshForbidden, resolve_backend
+    with pytest.raises(MeshForbidden, match="mesh init --mode on-http"):
+        resolve_backend(yaml.safe_load((project / ".dk" / "config.yaml").read_text()), mesh_root=project)
+    assert _init().exit_code == 0
+    assert (_mesh(project)["org_slug"], _mesh(project)["org_id"]) == ("globex", "org_globex")
+
+
+def test_mesh_init_keeps_read_only_unless_told(project):
+    """Review: `mesh init` is the printed remedy; it must not turn a read-only project into
+    a publisher because `--read-only` was not repeated."""
+    assert _init("--read-only").exit_code == 0 and _mesh(project)["read_only"] is True
+    assert _init().exit_code == 0 and _mesh(project)["read_only"] is True
+    assert _init("--no-read-only").exit_code == 0 and _mesh(project)["read_only"] is False
+    assert _init().exit_code == 0 and _mesh(project)["read_only"] is False
+
+
+def test_auth_login_verifies_an_org_api_key_with_its_org_slug_flag(tmp_path, monkeypatch, api):
+    from dkify.auth_cli import auth_app
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("DK_CREDENTIALS", str(tmp_path / "credentials.json"))
+    for name in ("DK_API_TOKEN", "DK_ORG_ID", "DK_API_BASE", "DK_PROFILE", "DK_ORG_SLUG"):
+        monkeypatch.delenv(name, raising=False)
+    args = ["login", "--token", KEY, "--org", "org_acme", "--api-base", api]
+    refused = CliRunner().invoke(auth_app, args)
+    assert refused.exit_code == 1 and "DK_ORG_SLUG" in refused.output and auth.load() is None
+    saved = CliRunner().invoke(auth_app, [*args, "--org-slug", "acme"])
+    assert saved.exit_code == 0, saved.output
+    assert _Session.seen[-1][1]["X-DKOS-Org"] == "acme" and auth.load().token == KEY
+    assert "Carbon" not in saved.output and KEY not in saved.output

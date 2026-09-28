@@ -95,8 +95,11 @@ def _gather(repos: list[tuple[str, Path, str]], *, offline: bool, alerts: bool) 
         state.credential_has_expiry = profile.get("expires_at") is not None
         depth, directory = fleet.queue_depth(profile.get("org_id", ""))
         state.queue_depth, state.queue_dir = depth, directory
-        org_slug = fleet.fleet_org_slug(path for _, path, _ in repos)
-        if not offline and org_slug:
+        org_slug, state.hosted_probe_skipped = fleet.fleet_org_slug(
+            (path for _, path, _ in repos), profile.get("org_id", ""))
+        if offline:
+            state.hosted_probe_skipped = ""
+        elif org_slug:
             state.hosted_probe = fleet.probe_hosted_mesh(
                 profile.get("api_base", ""), org_slug, profile.get("token", "")
             )

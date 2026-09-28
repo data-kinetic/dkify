@@ -593,12 +593,72 @@ def test_a_carbon_era_config_with_only_an_org_id_names_mesh_init(tmp_path, monke
         resolve_backend({"mesh": {"mode": "on-http", "org_id": "org_1"}}, mesh_root=tmp_path)
 
 
-def test_the_org_slug_comes_from_config_and_the_environment_overrides_it(tmp_path, monkeypatch):
+def _confirm(monkeypatch, answer=None):
+    """Stand in for `GET /v1/session`: record each confirmation, answer or refuse it."""
+    from dkify import dkos
+
+    calls = []
+
+    def confirm(api_base, token, *, clerk_org_id, explicit=None, api_key=False):
+        calls.append((clerk_org_id, explicit))
+        if answer is not None:
+            raise dkos.OrgSlugError(answer)
+        return explicit, True
+
+    monkeypatch.setattr(dkos, "resolve_org_slug", confirm)
+    return calls
+
+
+def test_the_org_slug_comes_from_config_and_an_override_is_confirmed_first(tmp_path, monkeypatch):
     _env_credential(monkeypatch, tmp_path)
-    config = {"mesh": {"mode": "on-http", "org_slug": "acme"}}
+    calls = _confirm(monkeypatch)
+    config = {"mesh": {"mode": "on-http", "org_slug": "acme", "org_id": "org_1"}}
     assert resolve_backend(config, mesh_root=tmp_path).org_slug == "acme"
+    monkeypatch.setenv("DK_ORG_SLUG", "acme")
+    assert resolve_backend(config, mesh_root=tmp_path).org_slug == "acme"
+    assert calls == []  # the stored pair was resolved for this org at `mesh init`
     monkeypatch.setenv("DK_ORG_SLUG", "other")
     assert resolve_backend(config, mesh_root=tmp_path).org_slug == "other"
+    assert calls == [("org_1", "other")]
+    # With nothing stored, an override is still confirmed against the credential's org.
+    assert resolve_backend({"mesh": {"mode": "on-http"}}, mesh_root=tmp_path).org_slug == "other"
+    assert calls[-1] == ("org_1", "other")
+
+
+def test_an_override_for_another_org_is_refused(tmp_path, monkeypatch):
+    _env_credential(monkeypatch, tmp_path)
+    _confirm(monkeypatch, answer="org slug 'other' is not the credential's organization")
+    monkeypatch.setenv("DK_ORG_SLUG", "other")
+    with pytest.raises(MeshForbidden, match="DK_ORG_SLUG: org slug 'other' is not the credential's"):
+        resolve_backend({"mesh": {"mode": "on-http"}}, mesh_root=tmp_path)
+
+
+def test_a_slug_stored_for_another_org_is_refused_not_sent_with_this_token(tmp_path, monkeypatch):
+    """Review blocker: init under org A, then `auth login --org org_B`. B's token with A's
+    slug would write into A under a binding, queue and cache that all say B."""
+    _env_credential(monkeypatch, tmp_path)  # the credential is org_1 now
+    _confirm(monkeypatch)
+    with pytest.raises(MeshForbidden, match="mesh init --mode on-http"):
+        resolve_backend({"mesh": {"mode": "on-http", "org_slug": "a", "org_id": "org_A"}}, mesh_root=tmp_path)
+    # A slug stored before its org was recorded cannot be vouched for either.
+    with pytest.raises(MeshForbidden, match=r"no recorded organization.*mesh init --mode on-http"):
+        resolve_backend({"mesh": {"mode": "on-http", "org_slug": "a"}}, mesh_root=tmp_path)
+
+
+def test_a_carbon_queued_import_is_set_aside_once_and_reported(api, tmp_path, monkeypatch):
+    from dkify.mesh.backends import http
+
+    server, handler = api
+    backend = _backend(server, tmp_path)
+    monkeypatch.setattr(http, "DKOS_ROUTES", http.DKOS_ROUTES + (("POST", "import"),))
+    key = backend._enqueue("import", body={"schema": "dk.mesh.import.v1"})
+    monkeypatch.undo()
+    assert backend.pending() == 1
+    report = backend.sync()
+    assert report.ok and "moved to" in report.message and "mesh import" in report.message
+    assert backend.pending() == 0 and handler.seen == []
+    assert (backend.queue_dir / http.UNSUPPORTED_REL / f"{key}.json").is_file()
+    assert "moved to" not in backend.sync().message  # reported by the sync that moved it
 
 
 def test_read_only_is_a_flag_not_a_mode(tmp_path):

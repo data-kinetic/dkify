@@ -81,11 +81,16 @@ def cmd_login(
     port: int = typer.Option(None, "--port", help="Loopback port for the callback."),
     timeout: int = typer.Option(None, "--timeout", help="Seconds to wait for the callback."),
     profile: str = typer.Option("default", "--profile"),
+    org_slug: str = typer.Option(
+        None, "--org-slug",
+        help="DK-OS org slug to verify against (default: DK_ORG_SLUG, then this project's "
+             "mesh.org_slug). An org API key is verified only inside its own org.",
+    ),
 ) -> None:
     """Sign in for hosted services; local authoring and execution need no login.
 
-    Browser OAuth (default) is required for Data Kinetic MCP. Use --api-key for
-    Carbon mesh, Fleet and CI. Carbon org API keys do not work with the default
+    Browser OAuth (default) is required for Data Kinetic MCP. Use --api-key for the
+    hosted mesh (DK-OS), Fleet and CI. Org API keys do not work with the default
     MCP host's OAuth introspection. Use separate --profile values for these
     credentials so one login does not replace the other.
     """
@@ -95,13 +100,16 @@ def cmd_login(
     except CredentialStoreError as exc:
         output.error(exc, console=console)
         raise typer.Exit(1)
+    from dkify.dkos import known_slug
+
+    org_slug = org_slug or known_slug() or None
     if token or api_key:
-        _login_api_key(token, org, api_base, profile)
+        _login_api_key(token, org, api_base, profile, org_slug)
         return
-    _login_browser(org, api_base, profile, client_id, issuer, port, timeout, no_browser)
+    _login_browser(org, api_base, profile, client_id, issuer, port, timeout, no_browser, org_slug)
 
 
-def _login_api_key(token: str, org: str, api_base: str, profile: str) -> None:
+def _login_api_key(token: str, org: str, api_base: str, profile: str, org_slug: str | None = None) -> None:
     """The original flow, unchanged but for recording `source`.
 
     The token is prompted for rather than passed as an argument by default: an argument
@@ -118,9 +126,9 @@ def _login_api_key(token: str, org: str, api_base: str, profile: str) -> None:
 
     # Verify before storing. A credential that is saved and then turns out not to work
     # sends the user looking at their mesh config instead of at their token.
-    from dkify.dkos import credential_health, known_slug
+    from dkify.dkos import credential_health
 
-    health = credential_health(api_base, token, org_slug=known_slug() or None, api_key=True)
+    health = credential_health(api_base, token, org_slug=org_slug, api_key=True)
     if health != "ok":
         console.print(f"[red]That credential did not work:[/red] {health}")
         console.print("  Nothing was saved.")
@@ -128,12 +136,13 @@ def _login_api_key(token: str, org: str, api_base: str, profile: str) -> None:
 
     path = auth.save(credential, profile)
     _saved(path, org, api_base)
-    console.print("  Carbon API key saved. MCP requires browser login in a separate profile.\n")
+    console.print("  Org API key saved. MCP requires browser login in a separate profile.\n")
 
 
 def _login_browser(
     org: str, api_base: str, profile: str, client_id: str | None,
     issuer: str | None, port: int | None, timeout: int | None, no_browser: bool,
+    org_slug: str | None = None,
 ) -> None:
     import os
     import queue
@@ -203,12 +212,13 @@ def _login_browser(
     # token, so it is provably valid; a non-ok health here is almost always an
     # org-scoping question, and throwing away a fresh token would force a second trip
     # through the browser to recover from something `auth status` could have explained.
-    from dkify.dkos import credential_health, known_slug
+    from dkify.dkos import credential_health
 
-    health = credential_health(api_base, tokens.access_token, org_slug=known_slug() or None)
+    health = credential_health(api_base, tokens.access_token, org_slug=org_slug)
     if health != "ok":
         console.print(f"  [yellow]saved, but DK-OS said:[/yellow] {health}")
-        console.print("  [dim]the credential is good; check the org id. dkify auth status[/dim]\n")
+        console.print("  [dim]the token was just issued; check the org and its DK-OS slug. "
+                      "dkify auth status --check[/dim]\n")
 
 
 def _saved(path, org: str, api_base: str, who: str = "") -> None:

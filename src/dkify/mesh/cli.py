@@ -15,6 +15,7 @@ from __future__ import annotations
 from datetime import date
 import os
 from pathlib import Path
+from typing import Optional
 
 import typer
 from rich.table import Table
@@ -157,12 +158,14 @@ def _run(fn, *, action: str):
         raise typer.Exit(1)
 
 
-def _org_slug(project_root: Path, *, explicit: str | None, api_base: str | None, org: str | None) -> str:
-    """The DK-OS org slug to store, resolved before any config is written (#372).
+def _org_slug(project_root: Path, *, explicit: str | None, api_base: str | None,
+              org: str | None) -> tuple[str, str]:
+    """`(slug, clerk_org_id)` to store together, resolved before any config is written (#372).
 
     DK-OS selects the org by slug; the credential carries the Clerk org id. `GET
     /v1/session` maps one to the other. No slug is ever guessed — a wrong one is a 403 on
-    every later call, or worse, a write into another org.
+    every later call, or worse, a write into another org. The pair is stored so that
+    `resolve_backend` can refuse the slug once the credential belongs to another org.
     """
     from dkify import auth, dkos
 
@@ -172,12 +175,19 @@ def _org_slug(project_root: Path, *, explicit: str | None, api_base: str | None,
         output.error("the hosted mesh needs a credential first — dkify auth login", console=console)
         raise typer.Exit(1)
     base = str(api_base or mesh.get("api_base") or credential.api_base).rstrip("/")
+    # The credential's org, never a stored one: after `auth login --org <other>`, this is
+    # the command that rebinds the project, so what was stored is exactly what is stale.
+    clerk = str(org or credential.org_id or "")
+    if not clerk:
+        output.error("the credential names no organization — dkify auth login --org org_…", console=console)
+        raise typer.Exit(1)
+    # A stored slug is reused (and re-confirmed) only for the org it was resolved for.
+    stored = mesh.get("org_slug") if mesh.get("org_id") == clerk else None
     try:
         slug, confirmed = dkos.resolve_org_slug(
-            base, credential.token,
-            clerk_org_id=str(org or mesh.get("org_id") or credential.org_id or ""),
+            base, credential.token, clerk_org_id=clerk,
             # A known slug is sent as `X-DKOS-Org`, which is how an org API key verifies.
-            explicit=explicit or os.environ.get(dkos.SLUG_ENV) or mesh.get("org_slug") or None,
+            explicit=explicit or os.environ.get(dkos.SLUG_ENV) or stored or None,
             api_key=dkos.is_org_api_key(credential),
         )
     except dkos.OrgSlugError as exc:
@@ -185,7 +195,7 @@ def _org_slug(project_root: Path, *, explicit: str | None, api_base: str | None,
         raise typer.Exit(1)
     if not confirmed:
         output.warn(f"org slug {slug} kept unconfirmed — DK-OS was unreachable", console=console)
-    return slug
+    return slug, clerk
 
 
 # ---------- lifecycle ----------
@@ -201,8 +211,9 @@ def cmd_init(
     org_slug: str = typer.Option(None, "--org-slug",
                                  help="DK-OS org slug (on-http); default: looked up for the credential's org."),
     tag: str = typer.Option(None, "--tag", help="Fleet membership tag; required for a new hosted mesh."),
-    read_only: bool = typer.Option(False, "--read-only",
-                                   help="Read peer state, publish nothing."),
+    read_only: Optional[bool] = typer.Option(
+        None, "--read-only/--no-read-only",
+        help="Read peer state, publish nothing. Omitted: keep this project's current setting."),
 ) -> None:
     """Point this project at a mesh."""
     from dkify.mesh import DEFAULT_GH_REMOTE, mesh_root, set_mesh_config
@@ -221,6 +232,10 @@ def cmd_init(
             raise typer.BadParameter("Mesh tag must contain 1–100 letters, digits, dots, underscores or hyphens")
     if resolved == "on-http" and chosen_tag is None:
         raise typer.BadParameter("Pass --tag when joining a hosted fleet; no existing membership tag was configured")
+    # Omitted keeps what is there: `mesh init` is also the remedy a read-only project is
+    # told to run (#372), and it must not quietly turn that project into a publisher.
+    if read_only is None:
+        read_only = bool((_config(project_root).get("mesh") or {}).get("read_only", False))
     updates = {"mode": resolved, "read_only": read_only}
     if chosen_tag is not None:
         updates["tag"] = chosen_tag
@@ -239,9 +254,8 @@ def cmd_init(
     if resolved == "on-http":
         if api_base:
             updates["api_base"] = api_base
-        if org:
-            updates["org_id"] = org
-        updates["org_slug"] = _org_slug(project_root, explicit=org_slug, api_base=api_base, org=org)
+        updates["org_slug"], updates["org_id"] = _org_slug(project_root, explicit=org_slug,
+                                                            api_base=api_base, org=org)
 
     set_mesh_config(project_root, **updates)
     backend = _backend(project_root)

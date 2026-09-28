@@ -56,6 +56,8 @@ from dkify.mesh.records import (
 CONNECT_TIMEOUT_S = 10
 CACHE_REL = ".dk/mesh-cache"
 QUEUE_REL = ".dk/mesh-queue"
+#: Where `sync` sets aside queued operations DK-OS cannot accept. Delete it to discard them.
+UNSUPPORTED_REL = "unsupported"
 
 #: Carbon's edge (and Clerk's) 401s Python's default `Python-urllib/…`
 #: User-Agent as a banned client signature. curl with the same bearer gets 200.
@@ -555,7 +557,7 @@ class HttpBackend:
         self.queue_dir.mkdir(parents=True, exist_ok=True)
         if not self.writable:
             raise MeshReadOnly("mesh is configured read-only")
-        drained, failed = 0, 0
+        drained, failed, set_aside = 0, 0, 0
         conflicts = [f"legacy-unbound:{path.name}" for path in self.legacy_queue_dir.glob("*.json")]
         with (self.queue_dir / "sync.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
@@ -576,8 +578,16 @@ class HttpBackend:
                             raise MeshUnavailable("mesh import has no matching durable receipt")
                     else:
                         raise ValueError("unsupported queued operation")
-                except (ValueError, KeyError, TypeError, OSError, MeshConflict, MeshForbidden,
-                        MeshUnsupported):
+                except MeshUnsupported:
+                    # Queued for Carbon (an `import` from `mesh migrate`); DK-OS has no such
+                    # route, so it can never drain. Kept as evidence under UNSUPPORTED_REL,
+                    # out of the pending count, and reported by the sync that moved it (#372).
+                    target = self.queue_dir / UNSUPPORTED_REL / path.name
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    path.replace(target)
+                    set_aside += 1
+                    continue
+                except (ValueError, KeyError, TypeError, OSError, MeshConflict, MeshForbidden):
                     conflicts.append(path.name)
                     continue
                 except MeshUnavailable:
@@ -585,5 +595,8 @@ class HttpBackend:
                     continue
                 path.unlink()
                 drained += 1
-        return SyncReport(pushed=drained > 0, conflicts=conflicts,
-                          message=f"{drained} queued write(s) sent, {failed + len(conflicts)} still pending")
+        message = f"{drained} queued write(s) sent, {failed + len(conflicts)} still pending"
+        if set_aside:
+            message += (f"; {set_aside} queued operation(s) DK-OS does not expose (mesh import) "
+                        f"moved to {self.queue_dir / UNSUPPORTED_REL} — kept, never sent")
+        return SyncReport(pushed=drained > 0, conflicts=conflicts, message=message)

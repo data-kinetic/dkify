@@ -156,3 +156,37 @@ def test_enrollment_records_whether_the_destination_accepts_a_feature(tmp_path, 
     older receiver's pinned v2 envelope is `additionalProperties: false`."""
     service(monkeypatch, capabilities=capabilities)
     assert enroll(tmp_path)['run_sync'] == expected
+
+
+def _carbon_era_binding(root):
+    """An enrollment made before #372: registered, with no DK-OS org slug."""
+    binding = {'profile': 'default', 'org_id': 'org_test', 'api_base': 'https://api.datakinetic.com',
+               'repository_id': str(uuid4()), 'project_id': str(uuid4()), 'workspace_key': str(uuid4()),
+               'workspace_id': str(uuid4()), 'tag': 'dk', 'state': 'registered'}
+    e._remember(root, e._key(root), binding)
+    return binding
+
+
+def test_a_carbon_era_enrollment_names_the_fix_instead_of_failing_every_run(tmp_path, monkeypatch, capsys):
+    _carbon_era_binding(tmp_path)
+    def reject(*args, **kwargs):
+        raise AssertionError('network forbidden')
+    monkeypatch.setattr(e, 'managed_session', reject)
+    with e.automatic_session(tmp_path, 'codex') as session:
+        assert session is None
+    err = capsys.readouterr().err
+    assert 'enrolled with Carbon' in err and 'dkify mesh enroll' in err
+
+
+def test_doctor_reports_a_carbon_era_enrollment_without_writing(tmp_path):
+    from types import SimpleNamespace
+    from dkify.doctor_checks.mesh import mesh
+    from dkify.store.db import db_path
+    _carbon_era_binding(tmp_path)
+    before = db_path(tmp_path).stat().st_mtime_ns
+    ctx = SimpleNamespace(config={'mesh': {'mode': 'off'}}, project_root=tmp_path, project_name='dkify')
+    [finding] = [f for f in mesh(ctx) if f.code == 'DK056']
+    assert finding.remedy == 'dkify mesh init --mode on-http --tag dk && dkify mesh enroll'
+    assert db_path(tmp_path).stat().st_mtime_ns == before
+    fresh = SimpleNamespace(config={'mesh': {'mode': 'off'}}, project_root=tmp_path / 'fresh', project_name='x')
+    assert not [f for f in mesh(fresh) if f.code == 'DK056']
