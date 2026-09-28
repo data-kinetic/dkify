@@ -1,0 +1,332 @@
+"""`dkify harness verify`: checks a-e, the describe subprocess, the CLI (spec 015 US-3).
+
+FR-023-FR-027, research R9, clarifications Q1, Q4, Q5. Every input is built with
+`make_harness` and `fake_cli`; every "writes nothing" claim is a tree hash taken before
+and after. [NOHRN] [NOLOG]
+"""
+from __future__ import annotations
+
+import json
+
+import pytest
+from typer.testing import CliRunner
+
+from dkify.app_harness import verify as v
+from dkify.cli import app
+from dkify.scaffold import manifest as mf
+from tests.app_harness_fixtures import fake_cli, make_harness
+
+runner = CliRunner()
+AGENTS = ("claude", "codex", "goose")
+
+
+def _tree(root) -> str:
+    return mf.tree_hash(root, ignore=mf.TREE_IGNORE + (".git",))
+
+
+def _checks(report) -> dict:
+    return {c.id: c for c in report.checks}
+
+
+def _one(root, name="dataset"):
+    reports = v.verify(root, name)
+    assert [r.harness for r in reports] == [name]
+    return _checks(reports[0])
+
+
+def _invoke(argv: list[str]) -> str:
+    """How a skill body spells the fake CLI's invocation (its argv, space-separated)."""
+    return " ".join(argv)
+
+
+def _project(scaffold_factory, tmp_path, *, commands=None, skills=None, agents=AGENTS,
+             upgrade=True, **cli_kwargs):
+    """A project with harness `dataset` whose CLI is a fake; rendered by one upgrade."""
+    root = scaffold_factory(agents=agents)
+    argv = fake_cli(tmp_path / "cli", commands=commands, **cli_kwargs)
+    if callable(skills):
+        skills = skills(argv)
+    make_harness(root, "dataset", skills=skills, cli=argv)
+    if upgrade:
+        result = runner.invoke(app, ["upgrade"])
+        assert result.exit_code == 0, result.output
+    return root, argv
+
+
+# ---------- T014: checks a-e ----------
+
+
+def test_a_coherent_harness_passes_every_check_and_writes_nothing(scaffold_factory, tmp_path):
+    root, _ = _project(
+        scaffold_factory, tmp_path,
+        commands=[{"name": "onboard"}, {"name": "catalog lint", "description": "Lint."}],
+        skills=lambda argv: {
+            "onboard": f"Run `{_invoke(argv)} onboard <dataset>` first.\n",
+            "lint": f"```\n{_invoke(argv)} catalog lint ds1\n```\n",
+        })
+    store = root / ".dk/dkify.sqlite"
+    before, had_store = _tree(root), store.exists()
+    stamp = store.stat().st_mtime_ns if had_store else None
+    checks = _one(root)
+    assert {cid: c.status for cid, c in checks.items()} == {
+        "a": "pass", "b": "pass", "c": "pass", "d": "pass", "e": "pass"}
+    assert _tree(root) == before
+    assert store.exists() == had_store
+    assert (store.stat().st_mtime_ns if had_store else None) == stamp
+
+
+def test_a_named_command_missing_from_describe_fails_d(scaffold_factory, tmp_path):
+    root, _ = _project(scaffold_factory, tmp_path, commands=[{"name": "onboard"}],
+                       skills=lambda argv: {"onboard": f"{_invoke(argv)} catalog lnt ds1\n"})
+    d = _one(root)["d"]
+    assert d.status == "fail"
+    assert d.failures == ("skill onboard: 'catalog lnt ds1' is not in --describe",)
+
+
+def test_the_longest_described_prefix_names_the_command(scaffold_factory, tmp_path):
+    """`catalog` and `catalog lint` are both described; `catalog lint x` is `catalog lint`."""
+    root, argv = _project(
+        scaffold_factory, tmp_path,
+        commands=[{"name": "catalog"}, {"name": "catalog lint"}],
+        skills=lambda argv: {"onboard": f"'{_invoke(argv)}' catalog lint my-set --fix\n"})
+    assert _one(root)["d"].status == "pass"
+    assert v.named_commands(f"{_invoke(argv)} catalog lint my-set --fix", tuple(argv)) == [
+        ["catalog", "lint", "my-set"]]
+    assert v._matches(["catalog", "lint", "my-set"], [["catalog"], ["catalog", "lint"]]) == [
+        "catalog", "lint"]
+
+
+def test_an_invocation_followed_by_a_flag_names_nothing(scaffold_factory, tmp_path):
+    root, _ = _project(scaffold_factory, tmp_path, commands=[],
+                       skills=lambda argv: {"onboard": f"See `{_invoke(argv)} --help`.\n"})
+    assert _one(root)["d"].status == "pass"
+
+
+@pytest.mark.parametrize("kwargs, expected", [
+    ({"stdout": "not json at all"}, "not JSON"),
+    ({"contract": "dk.app-harness-cli.v9"}, "does not match dk.app-harness-cli.v1"),
+    ({"exit_code": 3, "stderr": "database unreachable\n"}, "(exit 3); stderr: database unreachable"),
+])
+def test_a_broken_describe_fails_d_with_its_exit_code(scaffold_factory, tmp_path, kwargs,
+                                                      expected):
+    root, _ = _project(scaffold_factory, tmp_path, **kwargs)
+    d = _one(root)["d"]
+    assert d.status == "fail"
+    assert len(d.failures) == 1 and expected in d.failures[0], d.failures
+
+
+def test_stderr_is_cut_to_twenty_lines_and_redacted(scaffold_factory, tmp_path):
+    secret = "sk-" + "a" * 24
+    stderr = "".join(f"line {i}\n" for i in range(30)) + f"key {secret}\n"
+    root, _ = _project(scaffold_factory, tmp_path, exit_code=1,
+                       stderr=f"token {secret}\n" + stderr)
+    failure = _one(root)["d"].failures[0]
+    assert secret not in failure
+    assert "line 18" in failure and "line 19" not in failure
+
+
+def test_a_cli_that_cannot_start_fails_d(scaffold_factory, tmp_path):
+    root = scaffold_factory(agents=("claude",))
+    make_harness(root, "dataset", cli=[str(tmp_path / "no-such-tool")])
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+    d = _one(root)["d"]
+    assert d.status == "fail" and "could not start" in d.failures[0]
+
+
+def test_a_hung_cli_is_killed_at_the_timeout(scaffold_factory, tmp_path, monkeypatch):
+    monkeypatch.setattr(v, "DESCRIBE_TIMEOUT", 1)
+    root, _ = _project(scaffold_factory, tmp_path, agents=("claude",), sleep=30)
+    d = _one(root)["d"]
+    assert d.status == "fail" and d.failures == (
+        "--describe --json timed out after 1s and was killed",)
+
+
+def test_the_describe_call_has_stdin_closed_and_runs_at_the_root(scaffold_factory, tmp_path,
+                                                                 monkeypatch):
+    seen = {}
+    real = v.subprocess.Popen
+
+    def spy(argv, **kwargs):
+        seen.update(kwargs, argv=argv)
+        return real(argv, **kwargs)
+
+    root, argv = _project(scaffold_factory, tmp_path, agents=("claude",))
+    monkeypatch.setattr(v.subprocess, "Popen", spy)
+    _one(root)
+    assert seen["argv"] == [*argv, "--describe", "--json"]
+    assert seen["stdin"] is v.subprocess.DEVNULL and seen["cwd"] == root
+    assert seen["start_new_session"] is True
+
+
+def test_the_project_venv_is_removed_from_the_describe_env(tmp_path, monkeypatch):
+    venv = tmp_path / ".dk/.venv"
+    (venv / "bin").mkdir(parents=True)
+    monkeypatch.setenv("VIRTUAL_ENV", str(venv))
+    monkeypatch.setenv("PATH", f"{venv / 'bin'}:/usr/bin")
+    env = v._clean_env(tmp_path)
+    assert "VIRTUAL_ENV" not in env and env["PATH"] == "/usr/bin"
+    monkeypatch.setenv("VIRTUAL_ENV", "/some/app/.venv")
+    assert v._clean_env(tmp_path)["VIRTUAL_ENV"] == "/some/app/.venv"
+
+
+def test_no_cli_block_makes_d_not_applicable(scaffold_factory):
+    root = scaffold_factory(agents=("claude",))
+    make_harness(root, "dataset")
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+    d = _one(root)["d"]
+    assert (d.status, d.note) == ("n/a", "no cli block")
+
+
+@pytest.mark.parametrize("body, token", [
+    ("Ship it [Skip CI] now.\n", "[skip ci]"),
+    ("Commit with:\n\n  Skip-Checks: true\n", "Skip-Checks: true"),
+    ("***no_ci***\n", "***NO_CI***"),
+])
+def test_a_ci_skip_token_in_a_render_fails_e(scaffold_factory, body, token):
+    root = scaffold_factory(agents=AGENTS)
+    make_harness(root, "dataset", skills={"onboard": body})
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+    e = _one(root)["e"]
+    assert e.status == "fail"
+    assert len(e.failures) == 3
+    assert all(repr(token) in f for f in e.failures)
+    assert {f.split(" contains ")[0] for f in e.failures} == {
+        ".claude/skills/dataset-onboard/SKILL.md", ".codex/skills/dataset-onboard/SKILL.md",
+        ".goose/recipes/dataset-onboard.yaml"}
+
+
+def test_an_invalid_harness_fails_a_and_skips_c(scaffold_factory):
+    root = scaffold_factory(agents=("claude",))
+    make_harness(root, "dataset", skills={"onboard": {"description": None}},
+                 extra={"lanes": 1})
+    checks = _one(root)
+    assert checks["a"].status == "fail"
+    assert any("lanes" in f for f in checks["a"].failures)
+    assert any("skills[0].source" in f for f in checks["a"].failures)
+    assert checks["b"].status == "pass"
+    assert checks["c"].status == "n/a"
+    assert checks["d"].status == "n/a"
+
+
+def test_an_invalid_harness_still_runs_its_cli_check(scaffold_factory, tmp_path):
+    """(a) failing does not hide (d): every failing check is reported."""
+    root = scaffold_factory(agents=("claude",))
+    argv = fake_cli(tmp_path / "cli", commands=[])
+    make_harness(root, "dataset", cli=argv, extra={"lanes": 1},
+                 skills={"onboard": f"{_invoke(argv)} ghost\n"})
+    checks = _one(root)
+    assert checks["a"].status == "fail"
+    assert checks["d"].failures == ("skill onboard: 'ghost' is not in --describe",)
+
+
+def test_a_collision_fails_a_naming_both_owners(scaffold_factory):
+    root = scaffold_factory(agents=("claude",))
+    make_harness(root, "data", skills={"set-onboard": "x\n"})
+    make_harness(root, "data-set", skills={"onboard": "y\n"})
+    for name in ("data", "data-set"):
+        a = _one(root, name)["a"]
+        assert a.status == "fail"
+        assert any("app:data" in f and "app:data-set" in f for f in a.failures), a.failures
+
+
+def test_an_unmet_requires_fails_b(scaffold_factory, monkeypatch):
+    import dkify
+
+    root = scaffold_factory(agents=("claude",))
+    make_harness(root, "dataset", extra={"requires": {"dkify": ">=3.1,<4"}})
+    monkeypatch.setattr(dkify, "__version__", "3.0.2")
+    b = _one(root)["b"]
+    assert b.status == "fail"
+    assert b.failures == ("harness dataset: requires.dkify: requires dkify >=3.1,<4, "
+                          "but this is dkify 3.0.2",)
+
+
+def test_an_unparsable_range_makes_b_not_applicable(scaffold_factory):
+    root = scaffold_factory(agents=("claude",))
+    make_harness(root, "dataset", extra={"requires": {"dkify": "three point one"}})
+    checks = _one(root)
+    assert checks["a"].status == "fail" and checks["b"].status == "n/a"
+
+
+# ---------- (c): disk == recorded == a fresh render (clarification Q1) ----------
+
+
+def test_an_unrendered_harness_fails_c_as_missing(scaffold_factory):
+    root = scaffold_factory(agents=("claude",))
+    make_harness(root, "dataset")
+    c = _one(root)["c"]
+    assert c.failures == ("missing: .claude/skills/dataset-onboard/SKILL.md",)
+
+
+def test_a_hand_edited_render_fails_c_though_upgrade_check_passes(scaffold_factory):
+    root = scaffold_factory(agents=("claude",))
+    make_harness(root, "dataset")
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+    render = root / ".claude/skills/dataset-onboard/SKILL.md"
+    render.write_text(render.read_text() + "local note\n")
+    assert runner.invoke(app, ["upgrade", "--check"]).exit_code == 0
+    assert _one(root)["c"].failures == (
+        "locally modified: .claude/skills/dataset-onboard/SKILL.md",)
+
+
+def test_a_stale_render_fails_c_even_when_source_sha256_claims_freshness(scaffold_factory):
+    """The row's `source_sha256` is not evidence: verify renders the source afresh."""
+    root = scaffold_factory(agents=("claude",))
+    make_harness(root, "dataset")
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+    source = root / "harness/dataset/skills/onboard/SKILL.md"
+    source.write_text(source.read_text() + "A new step.\n")
+    manifest = mf.load(root)
+    rel = ".claude/skills/dataset-onboard/SKILL.md"
+    manifest.entries[rel].source_sha256 = mf.sha256_file(source)
+    mf.save(root, manifest, dkify_version=manifest.dkify_version)
+    assert _one(root)["c"].failures == (f"stale: {rel} differs from a fresh render of its source",)
+
+
+def test_a_removed_skill_fails_c_as_a_would_be_prune(scaffold_factory):
+    root = scaffold_factory(agents=("claude",))
+    make_harness(root, "dataset", skills={"onboard": "a\n", "retire": "b\n"})
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+    make_harness(root, "dataset", skills={"onboard": "a\n"})
+    assert _one(root)["c"].failures == (
+        "would prune: .claude/skills/dataset-retire/SKILL.md is no longer rendered",)
+
+
+def test_a_vanished_owner_is_verified_by_c_only(scaffold_factory):
+    root = scaffold_factory(agents=("claude",))
+    make_harness(root, "dataset", skills={"onboard": "a\n", "retire": "b\n"})
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+    edited = root / ".claude/skills/dataset-retire/SKILL.md"
+    edited.write_text("mine\n")
+    (root / "harness/dataset/harness.yaml").unlink()
+    reports = v.verify(root)
+    assert [(r.harness, r.vanished) for r in reports] == [("dataset", True)]
+    checks = _checks(reports[0])
+    assert [checks[c].status for c in "abde"] == ["n/a"] * 4
+    assert checks["c"].failures == (
+        "would prune: .claude/skills/dataset-onboard/SKILL.md is no longer rendered",
+        "kept orphan: .claude/skills/dataset-retire/SKILL.md is edited and no longer rendered",
+    )
+
+
+# ---------- usage errors (exit 2) ----------
+
+
+def test_usage_errors(scaffold_factory, tmp_path):
+    with pytest.raises(v.VerifyUsageError, match="not a dkify project"):
+        v.verify(tmp_path)
+    root = scaffold_factory(agents=("claude",))
+    with pytest.raises(v.VerifyUsageError, match="'nope' is not a harness"):
+        v.verify(root, "nope")
+    assert v.verify(root) == []
+    (root / ".dk/manifest.json").write_text("{not json")
+    with pytest.raises(v.VerifyUsageError, match="unreadable"):
+        v.verify(root)
+    (root / ".dk/manifest.json").write_text(json.dumps({"schema": 99, "entries": {}}))
+    with pytest.raises(v.VerifyUsageError, match="newer dkify"):
+        v.verify(root)
+
+
+def test_the_check_ids_match_the_contract():
+    assert [c for c, _ in v.CHECKS] == ["a", "b", "c", "d", "e"]
+    assert v.DESCRIBE_TIMEOUT == 60

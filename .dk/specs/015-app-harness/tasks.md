@@ -90,7 +90,7 @@ A001 applies throughout: the **command ID** is `<name>-<verb>` (`dataset-onboard
 
 ## Phase 5 — US-3: Verify a harness in the app's CI (P1)
 
-- [ ] T014 [US3] [needs:T008] Add `app_harness.verify` with checks a–e:
+- [x] T014 [US3] [needs:T008] Add `app_harness.verify` with checks a–e:
   - (a) schema, FR-003–008, and collisions.
   - (b) `requires`.
   - (c) `refresh.classify` scoped to `app:<name>`, where only `UPTODATE` passes (Q1).

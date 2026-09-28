@@ -967,27 +967,6 @@ class AppHarnessGate:
     handover: dict = field(default_factory=dict)
 
 
-def core_command_paths(project_root: Path, templates_dir: Path, agents: list[str]) -> dict[str, str]:
-    """Every core command render path (catalog x agents, plus shared skills) -> `core`.
-
-    A pure function of the catalog and the agents, so the pre-write step can check app
-    paths against core without building the core plan (research R3).
-    """
-    from dkify.agents.base import SHARED_SKILLS
-    from dkify.commands import load_catalog
-
-    names = [s.name for s in load_catalog(templates_dir)] + [n for n, _, _ in SHARED_SKILLS]
-    paths: dict[str, str] = {}
-    for agent in agents:
-        if agent not in INTEGRATIONS:
-            continue
-        integration = INTEGRATIONS[agent]()
-        for name in names:
-            rel = integration.command_path(project_root, name).relative_to(project_root)
-            paths[rel.as_posix()] = "core"
-    return paths
-
-
 def refuse_app_errors(errors: list[str], *, namespace: bool) -> None:
     """Print every error, then refuse the whole run before it writes anything (FR-020).
 
@@ -1006,7 +985,7 @@ def app_harness_gate(project_root: Path, templates_dir: Path, agents: list[str],
                      manifest: mf.Manifest, *, extra_packs: dict[str, dict] | None = None,
                      other_paths: dict[str, str] | None = None, warn: bool = True,
                      ) -> AppHarnessGate:
-    """Discover, validate, check `requires`, plan and check collisions; refuse on any error.
+    """Assess every harness (`app_harness.assess`) and refuse on any error.
 
     Shared by init and upgrade (T009, T010). It only reads. Any error of any harness
     refuses the whole run with every error printed (FR-020), under `--check` too, and
@@ -1014,85 +993,33 @@ def app_harness_gate(project_root: Path, templates_dir: Path, agents: list[str],
     (`collisions(..., harnesses=...)` trial-registers each harness on a copy of it), so no
     harness the registry refuses can reach the plan that is applied.
 
-    - `extra_packs` are packs init is about to install, not in `.dk/config.yaml` yet.
-    - `other_paths` (rel -> owner) are further planned paths, such as the pack plan.
-    - A manifest row of a vanished `app:` owner at a path this plan renders is that
-      owner's leftover, about to be pruned: a pristine one is handed over to the new
-      owner (`handover`), and an edited one refuses with the fix named.
-    - `warn=False` skips the override warnings (a re-check that already printed them).
+    `extra_packs`, `other_paths` and the handover of a vanished owner's pristine rows are
+    `assess`'s. `warn=False` skips the override warnings (a re-check that already printed
+    them).
 
     `vanished` counts a harness whose `harness.yaml` is gone. An empty `harness/<name>/`
     (an un-checked-out submodule, say) is therefore removed, and its pristine renders
     are pruned like any other removed harness's (FR-019).
     """
-    from dkify.app_harness import (
-        build_app_plan,
-        collisions,
-        discover,
-        override_warnings,
-        register,
-        requires_error,
-        vanished_owners,
-    )
-    from dkify.command_registry import Owner, Registry, RegistryConflict, pack_command_ids
+    from dkify.app_harness import assess, override_warnings
 
-    vanished = vanished_owners(manifest, project_root)
-    if not (project_root / "harness").is_dir() and not vanished:
+    found = assess(project_root, templates_dir, agents, manifest,
+                   extra_packs=extra_packs, other_paths=other_paths)
+    if found.registry is None:
         # No harness and no app rows: nothing to plan, and nothing printed (SC-006).
         return AppHarnessGate([], None, frozenset())
-
-    registry = Registry.build(project_root, templates_dir)
-    harnesses, found = discover(project_root, core_verbs=registry.core_verbs)
-    errors = [str(e) for e in found]
-    errors += [str(e) for h in harnesses
-               if (e := requires_error(h.name, h.requires_dkify)) is not None]
-    namespace = False
-    for slug, pack in sorted((extra_packs or {}).items()):
-        ids, aliases = pack_command_ids(slug, pack)
-        try:
-            registry.register(Owner("pack", slug), ids, aliases)
-        except RegistryConflict as exc:
-            namespace = True
-            errors += [f"pack {slug}: {p}" for p in exc.problems]
-    plan = build_app_plan(project_root, harnesses, agents)
-
-    # A vanished owner's rows at the paths this plan renders are not another owner's
-    # files: that owner is gone and its pristine rows are pruned this run.
-    handover: dict = {}
-    leftovers: set[str] = set()
-    for art in plan:
-        entry = manifest.entries.get(art.rel)
-        if entry is None or entry.owner not in vanished:
-            continue
-        leftovers.add(art.rel)
-        path = project_root / art.rel
-        if not path.exists() or (entry.sha256 is not None
-                                 and mf.sha256_file(path) == entry.sha256):
-            handover[art.rel] = art
-        else:
-            errors.append(
-                f"harness {art.owner[4:]}: {art.rel} is an edited render of removed "
-                f"{entry.owner}, where {art.owner} now renders; delete or rename the "
-                "edited file, then rerun")
-    view = copy.copy(manifest)
-    view.entries = {rel: e for rel, e in manifest.entries.items() if rel not in leftovers}
-
-    paths = {**core_command_paths(project_root, templates_dir, agents), **(other_paths or {})}
-    clashes = collisions(plan, view, registry, paths, harnesses=harnesses)
-    errors += [str(e) for e in clashes]
-    # The subset of those the registry itself refuses: a namespace overlap (A003).
-    namespace = namespace or bool(register(registry.copy(), harnesses))
+    errors = found.errors()
     if errors:
-        refuse_app_errors(errors, namespace=namespace)
+        refuse_app_errors(errors, namespace=found.namespace)
     if warn:
-        for rel in override_warnings(project_root, harnesses):
+        for rel in override_warnings(project_root, found.harnesses):
             console.print(
                 f"[yellow]warning: {rel} is ignored: app commands have no override layer; "
                 "the render comes from the harness SKILL.md (FR-012)[/yellow]",
                 highlight=False, soft_wrap=True,
             )
-    empty = frozenset(h.owner for h in harnesses if not h.skills)
-    return AppHarnessGate(plan, registry, vanished | empty, handover)
+    empty = frozenset(h.owner for h in found.harnesses if not h.skills)
+    return AppHarnessGate(found.plan, found.registry, found.vanished | empty, found.handover)
 
 
 def handover_notes(manifest: mf.Manifest, handover: dict) -> list[str]:
