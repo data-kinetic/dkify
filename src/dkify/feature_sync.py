@@ -1,4 +1,4 @@
-"""The Feature half of run synchronization: `dk.graph.v1` and `dk.stage-status.v1` (#400).
+"""The Feature half of run synchronization: `dk.graph.v1` and `dk.stage-status.v1`/`.v2` (#400).
 
 WHY THIS EXISTS
 
@@ -140,7 +140,13 @@ def graph_schema() -> dict:
     }
 
 
-def stage_status_schema() -> dict:
+def stage_status_schema(version: int = 1) -> dict:
+    """`dk.stage-status.v1`, or with `version=2` its strict superset `dk.stage-status.v2`
+    (030 FR-025): each stage adds `closure`, `closure_reason` and `evidence`, and the
+    document adds `default_branch`. v1 is built first and v2 only extends it, so a field
+    cannot change meaning between the two."""
+    if version not in (1, 2):
+        raise ValueError(f"dk.stage-status v{version} is not defined")
     gate = {
         "type": "object", "additionalProperties": False,
         "required": ["type", "condition", "state"],
@@ -171,7 +177,7 @@ def stage_status_schema() -> dict:
             "exit_gates": {"type": "array", "items": gate},
         },
     }
-    return {
+    v1 = {
         "$schema": DIALECT, "$id": f"{BASE_URI}/{STAGE_STATUS_SCHEMA}.json",
         "title": "dkify stage status (stage-status.md)",
         "description": "The /dk-stage checkpoint for one feature: "
@@ -190,6 +196,57 @@ def stage_status_schema() -> dict:
                            "description": "**Last updated by** timestamp, else the title's "
                                           "`as of` date at 00:00Z; a zoneless time is UTC."},
             "stages": {"type": "array", "items": stage},
+        },
+    }
+    return v1 if version == 1 else _stage_status_v2(v1, stage)
+
+
+def _stage_status_v2(v1: dict, stage: dict) -> dict:
+    from dkify.stage_evidence import CLOSURES, REASON_MAX
+
+    evidence = {
+        "type": "object", "additionalProperties": False,
+        "required": ["sha", "ci_url", "ci_conclusion", "recorded_at", "source"],
+        "description": "The stage's `**Closed by**:` line, parsed. Never synthesized.",
+        "properties": {
+            "sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+            "ci_url": {"type": "string", "pattern": "^https://"},
+            "ci_conclusion": {"type": "string", "pattern": "^[a-z_]+$",
+                              "description": "GitHub's run conclusion, passed through: success, "
+                                             "failure, cancelled, timed_out, skipped, neutral, "
+                                             "action_required, stale."},
+            "recorded_at": {"type": "string", "format": "date-time"},
+            "source": {"enum": list(_stage.EVIDENCE_SOURCES)},
+        },
+    }
+    stage_v2 = {
+        **stage,
+        "required": [*stage["required"], "closure", "closure_reason", "evidence"],
+        "properties": {
+            **stage["properties"],
+            "closure": {"enum": list(CLOSURES),
+                        "description": "Derived from the ✅ claim and its evidence; `state` still "
+                                       "follows the mark alone."},
+            "closure_reason": {"type": ["string", "null"], "maxLength": REASON_MAX,
+                               "description": "Why the stage is not verified; null when it is, "
+                                              "or when it is open without evidence."},
+            "evidence": {"anyOf": [{"type": "null"}, evidence]},
+        },
+    }
+    return {
+        **v1,
+        "$id": f"{BASE_URI}/{_stage.SCHEMA_V2}.json",
+        "title": "dkify stage status with closure (stage-status.md + git)",
+        "description": "dk.stage-status.v1 plus each stage's closure judged from its evidence: "
+                       "dkify.pipeline.stage.read_stage_status(...).to_dict_v2(feature).",
+        "required": [*v1["required"], "default_branch"],
+        "properties": {
+            **v1["properties"],
+            "schema": {"const": _stage.SCHEMA_V2},
+            "default_branch": {"type": ["string", "null"],
+                               "description": "The ref ancestry was judged against: origin/HEAD, "
+                                              "else main; null without git."},
+            "stages": {"type": "array", "items": stage_v2},
         },
     }
 

@@ -592,3 +592,145 @@ def test_frozen_contracts_unchanged():
     script = REPO / ".dk" / "scripts" / "check-frozen-schemas.py"
     done = subprocess.run([sys.executable, str(script)], cwd=REPO, capture_output=True, text=True)
     assert done.returncode == 0, done.stdout + done.stderr
+
+
+# --- dk.stage-status.v2: real to_dict_v2() output, validated twice (030 FR-025) [FROZN] ---
+#
+# Built from a real `git init` repository so every closure the judge can return appears in
+# one document — a hand-written v2 example would prove only that the schema agrees with it.
+
+_STAGE_V2_CI = "https://github.com/acme/demo/actions/runs/1"
+
+
+def _fixture_git(root: pathlib.Path, *args: str) -> str:
+    import os
+    import subprocess
+
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    return subprocess.run(
+        ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+         "-c", "commit.gpgsign=false", *args],
+        cwd=root, env=env, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def _closed_by(sha: str, conclusion: str = "success", suffix: str = "") -> str:
+    return (f"**Closed by**: {sha} · CI {_STAGE_V2_CI} · {conclusion} · "
+            f"recorded 2026-09-28T20:00:00Z{suffix}\n")
+
+
+def _stage_status_with_every_closure(tmp_path: pathlib.Path) -> pathlib.Path:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _fixture_git(root, "init", "-q", "-b", "main")
+    (root / "a.txt").write_text("a\n")
+    _fixture_git(root, "add", "a.txt")
+    _fixture_git(root, "commit", "-q", "-m", "merged")
+    merged = _fixture_git(root, "rev-parse", "HEAD")
+    _fixture_git(root, "checkout", "-q", "-b", "side")
+    (root / "b.txt").write_text("b\n")
+    _fixture_git(root, "add", "b.txt")
+    _fixture_git(root, "commit", "-q", "-m", "never merged")
+    side = _fixture_git(root, "rev-parse", "HEAD")
+    _fixture_git(root, "checkout", "-q", "main")
+
+    stages = [
+        ("✅", _closed_by(merged)),                                  # verified
+        ("✅", _closed_by(side, suffix=" · source: manual")),        # contradicted
+        ("✅", ""),                                                  # claimed
+        ("✅", _closed_by("0" * 40)),                                # unverifiable
+        ("⏳", _closed_by(merged, "failure", " · source: actions")),  # open, evidence kept
+    ]
+    body = "".join(
+        f"## Stage {n} — Stage {n} {mark}\n\n**Exit gate**: T00{n} green\n{line}"
+        f"**Task range**: T00{n}-T00{n}\n\n- {mark} T00{n} — work\n\n"
+        for n, (mark, line) in enumerate(stages, start=1))
+    feature_dir = root / ".dk" / "specs" / "042-demo"
+    feature_dir.mkdir(parents=True)
+    (feature_dir / "stage-status.md").write_text(
+        "# Stage Status — 042-demo\n\n**Pipeline state**: in-progress\n"
+        f"**Current stage pointer**: Stage 5\n\n{body}## Next action\n\nStage 5.\n")
+    return feature_dir
+
+
+_V2_ONLY_STAGE_KEYS = ("closure", "closure_reason", "evidence")
+
+
+def test_real_v2_output_validates_against_v2_and_its_v1_part_against_v1(tmp_path):
+    from dkify.pipeline.stage import read_stage_status
+
+    status = read_stage_status(_stage_status_with_every_closure(tmp_path))
+    v2 = status.to_dict_v2("042-demo")
+
+    assert not list(jsonschema.Draft202012Validator(load("dk.stage-status.v2")).iter_errors(v2))
+    assert [s["closure"] for s in v2["stages"]] == [
+        "verified", "contradicted", "claimed", "unverifiable", "open"]
+    assert v2["default_branch"] == "main"
+    assert v2["stages"][1]["evidence"]["source"] == "manual"
+    assert v2["stages"][2]["evidence"] is None
+    assert v2["stages"][4]["evidence"]["ci_conclusion"] == "failure"
+    assert [s["state"] for s in v2["stages"]] == ["closed"] * 4 + ["open"]  # FR-024
+
+    # The second validation: strip what v2 added and the rest IS the v1 document — same
+    # keys, same values — and it validates against the unchanged v1 schema.
+    v1 = {k: v for k, v in v2.items() if k != "default_branch"} | {"schema": "dk.stage-status.v1"}
+    v1["stages"] = [{k: v for k, v in s.items() if k not in _V2_ONLY_STAGE_KEYS}
+                    for s in v2["stages"]]
+    assert v1 == status.to_dict("042-demo")
+    assert not list(jsonschema.Draft202012Validator(load("dk.stage-status.v1")).iter_errors(v1))
+    # And the two are distinct contracts: v1 refuses the v2 document outright.
+    assert list(jsonschema.Draft202012Validator(load("dk.stage-status.v1")).iter_errors(v2))
+
+
+def test_v2_without_git_is_valid_with_a_null_default_branch(tmp_path):
+    from dkify.pipeline.stage import read_stage_status
+
+    (tmp_path / "stage-status.md").write_text(
+        "## Stage 1 — Parser ✅\n\n" + _closed_by("a" * 40) + "\n## Stage 2 — Judge ⏳\n")
+    v2 = read_stage_status(tmp_path).to_dict_v2("042-demo")
+
+    assert not list(jsonschema.Draft202012Validator(load("dk.stage-status.v2")).iter_errors(v2))
+    assert v2["default_branch"] is None
+    assert [s["closure"] for s in v2["stages"]] == ["unverifiable", "open"]
+
+
+def test_stage_closure_is_unknown_until_judged(tmp_path):
+    from dkify.pipeline.stage import read_stage_status
+
+    status = read_stage_status(_stage_status_with_every_closure(tmp_path))
+    assert [s.closure for s in status.stages] == [None] * 5
+    status.judge()
+    assert [s.verified for s in status.stages] == [True, False, False, False, False]
+
+
+@pytest.mark.parametrize("mutate", [
+    pytest.param(lambda d: d["stages"][0].update(closure="closed"), id="unknown-closure"),
+    pytest.param(lambda d: d["stages"][0].pop("closure_reason"), id="missing-closure-reason"),
+    pytest.param(lambda d: d["stages"][1]["evidence"].update(sha="1a2b"), id="short-sha"),
+    pytest.param(lambda d: d["stages"][1]["evidence"].update(ci_url="http://x"), id="http-url"),
+    pytest.param(lambda d: d["stages"][1]["evidence"].update(source="guess"), id="bad-source"),
+    pytest.param(lambda d: d["stages"][1].update(closure_reason="x" * 201), id="long-reason"),
+    pytest.param(lambda d: d.pop("default_branch"), id="missing-default-branch"),
+    pytest.param(lambda d: d.update(schema="dk.stage-status.v1"), id="v1-const"),
+])
+def test_the_v2_schema_rejects_what_the_contract_forbids(tmp_path, mutate):
+    from dkify.pipeline.stage import read_stage_status
+
+    v2 = read_stage_status(_stage_status_with_every_closure(tmp_path)).to_dict_v2("042-demo")
+    mutate(v2)
+    assert list(jsonschema.Draft202012Validator(load("dk.stage-status.v2")).iter_errors(v2))
+
+
+def test_the_v2_schema_extends_v1_without_changing_it():
+    from dkify.feature_sync import stage_status_schema
+
+    v1, v2 = stage_status_schema(1), stage_status_schema(2)
+    assert stage_status_schema() == v1 == load("dk.stage-status.v1")
+    assert v2 == load("dk.stage-status.v2")
+    for key, prop in v1["properties"].items():
+        if key not in ("schema", "stages"):
+            assert v2["properties"][key] == prop
+    s1, s2 = v1["properties"]["stages"]["items"], v2["properties"]["stages"]["items"]
+    assert all(s2["properties"][k] == p for k, p in s1["properties"].items())
+    assert set(s1["required"]) < set(s2["required"])
+    with pytest.raises(ValueError):
+        stage_status_schema(3)

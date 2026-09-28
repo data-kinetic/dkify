@@ -1,0 +1,246 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.datakinetic.com/dkify/dk.stage-status.v2.json",
+  "title": "dkify stage status with closure (stage-status.md + git)",
+  "description": "dk.stage-status.v1 plus each stage's closure judged from its evidence: dkify.pipeline.stage.read_stage_status(...).to_dict_v2(feature).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "feature",
+    "pipeline_state",
+    "pointer",
+    "next_action",
+    "updated_at",
+    "stages",
+    "default_branch"
+  ],
+  "properties": {
+    "schema": {
+      "const": "dk.stage-status.v2"
+    },
+    "feature": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$"
+    },
+    "pipeline_state": {
+      "enum": [
+        "init",
+        "in-progress",
+        "closing",
+        "done",
+        "unknown"
+      ]
+    },
+    "pointer": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "The current stage's id, or null when unstated."
+    },
+    "next_action": {
+      "type": "string"
+    },
+    "updated_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "description": "**Last updated by** timestamp, else the title's `as of` date at 00:00Z; a zoneless time is UTC."
+    },
+    "stages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "title",
+          "state",
+          "task_ids",
+          "deferred_task_ids",
+          "entry_gates",
+          "exit_gates",
+          "closure",
+          "closure_reason",
+          "evidence"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The stage number. Stage numbers never change."
+          },
+          "title": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "closed",
+              "open",
+              "deferred",
+              "blocked",
+              "unknown"
+            ],
+            "description": "✅ closed · ⏳ open (in progress or next up) · ⏸ deferred · ⛔ blocked · no mark: unknown."
+          },
+          "task_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "deferred_task_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "entry_gates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "type",
+                "condition",
+                "state"
+              ],
+              "properties": {
+                "type": {
+                  "enum": [
+                    "prerequisite",
+                    "runtime-green",
+                    "code-only-safe",
+                    "unspecified"
+                  ],
+                  "description": "Entry gates are `prerequisite`; an exit gate takes the stage's **Exit gate type**, else `unspecified`."
+                },
+                "condition": {
+                  "type": "string"
+                },
+                "state": {
+                  "enum": [
+                    "met",
+                    "pending",
+                    "unknown"
+                  ],
+                  "description": "Derived: a closed stage met both gates; a stage at or before the pointer met its entry gate."
+                }
+              }
+            }
+          },
+          "exit_gates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "type",
+                "condition",
+                "state"
+              ],
+              "properties": {
+                "type": {
+                  "enum": [
+                    "prerequisite",
+                    "runtime-green",
+                    "code-only-safe",
+                    "unspecified"
+                  ],
+                  "description": "Entry gates are `prerequisite`; an exit gate takes the stage's **Exit gate type**, else `unspecified`."
+                },
+                "condition": {
+                  "type": "string"
+                },
+                "state": {
+                  "enum": [
+                    "met",
+                    "pending",
+                    "unknown"
+                  ],
+                  "description": "Derived: a closed stage met both gates; a stage at or before the pointer met its entry gate."
+                }
+              }
+            }
+          },
+          "closure": {
+            "enum": [
+              "verified",
+              "claimed",
+              "unverifiable",
+              "contradicted",
+              "open"
+            ],
+            "description": "Derived from the ✅ claim and its evidence; `state` still follows the mark alone."
+          },
+          "closure_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 200,
+            "description": "Why the stage is not verified; null when it is, or when it is open without evidence."
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "sha",
+                  "ci_url",
+                  "ci_conclusion",
+                  "recorded_at",
+                  "source"
+                ],
+                "description": "The stage's `**Closed by**:` line, parsed. Never synthesized.",
+                "properties": {
+                  "sha": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{40}$"
+                  },
+                  "ci_url": {
+                    "type": "string",
+                    "pattern": "^https://"
+                  },
+                  "ci_conclusion": {
+                    "type": "string",
+                    "pattern": "^[a-z_]+$",
+                    "description": "GitHub's run conclusion, passed through: success, failure, cancelled, timed_out, skipped, neutral, action_required, stale."
+                  },
+                  "recorded_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "source": {
+                    "enum": [
+                      "gh",
+                      "actions",
+                      "manual"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "default_branch": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The ref ancestry was judged against: origin/HEAD, else main; null without git."
+    }
+  }
+}

@@ -790,6 +790,7 @@ EXPORTS = {
     "dk.run.sync.v2": lambda: __import__("dkify.run_sync", fromlist=["sync_schema"]).sync_schema(2),
     "dk.graph.v1": lambda: __import__("dkify.feature_sync", fromlist=["graph_schema"]).graph_schema(),
     "dk.stage-status.v1": lambda: __import__("dkify.feature_sync", fromlist=["x"]).stage_status_schema(),
+    "dk.stage-status.v2": lambda: __import__("dkify.feature_sync", fromlist=["x"]).stage_status_schema(2),
     **{
         name: (lambda contract=name: _exported_contract(contract))
         for name in (
