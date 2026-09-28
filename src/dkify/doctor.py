@@ -53,6 +53,13 @@ def run(project: Path | None) -> int:
             binary = AGENT_BINARIES.get(agent)
             check(binary is None or shutil.which(binary) is not None, "warn",
                   f"agent `{agent}` is configured but `{binary}` is not on PATH", f"install {agent} or remove it from agents")
+        for agent in [a for a in cfg.get("agents", []) if a in ("codex", "omp")]:
+            pinned = [lane for lane in ("fast", "mid", "premium", "judge")
+                      if str((cfg.get("lanes", {}).get(lane) or {}).get(agent) or "").strip()]
+            check(bool(pinned), "warn",
+                  f"no lane pins a model for {agent}: dk-worker-fast/mid/premium and dk-judge all run the "
+                  "session's model, so escalation changes nothing",
+                  f"`dkify config set --machine lanes.<lane>.{agent} <model id>` for fast, mid, premium and judge")
         agents_md = project / "AGENTS.md"
         if agents_md.is_file():
             text = agents_md.read_text()

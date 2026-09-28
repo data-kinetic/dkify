@@ -85,7 +85,12 @@ def skill(src: Source, agent: str) -> str:
 
 
 def lane_model(cfg: dict, lane: str, agent: str) -> str | None:
-    return (cfg.get("lanes", {}).get(lane) or {}).get(agent)
+    """The model a lane pins for an agent, or None: the worker inherits the session's model.
+    Only claude ships defaults (its CLI aliases haiku/sonnet/opus always resolve); a codex or
+    omp model id is the user's to set — a guessed id or an undefined omp role silently
+    collapses every lane onto the default model (omp review, 2026-09-28)."""
+    value = (cfg.get("lanes", {}).get(lane) or {}).get(agent)
+    return value if isinstance(value, str) and value.strip() else None
 
 
 def _toml_str(value: str) -> str:

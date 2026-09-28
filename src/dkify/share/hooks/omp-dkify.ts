@@ -24,12 +24,48 @@ type Payload = Record<string, unknown>;
 
 const HOOK_TIMEOUT_MS = 15_000;
 // OMP's file-writing tools. VERIFY: "ast_edit" is the tool name in 18.4 (tools/ast-edit.ts).
-const EDIT_TOOLS = new Set(["edit", "write", "ast_edit"]);
+// Names that are not tools in a given OMP version simply never match.
+const EDIT_TOOLS = new Set(["edit", "write", "ast_edit", "apply_patch", "multi_edit", "replace", "notebook_edit"]);
 // Claude's names for the same tools, so `dkify hook` sees one payload shape everywhere.
-const CLAUDE_NAME: Record<string, string> = { edit: "Edit", write: "Write", ast_edit: "Edit", bash: "Bash" };
-// Output redirection (`> f`, `>> f`, not `2>&1`) and `tee [-a] f`.
-const REDIRECT = /(?:^|[^0-9&>])>>?\s*([^\s;&|<>()]+)/g;
+const CLAUDE_NAME: Record<string, string> = {
+  edit: "Edit", write: "Write", ast_edit: "Edit", apply_patch: "Edit", multi_edit: "MultiEdit",
+  replace: "Edit", notebook_edit: "NotebookEdit", bash: "Bash",
+};
+// Output redirection: `> f`, `>> f`, `>| f`, `&> f`, `&>> f` (not `2> f` or `2>&1`), and `tee [-a] f`.
+const REDIRECT = /(?:^|[^0-9&>])(?:&>>?|>\||>>?)\s*([^\s;&|<>()]+)/g;
 const TEE = /\btee\s+(?:-a\s+)?([^\s;&|<>()]+)/g;
+// Commands whose LAST argument is the file they write: in-place editors and copies.
+const IN_PLACE = /^(?:sed|perl|gsed)$/;
+const COPIES = /^(?:cp|mv|install|ln)$/;
+
+// Shell writes this can see. Still best effort (a script can write anything): CI is the
+// backstop, and a missed write is a gap in the guard, never a false block.
+export function shellTargets(command: string): string[] {
+  const found: string[] = [];
+  for (const re of [REDIRECT, TEE]) {
+    for (const m of command.matchAll(re)) found.push(m[1]);
+  }
+  for (const segment of command.split(/&&|\|\||[;|\n]/)) {
+    const words = segment.trim().split(/\s+/).filter(Boolean);
+    if (words.length < 2) continue;
+    const [cmd, ...rest] = words;
+    const inPlace = IN_PLACE.test(cmd) && rest.some((w) => /^-[a-zA-Z]*i/.test(w) || w.startsWith("--in-place"));
+    if (inPlace || (COPIES.test(cmd) && rest.filter((w) => !w.startsWith("-")).length >= 2)) found.push(rest[rest.length - 1]);
+    const dd = cmd === "dd" ? rest.find((w) => w.startsWith("of=")) : undefined;
+    if (dd) found.push(dd.slice(3));
+  }
+  return found.filter((f) => f && f !== "/dev/null" && !/["'`$]/.test(f));
+}
+
+let driftWarned = false;
+// OMP's extension API is young. If an event stops carrying the fields this reads, say so
+// loudly once instead of silently letting every edit through.
+function drift(what: string): void {
+  if (driftWarned) return;
+  driftWarned = true;
+  console.error(`dkify: ${what} — OMP's extension API has changed, so dkify's plan-gate is NOT enforcing ` +
+    "in this session. Run `dkify doctor`, and report it (CI still checks every PR).");
+}
 
 function runHook(name: string, payload: Payload, cwd: string): Promise<HookAnswer> {
   return new Promise((resolve) => {
@@ -80,20 +116,13 @@ function targets(toolName: string, input: Record<string, unknown>): string[] {
   if (EDIT_TOOLS.has(toolName)) {
     return [...asList(input.path), ...asList(input.paths), ...asList(input.file_path)];
   }
-  if (toolName === "bash" && typeof input.command === "string") {
-    const found: string[] = [];
-    for (const re of [REDIRECT, TEE]) {
-      for (const m of input.command.matchAll(re)) {
-        if (m[1] && m[1] !== "/dev/null" && !/["'`$]/.test(m[1])) found.push(m[1]);
-      }
-    }
-    return found;
-  }
+  if (toolName === "bash" && typeof input.command === "string") return shellTargets(input.command);
   return [];
 }
 
-function payloadFor(cwd: string, event: string, toolName: string, filePath: string | null, input: Record<string, unknown>): Payload {
-  const toolInput: Record<string, unknown> = filePath ? { file_path: filePath } : {};
+function payloadFor(cwd: string, event: string, toolName: string, files: string[], input: Record<string, unknown>): Payload {
+  // every target in ONE hook call: one process per tool call, not per file
+  const toolInput: Record<string, unknown> = files.length ? { file_path: files[0], paths: files } : {};
   if (typeof input.input === "string") toolInput.input = input.input; // apply_patch text: the hook reads its file headers
   return { cwd, hook_event_name: event, tool_name: CLAUDE_NAME[toolName] ?? toolName, tool_input: toolInput };
 }
@@ -101,17 +130,20 @@ function payloadFor(cwd: string, event: string, toolName: string, filePath: stri
 export default function dkify(pi: any) {
   // PreToolUse → plan-gate. Exit 2 blocks the call; stderr is the reason the model sees.
   pi.on("tool_call", async (event: any, ctx: any) => {
+    if (typeof event?.toolName !== "string" || typeof ctx?.cwd !== "string") {
+      drift("tool_call carries no toolName/cwd");
+      return;
+    }
     const toolName: string = event.toolName;
     if (!EDIT_TOOLS.has(toolName) && toolName !== "bash") return;
     const input = (event.input ?? {}) as Record<string, unknown>;
     const files = targets(toolName, input);
-    const calls = files.length ? files : typeof input.input === "string" ? [null] : [];
-    for (const file of calls) {
-      const answer = await runHook("plan-gate", payloadFor(ctx.cwd, "PreToolUse", toolName, file, input), ctx.cwd);
-      if (answer.code === 2) {
-        return { block: true, reason: answer.stderr.trim() || "blocked by dkify plan-gate" };
-      }
+    if (!files.length && typeof input.input !== "string") {
+      if (EDIT_TOOLS.has(toolName)) drift(`${toolName} call names no path`);
+      return;
     }
+    const answer = await runHook("plan-gate", payloadFor(ctx.cwd, "PreToolUse", toolName, files, input), ctx.cwd);
+    if (answer.code === 2) return { block: true, reason: answer.stderr.trim() || "blocked by dkify plan-gate" };
     return;
   });
 
@@ -120,13 +152,9 @@ export default function dkify(pi: any) {
     if (!EDIT_TOOLS.has(event.toolName) || event.isError) return;
     const input = (event.input ?? {}) as Record<string, unknown>;
     const files = targets(event.toolName, input);
-    const feedback: string[] = [];
-    for (const file of files.length ? files : [null]) {
-      const answer = await runHook("tag-gate", payloadFor(ctx.cwd, "PostToolUse", event.toolName, file, input), ctx.cwd);
-      if (answer.code === 2 && answer.stderr.trim()) feedback.push(answer.stderr.trim());
-    }
-    if (!feedback.length) return;
-    return { content: [...(event.content ?? []), { type: "text", text: feedback.join("\n") }] };
+    const answer = await runHook("tag-gate", payloadFor(ctx.cwd, "PostToolUse", event.toolName, files, input), ctx.cwd);
+    if (answer.code !== 2 || !answer.stderr.trim()) return;
+    return { content: [...(event.content ?? []), { type: "text", text: answer.stderr.trim() }] };
   });
 
   // SessionStart → brief. OMP has no additionalContext return here, so the brief is queued

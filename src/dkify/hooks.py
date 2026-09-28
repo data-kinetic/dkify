@@ -36,6 +36,8 @@ def _payload() -> dict:
 def edited_paths(payload: dict) -> list[str]:
     tool_input = payload.get("tool_input") or {}
     found = [tool_input.get(k) for k in ("file_path", "notebook_path", "path")]
+    if isinstance(tool_input.get("paths"), list):  # one call for every file an edit touches (OMP)
+        found += tool_input["paths"]
     patch = tool_input.get("patch") or tool_input.get("input") or tool_input.get("command") or ""
     if isinstance(patch, list):
         patch = "\n".join(map(str, patch))

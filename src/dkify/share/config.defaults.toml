@@ -31,35 +31,27 @@ preset = "auto"
 extra = []
 
 # Lanes, cheapest first; escalation climbs one rung and never goes down.
+# Only claude ships defaults (its aliases always resolve). For codex and omp set a real model id,
+# e.g. `dkify config set --machine lanes.mid.omp <id from omp models>`; unset = the worker inherits the session model.
 # fast: bulk and mechanical work (setup, tests, renames).
 [lanes.fast]
 claude = "haiku"
-codex = "gpt-5.6-luna"
-omp = "@dk-fast"
 
 # docs: documentation and prose.
 [lanes.docs]
 claude = "haiku"
-codex = "gpt-5.6-luna"
-omp = "@dk-docs"
 
 # mid: ordinary code.
 [lanes.mid]
 claude = "sonnet"
-codex = "gpt-5.6-terra"
-omp = "@dk-mid"
 
 # premium: design, refactors, high-risk changes.
 [lanes.premium]
 claude = "opus"
-codex = "gpt-6-astra"
-omp = "@dk-premium"
 
 # judge: review and verdicts only; never writes code.
 [lanes.judge]
 claude = "opus"
-codex = "gpt-6-astra"
-omp = "@dk-judge"
 
 [jev]
 # off | shadow | enforce | auto (auto = shadow when OPENROUTER_API_KEY is set, else off).
