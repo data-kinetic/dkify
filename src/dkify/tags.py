@@ -1,0 +1,490 @@
+"""Principle tags: constraints with a check, read from `[tags.<ID>]` in .dk/config.toml.
+
+    [tags.NOLOG]
+    title = "No secrets, tokens, or credentials in logs"
+    severity = "error"                       # error | warn | info
+    active = true                            # default
+    scope = { include = ["src/**/*.py"], exclude = ["**/tests/**"] }
+    enforce = [
+      { grep = '(?i)log.*token', must = "absent", message = "a token reaches a log call" },
+      { command = "pytest -q tests/test_leak.py", must_exit = 0 },
+      { file_exists = "docs/SECURITY.md", must = true },
+      { manual = "no check written yet" },  # always SKIP, never PASS
+    ]
+    fix = "Redact before logging."           # optional, shown with each violation
+
+A tag with no `enforce` is refused at load: if you cannot write a check for it, it is a
+guideline and belongs in principles.md. `# dk:allow <ID> <reason>` on a line exempts that
+line for that one tag; the reason is required.
+
+`dkify tag check` exits 0 pass, 1 violation, 3 no runnable checks. The tag-gate hook calls
+`check()` directly and maps a violation to 2.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import subprocess
+from functools import lru_cache
+from pathlib import Path
+
+from dkify import emit, paths
+
+SEVERITIES = ("error", "warn", "info")
+_ORDER = {s: i for i, s in enumerate(SEVERITIES)}
+TAG_ID = re.compile(r"^[A-Z][A-Z0-9_]{1,15}$")
+COMMAND_TIMEOUT_S = 300
+NEVER_WALK = {".git", ".venv", "venv", "node_modules", "__pycache__", ".mypy_cache", ".pytest_cache",
+              ".ruff_cache", "dist", "build"}
+NEVER_WALK_PREFIX = (".dk/runs/", ".dk/telemetry/")
+MAX_FILE_BYTES = 2 * 1024 * 1024
+DEFAULT_FIX = "fix the code, or change the tag rule in .dk/config.toml — never switch the tag off to land work"
+
+
+class TagError(Exception):
+    pass
+
+
+# ----------------------------------------------------------------------------- model
+
+@lru_cache(maxsize=512)
+def glob_re(pattern: str) -> re.Pattern:
+    """Path glob where `**/` spans zero or more directories and `*` never crosses `/`
+    (fnmatch gets both wrong, and a scope that silently matches nothing always passes)."""
+    out, i = ["(?s:"], 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+        elif pattern.startswith("**", i):
+            out.append(".*")
+            i += 2
+        elif pattern[i] == "*":
+            out.append("[^/]*")
+            i += 1
+        elif pattern[i] == "?":
+            out.append("[^/]")
+            i += 1
+        else:
+            out.append(re.escape(pattern[i]))
+            i += 1
+    return re.compile("".join(out) + ")\\Z")
+
+
+def in_scope(tag: dict, rel: str) -> bool:
+    scope = tag.get("scope") or {}
+    include, exclude = scope.get("include") or [], scope.get("exclude") or []
+    if include and not any(glob_re(p).match(rel) for p in include):
+        return False
+    return not any(glob_re(p).match(rel) for p in exclude)
+
+
+def _kind(rule: dict) -> str | None:
+    found = [k for k in ("grep", "command", "file_exists", "manual") if k in rule]
+    return found[0] if len(found) == 1 else None
+
+
+def validate(tag_id: str, raw: object) -> tuple[dict | None, list[str]]:
+    """(normalised tag, problems). A tag with any problem is refused."""
+    problems: list[str] = []
+    if not TAG_ID.match(tag_id):
+        problems.append(f"[{tag_id}] id must be 2-16 chars of A-Z, 0-9, _ starting with a letter")
+    if not isinstance(raw, dict):
+        return None, problems + [f"[{tag_id}] must be a table"]
+    severity = raw.get("severity", "error")
+    if severity not in SEVERITIES:
+        problems.append(f"[{tag_id}] severity must be one of {', '.join(SEVERITIES)}, not {severity!r}")
+    enforce = raw.get("enforce")
+    if not enforce:
+        problems.append(f"[{tag_id}] has no enforce: a tag without a check is a guideline — write a grep, "
+                        "command or file_exists check, or move it to .dk/memory/principles.md")
+        enforce = []
+    if not isinstance(enforce, list):
+        problems.append(f"[{tag_id}] enforce must be a list of inline tables")
+        enforce = []
+    for n, rule in enumerate(enforce):
+        where = f"[{tag_id}] enforce[{n}]"
+        kind = _kind(rule) if isinstance(rule, dict) else None
+        if kind is None:
+            problems.append(f"{where} needs exactly one of grep, command, file_exists, manual")
+            continue
+        if kind == "grep":
+            if rule.get("must", "absent") not in ("absent", "present"):
+                problems.append(f"{where} must is absent or present")
+            try:
+                re.compile(rule["grep"])
+            except (re.error, TypeError) as exc:
+                problems.append(f"{where} bad pattern: {exc}")
+        elif kind == "command":
+            if not isinstance(rule["command"], str) or not rule["command"].strip():
+                problems.append(f"{where} command must be a non-empty string")
+            if not isinstance(rule.get("must_exit", 0), int):
+                problems.append(f"{where} must_exit must be an integer")
+        elif kind == "file_exists":
+            if not isinstance(rule.get("must", True), bool):
+                problems.append(f"{where} must is true or false for file_exists")
+    scope = raw.get("scope") or {}
+    if not isinstance(scope, dict) or any(not isinstance(scope.get(k, []), list) for k in ("include", "exclude")):
+        problems.append(f"[{tag_id}] scope is {{ include = [globs], exclude = [globs] }}")
+    if problems:
+        return None, problems
+    tag = dict(raw)
+    tag.update(id=tag_id, severity=severity, active=bool(raw.get("active", True)), enforce=enforce)
+    return tag, []
+
+
+def load(cfg: dict, *, strict: bool = True) -> tuple[list[dict], list[str]]:
+    """Every tag in the config and the problems found. strict raises on any problem."""
+    tags, problems = [], []
+    raw = cfg.get("tags") or {}
+    if not isinstance(raw, dict):
+        problems.append("[tags] must be a table of [tags.<ID>] tables")
+        raw = {}
+    for tag_id, body in raw.items():
+        tag, found = validate(tag_id, body)
+        problems += found
+        if tag:
+            tags.append(tag)
+    if problems and strict:
+        raise TagError("; ".join(problems))
+    return tags, problems
+
+
+# ----------------------------------------------------------------------------- files
+
+def _git(root: Path, *args: str) -> str | None:
+    try:
+        out = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return out.stdout if out.returncode == 0 else None
+
+
+def _walkable(rel: str) -> bool:
+    return not rel.startswith(NEVER_WALK_PREFIX) and not any(p in NEVER_WALK for p in rel.split("/"))
+
+
+def all_files(root: Path) -> list[str]:
+    listed = _git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    if listed is not None:
+        return sorted(r for r in set(listed.split("\0")) if r and _walkable(r) and (root / r).is_file())
+    found = []
+    for base, dirs, names in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in NEVER_WALK]
+        for name in names:
+            rel = Path(base, name).relative_to(root).as_posix()
+            if _walkable(rel):
+                found.append(rel)
+    return sorted(found)
+
+
+def default_branch(root: Path) -> str | None:
+    head = _git(root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
+    if head and head.strip():
+        return head.strip()
+    for name in ("main", "master", "origin/main", "origin/master"):
+        if _git(root, "rev-parse", "--verify", "--quiet", name) is not None:
+            return name
+    return None
+
+
+def changed_files(root: Path) -> list[str]:
+    """Changed vs the merge-base with the default branch, plus the working tree and untracked."""
+    names: set[str] = set()
+    branch = default_branch(root)
+    base = (_git(root, "merge-base", "HEAD", branch) or "").strip() if branch else ""
+    for args in ((["diff", "--name-only", "-z", base] if base else None),
+                 ["diff", "--name-only", "-z", "HEAD"],
+                 ["diff", "--name-only", "-z", "--cached"],
+                 ["ls-files", "-z", "--others", "--exclude-standard"]):
+        if args:
+            names.update(n for n in (_git(root, *args) or "").split("\0") if n)
+    return sorted(n for n in names if _walkable(n) and (root / n).is_file())
+
+
+def _relative(root: Path, files: list[str]) -> list[str]:
+    out = []
+    for raw in files:
+        path = Path(raw)
+        if path.is_absolute():
+            try:
+                rel = path.resolve().relative_to(root.resolve()).as_posix()
+            except ValueError:
+                continue  # outside the project
+        else:
+            rel = path.as_posix().removeprefix("./")
+        if _walkable(rel) and (root / rel).is_file():
+            out.append(rel)
+    return sorted(set(out))
+
+
+# ----------------------------------------------------------------------------- running
+
+def _result(tag: dict, n: int, kind: str, status: str, detail: str = "", violations: list | None = None) -> dict:
+    return {"tag": tag["id"], "index": n, "kind": kind, "status": status, "severity": tag["severity"],
+            "detail": detail, "violations": violations or []}
+
+
+def _violation(tag: dict, path: str, line: int | None, message: str) -> dict:
+    return {"tag": tag["id"], "path": path, "line": line, "message": message, "severity": tag["severity"],
+            "fix": tag.get("fix") or tag.get("guidance") or DEFAULT_FIX}
+
+
+def run_rule(root: Path, tag: dict, n: int, rule: dict, scoped: list[str], narrowed: bool) -> dict:
+    kind = _kind(rule)
+    if kind == "manual":
+        return _result(tag, n, kind, "SKIP", f"manual: {rule['manual']}")
+    if kind in ("grep", "command") and narrowed and not scoped:
+        return _result(tag, n, kind, "SKIP", "no in-scope files in this change")
+    if kind == "file_exists":
+        exists = (root / rule["file_exists"]).exists()
+        want = rule.get("must", True)
+        if exists == want:
+            return _result(tag, n, kind, "PASS")
+        msg = rule.get("message") or f"{rule['file_exists']} {'is missing' if want else 'must not exist'}"
+        return _result(tag, n, kind, "FAIL", msg, [_violation(tag, rule["file_exists"], None, msg)])
+    if kind == "grep":
+        pattern = re.compile(rule["grep"])
+        allow = re.compile(rf"dk:allow\s+{re.escape(tag['id'])}\s+\S")
+        must = rule.get("must", "absent")
+        hits: list[tuple[str, int]] = []
+        for rel in scoped:
+            path = root / rel
+            try:
+                if path.stat().st_size > MAX_FILE_BYTES:
+                    continue
+                text = path.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            if "\0" in text[:1024]:
+                continue  # binary
+            for number, line in enumerate(text.splitlines(), 1):
+                if pattern.search(line) and not allow.search(line):
+                    hits.append((rel, number))
+                    if must == "present":
+                        break
+            if must == "present" and hits:
+                break
+        if must == "absent":
+            if not hits:
+                return _result(tag, n, kind, "PASS")
+            msg = rule.get("message") or f"matches /{rule['grep']}/"
+            return _result(tag, n, kind, "FAIL", f"{len(hits)} line(s)", [_violation(tag, p, l, msg) for p, l in hits])
+        if hits:
+            return _result(tag, n, kind, "PASS")
+        msg = rule.get("message") or f"/{rule['grep']}/ is required but found in no in-scope file"
+        return _result(tag, n, kind, "FAIL", msg, [_violation(tag, "", None, msg)])
+    command = rule["command"]
+    try:
+        proc = subprocess.run(command, shell=True, cwd=root, capture_output=True, text=True,
+                              timeout=int(rule.get("timeout_s", COMMAND_TIMEOUT_S)))
+    except subprocess.TimeoutExpired:
+        msg = rule.get("message") or f"timed out: {command}"
+        return _result(tag, n, kind, "FAIL", msg, [_violation(tag, "", None, msg)])
+    want = int(rule.get("must_exit", 0))
+    if proc.returncode == want:
+        return _result(tag, n, kind, "PASS")
+    tail = (proc.stdout + proc.stderr).strip().splitlines()
+    msg = rule.get("message") or f"`{command}` exited {proc.returncode} (want {want})" + (f": {tail[-1]}" if tail else "")
+    return _result(tag, n, kind, "FAIL", msg, [_violation(tag, "", None, msg)])
+
+
+def _selected(tags: list[dict], severity: str | None, only: list[str] | None) -> list[dict]:
+    floor = _ORDER.get(severity, len(SEVERITIES)) if severity else len(SEVERITIES)
+    wanted = {t.strip("[]") for t in only} if only else None
+    return [t for t in tags if t["active"] and _ORDER[t["severity"]] <= floor and (wanted is None or t["id"] in wanted)]
+
+
+def run(root: Path, cfg: dict, *, files: list[str] | None = None, severity: str | None = None,
+        only: list[str] | None = None) -> list[dict]:
+    """Every selected check's result. files=None walks the whole tree."""
+    tags, _ = load(cfg)
+    selected = _selected(tags, severity, only)
+    if not selected:
+        return []
+    narrowed = files is not None
+    pool = _relative(root, files) if narrowed else all_files(root)
+    results = []
+    for tag in selected:
+        scoped = [f for f in pool if in_scope(tag, f)]
+        for n, rule in enumerate(tag["enforce"]):
+            results.append(run_rule(root, tag, n, rule, scoped, narrowed))
+    return results
+
+
+def check(root: Path, cfg: dict, files: list[str] | None = None, severity: str | None = "error") -> list[dict]:
+    """Violations only: [{tag, path, line, message, severity}]. The tag-gate hook's API."""
+    return [v for r in run(root, cfg, files=files, severity=severity) for v in r["violations"]]
+
+
+def exit_code(results: list[dict]) -> int:
+    if any(r["status"] == "FAIL" for r in results):
+        return 1
+    if not any(r["status"] == "PASS" for r in results):
+        return 3
+    return 0
+
+
+def github_lines(violations: list[dict]) -> list[str]:
+    level = {"error": "error", "warn": "warning", "info": "notice"}
+    out = []
+    for v in violations:
+        where = ",".join(p for p in (f"file={v['path']}" if v["path"] else "",
+                                     f"line={v['line']}" if v.get("line") else "") if p)
+        props = f"{where},title=[{v['tag']}]" if where else f"title=[{v['tag']}]"
+        text = f"{v['message']} — fix: {v.get('fix') or DEFAULT_FIX}".replace("%", "%25").replace("\n", "%0A")
+        out.append(f"::{level.get(v['severity'], 'error')} {props}::{text}")
+    return out
+
+
+# ----------------------------------------------------------------------------- CLI
+
+def _project() -> Path | None:
+    project = paths.find_project()
+    if project is None:
+        emit.event("error", "not inside a dkify project (no .dk/config.toml); run `dkify init`", log=False)
+    return project
+
+
+def _json(args: argparse.Namespace, project: Path | None) -> None:
+    if getattr(args, "sub_json", False):
+        emit.configure(json_mode=True, project=project)
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    from dkify import config
+
+    project = _project()
+    if project is None:
+        return 2
+    _json(args, project)
+    try:
+        cfg = config.load(project)[0]
+        results = run(project, cfg, files=changed_files(project) if args.changed else None,
+                      severity=args.severity, only=args.tag)
+    except (TagError, config.ConfigError) as exc:
+        emit.event("error", f"tags refused: {exc}", log=False)
+        return 1
+    code = exit_code(results)
+    violations = [v for r in results for v in r["violations"]]
+    if args.format == "github":
+        for line in github_lines(violations):
+            print(line, flush=True)
+    else:
+        for r in results:
+            emit.say(f"{r['status']:<4} [{r['tag']}] {r['kind']}#{r['index']}" + (f"  {r['detail']}" if r["detail"] else ""))
+        for v in violations:
+            loc = f"{v['path']}:{v['line']}" if v.get("line") else (v["path"] or "(project)")
+            emit.say(f"  - [{v['tag']}] {loc} {v['message']}")
+    counts = {s: sum(r["status"] == s for r in results) for s in ("PASS", "FAIL", "SKIP")}
+    summary = {0: "tags: pass", 1: "tags: violation", 3: "tags: no runnable checks"}[code]
+    emit.result({"exit": code, "counts": counts, "results": results, "violations": violations},
+                f"{summary} ({counts['PASS']} pass, {counts['FAIL']} fail, {counts['SKIP']} skip)")
+    return code
+
+
+def cmd_list(args: argparse.Namespace) -> int:
+    from dkify import config
+
+    project = _project()
+    if project is None:
+        return 2
+    _json(args, project)
+    try:
+        cfg = config.load(project)[0]
+    except config.ConfigError as exc:
+        emit.event("error", str(exc), log=False)
+        return 1
+    tags, problems = load(cfg, strict=False)
+    rows = [{"id": t["id"], "title": t.get("title", ""), "severity": t["severity"], "active": t["active"],
+             "checks": [_kind(r) for r in t["enforce"]]} for t in tags]
+    for r in rows:
+        emit.say(f"[{r['id']}] {r['severity']:<5} {'active' if r['active'] else 'inactive':<8} "
+                 f"{','.join(r['checks'])}  {r['title']}")
+    for problem in problems:
+        emit.warn(problem)
+    emit.result({"tags": rows, "problems": problems}, f"{len(rows)} tag(s)" + (f", {len(problems)} refused" if problems else ""))
+    return 1 if problems else 0
+
+
+def cmd_add(args: argparse.Namespace) -> int:
+    from dkify import config
+
+    project = _project()
+    if project is None:
+        return 2
+    _json(args, project)
+    tag_id = args.id.strip("[]")
+    rule: dict = {}
+    if args.grep:
+        rule = {"grep": args.grep, "must": args.must or "absent"}
+    elif args.command:
+        rule = {"command": args.command, "must_exit": args.must_exit}
+    elif args.file_exists:
+        rule = {"file_exists": args.file_exists, "must": (args.must or "present") != "absent"}
+    else:
+        emit.event("error", "a tag needs a check: pass --grep, --command or --file-exists", log=False)
+        return 2
+    if args.message:
+        rule["message"] = args.message
+    body: dict = {"title": args.title, "severity": args.severity, "enforce": [rule]}
+    if args.include or args.exclude:
+        body["scope"] = {k: v for k, v in (("include", args.include), ("exclude", args.exclude)) if v}
+    if args.fix:
+        body["fix"] = args.fix
+    tag, problems = validate(tag_id, body)
+    if problems:
+        for problem in problems:
+            emit.event("error", problem, log=False)
+        return 2
+    target = project / ".dk" / "config.toml"
+    try:
+        cfg = config.read_toml(target)
+        if tag_id in (cfg.get("tags") or {}):
+            emit.event("error", f"[{tag_id}] already exists in {target}; edit it there", log=False)
+            return 2
+        for key, value in body.items():
+            config.set_value(target, f"tags.{tag_id}.{key}", value)
+    except config.ConfigError as exc:
+        emit.event("error", str(exc), log=False)
+        return 2
+    emit.event("tag.add", f"added [{tag_id}] to {target.relative_to(project)}", tag=tag_id, rule=rule)
+    return 0
+
+
+def register(sub: argparse._SubParsersAction) -> None:
+    p = sub.add_parser("tag", help="principle tags: run and list the checks they declare")
+    tsub = p.add_subparsers(dest="tag_action", metavar="<action>", required=True)
+
+    c = tsub.add_parser("check", help="run active tags' checks (exit 0 pass, 1 violation, 3 no runnable checks)")
+    c.add_argument("--changed", action="store_true",
+                   help="only files changed vs the merge-base with the default branch, plus the working tree")
+    c.add_argument("--severity", choices=SEVERITIES, help="only tags at or above this severity")
+    c.add_argument("--tag", action="append", metavar="ID", help="only this tag (repeatable)")
+    c.add_argument("--json", dest="sub_json", action="store_true", help="emit NDJSON")
+    c.add_argument("--format", choices=["text", "github"], default="text",
+                   help="github prints ::error workflow annotations")
+    c.set_defaults(fn=cmd_check)
+
+    ls = tsub.add_parser("list", help="list tags (exit 1 if any tag is refused, e.g. has no enforce)")
+    ls.add_argument("--json", dest="sub_json", action="store_true", help="emit NDJSON")
+    ls.set_defaults(fn=cmd_list)
+
+    a = tsub.add_parser("add", help="write a new [tags.<ID>] table to .dk/config.toml")
+    a.add_argument("id", help="tag id, e.g. NOLOG")
+    a.add_argument("--title", required=True, help="one-line statement of the constraint")
+    a.add_argument("--severity", choices=SEVERITIES, default="error", help="default error")
+    check_kind = a.add_mutually_exclusive_group()
+    check_kind.add_argument("--grep", help="regex checked line by line over in-scope files")
+    check_kind.add_argument("--command", help="shell command run at the project root")
+    check_kind.add_argument("--file-exists", help="path that must (or with --must absent, must not) exist")
+    a.add_argument("--must", choices=["absent", "present"], help="grep: absent (default) or present")
+    a.add_argument("--must-exit", type=int, default=0, help="command: required exit code (default 0)")
+    a.add_argument("--message", help="what a violation says")
+    a.add_argument("--fix", help="how to fix a violation (shown in annotations)")
+    a.add_argument("--include", action="append", metavar="GLOB", help="scope include glob (repeatable)")
+    a.add_argument("--exclude", action="append", metavar="GLOB", help="scope exclude glob (repeatable)")
+    a.add_argument("--json", dest="sub_json", action="store_true", help="emit NDJSON")
+    a.set_defaults(fn=cmd_add)

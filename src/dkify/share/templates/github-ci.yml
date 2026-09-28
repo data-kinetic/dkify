@@ -1,0 +1,51 @@
+# dkify check — written by `dkify init`. Runs on every pull request (no branch or path
+# filter: a filtered required check never reports, and the PR waits forever) and on push
+# to main. It catches what agent hooks cannot: shell edits, untrusted sessions, agents
+# with no hook surface. If dkify cannot be installed the job fails; it never passes
+# without having checked.
+name: dkify
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DKIFY_REPO: ${{ vars.DKIFY_REPO || 'data-kinetic/dkify' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Install dkify (main)
+        env:
+          GH_TOKEN: ${{ secrets.DKIFY_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github.raw" \
+            "https://api.github.com/repos/${DKIFY_REPO}/contents/install.sh" -o "${RUNNER_TEMP}/dkify-install.sh"
+          bash "${RUNNER_TEMP}/dkify-install.sh"
+          echo "$(uv tool dir --bin)" >> "$GITHUB_PATH"
+
+      - name: dkify is installed
+        run: |
+          set -euo pipefail
+          command -v dkify || { echo "::error title=dkify::dkify is not installed; refusing to pass"; exit 1; }
+          dkify --version
+
+      - name: dkify check
+        run: dkify check --format github

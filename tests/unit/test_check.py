@@ -1,0 +1,88 @@
+"""check.py: legs, SKIP rules, and failing closed."""
+
+from __future__ import annotations
+
+import sys
+import types
+from pathlib import Path
+
+import pytest
+
+from dkify import check
+
+
+@pytest.fixture
+def project(tmp_path: Path, monkeypatch) -> Path:
+    monkeypatch.setenv("DKIFY_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("DKIFY_NO_EVENTS", "1")
+    (tmp_path / ".dk").mkdir()
+    (tmp_path / ".dk" / "config.toml").write_text('agents = ["claude"]\n')
+    return tmp_path
+
+
+def _status(legs):
+    return {l["leg"]: l["status"] for l in legs}
+
+
+def test_zero_tags_skips_and_passes(project):
+    legs = check.run(project)
+    assert _status(legs)["tags"] == "SKIP"
+    assert _status(legs)["sync"] == "SKIP"
+    assert not [l for l in legs if l["status"] == "FAIL"]
+
+
+def test_manual_only_active_tag_fails(project):
+    (project / ".dk" / "config.toml").write_text('[tags.DEBT]\ntitle = "x"\nenforce = [{ manual = "later" }]\n')
+    assert _status(check.run(project))["tags"] == "FAIL"
+
+
+def test_tag_without_enforce_fails(project):
+    (project / ".dk" / "config.toml").write_text('[tags.BAD]\ntitle = "x"\n')
+    assert _status(check.run(project))["tags"] == "FAIL"
+
+
+def test_config_that_does_not_parse_fails_every_leg(project):
+    (project / ".dk" / "config.toml").write_text("agents = [\n")
+    legs = check.run(project)
+    assert all(l["status"] == "FAIL" for l in legs)
+
+
+def test_leg_exception_fails_closed(project, monkeypatch):
+    def boom(project, state):
+        raise RuntimeError("kaboom")
+
+    monkeypatch.setattr(check, "LEGS", (("config", check.leg_config), ("tags", boom)))
+    legs = check.run(project)
+    assert _status(legs)["tags"] == "FAIL" and "kaboom" in legs[1]["detail"]
+
+
+def test_optional_graph_module_raising_fails_closed(project, monkeypatch):
+    (project / ".dk" / "specs" / "001-x").mkdir(parents=True)
+    (project / ".dk" / "specs" / "001-x" / "tasks.md").write_text("- [ ] T001 do it\n")
+    fake = types.ModuleType("dkify.graph")
+
+    def raising(project, feature):
+        raise ValueError("graph broke")
+
+    fake.check = raising
+    monkeypatch.setitem(sys.modules, "dkify.graph", fake)
+    assert _status(check.run(project))["graph"] == "FAIL"
+    fake.check = lambda project, feature: 0
+    assert _status(check.run(project))["graph"] == "PASS"
+    fake.check = lambda project, feature: [{"severity": "critical", "code": "GRAPH-CYCLE"}]
+    assert _status(check.run(project))["graph"] == "FAIL"
+
+
+def test_harness_module_without_verify_fails(project, monkeypatch):
+    monkeypatch.setitem(sys.modules, "dkify.harness", types.ModuleType("dkify.harness"))
+    assert _status(check.run(project))["harness"] == "FAIL"
+
+
+def test_sync_leg_runs_when_renders_are_committed(project, monkeypatch):
+    (project / ".dk" / "config.toml").write_text("commit_renders = true\n")
+    from dkify import scaffold
+
+    monkeypatch.setattr(scaffold, "sync", lambda *a, **k: 1)
+    assert _status(check.run(project))["sync"] == "FAIL"
+    monkeypatch.setattr(scaffold, "sync", lambda *a, **k: 0)
+    assert _status(check.run(project))["sync"] == "PASS"

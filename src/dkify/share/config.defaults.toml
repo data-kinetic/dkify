@@ -56,6 +56,12 @@ omp = "@dk-judge"
 [jev]
 # off | shadow | enforce | auto (auto = shadow when OPENROUTER_API_KEY is set, else off).
 mode = "auto"
+# System One model on OpenRouter (env DK_JEV_MODEL overrides).
+model = "~typesafe/jev-latest"
+# Tried once when the model is not found (404).
+fallback_model = "typesafe/jev-1.13"
+# enforce mode on an outage, a missing key or a too-large diff: open (exit 0) or block (exit 1).
+on_error = "open"
 
 [swarm]
 # Parallel workers per wave. Worktrees are always created one at a time.
