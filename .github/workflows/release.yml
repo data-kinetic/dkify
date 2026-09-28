@@ -5,9 +5,27 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# Build once, test the exact bytes in parallel, then one `package` job that passes only if
+# everything did. The suite is ~6,000 tests; on this repo's 2-core runners it took ~65
+# minutes in one job. It now runs in six shards, as ci.yml's `wheel` jobs do.
+#
+#   build ──┬── test (1/6 … 6/6) ──┬── package ── pilot (rc tags only)
+#           └── gates ─────────────┘
+#
+# `build` publishes the sha256 of the candidate's SHA256SUMS as a job output. Every job
+# that downloads the candidate checks that digest, then SHA256SUMS, before using it, so a
+# same-name artifact uploaded later cannot stand in for the one `build` made; `pilot` does
+# the same with `package`'s sealed SHA256SUMS. Nothing after `build` builds anything.
+# Every job has a timeout, so a hung test fails the run in 30 minutes rather than GitHub's
+# 6-hour default. A failed shard is
+# rerun only with "Re-run failed jobs" on the same run, which reuses that artifact
+# (docs/release-baseline.md).
 jobs:
-  package:
+  build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      candidate_sums: ${{ steps.candidate.outputs.sums }}
     permissions:
       contents: read
       actions: read   # the tested-first gate reads this workflow's own run history
@@ -52,23 +70,98 @@ jobs:
             exit 1
           fi
           echo "$TAGGED_SHA was tested by $tested"
-      # install.sh requires uv: it resolves the Python 3.11+ the installer needs rather
-      # than depending on whatever the host ships. tests/test_release_installer.py runs
-      # the real script, so the runner needs uv on PATH.
-      - uses: astral-sh/setup-uv@v6
       - name: Build source-identified wheel and source archive
         run: |
           python -m pip install build
           python scripts/build-release.py --output "$RUNNER_TEMP/release"
-      # -n auto --dist worksteal: the suite is ~6,000 tests and ran serially here for ~40
-      # minutes. Workers steal queued tests so one long test does not become the tail.
-      # -p no:cacheprovider: workers must not race on a shared .pytest_cache.
-      - name: Test the exact installed wheel
+      - name: Record the candidate's digest
+        id: candidate
+        working-directory: ${{ runner.temp }}/release
+        run: echo "sums=$(sha256sum SHA256SUMS | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      # The candidate: wheel, sdist, commands-digest.txt, release.json and SHA256SUMS. These
+      # are the only bytes the shards, the gates and `pilot` ever see.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dkify-candidate-${{ github.sha }}
+          path: ${{ runner.temp }}/release/*
+          if-no-files-found: error
+          retention-days: 30
+
+  # The whole suite against the exact built wheel, installed non-editable into a fresh venv
+  # with no PYTHONPATH, split into ci.yml's duration-balanced shards (tests/conftest.py).
+  # -n auto --dist worksteal: workers steal queued tests so one long test is not the tail.
+  # -p no:cacheprovider: workers must not race on a shared .pytest_cache.
+  test:
+    name: test · ${{ matrix.shard }}/6
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # tests/test_release_installer.py runs the real install.sh, which requires uv.
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: dkify-candidate-${{ github.sha }}
+          path: ${{ runner.temp }}/release
+      - name: Check the candidate is the bytes build uploaded
+        working-directory: ${{ runner.temp }}/release
+        env:
+          CANDIDATE_SUMS: ${{ needs.build.outputs.candidate_sums }}
+        run: |
+          test -n "$CANDIDATE_SUMS"
+          echo "$CANDIDATE_SUMS  SHA256SUMS" | sha256sum --check
+          sha256sum --check SHA256SUMS
+      - name: Install the exact wheel, non-editable
         run: |
           python -m venv "$RUNNER_TEMP/wheel-env"
           "$RUNNER_TEMP/wheel-env/bin/pip" install "$RUNNER_TEMP"/release/*.whl pytest pytest-xdist sqlalchemy jsonschema
           "$RUNNER_TEMP/wheel-env/bin/pip" install -e 'templates/scaffold-distributor[dev]'
-          env -u PYTHONPATH "$RUNNER_TEMP/wheel-env/bin/python" -m pytest tests/ -q -n auto --dist worksteal -p no:cacheprovider
+      - name: Test the exact installed wheel
+        run: >-
+          env -u PYTHONPATH "$RUNNER_TEMP/wheel-env/bin/python" -m pytest tests/ -q
+          -n auto --dist worksteal -p no:cacheprovider
+          --shard=${{ matrix.shard }}/6
+
+  # The release-only gates, on the same candidate, beside the shards.
+  gates:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: dkify-candidate-${{ github.sha }}
+          path: ${{ runner.temp }}/release
+      - name: Check the candidate is the bytes build uploaded
+        working-directory: ${{ runner.temp }}/release
+        env:
+          CANDIDATE_SUMS: ${{ needs.build.outputs.candidate_sums }}
+        run: |
+          test -n "$CANDIDATE_SUMS"
+          echo "$CANDIDATE_SUMS  SHA256SUMS" | sha256sum --check
+          sha256sum --check SHA256SUMS
+      - name: Install the exact wheel, non-editable
+        run: |
+          python -m venv "$RUNNER_TEMP/wheel-env"
+          "$RUNNER_TEMP/wheel-env/bin/pip" install "$RUNNER_TEMP"/release/*.whl pytest pytest-xdist sqlalchemy jsonschema
+          "$RUNNER_TEMP/wheel-env/bin/pip" install -e 'templates/scaffold-distributor[dev]'
       - name: Require pinned Goose rendering against the installed wheel
         env:
           DKIFY_REQUIRE_GOOSE_RENDER: '1'
@@ -80,24 +173,72 @@ jobs:
           env -u PYTHONPATH DKIFY_GOOSE_RENDER_BINARY="$RUNNER_TEMP/goose/goose" "$RUNNER_TEMP/wheel-env/bin/python" -m pytest tests/test_goose.py tests/test_goose_feedback.py -q
       - name: Require offline standalone acceptance for the exact installed wheel
         run: |
-          env -u PYTHONPATH "$RUNNER_TEMP/wheel-env/bin/python" scripts/verify-installed-standalone.py --expected-sha "$GITHUB_SHA" --output "$RUNNER_TEMP/release/standalone-acceptance.json"
-          python - <<'PYTHON'
-          import hashlib, os
-          from pathlib import Path
-          release = Path(os.environ['RUNNER_TEMP']) / 'release'
-          files = sorted(path for path in release.iterdir() if path.is_file() and path.name != 'SHA256SUMS')
-          (release / 'SHA256SUMS').write_text(''.join(f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n' for path in files))
-          PYTHON
+          mkdir -p "$RUNNER_TEMP/acceptance"
+          env -u PYTHONPATH "$RUNNER_TEMP/wheel-env/bin/python" scripts/verify-installed-standalone.py --expected-sha "$GITHUB_SHA" --output "$RUNNER_TEMP/acceptance/standalone-acceptance.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dkify-acceptance-${{ github.sha }}
+          path: ${{ runner.temp }}/acceptance/standalone-acceptance.json
+          if-no-files-found: error
+          retention-days: 30
+
+  # The required check. Repository ruleset 24096332 refuses a v* tag unless a check named
+  # exactly `package` passed on the commit. `if: always()` makes this job run, and so
+  # report, whatever its needs did: a job skipped because a need failed reports "skipped",
+  # and a skipped required check counts as passing. The first step then fails unless every
+  # need, all six shards included, concluded `success`; skipped and cancelled both fail.
+  package:
+    if: always()
+    needs: [build, test, gates]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      package_sums: ${{ steps.seal.outputs.sums }}
+    steps:
+      - name: Require build, every shard and every gate to have succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          failed="$(printf '%s' "$NEEDS" | jq -r 'to_entries[] | select(.value.result != "success") | "\(.key)=\(.value.result)"')"
+          if [ -n "$failed" ]; then
+            echo "::error::release jobs did not all succeed: $(echo "$failed" | tr '\n' ' ')"
+            exit 1
+          fi
+      - uses: actions/download-artifact@v4
+        with:
+          name: dkify-candidate-${{ github.sha }}
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: dkify-acceptance-${{ github.sha }}
+          path: release
+      # The candidate's digest and checksums first, then one SHA256SUMS over everything
+      # published, the acceptance record included; its digest is this job's output.
+      - name: Seal the tested artifacts
+        id: seal
+        working-directory: release
+        env:
+          CANDIDATE_SUMS: ${{ needs.build.outputs.candidate_sums }}
+        run: |
+          test -n "$CANDIDATE_SUMS"
+          echo "$CANDIDATE_SUMS  SHA256SUMS" | sha256sum --check
+          sha256sum --check SHA256SUMS
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%P\n' | LC_ALL=C sort | xargs sha256sum > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" SHA256SUMS
+          sha256sum --check SHA256SUMS
+          echo "sums=$(sha256sum SHA256SUMS | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: dkify-package-${{ github.sha }}
-          path: ${{ runner.temp }}/release/*
+          path: release/*
           if-no-files-found: error
           retention-days: 30
+
   pilot:
     if: startsWith(github.ref, 'refs/tags/v') && contains(github.ref, 'rc')
     needs: package
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
@@ -110,7 +251,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
+          PACKAGE_SUMS: ${{ needs.package.outputs.package_sums }}
         run: |
           cd release
+          test -n "$PACKAGE_SUMS"
+          echo "$PACKAGE_SUMS  SHA256SUMS" | sha256sum --check
           sha256sum --check SHA256SUMS
           gh release create "$RELEASE_TAG" --verify-tag --prerelease --title "dkify $RELEASE_TAG pilot" --notes 'Pilot artifacts only. Shared Carbon acceptance and stable promotion remain separate gates.' ./*
