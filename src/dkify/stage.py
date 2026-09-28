@@ -337,22 +337,18 @@ def cmd_evidence(args) -> int:
 
 
 def cmd_verify(args) -> int:
-    from dkify import paths
-
     ctx = _load(args)
     if isinstance(ctx, int):
         return ctx
     project, feature_dir, sf = ctx
-    default = paths.default_branch(project)
-    rows = []
-    for s in sf.stages:
-        kind, why = closure(project, s, default)
-        rows.append({"id": s.number, "title": s.title, "closure": kind, "closure_reason": why,
-                     "evidence": parse_evidence(s.fields.get("closed_by"))})
-        level = {"claimed": "warn  ", "contradicted": "error ", "unverifiable": "warn  "}.get(kind, "      ")
-        emit.say(f"{level}Stage {s.number} — {s.title}: {kind}" + (f" ({why})" if why else ""))
+    doc = view(project, feature_dir, sf, 2)
+    default, rows = doc["default_branch"], doc["stages"]
+    for r in rows:
+        level = {"claimed": "warn  ", "contradicted": "error ", "unverifiable": "warn  "}.get(r["closure"], "      ")
+        emit.say(f"{level}Stage {r['id']} — {r['title']}: {r['closure']}"
+                 + (f" ({r['closure_reason']})" if r["closure_reason"] else ""))
     bad = [r for r in rows if r["closure"] in ("claimed", "unverifiable", "contradicted")]
-    emit.result({"feature": feature_dir.name, "default_branch": default, "stages": rows},
+    emit.result(view(project, feature_dir, sf, 1) if args.v1 else doc,
                 f"{feature_dir.name}: " + ", ".join(f"{k} {sum(r['closure'] == k for r in rows)}" for k in CLOSURES))
     if default is None and any(r["evidence"] for r in rows if r["closure"] != "open"):
         emit.event("error", "no default branch (origin/HEAD, main or master) to judge evidence against", log=False)
@@ -362,6 +358,85 @@ def cmd_verify(args) -> int:
             emit.event("stage.unverified", f"Stage {r['id']} is {r['closure']}: {r['closure_reason']}", log=False)
         return 1
     return 1 if any(r["closure"] == "contradicted" for r in rows) else 0
+
+
+# ----------------------------------------------------------------------------- dk.stage-status v1 / v2
+
+V1, V2 = "dk.stage-status.v1", "dk.stage-status.v2"
+STATES = {"✅": "closed", "⏳": "open", "⏸": "deferred", "⛔": "blocked"}
+PIPELINES = ("init", "in-progress", "closing", "done")
+STAMP = re.compile(r"(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::(\d{2}))?(Z|[+-]\d{2}:?\d{2})?")
+AS_OF = re.compile(r"\(as of (\d{4}-\d{2}-\d{2})\)")
+
+
+def updated_at(sf: StageFile) -> str | None:
+    """**Last updated by** time (zoneless = UTC), else the title's `as of` date at 00:00Z."""
+    for line in sf.lines:
+        if LAST_UPDATED.match(line.strip()) and (m := STAMP.search(line)):
+            zone = m[4] or "Z"
+            zone = zone if zone == "Z" or ":" in zone else f"{zone[:3]}:{zone[3:]}"
+            return f"{m[1]}T{m[2]}:{m[3] or '00'}{zone}"
+    m = AS_OF.search(sf.lines[0]) if sf.lines else None
+    return f"{m[1]}T00:00:00Z" if m else None
+
+
+def view(project: Path, feature_dir: Path, sf: StageFile, version: int = 2) -> dict:
+    """The machine-readable stage view: v1 is release/3.0's frozen shape, v2 adds closure."""
+    from dkify import paths, tasks
+    from dkify.graph import id_key
+
+    ids = []
+    if (feature_dir / "tasks.md").is_file():
+        ids = sorted(tasks.parse(feature_dir / "tasks.md").by_id(), key=id_key)
+    default = paths.default_branch(project) if version == 2 else None
+    stages = []
+    for s in sf.stages:
+        mark = HEADING.match(sf.lines[s.start].strip())["glyph"]
+        met = "met" if s.closed else "pending"
+        entry = s.fields.get("entry_gate")
+        entry_met = "met" if s.closed or (sf.pointer is not None and s.number <= sf.pointer) else "pending"
+        kind = s.fields.get("exit_gate_type", "")
+        row = {"id": s.number, "title": s.title, "state": STATES.get(mark or "", "unknown"),
+               "task_ids": [t for t in ids if s.contains(t)],
+               "deferred_task_ids": sorted(s.deferred, key=id_key),
+               "entry_gates": [{"type": "prerequisite", "condition": entry, "state": entry_met}] if entry else [],
+               "exit_gates": [{"type": kind if kind in ("runtime-green", "code-only-safe") else "unspecified",
+                               "condition": s.fields["exit_gate"], "state": met}] if s.fields.get("exit_gate") else []}
+        if version == 2:
+            closed, why = closure(project, s, default)
+            row.update(closure=closed, closure_reason=why, evidence=parse_evidence(s.fields.get("closed_by")))
+        stages.append(row)
+    doc = {"schema": V2 if version == 2 else V1, "feature": feature_dir.name}
+    if version == 2:
+        doc["default_branch"] = default
+    return {**doc, "pipeline_state": sf.pipeline_state if sf.pipeline_state in PIPELINES else "unknown",
+            "pointer": sf.pointer, "next_action": sf.next_action or "", "updated_at": updated_at(sf), "stages": stages}
+
+
+def schema(v1: dict) -> dict:
+    """dk.stage-status.v2, generated from the frozen v1 schema: a strict superset."""
+    import copy
+
+    doc = copy.deepcopy(v1)
+    doc["$id"] = doc["$id"].replace(V1, V2)
+    doc["title"] = "dkify stage status with closure (stage-status.md)"
+    doc["description"] = ("dkify.stage.view(..., version=2): every dk.stage-status.v1 field, plus each stage's "
+                          "closure derived from its **Closed by** evidence and the default branch.")
+    doc["properties"]["schema"] = {"const": V2}
+    doc["properties"]["default_branch"] = {"type": ["string", "null"],
+                                           "description": "The ref ancestry was judged against; null without one."}
+    doc["required"] = [*doc["required"], "default_branch"]
+    item = doc["properties"]["stages"]["items"]
+    evidence = {"sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"}, "ci_url": {"type": "string", "pattern": "^https://"},
+                "ci_conclusion": {"type": "string", "minLength": 1}, "recorded_at": {"type": "string", "format": "date-time"},
+                "source": {"enum": ["gh", "actions", "manual"]}}
+    item["properties"].update(
+        closure={"enum": list(CLOSURES), "description": "Derived; `state` still comes from the mark alone."},
+        closure_reason={"type": ["string", "null"], "maxLength": 200},
+        evidence={"type": ["object", "null"], "additionalProperties": False, "required": list(evidence),
+                  "properties": evidence})
+    item["required"] = [*item["required"], "closure", "closure_reason", "evidence"]
+    return doc
 
 
 # ----------------------------------------------------------------------------- cli
@@ -398,6 +473,7 @@ def register(sub) -> None:
             q.add_argument("--ci-conclusion", help="the CI conclusion (success, failure, …)")
         if name == "verify":
             q.add_argument("--strict", action="store_true", help="exit 1 on any claimed, unverifiable or contradicted stage")
+            q.add_argument("--v1", action="store_true", help="--json prints the frozen dk.stage-status.v1 projection")
 
 
 def _context(args):
