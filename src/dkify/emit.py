@@ -14,6 +14,7 @@ from pathlib import Path
 
 JSON = False  # set once by the CLI from --json
 _project: Path | None = None
+_warned = False  # one warning per process when events.jsonl cannot be appended
 
 
 def configure(*, json_mode: bool, project: Path | None) -> None:
@@ -70,5 +71,9 @@ def _append_event(record: dict) -> None:
         runs.mkdir(parents=True, exist_ok=True)
         with (runs / "events.jsonl").open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, default=str) + "\n")
-    except OSError:
-        pass  # logging must never break the command it describes
+    except OSError as exc:  # never break the command, never lose lines silently (#484's failure class)
+        global _warned
+        if not _warned:
+            _warned = True
+            print(f"warning: could not append to {runs / 'events.jsonl'} ({exc.strerror or exc}): events after "
+                  "this are not recorded; fix the path's permissions", file=sys.stderr, flush=True)
