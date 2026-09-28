@@ -125,8 +125,64 @@ def _app_project(tmp_path, monkeypatch):
     from tests.app_harness_fixtures import make_harness
 
     make_harness(tmp_path, 'dataset')
+    (tmp_path / '.dk').mkdir(exist_ok=True)
+    (tmp_path / '.dk/config.yaml').write_text('name: demo\n')
     monkeypatch.chdir(tmp_path)
     return tmp_path
+
+
+def test_submit_from_a_subdirectory_resolves_the_project_and_refuses_an_app_id(tmp_path, monkeypatch):
+    from dkify.command_registry import APP_COMMAND_LOCAL_ONLY
+
+    ids = setup(monkeypatch)
+    root = _app_project(tmp_path, monkeypatch)
+    (root / 'src/deep').mkdir(parents=True)
+    monkeypatch.chdir(root / 'src/deep')
+    monkeypatch.setattr(r, 'call', lambda *a, **k: (_ for _ in ()).throw(AssertionError('HTTP call made')))
+    result = CliRunner().invoke(r.runs_app, ['submit', 'dataset-onboard', '--work-item', ids['work']])
+    assert result.exit_code == 2, result.output
+    assert APP_COMMAND_LOCAL_ONLY in result.output
+
+
+def test_submit_fails_closed_on_an_id_no_core_or_pack_owner_resolves(tmp_path, monkeypatch):
+    """A deleted or invalid harness must not let its ID reach the wire as `dk-<id>`."""
+    from dkify.command_registry import UNOWNED_COMMAND_LOCAL_ONLY
+
+    ids = setup(monkeypatch)
+    root = _app_project(tmp_path, monkeypatch)
+    (root / 'harness/dataset/harness.yaml').write_text('name: [broken\n')
+    monkeypatch.setattr(r, 'call', lambda *a, **k: (_ for _ in ()).throw(AssertionError('HTTP call made')))
+    result = CliRunner().invoke(r.runs_app, ['submit', 'dataset-onboard', '--work-item', ids['work']])
+    assert result.exit_code == 2, result.output
+    assert UNOWNED_COMMAND_LOCAL_ONLY in result.output
+
+
+def test_runs_list_outside_a_project_or_without_a_ledger_creates_nothing(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(r.runs_app, ['list'])
+    assert result.exit_code == 1 and 'No dkify project' in result.output
+    (tmp_path / '.dk').mkdir()
+    (tmp_path / '.dk/config.yaml').write_text('name: demo\n')
+    (tmp_path / 'sub').mkdir()
+    monkeypatch.chdir(tmp_path / 'sub')
+    result = CliRunner().invoke(r.runs_app, ['list', '--json'])
+    assert result.exit_code == 1 and 'No run ledger' in result.output
+    assert sorted(p.name for p in (tmp_path / '.dk').iterdir()) == ['config.yaml']
+    assert not (tmp_path / 'sub/.dk').exists()
+
+
+def test_runs_list_from_a_subdirectory_reads_the_project_ledger(tmp_path, monkeypatch):
+    import json
+
+    from dkify.ledger import Ledger, Run, utc_now
+
+    root = _app_project(tmp_path, monkeypatch)
+    Ledger(root).save(Run('r1', 'dataset-onboard', outcome='done', ended_at=utc_now()), export=False)
+    (root / 'sub').mkdir()
+    monkeypatch.chdir(root / 'sub')
+    result = CliRunner().invoke(r.runs_app, ['list', '--json'])
+    assert result.exit_code == 0, result.output
+    assert [row['command'] for row in json.loads(result.stdout)] == ['dataset-onboard']
 
 
 def test_submit_refuses_an_app_id_before_normalizing_or_any_network_call(tmp_path, monkeypatch):

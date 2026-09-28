@@ -36,6 +36,7 @@ import sys
 from dkify import auth, dkos
 from dkify.credential_store import CredentialStoreError
 from dkify.enrollment import load_binding
+from dkify.command_registry import OWNER_STAMP
 from dkify.run_sync import as_v2, project_sync_run, envelope, content_hash, valid_receipt
 from dkify.store.db import open_store
 
@@ -57,7 +58,7 @@ def enqueue(root, run, *, detach=True):
     binding = load_binding(root)
     if not binding or run.ended_at is None or run.dry_run:
         return False
-    if _withheld(root, run.command) is not None:
+    if _withheld(root, run.command, (run.result or {}).get(OWNER_STAMP)) is not None:
         # App runs stay local (spec 015 FR-029, A002): nothing is projected or queued, so
         # nothing reports a pending export. The ledger row is the record; `sync()` counts
         # it under the named refusal as `withheld`.
@@ -102,30 +103,33 @@ def enqueue(root, run, *, detach=True):
     return True
 
 
-def _withheld(root, command):
-    """The named refusal that keeps this command's runs off the wire, or None."""
-    from dkify.command_registry import local_only, reader_registry
-    return local_only(command, reader_registry(Path(root)))
+def _withheld(root, command, owner=None):
+    """The named refusal that keeps this run off the wire, or None. Fails closed: see
+    `command_registry.wire_refusal`."""
+    from dkify.command_registry import reader_registry, wire_refusal
+    return wire_refusal(command, reader_registry(Path(root)), owner)
 
 
 def withheld(root):
     """`{refusal: count}` of finished, non-dry runs in the ledger that are kept local.
 
     Computed from the ledger rather than from the queue, because a withheld run is never
-    queued: this is the only place it is counted.
+    queued: this is the only place it is counted. It applies `enqueue`'s rule, stamp
+    included, so a run withheld at save time is still counted after its harness is gone.
     """
-    from dkify.command_registry import local_only, reader_registry
+    from dkify.command_registry import OWNER_STAMP, reader_registry, wire_refusal
     from dkify.store.db import db_path
     if not db_path(Path(root)).exists():
         return {}
     with open_store(Path(root)) as connection:
         rows = connection.execute(
-            "SELECT command, COUNT(*) AS n FROM runs WHERE ended_at IS NOT NULL "
-            "AND COALESCE(json_extract(payload, '$.dry_run'), 0) != 1 GROUP BY command").fetchall()
+            "SELECT command, json_extract(payload, ?) AS owner, COUNT(*) AS n FROM runs "
+            "WHERE ended_at IS NOT NULL AND COALESCE(json_extract(payload, '$.dry_run'), 0) != 1 "
+            "GROUP BY command, owner", (f'$.result.{OWNER_STAMP}',)).fetchall()
     registry = reader_registry(Path(root))
     counts = {}
     for row in rows:
-        refusal = local_only(str(row['command'] or ''), registry)
+        refusal = wire_refusal(row['command'], registry, row['owner'])
         if refusal is not None:
             counts[refusal.name] = counts.get(refusal.name, 0) + row['n']
     return counts

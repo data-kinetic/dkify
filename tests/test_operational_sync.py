@@ -659,3 +659,64 @@ def test_core_runs_sync_unchanged_beside_a_harness(tmp_path, monkeypatch):
         credential(monkeypatch)
         assert s.enqueue(tmp_path, run, detach=False)
         assert s.sync(tmp_path) == counts(accepted=1)
+
+
+# ---------- withholding fails closed (review of #493) ----------
+
+def _harness_gone(root, how):
+    """The app run's harness is no longer registered at save time, in one of three ways."""
+    import shutil
+
+    import yaml
+
+    if how == 'deleted':
+        shutil.rmtree(root / 'harness')
+    elif how == 'corrupt':
+        (root / 'harness/dataset/harness.yaml').write_text('name: [broken\n')
+    elif how == 'refused':
+        # A pack installed since claims the `dataset` namespace, so the harness is refused.
+        (root / '.dk').mkdir(exist_ok=True)
+        (root / '.dk/config.yaml').write_text(yaml.safe_dump({'name': 'demo', 'packs': ['dataset']}))
+        pack = root / '.dk/packs/dataset/pack.yaml'
+        pack.parent.mkdir(parents=True)
+        pack.write_text(yaml.safe_dump({'slug': 'dataset', 'commands': [{'name': 'dataset.other'}]}))
+
+
+@pytest.mark.parametrize('how', ['deleted', 'corrupt', 'refused'])
+@pytest.mark.parametrize('stamped', [True, False], ids=['stamped', 'unstamped'])
+def test_an_app_run_whose_harness_is_gone_is_still_withheld_and_counted(tmp_path, monkeypatch, how, stamped):
+    from dkify.command_registry import (APP_COMMAND_LOCAL_ONLY, OWNER_STAMP, Registry,
+                                        UNOWNED_COMMAND_LOCAL_ONLY)
+    from dkify.ledger import Ledger
+    from tests.app_harness_fixtures import make_harness
+
+    setup(monkeypatch)
+    monkeypatch.setenv('DK_TELEMETRY', '0')
+    make_harness(tmp_path, 'dataset')
+    run = _app_run()
+    if stamped:
+        run.result[OWNER_STAMP] = 'app:dataset'
+    _harness_gone(tmp_path, how)
+    assert Registry.build(tmp_path).resolve('dataset-onboard').owner is None
+    monkeypatch.setattr(s, 'project_sync_run', lambda *a, **k: pytest.fail('projected for the wire'))
+    Ledger(tmp_path).save(run)
+    assert s.enqueue(tmp_path, run, detach=False) is False
+    assert _queued(tmp_path) == []
+    name = APP_COMMAND_LOCAL_ONLY if stamped else UNOWNED_COMMAND_LOCAL_ONLY
+    assert s.withheld(tmp_path) == {name: 1}
+    assert s.sync(tmp_path)['withheld_by'] == {name: 1}
+
+
+def test_a_failed_registry_build_withholds_an_app_run_but_still_sends_core(tmp_path, monkeypatch):
+    """`reader_registry` falls back to an empty registry: nothing outside `dk` is sent."""
+    from dkify.command_registry import Registry, UNOWNED_COMMAND_LOCAL_ONLY
+    from tests.app_harness_fixtures import make_harness
+
+    binding, core = setup(monkeypatch)
+    make_harness(tmp_path, 'dataset')
+    monkeypatch.setattr(Registry, 'build', classmethod(lambda cls, *a, **k: (_ for _ in ()).throw(OSError('x'))))
+    monkeypatch.setattr(Registry, 'core', classmethod(lambda cls, *a, **k: (_ for _ in ()).throw(OSError('x'))))
+    assert s.enqueue(tmp_path, _app_run(), detach=False) is False
+    assert s._withheld(tmp_path, 'dataset-onboard').name == UNOWNED_COMMAND_LOCAL_ONLY
+    assert s.enqueue(tmp_path, core, detach=False) is True
+    assert [json.loads(r['payload'])['run']['command'] for r in _queued(tmp_path)] == ['dk-plan']

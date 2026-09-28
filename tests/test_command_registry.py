@@ -248,3 +248,25 @@ def test_a_new_local_only_owner_kind_slots_in_without_new_call_sites(registry, m
     monkeypatch.setitem(command_registry.LOCAL_ONLY, "plugin",
                         LocalOnly("plugin-command-local-only", "plugin commands run locally"))
     assert local_only("slack-post", registry).name == "plugin-command-local-only"
+
+
+def test_the_wire_fails_closed(registry):
+    """Review of #493: only core, pack and unowned `dk` spellings may be sent."""
+    from dkify.command_registry import (APP_COMMAND_LOCAL_ONLY, UNOWNED_COMMAND_LOCAL_ONLY, Registry,
+                                        wire_refusal)
+
+    def name(command, reg=registry, owner=None):
+        refusal = wire_refusal(command, reg, owner)
+        return refusal.name if refusal else None
+
+    for sent in ("dk-plan", "dk.plan", "plan", "dk.review", "dk-refinement-adopt"):
+        assert name(sent) is None, sent
+    assert name("dataset-onboard") == APP_COMMAND_LOCAL_ONLY
+    for unowned in ("nope-x", "review", "", None, 3):
+        assert name(unowned) == UNOWNED_COMMAND_LOCAL_ONLY, unowned
+    # The stamp wins over whatever the registry says now.
+    assert name("dk-plan", owner="app:dataset") == APP_COMMAND_LOCAL_ONLY
+    assert name("dataset-onboard", Registry(), owner="app:dataset") == APP_COMMAND_LOCAL_ONLY
+    # An empty registry (a failed build) sends nothing outside the dk namespace.
+    assert name("dataset-onboard", Registry()) == UNOWNED_COMMAND_LOCAL_ONLY
+    assert name("dk-plan", Registry()) is None

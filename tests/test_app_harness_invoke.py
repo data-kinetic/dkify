@@ -84,8 +84,13 @@ def test_an_app_run_writes_one_ledger_run_and_result_under_its_id(project, monke
 
 
 def test_the_body_is_the_skill_and_profile_admission_is_skipped(project, guarded):
+    from dkify.command_registry import OWNER_STAMP
+
     spec, _argv, run = build("claude", "dataset-onboard", project_root=project, run_id="preview")
     assert spec.command == run.command == "dataset-onboard"
+    # Stamped where the registry is authoritative; the wire honours it later (FR-029).
+    assert run.result[OWNER_STAMP] == "app:dataset"
+    assert build("claude", "dk-plan", project_root=project, run_id="p")[2].result[OWNER_STAMP] == "core"
     assert BODY.strip() in spec.body
     assert "description:" not in spec.body
 

@@ -14,6 +14,14 @@ runs_app = typer.Typer(help='List local runs; submit, inspect and sync hosted ru
 from dkify.output import console
 
 
+def _project_root():
+    """The dkify project this directory belongs to (the nearest `.dk/config.yaml` above
+    it), or None outside one."""
+    from dkify.pin import project_config
+    config = project_config(Path.cwd())
+    return config.parent.parent if config is not None else None
+
+
 def _uuid(value):
     return str(UUID(value))
 
@@ -31,8 +39,10 @@ def submit(command: str, work_item: str = typer.Option(..., '--work-item'),
     """Submit an explicit stage; consume Carbon's authoritative continuation eligibility."""
     # App runs stay local (spec 015 FR-029, A002): refused before `normalize_command` and
     # before anything is read from the network, under the named refusal.
-    from dkify.command_registry import local_only, reader_registry
-    refusal = local_only(command, reader_registry(Path.cwd()))
+    # Fails closed, over the project's registry wherever in the checkout this runs: a
+    # command no core or pack owner resolves is never sent (`wire_refusal`).
+    from dkify.command_registry import reader_registry, wire_refusal
+    refusal = wire_refusal(command, reader_registry(_project_root() or Path.cwd()))
     if refusal is not None:
         console.print(f'{command} cannot be submitted: {refusal}')
         raise typer.Exit(2)
@@ -107,7 +117,16 @@ def list_runs(command: str = typer.Option(None, '--command',
     `cap-setup` both find a pre-migration `cap.setup` run (spec 015 SC-009, D029)."""
     from dkify.ledger import Ledger
     from dkify.ledger.store import LedgerError
-    ledger = Ledger(Path.cwd())
+    from dkify.store.db import db_path
+    root = _project_root()
+    if root is None:
+        console.print('No dkify project here (no .dk/config.yaml in this directory or above it).')
+        raise typer.Exit(1)
+    if not db_path(root).exists():
+        # Listing never creates the store: a checkout with no ledger has no runs to list.
+        console.print(f'No run ledger in {root} yet; nothing has run here.')
+        raise typer.Exit(1)
+    ledger = Ledger(root)
     try:
         rows = ledger.index()
     except LedgerError as exc:
