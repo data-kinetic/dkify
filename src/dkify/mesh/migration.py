@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from uuid import UUID
 
-from dkify.mesh.backends.base import MeshConflict, MeshError
+from dkify.mesh.backends.base import MeshConflict, MeshError, MeshUnsupported
 from dkify.mesh.records import MeshDecision, MeshHandoff, MeshProject, MeshStatus
 from dkify.run_sync import content_hash
 from dkify.telemetry.outbox import _atomic_write
@@ -114,6 +114,8 @@ def migrate(source, target, *, tag: str, project_root: Path) -> MigrationReport:
                 raise ValueError("import readback does not preserve original evidence")
             state = "already_present" if receipt["state"] == "replayed" else "landed"
             record(kind, identity, state, content_hash=digest, receipt=receipt)
+        except MeshUnsupported:
+            raise  # the control plane cannot import at all; not a per-record failure
         except MeshConflict:
             record(kind, identity, "conflicted", content_hash=digest)
         except (MeshError, OSError, ValueError):

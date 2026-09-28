@@ -16,17 +16,12 @@ GOLDEN_DIR = Path(__file__).parent / "golden" / "doctor"
 
 
 @pytest.fixture(autouse=True)
-def stable_machine(monkeypatch, tmp_path):
-    base = int(os.environ.get("GIT_CONFIG_COUNT", "0"))
-    monkeypatch.setenv(f"GIT_CONFIG_KEY_{base}", "commit.gpgsign")
-    monkeypatch.setenv(f"GIT_CONFIG_VALUE_{base}", "false")
-    monkeypatch.setenv("GIT_CONFIG_COUNT", str(base + 1))
+def stable_machine(monkeypatch, editable_install):
     original_which = shutil.which
     monkeypatch.setattr(
         shutil, "which", lambda name: original_which(name) if name == "git" else None
     )
     monkeypatch.setattr("dkify.services.read_state", lambda: {})
-    monkeypatch.setenv("UV_TOOL_DIR", str(tmp_path / "uv-tools"))
     for key in ("NVIDIA_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"):
         monkeypatch.delenv(key, raising=False)
 

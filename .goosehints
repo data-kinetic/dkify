@@ -79,6 +79,7 @@ Constraints this project enforces. Apply them while writing code, not after — 
 | Tag | Principle | Enforcement |
 |-----|-----------|-------------|
 | `[NOLOG]` | No secrets, tokens, or credentials in logs | grep: absent |
+| `[FROZN]` | Frozen wire contracts stay byte-identical | python3 .dk/scripts/check-frozen-schemas.py |
 
 ## Attribution
 

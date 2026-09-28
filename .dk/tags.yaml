@@ -34,6 +34,22 @@ tags:
     guidance: |
       Redact before logging. Log an identifier, never the credential itself.
 
+  # Spec 016 (marketplaces and plugins). Inactive until S6 lands the test it runs: a tag
+  # whose check cannot pass yet would fail `dkify tag check` for every contributor. S6's exit
+  # gate flips `active: true`.
+  - id: NOLEAK
+    title: Private-source content never reaches an outbound destination
+    category: security
+    severity: error
+    active: false
+    enforce:
+      - kind: command
+        run: ".dk/.venv/bin/pytest -q tests/test_leak_rule.py"
+        must_exit: 0
+    guidance: |
+      Every outbound sender calls `dkify.marketplace.leak.Provenance.classify` before it
+      serialises a record, and a new network module is classified in the leak inventory.
+
   - id: TYPED
     title: Strict typing — no escape hatches
     category: code-quality
@@ -69,6 +85,35 @@ tags:
         pattern: '\b(TODO|FIXME|XXX)\b'
         must: absent
         message: "a TODO marker is still in shipped source"
+
+  # --- project-specific (015-app-harness, D029) -------------------------------
+  - id: FROZN
+    title: Frozen wire contracts stay byte-identical
+    category: architecture
+    severity: error
+    active: true
+    enforce:
+      - kind: command
+        run: "python3 .dk/scripts/check-frozen-schemas.py"
+        must_exit: 0
+    guidance: |
+      dk.execution.v2, dk.run.sync.v2, dk.run.v2 and dk.routing.v1 are frozen. A change
+      that needs a new shape ships a NEW schema version; it never edits these files.
+
+  - id: NOHRN
+    title: dkify never writes under an app's harness/ directory
+    category: architecture
+    severity: error
+    # Activated by the 015 task that adds tests/test_app_harness_readonly.py; a command
+    # check on a file that does not exist yet would fail every `dkify tag check`.
+    active: false
+    enforce:
+      - kind: command
+        run: ".dk/.venv/bin/pytest -q tests/test_app_harness_readonly.py"
+        must_exit: 0
+    guidance: |
+      harness/<name>/ belongs to the app. Read it; render elsewhere; never create,
+      modify or delete a path beneath it — not in init, upgrade, check or verify.
 
 # Efficiency budgets — what the HARNESS spends, rather than how the code looks.
 #

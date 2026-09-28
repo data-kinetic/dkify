@@ -114,6 +114,89 @@ def scaffold_factory(_scaffold_cache, tmp_path, monkeypatch):
     return make
 
 
+#: uv's download cache and managed interpreters stay on the REAL machine directories, resolved
+#: once here before any test moves HOME: pointing them into a per-test home would re-download
+#: every wheel and interpreter a test's `uv` call needs. They are content-addressed caches, so
+#: sharing them cannot change a result.
+_uv = shutil.which("uv")
+for _var, _args in (("UV_CACHE_DIR", ("cache", "dir")), ("UV_PYTHON_INSTALL_DIR", ("python", "dir"))):
+    if _uv and not os.environ.get(_var):
+        _found = subprocess.run([_uv, *_args], capture_output=True, text=True, check=False)
+        if _found.returncode == 0 and _found.stdout.strip():
+            os.environ[_var] = _found.stdout.strip()
+
+#: Variables that relocate a path dkify (or git, uv, an agent CLI) would otherwise derive from
+#: HOME, or point it at a machine-local file. Any one of them exported on a developer's
+#: machine would bypass the per-test home.
+_HOME_REDIRECTS = (
+    "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME",
+    "GIT_CONFIG_GLOBAL", "UV_TOOL_DIR", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "GOOSE_PATH_ROOT",
+    "DK_MESH_DIR", "DK_MESH_QUEUE", "DK_SERVICES_DIR", "DK_PROVISIONS_HOME",
+    "DKIFY_UPDATE_HOME", "DK_CREDENTIALS", "DK_SESSIONS_LEDGER", "DK_NAMESPACE",
+    "DK_RELEASE_BASELINE", "DK_DISTRIBUTOR_PRICES_PATH",
+)
+
+#: Credentials and control-plane identity dkify reads straight from the environment. A
+#: developer's exported token must never reach a test, whatever HOME says. [NOLOG]
+_MACHINE_CREDENTIALS = (
+    "DK_API_TOKEN", "DK_API_BASE", "DK_ORG_ID", "DK_PROFILE", "DK_SUBJECT",
+    "DK_CREDENTIAL_STORE", "DK_EVENTS_TOKEN", "DK_EVENTS_URL", "DK_EXECUTION_GITHUB_TOKEN",
+    "DKIFY_MCP_TOKEN", "DKIFY_OAUTH_ISSUER", "DKIFY_OAUTH_CLIENT_ID",
+)
+
+_TEST_GITCONFIG = """\
+[user]
+\tname = dkify tests
+\temail = tests@dkify.invalid
+[commit]
+\tgpgsign = false
+[tag]
+\tgpgsign = false
+"""
+
+
+@pytest.fixture(autouse=True)
+def _hermetic_home(tmp_path_factory, monkeypatch):
+    """Every test gets its own empty HOME. [NOLOG]
+
+    dkify keeps machine state under ~/.dk (central dkd runtimes, credentials, services,
+    refresh caches) and reads agent config under ~/.claude, ~/.codex and ~/.config. On a
+    developer's machine those are populated and on CI they are not, so results followed the
+    machine rather than the code: a bootstrapped dkd runtime changed doctor goldens (DK034)
+    until each reader was stubbed by hand. An empty per-test HOME ends the whole class.
+
+    Git still needs an identity (fixtures commit) and must not try to sign, so the home
+    carries a `.gitconfig`. It is a file under HOME rather than GIT_CONFIG_GLOBAL or
+    GIT_AUTHOR_*, so a test that points HOME elsewhere to prove "no global identity" still
+    observes exactly that. A separate directory, not under tmp_path: tests assert on
+    tmp_path's contents and initialise projects directly in it.
+    """
+    home = tmp_path_factory.mktemp("home")
+    (home / ".gitconfig").write_text(_TEST_GITCONFIG)
+    monkeypatch.setenv("HOME", str(home))
+    for var in (*_HOME_REDIRECTS, *_MACHINE_CREDENTIALS):
+        monkeypatch.delenv(var, raising=False)
+    return home
+
+
+@pytest.fixture
+def editable_install(monkeypatch):
+    """Run as an editable checkout, where a pin mismatch warns instead of refusing.
+
+    For tests of logic that sits BEHIND the pin guard (repair, refresh, doctor ordering),
+    not of the guard itself. Release CI runs the suite against a non-editable wheel; there a
+    historical fixture pinned to an older dkify is refused before the code under test runs,
+    so the result depended on how dkify happened to be installed. [NOLOG]
+    """
+    import dkify
+    import dkify.pin as pin
+
+    identity = {"version": dkify.__version__, "provenance": "editable-source",
+                "sha": "test", "dirty": False}
+    monkeypatch.setattr(pin, "installed_identity", lambda: identity)
+    return identity
+
+
 @pytest.fixture
 def rc1_project(tmp_path, monkeypatch):
     """A released rc1 consumer project with a baseline commit. [NOLOG]"""

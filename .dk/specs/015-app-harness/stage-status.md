@@ -1,0 +1,167 @@
+# Feature 015-app-harness — Stage Status (as of 2026-09-28)
+
+**Branch**: per-stage worktree branches off `main` (`feat/015-sN-<slug>`), one PR each
+**Feature dir**: .dk/specs/015-app-harness/
+**Pipeline state**: init
+**Current stage pointer**: Stage 1
+**Last updated by**: /dk-stage init at 2026-09-28T03:52Z
+
+## Dashboard
+
+Stage 1 ⏳  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
+
+Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
+
+Parallelism: after Stage 1, Stages 2→3 and Stage 4 run in parallel (disjoint files per tasks.md's shared-file list). Stage 5 waits for 2 and 4. Stage 6 closes the feature.
+
+---
+
+## Stage 1 — Foundation: registry, harness model, render plumbing ⏳
+
+**Entry gate**: feature branch created and tasks.md generated (PR #471 merged to main)
+**Exit gate type**: code-only-safe
+**Exit gate**: code + unit tests pass, no user-visible change, full suite editable and wheel mode green + PR merged
+**Task range**: T001, T002, T003, T004, T005, T006, T007, T008, T029
+**Delegated via**: /dk-implement
+**PR**: not opened
+
+- ⏳ T001 — Add the make_harness(root, name, skills=..., cli=..., rules=..., extra=...) fixture helper
+- ⏳ T002 — Pin the four frozen wire contracts (dk.execution.v2, dk.run.sync.v2, dk.run.v2, dk.routing.v1) by sha256, taki…
+- ⏳ T003 — Add the command registry (research R11)
+- ⏳ T004 — Refresh plumbing
+- ⏳ T005 — Create the read-only app_harness package with model.py and validate.py
+- ⏳ T006 — Export app_harness_schema() and app_harness_cli_schema(), built from validate.py's constants, and register the…
+- ⏳ T007 — Add command_bodies.app_body(project_root, skill) -> Resolved with source="app", and widen Resolved.source to i…
+- ⏳ T008 — Add app_harness.discover and app_harness.plan
+- ⏳ T029 — Add the keyword escape_body_braces
+
+**Deferred from Stage 1** (with explicit reason + natural reschedule):
+- (none yet)
+
+---
+
+## Stage 2 — Rendering live in init and upgrade (US-1, US-2) ⏳
+
+**Entry gate**: Stage 1 merged + post-merge validation passed
+**Exit gate type**: runtime-green
+**Exit gate**: all tests pass in editable and wheel mode, upgrade --check pure on the rc1/2.5.1/2.6.0 fixtures + PR merged
+**Task range**: T009, T010, T011, T012, T013
+**Delegated via**: /dk-implement
+**PR**: not opened
+
+- ⏳ T009 — Add the upgrade step app_harnesses, directly after preflight
+- ⏳ T010 — Add the init step app_harnesses, directly after resolve_packs and before interactive_walk and write_config
+- ⏳ T011 — Black-box US-1 through CliRunner on scaffold_factory(agents=("claude","codex","goose")) with the 4-skill pilot…
+- ⏳ T012 — SC-006 regression gate
+- ⏳ T013 — Stale detection
+
+**Deferred from Stage 2** (with explicit reason + natural reschedule):
+- (none yet)
+
+---
+
+## Stage 3 — Verify, removal, namespaces, requires (US-3..US-6) ⏳
+
+**Entry gate**: Stage 2 merged + post-merge validation passed
+**Exit gate type**: runtime-green
+**Exit gate**: all tests pass in editable and wheel mode + PR merged
+**Task range**: T014, T015, T016, T017, T018
+**Delegated via**: /dk-implement
+**PR**: not opened
+
+- ⏳ T014 — Add app_harness.verify with checks a–e
+- ⏳ T015 — Add the dkify harness verify  typer group and register it in cli.py
+- ⏳ T016 — Removal and blocking through upgrade
+- ⏳ T017 — SC-005, one test per case, each run through both init and upgrade, asserting that the command refuses before w…
+- ⏳ T018 — Monkeypatch dkify.__version__ to 3.0.2 with requires.dkify
+
+**Deferred from Stage 3** (with explicit reason + natural reschedule):
+- (none yet)
+
+---
+
+## Stage 4 — Ledger and invocation with dashed IDs (US-7) ⏳
+
+**Entry gate**: Stage 1 merged (runs in parallel with Stages 2-3: needs only T003/T007/T008)
+**Exit gate type**: runtime-green
+**Exit gate**: all tests pass in editable and wheel mode, frozen schemas byte-identical + PR merged
+**Task range**: T019, T020, T021, T022, T030
+**Delegated via**: /dk-implement
+**PR**: not opened
+
+- ⏳ T019 — Replace canonical_name and normalize_command with command_id(value, registry) at every ledger and pipeline sit…
+- ⏳ T020 — Withhold app runs from the wire
+- ⏳ T021 — Complete the hosted surface
+- ⏳ T022 — Test the contract invariant from ledger-app-command-ids.md
+- ⏳ T030 — How an app run enters the ledger (FR-035, research R5)
+
+**Deferred from Stage 4** (with explicit reason + natural reschedule):
+- (none yet)
+
+---
+
+## Stage 5 — Pack command IDs migrate to dashes (US-10) ⏳
+
+**Entry gate**: Stages 2 and 4 merged (needs T009 and T019)
+**Exit gate type**: runtime-green
+**Exit gate**: all tests pass in editable and wheel mode, rc1 fixture migration pure under --check and convergent + PR merged; ships in the same release as Stage 2
+**Task range**: T031, T032, T033, T034
+**Delegated via**: /dk-implement
+**PR**: not opened
+
+- ⏳ T031 — Capture the pre-rename pack fixture
+- ⏳ T032 — Rename every pack command in the wheel to <slug>-<cmd>
+- ⏳ T033 — Add the upgrade step pack_command_ids, after app_harnesses and before core_plan (research R12)
+- ⏳ T034 — Black-box US-10 and SC-010 on rc1_project_with_cap
+
+**Deferred from Stage 5** (with explicit reason + natural reschedule):
+- (none yet)
+
+---
+
+## Stage 6 — Context, pack deprecation, docs, final gate (US-8, US-9) ⏳
+
+**Entry gate**: Stages 2-5 merged
+**Exit gate type**: runtime-green
+**Exit gate**: T028 final gate evidence recorded + PR merged
+**Task range**: T023, T024, T025, T026, T027, T028
+**Delegated via**: /dk-implement
+**PR**: not opened
+
+- ⏳ T023 — Add ## App commands to render_generated_block, between ## Domain packs and ## This project and the tool, and o…
+- ⏳ T024 — add_pack prints to stderr packs are deprecated and will be removed in dkify 4.0; move app tooling to harness/<…
+- ⏳ T025 — FR-014 read-only gate
+- ⏳ T026 — Write the harness authoring guide
+- ⏳ T027 — Write the 3.1 release notes
+- ⏳ T028 — Final gate, with evidence recorded in the run result
+
+**Deferred from Stage 6** (with explicit reason + natural reschedule):
+- (none yet)
+
+---
+
+## Cumulative production state
+
+| Change | Where | Reversal |
+|---|---|---|
+
+(Populated as each stage closes. Empty until Stage 1 closes.)
+
+---
+
+## New decisions by stage
+
+- (Populated as each stage closes with any new D-numbered entries from .dk/memory/decisions.md)
+
+---
+
+## Recommended pre-merge actions
+
+1. Riskiest rows get the strongest independent reviewer: T009 (step order and `reconcile_owners` must not weaken the pack rule), T019/T030 (ledger hot path, invocation), T033 (per-row deletion must never remove an edited file or an omitted pack's rows).
+2. Every stage PR runs the wheel-mode PR job (PR #478) before merge; the frozen schemas `dk.execution.v2`, `dk.run.sync.v2`, `dk.run.v2`, `dk.routing.v1` stay byte-identical ([FROZN]).
+
+---
+
+## Next action
+
+Run `/dk-stage exec` to start Stage 1 (T001–T008, T029) once PR #471 is merged to main.

@@ -145,3 +145,24 @@ def test_fleet_cli_runs_exact_command_and_records_failure(tmp_path, monkeypatch,
     assert result.exit_code == 7, result.output
     assert calls == [["worker", "--version"]]
     assert server.calls[-1][2] == {"state": "failed"}
+
+
+def test_an_enrolled_dkos_checkout_uses_v1_fleet_paths_and_its_slug(tmp_path, monkeypatch):
+    """#372: `/v1/fleet/workspaces`, `/v1/fleet/agent-sessions[/:id/heartbeat]` with
+    `X-DKOS-Org`; DK-OS names the org in every receipt by that slug."""
+    instance = Server()
+    seen = []
+
+    def send_v1(profile, org, base, slug, method, path, **kwargs):
+        seen.append((slug, path))
+        path = {"fleet/workspaces": "fleet/workspaces/register",
+                "fleet/agent-sessions": "fleet/agent-sessions/register"}.get(path, path)
+        return instance.send(profile, slug, base, method, path, **kwargs)
+
+    monkeypatch.setattr(fleet, "_request", lambda *a, **kw: pytest.fail("Carbon org path used"))
+    monkeypatch.setattr(fleet, "_request_v1", send_v1)
+    session = fleet.managed_session(tmp_path, **ARGS, org_slug="acme").register()
+    session.heartbeat("completed")
+    assert [path for _, path in seen[:2]] == ["fleet/workspaces", "fleet/agent-sessions"]
+    assert seen[2][1] == f"fleet/agent-sessions/{session.session_id}/heartbeat"
+    assert {slug for slug, _ in seen} == {"acme"}

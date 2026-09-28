@@ -1,6 +1,6 @@
 # Upgrading from 2.x to 3.0
 
-> **Prerelease.** `v3.0.0rc1` is the current pilot tag; `3.0.0rc2` is the next candidate and carries the hygiene batch described in the first section below. The stable `v3.0.0` tag has not been cut and still needs the shared certification gate in [release-baseline.md](../release-baseline.md). The latest stable release is 2.6.0.
+> **Prerelease.** `v3.0.0rc1` and `v3.0.0rc2` are tags whose release runs did not complete, so neither has a GitHub prerelease; `3.0.0rc3` is the next candidate and carries the hygiene batch described in the first section below. The stable `v3.0.0` tag has not been cut and still needs the shared certification gate in [release-baseline.md](../release-baseline.md). The latest stable release is 2.6.0.
 
 dkify 3.0 changes the default model roster, the routing rules, where gates are
 configured, and the vendored dkd tree. It also adds a network-backed review gate that is
@@ -751,12 +751,12 @@ resolution. `--check` previews the same preserved instructions without writing;
 `--adopt` writes only manifest bookkeeping and does not complete this migration.
 Migration completion is recorded only after required upgrade work succeeds.
 
-## From 3.0.0rc1 to 3.0.0rc2
+## From 3.0.0rc1 to 3.0.0rc3
 
-rc2 changes what your project carries. Take these in order, on a clean tree, one commit
+rc3 changes what your project carries. Take these in order, on a clean tree, one commit
 per step so each is reviewable and revertible.
 
-1. **Install rc2, then read the preview.** `uv tool install --force 'dkify==3.0.0rc2'`,
+1. **Install rc3, then read the preview.** `uv tool install --force 'dkify==3.0.0rc3'`,
    then `dkify upgrade --check` in the project. It exits 1, names every file it would
    add, update, retire or back up, and writes nothing. Nothing below should surprise you
    after reading it.
@@ -766,7 +766,7 @@ per step so each is reviewable and revertible.
    listed as "kept local retired-target file". Decide per file whether to keep or delete
    them yourself; upgrade will not.
 3. **The version pin.** After `dkify upgrade` succeeds, `config.yaml: version` reads
-   `3.0.0rc2` and a wheel install of any other version refuses to run here (DK054) with
+   `3.0.0rc3` and a wheel install of any other version refuses to run here (DK054) with
    the remedy printed. Runner images and CI must install the pinned version; the
    `install.sh` flow already does. If a required migration is blocked, the pin stays at
    rc1 and upgrade names the blocked path; fix it and rerun.

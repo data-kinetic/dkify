@@ -14,6 +14,8 @@ from dkify.runtime.invoke import integration_for
 from dkify.agents.runtime import UnsupportedInvocation
 
 runner = CliRunner()
+# Repair logic on the rc1 fixture sits behind the pin guard; see conftest.editable_install.
+pytestmark = pytest.mark.usefixtures("editable_install")
 
 
 def test_runtime_rejects_retired_targets_but_keeps_dkd():

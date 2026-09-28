@@ -49,6 +49,14 @@ A project reaches carbon only if it has been authenticated:
   (`~/.dk/credentials.json`, mode 0600, or the OS keyring)
 - `DK_API_BASE` overrides the endpoint (default `https://api.datakinetic.com`);
   `DK_ORG_ID` and `DK_PROFILE` override org and profile
+- The hosted mesh and enrollment speak DK-OS, which supersedes carbon as the control
+  plane (#372): `{api_base}/v1/mesh/*` and `/v1/projects`, `/v1/fleet/*`, with the
+  org as an `X-DKOS-Org: <slug>` header rather than `/orgs/:orgId/` in the path. The
+  slug is not the Clerk org id. `dkify mesh init --mode on-http` stores it as
+  `mesh.org_slug`, and `DK_ORG_SLUG` overrides it.
+  `fixtures/contracts/dkos-mesh-client/v1.json` pins the client's wire. Operational
+  run sync (`dkify runs sync`) posts `dk.run.sync.v2` to `/v1/run-sync` the same way
+  (#480); `fixtures/contracts/dkos-run-sync/v1.json` pins it.
 - **Not connected is the normal state.** Every `/dk-*` command works offline; the
   mesh and distributor ship off. Nothing here requires a control plane.
 
@@ -141,6 +149,7 @@ Constraints this project enforces. Apply them while writing code, not after — 
 | Tag | Principle | Enforcement |
 |-----|-----------|-------------|
 | `[NOLOG]` | No secrets, tokens, or credentials in logs | grep: absent |
+| `[FROZN]` | Frozen wire contracts stay byte-identical | python3 .dk/scripts/check-frozen-schemas.py |
 
 ## Attribution
 
