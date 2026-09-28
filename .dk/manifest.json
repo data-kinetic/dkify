@@ -1,5 +1,5 @@
 {
-  "dkify_version": "3.0.0rc3",
+  "dkify_version": "3.0.0rc4",
   "entries": {
     ".claude/hooks/cross-repo-edit.sh": {
       "agent": "claude",
@@ -851,7 +851,7 @@
       "owner": "core",
       "sha256": "4dc905cd25046acc9e32efe376a1c3f148141a749be326a94c6736498cd241af",
       "source": "goose:scaffold_extras",
-      "version": "3.0.0rc3"
+      "version": "3.0.0rc4"
     },
     ".goose/extensions.yaml": {
       "agent": "goose",
@@ -987,7 +987,7 @@
       "owner": "core",
       "sha256": "cfcba3fa7cd8d628cfa3d9b67c38019b7b8b7d4c63ee1ebacbb241a7dd02fda3",
       "source": "goose:scaffold_extras",
-      "version": "3.0.0rc3"
+      "version": "3.0.0rc4"
     },
     ".goose/recipes/dk-swarm.yaml": {
       "agent": "goose",
@@ -1034,7 +1034,7 @@
       "class": "generated",
       "owner": "core",
       "source": "goose:scaffold_extras",
-      "version": "3.0.0rc3",
+      "version": "3.0.0rc4",
       "volatile": true
     },
     ".goosehints": {
