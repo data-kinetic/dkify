@@ -2,13 +2,13 @@
 
 **Branch**: per-stage worktree branches off `main` (`feat/016-sN-<slug>`), one PR each
 **Feature dir**: .dk/specs/016-marketplace-plugins/
-**Pipeline state**: Stage 1 implemented; awaiting PR and merge
-**Current stage pointer**: Stage 1
-**Last updated by**: /dk-implement (Stage 1, branch `feat/016-s1-formats-2`) at 2026-09-28
+**Pipeline state**: Stage 1 merged (#497); Stage 2 implemented on `feat/016-s2-sources`, awaiting PR and merge
+**Current stage pointer**: Stage 2
+**Last updated by**: /dk-implement (Stage 2, branch `feat/016-s2-sources`) at 2026-09-28
 
 ## Dashboard
 
-Stage 1 ⏳  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳  Stage 7 ⏳  Stage 8 ⏳
+Stage 1 ✅  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳  Stage 7 ⏳  Stage 8 ⏳
 
 Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 
@@ -16,14 +16,14 @@ Parallelism: Stages 1→2→3→4→5 are sequential (shared `install.py`, `plug
 
 ---
 
-## Stage 1 — Setup and formats (plan S0+S1) ⏳
+## Stage 1 — Setup and formats (plan S0+S1) ✅
 
 **Entry gate**: feature branch created and tasks.md generated; spec 015 DEP-1..5 on main (#486, #488, #493 merged)
 **Exit gate type**: code-only-safe
 **Exit gate**: unit tests pass; no user-visible change; full suite editable and wheel mode green; `check-frozen-schemas.py` passes; PR merged
 **Task range**: T001-T008
 **Delegated via**: /dk-implement
-**PR**: not opened (branch `feat/016-s1-formats-2`, not pushed)
+**PR**: #497, merged to main as 43a3e76
 
 **Evidence (2026-09-28)**: editable suite 6536 passed, 59 skipped, 0 failed; wheel suite (`uv build --wheel`, non-editable, fresh venv) 6535 passed, 60 skipped, 0 failed; `check-frozen-schemas.py` exit 0; `python -m dkify.schemas --check` OK (25 schemas); `dkify tag check` exit 0 ([NOLOG], [FROZN]); `dkify upgrade --check` output identical to main's (only the gitignored `.env.example` line).
 
@@ -50,13 +50,17 @@ Parallelism: Stages 1→2→3→4→5 are sequential (shared `install.py`, `plug
 **Exit gate**: unit tests pass incl. the sentinel-token argv test [NOLOG]; full suite editable and wheel green; PR merged
 **Task range**: T009-T013
 **Delegated via**: /dk-implement
-**PR**: not opened
+**PR**: not opened (branch feat/016-s2-sources)
 
-- ⏳ T009 — Implement `sources.py`
-- ⏳ T010 — Build the fixture marketplaces and the `marketplace_factory` fixture that replays `history.yaml` into a real g…
-- ⏳ T011 — Implement `git.py`, the only module that spawns git
-- ⏳ T012 — Implement `cache.py` source materialisation
-- ⏳ T013 — Implement `resolve.py`
+**Evidence (2026-09-28, rebased on main b367531)**: `tests/test_marketplace_git.py` 64 passed, including `test_no_token_ever_reaches_argv` [NOLOG]; editable suite 6820 passed, 59 skipped, 0 failed; wheel suite (`uv build --wheel`, non-editable, fresh venv, `env -u PYTHONPATH`) 6819 passed, 60 skipped, 0 failed; `check-frozen-schemas.py` exit 0; `python -m dkify.schemas --check` OK (25 schemas); `dkify tag check` exit 0 ([NOLOG], [FROZN]); `dkify upgrade --check` output identical to main's (only the gitignored `.env.example` line).
+
+**Note**: before the rebase onto b367531, `test_app_harness_verify::test_verify_never_refreshes_the_catalogue` failed in the full suite on 43a3e76 (order-dependent, passes alone); #500 fixed it on main and it passes after the rebase. `sources.problems()` is the malformed/duplicate check DK064 (T022) reuses. Fixtures use `marketplace_factory` and `plugin_cache` from `tests/marketplace_fixtures.py`.
+
+- ✅ T009 — Implement `sources.py`
+- ✅ T010 — Build the fixture marketplaces and the `marketplace_factory` fixture that replays `history.yaml` into a real g…
+- ✅ T011 — Implement `git.py`, the only module that spawns git
+- ✅ T012 — Implement `cache.py` source materialisation
+- ✅ T013 — Implement `resolve.py`
 
 **Deferred from Stage 2** (with explicit reason + natural reschedule):
 - (none yet)
@@ -217,4 +221,4 @@ Parallelism: Stages 1→2→3→4→5 are sequential (shared `install.py`, `plug
 
 ## Next action
 
-Push `feat/016-s1-formats-2`, open the Stage 1 PR (T001-T008) against main, and merge it; Stage 1 is not closed until then. After merge, cut `feat/016-s2-sources` from main for Stage 2 (T009-T013).
+Push `feat/016-s2-sources`, open the Stage 2 PR (T009-T013) against main, and merge it; Stage 2 is not closed until then. After merge, cut `feat/016-s3-add` from main for Stage 3 (T014-T018); Stage 6 (leak) and Stage 7 (validate) may then start in their own worktrees.
