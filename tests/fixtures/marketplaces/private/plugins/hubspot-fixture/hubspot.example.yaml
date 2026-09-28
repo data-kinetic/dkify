@@ -1,0 +1,3 @@
+# Project-owned HubSpot settings. The key itself lives in .env.local as HUBSPOT_SERVICE_KEY.
+portal_id: ""
+pipelines: []

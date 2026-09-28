@@ -1,0 +1,14 @@
+schema: dk.plugin.v1
+name: hubspot-fixture
+version: 1.0.0
+description: HubSpot-shaped test plugin
+requires:
+  dkify: ">=3.0.0rc1,<4"
+  env:
+    - HUBSPOT_SERVICE_KEY
+commands:
+  - verb: setup
+    description: Check the HubSpot CLI and key
+    body: commands/setup.md
+config:
+  - hubspot.example.yaml

@@ -1,0 +1,13 @@
+# Fixture public marketplace (spec 016 FR-034, research R7). Not a real source.
+# This file is the index at the tip of history.yaml; the v1.0.0 index is inline there.
+schema: dk.marketplace.v1
+name: fixture-public
+visibility: public
+entries:
+  - name: echo
+    kind: plugin
+    path: plugins/echo
+    version: 1.1.0
+    requires:
+      dkify: ">=3.0.0rc1,<4"
+    description: Echo test plugin

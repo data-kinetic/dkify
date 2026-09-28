@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.marketplace_fixtures import marketplace_factory, plugin_cache  # noqa: F401
+
 #: Pin colour off before any test module imports dkify.
 #:
 #: Rich resolves colour ONCE and caches it: `Console.no_color` is read in `__init__`,

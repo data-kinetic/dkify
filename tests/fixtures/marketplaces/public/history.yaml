@@ -1,0 +1,44 @@
+# Replayed by tests/marketplace_fixtures.py into a real git repo (research R7).
+# Each step copies `files` from this directory, writes `write` inline (path: text),
+# removes `delete`, commits with `commit` as the message, and tags `tag` if given
+# (annotated when `annotate: true`).
+steps:
+  - commit: echo 1.0.0
+    files:
+      - plugins/echo/commands/say.md
+      - plugins/echo/commands/ping.md
+    write:
+      marketplace.yaml: |
+        schema: dk.marketplace.v1
+        name: fixture-public
+        visibility: public
+        entries:
+          - name: echo
+            kind: plugin
+            path: plugins/echo
+            version: 1.0.0
+            requires:
+              dkify: ">=3.0.0rc1,<4"
+            description: Echo test plugin
+      plugins/echo/plugin.yaml: |
+        schema: dk.plugin.v1
+        name: echo
+        version: 1.0.0
+        description: Echo test plugin
+        requires:
+          dkify: ">=3.0.0rc1,<4"
+        commands:
+          - verb: say
+            description: Say something back
+            body: commands/say.md
+          - verb: ping
+            description: Answer pong
+            body: commands/ping.md
+    tag: echo--v1.0.0
+  - commit: echo 1.1.0 drops ping
+    files:
+      - marketplace.yaml
+      - plugins/echo/plugin.yaml
+    delete:
+      - plugins/echo/commands/ping.md
+    tag: echo--v1.1.0

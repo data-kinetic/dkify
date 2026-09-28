@@ -1,0 +1,11 @@
+# Replayed by tests/marketplace_fixtures.py (research R7). The tag is annotated, so the
+# ls-remote peeling path (tag object -> commit) is exercised.
+steps:
+  - commit: hubspot-fixture 1.0.0
+    files:
+      - marketplace.yaml
+      - plugins/hubspot-fixture/plugin.yaml
+      - plugins/hubspot-fixture/commands/setup.md
+      - plugins/hubspot-fixture/hubspot.example.yaml
+    tag: hubspot-fixture--v1.0.0
+    annotate: true

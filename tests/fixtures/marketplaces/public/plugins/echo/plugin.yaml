@@ -1,0 +1,11 @@
+# echo 1.1.0: `ping` is gone (SC-008). The 1.0.0 manifest is inline in history.yaml.
+schema: dk.plugin.v1
+name: echo
+version: 1.1.0
+description: Echo test plugin
+requires:
+  dkify: ">=3.0.0rc1,<4"
+commands:
+  - verb: say
+    description: Say something back
+    body: commands/say.md

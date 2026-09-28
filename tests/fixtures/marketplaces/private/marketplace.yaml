@@ -1,0 +1,13 @@
+# Fixture private marketplace (spec 016 FR-034, research R7). Not a real source, and not
+# the real hubspot plugin: `hubspot-fixture` only has its shape.
+schema: dk.marketplace.v1
+name: fixture-private
+visibility: private
+entries:
+  - name: hubspot-fixture
+    kind: plugin
+    path: plugins/hubspot-fixture
+    version: 1.0.0
+    requires:
+      dkify: ">=3.0.0rc1,<4"
+    description: HubSpot-shaped test plugin
