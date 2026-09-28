@@ -11,6 +11,7 @@ parses the binding YAML itself.
 from __future__ import annotations
 
 import argparse
+import os
 
 from . import endpoints as ep
 from .auth import Authenticator
@@ -19,7 +20,7 @@ from .config import Config, DEFAULT_BASE_URL
 from .errors import PlaneError, BadArgsError, ConfigError, NotFoundError, EXIT_OK
 from .http import HttpClient
 from .jsonout import emit_ok, emit_error
-from .local.artifacts import load_feature
+from .local.artifacts import load_feature, load_stage_view
 from .local.maptable import MapTable
 from .ratelimit import RateLimiter
 from .retry import RetryPolicy
@@ -86,12 +87,15 @@ def _dispatch(args, cfg):
     if verb == "schema":
         cache = reconcile.refresh_schema(client, maptable)
         return emit_ok(verb, {"schema_cache": cache}, feature=cfg.feature)
+    stages = {"stage_items": args.stage_items}
+    if verb in ("pull", "push", "sync"):
+        stages["stage_view"] = load_stage_view(os.path.join(args.specs_root, cfg.feature))
     if verb == "pull":
-        _, drift = reconcile.pull(client, feature, maptable)
+        _, drift = reconcile.pull(client, feature, maptable, **stages)
         return emit_ok(verb, drift, feature=cfg.feature,
                        rate=client.http.limiter.snapshot(), dry_run=True)
     if verb in ("push", "sync"):
-        result = reconcile.sync(client, feature, maptable, dry_run=cfg.dry_run)
+        result = reconcile.sync(client, feature, maptable, dry_run=cfg.dry_run, **stages)
         if not cfg.dry_run:
             maptable.save()
         return emit_ok(verb, result, feature=cfg.feature,
@@ -192,7 +196,8 @@ def _bind(args, cfg, feature, maptable, client):
 
 
 def _reconcile_map(args, cfg, feature, maptable, client):
-    remote_index, drift = reconcile.pull(client, feature, maptable)
+    remote_index, drift = reconcile.pull(client, feature, maptable,
+                                         stage_items=args.stage_items)
     pruned = []
     if args.prune:
         for link in list(maptable.links()):
@@ -572,6 +577,10 @@ def _build_parser():
     p.add_argument("--dry-run", dest="dry_run", action="store_true")
     p.add_argument("--confirm-writes", dest="confirm_writes", action="store_true",
                    help="(bind) confirm Epic/work-item endpoints and ungate writes")
+    p.add_argument("--stage-items", dest="stage_items", default="create",
+                   choices=["create", "link-only"],
+                   help="(push/sync/pull) create a work item per unlinked stage, or only "
+                        "update linked ones and report the rest as unmapped")
     p.add_argument("--prune", action="store_true",
                    help="(reconcile) drop links whose remote is gone")
     p.add_argument("--json", action="store_true", help="JSON output (always on)")

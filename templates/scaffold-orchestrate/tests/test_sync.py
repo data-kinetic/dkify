@@ -50,8 +50,14 @@ def test_planner_creates_epic_and_items(feature_dir, tmp_path):
     mt = MapTable(str(tmp_path / "map.yaml"))
     mt.set_schema_cache({"states": {"todo": "s1", "doing": "s2", "verifying": "s3"}, "properties": {}})
     actions, conflicts, _ = planner.build_plan(feat, {}, mt)
-    ops = sorted(a.op for a in actions)
-    assert ops == ["create_epic", "create_work_item", "create_work_item", "create_work_item"]
+    # epic, then the two stages, then the three tasks
+    assert [(a.op, a.local_ref) for a in actions] == [
+        ("create_epic", "specs/demo/"),
+        ("create_work_item", "stage:demo/1"), ("create_work_item", "stage:demo/2"),
+        ("create_work_item", "specs/demo/tasks.md#T001"),
+        ("create_work_item", "specs/demo/tasks.md#T002"),
+        ("create_work_item", "specs/demo/tasks.md#T003"),
+    ]
     assert not conflicts
 
 
@@ -90,7 +96,7 @@ def test_push_then_idempotent(feature_dir, tmp_path):
     mt.set_schema_cache({"states": {"todo": "s1", "doing": "s2", "verifying": "s3"}, "properties": {}})
     c = _StubClient()
     res = reconcile.sync(c, feat, mt, dry_run=False, require_schema=True)
-    assert len(res["created"]) == 4
+    assert len(res["created"]) == 6       # epic, 2 stages, 3 tasks
     mt.save()
 
     # reflect creates as remote, re-run -> nothing created
@@ -226,7 +232,7 @@ def test_control_dry_run_push_with_a_live_state_plans_cleanly(
     out = json.loads(capsys.readouterr().out)
     assert rc == 0, out
     assert out["ok"] is True and out["dry_run"] is True
-    assert len(out["result"]["planned"]) == 4
+    assert len(out["result"]["planned"]) == 6      # epic, 2 stages, 3 tasks
     assert [c for c in fake.calls if c[0] != "GET"] == []
 
 
@@ -327,5 +333,6 @@ def test_push_plan_never_asks_for_done(feature_dir, tmp_path):
     actions, _, _ = planner.build_plan(feat, {}, mt)
     states = {a.local_ref.rsplit("#", 1)[-1]: a.payload.get("state")
               for a in actions if a.op == "create_work_item"}
-    assert states == {"T001": "s1", "T002": "sv", "T003": "s1"}
+    assert states == {"T001": "s1", "T002": "sv", "T003": "s1",
+                      "stage:demo/1": "s1", "stage:demo/2": "s1"}
     planner.validate_plan(actions, {"sd": "Done"})   # no raise

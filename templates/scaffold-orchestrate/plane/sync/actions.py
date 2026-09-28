@@ -18,6 +18,7 @@ class Action:
     payload: dict = field(default_factory=dict)
     plane_id: Optional[str] = None     # set for patches/attaches
     reason: str = ""            # human-readable why (drift summary)
+    parent_ref: Optional[str] = None   # parent created by the same plan; id filled at push
 
     def to_dict(self):
         return {
@@ -27,6 +28,7 @@ class Action:
             "plane_id": self.plane_id,
             "reason": self.reason,
             "payload": self.payload,
+            "parent_ref": self.parent_ref,
         }
 
 

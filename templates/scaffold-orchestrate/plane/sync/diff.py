@@ -38,7 +38,29 @@ def work_item_diff(task, remote, schema_cache):
         patch["name"] = desired_title
         reasons.append("name")
 
-    desired_state = _state_id_for(task, schema_cache)
+    status_patch, status_reasons = _status_drift(
+        "verifying" if task.done else "todo", remote, schema_cache)
+    patch.update(status_patch)
+    reasons.extend(status_reasons)
+
+    return patch, ",".join(reasons)
+
+
+def stage_diff(canon, remote, schema_cache):
+    """Return (patch_payload, reason) for a stage work item.
+
+    Only status drifts: the name is written on create and a linked item keeps its own
+    (a hand-seeded DKOSPLAT-61 is not renamed).
+    """
+    patch, reasons = _status_drift(canon, remote, schema_cache)
+    return patch, ",".join(reasons)
+
+
+def _status_drift(canon, remote, schema_cache):
+    """The state and `dk:verifying` label a remote item lacks for status `canon`."""
+    patch = {}
+    reasons = []
+    desired_state, label_id = resolve_status(canon, schema_cache)
     remote_state = remote.get("state")
     if isinstance(remote_state, dict):
         remote_state = remote_state.get("id")
@@ -46,15 +68,13 @@ def work_item_diff(task, remote, schema_cache):
         patch["state"] = desired_state
         reasons.append("state")
 
-    label_id = _verifying_label_for(task, schema_cache)
     remote_labels = [l.get("id") if isinstance(l, dict) else l
                      for l in remote.get("labels") or []]
     if label_id and label_id not in remote_labels:
         # Plane replaces the label set on PATCH: keep what the item already carries.
         patch["labels"] = remote_labels + [label_id]
         reasons.append("labels")
-
-    return patch, ",".join(reasons)
+    return patch, reasons
 
 
 def _title(task):

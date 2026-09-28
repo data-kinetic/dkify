@@ -14,11 +14,16 @@ from .. import schema as schema_mod
 from . import plan as planner
 
 
-def pull(client, feature, maptable):
+# `parent` is pulled so a stage or task item that sits under the wrong parent is moved.
+REMOTE_FIELDS = ["id", "name", "state", "labels", "parent", "updated_at"]
+
+
+def pull(client, feature, maptable, *, stage_view=None, stage_items="create"):
     """Read-only: fetch remote work items, return (remote_index, drift)."""
     remote_index = {wi.get("id"): wi for wi in client.iter_work_items(
-        fields=["id", "name", "state", "labels", "updated_at"], expand=["state"])}
-    actions, conflicts, report = planner.build_plan(feature, remote_index, maptable)
+        fields=REMOTE_FIELDS, expand=["state"])}
+    actions, conflicts, report = planner.build_plan(
+        feature, remote_index, maptable, stage_view=stage_view, stage_items=stage_items)
     drift = {
         "would_create": [a.to_dict() for a in actions if a.op.startswith("create")],
         "would_update": [a.to_dict() for a in actions if a.op.startswith("patch")],
@@ -36,7 +41,8 @@ def refresh_schema(client, maptable):
     return cache
 
 
-def sync(client, feature, maptable, *, dry_run, require_schema=True):
+def sync(client, feature, maptable, *, dry_run, require_schema=True,
+         stage_view=None, stage_items="create"):
     """Full reconcile. Returns a report dict. On dry_run, performs zero writes."""
     if require_schema:
         cache = maptable.schema_cache
@@ -45,8 +51,9 @@ def sync(client, feature, maptable, *, dry_run, require_schema=True):
         schema_mod.require_writable(cache)
 
     remote_index = {wi.get("id"): wi for wi in client.iter_work_items(
-        fields=["id", "name", "state", "labels", "updated_at"], expand=["state"])}
-    actions, conflicts, report = planner.build_plan(feature, remote_index, maptable)
+        fields=REMOTE_FIELDS, expand=["state"])}
+    actions, conflicts, report = planner.build_plan(
+        feature, remote_index, maptable, stage_view=stage_view, stage_items=stage_items)
 
     result = {
         "planned": [a.to_dict() for a in actions],
@@ -61,8 +68,9 @@ def sync(client, feature, maptable, *, dry_run, require_schema=True):
         result["skipped"] = [a.local_ref for a in actions]
         return result
 
-    # PUSH — dependency order: epics first (so work items can parent to them).
-    actions.sort(key=lambda a: 0 if a.plane_type == "epic" else 1)
+    # PUSH — dependency order: epic, then stage items, then tasks, so each parent
+    # exists (and is in the map) before the item that names it via `parent_ref`.
+    actions.sort(key=_push_rank)
     for action in actions:
         try:
             _execute(client, maptable, action, result)
@@ -74,7 +82,23 @@ def sync(client, feature, maptable, *, dry_run, require_schema=True):
     return result
 
 
+def _push_rank(action):
+    if action.plane_type == "epic":
+        return 0
+    return 1 if action.local_ref.startswith("stage:") else 2
+
+
+def _resolve_parent(maptable, action):
+    """Fill `parent` from the map when the plan could only name the parent's ref."""
+    if not action.parent_ref or "parent" in action.payload:
+        return
+    parent_id = ((maptable.get(action.parent_ref) or {}).get("plane_id"))
+    if parent_id:
+        action.payload["parent"] = parent_id
+
+
 def _execute(client, maptable, action, result):
+    _resolve_parent(maptable, action)
     if action.op == "create_epic":
         created = client.create_epic(action.payload)
         pid = (created or {}).get("id")
@@ -88,6 +112,9 @@ def _execute(client, maptable, action, result):
                         etag=(created or {}).get("updated_at"))
         result["created"].append({"local_ref": action.local_ref, "plane_id": pid})
     elif action.op == "patch_work_item":
+        if not action.payload:          # only a parent that failed to be created
+            result["skipped"].append(action.local_ref)
+            return
         updated = client.patch_work_item(action.plane_id, action.payload)
         maptable.upsert(action.local_ref, plane_type="work_item",
                         plane_id=action.plane_id,

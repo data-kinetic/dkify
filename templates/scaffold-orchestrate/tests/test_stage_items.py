@@ -1,8 +1,13 @@
-"""Stage = one Plane work item (DKOSPLAT-60): where a feature's stages come from.
+"""Stage = one Plane work item (DKOSPLAT-60).
 
-`load_stage_view` reads `dkify feature verify F --json` and falls back to the
-stage-status.md headings on any failure, saying which source it used (R5, FR-012).
-A fake `dkify` on PATH stands in for each dkify; no network, no creds.
+Where a feature's stages come from: `load_stage_view` reads `dkify feature verify F
+--json` and falls back to the stage-status.md headings on any failure, saying which
+source it used (R5, FR-012). A fake `dkify` on PATH stands in for each dkify.
+
+What the planner does with them: `build_plan` emits one `stage:F/<n>` work item per
+stage under the epic, parents each task to its stage's item, is a no-op on re-run, and
+under `stage_items: link-only` reports unlinked stages as `unmapped` (FR-011, FR-016).
+No network, no creds.
 """
 
 import json
@@ -12,8 +17,11 @@ import textwrap
 
 import pytest
 
+from plane.errors import ConfigError
 from plane.local import artifacts
-from plane.local.artifacts import load_stage_view
+from plane.local.artifacts import Stage, StageView, load_feature, load_stage_view
+from plane.local.maptable import MapTable
+from plane.sync import plan as planner, reconcile
 
 STAGE_STATUS = textwrap.dedent("""\
     # Stage Status — demo
@@ -173,3 +181,286 @@ def test_missing_stage_status_is_an_empty_view(tmp_path, monkeypatch):
     view = load_stage_view(str(d))
     assert view.stages == []
     assert view.stage_source == "headings"
+
+
+# -- the planner: one work item per stage (FR-011, FR-016) --------------------------
+
+TASKS = textwrap.dedent("""\
+    # Tasks
+    - [x] T001 Scaffold
+    - [x] T002 Wire it
+    - [x] T003 First story
+    - [ ] T004 Second story
+    - [ ] T005 Polish
+""")
+
+STATES = {"states": {"todo": "s-todo", "doing": "s-doing", "verifying": "s-ver"},
+          "properties": {}}
+LABEL_ONLY = {"states": {"todo": "s-todo", "doing": "s-doing"},
+              "verifying_label_id": "l-ver", "properties": {}}
+
+
+def _view(closure_source="evidence", closure1="verified"):
+    """Three stages from dkify: 1 verified, 2 open with a ticked task, 3 untouched."""
+    return StageView(
+        stages=[Stage("1", "Foundation", closed=True, task_ids=["T001", "T002"],
+                      closure=closure1),
+                Stage("2", "Stories", task_ids=["T003", "T004"], closure="open"),
+                Stage("3", "Polish", task_ids=["T005"], closure="open")],
+        stage_source="dkify", closure_source=closure_source, task_parents_mapped=True)
+
+
+@pytest.fixture
+def feat(tmp_path):
+    d = tmp_path / "specs" / "demo"
+    d.mkdir(parents=True)
+    (d / "tasks.md").write_text(TASKS, encoding="utf-8")
+    (d / "stage-status.md").write_text(STAGE_STATUS, encoding="utf-8")
+    return load_feature(str(tmp_path / "specs"), "demo")
+
+
+def _map(tmp_path, cache=STATES, links=()):
+    mt = MapTable(str(tmp_path / "map.yaml"))
+    mt.set_schema_cache(cache)
+    for ref, pid in links:
+        mt.upsert(ref, plane_type="epic" if ref.startswith("specs/") and ref.endswith("/")
+                  else "work_item", plane_id=pid, etag="t0")
+    return mt
+
+
+def _by_ref(actions):
+    return {a.local_ref: a for a in actions}
+
+
+def test_fresh_plan_is_epic_then_one_item_per_stage_then_tasks(feat, tmp_path):
+    actions, conflicts, report = planner.build_plan(feat, {}, _map(tmp_path),
+                                                    stage_view=_view())
+    assert not conflicts
+    assert [a.local_ref for a in actions] == [
+        "specs/demo/", "stage:demo/1", "stage:demo/2", "stage:demo/3",
+        *(f"specs/demo/tasks.md#T00{n}" for n in range(1, 6))]
+    assert all(a.plane_type != "cycle" and "cycle" not in a.op for a in actions)
+
+    by = _by_ref(actions)
+    assert [by[f"stage:demo/{n}"].payload["name"] for n in "123"] == [
+        "demo · Stage 1 — Foundation", "demo · Stage 2 — Stories", "demo · Stage 3 — Polish"]
+    # verified -> Verifying, a ticked task -> doing, else todo; never Done
+    assert [by[f"stage:demo/{n}"].payload["state"] for n in "123"] == [
+        "s-ver", "s-doing", "s-todo"]
+    # the epic does not exist yet: every stage names it by ref, the push fills the id
+    for n in "123":
+        assert by[f"stage:demo/{n}"].parent_ref == "specs/demo/"
+        assert "parent" not in by[f"stage:demo/{n}"].payload
+    assert {tid: by[f"specs/demo/tasks.md#{tid}"].parent_ref
+            for tid in ("T001", "T002", "T003", "T004", "T005")} == {
+        "T001": "stage:demo/1", "T002": "stage:demo/1", "T003": "stage:demo/2",
+        "T004": "stage:demo/2", "T005": "stage:demo/3"}
+
+    assert report["stage_count"] == 3
+    assert report["unmapped"] == []
+    assert (report["stage_source"], report["closure_source"],
+            report["task_parents_mapped"], report["stage_view_reason"]) == (
+        "dkify", "evidence", True, None)
+
+
+def test_known_parents_are_written_as_ids(feat, tmp_path):
+    mt = _map(tmp_path, links=[("specs/demo/", "e1"), ("stage:demo/2", "w-s2")])
+    remote = {"w-s2": {"id": "w-s2", "state": {"id": "s-doing"}, "parent": "e1"}}
+    actions, _, _ = planner.build_plan(feat, remote, mt, stage_view=_view())
+    by = _by_ref(actions)
+    assert by["stage:demo/1"].payload["parent"] == "e1"
+    assert by["stage:demo/1"].parent_ref is None
+    assert by["specs/demo/tasks.md#T003"].payload["parent"] == "w-s2"
+    assert by["specs/demo/tasks.md#T001"].parent_ref == "stage:demo/1"
+
+
+def test_claimed_closure_is_not_verifying(feat, tmp_path):
+    """A ✅ the evidence calls `claimed` is not proof: the stage stays `doing`."""
+    actions, _, _ = planner.build_plan(feat, {}, _map(tmp_path),
+                                       stage_view=_view(closure1="claimed"))
+    assert _by_ref(actions)["stage:demo/1"].payload["state"] == "s-doing"
+
+
+def test_mark_closure_uses_the_check(feat, tmp_path):
+    actions, _, _ = planner.build_plan(feat, {}, _map(tmp_path),
+                                       stage_view=_view(closure_source="mark", closure1=None))
+    assert _by_ref(actions)["stage:demo/1"].payload["state"] == "s-ver"
+
+
+def test_closed_stage_without_a_verifying_state_gets_the_label(feat, tmp_path):
+    actions, _, _ = planner.build_plan(feat, {}, _map(tmp_path, LABEL_ONLY),
+                                       stage_view=_view())
+    s1 = _by_ref(actions)["stage:demo/1"].payload
+    assert "state" not in s1 and s1["labels"] == ["l-ver"]
+
+
+def test_headings_view_parents_tasks_to_the_epic_and_says_why(feat, tmp_path):
+    """No task ranges (dkify missing): stages still land, tasks stay under the epic."""
+    mt = _map(tmp_path, links=[("specs/demo/", "e1")])
+    actions, _, report = planner.build_plan(feat, {}, mt)      # no view: the headings
+    by = _by_ref(actions)
+    assert [by[f"stage:demo/{n}"].payload["state"] for n in "123"] == [
+        "s-ver", "s-todo", "s-todo"]                            # ✅ mark on stage 1
+    assert all(by[f"specs/demo/tasks.md#T00{n}"].payload["parent"] == "e1"
+               for n in range(1, 6))
+    assert report["stage_source"] == "headings"
+    assert report["task_parents_mapped"] is False
+    assert report["stage_view_reason"]
+
+
+class _RecordingClient:
+    """Stands in for PlaneClient: remembers every create body, serves them back."""
+
+    def __init__(self):
+        self.n = 0
+        self.remote = {}
+        self.writes = []
+
+    def iter_work_items(self, **kw):
+        assert "parent" in kw["fields"]
+        return iter(dict(v) for v in self.remote.values())
+
+    def _made(self, kind, body):
+        self.n += 1
+        pid = f"{kind}{self.n}"
+        self.writes.append(("create", pid, dict(body)))
+        self.remote[pid] = {"id": pid, "name": body.get("name"),
+                            "state": {"id": body.get("state")},
+                            "labels": body.get("labels") or [],
+                            "parent": body.get("parent"), "updated_at": "t0"}
+        return {"id": pid, "updated_at": "t0"}
+
+    def create_epic(self, body):
+        pid = self._made("e", body)
+        del self.remote[pid["id"]]          # epics are not work items
+        return pid
+
+    def create_work_item(self, body):
+        return self._made("w", body)
+
+    def patch_work_item(self, wid, body):
+        self.writes.append(("patch", wid, dict(body)))
+        self.remote[wid].update(body)
+        return {"id": wid, "updated_at": "t0"}
+
+
+def test_one_push_parents_everything_and_a_second_is_a_no_op(feat, tmp_path):
+    mt = _map(tmp_path)
+    c = _RecordingClient()
+    res = reconcile.sync(c, feat, mt, dry_run=False, stage_view=_view())
+    assert not res.get("errors")
+    ids = {l["local_ref"]: l["plane_id"] for l in mt.links()}
+    bodies = {pid: body for _, pid, body in c.writes}
+
+    epic = ids["specs/demo/"]
+    for n in "123":
+        assert bodies[ids[f"stage:demo/{n}"]]["parent"] == epic
+    for tid, stage in [("T001", 1), ("T002", 1), ("T003", 2), ("T004", 2), ("T005", 3)]:
+        assert bodies[ids[f"specs/demo/tasks.md#{tid}"]]["parent"] == ids[f"stage:demo/{stage}"]
+
+    # Keyed by local_ref, never by title: renaming the stage in Plane changes nothing.
+    c.remote[ids["stage:demo/1"]]["name"] = "renamed by hand"
+    c.writes.clear()
+    again = reconcile.sync(c, feat, mt, dry_run=False, stage_view=_view())
+    assert again["planned"] == [] and c.writes == []
+
+
+def test_a_new_stage_reparents_an_already_linked_task(feat, tmp_path):
+    """T003 exists under the epic; its stage item is new -- one push moves it."""
+    mt = _map(tmp_path, links=[("specs/demo/", "e1"), ("specs/demo/tasks.md#T003", "w3")])
+    c = _RecordingClient()
+    c.remote["w3"] = {"id": "w3", "name": None, "state": {"id": "s-todo"},
+                      "labels": [], "parent": "e1", "updated_at": "t0"}
+    view = StageView(stages=[Stage("2", "Stories", task_ids=["T003"], closure="open")],
+                     stage_source="dkify", closure_source="evidence",
+                     task_parents_mapped=True)
+    feat.tasks = [t for t in feat.tasks if t.tid == "T003"]
+    feat.tasks[0].done = False
+    reconcile.sync(c, feat, mt, dry_run=False, stage_view=view)
+    stage_id = mt.get("stage:demo/2")["plane_id"]
+    assert ("patch", "w3", {"parent": stage_id}) in c.writes
+
+
+def test_a_hand_seeded_stage_is_updated_not_duplicated(feat, tmp_path):
+    """stage:demo/2 was linked to DKOSPLAT-61: its state moves, its name stays."""
+    mt = _map(tmp_path, links=[("specs/demo/", "e1"), ("stage:demo/2", "w61")])
+    remote = {"w61": {"id": "w61", "name": "DKOSPLAT-61 hand-written",
+                      "state": {"id": "s-todo"}, "labels": [], "parent": "e-other",
+                      "updated_at": "t0"}}
+    actions, conflicts, _ = planner.build_plan(feat, remote, mt, stage_view=_view())
+    s2 = [a for a in actions if a.local_ref == "stage:demo/2"]
+    assert len(s2) == 1 and s2[0].op == "patch_work_item" and s2[0].plane_id == "w61"
+    assert s2[0].payload == {"state": "s-doing", "parent": "e1"}
+    assert not conflicts
+
+
+def test_link_only_creates_no_stage_item_and_reports_unmapped(feat, tmp_path):
+    mt = _map(tmp_path, links=[("specs/demo/", "e1"), ("stage:demo/2", "w61")])
+    remote = {"w61": {"id": "w61", "state": {"id": "s-doing"}, "parent": "e1"}}
+    actions, _, report = planner.build_plan(feat, remote, mt, stage_view=_view(),
+                                            stage_items="link-only")
+    assert not any(a.local_ref.startswith("stage:") for a in actions)
+    assert report["unmapped"] == ["stage:demo/1", "stage:demo/3"]
+    assert report["stage_items"] == "link-only"
+    by = _by_ref(actions)
+    # the linked stage still parents its tasks; the unmapped ones fall back to the epic
+    assert by["specs/demo/tasks.md#T003"].payload["parent"] == "w61"
+    assert by["specs/demo/tasks.md#T001"].payload["parent"] == "e1"
+    assert by["specs/demo/tasks.md#T005"].payload["parent"] == "e1"
+
+
+def test_unknown_stage_items_value_is_refused(feat, tmp_path):
+    with pytest.raises(ConfigError, match="stage_items"):
+        planner.build_plan(feat, {}, _map(tmp_path), stage_items="cycle")
+
+
+class _DryRunHTTP:
+    class _L:
+        def snapshot(self):
+            return {"remaining": 59, "reset": None}
+
+    limiter = _L()
+
+    def get(self, path, *, fields=None, expand=None):
+        return []
+
+    def post(self, *a):
+        raise AssertionError("dry run wrote")
+
+    patch = delete = post
+
+
+@pytest.mark.parametrize("stage_items,expected_stage_creates,unmapped", [
+    ("create", 3, []),
+    ("link-only", 0, ["stage:demo/1", "stage:demo/2", "stage:demo/3"]),
+])
+def test_cli_dry_run_push_plans_stage_items(feat, tmp_path, monkeypatch, capsys,
+                                            fake_dkify, stage_items,
+                                            expected_stage_creates, unmapped):
+    """`push --dry-run --json` loads the stage view itself and honours --stage-items."""
+    import yaml
+    from plane import cli
+
+    view = _v2_doc()
+    view["stages"].append({"id": 3, "title": "Polish", "state": "open",
+                           "task_ids": ["T005"], "deferred_task_ids": [], "closure": "open"})
+    fake_dkify(_emit(tmp_path, view))
+    monkeypatch.setenv("PLANE_API_KEY", "test-key")
+    monkeypatch.setattr(cli, "HttpClient", lambda *a, **k: _DryRunHTTP())
+    map_path = tmp_path / "map.yaml"
+    map_path.write_text(yaml.safe_dump({"version": 1, "writes_confirmed": True,
+                                        "links": [], "schema_cache": STATES}))
+    rc = cli.main(["push", "--dry-run", "--json", "--feature", "demo",
+                   "--workspace", "dkc", "--project", "p1", "--map", str(map_path),
+                   "--specs-root", str(tmp_path / "specs"), "--stage-items", stage_items])
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 0, out
+    planned = out["result"]["planned"]
+    stage_creates = [a for a in planned if a["local_ref"].startswith("stage:")]
+    assert len(stage_creates) == expected_stage_creates
+    assert not any(a["plane_type"] == "cycle" for a in planned)
+    report = out["result"]["report"]
+    assert report["unmapped"] == unmapped
+    assert report["stage_source"] == "dkify"
+    assert {a["local_ref"]: a["parent_ref"] for a in planned}["specs/demo/tasks.md#T003"] == (
+        "stage:demo/2" if stage_items == "create" else "specs/demo/")
