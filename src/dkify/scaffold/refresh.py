@@ -524,7 +524,7 @@ def reconcile_dropped(
 
     `Mode.CHECK` reports and writes nothing, so `upgrade --check` stays CI-usable.
     """
-    stray = sorted(o for o in reconcile_owners if not o.startswith("app:"))
+    stray = sorted(o for o in reconcile_owners if not (o.startswith("app:") and len(o) > 4))
     if stray:
         raise ValueError(f"reconcile_owners takes app: owners only, not {stray}")
     plan = list(plan)

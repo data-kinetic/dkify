@@ -47,18 +47,20 @@ def vanished_owners(manifest: Manifest, project_root: Path) -> frozenset[str]:
 
 
 def register(registry: Registry, harnesses: Iterable[AppHarness]) -> list[HarnessError]:
-    """Register each harness as owner `app:<name>` with its command IDs.
+    """Register each harness, in name order, as owner `app:<name>` with its command IDs.
 
-    A harness the registry refuses (its namespace or an ID is another owner's) is left
-    unregistered, and the refusal is returned; `plan.collisions` reports the same case
-    with both owners named, before any write.
+    A harness the registry refuses (FR-032: a namespace or ID another owner holds, a
+    reserved or core-verb namespace, or a namespace that overlaps another owner's) is left
+    unregistered, and every refusal comes back as a `HarnessError` naming both owners.
+    `plan.collisions` trial-registers through this same function, so the two cannot
+    disagree about what is refused.
     """
     from dkify.command_registry import Owner, RegistryConflict
 
     refused: list[HarnessError] = []
-    for harness in harnesses:
+    for harness in sorted(harnesses, key=lambda h: h.name):
         try:
             registry.register(Owner("app", harness.name), {s.command_id for s in harness.skills})
         except RegistryConflict as exc:
-            refused.append(HarnessError(harness.name, "name", str(exc)))
+            refused.extend(HarnessError(harness.name, "collision", p) for p in exc.problems)
     return refused

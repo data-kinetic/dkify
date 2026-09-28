@@ -48,7 +48,14 @@ class Resolution:
 
 
 class RegistryConflict(ValueError):
-    """A registration would make a namespace or command ID ambiguous. Names both owners."""
+    """A registration would make a namespace or command ID ambiguous. Names both owners.
+
+    `problems` holds one message per conflict, each naming both owners.
+    """
+
+    def __init__(self, problems: list[str]) -> None:
+        super().__init__("; ".join(problems))
+        self.problems = tuple(problems)
 
 
 class Registry:
@@ -57,6 +64,20 @@ class Registry:
         self._ids: dict[str, Owner] = {}
         self._aliases: dict[str, str] = {}
         self._core_verbs: frozenset[str] = frozenset()
+        #: Harnesses `build` could not register, as `HarnessError`s naming both owners.
+        #: Readers may ignore them (an unregistered ID reads back verbatim); anything that
+        #: writes renders must refuse on them, which `app_harness.collisions` does.
+        self.refusals: tuple = ()
+
+    def copy(self) -> "Registry":
+        """An independent registry with the same registrations (for trial registration)."""
+        other = type(self)()
+        other._namespaces = dict(self._namespaces)
+        other._ids = dict(self._ids)
+        other._aliases = dict(self._aliases)
+        other._core_verbs = self._core_verbs
+        other.refusals = self.refusals
+        return other
 
     # ---------- registration ----------
 
@@ -81,7 +102,7 @@ class Registry:
         aliases = dict(aliases.items() if isinstance(aliases, Mapping) else aliases)
         problems = self._conflicts(owner, ids, aliases)
         if problems:
-            raise RegistryConflict("; ".join(problems))
+            raise RegistryConflict(problems)
         self._namespaces[owner.name] = owner
         self._ids.update(dict.fromkeys(ids, owner))
         self._aliases.update(aliases)
@@ -130,7 +151,11 @@ class Registry:
                 continue
             other = self._holder(cid)
             if other is not None and other != owner:
-                problems.append(f"{cid!r} of {owner} is already owned by {other}")
+                if other == CORE and cid in self.core_verbs:
+                    problems.append(f"{cid!r} of {owner} is a core bare alias (dk-{cid}), "
+                                    f"owned by core")
+                else:
+                    problems.append(f"{cid!r} of {owner} is already owned by {other}")
             elif owner != CORE:
                 # And each new ID against namespaces already registered (the same overlap,
                 # seen from the other side).
@@ -191,14 +216,15 @@ class Registry:
     def build(cls, project_root: Path, templates_dir: Path | None = None) -> "Registry":
         """Core and packs, plus every valid harness under `harness/` as `app:<name>`.
 
-        An invalid harness, or one whose names another owner already holds, is not
-        registered; `app_harness.collisions` reports the latter with both owners named.
+        An invalid harness is not registered (its errors are `discover`'s to report). A
+        valid harness the registry refuses is not registered either, and its refusals are
+        kept on `registry.refusals` rather than discarded.
         """
         from dkify.app_harness import discover, register
 
         registry = cls.core_and_packs(project_root, templates_dir)
         harnesses, _errors = discover(Path(project_root), core_verbs=registry.core_verbs)
-        register(registry, harnesses)
+        registry.refusals = tuple(register(registry, harnesses))
         return registry
 
 

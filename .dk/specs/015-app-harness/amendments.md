@@ -27,3 +27,20 @@ Each amendment states exactly what it changes. Where an owner ruling changed the
 3. The frozen contracts `dk.execution.v2`, `dk.run.sync.v2`, `dk.run.v2` and `dk.routing.v1` are unchanged, and no new wire schema version is proposed.
 
 **Decision log**: recorded in D028's context; no separate project decision, because the ruling is the owner's, not this feature's.
+
+## A003: Namespaces may not overlap on a dash prefix (2026-09-28, Stage 1 review)
+
+**History**: FR-008 refuses an exact command-ID coincidence between owners (`data` + `set-onboard` against `data-set` + `onboard`). While implementing FR-032 ("namespaces MUST be disjoint by construction"), the Stage 1 review found that the registry's refusal depended on registration order: pack `data` owning `data-set` let a later app `data-set` register, while the reverse order was refused. The fix, which the review accepted, makes the rule order-independent. It is stricter than FR-008's exact-ID rule, so it is recorded here.
+
+**Change** (not applied to spec.md; this amendment is the statement of the rule):
+
+1. Two owners' namespaces are disjoint only if neither namespace, nor any ID registered under it, lies under the other's `<namespace>-` prefix. The registry refuses a new owner when:
+   - its namespace equals an ID another owner registered, or an ID another owner registered starts with `<namespace>-`; or
+   - one of its IDs starts with `<other namespace>-` for another non-core owner.
+2. Refusal does not depend on the order owners register in. Every refusal names both owners.
+3. **Consequence**: any dash-prefix overlap is refused, not only an exact-ID coincidence. An app harness `ci-tools` is refused whenever pack `ci` is installed, and harnesses `data` and `data-set` cannot coexist even when their IDs differ (`data-set-x` against `data-set-y`). A name that only shares a string prefix without the dash (`data` and `dataset`) is not an overlap.
+4. The registry is the single source of truth for these refusals. `app_harness.collisions()` trial-registers each harness on a copy of the registry and reports every refusal as an FR-008 collision before any write. `Registry.build()` keeps a refused harness unregistered and exposes its refusals as `Registry.refusals` instead of discarding them.
+
+**Applies to**: FR-008, FR-032. Stage 2 (`init`/`upgrade` refusals) and the authoring guide (T026) state this rule.
+
+**Decision log**: none; this is a rule tightening found in review, not a new design decision.

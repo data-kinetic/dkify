@@ -58,18 +58,20 @@ def build_app_plan(project_root: Path, harnesses: Iterable[AppHarness],
 def collisions(app_plan: Iterable[Artifact], manifest: Manifest, registry: Registry,
                other_plan_paths: Mapping[str, str], *,
                harnesses: Iterable[AppHarness] = ()) -> list[HarnessError]:
-    """Every FR-008 collision, each naming both owners (FR-032).
+    """Every FR-008 / FR-032 collision, each naming both owners.
 
     - a render path recorded in the manifest, or planned in this run (`other_plan_paths`:
       rel -> owner, for core and packs), by another owner, or planned by another harness;
-    - with `harnesses`: an ID coincidence between harnesses (`data` + `set-onboard`
-      against `data-set` + `onboard`), a harness name equal to an installed pack's slug or a
-      core verb, an ID equal to a core bare alias, and an ID another owner registered.
+    - with `harnesses`: every refusal the registry itself makes. Each harness is
+      trial-registered on a copy of `registry` through `discover.register`, so this
+      reports exactly what registration refuses (an ID coincidence, a name equal to a pack
+      slug or a core verb, an ID equal to a core bare alias, an ID or namespace another
+      owner holds, a namespace overlap) and can never pass a harness the registry drops.
 
     A file at a render path that no owner records is not a collision; the refresh table
     classifies it `untracked` (clarification Q2).
     """
-    from dkify.command_registry import CORE
+    from dkify.app_harness.discover import register
 
     found: set[HarnessError] = set()
 
@@ -92,32 +94,7 @@ def collisions(app_plan: Iterable[Artifact], manifest: Manifest, registry: Regis
             found.add(HarnessError(name_of(art.owner), "collision",
                                    f"{art.rel} of {art.owner} is already owned by {holder}"))
 
-    harnesses = sorted(harnesses, key=lambda h: h.name)
-    id_owner: dict[str, str] = {}
-    for harness in harnesses:
-        owner = harness.owner
-        namespace = next((o for o in registry.owners() if o.name == harness.name), None)
-        if namespace is not None and str(namespace) != owner:
-            found.add(HarnessError(harness.name, "collision",
-                                   f"name {harness.name!r} of {owner} is the namespace of {namespace}"))
-        if harness.name in registry.core_verbs:
-            found.add(HarnessError(harness.name, "collision",
-                                   f"name {harness.name!r} of {owner} is a core verb, owned by "
-                                   f"{CORE} as the bare alias of dk-{harness.name}"))
-        for skill in harness.skills:
-            cid = skill.command_id
-            if cid in registry.core_verbs:
-                found.add(HarnessError(harness.name, "collision",
-                                       f"{cid!r} of {owner} is a core bare alias, owned by "
-                                       f"{CORE} (dk-{cid})"))
-            first = id_owner.setdefault(cid, owner)
-            if first != owner:
-                found.add(HarnessError(harness.name, "collision",
-                                       f"{cid!r} of {owner} is already the ID of {first}"))
-            held = None if cid in registry.core_verbs else registry.resolve(cid).owner
-            if held is not None and str(held) not in (owner, first):
-                found.add(HarnessError(harness.name, "collision",
-                                       f"{cid!r} of {owner} is already owned by {held}"))
+    found.update(register(registry.copy(), harnesses))
     return sorted(found, key=lambda e: (e.harness, e.message))
 
 

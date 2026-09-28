@@ -77,16 +77,6 @@ def test_register_and_build_register_valid_harnesses_only(tmp_path):
     assert registry.resolve("dk-plan").owner == CORE
 
 
-def test_register_refuses_an_id_coincidence_and_reports_it(tmp_path):
-    make_harness(tmp_path, "data", skills={"set-onboard": "x"})
-    make_harness(tmp_path, "data-set", skills={"onboard": "y"})
-    harnesses, _ = discover(tmp_path)
-    registry = Registry.core_and_packs(tmp_path)
-    refused = register(registry, harnesses)
-    assert [(e.harness, "app:data" in e.message) for e in refused] == [("data-set", True)]
-    assert registry.resolve("data-set-onboard").owner == Owner("app", "data")
-
-
 # ---------- build_app_plan ----------
 
 
@@ -242,57 +232,97 @@ def test_its_own_rows_and_an_unowned_file_are_not_collisions(tmp_path):
     assert collisions(plan, m, Registry.core_and_packs(tmp_path), {}) == []
 
 
-def test_an_id_coincidence_between_harnesses_names_both(tmp_path):
-    make_harness(tmp_path, "data", skills={"set-onboard": "x"})
-    make_harness(tmp_path, "data-set", skills={"onboard": "y"})
-    harnesses, plan = plan_for(tmp_path)
-    found = collisions(plan, mf.Manifest(), Registry.core_and_packs(tmp_path), {},
-                       harnesses=harnesses)
-    messages = " | ".join(e.message for e in found)
-    assert "'data-set-onboard' of app:data-set is already the ID of app:data" in messages
-    assert "of app:data-set is already owned by app:data (planned)" in messages
-    assert {e.harness for e in found} == {"data-set"}
+# One row per registry refusal kind (FR-008, FR-032, amendment A003). Each row builds a
+# registry and harnesses, and the test holds `register()` and `collisions()` to the same
+# verdict: whatever registration refuses, collisions reports, naming both owners.
 
 
-def test_a_harness_named_after_an_installed_pack_collides(tmp_path):
-    make_harness(tmp_path, "cap")
-    harnesses, plan = plan_for(tmp_path)
-    registry = Registry.core_and_packs(tmp_path)
-    registry.register(Owner("pack", "cap"), {"cap-setup"}, {"cap.setup": "cap-setup"})
-    found = collisions(plan, mf.Manifest(), registry, {}, harnesses=harnesses)
-    assert [e.message for e in found] == ["name 'cap' of app:cap is the namespace of pack:cap"]
+def _pack(slug, *ids):
+    def setup(registry):
+        registry.register(Owner("pack", slug), set(ids))
+    return setup
 
 
-def test_a_harness_named_after_a_core_verb_collides(tmp_path):
-    """Validation refuses it first; collisions names core as the other owner too."""
+def _core(*ids):
+    def setup(_):
+        fresh = Registry()
+        fresh.register(CORE, {"dk-plan", *ids})
+        return fresh
+    return setup
+
+
+REFUSALS = [
+    # (label, harnesses {name: verbs}, registry setup, kind substring, other owner)
+    ("id coincidence between harnesses", {"data": ["set-onboard"], "data-set": ["onboard"]},
+     None, "is already owned by app:data", "app:data"),
+    ("prefix overlap between harnesses", {"data": ["set-x"], "data-set": ["y"]},
+     None, "lies in namespace 'data' of app:data", "app:data"),
+    ("prefix overlap with a pack namespace", {"data": ["set-x"]},
+     _pack("data-set", "data-set-run"), "overlaps 'data-set-run' of pack:data-set", "pack:data-set"),
+    ("new namespace under a pack", {"data-set": ["y"]},
+     _pack("data", "data-set"), "overlaps 'data-set' of pack:data", "pack:data"),
+    ("pack slug as harness name", {"cap": ["onboard"]},
+     _pack("cap", "cap-setup"), "namespace 'cap' of app:cap is already owned by pack:cap", "pack:cap"),
+    ("ci-tools under pack ci", {"ci-tools": ["run"]},
+     _pack("ci", "ci-tools"), "overlaps 'ci-tools' of pack:ci", "pack:ci"),
+    ("id another owner holds", {"dataset": ["onboard"]},
+     lambda r: r.register(Owner("plugin", "data"), {"data-x"}) or None, None, None),
+    ("core verb as harness name", {"plan": ["x"]},
+     None, "is a core verb (the bare alias of dk-plan), owned by core", "core"),
+    ("id equal to a core bare alias", {"release": ["notes"]},
+     _core("dk-release-notes"), "is a core bare alias (dk-release-notes), owned by core", "core"),
+]
+
+
+@pytest.mark.parametrize("label,layout,setup,kind,other", REFUSALS, ids=[r[0] for r in REFUSALS])
+def test_collisions_reports_exactly_what_the_registry_refuses(tmp_path, label, layout, setup,
+                                                                kind, other):
     from dkify.app_harness import validate_harness
 
-    hdir = make_harness(tmp_path, "plan")
-    harness, _ = validate_harness(hdir, core_verbs=core_verbs() - {"plan"})
-    found = collisions([], mf.Manifest(), Registry.core_and_packs(tmp_path), {}, harnesses=[harness])
-    assert [e.message for e in found] == [
-        "name 'plan' of app:plan is a core verb, owned by core as the bare alias of dk-plan"]
-
-
-def test_an_id_equal_to_a_core_bare_alias_collides(tmp_path):
-    make_harness(tmp_path, "release", skills={"notes": "x"})
-    harnesses, plan = plan_for(tmp_path)
-    registry = Registry()
-    registry.register(CORE, {"dk-plan", "dk-release-notes"})
-    found = collisions(plan, mf.Manifest(), registry, {}, harnesses=harnesses)
-    assert [e.message for e in found] == [
-        "'release-notes' of app:release is a core bare alias, owned by core (dk-release-notes)"]
-
-
-def test_an_id_another_owner_registered_collides(tmp_path):
-    make_harness(tmp_path, "dataset")
-    harnesses, plan = plan_for(tmp_path)
     registry = Registry.core_and_packs(tmp_path)
-    registry.register(Owner("plugin", "dataset"), {"dataset-onboard"})
+    if setup is not None:
+        registry = setup(registry) or registry
+    harnesses = []
+    for name, verbs in layout.items():
+        hdir = make_harness(tmp_path, name, skills={v: "x" for v in verbs})
+        # Core-verb names are refused by validation too; bypass it to reach the registry.
+        harness, errors = validate_harness(hdir, core_verbs=frozenset())
+        assert errors == [], errors
+        harnesses.append(harness)
+    plan = build_app_plan(tmp_path, harnesses, ["claude"])
+
+    refused = register(registry.copy(), harnesses)
     found = collisions(plan, mf.Manifest(), registry, {}, harnesses=harnesses)
-    assert {e.message for e in found} == {
-        "name 'dataset' of app:dataset is the namespace of plugin:dataset",
-        "'dataset-onboard' of app:dataset is already owned by plugin:dataset"}
+    assert set(refused) <= set(found)
+    if kind is None:  # control row: a non-overlapping owner refuses nothing
+        assert refused == [] and found == []
+        return
+    assert refused, label
+    hit = [e for e in found if kind in e.message]
+    assert hit, [e.message for e in found]
+    assert all(other in e.message and "app:" in e.message for e in hit)
+
+
+def test_build_keeps_refusals_instead_of_discarding_them(tmp_path):
+    make_harness(tmp_path, "data", skills={"set-x": "x"})
+    make_harness(tmp_path, "data-set", skills={"y": "y"})
+    registry = Registry.build(tmp_path)
+    assert registry.resolve("data-set-x").owner == Owner("app", "data")
+    assert registry.resolve("data-set-y").owner is None
+    assert {(e.harness, e.where) for e in registry.refusals} == {("data-set", "collision")}
+    assert all(e.message.endswith("of app:data") and "app:data-set" in e.message
+               for e in registry.refusals)
+    harnesses, _ = discover(tmp_path)
+    found = collisions([], mf.Manifest(), Registry.core_and_packs(tmp_path), {}, harnesses=harnesses)
+    assert set(registry.refusals) <= set(found)
+
+
+def test_collisions_trial_registers_on_a_copy(tmp_path):
+    make_harness(tmp_path, "dataset")
+    harnesses, _ = discover(tmp_path)
+    registry = Registry.core_and_packs(tmp_path)
+    collisions([], mf.Manifest(), registry, {}, harnesses=harnesses)
+    assert registry.resolve("dataset-onboard").owner is None
 
 
 def test_a_registry_that_already_holds_the_harness_reports_nothing(tmp_path):

@@ -1265,7 +1265,7 @@ def test_an_omitted_pack_owner_is_still_skipped(tmp_path):
     assert (tmp_path / _PACK_SKILL).exists() and _PACK_SKILL in m.entries
 
 
-@pytest.mark.parametrize("owner", ["pack:cap", "core", "plugin:x", "app"])
+@pytest.mark.parametrize("owner", ["pack:cap", "core", "plugin:x", "app", "app:"])
 def test_reconcile_owners_refuses_anything_but_an_app_owner(tmp_path, owner):
     """An omitted pack plan is not a removal plan: enforced, not assumed."""
     m = mf.Manifest(entries={_PACK_SKILL: _tracked(tmp_path, _PACK_SKILL, "pack:cap")})
