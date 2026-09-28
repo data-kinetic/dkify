@@ -10,18 +10,51 @@ from __future__ import annotations
 import os
 import pwd
 import subprocess
+import sys
 from pathlib import Path
 
 REAL_HOME = Path(pwd.getpwuid(os.getuid()).pw_dir)
+
+
+#: Home redirects and credentials a developer may export; none may reach a test. [NOLOG]
+MACHINE_VARIABLES = (
+    "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME",
+    "GIT_CONFIG_GLOBAL", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "DK_SERVICES_DIR",
+    "DK_MESH_DIR", "DK_MESH_QUEUE", "DK_CREDENTIALS", "DK_SESSIONS_LEDGER", "DK_NAMESPACE",
+    "DK_API_TOKEN", "DK_ORG_ID", "DK_API_BASE", "DK_PROFILE", "DK_CREDENTIAL_STORE",
+    "DK_SUBJECT", "DK_EVENTS_TOKEN", "DKIFY_MCP_TOKEN",
+)
 
 
 def test_home_is_a_fresh_directory_that_is_not_the_users(_hermetic_home):
     assert Path.home() == _hermetic_home != REAL_HOME
     assert Path(os.path.expanduser("~")) == _hermetic_home
     assert sorted(p.name for p in _hermetic_home.iterdir()) == [".gitconfig"]
-    for var in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME",
-                "GIT_CONFIG_GLOBAL", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "DK_SERVICES_DIR"):
+    for var in MACHINE_VARIABLES:
         assert var not in os.environ, var
+
+
+def test_exported_machine_variables_never_reach_a_test(tmp_path):
+    """The fixture strips them even when the developer's shell exports them: run the test
+    above in a child pytest whose environment exports every one. [NOLOG]"""
+    env = dict(os.environ, **{var: str(tmp_path / "exported") for var in MACHINE_VARIABLES})
+    env.pop("PYTEST_XDIST_WORKER", None)
+    node = f"{__file__}::test_home_is_a_fresh_directory_that_is_not_the_users"
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "no:xdist", node],
+        cwd=Path(__file__).parents[1], env=env, capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 0, result.stdout[-2000:]
+    assert "1 passed" in result.stdout
+
+
+def test_the_mesh_default_follows_the_per_test_home():
+    """The default used to be computed at import, during collection, before any fixture,
+    so it pinned the developer's real ~/.dk-mesh for the whole run."""
+    from dkify.mesh import mesh_root
+
+    assert mesh_root() == Path.home() / ".dk-mesh"
+    assert not mesh_root().is_relative_to(REAL_HOME)
 
 
 def test_machine_state_under_dot_dk_is_invisible():

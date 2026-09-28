@@ -33,7 +33,10 @@ from pathlib import Path
 from typing import Optional
 
 
-DEFAULT_MESH_DIR = Path.home() / ".dk-mesh"
+#: The mesh directory relative to the user's home. Resolved against `Path.home()` when
+#: `mesh_root()` is called, never at import: an import-time path pinned whatever HOME the
+#: importing process started with, which the test suite's per-test HOME could not reach.
+DEFAULT_MESH_DIRNAME = ".dk-mesh"
 
 #: The remote `on-git` clones when nothing overrides it. This is a SHIPPED DEFAULT,
 #: not a constant the code may assume: read it through `mesh_config()["default_remote"]` so a
@@ -70,7 +73,7 @@ def mesh_root() -> Path:
     env = os.environ.get("DK_MESH_DIR")
     if env:
         return Path(env).expanduser()
-    return DEFAULT_MESH_DIR
+    return Path.home() / DEFAULT_MESH_DIRNAME
 
 
 def mesh_config(project_root: Optional[Path] = None) -> dict:

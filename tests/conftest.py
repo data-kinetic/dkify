@@ -126,11 +126,22 @@ for _var, _args in (("UV_CACHE_DIR", ("cache", "dir")), ("UV_PYTHON_INSTALL_DIR"
             os.environ[_var] = _found.stdout.strip()
 
 #: Variables that relocate a path dkify (or git, uv, an agent CLI) would otherwise derive from
-#: HOME. Any one of them exported on a developer's machine would bypass the per-test home.
+#: HOME, or point it at a machine-local file. Any one of them exported on a developer's
+#: machine would bypass the per-test home.
 _HOME_REDIRECTS = (
     "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME",
     "GIT_CONFIG_GLOBAL", "UV_TOOL_DIR", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "GOOSE_PATH_ROOT",
-    "DK_MESH_DIR", "DK_SERVICES_DIR", "DK_PROVISIONS_HOME", "DKIFY_UPDATE_HOME",
+    "DK_MESH_DIR", "DK_MESH_QUEUE", "DK_SERVICES_DIR", "DK_PROVISIONS_HOME",
+    "DKIFY_UPDATE_HOME", "DK_CREDENTIALS", "DK_SESSIONS_LEDGER", "DK_NAMESPACE",
+    "DK_RELEASE_BASELINE", "DK_DISTRIBUTOR_PRICES_PATH",
+)
+
+#: Credentials and control-plane identity dkify reads straight from the environment. A
+#: developer's exported token must never reach a test, whatever HOME says. [NOLOG]
+_MACHINE_CREDENTIALS = (
+    "DK_API_TOKEN", "DK_API_BASE", "DK_ORG_ID", "DK_PROFILE", "DK_SUBJECT",
+    "DK_CREDENTIAL_STORE", "DK_EVENTS_TOKEN", "DK_EVENTS_URL", "DK_EXECUTION_GITHUB_TOKEN",
+    "DKIFY_MCP_TOKEN", "DKIFY_OAUTH_ISSUER", "DKIFY_OAUTH_CLIENT_ID",
 )
 
 _TEST_GITCONFIG = """\
@@ -163,7 +174,7 @@ def _hermetic_home(tmp_path_factory, monkeypatch):
     home = tmp_path_factory.mktemp("home")
     (home / ".gitconfig").write_text(_TEST_GITCONFIG)
     monkeypatch.setenv("HOME", str(home))
-    for var in _HOME_REDIRECTS:
+    for var in (*_HOME_REDIRECTS, *_MACHINE_CREDENTIALS):
         monkeypatch.delenv(var, raising=False)
     return home
 

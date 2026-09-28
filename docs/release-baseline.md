@@ -53,14 +53,20 @@ cost a version number.
 1. **Merge** the release PR to `main`, with `pyproject.toml` already declaring the version.
    PR CI runs the full suite against the exact non-editable wheel (the `wheel` jobs in
    `ci.yml`), so install-mode failures surface here, not after a tag.
-2. **Run the release workflow on that commit without a tag:**
+2. **Run the release workflow on `main`, without a tag:**
    `gh workflow run release.yml --ref main`. It builds the wheel and source archive, runs
    the suite against the exact installed wheel, the pinned Goose render and the offline
-   standalone acceptance. Nothing is published by a dispatched run.
+   standalone acceptance. A dispatch on `main` publishes nothing, because the `pilot`
+   job runs only for a tag ref. Always dispatch on `main`. A dispatch on a tag ref
+   (`--ref v<version>rc<n>`) is not a test run: the tested-first check applies only to
+   tag pushes, so it is skipped, and for an `rc` tag the `pilot` job publishes the
+   prerelease from the artifacts that same run tested.
 3. **Wait for it to pass**, and note its commit: `gh run list --workflow release.yml
    --event workflow_dispatch --limit 1 --json headSha,conclusion`.
 4. **Tag that exact SHA** and push the tag:
    `git tag v<version> <sha> && git push origin v<version>`. Do not tag a later `main`.
+   GitHub refuses the push unless that commit already carries a passing `package` check
+   (see "Enforcement" below).
 5. The tag push reruns `release.yml`. Before building anything it checks that the tag
    matches `pyproject.toml` and that a successful `workflow_dispatch` run of `release.yml`
    exists for the same SHA; either missing refuses the tag. An `rc` tag then publishes a
@@ -69,3 +75,24 @@ cost a version number.
 **Never move a published tag.** If a tag's run fails, fix forward on `main`, declare the
 next version, and repeat from step 1. Consumers and caches may already hold the first
 tag's artifacts, and a tag that names two commits over its life cannot be pinned.
+
+### Enforcement
+
+**First line: the repository ruleset.** Ruleset `24096332`, "release tags: immutable,
+tested before tagging", is active on `refs/tags/v*`. Its four rules:
+
+| Rule | Effect on a `v*` tag |
+|---|---|
+| `required_status_checks` (context `package`, enforced on create) | The tag cannot be created unless the `package` check has passed on the commit it names. That check is the `package` job of `release.yml`, so in practice it comes from the dispatched run in step 2. |
+| `update` | A published tag cannot be pointed at a different commit. |
+| `non_fast_forward` | A published tag cannot be force-pushed to another commit. |
+| `deletion` | A published tag cannot be deleted, so it cannot be moved by deleting and re-creating it either. |
+
+The ruleset is a repository setting, not a file in this tree. Change it in the GitHub
+settings; nothing in CI modifies it.
+
+**Second line: the `release.yml` gate.** The step "Tag must name a commit a dispatched
+release run already passed" repeats the check from inside the workflow, and is stricter
+in one way: it accepts only a successful `workflow_dispatch` run of `release.yml`, not
+just any passing `package` check. It also still refuses a tag if the ruleset is ever
+disabled, loosened or bypassed.

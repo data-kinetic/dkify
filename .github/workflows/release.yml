@@ -35,7 +35,9 @@ jobs:
       # failed against the wheel, and a published tag is never moved, so each failure burned a
       # version. A tag is only accepted for a commit this workflow has ALREADY passed on, by
       # a manual dispatch (docs/release-baseline.md, "Cutting a release"). Checked before the
-      # build so a refused tag fails in seconds rather than after the suite.
+      # build so a refused tag fails in seconds rather than after the suite. Second line of
+      # defence: repository ruleset 24096332 already refuses a v* tag without a passing
+      # `package` check, and refuses moving or deleting one.
       - name: Tag must name a commit a dispatched release run already passed
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         env:
