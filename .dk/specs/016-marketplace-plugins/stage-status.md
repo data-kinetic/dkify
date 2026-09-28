@@ -54,6 +54,10 @@ Parallelism: Stages 1→2→3→4→5 are sequential (shared `install.py`, `plug
 
 **Evidence (2026-09-28, rebased on main b367531)**: `tests/test_marketplace_git.py` 64 passed, including `test_no_token_ever_reaches_argv` [NOLOG]; editable suite 6820 passed, 59 skipped, 0 failed; wheel suite (`uv build --wheel`, non-editable, fresh venv, `env -u PYTHONPATH`) 6819 passed, 60 skipped, 0 failed; `check-frozen-schemas.py` exit 0; `python -m dkify.schemas --check` OK (25 schemas); `dkify tag check` exit 0 ([NOLOG], [FROZN]); `dkify upgrade --check` output identical to main's (only the gitignored `.env.example` line).
 
+**Review fixes (2026-09-28, after independent review of 68dd94b)**: all six must-fix and four follow-up items addressed as new commits, plus the credential-helper ruling (append `gh` after the user's helpers; one retry with the reset form on an access error; research R2 updated) and a `fix(tests):` commit for the pre-existing order bug in `test_verify_never_refreshes_the_catalogue`. Evidence after the fixes: `tests/test_marketplace_git.py` 107 passed (including a 12-process race on one cold SHA); editable suite 6863 passed, 59 skipped, 0 failed; wheel suite 6862 passed, 60 skipped, 0 failed; frozen-schemas, `schemas --check` (25), `tag check` and `upgrade --check` (identical to main's) all green.
+
+**Requirements recorded**: git ≥ 2.24 (`--end-of-options`; checked once, named error when older). Each git call has a 300 s wall clock (the whole process group is killed) behind `http.lowSpeedLimit=1000` / `http.lowSpeedTime=30`.
+
 **Note**: before the rebase onto b367531, `test_app_harness_verify::test_verify_never_refreshes_the_catalogue` failed in the full suite on 43a3e76 (order-dependent, passes alone); #500 fixed it on main and it passes after the rebase. `sources.problems()` is the malformed/duplicate check DK064 (T022) reuses. Fixtures use `marketplace_factory` and `plugin_cache` from `tests/marketplace_fixtures.py`.
 
 - ✅ T009 — Implement `sources.py`

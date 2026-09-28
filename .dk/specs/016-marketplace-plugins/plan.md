@@ -206,8 +206,14 @@ omitted pack plan is not a removal plan").
 See research R2. In addition, `SourceAccessError` and `IntegrityError` are raised `from None`,
 so git's stderr never sits in `__cause__`/`__context__` (lessons, 2026-09-27, "Sanitize
 diagnostics before building an exception chain"). `git.py` builds its environment from
-`os.environ` minus `GIT_ASKPASS`/`SSH_ASKPASS`, plus `GIT_TERMINAL_PROMPT=0`, following the
-`mesh/backends/git.py:37` `_ENV` precedent.
+`os.environ` minus `GIT_ASKPASS`/`SSH_ASKPASS`, the repository-local variables
+`git rev-parse --local-env-vars` lists (hard-coded) and the `GIT_CONFIG_PARAMETERS` /
+`GIT_CONFIG_COUNT`/`KEY_*`/`VALUE_*` set, plus `GIT_TERMINAL_PROMPT=0`, following the
+`mesh/backends/git.py:37` `_ENV` precedent (Stage 2 review). git ≥ 2.24 is required
+(`--end-of-options`); each call has a 300 s wall clock (process group killed) behind
+`http.lowSpeedLimit=1000`/`http.lowSpeedTime=30`, and fetches run with
+`fetch.fsckObjects=true`, hooks off, `protocol.ext.allow=never` and
+`--no-recurse-submodules`.
 
 ## Testing Strategy
 

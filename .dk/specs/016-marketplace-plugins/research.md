@@ -29,11 +29,15 @@ tree at `ddc1d5d`.
 
 ## R2 — Credentials: the user's own, passed through, never held
 
-- **Decision**: for a `github.com` URL dkify adds a credential helper for that one
-  invocation, `-c credential.https://github.com.helper=` (reset) followed by
-  `-c credential.https://github.com.helper=!gh auth git-credential`, when `gh` is on `PATH`.
-  `gh` reads `GH_TOKEN`/`GITHUB_TOKEN` itself, or its own stored login. When `gh` is absent,
-  git's own configured helpers apply unchanged. dkify never reads, copies, logs or writes a
+- **Decision** (revised at Stage 2 review, 2026-09-28): for a `github.com` URL with `gh` on
+  `PATH`, dkify **appends** `-c credential.https://github.com.helper=!gh auth git-credential`
+  for that one invocation, after the user's own helpers and with no reset, so a fetch behaves
+  exactly like the user's own `git clone`. If that call fails with an access error, it is
+  retried **once** with the reset form, `-c credential.https://github.com.helper=` followed by
+  the `gh` helper, so `gh` alone answers (this covers a stale keychain token that answers
+  first and is refused). `gh` reads `GH_TOKEN`/`GITHUB_TOKEN` itself, or its own stored
+  login. When `gh` is absent, git's own configured helpers apply unchanged and there is no
+  retry. dkify never reads, copies, logs or writes a
   token value; it never places one in `argv` or in a file. Every git invocation runs with
   `GIT_TERMINAL_PROMPT=0` so a missing credential fails fast instead of prompting.
 - **Failure mapping**: a non-zero `git` exit whose stderr matches an auth/visibility pattern
