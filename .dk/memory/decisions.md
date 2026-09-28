@@ -492,7 +492,7 @@ already describe the new schemas, but they are not in `tags.yaml` because they h
 check here. The spec adds two constraints that can be tested: four frozen schema files must stay
 byte-identical, and nothing may be written under `harness/`.
 **Decision**: Add `[FROZN]` as active, enforced by
-`git diff --quiet v3.0.0rc2 -- <4 files>`, which passes today. Add `[NOHRN]` as defined but
+`git diff --quiet v3.0.0rc2 -- <4 files>`, which passes today. (Amended 2026-09-27: enforced by `.dk/scripts/check-frozen-schemas.py` against sha256 pins, because CI's shallow checkout has no tags and the `git diff` form failed there.) Add `[NOHRN]` as defined but
 inactive, enforced by `pytest tests/test_app_harness_readonly.py`. The 015 task that creates
 that test also activates the tag, in the same commit. Leave `[TESTD]` inactive: it runs the full
 suite on every `tag check --changed` hook.

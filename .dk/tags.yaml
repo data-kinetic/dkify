@@ -94,7 +94,7 @@ tags:
     active: true
     enforce:
       - kind: command
-        run: "git diff --quiet v3.0.0rc2 -- schemas/dk.execution.v2.json schemas/dk.run.sync.v2.json schemas/dk.run.v2.json schemas/dk.routing.v1.json"
+        run: "python3 .dk/scripts/check-frozen-schemas.py"
         must_exit: 0
     guidance: |
       dk.execution.v2, dk.run.sync.v2, dk.run.v2 and dk.routing.v1 are frozen. A change

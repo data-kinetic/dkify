@@ -124,7 +124,7 @@ Generated from `.dk/tags.yaml`. Edit that file — this one is rewritten. `dkify
 | Tag | Principle | Enforcement | Severity |
 |-----|-----------|-------------|----------|
 | `[NOLOG]` | No secrets, tokens, or credentials in logs | grep: absent | error |
-| `[FROZN]` | Frozen wire contracts stay byte-identical | git diff --quiet v3.0.0rc2 -- schemas/dk.execution.v2.json schemas/dk.run.sync.v2.json schemas/dk.run.v2.json schemas/dk.routing.v1.json | error |
+| `[FROZN]` | Frozen wire contracts stay byte-identical | python3 .dk/scripts/check-frozen-schemas.py (sha256 pins) | error |
 
 ## Available Tags
 

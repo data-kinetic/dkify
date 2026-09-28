@@ -215,7 +215,7 @@ A001 applies throughout: the **command ID** is `<name>-<verb>` (`dataset-onboard
 - [ ] T028 [needs:T002,T006,T012,T018,T022,T025,T027,T034] [intent:verify] Final gate, with evidence recorded in the run result:
   - `.dk/.venv/bin/pytest -q` is fully green;
   - `.dk/.venv/bin/dkify tag check` passes `[FROZN]`, `[NOHRN]` and `[NOLOG]`;
-  - `git diff --quiet v3.0.0rc2 -- schemas/dk.execution.v2.json schemas/dk.run.sync.v2.json schemas/dk.run.v2.json schemas/dk.routing.v1.json` passes;
+  - `python3 .dk/scripts/check-frozen-schemas.py` passes (sha256 pins; CI clones have no tags);
   - `.dk/.venv/bin/dkify upgrade --check` on this repo, which has no `harness/`, reads "Up to date";
   - `python -m dkify.schemas` produces no diff;
   - no dotted command ID remains in `templates/packs/`, in the app renders, or in the context block (FR-033, SC-010);
