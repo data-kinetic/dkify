@@ -42,7 +42,7 @@ and `doctor` through the registry (`config/registry.py`).
 
 `additionalProperties: false`. An unknown top-level key is invalid.
 
-Slugs (index, entry and plugin names, verbs, MCP server names) use the harness name grammar
+Slugs (index, entry and plugin names, verbs; not MCP server names, which follow the agent key grammar) use the harness name grammar
 of 015 amendment A001, `app_harness.validate.NAME`: no trailing `-` and no `--`. The `--`
 rule is what keeps the release tag `<name>--v<version>` unambiguous (T003).
 
@@ -74,7 +74,7 @@ Evolves `dk.pack.v1` (FR-005). A field-by-field mapping is in
 | `description` | str | yes | |
 | `requires.dkify` | specifier set | yes | replaces `dk.pack.v1`'s top-level `dkify:` |
 | `requires.env` | list of env-var names | no | `^[A-Z][A-Z0-9_]*$` only; any `=` or value-shaped item is refused (FR-007) |
-| `requires.mcp_servers` | list of names | no | slugs; checked by doctor (D-016-10) |
+| `requires.mcp_servers` | list of names | no | `^[A-Za-z0-9][A-Za-z0-9_.-]*$`, as agents key MCP servers (`google_workspace`); checked by doctor (D-016-10) |
 | `commands[]` | list | yes, ≥1 | `{verb, description, body}`. `verb` is a slug; `body` is a path to a markdown file inside the entry; the rendered ID is `<name>-<verb>` |
 | `config[]` | list of paths | no | each ends `.example.yaml`; seeded to `.dk/plugins/<name>/<basename without .example>` |
 | `runtime` | object | no | `{path, entry}`: `path` is a directory holding `pyproject.toml`; `entry` is the console script to run (research R4) |
@@ -182,7 +182,7 @@ Emitted by `dkify.marketplace.leak.classify` at send time (see
 | `record_id` | str | the record's own ID (a run ID, a task ID, a journal line ID) |
 | `plugin` | str | the owning plugin name, or, for a command ID the owner registry does not resolve, the ID itself |
 | `source_kind` | `private \| customer \| unknown \| public` | `unknown` = fail closed (FR-027); `public` only for the wire-contract refusal (D035) |
-| `reason` | const text | `private source` / `customer-scoped source` / `source unknown` / `plugin-command-local-only` (the table entry `command_registry.LOCAL_ONLY["plugin"]`, D-016-20) |
+| `reason` | const text | `private source` / `customer-scoped source` / `source unknown` / `plugin-command-local-only` (`command_registry.PLUGIN_COMMAND_LOCAL_ONLY`, registered as `LOCAL_ONLY["plugin"]`, D-016-20) |
 
 It never carries content, config values or secrets. Human output is one line per refusal.
 `--json` output adds a `refused: [...]` array to the command's existing JSON.

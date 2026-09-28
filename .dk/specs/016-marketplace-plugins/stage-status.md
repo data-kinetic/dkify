@@ -73,7 +73,7 @@ Parallelism: Stages 1→2→3→4→5 are sequential (shared `install.py`, `plug
 **PR**: not opened
 
 - ⏳ T014 — Implement the install `Changeset` (`writes`, `deletes`, `manifest`, `lock`) and `apply()`: snapshot every touc…
-- ⏳ T015 — Implement install `add`
+- ⏳ T015 — Implement install `add`. **Must include** a cross-plugin ID collision test: plugin `foo` with verb `bar-baz` and plugin `foo-bar` with verb `baz` both render `foo-bar-baz`; `Registry.register` (and the A003 overlap rule) must refuse the second install with nothing written (Stage 1 review)
 - ⏳ T016 — Add `dkify plugin add` and `dkify plugin list` (offline; state `ok`, `re-render required` or `drift`) with hum…
 - ⏳ T017 — Prove missing access changes nothing
 - ⏳ T018 — Make `dkify init` write `marketplace
@@ -136,7 +136,7 @@ Parallelism: Stages 1→2→3→4→5 are sequential (shared `install.py`, `plug
 **Delegated via**: /dk-swarm
 **PR**: not opened
 
-**Note**: T024 adds `LOCAL_ONLY["plugin"]` (`plugin-command-local-only`) to the LOCAL_ONLY table beside app/unowned (015 Stage 4's `wire_refusal`), not a second mechanism.
+**Note**: T024 adds `PLUGIN_COMMAND_LOCAL_ONLY` and `LOCAL_ONLY["plugin"]` (`plugin-command-local-only`), mirroring the app pair, to the LOCAL_ONLY table beside app/unowned (015 Stage 4's `wire_refusal`), not a second mechanism.
 
 - ⏳ T024 — Implement `leak.py`
 - ⏳ T025 — Apply the leak check to operational run sync

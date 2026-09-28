@@ -181,9 +181,15 @@ code. Decision on mechanism:
   not per row" and leaves the row shape (and every existing reader of rows) untouched. The
   conditional version is the compatibility decision. A project with no plugins stays
   byte-identical and readable by 3.1. A project with plugins is refused by an older dkify
-  (`load` returns `state="future"` for `schema > SCHEMA_VERSION`, `manifest.py:209`), and that
-  refusal is the right outcome: a 3.1 dkify that rewrote the file would drop `sources` and
-  would not know what the `plugin:` rows were.
+  (`load` returns `state="future"` for `schema > SCHEMA_VERSION`), and that refusal is the
+  right outcome: a dkify that rewrote the file would drop `sources` and would not know what
+  the `plugin:` rows were. **Corrected in the Stage 1 review:** `load` returning `future` is
+  not enough, because several load-then-save paths never check `state`. The minimum safe
+  version is **3.1.0**, which ships the `manifest.save` guard (it refuses a `future` or
+  `invalid` manifest in memory or on disk) before any schema-2 writer exists. 3.0.0rc4 and
+  older can clobber a schema-2 manifest through `pack add` (`_aggregate_env`), writing
+  schema 1 with only `.env.example`. A malformed `sources` row is refused the same way
+  (`state="invalid"`), never read as `corrupt`, which would rebuild the manifest without it.
 - **Alternatives considered**: always writing 2, which makes every 3.2 upgrade lock out
   teammates still on 3.1, including projects that never install a plugin. Adding `sources`
   without a bump, which lets 3.1 silently drop the record on its next write.

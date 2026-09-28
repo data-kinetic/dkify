@@ -23,7 +23,7 @@ one plugin. It evolves `dk.pack.v1` (FR-005).
 | `requires` | object | yes | keys `dkify`, `env`, `mcp_servers` | |
 | `requires.dkify` | string | yes | PEP 440 specifier set | checked at add, update and doctor (DEP-5) |
 | `requires.env` | string[] | no | `^[A-Z][A-Z0-9_]*$` | secret **names** (FR-007) |
-| `requires.mcp_servers` | string[] | no | slugs | doctor reports a missing one (D-016-10) |
+| `requires.mcp_servers` | string[] | no | `^[A-Za-z0-9][A-Za-z0-9_.-]*$`, the agent config key (`google_workspace`) | doctor reports a missing one (D-016-10) |
 | `commands` | array | yes | ≥1; `verb` unique | |
 | `commands[].verb` | string | yes | `^[a-z][a-z0-9]*(-[a-z0-9]+)*$` | rendered as `<name>-<verb>` |
 | `commands[].description` | string | yes | | frontmatter description on every agent target |
