@@ -54,3 +54,6 @@
 - T013-B001 — no orchestrate/.dk venv in worktree; built CI-equivalent uv venvs (Resolved)
 - T013-B002 — upgrade --check flags gitignored .env.example absent in fresh worktree; clean once materialized (Resolved)
 - T013-B003 — existing dry-run test did not assert stage parents or Done-group states; added SC-004 test (Resolved)
+- T013-B001 — no orchestrate/.dk venv in the task worktree; built CI-equivalent uv venvs at /tmp/t013_orch and /tmp/t013_venv (Resolved)
+- T013-B002 — `dkify upgrade --check` in a fresh worktree reports `+ .env.example`: gitignored and absent from every checkout (T010-B002). After materializing it in a scratch worktree and reverting the manifest artifact, --check reports "Up to date", exit 0 (Resolved)
+- T013-B003 — the existing dry-run test checked stage count only, not stage parents or Done-group states; added `test_exit_gate_sc004_three_stage_dry_run` with a completed state in the schema cache so "0 Done" is a refusal (Resolved)

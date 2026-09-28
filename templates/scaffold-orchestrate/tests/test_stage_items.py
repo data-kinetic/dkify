@@ -469,6 +469,44 @@ def test_cli_dry_run_push_plans_stage_items(feat, tmp_path, monkeypatch, capsys,
         "stage:demo/2" if stage_items == "create" else "specs/demo/")
 
 
+def test_exit_gate_sc004_three_stage_dry_run(feat, tmp_path, monkeypatch, capsys, fake_dkify):
+    """SC-004, the DKOSPLAT-60 exit gate: a dry run against a 3-stage feature plans 3 stage
+    items under the epic, every task under its stage, zero cycles and zero Done-group states
+    — with a completed state present in the project, so "zero" is a refusal, not an absence."""
+    import yaml
+    from plane import cli
+
+    view = _v2_doc()
+    view["stages"][1]["task_ids"] = ["T003", "T004"]
+    view["stages"].append({"id": 3, "title": "Polish", "state": "open",
+                           "task_ids": ["T005"], "deferred_task_ids": [], "closure": "open"})
+    fake_dkify(_emit(tmp_path, view))
+    monkeypatch.setenv("PLANE_API_KEY", "test-key")
+    monkeypatch.setattr(cli, "HttpClient", lambda *a, **k: _DryRunHTTP())
+    cache = dict(STATES, completed_ids=["s-done"])
+    map_path = tmp_path / "map.yaml"
+    map_path.write_text(yaml.safe_dump({"version": 1, "writes_confirmed": True,
+                                        "links": [], "schema_cache": cache}))
+    rc = cli.main(["push", "--dry-run", "--json", "--feature", "demo",
+                   "--workspace", "dkc", "--project", "p1", "--map", str(map_path),
+                   "--specs-root", str(tmp_path / "specs")])
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 0, out
+    planned = out["result"]["planned"]
+    parents = {a["local_ref"]: a["parent_ref"] for a in planned}
+
+    stages = sorted(r for r in parents if r.startswith("stage:"))
+    assert stages == ["stage:demo/1", "stage:demo/2", "stage:demo/3"]
+    assert all(parents[s] == "specs/demo/" for s in stages)
+    assert {r.rsplit("#", 1)[1]: p for r, p in parents.items() if "#" in r} == {
+        "T001": "stage:demo/1", "T002": "stage:demo/1",
+        "T003": "stage:demo/2", "T004": "stage:demo/2", "T005": "stage:demo/3"}
+    assert [a for a in planned if a["plane_type"] == "cycle"] == []
+    states = {a["local_ref"]: a["payload"].get("state") for a in planned}
+    assert [r for r, s in states.items() if s in cache["completed_ids"]] == []
+    assert states["stage:demo/1"] == "s-ver"   # the verified stage lands in Verifying
+
+
 # -- the verbs: link, ref, reconcile --merged (FR-015, FR-016) ------------------------
 
 PLANE_STATES = [{"id": "s-todo", "name": "Todo", "group": "unstarted"},

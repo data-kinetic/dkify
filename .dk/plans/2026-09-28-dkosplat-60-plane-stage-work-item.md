@@ -1,0 +1,67 @@
+# DKOSPLAT-60 — `/dk-plane`: stage = one work item; merged → Verifying, never Done
+
+Stage 1 of `.dk/specs/030-dkv3-fortnight` (T001–T013, FR-011–FR-020, US-1–US-4). PR title
+`[DKOSPLAT-60] feat(plane): …`. Every Plane-client change is in the vendored client under
+`templates/scaffold-orchestrate/`; nothing new lands in dkify core (#441).
+
+## The model
+
+- A feature is an epic. Each stage in `stage-status.md` is one work item under it
+  (`stage:F/<n>`, named `F · Stage <n> — <title>`), and each task is parented to its
+  stage's item. The stage view comes from `dkify feature verify F --json`, falling back to
+  the stage-status headings.
+- A merged stage, a closed stage and a ticked task go to **Verifying** (the state, or the
+  `dk:verifying` label when the project has no such state). Done is written by the
+  validator only: every write goes through `_guarded_write`, which refuses a
+  completed-group state with `DoneStateRefused` before any HTTP call. Completed states are
+  found by group, falling back to the name.
+- No synthetic cycle. Cycles are emitted only when `plane.cycles` declares them.
+  `stage_maps_to: cycle` is migrated to `work_item` when it is the unedited default, and
+  `plane-cli doctor` reports it as unsupported.
+- `plane-cli link` adopts a hand-seeded item by `<PROJECT>-<seq>`. `ref` prints that
+  reference, and PRs are titled `[<ref>] …`. `reconcile --merged` moves an item to
+  Verifying and drops `dk:in-flight`.
+
+## Steps
+
+| Task | What | Commit |
+|---|---|---|
+| T001 | orchestrate suite runs in CI (shard 1) | `e6fea3a` |
+| T002 | Done-guard planted violation, red first | `c580d01` |
+| T003 | `completed_ids` by group, `DoneStateRefused`, guard in `_guarded_write` | `8a0474d` |
+| T004 | dry-run plan validated against the Done guard | `97a0b84` |
+| T005 | Verifying state and the `dk:verifying` fallback | `c1c0865` |
+| T006 | `load_stage_view()` with the headings fallback | `2fcb09c` |
+| T007 | planner: one work item per stage, tasks parented, `stage_items` | `b47a4c8` |
+| T008 | `link`, `ref`, `reconcile --merged` | `f75396f` |
+| T009 | synthetic cycle removed; declared cycles only | `71b3364` |
+| T010 | config defaults, `cycle` migration, doctor finding | `682eee9` |
+| T011 | prose: `dk-plane.md`, `scaffold/plane.md` (SC-003 grep: 0) | `c5f9bc1` |
+| T012 | release-ledger entry, no version bump | `8e636ab` |
+| T013 | exit gate (below) | this commit |
+
+## Exit gate (DKOSPLAT-60)
+
+Verified 2026-09-28 against `45806d1` + T013, orchestrate suite in a CI-equivalent uv venv
+(`uv pip install -e "templates/scaffold-orchestrate[dev]"`, Python 3.11).
+
+- [x] `tests/test_done_guard.py` is red on `origin/main` (`2262d29`): **46 failed, 15
+      passed**. Every verb client (move, handover, lifecycle, populate, push) fails
+      `DID NOT RAISE ConfigError` for a completed-group payload, and handover, populate and
+      push write the Done state, in both the groups-present and groups-absent variants.
+- [x] `tests/test_done_guard.py` is green after: **61 passed**. The refusal names the
+      validator, and the fake client records zero writes and zero non-state reads in both
+      variants.
+- [x] The `stage_maps_to: cycle` doctor fixture passes:
+      `tests/test_cli.py::test_doctor_reports_stage_maps_to_cycle_as_unsupported`.
+- [x] SC-004 passes: `tests/test_stage_items.py::test_exit_gate_sc004_three_stage_dry_run`.
+      On a 3-stage feature, `push --dry-run --json` plans 3 stage items, each parented to
+      the epic, with every task under its stage. It plans 0 cycles and 0 Done-group states,
+      although the project has a completed state, and the verified stage lands in Verifying.
+- [x] The full orchestrate suite is green: 237 passed, 3 skipped (the live tests, which
+      need `DKPLANE_LIVE=1`).
+- [x] `dkify upgrade --check` reports "Up to date" against HEAD's manifest. A fresh
+      worktree does report `+ .env.example`, but that file is gitignored and absent from
+      every checkout (T010-B002), so it is not drift in the tree.
+- [ ] `[DKOSPLAT-60]` PR merged, and DKOSPLAT-60 moved to Verifying. Not a runtime check;
+      it is open until the merge.
