@@ -89,6 +89,7 @@ jobs:
             pyproject.toml
             uv.lock
             templates/scaffold-distributor/pyproject.toml
+            templates/scaffold-orchestrate/pyproject.toml
       - name: Install (editable — how the suite is developed)
         run: uv pip install -e ".[dev]" -e "templates/scaffold-distributor[dev]"
       - name: Test
@@ -108,6 +109,18 @@ jobs:
       - name: Principle tags, on this tree
         if: matrix.shard == 1
         run: dkify tag check --severity error
+      # The vendored Plane client (`dkplane`, copied into .dk/plane/ by `dkify init --plane`).
+      # Its suite existed and nothing ran it (L038, FR-020), so a change to it merged on one
+      # laptop's word. Its own venv, so `plane` never lands in the engine suite's environment,
+      # and on every matrix Python, since it ships into projects on all of them. `!cancelled()`:
+      # an engine failure above must not hide a break here. The three live tests skip without
+      # DKPLANE_LIVE=1; everything else runs against a fake client and spends nothing.
+      - name: Plane client suite (templates/scaffold-orchestrate)
+        if: matrix.shard == 1 && !cancelled()
+        run: |
+          uv venv "$RUNNER_TEMP/orchestrate" --python ${{ matrix.python }}
+          VIRTUAL_ENV="$RUNNER_TEMP/orchestrate" uv pip install -e "templates/scaffold-orchestrate[dev]"
+          "$RUNNER_TEMP/orchestrate/bin/python" -m pytest templates/scaffold-orchestrate/tests -q -p no:cacheprovider -rs
       # Fresh weights for the next `scripts/merge_test_durations.py` refresh. Main only:
       # that is the suite as merged, and a PR's timings are for a tree that may never land.
       # Last, and never a failure: the weights are an optimisation, and a failed upload must
