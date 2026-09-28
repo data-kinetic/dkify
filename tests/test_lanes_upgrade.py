@@ -172,6 +172,6 @@ def test_moving_a_projects_own_id_into_a_refreshable_models_yaml_says_it_is_now_
     for output in (check.output, result.output):
         flat = " ".join(output.split())
         assert ".dk/models.yaml:" in flat
-        assert "overrides (none)" in flat
+        assert ".dk/models.yaml to explicit replacement" in flat
     models = yaml.safe_load((root / ".dk/models.yaml").read_text())["models"]
     assert models["mid"]["dkd"]["id"] == "my/custom-sonnet"
