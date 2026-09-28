@@ -89,6 +89,28 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     return doctor.run(paths.find_project())
 
 
+def cmd_feature(args: argparse.Namespace) -> int:
+    from dkify import features
+
+    project = _project_or_die()
+    try:
+        info = features.create(project, args.short_name, branch=not args.no_branch)
+    except (features.FeatureError, FileExistsError) as exc:
+        emit.event("error", str(exc), log=False)
+        return 1
+    emit.result(info)
+    return 0
+
+
+def cmd_path(args: argparse.Namespace) -> int:
+    found = paths.resolve(args.rel, paths.find_project())
+    if not found:
+        emit.event("error", f"no layer provides {args.rel}", log=False)
+        return 1
+    emit.result({"rel": args.rel, "layer": found[0], "path": str(found[1])}, str(found[1]))
+    return 0
+
+
 def cmd_hook(args: argparse.Namespace) -> int:
     from dkify import hooks
 
@@ -96,6 +118,25 @@ def cmd_hook(args: argparse.Namespace) -> int:
 
 
 # ----------------------------------------------------------------------------- parser
+
+# Each module exposes register(subparsers) and keeps its heavy imports inside functions.
+COMMAND_MODULES = (
+    "tasks_cli",       # tasks, graph
+    "stage",           # stage status|next|close
+    "taskrun",         # task begin|verify|abandon
+    "swarm",           # swarm prepare|merge|status
+    "tags",            # tag check|list
+    "jev",             # jev gate|coverage|kinds
+    "report",          # report review|log|issue|prune, dashboard
+    "watch",           # watch pr|ci|feature|session
+    "nudge",           # nudge
+    "harness",         # harness new|verify|add|update|eject|list
+    "plugin",          # plugin add|update|remove|list|exec
+    "marketplace",     # marketplace new|validate|build|publish
+    "check",           # check (CI)
+    "adopt",           # adopt (3.x migration)
+    "connect",         # connect|disconnect (dkify-ops)
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -133,6 +174,22 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("doctor", help="environment, budgets and drift, each finding with its fix")
     p.set_defaults(fn=cmd_doctor)
 
+    p = sub.add_parser("feature", help="create a feature: .dk/specs/NNN-name/ and its branch")
+    p.add_argument("action", choices=["new"])
+    p.add_argument("short_name")
+    p.add_argument("--no-branch", action="store_true", help="stay on the current branch")
+    p.set_defaults(fn=cmd_feature)
+
+    p = sub.add_parser("path", help="print the resolved path of a shared file (override > machine > central > packaged)")
+    p.add_argument("rel", help="e.g. templates/spec.md")
+    p.set_defaults(fn=cmd_path)
+
+    for module in COMMAND_MODULES:
+        try:
+            __import__(f"dkify.{module}", fromlist=["register"]).register(sub)
+        except ImportError:
+            continue  # module not built yet
+
     p = sub.add_parser("hook", help="agent hook entry point (reads the hook payload on stdin)")
     p.add_argument("name", choices=["plan-gate", "tag-gate", "brief", "stop"])
     p.set_defaults(fn=cmd_hook)
@@ -140,6 +197,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if len(argv) == 2 and argv[0] == "hook":  # fast path: hooks run on every edit
+        from dkify import hooks
+
+        return hooks.run(argv[1]) if argv[1] in hooks.HANDLERS else 2
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.command == "config" and args.action in ("get", "explain", "unset") and not args.key:
