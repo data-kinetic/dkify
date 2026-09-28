@@ -160,6 +160,15 @@ def _pack_manifests(packs: Sequence[str | dict]) -> list[dict]:
     return out
 
 
+def _shipped_pack_aliases(slug: str, shipped: dict[str, dict]) -> dict[str, str]:
+    """`<slug>.<cmd>` -> `<slug>-<cmd>` for a pack this wheel ships, else `{}`."""
+    from dkify.command_registry import pack_command_ids
+
+    manifest = shipped.get(slug) or next(
+        (m for m in shipped.values() if m.get("slug") == slug), None)
+    return pack_command_ids(slug, manifest)[1] if manifest is not None else {}
+
+
 def _session_brief_lines(owners: Sequence[str], config: dict) -> list[str]:
     """How the agents that read THIS file actually receive the mesh/distributor brief.
 
@@ -530,6 +539,14 @@ def render_generated_block(
             out.append(f"- `/{name}` — {_summarize(described[name])}")
 
     manifests = _pack_manifests(packs)
+    shipped: dict[str, dict] = {}
+    if manifests:
+        from dkify.packs import available_packs
+
+        try:
+            shipped = available_packs()
+        except FileNotFoundError:  # no templates dir on this machine
+            shipped = {}
     out.append("")
     out.append("## Domain packs")
     if not manifests:
@@ -547,11 +564,16 @@ def render_generated_block(
         if not commands:
             out.append("(no commands)")
             continue
+        # A pack this wheel ships renders its commands under dashed IDs whatever the
+        # installed `pack.yaml` still says (spec 015 FR-033, FR-034), so the block names
+        # those; only a pack the wheel no longer ships keeps the IDs it was installed with.
+        aliases = _shipped_pack_aliases(slug, shipped)
         for entry in commands:
             if isinstance(entry, dict):
                 cmd, desc = entry.get("name", "?"), entry.get("description", "")
             else:
                 cmd, desc = entry, ""
+            cmd = aliases.get(cmd, cmd)
             out.append(f"- `/{cmd}` — {_summarize(desc)}" if desc else f"- `/{cmd}`")
 
     out.append("")

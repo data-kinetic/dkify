@@ -226,9 +226,105 @@ def test_a_dotted_ledger_row_is_untouched_and_found_by_both_ids(rc1_project_with
     assert stored == "cap.setup"
 
 
+def _context_ids(root: Path) -> dict[str, list[str]]:
+    """The dotted IDs each context file still names (empty lists when all are dashed)."""
+    return {rel: DOTTED_ID.findall((root / rel).read_text())
+            for rel in ("AGENTS.md", "CLAUDE.md", ".goosehints") if (root / rel).exists()}
+
+
+@pytest.mark.parametrize("edit_render", [False, True], ids=["pack-yaml", "pack-yaml+render"])
+def test_an_edited_installed_pack_yaml_never_leaves_dotted_ids_in_context(
+        rc1_project_with_cap, edit_render):
+    """Review of Stage 5: with the installed pack.yaml edited, the first upgrade conflicts
+    on it (exit 1) but renames the renders. The context blocks must already name only
+    dashed IDs, and later upgrades must converge instead of re-conflicting on pack.yaml
+    while an edited dotted render is kept."""
+    root = rc1_project_with_cap
+    pack = root / ".dk/packs/cap/pack.yaml"
+    pack.write_text("# my note\n" + pack.read_text())
+    if edit_render:
+        _edit(root)
+    first = runner.invoke(app, ["upgrade"])
+    assert first.exit_code == 1, first.output
+    assert ".dk/packs/cap/pack.yaml" in first.output
+    assert all(not ids for ids in _context_ids(root).values()), _context_ids(root)
+    for new in DASHED:
+        assert (root / new).is_file(), new
+    for _ in range(2):
+        again = runner.invoke(app, ["upgrade"])
+        assert again.exit_code == 0, again.output
+    check = runner.invoke(app, ["upgrade", "--check"])
+    assert check.exit_code == 0, check.output
+    assert all(not ids for ids in _context_ids(root).values()), _context_ids(root)
+    assert "`/cap-setup`" in (root / "AGENTS.md").read_text()
+    assert pack.read_text().startswith("# my note\n")
+
+
+def test_a_bare_rename_says_to_refresh_the_pack_with_packs(rc1_project_with_cap):
+    """A bare upgrade renames the command surface only: the pack's own prose and runtime
+    still name dotted IDs, and the summary says how to refresh them."""
+    root = rc1_project_with_cap
+    hint = "Run `dkify upgrade --packs` to refresh the own files of cap"
+    bare = runner.invoke(app, ["upgrade"])
+    assert bare.exit_code == 0, bare.output
+    assert hint in bare.output
+    assert "/cap.run" in (root / ".dk/packs/cap/bootstrap.md").read_text()
+    packs = runner.invoke(app, ["upgrade", "--packs"])
+    assert packs.exit_code == 0, packs.output
+    assert hint not in packs.output
+    assert "/cap.run" not in (root / ".dk/packs/cap/bootstrap.md").read_text()
+
+
+def test_the_hint_is_absent_when_packs_does_the_rename(rc1_project_with_cap):
+    result = runner.invoke(app, ["upgrade", "--packs"])
+    assert result.exit_code == 0, result.output
+    assert "renamed:  12" in result.output and "dkify upgrade --packs" not in result.output
+
+
+def test_a_hand_made_file_at_a_dashed_path_blocks_that_rename(rc1_project_with_cap):
+    """The dashed render cannot be written, so the pristine dotted one is kept, and the
+    path is reported blocked rather than renamed."""
+    root = rc1_project_with_cap
+    old, rel = ".claude/skills/cap.setup/SKILL.md", ".claude/skills/cap-setup/SKILL.md"
+    (root / rel).parent.mkdir(parents=True)
+    (root / rel).write_text("mine\n")
+    for args in (["upgrade", "--check"], ["upgrade"]):
+        result = runner.invoke(app, args)
+        assert result.exit_code == 1, result.output
+        assert "renamed:  11" in result.output or "would rename:  11" in result.output
+        assert f"{old} -> {rel}" not in result.output
+        assert f"Blocked: {rel}: dkify cannot write this render" in result.output
+    assert (root / rel).read_text() == "mine\n"
+    assert (root / old).is_file() and old in mf.load(root).entries
+    (root / rel).unlink()
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+    assert not (root / old).exists() and (root / rel).is_file()
+    assert runner.invoke(app, ["upgrade", "--check"]).exit_code == 0
+
+
+def test_adopt_records_a_dashed_render_once_the_rename_is_done(rc1_project_with_cap):
+    """After a lost manifest row, `--adopt` is the documented recovery (DK004): with no
+    dotted row left, a dashed pack render adopts as any core render does."""
+    root = rc1_project_with_cap
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+    rel = ".claude/skills/cap-setup/SKILL.md"
+    (root / rel).write_text((root / rel).read_text() + "\nmy edit\n")
+    manifest = mf.load(root)
+    del manifest.entries[rel]
+    mf.save(root, manifest, dkify_version=manifest.dkify_version)
+    # Pack rows are reconciled with `--packs` (a bare upgrade does not plan an installed
+    # pack once nothing of it is dotted).
+    adopt = runner.invoke(app, ["upgrade", "--adopt", "--packs"])
+    assert adopt.exit_code == 0, adopt.output
+    assert rel in mf.load(root).entries
+    assert "a file dkify did not write" not in adopt.output
+    assert (root / rel).read_text().endswith("\nmy edit\n")
+
+
 def test_adopt_never_records_a_hand_made_file_at_a_dashed_render(rc1_project_with_cap):
-    """No dkify wrote a dashed pack render before the manifest, so `--adopt` cannot
-    label one as dkify's; it stays untracked and gets its own advice."""
+    """While the dotted row is still in the manifest, dkify has not written the dashed
+    render, so `--adopt` cannot label a file there as dkify's; it stays untracked and gets
+    its own advice."""
     root = rc1_project_with_cap
     rel = ".claude/skills/cap-setup/SKILL.md"
     (root / rel).parent.mkdir(parents=True)
