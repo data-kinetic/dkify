@@ -12,6 +12,10 @@ stack = "auto"
 # Commit the rendered agent files instead of gitignoring them (turn on for repos used by cloud agents).
 commit_renders = false
 
+# Commit attribution for `dkify task verify`: none (git's own identity, nothing added) or dkify
+# (author line and trailer block from .dk/memory/attribution.md, else the packaged seed).
+attribution = "none"
+
 [guards]
 # plan-gate: feature (on a feature branch, code edits need that feature's plan.md), off.
 plan_gate = "feature"
@@ -72,6 +76,15 @@ via = "auto"
 max_consecutive = 3
 # Hard ceiling per hour.
 max_per_hour = 6
+
+[rollback]
+# Paths a red `task verify` or `task abandon` never touches, besides .dk/{runs,specs,memory,plans,…}:
+# prefixes ("data/") or globs ("*.parquet"). Put evidence corpora and agent state here.
+protected_paths = []
+# Refuse the whole rollback (and say so) when it would remove more files than this.
+max_files = 100
+# Refuse the whole rollback when the files it would remove total more megabytes than this.
+max_mb = 100
 
 [capture]
 # What to keep when a task runs: failures (full logs on failure only), all, or off.

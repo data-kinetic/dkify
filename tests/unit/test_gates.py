@@ -1,0 +1,155 @@
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from dkify import gates
+
+
+def names(gs: list[gates.Gate]) -> list[str]:
+    return [g.name for g in gs]
+
+
+def test_python_preset_adds_ruff_and_mypy_only_when_configured(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "x"\n')
+    assert names(gates.preset(tmp_path, "python")) == ["pytest"]
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "x"\n[tool.ruff]\n[tool.mypy]\nstrict = true\n')
+    gs = gates.preset(tmp_path, "python")
+    assert names(gs) == ["ruff", "mypy", "pytest"]
+    assert gs[0].changed_only == [".py"] and gs[1].changed_only == [".py"]
+    pytest_gate = gs[2]
+    assert pytest_gate.run == "pytest -x -q"
+    assert pytest_gate.forbid_output == ["no tests ran", "collected 0 items"]
+    (tmp_path / "uv.lock").write_text("")
+    assert gates.preset(tmp_path, "python")[-1].run == "uv run pytest -x -q"
+
+
+def test_uv_workspace_uses_the_projects_toolchain(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text('[tool.uv.workspace]\nmembers = ["a"]\n[tool.ruff]\n')
+    runs = [g.run for g in gates.preset(tmp_path, "uv-workspace")]
+    assert runs == ["uv run --all-packages ruff check", "uv run --all-packages pytest -x -q"]
+
+
+def test_node_preset_uses_detected_runner_and_tsconfig(tmp_path: Path) -> None:
+    (tmp_path / "package.json").write_text("{}")
+    (tmp_path / "pnpm-lock.yaml").write_text("")
+    assert [g.run for g in gates.preset(tmp_path, "node")] == ["pnpm run lint --if-present", "pnpm test"]
+    (tmp_path / "tsconfig.json").write_text("{}")
+    assert "pnpm exec tsc --noEmit" in [g.run for g in gates.preset(tmp_path, "node")]
+
+
+def test_go_rust_none_and_unknown(tmp_path: Path) -> None:
+    assert [g.run for g in gates.preset(tmp_path, "go")] == ["go vet ./...", "go test ./..."]
+    assert names(gates.preset(tmp_path, "rust")) == ["cargo-check", "cargo-test"]
+    assert gates.preset(tmp_path, "none") == []
+    with pytest.raises(gates.GateConfigError):
+        gates.preset(tmp_path, "cobol")
+
+
+def test_extra_gates_validated(tmp_path: Path) -> None:
+    cfg = {"gates": {"preset": "none", "extra": [{"name": "e2e", "run": "true", "timeout_s": 5}]}}
+    chosen, gs = gates.configured(tmp_path, cfg)
+    assert chosen == "none" and gs[0].source == "extra" and gs[0].timeout_s == 5
+    with pytest.raises(gates.GateConfigError, match="unknown key"):
+        gates.configured(tmp_path, {"gates": {"preset": "none", "extra": [{"name": "a", "run": "x", "bogus": 1}]}})
+    with pytest.raises(gates.GateConfigError, match="unique"):
+        gates.configured(tmp_path, {"gates": {"preset": "none", "extra": [{"name": "a", "run": "x"}] * 2}})
+
+
+def test_redact_before_cap() -> None:
+    secret = "sk-ant-" + "a" * 40
+    text = f"export OPENAI_API_KEY={secret}\nAuthorization: Bearer abcdefghijklmnopqrstuvwxyz\nghp_{'b' * 36}\n"
+    clean = gates.redact(text)
+    assert secret not in clean and "abcdefghijklmnop" not in clean and "bbbbbbbb" not in clean
+    assert "OPENAI_API_KEY=[REDACTED]" in clean
+    capped = gates.cap("H" * 1000 + "T" * 1000, 200)
+    assert capped.startswith("H" * 100) and capped.endswith("T" * 100) and "bytes elided" in capped
+
+
+def test_environment_signatures_are_named_only() -> None:
+    assert gates.environment_signature("bash: ruff: command not found", 127)[0] == "tool_missing"
+    assert gates.environment_signature("", 127)[0] == "tool_missing"
+    assert gates.environment_signature("error: Failed to spawn: `ruff`", 2)[0] == "tool_missing"
+    assert gates.environment_signature("AssertionError: assert 1 == 2", 1) is None
+    # a test that asserts a 401 is the code's problem, not missing credentials
+    assert gates.environment_signature("assert resp.status == 401 Unauthorized", 1) is None
+    assert gates.environment_signature("HTTP 401 Unauthorized", 1, source="agent")[0] == "credentials"
+    assert gates.environment_signature("429 Too Many Requests", 1, source="agent")[0] == "quota"
+
+
+def _run(tmp_path: Path, gate: gates.Gate, changed: list[str] | None = None) -> gates.GateResult:
+    return gates.run_one(tmp_path, gate, run_id="r1", changed=changed, env=gates.gate_env(tmp_path, {}), cfg={})
+
+
+def test_outcomes_are_distinct(tmp_path: Path) -> None:
+    assert _run(tmp_path, gates.Gate("ok", "echo 3 passed")).outcome == "pass"
+    red = _run(tmp_path, gates.Gate("red", "sh -c 'echo boom; exit 1'"))
+    assert red.outcome == "fail" and red.exit == 1
+    gone = _run(tmp_path, gates.Gate("gone", "sh -c 'exit 127'"))
+    assert gone.outcome == "unavailable" and gone.exit == 127
+    slow = _run(tmp_path, gates.Gate("slow", "echo partial; sleep 5", timeout_s=1))
+    assert slow.outcome == "timeout" and slow.exit == -1
+    log = (tmp_path / slow.log).read_text()
+    assert "partial" in log and "TIMEOUT after 1s" in log
+
+
+def test_policies(tmp_path: Path) -> None:
+    zero = _run(tmp_path, gates.Gate("t", "echo collected 0 items", forbid_output=["collected 0 items"]))
+    assert zero.outcome == "fail" and "forbidden" in zero.reason
+    few = _run(tmp_path, gates.Gate("t", "echo 1 passed", min_tests=2))
+    assert few.outcome == "fail" and "at least 2" in few.reason
+    skips = _run(tmp_path, gates.Gate("t", "echo '3 passed, 2 skipped'", max_skips=1))
+    assert skips.outcome == "fail" and "skipped" in skips.reason
+    assert _run(tmp_path, gates.Gate("t", "printf '\\033[32m2 passed\\033[0m'", min_tests=2)).passed
+
+
+def test_changed_only_scoping(tmp_path: Path) -> None:
+    (tmp_path / "a.py").write_text("")
+    (tmp_path / "b.md").write_text("")
+    (tmp_path / "vendor").mkdir()
+    (tmp_path / "vendor/c.py").write_text("")
+    gate = gates.Gate("lint", "echo checking", changed_only=[".py"])
+    got = _run(tmp_path, gate, ["a.py", "b.md", "vendor/c.py", "deleted.py"])
+    assert got.passed and "checking a.py" in (tmp_path / got.log).read_text()
+    assert "vendor" not in (tmp_path / got.log).read_text()
+    nothing = _run(tmp_path, gate, ["b.md"])
+    assert nothing.passed and nothing.reason == "nothing to check" and nothing.log is None
+    refused = _run(tmp_path, gate, None)
+    assert refused.outcome == "fail" and "refusing green" in refused.reason
+
+
+def test_gate_env_and_full_log(tmp_path: Path) -> None:
+    gate = gates.Gate("env", "echo $DK_TASK_ID $DK_RUN_ID; echo token=supersecretvalue123 >&2")
+    env = gates.gate_env(tmp_path, {"DK_TASK_ID": "T009", "DK_RUN_ID": "r1"}, {"PATH": "/usr/bin:/bin", "PYTHONPATH": "x"})
+    assert "PYTHONPATH" not in env
+    got = gates.run_one(tmp_path, gate, run_id="r1", changed=[], env=env, cfg={})
+    log = (tmp_path / got.log).read_text()
+    assert got.log == ".dk/runs/r1/gates/env.log"
+    assert "T009 r1" in log and "supersecretvalue123" not in log and "===== stderr =====" in log
+
+
+def test_run_all_stops_at_first_failure_and_preflights(tmp_path: Path) -> None:
+    gs = [gates.Gate("a", "true"), gates.Gate("b", "false"), gates.Gate("c", "true")]
+    got = gates.run_all(tmp_path, gs, run_id="r", changed=[], context={}, cfg={})
+    assert [r.name for r in got] == ["a", "b"] and gates.verdict(got) == "fail"
+    missing = gates.run_all(tmp_path, [gates.Gate("x", "true"), gates.Gate("y", "no-such-tool-dkify-xyz")],
+                            run_id="r", changed=[], context={}, cfg={})
+    assert [r.name for r in missing] == ["y"] and gates.verdict(missing) == "unavailable"
+
+
+def test_working_changes_raises_when_git_fails(tmp_path: Path) -> None:
+    with pytest.raises(gates.GitError):
+        gates.working_changes(tmp_path)
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    (tmp_path / "new.txt").write_text("x")
+    with pytest.raises(gates.GitError):
+        gates.working_changes(tmp_path, "HEAD")  # no commits yet: HEAD does not resolve
+
+
+def test_record_shape() -> None:
+    rec = gates.GateResult("pytest", "fail", 1, 12, ".dk/runs/r/gates/pytest.log", reason="pytest: exit 1").record()
+    assert {"name", "exit", "passed", "ms", "log"} <= set(rec) and rec["passed"] is False
+    json.dumps(rec)
