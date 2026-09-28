@@ -25,7 +25,7 @@ one plugin. It evolves `dk.pack.v1` (FR-005).
 | `requires.env` | string[] | no | `^[A-Z][A-Z0-9_]*$` | secret **names** (FR-007) |
 | `requires.mcp_servers` | string[] | no | slugs | doctor reports a missing one (D-016-10) |
 | `commands` | array | yes | ≥1; `verb` unique | |
-| `commands[].verb` | string | yes | `^[a-z][a-z0-9-]*$` | rendered as `<name>-<verb>` |
+| `commands[].verb` | string | yes | `^[a-z][a-z0-9]*(-[a-z0-9]+)*$` | rendered as `<name>-<verb>` |
 | `commands[].description` | string | yes | | frontmatter description on every agent target |
 | `commands[].body` | string | yes | relative path to a `.md` inside the entry | the canonical command body |
 | `config` | string[] | no | relative paths ending `.example.yaml` | seeded to `.dk/plugins/<name>/` |

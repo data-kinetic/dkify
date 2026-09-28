@@ -5,9 +5,11 @@ No git and no network here; everything is bytes and parsed YAML. [NOLOG] [VERSN]
 from __future__ import annotations
 
 import hashlib
+import pathlib
 
 import pytest
 
+from dkify.marketplace import index
 from dkify.marketplace.hashing import CONTENT_HASH, content_hash
 
 
@@ -48,3 +50,136 @@ def test_content_hash_refuses_a_repeated_path():
 
 def test_content_hash_of_nothing_is_the_empty_digest():
     assert content_hash([]) == "sha256:" + hashlib.sha256().hexdigest()
+
+
+# ---------- marketplace index (T003, dk.marketplace.v1, FR-001..FR-003, FR-006) ----------
+
+FIXTURES = pathlib.Path(__file__).parent / "fixtures" / "marketplaces"
+
+
+def _entry(**kw) -> dict:
+    base = {"name": "hubspot", "kind": "plugin", "path": "plugins/hubspot", "version": "1.0.0",
+            "requires": {"dkify": ">=3.2,<4"}, "description": "HubSpot CRM"}
+    base.update(kw)
+    return base
+
+
+def _index(*entries, **kw) -> dict:
+    base = {"schema": "dk.marketplace.v1", "name": "dkify-marketplace-private",
+            "visibility": "private", "entries": list(entries)}
+    base.update(kw)
+    return base
+
+
+def _messages(doc) -> list[str]:
+    return [f"{p.key}: {p.message}" for p in index.check_document(doc)]
+
+
+@pytest.mark.parametrize("name, visibility", [
+    ("live-private.yaml", "private"),
+    ("live-public.yaml", "public"),
+])
+def test_the_live_index_shape_validates_unchanged(name, visibility):
+    """FR-001: the shape the two live indexes have today (hand-written mirrors, not copies)."""
+    text = (FIXTURES / name).read_text()
+    assert text.startswith("# hand-written to mirror the live index shape as of 2026-09-28; not a copy")
+    parsed = index.loads(text, name)
+    assert parsed.visibility == visibility
+    assert parsed.entries == () and parsed.description is None and parsed.scope is None
+
+
+def test_a_full_index_parses_into_entries():
+    parsed = index.parse(_index(_entry(), _entry(name="google", path="plugins/google",
+                                                 kind="harness", version="0.2.0-rc.1")))
+    assert [e.name for e in parsed.entries] == ["hubspot", "google"]
+    assert parsed.entry("hubspot").tag == "hubspot--v1.0.0"
+    assert parsed.entry("google").kind == "harness"
+    assert parsed.entry("missing") is None
+
+
+def test_description_is_optional_at_the_top_level():
+    assert index.parse(_index(description="Data Kinetic plugins")).description == "Data Kinetic plugins"
+    assert index.parse(_index()).description is None
+
+
+@pytest.mark.parametrize("key", ["visibility", "scope"])
+def test_an_entry_level_visibility_or_scope_is_refused_citing_fr_002(key):
+    msgs = _messages(_index(_entry(**{key: "public"})))
+    assert msgs == [f"entries[0].{key}: {key} belongs to the source, not the entry (FR-002)"]
+
+
+def test_scope_is_only_allowed_on_a_private_source():
+    assert _messages(_index(scope="customer:acme")) == []
+    assert _messages(_index(visibility="public", scope="customer:acme")) == [
+        "scope: is allowed only on a private source (FR-003)"]
+    assert _messages(_index(scope="acme")) == ["scope: must be customer:<slug>"]
+
+
+@pytest.mark.parametrize("name", ["dk", "dk-hubspot"])
+def test_dk_and_dk_prefixed_entry_names_are_reserved(name):
+    assert _messages(_index(_entry(name=name))) == ["entries[0].name: is reserved for core (dk, dk-*)"]
+
+
+@pytest.mark.parametrize("name", ["HubSpot", "hub_spot", "-x", "x-", "a--b", "1x", ""])
+def test_an_entry_name_must_be_a_slug(name):
+    assert _messages(_index(_entry(name=name)))[0].startswith("entries[0].name: must be a lowercase slug")
+
+
+@pytest.mark.parametrize("kind", ["pack", "app", None])
+def test_kind_is_plugin_or_harness(kind):
+    assert _messages(_index(_entry(kind=kind))) == ["entries[0].kind: must be one of harness, plugin"]
+
+
+@pytest.mark.parametrize("version", ["1.0", "v1.0.0", "1.0.0+build", "01.0.0", 1])
+def test_version_is_strict_semver(version):
+    assert _messages(_index(_entry(version=version))) == [
+        "entries[0].version: must be semver MAJOR.MINOR.PATCH[-pre]"]
+
+
+@pytest.mark.parametrize("path", ["/abs", "../up", "plugins/../x", "", ".", "a\\b"])
+def test_an_entry_path_stays_inside_the_repo(path):
+    assert len(_messages(_index(_entry(path=path)))) == 1
+
+
+@pytest.mark.parametrize("requires, message", [
+    ({"dkify": "not a range"}, "entries[0].requires.dkify: is not a valid version range (PEP 440 specifier set)"),
+    ({}, "entries[0].requires.dkify: is required"),
+    ({"dkify": ">=3.2", "plugins": []}, "entries[0].requires.plugins: is not a known key"),
+    ("any", "entries[0].requires: must be a mapping with dkify"),
+])
+def test_requires_is_exactly_a_dkify_range(requires, message):
+    assert _messages(_index(_entry(requires=requires))) == [message]
+
+
+def test_every_problem_is_reported_not_just_the_first():
+    msgs = _messages({"schema": "dk.marketplace.v0", "name": "X", "visibility": "internal",
+                      "extra": 1, "entries": [_entry(name="dk", visibility="public"), _entry(name="dk")]})
+    assert "extra: is not a known key" in msgs
+    assert "schema: must be dk.marketplace.v1" in msgs
+    assert "name: must be a lowercase slug" in msgs
+    assert "visibility: must be one of private, public" in msgs
+    assert "entries[0].visibility: visibility belongs to the source, not the entry (FR-002)" in msgs
+    assert "entries[1].name: duplicate entry name dk" in msgs
+
+
+def test_missing_required_keys_are_named():
+    assert _messages({}) == [f"{k}: is required" for k in ("entries", "name", "schema", "visibility")]
+    assert _messages(_index(_entry())) == []
+    assert sorted(_messages(_index({"name": "x"}))) == [
+        f"entries[0].{k}: is required" for k in ("description", "kind", "path", "requires", "version")]
+
+
+def test_parse_raises_with_every_problem_and_invalid_yaml_is_a_problem_not_a_traceback():
+    with pytest.raises(index.InvalidDocument) as err:
+        index.parse(_index(_entry(name="dk"), visibility="nope"))
+    assert len(err.value.problems) == 2
+    with pytest.raises(index.InvalidDocument, match="is not valid YAML"):
+        index.loads("entries: [unclosed", "marketplace.yaml")
+    with pytest.raises(index.InvalidDocument, match="must be a mapping"):
+        index.loads("- a list", "marketplace.yaml")
+
+
+def test_to_dict_round_trips_through_parse():
+    doc = _index(_entry(), scope="customer:acme", description="d")
+    assert index.parse(doc).to_dict() == doc
+    assert index.parse(index.parse(doc).to_dict()) == index.parse(doc)

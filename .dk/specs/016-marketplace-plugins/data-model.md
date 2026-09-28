@@ -34,7 +34,7 @@ and `doctor` through the registry (`config/registry.py`).
 | Field | Type | Required | Rule |
 |---|---|---|---|
 | `schema` | const `dk.marketplace.v1` | yes | |
-| `name` | slug | yes | `^[a-z][a-z0-9-]*$` |
+| `name` | slug | yes | `^[a-z][a-z0-9]*(-[a-z0-9]+)*$` |
 | `visibility` | `public \| private` | yes | |
 | `scope` | `customer:<slug>` | no | allowed only when `visibility: private` (FR-003) |
 | `entries` | list of Entry | yes | may be empty (the live repos today) |
@@ -42,11 +42,15 @@ and `doctor` through the registry (`config/registry.py`).
 
 `additionalProperties: false`. An unknown top-level key is invalid.
 
+Slugs (index, entry and plugin names, verbs, MCP server names) use the harness name grammar
+of 015 amendment A001, `app_harness.validate.NAME`: no trailing `-` and no `--`. The `--`
+rule is what keeps the release tag `<name>--v<version>` unambiguous (T003).
+
 ## 3. Entry
 
 | Field | Type | Required | Rule |
 |---|---|---|---|
-| `name` | slug | yes | FR-006: `^[a-z][a-z0-9-]*$`, not `dk`, not `dk-*`; unique within the index |
+| `name` | slug | yes | FR-006: `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`, not `dk`, not `dk-*`; unique within the index |
 | `kind` | `plugin \| harness` | yes | |
 | `path` | relative POSIX path | yes | no `..`, no leading `/`; must exist at the tagged commit and hold `plugin.yaml` (kind plugin) or `harness.yaml` (kind harness) |
 | `version` | semver | yes | `MAJOR.MINOR.PATCH[-pre]` (research R6) |

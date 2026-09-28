@@ -1,0 +1,9 @@
+# hand-written to mirror the live index shape as of 2026-09-28; not a copy
+#
+# The public marketplace source, data-kinetic/dkify-plugins. Its index today is a leading
+# comment block, the four required keys and no entries. This fixture has that shape and
+# nothing else, so dk.marketplace.v1 is held to what the live index is.
+schema: dk.marketplace.v1
+name: dkify-plugins
+visibility: public
+entries: []
