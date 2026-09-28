@@ -1,6 +1,6 @@
 # dkify 3.5 (Plan Lazarus) — working in this repo
 
-This repo is **the dkify tool**, rebuilt from scratch per `plan-lazarus.md` (approved 2026-09-28; read §2 principles and the section for your module before writing code). Research that backs every decision is in `_research/` — `_research/native/features.md` has the exact behaviour to port.
+This repo is **the dkify tool**, rebuilt from scratch per `_research/plan-lazarus.md` (approved 2026-09-28; read §2 principles and the section for your module before writing code). Research that backs every decision is in `_research/` — `_research/native/features.md` has the exact behaviour to port.
 
 ## Conventions (every module)
 
