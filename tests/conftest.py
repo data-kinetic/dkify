@@ -114,6 +114,16 @@ def scaffold_factory(_scaffold_cache, tmp_path, monkeypatch):
     return make
 
 
+@pytest.fixture(autouse=True)
+def _no_machine_dkd_generations(monkeypatch):
+    """Central dkd runtimes live under the REAL ~/.dk, shared by every checkout on the
+    machine. A developer who has bootstrapped any other dkify version gets a DK034
+    "retained generations" note that CI never sees, which changed doctor goldens and
+    remedy tests with the machine rather than the code. No test exercises retained()
+    itself; runtime tests isolate HOME through their own fixture. [NOLOG]"""
+    monkeypatch.setattr("dkify.dkd_runtime.retained", lambda: [])
+
+
 @pytest.fixture
 def editable_install(monkeypatch):
     """Run as an editable checkout, where a pin mismatch warns instead of refusing.

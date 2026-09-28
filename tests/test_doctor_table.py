@@ -26,8 +26,8 @@ def stable_machine(monkeypatch, tmp_path, editable_install):
         shutil, "which", lambda name: original_which(name) if name == "git" else None
     )
     monkeypatch.setattr("dkify.services.read_state", lambda: {})
-    # The central dkd runtime lives under the real ~/.dk; a machine that has bootstrapped
-    # one would otherwise drop DK034 from the golden.
+    # A central runtime bootstrapped under the real ~/.dk would drop DK034 from the golden.
+    # (Retained generations are pinned for every test in conftest.)
     monkeypatch.setattr("dkify.dkd_runtime.ready", lambda: None)
     monkeypatch.setenv("UV_TOOL_DIR", str(tmp_path / "uv-tools"))
     for key in ("NVIDIA_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"):
