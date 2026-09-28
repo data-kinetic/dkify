@@ -29,13 +29,16 @@ it. Entries are appended, one per stage of spec 030.
     and with `--subject` the `[<PROJECT>-<seq>] <subject>` PR title. `plane-cli reconcile
     --merged <item>` moves a merged item to Verifying and drops `dk:in-flight`.
     `--stage-items link-only` (config `plane.stage_items`) creates no stage item and no
-    epic, and reports each unlinked one as unmapped, with the `link` command to run. `link specs/F/ <PROJECT>-<seq>` adopts the
+    epic; a push refuses (exit 7, nothing written) while one is unlinked, and names the
+    `link` command to run. `plane-cli` reads `plane.stage_items` and `plane.task_items`
+    from `.dk/config.yaml` itself; the flags only override. `link specs/F/ <PROJECT>-<seq>` adopts the
     feature's epic the same way, and several stages may be linked to one item, which is
     then planned once and is Verifying only when every stage on it is closed.
     `--task-items none` (config `plane.task_items`) gives tasks no work items; each
     stage item carries their progress.
   - An item already in Done stays there: `push` and `reconcile --merged` leave its state
-    and labels alone and report it as validator-owned.
+    and labels alone and report it as validator-owned. A Cancelled item is left alone
+    the same way.
   - `dkify upgrade` migrates `plane.stage_maps_to: cycle` to `work_item` and says so. Any
     other value is left alone with a warning. `plane-cli doctor --stage-maps-to <value>`
     reports anything but `work_item` as an error. Existing `plane:` blocks gain

@@ -45,8 +45,9 @@ Every mode accepts `--dry-run` (read-only). Default mode = `status` / `doctor`.
 - `plane.stage_maps_to: work_item` — `plane-cli doctor` reports anything else (the
   retired `cycle` included) as an error; `dkify upgrade` migrates the old default.
 - `plane.stage_items: create | link-only` — whether `push` may create stage items.
-  `link-only` creates nothing, not even the epic, and reports each unlinked ref with
-  the `plane-cli link` command to run.
+  `link-only` creates nothing, not even the epic: `push` refuses (exit 7, nothing
+  written) while a ref is unlinked, and names the `plane-cli link` command to run.
+  `plane-cli` reads both settings from `.dk/config.yaml`; its flags only override.
   Adopt a hand-seeded item with `plane-cli link stage:<feature>/<n> <PROJECT>-<seq>`
   (or `link specs/<feature>/ …` for the epic). Several stages may share one item: it is
   planned once, never renamed, and Verifying only when every stage on it is closed.
@@ -59,7 +60,7 @@ the ref is `<PROJECT>-<sequence_id>`). When it merges, `/dk-plane reconcile` mov
 item to **Verifying** (`plane-cli reconcile --merged <item>`, or the `dk:verifying` label
 where that state is absent) and drops `dk:in-flight`. **Done is the validator's alone**:
 the client refuses every write to a completed-group state, and nothing is sent. An item
-already in Done is left alone by `push` and `reconcile`, which report it.
+already Done or Cancelled is left alone by `push` and `reconcile`, which report it.
 
 ## The writes gate (important)
 

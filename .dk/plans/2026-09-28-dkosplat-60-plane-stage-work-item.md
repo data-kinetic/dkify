@@ -92,3 +92,24 @@ Verified 2026-09-28 against `45806d1` + T013, orchestrate suite in a CI-equivale
 - `find_work_item_by_ref` makes one direct fetch (`GET workspaces/<slug>/work-items/
   <PROJECT>-<seq>/`) instead of paging through every item.
 - Full orchestrate suite: 260 passed, 3 skipped.
+
+#### Round 2
+
+- **(f) Cancelled items stay cancelled.** `diff.status_patch` also leaves an item in a
+  cancelled-group state (by group, else the name "Cancelled") alone. It is reported as
+  "already Cancelled; state left alone" (`report.cancelled_left_alone`, or `skipped`).
+  Writing TO a cancelled state stays unguarded: dkify's mapping never resolves to one,
+  and a manifest may cancel on purpose.
+  - Red first, against this head (code stashed, new tests kept): **6 failed, 67
+    passed**. Push wrote `('PATCH', '…/work-items/w1/', {'state': 'st-ver'})` onto the
+    Cancelled task item (`w2` for the stage), and `reconcile --merged` applied
+    `{'state': 'st-ver', 'labels': []}`, in both group variants.
+  - Green after: `tests/test_done_guard.py` **73 passed**.
+- **(d) The client reads the config.** `stage_items` and `task_items` resolve as: the
+  flag, else `plane.*` in `.dk/config.yaml` (`--config`), else `create`. This holds for
+  push, pull and reconcile. With this repo's block as the config, a bare `push --dry-run`
+  against the seeded fake project plans 0 creates. `--stage-items create` overrides it.
+- **(e) link-only refuses.** An unlinked stage or epic makes `push` exit **7**
+  (conflict-needs-human, kind `unmapped`), dry run included. It writes nothing, prints
+  the `plane-cli link` hint on stderr, and puts it in `partial.report.unmapped_remedy`.
+- Full orchestrate suite: 272 passed, 3 skipped.

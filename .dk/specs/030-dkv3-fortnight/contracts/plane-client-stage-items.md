@@ -14,9 +14,16 @@ The plan (`sync/plan.py` `build_plan`) now emits, per feature F:
 | `create_work_item` / `patch_work_item` | task ref | as today, plus `parent: <stage item id>` when mapped; ticked means `verifying` |
 
 - There is never a `create_cycle` action (`generate.py`'s `DEFAULT_CYCLE` is removed).
+- `stage_items` and `task_items` resolve as: the flag, else `plane.*` in `--config`
+  (default `.dk/config.yaml`, relative to the project root), else `create`. The same
+  holds for `pull` and `reconcile`.
 - With `stage_items: link-only`, no stage item and no epic is created. `report.unmapped`
   lists each unlinked `stage:F/<n>` (and `specs/F/`), and `report.unmapped_remedy`
-  gives the `plane-cli link <ref> <PROJECT>-<seq>` to run for each.
+  gives the `plane-cli link <ref> <PROJECT>-<seq>` to run for each. While either list is
+  non-empty, `push` and `sync` **refuse**, dry run included: no write, exit **7**
+  (`EXIT_CONFLICT`, conflict-needs-human; error kind `unmapped`, `UnmappedRefused`),
+  each remedy line on stderr, and the plan and report in the error envelope's
+  `partial`. `pull` and `reconcile` report the same lists without refusing.
 - The report adds `stage_source: dkify|headings`, `closure_source: evidence|mark`,
   `task_parents_mapped: bool`, and a reason when they are false or `mark`.
 - A second identical run produces zero actions.
@@ -26,6 +33,9 @@ The plan (`sync/plan.py` `build_plan`) now emits, per feature F:
   its payload, and `report.done_left_alone` lists `{local_ref, plane_id, reason:
   "already Done (validator-owned); state left alone"}`. `reconcile --merged` marks such
   an item `skipped` with the same reason.
+- An item in a cancelled-group state (by group, else the names "cancelled"/"canceled")
+  is left alone the same way: `report.cancelled_left_alone`, reason "already Cancelled;
+  state left alone". A write TO a cancelled state is not refused.
 - Several stages linked to one item produce one patch, never a rename. Its status is
   `verifying` when every sharing stage is, `todo` while none has started, else `doing`;
   `report.shared_stage_items` lists them.

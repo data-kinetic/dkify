@@ -54,7 +54,7 @@ adapters live in `/dk-business`.
 - **dkify never writes Done.** A merged PR moves its item to **Verifying**; only the
   validator (DKOSPLAT-57) moves work to a state in Plane's completed group. The client
   refuses any such write (`DoneStateRefused`, nothing sent), and a manifest or plan
-  asking for Done fails its dry run. An item already in Done is left alone (see
+  asking for Done fails its dry run. An item already Done or Cancelled is left alone (see
   `reference/dk-plane/stage-model.md`).
 - **Autonomy = branch-pr**: delivery agents implement + commit only; PR creation is the
   only state write; **never merge, never push from the agent**.
@@ -97,8 +97,8 @@ cycles, and why an item the validator closed is never touched: read
   `conflicts`, `remote_only`). Make no Plane writes.
 - **populate `<domain>`** — mirror a bound repo's features/stages/tasks into the domain's
   Plane project as Epics, stage Work Items under them and task Work Items under those
-  (`plane-cli push --stage-items <plane.stage_items> --task-items <plane.task_items>`;
-  pass the same two flags to `pull` and `reconcile`). Strictly idempotent (keyed by
+  (`plane-cli push` from the project root; it reads `plane.stage_items` and
+  `plane.task_items` itself, and their flags only override). Strictly idempotent (keyed by
   the link table, never by title). `--dry-run` first; stop if writes are gated.
   Generic, manifest-driven population (Cloud or self-hosted Community) runs via
   `plane-cli populate --profile <name> --manifest <path>` — every object is stamped

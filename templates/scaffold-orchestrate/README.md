@@ -52,13 +52,18 @@ launcher shim; the importable package is `plane`.)
   [--subject s]` prints `<PROJECT>-<seq>` from the API, and `[<ref>] s` as the PR title.
   `reconcile --merged <item>` (repeatable) moves a merged item to Verifying (or labels it
   `dk:verifying`) and drops `dk:in-flight` — never Done.
-- `push`/`pull`/`reconcile` take `--stage-items create|link-only` and `--task-items
-  create|none`. `link-only` creates no stage item and no epic; each unlinked ref is in
-  `report.unmapped`, with the `plane-cli link` to run in `report.unmapped_remedy`. With `none`, no task gets a work item and each stage item carries its
+- `push`/`pull`/`reconcile` read `plane.stage_items` (`create|link-only`) and
+  `plane.task_items` (`create|none`) from `--config` (default `.dk/config.yaml`, relative
+  to the project root); `--stage-items` / `--task-items` override it, and the default is
+  `create`. `link-only` creates no stage item and no epic; each unlinked ref is in
+  `report.unmapped`, with the `plane-cli link` to run in `report.unmapped_remedy`, and
+  `push` refuses (exit 7, nothing written, dry run included; the hints on stderr) until
+  they are linked. With `none`, no task gets a work item and each stage item carries its
   tasks' progress. An item already in a completed-group state is the validator's: no
   state or label write is planned for it, and the report's `done_left_alone` (or the
   `reconcile --merged` entry's `skipped`) says "already Done (validator-owned); state
-  left alone".
+  left alone". A cancelled-group item is left alone the same way
+  (`cancelled_left_alone`, "already Cancelled; state left alone").
 
 ## Contract
 
@@ -67,7 +72,7 @@ launcher shim; the importable package is `plane`.)
 - **Idempotent** — every write is keyed by the link table `.dk/integrations/plane/map.yaml`.
 - **Fail closed** — missing binding/auth/schema/state terminates before any write.
 - **Exit codes:** 0 ok · 1 unknown work-item reference · 2 bad args · 3 config/binding · 4 auth · 5 rate-limited ·
-  6 remote error · 7 conflict-needs-human.
+  6 remote error · 7 conflict-needs-human (incl. a `link-only` push with unlinked refs).
 
 `hydrate` is the scheduled, repo-first project refresh path. It writes a local bundle
 under `_discovery/hydration/<entity>/<domain>/` and returns exact dry-run/apply
