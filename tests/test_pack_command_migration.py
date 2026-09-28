@@ -264,7 +264,7 @@ def test_a_bare_rename_says_to_refresh_the_pack_with_packs(rc1_project_with_cap)
     """A bare upgrade renames the command surface only: the pack's own prose and runtime
     still name dotted IDs, and the summary says how to refresh them."""
     root = rc1_project_with_cap
-    hint = "Run `dkify upgrade --packs` to refresh the own files of cap"
+    hint = "refresh the pack's own files too (cap: docs, processes, runtime)"
     bare = runner.invoke(app, ["upgrade"])
     assert bare.exit_code == 0, bare.output
     assert hint in bare.output

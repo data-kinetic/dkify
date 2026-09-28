@@ -2120,8 +2120,8 @@ def summary(ctx: UpgradeCtx) -> None:
                       style="dim", markup=False, highlight=False, soft_wrap=True)
     if renames and not ctx.refresh_packs:
         slugs = ", ".join(sorted({r.owner.split(":", 1)[1] for r in renames}))
-        console.print(f"  Run `dkify upgrade --packs` to refresh the own files of {slugs} "
-                      "own files too (docs, processes, runtime): they still name the dotted "
+        console.print(f"  Run `dkify upgrade --packs` to refresh the pack's own files too "
+                      f"({slugs}: docs, processes, runtime): they still name the dotted "
                       "command IDs.", markup=False, highlight=False, soft_wrap=True)
     # Spec 015 US-2: a hand-edited app render is kept and said so. Its SKILL.md is the
     # source of truth, so the edit is worth naming; it is still not drift (Q1). Scoped to
