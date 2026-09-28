@@ -25,3 +25,4 @@
 - T022-B002 — `dkify upgrade` in a fresh worktree tombstones the gitignored `.dk/debug-sweep-config.json` and adds `.env.example`; kept only the seven dk-stage manifest entries, and recaptured the init/doctor/upgrade goldens (DKIFY_CAPTURE_GOLDEN=1) whose only diffs are those entries (Resolved)
 - T024-B001 — .dk/.venv absent in worktree; ran dkify via the gate's uv run --extra dev install (Resolved)
 - T024-B001 — .dk/.venv absent in worktree; ran `dkify feature verify` through the gate's `uv run --extra dev` install instead (Resolved)
+- T025-B001 — .dk/.venv absent in worktree; checked the verb help through the gate's uv run --extra dev install (Resolved)
