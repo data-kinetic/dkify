@@ -26,6 +26,10 @@ STATE_CANDIDATES = {
     "done": ["done", "completed", "complete", "closed"],
 }
 
+# Not a write target either: the name fallback `cancelled_state_ids` uses. A cancelled
+# item was taken out of the flow by a person, and push leaves it there.
+CANCELLED_NAMES = ["cancelled", "canceled"]
+
 # The fallback when the project has no Verifying state: the item keeps its state and
 # carries this label instead (FR-013), mirroring `dk:review`.
 VERIFYING_LABEL = "dk:verifying"
@@ -57,6 +61,7 @@ def fetch_schema(client):
         "states": state_map,
         "states_available": [s.get("name") for s in states],
         "completed_ids": completed,
+        "cancelled_ids": list(cancelled_state_ids(states)),
         "verifying_label_id": verifying_label,
         "work_item_type_id": type_id,
         "work_item_type_name": (type_schema or {}).get("name") if type_schema else None,
@@ -118,12 +123,23 @@ def completed_state_ids(states):
     Community build, A-001) falls back to the `done` name candidates. With groups
     present the name is ignored: a "Closed" state in the cancelled group is not Done.
     """
+    return _group_state_ids(states, "completed", STATE_CANDIDATES["done"])
+
+
+def cancelled_state_ids(states):
+    """Map the id of every state in Plane's `cancelled` group to its name.
+
+    Resolved like `completed_state_ids`: by group, else by the `CANCELLED_NAMES`.
+    """
+    return _group_state_ids(states, "cancelled", CANCELLED_NAMES)
+
+
+def _group_state_ids(states, group, fallback_names):
     if any(s.get("group") for s in states):
         return {s.get("id"): s.get("name") for s in states
-                if str(s.get("group")).strip().lower() == "completed"}
-    done_names = STATE_CANDIDATES["done"]
+                if str(s.get("group")).strip().lower() == group}
     return {s.get("id"): s.get("name") for s in states
-            if str(s.get("name", "")).strip().lower() in done_names}
+            if str(s.get("name", "")).strip().lower() in fallback_names}
 
 
 def _map_properties(props):

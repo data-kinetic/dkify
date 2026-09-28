@@ -19,7 +19,7 @@ import re
 from . import endpoints as ep
 from .errors import ConfigError, DoneStateRefused, NotFoundError
 from .pagination import collect, paginate
-from .schema import completed_state_ids
+from .schema import cancelled_state_ids, completed_state_ids
 
 REF_PATTERN = re.compile(r"^([A-Za-z][A-Za-z0-9]*)-(\d+)$")
 
@@ -36,6 +36,7 @@ class PlaneClient:
         self.config = config
         self.writes_confirmed = writes_confirmed
         self._completed = None
+        self._cancelled = None
 
     # -- workspace reads ------------------------------------------------------
     def current_user(self):
@@ -148,6 +149,14 @@ class PlaneClient:
         if self._completed is None:
             self._completed = completed_state_ids(self.list_states())
         return self._completed
+
+    def cancelled_states(self):
+        """{state id: name} for every state in the cancelled group, resolved live once
+        per client. Not a write guard (see `sync.diff.status_patch`): push leaves an item
+        in one of these alone, but a manifest may still cancel on purpose."""
+        if self._cancelled is None:
+            self._cancelled = cancelled_state_ids(self.list_states())
+        return self._cancelled
 
     def _refuse_done(self, body, plane_id):
         state = body.get("state") if isinstance(body, dict) else None

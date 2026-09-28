@@ -25,7 +25,8 @@ def pull(client, feature, maptable, *, stage_view=None, stage_items="create",
         fields=REMOTE_FIELDS, expand=["state"])}
     actions, conflicts, report = planner.build_plan(
         feature, remote_index, maptable, stage_view=stage_view, stage_items=stage_items,
-        task_items=task_items, completed=client.completed_states())
+        task_items=task_items, completed=client.completed_states(),
+        cancelled=client.cancelled_states())
     drift = {
         "would_create": [a.to_dict() for a in actions if a.op.startswith("create")],
         "would_update": [a.to_dict() for a in actions if a.op.startswith("patch")],
@@ -59,7 +60,7 @@ def sync(client, feature, maptable, *, dry_run, require_schema=True,
     completed = client.completed_states()
     actions, conflicts, report = planner.build_plan(
         feature, remote_index, maptable, stage_view=stage_view, stage_items=stage_items,
-        task_items=task_items, completed=completed)
+        task_items=task_items, completed=completed, cancelled=client.cancelled_states())
 
     result = {
         "planned": [a.to_dict() for a in actions],

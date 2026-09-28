@@ -72,7 +72,8 @@ class _StubClient(PlaneClient):
     def __init__(self):
         self.http = _StubHTTP()
         self.writes_confirmed = True
-        self._completed = {}            # no completed states in this project
+        self._completed = {}            # no completed or cancelled states here
+        self._cancelled = {}
         self._n = 0
         self.remote = {}
 

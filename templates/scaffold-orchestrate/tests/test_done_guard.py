@@ -38,7 +38,7 @@ from plane.sync import populate as populate_mod
 from plane.sync import reconcile
 
 
-Variant = namedtuple("Variant", "states done_id done_name")
+Variant = namedtuple("Variant", "states done_id done_name cancelled_id")
 
 GROUPS_PRESENT = Variant(
     states=[
@@ -48,7 +48,7 @@ GROUPS_PRESENT = Variant(
         {"id": "st-shipped", "name": "Shipped", "group": "completed"},
         {"id": "st-closed", "name": "Closed", "group": "cancelled"},
     ],
-    done_id="st-shipped", done_name="Shipped")
+    done_id="st-shipped", done_name="Shipped", cancelled_id="st-closed")
 
 GROUPS_ABSENT = Variant(
     states=[
@@ -56,8 +56,9 @@ GROUPS_ABSENT = Variant(
         {"id": "st-todo", "name": "Todo"},
         {"id": "st-doing", "name": "In Progress"},
         {"id": "st-done", "name": "Done"},
+        {"id": "st-cancelled", "name": "Cancelled"},
     ],
-    done_id="st-done", done_name="Done")
+    done_id="st-done", done_name="Done", cancelled_id="st-cancelled")
 
 VARIANTS = pytest.mark.parametrize(
     "variant", [GROUPS_PRESENT, GROUPS_ABSENT], ids=["groups-present", "groups-absent"])
@@ -423,4 +424,67 @@ def test_reconcile_merged_leaves_a_done_item_alone(plane, tmp_path, capsys, vari
     assert rc == 0, out
     assert out["result"]["delivered"] == [{"target": "w1", "plane_id": "w1", "patch": {},
                                            "applied": False, "skipped": DONE_LEFT_ALONE}]
+    assert fake.writes == []
+
+
+# -- an item someone cancelled is left alone too (PR #501 review, round 2) ------------
+# Cancelling is a human decision. A push or `reconcile --merged` must not move a
+# Cancelled item back into the flow: no state and no label write, and the report says
+# why. Found by group ("Closed" is in the cancelled group above), falling back to the
+# name "Cancelled" where the project's states carry no group.
+
+CANCELLED_LEFT_ALONE = "already Cancelled; state left alone"
+
+
+def _cancelled_item(pid, variant, name):
+    return {"id": pid, "name": name, "state": {"id": variant.cancelled_id},
+            "labels": ["l-fly"], "updated_at": "u1"}
+
+
+def _assert_cancelled_left_alone(fake, dry, real, local_ref, pid):
+    assert [c for c in fake.writes if c[2] and ("state" in c[2] or "labels" in c[2])] == []
+    for out in (dry, real):
+        assert out["ok"] is True, out
+        planned = [a for a in out["result"]["planned"] if a["plane_id"] == pid]
+        assert [a for a in planned if "state" in a["payload"] or "labels" in a["payload"]] == []
+        assert out["result"]["report"]["cancelled_left_alone"] == [
+            {"local_ref": local_ref, "plane_id": pid, "reason": CANCELLED_LEFT_ALONE}]
+
+
+@VARIANTS
+def test_push_leaves_a_cancelled_task_alone(plane, tmp_path, capsys, monkeypatch, variant):
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    fake = plane(variant, [_cancelled_item("w1", variant, "T001: Ship it")])
+    args = _done_fixture(tmp_path, tasks="- [x] T001 Ship it\n",
+                         links=[("specs/demo/tasks.md#T001", "w1")])
+
+    dry, real = _push_twice(capsys, args)
+
+    _assert_cancelled_left_alone(fake, dry, real, "specs/demo/tasks.md#T001", "w1")
+
+
+@VARIANTS
+def test_push_leaves_a_cancelled_stage_alone(plane, tmp_path, capsys, monkeypatch, variant):
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))        # the headings: ✅ = closed
+    fake = plane(variant, [_cancelled_item("w2", variant, "Stage one")])
+    args = _done_fixture(tmp_path, tasks="", links=[("stage:demo/1", "w2")],
+                         stage_status="# Stage Status\n\n## Stage 1 — Foundation ✅\n")
+
+    dry, real = _push_twice(capsys, args)
+
+    _assert_cancelled_left_alone(fake, dry, real, "stage:demo/1", "w2")
+
+
+@VARIANTS
+def test_reconcile_merged_leaves_a_cancelled_item_alone(plane, tmp_path, capsys, variant):
+    fake = plane(variant, [_cancelled_item("w1", variant, "T001: Ship it")])
+    args = _done_fixture(tmp_path, tasks="- [x] T001 Ship it\n",
+                         links=[("specs/demo/tasks.md#T001", "w1")])
+
+    rc = cli.main(["reconcile", "--merged", "w1", *args])
+
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 0, out
+    assert out["result"]["delivered"] == [{"target": "w1", "plane_id": "w1", "patch": {},
+                                           "applied": False, "skipped": CANCELLED_LEFT_ALONE}]
     assert fake.writes == []

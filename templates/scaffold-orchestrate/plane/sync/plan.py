@@ -16,7 +16,7 @@ TASK_ITEMS = ("create", "none")
 
 
 def build_plan(feature, remote_index, maptable, *, stage_view=None, stage_items="create",
-               task_items="create", completed=None):
+               task_items="create", completed=None, cancelled=None):
     """Return (actions, conflicts, report).
 
     feature      : local.artifacts.Feature
@@ -38,6 +38,9 @@ def build_plan(feature, remote_index, maptable, *, stage_view=None, stage_items=
                    resolves them (`PlaneClient.completed_states()`); the schema cache's
                    `completed_ids` are added. An item already in one is the validator's:
                    no status patch is planned for it, and `report.done_left_alone` says so
+    cancelled    : the same for the cancelled-group states (`client.cancelled_states()`
+                   plus the cache's `cancelled_ids`), reported in
+                   `report.cancelled_left_alone`
 
     Several stages may be linked to one item. It gets one patch, with the status
     `diff.shared_stage_status` derives from all of them, and is never renamed.
@@ -61,6 +64,7 @@ def build_plan(feature, remote_index, maptable, *, stage_view=None, stage_items=
     left_alone = []
     schema_cache = maptable.schema_cache
     completed = set(completed or ()) | set(schema_cache.get("completed_ids") or ())
+    cancelled = set(cancelled or ()) | set(schema_cache.get("cancelled_ids") or ())
 
     # 1. Epic for the feature
     epic_ref = feature.epic_ref()
@@ -108,7 +112,7 @@ def build_plan(feature, remote_index, maptable, *, stage_view=None, stage_items=
         canon = diff.shared_stage_status(canon_of[r] for r in refs)
         _plan_patch(actions, conflicts, left_alone, maptable, remote_index, ref, plane_id,
                     diff.stage_diff(canon, remote_index.get(plane_id) or {}, schema_cache,
-                                    completed),
+                                    completed, cancelled),
                     epic_ref, epic_id)
 
     # 3. Work items for tasks, parented to their stage's item (else the epic)
@@ -127,7 +131,7 @@ def build_plan(feature, remote_index, maptable, *, stage_view=None, stage_items=
             continue
         _plan_patch(actions, conflicts, left_alone, maptable, remote_index, ref, plane_id,
                     diff.work_item_diff(task, remote_index.get(plane_id) or {}, schema_cache,
-                                        completed),
+                                        completed, cancelled),
                     parent_ref, parent_id)
 
     # 4. what link-only left unplanned, and the command that plans it
@@ -151,7 +155,10 @@ def build_plan(feature, remote_index, maptable, *, stage_view=None, stage_items=
         "unmapped": unmapped,
         "unmapped_remedy": remedy,
         "shared_stage_items": {pid: refs for pid, refs in sharing.items() if len(refs) > 1},
-        "done_left_alone": left_alone,
+        "done_left_alone": [e for e in left_alone
+                            if e["reason"] == diff.DONE_LEFT_ALONE],
+        "cancelled_left_alone": [e for e in left_alone
+                                 if e["reason"] == diff.CANCELLED_LEFT_ALONE],
         "remote_only": remote_only,
     }
     return actions, conflicts, report

@@ -270,6 +270,7 @@ def _deliver_merged(args, cfg, maptable, client):
     cache = maptable.schema_cache or reconcile.refresh_schema(client, maptable)
     schema_mod.require_writable(cache)
     completed = set(client.completed_states()) | set(cache.get("completed_ids") or ())
+    cancelled = set(client.cancelled_states()) | set(cache.get("cancelled_ids") or ())
     wanted = args.in_flight_label.strip().lower()
     in_flight = {l.get("id") for l in client.list_labels()
                  if str(l.get("name", "")).strip().lower() == wanted}
@@ -278,6 +279,7 @@ def _deliver_merged(args, cfg, maptable, client):
         wid = _work_item_id(client, maptable, target)
         item = client.get_work_item(wid, fields=["id", "state", "labels"])
         patch, _, skip = diff.status_patch("verifying", item, cache, completed=completed,
+                                           cancelled=cancelled,
                                            drop_labels=in_flight)
         if patch and not cfg.dry_run:
             client.patch_work_item(wid, patch)

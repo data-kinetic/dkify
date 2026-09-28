@@ -30,9 +30,10 @@ def work_item_create_payload(task, schema_cache, parent_epic_id=None):
 # Why a status patch was not planned for an item. Surfaced in the push report and the
 # reconcile `--merged` result, so the operator sees it rather than a silent no-op.
 DONE_LEFT_ALONE = "already Done (validator-owned); state left alone"
+CANCELLED_LEFT_ALONE = "already Cancelled; state left alone"
 
 
-def work_item_diff(task, remote, schema_cache, completed=()):
+def work_item_diff(task, remote, schema_cache, completed=(), cancelled=()):
     """Return (patch_payload, reason, skip) for an existing work item.
 
     `skip` is `DONE_LEFT_ALONE` when the item is already in a completed-group state; its
@@ -48,30 +49,34 @@ def work_item_diff(task, remote, schema_cache, completed=()):
         reasons.append("name")
 
     status, status_reasons, skip = status_patch(
-        "verifying" if task.done else "todo", remote, schema_cache, completed=completed)
+        "verifying" if task.done else "todo", remote, schema_cache, completed=completed,
+        cancelled=cancelled)
     patch.update(status)
     reasons.extend(status_reasons)
 
     return patch, ",".join(reasons), skip
 
 
-def stage_diff(canon, remote, schema_cache, completed=()):
+def stage_diff(canon, remote, schema_cache, completed=(), cancelled=()):
     """Return (patch_payload, reason, skip) for a stage work item.
 
     Only status drifts: the name is written on create and a linked item keeps its own
     (a hand-seeded DKOSPLAT-61 is not renamed).
     """
-    patch, reasons, skip = status_patch(canon, remote, schema_cache, completed=completed)
+    patch, reasons, skip = status_patch(canon, remote, schema_cache, completed=completed,
+                                        cancelled=cancelled)
     return patch, ",".join(reasons), skip
 
 
-def status_patch(canon, remote, schema_cache, *, completed=(), drop_labels=()):
+def status_patch(canon, remote, schema_cache, *, completed=(), cancelled=(),
+                 drop_labels=()):
     """The one place a remote item's status is reconciled: `(patch, reasons, skip)`.
 
     canon       : the canonical status to land in (`todo`, `doing`, `verifying`)
     remote      : the item as Plane returned it (`state` an id or `{id}`; `labels` ids
                   or `{id}`s)
     completed   : ids of the project's completed-group states (the Done guard's set)
+    cancelled   : ids of the project's cancelled-group states
     drop_labels : label ids to remove while at it (`reconcile --merged` drops
                   `dk:in-flight`)
 
@@ -83,6 +88,11 @@ def status_patch(canon, remote, schema_cache, *, completed=(), drop_labels=()):
     would either misstate it or be a write the validator did not ask for. An item the
     validator closed gets no status write from dkify at all.
 
+    An item in a cancelled-group state is left alone the same way (`skip =
+    CANCELLED_LEFT_ALONE`): a person took it out of the flow, and a push must not put it
+    back. Writing TO a cancelled state is not guarded, unlike Done: dkify's own status
+    mapping never resolves to one, and a hand-written manifest may cancel on purpose.
+
     Otherwise the patch carries the state `canon` resolves to, when it differs, and the
     whole label set when it changes: Plane replaces the label set on PATCH, so the
     labels the item already carries are kept, `drop_labels` removed, and `dk:verifying`
@@ -91,6 +101,8 @@ def status_patch(canon, remote, schema_cache, *, completed=(), drop_labels=()):
     remote_state = _id(remote.get("state"))
     if remote_state and remote_state in completed:
         return {}, [], DONE_LEFT_ALONE
+    if remote_state and remote_state in cancelled:
+        return {}, [], CANCELLED_LEFT_ALONE
 
     patch = {}
     reasons = []

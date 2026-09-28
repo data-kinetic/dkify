@@ -326,6 +326,9 @@ class _RecordingClient:
     def completed_states(self):
         return {}
 
+    def cancelled_states(self):
+        return {}
+
     def _made(self, kind, body):
         self.n += 1
         pid = f"{kind}{self.n}"

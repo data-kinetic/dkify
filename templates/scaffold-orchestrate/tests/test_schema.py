@@ -97,6 +97,13 @@ def test_completed_state_ids_carry_the_state_name():
     assert schema_mod.completed_state_ids(GROUPED) == {"s3": "Shipped", "s4": "Released"}
 
 
+def test_cancelled_ids_resolve_by_group_else_by_name():
+    """Push leaves a cancelled item alone, so the cache records them like completed."""
+    assert schema_mod.fetch_schema(FakeClient(states=GROUPED))["cancelled_ids"] == ["s5"]
+    states = STATES + [{"name": "Canceled", "id": "s6"}, {"name": "Closed", "id": "s7"}]
+    assert schema_mod.fetch_schema(FakeClient(states=states))["cancelled_ids"] == ["s6"]
+
+
 # -- Verifying (030 T005, R4, FR-013) ----------------------------------------------------
 
 @pytest.mark.parametrize("name", ["Verifying", "In Verification", "validating"])
