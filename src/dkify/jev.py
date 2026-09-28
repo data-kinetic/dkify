@@ -60,6 +60,7 @@ THRESHOLDS = {
 }
 EXCLUDED = re.compile(
     r"^(\.dk/|\.claude/|\.goose/|\.codex/|\.omp/|\.agents/)"
+    r"|^(AGENTS\.md|CLAUDE\.md|\.gitignore|\.env\.example)$"  # sync-managed; still reviewed when the row lists them
     r"|(^|/)(pnpm-lock\.yaml|yarn\.lock|go\.sum|[^/]*lock\.json|[^/]*\.lock)$"
     r"|\.min\.(js|css)$"
 )

@@ -349,3 +349,38 @@ def test_verify_refuses_when_agent_committed(tmp_path: Path) -> None:
     repo.commit_all("agent committed")
     out = repo.dk("task", "verify", "T001", expect=2)
     assert "HEAD moved" in out.stdout + out.stderr and "git reset --soft" in out.stdout + out.stderr
+
+
+GREEN = '[gates]\npreset = "none"\nextra = [{ name = "ok", run = "true" }]\n'
+RED = '[gates]\npreset = "none"\nextra = [{ name = "red", run = "sh -c \'exit 1\'" }]\n'
+
+
+def test_declared_sync_managed_file_is_committed(tmp_path):
+    """tilly-tally: a task declaring .gitignore had its own edits silently left uncommitted."""
+    repo = make_repo(tmp_path, "- [ ] T001 Set up the package — `src/pkg.py`, `.gitignore`\n", config=GREEN)
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    repo.write("src/pkg.py", "x = 1\n")
+    gi = repo.root / ".gitignore"
+    gi.write_text(gi.read_text() + "var/\n.venv/\n")
+    repo.dk("task", "verify", "T001", "--feature", FEATURE, expect=0)
+    assert repo.git("status", "--porcelain").strip() == ""
+    assert "var/" in repo.git("show", "HEAD:.gitignore")
+
+
+def test_undeclared_sync_managed_change_alone_is_an_empty_done(tmp_path):
+    repo = make_repo(tmp_path, "- [ ] T001 Add the thing — `src/thing.py`\n", config=GREEN)
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    agents = repo.root / "AGENTS.md"
+    agents.write_text(agents.read_text() + "\nnotes\n")
+    out = repo.dk("--json", "task", "verify", "T001", "--feature", FEATURE)
+    assert out.returncode == 1 and "empty_done" in out.stdout
+
+
+def test_red_rolls_back_a_declared_gitignore_edit(tmp_path):
+    repo = make_repo(tmp_path, "- [ ] T001 Set up — `src/pkg.py`, `.gitignore`\n", config=RED)
+    before = (repo.root / ".gitignore").read_text()
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    repo.write("src/pkg.py", "x = 1\n")
+    (repo.root / ".gitignore").write_text(before + "var/\n")
+    repo.dk("task", "verify", "T001", "--feature", FEATURE, expect=1)
+    assert (repo.root / ".gitignore").read_text() == before

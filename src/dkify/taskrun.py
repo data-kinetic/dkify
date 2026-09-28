@@ -37,11 +37,15 @@ from dkify import emit, gates, paths, runlog
 
 # Never committed as task work, never saved to an attempt ref, never rolled back.
 PIPELINE_PATHS = (".dk/runs/", ".dk/telemetry/", ".dk/specs/", ".dk/graph/", ".dk/memory/", ".dk/plans/",
-                  ".dk/bugs/", ".dk/packs/", ".dk/overrides/", ".dk/config.local.toml", ".dk/.sync.json",
-                  # files `dkify sync` rewrites (its generated block, hook entries, ignore lines):
-                  # a task that runs sync must not have them counted as its own changes
-                  "AGENTS.md", "CLAUDE.md", ".gitignore", ".env.example", ".claude/settings.local.json", ".codex/hooks.json",
-                  ".claude/skills/", ".agents/skills/", ".claude/agents/", ".codex/agents/", ".omp/agents/")
+                  ".dk/bugs/", ".dk/packs/", ".dk/overrides/", ".dk/config.local.toml", ".dk/.sync.json")
+# Files `dkify sync` also writes (its marked block, hook entries, ignore lines, renders). They
+# are ordinary task files — committed on green, rolled back on red — but a change to one that
+# the row did not declare is not evidence of the task's work (a setup task that runs sync must
+# not pass the empty-done check on AGENTS.md alone). tilly-tally: declared .gitignore edits
+# were silently left uncommitted when these sat in PIPELINE_PATHS.
+SYNC_MANAGED = ("AGENTS.md", "CLAUDE.md", ".gitignore", ".env.example", ".claude/settings.json",
+                ".claude/settings.local.json", ".codex/hooks.json", ".claude/skills/", ".agents/skills/",
+                ".claude/agents/", ".codex/agents/", ".omp/agents/", ".omp/extensions/")
 KIND_LANE = {"setup": "fast", "test": "fast", "docs": "docs", "refactor": "premium", "code": "mid"}
 SUBJECT_MAX = 72
 
@@ -79,6 +83,10 @@ def untracked(project: Path) -> list[str]:
 
 def is_pipeline(rel: str) -> bool:
     return any(rel.startswith(p) or rel == p.rstrip("/") for p in PIPELINE_PATHS)
+
+
+def is_sync_managed(rel: str) -> bool:
+    return any(rel.startswith(p) or rel == p.rstrip("/") for p in SYNC_MANAGED)
 
 
 def is_protected(rel: str, protected: list[str]) -> bool:
@@ -660,7 +668,8 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
 
     # G3: an empty done, or a change row that touched none of its declared outputs, is not done.
     exempt = row.intent == "verify" or row.kind == "docs"
-    if not ch.files and not exempt:
+    own = [r for r in ch.files if not is_sync_managed(r) or declared_touched(row.files, [r])[0]]
+    if not own and not exempt:
         emit.event("task.rejected", f"  rejected: {task_id} changed nothing outside the pipeline", task=task_id)
         v.record("gate_failed", gates=[{"name": "changes", "exit": 1, "passed": False, "ms": 0,
                  "log": None, "reason": "no change outside .dk/"}], rejected="empty_done")
