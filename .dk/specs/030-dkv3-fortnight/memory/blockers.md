@@ -17,3 +17,4 @@
 - T017-B001 — .dk/.venv absent; ran the gates.yaml pytest command instead (Resolved)
 - T017-B001 — .dk/.venv absent in worktree; a bare `uv run --extra dev pytest` also fails collecting tests/dkd (distributor not installed) — ran the gate's own command from .dk/gates.yaml instead (Resolved)
 - T018-B001 — .dk/.venv absent in worktree; ran the gates.yaml pytest command instead (Resolved)
+- T019-B001 — .dk/.venv absent in worktree; ran the gates.yaml pytest command instead (Resolved)
