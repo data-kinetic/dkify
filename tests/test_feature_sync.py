@@ -216,6 +216,34 @@ def test_an_undated_stage_status_falls_back_to_its_title_date(tmp_path):
     assert read_stage_status(d).to_dict(SLUG)["updated_at"] == "2026-09-01T00:00:00Z"
 
 
+# ---------- dk.stage-status.v1 is byte-for-byte frozen (FR-024) [FROZN] ----------
+#
+# Every stage-status.md that existed when 030 Stage 2 began, copied beside the v1 document
+# the reader produced from it before stage closure was parsed. The inputs are frozen copies,
+# not the live files, so a spec closing a stage does not move the pin — only a parser change
+# can. Closure is reported alongside v1, never substituted: if this goes red, the change
+# belongs in `dk.stage-status.v2`, and the `.json` files here are never regenerated.
+
+PINNED_V1 = Path(__file__).resolve().parent / "fixtures" / "stage-status-v1"
+
+
+def test_the_pinned_set_is_the_fixtures_that_existed_before_closure():
+    assert sorted(p.stem for p in PINNED_V1.glob("*.md")) == [
+        "001-phase7-telemetry", "007-demo", "015-app-harness", "016-marketplace-plugins",
+        "030-dkv3-fortnight", "example-stage-status", "stage-status-template"]
+    assert (PINNED_V1 / "007-demo.md").read_text() == STAGES
+
+
+@pytest.mark.parametrize("name", sorted(p.stem for p in PINNED_V1.glob("*.md")))
+def test_v1_output_is_byte_identical_to_its_pin(tmp_path, name):
+    (tmp_path / "stage-status.md").write_bytes((PINNED_V1 / f"{name}.md").read_bytes())
+    doc = read_stage_status(tmp_path).to_dict(name)
+    pinned = (PINNED_V1 / f"{name}.json").read_bytes()
+    assert (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode() == pinned
+    assert content_hash(doc) == content_hash(json.loads(pinned))
+    assert not list(_validator("dk.stage-status.v1").iter_errors(doc))
+
+
 # ---------- the sync contract: dk.run.sync.v2, additive ----------
 
 def test_a_v2_payload_without_feature_still_validates():

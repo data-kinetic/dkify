@@ -1,0 +1,243 @@
+{
+  "schema": "dk.stage-status.v1",
+  "feature": "030-dkv3-fortnight",
+  "pipeline_state": "in-progress",
+  "pointer": 2,
+  "next_action": "Run `/dk-stage exec` to start Stage 2 on this branch (wave 1; Stage 1 and the other wave-1 stage run from their own branches).",
+  "updated_at": "2026-09-28T12:40:00Z",
+  "stages": [
+    {
+      "id": 1,
+      "title": "[DKOSPLAT-60] /dk-plane: stage = one work item; merged → Verifying, never Done",
+      "state": "open",
+      "task_ids": [
+        "T001",
+        "T002",
+        "T003",
+        "T004",
+        "T005",
+        "T006",
+        "T007",
+        "T008",
+        "T009",
+        "T010",
+        "T011",
+        "T012",
+        "T013"
+      ],
+      "deferred_task_ids": [],
+      "entry_gates": [
+        {
+          "type": "prerequisite",
+          "condition": "feature branch created, tasks.md generated and dk-analyze highs fixed (97cc054) — wave 1, no stage dependency",
+          "state": "met"
+        }
+      ],
+      "exit_gates": [
+        {
+          "type": "runtime-green",
+          "condition": "T013 — `test_done_guard.py` red on origin/main, green after (both state-group variants, zero HTTP calls); the `stage_maps_to: cycle` doctor fixture; a 3-stage `push --dry-run --json` shows 3 stage items, 0 cycles, 0 Done-group states (SC-004); orchestrate tests run in CI; `dkify upgrade --check` clean + PR `[DKOSPLAT-60]` merged",
+          "state": "pending"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "[DKOSPLAT-77] Stage closure from recorded evidence (part 1 of 3)",
+      "state": "open",
+      "task_ids": [
+        "T014",
+        "T015",
+        "T016",
+        "T017",
+        "T018",
+        "T019",
+        "T020",
+        "T021",
+        "T022",
+        "T024",
+        "T025",
+        "T026"
+      ],
+      "deferred_task_ids": [
+        "T023"
+      ],
+      "entry_gates": [
+        {
+          "type": "prerequisite",
+          "condition": "feature branch created, tasks.md generated and dk-analyze highs fixed (97cc054) — wave 1, no stage dependency",
+          "state": "met"
+        }
+      ],
+      "exit_gates": [
+        {
+          "type": "runtime-green",
+          "condition": "T026 — `tests/test_stage_evidence.py` red on origin/main, green after; v1 byte-identity green; `test_schemas.py` dual validation of `dk.stage-status.v2` green; `dkify upgrade --check` clean + PR `[DKOSPLAT-77] … (part 1 of 3)` merged",
+          "state": "pending"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "[DKOSPLAT-77] Plan gate judges code edits by this work's plan (part 2 of 3)",
+      "state": "open",
+      "task_ids": [
+        "T027",
+        "T028",
+        "T029",
+        "T030",
+        "T031",
+        "T032",
+        "T033",
+        "T034",
+        "T035",
+        "T036",
+        "T037"
+      ],
+      "deferred_task_ids": [],
+      "entry_gates": [
+        {
+          "type": "prerequisite",
+          "condition": "Stage 2 merged to main (T026 on origin/main) + post-merge validation passed",
+          "state": "pending"
+        }
+      ],
+      "exit_gates": [
+        {
+          "type": "runtime-green",
+          "condition": "T037 — `test_a_code_edit_on_a_branch_without_its_own_plan_blocks` exits 0 on origin/main → 1 after, control (scenario 4) passes; parity + p95 < 300 ms quoted; 010 T133–T136 ticked; `dkify upgrade --check` clean + PR `[DKOSPLAT-77] … (part 2 of 3)` merged",
+          "state": "pending"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "[DKOSPLAT-75] Run sync neither loses nor mis-states a run",
+      "state": "open",
+      "task_ids": [
+        "T038",
+        "T039",
+        "T040",
+        "T041",
+        "T042",
+        "T043",
+        "T044",
+        "T045",
+        "T046",
+        "T047",
+        "T048"
+      ],
+      "deferred_task_ids": [
+        "T075"
+      ],
+      "entry_gates": [
+        {
+          "type": "prerequisite",
+          "condition": "feature branch created, tasks.md generated and dk-analyze highs fixed (97cc054) — wave 1, no stage dependency. Live half (T075) additionally needs a human-held DK-OS staging enrollment with `dkos:runs:write`",
+          "state": "pending"
+        }
+      ],
+      "exit_gates": [
+        {
+          "type": "runtime-green",
+          "condition": "T048 — X→Y→X convergence (#483) and >5 s lock recovery (#484) red on origin/main, green after; negative controls fail as planted; `## Exit gate (DKOSPLAT-75)` in plan-480 with the live half as an unchecked box + PR `[DKOSPLAT-75]` merged. T075 (live staging recording) stays unchecked until an operator records it — never reported as a pass",
+          "state": "pending"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "[DKOSPLAT-61] Attribution enforced at construction, commit-msg hook and CI",
+      "state": "open",
+      "task_ids": [
+        "T049",
+        "T050",
+        "T051",
+        "T052",
+        "T053",
+        "T054",
+        "T055",
+        "T056",
+        "T057",
+        "T058",
+        "T059"
+      ],
+      "deferred_task_ids": [],
+      "entry_gates": [
+        {
+          "type": "prerequisite",
+          "condition": "Stage 1 merged to main (T013 on origin/main; shared `init.py`, `upgrade_steps.py`, `ci.yml`) + post-merge validation passed",
+          "state": "pending"
+        }
+      ],
+      "exit_gates": [
+        {
+          "type": "runtime-green",
+          "condition": "T059 — `tests/test_attribution_enforce.py` (a) construction strips, (b) installed hook strips, (c) `--no-verify` then `check` exits 1, (d) `🤖 Generated with` PR body exits 1, missing base ref exits 2, positive control; red on origin/main, green after; 011 T230–T233 ticked; `dkify upgrade --check` clean + PR `[DKOSPLAT-61]` merged",
+          "state": "pending"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "[DKOSPLAT-64] Context and memory say only what is true",
+      "state": "open",
+      "task_ids": [
+        "T060",
+        "T061",
+        "T062",
+        "T063",
+        "T064",
+        "T065",
+        "T066",
+        "T067",
+        "T068",
+        "T069"
+      ],
+      "deferred_task_ids": [],
+      "entry_gates": [
+        {
+          "type": "prerequisite",
+          "condition": "Stages 3 and 5 merged to main (T037 and T059 on origin/main) + post-merge validation passed",
+          "state": "pending"
+        }
+      ],
+      "exit_gates": [
+        {
+          "type": "runtime-green",
+          "condition": "T069 — planted violations: duplicate `B076` renumbered, unwired hook with its claim reported, copy semantics fail the merge test; SC-009 zero unbacked claims on this repo; 011 T244 ticked; `dkify upgrade --check` clean + PR `[DKOSPLAT-64]` merged",
+          "state": "pending"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "[DKOSPLAT-77] Negotiated dk.run.sync.v3 wire, dkify side (part 3 of 3)",
+      "state": "open",
+      "task_ids": [
+        "T070",
+        "T071",
+        "T072",
+        "T073",
+        "T074"
+      ],
+      "deferred_task_ids": [
+        "T076"
+      ],
+      "entry_gates": [
+        {
+          "type": "prerequisite",
+          "condition": "Stages 2 and 4 merged to main (T026 and T048 on origin/main) + post-merge validation passed",
+          "state": "pending"
+        }
+      ],
+      "exit_gates": [
+        {
+          "type": "runtime-green",
+          "condition": "T074 — `pytest tests/test_run_sync.py tests/test_schemas.py -k v3` selects ≥ 1 and is green; monkeypatched v3 without the capability fails byte-identity + PR `[DKOSPLAT-77] … (part 3 of 3)` merged. T076 (DK-OS consumes v3; PINNED follow-up) stays unchecked until DK-OS ships",
+          "state": "pending"
+        }
+      ]
+    }
+  ]
+}

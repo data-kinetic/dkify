@@ -1,0 +1,81 @@
+{
+  "schema": "dk.stage-status.v1",
+  "feature": "007-demo",
+  "pipeline_state": "in-progress",
+  "pointer": 2,
+  "next_action": "Run `/dk-stage exec` to continue Stage 2.",
+  "updated_at": "2026-09-20T10:15:00Z",
+  "stages": [
+    {
+      "id": 1,
+      "title": "Setup",
+      "state": "closed",
+      "task_ids": [
+        "T001",
+        "T002"
+      ],
+      "deferred_task_ids": [],
+      "entry_gates": [
+        {
+          "type": "prerequisite",
+          "condition": "feature branch created and tasks.md generated",
+          "state": "met"
+        }
+      ],
+      "exit_gates": [
+        {
+          "type": "runtime-green",
+          "condition": "all tests pass + PR merged",
+          "state": "met"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Build",
+      "state": "open",
+      "task_ids": [
+        "T003",
+        "T004"
+      ],
+      "deferred_task_ids": [
+        "T005"
+      ],
+      "entry_gates": [
+        {
+          "type": "prerequisite",
+          "condition": "Stage 1 merged + post-merge validation passed",
+          "state": "met"
+        }
+      ],
+      "exit_gates": [
+        {
+          "type": "code-only-safe",
+          "condition": "code compiles + unit tests pass + fallback-safe + PR merged",
+          "state": "pending"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Polish",
+      "state": "open",
+      "task_ids": [],
+      "deferred_task_ids": [],
+      "entry_gates": [
+        {
+          "type": "prerequisite",
+          "condition": "Stage 2 merged",
+          "state": "pending"
+        }
+      ],
+      "exit_gates": [
+        {
+          "type": "unspecified",
+          "condition": "docs reviewed",
+          "state": "pending"
+        }
+      ]
+    }
+  ]
+}

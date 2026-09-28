@@ -1,0 +1,176 @@
+{
+  "schema": "dk.stage-status.v1",
+  "feature": "015-app-harness",
+  "pipeline_state": "unknown",
+  "pointer": 6,
+  "next_action": "Re-run PR #502's CI on the review fixes and merge; then release 3.1.0rc1 via test-then-tag (version bump plus `uv lock`, the release workflow on the merged SHA, then the tag). The feature is ready for release, not released.",
+  "updated_at": "2026-09-28T00:00:00Z",
+  "stages": [
+    {
+      "id": 1,
+      "title": "Foundation: registry, harness model, render plumbing",
+      "state": "closed",
+      "task_ids": [
+        "T001",
+        "T002",
+        "T003",
+        "T004",
+        "T005",
+        "T006",
+        "T007",
+        "T008",
+        "T029"
+      ],
+      "deferred_task_ids": [],
+      "entry_gates": [
+        {
+          "type": "prerequisite",
+          "condition": "feature branch created and tasks.md generated (PR #471 merged to main)",
+          "state": "met"
+        }
+      ],
+      "exit_gates": [
+        {
+          "type": "code-only-safe",
+          "condition": "code + unit tests pass, no user-visible change, full suite editable and wheel mode green + PR merged",
+          "state": "met"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Rendering live in init and upgrade (US-1, US-2)",
+      "state": "closed",
+      "task_ids": [
+        "T009",
+        "T010",
+        "T011",
+        "T012",
+        "T013"
+      ],
+      "deferred_task_ids": [],
+      "entry_gates": [
+        {
+          "type": "prerequisite",
+          "condition": "Stage 1 merged + post-merge validation passed (met: PR #486 on main 8060639)",
+          "state": "met"
+        }
+      ],
+      "exit_gates": [
+        {
+          "type": "runtime-green",
+          "condition": "all tests pass in editable and wheel mode, upgrade --check pure on the rc1/2.5.1/2.6.0 fixtures + PR merged",
+          "state": "met"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Verify, removal, namespaces, requires (US-3..US-6)",
+      "state": "closed",
+      "task_ids": [
+        "T014",
+        "T015",
+        "T016",
+        "T017",
+        "T018"
+      ],
+      "deferred_task_ids": [],
+      "entry_gates": [
+        {
+          "type": "prerequisite",
+          "condition": "Stage 2 merged + post-merge validation passed (met: PR #488 on main 37ed441)",
+          "state": "met"
+        }
+      ],
+      "exit_gates": [
+        {
+          "type": "runtime-green",
+          "condition": "all tests pass in editable and wheel mode + PR merged",
+          "state": "met"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Ledger and invocation with dashed IDs (US-7)",
+      "state": "closed",
+      "task_ids": [
+        "T019",
+        "T020",
+        "T021",
+        "T022",
+        "T030"
+      ],
+      "deferred_task_ids": [],
+      "entry_gates": [
+        {
+          "type": "prerequisite",
+          "condition": "Stage 1 merged (runs in parallel with Stages 2-3: needs only T003/T007/T008)",
+          "state": "met"
+        }
+      ],
+      "exit_gates": [
+        {
+          "type": "runtime-green",
+          "condition": "all tests pass in editable and wheel mode, frozen schemas byte-identical + PR merged",
+          "state": "met"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Pack command IDs migrate to dashes (US-10)",
+      "state": "closed",
+      "task_ids": [
+        "T031",
+        "T032",
+        "T033",
+        "T034"
+      ],
+      "deferred_task_ids": [],
+      "entry_gates": [
+        {
+          "type": "prerequisite",
+          "condition": "Stages 2 and 4 merged (needs T009 and T019)",
+          "state": "met"
+        }
+      ],
+      "exit_gates": [
+        {
+          "type": "runtime-green",
+          "condition": "all tests pass in editable and wheel mode, rc1 fixture migration pure under --check and convergent + PR merged; ships in the same release as Stage 2",
+          "state": "met"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Context, pack deprecation, docs, final gate (US-8, US-9)",
+      "state": "closed",
+      "task_ids": [
+        "T023",
+        "T024",
+        "T025",
+        "T026",
+        "T027",
+        "T028"
+      ],
+      "deferred_task_ids": [],
+      "entry_gates": [
+        {
+          "type": "prerequisite",
+          "condition": "Stages 2-5 merged (met: main b367531, with #486, #488, #493, #496, #497, #499, #500)",
+          "state": "met"
+        }
+      ],
+      "exit_gates": [
+        {
+          "type": "runtime-green",
+          "condition": "T028 final gate evidence recorded + PR merged",
+          "state": "met"
+        }
+      ]
+    }
+  ]
+}

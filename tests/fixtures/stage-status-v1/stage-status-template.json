@@ -1,0 +1,66 @@
+{
+  "schema": "dk.stage-status.v1",
+  "feature": "stage-status-template",
+  "pipeline_state": "init",
+  "pointer": null,
+  "next_action": "Run `/dk-stage exec` to start Stage 1.",
+  "updated_at": null,
+  "stages": [
+    {
+      "id": 1,
+      "title": "<Title>",
+      "state": "open",
+      "task_ids": [
+        "T001",
+        "T002"
+      ],
+      "deferred_task_ids": [],
+      "entry_gates": [
+        {
+          "type": "prerequisite",
+          "condition": "<prerequisite condition — usually \"feature branch created and tasks.md generated\" for Stage 1, otherwise \"Stage N-1 merged + post-merge validation passed\">",
+          "state": "unknown"
+        }
+      ],
+      "exit_gates": [
+        {
+          "type": "unspecified",
+          "condition": "<runtime-green: \"all tests pass + PR merged\"; code-only-safe: \"code compiles + unit tests pass + fallback-safe + PR merged\">",
+          "state": "pending"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "<Title>",
+      "state": "open",
+      "task_ids": [
+        "T018"
+      ],
+      "deferred_task_ids": [],
+      "entry_gates": [
+        {
+          "type": "prerequisite",
+          "condition": "Stage 1 merged + post-merge validation passed",
+          "state": "unknown"
+        }
+      ],
+      "exit_gates": [
+        {
+          "type": "runtime-green",
+          "condition": "all tests pass + PR merged",
+          "state": "pending"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "... (repeat for each stage)",
+      "state": "unknown",
+      "task_ids": [],
+      "deferred_task_ids": [],
+      "entry_gates": [],
+      "exit_gates": []
+    }
+  ]
+}

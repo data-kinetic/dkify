@@ -1,0 +1,236 @@
+{
+  "schema": "dk.stage-status.v1",
+  "feature": "016-marketplace-plugins",
+  "pipeline_state": "unknown",
+  "pointer": 1,
+  "next_action": "Push `feat/016-s1-formats-2`, open the Stage 1 PR (T001-T008) against main, and merge it; Stage 1 is not closed until then. After merge, cut `feat/016-s2-sources` from main for Stage 2 (T009-T013).",
+  "updated_at": "2026-09-28T00:00:00Z",
+  "stages": [
+    {
+      "id": 1,
+      "title": "Setup and formats (plan S0+S1)",
+      "state": "open",
+      "task_ids": [
+        "T001",
+        "T002",
+        "T003",
+        "T004",
+        "T005",
+        "T006",
+        "T007",
+        "T008"
+      ],
+      "deferred_task_ids": [],
+      "entry_gates": [
+        {
+          "type": "prerequisite",
+          "condition": "feature branch created and tasks.md generated; spec 015 DEP-1..5 on main (#486, #488, #493 merged)",
+          "state": "met"
+        }
+      ],
+      "exit_gates": [
+        {
+          "type": "code-only-safe",
+          "condition": "unit tests pass; no user-visible change; full suite editable and wheel mode green; `check-frozen-schemas.py` passes; PR merged",
+          "state": "pending"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Sources, git, cache, resolve (plan S2)",
+      "state": "open",
+      "task_ids": [
+        "T009",
+        "T010",
+        "T011",
+        "T012",
+        "T013"
+      ],
+      "deferred_task_ids": [],
+      "entry_gates": [
+        {
+          "type": "prerequisite",
+          "condition": "Stage 1 merged + post-merge validation passed",
+          "state": "pending"
+        }
+      ],
+      "exit_gates": [
+        {
+          "type": "code-only-safe",
+          "condition": "unit tests pass incl. the sentinel-token argv test [NOLOG]; full suite editable and wheel green; PR merged",
+          "state": "pending"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "plugin add and list; access errors change nothing (plan S3, MVP)",
+      "state": "open",
+      "task_ids": [
+        "T014",
+        "T015",
+        "T016",
+        "T017",
+        "T018"
+      ],
+      "deferred_task_ids": [],
+      "entry_gates": [
+        {
+          "type": "prerequisite",
+          "condition": "Stage 2 merged + post-merge validation passed",
+          "state": "pending"
+        }
+      ],
+      "exit_gates": [
+        {
+          "type": "runtime-green",
+          "condition": "`dkify plugin add` works against both fixture sources; failure leaves tree unchanged (SC-004); full suites green; PR merged",
+          "state": "pending"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Offline check, upgrade, update and remove (plan S4)",
+      "state": "open",
+      "task_ids": [
+        "T019",
+        "T020",
+        "T021",
+        "T022",
+        "T023",
+        "T034",
+        "T035",
+        "T036",
+        "T037",
+        "T038"
+      ],
+      "deferred_task_ids": [],
+      "entry_gates": [
+        {
+          "type": "prerequisite",
+          "condition": "Stage 3 merged + post-merge validation passed",
+          "state": "pending"
+        }
+      ],
+      "exit_gates": [
+        {
+          "type": "runtime-green",
+          "condition": "SC-001, SC-002, SC-005, SC-006, SC-008 pass; `upgrade --check` makes no network or git call; full suites green; PR merged",
+          "state": "pending"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Plugin runtime and exec (plan S5)",
+      "state": "open",
+      "task_ids": [
+        "T039",
+        "T040"
+      ],
+      "deferred_task_ids": [],
+      "entry_gates": [
+        {
+          "type": "prerequisite",
+          "condition": "Stage 4 merged + post-merge validation passed",
+          "state": "pending"
+        }
+      ],
+      "exit_gates": [
+        {
+          "type": "runtime-green",
+          "condition": "exec works on cold and warm cache; `.dk/.venv` untouched; full suites green; PR merged",
+          "state": "pending"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Leak rule on every outbound path (plan S6)",
+      "state": "open",
+      "task_ids": [
+        "T024",
+        "T025",
+        "T026",
+        "T027",
+        "T028",
+        "T029",
+        "T030",
+        "T031",
+        "T032",
+        "T033"
+      ],
+      "deferred_task_ids": [],
+      "entry_gates": [
+        {
+          "type": "prerequisite",
+          "condition": "Stage 2 merged (runs in its own worktree beside Stages 3-5)",
+          "state": "pending"
+        }
+      ],
+      "exit_gates": [
+        {
+          "type": "code-only-safe",
+          "condition": "SC-003 suite passes over the whole inventory; `[NOLEAK]` active and `dkify tag check` passes; full suites green; PR merged",
+          "state": "pending"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "marketplace validate for authors (plan S7)",
+      "state": "open",
+      "task_ids": [
+        "T041",
+        "T042",
+        "T043",
+        "T044"
+      ],
+      "deferred_task_ids": [],
+      "entry_gates": [
+        {
+          "type": "prerequisite",
+          "condition": "Stage 1 merged + T010 fixtures on main (i.e. Stage 2 merged); runs beside Stages 3-5",
+          "state": "pending"
+        }
+      ],
+      "exit_gates": [
+        {
+          "type": "code-only-safe",
+          "condition": "all six SC-007 defect classes refused; full suites green; PR merged",
+          "state": "pending"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Connectors retired; sweep, docs, final verification (plan S8)",
+      "state": "open",
+      "task_ids": [
+        "T045",
+        "T046",
+        "T047",
+        "T048",
+        "T049",
+        "T050"
+      ],
+      "deferred_task_ids": [],
+      "entry_gates": [
+        {
+          "type": "prerequisite",
+          "condition": "Stages 1-7 merged AND X1 done: hubspot and google tagged in data-kinetic/dkify-marketplace-private with validate CI green (checked by hand, recorded here)",
+          "state": "pending"
+        }
+      ],
+      "exit_gates": [
+        {
+          "type": "runtime-green",
+          "condition": "SC-009, SC-011 pass; full suite, schemas --check, tag check green; `upgrade --check` reads Up to date; PR merged; then 3.2 release via test-then-tag",
+          "state": "pending"
+        }
+      ]
+    }
+  ]
+}

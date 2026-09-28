@@ -1,0 +1,153 @@
+{
+  "schema": "dk.stage-status.v1",
+  "feature": "example-stage-status",
+  "pipeline_state": "unknown",
+  "pointer": null,
+  "next_action": "",
+  "updated_at": "2026-04-10T00:00:00Z",
+  "stages": [
+    {
+      "id": 1,
+      "title": "WS0 quick wins + scaffolding",
+      "state": "closed",
+      "task_ids": [
+        "T001",
+        "T002",
+        "T003",
+        "T010",
+        "T011",
+        "T012",
+        "T013",
+        "T014",
+        "T015"
+      ],
+      "deferred_task_ids": [],
+      "entry_gates": [],
+      "exit_gates": [
+        {
+          "type": "unspecified",
+          "condition": "cert healthy, etcd (SQLite) backup path validated, bug report filed.",
+          "state": "met"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Auth + sync-wave + upgrade controller",
+      "state": "closed",
+      "task_ids": [
+        "T016",
+        "T017",
+        "T050",
+        "T053",
+        "T056"
+      ],
+      "deferred_task_ids": [],
+      "entry_gates": [],
+      "exit_gates": [
+        {
+          "type": "unspecified",
+          "condition": "`pytest tests/test_auth.py tests/test_promotion.py tests/test_webhooks.py` — 37 passing in 0.44s.",
+          "state": "met"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Parallel offline subset",
+      "state": "closed",
+      "task_ids": [
+        "T080",
+        "T100",
+        "T101",
+        "T102",
+        "T103",
+        "T107",
+        "T108",
+        "T109",
+        "T120",
+        "T121",
+        "T122"
+      ],
+      "deferred_task_ids": [
+        "T071",
+        "T090",
+        "T104",
+        "T126"
+      ],
+      "entry_gates": [],
+      "exit_gates": [
+        {
+          "type": "unspecified",
+          "condition": "CI guard in place, tracking issues verified OPEN, Doppler consolidation",
+          "state": "met"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Cluster HA ⏳ BLOCKED",
+      "state": "unknown",
+      "task_ids": [],
+      "deferred_task_ids": [
+        "T020"
+      ],
+      "entry_gates": [],
+      "exit_gates": []
+    },
+    {
+      "id": 5,
+      "title": "Provisioning API + CLI + Roadmap automation",
+      "state": "closed",
+      "task_ids": [
+        "T030",
+        "T031",
+        "T036",
+        "T037",
+        "T039",
+        "T040",
+        "T042",
+        "T044",
+        "T045",
+        "T046",
+        "T047",
+        "T140"
+      ],
+      "deferred_task_ids": [
+        "T032",
+        "T038",
+        "T041",
+        "T043",
+        "T144",
+        "T164",
+        "T165"
+      ],
+      "entry_gates": [],
+      "exit_gates": [
+        {
+          "type": "unspecified",
+          "condition": "`pytest tests/test_provisioning.py` — 25 passing in 0.38s. Full suite 64/64.",
+          "state": "met"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Consumer retarget + LiteLLM + decommission",
+      "state": "open",
+      "task_ids": [],
+      "deferred_task_ids": [],
+      "entry_gates": [],
+      "exit_gates": []
+    },
+    {
+      "id": 7,
+      "title": "Polish + verification closure",
+      "state": "open",
+      "task_ids": [],
+      "deferred_task_ids": [],
+      "entry_gates": [],
+      "exit_gates": []
+    }
+  ]
+}

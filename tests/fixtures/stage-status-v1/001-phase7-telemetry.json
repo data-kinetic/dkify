@@ -1,0 +1,148 @@
+{
+  "schema": "dk.stage-status.v1",
+  "feature": "001-phase7-telemetry",
+  "pipeline_state": "done",
+  "pointer": null,
+  "next_action": "Feature complete — all five stages closed, all 28 tasks ✅. Post-stage (tracked in plan): flip on OTLP after dk-alchemy#1597; harness delivery active after the runs route returns non-404; live Grafana acceptance. `dkify doctor` reports telemetry state.",
+  "updated_at": "2026-09-05T00:00:00Z",
+  "stages": [
+    {
+      "id": 1,
+      "title": "Pure projection core + #27 ride-along",
+      "state": "closed",
+      "task_ids": [
+        "T001",
+        "T002",
+        "T003",
+        "T004",
+        "T005",
+        "T006",
+        "T007",
+        "T008",
+        "T009"
+      ],
+      "deferred_task_ids": [],
+      "entry_gates": [
+        {
+          "type": "prerequisite",
+          "condition": "feature branch created and tasks.md generated (M0 already landed on `main` as f348aae, 2026-09-03)",
+          "state": "met"
+        }
+      ],
+      "exit_gates": [
+        {
+          "type": "code-only-safe",
+          "condition": "code compiles + unit tests pass + fallback-safe (telemetry disabled by default) + PR merged",
+          "state": "met"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Scaffold repairs (dkify#26)",
+      "state": "closed",
+      "task_ids": [
+        "T010",
+        "T011",
+        "T012",
+        "T013",
+        "T014"
+      ],
+      "deferred_task_ids": [],
+      "entry_gates": [
+        {
+          "type": "prerequisite",
+          "condition": "Stage 1 merged + post-merge validation passed *(independent parallel wave with Stage 1 — zero shared files; can be PR'd alongside)*",
+          "state": "met"
+        }
+      ],
+      "exit_gates": [
+        {
+          "type": "code-only-safe",
+          "condition": "code compiles + unit tests pass + fallback-safe (adopt/doctor guidance never destructive) + PR merged",
+          "state": "met"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Consent gate + credentials",
+      "state": "closed",
+      "task_ids": [
+        "T015",
+        "T016",
+        "T017",
+        "T018"
+      ],
+      "deferred_task_ids": [],
+      "entry_gates": [
+        {
+          "type": "prerequisite",
+          "condition": "Stage 2 merged + post-merge validation passed",
+          "state": "met"
+        }
+      ],
+      "exit_gates": [
+        {
+          "type": "code-only-safe",
+          "condition": "code compiles + unit tests pass + fallback-safe (telemetry enabled: false by default; nothing egresses until three keys + kill switch permit) + PR merged",
+          "state": "met"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Exporter, outbox, journal, audit",
+      "state": "closed",
+      "task_ids": [
+        "T019",
+        "T020",
+        "T021",
+        "T022",
+        "T023",
+        "T024"
+      ],
+      "deferred_task_ids": [],
+      "entry_gates": [
+        {
+          "type": "prerequisite",
+          "condition": "Stage 3 merged + post-merge validation passed *(consent MUST precede the exporter: the flush filters sinks by the three-key gate and SC-009's kill switch lives in consent — tasks.md ordering refinement, reflected in the critical path)*",
+          "state": "met"
+        }
+      ],
+      "exit_gates": [
+        {
+          "type": "code-only-safe",
+          "condition": "code compiles + unit tests pass + fallback-safe (egress dormant — exports only run when consent enables a sink; OTLP stays off until #1597) + PR merged",
+          "state": "met"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Harness events (probe-gated) + polish",
+      "state": "closed",
+      "task_ids": [
+        "T025",
+        "T026",
+        "T027",
+        "T028"
+      ],
+      "deferred_task_ids": [],
+      "entry_gates": [
+        {
+          "type": "prerequisite",
+          "condition": "Stage 4 merged + post-merge validation passed",
+          "state": "met"
+        }
+      ],
+      "exit_gates": [
+        {
+          "type": "code-only-safe",
+          "condition": "code compiles + unit tests pass + fallback-safe (harness delivery is dead code while `POST /orgs/:orgId/harness/runs` returns 404; final runtime-green acceptance — trace in Grafana under the right tenant — is post-#1597 and tracked in the plan, outside stage flow) + PR merged",
+          "state": "met"
+        }
+      ]
+    }
+  ]
+}
