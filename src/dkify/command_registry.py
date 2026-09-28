@@ -21,6 +21,29 @@ from typing import Literal
 
 from dkify.command_names import normalize_command
 
+#: The named refusal that keeps app runs on this machine (spec 015 FR-029, amendment A002).
+#: Sync, telemetry export, hosted dispatch and inbound execution all refuse by this name.
+APP_COMMAND_LOCAL_ONLY = "app-command-local-only"
+APP_COMMAND_LOCAL_ONLY_MESSAGE = "app commands run locally; the DK-OS handoff is deferred until after spec 016"
+
+
+@dataclass(frozen=True)
+class LocalOnly:
+    """A named refusal: why a command's runs never go on a wire."""
+
+    name: str
+    message: str
+
+    def __str__(self) -> str:
+        return f"{self.name}: {self.message}"
+
+
+#: Owner kinds whose runs stay local, each with its named refusal. Every refusal site reads
+#: this table through `local_only`, so spec 016's `plugin` kind
+#: (`PLUGIN_COMMAND_LOCAL_ONLY`) is one entry here and no change at any call site.
+LOCAL_ONLY: dict[str, "LocalOnly"] = {}
+
+
 @dataclass(frozen=True)
 class Owner:
     """One namespace's owner. `str(owner)` is the manifest spelling: `core`, `pack:cap`."""
@@ -258,6 +281,19 @@ class Registry:
         registry.refusals += tuple(Refusal(f"app:{e.harness}", e.message)
                                    for e in register(registry, harnesses))
         return registry
+
+
+LOCAL_ONLY["app"] = LocalOnly(APP_COMMAND_LOCAL_ONLY, APP_COMMAND_LOCAL_ONLY_MESSAGE)
+
+
+def local_only(command: str, registry: Registry) -> LocalOnly | None:
+    """The named refusal that keeps `command`'s runs local, or None when they may be sent.
+
+    Ownership comes from the registry: a registered app ID is refused, and a core ID, a
+    pack ID or an ID nobody owns is not this function's to refuse.
+    """
+    owner = registry.resolve(command).owner if isinstance(command, str) else None
+    return LOCAL_ONLY.get(owner.kind) if owner is not None else None
 
 
 def reader_registry(project_root: Path | None = None) -> Registry:

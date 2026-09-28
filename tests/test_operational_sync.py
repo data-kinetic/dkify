@@ -591,3 +591,71 @@ def test_operational_receipt_replaces_duplicate_optional_events_projection(tmp_p
     assert s.enqueue(tmp_path, run, detach=False)
     assert exporter.export_run(run, tmp_path, detach=False) == 0
 
+
+
+# ---------- app runs stay local (spec 015 FR-029, A002) ----------
+
+def _queued(root):
+    """Every queued row; the queue table may not exist when nothing was ever queued."""
+    with open_store(root) as connection:
+        s._table(connection)
+    return rows(root)
+
+
+def _app_run(run_id='app-run'):
+    return Run(run_id=run_id, command='dataset-onboard', started_at=utc_now(), ended_at=utc_now(),
+               outcome='done')
+
+
+def test_an_app_run_is_withheld_before_it_is_projected(tmp_path, monkeypatch, capsys):
+    from tests.app_harness_fixtures import make_harness
+
+    setup(monkeypatch)
+    make_harness(tmp_path, 'dataset')
+    monkeypatch.setattr(s, 'project_sync_run', lambda *a, **k: pytest.fail('an app run was projected'))
+    assert s.enqueue(tmp_path, _app_run(), detach=False) is False
+    assert _queued(tmp_path) == []
+    assert 'pending' not in capsys.readouterr().err
+
+
+def test_saving_an_app_run_says_nothing_misleading(tmp_path, monkeypatch, capsys):
+    from dkify.ledger import Ledger
+    from tests.app_harness_fixtures import make_harness
+
+    setup(monkeypatch)
+    monkeypatch.setenv('DK_TELEMETRY', '0')
+    make_harness(tmp_path, 'dataset')
+    Ledger(tmp_path).save(_app_run())
+    assert 'Operational export is pending' not in capsys.readouterr().err
+    assert _queued(tmp_path) == []
+
+
+def test_sync_reports_withheld_app_runs_from_the_ledger(tmp_path, monkeypatch):
+    from dkify.command_registry import APP_COMMAND_LOCAL_ONLY
+    from dkify.ledger import Ledger
+    from tests.app_harness_fixtures import make_harness
+
+    binding, run = setup(monkeypatch)
+    monkeypatch.setenv('DK_TELEMETRY', '0')
+    make_harness(tmp_path, 'dataset')
+    ledger = Ledger(tmp_path)
+    ledger.save(_app_run('a1'), export=False)
+    ledger.save(_app_run('a2'), export=False)
+    ledger.save(Run(run_id='dry', command='dataset-onboard', ended_at=utc_now(), dry_run=True), export=False)
+    ledger.save(Run(run_id='open', command='dataset-onboard', started_at=utc_now()), export=False)
+    assert s.enqueue(tmp_path, run, detach=False)
+    monkeypatch.setattr(s.auth, 'bound_credential',
+                        lambda **_: (_ for _ in ()).throw(OSError('offline')))
+    report = s.sync(tmp_path)
+    assert report == counts(pending=1, withheld=2, withheld_by={APP_COMMAND_LOCAL_ONLY: 2})
+
+
+def test_core_runs_sync_unchanged_beside_a_harness(tmp_path, monkeypatch):
+    from tests.app_harness_fixtures import make_harness
+
+    with DkosRunSync() as dkos_os:
+        binding, run = setup(monkeypatch, api_base=dkos_os.base)
+        make_harness(tmp_path, 'dataset')
+        credential(monkeypatch)
+        assert s.enqueue(tmp_path, run, detach=False)
+        assert s.sync(tmp_path) == counts(accepted=1)

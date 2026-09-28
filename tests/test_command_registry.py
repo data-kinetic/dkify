@@ -220,3 +220,31 @@ def test_pack_command_ids_accepts_both_spellings():
     assert ids == {"cap-setup", "cap-run"}
     assert aliases == {"cap.setup": "cap-setup", "cap.run": "cap-run"}
 
+
+
+# ---------- the named refusal that keeps app runs local (FR-029, A002) ----------
+
+def test_app_runs_are_local_only_under_one_named_refusal(registry):
+    from dkify.command_registry import (APP_COMMAND_LOCAL_ONLY, APP_COMMAND_LOCAL_ONLY_MESSAGE,
+                                        local_only)
+
+    assert APP_COMMAND_LOCAL_ONLY == "app-command-local-only"
+    assert APP_COMMAND_LOCAL_ONLY_MESSAGE == (
+        "app commands run locally; the DK-OS handoff is deferred until after spec 016")
+    refusal = local_only("dataset-onboard", registry)
+    assert (refusal.name, refusal.message) == (APP_COMMAND_LOCAL_ONLY, APP_COMMAND_LOCAL_ONLY_MESSAGE)
+    assert str(refusal) == f"{APP_COMMAND_LOCAL_ONLY}: {APP_COMMAND_LOCAL_ONLY_MESSAGE}"
+    for value in ("dk-plan", "dk.plan", "plan", "nope-x", ""):
+        assert local_only(value, registry) is None, value
+
+
+def test_a_new_local_only_owner_kind_slots_in_without_new_call_sites(registry, monkeypatch):
+    """Spec 016 adds `plugin` beside `app`: one table entry, no change at the refusal sites."""
+    from dkify import command_registry
+    from dkify.command_registry import LocalOnly, local_only
+
+    registry.register(Owner("plugin", "slack"), {"slack-post"})
+    assert local_only("slack-post", registry) is None
+    monkeypatch.setitem(command_registry.LOCAL_ONLY, "plugin",
+                        LocalOnly("plugin-command-local-only", "plugin commands run locally"))
+    assert local_only("slack-post", registry).name == "plugin-command-local-only"
