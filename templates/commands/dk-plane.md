@@ -54,9 +54,8 @@ adapters live in `/dk-business`.
 - **dkify never writes Done.** A merged PR moves its item to **Verifying**; only the
   validator (DKOSPLAT-57) moves work to a state in Plane's completed group. The client
   refuses any such write (`DoneStateRefused`, nothing sent), and a manifest or plan
-  asking for Done fails its dry run. An item already in Done is the validator's: `push`
-  and `reconcile --merged` leave its state and labels alone and report it as "already
-  Done (validator-owned); state left alone".
+  asking for Done fails its dry run. An item already in Done is left alone (see
+  `reference/dk-plane/stage-model.md`).
 - **Autonomy = branch-pr**: delivery agents implement + commit only; PR creation is the
   only state write; **never merge, never push from the agent**.
 - Resolution **fails closed**: unresolved entity/domain/project ⇒ no spawn, no write —
@@ -71,25 +70,10 @@ a ticked task are **Verifying**, never Done. `plane.stage_maps_to` is `work_item
 client's doctor reports any other value, including the retired `cycle`, as an error,
 and `dkify upgrade` migrates the old unedited default.
 
-Cycles are a planning tool, not a stage: the client emits one only when
-`plane.cycles` declares it, and assigns no work item to it.
-
-`plane.stage_items` decides who creates stage items: `create` (default) lets `push`
-create one per unlinked stage; `link-only` updates only linked items and creates none,
-not even the epic, and reports each unlinked stage or epic as `unmapped`, with the
-`plane-cli link` command to run (`report.unmapped_remedy`). Adopt a hand-seeded item for a stage with
-`plane-cli link stage:<feature>/<n> <PROJECT>-<seq>`, and one for the feature's epic
-with `plane-cli link specs/<feature>/ <PROJECT>-<seq>`.
-
-Several stages may share one item (link each of them to it). `push` plans that item
-once and never renames it; it is Verifying only when every stage sharing it is closed,
-Todo only while none has started, and In Progress otherwise. Any other sharing (a stage
-onto a task's or the epic's item) is refused.
-
-`plane.task_items` decides whether tasks get items: `create` (default) gives each
-`tasks.md` row a work item under its stage's item; `none` plans no task items, tasks
-stay in `tasks.md`, and each stage item carries their progress (a ticked task puts its
-stage In Progress).
+Who creates stage and task items (`plane.stage_items`, `plane.task_items`), how to adopt
+hand-seeded items with `plane-cli link` (stages may share one; the epic can be linked too),
+cycles, and why an item the validator closed is never touched: read
+`.dk/commands/reference/dk-plane/stage-model.md` before `push`, `link` or `reconcile`.
 
 ## Load configuration
 
@@ -124,9 +108,7 @@ stage In Progress).
   `.dk/integrations/plane/example-populate.yaml`.
 - **link `<stage:<feature>/<n> | specs/<feature>/> <PROJECT>-<seq>`** — adopt an
   existing Plane work item as a stage's item or as the feature's epic (`plane-cli
-  link`), so `push` updates it instead of creating one. Required for every stage when
-  `plane.stage_items` is `link-only`, and so is the epic. Several stages may be linked
-  to the same item.
+  link`), so `push` updates it instead of creating one (rules: `stage-model.md`).
 - **overview `[client]`** — populate a project's Overview properly: set lead/cover/icon +
   a plaintext `description` and upsert the brief **Page** + **Milestones** via
   `plane-cli overview` (idempotent by `external_id`). The Overview rich-text body is
