@@ -8,7 +8,7 @@ S5 T015–T018 (DKOSPLAT-64). Each row carries its test; its red run on `main` i
 
 ## Phase 1 — Port, one stage per Plane item
 
-- [ ] T001 [US1] [kind:refactor] [model:mid] Move default_branch into paths and let changed_files take pathspecs, keeping `tags --changed` unchanged (FR-002, FR-006) — `src/dkify/paths.py`, `src/dkify/tags.py`, `tests/unit/test_tags.py`
+- [x] T001 [US1] [kind:refactor] [model:mid] Move default_branch into paths and let changed_files take pathspecs, keeping `tags --changed` unchanged (FR-002, FR-006) — `src/dkify/paths.py`, `src/dkify/tags.py`, `tests/unit/test_tags.py`
 - [ ] T002 [US1] [needs:T001] [kind:code] [model:premium] Parse and record stage evidence, derive closure, and add stage evidence, stage verify and close --no-evidence (FR-001–FR-005) — `src/dkify/stage.py`, `tests/unit/test_stage_evidence.py`, `tests/unit/_schema.py`
 - [ ] T003 [US3] [needs:T002] [kind:code] [model:mid] Copy the frozen v1 stage-status schema, generate v2 from code, and emit both views from stage verify (FR-008) — `schemas/dk.stage-status.v1.json`, `schemas/dk.stage-status.v2.json`, `src/dkify/stage.py`, `tests/unit/test_stage_schema.py`
 - [ ] T004 [US2] [needs:T001] [kind:code] [model:premium] Add the branch plan-gate mode as the default, with a fallback note and the p95 budget kept (FR-006, FR-007) — `src/dkify/hooks.py`, `src/dkify/share/config.defaults.toml`, `tests/acceptance/test_plan_gate_branch.py`

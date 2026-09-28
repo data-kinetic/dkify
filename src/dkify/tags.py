@@ -172,27 +172,19 @@ def all_files(root: Path) -> list[str]:
     return sorted(found)
 
 
-def default_branch(root: Path) -> str | None:
-    head = paths.git(root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
-    if head and head.strip():
-        return head.strip()
-    for name in ("main", "master", "origin/main", "origin/master"):
-        if paths.git(root, "rev-parse", "--verify", "--quiet", name) is not None:
-            return name
-    return None
-
-
-def changed_files(root: Path) -> list[str]:
-    """Changed vs the merge-base with the default branch, plus the working tree and untracked."""
+def changed_files(root: Path, pathspecs: tuple[str, ...] = ()) -> list[str]:
+    """Changed vs the merge-base with the default branch, plus the working tree and untracked;
+    `pathspecs` narrows every git call (the plan gate asks only about .dk/plans and .dk/bugs)."""
     names: set[str] = set()
-    branch = default_branch(root)
+    branch = paths.default_branch(root)
     base = (paths.git(root, "merge-base", "HEAD", branch) or "").strip() if branch else ""
+    spec = ["--", *pathspecs] if pathspecs else []
     for args in ((["diff", "--name-only", "-z", base] if base else None),
                  ["diff", "--name-only", "-z", "HEAD"],
                  ["diff", "--name-only", "-z", "--cached"],
                  ["ls-files", "-z", "--others", "--exclude-standard"]):
         if args:
-            names.update(n for n in (paths.git(root, *args) or "").split("\0") if n)
+            names.update(n for n in (paths.git(root, *args, *spec) or "").split("\0") if n)
     return sorted(n for n in names if _walkable(n) and (root / n).is_file())
 
 

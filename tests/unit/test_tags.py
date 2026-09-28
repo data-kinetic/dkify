@@ -154,3 +154,26 @@ def test_changed_files_vs_merge_base_and_worktree(root):
     (root / "src" / "b.py").write_text("edited\n")
     (root / "new.py").write_text("untracked\n")
     assert tags.changed_files(root) == ["new.py", "src/b.py", "src/c.py"]
+
+
+def test_changed_files_narrowed_by_pathspecs(root):
+    """The plan gate asks only about plan files; a narrowed call must not see anything else."""
+    _git(root, "init", "-q", "-b", "main")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", "base")
+    _git(root, "switch", "-qc", "fix/foo")
+    (root / ".dk" / "plans").mkdir(parents=True)
+    (root / ".dk" / "plans" / "2026-09-30-foo.md").write_text("# plan\n")
+    (root / "src" / "b.py").write_text("edited\n")
+    assert tags.changed_files(root, (".dk/plans", ".dk/bugs")) == [".dk/plans/2026-09-30-foo.md"]
+    assert "src/b.py" in tags.changed_files(root)
+
+
+def test_default_branch_lives_in_paths(root):
+    from dkify import paths
+
+    _git(root, "init", "-q", "-b", "main")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", "base")
+    assert paths.default_branch(root) == "main"
+    assert not hasattr(tags, "default_branch")  # one resolver
