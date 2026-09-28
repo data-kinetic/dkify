@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.datakinetic.com/dkify/dk.lock.v1.json",
+  "title": "dkify lock",
+  "description": ".dk/dkify.lock, written with sorted keys and no timestamp. Authoritative validation lives in dkify.marketplace.lock.",
+  "type": "object",
+  "required": [
+    "entries",
+    "schema"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "dk.lock.v1"
+    },
+    "entries": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$(?!\\n)",
+        "not": {
+          "pattern": "^dk(-|$)"
+        }
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "content_hash",
+          "kind",
+          "ref",
+          "sha",
+          "source",
+          "version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "plugin"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "pattern": "\\S",
+            "description": "A configured source location, verbatim."
+          },
+          "ref": {
+            "type": "string",
+            "description": "The requested tag, <name>--v<version>."
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$(?!\\n)"
+          },
+          "sha": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$(?!\\n)",
+            "description": "The resolved commit; authoritative."
+          },
+          "content_hash": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$(?!\\n)",
+            "description": "sha256 over the entry subtree (data-model §10)."
+          }
+        }
+      }
+    }
+  }
+}

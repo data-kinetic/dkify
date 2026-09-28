@@ -13,6 +13,9 @@ These shapes leave this repository and are consumed elsewhere:
 | `dk.stage-status.v1.json` | one feature's `stage-status.md`: stages, gates, pointer (`StageStatus.to_dict`) | `dkify.pipeline.stage.read_stage_status` | DK-OS's Feature upsert |
 | `dk.app-harness.v1.json` | `harness/<name>/harness.yaml`, an app harness declaration (spec 015) | an app repository | `dkify init`, `upgrade`, `harness verify` (`src/dkify/app_harness/validate.py`) |
 | `dk.app-harness-cli.v1.json` | the `--describe --json` document a harness CLI prints | the app's own CLI | `dkify harness verify`, check (d) |
+| `dk.marketplace.v1.json` | `marketplace.yaml`, a marketplace source's index (spec 016) | a marketplace repository | `dkify plugin`, `marketplace validate` (`src/dkify/marketplace/index.py`) |
+| `dk.plugin.v1.json` | `plugin.yaml`, a marketplace plugin's manifest (spec 016) | a marketplace repository | `dkify plugin add/update` (`src/dkify/marketplace/plugin.py`) |
+| `dk.lock.v1.json` | `.dk/dkify.lock`, the committed pin per installed entry (spec 016) | `dkify plugin add/update/remove` | `upgrade --check`, `doctor` (`src/dkify/marketplace/lock.py`) |
 | `dk.routing.v1.json` | `.dk/routing.yaml`, the routing policy (also the document DK-OS serves an enrolled checkout) | the project, or DK-OS for an enrolled org (FR-055) | `dkify.routing.project_decision`; DK-OS's contract drift gate |
 
 ## These are generated, not authored
