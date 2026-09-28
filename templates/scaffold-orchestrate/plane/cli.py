@@ -31,6 +31,7 @@ from .retry import RetryPolicy
 from .sync import diff, reconcile
 
 STAGE_REF = re.compile(r"^stage:[^/\s]+/[^/\s]+$")
+EPIC_REF = re.compile(r"^specs/[^/\s]+/$")       # `Feature.epic_ref()`: specs/<F>/
 
 
 def main(argv=None):
@@ -97,7 +98,7 @@ def _dispatch(args, cfg):
     if verb == "schema":
         cache = reconcile.refresh_schema(client, maptable)
         return emit_ok(verb, {"schema_cache": cache}, feature=cfg.feature)
-    stages = {"stage_items": args.stage_items}
+    stages = {"stage_items": args.stage_items, "task_items": args.task_items}
     if verb in ("pull", "push", "sync"):
         stages["stage_view"] = load_stage_view(os.path.join(args.specs_root, cfg.feature))
     if verb == "pull":
@@ -240,7 +241,8 @@ def _bind(args, cfg, feature, maptable, client):
 def _reconcile_map(args, cfg, feature, maptable, client):
     delivered = _deliver_merged(args, cfg, maptable, client) if args.merged else []
     remote_index, drift = reconcile.pull(client, feature, maptable,
-                                         stage_items=args.stage_items)
+                                         stage_items=args.stage_items,
+                                         task_items=args.task_items)
     pruned = []
     if args.prune:
         for link in list(maptable.links()):
@@ -289,18 +291,25 @@ def _deliver_merged(args, cfg, maptable, client):
 
 # --------------------------------------------------------------------------- #
 def _link(args, cfg):
-    """Adopt a hand-seeded work item for a stage: `link stage:F/<n> <PROJECT>-<seq>`.
+    """Adopt a hand-seeded work item: `link <local-ref> <PROJECT>-<seq>`.
 
-    The item is found by the bound project's identifier and its sequence id, and the
-    map gains `stage:F/<n> -> <id>`, so the next push updates it rather than creating a
-    second one (FR-016). Exit 1: unknown reference. Exit 2: no binding.
+    The local ref is a stage (`stage:F/<n>`) or the feature's epic (`specs/F/`). The
+    item is fetched by its reference, and the map gains `<local-ref> -> <id>`, so the
+    next push updates it rather than creating a second one (FR-016).
+
+    Several stages may share one item (S2, S3 and S7 tracked by DKOSPLAT-77); push then
+    plans that item once. Any other sharing is refused: an item already linked to a
+    task or to an epic, or an epic onto an item something else holds, is a conflict
+    (exit 7). Exit 1: unknown reference. Exit 2: bad arguments or no binding.
     """
     if len(args.targets) != 2:
-        raise BadArgsError("usage: link stage:<feature>/<n> <PROJECT>-<seq>")
+        raise BadArgsError("usage: link <stage:<feature>/<n> | specs/<feature>/> "
+                           "<PROJECT>-<seq>")
     local_ref, ref = args.targets
-    if not STAGE_REF.match(local_ref):
-        raise BadArgsError(f"link adopts a stage item: expected stage:<feature>/<n>, "
-                           f"got {local_ref!r}")
+    is_stage = bool(STAGE_REF.match(local_ref))
+    if not is_stage and not EPIC_REF.match(local_ref):
+        raise BadArgsError(f"link adopts a stage or a feature's epic: expected "
+                           f"stage:<feature>/<n> or specs/<feature>/, got {local_ref!r}")
     if parse_ref(ref) is None:
         raise BadArgsError(f"expected a work-item reference like DKOSPLAT-61, got {ref!r}")
     maptable = MapTable.load(cfg.map_path)
@@ -309,17 +318,20 @@ def _link(args, cfg):
     if item is None:
         raise UnknownRefError(f"{ref} is not a work item in the bound project "
                               f"{cfg.project_id}", local_ref=local_ref)
-    holder = next((l["local_ref"] for l in maptable.links()
-                   if l.get("plane_id") == item["id"] and l["local_ref"] != local_ref), None)
-    if holder:
-        raise ConflictError(f"{ref} is already linked to {holder}; one work item is one "
-                            "local ref", local_ref=local_ref, plane_id=item["id"])
+    holders = sorted(l["local_ref"] for l in maptable.links()
+                     if l.get("plane_id") == item["id"] and l["local_ref"] != local_ref)
+    if holders and not (is_stage and all(STAGE_REF.match(h) for h in holders)):
+        raise ConflictError(
+            f"{ref} is already linked to {', '.join(holders)}; only stages may share a "
+            "work item", local_ref=local_ref, plane_id=item["id"])
     previous = (maptable.get(local_ref) or {}).get("plane_id")
     if not cfg.dry_run:
-        maptable.upsert(local_ref, plane_type="work_item", plane_id=item["id"])
+        maptable.upsert(local_ref, plane_type="work_item" if is_stage else "epic",
+                        plane_id=item["id"])
         maptable.save()
     return emit_ok("link", {"local_ref": local_ref, "ref": ref.upper(),
-                            "plane_id": item["id"], "previous_plane_id": previous},
+                            "plane_id": item["id"], "previous_plane_id": previous,
+                            "shared_with": holders},
                    feature=cfg.feature, dry_run=cfg.dry_run)
 
 
@@ -699,7 +711,7 @@ def _build_parser():
                             "overview", "lifecycle", "hydrate", "populate", "scaffold",
                             "link", "ref"])
     p.add_argument("targets", nargs="*",
-                   help="(link) stage:<feature>/<n> <PROJECT>-<seq>; "
+                   help="(link) <stage:<feature>/<n> | specs/<feature>/> <PROJECT>-<seq>; "
                         "(ref) <work-item-id | local-ref>")
     p.add_argument("--subject", help="(ref) PR subject; the result adds `[<ref>] <subject>`")
     p.add_argument("--merged", action="append", default=[],
@@ -751,6 +763,11 @@ def _build_parser():
                    choices=["create", "link-only"],
                    help="(push/sync/pull) create a work item per unlinked stage, or only "
                         "update linked ones and report the rest as unmapped")
+    p.add_argument("--task-items", dest="task_items", default="create",
+                   choices=["create", "none"],
+                   help="(push/sync/pull/reconcile) give every task its own work item "
+                        "under its stage, or none: tasks stay in tasks.md and each stage "
+                        "item carries their progress")
     p.add_argument("--stage-maps-to", dest="stage_maps_to",
                    help="(doctor) the plane.stage_maps_to config value to check")
     p.add_argument("--prune", action="store_true",

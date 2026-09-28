@@ -18,13 +18,14 @@ from . import plan as planner
 REMOTE_FIELDS = ["id", "name", "state", "labels", "parent", "updated_at"]
 
 
-def pull(client, feature, maptable, *, stage_view=None, stage_items="create"):
+def pull(client, feature, maptable, *, stage_view=None, stage_items="create",
+         task_items="create"):
     """Read-only: fetch remote work items, return (remote_index, drift)."""
     remote_index = {wi.get("id"): wi for wi in client.iter_work_items(
         fields=REMOTE_FIELDS, expand=["state"])}
     actions, conflicts, report = planner.build_plan(
         feature, remote_index, maptable, stage_view=stage_view, stage_items=stage_items,
-        completed=client.completed_states())
+        task_items=task_items, completed=client.completed_states())
     drift = {
         "would_create": [a.to_dict() for a in actions if a.op.startswith("create")],
         "would_update": [a.to_dict() for a in actions if a.op.startswith("patch")],
@@ -43,7 +44,7 @@ def refresh_schema(client, maptable):
 
 
 def sync(client, feature, maptable, *, dry_run, require_schema=True,
-         stage_view=None, stage_items="create"):
+         stage_view=None, stage_items="create", task_items="create"):
     """Full reconcile. Returns a report dict. On dry_run, performs zero writes."""
     if require_schema:
         cache = maptable.schema_cache
@@ -58,7 +59,7 @@ def sync(client, feature, maptable, *, dry_run, require_schema=True,
     completed = client.completed_states()
     actions, conflicts, report = planner.build_plan(
         feature, remote_index, maptable, stage_view=stage_view, stage_items=stage_items,
-        completed=completed)
+        task_items=task_items, completed=completed)
 
     result = {
         "planned": [a.to_dict() for a in actions],
@@ -121,9 +122,13 @@ def _execute(client, maptable, action, result):
             result["skipped"].append(action.local_ref)
             return
         updated = client.patch_work_item(action.plane_id, action.payload)
-        maptable.upsert(action.local_ref, plane_type="work_item",
-                        plane_id=action.plane_id,
-                        etag=(updated or {}).get("updated_at"))
+        # Every ref linked to this item (stages can share one) records the new etag, so
+        # none of them reads our own write as a remote change next time.
+        refs = {l["local_ref"] for l in maptable.links()
+                if l.get("plane_id") == action.plane_id} | {action.local_ref}
+        for ref in sorted(refs):
+            maptable.upsert(ref, plane_type="work_item", plane_id=action.plane_id,
+                            etag=(updated or {}).get("updated_at"))
         result["updated"].append({"local_ref": action.local_ref,
                                   "plane_id": action.plane_id, "fields": action.reason})
     else:

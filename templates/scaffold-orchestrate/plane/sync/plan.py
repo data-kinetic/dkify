@@ -12,10 +12,11 @@ from . import diff
 from .actions import Action, Conflict
 
 STAGE_ITEMS = ("create", "link-only")
+TASK_ITEMS = ("create", "none")
 
 
 def build_plan(feature, remote_index, maptable, *, stage_view=None, stage_items="create",
-               completed=None):
+               task_items="create", completed=None):
     """Return (actions, conflicts, report).
 
     feature      : local.artifacts.Feature
@@ -25,10 +26,17 @@ def build_plan(feature, remote_index, maptable, *, stage_view=None, stage_items=
                    stage-status.md headings (no task ranges, closure from the mark)
     stage_items  : "create" plans a work item for every unlinked stage; "link-only"
                    creates none and reports the unlinked ones as `unmapped` (FR-016)
+    task_items   : "create" gives every task its own work item under its stage;
+                   "none" plans no task items at all -- tasks stay in tasks.md, and a
+                   stage item carries their progress through its status (a ticked task
+                   makes its stage `doing`)
     completed    : ids of the project's completed-group states, as the Done guard
                    resolves them (`PlaneClient.completed_states()`); the schema cache's
                    `completed_ids` are added. An item already in one is the validator's:
                    no status patch is planned for it, and `report.done_left_alone` says so
+
+    Several stages may be linked to one item. It gets one patch, with the status
+    `diff.shared_stage_status` derives from all of them, and is never renamed.
 
     Actions come out in execution order: epic, stages, tasks. An item whose parent is
     created by this same plan carries `parent_ref`, and the reconciler fills in the
@@ -37,6 +45,9 @@ def build_plan(feature, remote_index, maptable, *, stage_view=None, stage_items=
     if stage_items not in STAGE_ITEMS:
         raise ConfigError(
             f"stage_items must be one of {', '.join(STAGE_ITEMS)}; got {stage_items!r}")
+    if task_items not in TASK_ITEMS:
+        raise ConfigError(
+            f"task_items must be one of {', '.join(TASK_ITEMS)}; got {task_items!r}")
     if stage_view is None:
         stage_view = StageView(stages=list(feature.stages),
                                reason="stage view not loaded; stage-status.md headings only")
@@ -56,32 +67,45 @@ def build_plan(feature, remote_index, maptable, *, stage_view=None, stage_items=
             payload={"name": feature.slug}, reason="feature has no epic",
         ))
 
-    # 2. One work item per stage, parented to the epic
+    # 2. One work item per stage, parented to the epic. Linked stages are grouped by
+    #    item first, so an item several stages share is planned once.
     done = {t.tid: t.done for t in feature.tasks}
     task_stage = {}                     # tid -> stage ref, only when the view has ranges
+    canon_of = {}
+    sharing = {}                        # plane_id -> the stage refs linked to it
     for stage in stage_view.stages:
         ref = feature.stage_ref(stage.sid)
         if stage_view.task_parents_mapped:
             for tid in stage.task_ids:
                 task_stage.setdefault(tid, ref)
-        canon = diff.stage_status(_stage_closed(stage, stage_view),
-                                  any(done.get(tid) for tid in stage.task_ids))
+        canon_of[ref] = diff.stage_status(_stage_closed(stage, stage_view),
+                                          any(done.get(tid) for tid in stage.task_ids))
+        plane_id = _plane_id(maptable, ref)
+        if plane_id is not None:
+            sharing.setdefault(plane_id, []).append(ref)
+
+    for stage in stage_view.stages:
+        ref = feature.stage_ref(stage.sid)
         plane_id = _plane_id(maptable, ref)
         if plane_id is None:
             if stage_items == "link-only":
                 unmapped.append(ref)
                 continue
             payload = {"name": f"{feature.slug} · Stage {stage.sid} — {stage.title}"}
-            payload.update(_status_payload(canon, schema_cache))
+            payload.update(_status_payload(canon_of[ref], schema_cache))
             _plan_create(actions, ref, payload, epic_ref, epic_id, "new stage")
             continue
+        refs = sharing[plane_id]
+        if ref != refs[0]:
+            continue                    # planned with the first stage that shares it
+        canon = diff.shared_stage_status(canon_of[r] for r in refs)
         _plan_patch(actions, conflicts, left_alone, maptable, remote_index, ref, plane_id,
                     diff.stage_diff(canon, remote_index.get(plane_id) or {}, schema_cache,
                                     completed),
                     epic_ref, epic_id)
 
     # 3. Work items for tasks, parented to their stage's item (else the epic)
-    for task in feature.tasks:
+    for task in feature.tasks if task_items == "create" else ():
         ref = feature.task_ref(task.tid)
         parent_ref = task_stage.get(task.tid)
         if parent_ref in unmapped:
@@ -108,11 +132,13 @@ def build_plan(feature, remote_index, maptable, *, stage_view=None, stage_items=
         "task_count": len(feature.tasks),
         "stage_count": len(stage_view.stages),
         "stage_items": stage_items,
+        "task_items": task_items,
         "stage_source": stage_view.stage_source,
         "closure_source": stage_view.closure_source,
         "task_parents_mapped": stage_view.task_parents_mapped,
         "stage_view_reason": stage_view.reason,
         "unmapped": unmapped,
+        "shared_stage_items": {pid: refs for pid, refs in sharing.items() if len(refs) > 1},
         "done_left_alone": left_alone,
         "remote_only": remote_only,
     }

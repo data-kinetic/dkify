@@ -415,6 +415,23 @@ def test_link_only_creates_no_stage_item_and_reports_unmapped(feat, tmp_path):
     assert by["specs/demo/tasks.md#T005"].payload["parent"] == "e1"
 
 
+def test_task_items_none_plans_no_task_items_and_stages_carry_progress(feat, tmp_path):
+    """`task_items: none`: tasks stay in tasks.md. Even a task item a past push made is
+    left alone, and each stage's status still follows its tasks."""
+    mt = _map(tmp_path, links=[("specs/demo/", "e1"), ("specs/demo/tasks.md#T001", "w1")])
+    remote = {"w1": {"id": "w1", "state": {"id": "s-todo"}, "parent": "e1"}}
+    actions, _, report = planner.build_plan(feat, remote, mt, stage_view=_view(),
+                                            task_items="none")
+    assert [a.local_ref for a in actions] == ["stage:demo/1", "stage:demo/2", "stage:demo/3"]
+    assert [a.payload["state"] for a in actions] == ["s-ver", "s-doing", "s-todo"]
+    assert report["task_items"] == "none" and report["task_count"] == 5
+
+
+def test_unknown_task_items_value_is_refused(feat, tmp_path):
+    with pytest.raises(ConfigError, match="task_items"):
+        planner.build_plan(feat, {}, _map(tmp_path), task_items="skip")
+
+
 def test_cached_completed_ids_alone_leave_a_done_item_alone(feat, tmp_path):
     """The planner also honours the schema cache's `completed_ids` when no live set is
     passed: an item in Done gets no status patch, and the report names it."""
@@ -483,6 +500,27 @@ def test_cli_dry_run_push_plans_stage_items(feat, tmp_path, monkeypatch, capsys,
     assert report["stage_source"] == "dkify"
     assert {a["local_ref"]: a["parent_ref"] for a in planned}["specs/demo/tasks.md#T003"] == (
         "stage:demo/2" if stage_items == "create" else "specs/demo/")
+
+
+def test_cli_dry_run_push_with_task_items_none(feat, tmp_path, monkeypatch, capsys,
+                                               fake_dkify):
+    import yaml
+    from plane import cli
+
+    fake_dkify(_emit(tmp_path, _v2_doc()))
+    monkeypatch.setenv("PLANE_API_KEY", "test-key")
+    monkeypatch.setattr(cli, "HttpClient", lambda *a, **k: _DryRunHTTP())
+    map_path = tmp_path / "map.yaml"
+    map_path.write_text(yaml.safe_dump({"version": 1, "writes_confirmed": True,
+                                        "links": [], "schema_cache": STATES}))
+    rc = cli.main(["push", "--dry-run", "--json", "--feature", "demo",
+                   "--workspace", "dkc", "--project", "p1", "--map", str(map_path),
+                   "--specs-root", str(tmp_path / "specs"), "--task-items", "none"])
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 0, out
+    assert [a["local_ref"] for a in out["result"]["planned"]] == [
+        "specs/demo/", "stage:demo/1", "stage:demo/2"]
+    assert out["result"]["report"]["task_items"] == "none"
 
 
 def test_exit_gate_sc004_three_stage_dry_run(feat, tmp_path, monkeypatch, capsys, fake_dkify):
@@ -602,7 +640,8 @@ def plane(tmp_path, monkeypatch, capsys):
             map_path.write_text(yaml.safe_dump({
                 "version": 1, "writes_confirmed": True,
                 "binding": {"workspace_slug": "dkc", "project_id": "p1"} if bound else {},
-                "links": [{"local_ref": r, "plane_type": "work_item", "plane_id": pid}
+                "links": [{"local_ref": r, "plane_id": pid,
+                           "plane_type": "epic" if r.endswith("/") else "work_item"}
                           for r, pid in links],
                 "schema_cache": cache}))
         rc = cli.main(argv + ["--json", "--map", str(map_path),
@@ -616,7 +655,8 @@ def test_link_adopts_a_hand_seeded_item_by_identifier_and_sequence_id(feat, tmp_
     rc, out, http, map_path = plane(["link", "stage:demo/2", "DKOSPLAT-61"])
     assert rc == 0, out
     assert out["result"] == {"local_ref": "stage:demo/2", "ref": "DKOSPLAT-61",
-                             "plane_id": "w61", "previous_plane_id": None}
+                             "plane_id": "w61", "previous_plane_id": None,
+                             "shared_with": []}
     # one direct fetch by identifier; the project's work items are never listed
     assert [p.split("?")[0] for p, _ in http.gets
             if "/work-items/" in p] == ["api/v1/workspaces/dkc/work-items/DKOSPLAT-61/"]
@@ -645,6 +685,7 @@ def test_link_without_a_binding_exits_2(plane):
 
 
 @pytest.mark.parametrize("argv", [["link", "specs/demo/tasks.md#T001", "DKOSPLAT-61"],
+                                  ["link", "specs/demo", "DKOSPLAT-61"],
                                   ["link", "stage:demo/2", "61"],
                                   ["link", "stage:demo/2"]])
 def test_link_refuses_malformed_arguments(plane, argv):
@@ -652,11 +693,79 @@ def test_link_refuses_malformed_arguments(plane, argv):
     assert rc == 2 and out["error"]["kind"] == "bad_args"
 
 
-def test_link_refuses_an_item_already_linked_to_another_ref(plane):
-    rc, out, _, map_path = plane(["link", "stage:demo/2", "DKOSPLAT-61"],
-                                 links=[("stage:demo/1", "w61")])
-    assert rc == 7 and "stage:demo/1" in out["error"]["message"]
-    assert MapTable.load(str(map_path)).get("stage:demo/2") is None
+def test_link_lets_several_stages_share_one_item(feat, plane):
+    """S2 and S3 are both tracked by DKOSPLAT-77: the second link is allowed and says so."""
+    items = ITEMS + [{"id": "w77", "name": "DKOSPLAT-77 hand-written", "sequence_id": 77}]
+    rc, out, _, map_path = plane(["link", "stage:demo/3", "DKOSPLAT-77"], items=items,
+                                 links=[("specs/demo/", "e1"), ("stage:demo/2", "w77")])
+    assert rc == 0, out
+    assert out["result"]["shared_with"] == ["stage:demo/2"]
+    mt = MapTable.load(str(map_path))
+    assert mt.get("stage:demo/3")["plane_id"] == "w77"
+
+    # The push plans the shared item once, with one status for both stages: S2 has a
+    # ticked task and S3 none, so the item is `doing`. Nothing is created for S3, and
+    # every task of either stage hangs on the one item.
+    remote = {"w77": {"id": "w77", "name": "DKOSPLAT-77 hand-written",
+                      "state": {"id": "s-todo"}, "labels": [], "parent": "e1"}}
+    actions, conflicts, report = planner.build_plan(feat, remote, mt, stage_view=_view(),
+                                                    stage_items="link-only")
+    on_77 = [a for a in actions if a.plane_id == "w77"]
+    assert [(a.op, a.local_ref, a.payload) for a in on_77] == [
+        ("patch_work_item", "stage:demo/2", {"state": "s-doing"})]
+    assert not any(a.op == "create_work_item" and a.local_ref.startswith("stage:")
+                   for a in actions)
+    by = _by_ref(actions)
+    assert {t: by[f"specs/demo/tasks.md#{t}"].payload["parent"]
+            for t in ("T003", "T004", "T005")} == {"T003": "w77", "T004": "w77", "T005": "w77"}
+    assert report["shared_stage_items"] == {"w77": ["stage:demo/2", "stage:demo/3"]}
+    assert not conflicts
+
+    # Once it is `doing`, a second push leaves it alone: no flip-flop between the stages,
+    # and it is never renamed after either of them.
+    remote["w77"]["state"] = {"id": "s-doing"}
+    actions, _, _ = planner.build_plan(feat, remote, mt, stage_view=_view(),
+                                       stage_items="link-only")
+    assert [a for a in actions if a.plane_id == "w77"] == []
+
+
+@pytest.mark.parametrize("canons,expected", [
+    (["verifying", "verifying"], "verifying"),
+    (["verifying", "doing"], "doing"),
+    (["verifying", "todo"], "doing"),
+    (["todo", "todo"], "todo"),
+    (["doing", "todo"], "doing"),
+])
+def test_a_shared_item_is_verifying_only_when_every_stage_is(canons, expected):
+    from plane.sync import diff
+    assert diff.shared_stage_status(canons) == expected
+
+
+@pytest.mark.parametrize("local_ref,holder", [
+    ("stage:demo/2", "specs/demo/tasks.md#T001"),   # a stage onto a task's item
+    ("stage:demo/2", "specs/demo/"),                # a stage onto the epic
+    ("specs/demo/", "stage:demo/1"),                # the epic onto a stage's item
+])
+def test_link_refuses_sharing_that_is_not_stage_with_stage(plane, local_ref, holder):
+    rc, out, _, map_path = plane(["link", local_ref, "DKOSPLAT-61"], links=[(holder, "w61")])
+    assert rc == 7 and out["error"]["kind"] == "conflict"
+    assert holder in out["error"]["message"]
+    assert MapTable.load(str(map_path)).get(local_ref) is None
+
+
+def test_link_adopts_an_existing_epic(feat, plane):
+    """The feature's epic (`specs/<F>/`) can be linked too, so push creates no second."""
+    items = ITEMS + [{"id": "w59", "name": "dkv3 fortnight", "sequence_id": 59}]
+    rc, out, _, map_path = plane(["link", "specs/demo/", "DKOSPLAT-59"], items=items)
+    assert rc == 0, out
+    mt = MapTable.load(str(map_path))
+    assert (mt.get("specs/demo/")["plane_id"], mt.get("specs/demo/")["plane_type"]) == (
+        "w59", "epic")
+
+    actions, _, report = planner.build_plan(feat, {}, mt, stage_view=_view())
+    assert not any(a.op == "create_epic" for a in actions)
+    assert report["epic_exists"] is True
+    assert all(_by_ref(actions)[f"stage:demo/{n}"].payload["parent"] == "w59" for n in "123")
 
 
 def test_link_dry_run_leaves_the_map_alone(plane):

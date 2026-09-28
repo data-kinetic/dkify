@@ -207,6 +207,7 @@ def test_init_maps_stages_to_work_items(tmp_path, monkeypatch):
     plane = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())["plane"]
     assert plane["stage_maps_to"] == "work_item"
     assert plane["stage_items"] == "create"
+    assert plane["task_items"] == "create"
     assert plane["labels"]["verifying"] == "dk:verifying"
     assert plane["state_map"]["verifying"] == "Verifying"
     assert plane["state_map"]["verifying_label_fallback"] is True
@@ -231,6 +232,7 @@ def test_upgrade_migrates_unedited_cycle_default(tmp_path, monkeypatch):
     )
     config = yaml.safe_load(config_path.read_text())
     del config["plane"]["stage_items"]
+    del config["plane"]["task_items"]
     config_path.write_text(yaml.dump(config))
 
     result = runner.invoke(app, ["upgrade"])
@@ -239,6 +241,7 @@ def test_upgrade_migrates_unedited_cycle_default(tmp_path, monkeypatch):
     plane = yaml.safe_load(config_path.read_text())["plane"]
     assert plane["stage_maps_to"] == "work_item"
     assert plane["stage_items"] == "create"
+    assert plane["task_items"] == "create"
     # Nested keys are backfilled; the user's own values survive.
     assert plane["labels"]["verifying"] == "dk:verifying"
     assert plane["labels"]["hold"] == "my:hold"
@@ -257,6 +260,16 @@ def test_upgrade_dry_run_reports_cycle_migration_without_writing(tmp_path, monke
     assert result.exit_code == 1, result.output  # --dry-run is --check: pending is non-zero
     assert "would migrate plane.stage_maps_to: cycle -> work_item" in result.output
     assert yaml.safe_load(config_path.read_text())["plane"]["stage_maps_to"] == "cycle"
+
+
+def test_upgrade_keeps_a_projects_own_stage_and_task_items(tmp_path, monkeypatch):
+    # A project where the repo is the system of record: stages only link, tasks stay local.
+    monkeypatch.chdir(tmp_path)
+    config_path = _plane_block_with(tmp_path, stage_items="link-only", task_items="none")
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+    plane = yaml.safe_load(config_path.read_text())["plane"]
+    assert (plane["stage_items"], plane["task_items"]) == ("link-only", "none")
 
 
 def test_upgrade_warns_on_other_stage_maps_to_and_keeps_it(tmp_path, monkeypatch):

@@ -138,6 +138,23 @@ def stage_status(closed, any_task_ticked):
     return "doing" if any_task_ticked else "todo"
 
 
+def shared_stage_status(canons):
+    """The status of one item several stages were linked to (e.g. S2, S3 and S7 all
+    tracked by DKOSPLAT-77).
+
+    `verifying` only once every stage sharing it is; `todo` only while none has
+    started; anything in between is `doing`. So the item never claims more than its
+    least-finished stage, yet shows work in progress as soon as any stage has some. It
+    is one status for the item, not one per stage, so a push never flip-flops it.
+    """
+    canons = set(canons)
+    if canons == {"verifying"}:
+        return "verifying"
+    if canons <= {"todo"}:
+        return "todo"
+    return "doing"
+
+
 def resolve_status(canon, schema_cache):
     """Map a canonical status to `(state_id, verifying_label_id)`.
 

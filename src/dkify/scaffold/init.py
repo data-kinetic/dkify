@@ -144,6 +144,9 @@ def default_plane_block(*, enabled: bool = False, agent: str | None = None,
         # is a time-box, and the validator alone moves work to Done.
         "stage_maps_to": "work_item",
         "stage_items": "create",
+        # `create` gives every task its own work item under its stage; `none` keeps tasks
+        # in tasks.md, and each stage item carries their progress.
+        "task_items": "create",
         "profiles": {},
         "populate": {
             "default_manifest": ".dk/integrations/plane/example-populate.yaml",

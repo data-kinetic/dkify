@@ -72,7 +72,11 @@ plane:
   driver:
     agent: null
     model: null
-  stage_items: create
+  # DKOSPLAT: the repo is the system of record and Plane is the view. Stages adopt
+  # Nick's hand-seeded items (`plane-cli link`) and are never created; tasks stay in
+  # tasks.md, and each stage item carries their progress.
+  stage_items: link-only
+  task_items: none
 telemetry:
   enabled: false
   org_id: null
