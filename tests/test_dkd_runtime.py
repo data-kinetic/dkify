@@ -126,6 +126,16 @@ def test_tty_consent(runtime_factory, monkeypatch):
     assert dkd_runtime.ensure(bootstrap=None)
 
 
+def _host_site_packages() -> str:
+    """The `.pth` body that lends a fixture runtime this interpreter's dependencies.
+
+    Every site-packages directory on `sys.path`, not just `purelib`: under
+    `uv run --with-editable` (this repo's own gate) `purelib` names uv's throwaway overlay
+    env and the project's dependencies (typer, …) sit in `.venv`, so a purelib-only link
+    failed four tests locally while CI, which installs one env, was green."""
+    return "".join(p + "\n" for p in sys.path if p.endswith("site-packages"))
+
+
 def test_probe_checks_actual_child_package_without_host_paths(tmp_path, monkeypatch):
     import shutil
     import venv
@@ -133,8 +143,7 @@ def test_probe_checks_actual_child_package_without_host_paths(tmp_path, monkeypa
     venv.EnvBuilder(with_pip=False, symlinks=True, system_site_packages=True).create(generation)
     site = next((generation / 'lib').glob('python*/site-packages'))
     shutil.copytree(dkd_runtime.source_dir() / 'src/dkd', site / 'dkd')
-    import sysconfig
-    (site / 'test-dependencies.pth').write_text(sysconfig.get_path('purelib') + '\n')
+    (site / 'test-dependencies.pth').write_text(_host_site_packages())
     monkeypatch.setenv('PYTHONPATH', '/does/not/exist')
     result = dkd_runtime._probe(generation)
     assert result['python'] == dkd_runtime.python_abi()
@@ -301,7 +310,7 @@ def test_copied_venv_interpreter_builds_and_reuses_runtime(tmp_path, monkeypatch
     if sys.platform == 'darwin' and library.is_file():
         (selected / 'lib' / library.name).symlink_to(library)
     executable = selected / 'bin/python'
-    dependencies = sysconfig.get_path('purelib')
+    dependencies = _host_site_packages()
     if selection == 'environment':
         monkeypatch.setenv('DKIFY_PYTHON', str(executable))
     else:
@@ -317,7 +326,7 @@ def test_copied_venv_interpreter_builds_and_reuses_runtime(tmp_path, monkeypatch
         installs.append(generation)
         site = next((generation / 'lib').glob('python*/site-packages'))
         shutil.copytree(dkd_runtime.source_dir() / 'src/dkd', site / 'dkd')
-        (site / 'test-dependencies.pth').write_text(dependencies + '\n')
+        (site / 'test-dependencies.pth').write_text(dependencies)
         entry = generation / 'bin/dkd'
         entry.write_text(f'#!{generation}/bin/python\nimport dkd\n')
         entry.chmod(0o755)
@@ -352,7 +361,7 @@ def test_symlinked_home_builds_canonical_generation_and_reuses_it(tmp_path, monk
     home.symlink_to(physical, target_is_directory=True)
     monkeypatch.setenv('HOME', str(home))
     monkeypatch.delenv('DKIFY_PYTHON', raising=False)
-    dependencies = sysconfig.get_path('purelib')
+    dependencies = _host_site_packages()
     real_run = subprocess.run
     installs = []
 
@@ -363,7 +372,7 @@ def test_symlinked_home_builds_canonical_generation_and_reuses_it(tmp_path, monk
         installs.append(generation)
         site = next((generation / 'lib').glob('python*/site-packages'))
         shutil.copytree(dkd_runtime.source_dir() / 'src/dkd', site / 'dkd')
-        (site / 'test-dependencies.pth').write_text(dependencies + '\n')
+        (site / 'test-dependencies.pth').write_text(dependencies)
         entry = generation / 'bin/dkd'
         entry.write_text(f'#!{generation}/bin/python\nimport dkd\nprint(dkd.__file__)\n')
         entry.chmod(0o755)
