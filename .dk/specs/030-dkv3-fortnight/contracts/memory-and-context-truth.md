@@ -34,7 +34,7 @@ full pre-3.0 generated block (not the `@AGENTS.md` pointer), doctor reports `DK0
 The remedy is to replace the block in the target by hand, or to replace the link.
 `upgrade` never writes through the link.
 
-## Doctor — `DK<next>` `context_claims` (FR-053)
+## Doctor — `DK066` `context_claims` (FR-053)
 
 The claims come from `scaffold.context.enforcement_claims(root, agents)`:
 

@@ -475,7 +475,7 @@ Each FR's detailed acceptance, reuse map and gap proof is in the cited brief sec
 - **FR-006**: Only one of each: stage parser, declared-output parser, feature-resolution rule set, blocker allocator, attribution finalizer and ban list. Every piece of new machinery maps to a genuine-gap row in the brief, with its grep proof.
 - **FR-007**: Generated files are regenerated with `dkify upgrade` from the stage's own tree after each rebase, never hand-merged. `dkify upgrade --check` reporting no drift is part of every stage's exit gate.
 - **FR-008**: Each stage appends one entry to the release ledger (`docs/releases-3.0.md` before the 3.0.0 tag, otherwise the next release's notes). The ledger is append-only, and no PR bumps the version.
-- **FR-009**: New doctor finding codes (Stages 5 and 6) are allocated in merge order at implementation time. Open PR #488 may take codes first.
+- **FR-009**: New doctor finding codes are reserved: DK065 `attribution` (Stage 5) and DK066 `context_claims` (Stage 6). Spec 016 holds DK057–DK064.
 - **FR-010**: No secrets, tokens or credentials appear in any log, recording or output. New files and tests carry the tags that govern them.
 
 ### Stage 1 — DKOSPLAT-60 (brief §DKOSPLAT-60)

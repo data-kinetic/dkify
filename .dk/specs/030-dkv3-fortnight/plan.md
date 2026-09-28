@@ -254,7 +254,7 @@ exit gate: the planted violation, the positive control, and the gate line in the
    carries the same fetch.
 7. **#438**: `_bans` requirement phrasing, `_checks` following `run:` scripts one level, and
    the §6 warning printed once (`warned` in the manifest row) with the real remedy.
-8. **Doctor**: `DK<next>` `attribution` (FR-047).
+8. **Doctor**: `DK065` `attribution` (FR-047).
 9. **`attribution: none`**: all three layers are no-ops (FR-045).
 10. **Exit gate**: `tests/test_attribution_enforce.py` covers (a) construction strips, (b) the
     installed hook strips, (c) `--no-verify` then `check` exits 1, and (d) a PR body with
@@ -273,7 +273,7 @@ exit gate: the planted violation, the positive control, and the gate line in the
 4. **T244**: the `## Rationale` edit in both `attribution.md` files, kept byte-identical. Parse
    before and after, and assert the template's `load()` returns the defaults (L036).
 5. **Claims**: `context.enforcement_claims()` drives `_discipline_lines`/`_attribution_lines`;
-   doctor gets `DK<next>` `context_claims`.
+   doctor gets `DK066` `context_claims`.
 6. **Exit gate**: `tests/test_memory_hygiene.py` and `tests/test_context_claims.py`, with
    planted violations (i) a duplicate B076, (ii) the hook unwired while its claim remains, and
    (iii) copy semantics. SC-009: zero unbacked claims on this repo, quoted. The line goes into

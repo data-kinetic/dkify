@@ -65,8 +65,9 @@ Planned 2026-09-28 by `/dk-plan` (run `2026-09-28T09-57-42Z-dk-plan-c857d0a32dc7
   (D040); `attribution check --ci` derives the range from the GitHub event (D042); the Done
   guard sits in the Plane client's one write gate, by state group (D043); no tag is activated
   now, and ATTRB lands active with Stage 5 (D044).
-- Doctor codes today: DK057 (attribution, S5) and DK058 (context_claims, S6), resolved at merge
-  time (#488 is still open).
+- Doctor codes: DK065 (attribution, S5) and DK066 (context_claims, S6), reserved. Spec 016
+  holds DK057–DK064 (`016-marketplace-plugins/contracts/cli.md`, #497) and DK056 is the
+  DK-OS mesh check (#479).
 
 ## Open Questions
 

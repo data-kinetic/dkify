@@ -141,7 +141,7 @@ The pointer is singular: on a stage branch it names that branch's stage.
 - ⏳ T053 — Hook (new module, R10)
 - ⏳ T054 — Tag and CI: `ATTRB` active in `.dk/tags.yaml` running `dkify attribution check --ci`, available but inactive i…
 - ⏳ T055 — Repo-policy detector
-- ⏳ T056 — Doctor `DK<next>` `attribution` (code allocated in merge order, FR-009)
+- ⏳ T056 — Doctor `DK065` `attribution` (reserved, FR-009)
 - ⏳ T057 — `attribution
 - ⏳ T058 — Append-only
 - ⏳ T059 — Exit gate

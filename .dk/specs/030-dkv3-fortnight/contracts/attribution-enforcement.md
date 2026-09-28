@@ -49,7 +49,7 @@ With `mode: none`, every form exits 0 without reading commits.
 `templates/scaffold/tags.yaml`. `ci.yml` fetches `origin/$GITHUB_BASE_REF` before
 `dkify tag check`.
 
-## Doctor — `DK<next>` `attribution` (FR-047)
+## Doctor — `DK065` `attribution` (FR-047)
 
 | Condition | Level | Remedy |
 |---|---|---|

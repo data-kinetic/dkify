@@ -38,7 +38,7 @@ results matter mostly for `/dk-tasks`, so the line numbers are listed here once:
 | 5 | `commit`, `save_attempt`, `merge` | `pipeline/gitops.py:350,382,646` |
 | 5 | raw commits | `execution/worker.py:176`, `project_cli.py:97`, `mesh/backends/git.py` |
 | 5 | tag check in CI | `.github/workflows/ci.yml:110`, `templates/scaffold/github-ci.yml:60` |
-| 5, 6 | highest doctor code in use | `DK056` (next free `DK057`; #488 is still OPEN and may claim it) |
+| 5, 6 | doctor codes | `DK056` in use (#479); `DK057`–`DK064` reserved by spec 016 (`016-marketplace-plugins/contracts/cli.md`, #497); 030 reserves `DK065`, `DK066` |
 | 6 | `shutil.copy2` in recover | `implement_cli.py:740` |
 | 6 | `record_blockers`, `_DEFINED_BLOCKER_RE` | `pipeline/implement.py:334,275` |
 | 6 | whole-file hash in the hand-edit warning | `scaffold/upgrade_steps.py:1038-1049` |
@@ -245,9 +245,11 @@ results matter mostly for `/dk-tasks`, so the line numbers are listed here once:
 
 ## R13 — Doctor codes
 
-- **Decision**: Stage 5 takes the next free code at merge time for `attribution`. Stage 6 takes
-  the next one for `context_claims`. Today those are DK057 and DK058. The symlink case reuses
-  DK028 (FR-051). Tasks name them `DK<next>` and resolve them at implementation (FR-009).
+- **Decision**: Stage 5's `attribution` check is **DK065** and Stage 6's `context_claims` check is
+  **DK066**, reserved now rather than allocated at merge time: spec 016 holds DK057–DK064
+  (`016-marketplace-plugins/contracts/cli.md`, landed with #497) and DK056 is the DK-OS mesh
+  check (#479), so "next free at merge" would have collided (review of #505). The symlink case
+  reuses DK028 (FR-051).
 
 ## R14 — Tags
 
