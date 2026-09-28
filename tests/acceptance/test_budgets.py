@@ -66,12 +66,12 @@ def test_hook_and_version_paths_never_import_yaml(dk, tmp_path):
     probe = tmp_path / "probe.py"
     probe.write_text(
         "import sys\nfrom dkify import cli, hooks, config, paths, emit\n"
-        "cli.build_parser()\nprint('yaml' in sys.modules)\n"
+        "cli.build_parser()\nprint('yaml' in sys.modules, 'importlib.metadata' in sys.modules)\n"
     )
     out = subprocess.run([sys.executable, str(probe)], capture_output=True, text=True,
                          env=dk.env, cwd=tmp_path)
     assert out.returncode == 0, out.stderr
-    assert out.stdout.strip() == "False"
+    assert out.stdout.strip() == "False False"  # extensions (entry points) load only when a command needs one
 
 
 def test_doctor_self_prints_the_ledger(dk, tmp_path):

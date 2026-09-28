@@ -119,6 +119,16 @@ def cmd_hook(args: argparse.Namespace) -> int:
     return hooks.run(args.name)
 
 
+def extension(name: str):
+    """The `dkify.extensions` entry point `name` (dkify-ops registers `ops`), loaded, or None.
+    Only the commands that need one call this, so `--version` and the hooks never pay for it."""
+    from importlib.metadata import entry_points
+
+    for ep in entry_points(group="dkify.extensions", name=name):
+        return ep.load()
+    return None
+
+
 # ----------------------------------------------------------------------------- parser
 
 # Each module exposes register(subparsers) and keeps its heavy imports inside functions.
@@ -137,8 +147,9 @@ COMMAND_MODULES = (
     "marketplace",     # marketplace new|validate|build|publish
     "check",           # check (CI)
     "adopt",           # adopt (3.x migration)
-    "connect",         # connect|disconnect (dkify-ops)
+    "connect",         # connect|disconnect|ops (dkify-ops)
 )
+PASSTHROUGH = ("connect", "disconnect", "ops")  # argv goes to the dkify-ops extension untouched
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -213,7 +224,11 @@ def main(argv: list[str] | None = None) -> int:
     json_mode = "--json" in argv
     argv = [a for a in argv if a != "--json"]
     parser = build_parser()
-    args = parser.parse_args(argv)
+    if argv and argv[0] in PASSTHROUGH:  # everything after the command belongs to the extension
+        args = parser.parse_args(argv[:1])
+        args.rest = argv[1:]
+    else:
+        args = parser.parse_args(argv)
     args.json = json_mode
     if args.command == "config" and args.action in ("get", "explain", "unset") and not args.key:
         parser.error(f"config {args.action} needs a key")
