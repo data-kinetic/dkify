@@ -24,7 +24,7 @@ AT = '2026-09-28T12:00:00+00:00'
 def counts(**nonzero):
     """A sync report with no remedies or held rows: every count zero unless given."""
     return {'accepted': 0, 'pending': 0, 'stranded': 0, 'conflicted': 0, 'rejected': 0, 'unconfirmed': 0,
-            **nonzero}
+            'recovered': 0, **nonzero}
 
 
 @pytest.fixture(autouse=True)
@@ -831,6 +831,51 @@ def test_each_recurrence_gets_its_own_key_and_an_unaccepted_state_is_not_one(tmp
         assert len(keys) == 5
         assert dkos_os.feature_hash(FEATURE) == x['feature']['content_hash']
         assert [r['state'] for r in rows(tmp_path)].count('accepted') == 5
+
+def test_sync_recovers_every_finished_run_the_queue_never_saw_exactly_once(tmp_path, monkeypatch):
+    """FR-036 (#484): a run in the ledger with no queue row for the bound destination is
+    queued by the next `sync` and sent — `recovered: 1` — and the pass after that recovers
+    nothing. A run still running, a dry run and a withheld app run are not candidates."""
+    from dkify.command_registry import UNOWNED_COMMAND_LOCAL_ONLY
+    from dkify.ledger import Ledger
+
+    with DkosRunSync() as dkos_os:
+        _, run = setup(monkeypatch, api_base=dkos_os.base)
+        credential(monkeypatch)
+        ledger = Ledger(tmp_path)
+        monkeypatch.setattr(ledger, '_export_telemetry', lambda run: None)
+        ledger.save(run, export=False)                                        # never queued
+        ledger.save(Run(run_id='running', command='dk-plan', started_at=utc_now()), export=False)
+        ledger.save(Run(run_id='dry', command='dk-auto', started_at=utc_now(), ended_at=utc_now(),
+                        outcome='done', dry_run=True), export=False)
+        ledger.save(_app_run(), export=False)
+        assert s.sync(tmp_path) == {**counts(accepted=1, recovered=1), 'withheld': 1,
+                                    'withheld_by': {UNOWNED_COMMAND_LOCAL_ONLY: 1}}
+        assert [json.loads(p['body'])['run']['run_id'] for p in dkos_os.posts()] == ['run-test']
+        assert s.recover(tmp_path) == 0
+        assert s.sync(tmp_path)['recovered'] == 0
+        assert len(dkos_os.posts()) == 1
+
+
+def test_recovery_leaves_a_run_alone_once_it_has_any_row_for_this_destination(tmp_path, monkeypatch):
+    """A discarded row is the operator's decision, not a lost run: `recover` never
+    re-queues a run with a row in any state. `enqueue` takes the ledger row `recover` reads
+    back and queues the same run as the `Run` would."""
+    from dkify.ledger import Ledger
+    from dkify.store.runs import load_run
+
+    binding, run = setup(monkeypatch)
+    Ledger(tmp_path).save(run, export=False)
+    assert s.enqueue(tmp_path, load_run(tmp_path, run.run_id), detach=False)
+    from_ledger = json.loads(rows(tmp_path)[0]['payload'])['run']
+    assert from_ledger['run_id'] == run.run_id and from_ledger['command'] == 'dk-plan'
+    with open_store(tmp_path) as connection:
+        connection.execute("UPDATE operational_run_sync SET state='discarded'")
+    assert s.recover(tmp_path) == 0
+    assert [r['state'] for r in rows(tmp_path)] == ['discarded']
+    monkeypatch.setattr(s, 'load_binding', lambda root, include_pending=False: {**binding, 'org_id': 'org_other'})
+    assert s.recover(tmp_path) == 1                                           # another destination: no row
+
 
 #: A second process that takes the store's write lock and holds it past `busy_timeout` (5 s).
 LOCK_HOLDER = '''

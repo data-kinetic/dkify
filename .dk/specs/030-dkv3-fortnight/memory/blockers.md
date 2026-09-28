@@ -21,3 +21,5 @@
 - T040-B001 — .dk/.venv absent in this worktree; ran pytest with the main dkify checkout's .dk/.venv python and PYTHONPATH=src (same as T038-B002) (Resolved)
 - T042-B001 — .dk/.venv absent in worktree; used main checkout's venv with PYTHONPATH=src (Resolved)
 - T042-B002 — tests/test_check.py::test_upgrades_scan_scaffolded fails identically on HEAD 210d9be without this change (environmental, unrelated) (Resolved)
+- T042-B001 — .dk/.venv absent in this worktree; ran pytest with the main dkify checkout's .dk/.venv python and PYTHONPATH=src (same as T038-B002) (Resolved)
+- T042-B002 — Full suite: `tests/test_check.py::test_upgrades_scan_scaffolded` fails (`upgrades scan` exits 2) — it fails identically on HEAD 210d9be without T042's change (checked in a detached worktree), so it is environmental and not caused by this task; 6768 other tests pass (Resolved — not a T042 blocker)

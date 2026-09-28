@@ -115,3 +115,10 @@ B001 — Jev coverage pre-pass skipped: OPENROUTER_API_KEY not set; full manual 
 ## T040 — recurrence key (2026-09-28)
 - `run_sync.envelope(..., recurrence=0)`: n>0 keys on `content_hash([run, feature, {"recurrence": n}])` (feature may be None); 0 is byte-identical to before. Bytes (content_hash, run, feature) never change — only `mutation_id`. Non-int/bool/negative raises ValueError.
 - The fixture redacts mutation ids, so `tests/test_dkos_run_sync_contract.py::PINNED_KEYS` pins each recorded run's key for binding `http://127.0.0.1:0|dkos-demo|default`, computed on pre-T040 code. T044 adding an interaction with a new run id must add its key there.
+
+## T042 — recovery pass (2026-09-28)
+- `operational_sync.recover(root)` runs first in `sync` and fills `report['recovered']` (always present, 0 included). Candidates come from ONE query on the `runs` table (the same filter `withheld()` uses: `ended_at` set, `$.dry_run` != 1) minus run ids with ANY `operational_run_sync` row for the bound destination — `discarded`/`superseded` included, so an operator's discard is never undone. Withheld runs are skipped before they are loaded; each candidate is read with `store.runs.load_run` and queued with `enqueue(root, row, detach=False)`. A run that raises is named on stderr by exception class only and does not stop the rest.
+- `enqueue` takes `Run | Mapping` through `_field(run, name)`; `project_sync_run` already accepted both.
+- Behaviour to know: a checkout enrolled AFTER it had runs backfills them on the first `runs sync` (FR-036 as written).
+- `fixtures/contracts/dkos-run-sync/v1.json` was regenerated: the only change is `"recovered": 0` in every `handled` report (no exchange, body or key moved). README documents the field. T044 regenerates again for the recurrence interaction.
+- The #484 xfail stays: with its save-message assertions removed it passes (sent once, recovered 1 then 0), so only T043's message is left red.

@@ -28,6 +28,7 @@ rejected|unconfirmed` moves them back to `pending` with their bytes unchanged. B
 in one `BEGIN IMMEDIATE` transaction and change a row only from the state they read, so
 a concurrent `runs sync` that has just accepted a row is never overwritten.
 """
+from collections.abc import Mapping
 from pathlib import Path
 import json
 import os
@@ -54,11 +55,18 @@ def _table(connection):
         state TEXT NOT NULL DEFAULT 'pending', receipt TEXT)''')
 
 
+def _field(run, name):
+    """`name` of a `Run`, or of a ledger row as `store.runs.load_run` returns it."""
+    return run.get(name) if isinstance(run, Mapping) else getattr(run, name)
+
+
 def enqueue(root, run, *, detach=True):
+    """Queue `run` (a `Run`, or a ledger row read back by `recover`) for this checkout's
+    bound destination. True when it is queued or already was."""
     binding = load_binding(root)
-    if not binding or run.ended_at is None or run.dry_run:
+    if not binding or _field(run, 'ended_at') is None or _field(run, 'dry_run'):
         return False
-    if _withheld(root, run.command, (run.result or {}).get(OWNER_STAMP)) is not None:
+    if _withheld(root, _field(run, 'command'), (_field(run, 'result') or {}).get(OWNER_STAMP)) is not None:
         # App runs stay local (spec 015 FR-029, A002): nothing is projected or queued, so
         # nothing reports a pending export. The ledger row is the record; `sync()` counts
         # it under the named refusal as `withheld`.
@@ -80,7 +88,7 @@ def enqueue(root, run, *, detach=True):
         # the second must never lose the first, so every failure falls back to the bare run.
         try:
             from dkify.feature_sync import feature_section
-            feature = feature_section(root, run.feature)
+            feature = feature_section(root, _field(run, 'feature'))
             if feature is not None:
                 payload = envelope(projection, binding=bound, version=2, feature=feature)
         except Exception as exc:  # noqa: BLE001 — best effort by contract
@@ -108,6 +116,43 @@ def enqueue(root, run, *, detach=True):
         except OSError:
             sys.stderr.write('fleet: Operational synchronization is pending; run dkify runs sync\n')
     return True
+
+
+def recover(root):
+    """Queue every ended, non-dry-run ledger run that has no row, in any state, for the
+    bound destination (#484); the count queued. Idempotent: a recovered run has a row.
+
+    `save` enqueues after the ledger commit, so an enqueue that fails (the store locked
+    past `busy_timeout`, a crash in between) leaves a run that nothing would ever send.
+    Any row counts as one — a `discarded` or `superseded` run is never re-queued from here.
+    Withheld runs are skipped before they are read. One run that cannot be queued is
+    named on stderr by its exception class only ([NOLOG]) and does not stop the others.
+    """
+    from dkify.store.db import db_path
+    from dkify.store.runs import load_run
+    binding = load_binding(root)
+    if not binding or not db_path(Path(root)).exists():
+        return 0
+    destination = json.dumps({key: binding[key] for key in ('profile', 'org_id', 'api_base')})
+    with open_store(Path(root)) as connection:
+        _table(connection)
+        candidates = connection.execute(
+            "SELECT run_id, command, json_extract(payload, ?) AS owner FROM runs "
+            "WHERE ended_at IS NOT NULL AND COALESCE(json_extract(payload, '$.dry_run'), 0) != 1 "
+            "AND run_id NOT IN (SELECT json_extract(payload, '$.run.run_id') FROM operational_run_sync "
+            "WHERE binding=? AND json_extract(payload, '$.run.run_id') IS NOT NULL) ORDER BY rowid",
+            (f'$.result.{OWNER_STAMP}', destination)).fetchall()
+    recovered = 0
+    for row in candidates:
+        if _withheld(root, row['command'], row['owner']) is not None:
+            continue
+        try:
+            run = load_run(Path(root), row['run_id'])
+            if run is not None and enqueue(root, run, detach=False):
+                recovered += 1
+        except Exception as exc:  # noqa: BLE001 — one unreadable run must not block the rest
+            sys.stderr.write(f"run sync: could not recover {row['run_id']} ({type(exc).__name__})\n")
+    return recovered
 
 
 def _withheld(root, command, owner=None):
@@ -338,8 +383,9 @@ def _outcome(status, body, payload):
 def sync(root):
     """Drain pending rows to DK-OS.
 
-    Returns counts — `accepted` (this call), `pending`, `stranded`, the totals held as
-    `conflicted`, `rejected` and `unconfirmed` — plus, when there are any, `withheld`
+    First `recover`s every finished ledger run that was never queued (#484). Returns
+    counts — `accepted` (this call), `pending`, `stranded`, the totals held as
+    `conflicted`, `rejected` and `unconfirmed`, `recovered` (runs `recover` queued) — plus, when there are any, `withheld`
     (finished runs kept local under a named refusal) with `withheld_by` naming each,
     `remedy` (one line per destination that nothing more was sent to) and `held` (`{run_id, state, reason}` for
     each row this call held). Every remedy is also written to stderr.
@@ -351,9 +397,11 @@ def sync(root):
     with the enroll remedy, while this checkout has no completed enrollment.
     """
     from dkify.store.db import db_path
-    report = {'accepted': 0, 'pending': 0, 'stranded': 0, 'conflicted': 0, 'rejected': 0, 'unconfirmed': 0}
+    report = {'accepted': 0, 'pending': 0, 'stranded': 0, 'conflicted': 0, 'rejected': 0, 'unconfirmed': 0,
+              'recovered': 0}
     if not db_path(Path(root)).exists():
         return report
+    report['recovered'] = recover(root)
     kept = withheld(root)
     if kept:
         # Only when there are any, so a report with nothing withheld keeps the bytes the

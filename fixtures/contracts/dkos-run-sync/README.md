@@ -25,7 +25,9 @@ and check that the answer has the shape of its `response`.
     `body`) it got. Error bodies are DK-OS's flat `{error, ...}`.
   - `request`: `method`, `path`, `headers`, `body` (parsed JSON, or `null`).
   - `handled`: the drain's report — `accepted` (this drain), `pending`, `stranded`, the
-    totals held as `conflicted`, `rejected` and `unconfirmed`, `held` (`run_id`, `state`, DK-OS's
+    totals held as `conflicted`, `rejected` and `unconfirmed`, `recovered` (finished ledger runs
+    the pass queued because nothing had, #484 — 0 here: the script queues every run itself),
+    `held` (`run_id`, `state`, DK-OS's
     `reason`) for rows this drain conflicted or rejected, and `remedy` when it stopped
     sending to a destination.
 - `notSent[]`: drains that refuse before sending. An enrollment made before #479 has no
