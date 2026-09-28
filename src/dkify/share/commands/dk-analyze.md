@@ -1,7 +1,7 @@
 ---
 name: dk-analyze
 description: Audit a feature's spec, plan and tasks for consistency — deterministic checks first, then Jev coverage, then judged passes — with concrete fixes for anything critical or high.
-argument-hint: "[feature name] [--fix]"
+argument-hint: "[feature name] [--fix] [--for-build]"
 ---
 
 ## Role
@@ -36,6 +36,27 @@ You are the **cross-artifact auditor**. You read `spec.md`, `plan.md` and `tasks
    ```
    `source` is `graph`, `jev` or `dk-analyze`. Cite a deterministic finding's own id in `title`.
 7. **`--fix`**: apply the fixes for critical and high findings — edit `tasks.md`, `plan.md` or `spec.md` minimally — then re-run steps 2–6. At most **two** fix rounds; whatever is still high after that goes to the user. Without `--fix`, change nothing but `analysis.json`.
+
+## `--for-build`: optimise the execution plan
+
+Run by `/dk-build` before any code is written. Do steps 1–7 with `--fix` first; then write `build-plan.md` in the feature dir from the same reading plus:
+
+```bash
+dkify --json graph waves       # parallel waves
+dkify --json graph path        # critical path
+dkify --json jev kinds         # task kinds, when jev is not off
+```
+
+`build-plan.md` holds, per stage (use `stage-status.md`'s grouping when it exists; otherwise propose 4–7 stages as `/dk-stage init` would):
+
+- **Waves and strategy** — each wave's tasks, and `serial` (one task, or tasks sharing files) or `parallel` (independent tasks, up to `swarm.max_workers`).
+- **Lanes** — each task's starting lane and fallback: the row's `[model:]`/`[fallback:]` if present; else from its kind and risk (setup/test → fast, docs → docs, code → mid, refactor or high risk → premium, one rung up as fallback).
+- **Review** — the tasks a judge must review: premium lane, on the critical path, or touching a hotspot.
+- **Hotspots** — the files with the largest blast radius (`dkify --json graph blast <file>`), shared by several tasks, or that nothing tests yet; and what to read before touching them.
+- **Order** — within each wave, critical-path tasks first; across stages, the order that produces a runnable end-to-end slice earliest.
+- **Risks** — anything likely to need a person (credentials, a migration, a sign-off), so the build stops early rather than late.
+
+Keep it to one screen per stage. It is advice the build lead checks against reality, not a contract: it never changes `tasks.md` itself — lane or dependency fixes go through `--fix`.
 
 ## Rules
 

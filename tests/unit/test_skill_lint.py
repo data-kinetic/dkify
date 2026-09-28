@@ -62,7 +62,7 @@ def test_bodies_exist():
     names = {p.stem for p in BODIES}
     expected = {
         "dk-constitution", "dk-specify", "dk-clarify", "dk-plan", "dk-tasks", "dk-analyze", "dk-stage",
-        "dk-implement", "dk-swarm", "dk-auto", "dk-checklist", "dk-debug", "dk-taskstoissues",
+        "dk-implement", "dk-swarm", "dk-auto", "dk-build", "dk-checklist", "dk-debug", "dk-taskstoissues",
         "dk-harness", "lessons-learned",
     }
     assert expected <= names, f"missing: {sorted(expected - names)}"

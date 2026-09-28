@@ -128,3 +128,11 @@ sources = []
 [ops]
 # Set by `dkify connect`. Enables the DK-OS connector (dkify-ops).
 enabled = false
+
+[build]
+# /dk-build closing a stage: ask (the user answers the exit-gate question) or local (close on green gates + dkify check, recorded as not merged).
+autoclose = "ask"
+# /dk-build publishing: none, or stage (push the branch and open a draft PR at each stage exit; never merges).
+pr = "none"
+# /dk-build coding strategy: auto (swarm for independent waves, a spawned single lane otherwise), self (the lead codes), lane (one spawned worker per task, serially), or swarm.
+mode = "auto"

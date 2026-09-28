@@ -7,7 +7,7 @@ gh api -H 'Accept: application/vnd.github.raw' repos/data-kinetic/dkify/contents
 cd your-repo && dkify init            # < 1 s, offline, ~10 files
 ```
 
-Then, in your agent: `/dk-specify <brief>` → `/dk-clarify` → `/dk-plan` → `/dk-tasks` → `/dk-analyze` → `/dk-implement` or `/dk-swarm`.
+Then, in your agent: `/dk-specify <brief>` → `/dk-clarify` → `/dk-plan` → `/dk-tasks` → `/dk-analyze` → `/dk-implement` or `/dk-swarm` — or `/dk-auto <brief>` to plan and `/dk-build` to build every stage to completion.
 
 - **Installed once, overridable per repo.** Commands, templates and agent definitions live in `~/.dk/share`. Put your own version at the same path under `.dk/overrides/` and it wins.
 - **One config file.** `.dk/config.toml`, layered over `~/.dk/config.toml`. `dkify config` shows every value and where it came from; `dkify config explain <key>` says what it does.

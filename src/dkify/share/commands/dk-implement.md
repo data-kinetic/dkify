@@ -1,7 +1,7 @@
 ---
 name: dk-implement
 description: Implement a feature's pending tasks in this session, one at a time — begin, do exactly that task, verify. Green commits; red is rolled back and fixed or escalated.
-argument-hint: "[feature name] [T012 | T010-T017 | --stage]"
+argument-hint: "[feature name] [T012 | T010-T017 | --stage] [--spawn]"
 ---
 
 ## Role
@@ -28,6 +28,19 @@ You implement tasks **yourself, in this session**. dkify does not write code; it
    - a rejection before the gates (nothing changed, or none of the declared files touched) → you did not do the task, or it declares the wrong files. Fix and verify again (counts as one of the two).
    - `env_failed`, `gate_unavailable` or `timeout` not caused by your code (a tool is missing, a service is down, a credential is absent) → **stop.** Do not retry and do not escalate: the environment has to change. Report the blocker below.
 5. **Still red after the third verify → escalate.** Run `dkify task abandon <T>`, then stop and tell the user: the task, the gate, the log path, what you tried. Escalation goes **one lane up, never down** — when running under `/dk-swarm`, report `gate_failed` and the lead re-dispatches the task one lane up; do not escalate yourself.
+
+## `--spawn`: single lane, one worker per task
+
+Instead of coding each task yourself, hand it to a fresh agent and stay the reviewer:
+
+```bash
+dkify --json swarm prepare --task T012 --max-workers 1   # a worktree + brief for exactly that task
+```
+
+<!-- only:claude -->Dispatch the `dk-worker-<lane>` subagent it names (Agent tool) with the brief path.<!-- /only -->
+<!-- only:codex -->Spawn the `dk-worker-<lane>` custom agent it names, with the brief path.<!-- /only -->
+<!-- only:omp -->Run the `dk-worker-<lane>` agent through the task tool, with the brief path.<!-- /only -->
+When it returns, `dkify swarm report --from-json '<its final line>'`, then `dkify swarm merge`. Red after two of its own fixes: re-dispatch one lane up. Then the next task, in critical-path order.
 
 ## Blockers
 

@@ -246,3 +246,16 @@ def test_report_rejects_unknown_task_and_outcome(repo: Repo) -> None:
     repo.dk("swarm", "report", "--run", run, "--task", "T001", "--outcome", "blocked", "--blocker", "no creds", expect=0)
     lane = {l["task"]: l for l in repo.result("swarm", "status")["lanes"]}["T001"]
     assert lane["outcome"] == "blocked" and lane["blocker"] == "no creds" and lane["finished"]
+
+
+def test_single_lane_prepares_exactly_the_named_task(repo: Repo) -> None:
+    """/dk-build lane mode and /dk-implement --spawn: one spawned worker per task, lead picks the order."""
+    prepared = repo.result("swarm", "prepare", "--task", "T002", "--max-workers", "1")
+    assert [l["task"] for l in prepared["lanes"]] == ["T002"]
+    lane = prepared["lanes"][0]
+    assert repo.work(lane, prepared["run"], 1, {"b.py": "b = 1\n"})["outcome"] == "done"
+    merged = repo.result("swarm", "merge", "--run", prepared["run"])
+    assert [(l["task"], l["outcome"]) for l in merged["lanes"]] == [("T002", "merged")]
+    # T003 is in phase 2: not runnable until phase 1 lands, so it is refused, not queued
+    refused = repo.dk("--json", "swarm", "prepare", "--task", "T003", expect=None)
+    assert refused.returncode != 0 and "not runnable now: T003" in refused.stdout + refused.stderr

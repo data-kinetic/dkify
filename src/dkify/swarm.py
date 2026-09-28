@@ -35,6 +35,7 @@ import subprocess
 import time
 from pathlib import Path
 
+from dkify import graph as graph_mod
 from dkify import emit, paths, runlog
 
 LANES = ("fast", "mid", "premium")
@@ -470,9 +471,23 @@ def prepare(project: Path, args: argparse.Namespace) -> int:
             raise SwarmError(f"--stage: {feature_dir.name} has no stage-status.md with a current stage pointer")
         current = sf.stage(sf.pointer)
         pending = {t for t in pending if current.contains(t)}
-    waves, _ = view.graph.waves(cap, landed=view.landed, pending=pending)
     runnable = set(view.ids(state.RUNNABLE))
-    wave = [t for t in (waves[0] if waves else []) if t in runnable]
+    if getattr(args, "task", None):
+        # explicit lanes: the lead picked them (single-lane build, critical-path order)
+        wave = [t.strip() for t in args.task.split(",") if t.strip()]
+        if len(wave) > cap:
+            raise SwarmError(f"--task names {len(wave)} tasks; the cap is {cap}")
+        not_ready = [t for t in wave if t not in runnable or t not in pending]
+        if not_ready:
+            raise SwarmError(f"not runnable now: {', '.join(not_ready)} (`dkify tasks` says why)")
+        clash = [(a, b) for i, a in enumerate(wave) for b in wave[i + 1:]
+                 if any(graph_mod.overlaps(x, y) for x in view.tasks[a].row.files for y in view.tasks[b].row.files)]
+        if clash:
+            raise SwarmError("these tasks declare the same files and cannot share a wave: "
+                             + ", ".join(f"{a}/{b}" for a, b in clash))
+    else:
+        waves, _ = view.graph.waves(cap, landed=view.landed, pending=pending)
+        wave = [t for t in (waves[0] if waves else []) if t in runnable]
     if not wave:
         emit.result({"feature": view.feature, "lanes": [], "awaiting_merge": view.ids(state.AWAITING)},
                     f"{view.feature}: nothing runnable" + (" in the current stage" if args.stage else "")
@@ -831,6 +846,8 @@ def register(sub) -> None:
     which.add_argument("--next", action="store_true", help="the next runnable wave (the default)")
     q.add_argument("--max-workers", type=int, metavar="K", help="at most K lanes (can only lower swarm.max_workers)")
     q.add_argument("--stage", action="store_true", help="only tasks of the current stage in stage-status.md")
+    q.add_argument("--task", metavar="T012[,T013]",
+                   help="exactly these runnable tasks (e.g. one lane at a time, in critical-path order)")
     common(q, None)
     q.set_defaults(fn=_handler("prepare"))
 
