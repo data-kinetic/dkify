@@ -3,7 +3,7 @@
 **Branch**: feature/030-dkv3-fortnight (planning vehicle; each stage ships from its own `feat/030-s<N>-…` branch cut from `origin/main`)
 **Feature dir**: .dk/specs/030-dkv3-fortnight/
 **Pipeline state**: in-progress
-**Current stage pointer**: Stage 1
+**Current stage pointer**: Stage 2
 **Last updated by**: /dk-stage init at 2026-09-28T12:40:00Z
 
 ## Dashboard
@@ -220,4 +220,4 @@ The pointer is singular: on a stage branch it names that branch's stage.
 
 ## Next action
 
-Run `/dk-stage exec` to start Stage 1 (then Stages 2 and 4 from their own branches — wave 1).
+Run `/dk-stage exec` to start Stage 2 on this branch (wave 1; Stage 1 and the other wave-1 stage run from their own branches).
