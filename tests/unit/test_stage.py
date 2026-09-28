@@ -1,0 +1,149 @@
+"""stage-status.md: parse the exact lines the format names; close rewrites only those lines,
+keeps the production-state table append-only and the Next action line last."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from dkify import paths, stage, tasks
+
+TEMPLATE = (paths.PACKAGE_SHARE / "templates" / "stage-status.md").read_text(encoding="utf-8")
+
+LEGACY = """\
+# Feature 012-auth-refresh — Stage Status (as of 2026-09-28)
+
+**Pipeline state**: in-progress
+**Current stage pointer**: Stage 2
+
+## Dashboard
+
+Stage 1 ✅  Stage 2 ⏳  Stage 3 ⏳
+
+## Stage 1 — Setup ✅
+
+**Task range**: T001-T005
+
+## Stage 2 — Refresh endpoint + client ⏳
+
+**Entry gate**: Stage 1 merged
+**Exit gate type**: runtime-green
+**Exit gate**: all tests pass + PR merged
+**Task range**: T018-T031,T040
+**PR**: not opened
+
+- ⏳ T018 — Add refresh token table
+- ✅ T019 — Client
+
+**Deferred from Stage 2** (with explicit reason + natural reschedule):
+- ⏸ T043 — operator-sign-off: Doppler token scope — natural reschedule: after ops approves
+
+## Stage 3 — Hardening ⏳
+
+**Task range**: T050-T060
+
+## Cumulative production state
+
+| Change | Where | Reversal |
+|---|---|---|
+| refresh table | prod db | drop table |
+
+## Next action
+
+Run `/dk-stage exec` to start Stage 2.
+"""
+
+
+def test_parse_range():
+    assert stage.parse_range("T010-T017,T050") == [(10, 17), (50, 50)]
+    assert stage.parse_range("T018–T031, T040") == [(18, 31), (40, 40)]
+    assert stage.parse_range("") == []
+
+
+def test_parse_legacy_file():
+    sf = stage.parse_text(LEGACY)
+    assert (sf.pipeline_state, sf.pointer) == ("in-progress", 2)
+    assert [(s.number, s.glyph) for s in sf.stages] == [(1, "✅"), (2, "⏳"), (3, "⏳")]
+    two = sf.stage(2)
+    assert two.title == "Refresh endpoint + client"
+    assert two.fields["exit_gate_type"] == "runtime-green"
+    assert two.deferred == {"T043": "operator-sign-off"}
+    assert two.contains("T018") and two.contains("T040") and not two.contains("T032")
+    assert sf.next_action == "Run `/dk-stage exec` to start Stage 2."
+    assert sf.next_action_last
+
+
+def test_parse_template():
+    sf = stage.parse_text(TEMPLATE)
+    assert sf.pointer == 1 and sf.pipeline_state == "init"
+    assert sf.next_action and sf.next_action_last
+
+
+def test_next_action_not_last_is_flagged():
+    sf = stage.parse_text(LEGACY.replace("## Next action\n\nRun `/dk-stage exec` to start Stage 2.\n", "")
+                          + "\n## Next action\n\n")
+    assert not sf.next_action_last
+
+
+def close(text: str, number: int, **kw) -> str:
+    sf = stage.parse_text(text)
+    defaults = dict(landed={"T018", "T019"}, pointer=3, pipeline="in-progress",
+                    prod_rows=[[stage.SENTINEL, f"Stage {number}", "—"]], next_action="Open the Stage 3 PR",
+                    pr=None, merge_sha=None, stamp="2026-09-28T10:00Z")
+    return stage.close_text(sf, sf.stage(number), **(defaults | kw))
+
+
+def test_close_marks_advances_appends_and_ends_with_next_action():
+    out = close(LEGACY, 2, pr="#12", merge_sha="abc123")
+    sf = stage.parse_text(out)
+    assert sf.stage(2).glyph == "✅" and sf.pointer == 3
+    assert sf.stage(2).fields["pr"] == "#12" and sf.stage(2).fields["merge_sha"] == "abc123"
+    assert "- ✅ T018 — Add refresh token table" in out
+    assert "Stage 1 ✅  Stage 2 ✅  Stage 3 ⏳" in out
+    table = out.split("## Cumulative production state")[1]
+    assert table.index("| refresh table |") < table.index("| no runtime state changed | Stage 2 | — |")
+    assert out.rstrip("\n").splitlines()[-1] == "**Next action**: Open the Stage 3 PR"
+    assert "## Next action" not in out and out.count("**Next action**") == 1
+    assert sf.next_action_last
+    # everything else is untouched
+    assert "**Deferred from Stage 2**" in out and "## Stage 3 — Hardening ⏳" in out
+
+
+def test_close_last_stage_marks_pipeline_done():
+    out = close(LEGACY, 3, landed=set(), pointer=3, pipeline="done")
+    sf = stage.parse_text(out)
+    assert sf.pipeline_state == "done" and sf.stage(3).closed
+
+
+def test_close_creates_a_missing_production_table():
+    text = "**Pipeline state**: init\n**Current stage pointer**: Stage 1\n\n## Stage 1 — A ⏳\n\n**Task range**: T001\n"
+    out = close(text, 1, landed={"T001"}, pointer=1, pipeline="done",
+                prod_rows=[["flag on", "prod", "flag off"]])
+    assert "| flag on | prod | flag off |" in out
+    assert out.rstrip().endswith("**Next action**: Open the Stage 3 PR")
+
+
+@pytest.mark.parametrize("raw,tag", [
+    ("- [ ] ⏸ T043 (deferred — operator-sign-off: scope) Rotate", "operator-sign-off"),
+    ("- [ ] ⏸ T043 (deferred — risk-defer) Rotate", "risk-defer"),
+    ("- [ ] ⏸ T043 (deferred — because) Rotate", None),
+])
+def test_deferral_tag_from_the_row(raw, tag):
+    row = tasks.parse_text(raw + "\n").rows[0]
+    empty = stage.Stage(1, "A", "⏳", 0, 1)
+    assert stage.deferral_tag(row, empty) == tag
+
+
+def test_deferral_tag_from_the_stage_list():
+    row = tasks.parse_text("- [ ] ⏸ T043 Rotate\n").rows[0]
+    assert stage.deferral_tag(row, stage.parse_text(LEGACY).stage(2)) == "operator-sign-off"
+
+
+def test_signed_off(tmp_path: Path):
+    assert not stage.signed_off(tmp_path, "T043")
+    (tmp_path / "verification").mkdir()
+    (tmp_path / "verification" / "T043.md").write_text("**Signed-off-by**:\nnotes\n")
+    assert not stage.signed_off(tmp_path, "T043")
+    (tmp_path / "verification" / "T043.md").write_text("**Signed-off-by**: ops lead, 2026-09-28\n")
+    assert stage.signed_off(tmp_path, "T043")
