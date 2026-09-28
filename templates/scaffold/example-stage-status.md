@@ -6,6 +6,12 @@
 > reads after three stages closed and two deferrals. Your own `stage-status.md`
 > will use your domain's vocabulary. Refer to this when `/dk-stage init` is
 > uncertain about stage granularity, deferral framing, or cumulative-prod rows.
+>
+> Each closed stage carries the `**Closed by**:` line `/dk-stage close` recorded with
+> `dkify feature evidence` — the merge commit and the CI run that judged it. Stage 3
+> was closed with `--no-evidence` and has none, so `dkify feature verify` reports it
+> `claimed` until `dkify feature evidence 001-platform-hardening-cleanup --stage 3 --pr <N>`
+> records the proof.
 
 ---
 
@@ -49,6 +55,7 @@ individually reversible.
 ## Stage 1 — WS0 quick wins + scaffolding ✅
 
 **Gate**: cert healthy, etcd (SQLite) backup path validated, bug report filed.
+**Closed by**: 51aa003e8c2f4d17b9a06e35c1d84f2a7b90c6e1 · CI https://github.com/acme/platform/actions/runs/8412257310 · success · recorded 2026-04-08T17:42:05Z
 
 - ✅ T001 `consumers.yaml` inventory (4 active + 3 deprecated repos)
 - ✅ T002 `canonical-projects.yaml`
@@ -73,6 +80,7 @@ master-1 has headroom; alternatively unsuspend manually via
 ## Stage 2 — Auth + sync-wave + upgrade controller ✅
 
 **Gate**: `pytest tests/test_auth.py tests/test_promotion.py tests/test_webhooks.py` — 37 passing in 0.44s.
+**Closed by**: fc8879b2d06e41a3c9f75b8e1a24d3c60f9e7b58 · CI https://github.com/acme/platform/actions/runs/8413904417 · success · recorded 2026-04-09T09:13:51Z
 
 - ✅ T016 `k8s/infrastructure/system-upgrade-controller/` kustomize base
   (Rancher v0.15.2 remote resources + prod overlay, sync-wave 1)
@@ -136,6 +144,7 @@ applied to dk-alchemy/prd (140 keys).
 ## Stage 5 — Provisioning API + CLI + Roadmap automation ✅
 
 **Gate**: `pytest tests/test_provisioning.py` — 25 passing in 0.38s. Full suite 64/64.
+**Closed by**: efa15227c3b9e0d48a61f25c7d93b0e4a8f16d2c · CI https://ci.example.internal/platform/runs/2291 · success · recorded 2026-04-10T15:26:30Z · source: manual
 
 - ✅ T030 Provisioning router skeleton with Pydantic models + role gating
 - ✅ T031 CNPG adapter (`clients/cnpg.py`) with `CnpgMode` feature-detect

@@ -104,9 +104,13 @@ Important: you are **not** calling the sibling skill as a subroutine. You are pr
 
 6. If deferring this task makes the current stage impossible to complete, print a warning and suggest `replan`. Otherwise the stage can still close.
 
-### `close` — finalize the current stage
+### `close [--pr N | --sha S] [--no-evidence]` — finalize the current stage
 
 **Required before you run this**: the user must have merged the stage's PR (or explicitly confirmed the stage ships as code-only-safe).
+
+A ✅ is a claim. The `**Closed by**:` line is the proof: the commit that closed the stage and
+the CI run that judged it, which `dkify feature verify` checks against the default branch.
+`close` records the proof first and writes the claim only if recording succeeded.
 
 **Steps**:
 
@@ -117,17 +121,44 @@ Important: you are **not** calling the sibling skill as a subroutine. You are pr
    - For `code-only-safe`: "Is the code safe to ship with the documented fallback, and is the PR merged? (y/n)"
    Refuse to proceed on `n`.
 
-3. Ask for new D-numbered decisions that emerged this stage. If the user gives any, append to `.dk/memory/decisions.md` in the existing format (read the file first, compute the next D-number). Never rewrite prior entries.
+3. Record the closing evidence. `--sha S` names the closing commit directly (`HEAD` and short
+   SHAs are fine); otherwise the PR is `--pr N`, else the number in the stage's `**PR**:` line.
+   With none of the three, ask the user for the merged PR. Then run exactly one of:
 
-4. Ask for cumulative production-state rows: "What new runtime state landed this stage? (one row per change: what / where / reversal, or 'none')". Append to the "Cumulative production state" table. If the user says "none", explicitly write a row like "| no runtime state changed | — | — |" — the empty-by-decision row is load-bearing for rollback reasoning.
+   ```bash
+   dkify feature evidence <feature> --stage <N> --pr <PR>
+   dkify feature evidence <feature> --stage <N> --sha <S>
+   dkify feature evidence <feature> --stage <N> --sha <S> --ci-url <U> --ci-conclusion <C>   # no gh: recorded as source: manual
+   ```
 
-5. Mark the current stage `✅` in the dashboard. Tick its title. Advance the "Current stage pointer" to the next `⏳` or `⛔` stage. If none, set `Pipeline state: done`.
+   The command writes the stage's one `**Closed by**:` line and nothing else:
 
-6. Update the "Next action" line to point at the new current stage (or to "Feature complete. Consider closing the branch." if done).
+   ```markdown
+   **Closed by**: <40-hex sha> · CI <run url> · <conclusion> · recorded <RFC 3339 UTC>[ · source: manual|actions]
+   ```
 
-7. Update `Last updated by` timestamp.
+   - **Exit 0** — recorded, `unchanged`, or `replaced: <old line>` on stderr. Continue.
+   - **Non-zero** — stop here. Do **not** write ✅, do not ask the remaining questions, and
+     print the command's message verbatim: it names the remedy (`gh auth login`, the PR is not
+     merged, CI is still running, no run for that SHA). Exit 1 means stage N is not in the file.
+   - **`--no-evidence`** — skip this step and carry on. The ✅ is then a claim with nothing
+     behind it: `dkify feature verify` reports the stage `claimed`, and `--strict` fails on it.
+     Say so in the summary, and record the evidence later with the same command once it exists.
 
-8. Append one line to `<FEATURE_DIR>/memory/changelog.md` — the date, the stage number and
+   Never write, edit or paraphrase a `**Closed by**:` line yourself. A line the parser cannot
+   read is no evidence at all, and a hand-written one is exactly the keystroke this replaces.
+
+4. Ask for new D-numbered decisions that emerged this stage. If the user gives any, append to `.dk/memory/decisions.md` in the existing format (read the file first, compute the next D-number). Never rewrite prior entries.
+
+5. Ask for cumulative production-state rows: "What new runtime state landed this stage? (one row per change: what / where / reversal, or 'none')". Append to the "Cumulative production state" table. If the user says "none", explicitly write a row like "| no runtime state changed | — | — |" — the empty-by-decision row is load-bearing for rollback reasoning.
+
+6. Mark the current stage `✅` in the dashboard — only when step 3 exited 0 or `--no-evidence` was given. Tick its title. Advance the "Current stage pointer" to the next `⏳` or `⛔` stage. If none, set `Pipeline state: done`.
+
+7. Update the "Next action" line to point at the new current stage (or to "Feature complete. Consider closing the branch." if done).
+
+8. Update `Last updated by` timestamp.
+
+9. Append one line to `<FEATURE_DIR>/memory/changelog.md` — the date, the stage number and
    title, the gate it passed, and any task deferred out of it. Read the file first: it is
    append-only and the existing entries are the record of how the feature got here.
 
@@ -135,8 +166,9 @@ Important: you are **not** calling the sibling skill as a subroutine. You are pr
    a log with one entry written at the only moment nothing had happened yet. A stage close
    is the event worth recording: it is the point at which work is agreed to be done.
 
-9. Print a summary and the new "Next action" line. Include the last three changelog
-   entries — a stage close is the natural moment to see the shape of the feature so far.
+10. Print a summary, the stage's `**Closed by**:` line (or "no evidence — `--no-evidence`"),
+    and the new "Next action" line. Include the last three changelog entries — a stage close
+    is the natural moment to see the shape of the feature so far.
 
 ### `replan` — regenerate remaining stages
 

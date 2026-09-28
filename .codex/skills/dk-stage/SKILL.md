@@ -43,7 +43,7 @@ The first token of the user input selects one. Default: `status`.
 | `next` | Print the delegation brief for the current stage. |
 | `exec` | Emit the delegation brief as an explicit action. |
 | `defer <TID> "<reason>"` | Move one task out of the current stage, with a reason. |
-| `close` | Finalize the current stage and advance the pointer. |
+| `close [--pr N \| --sha S] [--no-evidence]` | Record the closing commit and its CI run with `dkify feature evidence`, then mark the stage ✅ and advance the pointer. |
 | `replan` | Regenerate the remaining stages after discovery invalidated the grouping. |
 | `resume` | Cold-start a dead session from `stage-status.md` alone. |
 
@@ -65,6 +65,7 @@ Two more, on demand:
 - **Closed stages are immutable.** `replan` rewrites only `⏳`/`⏸`/`⛔` stages. Post-merge bugs go on `fix/*` branches outside the stage flow.
 - **Every defer needs a reason tag and a natural reschedule.** What, why, when — all three.
 - **The "Next action" line is the cold-resume contract.** Never delete it. Never leave it empty. If you are unsure what the next action is, write `Run /dk-stage status --repair` and tell the user.
+- **✅ is written only after `dkify feature evidence` exits 0.** On a non-zero exit, close refuses and prints the remedy the command gave. `--no-evidence` writes ✅ anyway, and `dkify feature verify` then reports the stage as `claimed` — say so when you use it. Never write a `**Closed by**:` line by hand.
 - **Close requires at least one cumulative prod row** (or the explicit "no runtime state changed" sentinel row). This is the rollback-reasoning contract.
 - **Operator-sign-off defers get a `verification/<TID>.md` stub.** Stage cannot close against that task until the stub has a `Signed-off-by:` line filled in.
 - **Backwards compatibility**: if a sibling feature has no `stage-status.md`, `/dk-implement` and `/dk-swarm` behave exactly as they always did. This skill never forces adoption.
@@ -75,4 +76,4 @@ Two more, on demand:
 $ARGUMENTS
 ```
 
-You **MUST** consider the user input before proceeding (if not empty). The first token of `$ARGUMENTS` is the mode (`init`, `status`, `next`, `exec`, `defer`, `close`, `replan`, `resume`). The rest is mode-specific args. If `$ARGUMENTS` is empty, default to `status`.
+You **MUST** consider the user input before proceeding (if not empty). The first token of `$ARGUMENTS` is the mode (`init`, `status`, `next`, `exec`, `defer`, `close`, `replan`, `resume`). The rest is mode-specific args (`close` takes `--pr N`, `--sha S` and `--no-evidence`). If `$ARGUMENTS` is empty, default to `status`.
