@@ -2,13 +2,13 @@
 
 **Branch**: per-stage worktree branches off `main` (`feat/015-sN-<slug>`), one PR each
 **Feature dir**: .dk/specs/015-app-harness/
-**Pipeline state**: implementing
-**Current stage pointer**: Stage 5 (Stages 1-4 closed: PR #486 as 8060639, PR #488 as 37ed441, PR #496 as 2262d29, PR #493 as 5937dd3; all 4 Stage 5 tasks done on `feat/015-s5-pack-ids`, PR not opened). Stage 6 is next.
-**Last updated by**: /dk-implement T031-T034 (Stage 5) at 2026-09-28
+**Pipeline state**: ready for release (not released)
+**Current stage pointer**: Stage 6 (Stages 1-5 closed: PR #486 as 8060639, PR #488 as 37ed441, PR #496 as 2262d29, PR #493 as 5937dd3, PR #499 as c3b31208; all 6 Stage 6 tasks done on `feat/015-s6-final`, PR not opened). Every task of the feature is done.
+**Last updated by**: /dk-implement T023-T028 (Stage 6) at 2026-09-28
 
 ## Dashboard
 
-Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ✅  Stage 6 ⏳
+Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ✅  Stage 6 ✅
 
 Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 
@@ -152,7 +152,7 @@ Parallelism: after Stage 1, Stages 2→3 and Stage 4 run in parallel (disjoint f
 **Exit gate**: all tests pass in editable and wheel mode, rc1 fixture migration pure under --check and convergent + PR merged; ships in the same release as Stage 2
 **Task range**: T031, T032, T033, T034
 **Delegated via**: /dk-implement (gate discipline by hand, feature set explicitly 015-app-harness)
-**PR**: not opened (branch `feat/015-s5-pack-ids`, off main 2262d29)
+**PR**: #499, merged to main as c3b31208 (closed 2026-09-28)
 **Evidence** (on main 2262d29, dkify 3.0.0rc4, Python 3.12, private venvs, with the review fixes at 25fafe4): editable suite 6511 passed, 0 failed, 59 skipped. Wheel-mode suite (the non-editable wheel from `scripts/build-release.py`, fresh venv, `-n auto --dist worksteal`): 6510 passed, 0 failed, 60 skipped (the one extra skip is editable-only, as in Stages 1-3). `check-frozen-schemas.py` passes; `python -m dkify.schemas --check` passes (only `dk.pack.v1`'s `name` description changed); `dkify tag check` passes [NOLOG] and [FROZN]. `upgrade --check` on this repo (no packs, no `harness/`) prints only the known gitignored `.env.example` drift, as on main. US-10 is sabotage-checked: removing the step, the context block's alias mapping or the adopt guard each fails `tests/test_pack_command_migration.py`.
 
 - ✅ T031 — Capture the pre-rename pack fixture
@@ -174,24 +174,38 @@ Parallelism: after Stage 1, Stages 2→3 and Stage 4 run in parallel (disjoint f
 
 ---
 
-## Stage 6 — Context, pack deprecation, docs, final gate (US-8, US-9) ⏳
+## Stage 6 — Context, pack deprecation, docs, final gate (US-8, US-9) ✅
 
-**Entry gate**: Stages 2-5 merged
+**Entry gate**: Stages 2-5 merged (met: main b367531, with #486, #488, #493, #496, #497, #499, #500)
 **Exit gate type**: runtime-green
 **Exit gate**: T028 final gate evidence recorded + PR merged
 **Task range**: T023, T024, T025, T026, T027, T028
-**Delegated via**: /dk-implement
-**PR**: not opened
+**Delegated via**: /dk-implement (gate discipline by hand, feature set explicitly 015-app-harness)
+**PR**: not opened (branch `feat/015-s6-final`, off main b367531)
+**Evidence (T028 final gate)** (dkify 3.0.0rc4, Python 3.12, private venvs, at 580b745):
+- Editable suite (`pytest -q -p no:cacheprovider -n auto --dist worksteal`): 6805 passed, 0 failed, 59 skipped.
+- Wheel-mode suite (the non-editable wheel from `scripts/build-release.py`, fresh venv, `env -u PYTHONPATH … -n auto --dist worksteal`): 6804 passed, 0 failed, 60 skipped (the one extra skip is editable-only, as in Stages 1-5).
+- `dkify tag check` passes [NOLOG], [FROZN] and [NOHRN] (exit 0).
+- `python3 .dk/scripts/check-frozen-schemas.py` exit 0 (sha256 pins); `python -m dkify.schemas --check`: 25 schemas match the source.
+- `dkify upgrade --check` on this repo (no `harness/`) reads "Up to date." once the gitignored `.env.example` exists; before it, that file was the only drift, as on main. The NOHRN activation needed manifest bookkeeping for AGENTS.md and .goosehints, committed with it.
+- No dotted command ID in `templates/packs/` (T032's test), the app renders (T034) or this repo's context block; the goldens under `tests/golden` are unchanged against main.
+- `dkify graph declarations --feature 015-app-harness` is clean.
 
-- ⏳ T023 — Add ## App commands to render_generated_block, between ## Domain packs and ## This project and the tool, and o…
-- ⏳ T024 — add_pack prints to stderr packs are deprecated and will be removed in dkify 4.0; move app tooling to harness/<…
-- ⏳ T025 — FR-014 read-only gate
-- ⏳ T026 — Write the harness authoring guide
-- ⏳ T027 — Write the 3.1 release notes
-- ⏳ T028 — Final gate, with evidence recorded in the run result
+- ✅ T023 — Add ## App commands to render_generated_block, between ## Domain packs and ## This project and the tool, and o…
+- ✅ T024 — add_pack prints to stderr packs are deprecated and will be removed in dkify 4.0; move app tooling to harness/<…
+- ✅ T025 — FR-014 read-only gate
+- ✅ T026 — Write the harness authoring guide
+- ✅ T027 — Write the 3.1 release notes
+- ✅ T028 — Final gate, with evidence recorded in the run result
+
+**Notes for review**:
+- T023: a harness is listed only when it validates, the registry accepts it (A003) and its `requires.dkify` admits the running dkify, which is what `upgrade` would render. A registry that fails to build omits the section. Byte-identity without a harness is proven three ways: unchanged goldens, tests against the renderer with the section removed (no `harness/`, an empty one, an invalid-only one), and this repo's `upgrade --check`.
+- T024: the notice prints on every `pack add` invocation, failures included. Observed, not changed: after `pack add` on a 3-agent scaffold, `upgrade --check` reports AGENTS.md and .goosehints as drift (pre-existing; not introduced here).
+- T025: there is no `dkify tag activate`; NOHRN was flipped in `.dk/tags.yaml`, then `dkify tag render` and `dkify context refresh`. The render drops the hand-added "(sha256 pins)" note from the FROZN row in tags.md, which was never in tags.yaml. The tree hash includes mtimes, so a rewrite of identical bytes fails; sabotage (rewriting harness.yaml in `build_app_plan`) fails 26 cases.
+- T026 documents A004 as written: a zero-skill harness is invalid, blocks and prunes nothing.
 
 **Deferred from Stage 6** (with explicit reason + natural reschedule):
-- (none yet)
+- (none)
 
 ---
 
@@ -220,4 +234,4 @@ Parallelism: after Stage 1, Stages 2→3 and Stage 4 run in parallel (disjoint f
 
 ## Next action
 
-Open the Stage 5 PR from `feat/015-s5-pack-ids` (T031–T034), run the wheel-mode PR job, review with T033 as the riskiest row, merge, then `/dk-stage close` Stage 5. Stage 6 (T023–T028) follows; it ships in the same release as Stage 2.
+Open PR from `feat/015-s6-final` (T023–T028); then release 3.1.0rc1 via test-then-tag (version bump plus `uv lock`, the release workflow on the merged SHA, then the tag). The feature is ready for release, not released.
