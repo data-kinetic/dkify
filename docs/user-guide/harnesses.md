@@ -161,9 +161,13 @@ The generated context block (`AGENTS.md`, and `.goosehints` for goose) gets an
 `## App commands` section. It lists each command with its ID and description, sorted by
 harness and then by verb. For each harness that declares `rules`, it adds a line such
 as `Rules: harness/dataset/RULES.md`. The section links the rules file and never copies
-its content. dkify writes no per-agent rules file. An invalid harness is left out of the
-section; `upgrade` and `harness verify` are what report it. A project with no harness
-gets the same block as before.
+its content. dkify writes no per-agent rules file. While any harness blocks `upgrade`
+(it is invalid, its `requires.dkify` excludes the running dkify, or its namespace is
+refused), the section is empty, because `upgrade` then renders no app command at all;
+`upgrade` and `harness verify` report the error. A project with no harness gets the same
+block as before. A description may not contain a `dk:generated` marker, and `<!--` or
+`-->` in a description or rules path is written as an HTML entity, so app text can never
+split the generated block.
 
 ## The harness CLI: `dk.app-harness-cli.v1`
 
@@ -173,9 +177,10 @@ verify` calls it. Rendering never runs it and never imports app code.
 Verify runs `<cli.command...> --describe --json` as a subprocess:
 
 - The working directory is the repository root.
-- Stdin is closed.
+- Stdin is `/dev/null`.
 - The timeout is fixed at 60 seconds. A process that runs longer is killed.
-- The environment is yours, minus dkify's own virtualenv.
+- The environment is yours, minus the project's `.dk/.venv`: `VIRTUAL_ENV` is dropped
+  when it points there, and its `bin` is removed from `PATH`.
 
 The CLI prints a document like this on stdout. Its schema is
 `schemas/dk.app-harness-cli.v1.json`.
@@ -260,10 +265,16 @@ together.
 
 ## Pinning dkify
 
-Pin `requires.dkify: ">=3.1.0rc1,<4"` while 3.1 is in pre-release. The check follows
-standard version-specifier rules, so a pre-release satisfies only a range that names a
-pre-release: `>=3.1` rejects `3.1.0rc1`. You can relax the range to `>=3.1,<4` once
-3.1.0 is released.
+Pin `requires.dkify: ">=3.1.0rc1,<4"` while 3.1 is in pre-release. The check uses
+`packaging`'s default pre-release handling, so do not rely on a range that names no
+pre-release to admit one:
+
+- `>=3.1` rejects `3.1.0rc1`, because `3.1.0rc1` sorts before `3.1`.
+- `>=3.0,<4` rejects `3.1.0rc1` with `packaging` 24 and 25, and admits it with
+  `packaging` 26. Which one you get depends on the environment dkify is installed in.
+- `>=3.1.0rc1,<4` admits `3.1.0rc1` with every supported `packaging`.
+
+You can relax the range to `>=3.1,<4` once 3.1.0 is released.
 
 ## Runs stay local
 

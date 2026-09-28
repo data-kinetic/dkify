@@ -18,7 +18,7 @@ Install 3.1 and run `dkify upgrade` once. You do not need to change any configur
   existing goldens prove this.
 - **A pack installed before 3.1:** its dotted commands are renamed to dashed ones. See
   [Dashed command IDs](#dashed-command-ids-everywhere).
-- **Before you roll out,** read [Rollback floor](#rollback-floor-310).
+- **Before you roll out,** read [Rollback floor](#rollback-floor-310rc1).
 
 ## App harnesses
 
@@ -136,14 +136,15 @@ plugin yet.
   without a traceback and without writing. `dkify doctor` reports an untrusted row as
   DK004.
 
-## Rollback floor: 3.1.0
+## Rollback floor: 3.1.0rc1
 
-**3.1.0 is the oldest version you can safely roll back to.** Once a project's manifest
-is schema 2, a dkify of 3.0.0rc4 or older does not know the `sources` record. Its
-`pack add` rewrites the manifest down to schema 1 and loses the record. 3.1 refuses
-such a manifest instead of rewriting it. No 3.1 command writes schema 2 yet, but treat
-3.1.0 as the floor from now on, so that the first plugin install does not strand a
-project with an older dkify.
+**3.1.0rc1 (3.1.0 once released) is the oldest version you can safely roll back to.**
+A dkify of 3.0.0rc4 or older does not understand a schema-2 manifest: its `pack add`
+over one rewrites `.dk/manifest.json` and loses every manifest row, not just the
+`sources` record. 3.1 reads schema 2 and refuses a manifest newer than it understands,
+or one with an untrusted `sources` row, instead of rewriting it. No 3.1 command writes
+schema 2 yet, but treat 3.1.0rc1 as the floor from now on, so that the first plugin
+install does not strand a project with an older dkify.
 
 ## Fixes
 
