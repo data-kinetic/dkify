@@ -23,3 +23,4 @@
 - T022-B001 — .dk/.venv absent in worktree; ran the gates.yaml pytest command instead (Resolved)
 - T022-B002 — dkify upgrade in a fresh worktree tombstones gitignored .dk/debug-sweep-config.json and adds .env.example; kept only the dk-stage manifest entries; goldens recaptured with only dk-stage diffs (Resolved)
 - T022-B002 — `dkify upgrade` in a fresh worktree tombstones the gitignored `.dk/debug-sweep-config.json` and adds `.env.example`; kept only the seven dk-stage manifest entries, and recaptured the init/doctor/upgrade goldens (DKIFY_CAPTURE_GOLDEN=1) whose only diffs are those entries (Resolved)
+- T024-B001 — .dk/.venv absent in worktree; ran `dkify feature verify` through the gate's `uv run --extra dev` install instead (Resolved)
