@@ -4,7 +4,7 @@
 **Feature dir**: .dk/specs/030-dkv3-fortnight/
 **Pipeline state**: in-progress
 **Current stage pointer**: Stage 4
-**Last updated by**: /dk-stage init at 2026-09-28T12:40:00Z
+**Last updated by**: /dk-implement (stage 4) at 2026-09-28T11:25:00Z
 
 ## Dashboard
 
@@ -220,4 +220,4 @@ The pointer is singular: on a stage branch it names that branch's stage.
 
 ## Next action
 
-Run `/dk-stage exec` to start Stage 4 on this branch (wave 1; Stage 1 and the other wave-1 stage run from their own branches).
+Re-run Stage 4 alone once the Claude session limit resets: `dkify implement run --agent claude --stage --headless -f 030-dkv3-fortnight` (T038 gate_failed on a load flake — see memory/blockers.md T038-B003; T075 stays deferred on the staging credential).

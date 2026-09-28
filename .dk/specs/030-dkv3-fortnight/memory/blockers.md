@@ -3,3 +3,16 @@
 <!-- Append blockers encountered during implementation -->
 - T038-B001 — Red tests would fail the full-suite pytest gate; carried as xfail(strict=True, raises=AssertionError) per repo precedent (test_doctor_config, test_auto_pipeline). T041 removes the #483 marker; T042+T043 remove the #484 marker. (Resolved)
 - T038-B002 — .dk/.venv is absent in this worktree and in s4; ran tests with the main dkify checkout's .dk/.venv python and PYTHONPATH=src (Resolved)
+
+## T075-B001 — Live DK-OS staging recording needs a human-held credential (2026-09-28)
+**Workaround**: none. T045 (recorder) and T046 (offline test that skips with a named reason) are code and run without it; T075 is deferred in `stage-status.md` with `verification/T075.md`.
+**Status**: Active
+**Affects**: T075; the live half of the T048 exit gate (stays an unchecked box, never reported as a pass)
+**Unblocks when**: someone with a DK-OS staging enrollment holding `dkos:runs:write` runs `scripts/record-dkos-run-sync-live.py` and commits the redacted recording. Staging `/v1/capabilities` returned 404 unauthenticated on 2026-09-28 — re-check with auth first.
+
+## T038-B003 — First attempt failed the gate on an unrelated, load-sensitive test; its plan edit was not preserved (2026-09-28)
+**Workaround**: none yet — T038 is re-run, not adopted.
+**Status**: Active
+**Affects**: T038 (and therefore T039–T048)
+**Detail**: the gate failed only `tests/test_updater.py::test_real_wheel_install_promote_and_restore` (6278 passed) while two gate suites ran concurrently; the same test failed in S1's concurrent run and passes alone and in 8 parallel copies. The retained attempt (`bf43572`) holds the two xfail(strict) reproductions but NOT the "Follow-ups (DKOSPLAT-75)" section in `.dk/plans/2026-09-28-480-dkos-run-sync.md`: `implement.PIPELINE_PATHS` lists `.dk/plans/`, so a gate_failed preserve drops a task's declared plan output. Adopting it would record T038 done with half its deliverable.
+**Resume**: after the Claude session limit resets, run the stage alone (never two gate suites at once): `dkify implement run --agent claude --stage --headless -f 030-dkv3-fortnight`.
