@@ -104,9 +104,9 @@ tags:
     title: dkify never writes under an app's harness/ directory
     category: architecture
     severity: error
-    # Activated by the 015 task that adds tests/test_app_harness_readonly.py; a command
-    # check on a file that does not exist yet would fail every `dkify tag check`.
-    active: false
+    # Activated by 015 T025 with tests/test_app_harness_readonly.py: a tree hash of
+    # harness/ around init, upgrade, --check, --force and harness verify, on every state.
+    active: true
     enforce:
       - kind: command
         run: ".dk/.venv/bin/pytest -q tests/test_app_harness_readonly.py"

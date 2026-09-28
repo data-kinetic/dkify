@@ -1041,9 +1041,9 @@
       "agent": "goose",
       "class": "merge",
       "owner": "core",
-      "sha256": "contrib:13f89080311a931c6c917c93225a773fa503a301a7bc0ce8074938e2694df8bd",
+      "sha256": "contrib:0ad0afdf1c0879a5dc4d75104e6d28b623e7b6604e5f52268e2af8f49cc6da89",
       "source": "dkify.scaffold.context:render_generated_block",
-      "version": "3.0.0rc2"
+      "version": "3.0.0rc4"
     },
     ".mcp.json": {
       "agent": "claude",
@@ -1056,9 +1056,9 @@
     "AGENTS.md": {
       "class": "merge",
       "owner": "core",
-      "sha256": "contrib:9ad59857d0dde2cf4145bc960d28db47fd8af7f3da8a2bf2c486f9aa49f78424",
+      "sha256": "contrib:f1dc79e4aa825a873b9624d588c83da6ceaa3266e828d32496d7138f2b628a20",
       "source": "dkify.scaffold.context:render_generated_block",
-      "version": "3.0.0rc2"
+      "version": "3.0.0rc4"
     },
     "CLAUDE.md": {
       "agent": "claude",

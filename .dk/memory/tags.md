@@ -124,7 +124,8 @@ Generated from `.dk/tags.yaml`. Edit that file — this one is rewritten. `dkify
 | Tag | Principle | Enforcement | Severity |
 |-----|-----------|-------------|----------|
 | `[NOLOG]` | No secrets, tokens, or credentials in logs | grep: absent | error |
-| `[FROZN]` | Frozen wire contracts stay byte-identical | python3 .dk/scripts/check-frozen-schemas.py (sha256 pins) | error |
+| `[FROZN]` | Frozen wire contracts stay byte-identical | python3 .dk/scripts/check-frozen-schemas.py | error |
+| `[NOHRN]` | dkify never writes under an app's harness/ directory | .dk/.venv/bin/pytest -q tests/test_app_harness_readonly.py | error |
 
 ## Available Tags
 
@@ -134,7 +135,6 @@ Generated from `.dk/tags.yaml`. Edit that file — this one is rewritten. `dkify
 | `[TYPED]` | Strict typing — no escape hatches |
 | `[TESTD]` | Every behaviour change carries a test |
 | `[NOTODO]` | No TODO or FIXME left in shipped source |
-| `[NOHRN]` | dkify never writes under an app's harness/ directory |
 
 ## Efficiency budgets
 

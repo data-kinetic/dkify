@@ -150,6 +150,7 @@ Constraints this project enforces. Apply them while writing code, not after — 
 |-----|-----------|-------------|
 | `[NOLOG]` | No secrets, tokens, or credentials in logs | grep: absent |
 | `[FROZN]` | Frozen wire contracts stay byte-identical | python3 .dk/scripts/check-frozen-schemas.py |
+| `[NOHRN]` | dkify never writes under an app's harness/ directory | .dk/.venv/bin/pytest -q tests/test_app_harness_readonly.py |
 
 ## Attribution
 
