@@ -310,7 +310,10 @@ def test_serve_sigterm_closes_cleanly(tmp_path):
         stderr=subprocess.PIPE,
     )
     try:
-        deadline = time.monotonic() + 5
+        # Startup only: under -n auto on a 2-core runner, importing the CLI and
+        # the check_support() probe took up to 7.7 s here. The SIGTERM wait
+        # below stays at 10 s; a clean exit took at most 2.9 s at that load.
+        deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             try:
                 urlopen(f"http://127.0.0.1:{port}/executions/check/1", timeout=0.5)
