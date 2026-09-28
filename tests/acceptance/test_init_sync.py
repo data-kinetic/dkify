@@ -7,6 +7,7 @@ import json
 import subprocess
 import sys
 import tomllib
+from pathlib import Path
 
 import pytest
 
@@ -14,6 +15,7 @@ from conftest import (ALL_AGENTS, EXISTING_AGENTS, EXISTING_CLAUDE, EXPECTED_STA
                       agents_block, committable, git, snapshot)
 
 INIT_BUDGET_S = 1.0
+REPO_SHARE = Path(__file__).resolve().parents[2] / "src" / "dkify" / "share"
 FILE_BUDGET = 25
 
 
@@ -263,3 +265,34 @@ def test_fresh_clone_renders_on_first_sync(dk, make_repo, tmp_path):
     files = lambda root: {k: v for k, v in snapshot(root).items() if v != "dir"}  # noqa: E731 — git drops empty dirs
     assert files(clone) == files(repo)
     assert git(clone, "status", "--porcelain") == ""
+
+
+CI = ".github/workflows/dk.yml"
+
+
+def test_ci_workflow_is_seeded_only_when_asked_or_github_exists(dk, make_repo):
+    template = (REPO_SHARE / "templates" / "github-ci.yml").read_text()
+    plain = make_repo("python")
+    dk.init(plain)
+    assert not (plain / CI).exists()
+    assert "no .github/workflows/dk.yml" in dk("doctor", cwd=plain).stdout
+    existing = make_repo("existing")  # has .github/
+    dk.init(existing)
+    assert (existing / CI).read_text() == template
+    assert (existing / ".github/workflows/ci.yml").is_file()
+    asked = make_repo("empty")
+    dk.ok("init", "--ci", "--agents", "claude", cwd=asked)
+    assert (asked / CI).read_text() == template
+    assert "no .github/workflows/dk.yml" not in dk("doctor", cwd=asked).stdout
+
+
+def test_ci_workflow_belongs_to_the_project_after_seeding(dk, make_repo):
+    repo = make_repo("empty")
+    dk.setup()
+    dk.ok("init", "--ci", "--agents", "claude", cwd=repo)
+    (repo / CI).write_text("# ours now\n")
+    dk.ok("sync", cwd=repo)
+    dk.ok("sync", "--check", cwd=repo)
+    dk.ok("init", "--force", "--ci", cwd=repo)
+    assert (repo / CI).read_text() == "# ours now\n"
+    assert CI in committable(repo)

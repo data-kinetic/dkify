@@ -56,6 +56,9 @@ def run(project: Path | None) -> int:
         finally:
             emit.JSON = emit_json
         check(drift == 0, "warn", "agent surfaces are out of date", "run `dkify sync`")
+        check((project / scaffold.CI_WORKFLOW).is_file(), "warn",
+              f"no {scaffold.CI_WORKFLOW}: nothing checks work the hooks never saw (shell edits, untrusted sessions)",
+              "run `dkify init --force --ci`, or add `dkify check` to your own CI")
 
     for level, what, fix in findings:
         emit.event("doctor.finding", f"{level:5}  {what}\n       fix: {fix}", level=level, what=what, fix=fix, log=False)

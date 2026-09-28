@@ -12,6 +12,10 @@ stack = "auto"
 # Commit the rendered agent files instead of gitignoring them (turn on for repos used by cloud agents).
 commit_renders = false
 
+# Write .github/workflows/dk.yml (`dkify check`, fail-closed) at init even without --ci or a
+# .github/ directory. The workflow is seeded once and then belongs to the project.
+ci = false
+
 # Commit attribution for `dkify task verify`: none (git's own identity, nothing added) or dkify
 # (author line and trailer block from .dk/memory/attribution.md, else the packaged seed).
 attribution = "none"
