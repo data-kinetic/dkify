@@ -125,7 +125,7 @@ Generated from `.dk/tags.yaml`. Edit that file — this one is rewritten. `dkify
 |-----|-----------|-------------|----------|
 | `[NOLOG]` | No secrets, tokens, or credentials in logs | grep: absent | error |
 | `[FROZN]` | Frozen wire contracts stay byte-identical | python3 .dk/scripts/check-frozen-schemas.py | error |
-| `[NOHRN]` | dkify never writes under an app's harness/ directory | .dk/.venv/bin/pytest -q tests/test_app_harness_readonly.py | error |
+| `[NOHRN]` | dkify never writes under an app's harness/ directory | python3 -m pytest -q -p no:cacheprovider tests/test_app_harness_readonly.py | error |
 
 ## Available Tags
 

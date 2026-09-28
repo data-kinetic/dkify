@@ -1041,7 +1041,7 @@
       "agent": "goose",
       "class": "merge",
       "owner": "core",
-      "sha256": "contrib:0ad0afdf1c0879a5dc4d75104e6d28b623e7b6604e5f52268e2af8f49cc6da89",
+      "sha256": "contrib:67fbc9002d7b55a4752e183aab29defa2b7417be716ea9f340762fb0452fb5c8",
       "source": "dkify.scaffold.context:render_generated_block",
       "version": "3.0.0rc4"
     },
@@ -1056,7 +1056,7 @@
     "AGENTS.md": {
       "class": "merge",
       "owner": "core",
-      "sha256": "contrib:f1dc79e4aa825a873b9624d588c83da6ceaa3266e828d32496d7138f2b628a20",
+      "sha256": "contrib:cef689f37f302fa0a51ef12d2f54505e721de54fbda8b51abaaf6fcc03132df0",
       "source": "dkify.scaffold.context:render_generated_block",
       "version": "3.0.0rc4"
     },

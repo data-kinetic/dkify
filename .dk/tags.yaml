@@ -109,7 +109,7 @@ tags:
     active: true
     enforce:
       - kind: command
-        run: ".dk/.venv/bin/pytest -q tests/test_app_harness_readonly.py"
+        run: "python3 -m pytest -q -p no:cacheprovider tests/test_app_harness_readonly.py"
         must_exit: 0
     guidance: |
       harness/<name>/ belongs to the app. Read it; render elsewhere; never create,
