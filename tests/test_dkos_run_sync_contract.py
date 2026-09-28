@@ -113,8 +113,9 @@ def _record(tmp_path, monkeypatch) -> dict:
     interactions = []
     with DkosRunSync() as server:
         binding = {"repository_id": REPOSITORY, "workspace_id": WORKSPACE, "org_id": CLERK_ORG,
-                   "api_base": server.base, "profile": "default", "org_slug": SLUG, "run_sync": "dk.run.sync.v1"}
-        monkeypatch.setattr(s, "load_binding", lambda _root: binding)
+                   "api_base": server.base, "profile": "default", "org_slug": SLUG, "run_sync": "dk.run.sync.v1",
+                   "state": "registered"}
+        monkeypatch.setattr(s, "load_binding", lambda _root, include_pending=False: binding)
 
         def step(name, setup, prepare=None):
             if prepare:

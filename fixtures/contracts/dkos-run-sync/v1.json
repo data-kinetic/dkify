@@ -139,7 +139,8 @@
         "pending": 0,
         "stranded": 0,
         "conflicted": 0,
-        "rejected": 0
+        "rejected": 0,
+        "unconfirmed": 0
       }
     },
     {
@@ -213,7 +214,8 @@
         "pending": 1,
         "stranded": 0,
         "conflicted": 0,
-        "rejected": 0
+        "rejected": 0,
+        "unconfirmed": 0
       }
     },
     {
@@ -292,7 +294,8 @@
         "pending": 0,
         "stranded": 0,
         "conflicted": 0,
-        "rejected": 0
+        "rejected": 0,
+        "unconfirmed": 0
       }
     },
     {
@@ -366,7 +369,8 @@
         "pending": 1,
         "stranded": 0,
         "conflicted": 0,
-        "rejected": 0
+        "rejected": 0,
+        "unconfirmed": 0
       }
     },
     {
@@ -445,7 +449,8 @@
         "pending": 0,
         "stranded": 0,
         "conflicted": 0,
-        "rejected": 0
+        "rejected": 0,
+        "unconfirmed": 0
       }
     },
     {
@@ -520,6 +525,7 @@
         "stranded": 0,
         "conflicted": 1,
         "rejected": 0,
+        "unconfirmed": 0,
         "held": [
           {
             "run_id": "run-4",
@@ -538,7 +544,8 @@
         "pending": 0,
         "stranded": 0,
         "conflicted": 1,
-        "rejected": 0
+        "rejected": 0,
+        "unconfirmed": 0
       }
     },
     {
@@ -614,6 +621,7 @@
         "stranded": 0,
         "conflicted": 1,
         "rejected": 1,
+        "unconfirmed": 0,
         "held": [
           {
             "run_id": "run-7",
@@ -632,7 +640,8 @@
         "pending": 0,
         "stranded": 0,
         "conflicted": 1,
-        "rejected": 1
+        "rejected": 1,
+        "unconfirmed": 0
       }
     },
     {
@@ -707,6 +716,7 @@
         "stranded": 0,
         "conflicted": 1,
         "rejected": 1,
+        "unconfirmed": 0,
         "remedy": [
           "run sync: DK-OS refused run sync for org 'acme' (HTTP 403 forbidden dkos:runs:write) \u2014 run sync needs scope dkos:runs:write: run `dkify auth login`, or use an org API key that carries dkos:runs:write"
         ]
@@ -854,7 +864,8 @@
         "pending": 0,
         "stranded": 0,
         "conflicted": 1,
-        "rejected": 1
+        "rejected": 1,
+        "unconfirmed": 0
       }
     },
     {
@@ -933,7 +944,8 @@
         "pending": 0,
         "stranded": 0,
         "conflicted": 1,
-        "rejected": 1
+        "rejected": 1,
+        "unconfirmed": 0
       }
     }
   ],

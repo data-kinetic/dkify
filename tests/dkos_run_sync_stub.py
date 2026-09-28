@@ -16,7 +16,9 @@ against the body, and `content_hash` against the RFC 8785 digest of `run` (400).
 
 `outages` makes the next POSTs answer 503 without storing; `lost` makes them store and
 then answer 503 — a receipt lost on the way back; `garbled` answers the next POSTs 200
-with a receipt for some other mutation. `scopes` is the bearer's scope list.
+with a receipt for some other mutation; `refused` answers the next POSTs 400 without
+storing, as a DK-OS that disagrees with this client would. `scopes` is the bearer's
+scope list.
 """
 from __future__ import annotations
 
@@ -41,6 +43,7 @@ class DkosRunSync:
         self.outages = 0
         self.lost = 0
         self.garbled = 0
+        self.refused = 0
         self.session_status = 200
         self.scopes = ["dkos:runs:write"]
         stub = self
@@ -130,6 +133,9 @@ class DkosRunSync:
         if body.get("content_hash") != "sha256:" + hashlib.sha256(rfc8785.dumps(body.get("run"))).hexdigest():
             return 400, {"error": "invalid_request", "detail": "content_hash is not the digest of run",
                          "field": "content_hash"}
+        if self.refused:
+            self.refused -= 1
+            return 400, {"error": "invalid_request", "detail": "run.kind is not supported", "field": "run.kind"}
         if self.outages:
             self.outages -= 1
             return 503, {"error": "unavailable", "reason": "maintenance"}

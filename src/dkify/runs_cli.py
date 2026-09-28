@@ -120,22 +120,31 @@ def cancel(run_id: str, org: str = typer.Option(None, '--org'), profile: str = t
 def sync(quiet: bool = typer.Option(False, '--quiet'),
          discard: list[str] = typer.Option(
              None, '--discard',
-             help='Drop held runs instead of syncing: conflicted, rejected or stranded (queued for an '
-                  'org this checkout is not enrolled with). Repeatable.')):
+             help='Drop held runs instead of syncing: conflicted, rejected, unconfirmed, or stranded '
+                  '(queued for another org than the one this checkout is enrolled with). Repeatable.'),
+         retry: list[str] = typer.Option(
+             None, '--retry',
+             help='Re-queue held runs with their bytes unchanged, instead of syncing: rejected or '
+                  'unconfirmed. Repeatable; the next `dkify runs sync` sends them.')):
     """Retry captured enrolled run mutations against their original destination.
 
     Exits 1 while any run is pending or held; the report's `remedy` and `held` say what
     clears each one."""
     from dkify import operational_sync
-    if discard:
+    if discard and retry:
+        console.print('--discard and --retry are separate commands; pass one')
+        raise typer.Exit(2)
+    if discard or retry:
         try:
-            emit_json(data=operational_sync.discard(Path.cwd(), discard))
+            result = (operational_sync.discard(Path.cwd(), discard) if discard
+                      else operational_sync.retry(Path.cwd(), retry))
         except ValueError as exc:
             console.print(str(exc))
             raise typer.Exit(2)
+        emit_json(data=result)
         return
     report = operational_sync.sync(Path.cwd())
     if not quiet:
         emit_json(data=report)
-    if any(report[key] for key in ('pending', 'stranded', 'conflicted', 'rejected')):
+    if any(report[key] for key in ('pending', 'stranded', 'conflicted', 'rejected', 'unconfirmed')):
         raise typer.Exit(1)

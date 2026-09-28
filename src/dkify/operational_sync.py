@@ -10,16 +10,23 @@ enrollment for that org and endpoint, and is confirmed by DK-OS before anything 
 under it.
 
 A row is `pending` until DK-OS acknowledges it (`accepted`, a replayed receipt
-included). Rows that can never succeed as they are are HELD, and each held kind names
-the command that clears it:
+included). Rows that are not re-sent on their own are HELD, and each held kind names the
+command that clears it:
 
-- `conflicted` — DK-OS holds other bytes under this key (409); never re-sent.
-- `rejected` — DK-OS refused these bytes (400) or answered with a receipt that does not
-  describe them; not re-sent, since only new bytes (a new mutation) could succeed.
-- `stranded` — still `pending` in the store, but queued for an org or endpoint this
-  checkout is no longer enrolled with; they drain if it is enrolled there again.
+- `conflicted` — DK-OS holds other bytes under this key (409). Only discarding clears it.
+- `rejected` — DK-OS refused these bytes (400). `--retry rejected` re-queues the same
+  bytes, for when a later dkify or DK-OS has fixed the disagreement.
+- `unconfirmed` — DK-OS answered 200, but dkify could not match the receipt to what it
+  sent. Re-sending the same bytes is a replay, so `--retry unconfirmed` is always safe.
+- `stranded` — still `pending` in the store, but queued for an org or endpoint other than
+  the one this checkout's COMPLETED enrollment names; they drain if it is enrolled with
+  that org again. With no completed enrollment (never enrolled, moved, or an enrollment
+  that did not finish) nothing is stranded: rows wait, and the remedy is to enroll.
 
-`dkify runs sync --discard conflicted|rejected|stranded` drops them (state `discarded`).
+`dkify runs sync --discard <kind>` drops held rows (state `discarded`); `--retry
+rejected|unconfirmed` moves them back to `pending` with their bytes unchanged. Both run
+in one `BEGIN IMMEDIATE` transaction and change a row only from the state they read, so
+a concurrent `runs sync` that has just accepted a row is never overwritten.
 """
 from pathlib import Path
 import json
@@ -36,7 +43,8 @@ from dkify.store.db import open_store
 REENROLL = 'dkify mesh init --mode on-http && dkify mesh enroll'
 #: The scope DK-OS requires for `POST /v1/run-sync`.
 SCOPE = 'dkos:runs:write'
-HELD = ('conflicted', 'rejected', 'stranded')
+HELD = ('conflicted', 'rejected', 'unconfirmed', 'stranded')
+RETRYABLE = ('rejected', 'unconfirmed')
 
 
 def _table(connection):
@@ -76,6 +84,7 @@ def enqueue(root, run, *, detach=True):
         payload = envelope(projection, binding=bound, version=2)
     with open_store(Path(root)) as connection:
         _table(connection)
+        connection.execute('BEGIN IMMEDIATE')
         if _already_queued(connection, json.dumps(destination), payload):
             return True
         connection.execute('INSERT OR IGNORE INTO operational_run_sync(id,binding,payload) VALUES(?,?,?)',
@@ -89,34 +98,49 @@ def enqueue(root, run, *, detach=True):
 
 
 def _already_queued(connection, destination, payload):
-    """True when this save needs no new row; supersedes older pending saves of the run.
+    """True when this save needs no new row. Supersedes older pending saves of the run.
 
-    One key must name one envelope, and one run must not wait under two keys. So: the
-    same `mutation_id` for this destination, in any state, is this save already queued.
-    A pending row for the same run that says the same thing — including a v1 row queued
-    before #480, compared as the v2 it will be sent as — keeps its key and is enough. A
-    pending row for the same run that says something else is older news: it is marked
-    `superseded` and the new save is queued; DK-OS's upsert converges on the run.
+    One key must name one envelope, and one run must not wait under two keys. The latest
+    save of a run is what should reach DK-OS, so:
+
+    - a pending row for the same run with another key is older news: it is marked
+      `superseded` (DK-OS's upsert converges on the run) — unless it says the same thing
+      (a v1 row queued before #480, compared as the v2 it will be sent as), in which case
+      it keeps its first key and is enough;
+    - the same key already queued for this destination is this save, and needs no row;
+      if that row was `superseded` (a run that went X, Y, then X again), it is revived,
+      so X — the latest save — is what gets sent.
     """
     rows = connection.execute(
         "SELECT id, state, payload FROM operational_run_sync WHERE binding=? AND "
-        "(json_extract(payload,'$.mutation_id')=? OR (state='pending' AND json_extract(payload,'$.run.run_id')=?))",
+        "(json_extract(payload,'$.mutation_id')=? OR "
+        "(state IN ('pending','superseded') AND json_extract(payload,'$.run.run_id')=?))",
         (destination, payload['mutation_id'], payload['run']['run_id'])).fetchall()
-    superseded = []
+    present, revive, stale = False, None, []
     for row in rows:
         queued = json.loads(row['payload'])
         if queued['mutation_id'] == payload['mutation_id']:
-            return True
+            if row['state'] == 'superseded':
+                revive = row['id']
+            else:
+                present = True
+            continue
+        if row['state'] != 'pending':
+            continue
         try:
             upgraded = as_v2(queued)
         except ValueError:
             upgraded = None
         if upgraded and upgraded['run'] == payload['run'] and upgraded.get('feature') == payload.get('feature'):
-            return True
-        superseded.append(row['id'])
-    for row_id in superseded:
+            present = True
+            continue
+        stale.append(row['id'])
+    for row_id in stale:
         connection.execute("UPDATE operational_run_sync SET state='superseded' WHERE id=? AND state='pending'", (row_id,))
-    return False
+    if revive and not present:
+        connection.execute("UPDATE operational_run_sync SET state='pending' WHERE id=? AND state='superseded'", (revive,))
+        present = True
+    return present
 
 
 def _spawn_sync(root):
@@ -154,6 +178,26 @@ def _slug(binding, bound, credential):
                                      explicit=binding['org_slug'], api_key=dkos.is_org_api_key(credential))
     except dkos.OrgSlugError as exc:
         raise _Refused(f'run sync: {exc}') from None
+
+
+#: No completed enrollment: rows wait. Never "stranded" — nothing says they belong elsewhere.
+UNENROLLED = ('run sync: this checkout has no completed DK-OS enrollment (never enrolled here, moved since, '
+              f'or an enrollment that did not finish), so its queued runs wait — run `{REENROLL}`')
+
+_NEXT = {
+    'conflicted': 'DK-OS holds other bytes under its key, so it is not re-sent — '
+                  '`dkify runs sync --discard conflicted` drops it',
+    'rejected': 'DK-OS will not take these bytes, so they are not re-sent — `dkify runs sync --retry rejected` '
+                'once dkify or DK-OS is fixed, or `dkify runs sync --discard rejected`',
+    'unconfirmed': 'DK-OS answered, but dkify could not match its receipt — `dkify runs sync --retry unconfirmed` '
+                   're-sends the same bytes, which DK-OS replays',
+}
+
+
+def _registered(root):
+    """This checkout's COMPLETED enrollment, or None — including while one is pending."""
+    binding = load_binding(root, include_pending=True)
+    return binding if binding and binding.get('state') == 'registered' else None
 
 
 def _send(binding, bound, payload, slugs):
@@ -199,7 +243,10 @@ def _outcome(status, body, payload):
     if status in (200, 201):
         if valid_receipt(body, payload):
             return 'accepted', body
-        return 'rejected', {'error': 'invalid_receipt', 'reason': 'the receipt does not describe the envelope sent'}
+        # DK-OS took it; dkify cannot read the receipt. That is dkify's problem to fix, and
+        # never terminal: the same bytes re-sent are a replay.
+        return 'unconfirmed', {'error': 'unconfirmed',
+                               'reason': 'DK-OS answered 200 with a receipt that does not match the envelope sent'}
     if status == 409:
         return 'conflicted', body if isinstance(body, dict) else {'error': 'conflict'}
     if status == 400:
@@ -211,30 +258,36 @@ def sync(root):
     """Drain pending rows to DK-OS.
 
     Returns counts — `accepted` (this call), `pending`, `stranded`, and the totals held as
-    `conflicted` and `rejected` — plus, when there are any, `remedy` (one line per
+    `conflicted`, `rejected` and `unconfirmed` — plus, when there are any, `remedy` (one line per
     destination that nothing more was sent to) and `held` (`{run_id, state, reason}` for
-    each row this call conflicted or rejected). Every remedy is also written to stderr.
+    each row this call held). Every remedy is also written to stderr.
 
     A receipt with `replayed: true` is DK-OS answering a mutation it already stored — the
-    row is synced. A 409 is final for its row (`conflicted`), as is a 400 or a receipt
-    that does not describe the bytes sent (`rejected`); the other rows keep syncing. A
-    401/403 stops this pass for that destination, and its rows stay pending.
+    row is synced. A 409 holds its row as `conflicted`, a 400 as `rejected`, and a 200
+    whose receipt dkify cannot match as `unconfirmed`; the other rows keep syncing. A
+    401/403 stops this pass for that destination, and its rows stay pending. Rows wait,
+    with the enroll remedy, while this checkout has no completed enrollment.
     """
     from dkify.store.db import db_path
-    report = {'accepted': 0, 'pending': 0, 'stranded': 0, 'conflicted': 0, 'rejected': 0}
+    report = {'accepted': 0, 'pending': 0, 'stranded': 0, 'conflicted': 0, 'rejected': 0, 'unconfirmed': 0}
     if not db_path(Path(root)).exists():
         return report
     with open_store(Path(root)) as connection:
         _table(connection)
-        for state in ('conflicted', 'rejected'):
+        for state in ('conflicted', 'rejected', 'unconfirmed'):
             report[state] = connection.execute("SELECT COUNT(*) FROM operational_run_sync WHERE state=?",
                                                (state,)).fetchone()[0]
         rows = connection.execute("SELECT id,binding,payload FROM operational_run_sync WHERE state='pending'").fetchall()
-    binding = load_binding(root)
+    binding = _registered(root)
     slugs, stopped, stranded, remedies, held = {}, set(), {}, [], []
     for row in rows:
         bound, queued = json.loads(row['binding']), json.loads(row['payload'])
         key = _destination(bound)
+        if binding is None:
+            if UNENROLLED not in remedies:
+                remedies.append(UNENROLLED)
+            report['pending'] += 1
+            continue
         if not _enrolled_with(binding, bound):
             stranded[key] = stranded.get(key, 0) + 1
             continue
@@ -279,14 +332,12 @@ def sync(root):
         if state != 'accepted':
             reason = _reason(receipt, state)
             held.append({'run_id': queued['run']['run_id'], 'state': state, 'reason': reason})
-            what = ('DK-OS holds other bytes under its key' if state == 'conflicted'
-                    else 'DK-OS will not take these bytes')
-            sys.stderr.write(f"run sync: {queued['run']['run_id']} {state} ({reason}): {what}, so it is not "
-                             f"re-sent — `dkify runs sync --discard {state}` drops it\n")
+            sys.stderr.write(f"run sync: {queued['run']['run_id']} {state} ({reason}): {_NEXT[state]}\n")
     for (_, org_id, api_base), count in stranded.items():
         report['stranded'] += count
-        remedies.append(f"run sync: {count} run(s) queued for organization {org_id} at {api_base}, which this "
-                        f"checkout is not enrolled with — enroll it there again to send them, or "
+        remedies.append(f"run sync: {count} run(s) were queued for organization {org_id} at {api_base} — NOT the "
+                        f"organization this checkout is enrolled with now ({binding['org_id']} at "
+                        f"{binding['api_base']}). Enroll this checkout with {org_id} again to send them, or "
                         f"`dkify runs sync --discard stranded` to drop them")
     for line in remedies:
         sys.stderr.write(line + '\n')
@@ -297,31 +348,49 @@ def sync(root):
     return report
 
 
-def discard(root, kinds):
-    """Drop held rows of the given kinds (`conflicted`, `rejected`, `stranded`): their
-    state becomes `discarded` and they are never sent. Returns what was dropped."""
+def _move(root, kinds, allowed, target):
+    """Move held rows of `kinds` to `target`, in one BEGIN IMMEDIATE transaction, each
+    only from the state it was read in. Returns `[{run_id, state, reason}]` moved."""
     from dkify.store.db import db_path
-    unknown = set(kinds) - set(HELD)
+    unknown = set(kinds) - set(allowed)
     if unknown:
-        raise ValueError(f"cannot discard {', '.join(sorted(unknown))}; choose from {', '.join(HELD)}")
-    dropped = []
+        raise ValueError(f"cannot move {', '.join(sorted(unknown))}; choose from {', '.join(allowed)}")
     if not db_path(Path(root)).exists():
-        return {'discarded': dropped}
-    binding = load_binding(root)
+        return []
+    binding = _registered(root)
+    if 'stranded' in kinds and binding is None:
+        raise ValueError('nothing is stranded without a completed enrollment — these runs are waiting for one; '
+                         f'run `{REENROLL}` instead of discarding them')
+    moved = []
     with open_store(Path(root)) as connection:
         _table(connection)
+        connection.execute('BEGIN IMMEDIATE')
         rows = connection.execute("SELECT id,binding,payload,state,receipt FROM operational_run_sync "
-                                  "WHERE state IN ('conflicted','rejected','pending')").fetchall()
+                                  "WHERE state IN ('conflicted','rejected','unconfirmed','pending')").fetchall()
         for row in rows:
             kind = row['state']
             if kind == 'pending':
-                if _enrolled_with(binding, json.loads(row['binding'])):
+                if binding is None or _enrolled_with(binding, json.loads(row['binding'])):
                     continue
                 kind = 'stranded'
             if kind not in kinds:
                 continue
-            connection.execute("UPDATE operational_run_sync SET state='discarded' WHERE id=?", (row['id'],))
-            receipt = json.loads(row['receipt']) if row['receipt'] else None
-            dropped.append({'run_id': json.loads(row['payload'])['run']['run_id'], 'state': kind,
-                            'reason': _reason(receipt, kind)})
-    return {'discarded': dropped}
+            changed = connection.execute(
+                "UPDATE operational_run_sync SET state=?, receipt=? WHERE id=? AND state=?",
+                (target, row['receipt'] if target == 'discarded' else None, row['id'], row['state'])).rowcount
+            if changed:
+                receipt = json.loads(row['receipt']) if row['receipt'] else None
+                moved.append({'run_id': json.loads(row['payload'])['run']['run_id'], 'state': kind,
+                              'reason': _reason(receipt, kind)})
+    return moved
+
+
+def discard(root, kinds):
+    """Drop held rows (`conflicted`, `rejected`, `unconfirmed`, `stranded`): state
+    `discarded`, never sent. `stranded` needs a completed enrollment to be stranded from."""
+    return {'discarded': _move(root, kinds, HELD, 'discarded')}
+
+
+def retry(root, kinds):
+    """Re-queue `rejected` or `unconfirmed` rows as `pending`, bytes unchanged."""
+    return {'retried': _move(root, kinds, RETRYABLE, 'pending')}

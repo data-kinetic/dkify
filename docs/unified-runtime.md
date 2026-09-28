@@ -156,12 +156,13 @@ unenrolled standalone invocation does not contact Carbon. Finalized enrolled run
 enter a durable operational queue independently of optional telemetry (including
 when `DK_TELEMETRY=0`). `dkify runs sync` retries the captured destination and exact
 mutation at DK-OS `POST /v1/run-sync` (#480), under the enrollment's confirmed org slug;
-verified receipts (including `replayed: true`) stop retries. A 409 (`conflicted`) or
-400 (`rejected`) is reported, never re-sent, and cleared with
-`dkify runs sync --discard conflicted` (or `rejected`); a 401/403 stops that pass and
-names the `dkos:runs:write` scope; runs queued for an org this checkout is no longer
-enrolled with are `stranded` until it enrolls there again or
-`dkify runs sync --discard stranded` drops them. Composed runs suppress intermediate exports until verification
+verified receipts (including `replayed: true`) stop retries. A 409 (`conflicted`), a
+400 (`rejected`) or a 200 whose receipt dkify cannot match (`unconfirmed`) is reported
+and held, not re-sent on its own: `dkify runs sync --retry rejected|unconfirmed`
+re-queues the same bytes and `--discard <state>` drops them. A 401/403 stops that pass
+and names the `dkos:runs:write` scope. Runs queued for a different org than the
+checkout's completed enrollment are `stranded` until it enrolls there again or
+`--discard stranded` drops them; without a completed enrollment they simply wait. Composed runs suppress intermediate exports until verification
 completes. Runs go out as `dk.run.sync.v2`; when enrollment finds that the destination
 advertises `runSyncFeature`, they carry the optional `feature` section — the run's feature graph (`dk.graph.v1`) and stage
 status (`dk.stage-status.v1`), derived from its spec directory; rerun enrollment to pick

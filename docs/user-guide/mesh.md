@@ -55,8 +55,14 @@ saved again after its tasks.md changed is a new write, not a conflict.
 | held as | why | clear it |
 |---|---|---|
 | `conflicted` | DK-OS holds other bytes under the run's key (409) | `dkify runs sync --discard conflicted` |
-| `rejected` | DK-OS refused the bytes (400), or its receipt did not match them | `dkify runs sync --discard rejected` |
-| `stranded` | queued for an org this checkout is no longer enrolled with | enroll there again, or `dkify runs sync --discard stranded` |
+| `rejected` | DK-OS refused the bytes (400) | `dkify runs sync --retry rejected` once dkify or DK-OS is fixed, or `--discard rejected` |
+| `unconfirmed` | DK-OS answered 200, but dkify could not match its receipt | `dkify runs sync --retry unconfirmed` (the same bytes; DK-OS replays them), or `--discard unconfirmed` |
+| `stranded` | queued for a different org or endpoint than this checkout's completed enrollment | enroll with that org again, or `dkify runs sync --discard stranded` |
+
+With no completed enrollment — never enrolled here, moved since, or an enrollment that
+did not finish — nothing is stranded: queued runs wait, the remedy is `dkify mesh
+enroll`, and `--discard stranded` refuses. `--retry` keeps the bytes; the next
+`dkify runs sync` sends them.
 
 A 401 or 403 leaves runs pending and names the fix: run sync needs the
 `dkos:runs:write` scope, so `dkify auth login`, or use an org API key that carries it.
