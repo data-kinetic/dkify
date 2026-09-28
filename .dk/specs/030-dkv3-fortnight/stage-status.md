@@ -106,7 +106,7 @@ The pointer is singular: on a stage branch it names that branch's stage.
 **Exit gate**: T048 — X→Y→X convergence (#483) and >5 s lock recovery (#484) red on origin/main, green after; negative controls fail as planted; `## Exit gate (DKOSPLAT-75)` in plan-480 with the live half as an unchecked box + PR `[DKOSPLAT-75]` merged. T075 (live staging recording) stays unchecked until an operator records it — never reported as a pass
 **Task range**: T038-T048
 **Delegated via**: /dk-implement
-**PR**: not opened
+**PR**: https://github.com/data-kinetic/dkify/pull/506 (draft)
 
 - ✅ T038 — Red first
 - ✅ T039 — Stub
