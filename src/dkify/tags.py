@@ -154,20 +154,12 @@ def load(cfg: dict, *, strict: bool = True) -> tuple[list[dict], list[str]]:
 
 # ----------------------------------------------------------------------------- files
 
-def _git(root: Path, *args: str) -> str | None:
-    try:
-        out = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, timeout=20)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return out.stdout if out.returncode == 0 else None
-
-
 def _walkable(rel: str) -> bool:
     return not rel.startswith(NEVER_WALK_PREFIX) and not any(p in NEVER_WALK for p in rel.split("/"))
 
 
 def all_files(root: Path) -> list[str]:
-    listed = _git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    listed = paths.git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
     if listed is not None:
         return sorted(r for r in set(listed.split("\0")) if r and _walkable(r) and (root / r).is_file())
     found = []
@@ -181,11 +173,11 @@ def all_files(root: Path) -> list[str]:
 
 
 def default_branch(root: Path) -> str | None:
-    head = _git(root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
+    head = paths.git(root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
     if head and head.strip():
         return head.strip()
     for name in ("main", "master", "origin/main", "origin/master"):
-        if _git(root, "rev-parse", "--verify", "--quiet", name) is not None:
+        if paths.git(root, "rev-parse", "--verify", "--quiet", name) is not None:
             return name
     return None
 
@@ -194,13 +186,13 @@ def changed_files(root: Path) -> list[str]:
     """Changed vs the merge-base with the default branch, plus the working tree and untracked."""
     names: set[str] = set()
     branch = default_branch(root)
-    base = (_git(root, "merge-base", "HEAD", branch) or "").strip() if branch else ""
+    base = (paths.git(root, "merge-base", "HEAD", branch) or "").strip() if branch else ""
     for args in ((["diff", "--name-only", "-z", base] if base else None),
                  ["diff", "--name-only", "-z", "HEAD"],
                  ["diff", "--name-only", "-z", "--cached"],
                  ["ls-files", "-z", "--others", "--exclude-standard"]):
         if args:
-            names.update(n for n in (_git(root, *args) or "").split("\0") if n)
+            names.update(n for n in (paths.git(root, *args) or "").split("\0") if n)
     return sorted(n for n in names if _walkable(n) and (root / n).is_file())
 
 

@@ -25,7 +25,6 @@ import hashlib
 import json
 import os
 import re
-import subprocess
 import time
 from pathlib import Path
 
@@ -142,7 +141,7 @@ def api_key(project: Path | None) -> str | None:
     if project is None:
         return None
     roots = [project]
-    common = _git(project, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    common = paths.git(project, "rev-parse", "--path-format=absolute", "--git-common-dir")
     if common:
         roots.append(Path(common.strip()).parent)
     for root in roots:
@@ -248,19 +247,11 @@ def _skip(project: Path, kind: str, reason: str, human: str, **extra: object) ->
 
 # ============================================================================ gate: diff shaping
 
-def _git(root: Path, *args: str, ok: tuple[int, ...] = (0,)) -> str | None:
-    try:
-        proc = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, timeout=30)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return proc.stdout if proc.returncode in ok else None
-
-
 def collect_diff(root: Path, base: str) -> str:
     """Tracked changes since `base` plus untracked files. Read-only: never touches the index."""
-    parts = [_git(root, "diff", "--no-color", base) or ""]
-    for path in (_git(root, "ls-files", "--others", "--exclude-standard") or "").splitlines():
-        parts.append(_git(root, "diff", "--no-color", "--no-index", "/dev/null", path, ok=(0, 1)) or "")
+    parts = [paths.git(root, "diff", "--no-color", base) or ""]
+    for path in (paths.git(root, "ls-files", "--others", "--exclude-standard") or "").splitlines():
+        parts.append(paths.git(root, "diff", "--no-color", "--no-index", "/dev/null", path, ok=(0, 1)) or "")
     return "".join(parts)
 
 

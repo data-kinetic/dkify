@@ -51,14 +51,6 @@ EXCERPT = 2048
 # ----------------------------------------------------------------------------- state
 
 
-def _git(project: Path, *args: str) -> str | None:
-    try:
-        out = subprocess.run(["git", *args], cwd=project, capture_output=True, text=True, timeout=10)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return out.stdout.strip() if out.returncode == 0 else None
-
-
 def build_packet(project: Path, fdir: Path | None) -> dict:
     from dkify import report
 
@@ -128,7 +120,7 @@ def _done_rows(fdir: Path | None) -> int:
 
 
 def current_state(project: Path, fdir: Path | None) -> dict:
-    return {"head": _git(project, "rev-parse", "HEAD"), "done_rows": _done_rows(fdir)}
+    return {"head": (paths.git(project, "rev-parse", "HEAD") or "").strip() or None, "done_rows": _done_rows(fdir)}
 
 
 def _passing_between(attempts: list[dict], start: str | None, end: str | None) -> bool:

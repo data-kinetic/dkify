@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 
 from dkify import emit
+from dkify.paths import current_branch
 
 FEATURE_DIR = re.compile(r"^(?P<num>\d{3,})-(?P<slug>[a-z0-9][a-z0-9-]*)$")
 
@@ -25,14 +26,6 @@ def all_features(project: Path) -> list[str]:
     if not base.is_dir():
         return []
     return sorted(p.name for p in base.iterdir() if p.is_dir() and FEATURE_DIR.match(p.name))
-
-
-def current_branch(project: Path) -> str | None:
-    try:
-        out = subprocess.run(["git", "branch", "--show-current"], cwd=project, capture_output=True, text=True, timeout=5)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return out.stdout.strip() or None
 
 
 def resolve(project: Path, name: str | None = None) -> Path:
