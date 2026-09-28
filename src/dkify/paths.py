@@ -32,14 +32,22 @@ def find_project(start: Path | None = None) -> Path | None:
     return None
 
 
-def git_root(start: Path) -> Path | None:
+def git(root: Path, *args: str, ok: tuple[int, ...] = (0,), timeout: float = 30) -> str | None:
+    """`git <args>` stdout, or None when git is missing, times out or exits outside `ok`."""
     try:
-        out = subprocess.run(
-            ["git", "rev-parse", "--show-toplevel"], cwd=start, capture_output=True, text=True, timeout=10
-        )
+        out = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired):
         return None
-    return Path(out.stdout.strip()) if out.returncode == 0 else None
+    return out.stdout if out.returncode in ok else None
+
+
+def git_root(start: Path) -> Path | None:
+    out = git(start, "rev-parse", "--show-toplevel", timeout=10)
+    return Path(out.strip()) if out else None
+
+
+def current_branch(root: Path) -> str | None:
+    return (git(root, "branch", "--show-current", timeout=5) or "").strip() or None
 
 
 def layers(project: Path | None) -> list[tuple[str, Path]]:

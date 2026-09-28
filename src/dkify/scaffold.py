@@ -20,6 +20,7 @@ from pathlib import Path
 from dkify import __version__, config, context, emit, paths, render, stack
 
 SYNC_RECORD = ".dk/.sync.json"
+CI_WORKFLOW = ".github/workflows/dk.yml"
 PROJECT_CONFIG = """\
 # dkify project config. `dkify config` shows every value and which layer set it;
 # `dkify config explain <key>` says what a key does. Local-only values go in
@@ -161,7 +162,15 @@ def sync_registered() -> int:
 # --------------------------------------------------------------------------- init
 
 
-def init(root: Path, agents: list[str] | None, force: bool = False) -> int:
+def seed_ci(root: Path, tx: Transaction, ci: bool = False) -> None:
+    """CI is the backstop for what hooks cannot see. Seeded once, then the project's own: sync
+    never rewrites it. Written with --ci, `ci = true`, or when the repo already has .github/."""
+    wants = ci or config.get(config.load(root)[0], "ci") is True or (root / ".github").is_dir()
+    if wants and not (root / CI_WORKFLOW).exists():
+        tx.write(CI_WORKFLOW, paths.resolve("templates/github-ci.yml", root)[1].read_bytes())
+
+
+def init(root: Path, agents: list[str] | None, force: bool = False, ci: bool = False) -> int:
     root = root.resolve()
     if not root.is_dir():
         emit.event("init.error", f"not a directory: {root}", path=str(root))
@@ -193,6 +202,7 @@ def init(root: Path, agents: list[str] | None, force: bool = False) -> int:
             if seed:
                 tx.write(".dk/memory/attribution.md", seed[1].read_bytes())
         tx.mkdir(".dk/specs")
+        seed_ci(root, tx, ci)
         code = sync(root, tx=tx, quiet=True)
         if code:
             raise RuntimeError("sync refused during init")

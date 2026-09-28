@@ -12,6 +12,10 @@ stack = "auto"
 # Commit the rendered agent files instead of gitignoring them (turn on for repos used by cloud agents).
 commit_renders = false
 
+# Write .github/workflows/dk.yml (`dkify check`, fail-closed) at init even without --ci or a
+# .github/ directory. The workflow is seeded once and then belongs to the project.
+ci = false
+
 # Commit attribution for `dkify task verify`: none (git's own identity, nothing added) or dkify
 # (author line and trailer block from .dk/memory/attribution.md, else the packaged seed).
 attribution = "none"
@@ -105,9 +109,10 @@ max_files = 100
 max_mb = 100
 
 [capture]
-# What to keep when a task runs: failures (full logs on failure only), all, or off.
+# The run bundle `task verify` writes (.dk/runs/<run_id>/): failures (invocation, diff and
+# timings for a non-green attempt; gate logs always), all (for every attempt), or off (nothing).
 mode = "failures"
-# Per-run size cap in megabytes; logs keep head and tail beyond it.
+# Cap per captured file in megabytes; beyond it the file keeps its head and tail.
 max_mb = 20
 
 [retention]

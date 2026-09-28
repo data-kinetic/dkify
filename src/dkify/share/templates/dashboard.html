@@ -49,7 +49,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 0 0 10px; color: var(--ink-2); t
   border: 1px solid var(--ring); font-size: 12px; font-variant-numeric: tabular-nums; cursor: default; }
 .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .s-landed .dot { background: var(--good); }
-.s-awaiting-merge .dot { background: var(--series-1); }
+.s-awaiting_merge .dot { background: var(--series-1); }
 .s-runnable .dot { background: transparent; border: 2px solid var(--ink-2); }
 .s-waiting .dot { background: var(--axis); }
 .s-held .dot { background: var(--warning); }
@@ -98,7 +98,7 @@ footer { max-width: 1200px; margin: 0 auto; padding: 0 16px 24px; color: var(--m
 <script>
 (function () {
   "use strict";
-  var STATUSES = ["landed", "awaiting-merge", "runnable", "waiting", "held", "failed"];
+  var STATUSES = ["landed", "awaiting_merge", "runnable", "waiting", "held", "failed"];
   function esc(v) {
     return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) {
       return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c];

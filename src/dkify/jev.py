@@ -25,7 +25,6 @@ import hashlib
 import json
 import os
 import re
-import subprocess
 import time
 from pathlib import Path
 
@@ -142,7 +141,7 @@ def api_key(project: Path | None) -> str | None:
     if project is None:
         return None
     roots = [project]
-    common = _git(project, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    common = paths.git(project, "rev-parse", "--path-format=absolute", "--git-common-dir")
     if common:
         roots.append(Path(common.strip()).parent)
     for root in roots:
@@ -248,19 +247,11 @@ def _skip(project: Path, kind: str, reason: str, human: str, **extra: object) ->
 
 # ============================================================================ gate: diff shaping
 
-def _git(root: Path, *args: str, ok: tuple[int, ...] = (0,)) -> str | None:
-    try:
-        proc = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, timeout=30)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return proc.stdout if proc.returncode in ok else None
-
-
 def collect_diff(root: Path, base: str) -> str:
     """Tracked changes since `base` plus untracked files. Read-only: never touches the index."""
-    parts = [_git(root, "diff", "--no-color", base) or ""]
-    for path in (_git(root, "ls-files", "--others", "--exclude-standard") or "").splitlines():
-        parts.append(_git(root, "diff", "--no-color", "--no-index", "/dev/null", path, ok=(0, 1)) or "")
+    parts = [paths.git(root, "diff", "--no-color", base) or ""]
+    for path in (paths.git(root, "ls-files", "--others", "--exclude-standard") or "").splitlines():
+        parts.append(paths.git(root, "diff", "--no-color", "--no-index", "/dev/null", path, ok=(0, 1)) or "")
     return "".join(parts)
 
 
@@ -429,15 +420,31 @@ def _feature(project: Path, name: str | None) -> Path:
     return features.resolve(project, name)
 
 
-def run_gate(project: Path, st: dict, *, task_id: str, feature: str, description: str,
-             listed: list[str], diff: str) -> int:
-    ctx = {"kind": "gate", "feature": feature, "task": task_id, "mode": st["mode"]}
+def _flags(answers: dict, changes: dict) -> list[str]:
+    """`stub:<path>` and `scope:<path>` for every file Jev flagged (the attempt's `jev.flags`)."""
+    flags = []
+    for key, answer in answers.items():
+        prefix = key.split("_", 1)[0]
+        if prefix not in ("stub", "scope") or not isinstance(answer, dict) or "noul" not in answer:
+            continue
+        path = changes.get(key[len(prefix) + 1:], {}).get("path", key)
+        p = float(answer["noul"])
+        if (prefix == "stub" and p >= THRESHOLDS["stub_flag"]) or (prefix == "scope" and p < THRESHOLDS["scope_out"]):
+            flags.append(f"{prefix}:{path}")
+    return flags
+
+
+def judge(project: Path, st: dict, *, task_id: str, feature: str, description: str, listed: list[str], diff: str,
+          run_id: str | None = None) -> dict:
+    """Review one task's diff and log one jev.jsonl row. Returns {code, summary, …}, where
+    summary is the attempt's `jev` field: {mode, verdict, implements, completeness, flags, reasons}."""
+    ctx = {"kind": "gate", "feature": feature, "task": task_id, "mode": st["mode"], "run_id": run_id}
     blocked = st["on_error"] == "block" and st["mode"] == "enforce"
     files = reviewable_files(diff, listed)
     if not files:
         _skip(project, "gate", "no_reviewable_diff", f"jev: skipped — {task_id} has no reviewable diff",
               **{k: v for k, v in ctx.items() if k != "kind"}, diff_chars=len(diff))
-        return 0
+        return {"code": 0, "summary": {"mode": st["mode"], "verdict": "skipped", "skipped": "no_reviewable_diff"}}
     state, truncated = build_state(description, listed, files)
     questions = gate_questions(state["changes"])
     record = {**ctx, "diff_chars": diff_chars(state), "truncated": truncated, "retried": False,
@@ -461,18 +468,47 @@ def run_gate(project: Path, st: dict, *, task_id: str, feature: str, description
                           "error": error, "scores": {}, "model": st["model"], "cost_estimate": 0.0})
             emit.event("jev.gate", f"jev: {verdict_name} ({error}); {'blocking' if blocked else 'failing open'}",
                        task=task_id, verdict=verdict_name, log=False)
-            return 1 if blocked else 0
+            return {"code": 1 if blocked else 0, "summary": {"mode": st["mode"], "verdict": verdict_name, "error": error}}
     cost = result["input_tokens"] * PRICE_PER_INPUT_TOKEN
+    flags = _flags(result["answers"], state["changes"])
     log(project, {**record, "verdict": verdict["verdict"], "reasons": verdict["reasons"], "notes": verdict["notes"],
-                  "scores": _scores(result["answers"]), "model": result["model"], "input_tokens": result["input_tokens"],
-                  "cost_estimate": round(cost, 8), "latency_ms": result["latency_ms"]})
+                  "flags": flags, "scores": _scores(result["answers"]), "model": result["model"],
+                  "input_tokens": result["input_tokens"], "cost_estimate": round(cost, 8), "latency_ms": result["latency_ms"]})
     line = (f"jev[{st['mode']}] {task_id}: {verdict['verdict']}"
             + (" (after a smaller retry)" if record["retried"] else "")
             + (f" — {'; '.join(verdict['reasons'])}" if verdict["reasons"] else "")
             + (f" [notes: {'; '.join(verdict['notes'])}]" if verdict["notes"] else ""))
-    emit.result({"task": task_id, "feature": feature, **verdict, "mode": st["mode"], "model": result["model"],
-                 "cost_estimate": cost}, line)
-    return 1 if st["mode"] == "enforce" and verdict["verdict"] == "fail" else 0
+    summary = {"mode": st["mode"], "verdict": verdict["verdict"],
+               "implements": round(float(result["answers"]["implements"]["noul"]), 4),
+               "completeness": result["answers"]["completeness"]["choice"], "flags": flags,
+               "reasons": verdict["reasons"]}
+    return {"code": 1 if st["mode"] == "enforce" and verdict["verdict"] == "fail" else 0, "summary": summary,
+            "line": line, "payload": {"task": task_id, "feature": feature, **verdict, "mode": st["mode"],
+                                      "model": result["model"], "cost_estimate": cost}}
+
+
+def run_gate(project: Path, st: dict, **task: object) -> int:
+    """`jev gate` for one task: judge it, print the verdict as the command's result."""
+    found = judge(project, st, **task)
+    if "line" in found:
+        emit.result(found["payload"], found["line"])
+    return found["code"]
+
+
+def gate_task(project: Path, st: dict, *, task_id: str, feature: str, description: str, listed: list[str],
+              base: str, run_id: str) -> dict:
+    """`task verify`'s in-process Jev gate over the diff since `base`. A missing key is a
+    logged skip (a failure only under enforce + on_error = block), never a crash."""
+    if not st["key"]:
+        _skip(project, "gate", "no_api_key", "jev: no OPENROUTER_API_KEY; not reviewed",
+              feature=feature, task=task_id, run_id=run_id)
+        block = st["mode"] == "enforce" and st["on_error"] == "block"
+        return {"code": int(block), "summary": {"mode": st["mode"], "verdict": "skipped", "skipped": "no_api_key"}}
+    found = judge(project, st, task_id=task_id, feature=feature, description=description, listed=listed,
+                  diff=collect_diff(project, base), run_id=run_id)
+    if "line" in found:
+        emit.event("jev.gate", f"  {found['line']}", task=task_id, run_id=run_id, **found["summary"])
+    return found
 
 
 def _preflight(project: Path, kind: str, **ctx: object) -> dict | int:
@@ -516,7 +552,7 @@ def cmd_gate(args: argparse.Namespace) -> int:
     since = args.since or os.environ.get("DK_PRE_SHA") or "HEAD"
     diff = collect_diff(project, since)
     return run_gate(project, st, task_id=task_id, feature=fdir.name, description=row.description.strip(" —-,"),
-                    listed=row.files, diff=diff)
+                    listed=row.files, diff=diff, run_id=os.environ.get("DK_RUN_ID") or None)
 
 
 # ============================================================================ planning

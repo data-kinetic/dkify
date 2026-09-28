@@ -5,7 +5,8 @@ Each row folds to exactly one state:
 
 - landed          ticked; or its latest attempt is done/merged/awaiting_merge and that
                   commit is in HEAD's history (a merged lane whose tick has not landed yet)
-- awaiting_merge  latest attempt done, commit not in HEAD, row not ticked. Not landed
+- awaiting_merge  latest attempt done, commit not in HEAD, row not ticked (or an
+                  `awaiting_merge` attempt that recorded no commit). Not landed
                   (dependents wait) and not runnable (do not redo work waiting to merge)
 - held            ⏸ deferred / ⛔ blocked glyph, or a latest attempt that ended `blocked`
 - waiting         pending, with reasons: needs X, previous phase, held dependency, cycle
@@ -149,6 +150,9 @@ def fold(feature: str, taskfile: TaskFile, latest: dict[str, dict],
             candidates[row.id] = commit
         elif outcome == "merged":
             base[row.id] = (LANDED, [f"attempt {attempt.get('attempt', '?')} merged"])
+            continue
+        elif outcome == "awaiting_merge":  # a lane that recorded no commit still waits to merge
+            base[row.id] = (AWAITING, [f"attempt {attempt.get('attempt', '?')} is awaiting merge"])
             continue
         if row.held:
             base[row.id] = (HELD, [hold_reason(row)])

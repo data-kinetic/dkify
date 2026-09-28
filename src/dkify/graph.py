@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Callable
 
 from dkify.tasks import Diagnostic, Row, TaskFile
@@ -340,13 +340,9 @@ def _describe(dep: str, state: str) -> str:
     return f"needs {dep} ({state})"
 
 
-def build(taskfile: TaskFile) -> Graph:
-    return Graph(taskfile)
-
-
 def check(project: Path, feature: str) -> list[Diagnostic]:
     """The CI entry (`dkify check`): every diagnostic for one feature's tasks.md."""
     from dkify import tasks as tasks_mod
 
     path = project / ".dk" / "specs" / feature / "tasks.md"
-    return build(tasks_mod.parse(path)).check() if path.is_file() else []
+    return Graph(tasks_mod.parse(path)).check() if path.is_file() else []

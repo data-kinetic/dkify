@@ -45,10 +45,15 @@ tests = [
 ]
 
 [emit-json]
-status = "red"
+status = "green"
 stage = "L1"
-tests = ["tests/acceptance/test_init_sync.py::test_json_flag_accepted_after_subcommand"]
-notes = "--json works only before the subcommand; dk-specify's body runs `dkify feature new <name> --json` (xfail, strict)."
+tests = [
+  "tests/acceptance/test_init_sync.py::test_json_flag_accepted_after_subcommand",
+  "tests/acceptance/test_task_loop.py::test_json_mode_and_attempt_schema",
+  "tests/acceptance/test_tags_jev_check_cli.py::test_json_output",
+  "tests/unit/test_report.py::test_report_cli_json_and_exit_codes",
+]
+notes = "--json is accepted anywhere on the line; the per-subcommand copies were removed."
 
 [scaffold]
 status = "green"
@@ -129,10 +134,20 @@ tests = [
 ]
 
 [pipeline]
-status = "planned"
+status = "green"
 stage = "L3"
-tests = []
-notes = "15 skill bodies and skill lint; only dk-specify ships today."
+tests = [
+  "tests/unit/test_skill_lint.py::test_bodies_exist",
+  "tests/unit/test_skill_lint.py::test_frontmatter",
+  "tests/unit/test_skill_lint.py::test_user_input_is_last",
+  "tests/unit/test_skill_lint.py::test_no_handlebars_no_narration_within_budget",
+  "tests/unit/test_skill_lint.py::test_only_known_cli_commands",
+  "tests/unit/test_skill_lint.py::test_only_known_dk_paths",
+  "tests/unit/test_skill_lint.py::test_agent_fences_balanced_and_known",
+  "tests/unit/test_skill_lint.py::test_lint_catches_what_it_claims",
+  "tests/acceptance/test_init_sync.py::test_init_exits_zero_within_budget",
+]
+notes = "15 skill bodies ship, lint clean, rendered to every agent. The agent end-to-end run (§9.7) is not automated."
 
 [guardrails]
 status = "green"
@@ -154,15 +169,39 @@ tests = [
 notes = "plan-gate and brief, on Claude, Codex and OMP payloads. tag-gate, stop and commit-msg are L4/L12 work."
 
 [guardrails-omp-wiring]
-status = "red"
+status = "green"
 stage = "L4"
-tests = []
-notes = "share/hooks/omp-dkify.ts is not shipped, so render silently writes no .omp/extensions/dkify.ts: OMP sessions run unguarded."
+tests = [
+  "tests/acceptance/test_hooks.py::test_init_with_omp_wires_the_extension",
+  "tests/acceptance/test_hooks.py::test_code_edit_without_plan_is_blocked",
+  "tests/acceptance/test_hooks.py::test_fixtures_are_recorded_for_every_agent",
+]
+notes = "share/hooks/omp-dkify.ts renders to .omp/extensions/dkify.ts and forwards to `dkify hook`; not yet run inside a live OMP."
 
 [implement-with-gates]
-status = "planned"
+status = "green"
 stage = "L6"
-tests = []
+tests = [
+  "tests/acceptance/test_task_loop.py::test_green_commits_only_task_paths_and_ticks",
+  "tests/acceptance/test_task_loop.py::test_red_rolls_back_keeps_attempt_untracked_and_protected",
+  "tests/acceptance/test_task_loop.py::test_begin_refuses_held_and_unmet_needs",
+  "tests/acceptance/test_task_loop.py::test_begin_waits_while_a_dependency_awaits_merge",
+  "tests/acceptance/test_task_loop.py::test_empty_done_and_untouched_declared_outputs_rejected",
+  "tests/acceptance/test_task_loop.py::test_abandon_rolls_back_and_records",
+  "tests/acceptance/test_task_loop.py::test_rollback_refuses_beyond_max_files",
+  "tests/acceptance/test_task_loop.py::test_missing_tool_is_env_failed_not_rolled_back",
+  "tests/acceptance/test_task_loop.py::test_exit_127_at_runtime_is_env_failed",
+  "tests/acceptance/test_task_loop.py::test_forbid_output_fails_a_zero_test_run",
+  "tests/acceptance/test_task_loop.py::test_pre_dirty_files_staged_adds_and_deletions",
+  "tests/acceptance/test_task_loop.py::test_verify_refuses_when_agent_committed",
+  "tests/unit/test_gates.py::test_outcomes_are_distinct",
+  "tests/unit/test_gates.py::test_python_preset_adds_ruff_and_mypy_only_when_configured",
+  "tests/unit/test_task_jev.py::test_shadow_verdict_is_recorded_on_the_attempt",
+  "tests/unit/test_task_jev.py::test_enforce_fail_turns_green_red",
+  "tests/unit/test_task_jev.py::test_off_never_calls_jev",
+  "tests/unit/test_state.py::test_folding_table",
+]
+notes = "begin reads dkify.state; verify runs the gates, then Jev in-process. Lane escalation is the agent's (dk-worker per lane)."
 
 [waves]
 status = "green"
@@ -181,20 +220,40 @@ tests = [
 notes = "graph waves (L5) and the coordinated swarm (L8): swarm prepare|report|merge|status|abort."
 
 [tags]
-status = "planned"
+status = "green"
 stage = "L12"
-tests = []
+tests = [
+  "tests/unit/test_tags.py::test_tag_without_enforce_is_refused",
+  "tests/unit/test_tags.py::test_manual_is_skip_never_pass",
+  "tests/unit/test_tags.py::test_exit_codes",
+  "tests/unit/test_tags.py::test_github_format",
+  "tests/unit/test_tags.py::test_changed_files_vs_merge_base_and_worktree",
+  "tests/acceptance/test_tags_jev_check_cli.py::test_exit_codes_3_then_0_then_1",
+  "tests/acceptance/test_tags_jev_check_cli.py::test_manual_only_reports_skip_and_exit_3",
+  "tests/acceptance/test_tags_jev_check_cli.py::test_check_passes_with_no_tags_and_fails_on_violation",
+  "tests/acceptance/test_tags_jev_check_cli.py::test_tag_gate_hook_uses_the_check_api",
+  "tests/unit/test_check.py::test_manual_only_active_tag_fails",
+]
 
 [memory]
-status = "planned"
+status = "green"
 stage = "L12"
-tests = []
-notes = "init seeds .dk/memory/; the lessons cap and memory hygiene are L12."
+tests = [
+  "tests/acceptance/test_init_sync.py::test_memory_is_seeded_once_and_stays_the_projects",
+  "tests/acceptance/test_hooks.py::test_brief_prints_session_context",
+]
+notes = "init seeds .dk/memory/ once; it stays the project's, and the brief and AGENTS block point at it. The lessons cap is `memory-hygiene`."
 
 [attribution]
-status = "planned"
+status = "green"
 stage = "L12"
-tests = []
+tests = [
+  "tests/acceptance/test_task_loop.py::test_attribution_dkify_sets_author_and_trailer",
+  "tests/unit/test_taskrun_units.py::test_attribution_parse_and_message",
+  "tests/unit/test_taskrun_units.py::test_attribution_is_off_by_default",
+  "tests/acceptance/test_init_sync.py::test_agents_block_tells_the_truth_about_attribution",
+]
+notes = "task verify writes the author and trailer. Commits the agent makes itself are `attribution-commit-msg`."
 
 [plugins-harness]
 status = "planned"
@@ -202,22 +261,81 @@ stage = "L11"
 tests = []
 
 [task-log-review-dashboard]
-status = "planned"
+status = "green"
 stage = "L9"
-tests = []
-notes = "tasks.jsonl lands in L6; report review and the dashboard in L9."
+tests = [
+  "tests/unit/test_runlog.py::test_fixture_pins_the_field_names",
+  "tests/unit/test_runlog.py::test_fixture_round_trips_through_the_writer_and_the_readers",
+  "tests/acceptance/test_task_loop.py::test_red_rolls_back_keeps_attempt_untracked_and_protected",
+  "tests/unit/test_report.py::test_review_metrics_on_fixture",
+  "tests/unit/test_report.py::test_issue_draft_sections_and_signature",
+  "tests/unit/test_report.py::test_prune_check_then_prune",
+  "tests/unit/test_dashboard.py::test_dashboard_writes_valid_self_contained_html",
+  "tests/unit/test_dashboard.py::test_dashboard_data_schema",
+  "tests/unit/test_dashboard.py::test_dashboard_is_budgeted_with_lots_of_data",
+  "tests/unit/test_dashboard.py::test_dashboard_serve_refreshes_data",
+  "tests/unit/test_task_jev.py::test_shadow_verdict_is_recorded_on_the_attempt",
+]
+notes = "tasks.jsonl (frozen fixture), the capture bundle runlog defines, review / log / issue / prune, dashboard."
 
 [watch-nudge]
-status = "planned"
+status = "green"
 stage = "L10"
-tests = []
+tests = [
+  "tests/unit/test_watch.py::test_pr_findings_on_non_head_commits",
+  "tests/unit/test_watch.py::test_feature_watch_reports_task_delta",
+  "tests/unit/test_watch.py::test_session_idle_and_nudge",
+  "tests/unit/test_nudge.py::test_rails",
+  "tests/unit/test_nudge.py::test_nudge_with_fake_claude",
+  "tests/unit/test_nudge.py::test_handoff_exit_1_and_event",
+  "tests/unit/test_nudge.py::test_on_stop_auto_marker_continues_agent",
+  "tests/unit/test_nudge.py::test_stop_hook_entry_point",
+]
+notes = "Recorded gh and generator fixtures. The ~20-packet nudge eval (§9.6) and headless session resume (L0 spike 5) are not done."
 
 [dkos-connector]
 status = "planned"
 stage = "C1"
-tests = []
+tests = [
+  "tests/unit/test_connect.py::test_without_dkify_ops_prints_how_to_install",
+  "tests/unit/test_connect.py::test_with_dkify_ops_delegates_the_argv",
+]
+notes = "core side done: connect/disconnect/ops delegate to the dkify.extensions entry point `ops`. dkify-ops itself is C1-C5."
 
 [runtime]
 status = "planned"
 stage = "R1"
 tests = []
+
+[ci-workflow]
+status = "green"
+stage = "L12"
+tests = [
+  "tests/acceptance/test_init_sync.py::test_ci_workflow_is_seeded_only_when_asked_or_github_exists",
+  "tests/acceptance/test_init_sync.py::test_ci_workflow_belongs_to_the_project_after_seeding",
+  "tests/unit/test_check.py::test_leg_exception_fails_closed",
+]
+notes = "init --ci (or ci = true, or an existing .github/) seeds the fail-closed dk.yml; doctor warns when it is missing."
+
+[adopt]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/acceptance/test_adopt.py::test_dry_run_lists_and_writes_nothing",
+  "tests/acceptance/test_adopt.py::test_adopt_migrates_in_place",
+  "tests/acceptance/test_adopt.py::test_adopt_failure_restores_the_tree",
+  "tests/acceptance/test_adopt.py::test_not_a_3x_project_is_a_usage_error",
+]
+notes = "synthetic 3.x fixture; the pilots on hydrogen, dk-data and the old dkify are L13 work."
+
+[memory-hygiene]
+status = "planned"
+stage = "L12"
+tests = []
+notes = "the lessons cap and memory hygiene (dkify.md baseline)."
+
+[attribution-commit-msg]
+status = "planned"
+stage = "L12"
+tests = []
+notes = "a commit-msg hook for commits the agent makes outside task verify."

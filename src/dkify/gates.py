@@ -223,11 +223,6 @@ def cap(text: str, max_bytes: int) -> str:
     return f"{head}\n\n… [dkify: {elided} bytes elided — head and tail kept, cap {max_bytes} bytes] …\n\n{tail}"
 
 
-def _max_bytes(cfg: dict) -> int:
-    capture = cfg.get("capture", {}) if isinstance(cfg.get("capture"), dict) else {}
-    return int(float(capture.get("max_mb", 20)) * 1024 * 1024)
-
-
 # ----------------------------------------------------------------------------- environment faults
 
 # Named signatures only: anything else is the code's fault and belongs to the agent.
@@ -420,13 +415,15 @@ def run_one(project: Path, gate: Gate, *, run_id: str, changed: list[str] | None
 
 def _write_log(project: Path, run_id: str, gate: Gate, command: str, code: int, ms: int,
                out: str, err: str, cfg: dict) -> str | None:
-    capture = cfg.get("capture", {}) if isinstance(cfg.get("capture"), dict) else {}
-    if capture.get("mode") == "off":
+    from dkify import runlog
+
+    mode, max_bytes = runlog.capture_settings(cfg)
+    if mode == "off":
         return None
     body = (f"$ {command}\n# gate {gate.name} · exit {code} · {ms} ms · timeout {gate.timeout_s}s\n"
             f"\n===== stdout =====\n{out}\n===== stderr =====\n{err}\n")
-    text = cap(redact(body), _max_bytes(cfg))
-    directory = project / ".dk" / "runs" / run_id / "gates"
+    text = cap(redact(body), max_bytes)
+    directory = runlog.runs_dir(project) / run_id / "gates"
     directory.mkdir(parents=True, exist_ok=True)
     safe = re.sub(r"[^A-Za-z0-9_.-]", "_", gate.name)
     target = directory / f"{safe}.log"
@@ -552,27 +549,12 @@ def cmd_run(args) -> int:
 
 
 def register_cli(sub) -> None:
-    import argparse
-
     p = sub.add_parser("gates", help="list or run this project's verification gates")
     gsub = p.add_subparsers(dest="gates_action", metavar="<action>")
     q = gsub.add_parser("list", help="show the gates `dkify task verify` runs, in order")
-    q.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="emit NDJSON")
-    q.set_defaults(fn=_with_json(cmd_list))
+    q.set_defaults(fn=cmd_list)
     q = gsub.add_parser("run", help="run the gates against the working tree (no commit, no rollback)")
     q.add_argument("--only", help="comma list of gate names to run")
     q.add_argument("--base", default="HEAD", help="what changed-only gates diff against (default HEAD)")
-    q.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="emit NDJSON")
-    q.set_defaults(fn=_with_json(cmd_run))
+    q.set_defaults(fn=cmd_run)
     p.set_defaults(fn=lambda args: (p.print_help(), 2)[1])
-
-
-def _with_json(fn):
-    """Honour a subcommand-level --json the same as the global one."""
-    def wrapped(args) -> int:
-        if getattr(args, "json", False) and not emit.JSON:
-            from dkify import paths
-
-            emit.configure(json_mode=True, project=paths.find_project())
-        return fn(args)
-    return wrapped

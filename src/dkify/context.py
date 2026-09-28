@@ -40,7 +40,8 @@ def agents_block(project: Path, cfg: dict, stack: str, owners: dict | None = Non
         tag_lines = "No principle tags are active. `dkify tag list` shows what can be added."
     attribution = project / ".dk" / "memory" / "attribution.md"
     attribution_line = (
-        "Follow `.dk/memory/attribution.md` for commit and PR authorship; the commit-msg hook enforces it."
+        "Follow `.dk/memory/attribution.md` for commit and PR authorship"
+        + ("; `dkify task verify` writes it into every commit it makes." if cfg.get("attribution") == "dkify" else ".")
         if attribution.is_file()
         else "No dkify attribution rule: follow this repo's own conventions."
     )

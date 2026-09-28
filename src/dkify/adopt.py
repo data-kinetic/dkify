@@ -1,0 +1,259 @@
+"""`dkify adopt [--dry-run] [path]`: migrate a dkify 3.x project in place (plan §7).
+
+    .dk/config.yaml + .dk/tags.yaml  ->  .dk/config.toml (agents, attribution, jev, tags)
+    .dk/manifest.json decides the rest, by hash:
+      generated, pristine   deleted (skills, hooks, scripts, templates, goose recipes, …)
+      generated, edited     a command body moves to .dk/overrides/commands/<name>.md (dotted
+                            ids become dashed); any other edited file stays, with a note
+      seeded                .dk/memory/ is kept; a pristine seed of a removed feature is deleted
+      merge                 the old `dk:generated` block leaves AGENTS.md, CLAUDE.md and
+                            .goosehints; dkify's old hook and MCP entries leave their settings
+    .dk/.venv, .dk/dkify.sqlite*, .dk/manifest.json, config.yaml, tags.yaml   removed
+then `dkify sync` renders the 3.5 surfaces. One Transaction: any failure restores the tree
+(.dk/.venv is removed last, after everything else has succeeded). `--dry-run` writes nothing.
+.dk/specs/, .dk/plans/, .dk/bugs/ and .dk/runs/ are never touched. Review and commit it yourself.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import shutil
+import tomllib
+from pathlib import Path
+
+from dkify import config, emit, render
+
+OLD_BLOCK = re.compile(r"\n?<!-- dk:generated:begin[^\n]*-->.*?<!-- dk:generated:end -->\n?", re.S)
+SKILL = re.compile(r"^\.(?:claude|codex|agents)/skills/(?P<name>[^/]+)/SKILL\.md$")
+SKILL_ORDER = {".claude": 0, ".agents": 1, ".codex": 2}
+REMOVED = (".dk/dkify.sqlite", ".dk/dkify.sqlite-wal", ".dk/dkify.sqlite-shm", ".dk/manifest.json",
+           ".dk/config.yaml", ".dk/tags.yaml")
+OLD_HOOK = re.compile(r"\.claude/hooks/|\.dk/scripts/|\bdkify\b|\bdkd\b")
+MODES = ("off", "shadow", "enforce")
+
+
+class AdoptError(Exception):
+    pass
+
+
+def _sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _yaml(path: Path) -> dict:
+    import yaml  # lazy: only adopt reads 3.x YAML
+
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    except yaml.YAMLError as exc:
+        raise AdoptError(f"{path}: not readable YAML ({exc})") from None
+    return data if isinstance(data, dict) else {}
+
+
+# ----------------------------------------------------------------------------- config
+
+
+def _rule(rule: dict) -> dict:
+    """A 3.x `enforce` rule ({kind: grep, pattern, …}) as a 3.5 one ({grep = …})."""
+    kind = rule.get("kind")
+    if kind == "grep" and rule.get("pattern"):
+        out = {"grep": rule["pattern"], "must": rule.get("must", "absent")}
+    elif kind == "command" and (rule.get("run") or rule.get("command")):
+        out = {"command": rule.get("run") or rule.get("command"), "must_exit": int(rule.get("must_exit", 0))}
+    elif kind == "file_exists" and (rule.get("path") or rule.get("file")):
+        out = {"file_exists": rule.get("path") or rule.get("file"), "must": rule.get("must", True) is not False}
+    else:
+        return {"manual": f"3.x {kind or 'unknown'} check was not converted"}
+    if rule.get("message"):
+        out["message"] = str(rule["message"])
+    return out
+
+
+def convert_config(old: dict, tags_doc: dict, notes: list[str]) -> str:
+    """The .dk/config.toml text for a 3.x config.yaml (+ tags.yaml)."""
+    chosen = [a for a in old.get("ai") or [] if a in render.AGENTS]
+    dropped = [a for a in old.get("ai") or [] if a not in render.AGENTS]
+    if dropped:
+        notes.append(f"agents not supported in 3.5, dropped: {', '.join(dropped)}")
+    lines = ["# dkify project config, converted from .dk/config.yaml by `dkify adopt`.",
+             "# `dkify config` shows every value and its layer; `dkify config explain <key>` documents it.",
+             f"agents = {config.format_value(chosen or ['claude', 'codex'])}"]
+    if old.get("attribution") == "dkify":
+        lines.append('attribution = "dkify"')
+    jev_mode = (old.get("jev") or {}).get("mode")
+    if jev_mode in MODES:
+        lines += ["", "[jev]", f"mode = {config.format_value(jev_mode)}"]
+    for raw in tags_doc.get("tags") or []:
+        if not isinstance(raw, dict) or not raw.get("id"):
+            continue
+        rules = [_rule(r) for r in raw.get("enforce") or [] if isinstance(r, dict)]
+        tag = {"title": str(raw.get("title", raw["id"])), "severity": raw.get("severity", "error"),
+               "active": bool(raw.get("active", True))}
+        scope = {k: list(v) for k, v in (raw.get("scope") or {}).items() if k in ("include", "exclude") and v}
+        if scope:
+            tag["scope"] = scope
+        tag["enforce"] = rules
+        if raw.get("guidance"):
+            tag["fix"] = " ".join(str(raw["guidance"]).split())
+        lines += ["", f"[tags.{raw['id']}]"] + [f"{k} = {config.format_value(v)}" for k, v in tag.items()]
+        notes += [f"tag {raw['id']}: {r['manual']}" for r in rules if "manual" in r]
+    if tags_doc.get("budgets"):
+        notes.append("tags.yaml budgets are not carried over (3.5 has no spend or routing budgets)")
+    gone = sorted(set(old) - {"ai", "attribution", "jev", "name", "version"})
+    if gone:
+        notes.append(f"config.yaml keys with no 3.5 equivalent, dropped: {', '.join(gone)}")
+    text = "\n".join(lines) + "\n"
+    tomllib.loads(text)  # never write a config we cannot read back
+    return text
+
+
+# ----------------------------------------------------------------------------- the plan
+
+
+def _strip_hooks(text: str) -> str | None:
+    """settings.json without dkify 3.x hook entries; None when nothing else is left."""
+    data = json.loads(text)
+    hooks = data.get("hooks") or {}
+    for event in list(hooks):
+        groups = [{**g, "hooks": [h for h in g.get("hooks", []) if not OLD_HOOK.search(str(h.get("command", "")))]}
+                  for g in hooks[event]]
+        hooks[event] = [g for g in groups if g["hooks"]]
+        if not hooks[event]:
+            del hooks[event]
+    if "hooks" in data and not hooks:
+        del data["hooks"]
+    servers = data.get("mcpServers") or {}
+    for name in [n for n, spec in servers.items() if OLD_HOOK.search(json.dumps(spec))]:
+        del servers[name]
+    if "mcpServers" in data and not servers:
+        del data["mcpServers"]
+    return json.dumps(data, indent=2) + "\n" if data else None
+
+
+def plan(root: Path) -> dict:
+    """{config, writes: {rel: bytes}, deletes: [rel], trees: [rel], kept: [(rel, why)], notes}."""
+    manifest_path = root / ".dk" / "manifest.json"
+    if (root / ".dk" / "config.toml").is_file():
+        raise AdoptError(f"{root} already has .dk/config.toml: it is a 3.5 project (`dkify sync`)")
+    if not manifest_path.is_file() or not (root / ".dk" / "config.yaml").is_file():
+        raise AdoptError(f"{root} is not a dkify 3.x project (no .dk/manifest.json and .dk/config.yaml)")
+    notes: list[str] = []
+    out = {"writes": {}, "deletes": [], "trees": [], "kept": [], "notes": notes}
+    out["config"] = convert_config(_yaml(root / ".dk" / "config.yaml"), _yaml(root / ".dk" / "tags.yaml"), notes)
+    entries = json.loads(manifest_path.read_text()).get("entries") or {}
+    order = sorted(entries, key=lambda rel: (SKILL_ORDER.get(rel.split("/", 1)[0], 9), rel))
+    for rel in order:
+        entry, path = entries[rel], root / rel
+        if not path.is_file() or rel in REMOVED:
+            continue
+        kind = entry.get("class")
+        if kind == "merge":
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if rel.endswith(".md") or rel == ".goosehints":
+                new = OLD_BLOCK.sub("\n", text).strip()
+                if rel == ".goosehints" and not new:
+                    out["deletes"].append(rel)
+                elif new != text.strip():
+                    out["writes"][rel] = (new + "\n").encode()
+            elif rel.endswith(".json"):
+                try:
+                    new = _strip_hooks(text)
+                except ValueError:
+                    out["kept"].append((rel, "not valid JSON; remove dkify 3.x entries by hand"))
+                    continue
+                if new is None:
+                    out["deletes"].append(rel)
+                elif new != text:
+                    out["writes"][rel] = new.encode()
+            elif rel not in (".gitignore", ".gitattributes", ".env.example"):
+                out["kept"].append((rel, "merged file: remove dkify 3.x entries by hand"))
+            continue
+        pristine = _sha(path) == entry.get("sha256")
+        if rel.startswith(".github/"):
+            out["kept"].append((rel, "3.x CI workflow kept; 3.5 seeds .github/workflows/dk.yml beside it"))
+        elif kind == "seeded" and rel.startswith(".dk/memory/"):
+            continue
+        elif pristine:
+            out["deletes"].append(rel)
+        elif (m := SKILL.match(rel)):
+            name = m.group("name").replace(".", "-")
+            target = f".dk/overrides/commands/{name}.md"
+            body = path.read_text(encoding="utf-8")
+            end = body.find("\n---\n", 4) if body.startswith("---\n") else -1
+            if end > 0:  # the frontmatter's name follows the (dashed) file name
+                body = re.sub(r"(?m)^name:.*$", f'name: "{name}"', body[:end], count=1) + body[end:]
+            if target in out["writes"] and out["writes"][target] != body.encode():
+                out["kept"].append((rel, f"edited differently from the copy moved to {target}"))
+                continue
+            if not (root / target).exists():
+                out["writes"][target] = body.encode()
+                notes.append(f"edited {rel} is now the project override {target}")
+            out["deletes"].append(rel)
+        else:
+            out["kept"].append((rel, f"edited since 3.x wrote it ({kind}); 3.5 does not use it"))
+    out["deletes"] += [rel for rel in REMOVED if (root / rel).is_file()]
+    if (root / ".dk" / ".venv").is_dir():
+        out["trees"].append(".dk/.venv")
+    for tag_id, tag in tomllib.loads(out["config"]).get("tags", {}).items():
+        for rule in tag["enforce"]:
+            gone = [rel for rel in out["deletes"] + out["trees"] if rel in rule.get("command", "")]
+            if gone:
+                notes.append(f"tag {tag_id}: its command uses {gone[0]}, which adopt removes")
+    return out
+
+
+# ----------------------------------------------------------------------------- apply
+
+
+def adopt(root: Path, dry_run: bool = False) -> int:
+    from dkify import scaffold
+
+    root = root.resolve()
+    try:
+        found = plan(root)
+    except (AdoptError, ValueError) as exc:  # ValueError: unreadable YAML, JSON or TOML
+        emit.event("error", str(exc), log=False)
+        return 2
+    tx = scaffold.Transaction(root, dry_run=dry_run)
+    try:
+        tx.write(".dk/config.toml", found["config"])
+        for rel, data in sorted(found["writes"].items()):
+            tx.write(rel, data)
+        for rel in found["deletes"]:
+            tx.delete(rel)
+        scaffold.seed_ci(root, tx)
+        if not dry_run and scaffold.sync(root, tx=tx, quiet=True):
+            raise RuntimeError("sync refused")
+    except Exception as exc:
+        tx.rollback()
+        emit.event("adopt.failed", f"adopt failed, tree restored: {exc!r}", error=repr(exc))
+        return 1
+    for rel in found["trees"]:
+        tx.changes.append(("delete", rel + "/"))
+        if not dry_run:
+            shutil.rmtree(root / rel, ignore_errors=True)
+    if not dry_run:
+        scaffold.register(root)
+    for action, rel in tx.changes:
+        emit.event(f"adopt.{action}", f"  {action:<7} {rel}", path=rel, log=not dry_run)
+    for rel, why in found["kept"]:
+        emit.event("adopt.kept", f"  kept    {rel} — {why}", path=rel, why=why, log=not dry_run)
+    for note in found["notes"]:
+        emit.warn(note)
+    verb = "would change" if dry_run else "changed"
+    emit.result({"project": str(root), "dry_run": dry_run, "changes": [list(c) for c in tx.changes],
+                 "kept": [list(k) for k in found["kept"]], "notes": found["notes"]},
+                f"adopt: {len(tx.changes)} path(s) {verb}, {len(found['kept'])} kept"
+                + ("; nothing written (--dry-run; `dkify sync` then renders the 3.5 surfaces)" if dry_run
+                   else "; review `git status`, then commit"))
+    return 0
+
+
+def register(sub: argparse._SubParsersAction) -> None:
+    p = sub.add_parser("adopt", help="migrate a dkify 3.x project (config.yaml, manifest) to 3.5 in place")
+    p.add_argument("path", nargs="?", default=".", help="project root (default: the current directory)")
+    p.add_argument("--dry-run", action="store_true", help="list every change; write nothing")
+    p.set_defaults(fn=lambda args: adopt(Path(args.path), dry_run=args.dry_run))

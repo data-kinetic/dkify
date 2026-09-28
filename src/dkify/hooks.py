@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 import re
-import subprocess
 import sys
 from pathlib import Path
 
@@ -45,17 +44,9 @@ def edited_paths(payload: dict) -> list[str]:
     return [p for p in found if isinstance(p, str) and p]
 
 
-def current_branch(root: Path) -> str | None:
-    try:
-        out = subprocess.run(["git", "branch", "--show-current"], cwd=root, capture_output=True, text=True, timeout=5)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return out.stdout.strip() or None
-
-
 def active_feature(root: Path) -> str | None:
     """The feature whose spec dir matches the current branch (NNN-name)."""
-    branch = current_branch(root)
+    branch = paths.current_branch(root)
     if branch and (root / ".dk" / "specs" / branch).is_dir():
         return branch
     return None
