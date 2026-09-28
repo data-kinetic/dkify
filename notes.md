@@ -61,7 +61,7 @@ No snapshot normalization, path inventory, config hash, Git-index hash, exit-cod
 
 ### 1. Local acceptance checkpoint — completed
 
-The final rerun has no unexpected failures. The four previewed debug documentation updates were applied with this checkout's `.dk/.venv/bin/dkify`, audited and committed separately with their manifest. Post-upgrade CHECK exits 0 and reports Up to date; all ten behavior fingerprints are unchanged. Doctor has no DK054 pin mismatch. It still reports the pre-existing mesh credential-store DK055, an unset OpenRouter key and a stale dependency graph. These local operational findings are not cleared by packaging; do not supply credentials or rewrite project state merely to suppress them.
+The final rerun has no unexpected failures. The four previewed debug documentation updates were applied with this checkout's `.dk/.venv/bin/dkify`, audited and committed separately with their manifest. Post-upgrade CHECK exits 0 and reports Up to date; all ten behavior fingerprints are unchanged. Doctor has no DK054 pin mismatch. It still reports the pre-existing mesh finding (DK055 at the time; doctor reports it as DK040 on 2026-09-27), an unset OpenRouter key and a stale dependency graph. These local operational findings are not cleared by packaging; do not supply credentials or rewrite project state merely to suppress them.
 
 **Exit evidence:** exact CI revision/counts, scoped review outcome, scaffold-only commit, post-upgrade CHECK exit 0, and retained verification record. Do not treat the allowed DK048 exception or pre-existing mesh warning as a clean doctor report.
 
@@ -182,3 +182,19 @@ This chronological summary includes every recorded ruling and its potential cost
 | 37 | Set unspecified compatibility-removal deadlines to 4.0; distinguish announcement from introduction. | Compatibility may remain longer; #443 timing must align. |
 | 38 | Keep all 11 proposed duplicate-source issues distinct; propose no closures. | Backlog count does not fall; future consolidation needs explicit requirement transfer. |
 | 39 | Finish omitted test-fixture synchronization after scoped review, without another product fix wave. | Extra validation and risk of blessing unintended bytes, mitigated by exact hash/path audit and independent review. |
+
+## Close-out addendum (2026-09-27, later session)
+
+Owner decisions: release identity **3.0.0rc2**; the four working-tree deletions restored; backlog edits, PR closure and follow-up issues authorised; hygiene evidence moved into the repo. The 3.1 entry question (harness vocabulary) is still open and recorded in [the close-out plan](.dk/plans/2026-09-27-hygiene-closeout-and-3.1-entry.md).
+
+What changed after the completion addendum above:
+
+- **The permitted DK048 exception is retired.** The failing test was not a machine artifact. `doctor_checks/runtime.py` read the probe's stdout and ignored its exit code, so a venv whose interpreter dies before printing (a copied uv-managed CPython launcher on macOS) was reported healthy. The probe now reports "interpreter does not run" as its own DK048 finding; two regression tests cover a crashing and a non-executable probe, and the original test builds its venv with symlinks. Gate §1's "only DK048 may fail" wording no longer applies: the suite is expected fully green.
+- **Version selected.** `pyproject.toml`, `src/dkify/__init__.py` and the dogfood pin read `3.0.0rc2`; the pin was moved by `dkify upgrade` and `upgrade --check` reports Up to date. `release.yml` now refuses a tag whose text does not match the package version, the assertion recommendation 2 asked for.
+- **Release documentation refreshed.** `docs/releases-3.0.md` gains the rc2 hygiene section and a corrected release status; `docs/user-guide/upgrading-to-3.0.md` gains "From 3.0.0rc1 to 3.0.0rc2". The 34 illustrative step lines in the batch plan are reconciled with a reconciliation note and two *Superseded example* labels.
+- **Evidence is in the repo.** The six `.superpowers/sdd/…` files the backlog proposal and Task 9 record linked to are copied under `.dk/plans/evidence/2026-09-26-hygiene-batch/` and the links repointed. `.superpowers/` is no longer referenced.
+- **Issue operations performed** (live metadata matched the Task 20 snapshot for all three before editing): #245 title and body, #246 title, #443 body, exactly as proposed. PR #302 closed with a reason (Cursor retired). Follow-ups filed: #467 (lifecycle test), #468 (pristine-proof category), #469 (final-worker index regression), label `hygiene-follow-up`.
+- **Doctor wording.** The mesh finding recorded above as DK055 is reported by doctor as DK040 on this date; wording is corrected in place, not rewritten.
+
+Still open: pushing the branch, the Linux CI and release gates (§4), any tag push (§6), `QWEN.md` and the `.dk/github-ci.yml` orphan in this repo, and the 3.1 vocabulary decision.
+

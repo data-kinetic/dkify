@@ -33,7 +33,7 @@ The three execution contracts remain byte-identical:
 | `schemas/dk.run.sync.v2.json` | `22e717b7c93a5dde73fd169ee3956f4e15ef70acfef3755e48b4c3214fc789ae` |
 | `schemas/dk.routing.v1.json` | `b937a5ec5f432a3b0d831a026463d8a80e57ca877dd5c963bce33bbe6766458c` |
 
-Fresh dev scaffolds have 100 files with distributor on and 97 off, down from 273 and 142. The rc1 fixture drops from 402 to 146 files. CHECK is pure and real upgrades converge in the historical gates. Live dogfood reports Up to date; its last required migration (`e48b85e`) only added replacement markers and preserved all ten recorded behavior fingerprints. Pre-existing mesh credential-store DK055 remains; no credentials were changed. The owner's four intentional deletions and unrelated DK-OS plan remain untouched and unstaged.
+Fresh dev scaffolds have 100 files with distributor on and 97 off, down from 273 and 142. The rc1 fixture drops from 402 to 146 files. CHECK is pure and real upgrades converge in the historical gates. Live dogfood reports Up to date; its last required migration (`e48b85e`) only added replacement markers and preserved all ten recorded behavior fingerprints. The pre-existing mesh finding remains (DK055 at the time; DK040 on 2026-09-27); no credentials were changed. The owner's four intentional deletions and unrelated DK-OS plan remain untouched and unstaged.
 
 ## Limits and deferred work
 
@@ -49,7 +49,7 @@ Final reviewed runtime/scaffold candidate: `457421722a415682a9673d57347358be0b9b
 
 Initial final CI at that candidate reported 13 failed, 5,970 passed, 59 skipped and six baseline warnings (481.74s). Twelve were stale expectations from the reviewed prose/reporting changes, plus the permitted DK048 failure. Test-only `3bb435d` updates eleven goldens and one obsolete wording assertion. Independent audit verified exactly 60 debug-output hash changes, 2,382 unchanged leaves, no path/config/index/exit/count drift and no weakened behavior assertions. All 27 affected tests passed without capture mode; independent review approved the test-only change. The final CI rerun at `3bb435d26a9fd0507069284a545fc8b0efa64f6e` passed the agreed gate: **5,982 passed, 59 skipped, six baseline warnings and only the permitted DK048 failure**, in **481.59s**. The initial failed run is not an accepted gate. No runtime or build-input changes occur between `4574217` and the later test/scaffold commits, so their exact wheel/image evidence remains applicable to the product behavior without relabeling artifact provenance.
 
-Final dogfood commit `e93046e` contains only the four regenerated debug surfaces and their manifest hashes. All ten pre/post behavior fingerprints match; `upgrade --check` exits 0 and reports Up to date. Doctor reports no DK054. The pre-existing mesh DK055, unset OpenRouter key warning and stale dependency graph warning remain operational findings, not a clean doctor claim. Owner deletions and the unrelated DK-OS plan are untouched.
+Final dogfood commit `e93046e` contains only the four regenerated debug surfaces and their manifest hashes. All ten pre/post behavior fingerprints match; `upgrade --check` exits 0 and reports Up to date. Doctor reports no DK054. The pre-existing mesh finding (DK040 on 2026-09-27), unset OpenRouter key warning and stale dependency graph warning remain operational findings, not a clean doctor claim. Owner deletions and the unrelated DK-OS plan are untouched.
 
 ## Final review scope disposition
 

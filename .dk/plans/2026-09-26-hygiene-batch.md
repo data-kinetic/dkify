@@ -12,6 +12,8 @@
 
 **Final local status (2026-09-27):** All 20 tasks are complete under the approved amendments, with six accepted local groups and accepted final review fixes. Final CI at `3bb435d`: 5,982 passed, 59 skipped, six baseline warnings, only the permitted local DK048 failure. Exact wheel/image gates passed at runtime-equivalent `4574217`; final dogfood `e93046e` is up to date. See [verification](2026-09-27-hygiene-verification.md) and [root release assessment](../../notes.md). No external publication or issue edits were performed. Older step examples and intermediate status paragraphs below are historical; approved amendments and final evidence govern.
 
+> **Checklist reconciliation (2026-09-27):** every step box below is ticked because each task's status paragraph records its accepted commit and review. Ticks mean the task was delivered under the approved amendments, not that the illustrative code in the step ran verbatim; two steps carry an explicit *Superseded example* label. See [the close-out plan](2026-09-27-hygiene-closeout-and-3.1-entry.md).
+
 ## Approved code-review amendments (2026-09-26)
 
 These amendments take precedence over conflicting examples below. Approved by the
@@ -576,7 +578,7 @@ def test_upgrade_removes_shipped_dkd_tests_and_backs_up_an_edited_one(rc1_projec
 - A refusal exits with **3** and prints `This project pins dkify <pin>; installed is <ver>.` followed by `  run: uvx dkify@<pin> <same argv>` or `  or:  dkify upgrade   (moves the pin to <ver>)`.
 - Upgrade refuses when `Version(pin) > Version(installed)` with "project pins a newer dkify; install it", and exits 1.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 # tests/test_version_pin.py
@@ -635,16 +637,16 @@ def test_dogfood_repo_is_pinned_to_the_source_version():
     assert pin.evaluate(REPO_ROOT).kind in ("ok", "warn")
 ```
 
-- [ ] **Step 2: Verify fail.** `pin` does not exist, and the dogfood repo is at 2.5.1.
-- [ ] **Step 3: Implement.** Also write these tests:
+- [x] **Step 2: Verify fail.** `pin` does not exist, and the dogfood repo is at 2.5.1.
+- [x] **Step 3: Implement.** Also write these tests:
   - `test_upgrade_moves_the_pin` (3.0.0 → 3.0.1 under the wheel identity; `--check` names `version: 3.0.0 → 3.0.1` and writes nothing);
   - `test_upgrade_refuses_a_downgrade`;
   - `test_doctor_reports_dk054_error_for_wheel_and_warn_for_editable`;
   - `test_no_project_means_no_pin`;
   - `test_mcp_serve_under_refusal_answers_with_the_remedy`;
   - `test_status_brief_hook_prints_one_line_and_exits_zero`.
-- [ ] **Step 4: Verify pass.** Also run `.dk/.venv/bin/dkify doctor` in this repo; there is no DK054 error.
-- [ ] **Step 5: Commit** two commits:
+- [x] **Step 4: Verify pass.** Also run `.dk/.venv/bin/dkify doctor` in this repo; there is no DK054 error.
+- [x] **Step 5: Commit** two commits:
   - `chore(dogfood): pin this repo's scaffold to 3.0.0rc1`, containing only `.dk/config.yaml`;
   - `feat(pin): refuse a wheel install that differs from config.yaml's pin; upgrade moves it (DK054)`.
 
@@ -686,7 +688,7 @@ def test_dogfood_repo_is_pinned_to_the_source_version():
 - `dkify distributor bootstrap [--force]` is the command form.
 - Old runtime dirs are never deleted automatically. `doctor` lists them as info.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 # tests/test_dkd_runtime.py
@@ -736,15 +738,15 @@ def test_init_vendors_nothing_and_passthrough_uses_the_central_runtime(
     assert f"dkd-{__version__}/bin/dkd report" in log.read_text()
 ```
 
-- [ ] **Step 2: Verify fail.**
-- [ ] **Step 3: Implement.** Also write these tests:
+- [x] **Step 2: Verify fail.**
+- [x] **Step 3: Implement.** Also write these tests:
   - `test_estimate_needs_no_runtime_and_no_vendored_tree`;
   - `test_runtime_rebuilt_on_source_digest_mismatch`;
   - `test_bootstrap_script_delegates_to_the_cli`;
   - `test_dkd_config_modules_ignores_a_legacy_vendored_tree`;
   - `test_doctor_dk036_on_legacy_tree`.
-- [ ] **Step 4: Verify pass.** Also run the standalone script against a locally built wheel in a clean venv.
-- [ ] **Step 5: Commit** `feat(distributor): dkd runs from the installed wheel; runtime under ~/.dk/runtimes/dkd-<ver>`.
+- [x] **Step 4: Verify pass.** Also run the standalone script against a locally built wheel in a clean venv.
+- [x] **Step 5: Commit** `feat(distributor): dkd runs from the installed wheel; runtime under ~/.dk/runtimes/dkd-<ver>`.
 
 **Size:** L
 
@@ -797,7 +799,7 @@ def test_init_vendors_nothing_and_passthrough_uses_the_central_runtime(
 - `resolve.digest(templates_dir) -> str`: sha256 over the sorted `(rel, sha256)` of every wheel command body; used by Task 12.
 - `dkify commands show <name> [--source]` prints the resolved body and where it came from.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 # tests/test_command_resolve.py
@@ -847,10 +849,10 @@ def test_digest_changes_when_a_body_changes(tmp_path):
     assert resolve.digest(tmp_path) != d1
 ```
 
-- [ ] **Step 2: Verify fail** (ImportError on `dkify.commands.resolve`).
-- [ ] **Step 3: Implement.** Grep for every `"commands"` path join under `src/dkify` and route it through the resolver; the list must be in the PR body.
-- [ ] **Step 4: Verify pass.**
-- [ ] **Step 5: Commit** `feat(commands): one resolver: wheel body, then .dk/overrides/commands/`.
+- [x] **Step 2: Verify fail** (ImportError on `dkify.commands.resolve`).
+- [x] **Step 3: Implement.** Grep for every `"commands"` path join under `src/dkify` and route it through the resolver; the list must be in the PR body.
+- [x] **Step 4: Verify pass.**
+- [x] **Step 5: Commit** `feat(commands): one resolver: wheel body, then .dk/overrides/commands/`.
 
 **Size:** M
 
@@ -865,7 +867,7 @@ def test_digest_changes_when_a_body_changes(tmp_path):
 - Modify: context block text in `templates/context/*.md` (the "Layout" section's `.dk/commands/<name>.md` line becomes: bodies live in the installed dkify; override one in `.dk/overrides/commands/`), and `docs/user-guide/upgrading-to-3.0.md`.
 - Test: `tests/test_commands_central.py`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 # tests/test_commands_central.py
@@ -907,10 +909,10 @@ def test_layout_text_no_longer_says_edit_the_canonical_copy(scaffold_factory):
     assert ".dk/overrides/commands/" in text
 ```
 
-- [ ] **Step 2: Verify fail.**
-- [ ] **Step 3: Implement.** Update the golden captures; the diff must list only `.dk/commands/*.md` removals.
-- [ ] **Step 4: Verify pass.** The rc1 fixture upgrade removes 31 more files.
-- [ ] **Step 5: Commit** `feat(scaffold): command bodies live in the wheel; edited copies become .dk/overrides/commands/`.
+- [x] **Step 2: Verify fail.**
+- [x] **Step 3: Implement.** Update the golden captures; the diff must list only `.dk/commands/*.md` removals.
+- [x] **Step 4: Verify pass.** The rc1 fixture upgrade removes 31 more files.
+- [x] **Step 5: Commit** `feat(scaffold): command bodies live in the wheel; edited copies become .dk/overrides/commands/`.
 
 **Size:** M
 
@@ -955,7 +957,7 @@ def test_layout_text_no_longer_says_edit_the_canonical_copy(scaffold_factory):
 - Merge rules: prices and models merge by key (a project key replaces the packaged entry field-by-field); gates merge by gate `name`, `enabled: false` removes a packaged gate, unknown names are project-only gates.
 - `layered.diff_from_packaged(name, project_root) -> dict`: the sparse form of the current effective config (what Task 14 writes).
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 # tests/test_layered_config.py
@@ -991,10 +993,10 @@ def test_diff_from_packaged_is_minimal(scaffold_factory):
     assert layered.diff_from_packaged("models", root) == {"mid": {"claude": "my-model"}}
 ```
 
-- [ ] **Step 2: Verify fail.**
-- [ ] **Step 3: Implement.** The dkd copy is stdlib-only; `tests/dkd/test_layered_parity.py` runs the same fixtures through both.
-- [ ] **Step 4: Verify pass.**
-- [ ] **Step 5: Commit** `feat(config): layered prices/models/gates over packaged defaults`.
+- [x] **Step 2: Verify fail.**
+- [x] **Step 3: Implement.** The dkd copy is stdlib-only; `tests/dkd/test_layered_parity.py` runs the same fixtures through both.
+- [x] **Step 4: Verify pass.**
+- [x] **Step 5: Commit** `feat(config): layered prices/models/gates over packaged defaults`.
 
 **Size:** M
 
@@ -1008,7 +1010,7 @@ def test_diff_from_packaged_is_minimal(scaffold_factory):
 - Modify: `#431`'s lane migration (`scaffold/lane_migrate.py`) runs BEFORE this step so it sees full files.
 - Test: `tests/test_sparse_migration.py`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 # tests/test_sparse_migration.py
@@ -1053,10 +1055,10 @@ def test_a_deleted_packaged_gate_becomes_enabled_false(rc1_project, monkeypatch)
     assert "lint" not in [x["name"] for x in layered.effective("gates", rc1_project)["gates"]]
 ```
 
-- [ ] **Step 2: Verify fail.**
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Verify pass** on rc1, 2.5.1 and 2.6.0 fixtures; a second `upgrade --check` exits 0.
-- [ ] **Step 5: Commit** `feat(upgrade): migrate full prices/models/gates copies to sparse overrides`.
+- [x] **Step 2: Verify fail.**
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Verify pass** on rc1, 2.5.1 and 2.6.0 fixtures; a second `upgrade --check` exits 0.
+- [x] **Step 5: Commit** `feat(upgrade): migrate full prices/models/gates copies to sparse overrides`.
 
 **Size:** M–L
 
@@ -1105,7 +1107,7 @@ def test_a_deleted_packaged_gate_becomes_enabled_false(rc1_project, monkeypatch)
 - Modify: `templates/context/*.md` and docs where "harness" meant the agent adapter: replace with "agent target".
 - Test: `tests/test_auth_mcp_render.py`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 # tests/test_auth_mcp_render.py
@@ -1133,7 +1135,7 @@ def test_auth_connect_renders_mcp_through_the_agent_adapters(scaffold_factory, m
         assert "dkify mcp serve" in (root / rel).read_text()
 ```
 
-- [ ] **Step 2–5.** Commit `refactor(agents): retire harnesses.py; auth renders MCP through the agent adapters`.
+- [x] **Step 2–5.** Commit `refactor(agents): retire harnesses.py; auth renders MCP through the agent adapters`. **Superseded example:** amendment 7 and ruling 35 retained `harnesses.py`; the accepted commit is `e19fe5c`, which limits remote MCP targets to the supported families.
 
 **Size:** S–M
 
@@ -1147,7 +1149,7 @@ def test_auth_connect_renders_mcp_through_the_agent_adapters(scaffold_factory, m
 - Modify: redaction `ledger/store.py:67-98` ↔ `dkd/telemetry/recorder.py:56-88`; `make_run_id` `ledger/schema.py:168` ↔ `dkd/telemetry/schema.py:141`; `validate_verdict` `pipeline/reviewer.py:143` ↔ `dkd/verify/reviewer.py:127`; `head_sha`/`rollback_to` `pipeline/gitops.py:58,448` ↔ `dkd/git/rollback.py:22,50`; `plan_waves` `pipeline/swarm.py:69` ↔ `dkd/agent/scheduler.py:45`; `_print_untouched_declared` `implement_cli.py:260` ↔ `dkd/cli.py:57`; four `_atomic_write`s (`mesh/backends/local.py:69`, `ledger/store.py:133`, `telemetry/outbox.py:140`, dkd recorder) → one in dkd `fsutil.py`. In each pair dkd keeps the implementation; dkify imports it.
 - Test: `tests/test_single_implementations.py`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 # tests/test_single_implementations.py
@@ -1178,7 +1180,7 @@ def test_only_one_dkd_loader_exists():
     assert hits == [], hits
 ```
 
-- [ ] **Step 2–5.** The existing parity tests (27-case folding table, `plan_waves`, redaction) must pass unchanged, which proves the dkd copy was already the same. Commit `refactor: one tasks.md parser, one dkd loader, dkd owns the shared helpers`.
+- [x] **Step 2–5.** The existing parity tests (27-case folding table, `plan_waves`, redaction) must pass unchanged, which proves the dkd copy was already the same. Commit `refactor: one tasks.md parser, one dkd loader, dkd owns the shared helpers`. **Superseded example:** thin adapters remain per amendment 7 and rulings 18–20; accepted commits are `a068174` and `a1525bf`.
 
 **Size:** M
 
