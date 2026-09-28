@@ -125,3 +125,145 @@ def test_maptable_roundtrip(tmp_path):
     again = MapTable.load(path)
     assert again.get("specs/demo/")["plane_id"] == "e1"
     assert again.data["binding"]["workspace_slug"] == "w"
+
+
+# -- dry-run plan vs the Done guard (FR-014, 030 T004) ------------------------------
+# A dry run issues no write, so the client's Done guard never fires. The plan itself is
+# validated instead: a map asking for a completed-group state fails `push --dry-run`
+# loudly, with the same typed error, in both state variants (A-001).
+
+_DONE_VARIANTS = pytest.mark.parametrize("states,done_id,done_name", [
+    ([{"id": "st-todo", "name": "Todo", "group": "unstarted"},
+      {"id": "st-shipped", "name": "Shipped", "group": "completed"},
+      {"id": "st-closed", "name": "Closed", "group": "cancelled"}],
+     "st-shipped", "Shipped"),
+    ([{"id": "st-todo", "name": "Todo"}, {"id": "st-done", "name": "Done"}],
+     "st-done", "Done"),
+], ids=["groups-present", "groups-absent"])
+
+
+class _DryRunPlane:
+    """Stands in for `HttpClient` under --dry-run: serves reads, refuses every write."""
+
+    class _L:
+        def snapshot(self):
+            return {"remaining": 59, "reset": None}
+
+    limiter = _L()
+
+    def __init__(self, states):
+        self.states = states
+        self.calls = []
+
+    def get(self, path, *, fields=None, expand=None):
+        self.calls.append(("GET", path))
+        return [dict(s) for s in self.states] if path.split("?")[0].endswith("/states/") else []
+
+    def _write(self, method, path, *_):
+        self.calls.append((method, path))
+        raise DryRunViolation(f"refused {method} {path} under --dry-run")
+
+    def post(self, path, body):
+        return self._write("POST", path)
+
+    def patch(self, path, body):
+        return self._write("PATCH", path)
+
+    def delete(self, path):
+        return self._write("DELETE", path)
+
+
+def _dry_run_push(monkeypatch, tmp_path, feature_dir, states, state_id):
+    """`push --dry-run --json` of the demo feature (one ticked task) against a map
+    whose cache resolves every status to `state_id`."""
+    import yaml
+    from plane import cli
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PLANE_API_KEY", "test-key")
+    fake = _DryRunPlane(states)
+    monkeypatch.setattr(cli, "HttpClient", lambda *a, **k: fake)
+    map_path = tmp_path / "map.yaml"
+    map_path.write_text(yaml.safe_dump({
+        "version": 1, "writes_confirmed": True, "links": [],
+        "schema_cache": {"states": {k: state_id for k in ("todo", "doing", "done")}},
+    }))
+    rc = cli.main(["push", "--dry-run", "--json", "--feature", "demo",
+                   "--workspace", "dkc", "--project", "p1",
+                   "--map", str(map_path), "--specs-root", feature_dir])
+    return rc, fake
+
+
+@_DONE_VARIANTS
+def test_dry_run_push_asking_for_done_fails_loudly(
+        monkeypatch, tmp_path, capsys, feature_dir, states, done_id, done_name):
+    import json
+    from plane.errors import EXIT_CONFIG
+
+    rc, fake = _dry_run_push(monkeypatch, tmp_path, feature_dir, states, done_id)
+
+    out = json.loads(capsys.readouterr().out)
+    assert rc == EXIT_CONFIG
+    assert out["ok"] is False
+    assert out["error"]["kind"] == "done_state_refused"
+    message = out["error"]["message"]
+    assert "validator" in message.lower()
+    assert f'"{done_name}"' in message
+    # every offending item is named, not just the first
+    for tid in ("T001", "T002", "T003"):
+        assert f"tasks.md#{tid}" in message
+    assert [c for c in fake.calls if c[0] != "GET"] == []
+
+
+@_DONE_VARIANTS
+def test_control_dry_run_push_with_a_live_state_plans_cleanly(
+        monkeypatch, tmp_path, capsys, feature_dir, states, done_id, done_name):
+    """Same fixture, a live state: the plan prints, so the failure above is the guard."""
+    import json
+
+    rc, fake = _dry_run_push(monkeypatch, tmp_path, feature_dir, states, "st-todo")
+
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 0, out
+    assert out["ok"] is True and out["dry_run"] is True
+    assert len(out["result"]["planned"]) == 4
+    assert [c for c in fake.calls if c[0] != "GET"] == []
+
+
+def test_control_cancelled_state_is_not_done_in_the_plan(
+        monkeypatch, tmp_path, capsys, feature_dir):
+    """With groups present the plan check reads the group: "Closed" (cancelled) passes."""
+    import json
+
+    states = [{"id": "st-closed", "name": "Closed", "group": "cancelled"},
+              {"id": "st-shipped", "name": "Shipped", "group": "completed"}]
+    rc, _ = _dry_run_push(monkeypatch, tmp_path, feature_dir, states, "st-closed")
+
+    assert rc == 0, capsys.readouterr().out
+
+
+def test_validate_plan_is_pure_and_names_every_offender():
+    from plane.errors import DoneStateRefused
+    from plane.sync.actions import Action
+
+    actions = [
+        Action(op="create_epic", local_ref="specs/demo/", plane_type="epic",
+               payload={"name": "demo"}, reason="new"),
+        Action(op="create_work_item", local_ref="specs/demo/tasks.md#T001",
+               plane_type="work_item", payload={"name": "a", "state": "d1"}, reason="new"),
+        Action(op="patch_work_item", local_ref="specs/demo/tasks.md#T002",
+               plane_type="work_item", plane_id="w2", payload={"state": "d1"},
+               reason="state"),
+        Action(op="patch_work_item", local_ref="specs/demo/tasks.md#T003",
+               plane_type="work_item", plane_id="w3", payload={"state": "live"},
+               reason="state"),
+    ]
+    planner.validate_plan(actions, {})                    # nothing completed: passes
+    planner.validate_plan(actions[3:], {"d1": "Done"})   # live state only: passes
+
+    with pytest.raises(DoneStateRefused) as exc:
+        planner.validate_plan(actions, {"d1": "Done"})
+    msg = str(exc.value)
+    assert "2 item(s)" in msg
+    assert "tasks.md#T001" in msg and "tasks.md#T002" in msg
+    assert "tasks.md#T003" not in msg

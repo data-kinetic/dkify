@@ -6,6 +6,7 @@ would do. The reconciler executes the Plan.
 
 from __future__ import annotations
 
+from ..errors import DoneStateRefused
 from . import diff
 from .actions import Action, Conflict
 
@@ -70,6 +71,26 @@ def build_plan(feature, remote_index, maptable):
         "remote_only": remote_only,
     }
     return actions, conflicts, report
+
+
+def validate_plan(actions, completed):
+    """Refuse a plan that would set any item to a completed-group state (FR-014).
+
+    completed : {state id: name}, as `PlaneClient.completed_states()` resolves it.
+
+    The client's Done guard refuses each such write, but a dry run issues none, so
+    without this a map whose cache asks for Done would print a clean plan and fail only
+    on the real push. Every offending action is named, not just the first.
+    """
+    offending = [a for a in actions if (a.payload or {}).get("state") in completed]
+    if not offending:
+        return
+    items = ", ".join(
+        f'{a.local_ref} -> "{completed[a.payload["state"]]}"' for a in offending)
+    raise DoneStateRefused(
+        f"plan sets {len(offending)} item(s) to a state in Plane's completed group "
+        f"({items}): only the validator (DKOSPLAT-57) moves work to Done. "
+        "dkify writes Verifying; fix the map's state mapping and re-run.")
 
 
 def _remote_changed(link, remote):

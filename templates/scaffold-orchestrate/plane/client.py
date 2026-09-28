@@ -93,17 +93,23 @@ class PlaneClient:
         self._refuse_done(body, plane_id)
         return fn()
 
+    def completed_states(self):
+        """{state id: name} for every state in the completed group, resolved live once
+        per client (a read, so it is allowed under --dry-run)."""
+        if self._completed is None:
+            self._completed = completed_state_ids(self.list_states())
+        return self._completed
+
     def _refuse_done(self, body, plane_id):
         state = body.get("state") if isinstance(body, dict) else None
         if not state:
             return
-        if self._completed is None:
-            self._completed = completed_state_ids(self.list_states())
-        if state not in self._completed:
+        completed = self.completed_states()
+        if state not in completed:
             return
         ref = plane_id or body.get("name") or "a new item"
         raise DoneStateRefused(
-            f'refusing to set {ref} to "{self._completed[state]}" (Plane group: '
+            f'refusing to set {ref} to "{completed[state]}" (Plane group: '
             "completed): only the validator (DKOSPLAT-57) moves work to Done. "
             "dkify writes Verifying.",
             plane_id=plane_id)

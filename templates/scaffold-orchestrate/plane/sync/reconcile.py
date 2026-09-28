@@ -57,6 +57,7 @@ def sync(client, feature, maptable, *, dry_run, require_schema=True):
         "skipped": [],
     }
     if dry_run:
+        planner.validate_plan(actions, client.completed_states())
         result["skipped"] = [a.local_ref for a in actions]
         return result
 
