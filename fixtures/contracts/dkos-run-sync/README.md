@@ -131,6 +131,10 @@ not show (a), (b) and (c) is kept as `*.failed.json` for review and gets no row 
 `coverage` records what authenticated `GET /v1/capabilities` answered; the script's runs
 carry no feature section, so a recording covers bare-run envelopes and says so.
 
+`tests/test_dkos_run_sync_live_fixture.py` checks every committed `live-staging-*.json`
+offline: its shape, the staging host, (b), (c) and the held list, the redaction, and its
+row below. Until one is committed that test skips and names why. The skip is not a pass.
+
 The script adds one row per recording:
 
 | date | recording | DK-OS image | dkify | coverage |

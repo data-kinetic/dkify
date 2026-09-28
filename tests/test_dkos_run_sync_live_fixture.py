@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -150,3 +151,143 @@ def test_the_readme_row_names_date_image_and_version(live, monkeypatch, tmp_path
     # Re-recording the same file replaces its row rather than adding a second.
     again = live.add_readme_row(once, row.replace("main-b68f3b2", "main-c0ffee1"), "live-staging-2026-09-28.json")
     assert again.count("live-staging-2026-09-28.json") == 1 and "main-c0ffee1" in again
+
+
+# The committed recording (T046). Checked offline on every run; until T075 commits one, the
+# check SKIPS with its reason named. A skip is not a pass: the live half of the DKOSPLAT-75
+# exit gate stays an unchecked box until this test runs instead.
+
+FIXTURES = SCRIPT.parents[1] / "fixtures/contracts/dkos-run-sync"
+NOT_RECORDED = ("no committed DK-OS staging recording (fixtures/contracts/dkos-run-sync/live-staging-*.json): T075 "
+                "is open — someone holding a dkos:runs:write staging credential runs "
+                "scripts/record-dkos-run-sync-live.py and commits its output. This skip is not a pass; the live "
+                "half of the DKOSPLAT-75 exit gate stays unchecked")
+BEARER = re.compile(r"Bearer\s+(?!<REDACTED>)\S+")
+MUTATION = re.compile(r"<mutation:\d+>")
+
+
+def committed_recordings(directory: Path = FIXTURES) -> list[Path]:
+    """The recordings a test should check. `*.failed.json` is kept for review, never evidence."""
+    return sorted(p for p in directory.glob("live-staging-*.json") if not p.name.endswith(".failed.json"))
+
+
+def check_recording(live, path: Path, readme: str) -> None:
+    """Everything the offline test asserts about one committed recording."""
+    text = path.read_text()
+    recording = json.loads(text)
+    # Shape, host, (a)/(b)/(c) and the held list, by the recorder's own validator.
+    assert live.problems(recording) == []
+    recorded = recording["recorded"]
+    assert (recorded["host"], recorded["api_base"]) == (live.STAGING_HOST, live.STAGING_BASE)
+    assert [i["case"] for i in recording["interactions"]] == list(live.CASES)
+
+    def post(case):
+        [exchange] = [e for i in recording["interactions"] if i["case"] == case
+                      for e in i["exchanges"] if e["request"]["method"] == "POST"]
+        assert exchange["request"]["path"] == "/v1/run-sync"
+        return exchange
+
+    a, b, c = (post(case) for case in live.CASES)
+    # (b): (a)'s bytes again, answered as a replay.
+    assert b["request"] == a["request"]
+    assert b["response"]["status"] == 200 and b["response"]["body"]["replayed"] is True
+    # (c): (a)'s key with the next attempt's bytes, refused and held.
+    assert c["request"]["headers"]["Idempotency-Key"] == a["request"]["headers"]["Idempotency-Key"]
+    assert c["request"]["body"]["run"]["attempt"] == a["request"]["body"]["run"].get("attempt", 1) + 1
+    assert (c["response"]["status"], c["response"]["body"]["reason"]) == (409, "idempotency_key_reused")
+    run_id = c["request"]["body"]["run"]["run_id"]
+    [held] = [i["handled"]["held"] for i in recording["interactions"] if i["case"] == "c"]
+    assert {"run_id": run_id, "state": "conflicted", "reason": "idempotency_key_reused"} in held
+    # Redaction [NOLOG]: no bearer, no raw mutation id, no principal.
+    assert not BEARER.search(text), "a bearer token is in the recording"
+    for exchange in (e for i in recording["interactions"] for e in i["exchanges"]):
+        request = exchange["request"]
+        assert request["headers"]["Authorization"] == "Bearer <REDACTED>"
+        assert request["headers"]["User-Agent"] == "dkify/<version>"
+        if "Idempotency-Key" in request["headers"]:
+            assert MUTATION.fullmatch(request["headers"]["Idempotency-Key"])
+        if request["body"]:
+            assert MUTATION.fullmatch(request["body"]["mutation_id"])
+        if request["path"].rstrip("/").endswith("/v1/session"):
+            assert exchange["response"]["body"] == live.SESSION_BODY
+    # FR-039: the README row names its date, the DK-OS image and the dkify version.
+    assert live.readme_row(recording, path.name) in readme
+
+
+@pytest.mark.parametrize("path", committed_recordings() or [None], ids=lambda p: p.name if p else "not-recorded")
+def test_the_committed_staging_recording(live, path):
+    if path is None:
+        pytest.skip(NOT_RECORDED)
+    check_recording(live, path, live.README.read_text())
+
+
+def test_only_kept_recordings_are_checked(tmp_path):
+    (tmp_path / "live-staging-2026-10-01.failed.json").write_text("{}")
+    (tmp_path / "v1.json").write_text("{}")
+    assert committed_recordings(tmp_path) == []
+    (tmp_path / "live-staging-2026-10-02.json").write_text("{}")
+    assert [p.name for p in committed_recordings(tmp_path)] == ["live-staging-2026-10-02.json"]
+
+
+def _staging_recording(live, monkeypatch, tmp_path):
+    """A loopback recording with the host a staging one would carry, written as a committed file."""
+    recording = _record(live, monkeypatch, tmp_path)
+    recording["recorded"] = {**recording["recorded"], "host": live.STAGING_HOST, "api_base": live.STAGING_BASE}
+    return recording
+
+
+def _write(tmp_path, recording) -> Path:
+    path = tmp_path / "live-staging-2026-09-28.json"
+    path.write_text(json.dumps(recording, indent=2) + "\n")
+    return path
+
+
+def test_the_offline_check_accepts_a_good_recording(live, monkeypatch, tmp_path):
+    recording = _staging_recording(live, monkeypatch, tmp_path)
+    path = _write(tmp_path, recording)
+    readme = live.add_readme_row(live.README.read_text(), live.readme_row(recording, path.name), path.name)
+    check_recording(live, path, readme)
+
+
+def _loopback_host(r):
+    r["recorded"]["host"] = "127.0.0.1"
+
+
+def _not_replayed(r):
+    r["interactions"][1]["exchanges"][0]["response"]["body"]["replayed"] = False
+
+
+def _not_held(r):
+    r["interactions"][2]["handled"]["held"] = []
+
+
+def _bearer(r):
+    r["interactions"][0]["setup"] += f" (Bearer {TOKEN})"
+
+
+def _raw_key(r):
+    for i in r["interactions"]:
+        for e in i["exchanges"]:
+            if "Idempotency-Key" in e["request"]["headers"]:
+                e["request"]["headers"]["Idempotency-Key"] = "0" * 64
+
+
+def _principal(r):
+    r["interactions"][0]["exchanges"][0]["response"]["body"] = {"user_id": "user_1"}
+
+
+@pytest.mark.parametrize("damage", [_loopback_host, _not_replayed, _not_held, _bearer, _raw_key, _principal])
+def test_the_offline_check_rejects_a_bad_recording(live, monkeypatch, tmp_path, damage):
+    recording = _staging_recording(live, monkeypatch, tmp_path)
+    readme = live.add_readme_row(live.README.read_text(),
+                                 live.readme_row(recording, "live-staging-2026-09-28.json"),
+                                 "live-staging-2026-09-28.json")
+    damage(recording)
+    with pytest.raises(AssertionError):
+        check_recording(live, _write(tmp_path, recording), readme)
+
+
+def test_the_offline_check_requires_the_readme_row(live, monkeypatch, tmp_path):
+    path = _write(tmp_path, _staging_recording(live, monkeypatch, tmp_path))
+    with pytest.raises(AssertionError):
+        check_recording(live, path, live.README.read_text())
