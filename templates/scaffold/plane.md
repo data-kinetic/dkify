@@ -22,17 +22,37 @@ the same verbs.
 3. `export PLANE_API_KEY=…` (env only — never committed). Per-entity tokens override via
    each entity's `api_key_env`.
 4. Provide the client at `plane.client_path` and bootstrap its venv.
-5. `plane-cli doctor --json --workspace <slug> --project <id>`.
+5. `plane-cli doctor --json --workspace <slug> --project <id> --stage-maps-to <plane.stage_maps_to>`.
 
 ## Skills & modes
 
 | Skill | Purpose | Modes |
 |-------|---------|-------|
-| `/dk-plane` | PM hub: bind, sync `.dk` artifacts ⇄ Plane, deliver work items | bind · pull · populate · run · sweep · watch · status · reconcile |
+| `/dk-plane` | PM hub: bind, sync `.dk` artifacts ⇄ Plane, deliver work items | bind · pull · populate · link · run · sweep · watch · status · reconcile |
 | `/dk-business` | Cross-service adapters → Plane | sync crm · sync eng · sync comms · sync marketing · notify · react · sync all · status |
 | `/dk-bind` | Validate / scaffold the binding registry | doctor · show · init |
 
 Every mode accepts `--dry-run` (read-only). Default mode = `status` / `doctor`.
+
+## How `.dk` maps to Plane
+
+| `.dk` | Plane |
+|-------|-------|
+| a feature (`.dk/specs/<feature>/`) | Epic |
+| a stage in `stage-status.md` | Work Item under the Epic — `<feature> · Stage <n> — <title>` |
+| a `tasks.md` row | Work Item under its stage's item |
+
+- `plane.stage_maps_to: work_item` — `plane-cli doctor` reports anything else (the
+  retired `cycle` included) as an error; `dkify upgrade` migrates the old default.
+- `plane.stage_items: create | link-only` — whether `push` may create stage items.
+  Adopt a hand-seeded item with `plane-cli link stage:<feature>/<n> <PROJECT>-<seq>`.
+- Cycles are optional planning buckets, emitted only when `plane.cycles` declares them.
+
+**States.** A PR is titled `[<ref>] <subject>` (`plane-cli ref <id> --subject …`, where
+the ref is `<PROJECT>-<sequence_id>`). When it merges, `/dk-plane reconcile` moves the
+item to **Verifying** (`plane-cli reconcile --merged <item>`, or the `dk:verifying` label
+where that state is absent) and drops `dk:in-flight`. **Done is the validator's alone**:
+the client refuses every write to a completed-group state, and nothing is sent.
 
 ## The writes gate (important)
 
