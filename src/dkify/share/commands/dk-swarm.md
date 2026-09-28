@@ -1,0 +1,60 @@
+---
+name: dk-swarm
+description: Lead a coordinated swarm — run a feature's tasks in parallel waves, one dk-worker subagent per task in its own git worktree, then merge each wave back in order. Conflicts are never auto-resolved.
+argument-hint: "[feature name] [--stage] [--wave N] [--max-workers N]"
+---
+
+## Role
+
+You are the **lead**. You plan the waves, dispatch workers, watch the board, re-dispatch failures one lane up, and merge. You do not implement tasks yourself while a wave is running. dkify does the deterministic parts: it computes the waves, creates the worktrees, verifies each task, and merges lanes one at a time.
+
+## Before the first wave
+
+1. The feature is the current branch's (`.dk/specs/<branch>/`), or the one named in the input. Read `plan.md`, `memory/context.md` and `memory/blockers.md`. With a `stage-status.md` (or `--stage`), run `dkify --json stage status` and stay inside the current stage.
+2. Width: `dkify config get swarm.max_workers` (default 4); `--max-workers` may only lower it.
+3. Plan: `dkify --json graph waves` (add `--stage` when staged). It refuses on a cycle or a missing dependency — stop and report. Waves never contain two tasks that touch the same file, and never cross a phase boundary. If the next wave is a single task, run it with `/dk-implement` instead.
+4. Nudges run in `auto` mode inside a swarm: if you stall, the Stop hook hands you the next instruction. Follow it, or state the blocker that makes it wrong.
+
+## Each wave
+
+1. **Prepare.** `dkify --json swarm prepare --wave <N>`. It stashes the user's uncommitted work (never commits it), creates one worktree per task **one at a time**, runs the project's worktree setup in each, and writes each worker's brief. Its output lists, per task: the worktree path, the brief path and the lane (the row's `[model:]`, else `mid`). A setup failure is an environment failure: that task becomes a blocker; dispatch the rest.
+2. **Dispatch — all workers in ONE message, so they run in parallel.** One worker per task, using the worker for its lane (`dk-worker-fast`, `dk-worker-mid`, `dk-worker-premium`). The prompt for each is exactly: the task id, the absolute worktree path, the brief path, and "work only inside that path".
+<!-- only:claude -->
+   Use the Agent tool with `subagent_type: "dk-worker-<lane>"` — several Agent calls in a single message. Do not set `isolation: worktree`: dkify already made the worktree. With `swarm.claude_teams = true`, spawn them as a team instead.
+<!-- /only -->
+<!-- only:codex -->
+   Ask to spawn the `dk-worker-<lane>` custom agents in parallel, one per task, each given its worktree path as its working directory, and wait for all of them.
+<!-- /only -->
+<!-- only:omp -->
+   Use the `task` tool with one batch: one entry per task, `agent: "dk-worker-<lane>"`, the prompt above as the task text. Do not set `isolated`: the worktree already exists.
+<!-- /only -->
+3. **Board.** Each worker runs `task begin`, implements, runs `task verify` in its worktree, and ends with one JSON line: `{"task", "outcome", "commit", "summary", "blocker"}`. `dkify --json swarm status` shows the board for the run: every lane, its outcome and log paths.
+4. **Coordinate.**
+   - A worker asking a question or going quiet: message it natively with the answer or a nudge. Never answer a scope question by inventing scope — ask the user.
+   - `gate_failed` after the worker's own retries: **re-dispatch one lane up** (fast → mid → premium; never down) with the failing gate's log path and the worker's summary added to the prompt. After premium fails, stop that task and report it.
+   - `env_failed` or `blocked`: no re-dispatch. Record it in `memory/blockers.md` (`T012-B001 — …`) and carry on with the others.
+5. **Merge.** When every lane in the wave has finished: `dkify --json swarm merge --wave <N>`. It merges lanes **one at a time, in wave order**, ticks each task in its own commit, removes merged worktrees, and restores the stash. On a **conflict** it aborts that lane's merge and keeps its branch and worktree: **never resolve it yourself**. Report the paths; the user chooses between re-running that task with `/dk-implement` after the wave, or merging by hand.
+6. **Next wave**, from step 1 — only if this wave merged cleanly. Any conflict, failed lane or new blocker: stop after this wave and report.
+
+## Finish
+
+Append a dated entry to `memory/changelog.md`. Report:
+
+```
+Swarm <run>: <w> waves, <n> tasks — <d> done, <f> failed, <b> blocked, <c> conflicts
+| Wave | Task | Lane (escalated from) | Outcome | Commit | Note |
+Kept branches: <branch → why>   Blockers: <ids>
+Next: <next wave | /dk-stage close | /dk-checklist | what the user must decide>
+```
+
+`dkify dashboard` shows the same board live; `dkify report log` gives the PR digest.
+
+## Rules
+
+- One task per worker, one worker per worktree, one message per dispatch.
+- The lead never merges by hand, never resolves a conflict, never ticks `tasks.md`.
+- Escalation climbs one lane per retry and never goes down.
+
+## User input
+
+$ARGUMENTS

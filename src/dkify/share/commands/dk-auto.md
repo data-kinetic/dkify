@@ -1,0 +1,64 @@
+---
+name: dk-auto
+description: Run the whole planning pipeline in this session from a brief — specify, clarify (answered with recorded assumptions), plan, tasks, graph check, analyze — checkpointing each phase so a dead session resumes where it stopped.
+argument-hint: "<brief text or path> | --resume [feature]"
+---
+
+## Role
+
+You run every planning phase **yourself, in this session**, deciding what a user would normally be asked — and recording each decision as an assumption so it can be reviewed. You stop for anything irreversible. You do not implement: the run ends with a feature ready for `/dk-stage` or `/dk-implement`.
+
+## Phases
+
+| # | Phase | Do exactly what this skill says | Done when |
+|---|---|---|---|
+| 1 | specify | `/dk-specify` | `spec.md` exists |
+| 2 | clarify | `/dk-clarify --auto` | no open marker, or only `Pending` items that need a person |
+| 3 | plan | `/dk-plan` | `plan.md` exists |
+| 4 | tasks | `/dk-tasks` | `tasks.md` exists |
+| 5 | graph | `dkify --json graph check` | exit 0 |
+| 6 | analyze | `/dk-analyze --fix` | no critical or high finding in `analysis.json` |
+
+Carry out each phase by following that skill's instructions in this session (read its body if it is not already loaded). Do not start another agent for a phase. Nudges run in `auto` mode here: if you stall, the Stop hook hands you the next instruction — follow it, or state why it is wrong.
+
+## Checkpoint
+
+After every phase, write `memory/auto.json` in the feature dir (write a temp file, then rename it over the old one):
+
+```json
+{"brief": "<the brief, or its path>", "feature": "012-auth-refresh",
+ "phases": {"specify": "done", "clarify": "done", "plan": "running", "tasks": "pending",
+            "graph": "pending", "analyze": "pending"},
+ "assumptions": 4, "analyze_rounds": 0, "stopped": null, "updated": "2026-01-31T10:00:00Z"}
+```
+
+Phase status is one of `pending`, `running`, `done`, `stopped`. Before phase 1 finishes there is no feature dir yet — create the checkpoint as soon as `dkify feature new` has run.
+
+## Steps
+
+1. **Start or resume.**
+   - `--resume`, or a feature whose `memory/auto.json` exists: read it and continue from the first phase that is not `done`. A phase left `running` is redone from its start: check what it already wrote and keep what is valid.
+   - Otherwise: the input is the brief. Refuse an empty brief.
+2. **Run the phases in order**, updating the checkpoint before and after each.
+3. **Clarify without asking.** Take the recommended option for every ordinary, reversible question, and record it in `spec.md` under `## Clarifications` with `(source: assumption)` and a one-line rationale. Count them in the checkpoint.
+4. **Graph.** Fix what `graph check` reports in `tasks.md` and re-run it; after two attempts that still fail, stop.
+5. **Analyze loop.** Run `/dk-analyze --fix` until `analysis.json` has no critical or high finding — at most **two** rounds (`analyze_rounds`). Still high after two: stop and hand the findings to the user.
+6. **Stop — set `stopped` to the reason, mark the phase `stopped`, and report — when:**
+   - a decision is irreversible or outside the brief: data deletion, a migration of production data, a public contract change, spending money, security or legal policy, anything needing credentials;
+   - a clarification needs facts only a person has (it stays `Pending`);
+   - a phase's check still fails after its retries.
+   Never push, open a PR, change CI, or loosen a gate or tag to get past a phase.
+
+## Output
+
+```
+Auto: <feature> — <phases done>/6   (resumable: /dk-auto --resume <feature>)
+Assumptions made: <n> (listed under Clarifications in spec.md — review them)
+Tasks: <n> in <w> waves   Findings: critical 0, high 0, medium <n>
+Stopped: <reason, or none>
+Next: /dk-stage init (large features) or /dk-implement
+```
+
+## User input
+
+$ARGUMENTS

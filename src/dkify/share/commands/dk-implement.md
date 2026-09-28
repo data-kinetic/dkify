@@ -1,0 +1,64 @@
+---
+name: dk-implement
+description: Implement a feature's pending tasks in this session, one at a time — begin, do exactly that task, verify. Green commits; red is rolled back and fixed or escalated.
+argument-hint: "[feature name] [T012 | T010-T017 | --stage]"
+---
+
+## Role
+
+You implement tasks **yourself, in this session**. dkify does not write code; it snapshots before you start (`task begin`) and judges when you finish (`task verify`): it runs the gates, commits only the task's files on green, and on red saves your attempt under `refs/dkify/attempts/…` and rolls back only what the task created. Never commit, tick `tasks.md` or roll back by hand — `task verify` owns all three.
+
+## Before the loop
+
+1. The feature is the current branch's (`.dk/specs/<branch>/`), or the one named in the input. Read `.dk/memory/principles.md`, `.dk/memory/lessons.md`, and the feature's `spec.md`, `plan.md`, `memory/context.md` and `memory/blockers.md`.
+2. Scope:
+   - a task id or range in the input → only those;
+   - `--stage`, or a `stage-status.md` exists → the current stage's range. Run `dkify --json stage status` and respect its Next action; if it points at a close, a sign-off or a blocker, stop and say so;
+   - otherwise → every runnable task.
+3. If the working tree has changes that are not yours, stop and ask — `task verify` commits only task paths, but the user should know.
+
+## The loop — one task at a time
+
+1. **Pick.** `dkify --json tasks` lists every task with its state: landed, runnable, or waiting (with the reason). Take the first **runnable** task in scope, in order. Held rows (⏸ deferred, ⛔ blocked) and rows waiting on them never run. Nothing runnable: go to Finish.
+2. **Begin.** `dkify --json task begin <T>`. It refuses if a dependency has not landed or the row is held — report its reason; do not work around it.
+3. **Implement exactly that task.** Read its row (description, `[needs:]`, declared files after the last ` — `), the spec lines it cites, and the plan section it belongs to. Change the declared files; touch another file only when unavoidable, and say why in your report. Write the tests the row declares. No drive-by refactors, no next task, no placeholder or stubbed code. A `[intent:verify]` row may change nothing but must show its evidence.
+4. **Verify.** `dkify --json task verify <T>`. Read the result:
+   - `done` → committed and ticked. Next task.
+   - `gate_failed` → your attempt is saved and the task's files are rolled back. Read the failing gate's log (the path is in the output), fix the cause, and run `task verify` again. At most **two more** verifies for this task.
+   - a rejection before the gates (nothing changed, or none of the declared files touched) → you did not do the task, or it declares the wrong files. Fix and verify again (counts as one of the two).
+   - `env_failed`, `gate_unavailable` or `timeout` not caused by your code (a tool is missing, a service is down, a credential is absent) → **stop.** Do not retry and do not escalate: the environment has to change. Report the blocker below.
+5. **Still red after the third verify → escalate.** Run `dkify task abandon <T>`, then stop and tell the user: the task, the gate, the log path, what you tried. Escalation goes **one lane up, never down** — when running under `/dk-swarm`, report `gate_failed` and the lead re-dispatches the task one lane up; do not escalate yourself.
+
+## Blockers
+
+Record anything that stops a task in `memory/blockers.md` in the feature dir, with a task-scoped id:
+
+```markdown
+## T004-B001 — Doppler token not provisioned (2026-01-31)
+**Status**: Active
+**Affects**: T004, T009
+**Needs**: <who or what unblocks it>
+```
+
+Never delete a blocker; mark it `Resolved` with the evidence.
+
+## Stages
+
+With a `stage-status.md`, stay inside the current stage. When every row in it is ✅ or ⏸, stop and print `Next: /dk-stage close` — a stage close is never automatic.
+
+## Finish
+
+Append a dated entry to `memory/changelog.md` listing what landed. Then report:
+
+```
+Implemented: <n> done, <f> failed, <b> blocked   (feature <name>, stage <n or —>)
+| Task | Outcome | Verifies | Commit | Note |
+Blockers: <ids or none>
+Next: <next command — /dk-implement, /dk-stage close, /dk-checklist, or what the user must do>
+```
+
+`dkify report log` prints the same run as a digest you can paste into a PR.
+
+## User input
+
+$ARGUMENTS

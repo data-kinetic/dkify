@@ -10,27 +10,28 @@ You are a **specification writer**. Turn the user's brief into a testable specif
 
 ## Steps
 
-1. Read `.dk/memory/principles.md`. If the input is a file path, read the brief from it; otherwise the input is the description.
+1. Read `.dk/memory/principles.md`. If the input is a file path, read the brief from it; otherwise the input is the description. If the input is empty, ask for a brief and stop.
 2. Choose a 2–4 word kebab-case short name (e.g. `user-auth-flow`).
 3. Create the feature:
    ```bash
-   dkify feature new "<short-name>" --json
+   dkify --json feature new "<short-name>"
    ```
-   It prints `{"feature": "NNN-short-name", "dir": ".dk/specs/NNN-short-name", "branch": "…"}` and creates the branch unless you pass `--no-branch` (use it only when the user asked to stay on the current branch). If it exits non-zero, stop and show its message.
-4. Write `<dir>/spec.md` from `dkify config`'s template `templates/spec.md` (read it with `dkify path templates/spec.md`), with these sections:
-   - **User scenarios** — prioritised stories (P1, P2, P3), each independently testable, each with Given/When/Then acceptance scenarios.
-   - **Requirements** — `FR-001…`, each testable; key entities.
+   It prints `{"feature": "NNN-short-name", "dir": ".dk/specs/NNN-short-name", "branch": "…"}` and switches to a new branch of the same name, unless you pass `--no-branch` (only when the user asked to stay on the current branch). If it exits non-zero, stop and show its message — nothing was written.
+4. Read the template: `dkify path templates/spec.md` prints its location. Write `<dir>/spec.md` from it:
+   - **User scenarios** — prioritised stories (P1, P2, P3), each independently testable, each with Given/When/Then acceptance scenarios, plus edge cases.
+   - **Requirements** — `FR-001…`, each testable and tagged with the stories it serves; key entities.
    - **Success criteria** — `SC-001…`, measurable and technology-agnostic.
    - **Assumptions** — what you assumed instead of asking.
    - **Clarifications** — empty for a new feature. Never copy another feature's answers here.
-5. At most three `[NEEDS CLARIFICATION: …]` markers, only for decisions that change scope, security or UX. Otherwise assume, and record the assumption.
-6. Create `<dir>/memory/changelog.md` with one entry recording the spec's creation.
+5. At most three `[NEEDS CLARIFICATION: …]` markers, only for decisions that change scope, security or UX. Otherwise pick the reasonable default and record it under Assumptions.
+6. Create the feature memory: `<dir>/memory/context.md` from `dkify path templates/context.md`, and `<dir>/memory/changelog.md` with one dated entry recording the spec's creation.
 
 ## Rules
 
-- Outcomes, not implementations: no stack, APIs or code structure.
-- Every requirement maps to at least one story.
+- Outcomes, not implementations: no stack, APIs, file names or code structure.
+- Every requirement maps to at least one story; every story has acceptance scenarios.
 - Specific enough that two independent teams would build similar features.
+- Never invent scope the brief does not support — put a doubt in Assumptions or a clarification marker.
 
 ## Output
 
