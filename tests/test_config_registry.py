@@ -308,3 +308,39 @@ def test_the_run_ledger_is_sqlite_and_the_hook_written_ledgers_are_not():
     assert by_rel[".dk/runs"].authority == "sqlite"
     assert by_rel[".dk/sessions.jsonl"].authority == "jsonl"
     assert by_rel[".dk/telemetry/sent.jsonl"].authority == "jsonl"
+
+
+# ---------- marketplace sources (spec 016 T007, FR-008, D-016-02) ----------
+
+def _config(tmp_path, body: str):
+    from dkify.config.resolve import load
+
+    (tmp_path / ".dk").mkdir(exist_ok=True)
+    (tmp_path / ".dk" / "config.yaml").write_text("name: demo\n" + body)
+    return load(".dk/config.yaml", tmp_path, env={}, _cache=False)
+
+
+@pytest.mark.parametrize("body", ["", "marketplace: {}\n", "marketplace:\n  sources:\n"])
+def test_an_absent_marketplace_source_list_is_none_meaning_the_private_default(tmp_path, body):
+    """None, not []: the reader maps None to the private default, and [] means no sources."""
+    assert _config(tmp_path, body).get("marketplace.sources") is None
+
+
+def test_an_explicit_empty_source_list_is_kept_as_empty(tmp_path):
+    assert _config(tmp_path, "marketplace: {sources: []}\n").get("marketplace.sources") == []
+
+
+def test_marketplace_sources_are_kept_verbatim_and_in_order(tmp_path):
+    doc = _config(tmp_path, "marketplace:\n  sources: [data-kinetic/dkify-plugins, ./local-mkt]\n")
+    assert doc.get("marketplace.sources") == ["data-kinetic/dkify-plugins", "./local-mkt"]
+
+
+@pytest.mark.parametrize("body, needle", [
+    ("marketplace: {source: [a/b]}\n", "did you mean 'sources'"),
+    ("marketplace: {sources: a/b}\n", "expected a list"),
+])
+def test_a_misshapen_marketplace_block_is_a_named_config_error(tmp_path, body, needle):
+    from dkify.config.types import FieldError
+
+    with pytest.raises(FieldError, match=needle):
+        _config(tmp_path, body)
