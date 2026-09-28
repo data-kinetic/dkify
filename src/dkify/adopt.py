@@ -24,7 +24,7 @@ import shutil
 import tomllib
 from pathlib import Path
 
-from dkify import config, emit, render
+from dkify import config, emit, paths, render
 
 OLD_BLOCK = re.compile(r"\n?<!-- dk:generated:begin[^\n]*-->.*?<!-- dk:generated:end -->\n?", re.S)
 SKILL = re.compile(r"^\.(?:claude|codex|agents)/skills/(?P<name>[^/]+)/SKILL\.md$")
@@ -65,6 +65,8 @@ def _rule(rule: dict) -> dict:
         out = {"command": rule.get("run") or rule.get("command"), "must_exit": int(rule.get("must_exit", 0))}
     elif kind == "file_exists" and (rule.get("path") or rule.get("file")):
         out = {"file_exists": rule.get("path") or rule.get("file"), "must": rule.get("must", True) is not False}
+    elif kind == "manual":
+        return {"manual": str(rule.get("note") or rule.get("message") or rule.get("description") or "checked by a person")}
     else:
         return {"manual": f"3.x {kind or 'unknown'} check was not converted"}
     if rule.get("message"):
@@ -179,8 +181,12 @@ def plan(root: Path) -> dict:
         elif pristine:
             out["deletes"].append(rel)
         elif (m := SKILL.match(rel)):
+            # An edited 3.x skill is NOT made a live override: 3.x bodies call commands 3.5
+            # removed (`dkify implement run`, `conductor`, `distributor`), and an override
+            # would silently replace the 3.5 body. It is set aside for a person to review.
             name = m.group("name").replace(".", "-")
-            target = f".dk/overrides/commands/{name}.md"
+            shipped = (paths.PACKAGE_SHARE / "commands" / f"{name}.md").is_file()
+            target = f".dk/adopt-review/commands/{name}.md" if shipped else f".dk/overrides/commands/{name}.md"
             body = path.read_text(encoding="utf-8")
             end = body.find("\n---\n", 4) if body.startswith("---\n") else -1
             if end > 0:  # the frontmatter's name follows the (dashed) file name
@@ -190,7 +196,9 @@ def plan(root: Path) -> dict:
                 continue
             if not (root / target).exists():
                 out["writes"][target] = body.encode()
-                notes.append(f"edited {rel} is now the project override {target}")
+                notes.append(f"edited {rel} set aside as {target}: review it, and move what you still want "
+                             f"into .dk/overrides/commands/{name}.md (it would replace the 3.5 body)" if shipped
+                             else f"edited {rel} (not a 3.5 command) is now the project override {target}")
             out["deletes"].append(rel)
         else:
             out["kept"].append((rel, f"edited since 3.x wrote it ({kind}); 3.5 does not use it"))

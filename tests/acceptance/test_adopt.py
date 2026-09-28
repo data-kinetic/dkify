@@ -112,7 +112,8 @@ def test_dry_run_lists_and_writes_nothing(dk, legacy):
     assert snapshot(legacy) == before
     changes = {tuple(c) for c in res.result()["changes"]}
     assert ("create", ".dk/config.toml") in changes and ("delete", ".dk/.venv/") in changes
-    assert ("create", ".dk/overrides/commands/dk-specify.md") in changes
+    # an edited copy of a command 3.5 ships is set aside, never made a live override
+    assert ("create", ".dk/adopt-review/commands/dk-specify.md") in changes
     assert ("delete", ".claude/skills/dk-plan/SKILL.md") in changes
 
 
@@ -124,10 +125,11 @@ def test_adopt_migrates_in_place(dk, legacy):
                                                 "message": "a token reaches a log call"}]
     assert cfg["tags"]["NOLOG"]["fix"] == "Redact before logging." and cfg["tags"]["TYPED"]["active"] is False
     # edited command bodies became overrides (dotted ids dashed); sync rendered them
-    assert "OUR SPECIFY RULES" in (legacy / ".dk/overrides/commands/dk-specify.md").read_text()
+    assert "OUR SPECIFY RULES" in (legacy / ".dk/adopt-review/commands/dk-specify.md").read_text()
+    assert not (legacy / ".dk/overrides/commands/dk-specify.md").exists()
     deploy = (legacy / ".dk/overrides/commands/dk-acme-deploy.md").read_text()
     assert 'name: "dk-acme-deploy"' in deploy and "OUR DEPLOY" in deploy
-    assert "OUR SPECIFY RULES" in (legacy / ".claude/skills/dk-specify/SKILL.md").read_text()
+    assert "OUR SPECIFY RULES" not in (legacy / ".claude/skills/dk-specify/SKILL.md").read_text()  # 3.5 body
     assert (legacy / ".agents/skills/dk-acme-deploy/SKILL.md").is_file()
     assert not (legacy / ".claude/skills/dk.acme.deploy").exists()
     # pristine generated copies, 3.x machinery and goose are gone; edits and project files stay
