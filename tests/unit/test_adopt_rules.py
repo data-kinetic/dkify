@@ -9,3 +9,9 @@ def test_manual_leg_keeps_its_note():
 
 def test_unknown_kind_is_flagged():
     assert "not converted" in _rule({"kind": "budget"})["manual"]
+
+
+def test_dropped_core_commands_are_not_project_commands():
+    from dkify.adopt import DROPPED_CORE
+
+    assert {"dk-conductor", "dk-graph", "dk-distribute"} <= DROPPED_CORE

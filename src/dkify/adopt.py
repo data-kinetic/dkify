@@ -29,6 +29,9 @@ from dkify import config, emit, paths, render
 OLD_BLOCK = re.compile(r"\n?<!-- dk:generated:begin[^\n]*-->.*?<!-- dk:generated:end -->\n?", re.S)
 SKILL = re.compile(r"^\.(?:claude|codex|agents)/skills/(?P<name>[^/]+)/SKILL\.md$")
 SKILL_ORDER = {".claude": 0, ".agents": 1, ".codex": 2}
+# 3.x core commands 3.5 dropped: an edited copy is 3.x machinery, never a project command.
+DROPPED_CORE = {"dk-conductor", "dk-graph", "dk-nudge", "dk-distribute", "dk-allocate", "dk-tag", "dk-mesh",
+                "dk-plane", "dk-bind", "dk-business", "dk-sweep"}
 REMOVED = (".dk/dkify.sqlite", ".dk/dkify.sqlite-wal", ".dk/dkify.sqlite-shm", ".dk/manifest.json",
            ".dk/config.yaml", ".dk/tags.yaml")
 OLD_HOOK = re.compile(r"\.claude/hooks/|\.dk/scripts/|\bdkify\b|\bdkd\b")
@@ -145,6 +148,10 @@ def plan(root: Path) -> dict:
     notes: list[str] = []
     out = {"writes": {}, "deletes": [], "trees": [], "kept": [], "notes": notes}
     out["config"] = convert_config(_yaml(root / ".dk" / "config.yaml"), _yaml(root / ".dk" / "tags.yaml"), notes)
+    if ".dk/.venv" in out["config"] and (root / "pyproject.toml").is_file():
+        # 3.5 has no per-project venv: checks run the project's own environment (uv's .venv)
+        out["config"] = out["config"].replace("${DK_VENV:-.dk/.venv}", "${DK_VENV:-.venv}").replace(".dk/.venv/", ".venv/")
+        notes.append("tag checks that ran tools from .dk/.venv now use the project's .venv (run `uv sync` first)")
     entries = json.loads(manifest_path.read_text()).get("entries") or {}
     order = sorted(entries, key=lambda rel: (SKILL_ORDER.get(rel.split("/", 1)[0], 9), rel))
     for rel in order:
@@ -185,7 +192,7 @@ def plan(root: Path) -> dict:
             # removed (`dkify implement run`, `conductor`, `distributor`), and an override
             # would silently replace the 3.5 body. It is set aside for a person to review.
             name = m.group("name").replace(".", "-")
-            shipped = (paths.PACKAGE_SHARE / "commands" / f"{name}.md").is_file()
+            shipped = (paths.PACKAGE_SHARE / "commands" / f"{name}.md").is_file() or name in DROPPED_CORE
             target = f".dk/adopt-review/commands/{name}.md" if shipped else f".dk/overrides/commands/{name}.md"
             body = path.read_text(encoding="utf-8")
             end = body.find("\n---\n", 4) if body.startswith("---\n") else -1
