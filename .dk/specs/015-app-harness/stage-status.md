@@ -95,13 +95,26 @@ Parallelism: after Stage 1, Stages 2→3 and Stage 4 run in parallel (disjoint f
 **Exit gate**: all tests pass in editable and wheel mode, frozen schemas byte-identical + PR merged
 **Task range**: T019, T020, T021, T022, T030
 **Delegated via**: /dk-implement
-**PR**: not opened
+**PR**: not opened (all 5 tasks done on branch `worktree-agent-aa4be9bbf7ef53c67`, off main 8060639)
+**Evidence** (dkify 3.0.0rc3, Python 3.14, private venvs): editable suite 6317 passed, 0 failed, 59 skipped. Wheel-mode suite (release wheel from `scripts/build-release.py`, non-editable, fresh venv, `env -u PYTHONPATH`) 6316 passed, 0 failed, 60 skipped. `check-frozen-schemas.py` passes and `schemas/` is unchanged against main; `dkify tag check` passes [NOLOG] and [FROZN]; `upgrade --check` output is byte-identical to main's. The contract test (T022) was sabotage-checked: reintroducing `normalize_command` in `index_rows` fails it.
 
-- ⏳ T019 — Replace canonical_name and normalize_command with command_id(value, registry) at every ledger and pipeline sit…
-- ⏳ T020 — Withhold app runs from the wire
-- ⏳ T021 — Complete the hosted surface
-- ⏳ T022 — Test the contract invariant from ledger-app-command-ids.md
-- ⏳ T030 — How an app run enters the ledger (FR-035, research R5)
+- ✅ T019 — Replace canonical_name and normalize_command with command_id(value, registry) at every ledger and pipeline sit…
+- ✅ T020 — Withhold app runs from the wire
+- ✅ T021 — Complete the hosted surface
+- ✅ T022 — Test the contract invariant from ledger-app-command-ids.md
+- ✅ T030 — How an app run enters the ledger (FR-035, research R5)
+
+**Notes for review**:
+- The ledger store is a reader, not a refusing writer: it keeps any non-core ID verbatim, and `runtime.invoke` is the writer that refuses an unknown ID (the contract's writer list). Core and other `dk-*`/`dk.*` spellings keep `normalize_command`'s legacy rewrite (`dk.review` -> `dk-review`), through `command_names.recorded_command_id`.
+- `sync()` adds `withheld` and `withheld_by` only when N > 0, so an all-core report keeps the bytes the pinned DK-OS run-sync fixture records.
+- `LOCAL_ONLY` in `command_registry.py` is keyed by owner kind; spec 016's `PLUGIN_COMMAND_LOCAL_ONLY` is one entry, with no change at any refusal site.
+
+**Review of #493 (fixed on this branch, after rebasing onto Stage 2)**:
+- Withholding fails closed. `runtime.invoke.build` stamps the resolved owner on `Run.result.command_owner`, and `command_registry.wire_refusal` honours an `app:` stamp whatever the registry says later. With no stamp, only core, pack and unowned `dk-*`/`dk.*` spellings may be sent; anything else is withheld as `unowned-command-local-only` (a second named refusal), including after a failed registry build. Sync, telemetry export, `runs submit` and the `withheld` count all use this one rule. Tests cover a deleted, corrupt or pack-refused harness, stamped and unstamped, and the empty-registry fallback.
+- `runs list` and `runs submit` resolve the project from the nearest `.dk/config.yaml`; `runs list` never creates the store, and exits 1 outside a project or without a ledger.
+- `profile_overrides` skips only names the project's registry owns as `app:`, reported once per process on stderr. Any other unknown name still raises `CatalogError`.
+- `upsert_payload` with no command writes `dk-dkd` again, as before this stage.
+- Intended: an unknown BARE verb (`review`) is no longer rewritten to `dk-review`. The contract promises the bare-alias rewrite for core verbs only (`plan` -> `dk-plan`), and rewriting any other bare word to `dk-<word>` is the shape guess FR-009 forbids. Every caller of the `dk.review` pseudo-command spells it `dk.review`, which still normalizes, so routing's `complex_work` is unchanged for it.
 
 **Deferred from Stage 4** (with explicit reason + natural reschedule):
 - (none yet)

@@ -478,7 +478,8 @@ def render_generated_block(
     # that was never written, and the context file is the one thing it always reads.
     profile, overrides = resolve_profile(cfg)
     try:
-        specs = _cmds.resolve(_cmds.load_catalog(_find_templates_dir()), profile, overrides)
+        specs = _cmds.resolve(_cmds.load_catalog(_find_templates_dir()), profile, overrides,
+                              project_root=project_root)
     except Exception:
         specs = ()
     described = {s.name: s.summary for s in specs}

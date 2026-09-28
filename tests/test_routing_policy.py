@@ -259,3 +259,19 @@ def test_a_non_dk_command_still_classifies_without_raising(tmp_path):
     """Normalization must not turn a classification heuristic into a validator."""
     (tmp_path / ".dk").mkdir()
     assert evaluate(tmp_path, "not a command", "body", "args").complexity == "medium"
+
+
+def test_an_app_id_is_kept_as_written_and_takes_the_default_route(tmp_path, monkeypatch):
+    """Spec 015 FR-009: `dataset-onboard` is never classified as `dk-dataset-onboard`."""
+    from dkify import routing
+    from tests.app_harness_fixtures import make_harness
+
+    def refuse(value):
+        raise AssertionError(f"normalize_command saw {value!r}")
+
+    (tmp_path / ".dk").mkdir()
+    make_harness(tmp_path, "dataset")
+    monkeypatch.setattr("dkify.command_names.normalize_command", refuse)
+    assert routing._canonical("dataset-onboard") == "dataset-onboard"
+    evidence = evaluate(tmp_path, "dataset-onboard", "body", "args")
+    assert (evidence.kind, evidence.complexity) == ("dataset-onboard", "medium")

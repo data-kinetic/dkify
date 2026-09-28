@@ -83,6 +83,23 @@ def _budget_scope(root: Path, scope: str) -> str:
     raise UnsupportedInvocation("Cyclic budget ancestry")
 
 
+def _app_command_body(project_root: Path, registry, harness: str, command: str) -> str:
+    """The body of app command `command`: its SKILL.md, frontmatter stripped."""
+    from dkify.app_harness import discover
+    from dkify.command_bodies import app_body
+    from dkify.commands import strip_frontmatter
+
+    harnesses, _errors = discover(project_root, core_verbs=registry.core_verbs)
+    skill = next((k for h in harnesses if h.name == harness for k in h.skills if k.command_id == command), None)
+    if skill is None:
+        raise UnsupportedInvocation(f"Cannot resolve {command}: harness {harness!r} declares no such skill")
+    try:
+        _, body = strip_frontmatter(app_body(project_root, skill).text)
+    except (OSError, ValueError) as exc:
+        raise UnsupportedInvocation(f"Cannot resolve {command}: {exc}") from exc
+    return body
+
+
 def build(
     agent: str,
     command: str,
@@ -124,20 +141,37 @@ def build(
     # Every selected body must reach the adapter, even with stale installed recipes.
     body_override = True
     managed_body = body is None
+    command_owner = None
     if body is None:
         from dkify.command_bodies import body as resolve_body
-        from dkify.commands import load_catalog, resolve, strip_frontmatter, canonical_name
+        from dkify.command_names import command_id
+        from dkify.command_registry import Registry
+        from dkify.commands import load_catalog, resolve, strip_frontmatter
         from dkify.config import read_config, resolve_profile
         from dkify.scaffold.init import _find_templates_dir
-        command = canonical_name(command)
-        catalog = load_catalog(_find_templates_dir())
-        active = resolve(catalog, *resolve_profile(read_config(Path(project_root))))
-        if command not in {s.name for s in active}:
-            raise UnsupportedInvocation(f"{command} is not in the project's profile; dkify profile add {command}")
+        # Ownership comes from the command registry (spec 015 FR-035, research R5): an
+        # unknown ID is refused here, before any agent starts or any run is allocated.
+        registry = Registry.build(Path(project_root))
         try:
-            _, body = strip_frontmatter(resolve_body(Path(project_root), command).text)
-        except (OSError, ValueError) as exc:
-            raise UnsupportedInvocation(f"Cannot resolve {command}: {exc}") from exc
+            command = command_id(command, registry)
+        except ValueError as exc:
+            raise UnsupportedInvocation(f"{exc}; it is not a core, pack or app command of this project") from None
+        owner = registry.resolve(command).owner
+        command_owner = str(owner)
+        if owner is not None and owner.kind == "app":
+            # An app command's one source is the repository's SKILL.md. It is never
+            # profile-controlled, so there is no profile admission.
+            body = _app_command_body(Path(project_root), registry, owner.name, command)
+        else:
+            catalog = load_catalog(_find_templates_dir())
+            active = resolve(catalog, *resolve_profile(read_config(Path(project_root))),
+                             project_root=Path(project_root))
+            if command not in {s.name for s in active}:
+                raise UnsupportedInvocation(f"{command} is not in the project's profile; dkify profile add {command}")
+            try:
+                _, body = strip_frontmatter(resolve_body(Path(project_root), command).text)
+            except (OSError, ValueError) as exc:
+                raise UnsupportedInvocation(f"Cannot resolve {command}: {exc}") from exc
 
     from dkify.routing import project_decision
     # The pipeline already selected an independent reviewer. Re-routing that call
@@ -203,6 +237,11 @@ def build(
     if decision is not None:
         run.result["routing"] = decision.to_dict()
         run.model_id = decision.selected.model
+    if command_owner is not None:
+        # Where the registry is authoritative: the wire honours this stamp even if the
+        # harness is later deleted, invalid or refused (spec 015 FR-029).
+        from dkify.command_registry import OWNER_STAMP
+        run.result[OWNER_STAMP] = command_owner
     run.result["budget"] = {"scope": scope, "limit_usd": budget_usd,
                              "enforcement": "metered-reservations" if agent == "dkd" else "advisory"}
     return spec, argv, run

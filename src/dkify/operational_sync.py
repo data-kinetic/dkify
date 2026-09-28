@@ -36,6 +36,7 @@ import sys
 from dkify import auth, dkos
 from dkify.credential_store import CredentialStoreError
 from dkify.enrollment import load_binding
+from dkify.command_registry import OWNER_STAMP
 from dkify.run_sync import as_v2, project_sync_run, envelope, content_hash, valid_receipt
 from dkify.store.db import open_store
 
@@ -56,6 +57,11 @@ def _table(connection):
 def enqueue(root, run, *, detach=True):
     binding = load_binding(root)
     if not binding or run.ended_at is None or run.dry_run:
+        return False
+    if _withheld(root, run.command, (run.result or {}).get(OWNER_STAMP)) is not None:
+        # App runs stay local (spec 015 FR-029, A002): nothing is projected or queued, so
+        # nothing reports a pending export. The ledger row is the record; `sync()` counts
+        # it under the named refusal as `withheld`.
         return False
     # DK-OS's /v1/run-sync accepts only v2 (#480). The `feature` section goes only where
     # enrollment recorded that the destination advertises it (`runSyncFeature`, #400).
@@ -95,6 +101,38 @@ def enqueue(root, run, *, detach=True):
         except OSError:
             sys.stderr.write('fleet: Operational synchronization is pending; run dkify runs sync\n')
     return True
+
+
+def _withheld(root, command, owner=None):
+    """The named refusal that keeps this run off the wire, or None. Fails closed: see
+    `command_registry.wire_refusal`."""
+    from dkify.command_registry import reader_registry, wire_refusal
+    return wire_refusal(command, reader_registry(Path(root)), owner)
+
+
+def withheld(root):
+    """`{refusal: count}` of finished, non-dry runs in the ledger that are kept local.
+
+    Computed from the ledger rather than from the queue, because a withheld run is never
+    queued: this is the only place it is counted. It applies `enqueue`'s rule, stamp
+    included, so a run withheld at save time is still counted after its harness is gone.
+    """
+    from dkify.command_registry import OWNER_STAMP, reader_registry, wire_refusal
+    from dkify.store.db import db_path
+    if not db_path(Path(root)).exists():
+        return {}
+    with open_store(Path(root)) as connection:
+        rows = connection.execute(
+            "SELECT command, json_extract(payload, ?) AS owner, COUNT(*) AS n FROM runs "
+            "WHERE ended_at IS NOT NULL AND COALESCE(json_extract(payload, '$.dry_run'), 0) != 1 "
+            "GROUP BY command, owner", (f'$.result.{OWNER_STAMP}',)).fetchall()
+    registry = reader_registry(Path(root))
+    counts = {}
+    for row in rows:
+        refusal = wire_refusal(row['command'], registry, row['owner'])
+        if refusal is not None:
+            counts[refusal.name] = counts.get(refusal.name, 0) + row['n']
+    return counts
 
 
 def _already_queued(connection, destination, payload):
@@ -257,9 +295,10 @@ def _outcome(status, body, payload):
 def sync(root):
     """Drain pending rows to DK-OS.
 
-    Returns counts — `accepted` (this call), `pending`, `stranded`, and the totals held as
-    `conflicted`, `rejected` and `unconfirmed` — plus, when there are any, `remedy` (one line per
-    destination that nothing more was sent to) and `held` (`{run_id, state, reason}` for
+    Returns counts — `accepted` (this call), `pending`, `stranded`, the totals held as
+    `conflicted`, `rejected` and `unconfirmed` — plus, when there are any, `withheld`
+    (finished runs kept local under a named refusal) with `withheld_by` naming each,
+    `remedy` (one line per destination that nothing more was sent to) and `held` (`{run_id, state, reason}` for
     each row this call held). Every remedy is also written to stderr.
 
     A receipt with `replayed: true` is DK-OS answering a mutation it already stored — the
@@ -272,6 +311,12 @@ def sync(root):
     report = {'accepted': 0, 'pending': 0, 'stranded': 0, 'conflicted': 0, 'rejected': 0, 'unconfirmed': 0}
     if not db_path(Path(root)).exists():
         return report
+    kept = withheld(root)
+    if kept:
+        # Only when there are any, so a report with nothing withheld keeps the bytes the
+        # pinned DK-OS run-sync fixture records.
+        report['withheld'] = sum(kept.values())
+        report['withheld_by'] = kept
     with open_store(Path(root)) as connection:
         _table(connection)
         for state in ('conflicted', 'rejected', 'unconfirmed'):

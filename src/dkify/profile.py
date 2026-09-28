@@ -50,7 +50,7 @@ def cmd_show() -> None:
     root = Path.cwd()
     cfg, catalog = _load(root)
     profile, overrides = resolve_profile(cfg)
-    active = {s.name for s in commands.resolve(catalog, profile, overrides)}
+    active = {s.name for s in commands.resolve(catalog, profile, overrides, project_root=root)}
 
     add = set(overrides.get("add") or ())
     remove = set(overrides.get("remove") or ())
@@ -88,9 +88,10 @@ def cmd_set(name: str = typer.Argument(..., help="minimal | dev | full")) -> Non
         console.print(f"[red]Unknown profile: {name}[/red]  (valid: {', '.join(commands.PROFILES)})")
         raise typer.Exit(1)
 
-    before = {s.name for s in commands.resolve(catalog, *resolve_profile(cfg))}
+    before = {s.name for s in commands.resolve(catalog, *resolve_profile(cfg), project_root=root)}
     cfg["profile"] = name
-    after = {s.name for s in commands.resolve(catalog, name, cfg.get("profile_overrides") or {})}
+    after = {s.name for s in commands.resolve(catalog, name, cfg.get("profile_overrides") or {},
+                                              project_root=root)}
 
     for n in sorted(after - before):
         console.print(f"  [green]+[/green] {n}")

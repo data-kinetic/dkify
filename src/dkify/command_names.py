@@ -36,6 +36,43 @@ def command_id(value: str, registry: "Registry", *, strict: bool = True) -> str:
     return resolution.id
 
 
+def recorded_command_id(value: str, registry: "Registry") -> str:
+    """How a reader spells a stored command ID (spec 015 FR-028). Never raises.
+
+    A core spelling reads as its core ID (`dk.plan` -> `dk-plan`), and any other `dk-*` or
+    `dk.*` value keeps `normalize_command`'s legacy rewrite, as the ledger always applied it
+    (`dk.review` -> `dk-review`). Everything else is kept exactly as written: an app or pack
+    ID, a pack's legacy dotted ID (`cap.setup` is never rewritten), the ID of a harness
+    since deleted. None of those reaches `normalize_command`, so none becomes `dk-<id>`.
+    """
+    from dkify.command_registry import CORE
+
+    resolution = registry.resolve(value)
+    if resolution.owner == CORE:
+        return resolution.id
+    if resolution.owner is None and value.strip().lstrip("/").startswith(("dk-", "dk.")):
+        try:
+            return normalize_command(value)
+        except ValueError:
+            pass
+    return value
+
+
+def same_command(a: str, b: str, registry: "Registry") -> bool:
+    """Whether two spellings name one command. Never raises.
+
+    Each side is its resolved ID, so a legacy alias matches the ID the registry maps it to
+    (`cap.setup` finds a `cap-setup` run and the reverse); a value the registry does not
+    own matches only its own `recorded_command_id`.
+    """
+    return _match_key(a, registry) == _match_key(b, registry)
+
+
+def _match_key(value: str, registry: "Registry") -> str:
+    resolution = registry.resolve(value)
+    return resolution.id if resolution.known else recorded_command_id(value, registry)
+
+
 def to_v1_command(value: str) -> str:
     """`dk-plan` -> `dk.plan`. The v1 WIRE spelling, not a deprecated alias.
 

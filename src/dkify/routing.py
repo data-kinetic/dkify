@@ -24,21 +24,22 @@ _EVIDENCE_CACHE: OrderedDict[str, Evidence] = OrderedDict()
 def _canonical(command: str) -> str:
     """`command` in the canonical dashed form, or unchanged if it is not a dk command.
 
-    Deliberately non-raising. `normalize_command` rejects anything that is not a dk
-    command id, and this is a classification heuristic, not a validator — an unrecognised
-    string should simply fail to match the sets below, exactly as it did before.
+    Deliberately non-raising. This is a classification heuristic, not a validator — an
+    unrecognised string should simply fail to match the sets below, exactly as it did
+    before. It resolves through the command registry (spec 015 FR-009): a core or other
+    `dk` spelling is dashed, and an app or unknown ID is kept as written, so it falls
+    through to the default route and is never rewritten to `dk-<id>`. The core catalog is
+    enough: no pack or harness may claim the `dk` namespace.
 
     Note this does NOT canonicalize the digest on line ~136, which still hashes the
     command as given. That digest keys the evidence cache and is recorded on decisions, so
     changing it would give the same work a different evidence id than its own history.
     Worth doing under 009's config work, not as part of a spelling fix.
     """
-    from dkify.command_names import normalize_command
+    from dkify.command_names import recorded_command_id
+    from dkify.command_registry import reader_registry
 
-    try:
-        return normalize_command(command)
-    except ValueError:
-        return command
+    return recorded_command_id(command, reader_registry())
 
 
 class RoutingError(ValueError):

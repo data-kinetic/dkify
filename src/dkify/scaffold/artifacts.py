@@ -365,7 +365,8 @@ def build_core_plan(
     # and leave it alone if the user edited it. Deleting an edited file because a profile
     # changed is exactly the destruction the manifest engine exists to prevent.
     profile, overrides = resolve_profile(config)
-    specs = _cmds.resolve(_cmds.load_catalog(templates_dir), profile, overrides)
+    specs = _cmds.resolve(_cmds.load_catalog(templates_dir), profile, overrides,
+                          project_root=project_root)
     scaffold = templates_dir / "scaffold"
 
     # 1. Helper scripts — generated. They are dkify's code; a project that edits one has

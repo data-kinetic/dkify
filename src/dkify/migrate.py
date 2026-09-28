@@ -76,15 +76,16 @@ def _migrate_tool_ownership() -> None:
             raise RuntimeError("uv tool ownership migration failed; launcher state was not assumed")
 
 
-def _profile_delta(templates_dir: Path, config: dict, target: str) -> tuple[list[str], list[str]]:
+def _profile_delta(templates_dir: Path, config: dict, target: str,
+                   project_root: Path | None = None) -> tuple[list[str], list[str]]:
     """`(gained, dropped)` command names if the project's profile became `target`."""
     from dkify import commands as _cmds
     from dkify.config import resolve_profile
 
     catalog = _cmds.load_catalog(templates_dir)
     current_profile, overrides = resolve_profile(config)
-    now = {s.name for s in _cmds.resolve(catalog, current_profile, overrides)}
-    then = {s.name for s in _cmds.resolve(catalog, target, overrides)}
+    now = {s.name for s in _cmds.resolve(catalog, current_profile, overrides, project_root=project_root)}
+    then = {s.name for s in _cmds.resolve(catalog, target, overrides, project_root=project_root)}
     return sorted(then - now), sorted(now - then)
 
 
@@ -230,7 +231,7 @@ def migrate_command(
         )
 
     # ---- 1. the profile -----------------------------------------------------
-    gained, dropped = _profile_delta(templates_dir, config, target_profile)
+    gained, dropped = _profile_delta(templates_dir, config, target_profile, project_root)
     console.print(f"\n[bold]Profile[/bold] → [cyan]{target_profile}[/cyan]")
     if gained:
         console.print(f"  [green]+[/green] {', '.join(gained)}")

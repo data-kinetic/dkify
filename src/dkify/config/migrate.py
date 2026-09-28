@@ -85,11 +85,9 @@ def normalize_command_ids(project_root: Path, *, apply: bool = True) -> list[Rew
     `apply=False` reports what would change and writes nothing, so `dkify upgrade
     --check` stays CI-usable — the same contract `reconcile_dropped` honours.
     """
-    from dkify.command_names import normalize_command
+    from dkify.command_registry import CORE, reader_registry
 
-    from dkify.config.types import Context
-
-    known = frozenset(Context(project_root=project_root).known_commands() or ())
+    registry = reader_registry(project_root)
     rewrites: list[Rewrite] = []
     for entry in entries(scope="project", typed=True):
         paths = command_id_fields(entry)
@@ -107,22 +105,21 @@ def normalize_command_ids(project_root: Path, *, apply: bool = True) -> list[Rew
                 value = container.get(key)
                 if not isinstance(value, str) or not value.strip():
                     continue
-                try:
-                    canonical = normalize_command(value.strip())
-                except ValueError:
+                # ONLY REAL COMMANDS ARE MIGRATED, and only a core spelling or a
+                # registered pack's legacy alias is rewritten (spec 015 FR-009, FR-034).
+                # The registry, not `normalize_command`, decides: `normalize_command` is
+                # purely syntactic — it turns `dk.speciffy` into `dk-speciffy` just as
+                # happily as it fixes a retired spelling, and turns an app ID
+                # `dataset-onboard` into `dk-dataset-onboard`. An ID the registry does not
+                # resolve as core or as an alias (an app or pack ID, a typo) is left as
+                # written: rewriting a typo gains nothing (it is invalid in either
+                # spelling), while `dkify config validate` and DK006 already report it
+                # WITH a did-you-mean, which is where a judgement call belongs.
+                resolution = registry.resolve(value.strip())
+                if resolution.owner != CORE and resolution.via != "alias":
                     continue
+                canonical = resolution.id
                 if canonical == value:
-                    continue
-
-                # ONLY REAL COMMANDS ARE MIGRATED. `normalize_command` is purely
-                # syntactic — it turns `dk.speciffy` into `dk-speciffy` just as
-                # happily as it fixes a retired spelling — so the known set is what
-                # separates "this project wrote the old name for a real command" from
-                # "this project has a typo". Rewriting a typo gains nothing (it is
-                # invalid in either spelling) and edits a file for no benefit, while
-                # `dkify config validate` and DK006 already report it WITH a
-                # did-you-mean, which is where a judgement call belongs.
-                if known and canonical not in known:
                     continue
 
                 # EDIT THE LINE, DO NOT REWRITE THE FILE. A yaml round-trip would

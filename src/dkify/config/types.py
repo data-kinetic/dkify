@@ -122,6 +122,7 @@ class Context:
     agents: tuple[str, ...] | None = None
     model_aliases: tuple[str, ...] | None = None
     deprecations: list[Deprecation] = field(default_factory=list)
+    _registry: Any = field(default=None, repr=False, compare=False)
 
     def known_commands(self) -> tuple[str, ...]:
         """Every command this dkify ships, NOT the project's installed subset.
@@ -138,6 +139,18 @@ class Context:
         if self.commands is None:
             self.commands = _installed_commands()
         return self.commands
+
+    def app_owner(self, value: str) -> str | None:
+        """`app:<name>` when the project's command registry owns `value` as an app
+        command (spec 015 FR-031), else None. Without a project there are no apps."""
+        if self.project_root is None:
+            return None
+        if self._registry is None:
+            from dkify.command_registry import reader_registry
+
+            self._registry = reader_registry(self.project_root)
+        owner = self._registry.resolve(value).owner
+        return str(owner) if owner is not None and owner.kind == "app" else None
 
     def known_agents(self) -> tuple[str, ...]:
         if self.agents is None:
@@ -406,6 +419,11 @@ class CommandId(FieldType):
         if not isinstance(value, str) or not value.strip():
             raise FieldError(where, f"expected a dk command id, got {value!r}")
         raw = value.strip()
+        # A registered app command ID is accepted verbatim, before `normalize_command`
+        # could turn `dataset-onboard` into `dk-dataset-onboard` (spec 015 FR-009). A
+        # `dk` spelling never needs the registry, so it never pays for building one.
+        if not raw.lstrip("/").startswith(("dk-", "dk.")) and ctx.app_owner(raw):
+            return raw.lstrip("/")
         try:
             canonical = normalize_command(raw)
         except ValueError as exc:

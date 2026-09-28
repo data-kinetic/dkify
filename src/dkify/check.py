@@ -238,7 +238,8 @@ def check_command(
     _profile, _overrides = resolve_profile(config)
     try:
         expected_specs = commands.resolve(
-            commands.load_catalog(_find_templates_dir()), _profile, _overrides
+            commands.load_catalog(_find_templates_dir()), _profile, _overrides,
+            project_root=project_root,
         )
     except Exception as exc:  # a broken catalog is reportable, not fatal
         issues.append(f"command catalog unreadable: {exc}")

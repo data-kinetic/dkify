@@ -105,6 +105,19 @@ def _export_run(run: Run | Mapping[str, Any], project_root: Path, *, detach: boo
     if not block.get("enabled") or not block.get("org_id"):
         return 0
 
+    # App runs stay local (spec 015 FR-029, A002): withheld under the named refusal, not
+    # projected and then reported as an invalid contract. Fails closed: a command no core
+    # or pack owner resolves is withheld too. `operational_sync.withheld` counts them.
+    from dkify.command_registry import OWNER_STAMP, reader_registry, wire_refusal
+    command = run.get("command") if isinstance(run, Mapping) else run.command
+    result = (run.get("result") if isinstance(run, Mapping) else run.result) or {}
+    refusal = wire_refusal(command, reader_registry(root),
+                           result.get(OWNER_STAMP) if isinstance(result, Mapping) else None)
+    if refusal is not None:
+        run_id = run.get("run_id") if isinstance(run, Mapping) else run.run_id
+        sys.stderr.write(f"telemetry: run {run_id!r} withheld ({refusal})\n")
+        return 0
+
     # 2. Scrub, then validate — nothing unvalidated is ever queued (`[ZVAL]`).
     payload = scrub_run(run)
     violations = validate_payload(payload)

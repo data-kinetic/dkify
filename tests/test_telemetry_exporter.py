@@ -950,3 +950,58 @@ def test_detached_flush_uses_current_installation_with_hostile_path(tmp_path, mo
     assert len(children) == 1
     assert children[0].wait(timeout=30) == 0
     assert not marker.exists()
+
+
+# ---------- app runs stay local (spec 015 FR-029, A002) ----------
+
+def test_an_app_run_is_withheld_under_the_named_refusal_not_rejected(tmp_path, monkeypatch, capsys):
+    from dkify.command_registry import APP_COMMAND_LOCAL_ONLY
+    from tests.app_harness_fixtures import make_harness
+
+    _consented_config(tmp_path, sinks=("events", "otlp"))
+    _no_remote(monkeypatch)
+    calls = _capture_popen(monkeypatch)
+    make_harness(tmp_path, "dataset")
+    monkeypatch.setattr("dkify.run_sync.project_sync_run",
+                        lambda *a, **k: pytest.fail("an app run was projected for the wire"))
+
+    assert export_run(_final_run(command="dataset-onboard"), tmp_path) == 0
+    assert list(Outbox(tmp_path).items()) == []
+    assert calls == []
+    err = capsys.readouterr().err
+    assert APP_COMMAND_LOCAL_ONLY in err
+    assert "rejected invalid contract" not in err
+
+
+def test_a_core_run_still_exports_beside_a_harness(tmp_path, monkeypatch):
+    from tests.app_harness_fixtures import make_harness
+
+    _consented_config(tmp_path, sinks=("events",))
+    _no_remote(monkeypatch)
+    _capture_popen(monkeypatch)
+    make_harness(tmp_path, "dataset")
+    assert export_run(_final_run(), tmp_path) == 1
+
+
+@pytest.mark.parametrize('how', ['deleted', 'corrupt', 'empty-registry'])
+def test_an_app_run_whose_harness_is_gone_never_reaches_the_outbox(tmp_path, monkeypatch, how):
+    """Withholding fails closed (review of #493): the run is never queued as `dk-<id>`."""
+    import shutil
+
+    from dkify.command_registry import Registry
+    from tests.app_harness_fixtures import make_harness
+
+    _consented_config(tmp_path, sinks=("events", "otlp"))
+    _no_remote(monkeypatch)
+    calls = _capture_popen(monkeypatch)
+    make_harness(tmp_path, "dataset")
+    if how == "deleted":
+        shutil.rmtree(tmp_path / "harness")
+    elif how == "corrupt":
+        (tmp_path / "harness/dataset/harness.yaml").write_text("name: [broken\n")
+    else:
+        monkeypatch.setattr(Registry, "build",
+                            classmethod(lambda cls, *a, **k: (_ for _ in ()).throw(OSError("x"))))
+    assert export_run(_final_run(command="dataset-onboard"), tmp_path) == 0
+    assert list(Outbox(tmp_path).items()) == []
+    assert calls == []

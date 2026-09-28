@@ -533,3 +533,31 @@ def test_ctxbg_is_not_scored_for_a_command_it_does_not_name(tmp_path):
 
     assert score.files_read == 5, "the measurement still happens"
     assert not score.notes, "only the judgement is scoped"
+
+
+# ---------- applies_to through the command registry (spec 015 FR-009, FR-034) ----------
+
+def test_an_app_id_in_applies_to_is_matched_as_written(tmp_path, monkeypatch):
+    def refuse(value):
+        raise AssertionError(f"normalize_command saw {value!r}")
+
+    monkeypatch.setattr("dkify.command_names.normalize_command", refuse)
+    tf = TagFile(project_root=tmp_path, budgets=[
+        Budget(id="PARLL", title="t", enforcement="hard", limits={"max_workers": 4},
+               applies_to=("dataset-onboard",))])
+    assert max_workers(tf, 8, command="dataset-onboard") == 4
+    assert max_workers(tf, 8, command="dataset-catalog") == 8
+
+
+def test_a_legacy_dotted_pack_scope_matches_the_dashed_run_through_the_alias(tmp_path):
+    cfg = tmp_path / ".dk/config.yaml"
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text(yaml.safe_dump({"name": "demo", "packs": ["cap"]}))
+    pack = tmp_path / ".dk/packs/cap/pack.yaml"
+    pack.parent.mkdir(parents=True)
+    pack.write_text(yaml.safe_dump({"slug": "cap", "commands": [{"name": "cap.setup"}]}))
+    tf = TagFile(project_root=tmp_path, budgets=[
+        Budget(id="PARLL", title="t", enforcement="hard", limits={"max_workers": 4},
+               applies_to=("cap.setup",))])
+    assert max_workers(tf, 8, command="cap-setup") == 4
+    assert tf.budgets[0].applies_to == ("cap.setup",)

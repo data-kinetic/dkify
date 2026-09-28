@@ -6,7 +6,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from dkify.commands import canonical_name
+from dkify.command_names import recorded_command_id
+from dkify.command_registry import reader_registry
 from dkify.ledger.schema import GateResult, Run
 from dkify.ledger.store import redact, redact_leaves, redact_text
 from dkify.store.db import dumps, open_store, utc_now_iso
@@ -47,7 +48,19 @@ def _detail_payload(payload: dict) -> dict:
     return detail
 
 
-def _normalized(row: Any) -> dict | None:
+def _command(value: str, registry=None) -> str:
+    """The ledger's spelling of a command ID, written and read alike (spec 015 FR-028).
+
+    Core spellings normalize as they always have; any other ID (an app or pack ID, a legacy
+    dotted pack ID, a deleted harness's ID) is kept exactly as given and never raises. The
+    core catalog is all this needs: no pack or harness may claim the `dk` namespace, and
+    everything outside it is kept verbatim whoever owns it. Resolving an alias is a
+    query's job (`Ledger.latest`), never a rewrite of what was stored.
+    """
+    return recorded_command_id(value, registry or reader_registry())
+
+
+def _normalized(row: Any, registry=None) -> dict | None:
     try:
         detail = json.loads(row["payload"])
     except (json.JSONDecodeError, TypeError):
@@ -61,7 +74,7 @@ def _normalized(row: Any) -> dict | None:
         detail["result"] = result
     for key in _COLUMN_FIELDS:
         detail[key] = row[key]
-    detail["command"] = canonical_name(detail["command"])
+    detail["command"] = _command(str(detail["command"] or ""), registry)
     detail.setdefault("schema", "dk.run.v1")
     return detail
 
@@ -100,7 +113,7 @@ def upsert_run(project_root: Path, run: Run, *, source: str = "ledger") -> None:
             (
                 run.run_id,
                 run.parent_run_id,
-                canonical_name(run.command),
+                _command(run.command),
                 run.kind,
                 run.agent,
                 run.model_alias,
@@ -184,8 +197,9 @@ def index_rows(project_root: Path) -> list[dict]:
             """
         ).fetchall()
     result = [dict(r) for r in rows]
+    registry = reader_registry()
     for row in result:
-        row["command"] = canonical_name(row["command"])
+        row["command"] = _command(str(row["command"] or ""), registry)
     return result
 
 
@@ -226,7 +240,9 @@ def upsert_payload(project_root: Path, payload: dict, *, source: str) -> None:
             (
                 run_id,
                 payload.get("parent_run_id"),
-                canonical_name(str(payload.get("command") or "dkd")),
+                # A payload with no command is a distributor record; `dk-dkd` is the
+                # spelling this column has always held for it.
+                _command(str(payload.get("command") or "dk-dkd")),
                 payload.get("kind") or "task",
                 payload.get("agent"),
                 alias,

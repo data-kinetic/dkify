@@ -142,7 +142,7 @@ A001 applies throughout: the **command ID** is `<name>-<verb>` (`dataset-onboard
 
 *This phase depends only on T003, so it can run alongside Phases 3–8.*
 
-- [ ] T019 [P] [US7] [needs:T003] Replace `canonical_name` and `normalize_command` with `command_id(value, registry)` at every ledger and pipeline site that R5 lists:
+- [x] T019 [P] [US7] [needs:T003] Replace `canonical_name` and `normalize_command` with `command_id(value, registry)` at every ledger and pipeline site that R5 lists:
   - `store/runs.py`: `_normalized`, `upsert_run`, `index_rows` and `upsert_payload`;
   - `ledger/store.py`: `latest(command=)`, which matches the resolved ID and every alias the registry maps to it;
   - `pipeline/auto.py`: every call site;
@@ -154,8 +154,8 @@ A001 applies throughout: the **command ID** is `<name>-<verb>` (`dataset-onboard
   Tests: a `Ledger.save()` of a `dataset-onboard` run, followed by `index()` and `latest(command="dataset-onboard")`, stores the ID verbatim; a stored `cap.setup` row is found by `latest(command="cap.setup")` and by `latest(command="cap-setup")` and is never rewritten; a stored run of a deleted harness reads back verbatim without raising; `CommandId` round-trips an app ID; `profile_overrides` warns; routing, tag matching and `normalize_command_ids` (with `known_commands()` empty) all leave `dataset-onboard` as written; a tag scope `cap.setup` matches a `cap-setup` run through the registry alias (FR-009, FR-028, FR-034).
 
   — `src/dkify/store/runs.py`, `src/dkify/ledger/store.py`, `src/dkify/pipeline/auto.py`, `src/dkify/pipeline/clarification.py`, `src/dkify/config/types.py`, `src/dkify/commands.py`, `src/dkify/routing.py`, `src/dkify/tags/model.py`, `src/dkify/config/migrate.py`, `tests/test_app_harness_ledger.py`, `tests/test_config_types.py`, `tests/test_commands_catalog.py`, `tests/test_routing_policy.py`, `tests/test_tags.py`, `tests/test_config_migrate.py`
-- [ ] T030 [US7] [needs:T007,T008,T019] How an app run enters the ledger (FR-035, research R5): `runtime.invoke.build()` builds the registry, resolves the command with `command_id`, and for an `app:` owner reads the body through `command_bodies.app_body`, skips profile admission, and records `Run.command = <name>-<verb>`; an unknown ID raises `UnsupportedInvocation` before any agent starts. `dkify agents plan <agent> dataset-onboard` previews it. Tests: `run_headless` with a fake agent on `dataset-onboard` writes one ledger run and one `result.json` whose `command` is `dataset-onboard`; `normalize_command` is never called with it; an unregistered `nope-x` is refused with no run allocated. — `src/dkify/runtime/invoke.py`, `tests/test_app_harness_invoke.py`
-- [ ] T020 [P] [US7] [needs:T003] Withhold app runs from the wire:
+- [x] T030 [US7] [needs:T007,T008,T019] How an app run enters the ledger (FR-035, research R5): `runtime.invoke.build()` builds the registry, resolves the command with `command_id`, and for an `app:` owner reads the body through `command_bodies.app_body`, skips profile admission, and records `Run.command = <name>-<verb>`; an unknown ID raises `UnsupportedInvocation` before any agent starts. `dkify agents plan <agent> dataset-onboard` previews it. Tests: `run_headless` with a fake agent on `dataset-onboard` writes one ledger run and one `result.json` whose `command` is `dataset-onboard`; `normalize_command` is never called with it; an unregistered `nope-x` is refused with no run allocated. — `src/dkify/runtime/invoke.py`, `tests/test_app_harness_invoke.py`
+- [x] T020 [P] [US7] [needs:T003] Withhold app runs from the wire:
   - Add the constant `APP_COMMAND_LOCAL_ONLY = "app-command-local-only"` and its message ("app commands run locally; the DK-OS handoff is deferred until after spec 016") in one place, `command_registry.py`.
   - `operational_sync.enqueue` returns before `project_sync_run` when the registry owns `run.command` as `app:<name>`, and records the run as withheld under the named refusal. This means no misleading "Operational export is pending".
   - `sync()` returns a `withheld` count computed from the ledger.
@@ -163,14 +163,14 @@ A001 applies throughout: the **command ID** is `<name>-<verb>` (`dataset-onboard
   - Core runs sync unchanged.
 
   (FR-029) — `src/dkify/command_registry.py`, `src/dkify/operational_sync.py`, `src/dkify/telemetry/exporter.py`, `tests/test_command_registry.py`, `tests/test_operational_sync.py`, `tests/test_telemetry_exporter.py`
-- [ ] T021 [US7] [needs:T019,T020] Complete the hosted surface:
+- [x] T021 [US7] [needs:T019,T020] Complete the hosted surface:
   - Add `dkify runs list [--command ID] [--json]` over `Ledger.index()`. It lists stored IDs verbatim, and `--command` matches the resolved ID and its registry aliases, never rewriting what is stored (SC-009, D029).
   - `runs submit` refuses an app ID before `normalize_command` and before any network call, exiting 2 with the named refusal `app-command-local-only`. The test asserts that no HTTP call is made.
   - `runs sync` prints `withheld: N (app-command-local-only)` when N > 0.
   - `execution/contract._admit` rejects an app ID with the same named refusal instead of a generic enum miss.
 
   — `src/dkify/runs_cli.py`, `src/dkify/execution/contract.py`, `tests/test_runs_cli.py`, `tests/test_execution_canonical.py`
-- [ ] T022 [US7] [needs:T021,T030] [kind:test] Test the contract invariant from `ledger-app-command-ids.md`. Patch `normalize_command` to raise on any input the registry does not own as core, then drive `dataset-onboard` through: `runtime.invoke` with a fake agent; ledger save, index and latest; `runs list --command`; the auto and conductor status reads; `operational_sync.enqueue` (withheld); telemetry export; `routing._canonical` (falls through to the default route); `tags/model._command_matches` (matched as written); `config/migrate.normalize_command_ids` (not rewritten); `runs submit`; `_admit`. Every surface must succeed or refuse as the contract specifies, with 0 raises from a ledger reader (FR-009, FR-028, SC-009). — `tests/test_app_harness_ledger.py`
+- [x] T022 [US7] [needs:T021,T030] [kind:test] Test the contract invariant from `ledger-app-command-ids.md`. Patch `normalize_command` to raise on any input the registry does not own as core, then drive `dataset-onboard` through: `runtime.invoke` with a fake agent; ledger save, index and latest; `runs list --command`; the auto and conductor status reads; `operational_sync.enqueue` (withheld); telemetry export; `routing._canonical` (falls through to the default route); `tags/model._command_matches` (matched as written); `config/migrate.normalize_command_ids` (not rewritten); `runs submit`; `_admit`. Every surface must succeed or refuse as the contract specifies, with 0 raises from a ledger reader (FR-009, FR-028, SC-009). — `tests/test_app_harness_ledger.py`
 
 ## Phase 10 — US-8: Put harness rules and commands into agent context (P3)
 

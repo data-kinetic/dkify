@@ -21,6 +21,38 @@ from typing import Literal
 
 from dkify.command_names import normalize_command
 
+#: The named refusal that keeps app runs on this machine (spec 015 FR-029, amendment A002).
+#: Sync, telemetry export, hosted dispatch and inbound execution all refuse by this name.
+APP_COMMAND_LOCAL_ONLY = "app-command-local-only"
+APP_COMMAND_LOCAL_ONLY_MESSAGE = "app commands run locally; the DK-OS handoff is deferred until after spec 016"
+#: The fail-closed refusal: a run whose command no core or pack owner resolves, and which is
+#: not a `dk` spelling, is never sent. A harness deleted, invalid or refused since the run
+#: was recorded leaves its runs here rather than letting them reach a wire as `dk-<id>`.
+UNOWNED_COMMAND_LOCAL_ONLY = "unowned-command-local-only"
+UNOWNED_COMMAND_LOCAL_ONLY_MESSAGE = ("no core or pack owner resolves this command, so its runs stay local")
+#: The key in `Run.result` where `runtime.invoke` stamps the owner it resolved the command
+#: to (`app:dataset`, `core`). The stamp is authoritative for the wire: it holds even when
+#: the registry can no longer resolve the command.
+OWNER_STAMP = "command_owner"
+
+
+@dataclass(frozen=True)
+class LocalOnly:
+    """A named refusal: why a command's runs never go on a wire."""
+
+    name: str
+    message: str
+
+    def __str__(self) -> str:
+        return f"{self.name}: {self.message}"
+
+
+#: Owner kinds whose runs stay local, each with its named refusal. Every refusal site reads
+#: this table through `local_only`, so spec 016's `plugin` kind
+#: (`PLUGIN_COMMAND_LOCAL_ONLY`) is one entry here and no change at any call site.
+LOCAL_ONLY: dict[str, "LocalOnly"] = {}
+
+
 @dataclass(frozen=True)
 class Owner:
     """One namespace's owner. `str(owner)` is the manifest spelling: `core`, `pack:cap`."""
@@ -207,6 +239,20 @@ class Registry:
     # ---------- construction ----------
 
     @classmethod
+    def core(cls, templates_dir: Path | None = None) -> "Registry":
+        """The core catalog alone (namespace `dk`), for a caller with no project.
+
+        It resolves every core spelling exactly as a project's registry does, because no
+        pack or harness may claim the `dk` namespace or a core verb (FR-032).
+        """
+        from dkify.commands import load_catalog
+        from dkify.scaffold.init import _find_templates_dir
+
+        registry = cls()
+        registry.register(CORE, (s.name for s in load_catalog(templates_dir or _find_templates_dir())))
+        return registry
+
+    @classmethod
     def core_and_packs(cls, project_root: Path, templates_dir: Path | None = None) -> "Registry":
         """The core catalog (namespace `dk`) plus every installed pack, each command with
         its legacy dotted alias (`cap.setup` -> `cap-setup`).
@@ -244,6 +290,60 @@ class Registry:
         registry.refusals += tuple(Refusal(f"app:{e.harness}", e.message)
                                    for e in register(registry, harnesses))
         return registry
+
+
+LOCAL_ONLY["app"] = LocalOnly(APP_COMMAND_LOCAL_ONLY, APP_COMMAND_LOCAL_ONLY_MESSAGE)
+
+
+def local_only(command: str, registry: Registry) -> LocalOnly | None:
+    """The named refusal that keeps `command`'s runs local, or None when they may be sent.
+
+    Ownership comes from the registry: a registered app ID is refused, and a core ID, a
+    pack ID or an ID nobody owns is not this function's to refuse.
+    """
+    owner = registry.resolve(command).owner if isinstance(command, str) else None
+    return LOCAL_ONLY.get(owner.kind) if owner is not None else None
+
+
+UNOWNED = LocalOnly(UNOWNED_COMMAND_LOCAL_ONLY, UNOWNED_COMMAND_LOCAL_ONLY_MESSAGE)
+
+
+def wire_refusal(command: object, registry: Registry, owner: object = None) -> LocalOnly | None:
+    """Whether a run may go on a wire (run sync, telemetry, hosted dispatch). Fails closed.
+
+    - the owner `runtime.invoke` stamped on the run wins: an `app:` stamp is withheld
+      whatever the registry now says;
+    - a command the registry owns as a local-only kind is withheld by that kind's name;
+    - a core or pack command may be sent, and so may an unowned `dk-*`/`dk.*` spelling
+      (the dk namespace is core's alone, so it can never be an app's);
+    - anything else, or a command that is not a string, is withheld as unowned.
+
+    `registry` may be an empty registry after a failed build: every non-`dk` command is
+    then withheld, never sent.
+    """
+    kind = owner.split(":", 1)[0] if isinstance(owner, str) else None
+    if kind in LOCAL_ONLY:
+        return LOCAL_ONLY[kind]
+    if not isinstance(command, str) or not command.strip():
+        return UNOWNED
+    resolved = registry.resolve(command).owner
+    if resolved is not None:
+        return LOCAL_ONLY.get(resolved.kind)
+    return None if command.strip().lstrip("/").startswith(("dk-", "dk.")) else UNOWNED
+
+
+def reader_registry(project_root: Path | None = None) -> Registry:
+    """A registry for a reader, which must never raise (spec 015 FR-028).
+
+    The project's full registry, or the core catalog alone without a project. If even the
+    catalog cannot be read, an empty registry: every stored ID then reads back verbatim, or
+    through `normalize_command`'s legacy rewrite for the `dk` namespace (see
+    `command_names.recorded_command_id`), which is what readers did before the registry.
+    """
+    try:
+        return Registry.build(Path(project_root)) if project_root is not None else Registry.core()
+    except Exception:  # noqa: BLE001 — a ledger reader must not fail over the catalog
+        return Registry()
 
 
 def pack_command_ids(slug: str, manifest: dict) -> tuple[frozenset[str], dict[str, str]]:
