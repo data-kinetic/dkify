@@ -17,6 +17,30 @@
   starts took longer than 5 s (max 7.7 s). The SIGTERM assertion itself is unchanged: exit 0
   within 10 s. (36c695b)
 - Lesson recorded in `.dk/memory/lessons.md`.
+- Review follow-up for #489 (on `fix/485-followup`, after #489 merged as 5a9c3ec):
+  - **SIGINT uses the same Event.** Ctrl-C used to raise `KeyboardInterrupt`, which a weakref
+    callback could swallow just like SIGTERM. Both previous handlers are restored on exit, so
+    the docstring's "SIGTERM or SIGINT" is now true.
+  - **The waiter no longer leaks.** When `serve_forever` ends without a signal (an exception,
+    for example), the `finally` marks the server stopped, sets the Event and joins the
+    waiter. The waiter exits without calling `shutdown()`, so an in-process caller does not
+    leak the `arc-sigterm` thread.
+  - **Tests.** The deterministic regression test is parametrized over SIGTERM and SIGINT.
+    `test_serve_loop_failure_releases_the_signal_waiter` covers the exception path. On the
+    previous loop, the SIGINT case failed ("SIGINT was lost ... 10.0s") and the waiter test
+    failed (leaked `arc-sigterm` threads); both pass now.
+  - **An inherited SIGINT ignore is kept** (review of #491). CPython leaves SIGINT ignored
+    when it starts with SIG_IGN (nohup, `serve &` from a script, some supervisors). ARC now
+    takes SIGINT only when Python would handle it, and restores it only if it took it.
+    A previous handler of `None` (one installed by a C extension) is left in place rather
+    than restored, which would raise `TypeError`. Two new tests cover this:
+    `test_inherited_sigint_ignore_is_respected` (a SIGINT under SIG_IGN leaves the server
+    running until SIGTERM, and SIG_IGN is still set) and
+    `test_handlers_installed_outside_python_do_not_break_shutdown`. On f21fabc they fail
+    with "SIGINT stopped the server despite SIG_IGN" and `TypeError`.
+  - **Faster failure at startup.** The startup probe in `test_serve_sigterm_closes_cleanly`
+    checks `process.poll()` and fails at once with the server's stderr if it died during
+    startup, instead of waiting out the 30 s.
 
 ## How it was verified
 
@@ -26,6 +50,7 @@
 
 - **Pair loop, wheel mode:** 200 iterations of the targeted test plus the regression test
   under 16 busy loops, 400 of 400 passed. Separately, 40/40 and 120/120.
+- **Follow-up, wheel mode, Linux container, 16 busy loops on 2 CPUs:** 100 iterations of `test_serve_sigterm_closes_cleanly`, both signal cases of the regression test and the waiter test, 400 of 400 passed. Editable `test_arc_limits` plus the execution tests: 97 passed, 7 skipped.
 - **Editable (macOS):** `test_arc_limits` 16 passed, 4 skipped (Linux-only).
 - **Wheel mode, Linux container:** all of `test_arc_limits` passed.
 
