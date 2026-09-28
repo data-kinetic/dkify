@@ -11,13 +11,23 @@ project with no plugins has no lock file at all. [NOLOG] [VERSN] [IDMPT]
 from __future__ import annotations
 
 import json
+import os
 import re
+import tempfile
+from contextlib import suppress
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
 from dkify.marketplace.hashing import CONTENT_HASH
-from dkify.marketplace.index import SEMVER, InvalidDocument, Problem, name_problem, release_tag
+from dkify.marketplace.index import (
+    SEMVER,
+    InvalidDocument,
+    Problem,
+    name_problem,
+    release_tag,
+    unknown_keys,
+)
 
 SCHEMA = "dk.lock.v1"
 LOCK_REL = ".dk/dkify.lock"
@@ -48,14 +58,16 @@ class Lock:
                 "entries": {name: asdict(e) for name, e in sorted(self.entries.items())}}
 
 
-def _check_entry(name: object, raw: object, file: str) -> list[Problem]:
-    at = f"entries.{name}"
+def _check_entry(name: object, raw: object, i: int, file: str) -> list[Problem]:
+    # Only a name that passed validation is interpolated; any other is shown by position.
+    why = name_problem(name)
+    at = f"entries.<entry #{i}>" if why else f"entries.{name}"
     out: list[Problem] = []
-    if why := name_problem(name):
+    if why:
         out.append(Problem(file, at, f"entry name {why}"))
     if not isinstance(raw, dict):
         return out + [Problem(file, at, "must be a mapping")]
-    out += [Problem(file, f"{at}.{k}", "is not a known key") for k in sorted(set(raw) - ENTRY_KEYS)]
+    out += unknown_keys(raw, ENTRY_KEYS, at, file)
     out += [Problem(file, f"{at}.{k}", "is required") for k in sorted(ENTRY_KEYS - set(raw))]
     if "kind" in raw and raw["kind"] not in KINDS:
         out.append(Problem(file, f"{at}.kind", "must be plugin"))
@@ -78,7 +90,7 @@ def check_document(doc: object, file: str = LOCK_REL) -> list[Problem]:
     """Every problem with a parsed lock; empty when it is valid."""
     if not isinstance(doc, dict):
         return [Problem(file, "", "must be a JSON object")]
-    out = [Problem(file, k, "is not a known key") for k in sorted(set(doc) - TOP_KEYS)]
+    out = unknown_keys(doc, TOP_KEYS, "", file)
     out += [Problem(file, k, "is required") for k in sorted(TOP_KEYS - set(doc))]
     if "schema" in doc and doc["schema"] != SCHEMA:
         out.append(Problem(file, "schema", f"must be {SCHEMA}"))
@@ -86,8 +98,8 @@ def check_document(doc: object, file: str = LOCK_REL) -> list[Problem]:
     if "entries" in doc and not isinstance(entries, dict):
         out.append(Problem(file, "entries", "must be an object keyed by entry name"))
     elif isinstance(entries, dict):
-        for name, raw in entries.items():
-            out += _check_entry(name, raw, file)
+        for i, (name, raw) in enumerate(entries.items()):
+            out += _check_entry(name, raw, i, file)
     return out
 
 
@@ -114,8 +126,12 @@ def load(project_root: Path) -> Lock:
     if not path.exists():
         return Lock()
     try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, UnicodeDecodeError):
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        raise InvalidDocument([Problem(LOCK_REL, "", "cannot be read")]) from None
+    try:
+        doc = json.loads(text)
+    except json.JSONDecodeError:
         raise InvalidDocument([Problem(LOCK_REL, "", "is not valid JSON")]) from None
     return parse(doc)
 
@@ -133,5 +149,20 @@ def save(project_root: Path, lock: Lock) -> bool:
     if path.exists() and path.read_text(encoding="utf-8") == text:
         return False
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+    # A temp file in the same directory, then `os.replace`: a crash leaves the old lock or
+    # the new one, never half of one (the `auth.py` pattern).
+    tmp_name = None
+    try:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent,
+                                         prefix=f"{path.name}.", suffix=".tmp", delete=False) as tmp:
+            tmp_name = tmp.name
+            tmp.write(text)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        os.replace(tmp_name, path)
+        tmp_name = None
+    finally:
+        if tmp_name is not None:
+            with suppress(OSError):
+                os.unlink(tmp_name)
     return True

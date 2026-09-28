@@ -145,7 +145,7 @@ def test_an_entry_path_stays_inside_the_repo(path):
 @pytest.mark.parametrize("requires, message", [
     ({"dkify": "not a range"}, "entries[0].requires.dkify: is not a valid version range (PEP 440 specifier set)"),
     ({}, "entries[0].requires.dkify: is required"),
-    ({"dkify": ">=3.2", "plugins": []}, "entries[0].requires.plugins: is not a known key"),
+    ({"dkify": ">=3.2", "plugins": []}, "entries[0].requires.<key #1>: is not a known key"),
     ("any", "entries[0].requires: must be a mapping with dkify"),
 ])
 def test_requires_is_exactly_a_dkify_range(requires, message):
@@ -154,13 +154,14 @@ def test_requires_is_exactly_a_dkify_range(requires, message):
 
 def test_every_problem_is_reported_not_just_the_first():
     msgs = _messages({"schema": "dk.marketplace.v0", "name": "X", "visibility": "internal",
-                      "extra": 1, "entries": [_entry(name="dk", visibility="public"), _entry(name="dk")]})
-    assert "extra: is not a known key" in msgs
+                      "extra": 1, "entries": [_entry(name="dk", visibility="public"), _entry(name="hub"),
+                                  _entry(name="hub")]})
+    assert "<key #3>: is not a known key" in msgs
     assert "schema: must be dk.marketplace.v1" in msgs
     assert "name: must be a lowercase slug" in msgs
     assert "visibility: must be one of private, public" in msgs
     assert "entries[0].visibility: visibility belongs to the source, not the entry (FR-002)" in msgs
-    assert "entries[1].name: duplicate entry name dk" in msgs
+    assert "entries[2].name: duplicate entry name hub" in msgs
 
 
 def test_missing_required_keys_are_named():
@@ -263,13 +264,13 @@ def test_requires_env_holds_names_and_never_echoes_a_value(env):
     ({"runtime": {"path": "runtime"}}, "runtime.entry: is required"),
     ({"runtime": {"path": "runtime", "entry": "dk hubspot"}}, "runtime.entry: must be a console-script name"),
     ({"requires": {"dkify": ">=3.2", "mcp_servers": ["Bad Name"]}},
-     "requires.mcp_servers[0]: must be a lowercase slug"),
-    ({"requires": {"dkify": ">=3.2", "services": []}}, "requires.services: is not a known key"),
+     "requires.mcp_servers[0]: must be a server name: letters, digits, '_', '.', '-'"),
+    ({"requires": {"dkify": ">=3.2", "services": []}}, "requires.<key #1>: is not a known key; did you mean mcp_servers?"),
     ({"requires": {"env": []}}, "requires.dkify: is required"),
     ({"name": "dk-crm"}, "name: is reserved for core (dk, dk-*)"),
     ({"version": "1.0"}, "version: must be semver MAJOR.MINOR.PATCH[-pre]"),
     ({"schema": "dk.pack.v1"}, "schema: must be dk.plugin.v1"),
-    ({"files": {}}, "files: is not a known key"),
+    ({"files": {}}, "<key #8>: is not a known key"),
 ])
 def test_each_shape_rule_is_named(patch, message):
     assert _plugin_messages(_plugin(**patch)) == [message]
@@ -363,7 +364,7 @@ def test_a_sha256_repo_commit_id_is_accepted():
     ({"sha": "a" * 41}, "entries.echo.sha: must be a full lowercase commit ID"),
     ({"content_hash": "md5:00"}, "entries.echo.content_hash: must be sha256:<64 hex>"),
     ({"source": ""}, "entries.echo.source: must be a source location"),
-    ({"pinned_at": "2026-09-28"}, "entries.echo.pinned_at: is not a known key"),
+    ({"pinned_at": "2026-09-28"}, "entries.echo.<key #6>: is not a known key"),
 ])
 def test_each_lock_row_rule_is_named(patch, message):
     doc = lock.Lock({"echo": _lock_entry("echo")}).to_dict()
@@ -374,7 +375,7 @@ def test_each_lock_row_rule_is_named(patch, message):
 def test_a_lock_with_the_wrong_schema_or_shape_is_refused():
     assert [p.key for p in lock.check_document({"schema": "dk.lock.v0", "entries": {}})] == ["schema"]
     assert [p.key for p in lock.check_document({"schema": "dk.lock.v1", "entries": []})] == ["entries"]
-    assert [p.key for p in lock.check_document({"entries": {"dk": {}}})][:2] == ["schema", "entries.dk"]
+    assert [p.key for p in lock.check_document({"entries": {"dk": {}}})][:2] == ["schema", "entries.<entry #0>"]
 
 
 def test_an_unreadable_lock_raises_rather_than_reading_as_empty(tmp_path):
@@ -385,4 +386,124 @@ def test_an_unreadable_lock_raises_rather_than_reading_as_empty(tmp_path):
         lock.load(tmp_path)
     path.write_text(json.dumps({"schema": "dk.lock.v1", "entries": {"echo": {"kind": "plugin"}}}))
     with pytest.raises(index.InvalidDocument, match="entries.echo.sha: is required"):
+        lock.load(tmp_path)
+
+
+# ---------- review fixes: [NOLOG] labels, canonical paths, grammar, atomic lock ----------
+
+def test_an_unknown_key_names_its_position_and_a_near_miss_never_itself():
+    msgs = _messages({**_index(), "descripton": "x"})
+    assert msgs == ["<key #4>: is not a known key; did you mean description?"]
+
+
+def test_a_secret_shaped_key_never_reaches_a_finding_at_top_level_or_nested():
+    """[NOLOG] The key path of a finding, and of every finding beneath it, uses the key's
+    position when the key is credential-shaped."""
+    top = {**_plugin(), SENTINEL: "x"}
+    nested = _plugin(runtime={"path": "runtime", "entry": "dk-hubspot"})
+    nested_example = f"auth:\n  {SENTINEL}:\n    token: {SENTINEL}\n"
+    outputs = [
+        *map(str, plugin.check_document(top)),
+        *map(str, plugin.secret_findings(top, "plugin.yaml")),
+        *map(str, plugin.secret_findings({"auth": {SENTINEL: {"deep": SENTINEL}}}, "plugin.yaml")),
+        *map(str, plugin.scan_config_example(nested_example, "x.example.yaml")),
+        *map(str, index.check_document({**_index(), SENTINEL: 1})),
+        *map(str, lock.check_document({"schema": "dk.lock.v1", "entries": {"echo": {SENTINEL: 1}}})),
+        *map(str, plugin.check_document(nested)),
+    ]
+    assert outputs and all(SENTINEL not in line for line in outputs)
+    keys = [f.key for f in plugin.secret_findings({"auth": {SENTINEL: {"deep": SENTINEL}}}, "p")]
+    assert keys == ["auth.<key #0>", "auth.<key #0>.deep"]
+
+
+def test_an_invalid_entry_name_holding_a_token_is_never_interpolated():
+    doc = _index(_entry(name=SENTINEL), _entry(name=SENTINEL))
+    msgs = [str(p) for p in index.check_document(doc)]
+    assert msgs and all(SENTINEL not in m for m in msgs)
+    assert not any("duplicate" in m for m in msgs)  # only a VALID name is compared
+    locked = lock.check_document({"schema": "dk.lock.v1", "entries": {SENTINEL: {}}})
+    assert locked[0].key == "entries.<entry #0>"
+    assert all(SENTINEL not in str(p) for p in locked)
+
+
+@pytest.mark.parametrize("relpath", [
+    "a\x00b", "a\\b", "/abs", "", "a//b", "./a", "a/./b", "a/../b", "..", "a/",
+])
+def test_content_hash_refuses_a_non_canonical_path(relpath):
+    with pytest.raises(ValueError, match="non-canonical path"):
+        content_hash([(relpath, b"x")])
+
+
+def test_the_nul_counterexample_is_refused_not_hashed():
+    """A NUL in a path would let a path smuggle a record boundary: `a\0<len>X` could be
+    spelled by a different split of names and bytes."""
+    forged = "a\x00" + (1).to_bytes(8, "big").decode("latin-1") + "X"
+    with pytest.raises(ValueError, match="contains NUL"):
+        content_hash([(forged, b"")])
+
+
+@pytest.mark.parametrize("version, ok", [
+    ("1.0.0-a..b", False), ("1.0.0-.", False), ("1.0.0-", False), ("1.0.0-a.", False),
+    ("1.0.0-rc.1", True), ("1.0.0-alpha-2.x", True),
+])
+def test_semver_prerelease_identifiers_are_dot_separated_and_non_empty(version, ok):
+    assert bool(index.SEMVER.match(version)) is ok
+
+
+@pytest.mark.parametrize("name, ok", [
+    ("google_workspace", True), ("github.enterprise", True), ("hubspot", True),
+    ("Bad Name", False), ("_x", False), ("", False),
+])
+def test_mcp_server_names_use_the_agent_key_grammar(name, ok):
+    doc = _plugin(requires={"dkify": ">=3.2", "mcp_servers": [name]})
+    assert (plugin.check_document(doc) == []) is ok
+
+
+@pytest.mark.parametrize("path, ok", [
+    ("config/x.example.yaml", True), ("x.example.yaml", True), ("..example.yaml", True),
+    ("config/.example.yaml", False), (".example.yaml", False), ("x.example.yaml/", False),
+    ("config/x.yaml", False),
+])
+def test_config_example_paths(path, ok):
+    assert (plugin.check_document(_plugin(config=[path])) == []) is ok
+
+
+@pytest.mark.parametrize("path", [".", "./", ""])
+def test_an_entry_path_is_never_the_root(path):
+    assert _messages(_index(_entry(path=path)))
+
+
+def test_the_lock_is_written_through_a_temp_file_and_replace(tmp_path, monkeypatch):
+    import os
+
+    replaced = []
+    real = os.replace
+    monkeypatch.setattr(os, "replace", lambda a, b: (replaced.append((a, b)), real(a, b))[1])
+    lock.save(tmp_path, lock.Lock({"echo": _lock_entry("echo")}))
+    (src, dst), = replaced
+    assert pathlib.Path(dst) == lock.lock_path(tmp_path)
+    assert pathlib.Path(src).parent == lock.lock_path(tmp_path).parent
+    assert sorted(p.name for p in lock.lock_path(tmp_path).parent.iterdir()) == ["dkify.lock"]
+
+
+def test_a_failed_lock_write_leaves_the_old_lock_and_no_temp_file(tmp_path, monkeypatch):
+    import os
+
+    lock.save(tmp_path, lock.Lock({"echo": _lock_entry("echo")}))
+    before = lock.lock_path(tmp_path).read_bytes()
+
+    def boom(*_a):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "replace", boom)
+    with pytest.raises(OSError):
+        lock.save(tmp_path, lock.Lock({"hubspot": _lock_entry()}))
+    assert lock.lock_path(tmp_path).read_bytes() == before
+    assert sorted(p.name for p in lock.lock_path(tmp_path).parent.iterdir()) == ["dkify.lock"]
+
+
+def test_an_unreadable_lock_file_is_the_named_error(tmp_path):
+    path = lock.lock_path(tmp_path)
+    path.mkdir(parents=True)  # a directory where the file should be: read_text raises OSError
+    with pytest.raises(index.InvalidDocument, match="cannot be read"):
         lock.load(tmp_path)

@@ -30,8 +30,10 @@ SCHEMA = "dk.marketplace.v1"
 INDEX_FILE = "marketplace.yaml"
 
 _END = r"$(?!\n)"
-#: Strict semver: MAJOR.MINOR.PATCH with an optional `-prerelease` (research R6).
-SEMVER = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?" + _END)
+#: Strict semver: MAJOR.MINOR.PATCH with an optional `-prerelease` (research R6), whose
+#: identifiers are dot-separated and non-empty as semver.org states (`1.0.0-a..b` is not).
+SEMVER = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
+                    r"(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?" + _END)
 SCOPE = re.compile(r"^customer:[a-z][a-z0-9]*(-[a-z0-9]+)*" + _END)
 
 VISIBILITIES = ("private", "public")
@@ -88,7 +90,7 @@ def relative_path_problem(value: object) -> str | None:
         return "must be relative, not absolute"
     if ".." in path.parts:
         return "must not contain '..'"
-    if value.strip("/") in ("", "."):
+    if value in (".", "./"):
         return "must name a directory or file, not the root"
     return None
 
@@ -153,8 +155,21 @@ def release_tag(name: str, version: str) -> str:
     return f"{name}--v{version}"
 
 
-def _unknown(keys: object, allowed: frozenset[str]) -> list[str]:
-    return sorted(str(k) for k in keys if k not in allowed) if isinstance(keys, dict) else []
+def unknown_keys(raw: dict, allowed: frozenset[str], at: str, file: str) -> list[Problem]:
+    """A problem per key not in `allowed`, labelled by position (`<key #i>`), never by the
+    key itself: an unknown key is unvalidated text and may be a pasted credential. [NOLOG]
+    A near miss of an allowed key is named, since that names only a known key."""
+    import difflib
+
+    out = []
+    for i, key in enumerate(raw):
+        if key in allowed:
+            continue
+        close = difflib.get_close_matches(key, sorted(allowed), n=1) if isinstance(key, str) else []
+        label = f"{at}.<key #{i}>" if at else f"<key #{i}>"
+        out.append(Problem(file, label, "is not a known key"
+                           + (f"; did you mean {close[0]}?" if close else "")))
+    return out
 
 
 def _check_entry(raw: object, at: str, file: str) -> list[Problem]:
@@ -165,8 +180,7 @@ def _check_entry(raw: object, at: str, file: str) -> list[Problem]:
         if key in raw:
             out.append(Problem(file, f"{at}.{key}",
                                f"{key} belongs to the source, not the entry (FR-002)"))
-    for key in _unknown(raw, ENTRY_KEYS | {"visibility", "scope"}):
-        out.append(Problem(file, f"{at}.{key}", "is not a known key"))
+    out += unknown_keys(raw, ENTRY_KEYS | {"visibility", "scope"}, at, file)
     for key in sorted(ENTRY_REQUIRED - set(raw)):
         out.append(Problem(file, f"{at}.{key}", "is required"))
     if "name" in raw and (why := name_problem(raw["name"])):
@@ -184,8 +198,7 @@ def _check_entry(raw: object, at: str, file: str) -> list[Problem]:
         if not isinstance(req, dict):
             out.append(Problem(file, f"{at}.requires", "must be a mapping with dkify"))
         else:
-            for key in _unknown(req, REQUIRES_KEYS):
-                out.append(Problem(file, f"{at}.requires.{key}", "is not a known key"))
+            out += unknown_keys(req, REQUIRES_KEYS, f"{at}.requires", file)
             if "dkify" not in req:
                 out.append(Problem(file, f"{at}.requires.dkify", "is required"))
             elif why := specifier_problem(req["dkify"]):
@@ -197,9 +210,7 @@ def check_document(doc: object, file: str = INDEX_FILE) -> list[Problem]:
     """Every problem with a parsed `marketplace.yaml`; empty when it is valid."""
     if not isinstance(doc, dict):
         return [Problem(file, "", "must be a mapping")]
-    out: list[Problem] = []
-    for key in _unknown(doc, TOP_KEYS):
-        out.append(Problem(file, key, "is not a known key"))
+    out: list[Problem] = unknown_keys(doc, TOP_KEYS, "", file)
     for key in sorted(REQUIRED - set(doc)):
         out.append(Problem(file, key, "is required"))
     if "schema" in doc and doc["schema"] != SCHEMA:
@@ -225,7 +236,8 @@ def check_document(doc: object, file: str = INDEX_FILE) -> list[Problem]:
                 at = f"entries[{i}]"
                 out += _check_entry(raw, at, file)
                 name = raw.get("name") if isinstance(raw, dict) else None
-                if isinstance(name, str):
+                # Only a name that passed validation is ever interpolated. [NOLOG]
+                if isinstance(name, str) and name_problem(name) is None:
                     if name in seen:
                         out.append(Problem(file, f"{at}.name", f"duplicate entry name {name}"))
                     seen.add(name)

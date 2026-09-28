@@ -446,8 +446,9 @@ _NON_BLANK = {"type": "string", "pattern": r"\S"}
 
 def _relative_path(description: str, suffix: str | None = None) -> dict:
     schema = {"type": "string", "minLength": 1,
-              "not": {"pattern": r"(^/|(^|/)\.\.(/|$)|\\)"},
-              "description": description + " Relative POSIX path; no leading '/', no '..'."}
+              "not": {"pattern": r"(^/|(^|/)\.\.(/|$)|\\|^\./?$)"},
+              "description": description + " Relative POSIX path; no leading '/', no '..', "
+                                           "not '.' itself."}
     if suffix:
         schema["pattern"] = suffix
     return schema
@@ -520,7 +521,8 @@ def plugin_schema() -> dict:
         "dkify": {**_NON_BLANK, "description": "A PEP 440 specifier set, checked against dkify."},
         "env": {"type": "array", "items": {"type": "string", "pattern": v.ENV_NAME.pattern},
                 "description": "Environment variable NAMES; never values (FR-007)."},
-        "mcp_servers": {"type": "array", "items": slug,
+        "mcp_servers": {"type": "array",
+                        "items": {"type": "string", "pattern": v.MCP_SERVER.pattern},
                         "description": "MCP server names doctor checks are configured."},
     }
     command = {
@@ -547,7 +549,7 @@ def plugin_schema() -> dict:
                                "additionalProperties": False, "properties": command}},
         "config": {"type": "array",
                    "items": _relative_path("A config example, seeded to .dk/plugins/<name>/ "
-                                           "without '.example'.", r".\.example\.yaml$")},
+                                           "without '.example'.", v.CONFIG_PATH.pattern)},
         "runtime": {"type": "object", "required": sorted(v.RUNTIME_KEYS),
                     "additionalProperties": False, "properties": runtime},
     }

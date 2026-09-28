@@ -27,6 +27,7 @@ from dkify.marketplace.index import (
     name_problem,
     relative_path_problem,
     specifier_problem,
+    unknown_keys,
 )
 
 SCHEMA = "dk.plugin.v1"
@@ -35,6 +36,14 @@ MANIFEST = "plugin.yaml"
 #: An environment variable NAME. Anything with `=` or lowercase is value-shaped (FR-007).
 ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$(?!\n)")
 CONFIG_SUFFIX = ".example.yaml"
+#: A config example path: its file name is `<something>.example.yaml`. The schema carries
+#: this pattern too, so the two agree on `x.example.yaml/` and `.example.yaml`.
+CONFIG_PATH = re.compile(r"(^|/)[^/]+\.example\.yaml$(?!\n)")
+#: An MCP server name as agents key it (`google_workspace`, `github.enterprise`): looser than
+#: a slug, because the name must match the agent's own config key.
+MCP_SERVER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$(?!\n)")
+#: A mapping key safe to show in a finding's key path (config examples have no key grammar).
+_SHOWN_KEY = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$(?!\n)")
 
 TOP_KEYS = frozenset({"schema", "name", "version", "description", "requires", "commands",
                       "config", "runtime"})
@@ -110,10 +119,6 @@ class Plugin:
         return out
 
 
-def _unknown(raw: dict, allowed: frozenset[str]) -> list[str]:
-    return sorted(str(k) for k in raw if k not in allowed)
-
-
 def _text(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
@@ -125,7 +130,7 @@ def _string_list(value: object) -> bool:
 def _check_requires(req: object, file: str) -> list[Problem]:
     if not isinstance(req, dict):
         return [Problem(file, "requires", "must be a mapping with dkify")]
-    out = [Problem(file, f"requires.{k}", "is not a known key") for k in _unknown(req, REQUIRES_KEYS)]
+    out = unknown_keys(req, REQUIRES_KEYS, "requires", file)
     if "dkify" not in req:
         out.append(Problem(file, "requires.dkify", "is required"))
     elif why := specifier_problem(req["dkify"]):
@@ -144,8 +149,9 @@ def _check_requires(req: object, file: str) -> list[Problem]:
             out.append(Problem(file, "requires.mcp_servers", "must be a list of server names"))
         else:
             for i, name in enumerate(req["mcp_servers"]):
-                if not NAME.match(name):
-                    out.append(Problem(file, f"requires.mcp_servers[{i}]", "must be a lowercase slug"))
+                if not MCP_SERVER.match(name):
+                    out.append(Problem(file, f"requires.mcp_servers[{i}]",
+                                       "must be a server name: letters, digits, '_', '.', '-'"))
     return out
 
 
@@ -159,7 +165,7 @@ def _check_commands(commands: object, file: str) -> list[Problem]:
         if not isinstance(cmd, dict):
             out.append(Problem(file, at, "must be a mapping"))
             continue
-        out += [Problem(file, f"{at}.{k}", "is not a known key") for k in _unknown(cmd, COMMAND_KEYS)]
+        out += unknown_keys(cmd, COMMAND_KEYS, at, file)
         out += [Problem(file, f"{at}.{k}", "is required") for k in sorted(COMMAND_KEYS - set(cmd))]
         verb = cmd.get("verb")
         if "verb" in cmd:
@@ -187,7 +193,7 @@ def _check_config(config: object, file: str) -> list[Problem]:
     for i, path in enumerate(config):
         if why := relative_path_problem(path):
             out.append(Problem(file, f"config[{i}]", why))
-        elif not PurePosixPath(path).name.endswith(CONFIG_SUFFIX) or PurePosixPath(path).name == CONFIG_SUFFIX:
+        elif not CONFIG_PATH.search(path):
             out.append(Problem(file, f"config[{i}]", f"must name a *{CONFIG_SUFFIX} file"))
         elif (target := Plugin.seeded_name(path)) in seeded:
             out.append(Problem(file, f"config[{i}]", f"seeds {target} twice"))
@@ -199,7 +205,7 @@ def _check_config(config: object, file: str) -> list[Problem]:
 def _check_runtime(runtime: object, file: str) -> list[Problem]:
     if not isinstance(runtime, dict):
         return [Problem(file, "runtime", "must be a mapping with path and entry")]
-    out = [Problem(file, f"runtime.{k}", "is not a known key") for k in _unknown(runtime, RUNTIME_KEYS)]
+    out = unknown_keys(runtime, RUNTIME_KEYS, "runtime", file)
     out += [Problem(file, f"runtime.{k}", "is required") for k in sorted(RUNTIME_KEYS - set(runtime))]
     if "path" in runtime and (why := relative_path_problem(runtime["path"])):
         out.append(Problem(file, "runtime.path", why))
@@ -217,8 +223,9 @@ def check_document(doc: object, file: str = MANIFEST) -> list[Problem]:
     if not isinstance(doc, dict):
         return [Problem(file, "", "must be a mapping")]
     # `dkify:` is dk.pack.v1's top-level range; name where it went rather than "unknown".
-    out = [Problem(file, k, "moved to requires.dkify in dk.plugin.v1" if k == "dkify"
-                   else "is not a known key") for k in _unknown(doc, TOP_KEYS)]
+    out = unknown_keys({k: v for k, v in doc.items() if k != "dkify"}, TOP_KEYS, "", file)
+    if "dkify" in doc:
+        out.append(Problem(file, "dkify", "moved to requires.dkify in dk.plugin.v1"))
     out += [Problem(file, k, "is required") for k in sorted(REQUIRED - set(doc))]
     if "schema" in doc and doc["schema"] != SCHEMA:
         out.append(Problem(file, "schema", f"must be {SCHEMA}"))
@@ -277,10 +284,20 @@ def _is_secret(value: str) -> bool:
     return redact(value) != value
 
 
+def _label(key: object, i: int) -> str:
+    """How a mapping key appears in a key path: itself when it is plain and not
+    credential-shaped, else its position. A secret used as a key must not leak through the
+    path of its own finding, or of every finding beneath it. [NOLOG]"""
+    if isinstance(key, str) and _SHOWN_KEY.match(key) and not _is_secret(key):
+        return key
+    return f"<key #{i}>"
+
+
 def _walk(value: object, key: str):
     if isinstance(value, dict):
-        for k, v in value.items():
-            child = f"{key}.{k}" if key else str(k)
+        for i, (k, v) in enumerate(value.items()):
+            label = _label(k, i)
+            child = f"{key}.{label}" if key else label
             if isinstance(k, str):
                 yield child, k
             yield from _walk(v, child)

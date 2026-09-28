@@ -27,7 +27,7 @@
     },
     "version": {
       "type": "string",
-      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$(?!\\n)"
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$(?!\\n)"
     },
     "description": {
       "type": "string",
@@ -57,7 +57,7 @@
           "type": "array",
           "items": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$(?!\\n)"
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$(?!\\n)"
           },
           "description": "MCP server names doctor checks are configured."
         }
@@ -88,9 +88,9 @@
             "type": "string",
             "minLength": 1,
             "not": {
-              "pattern": "(^/|(^|/)\\.\\.(/|$)|\\\\)"
+              "pattern": "(^/|(^|/)\\.\\.(/|$)|\\\\|^\\./?$)"
             },
-            "description": "The command body, a .md file inside the entry. Relative POSIX path; no leading '/', no '..'.",
+            "description": "The command body, a .md file inside the entry. Relative POSIX path; no leading '/', no '..', not '.' itself.",
             "pattern": "\\.md$"
           }
         }
@@ -102,10 +102,10 @@
         "type": "string",
         "minLength": 1,
         "not": {
-          "pattern": "(^/|(^|/)\\.\\.(/|$)|\\\\)"
+          "pattern": "(^/|(^|/)\\.\\.(/|$)|\\\\|^\\./?$)"
         },
-        "description": "A config example, seeded to .dk/plugins/<name>/ without '.example'. Relative POSIX path; no leading '/', no '..'.",
-        "pattern": ".\\.example\\.yaml$"
+        "description": "A config example, seeded to .dk/plugins/<name>/ without '.example'. Relative POSIX path; no leading '/', no '..', not '.' itself.",
+        "pattern": "(^|/)[^/]+\\.example\\.yaml$(?!\\n)"
       }
     },
     "runtime": {
@@ -120,9 +120,9 @@
           "type": "string",
           "minLength": 1,
           "not": {
-            "pattern": "(^/|(^|/)\\.\\.(/|$)|\\\\)"
+            "pattern": "(^/|(^|/)\\.\\.(/|$)|\\\\|^\\./?$)"
           },
-          "description": "A directory inside the entry holding pyproject.toml. Relative POSIX path; no leading '/', no '..'."
+          "description": "A directory inside the entry holding pyproject.toml. Relative POSIX path; no leading '/', no '..', not '.' itself."
         },
         "entry": {
           "type": "string",

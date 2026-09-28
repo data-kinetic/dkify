@@ -25,6 +25,24 @@ PREFIX = "sha256:"
 CONTENT_HASH = re.compile(r"^sha256:[0-9a-f]{64}$(?!\n)")
 
 
+def _relpath_problem(relpath: object) -> str | None:
+    """A canonical relpath is one spelling of one file: POSIX, relative, no empty, `.` or
+    `..` segment, no NUL (the record separator) and no backslash. Anything else could let
+    two spellings of one tree, or a path smuggling a record boundary, hash differently or
+    the same when they should not."""
+    if not isinstance(relpath, str) or not relpath:
+        return "empty"
+    if "\x00" in relpath:
+        return "contains NUL"
+    if "\\" in relpath:
+        return "contains a backslash"
+    if relpath.startswith("/"):
+        return "is absolute"
+    if any(part in ("", ".", "..") for part in relpath.split("/")):
+        return "has an empty, '.' or '..' segment"
+    return None
+
+
 def content_hash(files: Iterable[tuple[str, bytes]]) -> str:
     """Hash `(relpath, bytes)` pairs. Order-independent; a repeated path is an error.
 
@@ -33,6 +51,9 @@ def content_hash(files: Iterable[tuple[str, bytes]]) -> str:
     """
     seen: dict[str, bytes] = {}
     for relpath, data in files:
+        if why := _relpath_problem(relpath):
+            # Position-free and value-free: the path came from a fetched tree. [NOLOG]
+            raise ValueError(f"non-canonical path in content hash: {why}")
         if relpath in seen:
             raise ValueError(f"duplicate path in content hash: {relpath}")
         seen[relpath] = data
