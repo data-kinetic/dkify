@@ -80,12 +80,15 @@ def plan_gate(root: Path, payload: dict) -> int:
         return 0
     cwd = Path(payload.get("cwd") or ".")
     for raw in edited_paths(payload):
-        path = cwd / raw  # Codex patch paths are relative to the session's cwd, not the project root
+        path = (cwd / raw).resolve()  # Codex patch paths are relative to the session's cwd
+        # Judge the file against the project that owns it: a swarm worktree nested under
+        # .dk/runs/ is its own checkout with its own branch (L0 spike 5).
+        owner = paths.find_project(path.parent) or root
         try:
-            rel = str(path.resolve().relative_to(root))
+            rel = str(path.relative_to(owner))
         except ValueError:
             continue  # outside the project: not this gate's business
-        reason = plan_gate_reason(root, rel)
+        reason = plan_gate_reason(owner, rel)
         if reason:
             print(f"BLOCKED by dkify plan-gate: {reason}", file=sys.stderr)
             return BLOCK
@@ -145,8 +148,16 @@ def run(name: str) -> int:
     root = paths.find_project(cwd)
     if root is None:
         return 0  # not a dkify project: never interfere
+    from dkify import emit
+
+    emit.configure(json_mode=False, project=root)
     try:
-        return HANDLERS[name](root, payload)
+        code = HANDLERS[name](root, payload)
     except Exception as exc:  # a broken hook must say so, not silently allow or block
         print(f"dkify hook {name} failed: {exc!r}", file=sys.stderr)
+        emit._append_event({"ts": emit._now(), "event": "hook.error", "hook": name, "error": repr(exc)})
         return 1
+    if code:
+        emit._append_event({"ts": emit._now(), "event": "hook.block" if code == BLOCK else "hook.fail",
+                            "hook": name, "code": code, "paths": edited_paths(payload)})
+    return code

@@ -11,7 +11,7 @@ from conftest import REPO, SLACK, agents_block
 
 SRC = REPO / "src" / "dkify"
 VERSION_MEDIAN_MS = 60
-CORE_LINES = 10500  # 8k core + plugins/harness/marketplace (owner ruling 2026-09-28)
+CORE_LINES = 11000  # 8k core + plugins/harness/marketplace + adopt/connect (owner ruling 2026-09-28)
 AGENTS_BLOCK_BYTES = 8 * 1024
 
 

@@ -125,7 +125,10 @@ def test_rendered_hook_settings_call_the_same_entry(dk, project):
     codex = json.loads((project / ".codex" / "hooks.json").read_text())
     for settings in (claude, codex):
         commands = {h["command"] for g in settings["hooks"]["PreToolUse"] for h in g["hooks"]}
-        assert "dkify hook plan-gate" in commands
+        # hooks go through the stable shim `dkify setup` writes, never whatever dkify is on PATH
+        assert any(c.endswith("/bin/dkify hook plan-gate") or c.endswith('/bin/dkify" hook plan-gate')
+                   for c in commands), commands
+    assert "Bash(dkify:*)" in claude["permissions"]["allow"]
     assert "apply_patch" in codex["hooks"]["PreToolUse"][0]["matcher"]
 
 
@@ -149,5 +152,25 @@ def test_init_with_omp_wires_the_extension(dk, project):
     text = ext.read_text()
     for hook in ("plan-gate", "tag-gate", "brief", "stop"):
         assert f'"{hook}"' in text, hook
-    assert ".omp/extensions/dkify.ts" in (project / ".gitignore").read_text()
+    # committed, not ignored: OMP skips gitignored extensions (L0 spike 4)
+    assert ".omp/extensions/dkify.ts" not in (project / ".gitignore").read_text()
     dk.ok("sync", "--check", cwd=project)
+
+
+def test_setup_writes_a_working_shim(dk, project):
+    import subprocess
+
+    shim = dk.home / "bin" / "dkify"
+    assert shim.is_file(), "dkify setup wrote no hook shim"
+    out = subprocess.run([str(shim), "--version"], capture_output=True, text=True)
+    assert out.returncode == 0 and "dkify 3.5" in out.stdout, out
+
+
+def test_omp_extension_is_not_gitignored(dk, make_repo):
+    repo = make_repo("node")
+    dk.init(repo, agents="omp")
+    assert (repo / ".omp" / "extensions" / "dkify.ts").is_file()
+    import subprocess
+
+    ignored = subprocess.run(["git", "check-ignore", ".omp/extensions/dkify.ts"], cwd=repo, capture_output=True)
+    assert ignored.returncode == 1, "OMP skips gitignored extensions (L0 spike 4)"

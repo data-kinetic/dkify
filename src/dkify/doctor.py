@@ -19,6 +19,19 @@ def run(project: Path | None) -> int:
             findings.append((level, what, fix))
 
     check(shutil.which("git") is not None, "error", "git is not on PATH", "install git")
+    check((paths.dk_home() / "bin" / "dkify").is_file(), "error",
+          "hook shim ~/.dk/bin/dkify is missing, so agent hooks cannot run", "run `dkify setup`")
+    on_path = shutil.which("dkify")
+    if on_path:
+        import subprocess
+
+        try:
+            seen = subprocess.run([on_path, "--version"], capture_output=True, text=True, timeout=10).stdout.strip()
+        except (OSError, subprocess.TimeoutExpired):
+            seen = ""
+        check(seen.startswith(f"dkify {__version__}"), "warn",
+              f"`dkify` on PATH ({on_path}) is {seen or 'unreadable'}, not {__version__}: skills that run "
+              "`dkify …` will use it", "re-run install.sh, or put the right bin directory first on PATH")
     share_version = paths.central_share() / "VERSION"
     check(share_version.is_file(), "warn", "central share missing (~/.dk/share)", "run `dkify setup`")
     if share_version.is_file():

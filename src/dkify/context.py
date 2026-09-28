@@ -4,13 +4,18 @@ entries (agent hook settings). Everything else in those files belongs to the pro
 from __future__ import annotations
 
 import json
+import re
+import shlex
 from pathlib import Path
 
 from dkify import paths, render
 
 MD_START, MD_END = "<!-- dk:generated:start -->", "<!-- dk:generated:end -->"
 SH_START, SH_END = "# dk:generated:start", "# dk:generated:end"
-HOOK_PREFIX = "dkify hook "
+HOOK_PREFIX = "dkify hook "  # kept for callers that test membership in a settings file
+# Any dkify hook command, bare or through the shim: `dkify hook x`, `"$HOME/.dk/bin/dkify" hook x`.
+OWN_HOOK = re.compile(r"dkify\"?'?\s+hook\s+(plan-gate|tag-gate|brief|stop)\b")
+ALLOW = "Bash(dkify:*)"  # skills call `dkify …`; without this Claude asks per call (L0 spike 1)
 EDIT_MATCHER = {"claude": "Edit|Write|MultiEdit|NotebookEdit", "codex": "apply_patch|Edit|Write"}
 
 
@@ -73,9 +78,19 @@ def gitignore(existing: str, patterns: list[str]) -> str:
     return replace_block(existing, "\n".join(patterns), SH_START, SH_END)
 
 
+def hook_bin() -> str:
+    """The stable shim `dkify setup` writes (~/.dk/bin/dkify), so an older dkify earlier on
+    PATH never answers a hook (L0 spike 1). Spelled with $HOME when it lives in the default
+    place, so a committed hooks file works on every machine."""
+    home = paths.dk_home()
+    if home == Path.home() / ".dk":
+        return '"$HOME/.dk/bin/dkify"'
+    return shlex.quote(str(home / "bin" / "dkify"))
+
+
 def hook_entries(agent: str) -> dict[str, list]:
     def cmd(name: str) -> dict:
-        return {"type": "command", "command": f"{HOOK_PREFIX}{name}", "timeout": 30}
+        return {"type": "command", "command": f"{hook_bin()} hook {name}", "timeout": 30}
 
     edit = EDIT_MATCHER[agent]
     return {
@@ -93,16 +108,25 @@ def merge_hooks(existing_text: str, agent: str) -> str:
     for event in list(hooks):
         kept = []
         for group in hooks[event]:
-            inner = [h for h in group.get("hooks", []) if not str(h.get("command", "")).startswith(HOOK_PREFIX)]
+            inner = [h for h in group.get("hooks", []) if not OWN_HOOK.search(str(h.get("command", "")))]
             if inner:
                 kept.append({**group, "hooks": inner})
         if kept:
             hooks[event] = kept
         else:
             del hooks[event]
+    allow = data.get("permissions", {}).get("allow")
+    if isinstance(allow, list) and ALLOW in allow and agent != "claude":
+        allow.remove(ALLOW)
     if agent in EDIT_MATCHER:  # any other value only strips dkify's entries
         for event, groups in hook_entries(agent).items():
             hooks.setdefault(event, []).extend(groups)
+    if agent == "claude":
+        rules = data.setdefault("permissions", {}).setdefault("allow", [])
+        if ALLOW not in rules:
+            rules.append(ALLOW)
     if not hooks:
         del data["hooks"]
+    if data.get("permissions") == {"allow": []}:
+        del data["permissions"]
     return json.dumps(data, indent=2) + "\n"

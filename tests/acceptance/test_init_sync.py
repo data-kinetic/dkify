@@ -36,7 +36,7 @@ def test_committed_file_budget(dk, repo):
     assert len(files) <= FILE_BUDGET, f"{len(files)} committable files:\n" + "\n".join(files)
     # renders are gitignored, the project layer is not
     assert ".dk/config.toml" in files and "AGENTS.md" in files
-    assert not any(f.startswith((".claude/skills/", ".agents/skills/", ".omp/", ".dk/runs/")) for f in files), files
+    assert not any(f.startswith((".claude/skills/", ".agents/skills/", ".dk/runs/")) for f in files), files
 
 
 def test_init_force_and_second_sync_change_nothing(dk, repo):
@@ -118,12 +118,12 @@ def test_user_hook_preserved_when_dkify_writes_settings_json(dk, make_repo):
     dk.ok("config", "set", "commit_renders", "true", cwd=repo)
     dk.ok("sync", cwd=repo)
     settings = json.loads((repo / ".claude/settings.json").read_text())
-    assert settings["permissions"] == {"allow": ["Bash(make:*)"]}
+    assert settings["permissions"] == {"allow": ["Bash(make:*)", "Bash(dkify:*)"]}  # user's rule kept first
     post = [h for group in settings["hooks"]["PostToolUse"] for h in group["hooks"]]
     assert USER_HOOK in post
-    assert any(h["command"] == "dkify hook tag-gate" for h in post)
+    assert any(h["command"].endswith("/bin/dkify hook tag-gate") for h in post)  # through the shim
     local = repo / ".claude/settings.local.json"
-    assert not local.exists() or "dkify hook" not in local.read_text()
+    assert not local.exists() or " hook plan-gate" not in local.read_text()
     # and a second sync does not duplicate dkify's entries
     dk.ok("sync", cwd=repo)
     again = json.loads((repo / ".claude/settings.json").read_text())

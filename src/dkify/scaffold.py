@@ -123,6 +123,8 @@ def setup(sync_all: bool = False) -> int:
     os.replace(staging, target)
     shutil.rmtree(old, ignore_errors=True)
     emit.event("setup.share", f"central share: {target} ({__version__})", path=str(target), version=__version__)
+    shim = write_shim(home)
+    emit.event("setup.shim", f"hook shim: {shim} (hooks call this dkify, whatever else is on PATH)", path=str(shim))
     machine = home / "config.toml"
     if not machine.exists():
         machine.write_text("# Machine layer: applies to every project on this machine.\n")
@@ -130,6 +132,20 @@ def setup(sync_all: bool = False) -> int:
     if sync_all:
         return sync_registered()
     return 0
+
+
+def write_shim(home: Path) -> Path:
+    """~/.dk/bin/dkify: a two-line launcher for THIS installation. Agent hooks call it, so an
+    older dkify earlier on PATH can never answer (or block) a hook."""
+    import sys
+
+    shim = home / "bin" / "dkify"
+    shim.parent.mkdir(parents=True, exist_ok=True)
+    tmp = shim.with_name(".dkify.tmp")
+    tmp.write_text(f'#!/bin/sh\nexec "{sys.executable}" -m dkify "$@"\n')
+    tmp.chmod(0o755)
+    os.replace(tmp, shim)
+    return shim
 
 
 def registered_projects() -> list[Path]:
@@ -216,7 +232,9 @@ def init(root: Path, agents: list[str] | None, force: bool = False, ci: bool = F
     emit.result(
         {"project": str(root), "agents": chosen, "files_created": created, "elapsed_s": round(elapsed, 3)},
         f"dkify {__version__}: {root.name} ready for {', '.join(chosen)} — {created} files, {elapsed:.2f}s.\n"
-        "Next: /dk-constitution, then /dk-specify <brief>.",
+        "Next: /dk-constitution, then /dk-specify <brief>."
+        + ("\nCodex: open this repo in codex once, trust the project and approve dkify's hooks in /hooks;"
+           " until then only CI guards Codex edits." if "codex" in chosen else ""),
     )
     return 0
 
@@ -228,7 +246,7 @@ def _unwire(root: Path, tx: Transaction, *rels: str) -> None:
     """Strip dkify's hook entries from an agent's settings; delete the file if nothing else is left."""
     for rel in rels:
         path = root / rel
-        if not path.is_file() or context.HOOK_PREFIX not in path.read_text():
+        if not path.is_file() or not context.OWN_HOOK.search(path.read_text()):
             continue
         left = context.merge_hooks(path.read_text(), "none")
         if json.loads(left):

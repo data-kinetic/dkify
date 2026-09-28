@@ -10,6 +10,14 @@
 // Shell writes are caught best-effort only (redirects, tee); CI (`dkify check`) is the backstop.
 
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+// The stable shim `dkify setup` writes, so an older dkify earlier on PATH never answers a hook.
+const DKIFY_HOME = process.env.DKIFY_HOME || join(homedir(), ".dk");
+const SHIM = join(DKIFY_HOME, "bin", "dkify");
+const DKIFY_BIN = existsSync(SHIM) ? SHIM : "dkify";
 
 type HookAnswer = { code: number; stdout: string; stderr: string };
 type Payload = Record<string, unknown>;
@@ -34,7 +42,7 @@ function runHook(name: string, payload: Payload, cwd: string): Promise<HookAnswe
     };
     let child;
     try {
-      child = spawn("dkify", ["hook", name], { cwd, stdio: ["pipe", "pipe", "pipe"] });
+      child = spawn(DKIFY_BIN, ["hook", name], { cwd, stdio: ["pipe", "pipe", "pipe"] });
     } catch (err) {
       done({ code: -1, stdout: "", stderr: String(err) });
       return;

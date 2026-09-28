@@ -169,7 +169,7 @@ def owned_globs(cfg: dict) -> list[str]:
     if "codex" in agents:
         globs += [".codex/agents/dk-*.toml"]
     if "omp" in agents:
-        globs += [".omp/agents/dk-*.md", ".omp/extensions/dkify.ts"]
+        pass  # nothing under .omp/ is ignored: OMP skips gitignored extensions (L0 spike 4)
     return globs
 
 

@@ -184,7 +184,9 @@ def test_nudge_with_fake_claude(project: Path, agents, monkeypatch: pytest.Monke
     assert cli.main(["nudge"]) == 0
     call = agents()[0]
     assert call["bin"] == "claude"
-    assert call["argv"] == ["-p", "--bare", "--model", "haiku", "--output-format", "text"]
+    # not --bare: bare mode refuses subscription login (L0 spike 2)
+    assert call["argv"][:5] == ["-p", "--model", "haiku", "--output-format", "text"]
+    assert "--bare" not in call["argv"] and call["argv"][call["argv"].index("--tools") + 1] == ""
     assert "dk.nudge-prompt v1" in call["stdin"] and "NO_NUDGE" in call["stdin"]
     packet = json.loads(call["stdin"].split("```json\n", 1)[1].split("\n```", 1)[0])
     assert packet["next_action"] == "Run `/dk-swarm` for wave 2 (T002, T003)."

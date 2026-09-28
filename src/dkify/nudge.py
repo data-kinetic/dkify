@@ -16,7 +16,7 @@
      commit, a tick, or a passing gate) -> `nudge.handoff` + a notification instead;
    - more than `max_per_hour` nudges in the last hour.
 3. Generate with `[nudge] via` (auto = the first configured agent CLI on PATH):
-   claude -p --bare (fast lane), codex exec --json, or OpenRouter. Text only; the prompt
+   claude -p, text only (fast lane), codex exec --json, or OpenRouter. Text only; the prompt
    is `templates/nudge-prompt.md` (versioned, overridable via paths.resolve). The model
    answers with one instruction (<= 80 words) or `NO_NUDGE: <reason>`.
 4. Deliver per mode and log to `.dk/runs/nudges.jsonl`:
@@ -230,7 +230,9 @@ def generate(via: str, prompt: str, cfg: dict, project: Path) -> str:
     timeout = float(config.get(cfg, "nudge.timeout_s", 90))
     if via == "claude":
         model = str(config.get(cfg, "lanes.fast.claude", "haiku"))
-        argv = ["claude", "-p", "--bare", "--model", model, "--output-format", "text"]
+        # not --bare: bare mode refuses subscription login (L0 spike 2). These flags keep it text-only.
+        argv = ["claude", "-p", "--model", model, "--output-format", "text", "--tools", "",
+                "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence"]
         return _run(argv, prompt, timeout, project)
     if via == "codex":
         model = str(config.get(cfg, "lanes.fast.codex", "")) or None
