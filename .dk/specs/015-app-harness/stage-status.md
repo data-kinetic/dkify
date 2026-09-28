@@ -208,7 +208,7 @@ Parallelism: after Stage 1, Stages 2→3 and Stage 4 run in parallel (disjoint f
   - A SKILL.md description carrying a `dk:generated` marker is refused by validation, and `<!--`/`-->` in app text is written as entities; AGENTS.md no longer grows per refresh.
   - The NOHRN gate also runs `context refresh`, `upgrade --adopt` and `upgrade --packs` (40 cases).
   - Docs: the rollback floor is 3.1.0rc1 (3.1.0 once released), and an older `pack add` over schema 2 loses every manifest row; verify's stdin is `/dev/null` and its environment drops the project's `.dk/.venv`.
-  - Not taken as suggested: `>=3.0,<4` as an example that rejects `3.1.0rc1`. Its result depends on the installed `packaging` (rejects with 24 and 25, admits with 26; 26.3 is locked and `pyproject.toml` allows `>=24`). The guide says so; `>=3.1.0rc1,<4` is the pin that works everywhere.
+  - Pre-release handling (owner ruling): packaging's default changed between releases (`>=3.0,<4` rejected `3.1.0rc1` under 24 and 25 and admitted it under 26; `pyproject.toml` allows `>=24`). `requires_error` now applies the documented rule itself: a pre-release satisfies a range only when some specifier names a pre-release. Proven identical under packaging 24.2, 25.0 and 26.0 in throwaway environments; research R7 and the guide are updated. The `packaging` floor is unchanged.
 
 **Deferred from Stage 6** (with explicit reason + natural reschedule):
 - (none)
