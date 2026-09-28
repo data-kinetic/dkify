@@ -115,6 +115,24 @@ def scaffold_factory(_scaffold_cache, tmp_path, monkeypatch):
 
 
 @pytest.fixture
+def editable_install(monkeypatch):
+    """Run as an editable checkout, where a pin mismatch warns instead of refusing.
+
+    For tests of logic that sits BEHIND the pin guard (repair, refresh, doctor ordering),
+    not of the guard itself. Release CI runs the suite against a non-editable wheel; there a
+    historical fixture pinned to an older dkify is refused before the code under test runs,
+    so the result depended on how dkify happened to be installed. [NOLOG]
+    """
+    import dkify
+    import dkify.pin as pin
+
+    identity = {"version": dkify.__version__, "provenance": "editable-source",
+                "sha": "test", "dirty": False}
+    monkeypatch.setattr(pin, "installed_identity", lambda: identity)
+    return identity
+
+
+@pytest.fixture
 def rc1_project(tmp_path, monkeypatch):
     """A released rc1 consumer project with a baseline commit. [NOLOG]"""
     archive = Path(__file__).parent / "fixtures/scaffold-3.0.0rc1.tar.gz"

@@ -16,7 +16,7 @@ GOLDEN_DIR = Path(__file__).parent / "golden" / "doctor"
 
 
 @pytest.fixture(autouse=True)
-def stable_machine(monkeypatch, tmp_path):
+def stable_machine(monkeypatch, tmp_path, editable_install):
     base = int(os.environ.get("GIT_CONFIG_COUNT", "0"))
     monkeypatch.setenv(f"GIT_CONFIG_KEY_{base}", "commit.gpgsign")
     monkeypatch.setenv(f"GIT_CONFIG_VALUE_{base}", "false")
@@ -26,6 +26,9 @@ def stable_machine(monkeypatch, tmp_path):
         shutil, "which", lambda name: original_which(name) if name == "git" else None
     )
     monkeypatch.setattr("dkify.services.read_state", lambda: {})
+    # The central dkd runtime lives under the real ~/.dk; a machine that has bootstrapped
+    # one would otherwise drop DK034 from the golden.
+    monkeypatch.setattr("dkify.dkd_runtime.ready", lambda: None)
     monkeypatch.setenv("UV_TOOL_DIR", str(tmp_path / "uv-tools"))
     for key in ("NVIDIA_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"):
         monkeypatch.delenv(key, raising=False)

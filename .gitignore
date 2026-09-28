@@ -68,6 +68,9 @@ src/dkify/_build.json
 
 # DK - local state files
 .claude/scheduled_tasks.lock
+# Agent worktrees are full repository copies; unignored, the sdist's depth-free
+# include patterns (LICENSE, README.md, install.sh) pack them into a local build.
+.claude/worktrees/
 
 # DK - local state files
 .dk/.upgrade-backup/
