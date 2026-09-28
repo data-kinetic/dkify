@@ -129,6 +129,7 @@ def settings(project: Path | None, cfg: dict | None = None) -> dict:
     if out["on_error"] not in ("open", "block"):
         out["on_error"] = "open"
     out["key"] = api_key(project) if out["mode"] != "off" else None
+    out["configured"] = out["mode"]
     if out["mode"] == "auto":
         out["mode"] = "shadow" if out["key"] else "off"
     return out
@@ -515,7 +516,11 @@ def _preflight(project: Path, kind: str, **ctx: object) -> dict | int:
     """Settings, or an exit code when Jev will not be called (off / no key)."""
     st = settings(project)
     if st["mode"] == "off":
-        _skip(project, kind, "off", "jev: off (set [jev] mode = \"shadow\" or \"enforce\" to enable)", **ctx)
+        if st.get("configured") == "auto":
+            _skip(project, kind, "auto_no_key", "jev: auto, and no OPENROUTER_API_KEY (env or .env.local), so "
+                  "not run; set the key to run it in shadow mode", **ctx)
+        else:
+            _skip(project, kind, "off", "jev: off (set [jev] mode = \"auto\", \"shadow\" or \"enforce\")", **ctx)
         return 0
     if not st["key"]:
         _skip(project, kind, "no_api_key", "jev: no OPENROUTER_API_KEY; not reviewed", **ctx)

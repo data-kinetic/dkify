@@ -57,6 +57,13 @@ class Edge:
         return {"task": self.task, "dep": self.dep, "source": self.source, "why": self.why}
 
 
+def _is_test_path(path: str) -> bool:
+    name = PurePosixPath(path.rstrip("/")).name.lower()
+    parts = {p.lower() for p in PurePosixPath(path).parts}
+    return bool(parts & {"tests", "test", "__tests__", "spec", "specs"}) or name.startswith("test_") \
+        or any(t in name for t in ("_test.", ".test.", ".spec."))
+
+
 def _phase_name(row: Row) -> str:
     if row.phase is None:
         return "(before any phase)"
@@ -201,6 +208,10 @@ class Graph:
             test_files = [f.lower() for t in tests for f in t.files]
             for row in rows:
                 if row.kind != "code" or not row.files:
+                    continue
+                if any(_is_test_path(f) for f in row.files):
+                    continue  # the row carries its own tests (/dk-tasks: same row or a [needs:] row)
+                if any(self.by_id[d].kind == "test" for d in row.needs if d in self.by_id):
                     continue
                 stems = {PurePosixPath(f.rstrip("/")).stem.lower() for f in row.files} - {"", "__init__", "index", "mod", "main"}
                 if stems and not any(s in f for s in stems for f in test_files):

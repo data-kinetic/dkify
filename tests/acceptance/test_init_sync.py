@@ -320,3 +320,17 @@ def test_agents_block_tells_the_truth_about_attribution(dk, make_repo):
     block = agents_block(other)
     assert (other / ".dk" / "memory" / "attribution.md").is_file()
     assert "`dkify task verify` writes it into every commit it makes" in block and "commit-msg" not in block
+
+
+def test_init_writes_env_example_and_ignores_secrets(dk, make_repo):
+    repo = make_repo("node")
+    (repo / ".env.example").write_text("DATABASE_URL=\n")  # the project's own lines survive
+    dk.init(repo)
+    text = (repo / ".env.example").read_text()
+    assert text.startswith("DATABASE_URL=\n") and "OPENROUTER_API_KEY=" in text
+    (repo / ".env.local").write_text("OPENROUTER_API_KEY=sk-secret\n")
+    (repo / ".env").write_text("X=1\n")
+    ignored = subprocess.run(["git", "check-ignore", ".env", ".env.local"], cwd=repo, capture_output=True, text=True)
+    assert ignored.stdout.split() == [".env", ".env.local"]
+    assert ".env.example" in committable(repo)
+    dk.ok("sync", "--check", cwd=repo)

@@ -144,3 +144,19 @@ def test_why_explains_edges():
                                                                      ("T003", "declared")]
     assert info["dependents"] == []
     assert info["files"] == ["src/c.py"]
+
+
+def test_no_test_lint_accepts_a_row_that_declares_its_own_tests():
+    """tilly-tally feedback #2: rows carrying their own test file are covered."""
+    from dkify.graph import Graph as build
+    from dkify.tasks import parse_text
+
+    tf = parse_text("## Phase 2 — Core\n"
+                    "- [ ] T002 Add money parsing — `src/tally/money.py`, `src/tally/currencies.py`, `tests/test_money.py`\n"
+                    "- [ ] T003 Write tests for the ledger — `tests/test_ledger.py`\n"
+                    "- [ ] T004 [needs:T003] Add the ledger — `src/tally/ledger.py`\n"
+                    "- [ ] T005 Add the report — `src/tally/report.py`\n")
+    codes = {(d.code, d.message.split()[0]) for d in build(tf).check()}
+    assert ("TASK-NO-TEST", "T002") not in codes
+    assert ("TASK-NO-TEST", "T004") not in codes
+    assert ("TASK-NO-TEST", "T005") in codes

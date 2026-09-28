@@ -37,7 +37,11 @@ from dkify import emit, gates, paths, runlog
 
 # Never committed as task work, never saved to an attempt ref, never rolled back.
 PIPELINE_PATHS = (".dk/runs/", ".dk/telemetry/", ".dk/specs/", ".dk/graph/", ".dk/memory/", ".dk/plans/",
-                  ".dk/bugs/", ".dk/packs/", ".dk/overrides/", ".dk/config.local.toml", ".dk/.sync.json")
+                  ".dk/bugs/", ".dk/packs/", ".dk/overrides/", ".dk/config.local.toml", ".dk/.sync.json",
+                  # files `dkify sync` rewrites (its generated block, hook entries, ignore lines):
+                  # a task that runs sync must not have them counted as its own changes
+                  "AGENTS.md", "CLAUDE.md", ".gitignore", ".env.example", ".claude/settings.local.json", ".codex/hooks.json",
+                  ".claude/skills/", ".agents/skills/", ".claude/agents/", ".codex/agents/", ".omp/agents/")
 KIND_LANE = {"setup": "fast", "test": "fast", "docs": "docs", "refactor": "premium", "code": "mid"}
 SUBJECT_MAX = 72
 

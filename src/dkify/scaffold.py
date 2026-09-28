@@ -352,7 +352,10 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
         own.write(".codex/hooks.json", context.merge_hooks(hooks.read_text() if hooks.exists() else "", "codex"))
     else:
         _unwire(root, own, ".codex/hooks.json")
-    ignore = [".dk/runs/", ".dk/config.local.toml", ".claude/settings.local.json"]  # local is personal, always
+    env = root / ".env.example"
+    own.write(".env.example", context.env_example(env.read_text() if env.exists() else "", owners))
+    # personal and secret files, always ignored
+    ignore = [".dk/runs/", ".dk/config.local.toml", ".claude/settings.local.json", ".env", ".env.local"]
     if not cfg.get("commit_renders"):
         ignore = [p for p in render.owned_globs(cfg) + render.entry_globs(desired) if p not in ignore] + ignore
     gi = root / ".gitignore"

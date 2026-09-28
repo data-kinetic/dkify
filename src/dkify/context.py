@@ -78,6 +78,27 @@ def gitignore(existing: str, patterns: list[str]) -> str:
     return replace_block(existing, "\n".join(patterns), SH_START, SH_END)
 
 
+# Variables dkify itself reads. Names only: values live in .env.local (gitignored) or the shell.
+CORE_ENV = (
+    ("OPENROUTER_API_KEY", "Jev (task gate, coverage, kinds) and OpenRouter nudges. Optional: without "
+                           "it [jev] mode = \"auto\" stays off."),
+)
+
+
+def env_example(existing: str, owners: dict) -> str:
+    """dkify's block in .env.example: the variables it and each installed plugin/harness need.
+    Everything outside the markers is the project's own."""
+    lines = ["# dkify: copy to .env.local (gitignored) and fill in. Names only, never values, here."]
+    for name, why in CORE_ENV:
+        lines += [f"# {why}", f"{name}="]
+    for owner, record in sorted(owners.items()):
+        names = [n for n in record.get("requires_env", []) if n not in {c for c, _ in CORE_ENV}]
+        if names:
+            lines.append(f"# {owner} needs:")
+            lines += [f"{n}=" for n in names]
+    return replace_block(existing, "\n".join(lines), SH_START, SH_END)
+
+
 def hook_bin() -> str:
     """The stable shim `dkify setup` writes (~/.dk/bin/dkify), so an older dkify earlier on
     PATH never answers a hook (L0 spike 1). Spelled with $HOME when it lives in the default

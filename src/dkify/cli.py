@@ -61,7 +61,10 @@ def cmd_config(args: argparse.Namespace) -> int:
         if args.action == "get":
             cfg, origin = config.load(project)
             value = config.get(cfg, args.key)
-            emit.result({"key": args.key, "value": value, "layer": origin.get(args.key)}, repr(value))
+            import json as _json
+
+            human = value if isinstance(value, str) else _json.dumps(value)
+            emit.result({"key": args.key, "value": value, "layer": origin.get(args.key)}, human)
             return 0 if value is not None else 1
         if args.action == "explain":
             docs = config.explanations()
