@@ -39,7 +39,17 @@ it is unless you pass `--read-only` or `--no-read-only`.
 
 A checkout enrolled with Carbon has no DK-OS org slug in its enrollment. Each run
 prints that it is not registered with DK-OS and continues locally, and `dkify doctor`
-reports it as DK056. Run `dkify mesh enroll` again to register it.
+reports it as DK056. Its finished runs stay queued: `dkify runs sync` sends nothing and
+names the fix. Run `dkify mesh enroll` again to register it, and the queue drains.
+
+Finished runs of an enrolled checkout go to DK-OS `POST /v1/run-sync` as
+`dk.run.sync.v2`, under the enrollment's org slug, which DK-OS confirms before the first
+send. Each run's `Idempotency-Key` is its `mutation_id`, so a re-send after an outage or
+a lost answer is replayed (`replayed: true`), not stored twice. Runs queued before this
+release, including v1 envelopes queued for Carbon, drain the same way under the key they
+were first queued with. A `409 idempotency_key_reused` marks the run `conflicted`,
+reports it, and does not retry it. `fixtures/contracts/dkos-run-sync/v1.json` pins this
+wire.
 
 `dkify mesh enroll` registers the checkout with DK-OS. It finds your repository
 through `GET /v1/projects` and `GET /v1/projects/:id/repositories`, then publishes the

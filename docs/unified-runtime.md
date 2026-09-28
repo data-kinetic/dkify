@@ -155,10 +155,11 @@ API reports synchronization as pending and does not block local execution. An
 unenrolled standalone invocation does not contact Carbon. Finalized enrolled runs
 enter a durable operational queue independently of optional telemetry (including
 when `DK_TELEMETRY=0`). `dkify runs sync` retries the captured destination and exact
-mutation; verified receipts stop retries, conflicts require reconciliation. Composed
-runs suppress intermediate exports until verification completes. When enrollment finds
-that the destination advertises `dk.run.sync.v2` with `runSyncFeature`, runs go out as v2
-with the optional `feature` section — the run's feature graph (`dk.graph.v1`) and stage
+mutation at DK-OS `POST /v1/run-sync` (#480), under the enrollment's confirmed org slug;
+verified receipts (including `replayed: true`) stop retries, conflicts are reported and
+require reconciliation. Composed runs suppress intermediate exports until verification
+completes. Runs go out as `dk.run.sync.v2`; when enrollment finds that the destination
+advertises `runSyncFeature`, they carry the optional `feature` section — the run's feature graph (`dk.graph.v1`) and stage
 status (`dk.stage-status.v1`), derived from its spec directory; rerun enrollment to pick
 up a destination's new capability. See `schemas/README.md`. Feature publication uses
 the acknowledged repository and project by default.

@@ -287,7 +287,9 @@ def _queued(root):
 @pytest.mark.parametrize("run_sync,feature,expect", [
     ("dk.run.sync.v2", SLUG, "feature"),
     ("dk.run.sync.v2", "999-missing", "v2-bare"),
-    (None, SLUG, "v1"),
+    # DK-OS's /v1/run-sync accepts only v2 (#480): a destination that did not advertise
+    # the feature section gets a bare v2 envelope, never v1.
+    (None, SLUG, "v2-bare"),
 ])
 def test_enqueue_fills_feature_only_for_a_destination_that_accepts_it(
         tmp_path, monkeypatch, run_sync, feature, expect):
@@ -300,9 +302,6 @@ def test_enqueue_fills_feature_only_for_a_destination_that_accepts_it(
               started_at=utc_now(), ended_at=utc_now(), outcome="done")
     assert s.enqueue(tmp_path, run, detach=False)
     [payload] = _queued(tmp_path)
-    if expect == "v1":
-        assert payload["schema"] == "dk.run.sync.v1" and "feature" not in payload
-        return
     assert payload["schema"] == "dk.run.sync.v2"
     assert not list(_validator("dk.run.sync.v2").iter_errors(payload))
     if expect == "feature":

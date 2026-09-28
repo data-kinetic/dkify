@@ -8,7 +8,7 @@ These shapes leave this repository and are consumed elsewhere:
 | `dk.run.v1.json` | `.dk/runs/<run_id>/run.json` | `dkify auto`, `implement`, `swarm` | the ledger, phase-7 telemetry, carbon's `HarnessRun` |
 | `dk.mesh.v1.json` | the five mesh record types | `dkify mesh …` | the local, git and HTTP backends; carbon's mesh routes |
 | `dk.findings.v1.json` | one analyser's findings document; its items are also dk-analyze's `payload.findings` | dk-analyze, external analysers (Jev/TypeSafe) at `.dk/specs/<feature>/findings/<tool>.json` | `dkify auto`'s `loop_until: no_high` (`src/dkify/pipeline/findings.py`); findings block, never approve |
-| `dk.run.sync.v2.json` | the run-sync envelope; optional `feature` section (#400) embeds the two below | `dkify.operational_sync` for an enrolled checkout | Carbon `runs/sync`; DK-OS `POST /v1/run-sync` (T078) |
+| `dk.run.sync.v2.json` | the run-sync envelope; optional `feature` section (#400) embeds the two below | `dkify.operational_sync` for an enrolled checkout | DK-OS `POST /v1/run-sync` (#480; `fixtures/contracts/dkos-run-sync/v1.json`) |
 | `dk.graph.v1.json` | `.dk/graph/graph.json` (`Graph.to_dict`); on the wire, one feature's build plus optional `form`/`waves`/`critical_path`/`summary`, or the `form: summary` alternative | `dkify graph build`; `dkify.feature_sync.feature_graph` | dkify's planners; DK-OS's Feature upsert |
 | `dk.stage-status.v1.json` | one feature's `stage-status.md`: stages, gates, pointer (`StageStatus.to_dict`) | `dkify.pipeline.stage.read_stage_status` | DK-OS's Feature upsert |
 | `dk.routing.v1.json` | `.dk/routing.yaml`, the routing policy (also the document DK-OS serves an enrolled checkout) | the project, or DK-OS for an enrolled org (FR-055) | `dkify.routing.project_decision`; DK-OS's contract drift gate |
@@ -69,7 +69,8 @@ v2 envelope without it validates exactly as before. What a receiver needs to kno
 - **Negotiated, not assumed.** A receiver holding the previous v2 file rejects the key
   (`additionalProperties: false`), so dkify sends it only to a destination whose
   `dk.capabilities.v1` lists `dk.run.sync.v2` and sets `capabilities.runSyncFeature:
-  true`, captured at `dkify mesh enroll`. Anything else still receives v1.
+  true`, captured at `dkify mesh enroll`. Anything else receives a bare v2 envelope:
+  DK-OS's `/v1/run-sync` accepts only v2 (#480).
 - **Derived, never written.** `slug`/`number` name `.dk/specs/<slug>/`, from the run's
   own `feature`; no resolvable directory means no section. `hashes` are sha256 of each
   file's raw bytes (null when absent). `graph` is `dk.graph.v1` rebuilt from tasks.md

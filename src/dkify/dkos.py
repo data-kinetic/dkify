@@ -44,12 +44,28 @@ def url(api_base: str, path: str) -> str:
     return f"{api_base.rstrip('/')}/v1/{path.lstrip('/')}"
 
 
+#: An error body is read only to learn DK-OS's flat `{error, reason}`; it is never large.
+ERROR_BODY_LIMIT = 64 * 1024
+
+
 def request(api_base: str, token: str, method: str, path: str, *, org_slug: str | None = None,
-            body=None, idempotency_key: str | None = None) -> tuple[int, object]:
-    """One JSON call. `(status, body)`; `(0, None)` when the network or the JSON failed."""
+            body=None, idempotency_key: str | None = None, canonical: bool = False) -> tuple[int, object]:
+    """One JSON call. `(status, body)`; `(0, None)` when the network or the JSON failed.
+
+    An HTTP error returns its status with DK-OS's error body (`{"error": ..., ...}`) when
+    it is JSON, else None — so a caller can tell `idempotency_key_reused` from another 409.
+    `canonical` sends the RFC 8785 bytes, which is what a `content_hash` describes.
+    """
     if org_slug is not None and not valid_slug(org_slug):
         raise OrgSlugError(f"invalid DK-OS org slug {org_slug!r}")
-    payload = json.dumps(body, sort_keys=True, separators=(",", ":")).encode() if body is not None else None
+    if body is None:
+        payload = None
+    elif canonical:
+        from dkify.run_sync import canonical_bytes
+
+        payload = canonical_bytes(body)
+    else:
+        payload = json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
     req = urllib.request.Request(url(api_base, path), data=payload, method=method)
     req.add_header("User-Agent", USER_AGENT)
     req.add_header("Accept", "application/json")
@@ -65,9 +81,18 @@ def request(api_base: str, token: str, method: str, path: str, *, org_slug: str 
             text = response.read().decode()
             return response.status, json.loads(text) if text.strip() else None
     except urllib.error.HTTPError as exc:
-        return exc.code, None
+        return exc.code, _error_body(exc)
     except (OSError, ValueError):
         return 0, None
+
+
+def _error_body(exc: urllib.error.HTTPError) -> dict | None:
+    try:
+        text = exc.read(ERROR_BODY_LIMIT).decode()
+        value = json.loads(text) if text.strip() else None
+    except (OSError, ValueError):
+        return None
+    return value if isinstance(value, dict) else None
 
 
 def bound_request(profile: str, org_id: str, api_base: str, org_slug: str, method: str, path: str,

@@ -241,3 +241,22 @@ def valid_receipt(body: Any, submitted: Mapping[str, Any]) -> bool:
     except (ValueError, TypeError, AttributeError):
         return False
     return matches
+
+
+def as_v2(payload: Mapping[str, Any]) -> dict:
+    """A queued envelope as `dk.run.sync.v2`, keeping its `mutation_id` (#480).
+
+    DK-OS's `POST /v1/run-sync` accepts only v2. A row queued as v1 (for a destination
+    that did not advertise the feature section) is re-expressed here: the run's `schema`
+    becomes `dk.run.v2` and its command the canonical dashed spelling — the ONLY two
+    differences between the versions — and `content_hash` is recomputed over that run.
+    The `mutation_id`, which is the `Idempotency-Key`, is kept: it names this mutation,
+    and DK-OS never stored the v1 bytes, so there is nothing for the new bytes to collide
+    with there. A v2 envelope is returned unchanged.
+    """
+    if payload.get("schema") == _WIRE[2]["sync"]:
+        return dict(payload)
+    if payload.get("schema") != _WIRE[1]["sync"]:
+        raise ValueError("as_v2: not a dk.run.sync envelope")
+    run = dict(payload["run"], schema=_WIRE[2]["run"], command=canonical_name(payload["run"]["command"]))
+    return envelope(run, mutation_id=payload["mutation_id"], version=2)   # validates, or raises
