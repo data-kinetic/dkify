@@ -26,3 +26,5 @@
 - T024-B001 — .dk/.venv absent in worktree; ran dkify via the gate's uv run --extra dev install (Resolved)
 - T024-B001 — .dk/.venv absent in worktree; ran `dkify feature verify` through the gate's `uv run --extra dev` install instead (Resolved)
 - T025-B001 — .dk/.venv absent in worktree; checked the verb help through the gate's uv run --extra dev install (Resolved)
+- T026-B001 — .dk/.venv absent; ran gates through uv run --extra dev (Resolved)
+- T026-B002 — upgrade --check drift from gitignored .env.example (also on origin/main) (Resolved)
