@@ -14,3 +14,5 @@
 - T003-B001 — no orchestrate venv in the task worktree; built a CI-equivalent uv venv at /tmp/t003_orch (Resolved)
 - T004-B001 — no orchestrate venv in the task worktree; built a CI-equivalent uv venv (Resolved)
 - T004-B001 — no orchestrate venv in the task worktree; built a CI-equivalent uv venv at /tmp/t004_orch (Resolved)
+- T005-B001 — no orchestrate venv in the task worktree; reused CI-equivalent uv venv /tmp/t004_orch (Resolved)
+- T005-B002 — dk:verifying fallback required populate.py (outside the row's file list) so generated Verifying items are not silently dropped (Resolved)
