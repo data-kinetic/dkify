@@ -7,6 +7,7 @@ that rejects what dkify actually sends is a red build, not a surprise at DK-OS.
 """
 
 import json
+import re
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
@@ -242,6 +243,22 @@ def test_v1_output_is_byte_identical_to_its_pin(tmp_path, name):
     assert (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode() == pinned
     assert content_hash(doc) == content_hash(json.loads(pinned))
     assert not list(_validator("dk.stage-status.v1").iter_errors(doc))
+
+
+@pytest.mark.parametrize("name", sorted(p.stem for p in PINNED_V1.glob("*.md")))
+def test_v1_output_ignores_a_closed_by_line_in_every_stage(tmp_path, name):
+    """Evidence parses into `Stage.evidence` and nowhere else: a `**Closed by**:` line under
+    every stage heading leaves the v1 document on its pin (FR-024)."""
+    line = ("**Closed by**: " + "a" * 40 + " · CI https://github.com/acme/demo/actions/runs/1"
+            " · failure · recorded 2026-09-28T20:00:00Z · source: manual")
+    text = (PINNED_V1 / f"{name}.md").read_text()
+    stamped = re.sub(r"(?m)^(##\s+Stage\s+\d+.*)$", lambda m: f"{m.group(1)}\n\n{line}", text)
+    (tmp_path / "stage-status.md").write_text(stamped)
+    status = read_stage_status(tmp_path)
+    assert all(s.evidence is not None for s in status.stages)
+    doc = status.to_dict(name)
+    assert (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode() == (
+        PINNED_V1 / f"{name}.json").read_bytes()
 
 
 # ---------- the sync contract: dk.run.sync.v2, additive ----------

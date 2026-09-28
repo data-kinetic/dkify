@@ -50,6 +50,7 @@ import pytest
 from typer.testing import CliRunner
 
 from dkify.cli import app
+from dkify.pipeline.stage import StageEvidence, read_stage_status
 
 runner = CliRunner()
 FEATURE = "042-demo"
@@ -190,3 +191,58 @@ def test_claimed_warns_but_passes_without_strict(repo, monkeypatch):
 
     assert result.exit_code == 0, result.output
     assert "Stage 1" in result.output and "claimed" in result.output
+
+
+# ---------- the parser: `**Closed by**:` → Stage.evidence (T016) ----------
+
+SHA = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d"
+
+
+def _read(tmp_path: Path, closed_by: str, mark: str = "✅"):
+    (tmp_path / "stage-status.md").write_text(
+        STAGE_STATUS.format(feature=FEATURE, mark=mark, closed_by=closed_by + "\n" if closed_by else ""))
+    return read_stage_status(tmp_path).stage(1)
+
+
+@pytest.mark.parametrize("suffix, source", [
+    ("", "gh"), (" · source: manual", "manual"), (" · source: actions", "actions")])
+def test_the_closed_by_line_parses_into_evidence(tmp_path, suffix, source):
+    stage = _read(tmp_path, f"**Closed by**: {SHA} · CI {CI_URL} · success · recorded {RECORDED}{suffix}")
+    assert stage.evidence == StageEvidence(sha=SHA, ci_url=CI_URL, ci_conclusion="success",
+                                           recorded_at=RECORDED, source=source)
+
+
+def test_the_conclusion_is_passed_through_and_the_mark_still_decides_closed(tmp_path):
+    stage = _read(tmp_path, f"**Closed by**: {SHA} · CI {CI_URL} · timed_out · recorded {RECORDED}")
+    assert stage.evidence.ci_conclusion == "timed_out"
+    assert stage.closed  # FR-024: the ✅ mark, whatever the evidence says
+
+    open_stage = _read(tmp_path, f"**Closed by**: {SHA} · CI {CI_URL} · success · recorded {RECORDED}",
+                       mark="⏳")
+    assert not open_stage.closed and open_stage.evidence.sha == SHA  # Q3: evidence kept
+
+
+@pytest.mark.parametrize("line", [
+    "",
+    f"**Closed by**: {SHA[:12]} · CI {CI_URL} · success · recorded {RECORDED}",       # short sha
+    f"**Closed by**: {SHA.upper()} · CI {CI_URL} · success · recorded {RECORDED}",    # not lower hex
+    f"**Closed by**: {SHA} · CI http://ci.example/1 · success · recorded {RECORDED}",  # not https
+    f"**Closed by**: {SHA} · CI {CI_URL} · success · recorded 2026-09-28",           # not RFC 3339
+    f"**Closed by**: {SHA} · CI {CI_URL} · success · recorded {RECORDED} · source: bot",
+    f"**Closed by**: {SHA} · CI {CI_URL} · success",
+], ids=["absent", "short-sha", "upper-sha", "http", "date-only", "unknown-source", "truncated"])
+def test_a_missing_or_malformed_line_is_no_evidence(tmp_path, line):
+    assert _read(tmp_path, line).evidence is None
+
+
+def test_only_the_first_line_counts_and_only_inside_its_own_stage(tmp_path):
+    other = "f" * 40
+    stage = _read(tmp_path, f"**Closed by**: {SHA} · CI {CI_URL} · success · recorded {RECORDED}\n"
+                            f"**Closed by**: {other} · CI {CI_URL} · failure · recorded {RECORDED}")
+    assert stage.evidence.sha == SHA
+
+    # The last stage's body runs on into `## Next action`; a line there is not the stage's.
+    text = STAGE_STATUS.format(feature=FEATURE, mark="✅", closed_by="").replace(
+        "Stage 2.\n", f"Stage 2.\n\n**Closed by**: {SHA} · CI {CI_URL} · success · recorded {RECORDED}\n")
+    (tmp_path / "stage-status.md").write_text(text)
+    assert read_stage_status(tmp_path).stage(1).evidence is None
