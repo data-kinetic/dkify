@@ -9,6 +9,11 @@ Used by `tests/test_operational_sync.py` and the recorded contract
   with `replayed: true` and stores nothing; the same `mutation_id` with other bytes is
   409 `{"error": "conflict", "reason": "idempotency_key_reused"}`. A different principal
   re-sending it is a new write (DK-OS main c907dac, PR #30).
+- A stored mutation that carries a `feature` section upserts that feature by slug when
+  its `content_hash` differs from the one held, so `features[slug]` is the state DK-OS
+  shows: it follows the last write stored, and a replay or a refusal changes nothing
+  (FR-038). A state that returns to an earlier value converges only if it arrives as a
+  new mutation.
 
 It also checks what DK-OS checks: the bearer (401), the `dkos:runs:write` scope (403,
 naming the scope), the org, a `dkify/` User-Agent on both routes, the Idempotency-Key
@@ -40,6 +45,7 @@ class DkosRunSync:
         self.slug, self.clerk_org, self.token = slug, clerk_org, token
         self.stored: dict[tuple[str, str], tuple[str, dict]] = {}
         self.seen: list[dict] = []
+        self.features: dict[str, dict] = {}
         self.outages = 0
         self.lost = 0
         self.garbled = 0
@@ -162,7 +168,14 @@ class DkosRunSync:
                    "run_id": body["run"]["run_id"], "content_hash": body["content_hash"],
                    "id": WORKSPACE, "stored": True, "replayed": False}
         self.stored[key] = (digest, receipt)
+        feature = body.get("feature")
+        if feature and self.features.get(feature["slug"], {}).get("content_hash") != feature["content_hash"]:
+            self.features[feature["slug"]] = feature
         return 200, receipt
+
+    def feature_hash(self, slug):
+        """The content hash of the feature state DK-OS shows for `slug`, or None."""
+        return self.features.get(slug, {}).get("content_hash")
 
     def posts(self):
         return [r for r in self.seen if r["method"] == "POST"]

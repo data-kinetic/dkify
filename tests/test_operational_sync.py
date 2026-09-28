@@ -729,12 +729,38 @@ def test_a_failed_registry_build_withholds_an_app_run_but_still_sends_core(tmp_p
 # that makes one pass turns the strict marker into a red suite and takes the marker off:
 # T041 for #483, T042 + T043 for #484.
 
-def converged_feature(dkos_os):
-    """The feature content hash DK-OS converges on: its upsert follows the last write it
-    stored (a replay stores nothing), so the latest non-replayed 200 is the state it shows."""
-    stored = [json.loads(p['body']) for p in dkos_os.posts()
-              if p['response']['status'] == 200 and p['response']['body'].get('replayed') is False]
-    return stored[-1]['feature']['content_hash'] if stored else None
+def test_the_stub_converges_a_feature_on_content_hash_change_as_dkos_does():
+    """FR-038: the loopback DK-OS upserts a feature by slug when a stored mutation carries
+    another `content_hash`, so X→Y→X converges on X — but only when X comes back as a new
+    mutation. Re-sending X's first key replays X's receipt and stores nothing, which is
+    exactly how #483 left DK-OS at Y."""
+    from tests.test_feature_sync import SLUG as FEATURE
+
+    now = utc_now()
+    run = project_sync_run(Run(run_id='run-test', command='dk-plan', started_at=now, ended_at=now,
+                               outcome='done'), version=2)
+
+    def section(tasks):
+        body = {'slug': FEATURE, 'number': 30, 'hashes': {'spec': None, 'plan': None, 'tasks': tasks},
+                'graph': None, 'stage_status': None}
+        return {**body, 'content_hash': content_hash(body)}
+
+    x, y = section('sha256:' + '0' * 64), section('sha256:' + '1' * 64)
+    first_x, then_y = envelope(run, feature=x, version=2), envelope(run, feature=y, version=2)
+    dkos_os = DkosRunSync()
+    assert dkos_os.feature_hash(FEATURE) is None
+    assert dkos_os.store(first_x)[1]['replayed'] is False
+    assert dkos_os.feature_hash(FEATURE) == x['content_hash']
+    assert dkos_os.store(then_y)[1]['replayed'] is False
+    assert dkos_os.feature_hash(FEATURE) == y['content_hash']
+    assert dkos_os.store(first_x)[1]['replayed'] is True                     # X's first key: a replay
+    assert dkos_os.feature_hash(FEATURE) == y['content_hash']
+    assert dkos_os.store({**first_x, 'feature': y})[0] == 409                  # same key, other body
+    again = envelope(run, feature=x, version=2, mutation_id=str(uuid4()))
+    assert dkos_os.store(again)[1]['replayed'] is False                      # X as a new mutation
+    assert dkos_os.feature_hash(FEATURE) == x['content_hash']
+    assert dkos_os.store(envelope(run, version=2, mutation_id=str(uuid4())))[0] == 200
+    assert dkos_os.feature_hash(FEATURE) == x['content_hash']                # featureless: untouched
 
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,
@@ -759,7 +785,7 @@ def test_a_feature_state_that_returns_to_an_accepted_value_reaches_dkos(tmp_path
         tasks.write_text(x_text.replace('- [ ] T002', '- [x] T002'))          # Y: ticked
         assert s.enqueue(tmp_path, run, detach=False)
         assert s.sync(tmp_path) == counts(accepted=1)
-        assert converged_feature(dkos_os) != x['feature']['content_hash']
+        assert dkos_os.feature_hash(FEATURE) != x['feature']['content_hash']
         tasks.write_text(x_text)                                              # X again: unticked
         assert s.enqueue(tmp_path, run, detach=False)
         assert len(rows(tmp_path)) == 3, 'X after an accepted Y queued nothing, so DK-OS stays at Y'
@@ -767,7 +793,7 @@ def test_a_feature_state_that_returns_to_an_accepted_value_reaches_dkos(tmp_path
         latest = json.loads(dkos_os.posts()[-1]['body'])
         assert latest['mutation_id'] != x['mutation_id']
         assert latest['feature'] == x['feature']
-        assert converged_feature(dkos_os) == x['feature']['content_hash']
+        assert dkos_os.feature_hash(FEATURE) == x['feature']['content_hash']
         assert s.enqueue(tmp_path, run, detach=False)                          # identical re-save
         assert len(rows(tmp_path)) == 3
         assert s.sync(tmp_path) == counts()

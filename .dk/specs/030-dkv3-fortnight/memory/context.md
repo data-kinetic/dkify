@@ -109,3 +109,5 @@ Attempt: 2026-09-28T10-11-25Z-dk-analyze-c857d03859ba
 Audited spec/plan/tasks for 030-dkv3-fortnight: no graph cycles, missing deps, orphans or declaration warnings, and every FR maps to a task. 2 high, 4 medium, 4 low and 2 info findings, with no files changed (no --fix).
 B001 — Jev coverage pre-pass skipped: OPENROUTER_API_KEY not set; full manual coverage pass done instead (Resolved)
 <!-- dkify:auto:state:end -->
+
+- T039 (2026-09-28): `DkosRunSync.features[slug]` is the feature state the stub shows; `store` upserts it on a `content_hash` change for a newly stored mutation only (replays, 409s, refusals and outages leave it alone). Read it with `dkos_os.feature_hash(slug)`. The #483 xfail now asserts convergence through the stub, not a test-side reconstruction from posts; it still fails for its #483 reason (`2 == 3`) until T041.
