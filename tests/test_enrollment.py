@@ -16,33 +16,42 @@ def test_repository_round_trip():
     assert MeshProject.from_dict({'name': 'x', 'repositoryId': identity}).to_dict()['repository_id'] == identity
 
 
-def service(monkeypatch, *, projects=1, fail_workspace=False, capabilities=None):
-    repository, workspace = str(uuid4()), str(uuid4())
+def service(monkeypatch, *, projects=1, fail_workspace=False, capabilities=None, paged=False):
+    """DK-OS `/v1` (#372): projects, then each project's repositories, cursor paged; one
+    repository row per project link, so the same GitHub repo has a row id per project."""
+    workspace = str(uuid4())
     project_ids = [str(uuid4()) for _ in range(projects)]
+    repositories = {p: str(uuid4()) for p in project_ids}
     calls = []
-    def request(profile, org, base, method, path, *, body=None):
+    def request(profile, org, base, slug, method, path, *, body=None):
+        assert slug == 'acme' and org == 'org_test'
         calls.append((method, path, body))
-        if path == 'repositories':
-            return 200, {'repositories': [{'id': repository, 'fullName': 'data-kinetic/dkify'}]}
-        if path == 'projects':
-            return 200, {'projects': [{'id': p, 'repositories': [{'id': repository}]} for p in project_ids]}
+        if path.startswith('projects?'):
+            if paged and 'cursor=' not in path:
+                return 200, {'items': [], 'next_cursor': 'page-2'}
+            return 200, {'items': [{'id': p, 'slug': f'p{i}', 'name': 'P'} for i, p in enumerate(project_ids)],
+                         'next_cursor': None}
+        for p, r in repositories.items():
+            if path.startswith(f'projects/{p}/repositories?'):
+                return 200, {'items': [{'id': r, 'project_id': p, 'full_name': 'data-kinetic/dkify'}], 'next_cursor': None}
         if path.startswith('mesh/'):
             return 200, {'name': 'dkify', **body}
-        if path == 'fleet/workspaces/register':
+        if path == 'fleet/workspaces':
             if fail_workspace:
                 return 0, None
-            return 200, {'schema': 'dk.workspace.receipt.v1', 'workspace': {'id': workspace, 'orgId': org,
-                'repositoryId': repository, 'workspaceKey': body['workspace_key']}}
+            return 200, {'schema': 'dk.workspace.receipt.v1', 'workspace': {'id': workspace, 'orgId': slug,
+                'repositoryId': body['repository_id'], 'workspaceKey': body['workspace_key']}}
         if path == 'capabilities':
             return (200, capabilities) if capabilities is not None else (404, None)
         raise AssertionError(path)
-    monkeypatch.setattr(e, '_request', request)
-    return repository, project_ids, calls
+    monkeypatch.setattr(e, '_request_v1', request)
+    return repositories, project_ids, calls
 
 
 def enroll(root, **kwargs):
     return e.enroll(root, name='dkify', tag='dk', remote='git@github.com:data-kinetic/dkify.git', agents=['codex'],
-                    profile='default', org_id='org_test', api_base='https://api.datakinetic.com', **kwargs)
+                    profile='default', org_id='org_test', org_slug='acme', api_base='https://api.datakinetic.com',
+                    **kwargs)
 
 
 def test_enrollment_idempotent_without_sessions(tmp_path, monkeypatch):
@@ -50,8 +59,25 @@ def test_enrollment_idempotent_without_sessions(tmp_path, monkeypatch):
     first = enroll(tmp_path)
     second = enroll(tmp_path)
     assert first == second == e.load_binding(tmp_path)
-    assert first['project_id'] == projects[0]
+    assert first['project_id'] == projects[0] and first['repository_id'] == repo[projects[0]]
+    assert first['org_slug'] == 'acme'
     assert not any('agent-sessions' in path for _, path, _ in calls)
+    assert [(m, p.split('?')[0]) for m, p, _ in calls[:5]] == [
+        ('GET', 'projects'), ('GET', f'projects/{projects[0]}/repositories'),
+        ('PUT', 'mesh/projects/dkify'), ('POST', 'fleet/workspaces'), ('GET', 'capabilities')]
+
+
+def test_enrollment_walks_every_page(tmp_path, monkeypatch):
+    _, projects, calls = service(monkeypatch, paged=True)
+    assert enroll(tmp_path)['project_id'] == projects[0]
+    assert any('cursor=page-2' in path for _, path, _ in calls)
+
+
+def test_explicit_repository_must_be_in_the_selected_project(tmp_path, monkeypatch):
+    repositories, projects, _ = service(monkeypatch, projects=2)
+    with pytest.raises(e.EnrollmentError, match='does not contain'):
+        enroll(tmp_path, repository_id=repositories[projects[0]], project_id=projects[1])
+    assert enroll(tmp_path, repository_id=repositories[projects[1]])['project_id'] == projects[1]
     assert e.load_binding(tmp_path / 'another-checkout') is None
 
 
@@ -76,6 +102,7 @@ def test_standalone_does_not_contact_carbon_or_create_store(tmp_path, monkeypatc
     def reject(*args, **kwargs):
         raise AssertionError('network forbidden')
     monkeypatch.setattr(e, '_request', reject)
+    monkeypatch.setattr(e, '_request_v1', reject)
     with e.automatic_session(tmp_path, 'codex') as session:
         assert session is None
     assert not (tmp_path / '.dk').exists()
@@ -114,7 +141,7 @@ def test_session_uses_routed_executor_not_requested_agent(tmp_path, monkeypatch)
 
 
 def _capabilities(**flags):
-    return {'schema': 'dk.capabilities.v1', 'orgId': 'org_test', 'schemas': ['dk.run.sync.v2'],
+    return {'schema': 'dk.capabilities.v1', 'orgId': 'acme', 'schemas': ['dk.run.sync.v2'],
             'capabilities': flags}
 
 

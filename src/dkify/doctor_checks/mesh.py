@@ -57,10 +57,15 @@ def mesh(ctx: "DoctorCtx") -> list[Finding]:
             backend, health = None, str(exc)
 
         if backend is None or health != "ok":
-            # `on-http` has nothing to initialise — its unreachability is a credential or
-            # a network, so pointing at `mesh init` would send the user to the wrong place.
+            # `on-http` has nothing to initialise once its org slug is stored — its
+            # unreachability is then a credential or a network, and pointing at `mesh init`
+            # would send the user to the wrong place.
             if m["mode"] == "on-http":
-                fix = "dkify auth login   # then: dkify mesh check"
+                from dkify.dkos import configured_slug
+
+                # A project configured for Carbon has a Clerk org id and no DK-OS slug (#372).
+                fix = ("dkify auth login   # then: dkify mesh check"
+                       if configured_slug(mesh_cfg_raw) else f"dkify mesh init --mode on-http --tag {tag}")
             else:
                 fix = f"dkify mesh init --mode {m['mode']}"
                 if m["mode"] == "on-gh-custom" and m["remote"]:

@@ -31,9 +31,12 @@ host URL and OAuth application have not been renamed; the browser may still show
 the existing application's name. `DKIFY_OAUTH_CLIENT_ID` selects an explicitly
 provisioned replacement client; do not use an invented client ID.
 
-For Carbon mesh and Fleet, log in to a separate org/API-bound profile (browser
-OAuth or an org API key accepted by that Carbon deployment). Set `mesh.profile`
-in `.dk/config.yaml` to that profile before `dkify mesh init --mode on-http`, then
+For the hosted mesh and Fleet (DK-OS), log in to a separate org/API-bound profile
+(browser OAuth or an org API key accepted by that deployment). `auth login` and
+`auth status --check` verify the credential with DK-OS `GET /v1/session`. An org API
+key must name its org there, so set `DK_ORG_SLUG` for one. Set `mesh.profile` in
+`.dk/config.yaml` to that profile before `dkify mesh init --mode on-http`, which
+stores the DK-OS org slug (see [mesh.md](mesh.md)), then
 `dkify mesh enroll --repository <repository-uuid>`; add `--project <project-uuid>`
 when repository project selection is ambiguous. Check `dkify mesh check` and
 `dkify doctor` afterward. Enrollment links this checkout; it does not start a

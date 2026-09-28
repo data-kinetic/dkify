@@ -17,6 +17,7 @@ from dkify.mesh.backends.base import (
     MeshNotFound,
     MeshReadOnly,
     MeshUnavailable,
+    MeshUnsupported,
     SyncReport,
 )
 from dkify.mesh.backends.git import GitBackend
@@ -79,10 +80,22 @@ def resolve_backend(config: dict, *, mesh_root: Path, project: str = "",
         api_base = str(mesh.get("api_base") or credential.api_base).rstrip("/")
         if credential.org_id != org_id or credential.api_base.rstrip("/") != api_base:
             raise MeshForbidden("mesh destination differs from the selected credential profile")
+        # DK-OS selects the org by slug (`X-DKOS-Org`), never by the Clerk id above. It is
+        # resolved once, at `mesh init`, and stored — a project configured before #372
+        # has only `org_id`, and is told the one command that fixes it.
+        from dkify.dkos import SLUG_ENV, configured_slug
+
+        org_slug = configured_slug(mesh)
+        if not org_slug:
+            raise MeshForbidden(
+                "no DK-OS org slug for the hosted mesh — run `dkify mesh init --mode on-http` "
+                f"(or set {SLUG_ENV})"
+            )
         return HttpBackend(
             api_base=api_base,
             profile=profile,
             org_id=org_id,
+            org_slug=org_slug,
             token=credential.token,
             writable=writable,
             offline=str(mesh.get("offline", "queue")),
@@ -103,6 +116,7 @@ __all__ = [
     "MeshNotFound",
     "MeshReadOnly",
     "MeshUnavailable",
+    "MeshUnsupported",
     "SyncReport",
     "normalize_mode",
     "resolve_backend",

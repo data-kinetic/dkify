@@ -6,6 +6,7 @@ from uuid import uuid4
 import pytest
 
 from dkify.mesh.backends.base import MeshConflict, MeshUnavailable
+from dkify.mesh.backends import http
 from dkify.mesh.backends.http import HttpBackend
 from dkify.mesh.migration import import_record, migrate
 from dkify.mesh.records import MeshHandoff, MeshResponse, MeshDecision, MeshProject, MeshStatus
@@ -14,10 +15,17 @@ from dkify.run_sync import content_hash
 AT = datetime(2026, 8, 1, tzinfo=UTC)
 
 
+@pytest.fixture(autouse=True)
+def import_route(monkeypatch):
+    """`POST import` is Carbon's; DK-OS does not expose it (#372), so the client refuses it.
+    The import client is kept for when it does, and these tests exercise it."""
+    monkeypatch.setattr(http, "DKOS_ROUTES", http.DKOS_ROUTES + (("POST", "import"),))
+
+
 def backend(tmp_path, **kwargs):
     return HttpBackend(api_base=kwargs.pop("api_base", "https://api.example.test"),
-                       org_id=kwargs.pop("org_id", "org_one"), token="test", cache_dir=tmp_path / "cache",
-                       queue_dir=tmp_path / "queue", **kwargs)
+                       org_id=kwargs.pop("org_id", "org_one"), org_slug=kwargs.pop("org_slug", "acme"),
+                       token="test", cache_dir=tmp_path / "cache", queue_dir=tmp_path / "queue", **kwargs)
 
 
 def handoff(index=0):

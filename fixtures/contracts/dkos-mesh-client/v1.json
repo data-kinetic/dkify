@@ -1,0 +1,992 @@
+{
+  "schema": "dk.dkos-mesh-client.v1",
+  "client": {
+    "name": "dkify",
+    "implementation": "dkify.mesh.backends.http.HttpBackend"
+  },
+  "wire": {
+    "base": "{api_base}/v1/mesh",
+    "orgHeader": "X-DKOS-Org",
+    "org": "acme",
+    "contract": "data-kinetic/dk-os apps/api/openapi.json (#372)"
+  },
+  "redaction": {
+    "Authorization": "Bearer <REDACTED> \u2014 the bearer token is never recorded [NOLOG]",
+    "Idempotency-Key": "<uuid> or <sha256> \u2014 the form sent; the value is random per write",
+    "User-Agent": "dkify/<version> \u2014 the client sends `dkify/` + its release"
+  },
+  "interactions": [
+    {
+      "name": "health",
+      "call": "backend.health()",
+      "exchanges": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/mesh/projects",
+            "query": {
+              "tag": "default"
+            },
+            "headers": {
+              "Accept": "application/json",
+              "Authorization": "Bearer <REDACTED>",
+              "User-Agent": "dkify/<version>",
+              "X-DKOS-Org": "acme"
+            },
+            "body": null
+          },
+          "response": {
+            "status": 200,
+            "body": [
+              {
+                "name": "dkify",
+                "tag": "dk",
+                "repositoryId": null,
+                "repoRemote": "git@github.com:data-kinetic/dkify.git",
+                "repoPath": "/work/dkify",
+                "agents": [
+                  "claude"
+                ],
+                "enrolledAt": "2026-09-27T12:00:00.000Z",
+                "lastSeenAt": "2026-09-27T12:00:00.000Z"
+              }
+            ]
+          }
+        }
+      ],
+      "handled": {
+        "returns": "ok"
+      }
+    },
+    {
+      "name": "list projects",
+      "call": "backend.list_projects('dk')",
+      "exchanges": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/mesh/projects",
+            "query": {
+              "tag": "dk",
+              "offset": "0",
+              "limit": "500"
+            },
+            "headers": {
+              "Accept": "application/json",
+              "Authorization": "Bearer <REDACTED>",
+              "User-Agent": "dkify/<version>",
+              "X-DKOS-Org": "acme"
+            },
+            "body": null
+          },
+          "response": {
+            "status": 200,
+            "body": [
+              {
+                "name": "dkify",
+                "tag": "dk",
+                "repositoryId": null,
+                "repoRemote": "git@github.com:data-kinetic/dkify.git",
+                "repoPath": "/work/dkify",
+                "agents": [
+                  "claude"
+                ],
+                "enrolledAt": "2026-09-27T12:00:00.000Z",
+                "lastSeenAt": "2026-09-27T12:00:00.000Z"
+              }
+            ]
+          }
+        }
+      ],
+      "handled": {
+        "returns": [
+          "dkify"
+        ]
+      }
+    },
+    {
+      "name": "enroll project",
+      "call": "backend.enroll(project)",
+      "exchanges": [
+        {
+          "request": {
+            "method": "PUT",
+            "path": "/v1/mesh/projects/dkify",
+            "query": {},
+            "headers": {
+              "Accept": "application/json",
+              "Authorization": "Bearer <REDACTED>",
+              "Content-Type": "application/json",
+              "Idempotency-Key": "<uuid>",
+              "User-Agent": "dkify/<version>",
+              "X-DKOS-Org": "acme"
+            },
+            "body": {
+              "tag": "dk",
+              "repoRemote": "git@github.com:data-kinetic/dkify.git",
+              "repoPath": "/work/dkify",
+              "agents": [
+                "claude"
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "name": "dkify",
+              "tag": "dk",
+              "repositoryId": null,
+              "repoRemote": "git@github.com:data-kinetic/dkify.git",
+              "repoPath": "/work/dkify",
+              "agents": [
+                "claude"
+              ],
+              "enrolledAt": "2026-09-27T12:00:00.000Z",
+              "lastSeenAt": "2026-09-27T12:00:00.000Z"
+            }
+          }
+        }
+      ],
+      "handled": {
+        "returns": "dkify"
+      }
+    },
+    {
+      "name": "status never published",
+      "call": "backend.get_status('dkify', 'dk')",
+      "exchanges": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/mesh/projects/dkify/status",
+            "query": {
+              "tag": "dk"
+            },
+            "headers": {
+              "Accept": "application/json",
+              "Authorization": "Bearer <REDACTED>",
+              "User-Agent": "dkify/<version>",
+              "X-DKOS-Org": "acme"
+            },
+            "body": null
+          },
+          "response": {
+            "status": 404,
+            "body": {
+              "error": "not_found"
+            }
+          }
+        }
+      ],
+      "handled": {
+        "returns": null
+      }
+    },
+    {
+      "name": "publish status",
+      "call": "backend.put_status(status)",
+      "exchanges": [
+        {
+          "request": {
+            "method": "PUT",
+            "path": "/v1/mesh/projects/dkify/status",
+            "query": {},
+            "headers": {
+              "Accept": "application/json",
+              "Authorization": "Bearer <REDACTED>",
+              "Content-Type": "application/json",
+              "Idempotency-Key": "<uuid>",
+              "User-Agent": "dkify/<version>",
+              "X-DKOS-Org": "acme"
+            },
+            "body": {
+              "tag": "dk",
+              "branch": "main",
+              "activeSpec": "372-dkos",
+              "activity": "implement",
+              "stage": "implement",
+              "blockingOn": [],
+              "blockedByUs": [
+                "carbon"
+              ],
+              "notes": "moving to /v1"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "project": "dkify",
+              "tag": "dk",
+              "branch": "main",
+              "activeSpec": "372-dkos",
+              "stage": "implement",
+              "activity": "implement",
+              "blockingOn": [],
+              "blockedByUs": [
+                "carbon"
+              ],
+              "notes": "moving to /v1",
+              "updatedAt": "2026-09-27T12:00:00.000Z",
+              "updatedBy": "user_1",
+              "revision": 1
+            }
+          }
+        }
+      ],
+      "handled": {
+        "returns": {
+          "revision": 1
+        }
+      }
+    },
+    {
+      "name": "publish status, stale revision",
+      "call": "backend.put_status(status, if_match=1)",
+      "exchanges": [
+        {
+          "request": {
+            "method": "PUT",
+            "path": "/v1/mesh/projects/dkify/status",
+            "query": {},
+            "headers": {
+              "Accept": "application/json",
+              "Authorization": "Bearer <REDACTED>",
+              "Content-Type": "application/json",
+              "Idempotency-Key": "<uuid>",
+              "If-Match": "1",
+              "User-Agent": "dkify/<version>",
+              "X-DKOS-Org": "acme"
+            },
+            "body": {
+              "tag": "dk",
+              "branch": "main",
+              "activeSpec": "372-dkos",
+              "activity": "implement",
+              "stage": "implement",
+              "blockingOn": [],
+              "blockedByUs": [
+                "carbon"
+              ],
+              "notes": "moving to /v1"
+            }
+          },
+          "response": {
+            "status": 409,
+            "body": {
+              "error": "conflict",
+              "reason": "stale_revision",
+              "currentRevision": 2
+            }
+          }
+        }
+      ],
+      "handled": {
+        "raises": "MeshConflict",
+        "kind": "conflict",
+        "currentRevision": 2
+      }
+    },
+    {
+      "name": "read status",
+      "call": "backend.get_status('dkify', 'dk')",
+      "exchanges": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/mesh/projects/dkify/status",
+            "query": {
+              "tag": "dk"
+            },
+            "headers": {
+              "Accept": "application/json",
+              "Authorization": "Bearer <REDACTED>",
+              "User-Agent": "dkify/<version>",
+              "X-DKOS-Org": "acme"
+            },
+            "body": null
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "project": "dkify",
+              "tag": "dk",
+              "branch": "main",
+              "activeSpec": "372-dkos",
+              "stage": "implement",
+              "activity": "implement",
+              "blockingOn": [],
+              "blockedByUs": [
+                "carbon"
+              ],
+              "notes": "moving to /v1",
+              "updatedAt": "2026-09-27T12:00:00.000Z",
+              "updatedBy": "user_1",
+              "revision": 2
+            }
+          }
+        }
+      ],
+      "handled": {
+        "returns": {
+          "revision": 2
+        }
+      }
+    },
+    {
+      "name": "open handoff",
+      "call": "backend.open_handoff(handoff)",
+      "exchanges": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/mesh/handoffs",
+            "query": {},
+            "headers": {
+              "Accept": "application/json",
+              "Authorization": "Bearer <REDACTED>",
+              "Content-Type": "application/json",
+              "Idempotency-Key": "<uuid>",
+              "User-Agent": "dkify/<version>",
+              "X-DKOS-Org": "acme"
+            },
+            "body": {
+              "tag": "dk",
+              "fromProject": "dkify",
+              "toProject": "dk-os",
+              "topic": "pin the client",
+              "body": "fixture v1 is ready"
+            }
+          },
+          "response": {
+            "status": 201,
+            "body": {
+              "id": "3f2b8c1e-7a4d-4e5f-9b6a-0c1d2e3f4a5b",
+              "tag": "dk",
+              "fromProject": "dkify",
+              "toProject": "dk-os",
+              "topic": "pin the client",
+              "body": "fixture v1 is ready",
+              "state": "open",
+              "openedAt": "2026-09-27T12:00:00.000Z",
+              "openedBy": "user_1",
+              "closedAt": null,
+              "closedBy": null,
+              "closeReason": null,
+              "responses": [],
+              "revision": 1,
+              "sourceId": null
+            }
+          }
+        }
+      ],
+      "handled": {
+        "returns": {
+          "id": "3f2b8c1e-7a4d-4e5f-9b6a-0c1d2e3f4a5b"
+        }
+      }
+    },
+    {
+      "name": "list open handoffs to a project",
+      "call": "backend.list_handoffs('dk', state='open', project='dk-os', role='to')",
+      "exchanges": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/mesh/handoffs",
+            "query": {
+              "tag": "dk",
+              "state": "open",
+              "project": "dk-os",
+              "role": "to",
+              "offset": "0",
+              "limit": "500"
+            },
+            "headers": {
+              "Accept": "application/json",
+              "Authorization": "Bearer <REDACTED>",
+              "User-Agent": "dkify/<version>",
+              "X-DKOS-Org": "acme"
+            },
+            "body": null
+          },
+          "response": {
+            "status": 200,
+            "body": [
+              {
+                "id": "3f2b8c1e-7a4d-4e5f-9b6a-0c1d2e3f4a5b",
+                "tag": "dk",
+                "fromProject": "dkify",
+                "toProject": "dk-os",
+                "topic": "pin the client",
+                "body": "fixture v1 is ready",
+                "state": "open",
+                "openedAt": "2026-09-27T12:00:00.000Z",
+                "openedBy": "user_1",
+                "closedAt": null,
+                "closedBy": null,
+                "closeReason": null,
+                "responses": [],
+                "revision": 1,
+                "sourceId": null
+              }
+            ]
+          }
+        }
+      ],
+      "handled": {
+        "returns": [
+          "3f2b8c1e-7a4d-4e5f-9b6a-0c1d2e3f4a5b"
+        ]
+      }
+    },
+    {
+      "name": "read handoff",
+      "call": "backend.get_handoff(id)",
+      "exchanges": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/mesh/handoffs/3f2b8c1e-7a4d-4e5f-9b6a-0c1d2e3f4a5b",
+            "query": {},
+            "headers": {
+              "Accept": "application/json",
+              "Authorization": "Bearer <REDACTED>",
+              "User-Agent": "dkify/<version>",
+              "X-DKOS-Org": "acme"
+            },
+            "body": null
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "3f2b8c1e-7a4d-4e5f-9b6a-0c1d2e3f4a5b",
+              "tag": "dk",
+              "fromProject": "dkify",
+              "toProject": "dk-os",
+              "topic": "pin the client",
+              "body": "fixture v1 is ready",
+              "state": "open",
+              "openedAt": "2026-09-27T12:00:00.000Z",
+              "openedBy": "user_1",
+              "closedAt": null,
+              "closedBy": null,
+              "closeReason": null,
+              "responses": [],
+              "revision": 1,
+              "sourceId": null
+            }
+          }
+        }
+      ],
+      "handled": {
+        "returns": {
+          "state": "open"
+        }
+      }
+    },
+    {
+      "name": "respond to handoff",
+      "call": "backend.respond(id, author, 'pinned')",
+      "exchanges": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/mesh/handoffs/3f2b8c1e-7a4d-4e5f-9b6a-0c1d2e3f4a5b/responses",
+            "query": {},
+            "headers": {
+              "Accept": "application/json",
+              "Authorization": "Bearer <REDACTED>",
+              "Content-Type": "application/json",
+              "Idempotency-Key": "<uuid>",
+              "User-Agent": "dkify/<version>",
+              "X-DKOS-Org": "acme"
+            },
+            "body": {
+              "message": "pinned"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "3f2b8c1e-7a4d-4e5f-9b6a-0c1d2e3f4a5b",
+              "tag": "dk",
+              "fromProject": "dkify",
+              "toProject": "dk-os",
+              "topic": "pin the client",
+              "body": "fixture v1 is ready",
+              "state": "open",
+              "openedAt": "2026-09-27T12:00:00.000Z",
+              "openedBy": "user_1",
+              "closedAt": null,
+              "closedBy": null,
+              "closeReason": null,
+              "responses": [
+                {
+                  "at": "2026-09-27T12:00:00.000Z",
+                  "author": "user_2",
+                  "message": "pinned",
+                  "sourceId": null
+                }
+              ],
+              "revision": 2,
+              "sourceId": null
+            }
+          }
+        }
+      ],
+      "handled": {
+        "returns": {
+          "responses": 1
+        }
+      }
+    },
+    {
+      "name": "close handoff",
+      "call": "backend.close_handoff(id, closer, 'done', if_match=2)",
+      "exchanges": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/mesh/handoffs/3f2b8c1e-7a4d-4e5f-9b6a-0c1d2e3f4a5b/close",
+            "query": {},
+            "headers": {
+              "Accept": "application/json",
+              "Authorization": "Bearer <REDACTED>",
+              "Content-Type": "application/json",
+              "If-Match": "2",
+              "User-Agent": "dkify/<version>",
+              "X-DKOS-Org": "acme"
+            },
+            "body": {
+              "reason": "done"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "3f2b8c1e-7a4d-4e5f-9b6a-0c1d2e3f4a5b",
+              "tag": "dk",
+              "fromProject": "dkify",
+              "toProject": "dk-os",
+              "topic": "pin the client",
+              "body": "fixture v1 is ready",
+              "state": "closed",
+              "openedAt": "2026-09-27T12:00:00.000Z",
+              "openedBy": "user_1",
+              "closedAt": "2026-09-27T12:00:00.000Z",
+              "closedBy": "user_1",
+              "closeReason": "done",
+              "responses": [
+                {
+                  "at": "2026-09-27T12:00:00.000Z",
+                  "author": "user_2",
+                  "message": "pinned",
+                  "sourceId": null
+                }
+              ],
+              "revision": 3,
+              "sourceId": null
+            }
+          }
+        }
+      ],
+      "handled": {
+        "returns": {
+          "state": "closed"
+        }
+      }
+    },
+    {
+      "name": "record decision",
+      "call": "backend.create_decision(decision)",
+      "exchanges": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/mesh/decisions",
+            "query": {},
+            "headers": {
+              "Accept": "application/json",
+              "Authorization": "Bearer <REDACTED>",
+              "Content-Type": "application/json",
+              "Idempotency-Key": "<uuid>",
+              "User-Agent": "dkify/<version>",
+              "X-DKOS-Org": "acme"
+            },
+            "body": {
+              "tag": "dk",
+              "title": "DK-OS supersedes Carbon",
+              "slug": "2026-09-27-dk-os-supersedes-carbon",
+              "decidedOn": "2026-09-27",
+              "projects": [
+                "dkify",
+                "dk-os"
+              ],
+              "body": "owner ruling"
+            }
+          },
+          "response": {
+            "status": 201,
+            "body": {
+              "decision": {
+                "slug": "2026-09-27-dk-os-supersedes-carbon",
+                "title": "DK-OS supersedes Carbon",
+                "decidedOn": "2026-09-27",
+                "tag": "dk",
+                "projects": [
+                  "dkify",
+                  "dk-os"
+                ],
+                "status": "accepted",
+                "body": "owner ruling",
+                "supersededBy": null,
+                "createdAt": "2026-09-27T12:00:00.000Z",
+                "createdBy": "user_1"
+              },
+              "created": true
+            }
+          }
+        }
+      ],
+      "handled": {
+        "returns": {
+          "created": true
+        }
+      }
+    },
+    {
+      "name": "record decision again",
+      "call": "backend.create_decision(decision)",
+      "exchanges": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/mesh/decisions",
+            "query": {},
+            "headers": {
+              "Accept": "application/json",
+              "Authorization": "Bearer <REDACTED>",
+              "Content-Type": "application/json",
+              "Idempotency-Key": "<uuid>",
+              "User-Agent": "dkify/<version>",
+              "X-DKOS-Org": "acme"
+            },
+            "body": {
+              "tag": "dk",
+              "title": "DK-OS supersedes Carbon",
+              "slug": "2026-09-27-dk-os-supersedes-carbon",
+              "decidedOn": "2026-09-27",
+              "projects": [
+                "dkify",
+                "dk-os"
+              ],
+              "body": "owner ruling"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "decision": {
+                "slug": "2026-09-27-dk-os-supersedes-carbon",
+                "title": "DK-OS supersedes Carbon",
+                "decidedOn": "2026-09-27",
+                "tag": "dk",
+                "projects": [
+                  "dkify",
+                  "dk-os"
+                ],
+                "status": "accepted",
+                "body": "owner ruling",
+                "supersededBy": null,
+                "createdAt": "2026-09-27T12:00:00.000Z",
+                "createdBy": "user_1"
+              },
+              "created": false
+            }
+          }
+        }
+      ],
+      "handled": {
+        "returns": {
+          "created": false
+        }
+      }
+    },
+    {
+      "name": "list decisions since",
+      "call": "backend.list_decisions('dk', since=date(2026, 9, 1))",
+      "exchanges": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/mesh/decisions",
+            "query": {
+              "tag": "dk",
+              "since": "2026-09-01",
+              "offset": "0",
+              "limit": "500"
+            },
+            "headers": {
+              "Accept": "application/json",
+              "Authorization": "Bearer <REDACTED>",
+              "User-Agent": "dkify/<version>",
+              "X-DKOS-Org": "acme"
+            },
+            "body": null
+          },
+          "response": {
+            "status": 200,
+            "body": [
+              {
+                "slug": "2026-09-27-dk-os-supersedes-carbon",
+                "title": "DK-OS supersedes Carbon",
+                "decidedOn": "2026-09-27",
+                "tag": "dk",
+                "projects": [
+                  "dkify",
+                  "dk-os"
+                ],
+                "status": "accepted",
+                "body": "owner ruling",
+                "supersededBy": null,
+                "createdAt": "2026-09-27T12:00:00.000Z",
+                "createdBy": "user_1"
+              }
+            ]
+          }
+        }
+      ],
+      "handled": {
+        "returns": [
+          "2026-09-27-dk-os-supersedes-carbon"
+        ]
+      }
+    },
+    {
+      "name": "digest",
+      "call": "backend.digest('dk', project='dkify')",
+      "exchanges": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/mesh/digest",
+            "query": {
+              "tag": "dk",
+              "project": "dkify",
+              "stale_days": "7",
+              "expiry_days": "30"
+            },
+            "headers": {
+              "Accept": "application/json",
+              "Authorization": "Bearer <REDACTED>",
+              "User-Agent": "dkify/<version>",
+              "X-DKOS-Org": "acme"
+            },
+            "body": null
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "tag": "dk",
+              "projects": 2,
+              "staleProjects": [],
+              "openHandoffs": 1,
+              "expiredHandoffs": 0,
+              "handoffsToMe": 1,
+              "recentDecisions": [
+                {
+                  "slug": "2026-09-27-dk-os-supersedes-carbon",
+                  "title": "DK-OS supersedes Carbon"
+                }
+              ],
+              "generatedAt": "2026-09-27T12:00:00.000Z"
+            }
+          }
+        }
+      ],
+      "handled": {
+        "returns": {
+          "openHandoffs": 1
+        }
+      }
+    },
+    {
+      "name": "credential rejected",
+      "call": "backend.list_projects('dk')",
+      "exchanges": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/mesh/projects",
+            "query": {
+              "tag": "dk",
+              "offset": "0",
+              "limit": "500"
+            },
+            "headers": {
+              "Accept": "application/json",
+              "Authorization": "Bearer <REDACTED>",
+              "User-Agent": "dkify/<version>",
+              "X-DKOS-Org": "acme"
+            },
+            "body": null
+          },
+          "response": {
+            "status": 401,
+            "body": {
+              "error": "unauthorized"
+            }
+          }
+        }
+      ],
+      "handled": {
+        "raises": "MeshForbidden",
+        "kind": "authentication"
+      }
+    },
+    {
+      "name": "scope or membership refused",
+      "call": "backend.list_projects('dk')",
+      "exchanges": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/mesh/projects",
+            "query": {
+              "tag": "dk",
+              "offset": "0",
+              "limit": "500"
+            },
+            "headers": {
+              "Accept": "application/json",
+              "Authorization": "Bearer <REDACTED>",
+              "User-Agent": "dkify/<version>",
+              "X-DKOS-Org": "acme"
+            },
+            "body": null
+          },
+          "response": {
+            "status": 403,
+            "body": {
+              "error": "forbidden",
+              "scope": "dkos:mesh:read"
+            }
+          }
+        }
+      ],
+      "handled": {
+        "raises": "MeshForbidden",
+        "kind": "authorization"
+      }
+    },
+    {
+      "name": "write while DK-OS is down is queued",
+      "call": "backend.put_status(status)",
+      "exchanges": [
+        {
+          "request": {
+            "method": "PUT",
+            "path": "/v1/mesh/projects/dkify/status",
+            "query": {},
+            "headers": {
+              "Accept": "application/json",
+              "Authorization": "Bearer <REDACTED>",
+              "Content-Type": "application/json",
+              "Idempotency-Key": "<uuid>",
+              "User-Agent": "dkify/<version>",
+              "X-DKOS-Org": "acme"
+            },
+            "body": {
+              "tag": "dk",
+              "branch": "main",
+              "activeSpec": "372-dkos",
+              "activity": "implement",
+              "stage": "implement",
+              "blockingOn": [],
+              "blockedByUs": [
+                "carbon"
+              ],
+              "notes": "moving to /v1"
+            }
+          },
+          "response": {
+            "status": 503,
+            "body": {
+              "error": "isolation_not_enforced"
+            }
+          }
+        }
+      ],
+      "handled": {
+        "returns": {
+          "queued": 1
+        }
+      }
+    },
+    {
+      "name": "queued write drains with its first key",
+      "call": "backend.sync()",
+      "exchanges": [
+        {
+          "request": {
+            "method": "PUT",
+            "path": "/v1/mesh/projects/dkify/status",
+            "query": {},
+            "headers": {
+              "Accept": "application/json",
+              "Authorization": "Bearer <REDACTED>",
+              "Content-Type": "application/json",
+              "Idempotency-Key": "<uuid>",
+              "User-Agent": "dkify/<version>",
+              "X-DKOS-Org": "acme"
+            },
+            "body": {
+              "activeSpec": "372-dkos",
+              "activity": "implement",
+              "blockedByUs": [
+                "carbon"
+              ],
+              "blockingOn": [],
+              "branch": "main",
+              "notes": "moving to /v1",
+              "stage": "implement",
+              "tag": "dk"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "project": "dkify",
+              "tag": "dk",
+              "branch": "main",
+              "activeSpec": "372-dkos",
+              "stage": "implement",
+              "activity": "implement",
+              "blockingOn": [],
+              "blockedByUs": [
+                "carbon"
+              ],
+              "notes": "moving to /v1",
+              "updatedAt": "2026-09-27T12:00:00.000Z",
+              "updatedBy": "user_1",
+              "revision": 1
+            }
+          }
+        }
+      ],
+      "handled": {
+        "returns": {
+          "pushed": true,
+          "pending": 0
+        }
+      }
+    }
+  ],
+  "notSent": [
+    "DELETE /v1/mesh/projects/:name",
+    "POST /v1/mesh/import",
+    "GET /v1/mesh/projects/:name (import readback)",
+    "GET /v1/mesh/decisions/:id (import readback)",
+    "GET|POST /v1/mesh/decisions/:id/reconciliation"
+  ]
+}

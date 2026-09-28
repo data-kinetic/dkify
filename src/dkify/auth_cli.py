@@ -118,9 +118,9 @@ def _login_api_key(token: str, org: str, api_base: str, profile: str) -> None:
 
     # Verify before storing. A credential that is saved and then turns out not to work
     # sends the user looking at their mesh config instead of at their token.
-    from dkify.mesh.backends.http import HttpBackend
+    from dkify.dkos import credential_health
 
-    health = HttpBackend(api_base=api_base, org_id=org, token=token).health()
+    health = credential_health(api_base, token)
     if health != "ok":
         console.print(f"[red]That credential did not work:[/red] {health}")
         console.print("  Nothing was saved.")
@@ -203,11 +203,11 @@ def _login_browser(
     # token, so it is provably valid; a non-ok health here is almost always an
     # org-scoping question, and throwing away a fresh token would force a second trip
     # through the browser to recover from something `auth status` could have explained.
-    from dkify.mesh.backends.http import HttpBackend
+    from dkify.dkos import credential_health
 
-    health = HttpBackend(api_base=api_base, org_id=org, token=tokens.access_token).health()
+    health = credential_health(api_base, tokens.access_token)
     if health != "ok":
-        console.print(f"  [yellow]saved, but the hosted mesh said:[/yellow] {health}")
+        console.print(f"  [yellow]saved, but DK-OS said:[/yellow] {health}")
         console.print("  [dim]the credential is good; check the org id. dkify auth status[/dim]\n")
 
 
@@ -219,7 +219,7 @@ def _saved(path, org: str, api_base: str, who: str = "") -> None:
     console.print(f"  org: {org}   api: {api_base}\n")
     console.print("  Check access: dkify auth status --check (with the same --profile).")
     console.print("  MCP: dkify connect mcp --harness <client> --profile <profile>")
-    console.print("  Carbon checkout: dkify mesh init --mode on-http, then dkify mesh enroll.")
+    console.print("  Hosted mesh (DK-OS): dkify mesh init --mode on-http, then dkify mesh enroll.")
     console.print("  Login does not enroll this checkout or upgrade its scaffold. See docs/user-guide/auth.md.\n")
 
 
@@ -256,11 +256,9 @@ def cmd_status(profile: str = typer.Option("default", "--profile"),
     if not check:
         return
 
-    from dkify.mesh.backends.http import HttpBackend
+    from dkify.dkos import credential_health
 
-    health = HttpBackend(
-        api_base=credential.api_base, org_id=credential.org_id, token=credential.token
-    ).health()
+    health = credential_health(credential.api_base, credential.token)
     colour = "green" if health == "ok" else "yellow"
     console.print(f"\n  [{colour}]{health}[/{colour}]\n")
     if health != "ok":

@@ -1,13 +1,20 @@
-"""Acknowledged, checkout-local Carbon enrollment. Credentials stay in their profile. [NOLOG]"""
+"""Acknowledged, checkout-local enrollment with DK-OS. Credentials stay in their profile. [NOLOG]
+
+Enrollment speaks DK-OS `/v1` with the org selected by `X-DKOS-Org` (#372): the project
+and repository lists, the mesh project, the fleet workspace and the capabilities read.
+`call` below still speaks the Carbon org path for `dkify runs`, which DK-OS does not
+expose in that shape.
+"""
 from __future__ import annotations
 
 from contextlib import contextmanager
 from pathlib import Path
 import re
 import sys
-from urllib.parse import urlsplit, quote
+from urllib.parse import urlencode, urlsplit, quote
 
 from dkify import auth
+from dkify.dkos import bound_request as _request_v1
 from dkify.fleet_session import _remember, _workspace_key, _uuid, managed_session
 from dkify.run_sync import content_hash
 from dkify.task_sync import _request
@@ -42,50 +49,79 @@ def normalize_remote(remote):
 
 
 def call(binding, method, path, body=None):
+    """A Carbon org-path call — `dkify runs` only; enrollment itself uses `_call`."""
     status, result = _request(binding['profile'], binding['org_id'], binding['api_base'], method, path, body=body)
     if status not in (200, 201, 202) or not isinstance(result, dict):
         raise EnrollmentError(f'Carbon request was not acknowledged (HTTP {status}); remote state is unconfirmed')
     return result
 
 
-def enroll(root, *, name, tag, remote, agents, profile, org_id, api_base, repository_id=None, project_id=None):
+def _call(binding, method, path, body=None):
+    status, result = _request_v1(binding['profile'], binding['org_id'], binding['api_base'], binding['org_slug'],
+                                 method, path, body=body)
+    if status not in (200, 201) or not isinstance(result, dict):
+        raise EnrollmentError(f'DK-OS request was not acknowledged (HTTP {status}); remote state is unconfirmed')
+    return result
+
+
+def _pages(binding, path):
+    """Every item of a cursor-paged DK-OS list, refusing a cursor that does not advance."""
+    items, cursor, seen = [], None, set()
+    while True:
+        page = _call(binding, 'GET', path + ('?' + urlencode({'cursor': cursor, 'limit': 200}) if cursor else '?limit=200'))
+        rows = page.get('items')
+        if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+            raise EnrollmentError('DK-OS list response is not a collection; remote state is unconfirmed')
+        items.extend(rows)
+        cursor = page.get('next_cursor')
+        if not cursor:
+            return items
+        if cursor in seen:
+            raise EnrollmentError('DK-OS pagination made no progress; remote state is unconfirmed')
+        seen.add(cursor)
+
+
+def enroll(root, *, name, tag, remote, agents, profile, org_id, org_slug, api_base, repository_id=None, project_id=None):
     root = Path(root).resolve()
-    binding = {'profile': profile, 'org_id': org_id, 'api_base': auth.normalize_api_base(api_base)}
-    repositories = call(binding, 'GET', 'repositories').get('repositories', [])
+    binding = {'profile': profile, 'org_id': org_id, 'org_slug': org_slug, 'api_base': auth.normalize_api_base(api_base)}
+    # DK-OS has no org-wide repository list: a repository row belongs to one project.
+    candidates = [(p, r) for p in _pages(binding, 'projects')
+                  for r in _pages(binding, 'projects/' + quote(str(p.get('id', '')), safe='') + '/repositories')]
     if repository_id:
         repository_id = _uuid(repository_id)
-        matches = [r for r in repositories if r.get('id') == repository_id]
+        matches = [(p, r) for p, r in candidates if r.get('id') == repository_id]
     else:
         normalized = normalize_remote(remote)
-        # Carbon repositories are GitHub installations. Never match another host by path alone.
-        matches = [r for r in repositories if normalized and normalized == 'github.com/' + str(r.get('fullName', '')).lower()]
-    if len(matches) != 1:
-        raise EnrollmentError('Select an existing Carbon repository with --repository UUID; the Git remote did not resolve uniquely')
-    repository_id = _uuid(matches[0]['id'])
-    projects = call(binding, 'GET', 'projects').get('projects', [])
-    matches = [p for p in projects if any(r.get('id') == repository_id for r in p.get('repositories', []))]
+        # DK-OS repositories are GitHub installations. Never match another host by path alone.
+        matches = [(p, r) for p, r in candidates
+                   if normalized and normalized == 'github.com/' + str(r.get('full_name', '')).lower()]
     if project_id:
         project_id = _uuid(project_id)
-        if not any(p.get('id') == project_id for p in matches):
+        if matches and not any(p.get('id') == project_id for p, _ in matches):
             raise EnrollmentError('Selected project does not contain the selected repository')
-    elif len(matches) > 1:
-        raise EnrollmentError('Repository belongs to multiple projects; select --project UUID: ' + ', '.join(p['id'] for p in matches))
-    elif matches:
-        project_id = _uuid(matches[0]['id'])
+        matches = [(p, r) for p, r in matches if p.get('id') == project_id]
+    if not matches:
+        raise EnrollmentError('Select an existing DK-OS repository with --repository UUID; the Git remote did not resolve uniquely')
+    if len(matches) > 1:
+        raise EnrollmentError('Repository belongs to multiple projects; select --project UUID: '
+                              + ', '.join(str(p.get('id')) for p, _ in matches))
+    project, repository = matches[0]
+    repository_id, project_id = _uuid(repository.get('id')), _uuid(project.get('id'))
     workspace_key = _workspace_key(root, [profile, org_id, binding['api_base'], repository_id])
     binding.update(repository_id=repository_id, project_id=project_id, workspace_key=workspace_key,
                    checkout_path=str(root), tag=tag, state='pending', mesh_acknowledged=False)
     _remember(root, _key(root), binding)
-    mesh = call(binding, 'PUT', 'mesh/projects/' + quote(name, safe=''),
-                {'tag': tag, 'repoRemote': remote, 'repoPath': str(root), 'agents': list(agents), 'repositoryId': repository_id})
+    mesh = _call(binding, 'PUT', 'mesh/projects/' + quote(name, safe=''),
+                 {'tag': tag, 'repoRemote': remote, 'repoPath': str(root), 'agents': list(agents), 'repositoryId': repository_id})
     if mesh.get('repositoryId') != repository_id or mesh.get('name') != name:
         raise EnrollmentError('Mesh receipt does not match the requested repository; enrollment remains pending')
     binding['mesh_acknowledged'] = True
     _remember(root, _key(root), binding)
-    workspace = call(binding, 'POST', 'fleet/workspaces/register',
-                     {'workspace_key': workspace_key, 'repository_id': repository_id, 'tags': [tag]})
+    workspace = _call(binding, 'POST', 'fleet/workspaces',
+                      {'workspace_key': workspace_key, 'repository_id': repository_id, 'tags': [tag]})
     row = workspace.get('workspace') or {}
-    if (workspace.get('schema') != 'dk.workspace.receipt.v1' or row.get('orgId') != org_id
+    # DK-OS answers `orgId` as the slug `X-DKOS-Org` selected.
+    if (workspace.get('schema') != 'dk.workspace.receipt.v1' or row.get('orgId') != org_slug
             or row.get('repositoryId') != repository_id or row.get('workspaceKey') != workspace_key):
         raise EnrollmentError('Workspace receipt does not match the requested checkout; enrollment remains pending')
     binding.update(workspace_id=_uuid(row.get('id')), state='registered', run_sync=run_sync_schema(binding))
@@ -102,11 +138,12 @@ def run_sync_schema(binding):
     `runSyncFeature`; anything else — including no answer — keeps v1, as before.
     """
     try:
-        status, body = _request(binding['profile'], binding['org_id'], binding['api_base'], 'GET', 'capabilities')
+        status, body = _request_v1(binding['profile'], binding['org_id'], binding['api_base'], binding['org_slug'],
+                                   'GET', 'capabilities')
     except Exception:
         return 'dk.run.sync.v1'
     accepts = (status == 200 and isinstance(body, dict) and body.get('schema') == 'dk.capabilities.v1'
-               and body.get('orgId') == binding['org_id'] and isinstance(body.get('schemas'), list)
+               and body.get('orgId') == binding['org_slug'] and isinstance(body.get('schemas'), list)
                and 'dk.run.sync.v2' in body['schemas'] and isinstance(body.get('capabilities'), dict)
                and body['capabilities'].get('runSyncFeature') is True)
     return 'dk.run.sync.v2' if accepts else 'dk.run.sync.v1'
@@ -133,7 +170,8 @@ def automatic_session(root, agent):
         return
     session = managed_session(root, repository_id=binding['repository_id'], agent=agent,
                               profile=binding['profile'], org_id=binding['org_id'], api_base=binding['api_base'],
-                              workspace_key=binding['workspace_key'], tags=(binding['tag'],))
+                              workspace_key=binding['workspace_key'], tags=(binding['tag'],),
+                              org_slug=binding.get('org_slug'))
     try:
         session.__enter__()
     except Exception:

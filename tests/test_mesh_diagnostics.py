@@ -15,7 +15,7 @@ from dkify.mesh.records import MeshDecision, MeshDigest
 
 
 def backend(tmp_path):
-    return HttpBackend(api_base="https://carbon.test", org_id="org_one", token="secret",
+    return HttpBackend(api_base="https://api.example.test", org_id="org_one", org_slug="acme", token="secret",
                        cache_dir=tmp_path / "cache", queue_dir=tmp_path / "queue")
 
 
@@ -105,10 +105,12 @@ def test_new_hosted_init_requires_explicit_tag_before_config_or_network(tmp_path
         def health(self): return "ok"
     calls = []
     monkeypatch.setattr("dkify.mesh.cli._backend", lambda *a, **kw: calls.append(True) or Target())
+    monkeypatch.setattr("dkify.mesh.cli._org_slug", lambda *a, **kw: calls.append(True) or "acme")
     output = CliRunner().invoke(mesh_app, ["init", "--mode", "on-http"])
     assert output.exit_code != 0 and "Pass --tag" in Text.from_ansi(output.output).plain and not calls
     assert yaml.safe_load(config.read_text())["mesh"]["mode"] == "off"
     output = CliRunner().invoke(mesh_app, ["init", "--mode", "on-http", "--tag", "dk"])
     assert output.exit_code == 0, output.output
     assert yaml.safe_load(config.read_text())["mesh"]["tag"] == "dk"
+    assert yaml.safe_load(config.read_text())["mesh"]["org_slug"] == "acme"
     assert CliRunner().invoke(mesh_app, ["init", "--mode", "on-http"]).exit_code == 0

@@ -25,6 +25,7 @@ from dkify.mesh.backends import (
     MeshNotFound,
     MeshReadOnly,
     MeshUnavailable,
+    MeshUnsupported,
     normalize_mode,
     resolve_backend,
 )
@@ -355,8 +356,10 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _respond(self):
         key = (self.command, self.path.split("?")[0])
-        self.__class__.seen.append((self.command, self.path, dict(self.headers)))
-        status, payload = self.__class__.routes.get(key, (404, {"message": "not found"}))
+        # The Message, not a dict: header names are case-insensitive, and urllib sends
+        # `X-dkos-org` for `X-DKOS-Org`.
+        self.__class__.seen.append((self.command, self.path, self.headers))
+        status, payload = self.__class__.routes.get(key, (404, {"error": "not_found"}))
         body = json.dumps(payload).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
@@ -391,6 +394,7 @@ def _backend(server, tmp_path, **kwargs):
     return HttpBackend(
         api_base=f"http://{host}:{port}",
         org_id="org_1",
+        org_slug="acme",
         token="tok",
         cache_dir=tmp_path / "cache",
         queue_dir=tmp_path / "queue",
@@ -398,25 +402,56 @@ def _backend(server, tmp_path, **kwargs):
     )
 
 
-def test_the_http_backend_calls_the_carbon_routes(api, tmp_path):
+def test_the_http_backend_calls_the_dkos_routes(api, tmp_path):
+    """DK-OS (#372): `/v1/mesh/*`, the org as `X-DKOS-Org: <slug>`, never in the path."""
     server, handler = api
-    handler.routes[("GET", "/orgs/org_1/mesh/projects")] = (200, [{"name": "p", "agents": []}])
+    handler.routes[("GET", "/v1/mesh/projects")] = (200, [{"name": "p", "agents": []}])
     backend = _backend(server, tmp_path)
     assert [p.name for p in backend.list_projects()] == ["p"]
-    assert handler.seen[0][1].startswith("/orgs/org_1/mesh/projects?tag=default")
+    assert handler.seen[0][1].startswith("/v1/mesh/projects?tag=default")
+    assert "org_1" not in handler.seen[0][1]
+    assert handler.seen[0][2]["X-DKOS-Org"] == "acme"
     assert handler.seen[0][2]["Authorization"] == "Bearer tok"
     assert handler.seen[0][2]["User-Agent"].startswith("dkify/")
 
 
+def test_a_backend_without_an_org_slug_refuses_to_exist(tmp_path):
+    with pytest.raises(ValueError, match="mesh init --mode on-http"):
+        HttpBackend(api_base="https://api.example.test", org_slug="", token="t", org_id="org_1")
+
+
+def test_the_handoff_state_filter_is_the_lowercase_dkos_enum(api, tmp_path):
+    server, handler = api
+    handler.routes[("GET", "/v1/mesh/handoffs")] = (200, [])
+    _backend(server, tmp_path).list_handoffs(state="OPEN", project="p", role="to")
+    assert "state=open" in handler.seen[-1][1]
+
+
+@pytest.mark.parametrize("call", [
+    lambda b: b.remove_project("p"),
+    lambda b: b.import_record("project", {"tag": "dk", "sourceId": "p"}),
+    lambda b: b.read_import("decision", {"sourceId": "d"}, "dk"),
+    lambda b: b._request("GET", "decisions/00000000-0000-4000-8000-000000000001/reconciliation"),
+])
+def test_routes_dkos_does_not_expose_are_refused_before_the_wire(api, tmp_path, call):
+    """Sending them would 404 — read as "no such record", or queued forever."""
+    server, handler = api
+    backend = _backend(server, tmp_path)
+    with pytest.raises(MeshUnsupported, match="not available on this control plane"):
+        call(backend)
+    assert handler.seen == [] and backend.pending() == 0
+
+
 def test_a_409_carries_the_revision_to_rebase_on(api, tmp_path):
     server, handler = api
-    handler.routes[("PUT", "/orgs/org_1/mesh/projects/p/status")] = (
-        409, {"message": "conflict", "currentRevision": 7}
+    handler.routes[("PUT", "/v1/mesh/projects/p/status")] = (
+        409, {"error": "conflict", "reason": "stale_revision", "currentRevision": 7}
     )
     backend = _backend(server, tmp_path)
     with pytest.raises(MeshConflict) as exc:
         backend.put_status(MeshStatus(project="p"), if_match=5)
     assert exc.value.current_revision == 7
+    assert handler.seen[-1][2]["If-Match"] == "5"
 
 
 def test_a_401_names_the_fix(api, tmp_path):
@@ -428,7 +463,7 @@ def test_a_401_names_the_fix(api, tmp_path):
     just told you. A 401 means the token was not accepted at all; no scope will fix it.
     """
     server, handler = api
-    handler.routes[("GET", "/orgs/org_1/mesh/projects")] = (401, {"message": "no"})
+    handler.routes[("GET", "/v1/mesh/projects")] = (401, {"error": "unauthorized"})
     with pytest.raises(MeshForbidden, match="dkify auth login"):
         _backend(server, tmp_path).list_projects()
 
@@ -436,7 +471,7 @@ def test_a_401_names_the_fix(api, tmp_path):
 def test_a_403_is_reported_as_scope_not_as_a_dead_token(api, tmp_path):
     """403 proves authorization refusal; it does not prove which scope or organization is wrong."""
     server, handler = api
-    handler.routes[("GET", "/orgs/org_1/mesh/projects")] = (403, {"message": "no"})
+    handler.routes[("GET", "/v1/mesh/projects")] = (403, {"error": "forbidden", "scope": "dkos:mesh:read"})
     with pytest.raises(MeshForbidden, match="authorization refused"):
         _backend(server, tmp_path).list_projects()
 
@@ -451,14 +486,14 @@ def test_every_write_carries_an_idempotency_key(api, tmp_path):
     """A client that times out reading the response cannot know whether the write
     landed. Without a key, its retry opens a second handoff."""
     server, handler = api
-    handler.routes[("POST", "/orgs/org_1/mesh/handoffs")] = (200, {"id": "h1"})
+    handler.routes[("POST", "/v1/mesh/handoffs")] = (200, {"id": "h1"})
     _backend(server, tmp_path).open_handoff(MeshHandoff(id="", frm="a", to="b", topic="t"))
     assert "Idempotency-Key" in handler.seen[-1][2]
 
 
 def test_a_read_falls_back_to_cache_and_says_it_is_stale(api, tmp_path):
     server, handler = api
-    handler.routes[("GET", "/orgs/org_1/mesh/digest")] = (200, {"projects": 3, "openHandoffs": 1})
+    handler.routes[("GET", "/v1/mesh/digest")] = (200, {"projects": 3, "openHandoffs": 1})
     backend = _backend(server, tmp_path)
     assert backend.digest().projects == 3
 
@@ -493,7 +528,7 @@ def test_the_queue_replays_with_the_key_it_first_minted(api, tmp_path):
     means carrying the FIRST attempt's key, not a fresh one."""
     server, handler = api
     backend = _backend(server, tmp_path)
-    handler.routes[("POST", "/orgs/org_1/mesh/handoffs")] = (200, {"id": "h1"})
+    handler.routes[("POST", "/v1/mesh/handoffs")] = (200, {"id": "h1"})
 
     key = backend._enqueue("request", method="POST", path="handoffs", if_match=None,
                            body={"fromProject": "a", "toProject": "b", "topic": "t"})
@@ -539,6 +574,31 @@ def test_http_mode_without_a_credential_names_the_fix(tmp_path, monkeypatch):
     monkeypatch.delenv("DK_API_TOKEN", raising=False)
     with pytest.raises(MeshForbidden, match="dkify auth login"):
         resolve_backend({"mesh": {"mode": "on-http"}}, mesh_root=tmp_path)
+
+
+def _env_credential(monkeypatch, tmp_path):
+    monkeypatch.setenv("DK_CREDENTIALS", str(tmp_path / "none.json"))
+    monkeypatch.setenv("DK_API_TOKEN", "test-token")
+    monkeypatch.setenv("DK_ORG_ID", "org_1")
+    monkeypatch.setenv("DK_API_BASE", "https://api.example.test")
+    monkeypatch.delenv("DK_PROFILE", raising=False)
+    monkeypatch.delenv("DK_ORG_SLUG", raising=False)
+
+
+def test_a_carbon_era_config_with_only_an_org_id_names_mesh_init(tmp_path, monkeypatch):
+    """#372: DK-OS selects the org by slug; a project that stored only `org_id` is told
+    the one command that resolves and stores it — never a guessed slug."""
+    _env_credential(monkeypatch, tmp_path)
+    with pytest.raises(MeshForbidden, match=r"dkify mesh init --mode on-http.*DK_ORG_SLUG"):
+        resolve_backend({"mesh": {"mode": "on-http", "org_id": "org_1"}}, mesh_root=tmp_path)
+
+
+def test_the_org_slug_comes_from_config_and_the_environment_overrides_it(tmp_path, monkeypatch):
+    _env_credential(monkeypatch, tmp_path)
+    config = {"mesh": {"mode": "on-http", "org_slug": "acme"}}
+    assert resolve_backend(config, mesh_root=tmp_path).org_slug == "acme"
+    monkeypatch.setenv("DK_ORG_SLUG", "other")
+    assert resolve_backend(config, mesh_root=tmp_path).org_slug == "other"
 
 
 def test_read_only_is_a_flag_not_a_mode(tmp_path):

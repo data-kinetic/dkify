@@ -1,7 +1,7 @@
 """`dkify mesh` — the commands, routed through a backend.
 
 Every command here resolves a backend and calls it. None of them knows whether the
-records are files, a git clone, or the Carbon API — which is the whole point, and is
+records are files, a git clone, or the DK-OS API — which is the whole point, and is
 what the predecessor could not do: `mesh_root()` was called INSIDE each command, so the
 storage was welded to the command surface.
 
@@ -13,6 +13,7 @@ sides now speak the same records.
 from __future__ import annotations
 
 from datetime import date
+import os
 from pathlib import Path
 
 import typer
@@ -27,6 +28,7 @@ from dkify.mesh.backends import (
     MeshNotFound,
     MeshReadOnly,
     MeshUnavailable,
+    MeshUnsupported,
     normalize_mode,
     resolve_backend,
 )
@@ -150,6 +152,38 @@ def _run(fn, *, action: str):
     except MeshUnavailable as exc:
         output.warn(f"could not {action}: {exc}", console=console)
         raise typer.Exit(1)
+    except MeshUnsupported as exc:
+        output.error(exc, console=console)
+        raise typer.Exit(1)
+
+
+def _org_slug(project_root: Path, *, explicit: str | None, api_base: str | None, org: str | None) -> str:
+    """The DK-OS org slug to store, resolved before any config is written (#372).
+
+    DK-OS selects the org by slug; the credential carries the Clerk org id. `GET
+    /v1/session` maps one to the other. No slug is ever guessed — a wrong one is a 403 on
+    every later call, or worse, a write into another org.
+    """
+    from dkify import auth, dkos
+
+    mesh = _config(project_root).get("mesh") or {}
+    credential = auth.active_credential(str(mesh.get("profile") or "default"))
+    if credential is None:
+        output.error("the hosted mesh needs a credential first — dkify auth login", console=console)
+        raise typer.Exit(1)
+    base = str(api_base or mesh.get("api_base") or credential.api_base).rstrip("/")
+    try:
+        slug, confirmed = dkos.resolve_org_slug(
+            base, credential.token,
+            clerk_org_id=str(org or mesh.get("org_id") or credential.org_id or ""),
+            explicit=explicit or os.environ.get(dkos.SLUG_ENV) or None,
+        )
+    except dkos.OrgSlugError as exc:
+        output.error(exc, console=console)
+        raise typer.Exit(1)
+    if not confirmed:
+        output.warn(f"org slug {slug} kept unconfirmed — DK-OS was unreachable", console=console)
+    return slug
 
 
 # ---------- lifecycle ----------
@@ -162,6 +196,8 @@ def cmd_init(
     remote: str = typer.Option(None, "--remote", "-r", help="Git remote (on-git)."),
     api_base: str = typer.Option(None, "--api-base", help="API base URL (on-http)."),
     org: str = typer.Option(None, "--org", help="Organization id (on-http)."),
+    org_slug: str = typer.Option(None, "--org-slug",
+                                 help="DK-OS org slug (on-http); default: looked up for the credential's org."),
     tag: str = typer.Option(None, "--tag", help="Fleet membership tag; required for a new hosted mesh."),
     read_only: bool = typer.Option(False, "--read-only",
                                    help="Read peer state, publish nothing."),
@@ -203,6 +239,7 @@ def cmd_init(
             updates["api_base"] = api_base
         if org:
             updates["org_id"] = org
+        updates["org_slug"] = _org_slug(project_root, explicit=org_slug, api_base=api_base, org=org)
 
     set_mesh_config(project_root, **updates)
     backend = _backend(project_root)
@@ -233,7 +270,7 @@ def cmd_enroll(repository: str = typer.Option(None, "--repository"),
         try:
             binding = enroll(project_root, name=name, tag=_tag(project_root), remote=_git_remote(project_root),
                              agents=tuple(config.get("ai") or ()), profile=backend.profile,
-                             org_id=backend.org_id, api_base=backend.api_base,
+                             org_id=backend.org_id, org_slug=backend.org_slug, api_base=backend.api_base,
                              repository_id=repository, project_id=project)
         except (EnrollmentError, FleetSessionError, CredentialStoreError) as exc:
             console.print(str(exc))
@@ -642,7 +679,7 @@ def cmd_decision_repair_preview(decision_id: str, archive: Path = typer.Option(.
 
 @mesh_app.command("decision-repair")
 def cmd_decision_repair(mutation_id: str):
-    """Apply a previously reviewed repair by mutation ID; requires Carbon mesh admin access."""
+    """Apply a previously reviewed repair by mutation ID; requires hosted mesh admin access."""
     from dkify.mesh.reconciliation import apply
     backend = _backend(Path.cwd(), need_write="repair a decision")
     if backend.kind != "http":

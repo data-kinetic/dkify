@@ -556,6 +556,7 @@ def test_migrate_dry_run_lists_what_would_move_and_writes_nothing(mesh_env, monk
 
     monkeypatch.setenv("DK_API_TOKEN", "tok")
     monkeypatch.setenv("DK_ORG_ID", "org_1")
+    monkeypatch.setenv("DK_ORG_SLUG", "acme")
     result = runner.invoke(mesh_app, ["migrate", "--to", "http", "--dry-run"])
     assert result.exit_code == 0, result.output
     assert "project" in result.output and "handoff" in result.output and "decision" in result.output

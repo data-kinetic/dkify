@@ -1,4 +1,9 @@
-"""The hosted mesh — `orgs/:orgId/mesh/*` on the Carbon API.
+"""The hosted mesh — `/v1/mesh/*` on DK-OS, the org selected by `X-DKOS-Org` (#372).
+
+DK-OS superseded Carbon (`/orgs/:orgId/mesh/*`). The resource layout, bodies, revisions and
+idempotency keys are unchanged; the base path is `/v1/mesh` and the org is the header, a
+slug, never the Clerk org id. `fixtures/contracts/dkos-mesh-client/v1.json` pins the exact
+requests this client sends, for DK-OS to test against.
 
 NO NEW DEPENDENCY. This uses `urllib` from the standard library rather than `httpx` or
 `requests`. dkify is a CLI people install with `uv tool install`, and every dependency it
@@ -26,13 +31,14 @@ import uuid
 from datetime import date, UTC, datetime
 from pathlib import Path
 
-from dkify import __version__
+from dkify import dkos
 from dkify.mesh.backends.base import (
     MeshConflict,
     MeshForbidden,
     MeshNotFound,
     MeshReadOnly,
     MeshUnavailable,
+    MeshUnsupported,
     SyncReport,
 )
 from dkify.mesh.records import (
@@ -53,7 +59,25 @@ QUEUE_REL = ".dk/mesh-queue"
 
 #: Carbon's edge (and Clerk's) 401s Python's default `Python-urllib/…`
 #: User-Agent as a banned client signature. curl with the same bearer gets 200.
-USER_AGENT = f"dkify/{__version__}"
+USER_AGENT = dkos.USER_AGENT
+
+#: Every `(method, path)` DK-OS defines under `/v1/mesh` (openapi.json). A call outside
+#: it is refused here rather than sent: an unknown route is a 404, and a 404 reads as
+#: "no such record" — or, for a write, queues forever.
+DKOS_ROUTES = (
+    ("GET", r"projects"),
+    ("PUT", r"projects/[^/]+"),
+    ("GET", r"projects/[^/]+/status"),
+    ("PUT", r"projects/[^/]+/status"),
+    ("POST", r"handoffs"),
+    ("GET", r"handoffs"),
+    ("GET", r"handoffs/[^/]+"),
+    ("POST", r"handoffs/[^/]+/responses"),
+    ("POST", r"handoffs/[^/]+/close"),
+    ("POST", r"decisions"),
+    ("GET", r"decisions"),
+    ("GET", r"digest"),
+)
 
 
 class HttpBackend:
@@ -63,8 +87,9 @@ class HttpBackend:
         self,
         *,
         api_base: str,
-        org_id: str,
+        org_slug: str,
         token: str,
+        org_id: str = "",
         writable: bool = True,
         cache_dir: Path | None = None,
         queue_dir: Path | None = None,
@@ -72,6 +97,9 @@ class HttpBackend:
         profile: str = "default",
     ):
         self.api_base = api_base.rstrip("/")
+        if not dkos.valid_slug(org_slug):
+            raise ValueError("the hosted mesh needs a DK-OS org slug — dkify mesh init --mode on-http")
+        self.org_slug = org_slug
         self.org_id = org_id
         self.token = token
         self.writable = writable
@@ -82,6 +110,9 @@ class HttpBackend:
                 parsed.scheme not in ("http", "https") or not parsed.hostname or
                 (parsed.scheme == "http" and parsed.hostname not in ("localhost", "127.0.0.1", "::1"))):
             raise ValueError("mesh API requires HTTPS or loopback HTTP with no URL credentials")
+        # The slug is deliberately NOT in the binding. The binding names the queue and cache
+        # namespace, and writes queued before #372 must still drain: same endpoint, same
+        # credential org, now addressed by the slug that org resolves to.
         self.binding = {"api_base": self.api_base, "org_id": org_id, "profile": profile}
         namespace = hashlib.sha256(json.dumps(self.binding, sort_keys=True).encode()).hexdigest()[:24]
         home = Path.home()
@@ -91,8 +122,15 @@ class HttpBackend:
 
     # ---------- transport ----------
 
+    @staticmethod
+    def _require_route(method: str, path: str) -> None:
+        path = path.strip("/")
+        if not any(method == m and re.fullmatch(p, path) for m, p in DKOS_ROUTES):
+            raise MeshUnsupported(f"{method} /v1/mesh/{path.split('/', 1)[0]}…: not available on this "
+                                  "control plane — DK-OS does not expose it", kind="unsupported")
+
     def _url(self, path: str, params: dict | None = None) -> str:
-        url = f"{self.api_base}/orgs/{urllib.parse.quote(self.org_id, safe='')}/mesh/{path.lstrip('/')}"
+        url = dkos.url(self.api_base, f"mesh/{path.lstrip('/')}")
         clean = {k: v for k, v in (params or {}).items() if v not in (None, "")}
         return f"{url}?{urllib.parse.urlencode(clean)}" if clean else url
 
@@ -108,9 +146,11 @@ class HttpBackend:
     ):
         if method != "GET" and not self.writable:
             raise MeshReadOnly("mesh is configured read-only")
+        self._require_route(method, path)
         request = urllib.request.Request(self._url(path, params), method=method)
         request.add_header("User-Agent", USER_AGENT)
         request.add_unredirected_header("Authorization", f"Bearer {self.token}")
+        request.add_header(dkos.ORG_HEADER, self.org_slug)
         request.add_header("Accept", "application/json")
         if if_match is not None:
             request.add_header("If-Match", str(if_match))
@@ -341,7 +381,7 @@ class HttpBackend:
         role = role.lower() if role else None
         if state not in (None, "open", "closed") or role not in (None, "from", "to") or (role and not project):
             raise ValueError("Handoff state must be open or closed; role must be from or to with a project")
-        params = {"tag": tag, "state": state.upper() if state else None, "project": project, "role": role}
+        params = {"tag": tag, "state": state, "project": project, "role": role}
 
         def checked(rows):
             if not isinstance(rows, list):
@@ -476,6 +516,7 @@ class HttpBackend:
         from dkify.mesh.migration import valid_import_receipt
         if not self.writable:
             raise MeshReadOnly("mesh is configured read-only")
+        self._require_route("POST", "import")  # before the queue: never persist what cannot land
         body = {"schema": "dk.mesh.import.v1", "kind": kind, "record": record,
                 "contentHash": content_hash(record)}
         identity = json.dumps([self.binding, kind, record["tag"], record["sourceId"]], sort_keys=True)
@@ -535,7 +576,8 @@ class HttpBackend:
                             raise MeshUnavailable("mesh import has no matching durable receipt")
                     else:
                         raise ValueError("unsupported queued operation")
-                except (ValueError, KeyError, TypeError, OSError, MeshConflict, MeshForbidden) as exc:
+                except (ValueError, KeyError, TypeError, OSError, MeshConflict, MeshForbidden,
+                        MeshUnsupported):
                     conflicts.append(path.name)
                     continue
                 except MeshUnavailable:

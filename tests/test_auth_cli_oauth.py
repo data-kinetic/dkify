@@ -36,18 +36,10 @@ def store(tmp_path, monkeypatch) -> Path:
     return path
 
 
-class _OkHealth:
-    def __init__(self, **_kw) -> None: ...
-    def health(self) -> str:
-        return "ok"
-
-
 @pytest.fixture()
 def stub_backend(monkeypatch):
-    import dkify.mesh.backends.http as http_mod
-
-    monkeypatch.setattr(http_mod, "HttpBackend", _OkHealth)
-    return _OkHealth
+    """The credential probe is DK-OS `GET /v1/session` (#372); never the real network."""
+    monkeypatch.setattr("dkify.dkos.credential_health", lambda *a, **kw: "ok")
 
 
 # ------------------------------------------------------------------- the api-key path
@@ -78,13 +70,7 @@ def test_token_implies_api_key_and_opens_no_browser(store, stub_backend, monkeyp
 
 
 def test_a_rejected_api_key_saves_nothing(store, monkeypatch):
-    class _Bad(_OkHealth):
-        def health(self) -> str:
-            return "401 rejected"
-
-    import dkify.mesh.backends.http as http_mod
-
-    monkeypatch.setattr(http_mod, "HttpBackend", _Bad)
+    monkeypatch.setattr("dkify.dkos.credential_health", lambda *a, **kw: "auth: 401 rejected")
     result = runner.invoke(auth_app, ["login", "--token", "ak_1", "--org", "org_1"])
     assert result.exit_code == 1
     assert auth.load() is None

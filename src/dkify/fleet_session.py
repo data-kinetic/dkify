@@ -14,7 +14,11 @@ from uuid import UUID, uuid4
 from dkify import auth
 from dkify.run_sync import content_hash
 from dkify.store.db import open_store
+from dkify.dkos import bound_request as _request_v1
 from dkify.task_sync import _request
+
+#: DK-OS names two of Carbon's fleet routes differently; the heartbeat path is the same.
+_DKOS_FLEET_PATHS = {"workspaces/register": "workspaces", "agent-sessions/register": "agent-sessions"}
 
 
 class FleetSessionError(RuntimeError):
@@ -57,8 +61,13 @@ def _policy(body):
 class ManagedSession:
     def __init__(self, root, *, repository_id, agent, org_id, api_base=auth.DEFAULT_API_BASE,
                  profile="default", run_id=None, tags=("dk",), workspace_key=None, session_key=None,
-                 workspace_id=None, session_id=None, on_error=None):
+                 workspace_id=None, session_id=None, on_error=None, org_slug=None):
         self.root, self.profile, self.org_id = Path(root), profile, org_id
+        # A checkout enrolled with DK-OS (#372) carries its org slug and talks `/v1/fleet`
+        # with `X-DKOS-Org`; receipts then name the org by that slug. Without one, this is
+        # the Carbon org path, unchanged — a dispatched Carbon run still arrives that way.
+        self.org_slug = org_slug
+        self.receipt_org = org_slug or org_id
         self.api_base = auth.normalize_api_base(api_base)
         self.repository_id, self.agent, self.run_id = _uuid(repository_id), agent, run_id
         if not isinstance(agent, str) or not 1 <= len(agent.strip()) <= 100:
@@ -80,7 +89,11 @@ class ManagedSession:
         self._installation_lease = None
 
     def _call(self, path, body):
-        status, response = _request(self.profile, self.org_id, self.api_base, "POST", "fleet/" + path, body=body)
+        if self.org_slug:
+            status, response = _request_v1(self.profile, self.org_id, self.api_base, self.org_slug, "POST",
+                                           "fleet/" + _DKOS_FLEET_PATHS.get(path, path), body=body)
+        else:
+            status, response = _request(self.profile, self.org_id, self.api_base, "POST", "fleet/" + path, body=body)
         if status not in (200, 201) or not isinstance(response, dict):
             raise FleetSessionError(f"Fleet request was not acknowledged (HTTP {status}); state remains unconfirmed")
         return response
@@ -101,7 +114,7 @@ class ManagedSession:
         workspace = self._call("workspaces/register", {"workspace_key": self.workspace_key,
                                                       "repository_id": self.repository_id, "tags": self.tags})
         row = workspace.get("workspace") or {}
-        if (workspace.get("schema") != "dk.workspace.receipt.v1" or row.get("orgId") != self.org_id
+        if (workspace.get("schema") != "dk.workspace.receipt.v1" or row.get("orgId") != self.receipt_org
                 or row.get("workspaceKey") != self.workspace_key or row.get("repositoryId") != self.repository_id):
             raise FleetSessionError("Workspace receipt does not match the requested checkout")
         self.workspace_id = _uuid(row.get("id"))
@@ -111,7 +124,7 @@ class ManagedSession:
             payload["run_id"] = self.run_id
         session = self._call("agent-sessions/register", payload)
         row = session.get("session") or {}
-        if (session.get("schema") != "dk.session.receipt.v1" or row.get("orgId") != self.org_id
+        if (session.get("schema") != "dk.session.receipt.v1" or row.get("orgId") != self.receipt_org
                 or row.get("workspaceId") != self.workspace_id or row.get("sessionKey") != self.session_key
                 or row.get("agent") != self.agent or row.get("runId") != self.run_id or row.get("state") != "running"):
             raise FleetSessionError("Session receipt does not match a running requested process")
@@ -129,7 +142,7 @@ class ManagedSession:
         response = self._call(f"agent-sessions/{self.session_id}/heartbeat", {"state": state})
         row = response.get("session") or {}
         if (response.get("schema") != "dk.heartbeat.receipt.v1" or row.get("id") != self.session_id
-                or row.get("orgId") != self.org_id or row.get("workspaceId") != self.workspace_id or row.get("state") != state
+                or row.get("orgId") != self.receipt_org or row.get("workspaceId") != self.workspace_id or row.get("state") != state
                 or response.get("liveness") != ("active" if state == "running" else "terminal")):
             raise FleetSessionError("Heartbeat receipt does not match the requested session state")
         identity = "heartbeat:" + content_hash([self.profile, self.org_id, self.api_base, self.session_id])
