@@ -345,3 +345,33 @@ same wheel-mode suite, sharded. The procedure is in
 `v3.0.0` tag additionally needs the shared certification in
 [release-baseline.md](release-baseline.md). The open issues in the `3.0.0` milestone are listed under
 [Known gaps](user-guide/upgrading-to-3.0.md#known-gaps).
+
+## DKOSPLAT-77, part 1 of 3: stage closure from recorded evidence
+
+Not yet in a candidate; it ships in the next one after rc4. No version bump.
+
+A ✅ in `stage-status.md` used to be the only record that a stage had closed. It is now a
+claim, and a `**Closed by**:` line under the stage is the proof: the commit that closed it
+and the CI run that passed on it.
+
+- **`dkify feature evidence F --stage N`** records that line. `--pr N` reads the merge
+  commit and its CI run through `gh`; `--sha S --ci-url U --ci-conclusion C` records one by
+  hand, marked `source: manual`; `--workflow` picks the run when several ran. A stage keeps
+  exactly one line: the same evidence again is a no-op, and different evidence replaces the
+  line and prints the old one. With no source available it exits 2, names the remedy and
+  writes nothing.
+- **`dkify feature verify [F] [--strict] [--json]`** derives each stage's closure:
+  `verified` (the SHA is on the default branch and CI succeeded), `claimed` (✅ with no
+  evidence), `unverifiable` (the commit is not in the local clone; `git fetch` is the
+  remedy), `contradicted` (off the default branch, or CI did not succeed) or `open` (no ✅).
+  `--strict` exits 1 on claimed, unverifiable or contradicted, naming the stage and reason.
+- **`dk.stage-status.v2`** is the `--json` output: every `dk.stage-status.v1` field, plus
+  closure and evidence. v1 output is byte-identical, and `closed` still means the ✅ mark.
+- **`/dk-stage close`** now runs `dkify feature evidence` first and refuses to write ✅ when
+  it fails. `--no-evidence` writes ✅ anyway, and `verify` then reports the stage as
+  `claimed`. `dkify upgrade` brings the new command body and stage templates downstream.
+
+Run on this repo, `verify --strict` fails on `001-phase7-telemetry` and `015-app-harness`:
+their ten ✅ stages are all `claimed`. None recorded the SHA that closed it, so none was
+backfilled. Parts 2 and 3 of DKOSPLAT-77 follow in later entries; part 3 carries the stage
+closure to DK-OS over `dk.run.sync.v3`.
