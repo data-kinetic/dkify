@@ -1,12 +1,32 @@
 # dkify 3.0.0
 
-> **Prerelease.** `v3.0.0rc1` and `v3.0.0rc2` are tags whose release runs did not complete, so neither has a GitHub prerelease; `3.0.0rc3` is the next candidate and carries the hygiene batch described in the first section below. The stable `v3.0.0` tag has not been cut and still needs the shared certification gate in [release-baseline.md](release-baseline.md). The latest stable release is 2.6.0.
+> **Prerelease.** `v3.0.0rc3` is the published pilot; `3.0.0rc4` is the next candidate. `v3.0.0rc1` and `v3.0.0rc2` are tags whose release runs did not complete. The stable `v3.0.0` tag has not been cut and still needs the shared certification gate in [release-baseline.md](release-baseline.md). The latest stable release is 2.6.0.
 
 Built from main at `2297b56` (#339): 95 commits since v2.5.1, #166 through #339. The
 default distributor roster, the routing rules, the gate configuration and the vendored
 dkd tree have all changed shape, so this is a major release. Upgrade steps, before and
 after config examples and opt-outs are in
 [Upgrading to 3.0](user-guide/upgrading-to-3.0.md).
+
+## 3.0.0rc4
+
+A maintenance candidate on top of rc3. There is nothing to migrate: `dkify upgrade` only moves the pin.
+
+- **ARC server no longer loses SIGTERM (#485, #489).** `dkify.execution serve` could very
+  rarely ignore SIGTERM and never exit. That happened when the signal landed while Python
+  was running a weakref callback, which swallowed the handler's exception. Under heavy CPU
+  load it hit 2 runs in 100. A supervisor then fell back to SIGKILL, and the execution store
+  was not closed. The handler now only sets an event, and a waiter thread shuts the server
+  down: 0 hangs in 300 runs under the same load. The problem was present since rc2.
+- **`dkify distributor sync-models` works (#472).** It had passed dkd a command dkd never
+  had (`list-models`) since v1.0, so every real call failed. It now calls `dkd route
+  --list-models`.
+- **Groundwork for app harnesses (#486).** A command registry now decides who owns a command
+  ID, and the `app_harness` model, validator and exported `dk.app-harness.v1` schemas are in
+  place. Nothing user-visible changes yet; rendering app harnesses arrives with the rest of
+  spec 015 in 3.1.
+- **Release pipeline.** The release run now builds once and tests the exact wheel across six
+  shards, in about 13 minutes instead of 65 (#482, already in rc3's tagged commit).
 
 ## 3.0.0rc3: the hygiene batch
 
