@@ -518,9 +518,9 @@ def reconcile_dropped(
     `reconcile_owners` names owners to reconcile although the plan has none of their
     files: planned-with-no-files. It is the one exception to "an omitted plan is not a
     removal plan" (spec 015 FR-019), and callers pass only `app:` owners whose
-    `harness.yaml` is gone (or which declare no skills). Anything but an `app:` owner
-    raises `ValueError`, so a pack owner cannot enter by accident: the pack rule is held
-    by structure, not by convention.
+    `harness.yaml` is gone (a zero-skill harness is invalid and blocks the run instead,
+    amendment A004). Anything but an `app:` owner raises `ValueError`, so a pack owner
+    cannot enter by accident: the pack rule is held by structure, not by convention.
 
     `Mode.CHECK` reports and writes nothing, so `upgrade --check` stays CI-usable.
     """

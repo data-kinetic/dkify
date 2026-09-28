@@ -1018,8 +1018,10 @@ def app_harness_gate(project_root: Path, templates_dir: Path, agents: list[str],
                 "the render comes from the harness SKILL.md (FR-012)[/yellow]",
                 highlight=False, soft_wrap=True,
             )
-    empty = frozenset(h.owner for h in found.harnesses if not h.skills)
-    return AppHarnessGate(found.plan, found.registry, found.vanished | empty, found.handover)
+    # Only a harness whose harness.yaml is gone is reconciled with no files. A harness
+    # with zero skills is invalid and has already refused the run above; it never prunes
+    # (spec 015 amendment A004).
+    return AppHarnessGate(found.plan, found.registry, found.vanished, found.handover)
 
 
 def handover_notes(manifest: mf.Manifest, handover: dict) -> list[str]:

@@ -361,3 +361,122 @@ def test_a_version_only_change_reports_nothing_stale(scaffold_factory):
     assert check.exit_code == 0, check.output
     assert _named_app_paths(check.output) == set()
     assert _tree(root) == before
+
+
+# ---------- T016: US-4, removal and blocking through `upgrade` ----------
+
+
+def _rendered_pilot(scaffold_factory):
+    root = _pilot(scaffold_factory)
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+    return root
+
+
+def _state(root) -> tuple[str, bytes]:
+    return _tree(root), (root / ".dk/manifest.json").read_bytes()
+
+
+def test_a_removed_skill_prunes_its_pristine_renders_and_keeps_an_edited_one(scaffold_factory):
+    root = _rendered_pilot(scaffold_factory)
+    edited = ".codex/skills/dataset-retire/SKILL.md"
+    (root / edited).write_text((root / edited).read_text() + "my note\n")
+    make_harness(root, "dataset", skills={v: b for v, b in PILOT.items() if v != "retire"})
+
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+    rows = _app_rows(root)
+    for rel in (".claude/skills/dataset-retire/SKILL.md", ".goose/recipes/dataset-retire.yaml"):
+        assert not (root / rel).exists() and rel not in rows
+    assert (root / edited).read_text().endswith("my note\n") and edited in rows
+    flat = " ".join(result.output.split())
+    assert "orphans" in flat and edited in flat
+    assert len(rows) == 10  # 9 live renders + the kept edited one
+
+
+def test_a_deleted_harness_prunes_every_pristine_render_and_keeps_every_edited_one(
+        scaffold_factory):
+    """SC-004: 100% of pristine renders pruned, 100% of edited ones kept with their rows."""
+    root = _rendered_pilot(scaffold_factory)
+    rows = _app_rows(root)
+    edited = sorted(rows)[::4]
+    for rel in edited:
+        (root / rel).write_text((root / rel).read_text() + "local\n")
+    (root / "harness/dataset/harness.yaml").unlink()
+
+    before = _state(root)
+    check = runner.invoke(app, ["upgrade", "--check"])
+    assert check.exit_code != 0, check.output
+    flat = " ".join(check.output.split())
+    for rel in set(rows) - set(edited):
+        assert rel in flat, rel  # every would-be prune is named
+    assert _state(root) == before
+
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+    after = _app_rows(root)
+    assert sorted(after) == edited
+    for rel in set(rows) - set(edited):
+        assert not (root / rel).exists()
+    for rel in edited:
+        assert (root / rel).read_text().endswith("local\n")
+
+
+def test_an_invalid_harness_changes_no_file_of_any_owner(scaffold_factory):
+    """FR-020 after a render: a now-invalid harness blocks; nothing is written or pruned."""
+    root = _rendered_pilot(scaffold_factory)
+    source = root / "harness/dataset/skills/onboard/SKILL.md"
+    source.write_text(source.read_text() + "A change upgrade would render.\n")
+    make_harness(root, "dataset", skills={**PILOT, "status": {"description": None}},
+                 extra={"lanes": 2})
+    (root / ".claude/skills/dk-plan/SKILL.md").unlink()  # core work upgrade would do
+    before = _state(root)
+    for argv in (["upgrade", "--check"], ["upgrade"], ["upgrade", "--packs"]):
+        result = runner.invoke(app, argv)
+        assert result.exit_code == 1, result.output
+        assert "lanes" in result.output and "skills[1].source" in result.output
+        assert _state(root) == before
+
+
+def test_upgrade_packs_with_an_installed_pack_still_includes_the_app_plan(scaffold_factory):
+    """`--packs` refreshes packs; an app owner is never mistaken for an omitted one."""
+    root = _rendered_pilot(scaffold_factory)
+    _set_packs(root, ["cap"])
+    result = runner.invoke(app, ["upgrade", "--packs"])
+    assert result.exit_code == 0, result.output
+    rows = mf.load(root).entries
+    assert len([e for e in rows.values() if e.owner == "app:dataset"]) == 12
+    assert [e for e in rows.values() if e.owner == "pack:cap"]
+    again = runner.invoke(app, ["upgrade", "--packs", "--check"])
+    assert again.exit_code == 0, again.output
+
+
+def test_a_zero_skill_harness_blocks_the_run_and_keeps_its_renders(scaffold_factory):
+    """Owner ruling (amendment A004): zero skills is invalid and blocks; it never prunes."""
+    root = _rendered_pilot(scaffold_factory)
+    path = root / "harness/dataset/harness.yaml"
+    doc = yaml.safe_load(path.read_text())
+    doc["skills"] = []
+    path.write_text(yaml.safe_dump(doc, sort_keys=False))
+    rows = _app_rows(root)
+    before = _state(root)
+    for argv in (["upgrade", "--check"], ["upgrade"]):
+        result = runner.invoke(app, argv)
+        assert result.exit_code == 1, result.output
+        assert "skills: must be a non-empty list" in result.output
+        assert _state(root) == before
+    assert _app_rows(root).keys() == rows.keys()
+    for rel in rows:
+        assert (root / rel).is_file()
+
+
+def test_the_gate_never_hands_on_a_valid_harness_as_vanished(scaffold_factory):
+    """Only a harness whose harness.yaml is gone is reconciled with no files (FR-019)."""
+    from dkify.scaffold.upgrade_steps import app_harness_gate
+
+    root = _rendered_pilot(scaffold_factory)
+    gate = app_harness_gate(root, _templates(), list(AGENTS), mf.load(root))
+    assert gate.vanished == frozenset()
+    (root / "harness/dataset/harness.yaml").unlink()
+    gate = app_harness_gate(root, _templates(), list(AGENTS), mf.load(root))
+    assert gate.vanished == frozenset({"app:dataset"})

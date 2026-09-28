@@ -1,7 +1,7 @@
 # Task Breakdown: 015-app-harness
 
 **Branch**: `worktree-agent-a5863539641d02570`
-**Spec**: [spec.md](spec.md) · **Amendments**: [amendments.md](amendments.md) (A001, A002 — owner rulings)
+**Spec**: [spec.md](spec.md) · **Amendments**: [amendments.md](amendments.md) (A001, A002, A004 — owner rulings; A003 — Stage 1 review)
 **Plan**: [plan.md](plan.md) · **Research**: [research.md](research.md) · **Data model**: [data-model.md](data-model.md)
 
 ## Task Format
@@ -112,13 +112,13 @@ A001 applies throughout: the **command ID** is `<name>-<verb>` (`dataset-onboard
 
 ## Phase 6 — US-4: Remove a skill or a whole harness safely (P2)
 
-- [ ] T016 [US4] [needs:T013] [kind:test] Removal and blocking through `upgrade`:
+- [x] T016 [US4] [needs:T013] [kind:test] Removal and blocking through `upgrade`:
   - Removing `retire` from `harness.yaml` deletes its pristine renders and rows, and an edited one is kept and reported (FR-018).
   - Deleting `harness.yaml` prunes 100% of the pristine `app:dataset` renders and keeps and reports 100% of the edited ones with their rows (FR-019, SC-004).
   - `upgrade --check` after the delete reports the would-be prunes, exits non-zero and writes nothing.
   - An invalid `harness.yaml` exits 1 with its errors and changes 0 files of any owner (tree hash plus manifest bytes) (FR-020).
   - `upgrade --packs <slug>` still includes the app plan, so no app owner is treated as omitted.
-  - A zero-skill harness prunes its renders.
+  - A zero-skill harness blocks the run, and its existing renders are kept (amendment A004).
 
   — `tests/test_app_harness_upgrade.py`
 
