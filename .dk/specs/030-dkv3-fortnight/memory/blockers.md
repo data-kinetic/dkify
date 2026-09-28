@@ -19,3 +19,4 @@
 - T018-B001 — .dk/.venv absent in worktree; ran the gates.yaml pytest command instead (Resolved)
 - T019-B001 — .dk/.venv absent in worktree; ran the gates.yaml pytest command instead (Resolved)
 - T020-B001 — .dk/.venv absent in worktree; ran the gates.yaml pytest command instead (Resolved)
+- T021-B001 — .dk/.venv absent in worktree; ran the gates.yaml pytest command instead (Resolved)
