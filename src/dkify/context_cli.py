@@ -16,8 +16,8 @@ project destroyed the managed block and any prose around it.
 
 Three smaller defects went with it:
 
-  * its `case` covered claude, codex, gemini and qwen, and fell through to
-    "Unknown agent, skipping" for goose and opencode — so on a `claude,goose` project
+  * its `case` covered an older agent list and fell through to
+    "Unknown agent, skipping" for goose — so on a `claude,goose` project
     `.goosehints` had never been updated since init;
   * it pasted the active-tag table through `head -20` and the decision log through
     `head -50`, silently dropping later tags and cutting decisions mid-sentence;
@@ -45,13 +45,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import typer
-from rich.console import Console
 
 context_app = typer.Typer(
-    help="Regenerate the agent context files (AGENTS.md, GEMINI.md, .goosehints, …).",
+    help="Regenerate the agent context files (AGENTS.md, CLAUDE.md, .goosehints).",
     no_args_is_help=True,
 )
-console = Console()
+from dkify.output import console
 
 
 @context_app.command("refresh")
@@ -105,7 +104,7 @@ def cmd_refresh(
 
     # A layout repair is ALL OR NOTHING, whatever `--agent` says. Replacing the 2.x
     # `AGENTS.md -> CLAUDE.md` link is only half the change: AGENTS.md then needs its block
-    # and CLAUDE.md its pointer, or `--agent gemini` leaves CLAUDE.md holding the full block
+    # and CLAUDE.md its pointer, or a partial refresh leaves CLAUDE.md holding the full block
     # (which Claude reads instead of AGENTS.md) beside an AGENTS.md nobody re-rendered. Both
     # halves touch only dkify's bytes — the repair runs only when CLAUDE.md holds nothing but
     # dkify's block — so finishing it is safe, and it makes the result independent of which

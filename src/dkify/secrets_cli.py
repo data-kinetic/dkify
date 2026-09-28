@@ -19,7 +19,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import typer
-from rich.console import Console
 
 from dkify import secrets
 from dkify.scaffold.env import read_env_local
@@ -28,7 +27,8 @@ secrets_app = typer.Typer(
     help="Declared credentials: what this project needs, and where each value comes from.",
     no_args_is_help=True,
 )
-console = Console()
+from dkify.output import console
+from dkify import output
 
 _COLOUR = {
     secrets.PROCESS_ENV: "cyan",
@@ -46,7 +46,7 @@ def _load() -> secrets.Manifest:
     try:
         return secrets.load(_root())
     except secrets.SecretsError as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1) from exc
 
 
@@ -185,7 +185,7 @@ def cmd_sync(
     try:
         available = secrets.store_names(manifest.store)
     except secrets.StoreUnavailable as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1) from exc
 
     fetch = wanted & available

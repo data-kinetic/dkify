@@ -49,8 +49,6 @@ REVIEWER_CONTRACT_ERROR = "reviewer_contract_error"
 #: Contract attempts per review: the first call plus one retry.
 MAX_CONTRACT_ATTEMPTS = 2
 
-_REQUIRED = ("score", "approved", "blockers", "nits")
-
 
 class _ChatClient(Protocol):
     @property
@@ -125,38 +123,15 @@ def _parse(text: str) -> Any:
 
 
 def validate_verdict(data: Any, model_alias: str, raw_id: str | None) -> ReviewerVerdict:
-    """A ReviewerVerdict, or ReviewerContractError naming what is wrong. Never KeyError."""
-    if not isinstance(data, dict):
-        raise ReviewerContractError("reviewer verdict is not a JSON object")
-    missing = [key for key in _REQUIRED if key not in data]
-    if missing:
-        raise ReviewerContractError(
-            "reviewer verdict missing required key(s): " + ", ".join(missing)
-        )
-    score = data["score"]
-    if isinstance(score, float) and score.is_integer():
-        score = int(score)
-    if type(score) is not int or not 1 <= score <= 5:
-        raise ReviewerContractError(f"reviewer score must be an integer 1..5, got {score!r}")
-    if type(data["approved"]) is not bool:
-        raise ReviewerContractError("reviewer approved must be a boolean")
-    for key in ("blockers", "nits"):
-        value = data[key]
-        if not isinstance(value, list) or any(not isinstance(v, str) for v in value):
-            raise ReviewerContractError(f"reviewer {key} must be a list of strings")
-    # `approved` requires score >= 3 and no blockers: the established reviewer contract
-    # (the engine's validate_verdict and both review prompts). A contradictory verdict is
-    # a contract error — retried once — never a ValueError from ReviewerVerdict.
-    if data["approved"] and (data["blockers"] or score <= 2):
-        raise ReviewerContractError("reviewer approval contradicts its score or blockers")
-    return ReviewerVerdict(
-        model=model_alias,
-        score=score,
-        approved=data["approved"],
-        blockers=list(data["blockers"]),
-        nits=list(data["nits"]),
-        raw_response_id=raw_id,
-    )
+    """Preserve dkd normalization, result type and redacted contract exceptions."""
+    from ..verdict import validate_fields
+    try:
+        fields = validate_fields(data, strict=False)
+    except ValueError as exc:
+        raise ReviewerContractError(str(exc)) from exc
+    return ReviewerVerdict(model=model_alias, score=fields["score"],
+                           approved=fields["approved"], blockers=list(fields["blockers"]),
+                           nits=list(fields["nits"]), raw_response_id=raw_id)
 
 
 def _is_openrouter(model: ModelAlias) -> bool:

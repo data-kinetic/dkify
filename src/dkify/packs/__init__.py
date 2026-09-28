@@ -18,18 +18,21 @@ This module owns pack discovery + the reusable `scaffold_pack()` used by both
 from __future__ import annotations
 
 import hashlib
+import json
+import os
 import shutil
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
 import typer
 import yaml
-from rich.console import Console
 from rich.table import Table
 
 from dkify.agents import INTEGRATIONS
 
-console = Console()
+from dkify.output import console
+from dkify import output
 
 pack_app = typer.Typer(help="Install and manage domain packs (.dk-<slug>/ harnesses).")
 
@@ -189,22 +192,17 @@ def ensure_env_example(project_root: Path) -> Path:
     return example
 
 
-def _aggregate_env(project_root: Path, manifest: dict) -> None:
+def _aggregate_env(project_root: Path, manifest: dict):
     """Append a pack's required env vars to .env.example (idempotent)."""
-    required = (manifest.get("requires") or {}).get("env") or []
-    if not required:
-        return
-    example = ensure_env_example(project_root)
-    existing = example.read_text()
-    lines = []
-    if f"# {manifest['slug']} pack" not in existing:
-        lines.append(f"\n# {manifest['slug']} pack")
-    for var in required:
-        if var not in existing:
-            lines.append(f"{var}=")
-    if lines:
-        with open(example, "a") as f:
-            f.write("\n".join(lines) + "\n")
+    from dkify import __version__
+    from dkify.scaffold import manifest as mf
+    from dkify.scaffold.owned import env_artifact
+    from dkify.scaffold.refresh import apply
+    m = mf.load(project_root)
+    report = apply([env_artifact(project_root, _read_project_config(project_root), [manifest])],
+                   m, project_root, dkify_version=__version__)
+    mf.save(project_root, m, dkify_version=__version__)
+    return report
 
 
 # ---------- the reusable scaffolder ----------
@@ -331,7 +329,7 @@ VENDORED_TREES = {
 #: Retiring another file: add it here with every hash that command prints. Re-adding a file
 #: to its template: remove its entry (`test_every_retired_file_is_absent_from_the_current_
 #: template` enforces this).
-RETIRED_VENDORED_FILES: dict[str, dict[str, frozenset[str]]] = {
+_INLINE_RETIRED_VENDORED_FILES: dict[str, dict[str, frozenset[str]]] = {
     "distributor": {
         "src/dkd/verify/gates.py": frozenset({
             "377041248af9971e27cd24c2abfbb54de8db658a28cd109677cbfe526ac0148b",  # 187e144
@@ -343,6 +341,17 @@ RETIRED_VENDORED_FILES: dict[str, dict[str, frozenset[str]]] = {
         }),
     },
 }
+
+_retired_register = json.loads(Path(__file__).with_name("retired_vendored.json").read_text())
+RETIRED_VENDORED_FILES: dict[str, dict[str, frozenset[str]]] = {
+    tree: {rel: frozenset(hashes) for rel, hashes in files.items()}
+    for tree, files in _retired_register.items()
+}
+for _tree, _files in _INLINE_RETIRED_VENDORED_FILES.items():
+    for _rel, _hashes in _files.items():
+        RETIRED_VENDORED_FILES.setdefault(_tree, {})[_rel] = (
+            RETIRED_VENDORED_FILES.get(_tree, {}).get(_rel, frozenset()) | _hashes
+        )
 
 
 def _inside(path: Path, dst: Path) -> bool:
@@ -386,6 +395,46 @@ def _retired_untouched(tree: str, src: Path, dst: Path) -> list[str]:
     return sorted(found)
 
 
+def _retired_edited(tree: str, src: Path, dst: Path) -> list[str]:
+    """Known retired paths with local edits; unknown paths remain ordinary orphans."""
+    found = []
+    for rel, shipped in RETIRED_VENDORED_FILES.get(tree, {}).items():
+        target = dst / rel
+        if (src / rel).exists() or not target.is_file() or target.is_symlink():
+            continue
+        if _inside(target, dst) and hashlib.sha256(target.read_bytes()).hexdigest() not in shipped:
+            found.append(rel)
+    return sorted(found)
+
+
+def _backup_retired(project_root: Path, target: Path, rel: str, backup_dir: Path | None) -> Path:
+    """Copy and verify edited bytes before unlinking; refuse linked backup components."""
+    from dkify.scaffold.safe_paths import safe_project_path
+
+    base = project_root / ".dk/.upgrade-backup"
+    if backup_dir is None:
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        backup_dir = base / stamp
+    if not backup_dir.is_relative_to(base):
+        raise VendoredTreeDivergence(f"unsafe backup directory: {backup_dir}")
+    saved = backup_dir / rel
+    if not safe_project_path(project_root, target):
+        raise VendoredTreeDivergence(f"unsafe backup source path: {target}")
+    if not safe_project_path(project_root, saved):
+        raise VendoredTreeDivergence(f"unsafe backup directory: {saved}")
+    saved.parent.mkdir(parents=True, exist_ok=True)
+    if not safe_project_path(project_root, saved):
+        raise VendoredTreeDivergence(f"unsafe backup directory: {saved}")
+    before = target.read_bytes()
+    with saved.open("xb") as stream:
+        stream.write(before)
+        stream.flush()
+        os.fsync(stream.fileno())
+    if saved.read_bytes() != before or target.read_bytes() != before:
+        raise VendoredTreeDivergence(f"backup verification failed for {target}")
+    return saved
+
+
 def vendored_paths(
     tree: str, project_root: Path, templates_dir: Optional[Path] = None
 ) -> tuple[Path, Path, str]:
@@ -410,7 +459,8 @@ def vendored_orphans(
     src, dst, _ = vendored_paths(tree, project_root, templates_dir)
     if not src.is_dir() or not dst.exists():
         return []
-    orphans = _orphans(src, dst, frozenset(_retired_untouched(tree, src, dst)))
+    retired = frozenset(_retired_untouched(tree, src, dst) + _retired_edited(tree, src, dst))
+    orphans = _orphans(src, dst, retired)
     return sorted(set(orphans) | set(_retired_escaping(tree, src, dst)))
 
 
@@ -424,7 +474,7 @@ def vendored_retired(
     src, dst, _ = vendored_paths(tree, project_root, templates_dir)
     if not src.is_dir() or not dst.exists():
         return []
-    return _retired_untouched(tree, src, dst)
+    return sorted(_retired_untouched(tree, src, dst) + _retired_edited(tree, src, dst))
 
 
 def _remove_retired(src: Path, dst: Path, retired: list[str]) -> list[str]:
@@ -452,6 +502,26 @@ def _remove_retired(src: Path, dst: Path, retired: list[str]) -> list[str]:
     return kept
 
 
+def retire_vendored_files(
+    tree: str, project_root: Path, templates_dir: Optional[Path] = None,
+    *, dry_run: bool = False, backup_dir: Path | None = None,
+) -> tuple[list[str], list[str]]:
+    """Retire known old paths without refreshing a disabled vendored runtime."""
+    src, dst, _ = vendored_paths(tree, project_root, templates_dir)
+    if not dst.is_dir():
+        return [], []
+    untouched = _retired_untouched(tree, src, dst)
+    edited = _retired_edited(tree, src, dst)
+    if not dry_run:
+        for rel in edited:
+            target = dst / rel
+            _backup_retired(project_root, target, str(target.relative_to(project_root)), backup_dir)
+        kept = _remove_retired(src, dst, untouched + edited)
+        if kept:
+            raise VendoredTreeDivergence(vendored_divergence_message(tree, project_root, kept))
+    return untouched, edited
+
+
 def vendored_divergence_message(tree: str, project_root: Path, orphans: list[str]) -> str:
     # Deliberately does NOT go through `vendored_paths`: that resolves the templates directory,
     # and formatting an error message must not be able to fail with a second, unrelated one.
@@ -471,6 +541,7 @@ def vendor_tree(
     templates_dir: Optional[Path] = None,
     *,
     force: bool = False,
+    backup_dir: Path | None = None,
 ) -> bool:
     """Vendor one entry of `VENDORED_TREES` into the project (idempotent).
 
@@ -495,11 +566,18 @@ def vendor_tree(
     only the ignored paths (venvs, caches) standing. `force=True` keeps the rmtree, because
     force's whole job is to remove the orphans the guard found.
     """
+    if tree == "distributor":
+        from dkify.scaffold.retirement import retire_tree
+        result = retire_tree(project_root, ".dk/distributor", RETIRED_VENDORED_FILES[tree], False)
+        if result.kept:
+            raise VendoredTreeDivergence("; ".join(result.kept))
+        return bool(result.deleted or result.backed_up)
     src, dst, _ = vendored_paths(tree, project_root, templates_dir)
     if not src.is_dir():
         return False
     changed = True
     retired: list[str] = []
+    edited: list[str] = []
     if dst.exists():
         orphans = [] if force else vendored_orphans(tree, project_root, templates_dir)
         if orphans:
@@ -512,8 +590,12 @@ def vendor_tree(
             changed = True
         else:
             retired = _retired_untouched(tree, src, dst)
-            if retired:
+            edited = _retired_edited(tree, src, dst)
+            if retired or edited:
                 changed = True
+            for rel in edited:
+                target = dst / rel
+                _backup_retired(project_root, target, str(target.relative_to(project_root)), backup_dir)
     shutil.copytree(
         src,
         dst,
@@ -524,8 +606,8 @@ def vendor_tree(
     )
     # AFTER the copy, never before: a copy that fails part way must leave the old tree whole,
     # not already pruned of the files the new one was about to replace.
-    if retired:
-        kept = _remove_retired(src, dst, retired)
+    if retired or edited:
+        kept = _remove_retired(src, dst, retired + edited)
         if kept:
             raise VendoredTreeDivergence(vendored_divergence_message(tree, project_root, kept))
     return changed
@@ -720,12 +802,22 @@ def scaffold_pack(
     # integration's merge is add-only and rewrites its config file, so calling it three times
     # for three servers means three reads and three writes of the same file to reach a state
     # one call produces.
-    _aggregate_env(project_root, manifest)
-    servers = _pack_mcp_servers(manifest, dest)
-    if servers:
-        for agent_name in agents:
-            integration = INTEGRATIONS[agent_name]()
-            created.extend(integration.scaffold_mcp(project_root, servers))
+    from dkify.scaffold.refresh import IncompleteSetupError, Status
+
+    env_report = _aggregate_env(project_root, manifest)
+    blocked = [o.artifact.rel for o in env_report.of(Status.BLOCKED)]
+    if _pack_mcp_servers(manifest, dest):
+        from dkify import __version__
+        from dkify.scaffold import manifest as mf
+        from dkify.scaffold.owned import mcp_artifact
+        from dkify.scaffold.refresh import apply
+
+        m = mf.load(project_root)
+        report = apply([mcp_artifact(project_root, agent, extra_packs=[manifest])
+                        for agent in agents], m, project_root, dkify_version=__version__)
+        created.extend(o.artifact.rel for o in report.of(Status.MERGED))
+        blocked.extend(o.artifact.rel for o in report.of(Status.BLOCKED))
+        mf.save(project_root, m, dkify_version=__version__)
 
     # 6. Write the manifest INTO the installed pack.
     #
@@ -749,7 +841,11 @@ def scaffold_pack(
     #    make loud, and it can only do that if `pack add` registers what it installs.
     from dkify.scaffold import makefiles
 
-    registered = makefiles.install_pack(project_root, slug, manifest)
+    try:
+        registered = makefiles.install_pack(project_root, slug, manifest)
+    except IncompleteSetupError as exc:
+        blocked.extend(exc.paths)
+        registered = None
     if registered:
         created.append(registered)
 
@@ -760,6 +856,8 @@ def scaffold_pack(
     # means it is not a refresh. Recording here (rather than making the caller do it) keeps the
     # invariant simple: whoever writes a file records it in the same breath.
     _record_pack_manifest(project_root, manifest, agents, templates_dir)
+    if blocked:
+        raise IncompleteSetupError(blocked, retry=f"dkify pack add {name} --yes")
 
     return created
 
@@ -780,18 +878,9 @@ def _record_pack_manifest(
     m = mf.load(project_root)
     if m.state == "future":
         return
+    from dkify.scaffold.refresh import record_existing
     for art in plan:
-        sha = mf.sha256_file(project_root / art.rel)
-        if sha is None:
-            continue
-        m.entries[art.rel] = mf.Entry(
-            sha256=sha,
-            cls=art.kind,  # type: ignore[arg-type]
-            source=art.source,
-            owner=art.owner,
-            agent=art.agent,
-            version=__version__,
-        )
+        record_existing(m, art, project_root, __version__)
     mf.save(project_root, m, dkify_version=__version__)
 
 
@@ -953,7 +1042,7 @@ def add_pack(
         try:
             created = scaffold_pack(project_root, name, agents)
         except ValueError as e:
-            console.print(f"[red]{e}[/red]")
+            output.error(e, console=console)
             raise typer.Exit(1)
         total += len(created)
         console.print(

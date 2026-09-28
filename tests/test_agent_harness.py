@@ -163,7 +163,7 @@ def test_agents_share_one_services_state(tmp_path, monkeypatch):
     monkeypatch.setenv("DK_SERVICES_DIR", str(tmp_path / "svc"))
     _stub_docker(monkeypatch)
 
-    trio = ["claude", "gemini", "goose"]
+    trio = ["claude", "codex", "goose"]
     for agent in trio:
         proj_dir = tmp_path / f"proj-{agent}"
         proj_dir.mkdir()

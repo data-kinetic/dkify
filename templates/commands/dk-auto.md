@@ -72,7 +72,7 @@ change an `on_fail`, or reorder there — `dkify auto show` prints the current d
 ## Rules
 
 - **Never re-implement a phase inline.** If `/dk-plan` needs to change, change
-  `.dk/commands/dk-plan.md`. That is the whole reason this command no longer carries a
+  `.dk/overrides/commands/dk-plan.md` (inspect the default with `dkify commands show dk-plan`). That is the whole reason this command no longer carries a
   copy of it.
 - **Never run `create-new-feature.sh` yourself.** It increments the feature number and
   cuts a branch unconditionally. `dkify auto` guards it; you would not.

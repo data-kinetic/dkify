@@ -26,10 +26,9 @@ from typing import Optional
 
 import typer
 import yaml
-from rich.console import Console
 from rich.table import Table
 
-console = Console()
+from dkify.output import console
 
 services_app = typer.Typer(help="Machine-global shared services (Postgres + on-demand Metabase).")
 

@@ -1,0 +1,566 @@
+{
+  "distributor": {
+    "README.md": [
+      "220abf5b468f100c222a49849ecb7c05008c3340df42f3a6420e56997fbc0862",
+      "623d3b9d3aaa504b501a031cb42c897f69195a04772d246a4c9e048319c912a8",
+      "7f3f6d0ef683b908fafdd378e39fb798f0e8ea13e37943fb712edbcfb389ca85"
+    ],
+    "prices.yaml": [
+      "ad8c4fa8368f0c77a6e5efcc69d7933d5b6a1c9d77183a8f34d638e79fc08fad",
+      "b4e5b6d3288ab2f0372cbff05d3c7f63a14e5274d466cde6c3e3ff44909144a5"
+    ],
+    "pyproject.toml": [
+      "f610aaafa1693f2b7dd00ff046f87d733a2e0570b911b95303478b2909484218"
+    ],
+    "scripts/smoke.sh": [
+      "adc55ed9a93db5188b30803d43af8b9e840ffcfc77adf33ae1d949caa229a7ed",
+      "e10dcafc815d364653ad59393fa57aa8ad0b13b3e49d65acb200c21a240735ee"
+    ],
+    "src/dkd/__init__.py": [
+      "895182b9ec837dd8c84032e884f7348501c072e95a73b10d91d8563719b1f111",
+      "e490db7100ba664bbb623c6f41304c491ed34f5e1434ef4c3ca7ee5469bbb088"
+    ],
+    "src/dkd/agent/__init__.py": [
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "src/dkd/agent/executor.py": [
+      "052d003221b9a2cc4ef5cb46a4f1181453c3d9d9aa4b3f86089d8f62e99aa8fa",
+      "0d9412774d6847e61c84837a5b1b13f9d554f93a52f0ee159a9cb5a3665c7faf",
+      "103ee95878f1e373a90fa6895c9600f3c16ffdfb6a1569b96058b3d5c7f3b8d2",
+      "269755e0600c4265171d4350149f4c4948d63e823060befba0b3cc2573a4729b",
+      "3baf10056da16a8de24429b06c41995d1c2408879a0645c19ef72b66c375b4b2",
+      "459413349c7b6af4db266723ec59a847628b22a14cc1b12ba61d845f03950ac9",
+      "4ddb7dbb183976cc2b3bfe22a2e86270b7361d53585cd590f05459885195dc02",
+      "5c8061c0fb136f356a4f6a24383f427b990dacd7063fe509e62ee7ed6746cf6e",
+      "6b43fc04c0b4c3bed07cbd4c34b0db6c26fd7a1164efbe62ae3e7a00d10b620f",
+      "8f107824e894a964a138afa9bea4246b5543339887374391d701c251a684c913",
+      "a0777fd3872f6ad131ce9de0b770c90a144eb4c6f7ff661bf3abf1f35f231171",
+      "e4112952945335470873427a6609ba946b62ec1af0ff5795f91117e4895fcfec"
+    ],
+    "src/dkd/agent/loop.py": [
+      "5898824cc70b2c60115aaa2d4af74c4e668dd93dabd6f9865684fdd40a8bddf5",
+      "772f08be76456af7e2ba031ad5f1f9bc7aa73197f9b63222db0a96cc66d41b0a",
+      "9ea5524a9a4fb28ffc8100b3dea6ed9d65607c91ef7fa5e40d6a699837f43538",
+      "a04e950e166138513aa6855cf994da347e01af62aff1d3c59e01ceb93fdf21d4",
+      "ac30b650e111f460806119a1e5426228918f22f30f50d912c28679d49cfaaefb",
+      "e9ee903496e7366e87ddfe8eebec492388221177ec0cfdf5de1787c93e495970",
+      "f7a19bf27684e562966fc02b1bbeed7f1d81c28d2887a8afa3d0b7fdfd672517"
+    ],
+    "src/dkd/agent/prompts.py": [
+      "3bec168249ab21cdf51cc4ccda207e98e985a28667aa5a1a88c3b1fd1ed64387",
+      "3c71fc98d9c9f9316fd4a3fced5e7842a4749b54668770303cb768dc0122025a",
+      "6bca8f5215f54f3e62c5744ae7a36c32e6e277f666bb7d8ac13ab99a616e67f1",
+      "b0e470c5452607b362122b9b9fb0f9337ee786b300ac7eaff3aeff6363c23ac5",
+      "eff2b8f4be4c5aab6b90753b758111e52aa475c826776136859d9abc64ccdd3a"
+    ],
+    "src/dkd/agent/scheduler.py": [
+      "28c0120c970a21bfad3d6530bdbb588026ee13cde01be49aa4cacb0071d5dd2e",
+      "c380617da68d02b0666715bf585d0185124dc3525e28e2d08b03fca89e693c4e"
+    ],
+    "src/dkd/agent/streak.py": [
+      "3183693921f880083229f41fc04b5a79e832a1f4f31a082b32c2e5d58e7d3ffd",
+      "6651a1c3be6d6baec7ce7d067a1dcbe09186e4939ba86bf1a1e07c4ba376e11d"
+    ],
+    "src/dkd/agent/streaming.py": [
+      "3f7be5a853511dac185c9c193396687fd72e7133fc166b57ad6249073b764960",
+      "545779c6ddac21f2d3553c8490bd6c23f78d67b7060ddb5b0d52b7f7a8662c81",
+      "641a834f74b2a610b54072dd1a6091214708b87392332b4f90e98632edbab833"
+    ],
+    "src/dkd/agent/thinking.py": [
+      "d45c59a9f76aac12464ec238370e8198be8cc0cd0e7606d34cc6f517d8c3344c",
+      "efe1b1fe0054fc7967f2deef62e107d06704545b3da78027b3dc225cb0a8773b"
+    ],
+    "src/dkd/agent/tools.py": [
+      "2ec8a55017fa917950a2a4baa4f807d7194b7486da586f9afe4b660115ce55dd",
+      "80be3ec403369c287249da521b84bc32e44925bea9eff4b539326d2d1b7a89ad",
+      "aaba673ddaf7d8dabae432cc0a64bc5f0a49be25b8157a09c595493e106d21bd",
+      "afde2cc9fd8a0406efb5f4b87838f68bff2ceb553c66b3e2f8e8c89ec9796599"
+    ],
+    "src/dkd/allocator.py": [
+      "10a86b605ca88e124594e1dfe5c70e9e03330fb0f14dc7aeec893d40ebada5dc",
+      "23a6031b6a8af0e6612dc7fc1d9de6df403b41a9f38cfa437ffd772de93c7499",
+      "6ae1391d2dd8ea0d2da7073f3093d7c276c3ac8898acd54a65445b44709305b8",
+      "80bfff5f71c745bb65336eb88f74c82c511da9d76de89ad6e8cfb36133334dd5",
+      "a710caa1aabdf8ab7a39b83e59b885a445831159b63beaac7d40f00327483a5a"
+    ],
+    "src/dkd/bench/__init__.py": [
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "src/dkd/bench/matrix.py": [
+      "3d452929351c8d71a16b897f9dcadf7e729888dc97d6b06ee365bb3cc5381a7a"
+    ],
+    "src/dkd/bench/runner.py": [
+      "0491816801137740419d4447fe3453199c7e96a9b68bc00dd54059707cd57516",
+      "355ade0dd7557494675685faf7a8ed0d0a408c71105e8ab172b5f471bc76e600",
+      "684eb3e7ac131dab9dd00e0d1246a84d8ffccc50c31b3010c8fb0132eb39eeb7",
+      "76574bc548110a373113b546d0281be9ad37de50e842a2998ce75f6cfa545474",
+      "d3c8edd016b53eaae9d5f9062c3283559d819e6271b3c75f841af5dac0faf12a"
+    ],
+    "src/dkd/bench/suite.py": [
+      "80a53d44f03f3cfb27f28952e298d2c670c250457ce891db3353fc0c3bf8525e"
+    ],
+    "src/dkd/budget.py": [
+      "865ec21842b1421180ab5a127408b85f6a38fc127198d2bbae65967bb346c8d8",
+      "e92568561dc8bf4b703a5fb1b639fda176a6eb8476d7c3bc69323682f6f2d8d7"
+    ],
+    "src/dkd/cli.py": [
+      "0f6678a7c03e0693d65a7d2580d9d1ff2470237ae11faa04e1f95d99b24bae3b",
+      "1a8e20e02fed8ad8846f03f2bdb3ddc6d04ab84b2a433fdf8b5e0230dd1388b5",
+      "3f6074f6720dd78814c3c6687cbdceb7aaa4a64dc5f3866239a4abf2f86fe26e",
+      "457510fda07157c267b1200eafad8999b20e06561c0648591de63041c7aa42cb",
+      "5fb0f8bb1194e358ad515bce924bc8104055940f6cd44b10cbe35bb14b5b7438",
+      "75bb11025bab9e70d3a8594ab4d47c6eeed581e83159859a8164683ee1ccd7ac",
+      "8f6f7bfabfa6df813472d51feb63657ed38a14c0f0890f9973c1b086e86abd6b",
+      "9ac84f73415f922dcf67a5fb0bb8b66cad7b1d118cee9b425c0a0004eb44f86b",
+      "b1660bb0ac116c0f2cbe91e0cb10c9bc738d82986d6b4bed5d3316b6bfdda454",
+      "baaeed401e8475a164a28f66a176680171c9fbe78e59f9fa339f6c6d5989d7cb",
+      "c83d12fb699280bed71b68b961e87d7c5924cba7f0139794415ead48d823674a",
+      "d4265e7176f256b27340f2b8dfc729400d90c09cc10bc3b6700374c2ea6e28f2",
+      "df5868fb32bfb4172ad26eb1c576568e68076c327631da90fa474f4fa5b22fae",
+      "e2732ecf727cf969a7b410202344e0248a2bd294fda88542a94d28e2dc5123b2",
+      "e3d786c3dc9f7f7c1a2556165e55d2dfe15c8b16106f31ce63e06146432deaed",
+      "e980cad17c5cf944d1b7bc5d1fbc6d6f5759a35f785e6f1fe382856f27af9a52",
+      "e9b34ee1ccf1162c5475b7d18f8d1d34d60b7d19b30e15b3c2f03f52f318b1d9",
+      "f7088262d5200e89c591500d6d2e54fd9ce4d112e8c49dda2ae4df3b36a1c485"
+    ],
+    "src/dkd/config.py": [
+      "02664b5323611b4f9bd462dc119c17271833587f86413df2b68b2edd208e9353",
+      "895d1c82cfa74d4c713951534dee70e6f39ddc8fd0746a38f2df6d73327c1e05",
+      "bab35e91cb65b70f28ef9e1d8ac0339eea5e8ab9b8c0af5ad87a3c639ef7cd0f",
+      "bc0c2cff306de83effb86ccd85bcd929749f9f02c640a703e5a8e18ffd72f90c",
+      "be4dc6c46dddc86fcddaf75de60d805667368044ac61c868c6fc5f191ba3f229",
+      "cb19dae86b93262942805b123689f14c84e8d673e82209afc2a9c8dd2a53f94b"
+    ],
+    "src/dkd/declared_outputs.py": [
+      "8882394b94b4da5936faf7bd78f3eeba409359654ae4e2e745fad58781d425bc"
+    ],
+    "src/dkd/dotenv.py": [
+      "507e04c40d75a845e39313f1e2f1da368ad8e506135b33d1e09a31371fd756af",
+      "5e4cc04c22f785f81d6f337be64a8d53ec85b404c5f3f30becca41f9d713d03f"
+    ],
+    "src/dkd/envscrub.py": [
+      "9f0237b1f0010563d6930285a764b222cb4bd0cd2ce5002fb33f037184e24b21"
+    ],
+    "src/dkd/errors.py": [
+      "a351c918b3a0e3c8a5167682fa01e8caddca6e3ecfa33fbabc4b2e06fa95aacf",
+      "a8b14c7ee2b57f77cfd52cce9bff1ad985a7c60a232c27f028f66162f8c61a3d"
+    ],
+    "src/dkd/escalation.py": [
+      "3e96709c2b8511254b6479e2c0f2a9e73627e5cb0e7b6a39524084e06da35a02",
+      "87c788360d2d78d590d7a3ab9354439991491becc4acad81d5f885272b5786b5",
+      "93762c8ab3f32b48645a7c79299fed676535e05ae1d352dc5513a3af85b74dbb",
+      "9737dac1031ccdbeeb0eacbcdc9acdba30f136a5d34f455e1a81d70ff4ceb0b1",
+      "98e700dafdffba8e2b93f0d96a13a52e9abd78c7caa00ae651fa1edd02dc9bab",
+      "c2759012eae1a87e397d60bc7f5069e65ad2478083e555f6b1ac2d0c2cc14ddb",
+      "d7b5a0ccb519b742e73b34e12c9bd2725788a2c2b44ab9fa11302915f8734416"
+    ],
+    "src/dkd/git/__init__.py": [
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "src/dkd/git/commit.py": [
+      "42220459f29f01efe7a18f7c4cddca005cb1cb4743117ccb53c9c95b06d08d83",
+      "5846329e5c0c3080602fbd7f3962124785f7f417b7e8072bf07db48099e6049e",
+      "750fc0ed0cb2bd310d710c51572d07ef1f8c8f8f84158b7d4f11d9c4d5cb7c94"
+    ],
+    "src/dkd/git/rollback.py": [
+      "317acd99485cebf0f9237e168047b9fc56cd12c1c34011b803ac68f1ca956abb",
+      "409304be8cf4e026ab7445726e86801084e468fa62307b37992090d2af84591a",
+      "764fe25940556435e570ed261731753c8168db58f00322c8426aebaa6a4edce0",
+      "795dccaf19bb3355dde6534f8b33c0cef89a5549796e3c91d16bf8810bf63b39",
+      "f4879e35d66a3d9f5550ba83585d67d3bda4a9d0533b78ab5ea197a3c0dcd5d7",
+      "f78872ae3070e04b0dd0998d931ce30be14989ac3fafd25b00f3ec1f1df2a602"
+    ],
+    "src/dkd/git/worktree.py": [
+      "04bcc6cd0436337b3fc7feaa500a82cda7f3d5ec7da286a9ec8b9cd9966a8e50",
+      "3e4737cb89bf2e6a3bd51d93218497f221d2ec9fb1e0565a188c8d886ac20299",
+      "529d886e715f5fc130a79871c54ac8c15e3f208ec20d103ad8ec42ef19d38341",
+      "5d785315333abddfa2f33916fbf63ad141dfb20677bea53b51f8f42c77e0ed81",
+      "6c05309cbd770e7eba3e28a09799f60b4bd53a0bdd5c33b5ac4bc069ed65ed4a",
+      "6d7f8ca235a461a71281f4a33b698583e371e4f904f29b669f7bb5a8344bb23f",
+      "f7c242cfbe76be3da160dcad71266a252f8fc0da507909dd63f28d0f9a8ffad6",
+      "fc821053f381f638ff695dbab3a559cc29bab28ffbd3049b6ff593ed4f73f88a"
+    ],
+    "src/dkd/lanes.py": [
+      "4a7ae8f9510d2bd648b07ff919c0832d34d27f18f36f40232585d53f11cfc2b0"
+    ],
+    "src/dkd/pipeline_adapter.py": [
+      "2521462daa144c5a8c19d16fd40c9b05259aed58d87849a9f42dd1c7e422256d",
+      "34491af2187b6707afcef36488f44dfb3a12e3f40654d189ffc5cf26efed986a",
+      "44cdd92831d2f8f8bd253567aa111cb1df20230fbe6e285dbfd2910a946a571e",
+      "4f8a7a9fef74222cfca5e92a91a9ec421c12972d6a0f4227ad5731a148f473d1",
+      "88bb2378d2a7b0ca8b0d0b839ff0883b14049e1271a894ea0a22edf9d484ac5e",
+      "983d2007a5071398425975b77895e0fe3ba57556cce47c52f8999978c2556c18",
+      "ca689023f52f6b3979a3d63d22208dfe7a142ebe7028f9908a700807699f32b5",
+      "df9b54de1b5eaf0d9db50b32b25b580e51aa7a061ed3ddff6cb648b00f4e9676",
+      "fbe99218608d17011a4ef186e861f90330c045ab1483b0a041a8203b64e8b69c"
+    ],
+    "src/dkd/planner.py": [
+      "496c59397b2508f514511ba92a1f224e0d83ddee2e3db99a3297edb97510562c",
+      "98fe92c09f626db883a559423f5f0b8a39f49cd17162fd01e1d7f1c36c8126b9",
+      "ab162134c4246396ce36a3f0a6759a38aaf660ae84c3c5922da0f09ee807d96d"
+    ],
+    "src/dkd/providers/__init__.py": [
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "src/dkd/providers/nvidia.py": [
+      "0c52acaba632257bb491de0f86633ead199c206ffac99dcdf60b8deebf88cb25",
+      "c13c7dd195ad6a252c59432205b2de8550a1c8d7695d146a8340bf5f824f40e7"
+    ],
+    "src/dkd/providers/openai.py": [
+      "c4406b6d1f16e59ef9d06c4abfbe3c3abe63cb587e3b614dbd53a1f20aec536b",
+      "f532c46334ffefd19eaa3c6f63d8d5afa0240e56d5432d8e2687e5e793a90fe1"
+    ],
+    "src/dkd/providers/openrouter.py": [
+      "b3a80c49b4a0a3c1ce501d9e02a76688d8ec8ba1cdcdce107733050388d882b1",
+      "dffcd187972909422924acad3061af913ff98ccd5f6211ccee747f170b500f8d"
+    ],
+    "src/dkd/providers/preferences.py": [
+      "275d406a50b6c61a2c1294b88f040321ac3a684d360c8c666f6d5b2505b1303f",
+      "896cb124b6b0061fcd1b4adb90c67209f4a6e099665871e9802680b55625eaa6"
+    ],
+    "src/dkd/registry.py": [
+      "4c33ac6f78a720a0209a8ca9a5189b112591ca22bca4546986de374490df8b2f",
+      "65562f2adbb1c8871192777be2a556745746b8ad19e495eccdf834dd93de6afd",
+      "81c1563d41eaea129e8c9c7bf00f63cc8e697b5f36991236ec8596f51c92eff6",
+      "aa0d81e3665a0d46d2d35d65eea013422c9b536a35daf009693ef1d5097f099d"
+    ],
+    "src/dkd/retry.py": [
+      "a3c1a7c37f6d96f797433ae5625d93f8fd0a5b2da5374fdea55ff6f112ec6e98"
+    ],
+    "src/dkd/retry_policy.py": [
+      "031ee01f559696dfec0cbdf451ea06138ee0caaa20daf0115b578e9bc9b557f5",
+      "7fe58e766dc53370c7c0a8bb62e7a4a0288c996b4f60558743907fc40d33e689"
+    ],
+    "src/dkd/router.py": [
+      "245311003948e7bd50fce586e6cc8120c0de0b7f53abe71726a2310bdd4378b9",
+      "2b7111169997c78af51a1bae1a33a466d9e0d08ebcab0104ba7b7bf26fef197e",
+      "3f782afb4709214bb12a8356a8c36bd66d535db68f1f94d7161c30dbc87d9458",
+      "7f2e7fbe2ec02b19fc5af4fb805481d57e5d28694474a6b8673490d053e1ac12",
+      "e0386b8483ec74ee9be364277e19ed53e7df517b5a845ff1d245cfe352b0a5fe",
+      "e226c73cddf6564744ba0da9bcc8dc67ddc31b9e1e2ff002cf1cd8f058be0f7a"
+    ],
+    "src/dkd/score.py": [
+      "30bc64cae06d196c13e2f63ec915cfa98081560ac10a8bd74b9b8397439650a8",
+      "4d9797e5bcd032109a12f132dc06388488d4c9428cc5a07697968057f8915f83",
+      "c3e41680f3a9653a36b1d5225695cdc1c1535a74b9b8d9639010c91173d87ec6",
+      "f7aec59c9d380bd9aa8da397c9e2f91339cb470faf5627a33966abb61159fc5f"
+    ],
+    "src/dkd/tasks.py": [
+      "4478ee70ae97ebe5daa2bde2e52887d35d63ecc195cf1aa0291698c5651af87c",
+      "545106e9a1700512ad1b96a284fe3c075bc46d80108ee41a08b7c40f0457c1c9",
+      "71deb6cc4f704d54cab1d3ca11438886cf1ea22c9b53de2a817ee3eec174d42f",
+      "75f029a2b1381391ae550207770316c227cb2038201ebb4db928cff55898892c",
+      "8e7d40feaf70a067672c84cf47e54e3d98453c855b730b9b71db120188042b29",
+      "9f9b4ee05b8830381590e83a15d087afb15cae2555c0d51ae3c195af19c2df8f",
+      "ad7c7c9b6033a738be0c462923be64ac3c2bc9b0cfbd7d1f7711970d4d90a685",
+      "bc52c8cfb36b633ab44e674a99673d531d3e5a94d7212a7ec5852e12da5e4afe",
+      "fa9c176b3e8d627b396ae4002d77030900f131cba35d37b9722b2b030fef155a"
+    ],
+    "src/dkd/telemetry/__init__.py": [
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "src/dkd/telemetry/recorder.py": [
+      "161d2f122f5b61e3cc6162c5b5dc09b860b192bb4c81247aec556da631513354",
+      "b039f63f248dbaa849fbdddad6e55b8089d54a071e06c9943327943e10983987",
+      "e308e0bb0037ccb7b2ef69f627c861f57e2da9b73234ab1559c2d9ce65ad0a56"
+    ],
+    "src/dkd/telemetry/report.py": [
+      "300005e20632efda39f412c974f50fb58029a704ad0aac31426b72759ca0c394",
+      "970b35686d6b9620135e60ec9fa45207e07d487bdcbf2faaca9efb5f94d44b38",
+      "c95dd37823f12656f20a505d5c63009341063f6c2f41907060f0914fcb1eeedb",
+      "fbb3f84ca9f42a07038c00a12065a8f79b287aa3fc1a705f9eafb9952d68ed63"
+    ],
+    "src/dkd/telemetry/schema.py": [
+      "2a4eb57542104c196d911971cb42ec022bb87e795a000c7faff7dc0f47b09332",
+      "44213ec04b620121cb19bb84dd83e0174521aab21200a672aa68c19abf821263",
+      "66b1ee94730b741807d602f8f4942f5cd9bc5e1b2f1c6e6a9a56c6c51aca50ae",
+      "982ef84854c4cab3eeb858308183204172de2dbf709b198c7edf1b3caa9fee0f",
+      "a98f8629d94c345c01958cfb734c91241691fc01eead956edcbaa9055c26a8ed",
+      "c86c80f67e91d4b72d8fe00038cbc07ee5717db5ff2b6ffa2170440971f72e01",
+      "e3f45070e271270c8eb67a8a423cd5717471cfd2957011b140ed129738518e12"
+    ],
+    "src/dkd/telemetry/transcript_summary.py": [
+      "317dad89df8b53b2ef2f8f3d12e35e5d4ec32365f721f63b565cf9775c8658f3",
+      "82de432696e7d014f987b6936fd00c1bb426782192f94239ecc29a18ef48ce1a"
+    ],
+    "src/dkd/verify/__init__.py": [
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "src/dkd/verify/gates.py": [
+      "1f6f8c38c0bf805a7e1e10422f9b211a555bbf83ac223f972a2740ec7b3ffaf9",
+      "377041248af9971e27cd24c2abfbb54de8db658a28cd109677cbfe526ac0148b"
+    ],
+    "src/dkd/verify/reviewer.py": [
+      "8fb12af2107c72880a3fcfdeb9d0163e503a26b488437c08ccb49b9a1ab564f9",
+      "a0186c1c7b3ffd82c87b20dfd9037c69182b6ee781e65e24a8b9183252a005d4",
+      "f169910fd739e5392732a5bed41b0edc0242b0805fe357fabce0a300205c9d20",
+      "fb19625be1a06442d027f9182ceba2ef42fbb20564670412e6e457e56fce7fe9"
+    ],
+    "src/dkd/verify/safety.py": [
+      "5e86419c3c7fdac3928614346a57b366556af6a7a41ed92c54a95de88df92105"
+    ],
+    "tests/__init__.py": [
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "tests/_config.py": [
+      "6bb19701597aa959dc4bc0f61f1403665d9369b597f59030cb93b6c6778e9ebb",
+      "7d62bdd82f8b970b08f58c1663938a9aee6db4c9486afce4882c187a9d8f9936"
+    ],
+    "tests/_mock_openai.py": [
+      "b884352bcc884e45ab5436e2852f82e9791446eb23f2e217d1b440641a12f71e"
+    ],
+    "tests/_roster.py": [
+      "71f73f5bcd58004cc3001ad68ef677faf0022a000c6dafe4fcb792dd80580506"
+    ],
+    "tests/conftest.py": [
+      "860eb6ef45d23f2ebb087f339239d68ae6f232c01297fd6e6d733584759eb72b"
+    ],
+    "tests/fixtures/registry.yaml": [
+      "c25b55df0527e32f472b16c854dd79eba1c1d4ce14a6f25f3b9828bd86168290"
+    ],
+    "tests/fixtures/roster.yaml": [
+      "fc06baf0aa51ebe999b6b9f71f460b1f27769eebeec1f66459ec7949fbe0be55"
+    ],
+    "tests/fixtures/sample-tasks.md": [
+      "2949fd459220aa2e7006c54f582060594544216a081f6610a67e2e1cc639e3dd"
+    ],
+    "tests/test_allocate_honours_kind.py": [
+      "1537cbc1009519fa55d40e5aa5e06923e56f88ebbf5822036c9f883bde4dc25b"
+    ],
+    "tests/test_allocate_jev_kinds.py": [
+      "1b23fbad072d407587e449985a3729dad46ffaec7716c93986469bc39afea0d1"
+    ],
+    "tests/test_allocator.py": [
+      "60ebcada1b9b9a24944b303d273ae29d957dcd478310ff5223c34b504ac180e4",
+      "944a1971e318ccb43128610dae5a3c337f4904ffa3c14e680184d75f190fafa9",
+      "a74aa816b88afa496c9801f0130b49c6c70df8003df0e547e5a833a712fce683",
+      "c5544156023c13c770e6d3822605209df820e0bc1c0f2a02c727de960356d6df"
+    ],
+    "tests/test_apply_patch_flags.py": [
+      "c8f29bddfb053bd5511c900281ef9bb26ec665c8403a16155c58d3fc83d3b538"
+    ],
+    "tests/test_bench.py": [
+      "3b5e97e7e9bc7280fdc5030253d292a9d3f3a8a28bf6b08a32acace2c08b4a2c",
+      "b39943979ad03fb5921f810dcc78056bb1afc47a922eefc16b00e7cbf91f426e"
+    ],
+    "tests/test_budget_settle_on_rejection.py": [
+      "70c9485bdf2be48828270e17a3179b2f6c50da6c23b5a040390ea8557c06d270"
+    ],
+    "tests/test_cheap_invariant_layout.py": [
+      "c24f271e686d1ca5e6b54cfa4c3970a84eacf1c96f55a24ff42712830bfd1e7f"
+    ],
+    "tests/test_cli_json.py": [
+      "1c4d81854fecc03efae65e2bbed6e05b6aa74343aa3002636307d9c97d52bcfd"
+    ],
+    "tests/test_cli_model_before_plan_first.py": [
+      "cba1d436c861e0627d44545179b9b4d3c18cbc86ed9f78fe613f863140cf4a2e",
+      "ce267970089c33bdd26eeeb4cbec304fc316a60a4d572d958f3486efe331cc0a"
+    ],
+    "tests/test_cli_replace_marker.py": [
+      "a55e8906e5f452233e23302a5b0ded8f02385395a45b47ac91acba0f9f2966cc"
+    ],
+    "tests/test_cli_rich_markup_escape.py": [
+      "974f754ea00e7bd4affcb16e1420a329fd8c7b9e8374a6187f74217bf7f351fa"
+    ],
+    "tests/test_commit.py": [
+      "61967878164154e28d8ae08148f24003e7d5d2c06856b7f6a59da33e3a97dbe1"
+    ],
+    "tests/test_config_gates.py": [
+      "969139941b78a8f4771e1721353a4971aaf7aea441b70b78bae78285f6a27009"
+    ],
+    "tests/test_context_tokens.py": [
+      "604fec275041fb9787bb205a50061188748d8fca8882a251347e9786a8cac846"
+    ],
+    "tests/test_cross_agent.py": [
+      "56232271d99d48277c3fdf4abc71d80023ddea582b3e9c4e3837ce00a3cf2642",
+      "9671baa15571a69c8b3a08b2b4595dba981a7b54e5db2ad8aaa3152bc5ac0e56"
+    ],
+    "tests/test_declared_outputs.py": [
+      "529cf15249c1c25451a913175fba4a424fe7a611a16c0d4ab1df8acf3b4dfe57"
+    ],
+    "tests/test_default_routes_are_cost_first.py": [
+      "1a4e0f8f0ed69f37b38ed342bf8695fdbd1d5e20493cead2aeaaae2533bd5247",
+      "57bfb847885f23fe7cd94cf69fc23095b147ebf46346b7f6ae94a75e44540593",
+      "fb399ff1e1cc62314c5a9d92aaf698ff58ff67ad58334fbbe46f2b775216b4c7"
+    ],
+    "tests/test_dotenv.py": [
+      "8cc33045021fa26d03005008d7fc9b2b271ac5508858ad502501a6771de35993"
+    ],
+    "tests/test_envscrub.py": [
+      "c1df5ebb061e39ce65947ccaaab98c53a895398ccf9d94bf76b5c3d92243b70c"
+    ],
+    "tests/test_errors.py": [
+      "d62e04f4fa148bb1cc64eb1b2a123307ae6ca26bda95a2b56cd161ecec7127d1"
+    ],
+    "tests/test_escalation.py": [
+      "0c45f89e9c391abee0aafbe807d03c82ac546bf11ec2e9763d2cb2a727b2668c",
+      "16f01d32e11a88d540a33fb14370c93e57b30586d9369f8c7035c645f41edf12",
+      "7b2fe1040d7efcfc8190e6077015546cd7ee7fe98b9a4daf976f81f46dfadebc"
+    ],
+    "tests/test_escalation_config_auth_errors.py": [
+      "9d051ad86d104a90e27352c39a30fd1c7519dfbad0513d28efc7fc33e6afa48e",
+      "b7c5ae261afa36b57a186983266a213bda13e99e085d57679870d29bb1eb02a7"
+    ],
+    "tests/test_escalation_moves_up.py": [
+      "6d04cd65d9c8283511e061e5b34b926a1fc49832d5ee290655737bd93c6c780f",
+      "93066da0df0cd257a3e6af2a71cdc6c84e61d44d6c0378c241ba2077d2e2547f"
+    ],
+    "tests/test_executor_cost.py": [
+      "a9ad5cf0ac3ff2eb5aab5e47ec13c8faf9d23127bdb82ab9d7b1626ec103b2e1",
+      "c8cff621124b5763473b1b6a559bb93ec2b63719370dab21594d217a69498cf3"
+    ],
+    "tests/test_gates.py": [
+      "70566ee647299da38bab586208179bb41b91ca0f309d6ed20c547767151e445f",
+      "ef1eeab710101434790d4b634382756414f22b5e3999bd9522d0a0e8d7f0acdf"
+    ],
+    "tests/test_gemini_reasoning_echo.py": [
+      "7c0156b4d384bdd7ac97526dbf9db84fa9af0a0d2f65b5d231228ced3f43ba1f"
+    ],
+    "tests/test_grep_git_aware.py": [
+      "608af6ea007a0895933a96227a6e04548f33a583f43c4db70fb603b5a05a59ee"
+    ],
+    "tests/test_kind_inference.py": [
+      "340c8c9be96b7b97963150d6466b34938bbe8bba51755a0f48f39b8e11ab1e14"
+    ],
+    "tests/test_loop_stuck.py": [
+      "5f224f4af182f95bce1a5bf2660c788863c8e17d36507c8908cdf5b70d685237"
+    ],
+    "tests/test_loop_with_mock.py": [
+      "38fd7be3a734497d345113ba68bab9839e01d7a6c94cc86c708b798569774336",
+      "626640a227045eadef712dbf762e832f3fbedc16338a5874a235991874d0cb1d"
+    ],
+    "tests/test_phase_label_removed.py": [
+      "a27c5e3b6268683f090ba0974cc94c2b2dfcb75942d7f395d4fcb718190170d3"
+    ],
+    "tests/test_pipeline_excluded_paths.py": [
+      "2c9bb530501cb9c2abd3325414b4bab83bd503603eaa9653ab057b475222d28c"
+    ],
+    "tests/test_planner.py": [
+      "8eac565d49ede90fda90afe08fa1dc92509fc7a9303dccdd37cce150b6fd5f8d"
+    ],
+    "tests/test_provider_preferences.py": [
+      "967868b9f5e788c1512098d515a908534a898ffe65ec6f042409bdfc55218567",
+      "e2797bc7beec2303cb3ca0193a0b25cffbbd14dc4ebf8bf3a7790f944a905395"
+    ],
+    "tests/test_reconcile_landed_latest.py": [
+      "d5cf89ac5c79d4a945caa914e3c2ad4502e89f78259ddaf1214305412561196b"
+    ],
+    "tests/test_redact_shapes.py": [
+      "a0d6a7f61a1edbb7f178214af4bb9bbbd9ca7a03fcba8e33930f6502689b6afb"
+    ],
+    "tests/test_registry.py": [
+      "ad8344edb92226d32c489c40b0d4fda6e71b2aa915170a74cbf4d941dfcc09c9"
+    ],
+    "tests/test_report.py": [
+      "3ba2973689a5c5d5085f087d23447a625e948eed2ef0056648dc1878cf6361bf"
+    ],
+    "tests/test_report_prices.py": [
+      "e1fb8b080b24e9c9ebe3e28d360d211336babc68749f645e3b56cefdb9cb9502"
+    ],
+    "tests/test_retry.py": [
+      "166b0b270b99b99348f935aed8702d71c12f8cb132c21563c1fc17f7b4cbf97c"
+    ],
+    "tests/test_reviewer.py": [
+      "c1b37ff669b4cfa7d552db30cd47a27cda30e7dbe11f0cf3bf8c1ed1bede5f01"
+    ],
+    "tests/test_reviewer_structured.py": [
+      "8c45d5f02375021f190dcc25198e3dd1b34413fa8140106b3c6a71b62ad5c779"
+    ],
+    "tests/test_route_explain_acceptance.py": [
+      "0a4676df18d2993a279af7f525de3fdb23c67e0a7b9ab0ec00499805ad244012",
+      "13761008fcf542db9677b08a6a7d69549cb2d63cf36584d6dc19dc0a0d557693"
+    ],
+    "tests/test_router.py": [
+      "0f789be63dd3c309370e5400789779591d315f0033263186f7629213a11320e3",
+      "3a7e486c8deedd367e235014582c56284326bc1899f94256cad680ad2cdb14cc",
+      "9291f92823261dac1e0e6c81cafcd8ba399c1b0377ee62317d5d2abed2a6c293",
+      "da96499cccc1f786f9f8e0859c2abe98a72f57406fde8dfdcdfa46d84f70e017"
+    ],
+    "tests/test_router_leaderboard.py": [
+      "1bc40d903ddaa5faabe370760ba4d4e6c73682470e753af2c3a7cfa45e99cda6",
+      "2e960bd488306ce9840baa4de1cdb26d75ab8591c35712a1c3616eda2a975f07",
+      "2f4a072b39baf9f053b1c4e0ef708da5b0368edb7871768fe102c604c12d4ea2",
+      "8a7799731696cde0b0ffbe67213df7432b780754c840e7bd1d76edb092b2b2e8",
+      "d4a8679231fe51c713cf6ad2f9def0600811b3933d65ea33cf2c23cabde84c26"
+    ],
+    "tests/test_run_gate_config_error.py": [
+      "8dc5672eacf56057a0e6c17b8f35badcaf9418a5c622d37a7be5ef1e3b8ead9e"
+    ],
+    "tests/test_run_held_task.py": [
+      "548890c291fc2debd7399918292762cab1a0ab56ed2fdbb7df22f8090521095e",
+      "bc60c3e3922a0a7cdf4f0e06d761f4959540ef110c13700e92f5197be9585446"
+    ],
+    "tests/test_safety.py": [
+      "7b1f536b7f604b68b3d75482c706e5b40cea56892b01a76de4297ef4e9d3898a",
+      "d0cb5f1e6bb0f7fe3a6cbfb5aeba4d216cbd7ddfd8774d6240cc277c4dd232da"
+    ],
+    "tests/test_scheduler.py": [
+      "95a30f8f3cbbfacea4740bd3746dae095daf574b93acf4b6aa2a64dac79cfcb2"
+    ],
+    "tests/test_score.py": [
+      "55cb241cd59f454022620d00e8850251093f8f0f21ac9905adc93e0f6ae34d6e"
+    ],
+    "tests/test_sigint_bookkeeping.py": [
+      "26e01a4860b7fce82beacc614403d7020c03af3212f0b4059df153a72535d7da",
+      "33d40c3ad36a663ebc52c6cc219b7cdc6a0520009ae2f5f67b05136e44ece464"
+    ],
+    "tests/test_smoke_phase2.py": [
+      "82718a93356403e03e5518afd9cd992afac7ab2dac48d608ba1b82b6ce598c94",
+      "89f567a0b3e8983cd669c1dfcbd3fa4f002a883cce98992016cfaef45d2e15cb",
+      "a5589ccf215ffc64f4e286155377fb1618a14aac75c6f5a3a7d80266cde46edc",
+      "c8a108ebe4e33708581aa513973a0c0c7d6239c8e07b083556a21ac21ff27e2b"
+    ],
+    "tests/test_streak_detector.py": [
+      "ec992b73835d450685f70484d882d5c8d57a112b748ac2ba74fdb4debfc220f5"
+    ],
+    "tests/test_tasks_parser.py": [
+      "068552a21c1826d3e4768010edb57cffd3b2f4b90b507e03fe536d22a1281f95",
+      "1dcf5a45988f3b7cfbc8672a4cb0c6a78819cf6e11c440d13f5793c97524c347",
+      "2a42bb85fa5459d2f66718c459480cade732292e7fc38e325eeb9ae63377fc36",
+      "7998d9a8d274cfb97c06314e9f36bb369b9a5089784dc1a19d74f5d6d6233298",
+      "bc802aa611ae740ef024eb82367587485f9bad48c38edec0cf2972c390321123"
+    ],
+    "tests/test_telemetry_counts.py": [
+      "9744eebb351c4cfdb2074932fd51a2cc379dfd13d02b59857b1692b6b168e939",
+      "e57248ea0642c9ba391b69ee1c98b2f896984bfe4b65a6441127d007514196c3"
+    ],
+    "tests/test_thinking.py": [
+      "9de93569e2dcfa6b28a0583bddb345c148e6b36ea5b76cb552a2dc9f7462f4d6",
+      "9df1b420e6fe123f3123214b954398c6a7a80e4277b994cc58dc0fc9cbc2629f",
+      "b59971f749d0e3f2e3621a7b26b351532df82cc707f1272b19256034f02690bb"
+    ],
+    "tests/test_tool_env_guard.py": [
+      "86af92e443056fea0090d8381f08f95c610b2fa5b096e9b26c2672c2221f057f"
+    ],
+    "tests/test_tool_result_cap.py": [
+      "961da9525c69eda2a2617731f077c0d30fc90bb41078ca8662ba6c9e2f2add89"
+    ],
+    "tests/test_tools_str_replace.py": [
+      "af717316ef78bd12146b5f5af0fb0896fee4511d1ed92eb49d6b677a1f4673ba"
+    ],
+    "tests/test_turn_halt_escalates.py": [
+      "dc5cdc44a2b3e252860be8decf933365b2e941f5654b58942d610fd71e1061f8"
+    ],
+    "tests/test_verify_prompt.py": [
+      "6e83ced5f85c362e905ed35b59baff3c27e382235ecf5cc45b6dc8afa625c9f6"
+    ],
+    "tests/test_walk_feature_graph_error.py": [
+      "62d4b15ed845f9539014a5c57a64d3666e86df0dc584f76781c69ccbcf4489ce",
+      "74b6f5f557c239871647869377c8b423afc037f4e8ccb180d3405ed834933817"
+    ],
+    "tests/test_wave_owned_tasks_md.py": [
+      "92355391d53a30eb2437a620c999d3e955340eedc21f405b8a00dff16b0f3ef7",
+      "c38ca3be498deeff8e3b6374ec8fb721dbe7e034de6e1a69aa4749c94d410b52"
+    ],
+    "tests/test_worktree.py": [
+      "7dcb62f65d01e9f9803fc1a4b27136566fb75eb6b6fd51bf5a1b0f3ef301d1ed",
+      "a4ea1824a0945b990b64140dceb14f19ceec7606e52ad8279460d7559cc898ba",
+      "c6f55bb59cfae54c44b8a31505e77c8236a479f20405533cef21615d27d6d8ab",
+      "e2c83a5fa627be86b891ffbfc4209a80cc40db05396773d6bcb1f986941fbdb6",
+      "f4b5df83966f0813bdf0598ebe04fb3c1e30417c2b2ecfa3ee5b250fbeab274a"
+    ],
+    "uv.lock": [
+      "42a4148b0fd1fa773a4e9de493da1e2d3c113d8029143e2392a897a81e45afba"
+    ]
+  }
+}

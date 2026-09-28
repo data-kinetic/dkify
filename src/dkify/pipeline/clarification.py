@@ -74,7 +74,8 @@ def human_body(root: Path, pending: dict | None, answer: str) -> str:
     purpose, and the person answers through `dkify auto resume --answer`.
     """
     from dkify.commands import strip_frontmatter
-    _, body = strip_frontmatter((root / ".dk/commands/dk-clarify.md").read_text())
+    from dkify.command_bodies import body as resolve_body
+    _, body = strip_frontmatter(resolve_body(root, "dk-clarify").text)
     body += """\n\n## Explicit pipeline execution context\ndkify_mode: interactive
 This project has a person answer clarification questions (`decisions: human`). Never
 choose an option on the user's behalf and never record an autonomous assumption. Ask
@@ -97,7 +98,8 @@ blocked_run_id above, and the spec must change. With no user_answer, stay blocke
 
 def autonomous_body(root: Path, pending: dict | None, answer: str) -> str:
     from dkify.commands import strip_frontmatter
-    _, body = strip_frontmatter((root / ".dk/commands/dk-clarify.md").read_text())
+    from dkify.command_bodies import body as resolve_body
+    _, body = strip_frontmatter(resolve_body(root, "dk-clarify").text)
     body += """\n\n## Explicit pipeline execution context\ndkify_mode: auto\nThis invocation is an autonomous clarification phase. Resolve ordinary design ambiguities
 using the recommended option and document each question, answer and assumption in this
 feature's spec. Never infer authorization, credentials or approval for restricted actions.

@@ -1,0 +1,42 @@
+[
+  [
+    "DK007",
+    "warn",
+    "OPENROUTER_API_KEY is unset and 4 configured model alias(es) need it"
+  ],
+  [
+    "DK024",
+    "note",
+    "claude can be driven headlessly but claude is not on PATH"
+  ],
+  [
+    "DK024",
+    "note",
+    "codex can be driven headlessly but codex is not on PATH"
+  ],
+  [
+    "DK024",
+    "note",
+    "goose can be driven headlessly but goose is not on PATH"
+  ],
+  [
+    "DK023",
+    "info",
+    "the session brief is pushed to 2 of 3 configured agent(s)"
+  ],
+  [
+    "DK037",
+    "info",
+    "OpenRouter snapshot: unavailable (packaged defaults)"
+  ],
+  [
+    "DK033",
+    "warn",
+    "distributor: 1 provider key(s) unset"
+  ],
+  [
+    "DK034",
+    "warn",
+    "Central dkd runtime is not ready"
+  ]
+]

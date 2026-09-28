@@ -409,6 +409,14 @@ def list_tools() -> list[dict[str, Any]]:
 
 def call_tool(name: str, arguments: dict[str, Any], *, project_root: Path) -> dict[str, Any]:
     """Dispatch one tool call. Raises KeyError for an unknown name."""
+    from dkify.pin import evaluate
+    import sys
+
+    verdict = evaluate(project_root)
+    if verdict.kind == "refuse":
+        return {"error": verdict.message}
+    if verdict.kind == "warn":
+        print(verdict.message, file=sys.stderr)
     fn, _desc, schema = TOOLS[name]
     allowed = set((schema.get("properties") or {}).keys())
     kwargs = {k: v for k, v in (arguments or {}).items() if k in allowed}

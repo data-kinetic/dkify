@@ -30,12 +30,9 @@ runner = CliRunner()
 
 
 @pytest.fixture
-def project(tmp_path, monkeypatch):
-    subprocess.run(["git", "init", str(tmp_path)], capture_output=True)
-    monkeypatch.chdir(tmp_path)
-    assert runner.invoke(
-        app, ["init", "auto", "--ai", "claude", "--no-git", "--profile", "dev"]
-    ).exit_code == 0
+def project(tmp_path, monkeypatch, scaffold_factory):
+    scaffold_factory(profile="dev", agents=("claude",), distributor="on",
+                     destination=tmp_path)
     return tmp_path
 
 
@@ -727,7 +724,8 @@ def test_run_output_is_usable_in_a_log(project, monkeypatch):
 def test_auto_requires_explicit_agent(tmp_path, monkeypatch):
     subprocess.run(["git", "init", str(tmp_path)], capture_output=True)
     monkeypatch.chdir(tmp_path)
-    runner.invoke(app, ["init", "a", "--ai", "opencode", "--no-git", "--profile", "dev"])
+    initialized = runner.invoke(app, ["init", "a", "--ai", "codex", "--no-git", "--profile", "dev"])
+    assert initialized.exit_code == 0, initialized.output
     result = runner.invoke(app, ["auto", "run", "b.md"])
     assert result.exit_code == 2
     plain = re.sub(r"\x1b\[[0-9;]*m", "", result.output)
@@ -739,7 +737,8 @@ def test_auto_requires_explicit_agent(tmp_path, monkeypatch):
 def test_dk_auto_no_longer_inlines_other_command_bodies(project):
     """THE DEFECT THIS PHASE EXISTS FOR. The body carried copies of five other commands,
     so editing `dk-plan.md` did not change what `/dk-auto` did."""
-    body = (project / ".dk" / "commands" / "dk-auto.md").read_text()
+    from dkify.command_bodies import body as command_body
+    body = command_body(project, "dk-auto").text
     assert len(body) < 5000, f"dk-auto is {len(body)} chars; it was 12166 because of the copies"
     assert "dkify auto run" in body
     # The tell-tale headings of the inlined phases
@@ -748,7 +747,8 @@ def test_dk_auto_no_longer_inlines_other_command_bodies(project):
 
 
 def test_dk_auto_tells_the_agent_not_to_run_the_unguarded_script(project):
-    body = (project / ".dk" / "commands" / "dk-auto.md").read_text()
+    from dkify.command_bodies import body as command_body
+    body = command_body(project, "dk-auto").text
     assert "create-new-feature.sh" in body
     assert "Never run" in body
 

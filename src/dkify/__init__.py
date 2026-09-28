@@ -1,16 +1,16 @@
 """dkify — the spec-driven delivery harness for multi-agent codebases.
 
 `dkify` scaffolds a `.dk/` tree into a repository and renders one canonical command
-pipeline into every agent runtime the project uses, so the same `/dk-specify →
-/dk-plan → /dk-tasks → /dk-implement` road works from Claude Code, Codex, goose,
-Cursor, Gemini, Qwen, or opencode.
+pipeline into every supported agent runtime the project uses, so the same
+`/dk-specify → /dk-plan → /dk-tasks → /dk-implement` road works from Claude
+Code, Codex, or goose.
 
 The CLI itself lives in `dkify.cli`; this module holds only the two values every
 other module needs and nothing imports back into, which is what keeps the package
 free of an import cycle.
 """
 
-__version__ = "3.0.0rc1"
+__version__ = "3.0.0rc2"
 
 BANNER = r"""
      _ _    _  __

@@ -7,11 +7,11 @@ of the harness needs and the distributor did not.
 
 from __future__ import annotations
 
-import hashlib
-from uuid import uuid4
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from typing import Literal
+
+from dkify.dkd_loader import packaged_dkd_module
 
 SCHEMA = "dk.run.v1"
 
@@ -165,27 +165,7 @@ def utc_now() -> datetime:
     return datetime.now(UTC)
 
 
-def make_run_id(command: str, agent: str = "", *, when: datetime | None = None) -> str:
-    """A globally unique, sortable id that names no model.
-
-    The agent is hashed rather than spelled out. `[NOMDL]` forbids model and vendor names
-    in git-tracked artifacts, and a run id ends up in commit messages and filenames — so
-    the id stays safe to write down while the ledger record itself keeps the real values,
-    where they are needed for cost and leaderboards and are not committed.
-
-    THE SUFFIX IS RANDOM, NOT DERIVED. An earlier version was `timestamp + command +
-    sha256(agent)[:8]`, which is stable given the same inputs — and the inputs ARE the
-    same for a parent run and its own child: `dkify implement` opens a `dk-implement`
-    parent and then invokes `dk-implement` for the first task, same agent, same second.
-    The two ids were identical, so the child overwrote the parent in the ledger and the
-    parent's closing write overwrote the child. Four swarm workers dispatched in one
-    second collided the same way. The timestamp still sorts; uniqueness is now actual.
-    """
-    moment = when or utc_now()
-    stamp = moment.strftime("%Y-%m-%dT%H-%M-%SZ")
-    agent_hash = hashlib.sha256(agent.encode()).hexdigest()[:6] if agent else "000000"
-    safe = command.replace("/", "-").replace(" ", "-")
-    return f"{stamp}-{safe}-{agent_hash}{uuid4().hex[:6]}"
+make_run_id = packaged_dkd_module("run_ids").engine_run_id
 
 
 #: Local outcomes that exist only in this ledger, and the frozen `dk.run.v1` wire value

@@ -12,6 +12,50 @@ import sysconfig
 import tempfile
 
 
+def verify_wheel_commands(root, patch, fixture, execute):
+    """Exercise all wheel trust outcomes with the controlled local child. [NOLOG]"""
+    # Independent of the legacy compatibility case retained in main().
+    from dkify.command_bodies import body, digest
+    from dkify.scaffold.init import _find_templates_dir
+    from dkify.runtime.invoke import integration_for
+    from dkify.commands import strip_frontmatter
+    import yaml
+    wheel_evidence = {}
+    for trust in ('missing', 'mismatch', 'matching'):
+        case = root / ('wheel-' + trust)
+        case.mkdir()
+        project, request = fixture.execution_project.__wrapped__(case, patch)
+        fixture.wheel_execution_project(project, request)
+        patch.delenv('DK_TRUSTED_COMMANDS_DIGEST', raising=False)
+        if trust != 'missing':
+            patch.setenv('DK_TRUSTED_COMMANDS_DIGEST',
+                         digest(_find_templates_dir()) if trust == 'matching' else '0' * 64)
+        capture = case / 'launched-recipe.yaml'
+        agent = case / 'bin/goose'
+        agent.write_text(agent.read_text().replace(
+            "Path('greeting.txt').write_text('hello')",
+            f"Path({str(capture)!r}).write_text(Path(sys.argv[sys.argv.index('--recipe') + 1]).read_text())\n"
+            "Path('greeting.txt').write_text('hello')"))
+        selected = body(project, request['command'])
+        assert selected.source == 'wheel'
+        result = execute(request, project)
+        if trust == 'matching':
+            assert result['outcome'] == 'done', result
+            assert result['gates'] == [{'name': 'greeting', 'exitCode': 0}], result
+            instructions = yaml.safe_load(capture.read_text())['instructions']
+            expected = integration_for('goose').launch_agent_body('dk-implement', strip_frontmatter(selected.text)[1])
+            expected = expected.replace('$ARGUMENTS', request['feature'] + ' ' + request['taskId'])
+            assert expected in instructions
+            wheel_evidence[trust] = 'executed installed body through controlled Goose recipe'
+        else:
+            assert result['outcome'] == 'failed', result
+            error = 'DK_TRUSTED_COMMANDS_DIGEST' if trust == 'missing' else 'commands digest mismatch'
+            assert error in result['errorMessage'], result
+            assert not capture.exists(), 'Refused trust launched the agent'
+            wheel_evidence[trust] = 'refused before child launch'
+    return wheel_evidence
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repo-root', type=Path, default=Path(__file__).resolve().parents[1],
@@ -99,18 +143,43 @@ def main():
                                         '--no-interactive', '--distributor', 'off'])
         assert result.exit_code == 0, result.output
         assert (scaffold / '.goose/recipes/dk-specify.yaml').is_file()
+        enabled = root / 'distributor-scaffold'
+        enabled.mkdir()
+        patch.chdir(enabled)
+        result = CliRunner().invoke(app, ['init', 'offline-distributor', '--ai', 'codex',
+                                        '--no-git', '--no-interactive', '--distributor', 'on'])
+        assert result.exit_code == 0, result.output
+        assert not (enabled / '.dk/distributor').exists()
+        tasks = enabled / '.dk/specs/001-offline/tasks.md'
+        tasks.parent.mkdir(parents=True)
+        tasks.write_text('# Tasks\n\n## Phase 1\n- [ ] T001 Implement offline acceptance\n')
+        result = CliRunner().invoke(app, ['distributor', 'run', '--estimate', '--tasks', str(tasks)])
+        assert result.exit_code == 0, result.output
+        result = CliRunner().invoke(app, ['distributor', 'run', '--task', 'T001', '--feature',
+                                        '001-offline', '--dry-run', '--allow-dirty'])
+        assert result.exit_code == 0, result.output
+        assert not (home / '.dk/runtimes').exists(), 'Preview provisioned a runtime'
+        assert not (home / '.dk/cache/openrouter').exists(), 'Offline command created catalogue cache'
+        from dkify.distributor import dkd_config_modules
+        modules = dkd_config_modules(enabled)
+        assert Path(modules.config.__file__).is_relative_to(package_path.parent)
         project, request = fixture.execution_project.__wrapped__(root, patch)
         result = execute(request, project)
         assert result['outcome'] == 'done', result
         assert result['gates'] == [{'name': 'greeting', 'exitCode': 0}], result
         assert (project / 'greeting.txt').read_text() == 'hello'
+        wheel_evidence = verify_wheel_commands(root, patch, fixture, execute)
         assert not attempts.exists(), 'Standalone attempted a network connection'
+        assert not (home / '.dk/cache/openrouter').exists(), 'Standalone created catalogue cache'
+
         for name, module in tuple(sys.modules.items()):
             if name == 'dkify' or name.startswith('dkify.'):
                 location = getattr(module, '__file__', None)
                 assert not location or any(Path(location).resolve().is_relative_to(path) for path in installed_roots), name
         report = {'schema': 'dk.standalone-acceptance.v1', 'installation': identity,
                   'standalone': 'passed', 'scaffold': 'passed', 'gate': 'passed',
+                  'wheel_command_trust': wheel_evidence,
+                  'distributor': 'passed-from-wheel', 'distributor_preview_runtime': 'absent',
                   'network_attempts': 0, 'network_denied_before_scaffold': True,
                   'carbon_credentials': 'absent', 'package_import': 'installed-wheel',
                   'execution': 'controlled local child process; no provider calls'}

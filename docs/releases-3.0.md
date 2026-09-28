@@ -1,12 +1,68 @@
 # dkify 3.0.0
 
-> **Unreleased.** 3.0.0 has not been released — no tag or release candidate exists yet. This describes `main`, which already carries these changes; the scope still open is the GitHub milestone "3.0.0". The latest release is 2.6.0.
+> **Prerelease.** `v3.0.0rc1` is the current pilot tag; `3.0.0rc2` is the next candidate and carries the hygiene batch described in the first section below. The stable `v3.0.0` tag has not been cut and still needs the shared certification gate in [release-baseline.md](release-baseline.md). The latest stable release is 2.6.0.
 
 Built from main at `2297b56` (#339): 95 commits since v2.5.1, #166 through #339. The
 default distributor roster, the routing rules, the gate configuration and the vendored
 dkd tree have all changed shape, so this is a major release. Upgrade steps, before and
 after config examples and opt-outs are in
 [Upgrading to 3.0](user-guide/upgrading-to-3.0.md).
+
+## 3.0.0rc2: the hygiene batch
+
+rc2 is what rc1 consumers upgrade into. It changes what a project carries and what
+`dkify upgrade` writes, deletes and migrates; the steps a live rc1 project takes are in
+[Upgrading to 3.0, "From 3.0.0rc1 to 3.0.0rc2"](user-guide/upgrading-to-3.0.md#from-300rc1-to-300rc2).
+
+- **Three supported agent families: Claude, Codex and Goose.** Cursor, Gemini, Qwen and
+  OpenCode are no longer rendered or offered by `init`, `configure` or `--ai`. Remote MCP
+  (`dkify auth mcp`) keeps Claude Code and Claude Desktop as separate targets plus Codex
+  and Goose. Upgrade migrates a project configured for a retired target to the supported
+  set and retires that target's generated surfaces, subject to the preservation rule below.
+- **Retirement never silently replaces user work.** A file dkify retires is deleted only
+  when its bytes match something dkify is known to have shipped (manifest hash, retired
+  release hash or known pristine hash). An edited copy is backed up under
+  `.dk/.upgrade-backup/<UTC-stamp>/` or, for a command body, preserved as an override, and
+  is reported by name. `upgrade --check` previews every retirement and writes nothing.
+- **`config.yaml: version` is enforced (DK054).** A wheel install refuses to run a project
+  pinned to a different dkify version, prints the remedy (`uvx dkify@<pin>` or
+  `dkify upgrade`) and never echoes private arguments. `upgrade`, `doctor` and `--help`
+  stay reachable so the pin can be repaired; an editable install warns and continues.
+  Upgrade moves the pin only after every required migration succeeds; a blocked
+  migration keeps the old pin.
+- **dkd runs from the installed wheel.** `.dk/distributor/` leaves the project. The
+  runtime lives once per machine under `~/.dk/runtimes/dkd-<ver>/` with locking, atomic
+  publication and an immutable generation per version. `dkify distributor bootstrap`
+  builds it; estimates and `run --dry-run` need no bootstrap.
+- **Command bodies live in the wheel.** `.dk/commands/*.md` is no longer written. Edited
+  legacy copies become `.dk/overrides/commands/<name>.md`, which upgrade renders from and
+  never rewrites. `dkify commands show <name> --source` names the body in use. Hosted
+  workers run a wheel body only when the installed commands digest equals the trusted
+  digest baked into the runner image (`DK_TRUSTED_COMMANDS_DIGEST`); a missing digest
+  refuses rather than trusts.
+- **Prices, models and gates are sparse overrides.** Packaged defaults ship in the wheel
+  and a project keeps only its differences, marked explicitly as layered or replacement.
+  Upgrade migrates full copies and proves the effective configuration is identical before
+  and after; a packaged gate the project had deleted comes back as `enabled: false`.
+  Comments survive the rewrite.
+- **Bounded OpenRouter catalogue refresh.** Startup refreshes metadata and prices for the
+  models a project already configures, never chooses new model IDs, and publishes one
+  identity-bound snapshot atomically. `--no-refresh` or `DK_NO_REFRESH=1` makes zero
+  network calls; explicit commands such as `distributor sync-models` keep theirs. See
+  [openrouter-refresh.md](config/openrouter-refresh.md).
+- **Init, upgrade and doctor are tables.** Each is a list of steps or checks; a failing
+  doctor check is reported and the rest still run. Output is escaped consistently, and
+  seven compatibility paths are formally registered with a **4.0.0** removal date
+  (`dkify doctor` lists them): the mesh bold-key reader, `linear:` config,
+  `plane.spawn_cmd`, the legacy refinement digest, pre-3.0 lane aliases, the sibling
+  `.dk-<slug>/` pack layout and `pack add`.
+- **Smaller projects.** A fresh dev scaffold is 100 files with the distributor on and 97
+  off (from 273 and 142); an upgraded rc1 project drops from 402 to 146.
+- **Test-suite speed, honestly.** The batch asked for a 40% reduction in suite time from
+  a cached pristine scaffold; the measured gain was 3.9% (552.75s to 531.05s). Correctness
+  was kept and the target was explicitly not met. Further work is separate.
+- **Not in rc2.** Specs 009 (config authority), 010 (runtime split), 011 (identity and
+  attribution) and 012 (one routing decision) remain research kits, not implemented work.
 
 ## Breaking changes
 
@@ -258,7 +314,10 @@ after config examples and opt-outs are in
 
 ## Release and adoption
 
-The package version on main now reads 3.0.0 (#418), ahead of the `v2.6.0` maintenance
-release cut from `release/2.x`. The `v3.0.0` tag and publish are a separate, still-open
-change. The open issues in the `3.0.0` milestone are listed under
+`v3.0.0rc1` was tagged as a pilot; `3.0.0rc2` is declared on the hygiene branch and is
+the next candidate. A tag push runs `release.yml`, which now refuses a tag that does not
+match `pyproject.toml`, builds the wheel and source archive, runs the suite against the
+exact installed wheel, and for an `rc` tag publishes a GitHub prerelease. The stable
+`v3.0.0` tag additionally needs the shared certification in
+[release-baseline.md](release-baseline.md). The open issues in the `3.0.0` milestone are listed under
 [Known gaps](user-guide/upgrading-to-3.0.md#known-gaps).

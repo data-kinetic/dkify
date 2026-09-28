@@ -24,9 +24,8 @@ ONLY AT INIT. `.dk/gates.yaml` is the project's file (SEEDED). `upgrade` never r
 when the detected stack and the file's gates disagree it prints the `config set gates.preset`
 line that would, and leaves the choice with the project (`preset_hint`).
 
-The Python render is the shipped template byte for byte, so a Python project's gates.yaml
-still matches `REFRESH_UNTOUCHED_SEEDS` and keeps receiving template improvements. The other
-renders are the project's from the moment they are written.
+The Python renderer supplies the packaged defaults. Init stores explicit sparse seeds;
+other stack selections are represented without enabling Python gates.
 """
 
 from __future__ import annotations
@@ -262,18 +261,16 @@ def preset_hint(project_root: Path) -> str | None:
     Never a rewrite: the file is the project's. Only the mismatch that fails every task is
     reported — Python gates in a repo that is detectably something else.
     """
-    from dkify.config.resolve import _parse
-    from dkify.pipeline.gate_presets import current_preset
+    from dkify.config.qualified import current_preset
 
     stack = detect_stack(project_root)
     if stack.name not in ("ts", "go"):
         return None
-    path = Path(project_root) / ".dk" / "gates.yaml"
     try:
-        rows = _parse(path).get("gates")
+        preset = current_preset(project_root)
     except Exception:  # noqa: BLE001 — a hint is never worth failing over
         return None
-    if not isinstance(rows, list) or current_preset(rows) != "python":
+    if preset != "python":
         return None
     return (
         f".dk/gates.yaml runs the Python gates (ruff, mypy, pytest), but this looks like a "

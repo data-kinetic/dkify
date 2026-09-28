@@ -183,12 +183,12 @@ STATUS_RECIPE_DESCRIPTION = (
 STATUS_RECIPE_BODY = """\
 Print the dk coordination brief for this project, then summarise it in two lines.
 
-Run both scripts from the project root. Each exits 0 and prints nothing when its feature is
-switched off, so a silent run means "nothing to report", not a failure:
+Run the installed status scripts from the project root. An absent script means its feature
+is off; a silent run means there is nothing to report:
 
 ```bash
-bash .dk/scripts/bash/mesh-status-brief.sh
-bash .dk/scripts/bash/distributor-status-brief.sh
+if [ -f .dk/scripts/bash/mesh-status-brief.sh ]; then bash .dk/scripts/bash/mesh-status-brief.sh; fi
+if [ -f .dk/scripts/bash/distributor-status-brief.sh ]; then bash .dk/scripts/bash/distributor-status-brief.sh; fi
 ```
 
 Then state, in at most two sentences: any stale peer status or open handoff addressed to this
@@ -346,9 +346,8 @@ class GooseIntegration(AgentIntegration):
 
     def headless_invoke(self, spec: InvocationSpec) -> ArgvSpec:
         self.supports(spec)
-        # Canonical calls retain their installed recipe. Internal calls such as
-        # independent review have no catalog recipe: retain their supplied context
-        # in a per-run recipe, written by the normal prewrite boundary. [NOLOG]
+        # Managed runtime calls and internal reviews carry their selected body in
+        # a per-run recipe, written by the normal prewrite boundary. [NOLOG]
         recipe = (spec.cwd or Path(".")) / ".goose" / "recipes" / f"{spec.command}.yaml"
         prewrite = {}
         if spec.body_override:

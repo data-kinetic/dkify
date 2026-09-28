@@ -405,20 +405,25 @@ def test_a_command_refuses_before_the_graph_is_built(tmp_path, monkeypatch):
 
 def test_dk_swarm_no_longer_tells_the_agent_to_grep_for_the_word_schema(tmp_path, monkeypatch):
     root = _project(tmp_path, monkeypatch, "- [ ] T001 A — `a.ts`\n")
-    body = (root / ".dk" / "commands" / "dk-swarm.md").read_text()
+    from dkify.command_bodies import body as command_body
+    body = command_body(root, "dk-swarm").text
     assert "dkify graph waves" in body
     assert 'schema-related keywords' not in body
 
 
 def test_dk_analyze_runs_the_decidable_checks_first(tmp_path, monkeypatch):
     root = _project(tmp_path, monkeypatch, "- [ ] T001 A — `a.ts`\n")
-    body = (root / ".dk" / "commands" / "dk-analyze.md").read_text()
+    from dkify.command_bodies import body as command_body
+    body = command_body(root, "dk-analyze").text
     assert "dkify graph cycles" in body
 
 
 def test_dk_graph_is_installed_on_a_dev_profile(tmp_path, monkeypatch):
     root = _project(tmp_path, monkeypatch, "- [ ] T001 A — `a.ts`\n")
-    assert (root / ".dk" / "commands" / "dk-graph.md").is_file()
+    from dkify.command_bodies import body as command_body
+    body_command = command_body(root, "dk-graph")
+    assert body_command.text
+    assert body_command.source == "wheel"
     assert (root / ".claude" / "skills" / "dk-graph" / "SKILL.md").is_file()
 
 

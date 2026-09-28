@@ -28,6 +28,8 @@ import hashlib
 import re
 from dataclasses import dataclass
 
+from dkify.dkd_loader import packaged_dkd_module
+
 STATUS_GLYPHS = {"⏸": "deferred", "⛔": "blocked", "⏳": "in-progress", "✅": "closed"}
 HELD = frozenset({"deferred", "blocked"})
 #: Stamped on certificates hashed with `certificate_fingerprint`. Absent = legacy digest.
@@ -94,81 +96,7 @@ def match_row(line: str) -> tuple[bool, str | None, str] | None:
     return m.group("done").lower() == "x", (STATUS_GLYPHS[glyph] if glyph else None), rest
 
 
-#: An indented line under a row. Whether it CONTINUES the row is decided by
-#: `continues_row`; a nested list item is the row's sub-list, never its text.
-_INDENTED_RE = re.compile(r"^[ \t]+\S")
-_LIST_ITEM_RE = re.compile(r"^(?:[-*+]|\d+[.)])[ \t]")
-#: The row's declaration clause is unfinished: it ends on its separator, a comma, or an
-#: `and`/`or` inside a clause (` — `a.py` and`).
-_OPEN_CLAUSE_RE = re.compile(r"(?:\s(?:—|–|--)|,)\s*$")
-_CLAUSE_JOIN_RE = re.compile(r"\s(?:—|–|--)\s+`.*\s(?:and|or)\s*$")
-#: A line that carries on a declaration clause: a backticked path, a list separator, or
-#: the separator itself.
-_CLAUSE_START_RE = re.compile(r"^(?:`(?!``)|(?:—|–|--)(?:\s|$)|,|(?:and|or)\s+`)")
-#: The row has reached its declaration clause: a ` — ` separator introducing a backtick.
-_HAS_CLAUSE_RE = re.compile(r"\s(?:—|–|--)\s+`")
-#: A separator inside a continuation line.
-_SEPARATOR_RE = re.compile(r"\s(?:—|–|--)\s")
-#: One declared path: a backtick span, optionally annotated — `src/blog.ts` (new).
-_CLAUSE_PATH = r"`[^`\n]+`(?:\s*\([^)\n]*\))?"
-#: A PURE path clause: paths joined by `,` / `and` / `or` / `, and` / `, or`, with
-#: optional trailing punctuation, and nothing else.
-_PURE_CLAUSE_RE = re.compile(
-    rf"^\s*{_CLAUSE_PATH}(?:\s*(?:,\s*(?:and|or)\s+|,\s*|\s+(?:and|or)\s+){_CLAUSE_PATH})*"
-    r"\s*[.,;:!]?\s*$")
-#: An explicit note label — colon or dash forms only. Bare words ("also", "see",
-#: "because", "why", "context") are prose, not labels.
-_NOTE_LABEL_RE = re.compile(
-    r"^(?:(?:note|nb|n\.b\.|context|why|see|warning)\s*:|careful\s*(?:—|–|--|:))",
-    re.IGNORECASE)
-
-
-def continues_row(row_so_far: str, line: str) -> bool:
-    """Does the indented `line` continue the task row above it (#267, #427)?
-
-    THE RULE — identical in `dkify.graph.fingerprint` and vendored `dkd.tasks`, pinned by
-    one shared table (`tests/fixtures/row_folding_cases.json`):
-
-    Never: a line that is not indented, a list item, or a code fence.
-
-    FIRST, in every state: the line opens with an explicit note label → STOP. Labels are
-    colon or dash forms only: `Note:`, `NB:`, `Context:`, `Why:`, `See:`, `Warning:`,
-    `Careful —`/`Careful:`. Bare words (also, see, why, because, context) are not. A
-    note's backticks are never outputs, whatever follows them and whatever state the
-    row's clause is in.
-
-    While the row has NOT yet reached its own ` — ` clause (a separator introducing a
-    backtick):
-      (a) the line contains ` — ` and the text after its LAST separator is a pure path
-          clause → FOLD: the row's clause arrives on this line, whatever word the line
-          opens with. A pure path clause is backticked paths separated by `,` / `and` /
-          `or` / `, and` / `, or`, each optionally followed by a `(…)` annotation, with
-          optional trailing punctuation;
-      (b) else the line contains ` — ` → STOP: a note or clause of its own;
-      (c) else → FOLD: plain prose, a mid-sentence wrap.
-
-    Once the row has its clause, only a clause continuation folds: the row ends on its
-    separator, a comma or a trailing `and`/`or`, or the line starts with a backticked
-    path, a comma, `and `/`or ` + path, or the separator. Prose under a finished row is
-    prose; reading its backticks as outputs was the false rejection #226 fixed.
-    """
-    if not _INDENTED_RE.match(line):
-        return False
-    text = line.strip()
-    if _LIST_ITEM_RE.match(text) or text.startswith("```"):
-        return False
-    if _NOTE_LABEL_RE.match(text):
-        return False      # a note, in every state
-    head = row_so_far.rstrip()
-    if not _HAS_CLAUSE_RE.search(head):
-        separators = list(_SEPARATOR_RE.finditer(text))
-        if separators and _PURE_CLAUSE_RE.match(text[separators[-1].end():]):
-            return True   # (a)
-        if separators:
-            return False  # (b)
-        return True       # (c)
-    return bool(_OPEN_CLAUSE_RE.search(head) or _CLAUSE_JOIN_RE.search(head)
-                or _CLAUSE_START_RE.match(text))
+continues_row = packaged_dkd_module("tasks").continues_row
 
 
 def logical_lines(text: str) -> list[tuple[str, str]]:
@@ -274,45 +202,13 @@ def waiting_on_held(rows: list[TaskRow]) -> dict[str, list[str]]:
     return out
 
 
-def _id_number(task_id: str) -> tuple[int, str]:
-    digits = task_id[1:]
-    return (int(digits) if digits.isdigit() else 0, task_id)
-
-
 def held_back(rows: list[TaskRow]) -> dict[str, list[str]]:
-    """Unticked, un-held rows that must wait for a held row: by `[needs:]`, or by PHASE.
-
-    `waiting_on_held` follows declared `[needs:]` only. The graph planners (`graph waves`,
-    swarm, dkd's walk) also follow build.py's phase-order edges — every row in a phase
-    depends on the phase before it — so a held row, or a row waiting on one, holds every
-    LATER phase too (#304). Sequential dispatch reads this so it holds the same rows the
-    planners do: once a phase has a held or waiting row, the rows of every later phase wait
-    on the same held ids. Maps each such row to those ids, sorted by task number.
-    """
-    waiting = waiting_on_held(rows)
-    order: list[str] = []
-    members: dict[str, list[TaskRow]] = {}
-    for row in rows:
-        if row.phase not in members:
-            order.append(row.phase)
-            members[row.phase] = []
-        members[row.phase].append(row)
-    blocking: set[str] = set()
-    out: dict[str, list[str]] = {}
-    for phase in order:
-        inherited = set(blocking)
-        for row in members[phase]:
-            if row.done or row.held:
-                continue
-            held = set(waiting.get(row.task_id, ())) | inherited
-            if held:
-                out[row.task_id] = sorted(held, key=_id_number)
-        for row in members[phase]:
-            if row.held:
-                blocking.add(row.task_id)
-            elif not row.done and row.task_id in out:
-                blocking.update(out[row.task_id])
-    return out
+    """Adapt graph row fields to the standalone held/phase traversal."""
+    from types import SimpleNamespace
+    views = [SimpleNamespace(task_id=row.task_id, done=row.done, held=row.held,
+                             phase_label=row.phase, needs=row_needs(row.rest))
+             for row in rows]
+    return packaged_dkd_module("tasks").held_back(views)
 
 
 def held_label(row: TaskRow) -> str:

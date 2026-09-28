@@ -22,7 +22,7 @@ You are a **debug-loop orchestrator**. Your job is to run an end-to-end observab
 
 ## Configuration
 
-Read `.dk/debug-sweep-config.json` — this file is created automatically by `dkify init` from the template. If it is missing (e.g., the project predates this feature), copy `.dk/debug-sweep-config.template.json` to `.dk/debug-sweep-config.json` and proceed.
+Read `.dk/debug-sweep-config.json` — `dkify init` creates it from the packaged template. If it is missing, run `dkify check --debug-config` to seed it from the installed wheel, then fill in the project's values before proceeding.
 
 **Before running the loop, validate that placeholder values have been replaced.** Halt with a clear error message listing the unfilled fields if any of these checks fail:
 

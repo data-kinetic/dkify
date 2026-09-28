@@ -29,7 +29,7 @@ Present the plan, wait for approval, then execute. Keep project root clean — p
 
 - Offload research, exploration, and parallel work to subagents
 - Throw compute at hard problems rather than cramming one context window
-- When the **distributor** is enabled (`.dk/distributor.yaml` present), prefer dispatching well-scoped tasks via `/dk.distribute` over executing them in the orchestrator's own context. Use `/dk.allocate` to auto-mark tasks with `[model:alias]` before running `/dk.implement`.
+- When the **distributor** is enabled (`.dk/distributor.yaml` present), prefer dispatching well-scoped tasks via `/dk-distribute` over executing them in the orchestrator's own context. Use `/dk-allocate` to auto-mark tasks with `[model:alias]` before running `/dk-implement`.
 
 ### 3. Transparent execution
 
@@ -53,14 +53,9 @@ Present the plan, wait for approval, then execute. Keep project root clean — p
 
 ### 6. Attribution
 
-Commits and PRs produced by agents MUST:
-
-- Use author identity `Dkify by Data Kinetic <dkify@datakinetic.com>` (pass `--author` on every `git commit`).
-- End with the Dkify trailer block — a `Buy the ticket. Take the ride.` line, a blank line, and `Co-Authored-By: Dkify <dkify@datakinetic.com>`.
-
-Commits and PRs produced by agents MUST NOT include any `Co-Authored-By: Claude/GPT/Gemini/Qwen/Codex/Copilot`, `🤖 Generated with <tool>`, or `Written by <agent>` trailer. If the harness tries to append one, strip it before finalizing.
-
-Full rule: `.dk/memory/attribution.md`.
+Authorship: follow `.dk/memory/attribution.md`. It is this project's one statement of who
+commits and how commits and PRs are signed; `attribution:` in `.dk/config.yaml` decides what
+it says.
 
 ### 7. Working-tree hygiene — scaffold commits are clean
 

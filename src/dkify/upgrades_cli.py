@@ -18,7 +18,6 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
-from rich.console import Console
 from rich.table import Table
 
 from dkify.output import emit_json
@@ -26,7 +25,7 @@ from dkify.scaffold.init import _find_templates_dir
 from dkify.config import read_config
 
 app = typer.Typer(help="Evaluate available dkify fixes across repo deployments.", no_args_is_help=True)
-console = Console()
+from dkify.output import console
 
 
 def proposal_source(manifest: str | None = None) -> dict:
@@ -76,7 +75,11 @@ def _scan_one(repo: Path, *, packs: bool = True) -> dict:
         templates = _find_templates_dir()
         distributor = config.get("distributor") or {}
         enabled = distributor.get("mode") in ("on", True) if isinstance(distributor, dict) else False
-        plan = build_core_plan(repo, config, templates, agents=ai, install_distributor=enabled)
+        plan = build_core_plan(
+            repo, config, templates, agents=ai, install_distributor=enabled,
+            install_mesh=(config.get("mesh") or {}).get("mode", "off") != "off",
+            install_plane=bool((config.get("plane") or {}).get("enabled")),
+        )
         blocked = []
         if packs:
             registry = available_packs(templates)

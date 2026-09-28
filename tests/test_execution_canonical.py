@@ -166,6 +166,9 @@ def test_v1_translation_has_no_caller_outside_v1_emission():
         # Not the wire, but genuinely a v1 artefact — a filename this project wrote
         # before the rename, which `dkify upgrade` has not yet migrated.
         "src/dkify/runtime/invoke.py",
+        # Resolving a command during the pre-migration window reads the exact
+        # dotted filename shipped by older scaffolds; no v1 command is emitted.
+        "src/dkify/command_bodies.py",
     }
     offenders = {
         path.relative_to(REPO).as_posix()

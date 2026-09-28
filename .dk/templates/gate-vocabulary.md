@@ -8,9 +8,10 @@ interpret the file.
 
 ## Distributor sandbox denylist
 
-When the distributor is enabled, dispatched agents (NVIDIA / OpenAI /
-OpenRouter sub-agents) run inside a sandbox that refuses these command
-patterns. Update `sandbox.denylist_patterns` in `.dk/distributor.yaml`
+When the distributor is enabled, dispatched agents (OpenRouter sub-agents by
+default; NVIDIA / OpenAI sub-agents if those opt-in provider blocks are
+enabled) run inside a sandbox that refuses these command patterns. Update
+`sandbox.denylist_patterns` in `.dk/distributor.yaml`
 to extend the set per project — never weaken it without a written
 justification in `.dk/memory/decisions.md`.
 
@@ -114,7 +115,7 @@ because:
 | Path | Mutated by | Notes |
 |---|---|---|
 | `FEATURE_DIR/stage-status.md` | `init`, `close`, `defer`, `replan` | Primary state file |
-| `FEATURE_DIR/tasks.md` | `close` (tick `[x]`), `defer` (annotate `[ ] ⏸ — reason`) | In-place edit |
+| `FEATURE_DIR/tasks.md` | `close` (tick `[x]`), `defer` (annotate the row as `- [ ] ⏸ T043 (deferred — <reason-tag>) …original text…`) | In-place edit |
 | `FEATURE_DIR/verification/<TID>.md` | `defer` with `operator-sign-off:` | New stub file, one per sign-off |
 | `.dk/memory/decisions.md` | `close` only, append-only | Never rewrites prior entries |
 

@@ -1,27 +1,32 @@
 """DK — Spec-Driven Development CLI for multi-agent AI workflows."""
 
 import typer
-from rich.console import Console
 
 from dkify import BANNER, __version__
+from dkify.pin import PinGroup, enforce
 
 app = typer.Typer(
+    cls=PinGroup,
     name="dkify",
-    help="DK — Spec-Driven Development CLI. Initialize and manage spec-driven projects across Claude, Codex, Gemini, goose, opencode, and Qwen.",
+    help="DK — Spec-Driven Development CLI. Initialize and manage spec-driven projects across Claude, Codex, and goose.",
     no_args_is_help=True,
 )
-console = Console()
+from dkify.output import console
 
 
 
 @app.callback(invoke_without_command=True)
 def main(
     ctx: typer.Context,
+    no_refresh: bool = typer.Option(False, "--no-refresh", help="Skip automatic/optional cache refresh; explicit sync probes and drift still use the network."),
     version: bool = typer.Option(False, "--version", "-v", help="Show version and exit."),
 ):
     if version:
         console.print(f"[bold]dkify[/bold] v{__version__}")
         raise typer.Exit()
+    enforce(ctx)
+    from dkify.config import refresh
+    refresh.maybe(ctx)
     if ctx.invoked_subcommand is None:
         console.print(BANNER, style="bold cyan")
         console.print(f"  dkify v{__version__}\n")
@@ -77,6 +82,8 @@ app.add_typer(context_app, name="context")
 app.add_typer(namespace_app, name="namespace")
 app.add_typer(graph_app, name="graph")
 app.add_typer(profile_app, name="profile")
+from dkify.commands_cli import commands_app
+app.add_typer(commands_app, name="commands")
 app.add_typer(config_app, name="config")
 app.command(name="configure")(configure_command)
 app.add_typer(mcp_app, name="mcp")

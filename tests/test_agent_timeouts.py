@@ -572,22 +572,41 @@ def _idle_event(project: Path, run) -> dict:
 
 
 def test_a_buffered_agent_without_a_probe_is_not_idle_killed_by_default(project, default_idle_1s):
-    # gemini runs with `-o json`: nothing on stdout until it exits, and no transcript.
-    _stub(default_idle_1s, "gemini", "time.sleep(2.5)\nprint('{}')\n")
-    run = _run_stub(project, "gemini", timeout_s=30)
-    assert run.outcome != "timeout", run.error
-    event = _idle_event(project, run)
+    # A buffered adapter remains a supported policy shape even though Gemini retired.
+    from types import SimpleNamespace
+    from dkify.runtime.invoke import _idle_policy
+
+    events = []
+    tx = SimpleNamespace(event=lambda kind, **data: events.append((kind, data)))
+    spec = SimpleNamespace(idle_timeout_s=None, cwd=project)
+    argv = SimpleNamespace(cwd=project)
+    buffered = SimpleNamespace(key="buffered-test-agent", idle_signal=lambda *_: None)
+    idle, activity, armed, after = _idle_policy(spec, argv, buffered, tx)
+    assert agent_process.run(_script(project, "time.sleep(2.5)\nprint('{}')\n"),
+                             timeout=10, idle_timeout=idle, activity=activity).returncode == 0
+    after()
+    event = events[0][1]
     assert event["armed"] is False and "buffers its output" in event["reason"]
 
 
 def test_a_buffered_agent_is_idle_killed_when_the_limit_is_set_explicitly(project, default_idle_1s):
-    _stub(default_idle_1s, "gemini", "time.sleep(30)\n")
-    runner.invoke(app, ["config", "set", "execution.idle_timeout_s", "1"])
+    from types import SimpleNamespace
+    from dkify.runtime.invoke import _idle_policy
+
+    events = []
+    tx = SimpleNamespace(event=lambda kind, **data: events.append((kind, data)))
+    spec = SimpleNamespace(idle_timeout_s=1, cwd=project)
+    argv = SimpleNamespace(cwd=project)
+    buffered = SimpleNamespace(key="buffered-test-agent", idle_signal=lambda *_: None)
+    idle, activity, armed, after = _idle_policy(spec, argv, buffered, tx)
     started = time.monotonic()
-    run = _run_stub(project, "gemini", timeout_s=30)
+    with pytest.raises(IdleTimeout) as caught:
+        agent_process.run(_script(project, "time.sleep(30)\n"), timeout=30,
+                          idle_timeout=idle, activity=activity)
+    after()
     assert time.monotonic() - started < 20
-    assert run.outcome == "timeout" and run.result["timeout"]["reason"] == "idle"
-    assert _idle_event(project, run)["armed"] is True
+    assert caught.value.reason == "idle"
+    assert events[0][1]["armed"] is True
 
 
 def test_a_streaming_agent_is_idle_killed_by_default(project, default_idle_1s):

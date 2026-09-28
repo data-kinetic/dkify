@@ -6,7 +6,7 @@ FOUR CHANNELS, IN THIS ORDER, AND WHY
    The harness allocates `.dk/runs/<run_id>/result.json` and tells every invocation
    about it: natively for codex (`-o/--output-last-message`), as a recipe parameter for
    goose, and as an appended instruction for the rest. It is the only channel that works
-   for all seven agents, because goose has no machine-readable stdout at all — and goose
+   for every supported agent, because goose has no machine-readable stdout at all — and goose
    is the agent Carbon runs in production, so any stdout-parsing scheme excludes the one
    that matters most. It also survives stdout truncation and ANSI noise, and a crashed
    run still leaves whatever was written before the crash.

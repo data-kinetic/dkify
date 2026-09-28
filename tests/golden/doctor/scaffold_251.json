@@ -1,0 +1,132 @@
+[
+  [
+    "DK054",
+    "warn",
+    "project version pin differs or is invalid"
+  ],
+  [
+    "DK009",
+    "info",
+    "legacy .dk/commands/ bodies present; run dkify upgrade"
+  ],
+  [
+    "DK008",
+    "warn",
+    "a dkify-owned file is not in the manifest"
+  ],
+  [
+    "DK003",
+    "warn",
+    "10 core file(s) the templates carry are not here"
+  ],
+  [
+    "DK003",
+    "warn",
+    "24 core file(s) are behind the current templates"
+  ],
+  [
+    "DK006",
+    "error",
+    ".dk/config.yaml has a value that does not resolve"
+  ],
+  [
+    "DK016",
+    "warn",
+    "gates resolve their tools through .dk/.venv, which does not exist"
+  ],
+  [
+    "DK046",
+    "info",
+    "the local sqlite store has not been created"
+  ],
+  [
+    "DK024",
+    "note",
+    "claude can be driven headlessly but claude is not on PATH"
+  ],
+  [
+    "DK024",
+    "note",
+    "codex can be driven headlessly but codex is not on PATH"
+  ],
+  [
+    "DK024",
+    "note",
+    "goose can be driven headlessly but goose is not on PATH"
+  ],
+  [
+    "DK020",
+    "warn",
+    "claude: 1 command file(s) missing"
+  ],
+  [
+    "DK020",
+    "warn",
+    "codex: 1 command file(s) missing"
+  ],
+  [
+    "DK020",
+    "warn",
+    "config names an unknown agent 'cursor'"
+  ],
+  [
+    "DK020",
+    "warn",
+    "config names an unknown agent 'gemini'"
+  ],
+  [
+    "DK020",
+    "warn",
+    "goose: 1 command file(s) missing"
+  ],
+  [
+    "DK020",
+    "warn",
+    "config names an unknown agent 'opencode'"
+  ],
+  [
+    "DK020",
+    "warn",
+    "config names an unknown agent 'qwen'"
+  ],
+  [
+    "DK028",
+    "warn",
+    "CLAUDE.md still carries the full old dkify block"
+  ],
+  [
+    "DK023",
+    "info",
+    "the session brief is pushed to 2 of 3 configured agent(s)"
+  ],
+  [
+    "DK036",
+    "warn",
+    "Legacy .dk/distributor/ is present"
+  ],
+  [
+    "DK037",
+    "info",
+    "OpenRouter snapshot: unavailable (packaged defaults)"
+  ],
+  [
+    "DK033",
+    "warn",
+    "distributor: 2 provider key(s) unset"
+  ],
+  [
+    "DK034",
+    "warn",
+    "Central dkd runtime is not ready"
+  ],
+  [
+    "DK035",
+    "info",
+    "distributor: the price table is stale"
+  ],
+  [
+    "DK049",
+    "warn",
+    ".goose/slash-commands.yaml is machine-local but tracked by git"
+  ]
+]

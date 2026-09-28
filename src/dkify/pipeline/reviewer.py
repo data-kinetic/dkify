@@ -141,26 +141,9 @@ def select_reviewer(
 
 
 def validate_verdict(value: object) -> dict:
-    if not isinstance(value, dict) or set(value) != {
-        "score",
-        "approved",
-        "blockers",
-        "nits",
-    }:
-        raise ValueError("reviewer returned no complete verdict")
-    if type(value["score"]) is not int or not 1 <= value["score"] <= 5:
-        raise ValueError("reviewer score must be an integer from 1 to 5")
-    if type(value["approved"]) is not bool:
-        raise ValueError("reviewer approved must be a boolean")
-    for name in ("blockers", "nits"):
-        if not isinstance(value[name], list) or any(
-            not isinstance(v, str) for v in value[name]
-        ):
-            raise ValueError(f"reviewer {name} must be a list of strings")
-    # An internally contradictory approval is unusable, never permission to commit.
-    if value["approved"] and (value["score"] < 3 or value["blockers"]):
-        raise ValueError("reviewer approval contradicts its score or blockers")
-    return dict(value)
+    """Engine contract: exact keys, integer score, dict result and ValueError."""
+    from dkify.dkd_loader import packaged_dkd_module
+    return packaged_dkd_module("verdict").validate_fields(value, strict=True)
 
 
 #: DK-OS-v3: a one-line `.dk/make/probe.mk` passed all four gates and the judge scored it

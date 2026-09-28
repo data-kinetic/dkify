@@ -37,11 +37,20 @@ from dkify.distributor import (
 runner = CliRunner()
 
 
+@pytest.fixture(autouse=True)
+def _cached_init(monkeypatch, scaffold_factory):
+    monkeypatch.scaffold_factory = scaffold_factory
+
+
 def _git_init(path):
     subprocess.run(["git", "init", str(path)], capture_output=True)
 
 
 def _init_with_distributor_on(tmp_path, monkeypatch, *extra):
+    if not any(tmp_path.iterdir()):
+        monkeypatch.scaffold_factory(profile="full", agents=("claude",),
+                                     distributor="on", extra=extra, destination=tmp_path)
+        return
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
     result = runner.invoke(
@@ -60,6 +69,10 @@ def _init_with_distributor_on(tmp_path, monkeypatch, *extra):
 
 
 def _init_with_distributor_off(tmp_path, monkeypatch):
+    if not any(tmp_path.iterdir()):
+        monkeypatch.scaffold_factory(profile="full", agents=("claude",),
+                                     distributor="off", destination=tmp_path)
+        return
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
     result = runner.invoke(
@@ -96,16 +109,9 @@ def test_init_with_distributor_on_installs_yaml_files(tmp_path, monkeypatch):
     assert (tmp_path / ".dk" / "memory" / "distributor.md").is_file()
 
 
-def test_init_with_distributor_on_vendors_runtime_tree(tmp_path, monkeypatch):
+def test_init_with_distributor_on_uses_packaged_runtime(tmp_path, monkeypatch):
     _init_with_distributor_on(tmp_path, monkeypatch)
-    dist = tmp_path / ".dk" / "distributor"
-    assert dist.is_dir()
-    assert (dist / "pyproject.toml").is_file()
-    assert (dist / "src" / "dkd" / "router.py").is_file()
-    assert (dist / "src" / "dkd" / "providers" / "openrouter.py").is_file()
-    # Caches must NOT be vendored
-    for cache in (".venv", "__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache"):
-        assert not (dist / cache).exists(), f"{cache} should be excluded from vendor"
+    assert not (tmp_path / ".dk/distributor").exists()
 
 
 def test_init_with_distributor_on_creates_telemetry_dir(tmp_path, monkeypatch):
@@ -155,21 +161,10 @@ def _templates_copy(tmp_path, monkeypatch):
     return dest
 
 
-def test_upgrade_refreshes_the_vendored_distributor_tree(tmp_path, monkeypatch):
-    """The 3.1 defect, pinned: a fix to the provider layer must reach an existing project."""
-    templates = _templates_copy(tmp_path, monkeypatch)
-    proj = tmp_path / "proj"
-    proj.mkdir()
-    _init_with_distributor_on(proj, monkeypatch)
-
-    router = templates / "scaffold-distributor" / "src" / "dkd" / "router.py"
-    router.write_text(router.read_text() + "\n# MARKER-provider-fix\n")
-
+def test_upgrade_retires_the_vendored_distributor_tree(rc1_project):
     result = runner.invoke(app, ["upgrade"])
     assert result.exit_code == 0, result.output
-    assert "MARKER-provider-fix" in (
-        proj / ".dk" / "distributor" / "src" / "dkd" / "router.py"
-    ).read_text(), "the vendored tree is still frozen at the version the project was born at"
+    assert not (rc1_project / ".dk/distributor").exists()
 
 
 def test_upgrade_never_reseeds_the_projects_own_distributor_config(tmp_path, monkeypatch):
@@ -188,38 +183,25 @@ def test_upgrade_never_reseeds_the_projects_own_distributor_config(tmp_path, mon
     assert (proj / ".dk" / "distributor.yaml").read_text() == mine
 
 
-def test_a_diverged_distributor_blocks_the_vendor_without_ending_the_upgrade(tmp_path, monkeypatch):
-    """Divergence is an expected state for any project that patched the vendored tree and has
-    not upstreamed it. Raising would end the whole upgrade in a traceback, so the project could
-    not pick up any of the other changes until it was resolved — it is one finding among many."""
-    _templates_copy(tmp_path, monkeypatch)
-    proj = tmp_path / "proj"
-    proj.mkdir()
-    _init_with_distributor_on(proj, monkeypatch)
-    orphan = proj / ".dk" / "distributor" / "src" / "dkd" / "providers" / "local_patch.py"
+def test_upgrade_backs_up_a_diverged_distributor_file(rc1_project):
+    orphan = rc1_project / ".dk/distributor/src/dkd/providers/local_patch.py"
     orphan.write_text("# never upstreamed\n")
-
     result = runner.invoke(app, ["upgrade"])
     assert result.exit_code == 0, result.output
-    assert "Blocked" in result.output
     assert "local_patch.py" in result.output
-    assert orphan.is_file(), "the upgrade deleted the file it was reporting"
+    assert not orphan.exists()
+    saved = list((rc1_project / ".dk/.upgrade-backup").glob("*/.dk/distributor/src/dkd/providers/local_patch.py"))
+    assert len(saved) == 1 and saved[0].read_text() == "# never upstreamed\n"
 
 
-def test_upgrade_does_not_delete_the_bootstrapped_distributor_venv(tmp_path, monkeypatch):
-    """`distributor-bootstrap.sh` builds `.dk/distributor/.venv` INSIDE the tree being vendored.
-    Re-vendoring with rmtree would un-bootstrap it on every upgrade, and the symptom — an
-    import error out of `dkd` days later — points at anything but the upgrade that caused it."""
-    _templates_copy(tmp_path, monkeypatch)
-    proj = tmp_path / "proj"
-    proj.mkdir()
-    _init_with_distributor_on(proj, monkeypatch)
-    marker = proj / ".dk" / "distributor" / ".venv" / "bin" / "dkd"
+def test_upgrade_preserves_legacy_venv_in_backup(rc1_project):
+    marker = rc1_project / ".dk/distributor/.venv/bin/dkd"
     marker.parent.mkdir(parents=True)
     marker.write_text("#!/bin/sh\n")
-
-    runner.invoke(app, ["upgrade"])
-    assert marker.is_file()
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+    saved = list((rc1_project / ".dk/.upgrade-backup").glob("*/.dk/distributor/.venv/bin/dkd"))
+    assert len(saved) == 1 and saved[0].read_text() == "#!/bin/sh\n"
 
 
 # ---------- init: distributor=off ----------
@@ -309,7 +291,8 @@ def test_distributor_yaml_bulk_kinds_route_to_a_cheap_alias(tmp_path, monkeypatc
 
 def test_prices_yaml_covers_all_aliases(tmp_path, monkeypatch):
     _init_with_distributor_on(tmp_path, monkeypatch)
-    prices = yaml.safe_load((tmp_path / ".dk" / "prices.yaml").read_text())
+    from dkify.config.layered import effective
+    prices = effective("prices", tmp_path)
     missing = set(_roster(tmp_path)) - set(prices.keys())
     assert not missing, f"prices.yaml missing rows for: {missing}"
 
@@ -423,13 +406,20 @@ def test_upgrade_distributor_on_installs_files(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     assert not (tmp_path / ".dk" / "distributor.yaml").exists()
 
+    from dkify.scaffold.manifest import tree_hash
+    before = tree_hash(tmp_path)
+    check = runner.invoke(app, ["upgrade", "--distributor", "on", "--check"])
+    assert check.exit_code == 1 and ".dk/prices.yaml" in check.output
+    assert tree_hash(tmp_path) == before
     result = runner.invoke(app, ["upgrade", "--distributor", "on"])
     assert result.exit_code == 0, result.output
+    settled = runner.invoke(app, ["upgrade", "--check"])
+    assert settled.exit_code == 0, settled.output
 
     assert (tmp_path / ".dk" / "distributor.yaml").is_file()
     assert (tmp_path / ".dk" / "prices.yaml").is_file()
     assert (tmp_path / ".dk" / "gates.yaml").is_file()
-    assert (tmp_path / ".dk" / "distributor" / "pyproject.toml").is_file()
+    assert not (tmp_path / ".dk" / "distributor").exists()
 
     config = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())
     assert config["distributor"]["mode"] == "on"
@@ -519,14 +509,7 @@ class _FakeProc:
 
 
 class _FakeRun:
-    """Records every subprocess the distributor sub-app launches.
-
-    `bootstrap_code` is what the bash script "returns"; on 0 it materialises the dkd binary the
-    way a real bootstrap would, so the retry-after-bootstrap path is exercised for real.
-    Doubles as both the `subprocess.run` stand-in (the bootstrap script) and, via `.popen`,
-    the `subprocess.Popen` stand-in (`_passthrough`'s dkd invocation) — same call log either
-    way, so `fake.calls[-1]` reads the same as before this split.
-    """
+    """Records runtime builds and launches without installing or contacting providers."""
 
     def __init__(self, *, bootstrap_code: int = 0, dkd_code: int = 0):
         self.calls: list[list[str]] = []
@@ -536,15 +519,7 @@ class _FakeRun:
     def __call__(self, cmd, **kwargs):
         cmd = [str(c) for c in cmd]
         self.calls.append(cmd)
-        cwd = Path(kwargs.get("cwd") or Path.cwd())
-        if cmd[0] == "bash":
-            if self.bootstrap_code == 0:
-                binary = cwd / ".dk" / "distributor" / ".venv" / "bin" / "dkd"
-                binary.parent.mkdir(parents=True, exist_ok=True)
-                binary.write_text("#!/bin/sh\n")
-                binary.chmod(0o755)
-            return subprocess.CompletedProcess(cmd, self.bootstrap_code)
-        return subprocess.CompletedProcess(cmd, self.dkd_code)
+        return subprocess.CompletedProcess(cmd, self.dkd_code, stdout="", stderr="")
 
     def popen(self, cmd, **kwargs) -> _FakeProc:
         self.calls.append([str(c) for c in cmd])
@@ -552,18 +527,31 @@ class _FakeRun:
 
     @property
     def bootstraps(self) -> list[list[str]]:
-        return [c for c in self.calls if c[0] == "bash"]
+        return [c for c in self.calls if c[0] == "build-central"]
 
 
 def _fake_subprocess(monkeypatch, **kw) -> _FakeRun:
+    from dkify import dkd_runtime, pin
+    identity = pin.installed_identity()
+    monkeypatch.setattr(pin, "installed_identity", lambda: identity)
     fake = _FakeRun(**kw)
+    monkeypatch.setenv("HOME", str(Path.cwd() / "test-home"))
+    def build(path, expected):
+        fake.calls.append(["build-central", str(path)])
+        if fake.bootstrap_code:
+            raise subprocess.CalledProcessError(fake.bootstrap_code, ["build-central"])
+        (path / "bin").mkdir()
+        (path / "bin/python").symlink_to(sys.executable)
+        script = path / "bin/dkd"
+        script.write_text(f"#!{path}/bin/python\n")
+        script.chmod(0o755)
+        return {}
+    monkeypatch.setattr(dkd_runtime, "_build", build)
+    monkeypatch.setattr(dkd_runtime, "_probe", lambda path: {
+        "python": dkd_runtime.python_abi(), "dkd": str(path / "dkd/__init__.py"),
+        "interpreter": str(Path(sys._base_executable).resolve())})
     monkeypatch.setattr(dist.subprocess, "run", fake)
     monkeypatch.setattr(dist.subprocess, "Popen", fake.popen)
-    # Bootstrap scenarios must not find the test runner's globally installed dkd.
-    # Keep actual project-venv discovery and all other executable lookup intact.
-    system_which = dist.shutil.which
-    monkeypatch.setattr(dist.shutil, "which", lambda command, *args, **kwargs:
-                        None if command == "dkd" else system_which(command, *args, **kwargs))
     return fake
 
 
@@ -578,7 +566,7 @@ def test_run_without_venv_in_non_tty_fails_with_the_command_rather_than_bootstra
     result = runner.invoke(app, ["distributor", "run", "--task", "T001"])
 
     assert result.exit_code == 1
-    assert "distributor-bootstrap.sh" in result.output
+    assert "dkify distributor bootstrap" in result.output
     assert "--bootstrap" in result.output  # how to opt in without a prompt
     assert fake.calls == [], "no venv may be built in a non-TTY without an explicit flag"
 
@@ -593,7 +581,7 @@ def test_run_with_bootstrap_flag_builds_the_venv_then_runs_without_asking(tmp_pa
 
     assert result.exit_code == 0, result.output
     assert len(fake.bootstraps) == 1
-    assert fake.bootstraps[0][1].endswith("distributor-bootstrap.sh")
+    assert ".dk/runtimes/.dkd-" in fake.bootstraps[0][1]
     # And it went on to run the thing that was asked for.
     assert fake.calls[-1][0].endswith("/bin/dkd")
     # dkd run takes a positional task id; do not forward the wrapper's --task flag.
@@ -610,7 +598,7 @@ def test_no_bootstrap_flag_refuses_to_build_even_with_a_tty(tmp_path, monkeypatc
 
     assert result.exit_code == 1
     assert fake.calls == []
-    assert "distributor-bootstrap.sh" in result.output
+    assert "dkify distributor bootstrap" in result.output
 
 
 def test_interactive_prompt_declined_builds_nothing_and_still_prints_the_command(
@@ -625,7 +613,7 @@ def test_interactive_prompt_declined_builds_nothing_and_still_prints_the_command
 
     assert result.exit_code == 1
     assert fake.calls == []
-    assert "distributor-bootstrap.sh" in result.output
+    assert "dkify distributor bootstrap" in result.output
 
 
 def test_interactive_prompt_accepted_bootstraps_once(tmp_path, monkeypatch):
@@ -651,25 +639,22 @@ def test_failed_bootstrap_does_not_then_invoke_dkd(tmp_path, monkeypatch):
 
     assert result.exit_code == 1
     assert len(fake.calls) == 1  # the bash script, and nothing after it
-    assert "bootstrap failed" in result.output
+    assert "CalledProcessError" in result.output
 
 
-def test_bootstrap_script_resolves_the_project_root_from_its_own_location(tmp_path, monkeypatch):
-    """The script's paths were relative to $PWD, so running it from a subdirectory reported
-    '.dk/distributor not found' — a missing-scaffold message for a wrong-cwd problem."""
+def test_bootstrap_script_delegates_arguments_from_subdirectory(tmp_path, monkeypatch):
     _init_with_distributor_on(tmp_path, monkeypatch)
-    script = tmp_path / ".dk" / "scripts" / "bash" / "distributor-bootstrap.sh"
-    # Remove the manifest so the script stops before doing any venv work.
-    (tmp_path / ".dk" / "distributor" / "pyproject.toml").unlink()
-    subdir = tmp_path / "src" / "deep"
+    script = tmp_path / ".dk/scripts/bash/distributor-bootstrap.sh"
+    binary = tmp_path / "fake-bin/dkify"
+    binary.parent.mkdir()
+    binary.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+    binary.chmod(0o755)
+    monkeypatch.setenv("PATH", str(binary.parent) + os.pathsep + os.environ["PATH"])
+    subdir = tmp_path / "src/deep"
     subdir.mkdir(parents=True)
-
-    proc = subprocess.run(
-        ["bash", str(script)], cwd=subdir, capture_output=True, text=True
-    )
-
-    assert proc.returncode == 1
-    assert "pyproject.toml missing" in proc.stderr, proc.stderr
+    proc = subprocess.run(["bash", str(script), "--force"], cwd=subdir, capture_output=True, text=True)
+    assert proc.returncode == 0
+    assert proc.stdout.splitlines() == ["distributor", "bootstrap", "--force"]
 
 
 # ---------- prices.yaml freshness ----------
@@ -701,10 +686,12 @@ def test_sync_models_stamps_last_synced_so_the_table_cannot_drift_unrecorded(
     result = runner.invoke(app, ["distributor", "sync-models", "--bootstrap"])
 
     assert result.exit_code == 0, result.output
+    raw = yaml.safe_load((tmp_path / ".dk/prices.yaml").read_text())
+    assert raw["_meta"]["last_synced"] == date.today()
+    # Probe freshness does not certify rates inherited from another source.
     stamp = prices_stamp(tmp_path)
-    assert stamp.source == "last_synced"
-    assert stamp.when == date.today()
-    assert prices_age_days(tmp_path) == 0
+    assert stamp.source == "last_verified"
+    assert stamp.when is not None
 
 
 def test_sync_models_failure_does_not_stamp_a_sync_that_did_not_happen(tmp_path, monkeypatch):
@@ -721,7 +708,9 @@ def test_sync_models_failure_does_not_stamp_a_sync_that_did_not_happen(tmp_path,
 def test_stamping_preserves_the_header_that_says_where_to_refresh_prices(tmp_path, monkeypatch):
     """A yaml round-trip would drop the comment block naming the three pricing pages."""
     _init_with_distributor_on(tmp_path, monkeypatch)
-    before = (tmp_path / ".dk" / "prices.yaml").read_text()
+    path = tmp_path / ".dk/prices.yaml"
+    path.write_text("# openrouter.ai/{slug} provider pages\n" + path.read_text())
+    before = path.read_text()
     stamp_prices_synced(tmp_path)
     after = (tmp_path / ".dk" / "prices.yaml").read_text()
 
@@ -731,7 +720,8 @@ def test_stamping_preserves_the_header_that_says_where_to_refresh_prices(tmp_pat
     changed = [
         (a, b) for a, b in zip(before.splitlines(), after.splitlines()) if a != b
     ]
-    assert len(changed) == 1 and "last_synced" in changed[0][1]
+    assert not changed  # A fresh sparse document gets an appended metadata block.
+    assert after.startswith(before)
 
 
 def test_stamping_is_idempotent_and_never_appends_a_second_meta_block(tmp_path, monkeypatch):
@@ -748,7 +738,7 @@ def test_stale_prices_surface_in_status_and_check(tmp_path, monkeypatch):
     _init_with_distributor_on(tmp_path, monkeypatch)
     monkeypatch.chdir(tmp_path)
     old = date.today() - timedelta(days=PRICES_STALE_AFTER_DAYS + 5)
-    stamp_prices_synced(tmp_path, when=old)
+    _age_effective_prices(tmp_path, old)
 
     status = runner.invoke(app, ["distributor", "status"])
     assert "stale" in status.output
@@ -1042,7 +1032,7 @@ def test_estimate_says_so_when_the_prices_it_used_are_stale(tmp_path, monkeypatc
     _init_with_distributor_on(tmp_path, monkeypatch)
     _with_tasks(tmp_path)
     monkeypatch.chdir(tmp_path)
-    stamp_prices_synced(tmp_path, when=date.today() - timedelta(days=400))
+    _age_effective_prices(tmp_path, date.today() - timedelta(days=400))
 
     result = runner.invoke(app, ["distributor", "run", "--feature", "001-demo", "--estimate"])
 
@@ -1062,21 +1052,13 @@ def test_estimate_refuses_to_guess_between_two_features(tmp_path, monkeypatch):
     assert "--feature" in str(e.value)
 
 
-def test_estimate_without_the_vendored_runtime_names_the_command_that_installs_it(
-    tmp_path, monkeypatch
-):
+def test_estimate_without_a_vendored_runtime_uses_the_package(tmp_path, monkeypatch):
     _init_with_distributor_on(tmp_path, monkeypatch)
     _with_tasks(tmp_path)
     monkeypatch.chdir(tmp_path)
-    import shutil as _shutil
-
-    _shutil.rmtree(tmp_path / ".dk" / "distributor")
-
+    assert not (tmp_path / ".dk/distributor").exists()
     result = runner.invoke(app, ["distributor", "run", "--feature", "001-demo", "--estimate"])
-
-    assert result.exit_code == 1
-    # Rich soft-wraps the console; compare on collapsed whitespace.
-    assert "dkify upgrade --distributor on" in " ".join(result.output.split())
+    assert result.exit_code == 0, result.output
 
 
 def test_shipped_escalation_chains_contain_no_reviewer_eligible_alias(tmp_path, monkeypatch):
@@ -1156,7 +1138,8 @@ def test_plan_first_without_key_writes_markers_and_does_not_call_workers(
         body="- [ ] T010 implement the loader module\n",
         feature="001-demo",
     )
-    src = (tmp_path / ".dk" / "distributor" / "src").resolve()
+    from dkify.dkd_runtime import source_dir
+    src = source_dir() / "src"
 
     def _dkd_modules():
         return [n for n in list(sys.modules) if n == "dkd" or n.startswith("dkd.")]
@@ -1336,7 +1319,9 @@ def test_run_forwards_every_flag_together_in_one_stable_order(tmp_path, monkeypa
     )
 
     assert result.exit_code == 0, result.output
-    assert fake.calls[-1][1:] == [
+    assert fake.bootstraps == []
+    assert fake.calls[-1][1:4] == ["-P", "-m", "dkd.cli"]
+    assert fake.calls[-1][4:] == [
         "run", "T001", "--feature", "001-demo", "--dry-run", "--plan-first",
         "--parallel", "3", "--model", "sonnet", "--no-commit", "--allow-dirty",
         "--allow-self-review",
@@ -1498,6 +1483,9 @@ def test_legacy_gates_detection_fires_on_a_populated_gates_block(tmp_path, monke
 def _stub_ensure_dkd(monkeypatch, binary: Path) -> None:
     """`_passthrough` calls `ensure_dkd` then `validate_runtime_abi` before ever touching
     `subprocess.Popen`; stub both so a test reaches the SIGINT handling without a real venv."""
+    from dkify import pin
+    identity = pin.installed_identity()
+    monkeypatch.setattr(pin, "installed_identity", lambda: identity)
     monkeypatch.setattr(dist, "ensure_dkd", lambda *a, **k: binary)
     monkeypatch.setattr(dist, "validate_runtime_abi", lambda *a, **k: None)
 
@@ -1795,19 +1783,19 @@ def _vendor_current_dkd(root: Path) -> Path:
     return dst
 
 
-def test_a_current_vendored_dkd_is_not_reported_stale(tmp_path):
+def test_even_current_vendored_dkd_is_legacy(tmp_path):
     _vendor_current_dkd(tmp_path)
-    assert dist.vendored_dkd_is_stale(tmp_path) is False
+    assert dist.legacy_vendored_tree(tmp_path) is True
 
 
 def test_a_vendored_dkd_that_differs_from_the_engines_is_reported_stale(tmp_path):
     dst = _vendor_current_dkd(tmp_path)
     (dst / "dkd" / "tasks.py").write_text("# an older parser\n")
-    assert dist.vendored_dkd_is_stale(tmp_path) is True
+    assert dist.legacy_vendored_tree(tmp_path) is True
 
 
 def test_no_vendored_dkd_is_not_reported_stale(tmp_path):
-    assert dist.vendored_dkd_is_stale(tmp_path) is False
+    assert dist.legacy_vendored_tree(tmp_path) is False
 
 
 def test_distributor_run_names_a_stale_vendored_dkd_before_running(tmp_path, monkeypatch):
@@ -1824,4 +1812,15 @@ def test_distributor_run_names_a_stale_vendored_dkd_before_running(tmp_path, mon
 
     assert calls, result.output
     flat = " ".join(result.output.split())
-    assert "dkify upgrade" in flat and "vendored" in flat
+    assert "dkify upgrade" in flat and "legacy" in flat
+
+
+def _age_effective_prices(root, when):
+    from dkify.config.layered import effective
+    from dkify.config.yaml_write import write_yaml
+    path = root / ".dk/prices.yaml"
+    raw = effective("prices", root)
+    for row in raw.values():
+        if isinstance(row, dict) and "last_verified" in row:
+            row["last_verified"] = when
+    write_yaml(path, raw, original=path.read_text())

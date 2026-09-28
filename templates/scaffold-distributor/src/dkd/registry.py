@@ -6,8 +6,8 @@ import copy
 from dataclasses import dataclass, field
 from typing import Any
 
-from dkd.lanes import lookup as lane_lookup
-from dkd.providers.preferences import DEFAULT_OPENROUTER_PREFERENCES, validate_preferences
+from .lanes import lookup as lane_lookup
+from .providers.preferences import DEFAULT_OPENROUTER_PREFERENCES, validate_preferences
 
 #: The provider name the executor builds an OpenRouter client for.
 OPENROUTER = "openrouter"

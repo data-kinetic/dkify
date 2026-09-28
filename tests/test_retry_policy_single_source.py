@@ -11,7 +11,6 @@ vendored copy differs from the one dkify ships.
 from __future__ import annotations
 
 import ast
-import importlib.util
 import subprocess
 import sys
 from pathlib import Path
@@ -24,8 +23,23 @@ from dkify.pipeline.retry_policy import packaged_dkd_path, policy
 
 REPO = Path(__file__).resolve().parents[1]
 SRC = REPO / "templates" / "scaffold-distributor" / "src"
-if importlib.util.find_spec("dkd") is None:
-    sys.path.insert(0, str(SRC))
+
+
+@pytest.fixture(autouse=True)
+def shipped_dkd_import(monkeypatch):
+    """Use the current shipped dkd even if another test imported an older vendored one."""
+    previous = {name: module for name, module in sys.modules.items()
+                if name == "dkd" or name.startswith("dkd.")}
+    for name in previous:
+        del sys.modules[name]
+    monkeypatch.syspath_prepend(str(SRC))
+    try:
+        yield
+    finally:
+        for name in list(sys.modules):
+            if name == "dkd" or name.startswith("dkd."):
+                del sys.modules[name]
+        sys.modules.update(previous)
 
 runner = CliRunner()
 
@@ -105,7 +119,7 @@ def test_no_second_literal_of_a_shared_outcome_set(root):
     assert copies == []
 
 
-def test_a_scaffolded_project_vendors_the_same_bytes(tmp_path, monkeypatch):
+def test_a_scaffolded_project_uses_packaged_policy_without_vendoring(tmp_path, monkeypatch):
     """The vendored copy is the packaged one, byte for byte, when `init` writes it (and
     `dkify upgrade` refreshes it the same way)."""
     monkeypatch.chdir(tmp_path)
@@ -114,4 +128,5 @@ def test_a_scaffolded_project_vendors_the_same_bytes(tmp_path, monkeypatch):
                                  "--no-git", "--no-interactive", "--distributor", "on"])
     assert result.exit_code == 0, result.output
     vendored = tmp_path / ".dk" / "distributor" / "src" / "dkd" / "retry_policy.py"
-    assert vendored.read_bytes() == packaged_dkd_path("retry_policy").read_bytes()
+    assert not vendored.exists()
+    assert Path(policy().__file__).read_bytes() == packaged_dkd_path("retry_policy").read_bytes()

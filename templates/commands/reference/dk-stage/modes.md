@@ -1,6 +1,6 @@
 # `/dk-stage` — the modes in full
 
-Read the one you are running. The spine in `.dk/commands/dk-stage.md` says which mode does what; this says how each is carried out, step by step.
+Read the one you are running. The spine shown by `dkify commands show dk-stage` says which mode does what; this says how each is carried out, step by step.
 
 ### `init` — group phases into stages and write the initial stage-status.md
 

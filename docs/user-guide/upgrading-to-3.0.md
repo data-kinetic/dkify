@@ -1,6 +1,6 @@
 # Upgrading from 2.x to 3.0
 
-> **Unreleased.** 3.0.0 has not been released — no tag or release candidate exists yet. This describes `main`, which already carries these changes; the scope still open is the GitHub milestone "3.0.0". The latest release is 2.6.0.
+> **Prerelease.** `v3.0.0rc1` is the current pilot tag; `3.0.0rc2` is the next candidate and carries the hygiene batch described in the first section below. The stable `v3.0.0` tag has not been cut and still needs the shared certification gate in [release-baseline.md](../release-baseline.md). The latest stable release is 2.6.0.
 
 dkify 3.0 changes the default model roster, the routing rules, where gates are
 configured, and the vendored dkd tree. It also adds a network-backed review gate that is
@@ -133,8 +133,8 @@ Pre-2.5.1 dotted command spellings in `.dk/pipelines/auto.yaml` (`dk.specify`) a
 rewritten in place.
 
 In the rehearsal, an untouched 2.5.1 `models.yaml` was reported as `kept`. Only the
-`bulk-mechanical` band was appended. The 3.0 goose, cursor and opencode rows didn't
-reach it, so compare it with a fresh `dkify init` if you use those agents.
+`bulk-mechanical` band was appended. This rehearsal predates the three-target
+catalog; compare retained goose rows with a fresh `dkify init` if you use goose.
 
 ## 4. Config keys: added, changed, removed
 
@@ -445,11 +445,12 @@ sidecars written by 2.5.1 (schema v1) are ignored.
 
 **`AGENTS.md` is the one context file; `CLAUDE.md` is a pointer to it (#299).** dkify
 renders the full block into `AGENTS.md` only, and it describes every configured agent —
-including Claude's plan-before-edit hook and goose's `/dk-status`, even on a cursor, codex
-or opencode project. `CLAUDE.md` holds just `@AGENTS.md` between dkify's markers: Claude
+including Claude's plan-before-edit hook and goose's `/dk-status`, even on a codex
+project. `CLAUDE.md` holds just `@AGENTS.md` between dkify's markers: Claude
 Code reads `AGENTS.md` by itself only on the Anthropic API from v2.1.277, not on Bedrock,
 Vertex or Foundry, not on older versions, and not with a CLAUDE.md-only `/config`.
-`GEMINI.md`, `QWEN.md` and `.goosehints` still get a copy of the block. `dkify upgrade`
+`.goosehints` gets a copy of the block. Legacy `GEMINI.md` and `QWEN.md` generated
+blocks are retired while prose outside them is preserved. `dkify upgrade`
 never touches a byte outside the `dk:generated` markers:
 
 | your `CLAUDE.md` | what `upgrade` does |
@@ -707,3 +708,84 @@ Related follow-ups tracked in the `3.x backlog` milestone include pruning saved 
 refs and preserved worktrees (#333, #296), and showing dkd load warnings in
 `dkify check` (#274). They also include the ledger's text-ordered timestamps (#329) and
 the direct OpenAI `max_tokens` issue (#282).
+
+## 3.0.x: the distributor now runs from the installed dkify
+
+`dkify upgrade` retires the legacy `.dk/distributor/` directory, whether the
+feature is enabled or disabled. Distributor code comes from the installed dkify
+package; `dkify distributor bootstrap` prepares its shared runtime. Estimates and
+`run --dry-run` work before bootstrap.
+
+Unmodified released files are removed. Local edits, added files, old `.venv`
+contents and symbolic links are saved under
+`.dk/.upgrade-backup/<UTC-stamp>/.dk/distributor/` before removal. Links are saved
+as links; their targets are never traversed. Upgrade reports every backup path
+and ignores backups in Git. Review these backups before removing them yourself.
+If a backup cannot be verified or a source changes during retirement, upgrade
+reports the blocked path and keeps the old version pin. Resolve the reported
+problem and rerun; prior backups are never overwritten.
+
+The obsolete distributor make registration and exact generated cache-ignore
+rules are removed. Custom make targets, other ignore patterns, and the project's
+`.dk/distributor.yaml`, prices and model settings are retained. `upgrade --check`
+previews retirement and backup filenames without writing files or changing the
+Git index.
+
+### Command bodies and local overrides
+
+Core command instructions now live in the installed dkify package. Fresh projects
+keep `.dk/commands/reference/` and their Claude, Codex, and Goose surfaces, but no
+longer receive `.dk/commands/*.md` copies. Inspect effective instructions with
+`dkify commands show dk-plan --source`.
+
+Upgrade removes legacy copies only when their bytes match recorded generated output
+or known shipped bytes. Edited and unrecorded copies become
+`.dk/overrides/commands/<command>.md`, preserving their exact bytes before any source
+is removed. Overrides are project-owned: upgrade renders agent surfaces from them
+without rewriting them. Commit these overrides before hosted execution.
+
+If an override and a legacy copy differ, upgrade reports both paths and stops the
+command migration, including under `--force`. Reconcile the two copies explicitly
+and rerun upgrade. Unknown command names and unsafe paths also require manual
+resolution. `--check` previews the same preserved instructions without writing;
+`--adopt` writes only manifest bookkeeping and does not complete this migration.
+Migration completion is recorded only after required upgrade work succeeds.
+
+## From 3.0.0rc1 to 3.0.0rc2
+
+rc2 changes what your project carries. Take these in order, on a clean tree, one commit
+per step so each is reviewable and revertible.
+
+1. **Install rc2, then read the preview.** `uv tool install --force 'dkify==3.0.0rc2'`,
+   then `dkify upgrade --check` in the project. It exits 1, names every file it would
+   add, update, retire or back up, and writes nothing. Nothing below should surprise you
+   after reading it.
+2. **Retired agent targets.** If `ai:` lists cursor, gemini, qwen or opencode, upgrade
+   rewrites it to the supported subset (a project with none left gets claude) and retires
+   that target's generated files. Pristine files are deleted; edited ones are kept and
+   listed as "kept local retired-target file". Decide per file whether to keep or delete
+   them yourself; upgrade will not.
+3. **The version pin.** After `dkify upgrade` succeeds, `config.yaml: version` reads
+   `3.0.0rc2` and a wheel install of any other version refuses to run here (DK054) with
+   the remedy printed. Runner images and CI must install the pinned version; the
+   `install.sh` flow already does. If a required migration is blocked, the pin stays at
+   rc1 and upgrade names the blocked path; fix it and rerun.
+4. **`.dk/distributor/` goes.** Covered in the 3.0.x section above. Runner images bake
+   `~/.dk/runtimes/dkd-<ver>/` or allow one `dkify distributor bootstrap`; estimates and
+   `run --dry-run` need neither.
+5. **`.dk/commands/*.md` goes.** Also above. Any edit becomes
+   `.dk/overrides/commands/<name>.md`; commit it. Hosted (E2B) images must set
+   `DK_TRUSTED_COMMANDS_DIGEST` from the release's `commands-digest.txt` or hosted runs of
+   wheel bodies are refused; overrides still run.
+6. **Prices, models and gates shrink.** `--check` shows the reduction first. After upgrade
+   the files hold only your differences under an explicit `layered` or `replacement`
+   marker; effective values are unchanged, comments survive, and a packaged gate you had
+   deleted reappears as `enabled: false` rather than silently re-enabled. Air-gapped
+   runners set `DK_NO_REFRESH=1` so startup never reaches OpenRouter.
+7. **Verify.** `dkify upgrade --check` exits 0 and reads "Up to date"; `dkify doctor`
+   shows no DK054; `make test` still parses. Then commit.
+
+Compatibility paths kept for the 3.x window and removed in **4.0.0** are listed by
+`dkify doctor`. Plan to leave the sibling `.dk-<slug>/` pack layout and `pack add` before
+then.
+

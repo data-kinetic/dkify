@@ -2,7 +2,6 @@
 from pathlib import Path
 
 import typer
-from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
 
@@ -11,7 +10,8 @@ from dkify.model_flags import FORCE_HELP, MODEL_HELP, resolve_flags
 from dkify.pipeline.conductor import ConductorError, cancel_conductor, run_conductor
 
 conductor_app = typer.Typer(help="Supervise durable feature implementation.", no_args_is_help=True)
-console = Console()
+from dkify.output import console
+from dkify import output
 
 
 def _run(feature: str, agent: str, model: str | None, budget: float | None,
@@ -23,7 +23,7 @@ def _run(feature: str, agent: str, model: str | None, budget: float | None,
             on_notice=lambda message: console.print(f"[yellow]warning:[/yellow] {escape(message)}"),
         )
     except (ConductorError, RuntimeError) as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
     console.print(f"{run_id}  {outcome}")
     if outcome != "done":
@@ -81,6 +81,6 @@ def cmd_cancel(run_id: str, reason: str = typer.Option(..., "--reason")) -> None
     try:
         cancel_conductor(Path.cwd(), run_id, reason=reason)
     except ConductorError as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
     console.print(f"[yellow]cancelled[/yellow] {run_id}")

@@ -9,7 +9,6 @@ config.yaml siblings stay where they are — the routing rule is by the SECOND s
 from __future__ import annotations
 
 import importlib
-import subprocess
 import sys
 from pathlib import Path
 
@@ -19,6 +18,7 @@ from typer.testing import CliRunner
 
 from dkify.cli import app
 from dkify.config import qualified
+from dkify.config.layered import effective
 from dkify.config.registry import _DISTRIBUTOR, CONFIG_SCHEMA
 
 runner = CliRunner()
@@ -46,29 +46,18 @@ def _restore_dkd_imports():
     sys.path[:] = path
 
 
-def _init(tmp_path, monkeypatch, distributor: str) -> Path:
-    subprocess.run(["git", "init", str(tmp_path)], capture_output=True, check=False)
-    # A Python project: `init` writes the gates for the stack it detects (#269), and these
-    # tests are about the Python preset the template ships.
-    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'demo'\nversion = '0'\n")
-    monkeypatch.chdir(tmp_path)
-    result = runner.invoke(
-        app,
-        ["init", "demo", "--ai", "claude", "--no-git", "--no-interactive", "--no-runtime",
-         "--profile", "full", "--distributor", distributor],
-    )
-    assert result.exit_code == 0, result.output
-    return tmp_path
+@pytest.fixture
+def project(tmp_path, scaffold_factory):
+    return scaffold_factory(profile="full", agents=("claude",), distributor="on",
+                            pre_init={"pyproject.toml": "[project]\nname = 'demo'\nversion = '0'\n"},
+                            destination=tmp_path)
 
 
 @pytest.fixture
-def project(tmp_path, monkeypatch):
-    return _init(tmp_path, monkeypatch, "on")
-
-
-@pytest.fixture
-def project_off(tmp_path, monkeypatch):
-    return _init(tmp_path, monkeypatch, "off")
+def project_off(tmp_path, scaffold_factory):
+    return scaffold_factory(profile="full", agents=("claude",), distributor="off",
+                            pre_init={"pyproject.toml": "[project]\nname = 'demo'\nversion = '0'\n"},
+                            destination=tmp_path)
 
 
 def _comments(text: str) -> int:
@@ -105,7 +94,7 @@ def test_a_file_prefix_routes_to_that_file(key, target, inner):
 
 
 @pytest.mark.parametrize(
-    "key", ["distributor.mode", "distributor.venv_path", "distributor.config_path",
+    "key", ["distributor.mode", "distributor.prices_path", "distributor.config_path",
             "mesh.mode", "jev.mode", "name"],
 )
 def test_every_config_yaml_key_stays_unqualified(key):
@@ -135,7 +124,8 @@ def test_acceptance_reviewer_and_max_parallel_round_trip_keep_comments_and_valid
     assert ".dk/distributor.yaml" in result.output
 
     gates_after, dist_after = gates.read_text(), dist.read_text()
-    assert _changed(gates_before, gates_after) == [("  enabled: false", "  enabled: true")]
+    assert gates_after.startswith(gates_before)
+    assert yaml.safe_load(gates_after)["reviewer"] == {"enabled": True}
     assert _changed(dist_before, dist_after) == [("  max_parallel: 4", "  max_parallel: 2")]
     assert _comments(gates_after) == _comments(gates_before)
     assert _comments(dist_after) == _comments(dist_before)
@@ -163,7 +153,8 @@ def test_explain_a_gates_key_names_the_file_line_and_allowed_values(project):
     result = _invoke("explain", "gates.reviewer.enabled")
     assert result.exit_code == 0, result.output
     flat = " ".join(result.output.split())
-    assert ".dk/gates.yaml:" in flat
+    assert "packaged default" in flat
+    assert ".dk/gates.yaml" in flat
     assert "true, false" in flat
 
 
@@ -270,7 +261,7 @@ def test_validate_fails_on_a_distributor_yaml_dkd_would_refuse(project):
 # ---------- gates.preset ----------
 
 def _gate_names(root: Path) -> list[str]:
-    return [g["name"] for g in yaml.safe_load((root / ".dk" / "gates.yaml").read_text())["gates"]]
+    return [g["name"] for g in effective("gates", root)["gates"]]
 
 
 def test_the_scaffold_reads_as_the_python_preset(project):
@@ -291,9 +282,9 @@ def test_a_preset_change_that_removes_gates_needs_force(project):
 
 def test_a_preset_keeps_jev_last_and_the_users_own_gates(project):
     gates = project / ".dk" / "gates.yaml"
-    data = yaml.safe_load(gates.read_text())
+    data = effective("gates", project)
     data["gates"].insert(1, {"name": "lint-docs", "command": "make lint-docs"})
-    gates.write_text("# mine\n" + yaml.safe_dump(data, sort_keys=False))
+    gates.write_text("# mine\n" + yaml.safe_dump({"_dk": {"schema": "dk.layered.v1", "mode": "sparse", "inherit": "none"}, **data}, sort_keys=False))
 
     result = _invoke("set", "gates.preset", "ts", "--force")
     assert result.exit_code == 0, result.output
@@ -317,12 +308,14 @@ def test_a_preset_keeps_jev_last_and_the_users_own_gates(project):
 
 def test_a_preset_change_keeps_the_reviewer_block_and_its_comments(project):
     gates = project / ".dk" / "gates.yaml"
+    gates.write_text(gates.read_text() + "# my reviewer choice\nreviewer:\n  enabled: true\n")
     before = gates.read_text()
     assert _invoke("set", "gates.preset", "go", "--force").exit_code == 0
     after = gates.read_text()
-    tail = before[before.index("# Optional reviewer"):]
-    assert after.endswith(tail)
-    assert after.startswith(before[:before.index("gates:")])
+    assert "# my reviewer choice" in after
+    assert effective("gates", project)["reviewer"]["enabled"] is True
+    assert after.startswith(before.splitlines()[0] + "\n")
+    assert yaml.safe_load(after)["_dk"]["inherit"] == "none"
 
 
 def test_an_unknown_preset_is_refused(project):
@@ -382,8 +375,9 @@ def test_a_set_file_is_kept_by_upgrade(project):
 
     result = runner.invoke(app, ["upgrade"])
     assert result.exit_code == 0, result.output
-    assert "kept your .dk/gates.yaml" in " ".join(result.output.split())
     assert gates.read_bytes() == after_set
+    assert effective("gates", project)["reviewer"]["enabled"] is True
+    assert runner.invoke(app, ["upgrade", "--check"]).exit_code == 0
 
 
 # ---------- fix round 1: presets edit in place ----------
@@ -440,12 +434,10 @@ def test_a_swap_on_the_scaffold_file_replaces_the_rows_where_they_sit(project):
     assert result.exit_code == 0, result.output
     after = gates.read_text()
     assert _gate_names(project) == ["vet", "gotest", "jev"]
-    # The python-only comment went with the python rows.
-    assert "Unscoped on purpose" not in after
-    # Everything from the TS stubs down — Jev header, jev row, reviewer block — is untouched.
-    tail = before[before.index("\n  # --- TypeScript"):]
-    assert after.endswith(tail)
-    assert after.startswith(before[:before.index("  - name: ruff")])
+    # The sparse header is preserved and the effective gate order changes.
+    assert after.startswith(before.splitlines()[0] + "\n")
+    assert yaml.safe_load(after)["_dk"]["inherit"] == "none"
+    assert "  - name: ruff" not in after
     assert _invoke("validate", ".dk/gates.yaml").exit_code == 0
 
 
@@ -508,7 +500,12 @@ def test_explain_names_its_own_verb(project):
 # ---------- fix round 1: an old or broken vendored dkd ----------
 
 def _vendored(root: Path, name: str) -> Path:
-    return root / ".dk" / "distributor" / "src" / "dkd" / name
+    import shutil
+    from dkify.dkd_runtime import source_dir
+    dst = root / ".dk/distributor/src/dkd"
+    if not dst.exists():
+        shutil.copytree(source_dir() / "src/dkd", dst)
+    return dst / name
 
 
 def _strip_to_pre_278(root: Path) -> None:
@@ -546,7 +543,7 @@ def test_a_broken_vendored_dkd_falls_back_to_the_packaged_copy_and_says_so(proje
     assert result.exit_code == 0, result.output
     assert "Traceback" not in result.output
     assert "ok    .dk/distributor.yaml" in result.output
-    assert "packaged" in result.output
+    assert "does not import" not in result.output
     assert _invoke("get", "distributor.policy.max_parallel").exit_code == 0
 
 
@@ -600,7 +597,7 @@ def test_a_successful_fallback_holds_no_module_from_the_broken_tree(project):
     from dkify.distributor import dkd_config_modules
 
     modules = dkd_config_modules(project)
-    assert modules.note
+    assert modules.note is None
     tmp_tree = (project / ".dk" / "distributor").resolve()
     for name, module in _dkd_modules().items():
         file = getattr(module, "__file__", None)

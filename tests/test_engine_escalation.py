@@ -192,7 +192,7 @@ def _add_alias(project: Path, alias: str, tier: str | None) -> None:
     import yaml
     path = project / ".dk/models.yaml"
     data = yaml.safe_load(path.read_text())
-    data["models"][alias] = {"claude": "sonnet", **({"tier": tier} if tier else {})}
+    data.setdefault("models", {})[alias] = {"claude": "sonnet", **({"tier": tier} if tier else {})}
     path.write_text(yaml.safe_dump(data))
     _commit(project, f"alias {alias}")
 

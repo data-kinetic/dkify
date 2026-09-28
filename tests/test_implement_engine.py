@@ -36,12 +36,9 @@ TASKS = """## Phase 1 — Setup
 
 
 @pytest.fixture
-def project(tmp_path, monkeypatch):
-    subprocess.run(["git", "init", "-b", "main", str(tmp_path)], capture_output=True)
-    monkeypatch.chdir(tmp_path)
-    assert runner.invoke(
-        app, ["init", "impl", "--ai", "claude", "--no-git", "--profile", "dev"]
-    ).exit_code == 0
+def project(tmp_path, monkeypatch, scaffold_factory):
+    scaffold_factory(profile="dev", agents=("claude",), distributor="on",
+                     destination=tmp_path)
     d = tmp_path / ".dk" / "specs" / "001-x"
     d.mkdir(parents=True, exist_ok=True)
     (d / "tasks.md").write_text(TASKS)
@@ -411,7 +408,8 @@ def test_changed_files_sees_a_brand_new_file(project):
 # ---------- the command bodies ----------
 
 def test_dk_implement_delegates_and_keeps_its_stage_awareness(project):
-    body = (project / ".dk" / "commands" / "dk-implement.md").read_text()
+    from dkify.command_bodies import body as command_body
+    body = command_body(project, "dk-implement").text
     assert "dkify implement run" in body
     assert "stage-status.md" in body
     assert "/dk-stage close" in body
@@ -419,7 +417,8 @@ def test_dk_implement_delegates_and_keeps_its_stage_awareness(project):
 
 
 def test_dk_swarm_no_longer_tells_the_agent_to_commit_the_users_tree(project):
-    body = (project / ".dk" / "commands" / "dk-swarm.md").read_text()
+    from dkify.command_bodies import body as command_body
+    body = command_body(project, "dk-swarm").text
     assert "dkify swarm run" in body
     assert "stash" in body.lower()
     # Checked against the IMPERATIVE lines, not the whole body: the rules section quotes
@@ -2633,10 +2632,10 @@ def test_an_explicit_agent_wins_and_a_typo_is_refused(project):
     assert "Unknown agent" in typo.output
 
     ok = runner.invoke(app, ["implement", "begin", "--task", "T001", "--feature", "001-x",
-                             "--agent", "gemini"])
+                             "--agent", "codex"])
     assert ok.exit_code == 0, ok.output
     from dkify.pipeline.interactive import open_runs
-    assert open_runs(project, "001-x")[0]["agent"] == "gemini"
+    assert open_runs(project, "001-x")[0]["agent"] == "codex"
 
 
 def test_gates_receive_the_task_context(project, tmp_path_factory):

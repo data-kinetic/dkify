@@ -44,7 +44,7 @@ import json
 from pathlib import Path
 
 import typer
-from rich.console import Console
+from rich.markup import escape
 
 from dkify.config import (
     ConfigError,
@@ -58,7 +58,8 @@ from dkify.config import (
 from dkify.config import batch, qualified
 from dkify.config.registry import UnknownConfigFile
 
-console = Console()
+from dkify.output import console
+from dkify import output
 app = typer.Typer(help="Inspect and validate `.dk` configuration.", no_args_is_help=True)
 
 #: The file assumed when a key is given without one. It is the only config file
@@ -76,7 +77,7 @@ def _resolve_entry(rel: str):
         return entry_for(rel)
     except UnknownConfigFile:
         known = "\n".join(f"  {e.rel}" for e in entries())
-        console.print(f"[red]{rel} is not a declared config file.[/red]\n{known}")
+        console.print(f"[red]{escape(rel)} is not a declared config file.[/red]\n{escape(known)}")
         raise typer.Exit(2) from None
 
 
@@ -97,18 +98,18 @@ def _document(rel, root: Path):
         where = exc.where
         name = rel if isinstance(rel, str) else rel.rel
         at = f"{name}:{where.line}" if where.line else name
-        console.print(f"[red]{at}: {where.key}: {exc.message}[/red]")
+        output.error(f"{at}: {where.key}: {exc.message}", console=console)
         if exc.suggestion:
-            console.print(f"[cyan]did you mean {exc.suggestion!r}?[/cyan]")
+            output.info(f"did you mean {exc.suggestion!r}?", console=console)
         raise typer.Exit(1) from None
     except ConfigError as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1) from None
 
 
 @app.command("get")
 def get_command(
-    key: str = typer.Argument(..., help="Dotted key, e.g. distributor.venv_path"),
+    key: str = typer.Argument(..., help="Dotted key, e.g. distributor.config_path"),
     file: str = typer.Option(DEFAULT_REL, "--file", "-f", help="Which declared config file."),
 ):
     """Print one resolved value, and nothing else."""
@@ -120,7 +121,7 @@ def get_command(
     _refuse_secret(file, "get")
     found = _document(file, _root()).explain(key)
     if found is None:
-        console.print(f"[red]{file} declares no key {key!r}.[/red]")
+        output.error(f"{file} declares no key {key!r}.", console=console)
         raise typer.Exit(1)
     _print_value(found.value)
 
@@ -140,11 +141,11 @@ def _fail(exc: ConfigError, code: int = 1):
     if isinstance(exc, FieldError):
         where = exc.where
         at = f"{where.rel}:{where.line}" if where.line else where.rel
-        console.print(f"[red]{at}: {where.key}: {exc.message}[/red]", soft_wrap=True)
+        output.error(f"{at}: {where.key}: {exc.message}", console=console, soft_wrap=True)
         if exc.suggestion:
-            console.print(f"[cyan]did you mean {exc.suggestion!r}?[/cyan]")
+            output.info(f"did you mean {exc.suggestion!r}?", console=console)
     else:
-        console.print(f"[red]{exc}[/red]", soft_wrap=True)
+        output.error(exc, console=console, soft_wrap=True)
     raise typer.Exit(code) from None
 
 
@@ -157,7 +158,7 @@ def _lookup(route, verb: str):
 
 @app.command("explain")
 def explain_command(
-    key: str = typer.Argument(..., help="Dotted key, e.g. distributor.venv_path"),
+    key: str = typer.Argument(..., help="Dotted key, e.g. distributor.config_path"),
     file: str = typer.Option(DEFAULT_REL, "--file", "-f", help="Which declared config file."),
 ):
     """Show a value with the layer, scope, file and line that produced it (FR-005)."""
@@ -177,7 +178,7 @@ def explain_command(
     _refuse_secret(file, "explain")
     found = _document(file, _root()).explain(key)
     if found is None:
-        console.print(f"[red]{file} declares no key {key!r}.[/red]")
+        output.error(f"{file} declares no key {key!r}.", console=console)
         raise typer.Exit(1)
 
     # Plain lines, not a `Table`. A table sized this to the terminal and
@@ -220,13 +221,20 @@ def validate_command(
             rel, error, warnings = verdict
             if error:
                 problems += 1
-                console.print(f"[red]FAIL[/red]  {rel}: {error}", soft_wrap=True)
+                console.print(f"[red]FAIL[/red]  {escape(str(rel))}: {escape(str(error))}", soft_wrap=True)
             else:
                 for warning in warnings:
-                    console.print(f"[yellow]WARN[/yellow]  {rel}: {warning}", soft_wrap=True)
-                console.print(f"[green]ok[/green]    {rel}")
+                    console.print(f"[yellow]WARN[/yellow]  {escape(str(rel))}: {escape(str(warning))}", soft_wrap=True)
+                console.print(f"[green]ok[/green]    {escape(str(rel))}")
     for entry in targets:
-        if not entry.path(root).is_file():
+        try:
+            path = entry.path(root)
+        except (ConfigError, ImportError) as exc:
+            checked += 1
+            problems += 1
+            console.print(f"[red]FAIL[/red]  {escape(str(entry.rel))}: {escape(str(exc))}")
+            continue
+        if not path.is_file():
             if file:
                 console.print(f"[dim]{entry.rel} is not present.[/dim]")
             continue
@@ -241,9 +249,9 @@ def validate_command(
             # thing wrong" — fixing one problem and running again to discover the
             # next is the workflow this feature exists to end.
             document = config_load(entry, root, collect=True)
-        except ConfigError as exc:
+        except (ConfigError, ImportError) as exc:
             problems += 1
-            console.print(f"[red]FAIL[/red]  {entry.rel if redact else exc}")
+            console.print(f"[red]FAIL[/red]  {escape(str(entry.rel if redact else exc))}")
             continue
 
         if document.problems:
@@ -252,9 +260,9 @@ def validate_command(
                 where = problem.where
                 at = f"{entry.rel}:{where.line}" if where.line else entry.rel
                 detail = "is not valid" if redact else problem.message
-                console.print(f"[red]FAIL[/red]  {at}: {where.key}: {detail}")
+                console.print(f"[red]FAIL[/red]  {escape(str(at))}: {escape(str(where.key))}: {escape(str(detail))}")
                 if problem.suggestion and not redact:
-                    console.print(f"      [cyan]did you mean {problem.suggestion!r}?[/cyan]")
+                    console.print(f"      [cyan]did you mean {escape(repr(problem.suggestion))}?[/cyan]")
             continue
         for note in document.deprecations:
             console.print(

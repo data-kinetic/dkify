@@ -31,7 +31,6 @@ from pathlib import Path
 from typing import Any
 
 import typer
-from rich.console import Console
 from rich.markup import escape
 
 from dkify import configure_steps as steps
@@ -40,7 +39,8 @@ from dkify.config.registry import CONFIG_SCHEMA, entry_for
 from dkify.config.resolve import _declared_keys, load, read_raw
 from dkify.config.types import Context
 
-console = Console()
+from dkify.output import console
+from dkify import output
 
 CONFIG_REL = ".dk/config.yaml"
 
@@ -305,6 +305,11 @@ def _current(root: Path) -> dict[str, Any]:
     from dkify.config import resolve_profile
 
     values = {opt.key: opt.value for opt in resolve_options(root)}
+    # Collecting typed resolution can discard an invalid legacy `ai` list.
+    # Show its actual names in the prompt so the operator must replace them.
+    raw = read_raw(entry_for(CONFIG_REL), root)
+    if "ai" in raw:
+        values["ai"] = raw["ai"] if isinstance(raw["ai"], list) else []
     doc = _config_document(root)
     for key in ("mesh.tag", "mesh.remote", "mesh.default_remote", "plane.driver.agent"):
         found = doc.explain(key)
@@ -370,7 +375,13 @@ def _interactive(root: Path) -> None:
         if answers["github_ci"]:
             from dkify.scaffold.init import _find_templates_dir
 
-            written = steps.install_github_ci(root, _find_templates_dir())
+            from dkify.scaffold.refresh import IncompleteSetupError
+
+            try:
+                written = steps.install_github_ci(root, _find_templates_dir(), restore_missing=True)
+            except IncompleteSetupError as exc:
+                output.error(exc, console=console, soft_wrap=True)
+                raise typer.Exit(1) from exc
             if written:
                 console.print(f"[green]{written}[/green]  installed")
         else:

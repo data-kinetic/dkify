@@ -3,14 +3,13 @@ from __future__ import annotations
 
 import sys
 import typer
-from rich.console import Console
 
 from dkify import auth, credential_broker as broker
 from dkify.credential_store import CredentialStoreError
 from dkify.output import emit_json
 
 github_app = typer.Typer(help="Short-lived GitHub installation grants from Carbon.", no_args_is_help=True)
-console = Console()
+from dkify.output import console
 
 
 def _run(call):

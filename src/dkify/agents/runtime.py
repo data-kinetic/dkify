@@ -17,7 +17,7 @@ than taken from documentation:
   1. `/dk-plan` does not resolve in most agents' headless mode. Claude and goose have
      slash/recipe surfaces; codex, gemini, qwen, cursor and opencode take a prompt and
      nothing else. So the unit of invocation is the BODY, which is why v1.0 ships the
-     canonical body to `.dk/commands/<name>.md` rather than only rendering per agent.
+     canonical body with a wheel/project-override resolver rather than only per-agent renders.
 
   2. Only claude has a budget flag (`--max-budget-usd`). goose has turn caps
      (`--max-turns`, `--max-tool-repetitions`, from `execution.goose`); the rest have
@@ -115,7 +115,7 @@ class InvocationSpec:
     body: str
     run_id: str
     #: Where the agent is told to write its structured result. ALWAYS set — this is the
-    #: only channel that works for all seven, goose included.
+    #: only channel that works for every supported target, goose included.
     result_path: Path
     arguments: str = ""
     cwd: Path | None = None
@@ -138,7 +138,7 @@ class InvocationSpec:
     autonomous: bool = True
     #: Root managed run for cross-process metered reservations. [NOLOG]
     budget_scope: str | None = None
-    #: Caller supplied a dynamic body instead of the installed canonical command.
+    #: Use the supplied resolved body, including wheel bodies, instead of an installed recipe.
     body_override: bool = False
 
 

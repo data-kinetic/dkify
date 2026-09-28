@@ -40,6 +40,7 @@ BUILD_FILES = (
     "README.md",
     "pyproject.toml",
     "scripts/stamp-build.py",
+    "scripts/build-release.py",
     "deploy/dkify/Dockerfile",
 )
 BUILD_DIRECTORIES = ("src", "templates", "schemas")
@@ -54,7 +55,7 @@ BUILD_DIRECTORIES = ("src", "templates", "schemas")
 #: this walk sees four untracked files and refuses to stamp. Observed twice in one
 #: session: a `.ruff_cache` under `templates/scaffold-distributor/` blocked a release
 #: stamp for two weeks unnoticed, and a `.pytest_cache` produced by the project's own
-#: `pytest templates/scaffold-distributor/tests` blocked the next one — leaving an
+#: `pytest tests/dkd` blocked the next one — leaving an
 #: installed CLI whose `_build.json` named an earlier commit than the one installed.
 #: A provenance marker that is wrong is worse than one that is missing.
 CACHE_DIRECTORIES = ("__pycache__", ".ruff_cache", ".mypy_cache", ".pytest_cache")

@@ -338,11 +338,7 @@ def test_mesh_digest_says_the_mesh_is_off_rather_than_failing(tmp_path, monkeypa
     [
         ("claude", ".mcp.json"),
         ("codex", ".codex/config.toml"),
-        ("cursor", ".cursor/mcp.json"),
-        ("gemini", ".gemini/settings.json"),
         ("goose", ".goose/extensions.yaml"),
-        ("opencode", "opencode.json"),
-        ("qwen", ".qwen/settings.json"),
     ],
 )
 def test_init_registers_the_server_with_every_agent(tmp_path, monkeypatch, agent, config):
@@ -430,19 +426,19 @@ def test_a_malformed_arg_is_refused(tmp_path, monkeypatch):
 def test_doctor_reports_an_agent_that_cannot_reach_the_server(tmp_path, monkeypatch):
     from dkify.doctor import collect
 
-    _project(tmp_path, monkeypatch, ai="claude,cursor")
-    (tmp_path / ".cursor" / "mcp.json").unlink()
+    _project(tmp_path, monkeypatch, ai="claude,codex")
+    (tmp_path / ".codex" / "config.toml").unlink()
 
     finding = next(f for f in collect(tmp_path) if f.code == "DK027")
     assert finding.level == "info"          # the bash scripts still work; nothing is broken
-    assert "cursor" in finding.detail
+    assert "codex" in finding.detail
     assert "claude" not in finding.detail
 
 
 def test_doctor_is_quiet_once_every_agent_has_it(tmp_path, monkeypatch):
     from dkify.doctor import collect
 
-    _project(tmp_path, monkeypatch, ai="claude,cursor")
+    _project(tmp_path, monkeypatch, ai="claude,codex")
     assert not [f for f in collect(tmp_path) if f.code == "DK027"]
 
 

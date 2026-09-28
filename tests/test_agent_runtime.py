@@ -68,15 +68,6 @@ def test_goose_claims_verified_json_usage():
     assert INTEGRATIONS["goose"]().capabilities.structured_stdout is True
 
 
-def test_cursor_is_a_runtime_and_its_binary_is_not_its_key():
-    """Cursor was assumed emit-only. `cursor-agent --help` says otherwise — and the CLI
-    is `cursor-agent`, not `cursor`, which is exactly what `cli_binary` exists for."""
-    it = INTEGRATIONS["cursor"]()
-    assert it.cli_binary == "cursor-agent"
-    assert it.capabilities.headless
-    assert it.capabilities.worktree_native
-
-
 # ---------- the invocation contract ----------
 
 @pytest.mark.parametrize("agent", HEADLESS)
@@ -93,7 +84,7 @@ def test_the_result_path_reaches_every_agent(project, agent):
     """The result file is the ONE channel that works for all of them, so every invocation
     has to carry the path — natively, as a parameter, or in the prompt."""
     spec, argv, _run = build(agent, "dk-plan", project_root=project)
-    blob = " ".join(argv.argv) + (argv.stdin or "")
+    blob = " ".join(argv.argv) + (argv.stdin or "") + "".join(argv.prewrite.values())
     assert str(spec.result_path) in blob, f"{agent} was never told where to write its result"
 
 
@@ -120,7 +111,7 @@ def test_an_unsupported_constraint_is_refused_not_dropped(project):
     no such flag, so the user reads a cap they do not have. A constraint that cannot be
     honoured is refused here, and the caller decides whether to degrade deliberately.
     """
-    it = INTEGRATIONS["qwen"]()
+    it = INTEGRATIONS["goose"]()
     spec = InvocationSpec(
         command="dk-plan", body="x", run_id="r", result_path=Path("/tmp/r.json"),
         worktree=WorktreeSpec(name="w"),
@@ -131,7 +122,7 @@ def test_an_unsupported_constraint_is_refused_not_dropped(project):
 
 def test_a_harness_made_worktree_is_accepted_by_an_agent_without_the_flag(project):
     """The refusal is about the FLAG, not about worktrees. Pass a path and it is fine."""
-    it = INTEGRATIONS["qwen"]()
+    it = INTEGRATIONS["goose"]()
     spec = InvocationSpec(
         command="dk-plan", body="x", run_id="r", result_path=Path("/tmp/r.json"),
         worktree=WorktreeSpec(name="w", path=Path("/tmp/wt")),
@@ -148,20 +139,24 @@ def test_codex_passes_the_body_on_stdin(project):
 
 
 def test_goose_runs_its_recipe_not_the_raw_body(project):
-    """The one adapter that does not take the canonical body — and the asymmetry is real.
+    """Goose consumes the selected body through a per-run recipe.
     The recipe carries the mandatory builtin `developer` extension block, without which
     goose has no shell and no file tools and every dk command is a page of instructions
     it cannot act on."""
     _spec, argv, _run = build("goose", "dk-plan", project_root=project)
     joined = " ".join(argv.argv)
     assert "--recipe" in joined
-    assert ".goose/recipes/dk-plan.yaml" in joined
+    assert "goose-invocation.yaml" in joined
+    assert argv.prewrite
 
 
 def test_canonical_run_reads_a_legacy_v1_command_body(project):
     canonical = project / ".dk/commands/dk-plan.md"
     legacy = canonical.with_name("dk.plan.md")
-    canonical.rename(legacy)
+    from dkify.scaffold import manifest as mf
+    m = mf.load(project)
+    m.migrations = []
+    mf.save(project, m)
     legacy.write_text("legacy v1 command body sentinel\n")
 
     spec, argv, run = build(
@@ -179,7 +174,7 @@ def test_canonical_run_reads_a_legacy_v1_command_body(project):
 
 def test_goose_alias_uses_flags_without_rewriting_global_config(project):
     _spec, argv, run = build("goose", "dk-plan", project_root=project, model="impl-mid")
-    assert not argv.prewrite
+    assert all("goose-invocation.yaml" in path for path in argv.prewrite)
     assert argv.argv[argv.argv.index("--provider") + 1] == "openrouter"
     assert run.model_id == "deepseek/deepseek-v4.1-flash"
     assert run.result["agent_runtime"]["source"] == "alias"
@@ -187,7 +182,10 @@ def test_goose_alias_uses_flags_without_rewriting_global_config(project):
 
 def test_a_missing_canonical_body_names_the_fix(project):
     """`dk-mesh` is in `full`; ask for something the profile does not have."""
-    (project / ".dk" / "commands" / "dk-mesh.md").unlink()
+    from dkify.config import read_config, write_config
+    config = read_config(project)
+    config["profile"] = "minimal"
+    write_config(project, config)
     with pytest.raises(UnsupportedInvocation, match="profile add"):
         build("claude", "dk-mesh", project_root=project)
 
@@ -440,7 +438,8 @@ def test_conformance_passes_for_every_registered_agent(project):
 def test_agents_list_names_the_binary_not_the_key(project):
     result = runner.invoke(app, ["agents", "list"])
     assert result.exit_code == 0
-    assert "cursor-agent" in result.output
+    assert "goose" in result.output
+    assert "cursor-agent" not in result.output
 
 
 def test_agents_plan_spends_nothing_and_shows_the_real_argv(project):

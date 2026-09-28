@@ -25,16 +25,29 @@ runner = CliRunner()
 
 
 @pytest.fixture(autouse=True)
+def _cached_init(monkeypatch, scaffold_factory):
+    monkeypatch.scaffold_factory = scaffold_factory
+
+
+@pytest.fixture(autouse=True)
 def _isolate_uv_tool_receipts(tmp_path, monkeypatch):
     monkeypatch.setenv("UV_TOOL_DIR", str(tmp_path / "uv-tools"))
 
 
 def _init(root: Path, monkeypatch, *args: str, ai: str = "claude") -> None:
     root.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["git", "init", str(root)], capture_output=True)
-    monkeypatch.chdir(root)
-    result = runner.invoke(app, ["init", "demo", "--ai", ai, "--profile", "full", "--no-git", *args])
-    assert result.exit_code == 0, result.output
+    if any(root.iterdir()):
+        # Some doctor cases deliberately supply project files before init.
+        subprocess.run(["git", "init", str(root)], capture_output=True)
+        monkeypatch.chdir(root)
+        result = runner.invoke(app, ["init", "demo", "--ai", ai, "--profile", "full",
+                                     "--no-git", *args])
+        assert result.exit_code == 0, result.output
+        return
+    distributor = "off" if ("--distributor", "off") == args[:2] else "on"
+    extra = args[2:] if args[:2] == ("--distributor", "off") else args
+    monkeypatch.scaffold_factory(profile="full", agents=tuple(ai.split(",")),
+                                 distributor=distributor, extra=extra, destination=root)
 
 
 def _codes(root: Path) -> set[str]:
@@ -105,7 +118,7 @@ def test_doctor_needs_a_project(tmp_path, monkeypatch):
 # set up yet, not a scaffold that is wrong.
 # DK016 joins them too: a fresh project's gates resolve through .dk/.venv, which does not
 # exist until setup-runtime.sh has run once (#63) — provisioning, not a defect.
-_PROVISIONING_CODES = {"DK016", "DK024", "DK033", "DK034", "DK035"}
+_PROVISIONING_CODES = {"DK016", "DK024", "DK033", "DK034", "DK035", "DK037"}
 
 
 def test_a_fresh_project_reports_only_what_has_not_been_provisioned_yet(tmp_path, monkeypatch):
@@ -450,12 +463,12 @@ def test_it_names_the_agents_that_never_receive_the_session_brief(tmp_path, monk
     a line of it. Report the agents, never the flag.
     """
     proj = tmp_path / "proj"
-    _init(proj, monkeypatch, ai="claude,codex,gemini")
+    _init(proj, monkeypatch, ai="claude,codex,goose")
 
     finding = _finding(proj, "DK023")
     assert finding.level == "info"
-    assert "1 of 3" in finding.title, finding.title
-    assert "codex" in finding.detail and "gemini" in finding.detail
+    assert "2 of 3" in finding.title, finding.title
+    assert "codex" in finding.detail
     # claude has a surface and is not named as unreached.
     assert "claude" not in finding.detail.split(" have no session-hook")[0]
 
@@ -497,20 +510,16 @@ def test_it_flags_distributor_mode_on_with_no_config(tmp_path, monkeypatch):
     assert finding.remedy == "dkify upgrade --distributor on"
 
 
-def test_it_flags_a_missing_vendored_dkd_tree(tmp_path, monkeypatch):
+def test_it_flags_a_legacy_dkd_tree(tmp_path, monkeypatch):
     _no_provider_keys(monkeypatch)
     proj = tmp_path / "proj"
     _init(proj, monkeypatch)
-    shutil.rmtree(proj / ".dk" / "distributor" / "src")
-
-    finding = _finding(proj, "DK030")
+    (proj / ".dk/distributor/src").mkdir(parents=True)
+    finding = _finding(proj, "DK036")
     assert finding.level == "warn"
-    assert "vendored" in finding.title
-    codes = _codes(proj)
-    # The loader probe has nothing to load with, so it stays quiet rather than blaming the
-    # config for the tree's absence — but the keys are still unset and still worth saying.
-    assert "DK031" not in codes
-    assert "DK033" in codes
+    assert finding.remedy == "dkify upgrade"
+    assert "DK031" not in _codes(proj)
+    assert "DK033" in _codes(proj)
 
 
 def test_the_shipped_distributor_seed_is_accepted_by_its_own_runtime(tmp_path, monkeypatch):
@@ -623,10 +632,8 @@ def test_it_flags_an_unbootstrapped_dkd_venv(tmp_path, monkeypatch):
     _init(proj, monkeypatch)
 
     finding = _finding(proj, "DK034")
-    assert finding.remedy == "bash .dk/scripts/bash/distributor-bootstrap.sh"
-    assert (proj / finding.remedy.split(None, 1)[1]).is_file()
-
-    (proj / ".dk" / "distributor" / ".venv").mkdir(parents=True)
+    assert finding.remedy == "dkify distributor bootstrap"
+    monkeypatch.setattr("dkify.dkd_runtime.ready", lambda: proj / "central-runtime")
     assert "DK034" not in _codes(proj)
 
 
@@ -640,7 +647,8 @@ def test_it_flags_a_stale_price_table(tmp_path, monkeypatch):
     proj = tmp_path / "proj"
     _init(proj, monkeypatch)
 
-    stamp_prices_synced(proj, when=date.today() - timedelta(days=PRICES_STALE_AFTER_DAYS + 1))
+    from tests.test_distributor import _age_effective_prices
+    _age_effective_prices(proj, date.today() - timedelta(days=PRICES_STALE_AFTER_DAYS + 1))
     finding = _finding(proj, "DK035")
     assert finding.level == "info"  # wrong figures, not a stopped command
     assert finding.remedy == "dkify distributor sync-models"
@@ -654,7 +662,8 @@ def test_nothing_distributor_shaped_is_reported_when_the_mode_is_off(tmp_path, m
     proj = tmp_path / "proj"
     _init(proj, monkeypatch)
     _edit_config(proj, distributor={"mode": "off"})
-    assert not {c for c in _codes(proj) if c.startswith("DK03")}
+    # The catalogue also serves native Goose lanes when the distributor is off.
+    assert not {c for c in _codes(proj) if c.startswith("DK03") and c != "DK037"}
 
 
 # ---------- DK040-044: the mesh ----------
@@ -1003,13 +1012,59 @@ def test_a_venv_behind_the_declared_dependencies_is_reported(tmp_path, monkeypat
         '[project]\nname = "x"\nversion = "0.1.0"\n'
         'dependencies = ["rfc8785>=0.1.4,<0.2", "packaging>=24"]\n'
     )
-    venv_module.EnvBuilder(with_pip=False).create(proj / ".dk" / ".venv")
+    # symlinks=True: a COPIED uv-managed CPython launcher on macOS cannot find its
+    # libpython and dies in dyld, which is the interpreter-does-not-run case below, not
+    # the behind-the-declaration case this test is about.
+    venv_module.EnvBuilder(with_pip=False, symlinks=True).create(proj / ".dk" / ".venv")
 
     dk048 = [f for f in collect(proj) if f.code == "DK048"]
     assert dk048, [(f.code, f.title) for f in collect(proj)]
     assert "rfc8785" in dk048[0].detail and "packaging" in dk048[0].detail
     assert dk048[0].level == "warn"           # one command fixes it; not a hard failure
     assert "uv pip install" in dk048[0].remedy
+
+
+def test_a_venv_whose_interpreter_does_not_run_is_reported(tmp_path, monkeypatch):
+    """A probe that never ran found nothing — and 'nothing missing' is the wrong reading.
+
+    Every path resolves (DK016 passes), the interpreter starts and dies before printing a
+    byte, and the stdout-only read called that a current venv. Seen on macOS with a copied
+    uv-managed CPython launcher. The finding must name the failure, not go quiet.
+    """
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    (proj / "pyproject.toml").write_text(
+        '[project]\nname = "x"\nversion = "0.1.0"\ndependencies = ["packaging>=24"]\n'
+    )
+    bin_dir = proj / ".dk" / ".venv" / "bin"
+    bin_dir.mkdir(parents=True)
+    probe = bin_dir / "python"
+    probe.write_text("#!/bin/sh\necho 'dyld: Library not loaded: libpython' >&2\nexit 127\n")
+    probe.chmod(0o755)
+
+    dk048 = [f for f in collect(proj) if f.code == "DK048"]
+    assert dk048, [(f.code, f.title) for f in collect(proj)]
+    assert "does not run" in dk048[0].title
+    assert "Library not loaded" in dk048[0].detail
+    assert dk048[0].level == "warn"
+    assert "uv venv" in dk048[0].remedy
+
+
+def test_a_venv_interpreter_that_cannot_be_executed_is_reported(tmp_path, monkeypatch):
+    """OSError from exec (a non-executable file) is the same class, not a doctor crash."""
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    (proj / "pyproject.toml").write_text(
+        '[project]\nname = "x"\nversion = "0.1.0"\ndependencies = ["packaging>=24"]\n'
+    )
+    bin_dir = proj / ".dk" / ".venv" / "bin"
+    bin_dir.mkdir(parents=True)
+    (bin_dir / "python").write_text("not a binary\n")   # mode 0644: exec fails with EACCES
+
+    dk048 = [f for f in collect(proj) if f.code == "DK048"]
+    assert dk048, [(f.code, f.title) for f in collect(proj)]
+    assert "does not run" in dk048[0].title
+    assert "PermissionError" in dk048[0].detail or "OSError" in dk048[0].detail
 
 
 def test_a_current_venv_is_not_reported(tmp_path, monkeypatch):

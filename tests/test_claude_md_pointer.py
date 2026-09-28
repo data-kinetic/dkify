@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from dkify.cli import app
@@ -21,13 +22,21 @@ from dkify.scaffold.context import BEGIN_MARKER, END_MARKER, render_generated_bl
 runner = CliRunner()
 
 
+@pytest.fixture(autouse=True)
+def _cached_init(monkeypatch, scaffold_factory):
+    monkeypatch.scaffold_factory = scaffold_factory
+
+
 def _pointer() -> str:
     from dkify.scaffold.context import CLAUDE_POINTER_BLOCK
 
     return CLAUDE_POINTER_BLOCK
 
 
-def _init(root: Path, monkeypatch, ai: str = "claude") -> Path:
+def _init(root: Path, monkeypatch, ai: str = "claude", *, fresh: bool = False) -> Path:
+    if not fresh and not any(root.iterdir()):
+        return monkeypatch.scaffold_factory(agents=tuple(ai.split(",")), distributor="on",
+                                            destination=root)
     monkeypatch.chdir(root)
     result = runner.invoke(
         app, ["init", "demo", "--ai", ai, "--no-git", "--no-runtime", "--no-interactive"]
@@ -56,7 +65,7 @@ def _dk028(root: Path) -> list:
 
 
 def test_init_writes_the_pointer_and_agents_md_holds_the_block(tmp_path, monkeypatch):
-    root = _init(tmp_path, monkeypatch)
+    root = _init(tmp_path, monkeypatch, fresh=True)
     assert (root / "CLAUDE.md").read_text() == _pointer()
     body = (root / "AGENTS.md").read_text()
     assert "## Commands" in body and "plan-before-edit.sh" in body
@@ -172,10 +181,10 @@ def test_the_escape_hatch_renders_the_full_block(tmp_path, monkeypatch):
     assert runner.invoke(app, ["upgrade", "--check"]).exit_code == 0
 
 
-def test_agents_md_is_the_union_even_when_cursor_writes_it(tmp_path, monkeypatch):
-    root = _init(tmp_path, monkeypatch, ai="cursor,claude,goose")
+def test_agents_md_is_the_union_even_when_codex_writes_it(tmp_path, monkeypatch):
+    root = _init(tmp_path, monkeypatch, ai="codex,claude,goose")
     body = (root / "AGENTS.md").read_text()
-    assert "plan-before-edit.sh" in body and "/dk-status" in body and "`cursor`" in body
+    assert "plan-before-edit.sh" in body and "/dk-status" in body and "`codex`" in body
     assert "AUTOMATICALLY" not in body
     assert runner.invoke(app, ["context", "refresh", "--agent", "claude"]).exit_code == 0
     assert (root / "AGENTS.md").read_text() == body, "--agent must not narrow AGENTS.md"
@@ -266,11 +275,11 @@ def test_symlinks_in_both_directions_cannot_loop(tmp_path, monkeypatch):
 
 
 def test_the_rule_covers_every_agents_own_file(tmp_path, monkeypatch):
-    """GEMINI.md -> AGENTS.md is a fine layout: left alone, AGENTS.md intact, nothing reported.
+    """CLAUDE.md -> AGENTS.md is a fine layout: left alone, AGENTS.md intact, nothing reported.
     `.goosehints` -> elsewhere is never written through, and is reported."""
-    root = _init(tmp_path, monkeypatch, ai="claude,gemini,goose")
-    (root / "GEMINI.md").unlink()
-    os.symlink(CANONICAL_CONTEXT_REL, root / "GEMINI.md")
+    root = _init(tmp_path, monkeypatch, ai="claude,codex,goose")
+    (root / "CLAUDE.md").unlink()
+    os.symlink(CANONICAL_CONTEXT_REL, root / "CLAUDE.md")
     (root / "notes.txt").write_text("mine\n")
     (root / ".goosehints").unlink()
     os.symlink("notes.txt", root / ".goosehints")
@@ -287,11 +296,11 @@ def test_the_rule_covers_every_agents_own_file(tmp_path, monkeypatch):
 # ---------- round 3: a partial refresh repairs the whole layout or none of it ----------
 
 
-@pytest.mark.parametrize("agent", ["gemini", "goose", "claude"])
+@pytest.mark.parametrize("agent", ["codex", "goose", "claude"])
 def test_a_partial_refresh_completes_the_layout_repair(tmp_path, monkeypatch, agent):
     """Bugbot on 19f331d: `--agent gemini` replaced the 2.x link with a real AGENTS.md but left
     CLAUDE.md holding the full block and AGENTS.md un-rendered — half a layout."""
-    root = _init(tmp_path, monkeypatch, ai="claude,gemini,goose")
+    root = _init(tmp_path, monkeypatch, ai="claude,codex,goose")
     expected_agents_md = (root / "AGENTS.md").read_text()
     _agents_link_layout(root)
 
@@ -306,19 +315,19 @@ def test_a_partial_refresh_completes_the_layout_repair(tmp_path, monkeypatch, ag
 
 
 def test_a_partial_refresh_leaves_a_notes_layout_untouched(tmp_path, monkeypatch):
-    root = _init(tmp_path, monkeypatch, ai="claude,gemini")
+    root = _init(tmp_path, monkeypatch, ai="claude,codex")
     _agents_link_layout(root, notes="# ours\n\n")
     before = (root / "CLAUDE.md").read_bytes()
-    assert runner.invoke(app, ["context", "refresh", "--agent", "gemini"]).exit_code == 0
+    assert runner.invoke(app, ["context", "refresh", "--agent", "codex"]).exit_code == 0
     assert (root / "AGENTS.md").is_symlink()
     assert (root / "CLAUDE.md").read_bytes() == before
 
 
 def test_an_init_rerun_completes_the_layout_repair(tmp_path, monkeypatch):
     """Audit: `init --force` over the 2.x link lands in the 3.0 layout in one go."""
-    root = _init(tmp_path, monkeypatch, ai="claude,gemini")
+    root = _init(tmp_path, monkeypatch, ai="claude,codex", fresh=True)
     _agents_link_layout(root)
-    result = runner.invoke(app, ["init", "demo", "--ai", "claude,gemini", "--no-git",
+    result = runner.invoke(app, ["init", "demo", "--ai", "claude,codex", "--no-git",
                                  "--no-runtime", "--no-interactive", "--force"])
     assert result.exit_code == 0, result.output
     assert not (root / "AGENTS.md").is_symlink()
@@ -330,7 +339,7 @@ def test_an_init_rerun_completes_the_layout_repair(tmp_path, monkeypatch):
 def test_dk028_names_the_real_reason_when_claude_is_not_configured(tmp_path, monkeypatch):
     """Review: with claude not configured, a block-only CLAUDE.md was reported as "holds your
     notes" — the refusal was about the agent list, not notes."""
-    root = _init(tmp_path, monkeypatch, ai="gemini")
+    root = _init(tmp_path, monkeypatch, ai="codex")
     (root / "CLAUDE.md").write_text(_old_full_block(root))
     (root / "AGENTS.md").unlink()
     os.symlink("CLAUDE.md", root / "AGENTS.md")

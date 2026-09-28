@@ -11,7 +11,6 @@ import json
 from pathlib import Path
 
 import typer
-from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
 
@@ -21,7 +20,8 @@ from dkify.graph.render import to_dot, to_mermaid, waves_table
 from dkify.output import emit_json
 
 graph_app = typer.Typer(help="The project's dependency graph.", no_args_is_help=True)
-console = Console()
+from dkify.output import console
+from dkify import output
 
 
 def _short(node_id: str) -> str:
@@ -273,7 +273,7 @@ def cmd_declarations(
         try:
             text = tasks.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as exc:
-            console.print(f"[red]Cannot read {tasks}: {exc}[/red]")
+            output.error(f"Cannot read {tasks}: {exc}", console=console)
             raise typer.Exit(1)
         findings = check_declarations(text, feature=feature or tasks.parent.name, root=root)
     else:
@@ -366,14 +366,17 @@ def cmd_render(
 
 
 @graph_app.command("adopt")
-def cmd_adopt(feature: str = typer.Option(..., "--feature", "-f"),
+def cmd_adopt(feature: str = typer.Option(None, "--feature", "-f"),
               clarify_evidence: str = typer.Option(None, "--clarify-evidence")) -> None:
     """Explicitly adopt reviewed legacy spec, clarification, plan and tasks artifacts."""
     from dkify.pipeline.refinement import certify_refinement, RefinementRequired
+    from dkify.implement_cli import _feature
+    root = Path.cwd()
+    feature = _feature(root, feature)
     try:
-        rid = certify_refinement(Path.cwd(), feature, clarify_evidence=clarify_evidence, adopted=True)
+        rid = certify_refinement(root, feature, clarify_evidence=clarify_evidence, adopted=True)
     except RefinementRequired as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
     console.print(f"Adopted {feature}: {rid}. Artifact changes require fresh refinement evidence.")
 
@@ -385,7 +388,7 @@ def cmd_import_triage(path: Path) -> None:
     try:
         target = import_triage(Path.cwd(), path)
     except (TriageError, OSError) as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
     console.print(str(target))
 
@@ -399,7 +402,7 @@ def cmd_triage(as_json: bool = typer.Option(False, "--json")) -> None:
         waves = triage_waves(graph)
     except TriageError as exc:
         _report_diagnostics(graph)
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
     if as_json:
         print(json.dumps({'waves': waves, 'intents': [n.id for n in graph.nodes if n.type in ('issue', 'intent')]}))
@@ -419,7 +422,7 @@ def cmd_refine(intent: str, agent: str = typer.Option(..., "--agent"),
         rid, outcomes = refine_intent(Path.cwd(), intent, agent=agent,
                                       model=model, budget_usd=budget)
     except RuntimeError as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
     console.print(f"Refinement {rid}")
     for outcome in outcomes:

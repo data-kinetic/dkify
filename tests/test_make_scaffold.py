@@ -118,20 +118,15 @@ def test_a_postgres_pack_registers_itself_for_provisioning(tmp_path, monkeypatch
 
 # ---------- the vendored trees ----------
 #
-# `.dk/distributor/` ships 27 test modules and `.dk/plane/` ships 18. Both vendor into every
-# project that enables the feature; neither had a runner, and `lint-suites` — whose entire job
-# is catching a tests/ directory with nothing to run it — globbed only `*/runtime` trees, so it
-# was silent about the two largest instances of exactly the defect it exists to find. 45 test
-# modules landing in a project and reporting as tested by never running.
+# Distributor tests now run in dkify CI; Plane still ships a consumer suite.
 
 
-def test_init_registers_the_vendored_distributor_suite(tmp_path, monkeypatch):
+def test_init_excludes_the_distributor_suite(tmp_path, monkeypatch):
     proj = tmp_path / "proj"
     _init(proj, monkeypatch, "--distributor", "on")
-    assert (proj / ".dk" / "distributor" / "tests").is_dir(), "the tree ships its suite"
-    assert "distributor" in makefiles.registered_suites(proj)
-    mk = (proj / ".dk" / "make" / "distributor.mk").read_text().replace(" ", "")
-    assert "dk-pack,distributor,.dk/distributor" in mk
+    assert not (proj / ".dk" / "distributor" / "tests").exists()
+    assert "distributor" not in makefiles.registered_suites(proj)
+    assert not (proj / ".dk" / "make" / "distributor.mk").exists()
 
 
 def test_init_registers_the_vendored_plane_suite(tmp_path, monkeypatch):
@@ -151,42 +146,34 @@ def test_a_project_without_the_distributor_carries_no_registration(tmp_path, mon
     assert "distributor" not in makefiles.registered_suites(proj)
 
 
-def test_upgrade_registers_a_vendored_suite_a_project_predates(tmp_path, monkeypatch):
-    """Every project born before this change has the tree and no registration. The registration
-    has to arrive on upgrade or those projects keep the inert suites forever — and now fail
-    `lint-suites` on top, because the glob does see the directory."""
+def test_upgrade_does_not_register_distributor_suite(tmp_path, monkeypatch):
     proj = tmp_path / "proj"
     _init(proj, monkeypatch, "--distributor", "on")
-    (proj / ".dk" / "make" / "distributor.mk").unlink()  # the pre-change state
-
     result = runner.invoke(app, ["upgrade"])
     assert result.exit_code == 0, result.output
-    assert "distributor" in makefiles.registered_suites(proj)
+    assert "distributor" not in makefiles.registered_suites(proj)
 
 
 def test_a_vendored_mk_is_seeded_once_and_then_the_projects(tmp_path, monkeypatch):
-    """Same rule as `<slug>.mk`: the file is also where a project's own `distributor-*` targets
-    live, so refreshing it would delete them."""
+    """An old file can hold local targets that survive registration retirement."""
     proj = tmp_path / "proj"
     _init(proj, monkeypatch, "--distributor", "on")
     mk = proj / ".dk" / "make" / "distributor.mk"
+    mk.write_text(makefiles.pack_mk("distributor", ".dk/distributor", noun="vendored tree"))
     mine = mk.read_text() + "\n.PHONY: distributor-mine\ndistributor-mine:\n\t@echo mine\n"
     mk.write_text(mine)
 
     runner.invoke(app, ["upgrade"])
-    assert mk.read_text() == mine
+    assert "distributor-mine:" in mk.read_text()
+    assert "distributor" not in makefiles.registered_suites(proj)
 
 
 @needs_make
-def test_lint_suites_now_sees_an_unregistered_vendored_distributor(tmp_path, monkeypatch):
-    """The defect in 1.2, pinned directly: before the glob was widened this returned 0."""
+def test_lint_suites_accepts_distributor_without_a_consumer_suite(tmp_path, monkeypatch):
     proj = tmp_path / "proj"
     _init(proj, monkeypatch, "--distributor", "on")
-    (proj / ".dk" / "make" / "distributor.mk").unlink()
-
     r = _make(proj, "lint-suites")
-    assert r.returncode != 0, "27 test modules with no runner must fail the build"
-    assert ".dk/distributor" in (r.stdout + r.stderr)
+    assert r.returncode == 0, r.stdout + r.stderr
 
 
 @needs_make
@@ -210,13 +197,13 @@ def test_lint_suites_passes_on_a_project_with_both_vendored_trees(tmp_path, monk
 
 
 @needs_make
-def test_the_vendored_suites_get_their_own_test_targets(tmp_path, monkeypatch):
+def test_plane_vendored_suite_gets_its_own_test_target(tmp_path, monkeypatch):
     proj = tmp_path / "proj"
     _init(proj, monkeypatch, "--distributor", "on", "--plane", "--plane-agent", "claude")
-    r = _make(proj, "-n", "test-distributor")
+    r = _make(proj, "-n", "test-plane")
     assert r.returncode == 0, r.stderr
     assert ".dk/.venv/bin/python" in r.stdout, "one interpreter, the vendored trees included"
-    assert ".dk/distributor" in r.stdout
+    assert ".dk/plane" in r.stdout
 
 
 # ---------- the guards, run for real ----------

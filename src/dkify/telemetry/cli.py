@@ -36,7 +36,6 @@ from pathlib import Path
 from typing import Any
 
 import typer
-from rich.console import Console
 
 from dkify import auth
 from dkify.config import update_config
@@ -53,7 +52,8 @@ telemetry_app = typer.Typer(
     help="Inspect and manage run telemetry.",
     no_args_is_help=True,
 )
-console = Console()
+from dkify.output import console
+from dkify import output
 
 #: Where the command looks, relative to the working directory. The ledger is the
 #: project's own record of what ran here — the one thing a run leaves behind.
@@ -83,16 +83,16 @@ def preview(
     try:
         record = ledger.load(run_id)
     except LedgerError as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
     if record is None:
-        console.print(f"[red]No run '{run_id}' in the authoritative SQLite ledger.[/red]")
+        output.error(f"No run '{run_id}' in the authoritative SQLite ledger.", console=console)
         raise typer.Exit(1)
 
     try:
         payload = _preview_payload(root, record)
     except ValueError as exc:
-        console.print(f"[red]This run does not project to a valid outbound payload: {exc}[/red]")
+        output.error(f"This run does not project to a valid outbound payload: {exc}", console=console)
         raise typer.Exit(1)
 
     emit_json(data=payload)
@@ -165,16 +165,16 @@ def enable(
     try:
         record = ledger.load(selected)
     except LedgerError as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
     if record is None:
-        console.print(f"[red]No run '{selected}' in the authoritative SQLite ledger.[/red]")
+        output.error(f"No run '{selected}' in the authoritative SQLite ledger.", console=console)
         raise typer.Exit(1)
 
     try:
         payload = _preview_payload(root, record, org_id=org_id, profile=profile, endpoint=credential.api_base)
     except ValueError as exc:
-        console.print(f"[red]This run does not project to a valid outbound payload: {exc}[/red]")
+        output.error(f"This run does not project to a valid outbound payload: {exc}", console=console)
         raise typer.Exit(1)
 
     # 3. Show exactly what would egress if the user consents.
@@ -370,7 +370,7 @@ def audit(
     try:
         verdict = journal.audit(root, run_id)
     except ValueError as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
 
     rendered = verdict.rendered_sha[:12]

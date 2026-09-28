@@ -39,13 +39,10 @@ def templates(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def project(tmp_path, templates, monkeypatch):
+def project(tmp_path, templates, monkeypatch, scaffold_factory):
     root = tmp_path / "proj"
-    root.mkdir()
-    subprocess.run(["git", "init", str(root)], capture_output=True)
-    monkeypatch.chdir(root)
-    result = runner.invoke(app, ["init", "demo", "--profile", "full", "--ai", "claude", "--profile", "full", "--no-git"])
-    assert result.exit_code == 0, result.output
+    scaffold_factory(profile="full", agents=("claude",), distributor="on",
+                     destination=root)
     # init does not yet write the manifest (that is a later change); adopt so these tests
     # exercise the steady state rather than the migration. The migration has its own tests.
     runner.invoke(app, ["upgrade", "--adopt"])
@@ -212,6 +209,11 @@ def test_the_spawn_hook_lands_beside_a_projects_own_session_start_entry(project)
     `session-name.sh` arrives — so matching on matcher alone dropped it, while `session-end.sh`
     landed because no SessionEnd category existed to collide with.
     """
+    from dkify.config import read_config, write_config
+    config = read_config(project)
+    config["mesh"]["mode"] = "on-local"
+    config["mesh"]["session_start_hook"] = True
+    write_config(project, config)
     _project_that_predates_the_naming_hooks(project)
 
     result = runner.invoke(app, ["upgrade"])
@@ -309,7 +311,8 @@ def test_a_user_edited_file_is_not_overwritten_when_the_template_also_moved(proj
     _move_template(templates)
 
     result = runner.invoke(app, ["upgrade"])
-    assert result.exit_code == 0
+    assert result.exit_code == 1
+    assert "pin retained" in result.output
     assert (project / PLAN_SKILL).read_text() == mine
     assert "conflict" in result.output.lower()
 
@@ -503,12 +506,20 @@ def test_diff_shows_the_conflicting_hunk(project, templates):
 
 
 def test_force_overwrites_a_conflict_and_leaves_a_backup(project, templates):
+    from dkify import __version__
+    from dkify.config import read_config, write_config
+
+    config = read_config(project)
+    config["version"] = "2.5.1"
+    write_config(project, config)
     mine = "my version, which I am choosing to discard\n"
     (project / PLAN_SKILL).write_text(mine)
     marker = _move_template(templates)
 
     result = runner.invoke(app, ["upgrade", "--force"])
-    assert result.exit_code == 0
+    assert result.exit_code == 0, result.output
+    assert read_config(project)["version"] == __version__
+    assert "nothing was written" not in result.output
     assert marker in (project / PLAN_SKILL).read_text()
 
     backups = list((project / ".dk" / ".upgrade-backup").rglob("SKILL.md"))
@@ -688,7 +699,7 @@ def test_specs_and_plans_are_never_touched(project):
     assert adhoc.read_text() == "my plan\n"
     entries = mf.load(project).entries
     assert not any(r.startswith(".dk/specs/") for r in entries)
-    assert not any(r.startswith(".dk/plans/") for r in entries)
+    assert not any(r.startswith(".dk/plans/") and r != ".dk/plans/README.md" for r in entries)
 
 
 def test_check_writes_nothing_with_packs_and_several_agents(tmp_path, templates, monkeypatch):
@@ -852,15 +863,16 @@ def test_upgrade_strips_a_key_the_schema_no_longer_declares(project):
     data = yaml.safe_load(config.read_text())
     data.setdefault("distributor", {})["gates_path"] = ".dk/gates.yaml"
     data["distributor"]["last_bootstrapped"] = None
-    config.write_text(yaml.dump(data, sort_keys=False))
+    data["distributor"]["venv_path"] = ".dk/distributor/.venv"
+    config.write_text("# preserve this migration comment\n" + yaml.dump(data, sort_keys=False))
 
     assert runner.invoke(app, ["upgrade"]).exit_code == 0
 
     block = yaml.safe_load(config.read_text())["distributor"]
     assert "gates_path" not in block
     assert "last_bootstrapped" not in block
-    # the four that are actually read survive
-    assert block["venv_path"] == ".dk/distributor/.venv"
+    assert "# preserve this migration comment" in config.read_text()
+    assert "venv_path" not in block
 
 
 def test_a_stripped_config_then_validates(project):
@@ -1169,7 +1181,7 @@ def test_config_yaml_version_stamp_upgrades_cleanly_from_2_6_0(project):
     assert result.exit_code == 0, result.output
 
     upgraded = yaml.safe_load(config_path.read_text())
-    assert upgraded["version"] == __version__ == "3.0.0rc1"
+    assert upgraded["version"] == __version__ == "3.0.0rc2"
 
 
 def test_config_yaml_already_stamped_at_current_version_is_not_treated_as_a_downgrade(project):

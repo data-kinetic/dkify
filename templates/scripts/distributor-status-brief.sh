@@ -30,10 +30,18 @@ MODE="$(awk '
   in_block && /^[a-zA-Z]/ { in_block=0 }
   in_block && /^[[:space:]]+mode:/ { sub(/^[[:space:]]+mode:[[:space:]]*/, ""); gsub(/"/, ""); print; exit }
 ' "$CONFIG")"
+MODE="${MODE%%#*}"
+MODE="$(printf '%s' "$MODE" | tr -d "'\"[:space:]")"
 
-if [[ -z "$MODE" || "$MODE" == "off" ]]; then
+if [[ "$MODE" != "on" ]]; then
   exit 0
 fi
 
 # Defer to the Typer CLI for the actual digest.
-dkify distributor status --brief 2>/dev/null || true
+if BRIEF="$(dkify distributor status --brief 2>&1)"; then
+  [[ -z "$BRIEF" ]] || printf '%s\n' "$BRIEF"
+else
+  # Collapse diagnostics to one non-failing SessionStart line, including the remedy.
+  printf '%s\n' "${BRIEF:-dkify status unavailable; run dkify doctor}" | awk 'BEGIN { ORS="" } { gsub(/^[[:space:]]+|[[:space:]]+$/, ""); printf "%s%s", sep, $0; sep=" " } END { print "\n" }'
+fi
+exit 0

@@ -159,15 +159,22 @@ def install_pack(project_root: Path, slug: str, manifest: dict) -> str | None:
     if not runtime.is_dir():
         return None
     services = (manifest.get("requires") or {}).get("services") or []
-    target.write_text(
-        pack_mk(
-            slug,
-            str(runtime.relative_to(project_root)),
-            services,
-            has_tests=(runtime / "tests").is_dir(),
-        )
-    )
-    return str(target.relative_to(project_root))
+    from dkify import __version__
+    from dkify.scaffold import manifest as mf
+    from dkify.scaffold.refresh import Artifact, IncompleteSetupError, Status, apply
+
+    art = Artifact(str(target.relative_to(project_root)), "seeded", lambda: pack_mk(
+        slug, str(runtime.relative_to(project_root)), services,
+        has_tests=(runtime / "tests").is_dir()).encode(),
+        "dkify.scaffold.makefiles:pack_mk", owner=f"pack:{slug}")
+    m = mf.load(project_root)
+    report = apply([art], m, project_root, dkify_version=__version__)
+    mf.save(project_root, m, dkify_version=__version__)
+    if report.of(Status.BLOCKED):
+        raise IncompleteSetupError((o.artifact.rel for o in report.of(Status.BLOCKED)),
+                                   retry="the setup command")
+    return art.rel if report.wrote_anything else None
+
 
 
 #: The vendored trees that carry their own suite, and where they land in a project. Keyed by the
@@ -182,9 +189,40 @@ def install_pack(project_root: Path, slug: str, manifest: dict) -> str | None:
 #: largest. That is the same defect the make system was ported to fix, in the two trees it did
 #: not cover.
 VENDORED_SUITES = {
-    "distributor": ".dk/distributor",
     "plane": ".dk/plane",
 }
+
+
+def retire_vendored_suite(project_root: Path, slug: str, dry: bool = False) -> str | None:
+    """Retire only dkify's registration, retaining a project's custom targets."""
+    if slug != "distributor":
+        raise ValueError(f"unsupported retired suite: {slug}")
+    from dkify.scaffold.safe_paths import safe_project_path
+
+    target = project_root / ".dk/make" / f"{slug}.mk"
+    if not safe_project_path(project_root, target):
+        return "kept unsafe path"
+    if not target.is_file():
+        return None
+    current = target.read_bytes()
+    pristine = {
+        pack_mk(slug, ".dk/distributor", has_tests=has_tests, noun="vendored tree").encode()
+        for has_tests in (True, False)
+    }
+    if current in pristine:
+        if not dry:
+            target.unlink()
+        return "removed"
+    lines = current.splitlines(keepends=True)
+    registration = f"$(call dk-pack,{slug},.dk/distributor)".encode()
+    # Only the exact line dkify contributed is ours to remove. Other suite
+    # registrations, comments and recipe text are the project's own content.
+    retained = [line for line in lines if line.rstrip(b"\r\n") not in (registration, b"# " + registration)]
+    if retained == lines:
+        return None
+    if not dry:
+        target.write_bytes(b"".join(retained))
+    return "kept your targets"
 
 
 def install_vendored(project_root: Path, slug: str, *, dry_run: bool = False) -> str | None:

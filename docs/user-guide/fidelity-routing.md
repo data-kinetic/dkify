@@ -135,7 +135,7 @@ execution does not imply a hard ceiling over opaque native calls.
 
 ## Acceptance inventory
 
-`dkify fidelity report` inventories all canonical commands, seven agent
+`dkify fidelity report` inventories all canonical commands, supported agent
 renderings, packs and runtime surfaces. Status defaults to `not_exercised`.
 `--evidence evidence.json` accepts objects keyed by the inventory capability IDs.
 Each entry has `status`, optional `note`, and an `evidence` array. Each reference

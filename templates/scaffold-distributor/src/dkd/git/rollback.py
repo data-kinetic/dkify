@@ -20,10 +20,8 @@ def _run(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
 
 
 def head_sha(repo_root: Path) -> str:
-    proc = _run(["git", "rev-parse", "HEAD"], cwd=repo_root)
-    if proc.returncode != 0:
-        raise RuntimeError("not a git repo or HEAD missing")
-    return proc.stdout.strip()
+    from ..git_primitives import head_from_result
+    return head_from_result(_run(["git", "rev-parse", "HEAD"], cwd=repo_root), required=True)
 
 
 def working_tree_clean(repo_root: Path) -> bool:
@@ -49,7 +47,8 @@ def checkpoint(repo_root: Path, *, label: str) -> Iterator[str]:
 
 def rollback_to(sha: str, repo_root: Path) -> None:
     """Refuse recovery without pre-dispatch ownership; use checkpoint/lifecycle."""
-    raise RuntimeError("Unscoped rollback is unsupported; use the verified task lifecycle")
+    from ..git_primitives import refuse_unscoped_rollback
+    refuse_unscoped_rollback()
 
 
 # --- Between escalation attempts (DK-OS-v3) ----------------------------------------------

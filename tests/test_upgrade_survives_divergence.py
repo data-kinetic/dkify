@@ -39,8 +39,9 @@ def test_upgrade_does_not_traceback_on_a_diverged_runtime_base(tmp_path, monkeyp
     _diverge(tmp_path)
 
     result = runner.invoke(app, ["upgrade"])
-    assert result.exit_code == 0, result.output
-    assert result.exception is None, f"upgrade raised: {result.exception!r}"
+    assert result.exit_code == 1, result.output
+    assert isinstance(result.exception, SystemExit)
+    assert "Upgrade incomplete; version pin retained" in result.output
 
 
 def test_the_divergence_is_reported_and_names_the_file(tmp_path, monkeypatch):
@@ -75,5 +76,6 @@ def test_the_rest_of_the_upgrade_still_lands(tmp_path, monkeypatch):
     skill.unlink()
 
     result = runner.invoke(app, ["upgrade"])
-    assert result.exit_code == 0
+    assert result.exit_code == 1
+    assert "pin retained" in result.output
     assert skill.is_file(), "a blocked runtime-base vendor cancelled the rest of the upgrade"

@@ -20,6 +20,36 @@ import json
 import sys
 from typing import IO, Any, Callable
 
+from rich.console import Console
+from rich.markup import escape
+
+
+# Keep one stdout console for CLI prose. Rich resolves the active stream on print,
+# which lets CliRunner capture output even when modules were imported earlier.
+console = Console()
+
+
+def _prose(value: object, style: str, *, console: Console | None = None,
+           soft_wrap: bool = False) -> None:
+    target = globals()["console"] if console is None else console
+    target.print(f"[{style}]{escape(str(value))}[/{style}]", soft_wrap=soft_wrap)
+
+
+def error(exc_or_text: object, *, console: Console | None = None,
+          soft_wrap: bool = False) -> None:
+    """Print an untrusted error as literal text with presentation styling."""
+    _prose(exc_or_text, "red", console=console, soft_wrap=soft_wrap)
+
+
+def warn(text: object, *, console: Console | None = None) -> None:
+    """Print an untrusted warning as literal text with presentation styling."""
+    _prose(text, "yellow", console=console)
+
+
+def info(text: object, *, console: Console | None = None) -> None:
+    """Print an untrusted informational message as literal text."""
+    _prose(text, "cyan", console=console)
+
 
 def render_json(
     json_text: str | None = None,

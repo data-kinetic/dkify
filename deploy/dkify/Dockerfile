@@ -33,7 +33,8 @@ RUN python scripts/stamp-build.py --verify --sha "$DKIFY_SOURCE_SHA" \
  && pip install --no-cache-dir build \
  && python -m build --wheel \
  && mkdir -p /out \
- && cp dist/*.whl /out/
+ && cp dist/*.whl /out/ \
+ && python scripts/build-release.py --commands-digest-wheel dist/*.whl > /out/commands-digest.txt
 
 # ── Runtime ────────────────────────────────────────────────────────────────────────────
 FROM python:3.12-alpine
@@ -53,6 +54,8 @@ RUN apk add --no-cache bash git make
 COPY --from=build /out /dkify/dist
 RUN pip install --no-cache-dir /dkify/dist/*.whl \
  && mkdir -p /opt/dkify \
+ && cp /dkify/dist/commands-digest.txt /opt/dkify/commands-digest.txt \
+ && chmod 0444 /opt/dkify/commands-digest.txt \
  && printf 'git:%s\n' "$DKIFY_SOURCE_SHA" > /opt/dkify/runner-pin
 
 # The wheel depot, for a host that wants the same pinned bits pip-installed into its venv.
@@ -67,12 +70,19 @@ from pathlib import Path
 import dkify
 import dkify.execution.worker
 import dkify.execution.server
+from dkify.command_bodies import digest
+from dkify.scaffold.init import _find_templates_dir
+from dkify.execution.resources import trusted_commands_digest, child_environment
+import tempfile
 
 sha = os.environ['DKIFY_SOURCE_SHA']
 marker = json.loads(Path(dkify.__file__).with_name('_build.json').read_text())
 assert marker['sha'] == sha, 'Installed wheel has a different source SHA'
 assert marker['version'] == dkify.__version__ == importlib.metadata.version('dkify'), 'Installed version differs from provenance'
 assert Path('/opt/dkify/runner-pin').read_text().strip() == f'git:{sha}', 'Worker pin differs from installed wheel'
+assert trusted_commands_digest() == digest(_find_templates_dir()), 'Installed commands differ from built wheel digest'
+with tempfile.TemporaryDirectory() as directory:
+    assert child_environment(Path(directory), {})['DK_TRUSTED_COMMANDS_DIGEST'] == trusted_commands_digest()
 wheels = list(Path('/dkify/dist').glob('*.whl'))
 assert len(wheels) == 1, 'Runner must carry exactly one wheel'
 with zipfile.ZipFile(wheels[0]) as wheel:

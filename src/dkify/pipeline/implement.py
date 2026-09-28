@@ -29,6 +29,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from dkify.dkd_loader import packaged_dkd_module
+
 from dkify import attribution
 from dkify.ledger import Ledger, Run, make_run_id, utc_now
 from dkify.pipeline import gates as gates_mod
@@ -820,30 +822,7 @@ def _task_number(task_id: str) -> tuple[int, str]:
     return (int(digits) if digits.isdigit() else 0, task_id)
 
 
-def unmet_dependencies(
-    task_id: str, needs: dict[str, list[str]], not_landed: Callable[[str], str | None],
-) -> list[tuple[str, str]]:
-    """`(dependency, why)` for each of `task_id`'s declared dependencies, transitively,
-    that has not landed. `not_landed(dep)` returns None when `dep` landed, or the reason it
-    has not. Cycle-safe; sorted by task number.
-
-    The walk stops at a landed dependency: its work is on HEAD, so it satisfies what needs
-    it whatever its own dependencies look like now (a deferred T001 under a landed T002
-    does not hold back T003, which needs only T002)."""
-    seen: set[str] = {task_id}
-    stack = list(needs.get(task_id, ()))
-    unmet: list[tuple[str, str]] = []
-    while stack:
-        dep = stack.pop()
-        if dep in seen:
-            continue
-        seen.add(dep)
-        why = not_landed(dep)
-        if why is None:
-            continue
-        unmet.append((dep, why))
-        stack.extend(needs.get(dep, ()))
-    return sorted(unmet, key=lambda item: _task_number(item[0]))
+unmet_dependencies = packaged_dkd_module("tasks").walk_unmet_dependencies
 
 
 def named_task_unmet(
@@ -1311,8 +1290,8 @@ def implement_task(
     if invoke is run_headless:
         from dkify.routing import project_decision
         from dkify.commands import strip_frontmatter
-        command_path = root / ".dk/commands/dk-implement.md"
-        body = strip_frontmatter(command_path.read_text())[1] if command_path.exists() else ""
+        from dkify.command_bodies import body as resolve_body
+        body = strip_frontmatter(resolve_body(root, "dk-implement").text)[1]
         # The chosen lane is routed as the row's marker (as dkd's `_replace_marker` does),
         # so routing's candidate rules judge THAT lane; tasks.md is never rewritten.
         routing_decision = project_decision(root, "dk-implement", body,
@@ -1675,20 +1654,22 @@ def implement_task(
                        untouched_declared=untouched_declared)
 
 
+def _import_worktree_run(ledger: Ledger, record: dict, *, source: str) -> None:
+    """Commit a worktree record, then project it from SQLite without delivery replay."""
+    ledger.import_payload(record, source=source)
 
 
 def _mirror_attempt(root: Path, worktree: Path, record: dict) -> None:
     """Copy one superseded escalation attempt (and its reviewer children) from a task
     worktree's ledger into the main one, the way the final attempt is copied below."""
-    from dkify.store.runs import upsert_payload
-
     record = {**record, "worktree": str(worktree)}
-    upsert_payload(root, record, source="implement-worktree")
+    ledger = Ledger(root)
+    _import_worktree_run(ledger, record, source="implement-worktree")
     worker_ledger = Ledger(worktree)
     for child in worker_ledger.children(record["run_id"]):
         loaded = worker_ledger.load(child["run_id"])
         if loaded is not None:
-            upsert_payload(root, loaded, source="implement-worktree-child")
+            _import_worktree_run(ledger, loaded, source="implement-worktree-child")
 
 
 def already_satisfied_claim(result: dict | None) -> str | None:
@@ -1971,7 +1952,6 @@ def implement_feature(
                     **({"run_context": task_context} if task_context else {}),
                 )
             if outcome.run_id:
-                from dkify.store.runs import upsert_payload
                 worker_ledger = Ledger(wt_path)
                 worker = worker_ledger.load(outcome.run_id)
                 if worker is not None:
@@ -1985,13 +1965,13 @@ def implement_feature(
                     }
                     if task_id in requested:
                         worker["result"]["rerun"] = requested[task_id]
-                    upsert_payload(root, worker, source="implement-worktree")
+                    _import_worktree_run(ledger, worker, source="implement-worktree")
                     # Reviewer and other task-scoped child dispatches are part of the
                     # same recovery history, not private debris in the retained tree.
                     for child_row in worker_ledger.index():
                         child = worker_ledger.load(child_row["run_id"])
                         if child and child.get("parent_run_id") == outcome.run_id:
-                            upsert_payload(root, child, source="implement-worktree-child")
+                            _import_worktree_run(ledger, child, source="implement-worktree-child")
                     # `implement_task` (gate_root=root) wrote the worker's blockers to
                     # THIS tree's blockers.md, never the worktree's; the harness commits
                     # them here. Recording them again would duplicate every id-less note.
@@ -2018,8 +1998,7 @@ def implement_feature(
                         record = Ledger(root).load(outcome.run_id) or {}
                         record["outcome"] = "conflict"
                         record["error"] = outcome.detail
-                        upsert_payload(root, record, source="implement-merge")
-                        ledger.repair_projections(apply=True)
+                        _import_worktree_run(ledger, record, source="implement-merge")
             elif not outcome.detail.endswith(str(wt_path)):
                 outcome.detail = (outcome.detail + "; " if outcome.detail else "") + \
                     f"worktree retained: {wt_path} ({branch})"

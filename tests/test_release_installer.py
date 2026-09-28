@@ -333,3 +333,40 @@ def test_stable_promotion_refuses_wrong_candidate_title_before_edit(tmp_path):
     with pytest.raises(ValueError, match='expected candidate'):
         build_release.promote_v230(tmp_path / 'promotion.json', runner=runner)
     assert len(commands) == 1
+
+
+def test_release_build_emits_commands_digest(tmp_path, monkeypatch):
+    """Artifact inventory hashes the built wheel, independent of live templates. [NOLOG]"""
+    import hashlib
+    import zipfile
+    from dkify.command_bodies import digest
+    from dkify.scaffold.init import _find_templates_dir
+    source = tmp_path / 'source'
+    (source / 'src/dkify').mkdir(parents=True)
+    marker = {'version': 'test', 'sha': 'a' * 40}
+    (source / 'src/dkify/_build.json').write_text(json.dumps(marker))
+    output = tmp_path / 'dist'
+    packaged = tmp_path / 'packaged'
+    (packaged / 'commands').mkdir(parents=True)
+    (packaged / 'commands/dk-specify.md').write_text('built bytes differ from live source')
+    (packaged / 'commands/dk-plan.md').write_text('another command')
+
+    def build(args, **kwargs):
+        if '-m' not in args:
+            return
+        with zipfile.ZipFile(output / 'test.whl', 'w') as wheel:
+            wheel.writestr('dkify/_build.json', json.dumps(marker))
+            for path in (packaged / 'commands').glob('*.md'):
+                wheel.writestr('dkify/templates/commands/' + path.name, path.read_bytes())
+            for name in ['dkify/store/schema.sql', 'dkify/schemas/exported/dk.execution.v1.json', 'dkify/local_worker.py']:
+                wheel.writestr(name, '')
+    monkeypatch.setattr(build_release, 'ROOT', source)
+    monkeypatch.setattr(build_release.subprocess, 'run', build)
+    monkeypatch.setattr('sys.argv', ['build-release.py', '--output', str(output)])
+    build_release.main()
+    artifact = output / 'commands-digest.txt'
+    assert artifact.read_text().strip() == digest(packaged)
+    assert artifact.read_text().strip() != digest(_find_templates_dir())
+    checksum = hashlib.sha256(artifact.read_bytes()).hexdigest()
+    assert checksum + '  commands-digest.txt' in (output / 'SHA256SUMS').read_text()
+    assert {'name': 'commands-digest.txt', 'sha256': 'sha256:' + checksum} in json.loads((output / 'release.json').read_text())['artifacts']

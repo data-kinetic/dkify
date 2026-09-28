@@ -12,14 +12,14 @@ import shutil
 from pathlib import Path
 
 import typer
-from rich.console import Console
 from rich.table import Table
 
 from dkify.agents import INTEGRATIONS
 from dkify.agents.runtime import Tier, UnsupportedInvocation
 
 agents_app = typer.Typer(help="Inspect and verify the agent runtimes.", no_args_is_help=True)
-console = Console()
+from dkify.output import console
+from dkify import output
 
 _TIER_NOTE = {
     Tier.A: "certified — conformance passes and it is covered in CI",
@@ -107,7 +107,7 @@ def cmd_plan(
             run_id="preview",
         )
     except UnsupportedInvocation as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
 
     console.print("\n  [dim]Preview only; no run is allocated.[/dim]")

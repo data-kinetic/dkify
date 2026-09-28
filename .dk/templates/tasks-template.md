@@ -7,7 +7,7 @@
 ## Task Format
 
 ```
-- [ ] [ID] [P?] [Story?] [needs:IDs?] [model:alias?] [intent:change|verify] Description — `file/path.ext`
+- [ ] [ID] [P?] [Story?] [needs:IDs?] [kind:?] [model:alias?] [intent:change|verify] Description — `file/path.ext`
 ```
 
 - `[ID]`: Sequential, zero-padded (T001, T002, ...). The padding is load-bearing: commit
@@ -21,17 +21,29 @@
   that two tasks writing the same file conflict, but it cannot know that one must precede
   the other, and `dkify graph orphans` will say so.
 - `[Story]`: User story reference (US1, US2, ...)
-- `[model:alias]`: Optional explicit dispatch target (only when `.dk/distributor.yaml` exists). The router falls back to `routes.by_task_kind` and the phase label otherwise. Run `/dk-allocate` to auto-fill markers across the file.
+- `[model:alias]`: Optional explicit dispatch target (only when `.dk/distributor.yaml` exists). Without it, the router falls back to `routes.by_task_kind` for the task's inferred kind, then to `routes.default`. Run `/dk-allocate` to auto-fill markers across the file.
+- `[kind:setup|test|code|refactor|docs]`: Optional. The kind the distributor routes this row by
+  (`routes.by_task_kind`). Without it the kind is read from `[docs]`, `[intent:verify]` (test),
+  a `Setup` phase heading, the declared paths (all docs → docs, all tests → test), then the
+  description's leading verb ("Refactor …", "Write tests …", "Document …"); anything else is
+  `code`. `review` is never a task kind — the reviewer is chosen separately.
 - `[intent:change|verify]`: `change` (the default) must touch every declared output;
   `verify` may leave inspected files unchanged but must return durable evidence.
-- File paths in backticks for exact location
+- File paths in backticks for exact location: **every** file the task creates or modifies —
+  the headline file plus its test file(s), the package manifest and build/type config of a
+  new package, the barrel that exports it, the wiring file that registers it and any
+  generated artefact it regenerates. `dkify graph declarations` flags code with no test and
+  new packages with no manifest.
 
 > **Dependencies are read by `dkify graph`**, which builds the wave plan `/dk-swarm`
 > executes and answers "what breaks if I touch this file". It reads `[needs:]` and the
 > backtick paths — so a task that declares neither is invisible to ordering. The prose
 > "Dependencies & Execution Order" section below is for humans; the machine reads the rows.
 
-> **Phase-label routing**: phase headings are matched verbatim against `routes.by_phase_label` in `distributor.yaml`. By default `User Story` → premium implementer; `Polish` → cheap docs-grade. Adjust the config or override per-task with `[model:alias]`.
+> **Routing**: each task dispatches to the first of these that applies — an explicit
+> `[model:alias]` marker on the row, then `routes.by_task_kind` for the task's inferred
+> kind (setup, test, code, refactor, docs, review), then `routes.default`. Adjust
+> `distributor.yaml` or override per-task with `[model:alias]`.
 
 ## Phase 1 — Setup
 

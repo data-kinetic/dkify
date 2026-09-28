@@ -16,7 +16,6 @@ from datetime import date
 from pathlib import Path
 
 import typer
-from rich.console import Console
 from rich.table import Table
 
 from dkify.mesh.backends import (
@@ -42,7 +41,8 @@ from dkify.mesh.records import (
 )
 from dkify.output import emit_json
 
-console = Console()
+from dkify.output import console
+from dkify import output
 
 mesh_app = typer.Typer(
     name="mesh",
@@ -79,13 +79,13 @@ def _backend(project_root: Path | None = None, *, need_write: str | None = None)
             project_root=root,
         )
     except MeshReadOnly as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
     except MeshForbidden as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
     except MeshError as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
 
     if need_write and not backend.writable:
@@ -137,18 +137,18 @@ def _run(fn, *, action: str):
     try:
         return fn()
     except MeshConflict as exc:
-        console.print(f"[yellow]{exc}[/yellow]")
+        output.warn(exc, console=console)
         if exc.current_revision is not None:
             console.print(f"  [dim]current revision: {exc.current_revision} — re-read, then retry[/dim]")
         raise typer.Exit(1)
     except MeshNotFound as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
     except MeshForbidden as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
     except MeshUnavailable as exc:
-        console.print(f"[yellow]could not {action}: {exc}[/yellow]")
+        output.warn(f"could not {action}: {exc}", console=console)
         raise typer.Exit(1)
 
 
@@ -196,7 +196,7 @@ def cmd_init(
             try:
                 clone(target, root)
             except GitError as exc:
-                console.print(f"[red]{exc}[/red]")
+                output.error(exc, console=console)
                 raise typer.Exit(1)
     if resolved == "on-http":
         if api_base:
@@ -555,7 +555,7 @@ def cmd_migrate(
             project_root=project_root,
         )
     except MeshError as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
 
     tag = _tag(project_root)

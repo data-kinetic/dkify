@@ -160,16 +160,11 @@ def test_the_default_profile_is_dev(tmp_path, monkeypatch):
 
 
 def test_init_ships_the_canonical_bodies(tmp_path, monkeypatch, catalog):
-    """`.dk/commands/` is the agent-neutral copy. Without it there is nothing for `dk-auto`
-    to delegate to — which is why it inlined five other command bodies instead — and nothing
-    for a headless runtime to hand an agent whose print mode does not resolve `/dk-plan`.
-    """
+    """Fresh projects resolve canonical instructions from the wheel."""
+    from dkify.command_bodies import body as resolve_body
     root = _project(tmp_path, monkeypatch, "--profile", "dev")
-    dev = {s.name for s in resolve(catalog, "dev")}
-    landed = {p.stem for p in (root / ".dk" / "commands").glob("*.md")}
-    assert landed == dev
-    # verbatim, declaration included — the frontmatter is the contract a runtime reads
-    body = (root / ".dk" / "commands" / "dk-plan.md").read_text()
+    assert not list((root / ".dk/commands").glob("*.md"))
+    body = resolve_body(root, "dk-plan").text
     data, _ = strip_frontmatter(body)
     assert data["name"] == "dk-plan"
     assert "plan.md" in data["writes"]
@@ -253,7 +248,7 @@ def test_switching_down_removes_the_commands_that_left(tmp_path, monkeypatch, ca
     for spec in catalog:
         on_disk = integration.command_path(root, spec.name).is_file()
         assert on_disk == (spec.name in minimal), spec.name
-    assert {p.stem for p in (root / ".dk" / "commands").glob("*.md")} == minimal
+    assert not list((root / ".dk/commands").glob("*.md"))
 
 
 def test_a_command_you_edited_is_never_deleted_by_a_profile_change(tmp_path, monkeypatch):
@@ -289,7 +284,7 @@ def test_check_mode_removes_nothing(tmp_path, monkeypatch):
     # additions never counted (#285). What it must never do is apply any of it.
     assert result.exit_code == 1, result.output
     assert integration.command_path(root, "dk-swarm").is_file()
-    assert (root / ".dk" / "commands" / "dk-swarm.md").is_file()
+    assert not (root / ".dk/commands/dk-swarm.md").exists()
 
 
 def test_switching_up_restores_them(tmp_path, monkeypatch, catalog):

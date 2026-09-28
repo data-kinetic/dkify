@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 import hashlib
-import os
 from pathlib import Path
 import sys
 
@@ -18,20 +17,23 @@ class DirectIntegration:
     idle_timeout_supported = False
 
     def headless_invoke(self, spec):
-        from dkify.distributor import _engine_env, distributor_config, validate_runtime_abi
+        from dkify.distributor import _engine_env, validate_runtime_abi
+        from dkify.dkd_runtime import ready
         root = spec.cwd or Path.cwd()
-        venv = root / distributor_config(root)["venv_path"]
-        python = venv / "bin/python"
-        if not python.exists():
+        from dkify.pin import require
+
+        require(root)
+        venv = ready()
+        if venv is None:
             raise UnsupportedInvocation("Direct API runtime is not bootstrapped; run dkify distributor bootstrap")
+        python = venv / "bin/python"
         try:
             validate_runtime_abi(venv)
         except ValueError as exc:
             raise UnsupportedInvocation(str(exc)) from exc
         if not spec.model:
             raise UnsupportedInvocation("Direct API execution requires an explicit model alias")
-        env = _engine_env()
-        env["PYTHONPATH"] = os.pathsep.join([env["PYTHONPATH"], str(root / ".dk/distributor/src")])
+        env = _engine_env(venv)
         payload = {"command": spec.command, "body": spec.body, "arguments": spec.arguments,
                    "model": spec.model, "run_id": spec.run_id, "budget_usd": spec.budget_usd,
                    "result_path": str(spec.result_path), "timeout_s": spec.timeout_s,
@@ -52,6 +54,9 @@ class DirectIntegration:
 
 
 def main():
+    from dkify.pin import require
+
+    require(Path.cwd())
     from dkd.budget import Budget
     from dkd.config import DistributorConfig
     from dkd.pipeline_adapter import ProviderInvocation
@@ -100,7 +105,7 @@ def report_failure(exc: BaseException) -> None:
 
     * A MISSING IMPORT is named. It is an environment fault, not a provider one
       (D025 draws the same line for gates): the child runs in
-      `.dk/distributor/.venv`, and if `distributor bootstrap` has not installed the
+      the central dkd runtime, and if `distributor bootstrap` has not installed the
       provider SDKs it dies here. A module name is a package name — it carries none
       of the credential or request content the redaction protects. Reported bare
       this was indistinguishable from a provider failure: the parent recorded
@@ -108,8 +113,13 @@ def report_failure(exc: BaseException) -> None:
     * ANYTHING ELSE is redacted to its type. Provider errors can contain credentials
       or request content, and the type alone cannot. [NOLOG]
     """
+    from dkify.pin import PinRefusal
+
+    if isinstance(exc, PinRefusal):
+        print(str(exc), file=sys.stderr)
+        return
     if isinstance(exc, ModuleNotFoundError):
-        print(f"ModuleNotFoundError: {exc.name} — is `.dk/distributor/.venv` "
+        print(f"ModuleNotFoundError: {exc.name} — is the central dkd runtime "
               f"bootstrapped? (dkify distributor bootstrap)", file=sys.stderr)
         return
     print(type(exc).__name__, file=sys.stderr)
@@ -119,5 +129,7 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except Exception as exc:
+        from dkify.pin import PinRefusal
+
         report_failure(exc)
-        raise SystemExit(1)
+        raise SystemExit(3 if isinstance(exc, PinRefusal) else 1)

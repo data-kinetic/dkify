@@ -23,6 +23,7 @@ swap, the two-render insert-then-delete `qualified.write_preset` does.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
@@ -117,6 +118,8 @@ def stage_typed(entry: ConfigFile, raw: dict, key: str, text: str, root: Path) -
     Returns `(previous, written)`. Mutates `raw`; raises `FieldError` for a bad value.
     """
     parsed = parse_value(text)
+    if entry.rel == CONFIG_REL and key == "ai" and not parsed:
+        raise ConfigError("ai requires at least one supported agent")
     cursor = raw
     parts = key.split(".")
     for part in parts[:-1]:
@@ -130,18 +133,33 @@ def stage_typed(entry: ConfigFile, raw: dict, key: str, text: str, root: Path) -
     ctx = Context(project_root=root)
     # Check the whole file as it would be on disk, not just the one field: a value can be
     # individually valid and still contradict the rest.
+    # The rc1 scaffold can still carry distributor.venv_path until upgrade removes
+    # it. An ai repair must be possible before that migration; validate the edited
+    # document against current fields while retaining that historical byte in raw.
+    validation = raw
+    if entry.rel == CONFIG_REL and key == "ai" and isinstance(raw.get("distributor"), dict):
+        validation = deepcopy(raw)
+        validation["distributor"].pop("venv_path", None)
+    if entry.layered:
+        import os
+        from dkify.config.layered import inputs
+        validation, _ = inputs(entry.layered, entry.path(root), raw, dict(os.environ))
     try:
-        coerced = entry.schema.coerce(raw, where, ctx)
-    except FieldError:
+        coerced = entry.schema.coerce(validation, where, ctx)
+    except FieldError as exc:
         # YAML 1.1 reads `off`/`on`/`yes`/`no` as booleans, so `config set jev.mode off`
         # parsed to False and was refused by the very enum that lists `off`. When the
         # parsed value is rejected but the literal text is what the user typed, try it as
         # the string it looks like; `write_raw` quotes it on disk.
         # (A refused batch is discarded whole, so `raw` needs no restoring here.)
-        if isinstance(parsed, str) or not isinstance(text, str):
+        if exc.where.key != key or isinstance(parsed, str) or not isinstance(text, str):
             raise
         cursor[parts[-1]] = text
-        coerced = entry.schema.coerce(raw, where, ctx)
+        if entry.layered:
+            validation, _ = inputs(entry.layered, entry.path(root), raw, dict(os.environ))
+        elif validation is not raw:
+            validation["ai"] = text
+        coerced = entry.schema.coerce(validation, where, ctx)
         parsed = text
 
     # A field that reads a YAML boolean as one of its strings (`jev.mode: off` is False to
@@ -182,7 +200,10 @@ def _stage_one(batch: Batch, key: str, text: str, *, force: bool, entry: ConfigF
     if route is None:
         target = entry or entry_for(CONFIG_REL)
         f = _file(batch, target, "typed")
-        check_declared(target, key, root)
+        # A legacy project may contain retired execution targets.  Replacing `ai`
+        # must validate the resulting file, not reject the old list first.
+        if not (target.rel == CONFIG_REL and key == "ai"):
+            check_declared(target, key, root)
         previous, new = stage_typed(target, f.raw, key, text, root)
         _record(batch, f, key, previous, new)
         return
@@ -202,7 +223,10 @@ def _stage_one(batch: Batch, key: str, text: str, *, force: bool, entry: ConfigF
             f.preset_plan = (with_new, final)
             _record(batch, f, key, previous, preset)
             return
-        check_declared(target, route.key, root)
+        # A disabled legacy reviewer can likewise be repaired through the public
+        # qualified setting without accepting invalid values elsewhere.
+        if route.key != "reviewer.agent":
+            check_declared(target, route.key, root)
         previous, new = stage_typed(target, f.raw, route.key, text, root)
         _record(batch, f, key, previous, new)
         return

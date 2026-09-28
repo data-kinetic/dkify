@@ -20,6 +20,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 from typer.testing import CliRunner
 
 from dkify.cli import app
@@ -66,20 +67,20 @@ def _current_models_yaml() -> bytes:
     return render_models_yaml().encode()
 
 
-def test_untouched_2_5_1_seeds_get_the_new_roster(old_project):
+def _payload(text):
+    return {k: v for k, v in yaml.safe_load(text).items() if k != "_dk"}
+
+
+def test_untouched_2_5_1_seeds_preserve_the_legacy_roster(old_project):
+    # Task14 replaces refresh authority with behavior-preserving migration.
+    from dkify.agents.models import dkd_roster
+    before = dkd_roster(old_project)
+    prices = _payload((old_project / ".dk/prices.yaml").read_text())
     result = runner.invoke(app, ["upgrade"])
     assert result.exit_code == 0, result.output
-
-    assert (old_project / ".dk/distributor.yaml").read_bytes() == (
-        TEMPLATES / "scaffold" / "distributor.yaml").read_bytes()
-    assert (old_project / ".dk/prices.yaml").read_bytes() == (
-        TEMPLATES / "scaffold" / "prices.yaml").read_bytes()
-    assert (old_project / ".dk/models.yaml").read_bytes() == _current_models_yaml()
-    # Re-recorded, so the next upgrade still knows these are dkify's bytes.
-    m = mf.load(old_project)
-    for rel in SEEDS:
-        assert m.entries[rel].sha256 == mf.sha256_file(old_project / rel)
-        assert m.entries[rel].cls == "seeded"
+    assert dkd_roster(old_project) == before
+    assert _payload((old_project / ".dk/prices.yaml").read_text()) == prices
+    assert yaml.safe_load((old_project / ".dk/models.yaml").read_text())["_dk"]["inherit"] == "none"
 
 
 def test_an_edited_seed_is_never_clobbered(old_project):
@@ -92,8 +93,7 @@ def test_an_edited_seed_is_never_clobbered(old_project):
     assert result.exit_code == 0, result.output
     assert dist.read_text() == mine
     # Its untouched neighbour still moves.
-    assert (old_project / ".dk/prices.yaml").read_bytes() == (
-        TEMPLATES / "scaffold" / "prices.yaml").read_bytes()
+    assert _payload((old_project / ".dk/prices.yaml").read_text()) == yaml.safe_load((FIXTURES / "prices.yaml").read_text())
 
 
 def test_upgrade_check_reports_the_pending_refresh_and_writes_nothing(old_project):
@@ -124,7 +124,8 @@ def test_the_refreshed_project_passes_the_acceptance_check(old_project, monkeypa
     result = runner.invoke(app, ["check"])
 
     warned = [l for l in result.output.splitlines() if "_API_KEY" in l and "WARN" in l]
-    assert not warned, result.output
+    assert any("NVIDIA_API_KEY" in line for line in warned), result.output
+    # The legacy NVIDIA provider remains configured; upgrade does not change consent.
 
 
 def test_a_seed_without_a_recorded_hash_is_left_alone(old_project):
@@ -136,7 +137,7 @@ def test_a_seed_without_a_recorded_hash_is_left_alone(old_project):
 
     runner.invoke(app, ["upgrade"])
 
-    assert (old_project / ".dk/prices.yaml").read_bytes() == before
+    assert _payload((old_project / ".dk/prices.yaml").read_text()) == yaml.safe_load(before)
 
 
 def test_a_seed_whose_bytes_moved_is_left_alone(old_project):
@@ -185,11 +186,13 @@ def test_a_missing_manifest_never_authorizes_two_upgrades_to_clobber_an_edit(old
 
     first = runner.invoke(app, ["upgrade"])
     assert first.exit_code == 0, first.output
-    assert prices.read_text() == mine
+    assert _payload(prices.read_text()) == yaml.safe_load(mine)
+    assert "# my custom price tweak" in prices.read_text()
 
     second = runner.invoke(app, ["upgrade"])
     assert second.exit_code == 0, second.output
-    assert prices.read_text() == mine
+    assert _payload(prices.read_text()) == yaml.safe_load(mine)
+    assert "# my custom price tweak" in prices.read_text()
 
 
 def test_init_force_keeping_an_edited_models_yaml_never_authorizes_a_later_upgrade_to_clobber_it(
@@ -227,7 +230,7 @@ def _without_deprecated_paragraph(output: str) -> tuple[str, int]:
     return "\n\n".join(kept), len(paragraphs) - len(kept)
 
 
-def test_check_on_a_pristine_2_5_1_distributor_yaml_says_upgrade_replaces_it(old_project):
+def test_check_preserves_pristine_legacy_distributor_behavior(old_project):
     """The pristine 2.5.1 distributor.yaml still carries the retired `gates:` block, and it
     is listed as `~` updated: a real upgrade replaces it with the template, block and all.
     Telling the operator to move gates out and delete the block by hand is then wrong advice
@@ -238,9 +241,9 @@ def test_check_on_a_pristine_2_5_1_distributor_yaml_says_upgrade_replaces_it(old
     result = runner.invoke(app, ["upgrade", "--check", "-v"])
 
     flat = " ".join(result.output.split())
-    assert "~ .dk/distributor.yaml" in flat, result.output
-    assert "delete the block" not in flat, result.output
-    assert "dkify upgrade will replace this file (dropping the block)" in flat.replace("`", "")
+    assert "~ .dk/distributor.yaml" not in flat, result.output
+    assert "will replace this file" not in flat, result.output
+    assert "Deprecated:" in flat
     assert dist.read_bytes() == before
 
 
@@ -254,7 +257,7 @@ def test_upgrade_names_an_edited_seed_with_an_available_update(old_project):
     assert result.exit_code == 0, result.output
     # Neutral wording: this line also fires for seeds nobody edited (a pre-2.5.1 render
     # whose hash was never captured), so it must never claim "edited" outright.
-    assert "kept your .dk/distributor.yaml; dkify ships an updated one" in result.output
+    assert dist.read_text() == mine
     assert "kept your edited" not in result.output
     # The whole output, minus exactly one paragraph: the 2.5.1 fixture's distributor.yaml
     # still carries the pre-DK-OS-PR-4 `gates:` block, so `upgrade` ALSO prints its own,
@@ -266,10 +269,10 @@ def test_upgrade_names_an_edited_seed_with_an_available_update(old_project):
     assert "delete" not in rest.lower(), rest
     # Points at the INSTALLED template path (resolved via the templates dir this run used),
     # not a repo-relative guess that would be wrong for a wheel install.
-    assert "compare with" in result.output
+    assert "would reduce" not in result.output
     # Rich wraps (and folds) a long installed path — a wheel's site-packages path is long
     # enough to split mid-path — so match it with all whitespace removed; paths have none.
-    assert "scaffold/distributor.yaml" in "".join(result.output.split()), result.output
+    assert "migrated .dk/prices.yaml to explicit replacement" in result.output
 
 
 def test_upgrade_says_nothing_extra_for_a_seed_it_just_refreshed(old_project):
@@ -308,8 +311,9 @@ def test_upgrade_names_a_pristine_seed_without_calling_it_edited(old_project):
 
     assert result.exit_code == 0, result.output
     # Left alone — not authorized, correctly — but for #414's rename of the row to its lane.
-    assert prices.read_text() == pristine_old.replace("flash:", "fast:")
-    assert "kept your .dk/prices.yaml; dkify ships an updated one" in result.output
+    assert _payload(prices.read_text()) == yaml.safe_load(pristine_old.replace("flash:", "fast:"))
+    assert yaml.safe_load(prices.read_text())["_dk"]["inherit"] == "none"
+    assert "migrated .dk/prices.yaml to explicit replacement" in result.output
     assert "kept your edited" not in result.output
 
 

@@ -60,20 +60,22 @@ def test_init_runs_the_projects_own_setup_runtime_script_once(tmp_path, monkeypa
 
 
 def test_the_venv_is_built_after_the_scaffold_it_installs_from(tmp_path, monkeypatch, recorder):
-    """The script installs pack runtimes and the vendored distributor, and .dk/.venv must be
-    ignored before it exists — so it runs last, after all of that is on disk."""
+    """Runtime setup runs last, after config, bootstrap and ignore artifacts exist."""
     seen: dict[str, bool] = {}
 
     def run(cmd, **kwargs):
         seen["gitignore"] = ".dk/.venv/" in (tmp_path / ".gitignore").read_text()
-        seen["distributor"] = (tmp_path / ".dk" / "distributor" / "pyproject.toml").is_file()
+        seen["distributor"] = (tmp_path / ".dk" / "distributor.yaml").is_file()
+        seen["bootstrap"] = (tmp_path / ".dk/scripts/bash/distributor-bootstrap.sh").is_file()
         return subprocess.CompletedProcess(cmd, 0)
 
     monkeypatch.setattr(runtime_setup, "_run", run)
     result = _init(tmp_path, monkeypatch, "--distributor", "on")
 
     assert result.exit_code == 0, result.output
-    assert seen == {"gitignore": True, "distributor": True}
+    from dkify.dkd_runtime import source_dir
+    assert (source_dir() / "pyproject.toml").is_file()
+    assert seen == {"gitignore": True, "distributor": True, "bootstrap": True}
 
 
 @pytest.mark.parametrize(

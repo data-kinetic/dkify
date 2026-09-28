@@ -393,3 +393,112 @@ assertions with nothing wrong. Normalise colour in `conftest.py` so the suite te
 the code, and assert the product property separately where it actually lives.
 
 Tags: CLI, contracts, output, testing, NOLOG
+
+## 2026-09-26 — Isolate local machine settings before measuring the test baseline
+
+**Context**: Hygiene-batch baseline on macOS with an agent filesystem sandbox.
+**What happened**: Fixture commits inherited GPG signing, runtime tests hit the real updater lock, and PTY tests failed in the sandbox. Later, `PYTHONPATH` selecting a clean checkout shadowed a subprocess's dependency-free fixture wheel.
+**Root cause**: Test processes inherited machine settings, process restrictions, and import paths that crossed isolation boundaries.
+**Lesson**: Disable signing only for fixture processes, isolate `DKIFY_UPDATE_HOME`, and distinguish sandbox failures with a targeted permitted rerun. Give a disposable checkout its own editable test environment instead of exporting its source through `PYTHONPATH`; child wheel tests must import their installed package. Never change global Git settings or label harness failures product regressions.
+**Tags**: testing, baseline, git, sandbox, PTY, imports, wheel, NOLOG
+
+
+## 2026-09-26 — Generated markers do not authorize deleting local edits
+
+**Context**: Retiring unsupported agent context files during scaffold upgrade.
+**What happened**: Review caught deletion of edits inside generated markers; a later ownership preflight found legacy whole-file hashes could also authorize deletion of user keys in shared MCP settings.
+**Root cause**: Marker syntax and historical full-file hashes were mistaken for complete ownership. Legacy extras even classified shared settings as generated.
+**Lesson**: Generated markers identify a region, not pristine content. Require path-specific trusted hashes for whole-file/block retirement; shared paths must remove only recognized contributions even if a legacy manifest class says generated. Hook contribution matching must include enclosing matcher/metadata and preserve unrelated empty groups. Match makefile registrations exactly, never by a substring that can occur in user recipes. Test in-marker edits, preexisting user keys with matching legacy hashes, missing/corrupt manifests, and CHECK/apply preservation.
+**Tags**: scaffold, upgrade, retirement, provenance, preservation, testing, NOLOG
+
+
+## 2026-09-26 — Execute installed optional-feature commands
+
+**Context**: Pruning disabled mesh files while preserving Claude hooks and Goose status recipes.
+**What happened**: String assertions passed, but executing the installed recipe revealed that quoted `off` values triggered a brief; an inline YAML comment exposed the same error.
+**Root cause**: Shell mode parsing treated every value other than literal `off` as enabled and the mesh reader could select another feature's mode.
+**Lesson**: Execute installed command text in isolated enabled/disabled/transition fixtures. Read the intended stanza, handle serialized quotes and comments, and run only recognized enabled modes. Assert output, exit status, and stderr without calling live providers.
+**Tags**: scaffold, hooks, goose, shell, yaml, testing, NOLOG
+
+
+## 2026-09-26 — Golden capture needs behavioral gates
+
+**Context**: Expanding scaffold ownership and updating historical upgrade/doctor snapshots.
+**What happened**: Snapshot capture could accept a nonconverged upgrade or a swallowed comparison error. Retired-agent init setups also failed silently or left cached fixture destinations that caused misleading later collisions.
+**Root cause**: Snapshot equality and fixture setup were treated as sufficient evidence without explicit success assertions.
+**Lesson**: Assert setup success, post-upgrade CHECK exit zero, and absence of swallowed diagnostic errors before capturing goldens. Preserve historical input bytes, review output deltas by path, and rerun contaminated fixture modules in a fresh process after fixing the original setup failure.
+**Tags**: scaffold, goldens, fixtures, testing, upgrade, NOLOG
+
+
+## 2026-09-26 — Validate the complete backup path
+
+**Context**: Backing up edited retired scaffold files before removal.
+**What happened**: Review reproduced a write outside the project through a linked `.dk`, despite checks on `.upgrade-backup` and its children.
+**Root cause**: The ancestry check began below the first project-relative component.
+**Lesson**: Validate every component from the project root and resolved containment before creating backup directories or retiring files. Cover linked `.dk`, backup-root and intermediate links, and preexisting backup collisions; byte verification alone does not establish a safe destination. Bind verification to the same held parent descriptor used for copy, unlink, rename or rmdir, and compare parent identity: a pathname reopened after a concurrent directory swap can validate one file while the held descriptor deletes another. Exercise that actual rename interleaving, including identical hardlinked files, rather than only symlink swaps.
+**Tags**: scaffold, backup, symlink, retirement, preservation, NOLOG
+
+
+## 2026-09-26 — Lazy imports can capture a temporary test patch
+
+**Context**: Shared scaffold steps and moved dkd tests joined the main suite.
+**What happened**: Pack catalog and template override tests passed alone but failed together; a lazy step-module import had captured an earlier test's patched finder.
+**Root cause**: Import-time alias binding outlived the monkeypatch that supplied it; process-wide imported dkd modules could also retain an earlier vendored source.
+**Lesson**: Resolve patchable template owners dynamically and exercise the leaking test order in one process. Tests comparing packaged and standalone dkd must establish explicit import provenance rather than trust an arbitrary cached module.
+**Tags**: imports, monkeypatch, isolation, templates, testing, NOLOG
+
+## 2026-09-26 — A central runtime still needs explicit import provenance [NOLOG]
+
+**Context**: Replacing project-vendored dkd with immutable shared runtimes.
+**What happened**: Doctor's successful legacy import remained in `sys.modules` and `sys.path`; host site-packages could also shadow the selected runtime in a child.
+**Root cause**: Import success was mistaken for correct lifetime and provenance. Selecting an interpreter alone does not choose every package it imports.
+**Lesson**: Load packaged schemas in a private namespace without changing public dkd imports; put the immutable generation's site-packages before per-invocation engine paths. Test doctor-to-direct order, two engine roots, and actual child imports.
+**Tags**: runtime, imports, provenance, doctor, direct, NOLOG
+
+## 2026-09-27 — Capture configuration behavior before migration projections
+
+**Context**: Converting full configuration to sparse overrides after lane migration.
+**What happened**: Historical audits passed, but a partial native model map plus a recognized distributor alias gained an unrequested Claude lane.
+**Root cause**: Equivalence was checked after an earlier migration stage had copied a complete default row; replacement mode preserved the already-changed behavior.
+**Lesson**: Capture old runtime behavior before every transforming stage, including roster refresh and lane projection. Exercise partial, empty-map, empty-file and missing documents separately; compare native results and error arguments as well as standalone IDs, routing and warnings. Retain distributor entries when moving them would create native choices.
+**Tags**: config, migration, sparse, defaults, preservation, baseline, testing, NOLOG
+
+## 2026-09-27 — Bind cached metadata to the final selected identity
+
+**Context**: Layering shared model metadata and prices below project overrides.
+**What happened**: An environment-selected model retained another model's cached context and prices; file-based identity tests passed.
+**Root cause**: Cache binding preceded typed environment/flag overrides and selected provider-source resolution.
+**Lesson**: Resolve identity-bearing dependencies through the authoritative resolver with cache disabled, then project only matching metadata. Test environment and flag overrides for IDs, providers and configuration paths, explicit field precedence, and each runtime's actual supported override semantics.
+**Tags**: config, cache, identity, precedence, overrides, provenance, testing, NOLOG
+
+## 2026-09-27 — Shared eager helpers need a lightweight package locator
+
+**Context**: Task 17 moved ledger and mesh helpers to standalone packaged dkd modules.
+**What happened**: Eager helper aliases exposed loader -> scaffold.init -> mesh -> loader during module initialization; the first post-edit test run failed collection.
+**Root cause**: The prior lazy loader obtained its template path through the full scaffold module, which imports helper consumers before declaring its constants.
+**Lesson**: Keep package location independent of scaffold/CLI imports. Extract the existing resolver unchanged, retain its compatibility alias, and test override/editable/wheel lookup plus cold concurrent imports. Preserve wrapper keyword signatures when replacing implementations with aliases.
+**Tags**: imports, circular-import, loader, standalone, compatibility, testing, NOLOG
+
+## 2026-09-27 — Sanitize diagnostics before building an exception chain
+
+**Context**: Sharing reviewer validation while retaining redacted public contract errors.
+**What happened**: The outer error hid a synthetic secret, but its newly chained ValueError exposed the value in formatted tracebacks and cause inspection.
+**Root cause**: Validation built an unredacted diagnostic before the adapter sanitized its own message; tests inspected only the outer exception text.
+**Lesson**: Sanitize secret-bearing diagnostic values before constructing exceptions. Test the public message, formatted traceback and retained cause/context with both synthetic token shapes and secret-named environment values; preserve nonsecret messages and exception types.
+**Tags**: redaction, exceptions, traceback, reviewer, shared-helpers, testing, NOLOG
+
+## 2026-09-27 — Root options must not hide pin recovery commands
+
+**Context**: Adding a global no-refresh option alongside version-pin enforcement.
+**What happened**: A mismatched installed wheel refused upgrade, diagnosis and nested help when the root flag preceded the command.
+**Root cause**: Exemption matching and safe command discovery used raw argv prefixes, assuming the command was first.
+**Lesson**: Discover commands from the parsed root context and remaining tail, retaining raw argv only for consumers that need it. Test global flags with recovery, nested help and ordinary refusal; never reconstruct diagnostics from arbitrary argument values.
+**Tags**: cli, pin, click, recovery, argv, testing, NOLOG
+
+## 2026-09-27 — A probe's silence is not a pass
+
+**Context**: Closing out the hygiene batch; the one "permitted local failure" (DK048) had been carried through six CI gates.
+**What happened**: The doctor probe ran `.dk/.venv/bin/python -c PROBE <dists>` and read stdout only. On macOS a copied uv-managed CPython launcher died in dyld before printing a byte, so an unusable venv was reported as healthy, and the test that should have caught it was written off as a machine artifact.
+**Root cause**: A subprocess that did not run was indistinguishable from one that found nothing. The exit code and stderr were never read, and the standing exception stopped anyone asking why the test failed here and nowhere else.
+**Lesson**: Every probe checks its return code before trusting its output, and reports "did not run" as its own finding. A test that fails on exactly one platform is a bug report about that platform until someone reads the traceback; do not carry an exception across gates without a root cause. Build fixture venvs with `symlinks=True` on macOS.
+**Tags**: doctor, subprocess, venv, macOS, uv, testing, NOLOG

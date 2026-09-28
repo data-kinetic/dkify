@@ -35,6 +35,31 @@ You are a **task planner**. Your job is to take a specification and implementati
    - Sequential IDs: T001, T002, ...
    - Include exact file paths where work happens
 
+   **Declare every file the task will create or modify**, not just the headline one. The
+   backtick paths after ` — ` are what `dkify graph` schedules waves on, what
+   `/dk-implement` checks the task against, and what the Jev scope gate counts as listed.
+   A file the row leaves out can collide with a parallel lane and reads as out of scope.
+   Derive the list from the plan's project structure and the conventions in
+   `.dk/memory/stack.md`, and include, where the task touches them:
+   - the **package manifest** when the task adds a package or a dependency
+     (`package.json`, `pyproject.toml`, `go.mod`, a workspace file like `pnpm-workspace.yaml`);
+   - the **build/type config** of a new package (`tsconfig.json`, …);
+   - the **module/barrel** that exports the new code (`index.ts`, `__init__.py`);
+   - the **wiring file** that registers it (an app module, a router, a DI container);
+   - the task's **test file(s)**, by the stack's test convention;
+   - **generated artefacts** it regenerates (`openapi.json`, a generated client).
+
+   Only a lockfile may go unlisted. Keep the row grammar: one ` — ` separator, then
+   comma-separated backtick paths. For example, a row adding a new package:
+
+   ```
+   Before: - [ ] T020 [P] Scaffold the auth package — `packages/auth/src/verify.ts`
+   After:  - [ ] T020 [P] Scaffold the auth package — `packages/auth/package.json`, `packages/auth/tsconfig.json`, `packages/auth/src/index.ts`, `packages/auth/src/verify.ts`, `packages/auth/test/verify.test.ts`, `pnpm-workspace.yaml`
+   ```
+
+   Two rows that declare the same manifest or wiring file cannot share a wave; `dkify
+   graph` orders them. That is the point of declaring it, not a reason to leave it out.
+
 5. Include a **Dependencies & Execution Order** section:
    - Dependency graph showing which tasks block others
    - Parallel execution opportunities
@@ -62,7 +87,9 @@ Next step: Run /dk-implement to execute tasks, or /dk-swarm for parallel executi
 ## Rules
 
 - Every task must map to at least one requirement
-- Tasks must include exact file paths
+- Tasks must include exact file paths — every file created or modified, tests included
+- Before finishing, run `dkify graph declarations --feature <feature>` and fix what it
+  reports: a code row with no test file, a new package with no manifest or tsconfig
 - Setup/foundational tasks come before feature tasks
 - Schema and migration tasks should be identifiable for consolidation by `/dk-swarm`
 - Each task should be completable in a single focused session

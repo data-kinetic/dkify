@@ -12,8 +12,8 @@ from typing import Any
 
 import yaml
 
-from dkd.lanes import merge_rosters
-from dkd.registry import Registry, RegistryError
+from .lanes import merge_rosters
+from .registry import Registry, RegistryError
 
 __all__ = [
     "DEPRECATED_KEYS",
@@ -343,5 +343,8 @@ def load_lanes(path: Path) -> dict[str, Any] | None:
         raw = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError):
         return None
+    if isinstance(raw, dict) and "_dk" in raw:
+        from .layered_io import read
+        raw = read("models", path)
     rows = raw.get("models") if isinstance(raw, dict) else None
     return rows if isinstance(rows, dict) else None

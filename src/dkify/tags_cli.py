@@ -6,7 +6,6 @@ import json
 from pathlib import Path
 
 import typer
-from rich.console import Console
 from rich.table import Table
 
 from dkify.tags import TAGS_REL, load_tags
@@ -14,7 +13,7 @@ from dkify.tags.check import failures, run_tags
 from dkify.tags.migrate import migrate, render_markdown
 
 tag_app = typer.Typer(help="Principle tags and efficiency budgets.", no_args_is_help=True)
-console = Console()
+from dkify.output import console
 
 _MARK = {"pass": "[green]✓[/green]", "fail": "[red]✗[/red]", "skip": "[dim]·[/dim]"}
 
@@ -207,7 +206,8 @@ def cmd_render() -> None:
     try:
         updated = splice(existing, render_markdown(tagfile))
     except ContextBlockError as exc:
-        console.print(f"[yellow]{path.name}: {exc}[/yellow]  Nothing written.")
+        from dkify import output
+        output.warn(f"{path.name}: {exc}  Nothing written.", console=console)
         raise typer.Exit(1)
     if updated == existing:
         console.print(f"  [dim]unchanged[/dim] {path.relative_to(root)}")

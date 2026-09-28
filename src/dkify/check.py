@@ -5,7 +5,6 @@ from pathlib import Path
 
 import typer
 import yaml
-from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
 
@@ -14,7 +13,7 @@ from dkify.scaffold.init import _find_templates_dir
 from dkify.agents.base import SHARED_SKILLS
 from dkify.config import read_config, resolve_profile
 
-console = Console()
+from dkify.output import console
 
 
 def _skill_syntax_issue(path: Path) -> str | None:
@@ -82,6 +81,9 @@ def _print_updates_report(project_root: Path) -> None:
 
     plan = build_core_plan(
         project_root, config, templates_dir, agents=ai,
+        install_distributor=(config.get("distributor") or {}).get("mode") == "on",
+        install_mesh=(config.get("mesh") or {}).get("mode", "off") != "off",
+        install_plane=bool((config.get("plane") or {}).get("enabled")),
     )
     report = apply(plan, m, project_root, mode=Mode.CHECK, dkify_version=__version__)
 
@@ -110,6 +112,7 @@ def _print_updates_report(project_root: Path) -> None:
 def check_command(
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Show detailed check results"),
     updates: bool = typer.Option(False, "--updates", help="Report files behind the current dkify templates (offline; no network)."),
+    debug_config: bool = typer.Option(False, "--debug-config", help="Seed missing end-to-end and sweep debug configs from packaged templates."),
 ):
     """Validate the DK project setup and agent command files."""
     project_root = Path.cwd()
@@ -123,6 +126,17 @@ def check_command(
     if not config_path.exists():
         console.print("[red].dk/config.yaml not found.[/red]")
         raise typer.Exit(1)
+
+    if debug_config:
+        for name in ("debug-e2e-config", "debug-sweep-config"):
+            destination = dk_dir / f"{name}.json"
+            source = _find_templates_dir() / f"{name}.template.json"
+            if destination.is_symlink():
+                console.print(f"[red].dk/{name}.json is a symlink; leaving it unchanged.[/red]")
+                raise typer.Exit(1)
+            if not destination.exists():
+                destination.write_bytes(source.read_bytes())
+                console.print(f"[green]Seeded .dk/{name}.json[/green]")
 
     with open(config_path) as f:
         config = yaml.safe_load(f)
@@ -202,7 +216,6 @@ def check_command(
         # Whether the file is implemented or deleted is D111/FR-009, decided in
         # Phase 4 (T040). This removes the false assurance now rather than
         # carrying it until then.
-        "debug-e2e-config.template.json",
     ]:
         checks_total += 1
         path = dk_dir / scaffold_file
@@ -387,7 +400,7 @@ def check_command(
                 for env_var in optional_env_vars(project_root):
                     console.print(f"  [dim]INFO[/dim]  {env_var}: optional, not configured")
                 if not venv.exists():
-                    console.print("  [yellow]WARN[/yellow]  distributor venv not bootstrapped at .dk/distributor/.venv")
+                    console.print("  [yellow]WARN[/yellow]  central distributor runtime not ready; run dkify distributor bootstrap")
                     console.print("        [dim]run `bash .dk/scripts/bash/distributor-bootstrap.sh`[/dim]")
                 if providers and aliases and not missing and venv.exists():
                     console.print(

@@ -40,10 +40,11 @@ from __future__ import annotations
 
 import difflib
 import stat
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Callable, Iterable, Literal, Sequence
+from typing import Literal
 
 from dkify.scaffold import manifest as mf
 
@@ -62,6 +63,7 @@ class Status(str, Enum):
     SEEDED_DELETED = "seeded-deleted"
     MERGED = "merged"
     BLOCKED = "blocked"
+    RECORDED = "recorded"
 
 
 #: Statuses that mean a byte hit the disk. Used for the summary counts and for deciding
@@ -70,11 +72,28 @@ WROTE = {Status.ADD, Status.UPDATE, Status.MERGED}
 #: Statuses that should make `--check` exit non-zero: work is pending or attention is needed.
 #: MERGED is a write (settings.json hooks, MCP servers). Leaving it out of DRIFT is how
 #: `upgrade --check` printed `+ .claude/settings.json` then "Up to date." and exited 0.
-DRIFT = {Status.ADD, Status.UPDATE, Status.MERGED, Status.CONFLICT, Status.UNTRACKED, Status.BLOCKED}
+DRIFT = {Status.ADD, Status.UPDATE, Status.MERGED, Status.CONFLICT, Status.UNTRACKED, Status.BLOCKED, Status.RECORDED}
+
+
+class MergeRefused(ValueError):
+    """A co-owned document cannot be merged without losing user data."""
+
+
+class IncompleteSetupError(ValueError):
+    """Required setup refused shared output; successful writes remain recorded."""
+
+    def __init__(self, paths: Iterable[str], *, retry: str):
+        self.paths = tuple(sorted(set(paths)))
+        super().__init__(
+            "Setup incomplete: blocked " + ", ".join(self.paths) + ". "
+            "Blocked files were preserved; successful writes were retained and recorded. "
+            "Repair the named files (including any symlink or custom server conflict), "
+            "then rerun " + retry + "."
+        )
 
 
 class Mode(str, Enum):
-    #: First write. Everything is an ADD; nothing can conflict because nothing existed.
+    #: Init writes managed files, while preserving the few write-if-absent seeds.
     INIT = "init"
     #: The real decision table.
     UPGRADE = "upgrade"
@@ -105,6 +124,8 @@ class Artifact:
     #: nobody has adopted it, so a newer template may replace it. An edited copy is never
     #: touched. See `artifacts.REFRESH_UNTOUCHED_SEEDS` for which seeds opt in.
     refresh_untouched: bool = False
+    # An explicitly declared additive transform for a PRESENT seed only.
+    transform: Callable[[bytes], bytes] | None = None
 
 
 @dataclass
@@ -161,12 +182,24 @@ def classify(
     path = project_root / art.rel
     entry = m.entries.get(art.rel)
 
+    cursor = project_root
+    for part in Path(art.rel).parts:
+        cursor /= part
+        if cursor.is_symlink():
+            return Status.BLOCKED, None
+
     # MERGE files are co-owned; the merge function is add-only by construction, so it is
     # always safe to run and there is no conflict state to be in.
     if art.kind == "merge":
         assert art.merge is not None, f"{art.rel} declared merge with no merge function"
-        current = path.read_bytes() if path.exists() else None
-        merged = art.merge(current)
+        try:
+            current = path.read_bytes() if path.exists() else None
+        except OSError:
+            return Status.BLOCKED, None
+        try:
+            merged = art.merge(current)
+        except MergeRefused:
+            return Status.BLOCKED, None
         if current == merged:
             return Status.UPTODATE, None
         return Status.MERGED, merged
@@ -206,6 +239,11 @@ def classify(
                     proposed = art.render()
                     if proposed != on_disk:
                         return Status.UPDATE, proposed
+        if art.transform is not None:
+            current = path.read_bytes()
+            proposed = art.transform(current)
+            if proposed != current:
+                return Status.MERGED, proposed
         return Status.SEEDED_PRESENT, None
 
     # Volatile: the bytes are a function of where the repo happens to live, so "did it change?"
@@ -272,8 +310,32 @@ def apply(
     report = Report()
 
     for art in plan:
-        status, payload = classify(art, m, project_root)
         path = project_root / art.rel
+        linked = any((project_root / Path(*Path(art.rel).parts[:i])).is_symlink()
+                     for i in range(1, len(Path(art.rel).parts) + 1))
+        if linked:
+            status, payload = Status.BLOCKED, None
+        elif art.kind == "seeded" and not path.exists():
+            status, payload = classify(art, m, project_root)
+        elif mode is Mode.INIT and art.kind != "merge":
+            # Init intentionally replaces its generated surface and its ordinary seeds,
+            # including on --force. Three live seeds have always been write-if-absent.
+            # The force backup is taken before this plan runs (init.write_config).
+            keep_present = art.rel in {
+                ".dk/models.yaml",
+                ".dk/pipelines/auto.yaml",
+                ".dk/conductor-status.md", ".dk/plans/README.md", ".dk/bugs/README.md",
+                ".dk/memory/distributor.md", ".dk/templates/plane-lifecycle-template.yaml",
+                ".dk/integrations/plane/example-populate.yaml", ".dk/debug-sweep-config.json",
+                ".dk/packs/.gitkeep", ".github/workflows/ci.yml",
+            } or art.rel.startswith(".dk/make/")
+            if path.exists() and keep_present:
+                status, payload = Status.SEEDED_PRESENT, None
+            else:
+                status = Status.UPDATE if path.exists() else Status.ADD
+                payload = art.render()
+        else:
+            status, payload = classify(art, m, project_root)
         diff = None
 
         if status is Status.SEEDED_DELETED:
@@ -283,7 +345,7 @@ def apply(
             # else, never by a dry run.)
             if mode is not Mode.CHECK and art.rel not in m.tombstones:
                 m.tombstones.append(art.rel)
-        elif status is Status.SEEDED_PRESENT and art.rel in m.tombstones:
+        elif mode is not Mode.CHECK and status is Status.SEEDED_PRESENT and art.rel in m.tombstones:
             # Presence wins: the seed is back (however it got there), so it is no longer
             # deliberately deleted.
             m.tombstones.remove(art.rel)
@@ -291,9 +353,22 @@ def apply(
         if status is Status.CONFLICT and want_diff and payload is not None:
             diff = _unified(art.rel, path.read_bytes(), payload, dkify_version)
 
+        bookkeeping = status in (Status.UPTODATE, Status.SEEDED_PRESENT, Status.CONVERGED) and (
+            art.rel not in m.entries or (
+                art.kind == "merge" and m.entries[art.rel].sha256 != mf.contribution_hash(art.render().decode())
+            )
+        )
+        if bookkeeping:
+            status = Status.RECORDED
+
         if mode is Mode.CHECK:
             report.outcomes.append(Outcome(art, status, diff))
             continue
+
+        if status is Status.BLOCKED and art.kind == "merge":
+            # A former descriptor is not proof that the refused contribution is present.
+            # CHECK exits above without changing even this in-memory provenance.
+            _record(m, art, None, dkify_version, merge_verified=False)
 
         # --adopt records what dkify WOULD write, then leaves the file alone. See the module
         # docstring for why it must not be the on-disk hash.
@@ -322,26 +397,57 @@ def apply(
             path.write_bytes(payload)
             if art.executable:
                 path.chmod(path.stat().st_mode | stat.S_IEXEC)
-            _record(m, art, mf.sha256_bytes(payload), dkify_version)
+            if art.kind == "seeded" and status is Status.MERGED:
+                record_existing(m, art, project_root, dkify_version)
+            else:
+                _record(m, art, mf.sha256_bytes(payload), dkify_version)
             # Presence wins: writing the seed clears any tombstone recording a deletion.
             if art.rel in m.tombstones:
                 m.tombstones.remove(art.rel)
         elif status is Status.CONVERGED:
-            # Nothing to write; record so the next run is quiet.
             _record(m, art, mf.sha256_file(path), dkify_version)
-        elif status in (Status.UPTODATE, Status.SEEDED_PRESENT) and art.rel not in m.entries:
-            # Backfill a row for a file that is already correct, so a project that predates the
-            # manifest converges over time rather than staying permanently unknown.
-            _record(m, art, None if art.volatile else mf.sha256_file(path), dkify_version)
+        elif status is Status.RECORDED:
+            record_existing(m, art, project_root, dkify_version)
 
-        report.outcomes.append(Outcome(art, status, diff))
+        # Keep the original classification for review/backup reporting, but record
+        # successful forced publication separately from an unresolved conflict.
+        forced = force and write and payload is not None and status in (Status.CONFLICT, Status.UNTRACKED)
+        report.outcomes.append(Outcome(art, status, diff, note="forced" if forced else ""))
 
     return report
 
 
-def _record(m: mf.Manifest, art: Artifact, sha: str | None, version: str) -> None:
+def record_existing(m: mf.Manifest, art: Artifact, root: Path, version: str) -> None:
+    """Inventory existing output without adopting unknown user bytes. [NOLOG]"""
+    path = root / art.rel
+    if not path.is_file() or any((root / Path(*Path(art.rel).parts[:i])).is_symlink()
+                                 for i in range(1, len(Path(art.rel).parts) + 1)):
+        return
+    if art.kind == "merge":
+        try:
+            verified = art.merge is not None and art.merge(path.read_bytes()) == path.read_bytes()
+        except MergeRefused:
+            verified = False
+        _record(m, art, None, version, merge_verified=verified)
+        return
+    old = m.entries.get(art.rel)
+    sha = mf.sha256_file(path)
+    if art.kind == "seeded":
+        if old is not None and old.cls == "seeded":
+            sha = old.sha256
+        elif path.read_bytes() != art.render():
+            sha = None
+    elif art.kind == "generated" and old is not None:
+        # A snapshot is not a write receipt. Retain its previous baseline.
+        sha = old.sha256
+    elif art.kind == "generated" and path.read_bytes() != art.render():
+        sha = None
+    _record(m, art, sha, version)
+
+
+def _record(m: mf.Manifest, art: Artifact, sha: str | None, version: str, *, merge_verified: bool = True) -> None:
     m.entries[art.rel] = mf.Entry(
-        sha256=None if art.volatile else sha,
+        sha256=None if art.volatile else ((mf.contribution_hash(art.render().decode()) if merge_verified else None) if art.kind == "merge" else sha),
         cls=art.kind,  # type: ignore[arg-type]
         source=art.source,
         owner=art.owner,
@@ -412,9 +518,17 @@ def reconcile_dropped(
     planned_owners = {a.owner for a in plan}
     orphans: list[Orphan] = []
 
-    for rel, entry in sorted(m.entries.items()):
+    from dkify.scaffold.artifacts import KNOWN_PRISTINE_UNTRACKED, RETIRED_UNTRACKED, RETIRED_GENERATED
+    from dkify.scaffold.retired_scaffold_hashes import RETIRED_RELEASE_HASHES
+
+    # Released files may predate the manifest (or have a damaged one). Exact
+    # path-and-byte provenance still lets us retire those copies safely.
+    candidates = set(m.entries) | set(retired) | set(RETIRED_UNTRACKED)
+    for rel in sorted(candidates):
+        entry = m.entries.get(rel)
         is_retired = rel in retired
-        if rel in planned or entry.owner not in planned_owners:
+        is_untracked_retired = rel in RETIRED_UNTRACKED
+        if rel in planned or (entry is not None and entry.owner not in planned_owners):
             continue
         # A `scaffold_extras` output is regenerated every upgrade by a different
         # mechanism and is NEVER in the plan, so a plan-driven orphan sweep would
@@ -422,30 +536,54 @@ def reconcile_dropped(
         # it as `added` forever. Prunable orphans are plan artifacts: a recipe left
         # behind when its COMMAND leaves the profile still has a template source and
         # is still reconciled here.
-        if entry.source.endswith(EXTRAS_SOURCE_SUFFIX):
+        if entry is not None and entry.source.endswith(EXTRAS_SOURCE_SUFFIX) and not (is_retired or is_untracked_retired):
             continue
-        if entry.cls != "generated" and not is_retired:
+        if entry is None and not (is_retired or is_untracked_retired):
+            continue
+        if entry is not None and entry.cls != "generated" and not (is_retired or is_untracked_retired):
             continue
         # A retired file is named outright, so it does not have to sit under one of the
         # command prefixes to be reconciled — that scoping exists to stop a general
         # sweep, and an explicit list is not a sweep.
-        if not is_retired and not rel.startswith(prefixes):
+        if not (is_retired or is_untracked_retired) and not rel.startswith(prefixes):
             continue
 
         path = project_root / rel
+        if is_retired or is_untracked_retired:
+            # A symlink at the file or any ancestor could lead outside the project.
+            cursor = project_root
+            if any(part in {".", ".."} for part in Path(rel).parts):
+                continue
+            linked = False
+            for part in Path(rel).parts:
+                cursor /= part
+                if cursor.is_symlink():
+                    linked = True
+                    break
+            if linked:
+                orphans.append(Orphan(rel, "kept"))
+                continue
         on_disk = mf.sha256_file(path)
         if on_disk is None:
             # Already gone. Drop the record so the manifest stops describing a file that
             # is not there; nothing to report to the user about it.
             if mode is not Mode.CHECK:
-                del m.entries[rel]
+                if entry is not None and entry.cls == "seeded" and rel not in m.tombstones:
+                    m.tombstones.append(rel)
+                m.entries.pop(rel, None)
             continue
 
-        if on_disk == entry.sha256:
+        pristine = (
+            (entry is not None and (entry.cls == "generated" or (entry.cls == "seeded" and rel not in RETIRED_GENERATED)) and not is_untracked_retired and on_disk == entry.sha256)
+            or (is_retired and on_disk in RETIRED_RELEASE_HASHES.get(rel, frozenset()))
+            or (is_retired and on_disk in KNOWN_PRISTINE_UNTRACKED.get(rel, frozenset()))
+            or (is_untracked_retired and on_disk in RETIRED_UNTRACKED[rel])
+        )
+        if pristine:
             orphans.append(Orphan(rel, "removed"))
             if mode is not Mode.CHECK:
                 path.unlink()
-                del m.entries[rel]
+                m.entries.pop(rel, None)
                 # Claude and Codex put each command in its own directory; leaving an empty
                 # one behind reads as a command that failed to render.
                 parent = path.parent
@@ -453,5 +591,7 @@ def reconcile_dropped(
                     parent.rmdir()
         else:
             orphans.append(Orphan(rel, "kept"))
+            if (is_retired or is_untracked_retired) and mode is not Mode.CHECK:
+                m.entries.pop(rel, None)
 
     return orphans

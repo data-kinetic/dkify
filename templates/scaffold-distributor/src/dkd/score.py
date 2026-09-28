@@ -16,8 +16,8 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from dkd.tasks import kind_for_task_id
-from dkd.telemetry.report import (
+from .tasks import kind_for_task_id
+from .telemetry.report import (
     PriceRow,
     estimate_cost,
     load_prices,
@@ -97,7 +97,7 @@ def build_table(
         alias = (r.get("model") or {}).get("alias") or "(unknown)"
         kind = r.get("task_kind") or kind_for_task_id(str(r.get("task_id", "")), specs_dir / str(r.get("feature", "")))
         if kind == "unknown" and r.get("feature"):
-            from dkd.tasks import load_tasks_md
+            from .tasks import load_tasks_md
             try:
                 kind = next(t.kind for t in load_tasks_md(specs_dir / r["feature"] / "tasks.md", feature=r["feature"]) if t.task_id == r.get("task_id"))
             except (OSError, StopIteration, ValueError):
@@ -176,21 +176,24 @@ def candidates_for_kind(
 
 
 def load_default_prices(repo_root: Path) -> dict[str, PriceRow]:
-    """The project's price table, best-effort — an empty dict if there isn't one.
+    """Load the selected project price source using its layered-document policy.
 
-    `.dk/prices.yaml` FIRST, and this is the fix rather than an ordering preference. Two
-    price tables used to ship: this one read `.dk/distributor/prices.yaml`, while
-    `dkify distributor status`, `check` and `run --estimate` all read `.dk/prices.yaml`
-    and `dkify distributor sync-models` stamped `_meta.last_synced` into it. So the file
-    a person maintained and the file the executor costed runs against were different
-    files, and nothing said so — the freshness warning was about a table nobody priced
-    with.
-
-    The vendored path stays as a fallback for a project that somehow has only that one.
-    Matches `dkify.distributor.prices_path`, deliberately: two readers disagreeing about
-    which file wins is how this started.
+    DK_DISTRIBUTOR_PRICES_PATH overrides distributor.prices_path in config;
+    otherwise select .dk/prices.yaml. Relative paths resolve against repo_root.
+    A missing selected file returns an empty table; the retired vendored price
+    table is never a fallback authority. Selection matches the host
+    dkify.distributor.prices_path reader.
     """
-    configured = repo_root / ".dk" / "prices.yaml"
-    if configured.is_file():
-        return load_prices(configured)
-    return load_prices(repo_root / ".dk" / "distributor" / "prices.yaml")
+    import os
+    import yaml
+
+    config_path = repo_root / ".dk/config.yaml"
+    try:
+        raw = yaml.safe_load(config_path.read_text()) or {} if config_path.is_file() else {}
+    except yaml.YAMLError:
+        raw = {}
+    if not isinstance(raw, dict):
+        raw = {}
+    block = raw.get("distributor")
+    configured = os.environ.get("DK_DISTRIBUTOR_PRICES_PATH") or (block.get("prices_path") if isinstance(block, dict) else None) or ".dk/prices.yaml"
+    return load_prices(repo_root / configured, project_root=repo_root)

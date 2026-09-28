@@ -323,28 +323,24 @@ def test_the_block_follows_the_project_not_the_package(tmp_path):
 
 
 def test_every_agent_adapter_surfaces_the_rule():
-    """T220/D304. Not just `opencode`.
+    """Every supported adapter gets the authorship rule in its generated context."""
+    from dkify.agents import INTEGRATIONS
+    from dkify.scaffold.context import render_generated_block
 
-    Two adapters carry an explicit "read these files" surface of their own — opencode's
-    `instructions` list and cursor's rules file — and both must name it. Everyone else
-    receives it through the generated block, which is asserted above; this test fails if a
-    new adapter adds such a surface and forgets.
-    """
-    agents = REPO / "src" / "dkify" / "agents"
-    for name in ("opencode.py", "cursor.py"):
-        text = (agents / name).read_text()
-        assert "attribution.md" in text, f"{name} does not name the authorship rule"
+    assert set(INTEGRATIONS) == {"claude", "codex", "goose"}
+    for agent in INTEGRATIONS:
+        block = render_generated_block("demo", [agent], (), config={"profile": "dev"},
+                                       project_root=REPO)
+        assert "## Attribution" in block, agent
+        assert "attribution.md" in block, agent
 
 
-@pytest.mark.parametrize("agent", ["claude", "codex", "gemini", "qwen", "goose", "opencode", "cursor"])
+@pytest.mark.parametrize("agent", ["claude", "codex", "goose"])
 def test_the_rule_is_in_the_one_block_every_agent_file_is_rendered_from(agent, tmp_path):
     """T222/US-2, at the seam that actually feeds the files.
 
-    `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `QWEN.md` and `.goosehints` are all written by
-    `render_generated_block` — "dkify context refresh rewrites all of them from one
-    function, so they cannot drift". Asserting here covers all five without scaffolding
-    seven projects, and a verified scaffold of `claude,codex,gemini,goose,opencode,qwen`
-    confirmed the rendered files carry it.
+    The three supported agent surfaces are written by `render_generated_block`.
+    Their shared attribution text must follow the project rule.
     """
     from dkify.scaffold.context import render_generated_block
 

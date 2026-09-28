@@ -31,8 +31,7 @@ def _init(root: Path, monkeypatch, *extra: str):
 
 
 def _gates(root: Path) -> dict[str, str]:
-    rows = yaml.safe_load((root / ".dk" / "gates.yaml").read_text())["gates"]
-    return {row["name"]: row["command"] for row in rows}
+    return {row.name: row.command for row in gates_mod.load_gates(root)}
 
 
 def _ci(root: Path) -> dict:
@@ -134,11 +133,14 @@ def test_an_unknown_stack_ships_no_language_gate_and_says_why(tmp_path, monkeypa
     assert "project" not in _ci(tmp_path)["jobs"]
 
 
-def test_a_python_repo_gets_the_template_byte_for_byte(tmp_path, monkeypatch):
-    """So its gates.yaml keeps matching REFRESH_UNTOUCHED_SEEDS and receives template fixes."""
+def test_a_python_repo_inherits_the_packaged_gates(tmp_path, monkeypatch):
+    """Fresh Python projects explicitly inherit the effective packaged gate list."""
     (tmp_path / "pyproject.toml").write_text("[project]\nname = 'x'\nversion = '0'\n")
     _init(tmp_path, monkeypatch)
-    assert (tmp_path / ".dk" / "gates.yaml").read_bytes() == GATES_TEMPLATE.read_bytes()
+    from dkify.config import layered
+    raw = yaml.safe_load((tmp_path / ".dk/gates.yaml").read_text())
+    assert raw["_dk"]["inherit"] == "defaults"
+    assert layered.inputs("gates", tmp_path / ".dk/gates.yaml", raw, {})[0] == yaml.safe_load(GATES_TEMPLATE.read_text())
 
 
 def test_upgrade_keeps_python_gates_in_a_node_repo_and_says_how_to_swap(tmp_path, monkeypatch):

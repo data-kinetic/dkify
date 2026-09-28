@@ -18,14 +18,13 @@ from __future__ import annotations
 from pathlib import Path
 
 import typer
-from rich.console import Console
 from rich.table import Table
 
 from dkify import commands
 from dkify.config import read_config, resolve_profile, write_config
 
 profile_app = typer.Typer(help="Show or change which command set this project installs.", no_args_is_help=True)
-console = Console()
+from dkify.output import console
 
 
 def _load(project_root: Path):

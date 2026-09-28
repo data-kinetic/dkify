@@ -1,0 +1,793 @@
+[
+  {
+    "body": "Owner decision (2026-09-26, Q5 of `.dk/briefs/v3-optimization-plugs-flows/00-recomendation.md`): \"centralize it, and when dkify starts anywhere, update them using the OpenRouter latest\".\n\n**Today:** every project carries a full `prices.yaml`, `models.yaml` and `gates.yaml` (seeded, never refreshed), plus a duplicate `.dk/distributor/prices.yaml`. A price or model update is a per-repo edit. `dkify distributor sync-models` exists but is manual.\n\n**Change:**\n1. Packaged defaults for prices/models/gates ship in the wheel; project files hold only sparse overrides, layered through the existing `packaged < ~/.dk < .dk` registry chain. `upgrade` migrates a full file to its diff (comment-preserving, `--check` parity).\n2. On startup, dkify refreshes the packaged price/model snapshot from OpenRouter's latest into `~/.dk/cache/openrouter/` with a TTL (default 24h), when `OPENROUTER_API_KEY` is present and the network is reachable. No key or no network → packaged snapshot, one info line, never an error.\n3. `--no-refresh` (and `DK_NO_REFRESH=1`) for CI and air-gapped runners; `dkify doctor` reports snapshot age.\n4. Lane → model resolution (#431) reads the layered result; a project override always wins over the refreshed snapshot.\n\n**Tests:** sparse migration round-trip; refresh with a recorded OpenRouter fixture; offline fallback; override precedence; `--no-refresh` makes no network call (socket ban, as in `verify-installed-standalone.py`).\n\nPart of the 3.0.x hygiene batch (decision 11).\n\nBuy the ticket. Take the ride.\n\nCo-Authored-By: Dkify <dkify@datakinetic.com>",
+    "labels": [],
+    "number": 465,
+    "state": "OPEN",
+    "title": "config: centralise prices/models as sparse overrides and refresh them from OpenRouter at startup",
+    "updatedAt": "2026-09-26T06:46:02Z",
+    "url": "https://github.com/data-kinetic/dkify/issues/465"
+  },
+  {
+    "body": "From: DK-OS-v3 (their #49)\n\n**dkify version:** 3.0.0rc1 (a900122)\n\n**Repro:** in a project with one feature (or on its `feature/<name>` branch), `dkify graph adopt`.\n\n**Expected:** the feature is resolved the way `implement` does.\n**Actual:** `Missing option '--feature'`.\n\n**Evidence:**\n- `src/dkify/graph_cli.py:369` — `feature: str = typer.Option(..., \"--feature\", \"-f\")` (required).\n- `src/dkify/implement_cli.py:80-100` — `_feature(root, override)` already resolves from the branch, then from a single spec dir with a tasks.md, and errors listing candidates otherwise. (`graph build` does not infer; it builds all features when `--feature` is omitted.)\n\n**Proposed fix:** move `_feature` to a shared module (e.g. `dkify.pipeline.features`) and use it in `graph adopt` (option default `None`), printing the resolved feature.\n\n**Priority:** P3.\n\nBuy the ticket. Take the ride.\n\nCo-Authored-By: Dkify <dkify@datakinetic.com>\n",
+    "labels": [],
+    "number": 464,
+    "state": "OPEN",
+    "title": "graph adopt requires --feature; resolve it from the branch / single spec like implement",
+    "updatedAt": "2026-09-26T06:35:19Z",
+    "url": "https://github.com/data-kinetic/dkify/issues/464"
+  },
+  {
+    "body": "From: DK-OS-v3 (their #44)\n\n**dkify version:** 3.0.0rc1 (a900122)\n\n**Repro:** `dkify implement run` in worktree mode; then read `.dk/runs/index.jsonl`.\n\n**Expected:** the index projection includes the batch's task runs (`kind: task`, `task_id` set).\n**Actual:** only the parent `command`/`phase` rows appear (their `task_id` is null by design). DK-OS's index has no task row after 2026-09-25T06:28 although tasks ran since; SQLite has them.\n\n**Evidence:**\n- `src/dkify/ledger/store.py:178-187` — `Ledger.save` writes SQLite, then run.json and `_index`, for runs saved in THIS root.\n- `src/dkify/pipeline/implement.py:1974-1992` (and `_mirror_attempt`, 1680-1691) — a worktree task's run is saved to the WORKTREE's ledger, then imported into the main store with `upsert_payload` only; no projection is written. `repair_projections` is called only on a merge conflict (`implement.py:2022`).\n- dkify's own readers use SQLite (`Ledger.index()`, `store.py:293`), so no dkify decision is wrong; only the file projection is stale.\n\n**Proposed fix:** after importing worker/child payloads, project them (write run.json + `_index` for those run_ids), or call `ledger.repair_projections(apply=True)` once when the batch finishes.\n\n**Workaround:** `dkify store repair --apply`.\n\n**Priority:** P3 — projection only; external readers of index.jsonl are misled.\n\nBuy the ticket. Take the ride.\n\nCo-Authored-By: Dkify <dkify@datakinetic.com>\n",
+    "labels": [],
+    "number": 460,
+    "state": "OPEN",
+    "title": "index.jsonl omits worktree task runs: they are imported into SQLite but never projected",
+    "updatedAt": "2026-09-26T06:35:14Z",
+    "url": "https://github.com/data-kinetic/dkify/issues/460"
+  },
+  {
+    "body": "From: dk-data\n\n**dkify:** `dkify v2.5.1` (dk-data manifest `2.5.1`); target dkify 3.x after the 3.0.0 tag.\n**Spec:** the proposal \"Plugins for integrations, App Harnesses for apps\" v3 (https://claude.ai/artifact/LD769uS834Kkxq6UZzWumE); the full markdown is attached to the epic. **Approved by Nick, 2026-09-25**: all seven decisions in §7.\n\n**Phase 3.5+ (proposal §5).**\n\n**Acceptance:**\n- [ ] `dkify pack eject <slug>` copies a pack into `harness/<slug>/` as a starting point\n- [ ] Domain packs (cf, cap, gtm, pitch, ops, kw, ci) move to app harnesses in the repos they serve\n- [ ] Rename `src/dkify/harnesses.py` → `agent_clis.py` (and `Harness` class); the vocabulary contract states which other \"harness\" uses are retired (pack copy, 013 \"domain harness\"; Carbon's `/harness/runs` wire path stays)\n- [ ] `pack add` removed in 4.0\n\n**Priority:** P3. **Blocks dk-data:** no.",
+    "labels": [
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-Fvnw",
+        "name": "type/enhancement",
+        "description": "Incremental product or platform enhancement.",
+        "color": "a2eeef"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FwpA",
+        "name": "priority/p3",
+        "description": "Low urgency improvement or backlog item.",
+        "color": "0e8a16"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FxUA",
+        "name": "status/planned",
+        "description": "Accepted and queued for implementation.",
+        "color": "c2e0c6"
+      }
+    ],
+    "number": 443,
+    "state": "OPEN",
+    "title": "packs: migrate domain packs to app harnesses (pack eject); retire vocabulary; remove pack add in 4.0 — 3.5+",
+    "updatedAt": "2026-09-26T03:21:10Z",
+    "url": "https://github.com/data-kinetic/dkify/issues/443"
+  },
+  {
+    "body": "Found while reviewing #431 (checked before and after that PR, so it is **pre-existing**).\n\n**Repro:**\n1. Take a project with the distributor on.\n2. Edit a vendored dkd file, e.g. `.dk/distributor/src/dkd/cli.py`.\n3. Run `dkify upgrade`, with or without `--force`.\n\n**Actual:** the edit is overwritten silently. There's no backup and no conflict report.\n\n**Expected:** the vendored tree is dkify-owned, so replacing it is fine. But a user edit to a manifest-tracked file should get the same treatment as elsewhere: a conflict report without `--force`, and a backup under `.dk/.upgrade-backup/` with it. #431 already does this for retired orphan files (`_vendor_guarded`).\n\n**Priority:** 3.x. Editing vendored dkd is unsupported, but losing the edit silently goes against the \"never silently replace user edits\" rule.\n\nBuy the ticket. Take the ride.\n\nCo-Authored-By: Dkify <dkify@datakinetic.com>",
+    "labels": [],
+    "number": 437,
+    "state": "OPEN",
+    "title": "upgrade: an edited file inside the vendored dkd tree is overwritten without a backup",
+    "updatedAt": "2026-09-26T01:26:41Z",
+    "url": "https://github.com/data-kinetic/dkify/issues/437"
+  },
+  {
+    "body": "`HttpBackend.respond` (mesh/backends/http.py:376-382) mints a **fresh UUID4 Idempotency-Key per call** and does not queue. A retry after a lost response therefore posts a **duplicate handoff response**, which DK-OS stores as a second, append-only row.\n\nHandoff `close` sends no Idempotency-Key at all (:384-390). DK-OS makes it idempotent server-side (closing a closed handoff returns it unchanged), but `respond` cannot be deduped that way.\n\n**Ask:** persist the Idempotency-Key for `respond` (and `decision`) in the mesh queue, like the other writes do, so a retry reuses it.\n\nFound while designing the DK-OS `/v1/mesh` routes (dkify #372). DK-OS accepts the duplicate for now (D-015). This is low priority and doesn't block 3.0.\n\nBuy the ticket. Take the ride.\n\nCo-Authored-By: Dkify <dkify@datakinetic.com>\n",
+    "labels": [
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FvGQ",
+        "name": "type/bug",
+        "description": "Behavioral defect or regression.",
+        "color": "d73a4a"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FwpA",
+        "name": "priority/p3",
+        "description": "Low urgency improvement or backlog item.",
+        "color": "0e8a16"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FxUA",
+        "name": "status/planned",
+        "description": "Accepted and queued for implementation.",
+        "color": "c2e0c6"
+      }
+    ],
+    "number": 421,
+    "state": "OPEN",
+    "title": "mesh respond/decision: persist the Idempotency-Key so a retry does not duplicate",
+    "updatedAt": "2026-09-25T21:15:01Z",
+    "url": "https://github.com/data-kinetic/dkify/issues/421"
+  },
+  {
+    "body": "Follow-up to #405.\n\n#405 added `classify_environment_failure` to the shared retry policy (`templates/scaffold-distributor/src/dkd/retry_policy.py`). The engine (`dkify implement run` / `dkify swarm run`) uses it to stop escalation on failures no model can fix:\n- a leaked or missing PYTHONPATH/venv;\n- a gate tool that is missing;\n- missing credentials.\n\nOn a 402/429 it backs off and retries the same model once.\n\ndkd (`dkd.escalation.run_with_escalation`) doesn't call it yet. #405 was scoped to leave dkd's behaviour unchanged. Today dkd has two related mechanisms:\n- `config_error` and `auth_error` from `dkd.errors.classify_outcome` are exception-based, and neither escalates;\n- `dkd.retry` retries same-model on 429 at the provider-call level.\n\nA gate failure caused by the environment, such as `ModuleNotFoundError` for the project's own package, still escalates up the chain in dkd.\n\nProposal: call the classifier in `run_with_escalation` before building the retry queue, with the same conservative gate/agent sources. It should stop with a blocker on a match, and keep dkd's existing provider-level 429 retry. This changes dkd's behaviour, so its escalation tests will need updating.\n",
+    "labels": [],
+    "number": 406,
+    "state": "OPEN",
+    "title": "dkd: adopt the shared environment-failure classifier (retry_policy.classify_environment_failure)",
+    "updatedAt": "2026-09-25T19:31:53Z",
+    "url": "https://github.com/data-kinetic/dkify/issues/406"
+  },
+  {
+    "body": "Follow-up from #384 / #389. Swarm now owns tasks.md: `gitops.merge(keep_ours=...)` restores the target's copy on every lane merge. That is right for ticks, but a lane that edits tasks.md in any other way (adds a row, rewords one, renames the file) loses the edit silently — and a rename also merges a stray copy at the new path.\n\nWarn through `on_event` when `git diff HEAD MERGE_HEAD -- <tasks.md>` differs by more than checkbox state, and treat a rename of tasks.md as a conflict.\n\nBuy the ticket. Take the ride.\n\nCo-Authored-By: Dkify <dkify@datakinetic.com>",
+    "labels": [
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-Fvnw",
+        "name": "type/enhancement",
+        "description": "Incremental product or platform enhancement.",
+        "color": "a2eeef"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FwpA",
+        "name": "priority/p3",
+        "description": "Low urgency improvement or backlog item.",
+        "color": "0e8a16"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FxUA",
+        "name": "status/planned",
+        "description": "Accepted and queued for implementation.",
+        "color": "c2e0c6"
+      }
+    ],
+    "number": 390,
+    "state": "OPEN",
+    "title": "swarm silently drops a lane's non-tick edits to tasks.md",
+    "updatedAt": "2026-09-25T19:31:52Z",
+    "url": "https://github.com/data-kinetic/dkify/issues/390"
+  },
+  {
+    "body": "Reported by DK-OS-v3: dk-plan-authored tag commands use `pnpm -s biome …` / `pnpm -s turbo …`. pnpm 12 forwards `-s` to the binary, so they fail with \"unexpected argument '-s'\". `pnpm -s exec <bin>` or `pnpm -s run <script>` works. Fix the guidance (dk-plan / dk-tag command bodies and any examples or presets) to author the exec/run form, and have `dkify tag check` recognise the broken form with a hint.\n\nBuy the ticket. Take the ride.",
+    "labels": [
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FvGQ",
+        "name": "type/bug",
+        "description": "Behavioral defect or regression.",
+        "color": "d73a4a"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FwpA",
+        "name": "priority/p3",
+        "description": "Low urgency improvement or backlog item.",
+        "color": "0e8a16"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FxUA",
+        "name": "status/planned",
+        "description": "Accepted and queued for implementation.",
+        "color": "c2e0c6"
+      }
+    ],
+    "number": 386,
+    "state": "OPEN",
+    "title": "tag/gate commands authored as 'pnpm -s <bin>' fail on pnpm 12; use 'pnpm -s exec <bin>'",
+    "updatedAt": "2026-09-25T00:26:59Z",
+    "url": "https://github.com/data-kinetic/dkify/issues/386"
+  },
+  {
+    "body": "Today `dkify mesh init --mode on-http` and `dkify mesh enroll` speak Carbon's shape: `mesh/backends/http.py` calls `{api_base}/orgs/:orgId/mesh/*`, and `enrollment.py` calls repositories/projects/mesh/fleet under that prefix keyed by a Clerk org id.\n\nAsk — address DK-OS's API:\n- every path under `/v1/` ([VERSN]); org in the `X-DKOS-Org` header by slug, not the path;\n- projects and repositories from `GET /v1/projects` and `GET /v1/projects/:id/repositories`;\n- finished runs to `POST /v1/run-sync` as `dk.run.sync.v2` with `Idempotency-Key` and the RFC 8785 `content_hash` (upserts the Workspace row DK-OS shows on /mesh);\n- handoffs, decisions and project status on DK-OS's mesh routes;\n- keep the offline queue and cache (`.dk/mesh-queue`, `.dk/mesh-cache`) and drain idempotently.\n\n**Blocked on open interfaces (work order):** (1) DK-OS has no mesh *write* routes yet — proposal: `/v1/mesh/*` with `dkos:mesh:write`; until then enrolment is run sync plus read-only mesh. (2) Org identifier: resolve the slug from the Clerk org id via `GET /v1/session` at `mesh init` and store the slug.\n\nAcceptance: DK-OS T147 — the DK-OS repository enrolled with mesh on-http, its packs and Routines visible in the app like any tenant's. Depends on W3.\n\nSource: DK-OS V3 work order `.dk/plans/work-orders/2026-09-24-dkify-split-and-enrolment.md` (data-kinetic/dk-os feature 002-dkos-v3-platform, T011). The DK-OS side of every interface is `.dk/specs/002-dkos-v3-platform/contracts/api-v1.md`, which wins where they disagree.\n\nBuy the ticket. Take the ride.",
+    "labels": [
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-Fvnw",
+        "name": "type/enhancement",
+        "description": "Incremental product or platform enhancement.",
+        "color": "a2eeef"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FwgQ",
+        "name": "priority/p2",
+        "description": "Important, but not blocking core delivery.",
+        "color": "fbca04"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FxUA",
+        "name": "status/planned",
+        "description": "Accepted and queued for implementation.",
+        "color": "c2e0c6"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-Fxyw",
+        "name": "status/blocked",
+        "description": "Cannot progress due to dependency or risk.",
+        "color": "e4e669"
+      }
+    ],
+    "number": 372,
+    "state": "OPEN",
+    "title": "W5: enrol a checkout with mesh on-http against DK-OS /v1 (FR-065)",
+    "updatedAt": "2026-09-25T19:27:12Z",
+    "url": "https://github.com/data-kinetic/dkify/issues/372"
+  },
+  {
+    "body": "DK-OS's T143 (SSO certification, including the CLI) depends on this.\n\nToday `dkify auth login` does browser OAuth with a loopback callback and `--api-key` takes a Clerk API key; Carbon org keys don't work with the MCP host's introspection, so people keep two profiles.\n\nAsk:\n- **People:** browser PKCE (S256) against the one Clerk production instance (issuer `https://clerk.datakinetic.com`). The token's `azp` must be the dkify CLI client id DK-OS lists in `authorizedParties` (R7); one sign-in serves the API and MCP — no second profile.\n- **Machines:** `--api-key` accepts a DK-OS org key `dkos_<prefix>_<secret>` (issued at `POST /v1/orgs/:org/api-keys`), sent as `Authorization: Bearer`. Keys carry scopes (`dkos:runs:write`, `dkos:mesh:read`, `dkos:routing:read`, …); a `403` is reported as a scope problem, not a login problem.\n- **Org context:** every org-scoped call sends `X-DKOS-Org: <org slug>`. No default org: with several memberships and none chosen, ask (interactive) or fail (non-interactive). Overlaps #67 (multi-org).\n- `--api-base` defaults to `https://api.datakinetic.com`; tokens stay in the credential store, never in `.dk/config.yaml` or git ([SECRT]).\n\nAcceptance: DK-OS T143 `certification/sso.spec.ts` — one sign-in reaches app, API, MCP and the CLI token exchange in 4/4 (SC-001); a `dkos_` key with only `dkos:mesh:read` gets 403 on `POST /v1/run-sync`.\n\nSource: DK-OS V3 work order `.dk/plans/work-orders/2026-09-24-dkify-split-and-enrolment.md` (data-kinetic/dk-os feature 002-dkos-v3-platform, T011). The DK-OS side of every interface is `.dk/specs/002-dkos-v3-platform/contracts/api-v1.md`, which wins where they disagree.\n\nBuy the ticket. Take the ride.",
+    "labels": [
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-Fvnw",
+        "name": "type/enhancement",
+        "description": "Incremental product or platform enhancement.",
+        "color": "a2eeef"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FwcA",
+        "name": "priority/p1",
+        "description": "High-impact issue needing near-term remediation.",
+        "color": "d93f0b"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FxUA",
+        "name": "status/planned",
+        "description": "Accepted and queued for implementation.",
+        "color": "c2e0c6"
+      }
+    ],
+    "number": 370,
+    "state": "OPEN",
+    "title": "W3: CLI sign-in via Clerk browser PKCE, and DK-OS org API keys (FR-001)",
+    "updatedAt": "2026-09-24T22:37:32Z",
+    "url": "https://github.com/data-kinetic/dkify/issues/370"
+  },
+  {
+    "body": "An allocate step inside tasks.md (DK-OS-v3's mandated T001) rewrote two prose lines in the Task Format section, voiding the refinement certificate. The refusal came one task later (T002), not on T001's own run; `graph adopt` repaired it. Check certificate validity when the task commits, so the task that voided it is the one that fails and says why.\n\nReported by DK-OS-v3 (Stage 0, v2.5.1 @ 043f2b2).\n\nBuy the ticket. Take the ride.",
+    "labels": [
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-Fvnw",
+        "name": "type/enhancement",
+        "description": "Incremental product or platform enhancement.",
+        "color": "a2eeef"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FwpA",
+        "name": "priority/p3",
+        "description": "Low urgency improvement or backlog item.",
+        "color": "0e8a16"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FxUA",
+        "name": "status/planned",
+        "description": "Accepted and queued for implementation.",
+        "color": "c2e0c6"
+      }
+    ],
+    "number": 361,
+    "state": "OPEN",
+    "title": "a task that voids the refinement certificate isn't the one refused",
+    "updatedAt": "2026-09-24T21:07:50Z",
+    "url": "https://github.com/data-kinetic/dkify/issues/361"
+  },
+  {
+    "body": "Follow-up from the #259 fix. Before any rollback, the engine now saves the attempt's work to `refs/dkify/attempts/<run_id>/<task>` so `recover --adopt-commit` can bring it back. Those refs are only removed by `recover --discard` or by hand, so every failed attempt pins its objects in `.git/objects` forever. The save is capped by the D022 limits and excludes protected paths (so a single ref stays small), but they still accumulate.\n\nAsk:\n- `dkify doctor` reports the count and total size of attempt refs (a WARN past a threshold), naming the oldest.\n- `dkify implement prune --attempts [--older-than 30d] [--landed]` deletes attempt refs whose task has since landed (latest ledger record `done`) or that are older than the cutoff, and records nothing it cannot verify.\n- Pair it with #296 (dkd's preserved rejected worktrees also accumulate under `.dk/telemetry/runs`).\n\nBuy the ticket. Take the ride.",
+    "labels": [
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FvGQ",
+        "name": "type/bug",
+        "description": "Behavioral defect or regression.",
+        "color": "d73a4a"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FwpA",
+        "name": "priority/p3",
+        "description": "Low urgency improvement or backlog item.",
+        "color": "0e8a16"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FxUA",
+        "name": "status/planned",
+        "description": "Accepted and queued for implementation.",
+        "color": "c2e0c6"
+      }
+    ],
+    "number": 333,
+    "state": "OPEN",
+    "title": "implement: saved attempt refs (refs/dkify/attempts/*) are never pruned; doctor should report them and prune should clear them",
+    "updatedAt": "2026-09-24T17:32:54Z",
+    "url": "https://github.com/data-kinetic/dkify/issues/333"
+  },
+  {
+    "body": "From DK-OS-v3's live check on 5d9553f, after #317 fixed the Gemini reasoning echo. The echo works: no \"must be preserved\" error and no \"Corrupted thought signature\". T031, a docs row (add CHANGELOG.md) on the `docs` alias (`google/gemini-3.5-flash-lite`), landed with judge 4/5 for $0.072 (prompt 204k).\n\nBut it took **29 of 30 turns** to write one small file:\n- read_file ×10, run_bash ×10, list_dir ×5, grep ×2;\n- a single apply_patch at the end;\n- 1 tool_error;\n- only 7 thinking_deltas.\n\nSince #317, max_turns escalates, so this now costs a retry on sonnet rather than a failure. Still, docs rows shouldn't need 30 turns.\n\nOptions:\n1. **A docs-kind prompt hint:** \"Docs tasks: read at most the files the row names plus the README; write early; don't survey the codebase.\" Possibly a lower `max_turns` for docs, so escalation kicks in sooner.\n2. **A different model:** try a slightly larger cheap model for `docs` (e.g. gemini flash, not flash-lite) and compare turns and cost.\n3. **Measure first:** the tool_result sizes in transcripts (#314) can show whether a single tool dominates.\n\nBuy the ticket. Take the ride.",
+    "labels": [
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-Fvnw",
+        "name": "type/enhancement",
+        "description": "Incremental product or platform enhancement.",
+        "color": "a2eeef"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FwpA",
+        "name": "priority/p3",
+        "description": "Low urgency improvement or backlog item.",
+        "color": "0e8a16"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FxUA",
+        "name": "status/planned",
+        "description": "Accepted and queued for implementation.",
+        "color": "c2e0c6"
+      }
+    ],
+    "number": 319,
+    "state": "OPEN",
+    "title": "docs alias (gemini flash-lite) over-explores: 29/30 turns for one small file",
+    "updatedAt": "2026-09-24T17:33:12Z",
+    "url": "https://github.com/data-kinetic/dkify/issues/319"
+  },
+  {
+    "body": "Reported by DK-OS-v3 (a9c3bda). `dkify implement run --agent claude --task T016` landed via a \"dkify: merge\" commit (93eaf58), so history is non-linear. Since #305, dkd's parallel path rebases in the task worktree and fast-forwards main, with no merge commits.\n\nProposal: have the engine's worktree landing (`implement_feature` / swarm merge path, via `gitops.merge`) use the same rebase-then-ff-only strategy. That includes rewriting the ledger's `commit_sha` and reporting a conflict with git's output. That gives linear history on every path. It needs care around the swarm's `_tick_merged` commits.\n\nBuy the ticket. Take the ride.",
+    "labels": [
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FvGQ",
+        "name": "type/bug",
+        "description": "Behavioral defect or regression.",
+        "color": "d73a4a"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FwgQ",
+        "name": "priority/p2",
+        "description": "Important, but not blocking core delivery.",
+        "color": "fbca04"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FxUA",
+        "name": "status/planned",
+        "description": "Accepted and queued for implementation.",
+        "color": "c2e0c6"
+      }
+    ],
+    "number": 311,
+    "state": "OPEN",
+    "title": "implement: engine worktree landing creates a 'dkify: merge' commit; dkd's path is linear since #305",
+    "updatedAt": "2026-09-25T19:31:46Z",
+    "url": "https://github.com/data-kinetic/dkify/issues/311"
+  },
+  {
+    "body": "After hotfix 3, `preserve_rejected` keeps each rejected task's worktree as a valid, registered git worktree under `.dk/telemetry/runs/<id>/rejected`, with its work committed on `dkd/wt/*`, so `dkify implement recover` can use it. They accumulate. They are gitignored and `git clean -fdx` skips them, but each is a full repo copy: a pytest or ruff run from the root without `testpaths` may pick them up, and disk use grows.\n\nProposal:\n- Add `dkd prune-rejected [--older-than N] [--keep-branches]`: `git worktree remove --force <path>`, then optionally delete the `dkd/wt/*` branch, then `git worktree prune`.\n- Have `dkd status` (and `dkify doctor`) warn when there are more than N preserved worktrees.\n- Update the `recover` help to note that `--adopt-commit` cherry-picks a commit made with `--no-verify`, so no pre-commit hook has run on it.\n\nBuy the ticket. Take the ride.",
+    "labels": [
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FvGQ",
+        "name": "type/bug",
+        "description": "Behavioral defect or regression.",
+        "color": "d73a4a"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FwpA",
+        "name": "priority/p3",
+        "description": "Low urgency improvement or backlog item.",
+        "color": "0e8a16"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FxUA",
+        "name": "status/planned",
+        "description": "Accepted and queued for implementation.",
+        "color": "c2e0c6"
+      }
+    ],
+    "number": 296,
+    "state": "OPEN",
+    "title": "dkd: prune preserved rejected worktrees (they accumulate under .dk/telemetry/runs)",
+    "updatedAt": "2026-09-24T17:32:58Z",
+    "url": "https://github.com/data-kinetic/dkify/issues/296"
+  },
+  {
+    "body": "From the DK-OS silent-failures PR review. The pre-flight context check raises `LoopHalt('model_error', …)`, which now escalates up the chain. Every roster chain has the same ~1M ctx, so a mid-task overflow re-runs the whole task on a pricier model and overflows again. Give it its own `context_overflow` outcome that escalates only to a chain entry with a larger `ctx` (or stops with a clear reason).\n\nRelated, and not urgent: two dotenv parser edge cases differ between dkify's `read_env_local` and dkd's `load_env_local`. A 1-char `\"` value is kept by one and stripped by the other, and an empty key (`=value`) is kept by one. Neither can carry a real API key.\n\nBuy the ticket. Take the ride.\n\nCo-Authored-By: Dkify <dkify@datakinetic.com>",
+    "labels": [
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-Fvnw",
+        "name": "type/enhancement",
+        "description": "Incremental product or platform enhancement.",
+        "color": "a2eeef"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FwgQ",
+        "name": "priority/p2",
+        "description": "Important, but not blocking core delivery.",
+        "color": "fbca04"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FxUA",
+        "name": "status/planned",
+        "description": "Accepted and queued for implementation.",
+        "color": "c2e0c6"
+      }
+    ],
+    "number": 283,
+    "state": "OPEN",
+    "title": "dkd: a context overflow should escalate only to a larger-context model",
+    "updatedAt": "2026-09-24T17:30:48Z",
+    "url": "https://github.com/data-kinetic/dkify/issues/283"
+  },
+  {
+    "body": "From the DK-OS silent-failures PR review. On the opt-in direct `openai` provider path (not the OpenRouter roster), dkd now sends `reasoning_effort`, but the budget wrapper forces `max_tokens`. OpenAI reasoning models require `max_completion_tokens` instead, so the call fails with a 400, which becomes model_error and escalates. Send `max_completion_tokens` for OpenAI reasoning models, and make the budget wrapper read whichever one is set.\n\nBuy the ticket. Take the ride.\n\nCo-Authored-By: Dkify <dkify@datakinetic.com>",
+    "labels": [
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FvGQ",
+        "name": "type/bug",
+        "description": "Behavioral defect or regression.",
+        "color": "d73a4a"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FwpA",
+        "name": "priority/p3",
+        "description": "Low urgency improvement or backlog item.",
+        "color": "0e8a16"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FxUA",
+        "name": "status/planned",
+        "description": "Accepted and queued for implementation.",
+        "color": "c2e0c6"
+      }
+    ],
+    "number": 282,
+    "state": "OPEN",
+    "title": "dkd: direct openai provider sends max_tokens, which OpenAI reasoning models reject",
+    "updatedAt": "2026-09-24T17:30:57Z",
+    "url": "https://github.com/data-kinetic/dkify/issues/282"
+  },
+  {
+    "body": "From the DK-OS silent-failures PR review. `with_retry` has no deadline: total sleep is up to `max_attempts × MAX_DELAY_S` on top of in-flight turns. That is bounded, and similar to the SDK's old hidden retries, but it isn't tied to `per_task_timeout_s`. Also, `MAX_DELAY_S=30` clamps a longer `Retry-After`, so the next attempt is probably wasted. Add an optional `deadline` to `with_retry` (the remaining task time), and when `Retry-After` is longer than the remaining time or MAX_DELAY_S, give up immediately rather than retrying early.\n\nBuy the ticket. Take the ride.\n\nCo-Authored-By: Dkify <dkify@datakinetic.com>",
+    "labels": [
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-Fvnw",
+        "name": "type/enhancement",
+        "description": "Incremental product or platform enhancement.",
+        "color": "a2eeef"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FwpA",
+        "name": "priority/p3",
+        "description": "Low urgency improvement or backlog item.",
+        "color": "0e8a16"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FxUA",
+        "name": "status/planned",
+        "description": "Accepted and queued for implementation.",
+        "color": "c2e0c6"
+      }
+    ],
+    "number": 281,
+    "state": "OPEN",
+    "title": "dkd retry: bound total retry sleep by the task deadline, and do not cut a long Retry-After short",
+    "updatedAt": "2026-09-24T17:31:00Z",
+    "url": "https://github.com/data-kinetic/dkify/issues/281"
+  },
+  {
+    "body": "Found in the DK-OS silent-failures PR review. `templates/scaffold-distributor/src/dkd/verify/reviewer.py` sends `temperature=0.0` on its OpenRouter path. The shipped reviewer (`judge` = `openai/gpt-6-sol`) doesn't list `temperature` in OpenRouter's `supported_parameters` (checked 2026-09-23). With the default `require_parameters: false`, OpenRouter drops the parameter, but a project that sets `require_parameters: true` would have every review refused. Leave `temperature` out for models that don't support it (or whenever reasoning is on). Also, the reviewer's token usage and cost aren't recorded in telemetry the way the implementer loop's are.\n\nBuy the ticket. Take the ride.\n\nCo-Authored-By: Dkify <dkify@datakinetic.com>",
+    "labels": [
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FvGQ",
+        "name": "type/bug",
+        "description": "Behavioral defect or regression.",
+        "color": "d73a4a"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FwpA",
+        "name": "priority/p3",
+        "description": "Low urgency improvement or backlog item.",
+        "color": "0e8a16"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FxUA",
+        "name": "status/planned",
+        "description": "Accepted and queued for implementation.",
+        "color": "c2e0c6"
+      }
+    ],
+    "number": 280,
+    "state": "OPEN",
+    "title": "dkd reviewer: sends temperature to a model that does not support it, and its token usage is not recorded",
+    "updatedAt": "2026-09-24T17:31:04Z",
+    "url": "https://github.com/data-kinetic/dkify/issues/280"
+  },
+  {
+    "body": "After the DK-OS silent-failures PR, a model with no `ctx` (or a non-integer `ctx`) fails at config load. `dkify doctor` DK031 (`src/dkify/doctor.py` ~1310) catches the load error, but suggests moving `distributor.yaml` aside and re-seeding it, which throws away the user's custom models. For a load error about `ctx` (and similar per-alias field errors), the fix should name the alias and the one line to add: `add ctx: <tokens> under models.<alias> in .dk/distributor.yaml`.\n\nBuy the ticket. Take the ride.\n\nCo-Authored-By: Dkify <dkify@datakinetic.com>",
+    "labels": [
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FvGQ",
+        "name": "type/bug",
+        "description": "Behavioral defect or regression.",
+        "color": "d73a4a"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FwpA",
+        "name": "priority/p3",
+        "description": "Low urgency improvement or backlog item.",
+        "color": "0e8a16"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FxUA",
+        "name": "status/planned",
+        "description": "Accepted and queued for implementation.",
+        "color": "c2e0c6"
+      }
+    ],
+    "number": 279,
+    "state": "OPEN",
+    "title": "doctor DK031 tells users to re-seed distributor.yaml when one model is missing ctx",
+    "updatedAt": "2026-09-24T17:31:07Z",
+    "url": "https://github.com/data-kinetic/dkify/issues/279"
+  },
+  {
+    "body": "The DK-OS routing PR adds `load_warnings` to dkd's config loader, covering a deprecated `routes.by_phase_label`, a `by_task_kind` route missing from its own escalation chain, and duplicate chain aliases. dkd prints them on stderr. But `dkify check` / `doctor` (`src/dkify/doctor.py` ~1296) loads the distributor config and ignores `load_warnings`, and so do `estimate_run` and `runtime/direct.py`. `dkify check` is where an operator looks, so emit each warning there as a `warn` finding.\n\nBuy the ticket. Take the ride.\n\nCo-Authored-By: Dkify <dkify@datakinetic.com>",
+    "labels": [
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-Fvnw",
+        "name": "type/enhancement",
+        "description": "Incremental product or platform enhancement.",
+        "color": "a2eeef"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FwpA",
+        "name": "priority/p3",
+        "description": "Low urgency improvement or backlog item.",
+        "color": "0e8a16"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FxUA",
+        "name": "status/planned",
+        "description": "Accepted and queued for implementation.",
+        "color": "c2e0c6"
+      }
+    ],
+    "number": 274,
+    "state": "OPEN",
+    "title": "dkify check does not show dkd config load warnings",
+    "updatedAt": "2026-09-24T17:31:15Z",
+    "url": "https://github.com/data-kinetic/dkify/issues/274"
+  },
+  {
+    "body": "Found while planning the DK-OS silent-failures PR. The shipped `policy.retry.on` includes `empty_response`. Once the YAML `on:` → `True` loading bug is fixed, that list really loads, but no code path classifies an empty model response as `empty_response`, so an empty response is still never retried. Classify it (no content, no tool calls, finish_reason stop) and route it through the same-model retry.\n\nBuy the ticket. Take the ride.\n\nCo-Authored-By: Dkify <dkify@datakinetic.com>",
+    "labels": [
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FvGQ",
+        "name": "type/bug",
+        "description": "Behavioral defect or regression.",
+        "color": "d73a4a"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FwpA",
+        "name": "priority/p3",
+        "description": "Low urgency improvement or backlog item.",
+        "color": "0e8a16"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FxUA",
+        "name": "status/planned",
+        "description": "Accepted and queued for implementation.",
+        "color": "c2e0c6"
+      }
+    ],
+    "number": 272,
+    "state": "OPEN",
+    "title": "dkd: policy.retry lists empty_response but nothing produces it",
+    "updatedAt": "2026-09-24T17:31:18Z",
+    "url": "https://github.com/data-kinetic/dkify/issues/272"
+  },
+  {
+    "body": "Found by the #244 pilot, which ran dkify's own pipeline on the dkify repo (runs `2026-09-23T03-27-57Z…`, `03-47-46Z…`, `04-05-48Z-dk-implement-c857d038bc35`).\n\n- **graph build:** rewrites the committed `graph.json` wholesale (11.8k lines of churn) when the committed file is stale. A per-feature build would drop every other feature.\n- **graph waves** without `--feature` prints ambiguous ids (`T001, T001`) across features. It also names only the file conflict as the reason a task is held back, not its declared `[needs:]`.\n- **graph critical-path** has no `--feature` flag, and reported feature 013's chain instead of 014's.\n- **Leftovers:** two failed task worktrees and four `dkify/task/*` branches remain after the run, including branches of tasks that merged.\n- **blockers.md:** a re-emitted duplicate (B003 repeats B001), and the reviewer blocker B002 was never marked resolved after the fix landed.\n\nBuy the ticket. Take the ride.\n\nCo-Authored-By: Dkify <dkify@datakinetic.com>",
+    "labels": [
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-Fvnw",
+        "name": "type/enhancement",
+        "description": "Incremental product or platform enhancement.",
+        "color": "a2eeef"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FwpA",
+        "name": "priority/p3",
+        "description": "Low urgency improvement or backlog item.",
+        "color": "0e8a16"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FxUA",
+        "name": "status/planned",
+        "description": "Accepted and queued for implementation.",
+        "color": "c2e0c6"
+      }
+    ],
+    "number": 263,
+    "state": "OPEN",
+    "title": "graph and implement friction: whole-file graph rewrites, ambiguous wave ids, no --feature on critical-path, leftover branches, duplicate blockers",
+    "updatedAt": "2026-09-24T17:31:25Z",
+    "url": "https://github.com/data-kinetic/dkify/issues/263"
+  },
+  {
+    "body": "## Ask\nOne command, `/dk-start`, that takes a user from \"I have a rough plan\" to a spec that has been specified, clarified, planned, broken into tasks, graphed and analyzed. The user should only have to be present for the questions that need them.\n\n## Flow\n1. **Input.** Ask for a \"plan for the plan\" document by path. If there isn't one, ask the user to type the plan in.\n2. **Brief.** Turn that into a brief at `.dk/plans/YYYY-MM-DD-<topic>-brief.md`, the input `dkify auto run` already accepts.\n3. **Specify, then clarify with the user.** Ask clarify questions one at a time and record the answers as user answers. **Blocked on #243.**\n4. **Hand off.** Print what each remaining phase does, where its output lands, how to resume, and which decisions are still the user's.\n5. **Keep it moving.** Start a pipeline-aware loop that checks which of plan / tasks / graph / analyze are done, runs the next one, and commits each artifact. It re-runs analyze on HIGH findings at most twice, then stops when everything is done.\n\n## Relationship to existing commands\n- `/dk-auto` already runs the chain. `/dk-start` is the front end in front of it (input, brief, clarify with the user, hand-off), not a second pipeline.\n- `/dk-nudge` is a watchdog for a *running app*. The step-5 loop watches the *pipeline*, so it's a different job. It could be a new `dk-nudge` target or its own loop. That's a decision this issue needs.\n- A loop that restarts phases needs a reliable way to resume or adopt a half-finished run. **Blocked on #244.**\n\n## Reference\nThe requesting session ran exactly this flow by hand, using a session cron every 5 minutes: `~/Code/active-work-agent-sync`, `.dk/specs/001-atari-opportunity-harness`. It committed spec, clarify, plan, tasks and graph, and analyze fixes were in progress.\n\nA new file in `templates/commands/` reaches every project that runs `dkify upgrade` with a profile that includes it.\n\n---\nReported from the `active-work-agent-sync` session (dkify 2.5.1) and checked against `main` at `e694244`.\n\n🤖 Filed with [Claude Code](https://claude.com/claude-code)\n",
+    "labels": [
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-Fvnw",
+        "name": "type/enhancement",
+        "description": "Incremental product or platform enhancement.",
+        "color": "a2eeef"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FwgQ",
+        "name": "priority/p2",
+        "description": "Important, but not blocking core delivery.",
+        "color": "fbca04"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FxUA",
+        "name": "status/planned",
+        "description": "Accepted and queued for implementation.",
+        "color": "c2e0c6"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-Fxyw",
+        "name": "status/blocked",
+        "description": "Cannot progress due to dependency or risk.",
+        "color": "e4e669"
+      }
+    ],
+    "number": 246,
+    "state": "OPEN",
+    "title": "/dk-start: one entry point from a rough plan to an analyzed task graph",
+    "updatedAt": "2026-09-25T19:27:15Z",
+    "url": "https://github.com/data-kinetic/dkify/issues/246"
+  },
+  {
+    "body": "## What happens\n`templates/scripts/create-new-feature.sh:122` always runs `git checkout -b feature/<n>-<name>`. A user working on an existing branch (here `feat/agent-build-v0.1`) can't keep the spec on that branch.\n\nThe same line ends in `|| true`. If the branch can't be created and can't be switched to, for example because of uncommitted changes that conflict, the script carries on and writes the spec to whatever branch is checked out, without saying so.\n\n## Proposal\n- `create-new-feature.sh --no-branch`: create `.dk/specs/<n>-<name>/` and leave the current branch alone\n- a matching project default in `config.yaml` (e.g. `feature_branch: new | current`), so `dkify auto run` and `/dk-specify` pick it up without a flag\n- replace `|| true` with an explicit error when the requested branch can't be reached\n\nThis changes a template script that `dkify upgrade` delivers to every project.\n\n---\nReported from the `active-work-agent-sync` session (dkify 2.5.1, feature `001-atari-opportunity-harness`) and verified against `main` at `e694244`.\n\n🤖 Filed with [Claude Code](https://claude.com/claude-code)\n",
+    "labels": [
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-Fvnw",
+        "name": "type/enhancement",
+        "description": "Incremental product or platform enhancement.",
+        "color": "a2eeef"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FwpA",
+        "name": "priority/p3",
+        "description": "Low urgency improvement or backlog item.",
+        "color": "0e8a16"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FxUA",
+        "name": "status/planned",
+        "description": "Accepted and queued for implementation.",
+        "color": "c2e0c6"
+      }
+    ],
+    "number": 245,
+    "state": "OPEN",
+    "title": "specify: allow creating a feature without switching branches",
+    "updatedAt": "2026-09-25T19:31:43Z",
+    "url": "https://github.com/data-kinetic/dkify/issues/245"
+  },
+  {
+    "body": "Reported from the same 44-task interactive run as the `runs.jsonl` issue. It forced 4 `graph adopt` calls, each one for a legitimate spec correction made *during* implementation: fixing a worked example that didn't resolve, correcting a task that contradicted another task's code, and adding 4 tasks that analyze said were missing.\n\n## Symptom\n\n```\ndkify implement begin --task T0NN\nRefinementRequired: Refinement evidence is missing or stale. Run specify → clarify → plan → tasks; for reviewed legacy artifacts run 'dkify graph adopt --feature <f>'\n```\n\n## Cause\n\n`require_refinement` compares `artifact_evidence()` hashes of spec.md, plan.md and tasks.md against the stored certificate (`pipeline/refinement.py:193`). That's correct in principle, but implementation legitimately edits those files.\n\n## The sharp edge\n\nThe only remedy is `graph adopt`. The docs rightly warn \"never `--adopt` unless you mean to bless the rendered bytes as canonical\". So the documented fix for this problem is the documented trap for another.\n\nThe reporter hit that trap in the same repo: `dkify upgrade --adopt` blessed 16 stale scaffold files as canonical. Afterwards `upgrade` said \"Up to date\" while `dkify check` still failed. Separately, `upgrade --adopt`'s help says \"writing no files\", but it wrote 168 and reported `adopted: 17`. That needs its own look.\n\n## Fix options, cheapest first\n\n1. **Split the error message.** Distinguish \"artifacts changed since certification\" (routine, safe to recertify) from \"no certificate exists\" (the real legacy case). At the moment they read identically.\n2. **Add `dkify implement begin --recertify`,** so the refresh happens in the flow that needs it.\n3. **Have `verify` re-certify automatically** when the artifact hashes changed and the task has just passed its gates.\n\nRelated: #229.",
+    "labels": [
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-Fvnw",
+        "name": "type/enhancement",
+        "description": "Incremental product or platform enhancement.",
+        "color": "a2eeef"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FwgQ",
+        "name": "priority/p2",
+        "description": "Important, but not blocking core delivery.",
+        "color": "fbca04"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FxUA",
+        "name": "status/planned",
+        "description": "Accepted and queued for implementation.",
+        "color": "c2e0c6"
+      }
+    ],
+    "number": 231,
+    "state": "OPEN",
+    "title": "implement: a spec edit made during implementation stales the refinement certificate, and the only remedy is the command the docs warn against",
+    "updatedAt": "2026-09-24T17:30:54Z",
+    "url": "https://github.com/data-kinetic/dkify/issues/231"
+  },
+  {
+    "body": "On a whole-tree run (`main`, or no `--changed`/`--base`), `tagcheck.py` walked everything except a\nfixed `NEVER_WALK` list, so it scanned generated files:\n\n- a Next.js repo: **280 files** instead of ~118, because `.next/` was walked;\n- in CI under `act`, pnpm put its store inside the workspace and the walk reported **21,068 files**\n  (20,946 of them `.pnpm-store/`).\n\nConsequences: slow runs, and findings in generated code that no one can fix (a credential-shaped\nstring in a bundled asset fails the build with no source location).\n\n**Implemented downstream** (happy to upstream): enumerate the files git would track, and fall back to\nthe filtered walk outside a git repository.\n\n```python\nfiles = _git(root, \"ls-files\", \"--cached\", \"--others\", \"--exclude-standard\")\n```\n\nThis respects `.gitignore` (so build output, `node_modules`, tool caches) while still covering\nuntracked new files, which is what the checker is for. Test: a violation planted in a gitignored\n`.next/` is not reported, one in `src/` is.\n\nWorth documenting that any tool cache landing inside the workspace belongs in `.gitignore`.",
+    "labels": [
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FvGQ",
+        "name": "type/bug",
+        "description": "Behavioral defect or regression.",
+        "color": "d73a4a"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FwgQ",
+        "name": "priority/p2",
+        "description": "Important, but not blocking core delivery.",
+        "color": "fbca04"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FxUA",
+        "name": "status/planned",
+        "description": "Accepted and queued for implementation.",
+        "color": "c2e0c6"
+      }
+    ],
+    "number": 225,
+    "state": "OPEN",
+    "title": "tagcheck: the whole-tree walk scans build output and tool caches",
+    "updatedAt": "2026-09-25T19:31:41Z",
+    "url": "https://github.com/data-kinetic/dkify/issues/225"
+  },
+  {
+    "body": "The generated policy workflow runs `tagcheck.py` in a Python-only job. Any tag of kind `command`\n(e.g. `yarn tsc --noEmit`, `bundle exec brakeman`) then fails there with exit 127, because the\nproject's toolchain is not installed in that job:\n\n```\nFAIL [TYPED] command - command not found (exit 127): pnpm -s typecheck\n::error title=[TYPED] TypeScript compiles in strict mode::command not found (exit 127)\n```\n\nThe checker is right to fail; the job layout is wrong. Only file checks (`grep`, `file_exists`) and\n`manual` are stack-neutral.\n\n**Implemented downstream** (in the Kitman SDLC kit's vendored copy, happy to upstream as a PR):\n- `--kinds grep,file_exists,manual` on the policy job; the project's own build job runs\n  `--kinds command` where the toolchain already exists.\n- A check whose kind is not selected is reported as **SKIP with a reason**, never PASS, so nothing\n  looks green because it was not run.\n- Unknown kind exits 2.\n- Tests: a command tag shows SKIP under `--kinds grep,file_exists`, FAILs under `--kinds command`,\n  and `--kinds bogus` exits 2.\n\nVerified end to end with `act` on a Next.js repo: policy job green with tags reported honestly, and\nthe typecheck tag passing in the build job.",
+    "labels": [
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FvGQ",
+        "name": "type/bug",
+        "description": "Behavioral defect or regression.",
+        "color": "d73a4a"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FwgQ",
+        "name": "priority/p2",
+        "description": "Important, but not blocking core delivery.",
+        "color": "fbca04"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FxUA",
+        "name": "status/planned",
+        "description": "Accepted and queued for implementation.",
+        "color": "c2e0c6"
+      }
+    ],
+    "number": 224,
+    "state": "OPEN",
+    "title": "tagcheck: `command` tags cannot run in a stack-neutral CI job (exit 127); add `--kinds`",
+    "updatedAt": "2026-09-25T19:31:39Z",
+    "url": "https://github.com/data-kinetic/dkify/issues/224"
+  },
+  {
+    "body": "## What\n\n`DK_API_TOKEN` is an opaque passthrough. `auth.py:149` reads it and `Credential.token` is a bare `str` — nothing inspects the prefix, the shape, or the type. Whatever is set goes out as `Authorization: Bearer <token>`.\n\nCarbon's guard does not accept every type. `packages/auth/backend.ts` types `acceptsToken` as\n\n```ts\n('session_token' | 'api_key' | 'oauth_token' | 'm2m_token')[]\n```\n\nbut the default it passes to `authenticateRequest` is `['session_token', 'api_key', 'oauth_token']` — **`m2m_token` is not in it**.\n\n## Why that combination bites\n\nThe comment immediately above that line documents the failure mode from the last time it happened, to `oauth_token`:\n\n> It was omitted, and Clerk rejects an unlisted token type BEFORE any verification — so a genuine, live credential came back 401 with nothing in the message to suggest the type was the problem. That is the failure this default fixes.\n\nSo a user who sets `DK_API_TOKEN` to a Clerk machine token (`mt_…`) gets a 401 from a credential that is valid, unexpired and correctly scoped, with nothing anywhere naming the type as the cause. dkify does not warn, because it never looks at the token. Carbon cannot warn, because Clerk rejects before verification and returns no reason.\n\nThis is not hypothetical in shape — it is the same failure that already cost a day once, on a different type, in the same list.\n\n## The omission is deliberate, and Carbon should not close it\n\nAn earlier version of this issue said Carbon *\"may reasonably add `m2m_token` to the default instead, which would close it from that end.\"* **That was wrong.** `packages/auth/backend.test.ts:77` locks the omission with a test:\n\n```js\nit('does NOT accept an m2m token by default', async () => {\n  // Machine tokens are a separate decision with their own metering and expiry\n  // story. Widening this list by accident is how an unreviewed principal class\n  // gets a door; the omission is deliberate and stated here so it stays that way.\n```\n\nVerified directly against `origin/main`. It is a closed door with a sign on it, and the test exists precisely to stop someone widening the list while chasing a 401 — which is what both agents investigating this were doing. `isMachineActor` naming `m2m_token` is **defensive** handling for a type that might arrive; it is not evidence anyone intended one to.\n\n## What to do here\n\n1. Name the accepted token types in `DK_API_TOKEN`'s help text and `docs/user-guide/auth.md`.\n2. Have `dkify auth status` print the type inferred from the prefix (`ak_` api key, `mt_` machine token, session/oauth otherwise) alongside `source` and `storage`, so a mismatch is visible before a call is made rather than after a 401.\n\n## Do not validate — and the reason matters\n\n**Do not reject unknown prefixes.**\n\nThe weak reason is maintenance: the prefix set is Clerk's and will change.\n\nThe real reason is correctness. **`m2m_token` is an open product decision in Carbon's repo** — metering, expiry, principal class. If dkify refused `mt_` today, it would encode someone else's unmade decision as a permanent rule, in the wrong codebase. The day Carbon decides machine tokens get a metering story, dkify would be the thing blocking it, for a reason no one here would remember.\n\nThis distinction is in the rationale rather than only the conclusion because the next reader is otherwise tempted to add the validation as a convenience.\n\n## Still live\n\n`DK_API_TOKEN=mt_…` remains a real credential answered with a bare 401, and stays that way until Carbon decides whether machine tokens get a metering and expiry story. That is a product and security decision, not a one-line default, and it belongs to neither repo's agents.\n\nWhat changed is diagnosis time: `scripts/clerk-diag.mjs` (carbon-monorepo#228, merged) reports Clerk's own `reason` and the resolved `tokenType` across each `acceptsToken` set, so this surfaces in one run rather than a day.\n\n## Adjacent constraint worth recording\n\n`api-key-user:` is not an audit label — `owner.ts:15,27` match fleet ownership on it, and stored `actorId`s in the database carry it. Renaming it is a data migration, not a rename. If dkify ever grows a parallel notion of a machine principal, it needs its **own** prefix and an ownership extension — never a reuse or rename of one that rows already contain.\n\n*Found with carbon-dev-pikachu while they built `clerk-diag.mjs`. Correction history in the comments.*",
+    "labels": [
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-Fvnw",
+        "name": "type/enhancement",
+        "description": "Incremental product or platform enhancement.",
+        "color": "a2eeef"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FwpA",
+        "name": "priority/p3",
+        "description": "Low urgency improvement or backlog item.",
+        "color": "0e8a16"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FxUA",
+        "name": "status/planned",
+        "description": "Accepted and queued for implementation.",
+        "color": "c2e0c6"
+      }
+    ],
+    "number": 183,
+    "state": "OPEN",
+    "title": "DK_API_TOKEN accepts any token type; the control plane accepts three of four",
+    "updatedAt": "2026-09-24T17:31:34Z",
+    "url": "https://github.com/data-kinetic/dkify/issues/183"
+  },
+  {
+    "body": "## Context\n\nA Clerk user can belong to **more than one organization** in Carbon's Clerk app (`app_33ka3tCciEeXglYNitO3urD2IKV`). One known org for `nick@datakinetic.com` is `org_36l9oJ4UmMJNa2HRVgGJBRCNlev`; there are others.\n\n`dkify auth login` stores a single `org_id` on a single credential profile. Mesh and telemetry inherit that one tenant. This is fine for the current mint (`dkify auth login --org org_36l9oJ4UmMJNa2HRVgGJBRCNlev`) and should stay the default. Multi-org should be a later enhancement, not a blocker for login.\n\n## What exists today\n\n- **One org per profile.** `Credential.org_id` is a string; `dkify auth login --org` writes one value into `~/.dk/credentials.json` (`src/dkify/auth.py`, `src/dkify/auth_cli.py`).\n- **`--profile` workaround.** Docs already say `--profile` is \"for more than one org\" (`docs/user-guide/auth.md`): a second `dkify auth login --profile other --org org_…` stores a second token+org pair. That is N logins, not one identity with N orgs.\n- **Singular project config.** `mesh.org_id` (HTTP backend in `src/dkify/mesh/backends/__init__.py`) and `telemetry.org_id` (`src/dkify/telemetry/consent.py`) are each one id. `DK_ORG_ID` is the same for env/CI.\n- **Org-scoped API keys.** Carbon mesh routes are `/orgs/:orgId/...`. A Clerk machine-auth key minted with `subject: org_…` is scoped to that org; switching tenants today means another key (or a user-scoped key plus a different `--org`, which Carbon ClerkGuard may or may not accept).\n\n## Ask (future)\n\nFirst-class multi-org for a user who is a member of several Clerk orgs:\n\n1. **List** orgs the current credential can reach (`dkify auth orgs` or `auth status` showing memberships), without printing the token.\n2. **Switch** the active org for this machine / this project without minting a new profile (`dkify auth use --org org_…`, or a prompt when more than one membership exists).\n3. **Decide the key shape**: keep org-scoped keys (one `ak_…` per org, profiles stay) vs a user-scoped key that Carbon accepts on any `:orgId` the user belongs to.\n4. **Project binding** stays explicit: `.dk/config.yaml` `mesh.org_id` / `telemetry.org_id` should not silently follow a global switch; a project belongs to one tenant.\n\nDo not block current `auth login` on this. The `--profile` path remains the workaround until this ships.\n\n## Not in this issue\n\n- Minting the first API key for `org_36l9oJ4UmMJNa2HRVgGJBRCNlev`.\n- Changing Carbon ClerkGuard (if user-scoped keys need a carbon-side change, file that on the carbon repo and link it here).",
+    "labels": [
+      {
+        "id": "LA_kwDOUIeTPs8AAAACy2KiOg",
+        "name": "enhancement",
+        "description": "New feature or request",
+        "color": "a2eeef"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-Fvnw",
+        "name": "type/enhancement",
+        "description": "Incremental product or platform enhancement.",
+        "color": "a2eeef"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FwpA",
+        "name": "priority/p3",
+        "description": "Low urgency improvement or backlog item.",
+        "color": "0e8a16"
+      },
+      {
+        "id": "LA_kwDOUIeTPs8AAAAC0-FxUA",
+        "name": "status/planned",
+        "description": "Accepted and queued for implementation.",
+        "color": "c2e0c6"
+      }
+    ],
+    "number": 67,
+    "state": "OPEN",
+    "title": "auth: first-class multi-org support (one org per profile today)",
+    "updatedAt": "2026-09-24T17:33:25Z",
+    "url": "https://github.com/data-kinetic/dkify/issues/67"
+  }
+]

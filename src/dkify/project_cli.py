@@ -10,7 +10,6 @@ from pathlib import Path
 
 import typer
 import yaml
-from rich.console import Console
 
 from dkify import attribution
 from dkify.control_plane import Client, ControlPlaneError, absolute_empty_destination
@@ -19,7 +18,7 @@ from dkify.output import emit_json
 project_app = typer.Typer(help="Create, provision, and inspect Carbon projects.", no_args_is_help=True)
 repository_app = typer.Typer(help="Discover and manage Carbon-visible repositories.", no_args_is_help=True)
 execution_profile_app = typer.Typer(help="Manage named hosted execution profiles.", no_args_is_help=True)
-console = Console()
+from dkify.output import console
 
 
 def _resolve_named(items: list[dict], value: str, kind: str) -> dict:

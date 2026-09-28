@@ -4,14 +4,13 @@ The spec-driven delivery harness for multi-agent codebases.
 
 `dkify` scaffolds a `.dk/` tree into a repository and renders **one** canonical command
 pipeline into **every** agent runtime the project uses — so the same road works whether
-the person at the keyboard is driving Claude Code, Codex, goose, Cursor, Gemini, Qwen or
-opencode:
+the person at the keyboard is driving Claude Code, Codex, or goose:
 
 ```
 /dk-specify → /dk-clarify → /dk-plan → /dk-tasks → /dk-stage → /dk-implement
 ```
 
-One source of truth for the work. Six other people's CLIs. And when you want it to run
+One source of truth for the work. Three supported CLIs. And when you want it to run
 unattended, the same commands execute headlessly with verification gates, a durable run
 ledger, and a dependency graph that knows which tasks can safely run at once.
 
@@ -231,17 +230,13 @@ queue with `dkify mesh sync` cannot double-apply.
 ## Agent runtimes
 
 Every agent gets the same commands in its own native format. Tiers reflect how far each is
-certified for *headless* execution — all seven get artifacts regardless.
+certified for *headless* execution.
 
 | agent       | commands land at                   | context file    | tier             |
 | ----------- | ---------------------------------- | --------------- | ---------------- |
 | Claude Code | `.claude/skills/<name>/SKILL.md` | `AGENTS.md`   | A — certified   |
 | Codex       | `.codex/skills/<name>/SKILL.md`  | `AGENTS.md`   | A — certified   |
 | goose       | `.goose/recipes/<name>.yaml`     | `.goosehints` | A — certified   |
-| Cursor      | `.cursor/commands/<name>.md`     | `AGENTS.md`   | B — best effort |
-| Gemini CLI  | `.gemini/commands/<name>.toml`   | `GEMINI.md`   | B — best effort |
-| Qwen Code   | `.qwen/commands/<name>.toml`     | `QWEN.md`     | B — best effort |
-| opencode    | `.opencode/commands/<name>.md`   | `AGENTS.md`   | C — emit only   |
 
 Adding an agent is one module in `src/dkify/agents/` plus one line in its registry.
 Everything downstream picks it up with no further edits. See [docs/tech/agents.md](docs/tech/agents.md).
@@ -286,7 +281,7 @@ dkify pack add gtm                  # a domain pack, on any profile
   graph/graph.json   the dependency DAG the planners read
   tags.yaml          constraints that execute
   gates.yaml         verification gates
-  models.yaml        one alias, seven concrete model ids
+  models.yaml        lane aliases and concrete model ids
   manifest.json      what dkify wrote, so regeneration never clobbers your edits
   .venv/             the one interpreter every pack runtime uses
 ```

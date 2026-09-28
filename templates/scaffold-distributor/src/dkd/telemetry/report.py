@@ -9,7 +9,6 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-import yaml
 
 
 @dataclass(frozen=True)
@@ -20,10 +19,14 @@ class PriceRow:
     last_verified: date
 
 
-def load_prices(path: Path) -> dict[str, PriceRow]:
-    if not path.is_file():
-        return {}
-    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+def load_prices(path: Path | dict, *, project_root=None) -> dict[str, PriceRow]:
+    if isinstance(path, dict):
+        raw = path
+    else:
+        if not path.is_file():
+            return {}
+        from ..layered_io import read
+        raw = read("prices", path, project_root=project_root)
     out: dict[str, PriceRow] = {}
     for alias, body in raw.items():
         try:
@@ -41,7 +44,7 @@ def load_prices(path: Path) -> dict[str, PriceRow]:
     # One row prices a lane under every spelling of it (#414): a pre-3.0 file's `sonnet`
     # prices a `mid` run, and a migrated file's `mid` prices an old run's `sonnet`. A row
     # the file writes under a name of its own is never overwritten.
-    from dkd.lanes import canonical, legacy_names
+    from ..lanes import canonical, legacy_names
 
     for alias, row in list(out.items()):
         lane = canonical(alias) or alias

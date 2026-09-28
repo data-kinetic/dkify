@@ -74,16 +74,18 @@ def _init(tmp_path: Path, monkeypatch, *extra: str, distributor: str = "on", inp
 
 
 @pytest.fixture
-def project(tmp_path, monkeypatch):
-    result = _init(tmp_path, monkeypatch)
-    assert result.exit_code == 0, result.output
+def project(tmp_path, scaffold_factory):
+    scaffold_factory(profile="full", agents=("claude",), distributor="on",
+                     pre_init={"pyproject.toml": "[project]\nname = 'demo'\nversion = '0'\n"},
+                     destination=tmp_path)
     return tmp_path
 
 
 @pytest.fixture
-def project_off(tmp_path, monkeypatch):
-    result = _init(tmp_path, monkeypatch, distributor="off")
-    assert result.exit_code == 0, result.output
+def project_off(tmp_path, scaffold_factory):
+    scaffold_factory(profile="full", agents=("claude",), distributor="off",
+                     pre_init={"pyproject.toml": "[project]\nname = 'demo'\nversion = '0'\n"},
+                     destination=tmp_path)
     return tmp_path
 
 
@@ -334,7 +336,8 @@ def test_a_destructive_preset_swap_confirms_first(project, confirm, expect):
     result = runner.invoke(app, ["configure"], input="\n".join(answers) + "\n")
     assert result.exit_code == 0, result.output
     assert "replaces ruff, mypy, pytest" in result.output
-    names = [g["name"] for g in yaml.safe_load((project / ".dk" / "gates.yaml").read_text())["gates"]]
+    from dkify.config.layered import effective
+    names = [g["name"] for g in effective("gates", project)["gates"]]
     assert names == expect
 
 
@@ -356,7 +359,55 @@ def test_the_walk_installs_the_ci_workflow_the_way_init_does(project):
     answers = [""] * 15 + ["y"]
     result = runner.invoke(app, ["configure"], input="\n".join(answers) + "\n")
     assert result.exit_code == 0, result.output
+    assert ci.is_file(), result.output
+
+
+def test_an_automatic_ci_install_respects_a_deleted_seed(project):
+    from dkify.scaffold.init import _find_templates_dir
+
+    ci = project / steps.CI_REL
     assert ci.is_file()
+    ci.unlink()
+    assert steps.install_github_ci(project, _find_templates_dir()) is None
+    assert not ci.exists()
+
+
+def test_a_blocked_explicit_ci_restore_keeps_the_manifest(project, tmp_path):
+    from dkify.scaffold.init import _find_templates_dir
+    from dkify.scaffold.refresh import IncompleteSetupError
+
+    ci = project / steps.CI_REL
+    ci.unlink()
+    manifest = project / ".dk/manifest.json"
+    before = manifest.read_bytes()
+    workflows = ci.parent
+    workflows.rmdir()
+    outside = tmp_path / "outside-workflows"
+    outside.mkdir()
+    workflows.symlink_to(outside, target_is_directory=True)
+
+    with pytest.raises(IncompleteSetupError) as caught:
+        steps.install_github_ci(project, _find_templates_dir(), restore_missing=True)
+    assert steps.CI_REL in str(caught.value)
+    assert manifest.read_bytes() == before
+    assert not ci.exists()
+
+
+def test_the_walk_reports_a_blocked_ci_install_without_a_traceback(project, monkeypatch):
+    from dkify.scaffold.refresh import IncompleteSetupError
+
+    ci = project / steps.CI_REL
+    ci.unlink()
+
+    def blocked(*_args, **_kwargs):
+        raise IncompleteSetupError([steps.CI_REL], retry="dkify configure")
+
+    monkeypatch.setattr(steps, "install_github_ci", blocked)
+    result = runner.invoke(app, ["configure"], input="\n".join([""] * 15 + ["y"]) + "\n")
+    assert result.exit_code == 1
+    assert "Setup incomplete" in result.output
+    assert steps.CI_REL in result.output
+    assert "Traceback" not in result.output
 
 
 def test_a_custom_mesh_remote_is_required_and_the_walk_names_mesh_init(project):
@@ -547,4 +598,3 @@ def test_every_config_yaml_writer_keeps_comments_and_key_order(project, which):
     assert "profile: full   # pinned\n" in after
     assert list(yaml.safe_load(after)) == order
     assert yaml.safe_load(after)["packs"] == ["gtm"]
-

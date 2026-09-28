@@ -54,7 +54,7 @@ from dkify.config.types import (
 from dkify.config.versioning import gate
 from dkify.config.yaml_write import write_yaml
 
-Layer = Literal["default", "machine", "file", "env", "flag"]
+Layer = Literal["default", "cache", "machine", "file", "env", "flag"]
 
 
 @dataclass(frozen=True)
@@ -69,13 +69,16 @@ class Resolved:
     line: int | None = None
 
     def describe(self) -> str:
-        if self.layer in ("file", "machine"):
+        if self.layer in ("file", "machine", "cache"):
             where = self.source or "?"
             return f"{where}:{self.line}" if self.line else where
         if self.layer == "env":
             return f"${env_name(self.key)}"
         if self.layer == "flag":
             return "--flag"
+        if self.source:
+            location = f"{self.source}:{self.line}" if self.line else self.source
+            return f"packaged default ({location})"
         return "packaged default"
 
 
@@ -126,7 +129,7 @@ def line_of(text: str, key: str) -> int | None:
     return node.start_mark.line + 1
 
 
-def _parse(path: Path) -> dict:
+def _parse(path: Path, *, reject_empty: bool = False) -> dict:
     """Read and decode one config file, or raise `ConfigError` naming it.
 
     A file that will not parse is a `ConfigError` like any other problem with
@@ -136,11 +139,13 @@ def _parse(path: Path) -> dict:
     from that exception, the path, is exactly what it does not carry.
     """
     text = path.read_text()
+    if reject_empty and not text.strip():
+        raise ConfigError(f"{path} is empty")
     try:
         if path.suffix == ".json":
             data = json.loads(text) if text.strip() else {}
         else:
-            data = yaml.safe_load(text) or {}
+            data = yaml.safe_load(text) if text.strip() else {}
     except (yaml.YAMLError, json.JSONDecodeError) as exc:
         raise ConfigError(f"{path}: {exc}") from exc
     if not isinstance(data, dict):
@@ -256,7 +261,7 @@ class Document:
 
 
 def read_raw(rel: str | ConfigFile, project_root: Path | None = None,
-             env: dict[str, str] | None = None) -> dict:
+             env: dict[str, str] | None = None, *, reject_empty: bool = False) -> dict:
     """The file exactly as written, with no schema applied.
 
     `load()` returns a *validated and defaulted* document, which is what every
@@ -270,7 +275,9 @@ def read_raw(rel: str | ConfigFile, project_root: Path | None = None,
     """
     entry = entry_for(rel) if isinstance(rel, str) else rel
     path = entry.path(project_root, dict(os.environ if env is None else env))
-    return _parse(path) if path.is_file() else {}
+    if not path.is_file():
+        return {}
+    return _parse(path, reject_empty=reject_empty)
 
 
 def write_raw(rel: str | ConfigFile, project_root: Path | None, data: dict,
@@ -302,6 +309,8 @@ def load(
     env: dict[str, str] | None = None,
     ctx: Context | None = None,
     collect: bool = False,
+    _cache: bool = True,
+    _raw: dict | None = None,
 ) -> Document:
     """Read, version-gate, validate and resolve one declared config file.
 
@@ -334,6 +343,17 @@ def load(
                 what=str(path),
             )
 
+    # Internal dependency reads for cache binding use this same resolver with
+    # cache disabled. Candidate migration documents may supply their own raw map.
+    if _raw is not None:
+        from copy import deepcopy
+        raw = deepcopy(_raw)
+    origins = {}
+    if entry.layered:
+        from dkify.config.layered import inputs
+        raw, origins = inputs(entry.layered, path, raw, env, project_root=project_root or Path.cwd(),
+                              flags=flags, cache=_cache)
+
     where = Where(entry.rel, "", path if exists else None)
     problems: list[FieldError] = []
     if entry.schema is None:
@@ -348,10 +368,23 @@ def load(
     declared = _declared_keys(entry.schema)
     present = flatten(raw)
     resolved: dict[str, Resolved] = {}
+    source_texts = {path: text}
+
+    def source_line(origin_path, origin_key):
+        if origin_path is None or origin_path.suffix != ".yaml":
+            return None
+        if origin_path not in source_texts:
+            source_texts[origin_path] = origin_path.read_text()
+        return line_of(source_texts[origin_path], origin_key)
 
     for key, value in flatten(data).items():
         spec = declared.get(key)
-        if key in present:
+        if key in origins:
+            origin_layer, origin_path, origin_key = origins[key]
+            resolved[key] = Resolved(key, value, origin_layer, entry.scope,
+                                     str(origin_path) if origin_path else None,
+                                     source_line(origin_path, origin_key))
+        elif key in present:
             resolved[key] = Resolved(
                 key, value, layer, entry.scope, str(path), line_of(text, key)
             )
@@ -385,6 +418,29 @@ def load(
             # `mesh:` block said the file "declares no key 'mesh.mode'" — false, and
             # the opposite of the docstring above: absence resolves to the defaults.
             resolved[key] = Resolved(key, spec.default, "default", entry.scope)
+
+    # Existing supported environment/flag overrides must reach runtime data too.
+    if entry.layered:
+        for key, winning in resolved.items():
+            if winning.layer not in ("env", "flag") or "[]" in key:
+                continue
+            cursor = data
+            parts = key.split(".")
+            for part in parts[:-1]:
+                if not isinstance(cursor.get(part), dict):
+                    cursor[part] = {}
+                cursor = cursor[part]
+            cursor[parts[-1]] = winning.value
+
+    # Gate provenance uses stable names and original source indices.
+    if entry.layered == "gates" and origins:
+        values = {f"gates.{row['name']}.{k}": v for row in data.get("gates", []) for k, v in row.items()}
+        for key, (origin_layer, origin_path, origin_key) in origins.items():
+            if not key.startswith("gates."):
+                continue
+            value = values.get(key, False if key.endswith(".enabled") else None)
+            resolved[key] = Resolved(key, value, origin_layer, entry.scope, str(origin_path) if origin_path else None,
+                                     source_line(origin_path, origin_key))
 
     return Document(entry, path, exists, data, resolved, list(ctx.deprecations), problems)
 

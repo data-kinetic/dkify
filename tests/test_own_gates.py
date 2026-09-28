@@ -31,10 +31,15 @@ def test_the_gate_runs_the_whole_suite_in_parallel(pytest_gate):
     assert "tests" in argv
 
 
-def test_the_gate_also_runs_the_vendored_distributor_suite(pytest_gate):
-    """CI runs `templates/scaffold-distributor/tests` too; a gate that skips it passes changes
-    that break dkd."""
-    assert "pytest templates/scaffold-distributor/tests" in pytest_gate.command
+def test_the_gate_includes_distributor_once_through_the_unified_tree(pytest_gate):
+    """tests/dkd is collected by the one recursive tests invocation. [NOLOG]"""
+    import shlex
+
+    argv = shlex.split(pytest_gate.command)
+    assert argv.count("pytest") == 1
+    assert argv.count("tests") == 1
+    assert "tests/dkd" not in argv
+    assert (ROOT / "tests/dkd/conftest.py").is_file()
 
 
 def test_the_timeout_covers_the_suite(pytest_gate):

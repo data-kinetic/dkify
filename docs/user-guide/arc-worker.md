@@ -97,3 +97,28 @@ result, it still posts a `failed` result to `DK_RESULT_URL`. The result post has
 budget and is always attempted, even when event delivery was abandoned. A SIGTERM or
 SIGHUP during delivery stops further event batches, still posts the result within about
 5 s, and then exits with 128 + the signal number.
+
+## Command body trust
+
+Hosted execution selects the command source before reading project instructions.
+Installed wheel commands require `DK_TRUSTED_COMMANDS_DIGEST` to match the digest of
+all installed core command bodies. Missing trust metadata or a mismatch refuses
+execution before launching an agent. Explicit `.dk/overrides/commands/` bodies and
+pre-migration `.dk/commands/` bodies instead must be tracked inside the pinned clean
+checkout; symlinks in their paths are refused. Gate definitions retain the same
+checkout validation regardless of command source.
+
+The runner Dockerfile hashes the actual built wheel, carries `commands-digest.txt`
+in `/dkify/dist`, and seals a copy at `/opt/dkify/commands-digest.txt` beside
+`runner-pin`. Its build verification compares that digest with the installed
+commands and checks the sanitized worker environment. The server projects the
+image value as `DK_TRUSTED_COMMANDS_DIGEST`; request credentials cannot supply or
+overwrite this value or the runner pin. The protected file takes precedence over
+the operator environment. Outside this image, operators must supply the digest
+from the corresponding trusted release artifact in the environment.
+
+`python scripts/build-release.py --output <empty-directory>` emits the same digest
+from its built wheel and includes it in both `release.json` and `SHA256SUMS`.
+Existing image build commands and source-SHA arguments are unchanged. DK-OS-v3
+runner images must adopt this build metadata before using wheel-backed commands;
+no request-schema change is required. Rebuild and verify the image before rollout.

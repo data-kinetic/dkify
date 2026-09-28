@@ -65,7 +65,6 @@ def test_an_unregistered_path_raises_rather_than_returning_none():
 #: extend it without a task that removes the entry again.
 UNTYPED = {
     ".dk/routing.yaml",
-    ".dk/prices.yaml",
     ".dk/distributor.yaml",
     ".dk/plane-bindings.yaml",
     ".dk/integrations/plane/map.yaml",

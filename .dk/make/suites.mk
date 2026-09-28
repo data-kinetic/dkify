@@ -87,17 +87,11 @@ lint-suites: ## Fail if a tests/ directory on disk has no registered runner
 # again while a whole tree went unrun, and nothing about the output would look different. So
 # the disk is the source of truth and the registry has to match it.
 #
-# THE VENDORED TREES ARE IN THE GLOB, and were not. `.dk/distributor/` ships 27 test modules and
-# `.dk/plane/` ships 18 — a provider layer that talks to three paid APIs, a router, the gates,
-# and the whole Plane sync engine. Both vendor into every project that enables the feature, and
-# this loop covered neither, so the guard whose entire job is finding a tests/ directory with no
-# runner was silent about the two largest instances of exactly that. 45 modules, landing in a
-# project, reporting as tested by never running. They are not `*/runtime` trees, hence the two
-# extra literal paths rather than a wider wildcard: a wildcard broad enough to catch them also
-# catches .dk/.venv and every pack's own tests/ twice.
+# Plane vendors a consumer suite. Distributor tests run in dkify's own CI and do not ship.
+# The Plane path is literal because a wider wildcard would also catch .dk/.venv.
 	@missing=""; \
 	for d in $(REPO_ROOT)/.dk/packs/*/runtime $(REPO_ROOT)/.dk-*/runtime \
-	         $(REPO_ROOT)/.dk/distributor $(REPO_ROOT)/.dk/plane; do \
+	         $(REPO_ROOT)/.dk/plane; do \
 	  [ -d "$$d/tests" ] || continue; \
 	  rel=$${d#$(REPO_ROOT)/}; \
 	  case " $(DK_SUITE_DIRS) " in *" $$rel "*) ;; *) missing="$$missing $$rel" ;; esac; \

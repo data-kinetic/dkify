@@ -10,7 +10,7 @@ THE RULE. A key is config.yaml's unless its prefix names another file:
     anything else                       -> .dk/config.yaml, exactly as before
 
 `distributor.` is the one shared prefix: config.yaml has its own `distributor:` block
-(`mode`, `config_path`, `venv_path`, ...), so for that prefix the SECOND segment decides.
+(`mode`, `config_path`, `prices_path`, ...), so for that prefix the SECOND segment decides.
 The two sets of names are disjoint and a test pins that, so `distributor.mode` can only
 ever mean config.yaml's switch. config.yaml has no `gates` key at all.
 
@@ -179,7 +179,8 @@ def gates_allowed(r: Route, ctx: Context) -> str:
 
 
 def _gates_rows(root: Path) -> list:
-    raw = read_raw(gates_entry(), root)
+    from dkify.config import load
+    raw = load(gates_entry(), root).data
     rows = raw.get("gates") if isinstance(raw, dict) else None
     return list(rows) if isinstance(rows, list) else []
 
@@ -207,7 +208,13 @@ def stage_preset(root: Path, raw: dict, preset: str, *, force: bool) -> tuple[st
             f"{preset!r} is not one of {', '.join(PRESET_NAMES)}",
             suggestion=_closest(preset, PRESET_NAMES),
         )
-    rows = raw.get("gates") if isinstance(raw.get("gates"), list) else []
+    if "_dk" in raw:
+        import os
+        from dkify.config.layered import inputs
+        view, _ = inputs("gates", entry.path(root), raw, dict(os.environ))
+    else:
+        view = raw
+    rows = view.get("gates") if isinstance(view.get("gates"), list) else []
     previous = _current(rows)
     if previous == preset:
         return None
@@ -221,7 +228,7 @@ def stage_preset(root: Path, raw: dict, preset: str, *, force: bool) -> tuple[st
         )
     with_new, final = plan(rows, preset)
     # Through the same schema load_gates uses, before anything is written.
-    entry.schema.coerce({**raw, "gates": final}, Where(entry.rel, ""), Context(project_root=root))
+    entry.schema.coerce({**view, "gates": final}, Where(entry.rel, ""), Context(project_root=root))
     return previous, with_new, final
 
 
@@ -236,6 +243,10 @@ def write_preset(entry: ConfigFile, root: Path, raw: dict, with_new: list, final
 
     path = entry.path(root)
     original = path.read_text() if path.is_file() else None
+    if "_dk" in raw:
+        from dkify.config.layered import gate_edit
+        path.write_text(render_yaml(gate_edit(root, raw, final), original), encoding="utf-8")
+        return
     halfway = render_yaml({**raw, "gates": with_new}, original)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(render_yaml({**raw, "gates": final}, halfway), encoding="utf-8")
@@ -565,7 +576,7 @@ def validate_distributor(root: Path) -> tuple[str, str | None, tuple[str, ...]] 
         return None
     try:
         raw = read_raw(entry, root)
-    except ConfigError as exc:
+    except (ConfigError, ImportError) as exc:
         return entry.rel, str(exc), ()
     error, warnings = dkd_verdict(raw, root)
     return entry.rel, error, warnings

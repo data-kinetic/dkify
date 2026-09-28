@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 
 import yaml
+import pytest
 from typer.testing import CliRunner
 
 from dkify.cli import app
@@ -39,7 +40,7 @@ def test_init_creates_dk_directory(tmp_path, monkeypatch):
     assert (dk_dir / "memory" / "tags.md").is_file()
     assert (dk_dir / "memory" / "decisions.md").is_file()
     assert (dk_dir / "memory" / "stack.md").is_file()
-    assert (dk_dir / "debug-e2e-config.template.json").is_file()
+    assert not (dk_dir / "debug-e2e-config.template.json").exists()
     # Deleted in 009 (T040/FR-009), and asserted absent rather than simply dropped
     # from the list above: a seeded file that quietly comes back is exactly how it
     # survived three releases documenting a hook runner nothing ever wrote.
@@ -95,23 +96,16 @@ def test_init_claude_creates_skills(tmp_path, monkeypatch):
     assert "@AGENTS.md" in (tmp_path / "CLAUDE.md").read_text(), "#299: CLAUDE.md is the pointer"
 
 
-def test_init_gemini_creates_toml(tmp_path, monkeypatch):
+@pytest.mark.parametrize("retired", ["cursor", "gemini", "opencode", "qwen"])
+def test_init_rejects_retired_target(tmp_path, monkeypatch, retired):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "gemini", "--profile", "full", "--no-git"])
-
-    commands_dir = tmp_path / ".gemini" / "commands"
-    assert commands_dir.is_dir()
-
-    toml_file = commands_dir / "dk-specify.toml"
-    assert toml_file.is_file()
-    content = toml_file.read_text()
-    assert "name = " in content
-    assert "{{args}}" in content
-    assert "$ARGUMENTS" not in content
-
-    assert (tmp_path / "GEMINI.md").is_file()
+    result = runner.invoke(app, ["init", "test-project", "--ai", retired, "--profile", "full", "--no-git"])
+    assert result.exit_code == 1
+    assert f"Unknown agent: {retired}" in result.output
+    assert "claude, codex, goose" in result.output
+    assert not (tmp_path / ".dk").exists()
 
 
 def test_init_memory_system(tmp_path, monkeypatch):
@@ -144,13 +138,13 @@ def test_init_multi_agent(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "claude,gemini", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude,codex", "--no-git"])
 
     assert (tmp_path / ".claude" / "skills" / "dk-specify" / "SKILL.md").is_file()
-    assert (tmp_path / ".gemini" / "commands" / "dk-specify.toml").is_file()
+    assert (tmp_path / ".codex" / "skills" / "dk-specify" / "SKILL.md").is_file()
     assert (tmp_path / "AGENTS.md").is_file()
     assert "@AGENTS.md" in (tmp_path / "CLAUDE.md").read_text()
-    assert (tmp_path / "GEMINI.md").is_file()
+    assert not (tmp_path / "GEMINI.md").exists()
 
 
 def test_init_scripts_are_executable(tmp_path, monkeypatch):
@@ -258,15 +252,14 @@ def test_force_backup_numbering_increments(tmp_path, monkeypatch):
 
 
 def test_force_backs_up_user_file_inside_vendored_tree(tmp_path, monkeypatch):
-    """SC-002's deletion half: re-init rmtree's `.dk/distributor/` to re-vendor it, so a
-    user file inside that tree must be backed up before the delete — the exact failure the
-    guarded upgrade path (`VendoredTreeDivergence`) exists for."""
+    """Force init keeps a preexisting legacy tree and backs up its user file."""
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
     runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
-    # A file the shipped template does not carry — what `vendored_orphans` would flag.
-    (tmp_path / ".dk" / "distributor" / "local-patch.md").write_text("my local changes\n")
+    legacy = tmp_path / ".dk" / "distributor" / "local-patch.md"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text("my local changes\n")
 
     result = runner.invoke(
         app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git", "--force"]
@@ -274,10 +267,10 @@ def test_force_backs_up_user_file_inside_vendored_tree(tmp_path, monkeypatch):
     assert result.exit_code == 0, result.output
     assert ".dk/distributor/local-patch.md" in result.output
 
-    # Backed up BEFORE the re-vendor deleted it from the live tree.
+    # The legacy tree is retained until upgrade can verify its provenance.
     backups = tmp_path / ".dk" / ".upgrade-backup" / "000"
     assert (backups / ".dk" / "distributor" / "local-patch.md").read_text() == "my local changes\n"
-    assert not (tmp_path / ".dk" / "distributor" / "local-patch.md").exists()
+    assert legacy.read_text() == "my local changes\n"
 
 
 def test_force_reinit_of_own_project_backs_up_only_unrecorded(tmp_path, monkeypatch):
@@ -330,10 +323,10 @@ def test_init_all_agents_reference_principles(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "claude,codex,gemini,qwen", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude,codex,goose", "--no-git"])
 
     assert "@AGENTS.md" in (tmp_path / "CLAUDE.md").read_text()
-    for context_file in ["AGENTS.md", "GEMINI.md", "QWEN.md"]:
+    for context_file in ["AGENTS.md", ".goosehints"]:
         path = tmp_path / context_file
         assert path.is_file(), f"Missing context file: {context_file}"
         content = path.read_text()
@@ -372,7 +365,8 @@ def _command_text(root: Path, name: str) -> str:
     a command "mentions" a template still wants to know the project has that instruction
     somewhere the command names — which is this, not just the spine.
     """
-    parts = [(root / ".dk" / "commands" / f"{name}.md").read_text()]
+    from dkify.command_bodies import body as command_body
+    parts = [command_body(root, name).text]
     bundle = root / ".dk" / "commands" / "reference" / name
     if bundle.is_dir():
         parts.extend(p.read_text() for p in sorted(bundle.glob("*.md")))
@@ -428,15 +422,14 @@ def test_init_scaffolds_dk_stage_across_all_agents(tmp_path, monkeypatch):
 
     runner.invoke(
         app,
-        ["init", "test-project", "--ai", "claude,codex,gemini,qwen", "--no-git"],
+        ["init", "test-project", "--ai", "claude,codex,goose", "--no-git"],
     )
 
     # 1. dk-stage command file exists for each agent
     expected_command_paths = [
         tmp_path / ".claude" / "skills" / "dk-stage" / "SKILL.md",
         tmp_path / ".codex" / "skills" / "dk-stage" / "SKILL.md",
-        tmp_path / ".gemini" / "commands" / "dk-stage.toml",
-        tmp_path / ".qwen" / "commands" / "dk-stage.toml",
+        tmp_path / ".goose" / "recipes" / "dk-stage.yaml",
     ]
     for path in expected_command_paths:
         assert path.is_file(), f"Missing dk-stage command at {path}"
@@ -455,15 +448,7 @@ def test_init_scaffolds_dk_stage_across_all_agents(tmp_path, monkeypatch):
         assert path.is_file(), f"Missing stage script: {script}"
         assert path.stat().st_mode & stat.S_IEXEC, f"{script} not executable"
 
-    # 4. Gemini/Qwen rendering converted $ARGUMENTS → {{args}}
-    gemini_stage = (tmp_path / ".gemini" / "commands" / "dk-stage.toml").read_text()
-    assert "{{args}}" in gemini_stage, "Gemini dk-stage missing {{args}} placeholder"
-    assert "$ARGUMENTS" not in gemini_stage, "Gemini dk-stage still has $ARGUMENTS"
-
-    qwen_stage = (tmp_path / ".qwen" / "commands" / "dk-stage.toml").read_text()
-    assert "{{args}}" in qwen_stage
-
-    # 5. dk-stage references the agent-agnostic .dk/templates/ paths — in its bundle
+    # 4. dk-stage references the agent-agnostic .dk/templates/ paths — in its bundle
     #    since the split, which is still a path every agent reads from.
     claude_stage = _command_text(tmp_path, "dk-stage")
     assert ".dk/templates/stage-status-template.md" in claude_stage
@@ -528,20 +513,21 @@ def test_init_scaffolds_sweep_command_and_config(tmp_path, monkeypatch):
     assert "principles.md" in content  # inherits principles preamble convention
     assert ".dk/bugs/" in content  # integrates with bugs directory
 
-    # Config template copied to .dk/ (committed reference)
+    # The template stays in the wheel; only the live project config is seeded.
     sweep_config_template = tmp_path / ".dk" / "debug-sweep-config.template.json"
-    assert sweep_config_template.is_file()
+    assert not sweep_config_template.exists()
 
     # Working config also bootstrapped (gitignored, user-editable)
     sweep_config = tmp_path / ".dk" / "debug-sweep-config.json"
     assert sweep_config.is_file(), "working config must be bootstrapped by init"
 
-    # Both files should be identical on fresh init
-    assert sweep_config.read_text() == sweep_config_template.read_text()
+    # The live file starts from the packaged template.
+    from dkify.scaffold.init import _find_templates_dir
+    assert sweep_config.read_bytes() == (_find_templates_dir() / "debug-sweep-config.template.json").read_bytes()
 
     # Template should have placeholder values, not real infrastructure
     import json
-    config = json.loads(sweep_config_template.read_text())
+    config = json.loads(sweep_config.read_text())
     assert config["grafana"]["url"] == "https://grafana.example.com"
     assert config["grafana"]["datasources"]["loki_uid"] == ""
     assert "execution" in config
@@ -581,15 +567,14 @@ def test_init_command_templates_embed_principles(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "claude,gemini", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude,codex", "--no-git"])
 
     # Claude markdown command should contain the reference
     claude_specify = tmp_path / ".claude" / "skills" / "dk-specify" / "SKILL.md"
     assert "principles.md" in claude_specify.read_text()
 
-    # Gemini TOML command should embed the reference inside the prompt string
-    gemini_specify = tmp_path / ".gemini" / "commands" / "dk-specify.toml"
-    assert "principles.md" in gemini_specify.read_text()
+    codex_specify = tmp_path / ".codex" / "skills" / "dk-specify" / "SKILL.md"
+    assert "principles.md" in codex_specify.read_text()
 
     # Verify all 5 workflow commands carry the preamble (Claude)
     for cmd in ["dk-specify", "dk-plan", "dk-tasks", "dk-implement", "dk-swarm"]:
@@ -597,15 +582,12 @@ def test_init_command_templates_embed_principles(tmp_path, monkeypatch):
         assert "principles.md" in skill_file.read_text(), f"{cmd} missing principles preamble"
 
 
-PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
-
-
-def test_init_installs_dk_blk_png_to_dk_dir(tmp_path, monkeypatch):
-    """Dkify brand asset lands at .dk/dk-blk.png (agent-agnostic) for every agent."""
+def test_init_omits_dk_blk_png_from_dk_dir(tmp_path, monkeypatch):
+    """The redundant brand asset is no longer installed for any agent."""
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    for agent in ["claude", "gemini", "codex", "qwen"]:
+    for agent in ["claude", "codex", "goose"]:
         # Clean .dk/ between runs so each agent exercises the copy path
         dk_dir = tmp_path / ".dk"
         if dk_dir.exists():
@@ -613,20 +595,18 @@ def test_init_installs_dk_blk_png_to_dk_dir(tmp_path, monkeypatch):
         runner.invoke(app, ["init", "test-project", "--ai", agent, "--profile", "full", "--no-git", "--force"])
 
         asset = dk_dir / "dk-blk.png"
-        assert asset.is_file(), f"Missing .dk/dk-blk.png for agent {agent}"
-        assert asset.read_bytes()[:8] == PNG_MAGIC, f"Not a PNG for agent {agent}"
+        assert not asset.exists(), agent
 
 
-def test_init_claude_installs_dk_blk_png(tmp_path, monkeypatch):
-    """Claude integration also drops the brand asset at .claude/dk-blk.png."""
+def test_init_claude_omits_dk_blk_png(tmp_path, monkeypatch):
+    """Claude no longer receives a duplicate brand asset."""
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
     runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
 
     asset = tmp_path / ".claude" / "dk-blk.png"
-    assert asset.is_file()
-    assert asset.read_bytes()[:8] == PNG_MAGIC
+    assert not asset.exists()
 
 
 def test_init_non_claude_skips_claude_avatar(tmp_path, monkeypatch):
@@ -634,7 +614,7 @@ def test_init_non_claude_skips_claude_avatar(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "gemini", "--profile", "full", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "codex", "--profile", "full", "--no-git"])
 
     assert not (tmp_path / ".claude" / "dk-blk.png").exists()
 
@@ -693,7 +673,7 @@ def test_init_installs_mesh_memory_file(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git", "--mesh-mode", "on-local"])
 
     mesh_md = tmp_path / ".dk" / "memory" / "mesh.md"
     assert mesh_md.is_file()
@@ -707,7 +687,7 @@ def test_init_installs_mesh_scripts(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git", "--mesh-mode", "on-local"])
 
     scripts_dir = tmp_path / ".dk" / "scripts" / "bash"
     brief = scripts_dir / "mesh-status-brief.sh"

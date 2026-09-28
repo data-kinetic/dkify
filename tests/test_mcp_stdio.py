@@ -1,4 +1,4 @@
-"""MCP servers a pack launches itself (stdio), across all six agents.
+"""MCP servers a pack launches itself (stdio), across supported agents.
 
 Only remote HTTP servers were supported, so a pack whose integration is a local process — a
 QuickBooks bridge, a database proxy, anything behind an OAuth flow that must run on the user's
@@ -35,7 +35,7 @@ from dkify.packs import _pack_mcp_servers
 
 runner = CliRunner()
 
-ALL_AGENTS = ("claude", "codex", "gemini", "qwen", "goose", "opencode")
+ALL_AGENTS = ("claude", "codex", "goose")
 
 
 def _pack_with_stdio(templates: Path) -> None:
@@ -139,25 +139,6 @@ def test_codex_does_not_bridge_a_local_process_through_mcp_remote(project):
     entry = data["mcp_servers"]["qbo-mcp"]
     assert "mcp-remote" not in json.dumps(entry)
     assert entry["command"].endswith("scripts/bash/qbo-mcp-launch.sh")
-
-
-@pytest.mark.parametrize("agent,path", [("gemini", ".gemini"), ("qwen", ".qwen")])
-def test_gemini_and_qwen_get_command_not_httpurl(project, agent, path):
-    data = json.loads((project / path / "settings.json").read_text())
-    entry = data["mcpServers"]["qbo-mcp"]
-    assert "httpUrl" not in entry
-    assert entry["command"].endswith("scripts/bash/qbo-mcp-launch.sh")
-    assert entry["args"] == ["--stdio"]
-
-
-def test_opencode_spells_it_local_with_the_command_as_a_list(project):
-    data = json.loads((project / "opencode.json").read_text())
-    entry = data["mcp"]["qbo-mcp"]
-    assert entry["type"] == "local"
-    assert isinstance(entry["command"], list)
-    assert entry["command"][0].endswith("scripts/bash/qbo-mcp-launch.sh")
-    assert entry["command"][1] == "--stdio"
-    assert entry["environment"] == {"QBO_READ_ONLY": "true"}
 
 
 def test_goose_gets_an_absolute_cmd(project):

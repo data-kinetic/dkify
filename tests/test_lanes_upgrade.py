@@ -55,15 +55,18 @@ def _dkd_loads_every_lane(root: Path) -> None:
     for lane in LANES:
         assert config.registry.get(lane).alias == lane, lane
     for kind, chain in config.escalation_chain.items():
-        assert all(a in LANES for a in chain), (kind, chain)
+        assert all(config.registry.get(a) is not None for a in chain), (kind, chain)
 
 
 def _engine_resolves_every_lane(root: Path) -> None:
     from dkify.agents.models import resolve
     from dkify.pipeline.escalation import escalation_settings
 
+    from dkify.agents.models import load_models
+    # Missing legacy lanes stay missing; upgrade no longer adds a new capability.
     for lane in ("fast", "docs", "mid", "premium"):
-        assert resolve(lane, "claude", root)
+        if lane in load_models(root):
+            assert resolve(lane, "claude", root)
     chain = escalation_settings(root).chain
     assert chain["code"] == ("mid", "premium")
 
@@ -91,6 +94,17 @@ def _renames(output: str) -> list[str]:
 def test_upgrade_leaves_dkd_and_the_engine_able_to_run_every_lane(
         tmp_path, monkeypatch, release, edit_models):
     root = _project(tmp_path, monkeypatch, release, edit_models=edit_models)
+    from dkify.agents.models import resolve
+    def resolutions():
+        result = {}
+        for lane in LANES:
+            for agent in ('claude', 'codex', 'goose'):
+                try:
+                    result[lane, agent] = resolve(lane, agent, root)
+                except Exception as exc:
+                    result[lane, agent] = type(exc).__name__
+        return result
+    legacy = resolutions()
     check = runner.invoke(app, ["upgrade", "--check"])
     real = runner.invoke(app, ["upgrade"])
     assert real.exit_code == 0, real.output
@@ -98,6 +112,7 @@ def test_upgrade_leaves_dkd_and_the_engine_able_to_run_every_lane(
     assert _renames(check.output) == _renames(real.output)
     _dkd_loads_every_lane(root)
     _engine_resolves_every_lane(root)
+    assert resolutions() == legacy
     if edit_models:
         assert "# my own note" in (root / ".dk/models.yaml").read_text()
     again = runner.invoke(app, ["upgrade"])
@@ -156,7 +171,7 @@ def test_moving_a_projects_own_id_into_a_refreshable_models_yaml_says_it_is_now_
     assert result.exit_code == 0, result.output
     for output in (check.output, result.output):
         flat = " ".join(output.split())
-        assert ".dk/models.yaml now carries your own values" in flat
-        assert "will not refresh it automatically" in flat
+        assert ".dk/models.yaml:" in flat
+        assert ".dk/models.yaml to explicit replacement" in flat
     models = yaml.safe_load((root / ".dk/models.yaml").read_text())["models"]
     assert models["mid"]["dkd"]["id"] == "my/custom-sonnet"

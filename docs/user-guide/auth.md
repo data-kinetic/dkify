@@ -17,12 +17,16 @@ For hosted MCP access:
 
 ```bash
 dkify auth login --profile mcp
-dkify connect mcp --profile mcp --harness cursor --write
+dkify connect mcp --profile mcp --harness codex --write
 ```
 
-Replace `cursor` with your harness. Existing configuration files are preserved;
-merge a reviewed block manually when one already exists. The default server name
-is `dkify`. `connect gladys` remains a hidden compatibility alias. The deployed
+Choose `claude-code`, `claude-desktop`, `codex` or `goose` for `--harness`.
+Claude Code emits a command that fetches the selected profile's token when run;
+the other targets use their own global MCP config files. `connect mcp` withholds
+token-bearing blocks unless you request `--show-token` or `--write`.
+`auth mcp <target>` prints the requested block by default. Existing configuration
+files are preserved; merge a reviewed block manually when one already exists.
+The default server name is `dkify`. `connect gladys` remains a hidden compatibility alias. The deployed
 host URL and OAuth application have not been renamed; the browser may still show
 the existing application's name. `DKIFY_OAUTH_CLIENT_ID` selects an explicitly
 provisioned replacement client; do not use an invented client ID.

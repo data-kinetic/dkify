@@ -37,7 +37,8 @@ def checkout(tmp_path):
         target.write_text("fixture\n")
     (root / "pyproject.toml").write_text('[project]\nversion = "2.1.0"\n')
     (root / "scripts").mkdir()
-    shutil.copy2(ROOT / "scripts/stamp-build.py", root / "scripts/stamp-build.py")
+    for name in ("stamp-build.py", "build-release.py"):
+        shutil.copy2(ROOT / "scripts" / name, root / "scripts" / name)
     for name in ("src/dkify/__init__.py", "templates/command.md", "schemas/test.json"):
         target = root / name
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -93,13 +94,15 @@ def test_untracked_packaged_inputs_cannot_claim_the_commit(checkout):
     assert result.returncode != 0 and "untracked" in result.stderr
 
 
-@pytest.mark.parametrize("change", ["source", "version", "sha", "executable", "missing"])
+@pytest.mark.parametrize("change", ["source", "build-helper", "version", "sha", "executable", "missing"])
 def test_container_verification_rejects_changed_inputs_or_metadata(checkout, tmp_path, change):
     sha = git(checkout, "rev-parse", "HEAD")
     assert stamp(checkout).returncode == 0
     context = archive(checkout, tmp_path / "archive")
     if change == "source":
         (context / "src/dkify/__init__.py").write_text("changed after verification\n")
+    elif change == "build-helper":
+        (context / "scripts/build-release.py").write_text("changed after verification\n")
     elif change == "version":
         (context / "pyproject.toml").write_text('[project]\nversion = "0.0.0"\n')
     elif change == "executable":
@@ -220,3 +223,40 @@ def test_packaged_templates_cannot_ship_a_tool_cache():
     ).splitlines()
     shipped = [path for path in tracked if set(pathlib.PurePosixPath(path).parts) & set(caches)]
     assert not shipped, f"tool cache files tracked under templates/: {shipped}"
+
+
+def test_runner_digest_command_survives_filtered_build_context(tmp_path):
+    """Run Docker's digest command with only its admitted scripts. [NOLOG]"""
+    import re
+    import runpy
+    import zipfile
+    from dkify.command_bodies import digest
+
+    context = tmp_path / 'context'
+    context.mkdir()
+    # The actual context uses COPY ., and scripts have explicit file exceptions.
+    rules = (ROOT / '.dockerignore').read_text().splitlines()
+    admitted = {line[1:] for line in rules
+                if line.startswith('!scripts/') and not line.endswith('/')}
+    assert all('*' not in name for name in admitted), 'Update projection for script globs'
+    for name in admitted:
+        destination = context / name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / name, destination)
+    dockerfile = (ROOT / 'deploy/dkify/Dockerfile').read_text()
+    assert 'COPY . /build/dkify' in dockerfile
+    script = re.search(r'python (scripts/[^ ]+) --commands-digest-wheel', dockerfile).group(1)
+    templates = tmp_path / 'packaged-templates'
+    (templates / 'commands').mkdir(parents=True)
+    (templates / 'commands/dk-specify.md').write_text('built wheel instructions')
+    wheel = context / 'fixture.whl'
+    with zipfile.ZipFile(wheel, 'w') as archive:
+        archive.writestr('dkify/templates/commands/dk-specify.md',
+                         (templates / 'commands/dk-specify.md').read_bytes())
+    result = subprocess.run([sys.executable, script, '--commands-digest-wheel', str(wheel)],
+                            cwd=context, text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == digest(templates)
+    # Every admitted executable build script must also be sealed by provenance.
+    stamp_module = runpy.run_path(str(ROOT / 'scripts/stamp-build.py'))
+    assert admitted <= set(stamp_module['BUILD_FILES'])

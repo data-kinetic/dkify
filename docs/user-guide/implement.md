@@ -359,8 +359,8 @@ Models are named by **lane**, one vocabulary for every backend (#414):
 | `premium` | refactors, high-risk or high-complexity work | opus | claude-opus-5.5 |
 | `judge` | dkd's reviewer (never an implementer) | — | gpt-6-sol |
 
-Each lane is mapped once, per backend, in `.dk/models.yaml`: a column per agent CLI
-(`claude`, `codex`, `cursor`, `gemini`, `qwen`, `opencode`, `goose`) and a `dkd` column
+Each lane is mapped once, per backend, in `.dk/models.yaml`: a column per supported
+agent CLI (`claude`, `codex`, `goose`) and a `dkd` column
 with the provider block `dkify distributor run` calls. The names, their tiers and the
 shipped mapping live in `templates/scaffold-distributor/src/dkd/lanes.py`, the one
 standard-library file both the engine and the vendored dkd read (like `retry_policy.py`).

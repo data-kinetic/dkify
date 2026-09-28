@@ -20,12 +20,13 @@ from __future__ import annotations
 import fcntl
 import os
 import re
-import tempfile
 from contextlib import contextmanager
 from datetime import date, datetime
 from pathlib import Path
 
 import yaml
+
+from dkify.dkd_loader import packaged_dkd_module
 
 from dkify import attribution
 from dkify.mesh.backends.base import (
@@ -67,15 +68,8 @@ _LEGACY_RESPONSE = re.compile(r"^###\s+(\S+)\s+—\s+(.+?)\s*$", re.M)
 
 
 def _atomic_write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(
-        mode="w", dir=path.parent, delete=False, encoding="utf-8", suffix=".tmp"
-    ) as fh:
-        tmp = Path(fh.name)
-        fh.write(text)
-        fh.flush()
-        os.fsync(fh.fileno())
-    os.replace(tmp, path)
+    """Preserve the text= keyword while sharing durable publication policy."""
+    packaged_dkd_module("fsutil").atomic_write(path, text)
 
 
 @contextmanager

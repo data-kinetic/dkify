@@ -111,6 +111,9 @@ def build(
     (#373); `0` disables either. An idle limit still None after that is the default
     policy, resolved per agent when it runs (`_idle_policy`).
     """
+    from dkify.pin import require
+
+    require(project_root)
     integration_for(agent)
     if timeout_s is None or idle_timeout_s is None:
         from dkify.config import agent_timeouts
@@ -118,35 +121,23 @@ def build(
         timeout_s = wall if timeout_s is None else timeout_s
         idle_timeout_s = idle if idle_timeout_s is None else idle_timeout_s
 
-    body_override = body is not None
+    # Every selected body must reach the adapter, even with stale installed recipes.
+    body_override = True
+    managed_body = body is None
     if body is None:
-        # The canonical, agent-neutral body — the copy that exists precisely so a print
-        # mode with no `/dk-plan` still has something to run.
-        canonical = Path(project_root) / ".dk" / "commands" / f"{command}.md"
-        # Hosted v1 contracts retain their historical dotted command ids and may
-        # execute against a 2.3 scaffold before `dkify upgrade` has migrated its
-        # managed filenames.  The run identity stays canonical, but its trusted
-        # command body remains readable during that compatibility window.
-        if not canonical.exists():
-            from dkify.commands import legacy_name
-
-            legacy = canonical.with_name(f"{legacy_name(command)}.md")
-            if legacy.exists():
-                canonical = legacy
-                # Never invoke a stale agent-specific v1 surface under the new
-                # canonical id.  In particular, Goose must render the trusted
-                # legacy body into a per-run recipe instead of looking for a
-                # nonexistent `dk-*` recipe or recursively delegating through
-                # an old dotted recipe.
-                body_override = True
-        if not canonical.exists():
-            raise UnsupportedInvocation(
-                f"{canonical} is missing. It is written by `dkify init`/`upgrade`; if this "
-                f"command is not in the project's profile, `dkify profile add {command}`."
-            )
-        from dkify.commands import strip_frontmatter
-
-        _, body = strip_frontmatter(canonical.read_text())
+        from dkify.command_bodies import body as resolve_body
+        from dkify.commands import load_catalog, resolve, strip_frontmatter, canonical_name
+        from dkify.config import read_config, resolve_profile
+        from dkify.scaffold.init import _find_templates_dir
+        command = canonical_name(command)
+        catalog = load_catalog(_find_templates_dir())
+        active = resolve(catalog, *resolve_profile(read_config(Path(project_root))))
+        if command not in {s.name for s in active}:
+            raise UnsupportedInvocation(f"{command} is not in the project's profile; dkify profile add {command}")
+        try:
+            _, body = strip_frontmatter(resolve_body(Path(project_root), command).text)
+        except (OSError, ValueError) as exc:
+            raise UnsupportedInvocation(f"Cannot resolve {command}: {exc}") from exc
 
     from dkify.routing import project_decision
     # The pipeline already selected an independent reviewer. Re-routing that call
@@ -168,6 +159,8 @@ def build(
         if budget_usd is not None and (type(budget_usd) not in (int, float) or not math.isfinite(budget_usd) or budget_usd < 0):
             raise UnsupportedInvocation("Direct provider budget must be finite and nonnegative")
     integration = integration_for(agent)
+    if managed_body and agent == "goose":
+        body = integration.launch_agent_body(command, body)
     rid = run_id or make_run_id(command, agent)
     ledger = Ledger(project_root)
     scope = _budget_scope(Path(project_root), parent_run_id) if parent_run_id else rid

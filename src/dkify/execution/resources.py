@@ -7,6 +7,17 @@ from pathlib import Path
 import signal
 
 
+COMMANDS_DIGEST_FILE = Path('/opt/dkify/commands-digest.txt')
+TRUST_ENVIRONMENT = {'DK_TRUSTED_COMMANDS_DIGEST', 'DK_EXECUTION_RUNNER_PIN'}
+
+
+def trusted_commands_digest():
+    """Read sealed image metadata, or the operator environment outside an image."""
+    if COMMANDS_DIGEST_FILE.is_file():
+        return COMMANDS_DIGEST_FILE.read_text().strip()
+    return os.environ.get('DK_TRUSTED_COMMANDS_DIGEST', '')
+
+
 @dataclass(frozen=True)
 class Limits:
     max_concurrent: int = 1
@@ -67,6 +78,8 @@ def storage_available(directory, limits):
 
 
 def child_environment(directory, credentials):
+    if TRUST_ENVIRONMENT.intersection(credentials):
+        raise ValueError('Credentials cannot override image trust metadata')
     home = directory / "home"
     temp = directory / "tmp"
     home.mkdir(exist_ok=True, mode=0o700)
@@ -98,6 +111,9 @@ def child_environment(directory, credentials):
         PYTHONPATH=str(Path(__file__).resolve().parents[2]),
     )
     env.update(credentials)
+    trusted_digest = trusted_commands_digest()
+    if trusted_digest:
+        env['DK_TRUSTED_COMMANDS_DIGEST'] = trusted_digest
     # A task can invoke a different reviewer agent. Prepare every installed
     # adapter without accepting more caller-controlled environment variables.
     env.update(GOOSE_MODE="auto", DISABLE_AUTOUPDATER="1")

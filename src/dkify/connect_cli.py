@@ -2,7 +2,7 @@
 
 The three steps were each possible and none of them was discoverable: sign in, find out
 whether the server will actually talk to you, then get the right config shape into the
-right file for whichever harness you use. People were doing the middle step by curl and the
+right file for whichever client you use. People were doing the middle step by curl and the
 last one by copying JSON out of a document, which is where the silent-failure mistakes come
 from.
 
@@ -20,12 +20,11 @@ import urllib.error
 import urllib.request
 
 import typer
-from rich.console import Console
 
 from dkify import auth, harnesses
 
 connect_app = typer.Typer(help="Connect this machine to a Data Kinetic service.", no_args_is_help=True)
-console = Console()
+from dkify.output import console
 
 GLADYS_BASE = "https://gladys.datakinetic.com"
 TIMEOUT_S = 20
@@ -196,9 +195,9 @@ def cmd_gladys(
 
     # [NOLOG] applied where it actually bites. This command's output is what someone
     # pastes into a chat when it did not work, so a block carrying a live bearer token is
-    # a credential one screenshot from being public. Two renderers avoid the problem
-    # outright — a command line that calls `dkify auth token`, and VS Code's prompt — and
-    # for the rest the token goes into a 0600 file rather than onto a terminal.
+    # a credential one screenshot from being public. Claude Code avoids the problem
+    # through a command that calls `dkify auth token`; other targets write the token
+    # into a 0600 file unless the caller explicitly asks to print it.
     if not (write or target.secretless or show_token):
         if target.path is not None:
             console.print(

@@ -36,6 +36,10 @@ that shape, none of them fixable by editing the prompt:
    The generated recipe supplies `--agent goose`; add `--model <alias>` or
    `--budget <usd>` only when the user asked for them.
    `--dry-run` prints the phase list and spends nothing.
+   `--ask` has a person answer clarify's questions (`decisions: human`; the project
+   default is in `.dk/config.yaml`). Headless, those questions stop the run at a
+   `blocked` boundary: relay them to the user and pass the user's answer with
+   `dkify auto resume --agent codex <run_id> --answer '…'`. Never answer them yourself.
 
 2. **Read the phase table.** Each row is a real run with a ledger id. Report it as given;
    do not restate outcomes in your own words.
@@ -47,6 +51,10 @@ that shape, none of them fixable by editing the prompt:
    dkify auto status <run_id>           # what got done, what remains
    dkify auto resume --agent codex <run_id>           # continue from the first incomplete phase
    ```
+
+   Resume only a run that `auto status` does not show as live. A live run (`running`,
+   with the pid and host holding it) is still going: wait for it. `auto resume` refuses
+   a live run, so it never starts a second agent on the same phase.
 
    A resume does **not** re-run `/dk-specify`: that phase creates a numbered feature
    directory and a branch, and its `guard: feature_absent` is checked against the ledger.
@@ -62,7 +70,7 @@ change an `on_fail`, or reorder there — `dkify auto show` prints the current d
 ## Rules
 
 - **Never re-implement a phase inline.** If `/dk-plan` needs to change, change
-  `.dk/commands/dk-plan.md`. That is the whole reason this command no longer carries a
+  `.dk/overrides/commands/dk-plan.md` (inspect the default with `dkify commands show dk-plan`). That is the whole reason this command no longer carries a
   copy of it.
 - **Never run `create-new-feature.sh` yourself.** It increments the feature number and
   cuts a branch unconditionally. `dkify auto` guards it; you would not.

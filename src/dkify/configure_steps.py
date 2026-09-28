@@ -30,9 +30,8 @@ from pathlib import Path
 from typing import Any, Protocol
 
 import typer
-from rich.console import Console
 
-console = Console()
+from dkify.output import console
 
 
 class Prompter(Protocol):
@@ -132,7 +131,8 @@ def step_agents(w: Walk) -> None:
     from dkify import commands
 
     _heading(w, "Agents and profile", "which agents get a command surface, and which commands")
-    current = list(w.values.get("ai") or ["claude"])
+    raw_current = w.values.get("ai")
+    current = list(raw_current) if isinstance(raw_current, list) else []
     while True:
         answer = w.prompter.ask("agents (comma-separated)", ",".join(current)).strip()
         agents = [a.strip().lower() for a in answer.split(",") if a.strip()]
@@ -467,7 +467,7 @@ def ci_skipped_line(workflows: list[str]) -> str:
             f"{', '.join(workflows)}. Pass --github-ci to install dkify's workflow beside it.")
 
 
-def install_github_ci(project_root: Path, templates_dir: Path) -> str | None:
+def install_github_ci(project_root: Path, templates_dir: Path, *, restore_missing: bool = False) -> str | None:
     """Write the shipped workflow, rendered for this project. Never overwrites an existing
     one — someone else's CI is not ours to replace. Returns the path written, or None.
 
@@ -480,6 +480,21 @@ def install_github_ci(project_root: Path, templates_dir: Path) -> str | None:
     dst = project_root / CI_REL
     if not src.exists() or dst.exists():
         return None
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    dst.write_text(render_ci(src.read_text(), project_root))
-    return CI_REL
+    from dkify import __version__
+    from dkify.scaffold import manifest as mf
+    from dkify.scaffold.refresh import Artifact, IncompleteSetupError, Status, apply
+    art = Artifact(CI_REL, "seeded", lambda: render_ci(src.read_text(), project_root).encode(),
+                   "templates/scaffold/github-ci.yml")
+    m = mf.load(project_root)
+    # A configure answer of yes supersedes an earlier deletion. Automatic init
+    # and upgrade retain the ordinary seeded-file tombstone policy.
+    if restore_missing:
+        m.entries.pop(CI_REL, None)
+        if CI_REL in m.tombstones:
+            m.tombstones.remove(CI_REL)
+    report = apply([art], m, project_root, dkify_version=__version__)
+    if report.of(Status.BLOCKED):
+        raise IncompleteSetupError((o.artifact.rel for o in report.of(Status.BLOCKED)),
+                                   retry="the setup command")
+    mf.save(project_root, m, dkify_version=__version__)
+    return CI_REL if report.wrote_anything else None

@@ -228,6 +228,9 @@ def publish_refinement(root: Path, request: dict, run: Run) -> None:
 
 
 def verify_checkout(request: dict, root: Path) -> list[gates.GateSpec]:
+    from dkify.pin import require
+
+    require(root)
     validate(request)
     if git(root, "rev-parse", "HEAD") != request["sourceRevision"]:
         raise ValueError("Checkout does not match sourceRevision")
@@ -247,10 +250,26 @@ def verify_checkout(request: dict, root: Path) -> list[gates.GateSpec]:
         )
     if git(root, "config", "--get", "remote.origin.url") != request["repositoryUrl"]:
         raise ValueError("Checkout repository does not match request")
-    for relative in (".dk/gates.yaml", f".dk/commands/{request['command']}.md"):
+    from dkify.command_bodies import select
+    selected_body = select(root, request['command'])
+    paths = [root / '.dk/gates.yaml']
+    if selected_body.source == 'wheel':
+        from dkify.command_bodies import digest
+        from dkify.execution.resources import trusted_commands_digest
+        trusted = trusted_commands_digest()
+        if not trusted:
+            raise ValueError('Missing DK_TRUSTED_COMMANDS_DIGEST in trusted worker configuration')
+        if digest(selected_body.path.parent.parent) != trusted:
+            raise ValueError('Installed commands digest mismatch')
+    else:
+        # Both explicit overrides and pre-migration legacy bodies are checkout bytes.
+        paths.append(selected_body.path)
+    for selected_path in paths:
+        relative = str(selected_path.relative_to(root))
         path = (root / relative).resolve()
         if path.exists() and (
-            not path.is_relative_to(root)
+            any(parent.is_symlink() for parent in (selected_path, *selected_path.parents) if parent != root and parent.is_relative_to(root))
+            or not path.is_relative_to(root)
             or git(root, "ls-files", "--", relative) != relative
         ):
             raise ValueError(
