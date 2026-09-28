@@ -22,12 +22,15 @@ import re
 from pathlib import Path
 
 from ..errors import ConfigError
+from ..schema import VERIFYING_LABEL
 from . import hydrate
 from .seed import slugify
 
 DEFAULT_CYCLE = {"key": "delivery", "name": "Delivery"}
+# A finished feature is Verifying, never Done: only the validator (DKOSPLAT-57) moves work
+# to Done, and the client's Done guard refuses the write (FR-013, FR-014).
 _STATE = {"in-progress": "In Progress", "closing": "In Progress", "tasks-open": "Backlog",
-          "done": "Done", "complete": "Done", "tasks-complete": "Done"}
+          "done": "Verifying", "complete": "Verifying", "tasks-complete": "Verifying"}
 
 
 def generate_manifest(repo_path, *, profile=None, workspace=None):
@@ -42,6 +45,9 @@ def generate_manifest(repo_path, *, profile=None, workspace=None):
                "description": f"Scaffolded by dkplane from {repo.name} ({strategy}). "
                               "Review before apply.",
                "labels": ["dk:managed"]}
+    if any(w.get("state") == "Verifying" for w in work_items):
+        # Seeded so populate can fall back to it on a project with no Verifying state.
+        project["labels"].append(VERIFYING_LABEL)
     if modules:
         project["modules"] = modules
     project["cycles"] = cycles

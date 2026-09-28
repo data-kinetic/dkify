@@ -220,3 +220,43 @@ def test_dangling_cycle_module_refs_surface_in_dry_run():
     assert any("unknown cycle 'nope'" in e for e in errs)
     assert any("unknown module 'ghost'" in e for e in errs)
     assert store["projects"] == {}        # dry-run still wrote nothing
+
+
+# -- Verifying and its label fallback (030 T005, FR-013) ------------------------------
+
+def _verifying_manifest():
+    return {"workspace": "moon-knight", "projects": [{
+        "key": "p", "name": "P", "identifier": "P",
+        "labels": ["dk:managed", "dk:verifying"],
+        "work_items": [{"key": "w1", "name": "Shipped feature", "state": "Verifying"}]}]}
+
+
+def test_verifying_without_the_state_falls_back_to_the_label():
+    store = _store()      # FakeClient's states have no Verifying
+    populate.apply_populate(_factory(store), _verifying_manifest(), dry_run=False)
+    wi = store["wis"]["p_P"]["w_wi:p/w1"]
+    assert "state" not in wi
+    assert wi["labels"] == ["lb_dk:verifying"]
+    # idempotent: the label is already there
+    res = populate.apply_populate(_factory(store), _verifying_manifest(), dry_run=False)
+    assert res["projects"][0]["work_items"]["update"] == 0
+
+
+def test_verifying_label_patch_keeps_other_labels():
+    store = _store()
+    populate.apply_populate(_factory(store), _verifying_manifest(), dry_run=False)
+    wi = store["wis"]["p_P"]["w_wi:p/w1"]
+    wi["labels"] = ["lb_other"]                         # a human relabelled it
+    populate.apply_populate(_factory(store), _verifying_manifest(), dry_run=False)
+    assert wi["labels"] == ["lb_other", "lb_dk:verifying"]
+
+
+def test_verifying_uses_the_projects_own_state_name():
+    class WithVerifying(FakeClient):
+        def list_states(self):
+            return super().list_states() + [{"name": "In Verification", "id": "st_iv"}]
+    store = _store()
+    populate.apply_populate(lambda ws, pid: WithVerifying(store, ws, pid),
+                            _verifying_manifest(), dry_run=False)
+    wi = store["wis"]["p_P"]["w_wi:p/w1"]
+    assert wi["state"] == "st_iv" and "labels" not in wi

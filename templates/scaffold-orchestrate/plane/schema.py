@@ -2,9 +2,10 @@
 
 Because work items are typed and carry custom properties whose names/allowed values
 are runtime-defined (discovery docs 01/02), this runs FIRST on any push: it resolves
-state ids for todo/doing/done (and `completed_ids`, every state in the completed group,
-which the Done guard refuses), the work-item type schema, and custom-property option
-ids, caching them into the link table's schema_cache. Writes resolve marker/property
+state ids for todo/doing/verifying (and `completed_ids`, every state in the completed
+group, which the Done guard refuses), the `dk:verifying` label id for a project with no
+Verifying state, the work-item type schema, and custom-property option ids, caching them
+into the link table's schema_cache. Writes resolve marker/property
 names through this cache; an unknown property/option is a terminal bad_request, never
 silently dropped.
 """
@@ -17,8 +18,17 @@ from .errors import ConfigError, NotFoundError
 STATE_CANDIDATES = {
     "todo": ["backlog", "todo", "to do", "unstarted", "open"],
     "doing": ["in progress", "started", "doing", "in-progress"],
+    # A ticked task or a closed stage lands here (R4, FR-013). Only the validator
+    # (DKOSPLAT-57) moves work to Done.
+    "verifying": ["verifying", "in verification", "validating"],
+    # Not a write target: the name fallback `completed_state_ids` uses to find the states
+    # the Done guard refuses when the project's states carry no group.
     "done": ["done", "completed", "complete", "closed"],
 }
+
+# The fallback when the project has no Verifying state: the item keeps its state and
+# carries this label instead (FR-013), mirroring `dk:review`.
+VERIFYING_LABEL = "dk:verifying"
 
 
 def fetch_schema(client):
@@ -38,10 +48,16 @@ def fetch_schema(client):
     props = _optional(client.list_custom_properties, default=[])
     prop_map = _map_properties(props)
 
+    labels = _optional(client.list_labels, default=[])
+    verifying_label = next((l.get("id") for l in labels
+                            if str(l.get("name", "")).strip().lower() == VERIFYING_LABEL),
+                           None)
+
     return {
         "states": state_map,
         "states_available": [s.get("name") for s in states],
         "completed_ids": completed,
+        "verifying_label_id": verifying_label,
         "work_item_type_id": type_id,
         "work_item_type_name": (type_schema or {}).get("name") if type_schema else None,
         "custom_properties_available": bool(props),
@@ -58,14 +74,27 @@ def _optional(fn, *, default):
 
 
 def require_writable(schema_cache):
-    """Fail closed if the resolved schema cannot support a faithful sync."""
+    """Fail closed if the resolved schema cannot support a faithful sync.
+
+    Only `todo` and `doing` are required. Done is the validator's (DKOSPLAT-57), and a
+    project with no Verifying state gets the `dk:verifying` label instead — but one of
+    the two must exist, or a ticked task would have nowhere to go and would silently
+    stay in Todo.
+    """
     states = schema_cache.get("states") or {}
-    missing = [k for k in ("todo", "doing", "done") if not states.get(k)]
+    missing = [k for k in ("todo", "doing") if not states.get(k)]
     if missing:
         raise ConfigError(
             "cannot map task status to Plane states: missing "
             f"{missing}. Available states: {schema_cache.get('states_available')}. "
-            "Create the states in Plane or rely on the dk:review label fallback."
+            "Create the states in Plane, then re-run `plane-cli schema`."
+        )
+    if not states.get("verifying") and not schema_cache.get("verifying_label_id"):
+        raise ConfigError(
+            "cannot map a ticked task: the project has no Verifying state and no "
+            f"'{VERIFYING_LABEL}' label. Available states: "
+            f"{schema_cache.get('states_available')}. Create either in Plane, then "
+            "re-run `plane-cli schema`."
         )
 
 

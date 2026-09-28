@@ -1,5 +1,7 @@
 """generate.generate_manifest — repo → populate manifest scaffolding. No network."""
 
+import pytest
+
 from plane.sync import generate
 
 
@@ -50,7 +52,8 @@ def test_specs_strategy_via_features(tmp_path, monkeypatch):
     assert proj["name"] == "Myproj" and proj["identifier"] == "MYPROJ"
     wis = {w["key"]: w for w in proj["work_items"]}
     assert wis["feat-login"]["state"] == "In Progress"
-    assert wis["feat-billing"]["state"] == "Done"
+    assert wis["feat-billing"]["state"] == "Verifying"      # never Done (FR-013)
+    assert proj["labels"] == ["dk:managed", "dk:verifying"]  # the fallback, seeded
     assert res["manifest"]["workspace"] == "REPLACE_ME"   # no workspace passed
     _valid_refs(proj)
 
@@ -79,3 +82,21 @@ def test_missing_repo_raises(tmp_path):
     from plane.errors import ConfigError
     with pytest.raises(ConfigError):
         generate.generate_manifest(str(tmp_path / "nope"))
+
+
+# -- Verifying, never Done (030 T005, R4, FR-013) -----------------------------------
+
+@pytest.mark.parametrize("completion", ["done", "complete", "tasks-complete"])
+def test_finished_features_map_to_verifying(tmp_path, monkeypatch, completion):
+    monkeypatch.setattr(generate, "_safe_features", lambda repo: [
+        {"slug": "f", "title": "F", "completion_state": completion}])
+    proj = generate.generate_manifest(str(tmp_path))["manifest"]["projects"][0]
+    assert proj["work_items"][0]["state"] == "Verifying"
+    assert "Done" not in {w["state"] for w in proj["work_items"]}
+
+
+def test_no_verifying_label_without_a_verifying_item(tmp_path, monkeypatch):
+    monkeypatch.setattr(generate, "_safe_features", lambda repo: [
+        {"slug": "f", "title": "F", "completion_state": "in-progress"}])
+    proj = generate.generate_manifest(str(tmp_path))["manifest"]["projects"][0]
+    assert proj["labels"] == ["dk:managed"]

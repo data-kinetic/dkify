@@ -48,7 +48,7 @@ def test_artifacts_parse(feature_dir):
 def test_planner_creates_epic_and_items(feature_dir, tmp_path):
     feat = load_feature(feature_dir, "demo")
     mt = MapTable(str(tmp_path / "map.yaml"))
-    mt.set_schema_cache({"states": {"todo": "s1", "doing": "s2", "done": "s3"}, "properties": {}})
+    mt.set_schema_cache({"states": {"todo": "s1", "doing": "s2", "verifying": "s3"}, "properties": {}})
     actions, conflicts, _ = planner.build_plan(feat, {}, mt)
     ops = sorted(a.op for a in actions)
     assert ops == ["create_epic", "create_work_item", "create_work_item", "create_work_item"]
@@ -87,7 +87,7 @@ class _StubClient(PlaneClient):
 def test_push_then_idempotent(feature_dir, tmp_path):
     feat = load_feature(feature_dir, "demo")
     mt = MapTable(str(tmp_path / "map.yaml"))
-    mt.set_schema_cache({"states": {"todo": "s1", "doing": "s2", "done": "s3"}, "properties": {}})
+    mt.set_schema_cache({"states": {"todo": "s1", "doing": "s2", "verifying": "s3"}, "properties": {}})
     c = _StubClient()
     res = reconcile.sync(c, feat, mt, dry_run=False, require_schema=True)
     assert len(res["created"]) == 4
@@ -186,7 +186,7 @@ def _dry_run_push(monkeypatch, tmp_path, feature_dir, states, state_id):
     map_path = tmp_path / "map.yaml"
     map_path.write_text(yaml.safe_dump({
         "version": 1, "writes_confirmed": True, "links": [],
-        "schema_cache": {"states": {k: state_id for k in ("todo", "doing", "done")}},
+        "schema_cache": {"states": {k: state_id for k in ("todo", "doing", "verifying")}},
     }))
     rc = cli.main(["push", "--dry-run", "--json", "--feature", "demo",
                    "--workspace", "dkc", "--project", "p1",
@@ -267,3 +267,65 @@ def test_validate_plan_is_pure_and_names_every_offender():
     assert "2 item(s)" in msg
     assert "tasks.md#T001" in msg and "tasks.md#T002" in msg
     assert "tasks.md#T003" not in msg
+
+
+# -- Verifying, never Done (030 T005, R4, FR-013) -----------------------------------
+
+from plane.local.artifacts import TaskRow
+from plane.sync import diff
+
+_WITH_STATE = {"states": {"todo": "s1", "doing": "s2", "verifying": "sv", "done": "sd"},
+               "verifying_label_id": "lv"}
+_LABEL_ONLY = {"states": {"todo": "s1", "doing": "s2", "done": "sd"},
+               "verifying_label_id": "lv"}
+
+
+def _task(done):
+    return TaskRow(tid="T001", description="x", done=done)
+
+
+def test_ticked_task_maps_to_verifying_not_done():
+    assert diff._state_id_for(_task(True), _WITH_STATE) == "sv"
+    assert diff._state_id_for(_task(False), _WITH_STATE) == "s1"
+    payload = diff.work_item_create_payload(_task(True), _WITH_STATE)
+    assert payload["state"] == "sv" and "labels" not in payload
+
+
+def test_ticked_task_without_verifying_state_gets_the_label():
+    payload = diff.work_item_create_payload(_task(True), _LABEL_ONLY)
+    assert "state" not in payload                   # never Done, even though it exists
+    assert payload["labels"] == ["lv"]
+    assert "labels" not in diff.work_item_create_payload(_task(False), _LABEL_ONLY)
+
+
+def test_label_patch_keeps_the_items_other_labels():
+    remote = {"name": "T001: x", "state": {"id": "s1"}, "labels": [{"id": "l-managed"}]}
+    patch, reason = diff.work_item_diff(_task(True), remote, _LABEL_ONLY)
+    assert patch == {"labels": ["l-managed", "lv"]} and reason == "labels"
+    remote["labels"] = ["l-managed", "lv"]          # already labelled: no drift
+    assert diff.work_item_diff(_task(True), remote, _LABEL_ONLY) == ({}, "")
+
+
+@pytest.mark.parametrize("closed,ticked,expected", [
+    (True, True, "verifying"), (True, False, "verifying"),
+    (False, True, "doing"), (False, False, "todo")])
+def test_stage_status(closed, ticked, expected):
+    assert diff.stage_status(closed, ticked) == expected
+
+
+def test_closed_stage_resolves_to_verifying_or_the_label():
+    assert diff.resolve_status(diff.stage_status(True, True), _WITH_STATE) == ("sv", None)
+    assert diff.resolve_status(diff.stage_status(True, True), _LABEL_ONLY) == (None, "lv")
+    assert diff.resolve_status("doing", _LABEL_ONLY) == ("s2", None)
+
+
+def test_push_plan_never_asks_for_done(feature_dir, tmp_path):
+    """The demo feature's ticked T002 lands in Verifying; no action names Done."""
+    feat = load_feature(feature_dir, "demo")
+    mt = MapTable(str(tmp_path / "map.yaml"))
+    mt.set_schema_cache({**_WITH_STATE, "properties": {}})
+    actions, _, _ = planner.build_plan(feat, {}, mt)
+    states = {a.local_ref.rsplit("#", 1)[-1]: a.payload.get("state")
+              for a in actions if a.op == "create_work_item"}
+    assert states == {"T001": "s1", "T002": "sv", "T003": "s1"}
+    planner.validate_plan(actions, {"sd": "Done"})   # no raise

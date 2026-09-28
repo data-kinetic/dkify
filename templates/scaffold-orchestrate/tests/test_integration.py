@@ -49,7 +49,7 @@ def test_live_read_states_resolve():
     from plane import schema as schema_mod
     c = _client(SCRATCH)
     sc = schema_mod.fetch_schema(c)
-    assert set(sc["states"]).issuperset({"todo", "doing", "done"}) or sc["states"]
+    assert set(sc["states"]).issuperset({"todo", "doing"})
 
 
 def test_write_path_create_then_delete():

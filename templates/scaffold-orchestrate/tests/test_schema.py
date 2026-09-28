@@ -7,8 +7,10 @@ from plane.errors import NotFoundError, ConfigError
 
 
 class FakeClient:
-    def __init__(self, *, states, types=None, props=None, types_404=False, props_404=False):
+    def __init__(self, *, states, types=None, props=None, types_404=False, props_404=False,
+                 labels=None):
         self._states = states
+        self._labels = labels or []
         self._types = types or []
         self._props = props or []
         self._types_404 = types_404
@@ -30,15 +32,18 @@ class FakeClient:
             raise NotFoundError("404")
         return self._props
 
+    def list_labels(self):
+        return self._labels
+
 
 STATES = [{"name": "Backlog", "id": "s1"}, {"name": "In Progress", "id": "s2"},
-          {"name": "Done", "id": "s3"}]
+          {"name": "Verifying", "id": "s4"}, {"name": "Done", "id": "s3"}]
 
 
 def test_fetch_tolerates_404_on_optional_endpoints():
     c = FakeClient(states=STATES, types_404=True, props_404=True)
     sc = schema_mod.fetch_schema(c)
-    assert sc["states"] == {"todo": "s1", "doing": "s2", "done": "s3"}
+    assert sc["states"] == {"todo": "s1", "doing": "s2", "verifying": "s4", "done": "s3"}
     assert sc["work_item_type_id"] is None
     assert sc["properties"] == {}
     assert sc["custom_properties_available"] is False
@@ -50,7 +55,7 @@ def test_require_writable_passes_when_states_resolve():
 
 
 def test_require_writable_fails_closed_on_missing_state():
-    c = FakeClient(states=[{"name": "Backlog", "id": "s1"}])  # no doing/done
+    c = FakeClient(states=[{"name": "Backlog", "id": "s1"}])  # no doing
     with pytest.raises(ConfigError):
         schema_mod.require_writable(schema_mod.fetch_schema(c))
 
@@ -90,3 +95,44 @@ def test_completed_ids_fall_back_to_name_without_groups():
 
 def test_completed_state_ids_carry_the_state_name():
     assert schema_mod.completed_state_ids(GROUPED) == {"s3": "Shipped", "s4": "Released"}
+
+
+# -- Verifying (030 T005, R4, FR-013) ----------------------------------------------------
+
+@pytest.mark.parametrize("name", ["Verifying", "In Verification", "validating"])
+def test_verifying_state_resolves_by_name_candidate(name):
+    states = [{"name": "Todo", "id": "s1"}, {"name": "Doing", "id": "s2"},
+              {"name": name, "id": "sv"}]
+    assert schema_mod.fetch_schema(FakeClient(states=states))["states"]["verifying"] == "sv"
+
+
+def test_require_writable_needs_no_done_state():
+    """Done is the validator's: a project without it is writable (FR-013)."""
+    states = [{"name": "Todo", "id": "s1"}, {"name": "In Progress", "id": "s2"},
+              {"name": "Verifying", "id": "sv"}]
+    schema_mod.require_writable(schema_mod.fetch_schema(FakeClient(states=states)))
+
+
+def test_verifying_label_is_the_fallback_without_the_state():
+    states = [{"name": "Todo", "id": "s1"}, {"name": "In Progress", "id": "s2"}]
+    labels = [{"name": "dk:managed", "id": "l1"}, {"name": "dk:verifying", "id": "lv"}]
+    sc = schema_mod.fetch_schema(FakeClient(states=states, labels=labels))
+    assert "verifying" not in sc["states"]
+    assert sc["verifying_label_id"] == "lv"
+    schema_mod.require_writable(sc)  # no raise: the label carries it
+
+
+def test_require_writable_fails_closed_without_state_or_label():
+    """A ticked task with nowhere to go would silently stay in Todo."""
+    states = [{"name": "Todo", "id": "s1"}, {"name": "In Progress", "id": "s2"},
+              {"name": "Done", "id": "s3"}]
+    with pytest.raises(ConfigError, match="dk:verifying"):
+        schema_mod.require_writable(schema_mod.fetch_schema(FakeClient(states=states)))
+
+
+def test_labels_endpoint_404_is_tolerated():
+    class NoLabels(FakeClient):
+        def list_labels(self):
+            raise NotFoundError("404")
+    sc = schema_mod.fetch_schema(NoLabels(states=STATES))
+    assert sc["verifying_label_id"] is None

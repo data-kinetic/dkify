@@ -1,8 +1,9 @@
 """Field-level diff: local task/feature/stage vs remote Plane object -> patch payload.
 
-Maps the canonical local status to a Plane state id via the schema_cache; maps markers
-to labels/custom properties. Returns (payload, reason) where an empty payload means no
-drift. Property/option names that the schema_cache can't resolve are surfaced as a
+Maps the canonical local status to a Plane state id via the schema_cache: a ticked task
+or a closed stage is `verifying`, never `done` (FR-013). A project with no Verifying state
+keeps the item's state and gets the `dk:verifying` label instead. Maps markers to custom
+properties. Returns (payload, reason) where an empty payload means no drift. Property/option names that the schema_cache can't resolve are surfaced as a
 reason rather than silently dropped (the reconciler turns that into a bad_request).
 """
 
@@ -15,6 +16,9 @@ def work_item_create_payload(task, schema_cache, parent_epic_id=None):
     state_id = _state_id_for(task, schema_cache)
     if state_id:
         payload["state"] = state_id
+    label_id = _verifying_label_for(task, schema_cache)
+    if label_id:
+        payload["labels"] = [label_id]
     if parent_epic_id:
         payload["parent"] = parent_epic_id      # GATED: confirm parent vs relation
     props = _property_values(task, schema_cache)
@@ -42,6 +46,14 @@ def work_item_diff(task, remote, schema_cache):
         patch["state"] = desired_state
         reasons.append("state")
 
+    label_id = _verifying_label_for(task, schema_cache)
+    remote_labels = [l.get("id") if isinstance(l, dict) else l
+                     for l in remote.get("labels") or []]
+    if label_id and label_id not in remote_labels:
+        # Plane replaces the label set on PATCH: keep what the item already carries.
+        patch["labels"] = remote_labels + [label_id]
+        reasons.append("labels")
+
     return patch, ",".join(reasons)
 
 
@@ -50,9 +62,37 @@ def _title(task):
 
 
 def _state_id_for(task, schema_cache):
-    states = (schema_cache or {}).get("states") or {}
-    canon = "done" if task.done else "todo"
-    return states.get(canon)
+    """The state a task maps to. Ticked is `verifying`; with no Verifying state it is
+    `None`, and `_verifying_label_for` carries it instead."""
+    return resolve_status("verifying" if task.done else "todo", schema_cache)[0]
+
+
+def _verifying_label_for(task, schema_cache):
+    """The `dk:verifying` label id when a ticked task has no Verifying state to land in."""
+    return resolve_status("verifying" if task.done else "todo", schema_cache)[1]
+
+
+def stage_status(closed, any_task_ticked):
+    """The canonical status of a stage work item (data-model: stage item `state`).
+
+    A closed stage is `verifying`, never `done`; a stage with a ticked task is `doing`.
+    """
+    if closed:
+        return "verifying"
+    return "doing" if any_task_ticked else "todo"
+
+
+def resolve_status(canon, schema_cache):
+    """Map a canonical status to `(state_id, verifying_label_id)`.
+
+    `verifying` with no Verifying state resolves to no state and the `dk:verifying`
+    label (FR-013); every other combination carries no label.
+    """
+    cache = schema_cache or {}
+    state_id = (cache.get("states") or {}).get(canon)
+    if canon == "verifying" and not state_id:
+        return None, cache.get("verifying_label_id")
+    return state_id, None
 
 
 def _property_values(task, schema_cache):

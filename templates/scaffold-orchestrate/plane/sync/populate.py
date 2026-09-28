@@ -20,6 +20,7 @@ from __future__ import annotations
 import re
 
 from ..errors import PlaneError
+from ..schema import STATE_CANDIDATES, VERIFYING_LABEL
 from .overview import resolve_member_id
 
 EXTERNAL_SOURCE = "dkplane"
@@ -36,6 +37,8 @@ def _changed(key, current, wanted):
     # self-hosted builds silently ignore assignee writes — re-diffing either just churns.
     if key in ("description_html", "assignees"):
         return False
+    if key == "labels":      # additive: an item may carry labels the manifest doesn't name
+        return not set(wanted or []) <= set(_ids(current))
     if key in DATE_FIELDS:   # normalise to YYYY-MM-DD (round-trips as a full datetime)
         return str(current or "")[:10] != str(wanted or "")[:10]
     return current != wanted
@@ -184,18 +187,24 @@ def _apply_work_items(pc, pj, pkey, cyc_ids, mod_ids, row, dry_run, allow_delete
                       assignee_id=None):
     items = pj.get("work_items") or []
     states = {s["name"]: s["id"] for s in pc.list_states()}
+    verifying_label = (next((l.get("id") for l in pc.list_labels()
+                             if l.get("name") == VERIFYING_LABEL), None)
+                       if any(wi.get("state") == "Verifying" for wi in items) else None)
     existing = {w.get("external_id"): w for w in
                 pc.list_work_items(fields=["id", "name", "external_id", "state",
                                            "priority", "start_date", "target_date",
-                                           "assignees"]) if w.get("external_id")}
+                                           "assignees", "labels"]) if w.get("external_id")}
     manifest_eids = set()
     for wi in items:
         eid = f"wi:{pkey}/{wi['key']}"
         manifest_eids.add(eid)
-        body = _work_item_body(wi, states, assignee_id)
+        body = _work_item_body(wi, states, assignee_id, verifying_label)
         cur = existing.get(eid)
         if cur:
             diff = {k: v for k, v in body.items() if _changed(k, cur.get(k), v)}
+            if "labels" in diff:     # Plane replaces the set on PATCH: keep the others
+                diff["labels"] = _ids(cur.get("labels")) + [
+                    l for l in diff["labels"] if l not in _ids(cur.get("labels"))]
             if diff:
                 if not dry_run:
                     _try(pc.patch_work_item, cur["id"], diff, row=row)
@@ -221,12 +230,16 @@ def _apply_work_items(pc, pj, pkey, cyc_ids, mod_ids, row, dry_run, allow_delete
             and eid not in manifest_eids)
 
 
-def _work_item_body(wi, states, assignee_id=None):
+def _work_item_body(wi, states, assignee_id=None, verifying_label=None):
     body = {"name": wi["name"]}
     if wi.get("description_html"):
         body["description_html"] = wi["description_html"]
-    if wi.get("state") and states.get(wi["state"]):
-        body["state"] = states[wi["state"]]
+    state_id = _state_id(wi.get("state"), states)
+    if state_id:
+        body["state"] = state_id
+    elif wi.get("state") == "Verifying" and verifying_label:
+        # No Verifying state in this project: the label is the fallback (FR-013).
+        body["labels"] = [verifying_label]
     if wi.get("priority") in PRIORITIES:
         body["priority"] = wi["priority"]
     if wi.get("start"):
@@ -236,6 +249,25 @@ def _work_item_body(wi, states, assignee_id=None):
     if assignee_id:
         body["assignees"] = [assignee_id]
     return body
+
+
+def _state_id(name, states):
+    """A manifest state name -> id. `Verifying` also matches the project's own name for
+    it ("In Verification", "Validating"), as `schema.STATE_CANDIDATES` lists them."""
+    if not name:
+        return None
+    if states.get(name):
+        return states[name]
+    if name == "Verifying":
+        by_lower = {str(n).strip().lower(): i for n, i in states.items()}
+        return next((by_lower[c] for c in STATE_CANDIDATES["verifying"] if c in by_lower),
+                    None)
+    return None
+
+
+def _ids(labels):
+    """Label ids from a work item's `labels`, which the API returns as ids or objects."""
+    return [l.get("id") if isinstance(l, dict) else l for l in labels or []]
 
 
 def _attach(pc, wi, wid, cyc_ids, mod_ids, row):
