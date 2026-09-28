@@ -29,6 +29,8 @@ from dkify.ledger.schema import Run
 from dkify.run_sync import canonical_bytes, content_hash, envelope
 from dkify.store.db import open_store
 from tests.dkos_run_sync_stub import CLERK_ORG, SLUG, TOKEN, DkosRunSync
+from tests.test_feature_sync import SLUG as FEATURE
+from tests.test_feature_sync import _feature
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures/contracts/dkos-run-sync/v1.json"
 SYNC_V2 = json.loads((Path(__file__).resolve().parents[1] / "schemas/dk.run.sync.v2.json").read_text())
@@ -126,8 +128,11 @@ def _record(tmp_path, monkeypatch) -> dict:
                                  "exchanges": [_normalize(r, names) for r in server.seen[before:]],
                                  "handled": names(report)})
 
+        def enqueue_run(run):
+            assert s.enqueue(root, run, detach=False)
+
         def enqueue(run_id):
-            assert s.enqueue(root, _run(run_id), detach=False)
+            enqueue_run(_run(run_id))
 
         step("first send is stored", "enqueue run-1", lambda: enqueue("run-1"))
         step("DK-OS unavailable: the row stays pending", "enqueue run-2; DK-OS answers 503 without storing",
@@ -170,6 +175,32 @@ def _record(tmp_path, monkeypatch) -> dict:
             names.learn(queued["mutation_id"])
         step("a row queued as v1 for Carbon drains as v2 under its first key",
              "a dk.run.sync.v1 row queued by dkify before #480 (Carbon /orgs/:org/runs/sync)", carbon_era_v1)
+
+        # #483: a feature state that returns to one DK-OS already accepted (X, Y, X) goes
+        # out as a new mutation, so DK-OS converges on X instead of replaying X's first key.
+        tasks = _feature(root) / "tasks.md"
+        unticked = tasks.read_text()
+        ticked = unticked.replace("- [ ] T002", "- [x] T002")
+        binding["run_sync"] = "dk.run.sync.v2"
+
+        def save(text):
+            tasks.write_text(text)
+            run = _run("run-10")
+            run.feature = FEATURE
+            enqueue_run(run)
+        step("a feature state is stored with its run",
+             f"the destination advertises dk.run.sync.v2; enqueue run-10 for feature {FEATURE} (state X)",
+             lambda: save(unticked))
+        x_state = server.feature_hash(FEATURE)
+        step("the feature moves on: a new state under a new key",
+             "tick T002 in its tasks.md (state Y) and enqueue run-10 again", lambda: save(ticked))
+        assert server.feature_hash(FEATURE) != x_state
+        step("the feature returns to an accepted state: the recurrence goes out under a key of its own",
+             "untick T002 (state X again, after Y was accepted) and enqueue run-10 again", lambda: save(unticked))
+        assert server.feature_hash(FEATURE) == x_state, "DK-OS did not converge on the recurring state"
+        step("an identical re-save after the recurrence is deduplicated",
+             "enqueue run-10 again, unchanged", lambda: save(unticked))
+        binding["run_sync"] = "dk.run.sync.v1"
 
         # An enrollment from before #479 has no slug: nothing is sent, and the report says why.
         before = len(server.seen)
@@ -243,12 +274,23 @@ def test_the_pinned_exchanges_keep_the_replay_and_conflict_semantics():
     assert "dkos:runs:write" in denied["handled"]["remedy"][0] and denied["handled"]["pending"] == 2
     assert by_name["with the scope granted, both drain"]["handled"]["accepted"] == 2
     assert not any("/orgs/" in e["request"]["path"] for i in pinned["interactions"] for e in i["exchanges"])
+    # #483: X, Y, then X again. The return is X's run and feature under a key of its own,
+    # a new write rather than a replay; saving it once more sends nothing.
+    x, y, again = (by_name[name]["exchanges"][0] for name in (
+        "a feature state is stored with its run", "the feature moves on: a new state under a new key",
+        "the feature returns to an accepted state: the recurrence goes out under a key of its own"))
+    assert x["request"]["body"]["feature"]["content_hash"] != y["request"]["body"]["feature"]["content_hash"]
+    for field in ("run", "feature", "content_hash"):
+        assert again["request"]["body"][field] == x["request"]["body"][field]
+    keys = [e["request"]["body"]["mutation_id"] for e in (x, y, again)]
+    assert len(set(keys)) == 3 and again["response"]["body"]["replayed"] is False
+    assert by_name["an identical re-save after the recurrence is deduplicated"]["exchanges"] == []
 
 
 #: Every key the pinned exchanges carry, derived by `envelope` BEFORE `recurrence` existed
 #: (#483), for a fixed binding: the fixture redacts mutation ids (the loopback port is
-#: random), so the key is pinned here, from the recorded bytes, instead. The last row adds
-#: a feature section to run-1's bytes. [FROZN]
+#: random), so the key is pinned here, from the recorded bytes, instead. run-10 carries a
+#: feature section; the last row adds one to run-1's bytes. [FROZN]
 PINNED_BINDING = "http://127.0.0.1:0|dkos-demo|default"
 PINNED_KEYS = {
     "run-1": "61e8f71c-4b0a-5654-96af-d14f014dde80",
@@ -259,23 +301,35 @@ PINNED_KEYS = {
     "run-8": "85049076-36fe-522b-bab1-60ee2076662b",
     "run-9": "db98ed95-1820-5c6f-b828-7f1ee4941b41",
     "run-5": "eb7d06db-44c6-597a-b250-0f8be9bf5dfb",
+    "run-10": "7361b2f9-ce4f-5a3e-960b-bc16c0f62bae",
 }
 PINNED_FEATURE_KEY = "b2c217b0-fda7-5d8b-8aec-bfd76928133b"
+#: run-10's posts in order — X, Y, then X again as recurrence 1 (#483). Before `recurrence`
+#: the third derived X's first key, which DK-OS replays; that is how it stayed at Y.
+PINNED_RECURRENCE = [(0, "7361b2f9-ce4f-5a3e-960b-bc16c0f62bae"), (0, "1dab3fa3-b031-5366-91de-fbb68495ae2d"),
+                     (1, "b3e4c705-ccfb-5010-bec2-8bdcf7876d7a")]
 
 
 def test_recurrence_zero_keeps_every_pinned_key_byte_for_byte():
     pinned = json.loads(FIXTURE.read_text())
-    runs = {}
-    for interaction in pinned["interactions"]:
-        for exchange in interaction["exchanges"]:
-            if exchange["request"]["body"]:
-                runs.setdefault(exchange["request"]["body"]["run"]["run_id"], exchange["request"]["body"]["run"])
+    bodies = [exchange["request"]["body"] for interaction in pinned["interactions"]
+              for exchange in interaction["exchanges"] if exchange["request"]["body"]]
+    firsts = {}
+    for body in bodies:
+        firsts.setdefault(body["run"]["run_id"], body)
+    runs = {run_id: body["run"] for run_id, body in firsts.items()}
     assert set(runs) == set(PINNED_KEYS), "a pinned exchange was added or removed; pin its key too"
-    for run_id, run in runs.items():
-        for derived in (envelope(run, binding=PINNED_BINDING, version=2),
-                        envelope(run, binding=PINNED_BINDING, version=2, recurrence=0)):
+    for run_id, body in firsts.items():
+        run, feature = body["run"], body.get("feature")
+        for derived in (envelope(run, binding=PINNED_BINDING, version=2, feature=feature),
+                        envelope(run, binding=PINNED_BINDING, version=2, feature=feature, recurrence=0)):
             assert derived["mutation_id"] == PINNED_KEYS[run_id], run_id
-        assert envelope(run, binding=PINNED_BINDING, version=2, recurrence=1)["mutation_id"] != PINNED_KEYS[run_id]
+        assert envelope(run, binding=PINNED_BINDING, version=2, feature=feature,
+                        recurrence=1)["mutation_id"] != PINNED_KEYS[run_id]
+    recurring = [body for body in bodies if body["run"]["run_id"] == "run-10"]
+    assert [envelope(body["run"], binding=PINNED_BINDING, version=2, feature=body["feature"],
+                     recurrence=n)["mutation_id"] for body, (n, _) in zip(recurring, PINNED_RECURRENCE, strict=True)
+            ] == [key for _, key in PINNED_RECURRENCE]
     body = {"slug": "030-dkv3-fortnight", "number": 30, "graph": None, "stage_status": None,
             "hashes": {"spec": None, "plan": None, "tasks": "sha256:" + "0" * 64}}
     section = {**body, "content_hash": content_hash(body)}

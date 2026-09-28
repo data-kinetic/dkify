@@ -959,6 +959,1238 @@
         "unconfirmed": 0,
         "recovered": 0
       }
+    },
+    {
+      "name": "a feature state is stored with its run",
+      "setup": "the destination advertises dk.run.sync.v2; enqueue run-10 for feature 007-demo (state X)",
+      "exchanges": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/run-sync",
+            "headers": {
+              "Accept": "application/json",
+              "Authorization": "Bearer <REDACTED>",
+              "Content-Type": "application/json",
+              "Idempotency-Key": "<mutation:9>",
+              "User-Agent": "dkify/<version>",
+              "X-DKOS-Org": "acme"
+            },
+            "body": {
+              "content_hash": "sha256:d8e55bd64ceaa34ef65e47f162547ef095c20f8ce57b7b6c2c241f67a40797c3",
+              "feature": {
+                "content_hash": "sha256:715cfcdf27d60cb0d78149af4e91edcc27ba4587633da4f9b387de928f08159b",
+                "graph": {
+                  "built_from": {
+                    ".dk/specs/007-demo/tasks.md": "05b61541168156f644444b3c64b5bc4782a0a5a8c8cff3f7ab0387044822406b"
+                  },
+                  "critical_path": [
+                    "task:007-demo/T004",
+                    "task:007-demo/T003",
+                    "task:007-demo/T001"
+                  ],
+                  "diagnostics": [],
+                  "edges": [
+                    {
+                      "from": "task:007-demo/T001",
+                      "source": "inferred",
+                      "to": "feature:007-demo",
+                      "type": "belongs-to"
+                    },
+                    {
+                      "from": "task:007-demo/T001",
+                      "source": "declared",
+                      "to": "file:src/demo/__init__.py",
+                      "type": "touches-file"
+                    },
+                    {
+                      "from": "task:007-demo/T002",
+                      "source": "inferred",
+                      "to": "feature:007-demo",
+                      "type": "belongs-to"
+                    },
+                    {
+                      "from": "task:007-demo/T002",
+                      "source": "declared",
+                      "to": "file:docs/demo.md",
+                      "type": "touches-file"
+                    },
+                    {
+                      "from": "task:007-demo/T003",
+                      "source": "inferred",
+                      "to": "feature:007-demo",
+                      "type": "belongs-to"
+                    },
+                    {
+                      "from": "task:007-demo/T003",
+                      "source": "declared",
+                      "to": "task:007-demo/T001",
+                      "type": "depends-on"
+                    },
+                    {
+                      "from": "task:007-demo/T003",
+                      "source": "inferred",
+                      "to": "task:007-demo/T002",
+                      "type": "depends-on",
+                      "why": "phase order: Build"
+                    },
+                    {
+                      "from": "task:007-demo/T003",
+                      "source": "declared",
+                      "to": "file:src/demo/model.py",
+                      "type": "touches-file"
+                    },
+                    {
+                      "from": "task:007-demo/T004",
+                      "source": "inferred",
+                      "to": "feature:007-demo",
+                      "type": "belongs-to"
+                    },
+                    {
+                      "from": "task:007-demo/T004",
+                      "source": "inferred",
+                      "to": "task:007-demo/T001",
+                      "type": "depends-on",
+                      "why": "phase order: Build"
+                    },
+                    {
+                      "from": "task:007-demo/T004",
+                      "source": "inferred",
+                      "to": "task:007-demo/T002",
+                      "type": "depends-on",
+                      "why": "phase order: Build"
+                    },
+                    {
+                      "from": "task:007-demo/T004",
+                      "source": "declared",
+                      "to": "task:007-demo/T003",
+                      "type": "depends-on"
+                    },
+                    {
+                      "from": "task:007-demo/T005",
+                      "source": "inferred",
+                      "to": "feature:007-demo",
+                      "type": "belongs-to"
+                    },
+                    {
+                      "from": "task:007-demo/T005",
+                      "source": "inferred",
+                      "to": "task:007-demo/T001",
+                      "type": "depends-on",
+                      "why": "phase order: Build"
+                    },
+                    {
+                      "from": "task:007-demo/T005",
+                      "source": "inferred",
+                      "to": "task:007-demo/T002",
+                      "type": "depends-on",
+                      "why": "phase order: Build"
+                    },
+                    {
+                      "from": "task:007-demo/T005",
+                      "source": "declared",
+                      "to": "file:src/demo/later.py",
+                      "type": "touches-file"
+                    }
+                  ],
+                  "form": "full",
+                  "nodes": [
+                    {
+                      "id": "feature:007-demo",
+                      "label": "007-demo",
+                      "type": "feature"
+                    },
+                    {
+                      "id": "file:docs/demo.md",
+                      "label": "docs/demo.md",
+                      "type": "file"
+                    },
+                    {
+                      "id": "file:src/demo/__init__.py",
+                      "label": "src/demo/__init__.py",
+                      "type": "file"
+                    },
+                    {
+                      "id": "file:src/demo/later.py",
+                      "label": "src/demo/later.py",
+                      "type": "file"
+                    },
+                    {
+                      "id": "file:src/demo/model.py",
+                      "label": "src/demo/model.py",
+                      "type": "file"
+                    },
+                    {
+                      "attrs": {
+                        "done": true,
+                        "feature": "007-demo",
+                        "intent": "change",
+                        "model": "small",
+                        "parallel": false,
+                        "phase": "Setup",
+                        "task_id": "T001"
+                      },
+                      "id": "task:007-demo/T001",
+                      "label": "Scaffold the package",
+                      "type": "task"
+                    },
+                    {
+                      "attrs": {
+                        "done": false,
+                        "feature": "007-demo",
+                        "intent": "change",
+                        "parallel": true,
+                        "phase": "Setup",
+                        "task_id": "T002"
+                      },
+                      "id": "task:007-demo/T002",
+                      "label": "Write the guide",
+                      "type": "task"
+                    },
+                    {
+                      "attrs": {
+                        "done": false,
+                        "feature": "007-demo",
+                        "intent": "change",
+                        "parallel": false,
+                        "phase": "Build",
+                        "task_id": "T003"
+                      },
+                      "id": "task:007-demo/T003",
+                      "label": "Add the model",
+                      "type": "task"
+                    },
+                    {
+                      "attrs": {
+                        "done": false,
+                        "feature": "007-demo",
+                        "intent": "verify",
+                        "parallel": false,
+                        "phase": "Build",
+                        "task_id": "T004"
+                      },
+                      "id": "task:007-demo/T004",
+                      "label": "Check the model",
+                      "type": "task"
+                    },
+                    {
+                      "attrs": {
+                        "done": false,
+                        "feature": "007-demo",
+                        "intent": "change",
+                        "parallel": false,
+                        "phase": "Build",
+                        "status": "deferred",
+                        "task_id": "T005"
+                      },
+                      "id": "task:007-demo/T005",
+                      "label": "Later work",
+                      "type": "task"
+                    }
+                  ],
+                  "schema": "dk.graph.v1",
+                  "scope": "project",
+                  "summary": {
+                    "blocked": 0,
+                    "critical_path_length": 3,
+                    "deferred": 1,
+                    "done": 1,
+                    "edges": 16,
+                    "errors": 0,
+                    "files": 4,
+                    "pending": 3,
+                    "tasks": 5,
+                    "warnings": 0,
+                    "waves": 3
+                  },
+                  "waves": [
+                    [
+                      "task:007-demo/T002"
+                    ],
+                    [
+                      "task:007-demo/T003"
+                    ],
+                    [
+                      "task:007-demo/T004"
+                    ]
+                  ]
+                },
+                "hashes": {
+                  "plan": null,
+                  "spec": "sha256:603c828a03383f98b82bf9c6787deeb5c40c02871a1b8d6ba14b0d538020a02b",
+                  "tasks": "sha256:c58a95b87db91ecd8197e30b085b63c4a5aeeb182ec3e96d50d91b89b4f9f111"
+                },
+                "number": 7,
+                "slug": "007-demo",
+                "stage_status": {
+                  "feature": "007-demo",
+                  "next_action": "Run `/dk-stage exec` to continue Stage 2.",
+                  "pipeline_state": "in-progress",
+                  "pointer": 2,
+                  "schema": "dk.stage-status.v1",
+                  "stages": [
+                    {
+                      "deferred_task_ids": [],
+                      "entry_gates": [
+                        {
+                          "condition": "feature branch created and tasks.md generated",
+                          "state": "met",
+                          "type": "prerequisite"
+                        }
+                      ],
+                      "exit_gates": [
+                        {
+                          "condition": "all tests pass + PR merged",
+                          "state": "met",
+                          "type": "runtime-green"
+                        }
+                      ],
+                      "id": 1,
+                      "state": "closed",
+                      "task_ids": [
+                        "T001",
+                        "T002"
+                      ],
+                      "title": "Setup"
+                    },
+                    {
+                      "deferred_task_ids": [
+                        "T005"
+                      ],
+                      "entry_gates": [
+                        {
+                          "condition": "Stage 1 merged + post-merge validation passed",
+                          "state": "met",
+                          "type": "prerequisite"
+                        }
+                      ],
+                      "exit_gates": [
+                        {
+                          "condition": "code compiles + unit tests pass + fallback-safe + PR merged",
+                          "state": "pending",
+                          "type": "code-only-safe"
+                        }
+                      ],
+                      "id": 2,
+                      "state": "open",
+                      "task_ids": [
+                        "T003",
+                        "T004"
+                      ],
+                      "title": "Build"
+                    },
+                    {
+                      "deferred_task_ids": [],
+                      "entry_gates": [
+                        {
+                          "condition": "Stage 2 merged",
+                          "state": "pending",
+                          "type": "prerequisite"
+                        }
+                      ],
+                      "exit_gates": [
+                        {
+                          "condition": "docs reviewed",
+                          "state": "pending",
+                          "type": "unspecified"
+                        }
+                      ],
+                      "id": 3,
+                      "state": "open",
+                      "task_ids": [],
+                      "title": "Polish"
+                    }
+                  ],
+                  "updated_at": "2026-09-20T10:15:00Z"
+                }
+              },
+              "mutation_id": "<mutation:9>",
+              "run": {
+                "agent": null,
+                "agent_session_id": null,
+                "attempt": 1,
+                "command": "dk-implement",
+                "commit_sha": null,
+                "cost_actual_usd": null,
+                "cost_estimate_usd": null,
+                "cost_is_stale": false,
+                "dry_run": false,
+                "ended_at": "2026-09-28T12:01:00+00:00",
+                "feature": "007-demo",
+                "files_touched_count": 0,
+                "gates": [],
+                "kind": "task",
+                "model_alias": null,
+                "model_id": null,
+                "outcome": "done",
+                "parent_run_id": null,
+                "repository_id": "00000000-0000-4000-8000-000000000101",
+                "result_channel": "none",
+                "revision": 1,
+                "run_id": "run-10",
+                "schema": "dk.run.v2",
+                "source_revision": null,
+                "started_at": "2026-09-28T12:00:00+00:00",
+                "task_id": "T001",
+                "tokens": {
+                  "completion": null,
+                  "prompt": null,
+                  "thinking": null
+                },
+                "turns": null,
+                "workspace_id": "00000000-0000-4000-8000-000000000102"
+              },
+              "schema": "dk.run.sync.v2"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "schema": "dk.run.receipt.v1",
+              "mutation_id": "<mutation:9>",
+              "run_id": "run-10",
+              "content_hash": "sha256:d8e55bd64ceaa34ef65e47f162547ef095c20f8ce57b7b6c2c241f67a40797c3",
+              "id": "00000000-0000-4000-8000-00000000000a",
+              "stored": true,
+              "replayed": false
+            }
+          }
+        }
+      ],
+      "handled": {
+        "accepted": 1,
+        "pending": 0,
+        "stranded": 0,
+        "conflicted": 1,
+        "rejected": 1,
+        "unconfirmed": 0,
+        "recovered": 0
+      }
+    },
+    {
+      "name": "the feature moves on: a new state under a new key",
+      "setup": "tick T002 in its tasks.md (state Y) and enqueue run-10 again",
+      "exchanges": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/run-sync",
+            "headers": {
+              "Accept": "application/json",
+              "Authorization": "Bearer <REDACTED>",
+              "Content-Type": "application/json",
+              "Idempotency-Key": "<mutation:10>",
+              "User-Agent": "dkify/<version>",
+              "X-DKOS-Org": "acme"
+            },
+            "body": {
+              "content_hash": "sha256:d8e55bd64ceaa34ef65e47f162547ef095c20f8ce57b7b6c2c241f67a40797c3",
+              "feature": {
+                "content_hash": "sha256:5303ad67ce99afb541c41e18d01ae70014f096dad418c33bb384081a824e53c8",
+                "graph": {
+                  "built_from": {
+                    ".dk/specs/007-demo/tasks.md": "05b61541168156f644444b3c64b5bc4782a0a5a8c8cff3f7ab0387044822406b"
+                  },
+                  "critical_path": [
+                    "task:007-demo/T004",
+                    "task:007-demo/T003",
+                    "task:007-demo/T001"
+                  ],
+                  "diagnostics": [],
+                  "edges": [
+                    {
+                      "from": "task:007-demo/T001",
+                      "source": "inferred",
+                      "to": "feature:007-demo",
+                      "type": "belongs-to"
+                    },
+                    {
+                      "from": "task:007-demo/T001",
+                      "source": "declared",
+                      "to": "file:src/demo/__init__.py",
+                      "type": "touches-file"
+                    },
+                    {
+                      "from": "task:007-demo/T002",
+                      "source": "inferred",
+                      "to": "feature:007-demo",
+                      "type": "belongs-to"
+                    },
+                    {
+                      "from": "task:007-demo/T002",
+                      "source": "declared",
+                      "to": "file:docs/demo.md",
+                      "type": "touches-file"
+                    },
+                    {
+                      "from": "task:007-demo/T003",
+                      "source": "inferred",
+                      "to": "feature:007-demo",
+                      "type": "belongs-to"
+                    },
+                    {
+                      "from": "task:007-demo/T003",
+                      "source": "declared",
+                      "to": "task:007-demo/T001",
+                      "type": "depends-on"
+                    },
+                    {
+                      "from": "task:007-demo/T003",
+                      "source": "inferred",
+                      "to": "task:007-demo/T002",
+                      "type": "depends-on",
+                      "why": "phase order: Build"
+                    },
+                    {
+                      "from": "task:007-demo/T003",
+                      "source": "declared",
+                      "to": "file:src/demo/model.py",
+                      "type": "touches-file"
+                    },
+                    {
+                      "from": "task:007-demo/T004",
+                      "source": "inferred",
+                      "to": "feature:007-demo",
+                      "type": "belongs-to"
+                    },
+                    {
+                      "from": "task:007-demo/T004",
+                      "source": "inferred",
+                      "to": "task:007-demo/T001",
+                      "type": "depends-on",
+                      "why": "phase order: Build"
+                    },
+                    {
+                      "from": "task:007-demo/T004",
+                      "source": "inferred",
+                      "to": "task:007-demo/T002",
+                      "type": "depends-on",
+                      "why": "phase order: Build"
+                    },
+                    {
+                      "from": "task:007-demo/T004",
+                      "source": "declared",
+                      "to": "task:007-demo/T003",
+                      "type": "depends-on"
+                    },
+                    {
+                      "from": "task:007-demo/T005",
+                      "source": "inferred",
+                      "to": "feature:007-demo",
+                      "type": "belongs-to"
+                    },
+                    {
+                      "from": "task:007-demo/T005",
+                      "source": "inferred",
+                      "to": "task:007-demo/T001",
+                      "type": "depends-on",
+                      "why": "phase order: Build"
+                    },
+                    {
+                      "from": "task:007-demo/T005",
+                      "source": "inferred",
+                      "to": "task:007-demo/T002",
+                      "type": "depends-on",
+                      "why": "phase order: Build"
+                    },
+                    {
+                      "from": "task:007-demo/T005",
+                      "source": "declared",
+                      "to": "file:src/demo/later.py",
+                      "type": "touches-file"
+                    }
+                  ],
+                  "form": "full",
+                  "nodes": [
+                    {
+                      "id": "feature:007-demo",
+                      "label": "007-demo",
+                      "type": "feature"
+                    },
+                    {
+                      "id": "file:docs/demo.md",
+                      "label": "docs/demo.md",
+                      "type": "file"
+                    },
+                    {
+                      "id": "file:src/demo/__init__.py",
+                      "label": "src/demo/__init__.py",
+                      "type": "file"
+                    },
+                    {
+                      "id": "file:src/demo/later.py",
+                      "label": "src/demo/later.py",
+                      "type": "file"
+                    },
+                    {
+                      "id": "file:src/demo/model.py",
+                      "label": "src/demo/model.py",
+                      "type": "file"
+                    },
+                    {
+                      "attrs": {
+                        "done": true,
+                        "feature": "007-demo",
+                        "intent": "change",
+                        "model": "small",
+                        "parallel": false,
+                        "phase": "Setup",
+                        "task_id": "T001"
+                      },
+                      "id": "task:007-demo/T001",
+                      "label": "Scaffold the package",
+                      "type": "task"
+                    },
+                    {
+                      "attrs": {
+                        "done": true,
+                        "feature": "007-demo",
+                        "intent": "change",
+                        "parallel": true,
+                        "phase": "Setup",
+                        "task_id": "T002"
+                      },
+                      "id": "task:007-demo/T002",
+                      "label": "Write the guide",
+                      "type": "task"
+                    },
+                    {
+                      "attrs": {
+                        "done": false,
+                        "feature": "007-demo",
+                        "intent": "change",
+                        "parallel": false,
+                        "phase": "Build",
+                        "task_id": "T003"
+                      },
+                      "id": "task:007-demo/T003",
+                      "label": "Add the model",
+                      "type": "task"
+                    },
+                    {
+                      "attrs": {
+                        "done": false,
+                        "feature": "007-demo",
+                        "intent": "verify",
+                        "parallel": false,
+                        "phase": "Build",
+                        "task_id": "T004"
+                      },
+                      "id": "task:007-demo/T004",
+                      "label": "Check the model",
+                      "type": "task"
+                    },
+                    {
+                      "attrs": {
+                        "done": false,
+                        "feature": "007-demo",
+                        "intent": "change",
+                        "parallel": false,
+                        "phase": "Build",
+                        "status": "deferred",
+                        "task_id": "T005"
+                      },
+                      "id": "task:007-demo/T005",
+                      "label": "Later work",
+                      "type": "task"
+                    }
+                  ],
+                  "schema": "dk.graph.v1",
+                  "scope": "project",
+                  "summary": {
+                    "blocked": 0,
+                    "critical_path_length": 3,
+                    "deferred": 1,
+                    "done": 2,
+                    "edges": 16,
+                    "errors": 0,
+                    "files": 4,
+                    "pending": 2,
+                    "tasks": 5,
+                    "warnings": 0,
+                    "waves": 2
+                  },
+                  "waves": [
+                    [
+                      "task:007-demo/T003"
+                    ],
+                    [
+                      "task:007-demo/T004"
+                    ]
+                  ]
+                },
+                "hashes": {
+                  "plan": null,
+                  "spec": "sha256:603c828a03383f98b82bf9c6787deeb5c40c02871a1b8d6ba14b0d538020a02b",
+                  "tasks": "sha256:80252262c9ab91a809fcb9088b255eea0cb997bc8bd536d48cc0f3d419a5370b"
+                },
+                "number": 7,
+                "slug": "007-demo",
+                "stage_status": {
+                  "feature": "007-demo",
+                  "next_action": "Run `/dk-stage exec` to continue Stage 2.",
+                  "pipeline_state": "in-progress",
+                  "pointer": 2,
+                  "schema": "dk.stage-status.v1",
+                  "stages": [
+                    {
+                      "deferred_task_ids": [],
+                      "entry_gates": [
+                        {
+                          "condition": "feature branch created and tasks.md generated",
+                          "state": "met",
+                          "type": "prerequisite"
+                        }
+                      ],
+                      "exit_gates": [
+                        {
+                          "condition": "all tests pass + PR merged",
+                          "state": "met",
+                          "type": "runtime-green"
+                        }
+                      ],
+                      "id": 1,
+                      "state": "closed",
+                      "task_ids": [
+                        "T001",
+                        "T002"
+                      ],
+                      "title": "Setup"
+                    },
+                    {
+                      "deferred_task_ids": [
+                        "T005"
+                      ],
+                      "entry_gates": [
+                        {
+                          "condition": "Stage 1 merged + post-merge validation passed",
+                          "state": "met",
+                          "type": "prerequisite"
+                        }
+                      ],
+                      "exit_gates": [
+                        {
+                          "condition": "code compiles + unit tests pass + fallback-safe + PR merged",
+                          "state": "pending",
+                          "type": "code-only-safe"
+                        }
+                      ],
+                      "id": 2,
+                      "state": "open",
+                      "task_ids": [
+                        "T003",
+                        "T004"
+                      ],
+                      "title": "Build"
+                    },
+                    {
+                      "deferred_task_ids": [],
+                      "entry_gates": [
+                        {
+                          "condition": "Stage 2 merged",
+                          "state": "pending",
+                          "type": "prerequisite"
+                        }
+                      ],
+                      "exit_gates": [
+                        {
+                          "condition": "docs reviewed",
+                          "state": "pending",
+                          "type": "unspecified"
+                        }
+                      ],
+                      "id": 3,
+                      "state": "open",
+                      "task_ids": [],
+                      "title": "Polish"
+                    }
+                  ],
+                  "updated_at": "2026-09-20T10:15:00Z"
+                }
+              },
+              "mutation_id": "<mutation:10>",
+              "run": {
+                "agent": null,
+                "agent_session_id": null,
+                "attempt": 1,
+                "command": "dk-implement",
+                "commit_sha": null,
+                "cost_actual_usd": null,
+                "cost_estimate_usd": null,
+                "cost_is_stale": false,
+                "dry_run": false,
+                "ended_at": "2026-09-28T12:01:00+00:00",
+                "feature": "007-demo",
+                "files_touched_count": 0,
+                "gates": [],
+                "kind": "task",
+                "model_alias": null,
+                "model_id": null,
+                "outcome": "done",
+                "parent_run_id": null,
+                "repository_id": "00000000-0000-4000-8000-000000000101",
+                "result_channel": "none",
+                "revision": 1,
+                "run_id": "run-10",
+                "schema": "dk.run.v2",
+                "source_revision": null,
+                "started_at": "2026-09-28T12:00:00+00:00",
+                "task_id": "T001",
+                "tokens": {
+                  "completion": null,
+                  "prompt": null,
+                  "thinking": null
+                },
+                "turns": null,
+                "workspace_id": "00000000-0000-4000-8000-000000000102"
+              },
+              "schema": "dk.run.sync.v2"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "schema": "dk.run.receipt.v1",
+              "mutation_id": "<mutation:10>",
+              "run_id": "run-10",
+              "content_hash": "sha256:d8e55bd64ceaa34ef65e47f162547ef095c20f8ce57b7b6c2c241f67a40797c3",
+              "id": "00000000-0000-4000-8000-00000000000a",
+              "stored": true,
+              "replayed": false
+            }
+          }
+        }
+      ],
+      "handled": {
+        "accepted": 1,
+        "pending": 0,
+        "stranded": 0,
+        "conflicted": 1,
+        "rejected": 1,
+        "unconfirmed": 0,
+        "recovered": 0
+      }
+    },
+    {
+      "name": "the feature returns to an accepted state: the recurrence goes out under a key of its own",
+      "setup": "untick T002 (state X again, after Y was accepted) and enqueue run-10 again",
+      "exchanges": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/run-sync",
+            "headers": {
+              "Accept": "application/json",
+              "Authorization": "Bearer <REDACTED>",
+              "Content-Type": "application/json",
+              "Idempotency-Key": "<mutation:11>",
+              "User-Agent": "dkify/<version>",
+              "X-DKOS-Org": "acme"
+            },
+            "body": {
+              "content_hash": "sha256:d8e55bd64ceaa34ef65e47f162547ef095c20f8ce57b7b6c2c241f67a40797c3",
+              "feature": {
+                "content_hash": "sha256:715cfcdf27d60cb0d78149af4e91edcc27ba4587633da4f9b387de928f08159b",
+                "graph": {
+                  "built_from": {
+                    ".dk/specs/007-demo/tasks.md": "05b61541168156f644444b3c64b5bc4782a0a5a8c8cff3f7ab0387044822406b"
+                  },
+                  "critical_path": [
+                    "task:007-demo/T004",
+                    "task:007-demo/T003",
+                    "task:007-demo/T001"
+                  ],
+                  "diagnostics": [],
+                  "edges": [
+                    {
+                      "from": "task:007-demo/T001",
+                      "source": "inferred",
+                      "to": "feature:007-demo",
+                      "type": "belongs-to"
+                    },
+                    {
+                      "from": "task:007-demo/T001",
+                      "source": "declared",
+                      "to": "file:src/demo/__init__.py",
+                      "type": "touches-file"
+                    },
+                    {
+                      "from": "task:007-demo/T002",
+                      "source": "inferred",
+                      "to": "feature:007-demo",
+                      "type": "belongs-to"
+                    },
+                    {
+                      "from": "task:007-demo/T002",
+                      "source": "declared",
+                      "to": "file:docs/demo.md",
+                      "type": "touches-file"
+                    },
+                    {
+                      "from": "task:007-demo/T003",
+                      "source": "inferred",
+                      "to": "feature:007-demo",
+                      "type": "belongs-to"
+                    },
+                    {
+                      "from": "task:007-demo/T003",
+                      "source": "declared",
+                      "to": "task:007-demo/T001",
+                      "type": "depends-on"
+                    },
+                    {
+                      "from": "task:007-demo/T003",
+                      "source": "inferred",
+                      "to": "task:007-demo/T002",
+                      "type": "depends-on",
+                      "why": "phase order: Build"
+                    },
+                    {
+                      "from": "task:007-demo/T003",
+                      "source": "declared",
+                      "to": "file:src/demo/model.py",
+                      "type": "touches-file"
+                    },
+                    {
+                      "from": "task:007-demo/T004",
+                      "source": "inferred",
+                      "to": "feature:007-demo",
+                      "type": "belongs-to"
+                    },
+                    {
+                      "from": "task:007-demo/T004",
+                      "source": "inferred",
+                      "to": "task:007-demo/T001",
+                      "type": "depends-on",
+                      "why": "phase order: Build"
+                    },
+                    {
+                      "from": "task:007-demo/T004",
+                      "source": "inferred",
+                      "to": "task:007-demo/T002",
+                      "type": "depends-on",
+                      "why": "phase order: Build"
+                    },
+                    {
+                      "from": "task:007-demo/T004",
+                      "source": "declared",
+                      "to": "task:007-demo/T003",
+                      "type": "depends-on"
+                    },
+                    {
+                      "from": "task:007-demo/T005",
+                      "source": "inferred",
+                      "to": "feature:007-demo",
+                      "type": "belongs-to"
+                    },
+                    {
+                      "from": "task:007-demo/T005",
+                      "source": "inferred",
+                      "to": "task:007-demo/T001",
+                      "type": "depends-on",
+                      "why": "phase order: Build"
+                    },
+                    {
+                      "from": "task:007-demo/T005",
+                      "source": "inferred",
+                      "to": "task:007-demo/T002",
+                      "type": "depends-on",
+                      "why": "phase order: Build"
+                    },
+                    {
+                      "from": "task:007-demo/T005",
+                      "source": "declared",
+                      "to": "file:src/demo/later.py",
+                      "type": "touches-file"
+                    }
+                  ],
+                  "form": "full",
+                  "nodes": [
+                    {
+                      "id": "feature:007-demo",
+                      "label": "007-demo",
+                      "type": "feature"
+                    },
+                    {
+                      "id": "file:docs/demo.md",
+                      "label": "docs/demo.md",
+                      "type": "file"
+                    },
+                    {
+                      "id": "file:src/demo/__init__.py",
+                      "label": "src/demo/__init__.py",
+                      "type": "file"
+                    },
+                    {
+                      "id": "file:src/demo/later.py",
+                      "label": "src/demo/later.py",
+                      "type": "file"
+                    },
+                    {
+                      "id": "file:src/demo/model.py",
+                      "label": "src/demo/model.py",
+                      "type": "file"
+                    },
+                    {
+                      "attrs": {
+                        "done": true,
+                        "feature": "007-demo",
+                        "intent": "change",
+                        "model": "small",
+                        "parallel": false,
+                        "phase": "Setup",
+                        "task_id": "T001"
+                      },
+                      "id": "task:007-demo/T001",
+                      "label": "Scaffold the package",
+                      "type": "task"
+                    },
+                    {
+                      "attrs": {
+                        "done": false,
+                        "feature": "007-demo",
+                        "intent": "change",
+                        "parallel": true,
+                        "phase": "Setup",
+                        "task_id": "T002"
+                      },
+                      "id": "task:007-demo/T002",
+                      "label": "Write the guide",
+                      "type": "task"
+                    },
+                    {
+                      "attrs": {
+                        "done": false,
+                        "feature": "007-demo",
+                        "intent": "change",
+                        "parallel": false,
+                        "phase": "Build",
+                        "task_id": "T003"
+                      },
+                      "id": "task:007-demo/T003",
+                      "label": "Add the model",
+                      "type": "task"
+                    },
+                    {
+                      "attrs": {
+                        "done": false,
+                        "feature": "007-demo",
+                        "intent": "verify",
+                        "parallel": false,
+                        "phase": "Build",
+                        "task_id": "T004"
+                      },
+                      "id": "task:007-demo/T004",
+                      "label": "Check the model",
+                      "type": "task"
+                    },
+                    {
+                      "attrs": {
+                        "done": false,
+                        "feature": "007-demo",
+                        "intent": "change",
+                        "parallel": false,
+                        "phase": "Build",
+                        "status": "deferred",
+                        "task_id": "T005"
+                      },
+                      "id": "task:007-demo/T005",
+                      "label": "Later work",
+                      "type": "task"
+                    }
+                  ],
+                  "schema": "dk.graph.v1",
+                  "scope": "project",
+                  "summary": {
+                    "blocked": 0,
+                    "critical_path_length": 3,
+                    "deferred": 1,
+                    "done": 1,
+                    "edges": 16,
+                    "errors": 0,
+                    "files": 4,
+                    "pending": 3,
+                    "tasks": 5,
+                    "warnings": 0,
+                    "waves": 3
+                  },
+                  "waves": [
+                    [
+                      "task:007-demo/T002"
+                    ],
+                    [
+                      "task:007-demo/T003"
+                    ],
+                    [
+                      "task:007-demo/T004"
+                    ]
+                  ]
+                },
+                "hashes": {
+                  "plan": null,
+                  "spec": "sha256:603c828a03383f98b82bf9c6787deeb5c40c02871a1b8d6ba14b0d538020a02b",
+                  "tasks": "sha256:c58a95b87db91ecd8197e30b085b63c4a5aeeb182ec3e96d50d91b89b4f9f111"
+                },
+                "number": 7,
+                "slug": "007-demo",
+                "stage_status": {
+                  "feature": "007-demo",
+                  "next_action": "Run `/dk-stage exec` to continue Stage 2.",
+                  "pipeline_state": "in-progress",
+                  "pointer": 2,
+                  "schema": "dk.stage-status.v1",
+                  "stages": [
+                    {
+                      "deferred_task_ids": [],
+                      "entry_gates": [
+                        {
+                          "condition": "feature branch created and tasks.md generated",
+                          "state": "met",
+                          "type": "prerequisite"
+                        }
+                      ],
+                      "exit_gates": [
+                        {
+                          "condition": "all tests pass + PR merged",
+                          "state": "met",
+                          "type": "runtime-green"
+                        }
+                      ],
+                      "id": 1,
+                      "state": "closed",
+                      "task_ids": [
+                        "T001",
+                        "T002"
+                      ],
+                      "title": "Setup"
+                    },
+                    {
+                      "deferred_task_ids": [
+                        "T005"
+                      ],
+                      "entry_gates": [
+                        {
+                          "condition": "Stage 1 merged + post-merge validation passed",
+                          "state": "met",
+                          "type": "prerequisite"
+                        }
+                      ],
+                      "exit_gates": [
+                        {
+                          "condition": "code compiles + unit tests pass + fallback-safe + PR merged",
+                          "state": "pending",
+                          "type": "code-only-safe"
+                        }
+                      ],
+                      "id": 2,
+                      "state": "open",
+                      "task_ids": [
+                        "T003",
+                        "T004"
+                      ],
+                      "title": "Build"
+                    },
+                    {
+                      "deferred_task_ids": [],
+                      "entry_gates": [
+                        {
+                          "condition": "Stage 2 merged",
+                          "state": "pending",
+                          "type": "prerequisite"
+                        }
+                      ],
+                      "exit_gates": [
+                        {
+                          "condition": "docs reviewed",
+                          "state": "pending",
+                          "type": "unspecified"
+                        }
+                      ],
+                      "id": 3,
+                      "state": "open",
+                      "task_ids": [],
+                      "title": "Polish"
+                    }
+                  ],
+                  "updated_at": "2026-09-20T10:15:00Z"
+                }
+              },
+              "mutation_id": "<mutation:11>",
+              "run": {
+                "agent": null,
+                "agent_session_id": null,
+                "attempt": 1,
+                "command": "dk-implement",
+                "commit_sha": null,
+                "cost_actual_usd": null,
+                "cost_estimate_usd": null,
+                "cost_is_stale": false,
+                "dry_run": false,
+                "ended_at": "2026-09-28T12:01:00+00:00",
+                "feature": "007-demo",
+                "files_touched_count": 0,
+                "gates": [],
+                "kind": "task",
+                "model_alias": null,
+                "model_id": null,
+                "outcome": "done",
+                "parent_run_id": null,
+                "repository_id": "00000000-0000-4000-8000-000000000101",
+                "result_channel": "none",
+                "revision": 1,
+                "run_id": "run-10",
+                "schema": "dk.run.v2",
+                "source_revision": null,
+                "started_at": "2026-09-28T12:00:00+00:00",
+                "task_id": "T001",
+                "tokens": {
+                  "completion": null,
+                  "prompt": null,
+                  "thinking": null
+                },
+                "turns": null,
+                "workspace_id": "00000000-0000-4000-8000-000000000102"
+              },
+              "schema": "dk.run.sync.v2"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "schema": "dk.run.receipt.v1",
+              "mutation_id": "<mutation:11>",
+              "run_id": "run-10",
+              "content_hash": "sha256:d8e55bd64ceaa34ef65e47f162547ef095c20f8ce57b7b6c2c241f67a40797c3",
+              "id": "00000000-0000-4000-8000-00000000000a",
+              "stored": true,
+              "replayed": false
+            }
+          }
+        }
+      ],
+      "handled": {
+        "accepted": 1,
+        "pending": 0,
+        "stranded": 0,
+        "conflicted": 1,
+        "rejected": 1,
+        "unconfirmed": 0,
+        "recovered": 0
+      }
+    },
+    {
+      "name": "an identical re-save after the recurrence is deduplicated",
+      "setup": "enqueue run-10 again, unchanged",
+      "exchanges": [],
+      "handled": {
+        "accepted": 0,
+        "pending": 0,
+        "stranded": 0,
+        "conflicted": 1,
+        "rejected": 1,
+        "unconfirmed": 0,
+        "recovered": 0
+      }
     }
   ],
   "notSent": [

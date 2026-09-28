@@ -50,6 +50,13 @@ What the interactions pin:
 7. A row queued as `dk.run.sync.v1` by dkify before #480 (for Carbon's
    `/orgs/:org/runs/sync`) goes out as `dk.run.sync.v2` under the `mutation_id` it was
    first queued with.
+8. A feature state that returns to one DK-OS already accepted (#483). The destination
+   advertises `dk.run.sync.v2`, so run-10 carries the `feature` section for `007-demo`:
+   state X is stored, a ticked task makes state Y (a new key), then unticking it brings X
+   back. X's first key would be replayed and DK-OS would stay at Y, so the return goes
+   out as recurrence 1: X's `run`, `feature` and `content_hash` under a key of its own,
+   stored rather than replayed, and the loopback DK-OS converges on X. Saving X once more
+   sends nothing. Only ACCEPTED states count; a state queued and never sent is superseded.
 
 Held rows are cleared with `dkify runs sync --discard conflicted|rejected|unconfirmed|stranded`,
 or re-queued with their bytes unchanged by `--retry rejected|unconfirmed`. A 200 whose
@@ -70,6 +77,12 @@ headers (`Host`, `Content-Length`, `Accept-Encoding`, `Connection`) are ignored.
 | `Authorization` | `Bearer <REDACTED>` | the bearer token, which is never written to the fixture |
 | `mutation_id`, and `Idempotency-Key` | `<mutation:N>` | a UUID (uuid5 over the endpoint, whose loopback port is random), numbered in order of first appearance |
 | `User-Agent` | `dkify/<version>` | `dkify/` followed by the release |
+
+Because mutation ids are redacted, the test pins the real keys instead, derived from the
+recorded bytes for a fixed binding (`PINNED_KEYS`, `PINNED_RECURRENCE` in
+`tests/test_dkos_run_sync_contract.py`): every run's first key is the one `envelope`
+derived before `recurrence` existed, and run-10's return is pinned as recurrence 1. A new
+run id in the fixture must have its key pinned there too.
 
 The test also checks, before normalizing, that each `Idempotency-Key` equals its body's
 `mutation_id`, that the body bytes are the RFC 8785 form of the body, and that

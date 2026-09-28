@@ -126,3 +126,8 @@ B001 — Jev coverage pre-pass skipped: OPENROUTER_API_KEY not set; full manual 
 ## T043 — save message (2026-09-28)
 - `Ledger.save` on a failed enqueue writes `fleet: operational export is pending (<ExceptionClass>); local run retained — run \`dkify runs sync\` to send it` — class name only, never `str(exc)` ([NOLOG]). The #484 xfail marker is removed; the test passes (sent once, recovered 1 then 0).
 - The negative assertions in the config_error / app-run tests now match the lowercase message.
+
+## T044 — recurrence contract interaction (2026-09-28)
+- `v1.json` gains four interactions after the Carbon-era v1 row (the first 12, `notSent` and the header are byte-identical): run-10 with feature `007-demo` (binding switched to `run_sync: dk.run.sync.v2` for these steps only) goes X → Y → X-as-recurrence-1 → identical re-save (no exchange). The recorder asserts the stub converges on X.
+- `PINNED_KEYS["run-10"]` is X's key (computed on the pre-T040 `envelope` too); `PINNED_RECURRENCE` pins run-10's three keys in order. The pin test now derives each first key with the body's `feature`.
+- Negative control run: with `recurrence=0` forced in `enqueue`, the recording fails "DK-OS did not converge on the recurring state".
