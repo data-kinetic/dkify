@@ -244,10 +244,10 @@ def resolve(
         raise CatalogError(f"unknown profile {profile!r}; valid profiles are {list(PROFILES)}")
 
     overrides = overrides or {}
-    add = {canonical_name(str(n)) for n in overrides.get("add") or ()}
-    remove = {canonical_name(str(n)) for n in overrides.get("remove") or ()}
-
     known = {s.name for s in specs}
+    add = _core_overrides(overrides.get("add") or (), known)
+    remove = _core_overrides(overrides.get("remove") or (), known)
+
     for name in sorted(add | remove):
         if name not in known:
             raise CatalogError(
@@ -258,6 +258,33 @@ def resolve(
     chosen = {s.name for s in specs if s.in_profile(profile)} | add
     chosen -= remove
     return tuple(s for s in specs if s.name in chosen)
+
+
+def _core_overrides(names, known: set[str]) -> set[str]:
+    """`profile_overrides` names as core IDs; any other command is skipped with a warning.
+
+    A profile governs core commands only. App commands are always rendered from their
+    `harness.yaml` (spec 015 FR-009), so an app ID here is ignored rather than passed to
+    `canonical_name`, which would turn `dataset-onboard` into `dk-dataset-onboard`. Core
+    is decided by the command registry over this catalog: a `dk` spelling or a core bare
+    verb. A `dk` spelling that names no command still fails, below, with the catalog hint.
+    """
+    import warnings
+
+    from dkify.command_registry import CORE, Registry
+
+    registry = Registry()
+    registry.register(CORE, {n for n in known if n.startswith("dk-")})
+    out = set()
+    for raw in names:
+        name = str(raw).strip().lstrip("/")
+        if not name.startswith(("dk-", "dk.")) and registry.resolve(name).owner != CORE:
+            warnings.warn(f"profile_overrides names {name!r}, which is not a core command; "
+                          f"it is ignored (app commands are rendered from harness.yaml, never "
+                          f"from a profile)", UserWarning, stacklevel=3)
+            continue
+        out.add(canonical_name(name))
+    return out
 
 
 def catalog_for(project_root: Path, templates_dir: Path, config: dict | None = None):

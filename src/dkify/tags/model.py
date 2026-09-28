@@ -113,24 +113,24 @@ class Scope:
         return not any(_glob_re(p).match(rel_path) for p in self.exclude)
 
 
-def _command_matches(command: str, applies_to: tuple[str, ...]) -> bool:
+def _command_matches(command: str, applies_to: tuple[str, ...], registry=None) -> bool:
     """`dk.implement`, `/dk-implement` and `dk-implement` are the same command.
 
-    Normalized on both sides because `applies_to` is written by hand in `tags.yaml` and
-    the caller's command id comes from a run record — two sources that have no reason to
-    agree on spelling. A name that will not normalize is compared as written rather than
-    raising: a typo in a budget's scope should narrow that budget, never break the run it
-    was supposed to be measuring.
+    Resolved on both sides through the command registry, because `applies_to` is written
+    by hand in `tags.yaml` and the caller's command id comes from a run record — two
+    sources that have no reason to agree on spelling. An app ID is matched as written,
+    never as `dk-<id>`; a legacy dotted pack ID in `applies_to` (`cap.setup`, a free
+    string that is never rewritten) matches the dashed ID through the registry alias
+    (spec 015 FR-009, FR-034). A name that will not resolve is compared as written rather
+    than raising: a typo in a budget's scope should narrow that budget, never break the
+    run it was supposed to be measuring.
     """
-    from dkify.command_names import normalize_command
+    from dkify.command_names import same_command
+    from dkify.command_registry import reader_registry
 
-    def norm(value: str) -> str:
-        try:
-            return normalize_command(value)
-        except ValueError:
-            return value.strip().lstrip("/")
-
-    return norm(command) in {norm(c) for c in applies_to}
+    registry = registry or reader_registry()
+    return any(same_command(command.strip().lstrip("/"), c.strip().lstrip("/"), registry)
+               for c in applies_to)
 
 
 @dataclass(frozen=True)
@@ -174,6 +174,9 @@ class TagFile:
     version: int = 1
     tags: list[Tag] = field(default_factory=list)
     budgets: list[Budget] = field(default_factory=list)
+    #: The project these tags were read from; `applies_to` resolves command IDs through
+    #: its command registry (installed packs and harnesses). None means core alone.
+    project_root: Path | None = field(default=None, repr=False, compare=False)
 
     def active_tags(self) -> list[Tag]:
         return [t for t in self.tags if t.active]
@@ -196,7 +199,9 @@ class TagFile:
         found = next((b for b in self.budgets if b.id == budget_id.strip("[]")), None)
         if found is None or not found.applies_to or command is None:
             return found
-        return found if _command_matches(command, found.applies_to) else None
+        from dkify.command_registry import reader_registry
+        return found if _command_matches(command, found.applies_to,
+                                         reader_registry(self.project_root)) else None
 
 
 def _enforcement_from(raw: dict, where: str, problems: list[str]) -> Enforcement | None:
@@ -349,4 +354,5 @@ def load_tags(project_root: Path, *, strict: bool = False) -> TagFile:
     tagfile, problems = validate(data)
     if problems and strict:
         raise TagValidationError(problems)
+    tagfile.project_root = Path(project_root)
     return tagfile

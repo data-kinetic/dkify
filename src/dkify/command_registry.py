@@ -207,6 +207,20 @@ class Registry:
     # ---------- construction ----------
 
     @classmethod
+    def core(cls, templates_dir: Path | None = None) -> "Registry":
+        """The core catalog alone (namespace `dk`), for a caller with no project.
+
+        It resolves every core spelling exactly as a project's registry does, because no
+        pack or harness may claim the `dk` namespace or a core verb (FR-032).
+        """
+        from dkify.commands import load_catalog
+        from dkify.scaffold.init import _find_templates_dir
+
+        registry = cls()
+        registry.register(CORE, (s.name for s in load_catalog(templates_dir or _find_templates_dir())))
+        return registry
+
+    @classmethod
     def core_and_packs(cls, project_root: Path, templates_dir: Path | None = None) -> "Registry":
         """The core catalog (namespace `dk`) plus every installed pack, each command with
         its legacy dotted alias (`cap.setup` -> `cap-setup`).
@@ -244,6 +258,20 @@ class Registry:
         registry.refusals += tuple(Refusal(f"app:{e.harness}", e.message)
                                    for e in register(registry, harnesses))
         return registry
+
+
+def reader_registry(project_root: Path | None = None) -> Registry:
+    """A registry for a reader, which must never raise (spec 015 FR-028).
+
+    The project's full registry, or the core catalog alone without a project. If even the
+    catalog cannot be read, an empty registry: every stored ID then reads back verbatim, or
+    through `normalize_command`'s legacy rewrite for the `dk` namespace (see
+    `command_names.recorded_command_id`), which is what readers did before the registry.
+    """
+    try:
+        return Registry.build(Path(project_root)) if project_root is not None else Registry.core()
+    except Exception:  # noqa: BLE001 — a ledger reader must not fail over the catalog
+        return Registry()
 
 
 def pack_command_ids(slug: str, manifest: dict) -> tuple[frozenset[str], dict[str, str]]:

@@ -306,3 +306,12 @@ def test_a_profile_switch_converges(tmp_path, monkeypatch):
     runner.invoke(app, ["upgrade"])
     result = runner.invoke(app, ["upgrade"])
     assert "Already up to date" in result.output, result.output
+
+
+def test_an_app_id_in_profile_overrides_is_skipped_with_a_warning(catalog):
+    """Spec 015: app commands are rendered from harness.yaml, never profile-controlled."""
+    with pytest.warns(UserWarning, match="dataset-onboard.*not a core command"):
+        out = {s.name for s in resolve(catalog, "dev", {"add": ["dataset-onboard", "dk-mesh"],
+                                                        "remove": ["dataset-catalog"]})}
+    assert "dk-mesh" in out
+    assert not any("dataset" in name for name in out)

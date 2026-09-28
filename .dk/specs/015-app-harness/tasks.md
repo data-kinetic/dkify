@@ -142,7 +142,7 @@ A001 applies throughout: the **command ID** is `<name>-<verb>` (`dataset-onboard
 
 *This phase depends only on T003, so it can run alongside Phases 3–8.*
 
-- [ ] T019 [P] [US7] [needs:T003] Replace `canonical_name` and `normalize_command` with `command_id(value, registry)` at every ledger and pipeline site that R5 lists:
+- [x] T019 [P] [US7] [needs:T003] Replace `canonical_name` and `normalize_command` with `command_id(value, registry)` at every ledger and pipeline site that R5 lists:
   - `store/runs.py`: `_normalized`, `upsert_run`, `index_rows` and `upsert_payload`;
   - `ledger/store.py`: `latest(command=)`, which matches the resolved ID and every alias the registry maps to it;
   - `pipeline/auto.py`: every call site;
