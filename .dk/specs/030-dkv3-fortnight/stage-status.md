@@ -4,7 +4,7 @@
 **Feature dir**: .dk/specs/030-dkv3-fortnight/
 **Pipeline state**: in-progress
 **Current stage pointer**: Stage 4
-**Last updated by**: /dk-implement (stage 4) at 2026-09-28T11:25:00Z
+**Last updated by**: /dk-implement (stage 4) at 2026-09-28T17:05:00Z
 
 ## Dashboard
 
@@ -108,11 +108,11 @@ The pointer is singular: on a stage branch it names that branch's stage.
 **Delegated via**: /dk-implement
 **PR**: not opened
 
-- ⏳ T038 — Red first
-- ⏳ T039 — Stub
-- ⏳ T040 — Key
-- ⏳ T041 — Dedupe
-- ⏳ T042 — Recovery
+- ✅ T038 — Red first
+- ✅ T039 — Stub
+- ✅ T040 — Key
+- ✅ T041 — Dedupe
+- ✅ T042 — Recovery
 - ⏳ T043 — Save message
 - ⏳ T044 — Contract fixture
 - ⏳ T045 — Live recorder (opt-in, new)
@@ -220,4 +220,4 @@ The pointer is singular: on a stage branch it names that branch's stage.
 
 ## Next action
 
-Re-run Stage 4 alone once the Claude session limit resets: `dkify implement run --agent claude --stage --headless -f 030-dkv3-fortnight` (T038 gate_failed on a load flake — see memory/blockers.md T038-B003; T075 stays deferred on the staging credential).
+Stage 4 paused at a task boundary so #501 could be fixed first (Philipp's priority). T038–T042 landed (T041 adopted after a green re-gate: the agent ended its turn early, `no_result`). **Resume point: T043.** Its interrupted attempt created nothing. Run `dkify implement run --agent claude --stage --headless -f 030-dkv3-fortnight` from this worktree, with no other gate suite running. T075 stays deferred on the staging credential.
