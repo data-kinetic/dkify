@@ -124,3 +124,133 @@ def test_pipeline_reads_resolve_through_the_registry(tmp_path, guarded):
     assert set(auto._completed(ledger, "p")) >= {"dataset-onboard", "dk-clarify"}
     assert auto._latest_attempt(ledger, "p", "dataset-onboard")["run_id"] == "a"
     assert clarification.unresolved(ledger, "p") is None
+
+
+# ---------- the contract invariant (contracts/ledger-app-command-ids.md, T022) ----------
+
+def test_every_surface_honours_the_ledger_contract_for_an_app_id(scaffold_factory, monkeypatch, capsys):
+    """Drive `dataset-onboard` through every surface the contract names, with a
+    `normalize_command` that raises on any input the registry does not own as core.
+
+    Each surface succeeds, or refuses as the contract says, and no ledger reader raises
+    (FR-009, FR-028, FR-029, SC-009).
+    """
+    import stat
+
+    from typer.testing import CliRunner
+
+    from dkify import operational_sync, routing, runs_cli
+    from dkify.agents import INTEGRATIONS
+    from dkify.cli import app
+    from dkify.command_registry import (APP_COMMAND_LOCAL_ONLY, CORE, Registry)
+    from dkify.config import migrate
+    from dkify.execution.contract import _admit
+    from dkify.pipeline import auto
+    from dkify.runtime.invoke import run_headless
+    from dkify.tags.model import Budget, TagFile
+    from dkify.tags.budgets import max_workers
+    from dkify.telemetry.exporter import export_run
+
+    root = scaffold_factory(profile="dev", agents=("claude",))
+    make_harness(root, "dataset")
+    runner = CliRunner()
+
+    # The guard: normalize_command may only ever see what the registry owns as core.
+    registry = Registry.build(root)
+    core_ids = registry.ids(CORE)
+    seen = []
+
+    def guard(value):
+        seen.append(value)
+        candidate = value.strip().lstrip("/")
+        result = normalize_command(value)
+        if not (candidate.startswith(("dk-", "dk.")) or candidate in registry.core_verbs) \
+                or result not in core_ids:
+            raise AssertionError(f"normalize_command saw {value!r}, which core does not own")
+        return result
+
+    for module in ("dkify.command_names", "dkify.command_registry", "dkify.commands"):
+        monkeypatch.setattr(f"{module}.normalize_command", guard)
+
+    # 1. runtime.invoke with a fake agent: one run, recorded as dataset-onboard.
+    stub = root / "stub-agent"
+    stub.write_text('''#!/usr/bin/env python3
+import json, re, sys
+argv = sys.argv[1:]
+prompt = argv[argv.index("-p") + 1]
+path = re.search(r"(/\\S+/result\\.json)", prompt).group(1)
+command = re.search(r'"command": "([^"]+)"', prompt).group(1)
+json.dump({"ok": True, "outcome": "done", "command": command}, open(path, "w"))
+print(json.dumps({"session_id": "s", "num_turns": 1}))
+''')
+    stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setattr(INTEGRATIONS["claude"], "cli_binary", property(lambda self: str(stub)))
+    ledger = Ledger(root)
+    parent = Run("parent", "dk-auto", outcome="done", ended_at=utc_now())
+    ledger.save(parent, export=False)
+    done = run_headless("claude", "dataset-onboard", project_root=root, parent_run_id="parent",
+                        finalize_export=False)
+    assert done.run.command == "dataset-onboard" and done.run.outcome == "done"
+
+    # 2. Ledger save, index and latest: stored and found verbatim.
+    assert _stored(root, done.run.run_id) == "dataset-onboard"
+    assert [r["command"] for r in ledger.index() if r["run_id"] == done.run.run_id] == ["dataset-onboard"]
+    assert ledger.latest(command="dataset-onboard")["run_id"] == done.run.run_id
+    assert json.loads(ledger.result_path(done.run.run_id).read_text())["command"] == "dataset-onboard"
+
+    # 3. `runs list --command`.
+    listed = runner.invoke(runs_cli.runs_app, ["list", "--command", "dataset-onboard", "--json"])
+    assert listed.exit_code == 0, listed.output
+    assert [r["command"] for r in json.loads(listed.stdout)] == ["dataset-onboard"]
+
+    # 4. The auto and conductor status reads.
+    assert "dataset-onboard" in auto._completed(ledger, "parent")
+    assert auto._latest_attempt(ledger, "parent", "dataset-onboard")["run_id"] == done.run.run_id
+    for group in ("auto", "conductor"):
+        shown = runner.invoke(app, [group, "status", "parent"])
+        assert shown.exit_code == 0, (group, shown.output)
+
+    # 5. operational_sync.enqueue withholds it; sync() counts it.
+    binding = {"repository_id": "r", "workspace_id": "w", "org_id": "o", "api_base": "https://x",
+               "profile": "p", "state": "registered"}
+    monkeypatch.setattr(operational_sync, "load_binding", lambda *a, **k: binding)
+    assert operational_sync.enqueue(root, done.run, detach=False) is False
+    report = operational_sync.sync(root)
+    assert report["withheld_by"] == {APP_COMMAND_LOCAL_ONLY: 1}
+
+    # 6. Telemetry export withholds it by name.
+    from dkify.config import write_config
+    write_config(root, {"telemetry": {"enabled": True, "org_id": "acme", "events": {"enabled": True}}})
+    capsys.readouterr()
+    assert export_run(done.run, root, detach=False) == 0
+    assert APP_COMMAND_LOCAL_ONLY in capsys.readouterr().err
+
+    # 7. routing._canonical: kept as written, the default route.
+    assert routing._canonical("dataset-onboard") == "dataset-onboard"
+
+    # 8. tags/model._command_matches: matched as written.
+    tags = TagFile(project_root=root, budgets=[Budget(id="PARLL", title="t", enforcement="hard",
+                                                       limits={"max_workers": 2},
+                                                       applies_to=("dataset-onboard",))])
+    assert max_workers(tags, 8, command="dataset-onboard") == 2
+
+    # 9. config/migrate.normalize_command_ids: not rewritten.
+    pipeline = root / ".dk/pipelines/auto.yaml"
+    pipeline.write_text("phases:\n  - command: dataset-onboard\n")
+    assert migrate.normalize_command_ids(root) == []
+    assert pipeline.read_text() == "phases:\n  - command: dataset-onboard\n"
+
+    # 10. runs submit: refused locally, exit 2, no network.
+    monkeypatch.setattr(runs_cli, "call", lambda *a, **k: pytest.fail("HTTP call made"))
+    submitted = runner.invoke(runs_cli.runs_app, ["submit", "dataset-onboard", "--work-item", "x"])
+    assert submitted.exit_code == 2 and APP_COMMAND_LOCAL_ONLY in submitted.output
+
+    # 11. execution/contract._admit: the named refusal, not an enum miss.
+    with pytest.raises(ValueError, match=APP_COMMAND_LOCAL_ONLY):
+        _admit("dataset-onboard")
+
+    # The invariant held throughout, and the ledger still reads after the harness is gone.
+    assert not any(v.strip().lstrip("/").startswith("dataset") for v in seen)
+    shutil.rmtree(root / "harness")
+    assert [r["command"] for r in Ledger(root).index() if r["run_id"] == done.run.run_id] == ["dataset-onboard"]
+    assert Ledger(root).load(done.run.run_id)["command"] == "dataset-onboard"
