@@ -7,7 +7,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from dkify import emit
+from dkify import emit, paths
 from dkify.paths import current_branch
 
 FEATURE_DIR = re.compile(r"^(?P<num>\d{3,})-(?P<slug>[a-z0-9][a-z0-9-]*)$")
@@ -28,19 +28,45 @@ def all_features(project: Path) -> list[str]:
     return sorted(p.name for p in base.iterdir() if p.is_dir() and FEATURE_DIR.match(p.name))
 
 
+ACTIVE = ".dk/runs/active-feature"  # set by `feature new` / `feature use`; gitignored, per checkout
+
+
+def active(project: Path) -> str | None:
+    """The feature this checkout is working on: its branch if that is a feature, else the one
+    recorded by `feature new` / `feature use` (repos without git, or work kept on main)."""
+    features = all_features(project)
+    branch = current_branch(project)
+    if branch in features:
+        return branch
+    try:
+        recorded = (project / ACTIVE).read_text().strip()
+    except OSError:
+        return None
+    return recorded if recorded in features else None
+
+
+def set_active(project: Path, name: str) -> None:
+    path = project / ACTIVE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(name + "\n")
+
+
 def resolve(project: Path, name: str | None = None) -> Path:
-    """--feature NAME (full name, number, or slug), else the current branch's feature."""
+    """--feature NAME (full name, number, or slug), else the active feature (branch, then the
+    one `feature new` / `feature use` recorded). Never the newest directory by guesswork."""
     features = all_features(project)
     if name:
         hits = [f for f in features if f == name or f.split("-", 1)[0] == name.zfill(3) or f.split("-", 1)[1] == name]
         if len(hits) == 1:
             return specs_dir(project) / hits[0]
         raise FeatureError(f"no single feature matches {name!r}; features: {', '.join(features) or 'none'}")
+    found = active(project)
+    if found:
+        return specs_dir(project) / found
     branch = current_branch(project)
-    if branch in features:
-        return specs_dir(project) / branch
     raise FeatureError(
-        f"branch {branch or '(detached)'} is not a feature branch; pass --feature "
+        f"{'branch ' + branch + ' is not a feature branch' if branch else 'no feature branch (or no git)'} "
+        f"and no active feature is recorded; run `dkify feature use <name>` or pass --feature "
         f"({', '.join(features) or 'no features yet: /dk-specify starts one'})"
     )
 
@@ -57,12 +83,18 @@ def create(project: Path, short_name: str, *, branch: bool = True) -> dict:
     numbers = [int(f.split("-", 1)[0]) for f in all_features(project)]
     name = f"{(max(numbers) + 1) if numbers else 1:03d}-{slug}"
     directory = specs_dir(project) / name
+    if branch and paths.git_root(project) is None:
+        emit.warn(f"{project} is not a git repository: creating {name} without a branch "
+                  f"(it is recorded as the active feature instead)")
+        branch = False
     if branch:
         out = subprocess.run(["git", "switch", "-c", name], cwd=project, capture_output=True, text=True)
         if out.returncode != 0:
             raise FeatureError(f"could not create branch {name}: {out.stderr.strip()}; nothing was written")
     (directory / "memory").mkdir(parents=True, exist_ok=False)
-    current = current_branch(project)
-    emit.event("feature.new", f"feature {name}: {directory.relative_to(project)} (branch {current})",
+    set_active(project, name)
+    current = current_branch(project) if branch else None
+    where = f"branch {current}" if current else "no branch; recorded as the active feature"
+    emit.event("feature.new", f"feature {name}: {directory.relative_to(project)} ({where})",
                feature=name, dir=str(directory.relative_to(project)), branch=current)
     return {"feature": name, "dir": str(directory.relative_to(project)), "branch": current}

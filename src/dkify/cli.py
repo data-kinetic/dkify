@@ -96,7 +96,16 @@ def cmd_feature(args: argparse.Namespace) -> int:
 
     project = _project_or_die()
     try:
-        info = features.create(project, args.short_name, branch=not args.no_branch)
+        if args.action == "new":
+            info = features.create(project, args.name, branch=not args.no_branch)
+        elif args.action == "use":
+            name = features.resolve(project, args.name).name
+            features.set_active(project, name)
+            info = {"feature": name, "active": True}
+            emit.event("feature.use", f"active feature: {name}", feature=name)
+        else:
+            info = {"feature": features.active(project), "features": features.all_features(project)}
+            emit.say(f"active: {info['feature'] or '(none)'}   all: {', '.join(info['features']) or '(none)'}")
     except (features.FeatureError, FileExistsError) as exc:
         emit.event("error", str(exc), log=False)
         return 1
@@ -191,10 +200,11 @@ def build_parser() -> argparse.ArgumentParser:
                    help="print dkify's own capability ledger (capabilities.toml; source checkouts only)")
     p.set_defaults(fn=cmd_doctor)
 
-    p = sub.add_parser("feature", help="create a feature: .dk/specs/NNN-name/ and its branch")
-    p.add_argument("action", choices=["new"])
-    p.add_argument("short_name")
-    p.add_argument("--no-branch", action="store_true", help="stay on the current branch")
+    p = sub.add_parser("feature", help="new: create .dk/specs/NNN-name/ (+ branch); use: set the active feature; show")
+    p.add_argument("action", choices=["new", "use", "show"])
+    p.add_argument("name", nargs="?", help="short name for `new`; feature name/number for `use`")
+    p.add_argument("--no-branch", action="store_true",
+                   help="stay on the current branch (automatic when the repo has no git)")
     p.set_defaults(fn=cmd_feature)
 
     p = sub.add_parser("path", help="print the resolved path of a shared file (override > machine > central > packaged)")
@@ -230,6 +240,8 @@ def main(argv: list[str] | None = None) -> int:
     else:
         args = parser.parse_args(argv)
     args.json = json_mode
+    if args.command == "feature" and args.action in ("new", "use") and not args.name:
+        parser.error(f"feature {args.action} needs a name")
     if args.command == "config" and args.action in ("get", "explain", "unset") and not args.key:
         parser.error(f"config {args.action} needs a key")
     if args.command == "config" and args.action == "set" and (not args.key or args.value is None):

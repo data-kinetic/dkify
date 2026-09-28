@@ -44,6 +44,9 @@ def run(project: Path | None) -> int:
         except config.ConfigError as exc:
             findings.append(("error", f"config does not parse: {exc}", "fix the TOML syntax"))
             cfg = {}
+        check(paths.git_root(project) is not None, "warn",
+              f"{project} is not a git repository: features get no branch, and task verify, swarm and "
+              "rollback need git", "run `git init` (then commit), or accept feature-without-branch mode")
         for problem in config.unknown_keys(project):
             findings.append(("warn", f"unknown config key {problem}", "remove it, or check `dkify config explain`"))
         for agent in cfg.get("agents", []):

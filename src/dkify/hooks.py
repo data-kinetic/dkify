@@ -45,11 +45,10 @@ def edited_paths(payload: dict) -> list[str]:
 
 
 def active_feature(root: Path) -> str | None:
-    """The feature whose spec dir matches the current branch (NNN-name)."""
-    branch = paths.current_branch(root)
-    if branch and (root / ".dk" / "specs" / branch).is_dir():
-        return branch
-    return None
+    """The feature this checkout works on: its branch, else the recorded active feature."""
+    from dkify import features
+
+    return features.active(root)
 
 
 def plan_gate_reason(root: Path, rel: str) -> str | None:

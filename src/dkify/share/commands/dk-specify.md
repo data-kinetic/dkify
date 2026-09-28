@@ -16,7 +16,7 @@ You are a **specification writer**. Turn the user's brief into a testable specif
    ```bash
    dkify --json feature new "<short-name>"
    ```
-   It prints `{"feature": "NNN-short-name", "dir": ".dk/specs/NNN-short-name", "branch": "…"}` and switches to a new branch of the same name, unless you pass `--no-branch` (only when the user asked to stay on the current branch). If it exits non-zero, stop and show its message — nothing was written.
+   It prints `{"feature": "NNN-short-name", "dir": ".dk/specs/NNN-short-name", "branch": "…"}` and switches to a new branch of the same name, unless you pass `--no-branch` (only when the user asked to stay on the current branch). In a repo without git it creates no branch and records the feature as active instead — later commands find it without `--feature`. If it exits non-zero, stop and show its message — nothing was written.
 4. Read the template: `dkify path templates/spec.md` prints its location. Write `<dir>/spec.md` from it:
    - **User scenarios** — prioritised stories (P1, P2, P3), each independently testable, each with Given/When/Then acceptance scenarios, plus edge cases.
    - **Requirements** — `FR-001…`, each testable and tagged with the stories it serves; key entities.
