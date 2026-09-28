@@ -20,3 +20,5 @@
 - T019-B001 — .dk/.venv absent in worktree; ran the gates.yaml pytest command instead (Resolved)
 - T020-B001 — .dk/.venv absent in worktree; ran the gates.yaml pytest command instead (Resolved)
 - T021-B001 — .dk/.venv absent in worktree; ran the gates.yaml pytest command instead (Resolved)
+- T022-B001 — .dk/.venv absent in worktree; ran the gates.yaml pytest command instead (Resolved)
+- T022-B002 — dkify upgrade in a fresh worktree tombstones gitignored .dk/debug-sweep-config.json and adds .env.example; kept only the dk-stage manifest entries; goldens recaptured with only dk-stage diffs (Resolved)
