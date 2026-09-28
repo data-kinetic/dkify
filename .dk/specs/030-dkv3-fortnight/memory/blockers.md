@@ -22,3 +22,6 @@
 - T006-B002 — headings parser missed the trailing stage mark real stage-status.md uses; now split off so the ✅ fallback works (Resolved)
 - T006-B001 — /tmp/t004_orch was an editable install of the removed T004 worktree (every orchestrate test failed to collect); built a fresh CI-equivalent uv venv at /tmp/t006_orch (Resolved)
 - T006-B002 — real `stage-status.md` puts the mark LAST (`## Stage 1 — … ⏳`), which the headings regex left in the title and so never saw ✅; `_parse_stages` now splits a trailing mark off, so the mark-based closure fallback works on real files (Resolved)
+- T007-B001 — no orchestrate venv in the task worktree; built /tmp/t007_orch (Resolved)
+- T007-B002 — parents created in the same push had no id at plan time; Action.parent_ref resolved by the reconciler (actions.py, reconcile.py, diff.py outside the row's list) (Resolved)
+- T007-B003 — nothing passed stage view / stage_items to build_plan; wired through cli.py push/sync/pull with --stage-items (Resolved)
