@@ -13,5 +13,5 @@ Two suites from the deployment this was ported out of are deliberately **not** h
   ownership its memos quote.
 
 Both are worth having; both belong to the project, not the template. Write your own versions
-against your own scenarios — `/cap.reconcile` describes the shape, and it refuses rather than
+against your own scenarios — `/cap-reconcile` describes the shape, and it refuses rather than
 passing when the reconciliation targets in `config.yaml` are unset.

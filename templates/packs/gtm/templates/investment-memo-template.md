@@ -26,4 +26,4 @@
 [Raise [$] into [entity] @ [%] (post-money); financing options; allocation.]
 
 ## Sources
-CRM · spend store · `config.yaml` (pricing + scenario drivers) · cap-table engine. Run `/gtm.validate`.
+CRM · spend store · `config.yaml` (pricing + scenario drivers) · cap-table engine. Run `/gtm-validate`.

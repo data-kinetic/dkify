@@ -12,12 +12,12 @@ description: >-
   is the only provenance a legal or insurance record can honestly have.
 
 commands:
-  - { name: ops.setup,     description: "One-time setup — build the runtime and seed the ledger headers." }
-  - { name: ops.entities,  description: "The entity register — jurisdictions, formation, registered agents, annual filings." }
-  - { name: ops.insurance, description: "The insurance programme — policies, carriers, limits, premiums, renewal dates." }
-  - { name: ops.vendors,   description: "The vendor and contract book — spend, term, notice period, auto-renew, DPA status." }
-  - { name: ops.renewals,  description: "What expires inside the notice window, across every ledger, so nothing auto-renews unnoticed." }
-  - { name: ops.facts,     description: "Emit facts.json — the cross-pack feed other harnesses read." }
+  - { name: ops-setup,     description: "One-time setup — build the runtime and seed the ledger headers." }
+  - { name: ops-entities,  description: "The entity register — jurisdictions, formation, registered agents, annual filings." }
+  - { name: ops-insurance, description: "The insurance programme — policies, carriers, limits, premiums, renewal dates." }
+  - { name: ops-vendors,   description: "The vendor and contract book — spend, term, notice period, auto-renew, DPA status." }
+  - { name: ops-renewals,  description: "What expires inside the notice window, across every ledger, so nothing auto-renews unnoticed." }
+  - { name: ops-facts,     description: "Emit facts.json — the cross-pack feed other harnesses read." }
 
 requires:
   services: []              # committed CSV in, JSON and terminal output out

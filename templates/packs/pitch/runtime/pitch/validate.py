@@ -110,7 +110,7 @@ def run(export: bool = False) -> int:
     for relname in _OWNED:
         p = base / relname
         if not p.exists():
-            add("WARN", f"owned output missing: {report.rel(p)} (run /pitch.all)")
+            add("WARN", f"owned output missing: {report.rel(p)} (run /pitch-all)")
             continue
         present_files += 1
         text = p.read_text()

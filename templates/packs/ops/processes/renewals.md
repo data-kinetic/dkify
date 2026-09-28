@@ -1,4 +1,4 @@
-# Process — `/ops.renewals` (what falls due)
+# Process — `/ops-renewals` (what falls due)
 
 One list of everything expiring across all three ledgers, soonest first: vendor contract
 terms, insurance expiry dates, annual reports and franchise tax. Run it monthly.
@@ -18,7 +18,7 @@ this command merges them.
    be made two months before the date printed beside it. `0d notice` and no annotation at all
    are different answers — the first is a contract cancellable up to the day it renews, the
    second is a `renewal_notice_days` nobody has looked up. Look it up.
-4. Edit the ledger to reflect what you did (renewed, cancelled, re-quoted), then `/ops.facts`.
+4. Edit the ledger to reflect what you did (renewed, cancelled, re-quoted), then `/ops-facts`.
 
 ## The window
 

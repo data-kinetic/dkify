@@ -304,8 +304,13 @@ def apply(
     want_diff: bool = False,
     dkify_version: str = "",
     backup_dir: Path | None = None,
+    never_adopt: frozenset[str] = frozenset(),
 ) -> Report:
     """Run the plan. Writes only what its status permits, and records every write.
+
+    `never_adopt` names paths where an untracked file cannot be dkify's, so `--adopt` does
+    not record it: the dashed successor of a pack render whose dotted row is still in the
+    manifest (spec 015 FR-034). App renders are never adopted either (spec 015 Q2).
 
     `backup_dir`, when given, receives a copy of anything `--force` is about to overwrite. It
     is the one irreversible action in the tool, aimed straight at the failure mode where a
@@ -375,9 +380,12 @@ def apply(
             _record(m, art, None, dkify_version, merge_verified=False)
 
         # An untracked file at an app render path is not a pre-manifest dkify file: app
-        # renders did not exist before the manifest recorded them. Adopting it would label
-        # hand-made bytes as the harness's render, so it stays untracked (spec 015 Q2).
-        if adopt and status is Status.UNTRACKED and art.owner.startswith("app:"):
+        # renders did not exist before the manifest recorded them. Nor is one at the
+        # dashed path of a pack render whose dotted row the manifest still holds: dkify has
+        # not written that render yet. Adopting either would label hand-made bytes as
+        # dkify's render, so it stays untracked (spec 015 Q2, FR-034).
+        if adopt and status is Status.UNTRACKED and (art.owner.startswith("app:")
+                                                      or art.rel in never_adopt):
             report.outcomes.append(Outcome(art, status, diff, note="not adopted"))
             continue
         # --adopt records what dkify WOULD write, then leaves the file alone. See the module
@@ -506,6 +514,7 @@ def reconcile_dropped(
     retired: tuple[str, ...] = (),
     mode: Mode = Mode.UPGRADE,
     reconcile_owners: frozenset[str] = frozenset(),
+    keep: frozenset[str] = frozenset(),
 ) -> list[Orphan]:
     """Remove files under `prefixes` that dkify wrote and the plan no longer contains.
 
@@ -527,6 +536,9 @@ def reconcile_dropped(
     `harness.yaml` is gone (a zero-skill harness is invalid and blocks the run instead,
     amendment A004). Anything but an `app:` owner raises `ValueError`, so a pack owner
     cannot enter by accident: the pack rule is held by structure, not by convention.
+
+    `keep` names rows to leave alone this run although they dropped out of the plan: a
+    dotted pack render whose dashed successor could not be written (spec 015 FR-034).
 
     `Mode.CHECK` reports and writes nothing, so `upgrade --check` stays CI-usable.
     """
@@ -550,7 +562,8 @@ def reconcile_dropped(
         entry = m.entries.get(rel)
         is_retired = rel in retired
         is_untracked_retired = rel in RETIRED_UNTRACKED
-        if rel in planned or (entry is not None and entry.owner not in planned_owners):
+        if rel in planned or rel in keep or (entry is not None
+                                             and entry.owner not in planned_owners):
             continue
         # A `scaffold_extras` output is regenerated every upgrade by a different
         # mechanism and is NEVER in the plan, so a plan-driven orphan sweep would

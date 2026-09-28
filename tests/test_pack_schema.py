@@ -33,7 +33,7 @@ VALID = {
     "dkify": ">=1.0",
     "slug": "demo",
     "summary": "A demo pack.",
-    "commands": [{"name": "demo.setup", "description": "Set it up."}],
+    "commands": [{"name": "demo-setup", "description": "Set it up."}],
     "requires": {"services": ["postgres"], "env": ["DEMO_KEY"], "mcp": ["hubspot"]},
     "runtime": {"package": "demo"},
 }
@@ -95,6 +95,33 @@ def test_a_command_must_be_namespaced_to_its_pack():
     assert any("not namespaced" in str(e) for e in errors), errors
 
 
+def test_a_dotted_command_name_is_refused_with_the_dashed_form():
+    """Spec 015 FR-033: command IDs are dashed; a dotted name gets the rename as its fix."""
+    errors = _errs(commands=[{"name": "demo.setup", "description": "d"}])
+    assert [(e.field, e.message, e.hint) for e in errors] == [
+        ("commands[0].name", "'demo.setup' is dotted", "rename to demo-setup")]
+    assert "rename to demo-setup" in str(errors[0])
+
+
+@pytest.mark.parametrize("name", ["demo-", "demo-a.b", "demo--x", "demo-Setup", "demo-x-",
+                                  "demo-a_b"])
+def test_a_command_name_outside_the_id_grammar_is_refused(name):
+    """FR-033: `<slug>-<cmd>` in lowercase hyphen-separated words, nothing else."""
+    errors = _errs(commands=[{"name": name, "description": "d"}])
+    assert [(e.field, e.message) for e in errors] == [
+        ("commands[0].name", f"{name!r} is not a command ID")]
+
+
+@pytest.mark.parametrize("name", ["demo-setup", "demo-a-b2", "demo-2fa"])
+def test_a_command_name_in_the_id_grammar_is_accepted(name):
+    assert _errs(commands=[{"name": name, "description": "d"}]) == []
+
+
+def test_a_dashed_command_name_of_another_pack_is_not_namespaced():
+    errors = _errs(commands=[{"name": "other-setup", "description": "d"}])
+    assert [e.hint for e in errors] == ["must start with 'demo-'"]
+
+
 def test_a_bad_version_is_refused():
     assert any(e.field == "version" for e in _errs(version="one"))
 
@@ -136,6 +163,37 @@ def test_every_shipped_pack_validates():
         data = yaml.safe_load((child / "pack.yaml").read_text())
         errors = validate_manifest(data, dirname=child.name, source=str(child / "pack.yaml"))
         assert not errors, f"{child.name}: " + "; ".join(str(e) for e in errors)
+
+
+def test_no_shipped_pack_names_or_invokes_a_dotted_command():
+    """Spec 015 FR-033: every command file is dashed, and no `/<slug>.<cmd>` invocation,
+    nor any declared command's dotted ID in prose, is left in `templates/packs`.
+
+    A dotted `<slug>.<name>` in pack Python is often a module (`python -m cf.sync`,
+    `gtm.validate.canonical_tables()`), so Python is held to the invocation form only.
+    """
+    import re
+
+    root = _find_templates_dir() / "packs"
+    slugs = sorted(p.name for p in root.iterdir() if (p / "pack.yaml").is_file())
+    dotted = set()
+    for slug in slugs:
+        data = yaml.safe_load((root / slug / "pack.yaml").read_text())
+        names = [c["name"] for c in data.get("commands") or []]
+        assert all(n.startswith(f"{slug}-") for n in names), slug
+        dotted |= {f"{slug}.{n[len(slug) + 1:]}" for n in names}
+        assert sorted(p.stem for p in (root / slug / "commands").glob("*.md")) == sorted(names)
+    invoked = re.compile(rf"(?<![\w./:-])/(?:{'|'.join(slugs)})\.[a-z]")
+    named = re.compile(rf"(?<![\w.-])(?:{'|'.join(map(re.escape, sorted(dotted)))})(?![\w-]|\.\w)")
+    hits = []
+    for path in sorted(p for p in root.rglob("*") if p.is_file()):
+        try:
+            text = path.read_text()
+        except UnicodeDecodeError:
+            continue
+        for pattern in (invoked,) if path.suffix == ".py" else (invoked, named):
+            hits += [f"{path.relative_to(root)}: {m.group(0)}" for m in pattern.finditer(text)]
+    assert not hits, hits
 
 
 def test_available_packs_refuses_a_broken_shipped_manifest(tmp_path):
@@ -205,7 +263,7 @@ def test_pack_new_scaffolds_a_manifest_that_passes_its_own_gate(tmp_path, monkey
 def test_a_slug_that_shadows_core_is_refused(slug, reason):
     """The graph probe: `pack add`/`pack new` refuse it before anything is installed."""
     errors = validate_manifest({**VALID, "slug": slug, "name": slug,
-                                "commands": [{"name": f"{slug}.run"}]}, dirname=slug)
+                                "commands": [{"name": f"{slug}-run"}]}, dirname=slug)
     assert [e.field for e in errors if e.field == "slug"] == ["slug"]
     assert any(reason in e.message for e in errors)
     with pytest.raises(PackManifestError):

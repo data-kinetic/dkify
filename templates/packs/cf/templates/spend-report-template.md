@@ -2,7 +2,7 @@
 
 **{{COMPANY}} · {{RANGE}} · confidential**
 
-> Built by `/cf.spend`. Outflows categorized by rules (`templates/rules.yaml`) then Plaid's
+> Built by `/cf-spend`. Outflows categorized by rules (`templates/rules.yaml`) then Plaid's
 > personal-finance category. Budgets from `config.yaml: spend.budgets_usd`.
 
 ## Summary

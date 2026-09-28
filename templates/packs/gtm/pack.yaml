@@ -7,26 +7,26 @@ summary: ARR model, unit economics, valuation, memo
 description: Growth-model / GTM / investment-case harness — bottoms-up ARR model, unit economics, scenarios, valuation, and an investor memo, persisted to a DB + Metabase dashboard.
 
 commands:
-  - { name: gtm.setup,     description: "One-time setup — runtime venv, bring up shared Metabase, provision the gtm DB." }
-  - { name: gtm.crm,       description: "Pull the sales pipeline from the CRM (read-only) into a snapshot the model reads." }
-  - { name: gtm.targets,   description: "Pull the named target universe (key accounts + expansion units) from the intelligence backend." }
-  - { name: gtm.model,     description: "Build the bottoms-up growth / ARR model and the quarterly ramp." }
-  - { name: gtm.forecast,  description: "Realistic Base-case revenue forecast — two GTM motions on the confirmed base." }
-  - { name: gtm.scenarios, description: "Conservative / Base / Aggressive scenario ladder (computed, not hardcoded)." }
-  - { name: gtm.unitecon,  description: "Unit economics — gross margin, LTV, CAC, payback." }
-  - { name: gtm.usefunds,  description: "Allocate the canonical raise across use-of-funds categories + hires." }
-  - { name: gtm.valuation, description: "ARR × forward multiple, reconciled to the round post-money (±15%)." }
-  - { name: gtm.round,     description: "Financing options — raise size → expansion → dilution / founder % / entry multiple." }
-  - { name: gtm.memo,      description: "Synthesize the investment-case memo from the computed model." }
-  - { name: gtm.publish,   description: "Write the latest key values to the database for the dashboard." }
-  - { name: gtm.dashboard, description: "Provision Metabase (investor + ops boards) from the published tables." }
-  - { name: gtm.validate,  description: "Consistency gate — every figure traces to a source; raise reconciled; valuation vs round." }
+  - { name: gtm-setup,     description: "One-time setup — runtime venv, bring up shared Metabase, provision the gtm DB." }
+  - { name: gtm-crm,       description: "Pull the sales pipeline from the CRM (read-only) into a snapshot the model reads." }
+  - { name: gtm-targets,   description: "Pull the named target universe (key accounts + expansion units) from the intelligence backend." }
+  - { name: gtm-model,     description: "Build the bottoms-up growth / ARR model and the quarterly ramp." }
+  - { name: gtm-forecast,  description: "Realistic Base-case revenue forecast — two GTM motions on the confirmed base." }
+  - { name: gtm-scenarios, description: "Conservative / Base / Aggressive scenario ladder (computed, not hardcoded)." }
+  - { name: gtm-unitecon,  description: "Unit economics — gross margin, LTV, CAC, payback." }
+  - { name: gtm-usefunds,  description: "Allocate the canonical raise across use-of-funds categories + hires." }
+  - { name: gtm-valuation, description: "ARR × forward multiple, reconciled to the round post-money (±15%)." }
+  - { name: gtm-round,     description: "Financing options — raise size → expansion → dilution / founder % / entry multiple." }
+  - { name: gtm-memo,      description: "Synthesize the investment-case memo from the computed model." }
+  - { name: gtm-publish,   description: "Write the latest key values to the database for the dashboard." }
+  - { name: gtm-dashboard, description: "Provision Metabase (investor + ops boards) from the published tables." }
+  - { name: gtm-validate,  description: "Consistency gate — every figure traces to a source; raise reconciled; valuation vs round." }
 
 requires:
   services: [postgres, metabase]
   env:
     - GTM_DB_PASSWORD          # password for the provisioned gtm Postgres role
-    - METABASE_ADMIN_PASSWORD  # Metabase admin (generated on first /gtm.dashboard run, saved to .env.local)
+    - METABASE_ADMIN_PASSWORD  # Metabase admin (generated on first /gtm-dashboard run, saved to .env.local)
     - HUBSPOT_ACCESS_TOKEN     # optional — only if pulling the CRM via the HubSpot Agent CLI/token
   mcp: [hubspot]               # optional — read-only CRM pull fallback (claude_ai_HubSpot)
 

@@ -36,9 +36,9 @@ tracks:
     dir: dataset-report
     title: Dataset report (structured-data track)
     brand: primary
-    # `kw.captable` refreshes a structured-data track like this one from `dataset`.
+    # `kw-captable` refreshes a structured-data track like this one from `dataset`.
 
-# Source systems searched by kw.discover (via connected MCP servers).
+# Source systems searched by kw-discover (via connected MCP servers).
 # All access is READ-ONLY. Set `enabled: false` to skip a system.
 sources:
   gmail:
@@ -88,9 +88,9 @@ design:
     - example.headline_count <- figures.example.headline_count
     - example.target_total_usd <- figures.example.target_total_usd
 
-# Contact-tracking roster — the INPUT to kw.contacts + kw.comms.
+# Contact-tracking roster — the INPUT to kw-contacts + kw-comms.
 # One entry per person/entity you correspond with. `search_terms` are Gmail
-# queries. Unknown details = [] (kw.comms may discover them). category is free
+# queries. Unknown details = [] (kw-comms may discover them). category is free
 # text you group by (e.g. partner | customer | vendor | advisor).
 # TODO: replace these two examples with your real contacts.
 contacts:
@@ -106,7 +106,7 @@ contacts:
     name: Another Contact
     category: vendor
     entity: Example Vendor Inc
-    emails: []                 # [NEEDS SOURCE] — kw.comms may surface from threads
+    emails: []                 # [NEEDS SOURCE] — kw-comms may surface from threads
     search_terms: ['"Another Contact" OR "Example Vendor"']
 
 privacy:

@@ -2,7 +2,7 @@
 
 **{{COMPANY}} · generated {{DATE}} · financing as-of {{AS_OF}} · confidential**
 
-> Built by `/cf.reconcile`. Every match cites a Plaid `transaction_id`. The bank is ground
+> Built by `/cf-reconcile`. Every match cites a Plaid `transaction_id`. The bank is ground
 > truth for cash movement; nothing here is forced — see `.dk/packs/cf/memory/principles.md`.
 
 ## Summary
@@ -46,4 +46,4 @@
 
 - Log conflicts as `R0xx` in `.dk/packs/cf/memory/decisions.md`.
 - Propose (don't silently apply) the resulting updates to the upstream source-of-truth.
-- Re-run after the next `/cf.sync` to pick up newly settled deposits.
+- Re-run after the next `/cf-sync` to pick up newly settled deposits.

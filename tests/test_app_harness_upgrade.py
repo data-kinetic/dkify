@@ -57,7 +57,7 @@ def test_the_step_runs_directly_after_preflight():
     from dkify.scaffold.upgrade_steps import UPGRADE_STEPS
 
     names = [s.name for s in UPGRADE_STEPS]
-    assert names[:3] == ["preflight", "app_harnesses", "commands"]
+    assert names[:4] == ["preflight", "app_harnesses", "pack_command_ids", "commands"]
 
 
 def test_upgrade_renders_and_records_the_harness(scaffold_factory):
@@ -298,7 +298,7 @@ def test_the_pack_rule_is_not_weakened(scaffold_factory):
     """A pack row absent from a bare upgrade's plan is still kept (lesson 2026-09-12)."""
     root = _pilot(scaffold_factory)
     manifest = mf.load(root)
-    rel = ".claude/skills/cap.setup/SKILL.md"
+    rel = ".claude/skills/cap-setup/SKILL.md"
     (root / rel).parent.mkdir(parents=True)
     (root / rel).write_text("pack body\n")
     manifest.entries[rel] = mf.Entry(sha256=mf.sha256_file(root / rel), cls="generated",

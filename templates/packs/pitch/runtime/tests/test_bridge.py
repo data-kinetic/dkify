@@ -268,7 +268,7 @@ def test_the_required_section_list_matches_what_the_builders_actually_ask_for(fe
 # ─── producer and consumer must agree about what is optional ─────────────────
 # `gtm.validate.canonical_tables()` emits `market`, `hires` and `target_universe` only when the
 # model carries them. This pack listed all three as REQUIRED, so the gate reported a feed that
-# was doing exactly what it should as a broken one — and pointed at `/gtm.validate`, which would
+# was doing exactly what it should as a broken one — and pointed at `/gtm-validate`, which would
 # emit the identical feed again.
 #
 # `target_universe` is the sharp case. `gtm.validate._check_inputs` REFUSES to write the ledger
@@ -336,7 +336,7 @@ def test_the_accessors_and_the_gate_give_the_same_remedy_for_every_section(feed)
             with pytest.raises(BridgeError) as e:
                 read[kind](name)
             assert "gtm validate" not in str(e.value), (
-                f"conditional {kind} `{name}` sends the reader to `/gtm.validate`: {e.value}")
+                f"conditional {kind} `{name}` sends the reader to `/gtm-validate`: {e.value}")
             assert why in str(e.value) and remedy.rstrip(".") in str(e.value), (
                 f"conditional {kind} `{name}` does not carry its declared remedy: {e.value}")
 

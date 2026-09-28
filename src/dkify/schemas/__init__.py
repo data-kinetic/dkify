@@ -258,7 +258,7 @@ def pack_schema() -> dict:
                     "properties": {
                         "name": {
                             "type": "string",
-                            "description": "Must be namespaced '<slug>.'.",
+                            "description": "Must be namespaced '<slug>-': '<slug>-<cmd>'.",
                         },
                         "description": {"type": "string"},
                         "profiles": string_list,

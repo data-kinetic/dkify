@@ -1,6 +1,6 @@
 # Process: contacts
 
-**Skill:** `/kw.contacts` · **Goal:** build/refresh the master contact list.
+**Skill:** `/kw-contacts` · **Goal:** build/refresh the master contact list.
 
 ## Inputs
 - `.dk/packs/kw/config.yaml: contacts` (the tracking roster).

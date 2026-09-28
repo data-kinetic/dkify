@@ -7,7 +7,7 @@ SAFEs at a $20M cap with a 20% discount, totalling $1,215,000.
 **These numbers are the engine's golden inputs, not any company's cap table.** They exist to
 pin the *maths* across the port — every expected value below is derived from them. Changing
 one silently moves every assertion in the suite and proves nothing about the engine. If you
-want to model your own position, write a scenario under `scenarios/` and use `/cap.run`; that
+want to model your own position, write a scenario under `scenarios/` and use `/cap-run`; that
 is what the scenario store is for.
 """
 from __future__ import annotations

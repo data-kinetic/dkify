@@ -1,6 +1,6 @@
 """Provision Metabase from the materialized CI snapshot — the sales-facing boards.
 
-Idempotent, re-runnable after every `/ci.materialize`. Stdlib-only (urllib).
+Idempotent, re-runnable after every `/ci-materialize`. Stdlib-only (urllib).
 
 Flow: session (first run creates the admin + saves a generated password to `.env.local`; later
 runs log in) → ensure the `CI` Postgres connection → ensure native-SQL cards → ensure the three
@@ -157,7 +157,7 @@ def ensure_database(sess: str) -> int:
     if not p:
         raise RuntimeError("No Postgres params resolved (CI_DB_* / DK_PG_* / services.yaml provisioned "
                            "`<project>/ci` / config db:). Provision the shared DB: `dkify services up && "
-                           "dkify services provision`, then re-run after `/ci.materialize`.")
+                           "dkify services provision`, then re-run after `/ci-materialize`.")
     dash = _dash_cfg()
     details = {
         "host": dash.get("metabase_host", "host.docker.internal"),
@@ -364,7 +364,7 @@ def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] in ("-h", "--help", "help"):
         print("ci dashboard — provision Metabase boards (Cliff Map, Call List, Company Rollups) from "
-              "the live snapshot. Re-runnable after `/ci.materialize`.")
+              "the live snapshot. Re-runnable after `/ci-materialize`.")
         return 0
 
     if not reachable():
@@ -377,7 +377,7 @@ def main(argv=None) -> int:
         print("ci dashboard: no Postgres resolved (CI_DB_* / DK_PG_* / services.yaml provisioned "
               "`<project>/ci` / config db:).")
         print("  Provision the shared DB:  dkify services up && dkify services provision")
-        print("  Then materialize a live snapshot (`/ci.materialize`) and re-run.")
+        print("  Then materialize a live snapshot (`/ci-materialize`) and re-run.")
         return 1
 
     try:

@@ -1,4 +1,4 @@
-# Process — `/ci.deck` (per-drug client decks)
+# Process — `/ci-deck` (per-drug client decks)
 
 Generate, gate, and store the outward-facing client deck(s) — the single sanctioned agentic deck path. The
 deck is about THEIR drug + OUR value: cited-or-omit, zero internal language, no fabricated proof. Read
@@ -8,7 +8,7 @@ deck is about THEIR drug + OUR value: cited-or-omit, zero internal language, no 
 ## Prerequisites
 - The `claude` CLI on PATH (the per-lens analyses + red-team + synthesis shell out to it). Run on the
   host, not inside the DB-only app container.
-- A live snapshot to store into (`/ci.materialize`). The deck reads the materialized dossier; if the
+- A live snapshot to store into (`/ci-materialize`). The deck reads the materialized dossier; if the
   analysis artifacts are stale, the deck is stale — materialize first.
 
 ## How it works
@@ -27,10 +27,10 @@ For each target `python -m ci deck` runs the pipeline:
 ## Steps
 1. `python -m ci deck $ARGUMENTS` (`<target_id>` or `--top N`).
 2. A REFUSED deck prints its gate failures — fix the root cause (a leaking lens brief, a bad competitor
-   row via `/ci.acquire`/`/ci.materialize`), don't blind-retry. Two clean re-renders are not retried.
+   row via `/ci-acquire`/`/ci-materialize`), don't blind-retry. Two clean re-renders are not retried.
 3. Open the gated deck at `.dk/packs/ci/outputs/decks/<id>.html` to review it (it's the shareable deliverable).
 4. To judge deck QUALITY (WOW strength, archetype fit, drug-specificity) beyond the mechanical gate, run
-   `/ci.verify`.
+   `/ci-verify`.
 
 ## Config keys
 - `.dk/packs/ci/templates/deck-contract.md` / `archetype-rubric.md` / `kill-list.md` — the deck rubric.
@@ -46,6 +46,6 @@ For each target `python -m ci deck` runs the pipeline:
 - **No fabricated proof.** A deck with no real citable engagement ships with an EMPTY `proof_points` (the
   renderer falls back to the methodology proof) — never a fabricated case study.
 - **Needs a live snapshot + DB up to store.** A fresh DB with no `is_live` row can generate + gate a deck
-  but cannot store it — `/ci.materialize` first.
-- **Dishonest competitive data is caught twice.** If the gate or `/ci.verify` flags an invented rival, fix
-  it upstream (`/ci.acquire`/`/ci.materialize`), never by hand-editing the deck.
+  but cannot store it — `/ci-materialize` first.
+- **Dishonest competitive data is caught twice.** If the gate or `/ci-verify` flags an invented rival, fix
+  it upstream (`/ci-acquire`/`/ci-materialize`), never by hand-editing the deck.

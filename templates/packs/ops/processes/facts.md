@@ -1,4 +1,4 @@
-# Process — `/ops.facts` (emit the ops ledger)
+# Process — `/ops-facts` (emit the ops ledger)
 
 Rebuild `.dk/packs/ops/facts.json` from the curated CSVs and commit it. This is the pack's published
 feed: the figures any other report in this repo may quote.

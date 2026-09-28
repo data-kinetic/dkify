@@ -73,7 +73,7 @@
               .map(a => `${a.name} <span class="mask">····${a.mask} · ${a.subtype}</span>`)
               .join("<br>");
             show(`<strong>${j.institution}</strong> linked.<br>${accts}<br>` +
-                 `<em>Token saved. You can run /cf.sync now.</em>`);
+                 `<em>Token saved. You can run /cf-sync now.</em>`);
           } else {
             show("Exchange failed: " + (j.error || "unknown"), "err");
           }

@@ -1,6 +1,6 @@
 # Process: crm
 
-**Command:** `/gtm.crm` · **Goal:** pull the CRM pipeline (read-only) into a snapshot the runtime reads.
+**Command:** `/gtm-crm` · **Goal:** pull the CRM pipeline (read-only) into a snapshot the runtime reads.
 
 ## Inputs
 - **Primary:** the CRM's CLI (e.g. the HubSpot Agent CLI `~/.hubspot/bin/hubspot`), authenticated

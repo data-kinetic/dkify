@@ -2,7 +2,7 @@
 
 Plaid only returns up to ~24 months and only for linked Items. For older history — like
 pre-link wires confirmed from PDF statements — we load a curated CSV into the same store so
-/cf.reconcile and /cf.validate see the full picture.
+/cf-reconcile and /cf-validate see the full picture.
 
 CSV columns (header required):  date,amount,name,transaction_id
   - date:           YYYY-MM-DD
@@ -47,7 +47,7 @@ def ingest(csv_path: str) -> int:
     with store.connect() as conn:
         n = store.upsert_transactions(conn, _ITEM, rows)
     print(f"  Ingested {n} statement transactions from {csv_path}")
-    print("  Re-run /cf.reconcile to fold them into the reconciliation.")
+    print("  Re-run /cf-reconcile to fold them into the reconciliation.")
     return 0
 
 

@@ -1,4 +1,4 @@
-"""target_add.py — the `ci.target` orchestrator (feature 011).
+"""target_add.py — the `ci-target` orchestrator (feature 011).
 
 Tell the harness, in plain language, to add a target — a drug ("add Eliquis") or a whole company ("add Vertex") —
 and it does everything end-to-end INSIDE the harness, with no hand-edit of any pipeline file:
@@ -271,7 +271,7 @@ def verb_list() -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(prog="target_add.py", description="ci.target — add a target end-to-end through the harness")
+    ap = argparse.ArgumentParser(prog="target_add.py", description="ci-target — add a target end-to-end through the harness")
     sub = ap.add_subparsers(dest="verb", required=True)
     for v in ("add", "stage"):
         p = sub.add_parser(v)

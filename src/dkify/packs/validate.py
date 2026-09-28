@@ -182,10 +182,23 @@ def validate_manifest(data: Any, *, dirname: str | None = None, source: str = "p
                 else:
                     errors.append(PackError(where, "must be a string or a mapping"))
                     continue
-                # Namespacing is what lets pack and core commands share one directory.
-                if isinstance(slug, str) and not str(name).startswith(f"{slug}."):
-                    errors.append(PackError(f"{where}.name", f"{name!r} is not namespaced",
-                                            f"must start with '{slug}.'"))
+                # Namespacing is what lets pack and core commands share one directory, and
+                # the ID is dashed, as every command ID is (spec 015 FR-033): the dotted
+                # form cannot be invoked in codex or goose. A dotted name gets the fix.
+                if isinstance(slug, str) and not str(name).startswith(f"{slug}-"):
+                    name = str(name)
+                    if name.startswith(f"{slug}.") and len(name) > len(slug) + 1:
+                        dashed = f"{slug}-{name[len(slug) + 1:].replace('.', '-')}"
+                        errors.append(PackError(f"{where}.name", f"{name!r} is dotted",
+                                                f"rename to {dashed}"))
+                    else:
+                        errors.append(PackError(f"{where}.name", f"{name!r} is not namespaced",
+                                                f"must start with '{slug}-'"))
+                elif isinstance(slug, str) and not re.fullmatch(
+                        rf"{re.escape(slug)}-[a-z0-9]+(-[a-z0-9]+)*", str(name)):
+                    errors.append(PackError(f"{where}.name", f"{name!r} is not a command ID",
+                                            f"'{slug}-<cmd>': lowercase letters and digits "
+                                            "in hyphen-separated words"))
 
     requires = _check_mapping(data.get("requires"), REQUIRES_KEYS, "requires", errors)
     for key in ("services", "env", "mcp", "consumes", "commands"):

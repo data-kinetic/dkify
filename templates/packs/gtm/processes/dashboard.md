@@ -1,4 +1,4 @@
-# Process — `/gtm.dashboard` (Metabase provisioning)
+# Process — `/gtm-dashboard` (Metabase provisioning)
 
 Turn the published Postgres tables into two Metabase dashboards — an investor board and an internal "GTM
 Ops" board — programmatically and idempotently.
@@ -7,7 +7,7 @@ Ops" board — programmatically and idempotently.
 - Shared services up: `dkify services up metabase` (machine-global Postgres + Metabase) — there is no
   per-harness docker-compose.
 - DB provisioned for this project: `dkify services provision <project> gtm`.
-- Data published: `/gtm.publish` (writes the tables, stamped with `run_date`).
+- Data published: `/gtm-publish` (writes the tables, stamped with `run_date`).
 
 ## How it works (`runtime/gtm/metabase.py`)
 Stdlib-only Metabase REST client (find-or-create):
@@ -23,8 +23,8 @@ Stdlib-only Metabase REST client (find-or-create):
 ## Steps
 1. `python -m gtm dashboard`.
 2. On first run, note the printed admin password (also in `.env.local`). Open the Metabase URL.
-3. Confirm both boards render and the headline numbers match `/gtm.memo`.
-4. Re-run any time after `/gtm.publish` — idempotent (reuses the DB connection, cards, and dashboards).
+3. Confirm both boards render and the headline numbers match `/gtm-memo`.
+4. Re-run any time after `/gtm-publish` — idempotent (reuses the DB connection, cards, and dashboards).
 
 ## The two boards
 - **<site_name> — Investor**: scorecards (confirmed ARR, Base M24 ARR, win rate, blended GM, LTV:CAC,

@@ -1,4 +1,4 @@
-# Process — `/ci.sync` (World Model → HubSpot CRM egress)
+# Process — `/ci-sync` (World Model → HubSpot CRM egress)
 
 Push the World Model to HubSpot — the ONLY stage that writes externally. **OFF / dry-run by default.** Read
 `.dk/packs/ci/memory/principles.md` first.
@@ -27,7 +27,7 @@ boundary, so no fabricated contact reaches the CRM.
 3. Report the dry-run counts, or on `--commit` the upsert results.
 
 ## Prerequisites
-- The live snapshot (`/ci.materialize` first) — it reads the materialized World Model.
+- The live snapshot (`/ci-materialize` first) — it reads the materialized World Model.
 - For a real push: `--commit` + `CI_HUBSPOT_ENABLE=1` + `HUBSPOT_TOKEN`. Egress is allow-listed to
   `api.hubapi.com`; the token comes from your secrets manager, never hard-coded.
 
@@ -35,4 +35,4 @@ boundary, so no fabricated contact reaches the CRM.
 - **Dry-run is the safe default** — confirm the would-upsert counts before `--commit`; a `--commit`
   without the enable flag + token writes nothing.
 - **Idempotent** — re-running upserts the same keys; a double-run residual-diff is zero.
-- **Reads the live snapshot** — re-sync after `/ci.materialize` to push fresh data.
+- **Reads the live snapshot** — re-sync after `/ci-materialize` to push fresh data.

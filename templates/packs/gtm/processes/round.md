@@ -1,4 +1,4 @@
-# Process — `/gtm.round` (financing options)
+# Process — `/gtm-round` (financing options)
 
 Model the financing structures against the re-based scenario ladder. The raise **size** funds expansion
 (key-account + partner headcount → key accounts → ARR); this shows what each structure buys and costs.
@@ -16,7 +16,7 @@ Model the financing structures against the re-based scenario ladder. The raise *
   entry multiple = post ÷ NTM ARR (M12) and post ÷ M24 ARR; whether the raise covers the funded scenario.
 
 ## Steps
-1. `/gtm.forecast` first (the ladder feeds this).
+1. `/gtm-forecast` first (the ladder feeds this).
 2. `python -m gtm round` → `outputs/gtm/valuation/round-options-<date>.md`.
 3. Check the **Hold** option reproduces your canonical raise/post and founder-after (matches the pro-forma).
 4. Note any option flagged **short** (raise < scenario capital need) — e.g. a bridge that needs a follow-on.

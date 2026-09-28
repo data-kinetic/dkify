@@ -1,9 +1,9 @@
 # Process: spend
 
-**Command:** `/cf.spend` · **Goal:** categorize and analyze a period's spend.
+**Command:** `/cf-spend` · **Goal:** categorize and analyze a period's spend.
 
 ## Inputs
-- A current store (`/cf.sync`). Optional period `YYYY-MM` (default: latest month in store).
+- A current store (`/cf-sync`). Optional period `YYYY-MM` (default: latest month in store).
 - Categorization rules (`templates/rules.yaml`) and budgets (`config.yaml: spend.budgets_usd`).
 
 ## Steps

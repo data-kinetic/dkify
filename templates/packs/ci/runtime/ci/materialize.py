@@ -79,7 +79,7 @@ def materialize_artifacts(conn, ao, cfg, draft: bool = False) -> tuple[str, bool
 
     `draft=True` (the add-target path) writes the snapshot with is_live=false even though it has a live-size
     universe, so it lands as a DRAFT awaiting `promote()` after the target gate passes — the human/auto review
-    gate. The default (draft=False) keeps the existing run.py/ci.materialize behaviour."""
+    gate. The default (draft=False) keeps the existing run.py/ci-materialize behaviour."""
     targets = L.read_json(ao / "targets.json") if (ao / "targets.json").exists() else []
     n = len(targets)
     snap = cfg.get("project", {}).get("snapshot", "v1")

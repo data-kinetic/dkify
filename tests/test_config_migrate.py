@@ -41,3 +41,40 @@ def test_a_check_writes_nothing(tmp_path):
     assert [(r.old, r.new) for r in migrate.normalize_command_ids(tmp_path, apply=False)] == [
         ("dk.specify", "dk-specify")]
     assert path.read_text() == before
+
+
+def _with_cap(root):
+    """`cap` installed: the wheel ships it dashed, so `cap.setup` is its legacy alias."""
+    import yaml
+
+    config = root / ".dk/config.yaml"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(yaml.safe_dump({"name": "demo", "packs": ["cap"]}))
+
+
+def test_a_dotted_pack_id_is_rewritten_to_its_dashed_id(tmp_path):
+    """Spec 015 FR-034: a typed `CommandId` field naming `cap.setup` becomes `cap-setup`,
+    by a line edit that keeps the rest of the file, and each rewrite is reported."""
+    _with_cap(tmp_path)
+    path = _pipeline(tmp_path, "cap.setup", "dk.plan", "cap-run")
+    path.write_text("# my pipeline\n" + path.read_text())
+    rewrites = migrate.normalize_command_ids(tmp_path)
+    assert [(r.old, r.new) for r in rewrites] == [("cap.setup", "cap-setup"),
+                                                   ("dk.plan", "dk-plan")]
+    assert path.read_text() == ("# my pipeline\nphases:\n  - command: cap-setup\n"
+                                "  - command: dk-plan\n  - command: cap-run\n")
+    assert "'cap.setup' -> 'cap-setup'" in rewrites[0].describe()
+
+
+def test_a_dotted_pack_id_is_left_when_the_pack_is_not_installed(tmp_path):
+    path = _pipeline(tmp_path, "cap.setup")
+    assert migrate.normalize_command_ids(tmp_path) == []
+    assert path.read_text() == "phases:\n  - command: cap.setup\n"
+
+
+def test_a_pack_rewrite_under_check_writes_nothing(tmp_path):
+    _with_cap(tmp_path)
+    path = _pipeline(tmp_path, "cap.setup")
+    rewrites = migrate.normalize_command_ids(tmp_path, apply=False)
+    assert [(r.old, r.new) for r in rewrites] == [("cap.setup", "cap-setup")]
+    assert path.read_text() == "phases:\n  - command: cap.setup\n"

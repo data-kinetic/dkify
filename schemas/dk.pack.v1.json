@@ -53,7 +53,7 @@
         "properties": {
           "name": {
             "type": "string",
-            "description": "Must be namespaced '<slug>.'."
+            "description": "Must be namespaced '<slug>-': '<slug>-<cmd>'."
           },
           "description": {
             "type": "string"

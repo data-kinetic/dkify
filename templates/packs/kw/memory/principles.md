@@ -31,11 +31,11 @@
 
 ## Process rules
 
-- **Idempotent.** Re-running `kw.populate` overwrites generated files cleanly;
+- **Idempotent.** Re-running `kw-populate` overwrites generated files cleanly;
   it never duplicates or appends stray content.
 - **Template-driven.** Every output file is built from a `templates/*` file.
   No freehand document shapes — that is what keeps the tracks consistent.
-- **Validate before done.** A track is not "done" until `/kw.validate` reports
+- **Validate before done.** A track is not "done" until `/kw-validate` reports
   zero unresolved placeholders and zero missing source links.
 - **One ledger for shared figures.** Canonical numbers live once in
   `design/FACTS.md` (DESIGN.md format); docs reference them as `{group.token}`

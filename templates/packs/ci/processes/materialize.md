@@ -1,4 +1,4 @@
-# Process — `/ci.materialize` (publish the read model)
+# Process — `/ci-materialize` (publish the read model)
 
 Read the computed analysis artifacts and project them into the shared Postgres read model as an
 append-only snapshot the dashboard + Metabase serve. A value only propagates if re-derived at the layer
@@ -6,8 +6,8 @@ that produces it — verify in the **materialized output**, never the edited fun
 `.dk/packs/ci/memory/principles.md` + `.dk/packs/ci/templates/data-dictionary.md` first.
 
 ## Prerequisites
-- Shared Postgres up + the `ci` DB provisioned (`/ci.setup`). Falls back to SQLite if Postgres is down.
-- Fresh analysis artifacts under `.dk/packs/ci/data/run/analysis/*` (from `/ci.run`; pins from `/ci.acquire`
+- Shared Postgres up + the `ci` DB provisioned (`/ci-setup`). Falls back to SQLite if Postgres is down.
+- Fresh analysis artifacts under `.dk/packs/ci/data/run/analysis/*` (from `/ci-run`; pins from `/ci-acquire`
   injected at the analysis layer).
 
 ## How it works
@@ -22,7 +22,7 @@ into a new **append-only** snapshot. It does **not** re-run stages; it only proj
   targets refreshes that snapshot in place, a different universe yields a NEW snapshot (append-only).
 
 ## Steps
-1. If stage ids were given (e.g. after `/ci.acquire` or `/ci.gaps` changed a pin), re-run them first:
+1. If stage ids were given (e.g. after `/ci-acquire` or `/ci-gaps` changed a pin), re-run them first:
    `python -m ci run <NN>` for each, honoring each stage's gate. `materialize` alone does NOT re-run
    stages — skipping this re-publishes the stale artifact.
 2. `python -m ci materialize` → a new append-only snapshot.
@@ -47,5 +47,5 @@ into a new **append-only** snapshot. It does **not** re-run stages; it only proj
   dashboard didn't change, confirm your snapshot is the live one, not a fixture snapshot materialized by
   accident.
 - **A pin won't move until regenerated.** A value that depends on an enrichment pin stays put until the
-  pin is regenerated upstream (`/ci.acquire`/`/ci.gaps`) and its consuming stage re-run — verify in the
+  pin is regenerated upstream (`/ci-acquire`/`/ci-gaps`) and its consuming stage re-run — verify in the
   materialized output, not the edited function.

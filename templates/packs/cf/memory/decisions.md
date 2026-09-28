@@ -3,7 +3,7 @@
 <!-- Next ID: R001 -->
 
 > Durable record of reconciliation decisions — where the bank disagreed with the
-> documents/engine, and how it was resolved. Written by `/cf.reconcile` and `/cf.validate`.
+> documents/engine, and how it was resolved. Written by `/cf-reconcile` and `/cf-validate`.
 > One entry per decision; cite the Plaid `transaction_id` for every bank-derived figure.
 
 <!--
@@ -21,4 +21,4 @@ Template for a decision entry:
 <the change to suggest to the source-of-truth artifacts>. Confirm with <party> before relying on it.
 -->
 
-_None yet — `/cf.reconcile` and `/cf.validate` append entries here._
+_None yet — `/cf-reconcile` and `/cf-validate` append entries here._

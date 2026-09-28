@@ -12,4 +12,4 @@
 [per-scenario ramp]
 
 ## Source
-`config.yaml: scenarios.list[*].drivers` → `gtm.forecast` engine. Base = recommended (anchor).
+`config.yaml: scenarios.list[*].drivers` → `gtm-forecast` engine. Base = recommended (anchor).

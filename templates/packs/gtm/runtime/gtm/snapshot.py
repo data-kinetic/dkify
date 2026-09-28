@@ -1,6 +1,6 @@
 """Read the latest CRM (e.g. HubSpot) snapshot.
 
-The /gtm.crm command pulls the pipeline read-only (via the CRM's MCP/CLI) and
+The /gtm-crm command pulls the pipeline read-only (via the CRM's MCP/CLI) and
 writes a snapshot JSON to data/, shaped:
 
     {

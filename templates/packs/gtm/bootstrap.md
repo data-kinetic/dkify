@@ -40,14 +40,14 @@ unreachable. There is no `dashboard/docker-compose.yml` in this pack.
 
 ## First run
 
-1. `/gtm.setup` — install the runtime into the shared `.dk/.venv` + bring up the shared Metabase +
+1. `/gtm-setup` — install the runtime into the shared `.dk/.venv` + bring up the shared Metabase +
    provision the `gtm` DB.
-2. `/gtm.crm` — pull the CRM pipeline (read-only) → `data/hubspot-<date>.json`.
-3. `/gtm.targets` *(optional)* — pull the named target universe to ground the key-account motion.
-4. `/gtm.forecast` → `/gtm.model` → `/gtm.unitecon` → `/gtm.usefunds` → `/gtm.scenarios` → `/gtm.valuation` → `/gtm.round`.
-5. `/gtm.memo` — synthesize the investment memo.
-6. `/gtm.publish` — push key values to Postgres; `/gtm.dashboard` — open Metabase.
-7. `/gtm.validate` — gate: every figure traces to a source; raise figures reconciled.
+2. `/gtm-crm` — pull the CRM pipeline (read-only) → `data/hubspot-<date>.json`.
+3. `/gtm-targets` *(optional)* — pull the named target universe to ground the key-account motion.
+4. `/gtm-forecast` → `/gtm-model` → `/gtm-unitecon` → `/gtm-usefunds` → `/gtm-scenarios` → `/gtm-valuation` → `/gtm-round`.
+5. `/gtm-memo` — synthesize the investment memo.
+6. `/gtm-publish` — push key values to Postgres; `/gtm-dashboard` — open Metabase.
+7. `/gtm-validate` — gate: every figure traces to a source; raise figures reconciled.
 
 ## The bar
 

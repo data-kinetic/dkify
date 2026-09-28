@@ -8,7 +8,7 @@ Env for everything: `CI_LIVE_UNIVERSE=1 doppler run -p dk-data-applications -c d
 - `python3 .ci/bin/run.py <NN>` — one stage by id · `--resume` — first non-✅ stage.
 - A single stage then manual materialize: `run.py <NN>` then `python3 .ci/bin/materialize.py`.
 
-## Add a target (one instruction, e2e) — `ci.target`
+## Add a target (one instruction, e2e) — `ci-target`
 - One drug: `python3 .ci/bin/target_add.py add "Eliquis"` — resolve+grain (cowork `company-resolver`,
   SEC-validated) → verify live (SEC revenue + Orange-Book LOE, cited-or-GAP) → idempotent append → re-rank
   (`run.py all`) → enrich the new molecule → materialize a DRAFT → target gate + adversarial cowork → promote.

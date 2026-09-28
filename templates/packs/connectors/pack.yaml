@@ -10,7 +10,7 @@ description: >
   gating, idempotent invocation, and end-state verification helpers. Packs consume
   these transports; they never re-invent a subprocess call.
 commands:
-- name: connectors.setup
+- name: connectors-setup
   description: Install/sanity-check the shared CLI binaries (gog, hubspot) and authenticate.
 requires:
   services: []

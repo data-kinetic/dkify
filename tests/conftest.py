@@ -214,6 +214,45 @@ def rc1_project(tmp_path, monkeypatch):
     return tmp_path
 
 
+@pytest.fixture
+def rc1_project_with_cap(tmp_path, monkeypatch):
+    """The rc1 project with the `cap` pack installed by 3.0.0rc2, before the FR-033 rename.
+
+    `pack-cap-3.0.0rc2.tar.gz` holds only what `dkify pack add cap --ai claude,codex,goose`
+    wrote when 3.0.0rc2 ran it on an extracted rc1 fixture: the pack's files, its dotted
+    command renders, `.dk/runtime-base/`, `.dk/config.yaml` and the resulting
+    `.dk/manifest.json` (spec 015 T031). The overlay is checked before any test uses it
+    (lesson 2026-09-26, "Golden capture needs behavioral gates"): a dotted render exists,
+    and every manifest row for an archived file matches that file, so 3.0.0rc2's
+    `upgrade --check` would have found nothing of the pack's to change. [NOLOG]
+    """
+    from dkify.scaffold import manifest as mf
+
+    fixtures = Path(__file__).parent / "fixtures"
+    for name in ("scaffold-3.0.0rc1.tar.gz", "pack-cap-3.0.0rc2.tar.gz"):
+        with tarfile.open(fixtures / name, "r:gz") as tar:
+            tar.extractall(tmp_path, members=(m for m in tar.getmembers()
+                           if not Path(m.name).name.startswith("._")), filter="data")
+    with tarfile.open(fixtures / "pack-cap-3.0.0rc2.tar.gz", "r:gz") as tar:
+        overlaid = {m.name for m in tar.getmembers() if m.isfile()}
+    assert (tmp_path / ".claude/skills/cap.setup/SKILL.md").is_file()
+    manifest = mf.load(tmp_path)
+    cap_rows = {rel for rel, e in manifest.entries.items() if e.owner == "pack:cap"}
+    assert len(cap_rows) == 40 and cap_rows <= overlaid
+    for rel in sorted(overlaid & set(manifest.entries)):
+        entry = manifest.entries[rel]
+        if entry.cls != "merge":
+            assert mf.sha256_file(tmp_path / rel) == entry.sha256, rel
+    subprocess.run(["git", "init", "-q", "-b", "main", str(tmp_path)], check=True,
+                   capture_output=True)
+    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True, capture_output=True)
+    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+                    "-c", "commit.gpgsign=false", "commit", "-qm", "rc1 + cap (rc2)"],
+                   cwd=tmp_path, check=True, capture_output=True)
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
+
+
 def _released_project(tmp_path, monkeypatch, version):
     """Unpack a complete tagged-release scaffold as a consumer checkout. [NOLOG]"""
     from dkify.agents.goose import GooseIntegration

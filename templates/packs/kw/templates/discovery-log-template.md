@@ -1,6 +1,6 @@
 # Discovery Log — [TRACK]
 
-**Run [DATE] · `/kw.discover`**
+**Run [DATE] · `/kw-discover`**
 
 > Per-track record of what was searched, found, and missing. Complements the
 > global `.dk/packs/kw/memory/sources.md`.

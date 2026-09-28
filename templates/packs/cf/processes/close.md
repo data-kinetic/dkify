@@ -1,9 +1,9 @@
 # Process: close
 
-**Command:** `/cf.close` · **Goal:** month-end close for a period.
+**Command:** `/cf-close` · **Goal:** month-end close for a period.
 
 ## Inputs
-- A current store (`/cf.sync`). Optional period `YYYY-MM` (default: latest month in store).
+- A current store (`/cf-sync`). Optional period `YYYY-MM` (default: latest month in store).
 
 ## Steps
 1. `.dk/.venv/bin/python -m cf close [YYYY-MM]`. It:
