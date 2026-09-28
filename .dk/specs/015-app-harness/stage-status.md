@@ -3,7 +3,7 @@
 **Branch**: per-stage worktree branches off `main` (`feat/015-sN-<slug>`), one PR each
 **Feature dir**: .dk/specs/015-app-harness/
 **Pipeline state**: ready for release (not released)
-**Current stage pointer**: Stage 6 (Stages 1-5 closed: PR #486 as 8060639, PR #488 as 37ed441, PR #496 as 2262d29, PR #493 as 5937dd3, PR #499 as c3b31208; all 6 Stage 6 tasks done on `feat/015-s6-final`, PR not opened). Every task of the feature is done.
+**Current stage pointer**: Stage 6 (Stages 1-5 closed: PR #486 as 8060639, PR #488 as 37ed441, PR #496 as 2262d29, PR #493 as 5937dd3, PR #499 as c3b31208; all 6 Stage 6 tasks done on `feat/015-s6-final`, PR #502 open with review fixes). Every task of the feature is done.
 **Last updated by**: /dk-implement T023-T028 (Stage 6) at 2026-09-28
 
 ## Dashboard
@@ -181,11 +181,11 @@ Parallelism: after Stage 1, Stages 2→3 and Stage 4 run in parallel (disjoint f
 **Exit gate**: T028 final gate evidence recorded + PR merged
 **Task range**: T023, T024, T025, T026, T027, T028
 **Delegated via**: /dk-implement (gate discipline by hand, feature set explicitly 015-app-harness)
-**PR**: not opened (branch `feat/015-s6-final`, off main b367531)
-**Evidence (T028 final gate)** (dkify 3.0.0rc4, Python 3.12, private venvs, at 580b745):
-- Editable suite (`pytest -q -p no:cacheprovider -n auto --dist worksteal`): 6805 passed, 0 failed, 59 skipped.
-- Wheel-mode suite (the non-editable wheel from `scripts/build-release.py`, fresh venv, `env -u PYTHONPATH … -n auto --dist worksteal`): 6804 passed, 0 failed, 60 skipped (the one extra skip is editable-only, as in Stages 1-5).
-- `dkify tag check` passes [NOLOG], [FROZN] and [NOHRN] (exit 0).
+**PR**: #502 (branch `feat/015-s6-final`, off main b367531), not merged
+**Evidence (T028 final gate)** (dkify 3.0.0rc4, Python 3.12, private venvs, at 6674606, after the #502 review fixes):
+- Editable suite (`pytest -q -p no:cacheprovider -n auto --dist worksteal`): 6823 passed, 0 failed, 59 skipped.
+- Wheel-mode suite (the non-editable wheel from `scripts/build-release.py` at 6674606, fresh venv, `env -u PYTHONPATH … -n auto --dist worksteal`): 6822 passed, 0 failed, 60 skipped (the one extra skip is editable-only, as in Stages 1-5).
+- `dkify tag check --severity error` in a clean tree (`git archive` of 6674606, no `.dk/.venv`, the venv activated on `PATH` as CI's `setup-uv` does) passes [NOLOG], [FROZN] and [NOHRN] (exit 0). **The first pass recorded at 580b745 relied on a local `.dk/.venv/bin` symlink to a private venv**, which hid that NOHRN's `.dk/.venv/bin/pytest` does not exist in CI; PR #502's tag step failed with exit 127 until af0ecba made it `python3 -m pytest`.
 - `python3 .dk/scripts/check-frozen-schemas.py` exit 0 (sha256 pins); `python -m dkify.schemas --check`: 25 schemas match the source.
 - `dkify upgrade --check` on this repo (no `harness/`) reads "Up to date." once the gitignored `.env.example` exists; before it, that file was the only drift, as on main. The NOHRN activation needed manifest bookkeeping for AGENTS.md and .goosehints, committed with it.
 - No dotted command ID in `templates/packs/` (T032's test), the app renders (T034) or this repo's context block; the goldens under `tests/golden` are unchanged against main.
@@ -203,6 +203,12 @@ Parallelism: after Stage 1, Stages 2→3 and Stage 4 run in parallel (disjoint f
 - T024: the notice prints on every `pack add` invocation, failures included. Observed, not changed: after `pack add` on a 3-agent scaffold, `upgrade --check` reports AGENTS.md and .goosehints as drift (pre-existing; not introduced here).
 - T025: there is no `dkify tag activate`; NOHRN was flipped in `.dk/tags.yaml`, then `dkify tag render` and `dkify context refresh`. Its enforcement is `python3 -m pytest -q -p no:cacheprovider tests/test_app_harness_readonly.py`, the active interpreter as for `[FROZN]`: the task row's `.dk/.venv/bin/pytest` does not exist in CI, which runs from an activated `.venv` (PR #502 failed exit 127 on it), nor for a user who installed dkify another way. The render drops the hand-added "(sha256 pins)" note from the FROZN row in tags.md, which was never in tags.yaml. The tree hash includes mtimes, so a rewrite of identical bytes fails; sabotage (rewriting harness.yaml in `build_app_plan`) fails 26 cases.
 - T026 documents A004 as written: a zero-skill harness is invalid, blocks and prunes nothing.
+- Review of PR #502 (approve after fixes), fixed on this branch:
+  - The App commands section mirrors `app_harness_gate`: it is empty while any harness is invalid, excluded by `requires.dkify` or refused by the registry, so `context refresh`, `pack add` and `tag render` never list unrendered commands.
+  - A SKILL.md description carrying a `dk:generated` marker is refused by validation, and `<!--`/`-->` in app text is written as entities; AGENTS.md no longer grows per refresh.
+  - The NOHRN gate also runs `context refresh`, `upgrade --adopt` and `upgrade --packs` (40 cases).
+  - Docs: the rollback floor is 3.1.0rc1 (3.1.0 once released), and an older `pack add` over schema 2 loses every manifest row; verify's stdin is `/dev/null` and its environment drops the project's `.dk/.venv`.
+  - Not taken as suggested: `>=3.0,<4` as an example that rejects `3.1.0rc1`. Its result depends on the installed `packaging` (rejects with 24 and 25, admits with 26; 26.3 is locked and `pyproject.toml` allows `>=24`). The guide says so; `>=3.1.0rc1,<4` is the pin that works everywhere.
 
 **Deferred from Stage 6** (with explicit reason + natural reschedule):
 - (none)
@@ -234,4 +240,4 @@ Parallelism: after Stage 1, Stages 2→3 and Stage 4 run in parallel (disjoint f
 
 ## Next action
 
-Open PR from `feat/015-s6-final` (T023–T028); then release 3.1.0rc1 via test-then-tag (version bump plus `uv lock`, the release workflow on the merged SHA, then the tag). The feature is ready for release, not released.
+Re-run PR #502's CI on the review fixes and merge; then release 3.1.0rc1 via test-then-tag (version bump plus `uv lock`, the release workflow on the merged SHA, then the tag). The feature is ready for release, not released.
