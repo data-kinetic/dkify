@@ -24,8 +24,10 @@ and check that the answer has the shape of its `response`.
   - `exchanges[]`: every HTTP request the drain made, with the `response` (`status`,
     `body`) it got. Error bodies are DK-OS's flat `{error, ...}`.
   - `request`: `method`, `path`, `headers`, `body` (parsed JSON, or `null`).
-  - `handled`: the drain's report — `accepted`, `pending`, `conflicted`, and `conflicts`
-    (`run_id`, DK-OS's `reason`) when a row was conflicted by that drain.
+  - `handled`: the drain's report — `accepted` (this drain), `pending`, `stranded`, the
+    totals held as `conflicted` and `rejected`, `held` (`run_id`, `state`, DK-OS's
+    `reason`) for rows this drain conflicted or rejected, and `remedy` when it stopped
+    sending to a destination.
 - `notSent[]`: drains that refuse before sending. An enrollment made before #479 has no
   DK-OS org slug; its rows stay pending and the report carries the remedy.
 
@@ -38,9 +40,19 @@ What the interactions pin:
    counts as synced.
 4. A `409 idempotency_key_reused` marks the row `conflicted` with that reason. It is
    never sent again; the next drain makes no request.
-5. A row queued as `dk.run.sync.v1` by dkify before #480 (for Carbon's
+5. A `400` (here: a `content_hash` that is not the digest of `run`) marks the row
+   `rejected` with DK-OS's reason; it is never sent again either.
+6. A `403` naming the missing scope `dkos:runs:write` stops the drain for that org: the
+   rest of its rows are not sent, stay pending, and the remedy names the scope and
+   `dkify auth login`. Once the scope is granted, they drain.
+7. A row queued as `dk.run.sync.v1` by dkify before #480 (for Carbon's
    `/orgs/:org/runs/sync`) goes out as `dk.run.sync.v2` under the `mutation_id` it was
    first queued with.
+
+Held rows are cleared with `dkify runs sync --discard conflicted|rejected|stranded`.
+The `mutation_id` dkify derives covers `run` and, when present, the `feature` section,
+so the same run with a newer feature snapshot is a new mutation, never a second body
+under one key.
 
 ## Redaction and normalization [NOLOG]
 
@@ -56,7 +68,7 @@ headers (`Host`, `Content-Length`, `Accept-Encoding`, `Connection`) are ignored.
 
 The test also checks, before normalizing, that each `Idempotency-Key` equals its body's
 `mutation_id`, that the body bytes are the RFC 8785 form of the body, and that
-`content_hash` is the RFC 8785 digest of `run`.
+`content_hash` is the RFC 8785 digest of `run` (everywhere but the deliberate 400).
 
 ## Changing it
 

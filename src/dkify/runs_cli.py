@@ -117,11 +117,25 @@ def cancel(run_id: str, org: str = typer.Option(None, '--org'), profile: str = t
 
 
 @runs_app.command('sync')
-def sync(quiet: bool = typer.Option(False, '--quiet')):
-    """Retry captured enrolled run mutations against their original destination."""
-    from dkify.operational_sync import sync as synchronize
-    report = synchronize(Path.cwd())
+def sync(quiet: bool = typer.Option(False, '--quiet'),
+         discard: list[str] = typer.Option(
+             None, '--discard',
+             help='Drop held runs instead of syncing: conflicted, rejected or stranded (queued for an '
+                  'org this checkout is not enrolled with). Repeatable.')):
+    """Retry captured enrolled run mutations against their original destination.
+
+    Exits 1 while any run is pending or held; the report's `remedy` and `held` say what
+    clears each one."""
+    from dkify import operational_sync
+    if discard:
+        try:
+            emit_json(data=operational_sync.discard(Path.cwd(), discard))
+        except ValueError as exc:
+            console.print(str(exc))
+            raise typer.Exit(2)
+        return
+    report = operational_sync.sync(Path.cwd())
     if not quiet:
         emit_json(data=report)
-    if report['pending'] or report['conflicted']:
+    if any(report[key] for key in ('pending', 'stranded', 'conflicted', 'rejected')):
         raise typer.Exit(1)

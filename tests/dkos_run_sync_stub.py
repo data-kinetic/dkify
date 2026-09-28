@@ -10,8 +10,13 @@ Used by `tests/test_operational_sync.py` and the recorded contract
   409 `{"error": "conflict", "reason": "idempotency_key_reused"}`. A different principal
   re-sending it is a new write (DK-OS main c907dac, PR #30).
 
+It also checks what DK-OS checks: the bearer (401), the `dkos:runs:write` scope (403,
+naming the scope), the org, a `dkify/` User-Agent on both routes, the Idempotency-Key
+against the body, and `content_hash` against the RFC 8785 digest of `run` (400).
+
 `outages` makes the next POSTs answer 503 without storing; `lost` makes them store and
-then answer 503 — a receipt lost on the way back.
+then answer 503 — a receipt lost on the way back; `garbled` answers the next POSTs 200
+with a receipt for some other mutation. `scopes` is the bearer's scope list.
 """
 from __future__ import annotations
 
@@ -35,7 +40,9 @@ class DkosRunSync:
         self.seen: list[dict] = []
         self.outages = 0
         self.lost = 0
+        self.garbled = 0
         self.session_status = 200
+        self.scopes = ["dkos:runs:write"]
         stub = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -88,6 +95,8 @@ class DkosRunSync:
             return 404, {"error": "not_found"}
         if not self._authorized(headers) or self.session_status == 401:
             return 401, {"error": "unauthorized"}
+        if not str(headers.get("User-Agent", "")).startswith("dkify/"):
+            return 400, {"error": "invalid_request", "detail": "User-Agent", "field": "User-Agent"}
         if self.session_status != 200:
             return self.session_status, {"error": "unavailable", "reason": "maintenance"}
         org = {"id": "00000000-0000-4000-8000-000000000001", "clerk_org_id": self.clerk_org,
@@ -97,7 +106,7 @@ class DkosRunSync:
             return 403, {"error": "forbidden"}
         return 200, {"principal": {"subject": "user_1", "kind": "oauth", "audience": "dkify"},
                      "memberships": [{"org": org, "role": "member"}],
-                     "selected_org": org if requested else None, "scopes": ["dkos:runs:write"]}
+                     "selected_org": org if requested else None, "scopes": list(self.scopes)}
 
     def run_sync(self, path, headers, raw):
         if path != "/v1/run-sync":
@@ -106,6 +115,8 @@ class DkosRunSync:
             return 401, {"error": "unauthorized"}
         if headers.get("X-DKOS-Org") != self.slug:
             return 403, {"error": "forbidden"}
+        if "dkos:runs:write" not in self.scopes:
+            return 403, {"error": "forbidden", "scope": "dkos:runs:write"}
         if not str(headers.get("User-Agent", "")).startswith("dkify/"):
             return 400, {"error": "invalid_request", "detail": "User-Agent", "field": "User-Agent"}
         try:
@@ -116,6 +127,9 @@ class DkosRunSync:
             return 400, {"error": "invalid_request", "detail": "schema", "field": "schema"}
         if headers.get("Idempotency-Key") != body.get("mutation_id"):
             return 400, {"error": "invalid_request", "detail": "Idempotency-Key", "field": "Idempotency-Key"}
+        if body.get("content_hash") != "sha256:" + hashlib.sha256(rfc8785.dumps(body.get("run"))).hexdigest():
+            return 400, {"error": "invalid_request", "detail": "content_hash is not the digest of run",
+                         "field": "content_hash"}
         if self.outages:
             self.outages -= 1
             return 503, {"error": "unavailable", "reason": "maintenance"}
@@ -123,6 +137,9 @@ class DkosRunSync:
         if self.lost:
             self.lost -= 1
             return 503, {"error": "unavailable", "reason": "maintenance"}
+        if self.garbled and status == 200:
+            self.garbled -= 1
+            return 200, {**receipt, "mutation_id": "00000000-0000-4000-8000-0000000000ff"}
         return status, receipt
 
     def store(self, body, *, principal=None):

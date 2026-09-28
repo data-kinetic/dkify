@@ -212,11 +212,19 @@ def project_sync_run(run: Run | Mapping[str, Any], *, remote_hash: str | None = 
 
 def envelope(run: dict, *, binding: str = "", mutation_id: str | None = None,
              version: int = 1, feature: dict | None = None) -> dict:
-    """`feature` (#400) is v2-only and sits beside `run`, never inside it: the digest and
-    the mutation id are still those of `run` alone. Build it with
-    `dkify.feature_sync.feature_section`; None omits the key."""
+    """`feature` (#400) is v2-only and sits beside `run`, never inside it. Build it with
+    `dkify.feature_sync.feature_section`; None omits the key.
+
+    `content_hash` is the RFC 8785 digest of `run` alone. The derived `mutation_id` covers
+    BOTH (#480): the same run with another feature snapshot (tasks.md ticked since, or a
+    section that failed to build the first time) is another envelope, and one key must
+    never name two envelopes — DK-OS answers that with 409 `idempotency_key_reused`. It
+    is a new write instead, which DK-OS's upsert converges on. Without a section the key
+    is derived exactly as before, from `run` alone, so featureless keys do not change.
+    """
     digest = content_hash(run)
-    result = {"schema": _WIRE[version]["sync"], "mutation_id": mutation_id or str(uuid5(NAMESPACE_URL, binding + digest)),
+    keyed = digest if feature is None else content_hash([run, feature])
+    result = {"schema": _WIRE[version]["sync"], "mutation_id": mutation_id or str(uuid5(NAMESPACE_URL, binding + keyed)),
               "content_hash": digest, "run": run}
     if feature is not None:
         if version < 2:

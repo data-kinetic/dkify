@@ -21,6 +21,11 @@ from tests.dkos_run_sync_stub import CLERK_ORG, SLUG, TOKEN, DkosRunSync
 AT = '2026-09-28T12:00:00+00:00'
 
 
+def counts(**nonzero):
+    """A sync report with no remedies or held rows: every count zero unless given."""
+    return {'accepted': 0, 'pending': 0, 'stranded': 0, 'conflicted': 0, 'rejected': 0, **nonzero}
+
+
 @pytest.fixture(autouse=True)
 def _fresh_confirmations(monkeypatch):
     """Slug confirmations are remembered per process; each test starts with none."""
@@ -81,7 +86,7 @@ def test_capture_without_telemetry_and_retry_exact_destination(tmp_path, monkeyp
     def offline(**_):
         raise OSError('credential store unavailable')
     monkeypatch.setattr(s.auth, 'bound_credential', offline)
-    assert s.sync(tmp_path) == {'accepted': 0, 'pending': 1, 'conflicted': 0}
+    assert s.sync(tmp_path) == counts(pending=1)
     [row] = rows(tmp_path)
     assert json.loads(row['binding']) == {key: binding[key] for key in ('profile', 'org_id', 'api_base')}
 
@@ -93,19 +98,65 @@ def test_retry_keeps_the_captured_profile(tmp_path, monkeypatch):
         binding['profile'] = 'replacement'
         profiles = []
         credential(monkeypatch, profiles)
-        assert s.sync(tmp_path) == {'accepted': 1, 'pending': 0, 'conflicted': 0}
+        assert s.sync(tmp_path) == counts(accepted=1)
         assert set(profiles) == {'original'}
-        assert s.sync(tmp_path) == {'accepted': 0, 'pending': 0, 'conflicted': 0}
+        assert s.sync(tmp_path) == counts()
         assert len(dkos_os.posts()) == 1
 
 
-def test_mismatched_receipt_remains_pending(tmp_path, monkeypatch):
-    _, run = setup(monkeypatch)
-    s.enqueue(tmp_path, run, detach=False)
-    credential(monkeypatch)
-    monkeypatch.setattr(s.dkos, 'resolve_org_slug', lambda *a, **k: SLUG)
-    monkeypatch.setattr(s.dkos, 'request', lambda *a, **k: (200, {'stored': True}))
-    assert s.sync(tmp_path)['pending'] == 1
+@pytest.mark.parametrize('fault', ['receipt for another mutation', 'content_hash altered in the queue'])
+def test_bytes_dkos_will_not_take_are_rejected_once_and_not_resent(tmp_path, monkeypatch, capsys, fault):
+    """A 400, or a 200 whose receipt does not describe the envelope sent, is final for
+    those bytes: the row is `rejected` with the reason and the next drain sends nothing."""
+    with DkosRunSync() as dkos_os:
+        _, run = setup(monkeypatch, api_base=dkos_os.base)
+        credential(monkeypatch)
+        assert s.enqueue(tmp_path, run, detach=False)
+        if fault == 'receipt for another mutation':
+            dkos_os.garbled = 1
+            reason = 'the receipt does not describe the envelope sent'
+        else:
+            [row] = rows(tmp_path)
+            tampered = {**json.loads(row['payload']), 'content_hash': 'sha256:' + '0' * 64}
+            with open_store(tmp_path) as connection:
+                connection.execute('UPDATE operational_run_sync SET payload=?', (json.dumps(tampered),))
+            reason = 'content_hash is not the digest of run'
+        report = s.sync(tmp_path)
+        assert report == {**counts(rejected=1), 'held': [{'run_id': 'run-test', 'state': 'rejected', 'reason': reason}]}
+        assert '`dkify runs sync --discard rejected`' in capsys.readouterr().err
+        assert rows(tmp_path)[0]['state'] == 'rejected'
+        sent = len(dkos_os.posts())
+        assert s.sync(tmp_path) == counts(rejected=1)
+        assert len(dkos_os.posts()) == sent == 1
+
+
+@pytest.mark.parametrize('fault', ['401', '403'])
+def test_a_refused_credential_stops_the_destination_with_the_scope_remedy(tmp_path, monkeypatch, fault):
+    """401/403 are not per-row: nothing more goes to that destination in the pass, the
+    rows stay pending, and the remedy names `dkos:runs:write` and `dkify auth login`."""
+    with DkosRunSync() as dkos_os:
+        _, run = setup(monkeypatch, api_base=dkos_os.base)
+        credential(monkeypatch)
+        for run_id in ('run-a', 'run-b', 'run-c'):
+            run.run_id = run_id
+            assert s.enqueue(tmp_path, run, detach=False)
+        if fault == '401':
+            s.sync(tmp_path)          # confirm the slug with the good token first
+            dkos_os.token = 'rotated-server-side'
+            dkos._CONFIRMED.clear()
+            dkos_os.seen.clear()
+            with open_store(tmp_path) as connection:
+                connection.execute("UPDATE operational_run_sync SET state='pending', receipt=NULL")
+            monkeypatch.setattr(s.dkos, 'resolve_org_slug', lambda *a, **k: SLUG)
+        else:
+            dkos_os.scopes = ['dkos:mesh:read']
+        report = s.sync(tmp_path)
+        assert report['pending'] == 3 and report['accepted'] == 0
+        [remedy] = report['remedy']
+        assert 'dkos:runs:write' in remedy and 'dkify auth login' in remedy
+        assert ('HTTP 401 unauthorized' if fault == '401' else 'HTTP 403 forbidden dkos:runs:write') in remedy
+        assert len(dkos_os.posts()) == 1      # the first refusal stops the destination
+        assert TOKEN not in json.dumps(report)   # [NOLOG]
 
 
 def test_http_sync_posts_v2_to_dkos_with_slug_key_and_canonical_bytes(tmp_path, monkeypatch):
@@ -116,9 +167,9 @@ def test_http_sync_posts_v2_to_dkos_with_slug_key_and_canonical_bytes(tmp_path, 
         credential(monkeypatch)
         assert s.enqueue(tmp_path, run, detach=False)
         dkos_os.outages = 1
-        assert s.sync(tmp_path) == {'accepted': 0, 'pending': 1, 'conflicted': 0}
-        assert s.sync(tmp_path) == {'accepted': 1, 'pending': 0, 'conflicted': 0}
-        assert s.sync(tmp_path) == {'accepted': 0, 'pending': 0, 'conflicted': 0}
+        assert s.sync(tmp_path) == counts(pending=1)
+        assert s.sync(tmp_path) == counts(accepted=1)
+        assert s.sync(tmp_path) == counts()
         first, second = dkos_os.posts()
         payload = json.loads(rows(tmp_path)[0]['payload'])
         for sent in (first, second):
@@ -140,7 +191,7 @@ def test_a_lost_receipt_is_replayed_and_counts_as_synced(tmp_path, monkeypatch):
         assert s.enqueue(tmp_path, run, detach=False)
         dkos_os.lost = 1   # stored, but the answer never arrives
         assert s.sync(tmp_path)['pending'] == 1
-        assert s.sync(tmp_path) == {'accepted': 1, 'pending': 0, 'conflicted': 0}
+        assert s.sync(tmp_path) == counts(accepted=1)
         [row] = rows(tmp_path)
         assert row['state'] == 'accepted' and json.loads(row['receipt'])['replayed'] is True
         assert len(dkos_os.stored) == 1
@@ -161,7 +212,7 @@ def test_rows_queued_for_carbon_drain_to_dkos_with_their_first_key(tmp_path, mon
         if queued_as == 'dk.run.sync.v2':
             dkos_os.store(first)   # DK-OS already has it: the first send's answer was lost
         report = s.sync(tmp_path)
-        assert report == {'accepted': 1, 'pending': 0, 'conflicted': 0}
+        assert report == counts(accepted=1)
         [post] = dkos_os.posts()
         assert post['path'] == '/v1/run-sync' and post['headers']['X-DKOS-Org'] == SLUG
         assert post['headers']['Idempotency-Key'] == first['mutation_id']
@@ -173,7 +224,7 @@ def test_rows_queued_for_carbon_drain_to_dkos_with_their_first_key(tmp_path, mon
         assert receipt['replayed'] is (queued_as == 'dk.run.sync.v2')
         assert len(dkos_os.stored) == 1
         # Draining again sends nothing: the row is synced.
-        assert s.sync(tmp_path) == {'accepted': 0, 'pending': 0, 'conflicted': 0}
+        assert s.sync(tmp_path) == counts()
         assert len(dkos_os.posts()) == 1
 
 
@@ -187,14 +238,16 @@ def test_a_reused_key_is_a_conflict_reported_once_and_never_retried(tmp_path, mo
         other = Run(run_id='run-other', command='dk-plan', started_at=utc_now(), ended_at=utc_now(), outcome='done')
         assert s.enqueue(tmp_path, other, detach=False)
         report = s.sync(tmp_path)
-        assert report == {'accepted': 1, 'pending': 0, 'conflicted': 1,
-                          'conflicts': [{'run_id': 'run-test', 'reason': 'idempotency_key_reused'}]}
-        assert 'run-test conflicted (idempotency_key_reused)' in capsys.readouterr().err
+        assert report == {**counts(accepted=1, conflicted=1),
+                          'held': [{'run_id': 'run-test', 'state': 'conflicted', 'reason': 'idempotency_key_reused'}]}
+        err = capsys.readouterr().err
+        assert 'run-test conflicted (idempotency_key_reused)' in err
+        assert '`dkify runs sync --discard conflicted` drops it' in err
         states = {json.loads(r['payload'])['run']['run_id']: (r['state'], json.loads(r['receipt'])) for r in rows(tmp_path)}
         assert states['run-test'] == ('conflicted', {'error': 'conflict', 'reason': 'idempotency_key_reused'})
         assert states['run-other'][0] == 'accepted'
         posts = len(dkos_os.posts())
-        assert s.sync(tmp_path) == {'accepted': 0, 'pending': 0, 'conflicted': 1}
+        assert s.sync(tmp_path) == counts(conflicted=1)
         assert len(dkos_os.posts()) == posts
 
 
@@ -214,24 +267,129 @@ def test_an_enrollment_without_a_slug_leaves_rows_pending_with_the_remedy(tmp_pa
         assert rows(tmp_path)[0]['state'] == 'pending'
 
 
-@pytest.mark.parametrize('fault', ['foreign-slug', 'dkos-down', 'other-org'])
+@pytest.mark.parametrize('fault', ['foreign-slug', 'dkos-down'])
 def test_an_unconfirmed_slug_sends_nothing(tmp_path, monkeypatch, fault):
-    """Fail closed (#479): a slug DK-OS refuses, a DK-OS that cannot answer, or an
-    enrollment for another org — the row stays pending and no run-sync request is made."""
+    """Fail closed (#479): a slug DK-OS refuses, or a DK-OS that cannot answer — the row
+    stays pending and no run-sync request is made."""
     with DkosRunSync() as dkos_os:
         binding, run = setup(monkeypatch, api_base=dkos_os.base)
         credential(monkeypatch)
         assert s.enqueue(tmp_path, run, detach=False)
         if fault == 'foreign-slug':
             binding['org_slug'] = 'globex'
-        elif fault == 'dkos-down':
-            dkos_os.session_status = 503
         else:
-            binding['org_id'] = 'org_elsewhere'
+            dkos_os.session_status = 503
         report = s.sync(tmp_path)
         assert report['pending'] == 1 and len(report['remedy']) == 1
         assert dkos_os.posts() == []
         assert TOKEN not in json.dumps(report)   # [NOLOG]
+
+
+def test_rows_for_an_org_no_longer_enrolled_are_stranded_and_can_be_discarded(tmp_path, monkeypatch, capsys):
+    """Re-enrolling cannot send them (the enrollment is for another org), so the remedy
+    is enrolling there again or discarding them — and discarding clears the exit status."""
+    from typer.testing import CliRunner
+    from dkify.cli import app
+
+    with DkosRunSync() as dkos_os:
+        binding, run = setup(monkeypatch, api_base=dkos_os.base)
+        credential(monkeypatch)
+        assert s.enqueue(tmp_path, run, detach=False)
+        binding['org_id'] = 'org_elsewhere'
+        report = s.sync(tmp_path)
+        assert {k: report[k] for k in counts()} == counts(stranded=1)
+        [remedy] = report['remedy']
+        assert 'org_contract' in remedy and '`dkify runs sync --discard stranded`' in remedy
+        assert 'mesh enroll' not in remedy
+        assert dkos_os.seen == []
+        monkeypatch.chdir(tmp_path)
+        assert CliRunner().invoke(app, ['runs', 'sync', '--quiet']).exit_code == 1
+        result = CliRunner().invoke(app, ['runs', 'sync', '--discard', 'stranded'])
+        assert result.exit_code == 0, result.output
+        assert json.loads(result.output)['discarded'] == [
+            {'run_id': 'run-test', 'state': 'stranded', 'reason': 'stranded'}]
+        assert rows(tmp_path)[0]['state'] == 'discarded'
+        assert CliRunner().invoke(app, ['runs', 'sync', '--quiet']).exit_code == 0
+        assert CliRunner().invoke(app, ['runs', 'sync', '--discard', 'pending']).exit_code == 2
+
+
+def test_discarding_conflicted_rows_names_them_and_clears_the_exit_status(tmp_path, monkeypatch):
+    with DkosRunSync() as dkos_os:
+        _, run = setup(monkeypatch, api_base=dkos_os.base)
+        credential(monkeypatch)
+        assert s.enqueue(tmp_path, run, detach=False)
+        clashing = json.loads(rows(tmp_path)[0]['payload'])
+        dkos_os.store({**clashing, 'run': {**clashing['run'], 'attempt': 9}})
+        assert s.sync(tmp_path)['conflicted'] == 1
+        assert s.discard(tmp_path, ['rejected']) == {'discarded': []}
+        assert s.discard(tmp_path, ['conflicted']) == {'discarded': [
+            {'run_id': 'run-test', 'state': 'conflicted', 'reason': 'idempotency_key_reused'}]}
+        assert s.sync(tmp_path) == counts()
+
+
+def test_a_newer_feature_snapshot_is_a_new_write_not_a_conflict(tmp_path, monkeypatch):
+    """The review's reproduction (#480): an ended run saved again after its tasks.md
+    changed — or after the first feature section failed to build — used to queue a
+    second body under the same mutation_id, which DK-OS refuses with 409 forever. The key
+    now covers the feature section, so the second save is a second write, and both land."""
+    from dkify import feature_sync
+    from tests.test_feature_sync import SLUG as FEATURE, _feature
+
+    spec = _feature(tmp_path)
+    with DkosRunSync() as dkos_os:
+        _, run = setup(monkeypatch, api_base=dkos_os.base)
+        run.feature = FEATURE
+        credential(monkeypatch)
+        build = feature_sync.feature_section
+        monkeypatch.setattr(feature_sync, 'feature_section', lambda *a: (_ for _ in ()).throw(TypeError('bug')))
+        assert s.enqueue(tmp_path, run, detach=False)            # bare envelope
+        assert s.sync(tmp_path) == counts(accepted=1)
+        monkeypatch.setattr(feature_sync, 'feature_section', build)
+        assert s.enqueue(tmp_path, run, detach=False)            # with the section
+        assert s.sync(tmp_path) == counts(accepted=1)
+        (spec / 'tasks.md').write_text((spec / 'tasks.md').read_text().replace('- [ ] T002', '- [x] T002'))
+        assert s.enqueue(tmp_path, run, detach=False)            # tasks.md ticked since
+        assert s.sync(tmp_path) == counts(accepted=1)
+        sent = [json.loads(p['body']) for p in dkos_os.posts()]
+        assert len({b['mutation_id'] for b in sent}) == 3
+        assert len({b['content_hash'] for b in sent}) == 1        # one run, three snapshots
+        assert [('feature' in b) for b in sent] == [False, True, True]
+        assert len(dkos_os.stored) == 3
+        states = [r['state'] for r in rows(tmp_path)]
+        assert states == ['accepted', 'accepted', 'accepted']
+
+
+def test_an_identical_save_never_queues_a_second_row(tmp_path, monkeypatch):
+    with DkosRunSync() as dkos_os:
+        _, run = setup(monkeypatch, api_base=dkos_os.base)
+        credential(monkeypatch)
+        assert s.enqueue(tmp_path, run, detach=False)
+        assert s.sync(tmp_path) == counts(accepted=1)
+        assert s.enqueue(tmp_path, run, detach=False)             # after it was accepted
+        assert s.enqueue(tmp_path, run, detach=False)
+        assert len(rows(tmp_path)) == 1
+        assert s.sync(tmp_path) == counts()
+        assert len(dkos_os.posts()) == 1
+
+
+def test_a_pending_v1_row_is_not_given_a_second_key_by_a_resave(tmp_path, monkeypatch):
+    """A v1 row queued before #480 and the same run saved again after the upgrade: the
+    save matches the row once the row is read as v2, so the row keeps its first key and
+    no second row is queued. A save that says something NEW supersedes the pending row."""
+    with DkosRunSync() as dkos_os:
+        binding, run = setup(monkeypatch, api_base=dkos_os.base, run_sync=None)
+        credential(monkeypatch)
+        first = queue_as_before_480(tmp_path, binding, run)
+        assert first['schema'] == 'dk.run.sync.v1'
+        assert s.enqueue(tmp_path, run, detach=False)
+        assert [r['state'] for r in rows(tmp_path)] == ['pending']
+        run.outcome = 'failed'                                     # new news about the run
+        assert s.enqueue(tmp_path, run, detach=False)
+        assert [r['state'] for r in rows(tmp_path)] == ['superseded', 'pending']
+        assert s.sync(tmp_path) == counts(accepted=1)
+        [post] = dkos_os.posts()
+        assert json.loads(post['body'])['run']['outcome'] == 'failed'
+        assert post['headers']['Idempotency-Key'] != first['mutation_id']
 
 
 def test_config_and_auth_error_outcomes_enqueue_successfully(tmp_path, monkeypatch):

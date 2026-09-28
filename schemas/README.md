@@ -61,11 +61,12 @@ constrains `runtime`'s keys but not its value types, so both are legal.
 `dk.run.sync.v2` gained an optional `feature` object beside `run`. It is additive: a
 v2 envelope without it validates exactly as before. What a receiver needs to know:
 
-- **Hashing is unchanged.** `content_hash` is still the RFC 8785 digest of `run` alone,
-  and `mutation_id` still derives from it, so neither covers `feature`. The section
-  carries its own `content_hash` — the RFC 8785 digest of the section without that key —
-  for deduplicating Feature upserts. A replayed mutation may carry a newer snapshot;
-  compare `feature.content_hash`, not the mutation id.
+- **Hashing.** `content_hash` is still the RFC 8785 digest of `run` alone. The
+  `mutation_id` dkify derives covers `run` AND `feature` (#480): the same run with a
+  newer feature snapshot is a new mutation, never a second body under one key (which
+  DK-OS refuses as `idempotency_key_reused`). Without a section it is derived from `run`
+  alone, as before. The section carries its own `content_hash` — the RFC 8785 digest of
+  the section without that key — for deduplicating Feature upserts.
 - **Negotiated, not assumed.** A receiver holding the previous v2 file rejects the key
   (`additionalProperties: false`), so dkify sends it only to a destination whose
   `dk.capabilities.v1` lists `dk.run.sync.v2` and sets `capabilities.runSyncFeature:

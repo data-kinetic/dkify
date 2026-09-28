@@ -8,7 +8,7 @@ that rejects what dkify actually sends is a red build, not a surprise at DK-OS.
 
 import json
 from pathlib import Path
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import jsonschema
 import pytest
@@ -231,9 +231,12 @@ def test_a_v2_payload_with_feature_validates_and_the_run_hash_is_unchanged(tmp_p
     new = envelope(run, binding="b", version=2, feature=section)
     assert not list(_validator("dk.run.sync.v2").iter_errors(new))
     old = envelope(run, binding="b", version=2)
-    # content_hash is still the RFC 8785 digest of `run` alone; so is the mutation id.
+    # content_hash is still the RFC 8785 digest of `run` alone. The mutation id covers the
+    # section too (#480): one key never names two envelopes. Without one it is unchanged.
     assert new["content_hash"] == old["content_hash"] == content_hash(run)
-    assert new["mutation_id"] == old["mutation_id"]
+    assert new["mutation_id"] != old["mutation_id"]
+    assert new["mutation_id"] == str(uuid5(NAMESPACE_URL, "b" + content_hash([run, section])))
+    assert old["mutation_id"] == str(uuid5(NAMESPACE_URL, "b" + content_hash(run)))
     body = {k: v for k, v in section.items() if k != "content_hash"}
     assert section["content_hash"] == content_hash(body)
     assert section["number"] == 7 and section["hashes"]["plan"] is None

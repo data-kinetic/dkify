@@ -137,7 +137,9 @@
       "handled": {
         "accepted": 1,
         "pending": 0,
-        "conflicted": 0
+        "stranded": 0,
+        "conflicted": 0,
+        "rejected": 0
       }
     },
     {
@@ -209,7 +211,9 @@
       "handled": {
         "accepted": 0,
         "pending": 1,
-        "conflicted": 0
+        "stranded": 0,
+        "conflicted": 0,
+        "rejected": 0
       }
     },
     {
@@ -286,7 +290,9 @@
       "handled": {
         "accepted": 1,
         "pending": 0,
-        "conflicted": 0
+        "stranded": 0,
+        "conflicted": 0,
+        "rejected": 0
       }
     },
     {
@@ -358,7 +364,9 @@
       "handled": {
         "accepted": 0,
         "pending": 1,
-        "conflicted": 0
+        "stranded": 0,
+        "conflicted": 0,
+        "rejected": 0
       }
     },
     {
@@ -435,7 +443,9 @@
       "handled": {
         "accepted": 1,
         "pending": 0,
-        "conflicted": 0
+        "stranded": 0,
+        "conflicted": 0,
+        "rejected": 0
       }
     },
     {
@@ -507,10 +517,13 @@
       "handled": {
         "accepted": 0,
         "pending": 0,
+        "stranded": 0,
         "conflicted": 1,
-        "conflicts": [
+        "rejected": 0,
+        "held": [
           {
             "run_id": "run-4",
+            "state": "conflicted",
             "reason": "idempotency_key_reused"
           }
         ]
@@ -523,12 +536,14 @@
       "handled": {
         "accepted": 0,
         "pending": 0,
-        "conflicted": 1
+        "stranded": 0,
+        "conflicted": 1,
+        "rejected": 0
       }
     },
     {
-      "name": "a row queued as v1 for Carbon drains as v2 under its first key",
-      "setup": "a dk.run.sync.v1 row queued by dkify before #480 (Carbon /orgs/:org/runs/sync)",
+      "name": "DK-OS refuses the bytes (400): rejected, never re-sent",
+      "setup": "enqueue run-7, then corrupt its queued content_hash",
       "exchanges": [
         {
           "request": {
@@ -543,8 +558,324 @@
               "X-DKOS-Org": "acme"
             },
             "body": {
-              "content_hash": "sha256:2f9e321b943efdf713ecda808b98b5e7f3af570a32f4de48bc3dfbcf7240e59b",
+              "content_hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
               "mutation_id": "<mutation:5>",
+              "run": {
+                "agent": null,
+                "agent_session_id": null,
+                "attempt": 1,
+                "command": "dk-implement",
+                "commit_sha": null,
+                "cost_actual_usd": null,
+                "cost_estimate_usd": null,
+                "cost_is_stale": false,
+                "dry_run": false,
+                "ended_at": "2026-09-28T12:01:00+00:00",
+                "feature": null,
+                "files_touched_count": 0,
+                "gates": [],
+                "kind": "task",
+                "model_alias": null,
+                "model_id": null,
+                "outcome": "done",
+                "parent_run_id": null,
+                "repository_id": "00000000-0000-4000-8000-000000000101",
+                "result_channel": "none",
+                "revision": 1,
+                "run_id": "run-7",
+                "schema": "dk.run.v2",
+                "source_revision": null,
+                "started_at": "2026-09-28T12:00:00+00:00",
+                "task_id": "T001",
+                "tokens": {
+                  "completion": null,
+                  "prompt": null,
+                  "thinking": null
+                },
+                "turns": null,
+                "workspace_id": "00000000-0000-4000-8000-000000000102"
+              },
+              "schema": "dk.run.sync.v2"
+            }
+          },
+          "response": {
+            "status": 400,
+            "body": {
+              "error": "invalid_request",
+              "detail": "content_hash is not the digest of run",
+              "field": "content_hash"
+            }
+          }
+        }
+      ],
+      "handled": {
+        "accepted": 0,
+        "pending": 0,
+        "stranded": 0,
+        "conflicted": 1,
+        "rejected": 1,
+        "held": [
+          {
+            "run_id": "run-7",
+            "state": "rejected",
+            "reason": "content_hash is not the digest of run"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a rejected row is not sent again",
+      "setup": "none",
+      "exchanges": [],
+      "handled": {
+        "accepted": 0,
+        "pending": 0,
+        "stranded": 0,
+        "conflicted": 1,
+        "rejected": 1
+      }
+    },
+    {
+      "name": "the credential lacks dkos:runs:write (403): nothing more goes to the org this pass",
+      "setup": "enqueue run-8 and run-9; the bearer's scopes lack dkos:runs:write",
+      "exchanges": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/run-sync",
+            "headers": {
+              "Accept": "application/json",
+              "Authorization": "Bearer <REDACTED>",
+              "Content-Type": "application/json",
+              "Idempotency-Key": "<mutation:6>",
+              "User-Agent": "dkify/<version>",
+              "X-DKOS-Org": "acme"
+            },
+            "body": {
+              "content_hash": "sha256:b654cc77f3f8eb5fc33cdb0a87637c0118b70ac5c61e70a82c943357daab36ae",
+              "mutation_id": "<mutation:6>",
+              "run": {
+                "agent": null,
+                "agent_session_id": null,
+                "attempt": 1,
+                "command": "dk-implement",
+                "commit_sha": null,
+                "cost_actual_usd": null,
+                "cost_estimate_usd": null,
+                "cost_is_stale": false,
+                "dry_run": false,
+                "ended_at": "2026-09-28T12:01:00+00:00",
+                "feature": null,
+                "files_touched_count": 0,
+                "gates": [],
+                "kind": "task",
+                "model_alias": null,
+                "model_id": null,
+                "outcome": "done",
+                "parent_run_id": null,
+                "repository_id": "00000000-0000-4000-8000-000000000101",
+                "result_channel": "none",
+                "revision": 1,
+                "run_id": "run-8",
+                "schema": "dk.run.v2",
+                "source_revision": null,
+                "started_at": "2026-09-28T12:00:00+00:00",
+                "task_id": "T001",
+                "tokens": {
+                  "completion": null,
+                  "prompt": null,
+                  "thinking": null
+                },
+                "turns": null,
+                "workspace_id": "00000000-0000-4000-8000-000000000102"
+              },
+              "schema": "dk.run.sync.v2"
+            }
+          },
+          "response": {
+            "status": 403,
+            "body": {
+              "error": "forbidden",
+              "scope": "dkos:runs:write"
+            }
+          }
+        }
+      ],
+      "handled": {
+        "accepted": 0,
+        "pending": 2,
+        "stranded": 0,
+        "conflicted": 1,
+        "rejected": 1,
+        "remedy": [
+          "run sync: DK-OS refused run sync for org 'acme' (HTTP 403 forbidden dkos:runs:write) \u2014 run sync needs scope dkos:runs:write: run `dkify auth login`, or use an org API key that carries dkos:runs:write"
+        ]
+      }
+    },
+    {
+      "name": "with the scope granted, both drain",
+      "setup": "the bearer now carries dkos:runs:write",
+      "exchanges": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/run-sync",
+            "headers": {
+              "Accept": "application/json",
+              "Authorization": "Bearer <REDACTED>",
+              "Content-Type": "application/json",
+              "Idempotency-Key": "<mutation:6>",
+              "User-Agent": "dkify/<version>",
+              "X-DKOS-Org": "acme"
+            },
+            "body": {
+              "content_hash": "sha256:b654cc77f3f8eb5fc33cdb0a87637c0118b70ac5c61e70a82c943357daab36ae",
+              "mutation_id": "<mutation:6>",
+              "run": {
+                "agent": null,
+                "agent_session_id": null,
+                "attempt": 1,
+                "command": "dk-implement",
+                "commit_sha": null,
+                "cost_actual_usd": null,
+                "cost_estimate_usd": null,
+                "cost_is_stale": false,
+                "dry_run": false,
+                "ended_at": "2026-09-28T12:01:00+00:00",
+                "feature": null,
+                "files_touched_count": 0,
+                "gates": [],
+                "kind": "task",
+                "model_alias": null,
+                "model_id": null,
+                "outcome": "done",
+                "parent_run_id": null,
+                "repository_id": "00000000-0000-4000-8000-000000000101",
+                "result_channel": "none",
+                "revision": 1,
+                "run_id": "run-8",
+                "schema": "dk.run.v2",
+                "source_revision": null,
+                "started_at": "2026-09-28T12:00:00+00:00",
+                "task_id": "T001",
+                "tokens": {
+                  "completion": null,
+                  "prompt": null,
+                  "thinking": null
+                },
+                "turns": null,
+                "workspace_id": "00000000-0000-4000-8000-000000000102"
+              },
+              "schema": "dk.run.sync.v2"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "schema": "dk.run.receipt.v1",
+              "mutation_id": "<mutation:6>",
+              "run_id": "run-8",
+              "content_hash": "sha256:b654cc77f3f8eb5fc33cdb0a87637c0118b70ac5c61e70a82c943357daab36ae",
+              "id": "00000000-0000-4000-8000-00000000000a",
+              "stored": true,
+              "replayed": false
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/run-sync",
+            "headers": {
+              "Accept": "application/json",
+              "Authorization": "Bearer <REDACTED>",
+              "Content-Type": "application/json",
+              "Idempotency-Key": "<mutation:7>",
+              "User-Agent": "dkify/<version>",
+              "X-DKOS-Org": "acme"
+            },
+            "body": {
+              "content_hash": "sha256:3bbc1b78be7c2fa7d82829b1f6db4d2343974f1d6350ede5c14f59b99a3cdcda",
+              "mutation_id": "<mutation:7>",
+              "run": {
+                "agent": null,
+                "agent_session_id": null,
+                "attempt": 1,
+                "command": "dk-implement",
+                "commit_sha": null,
+                "cost_actual_usd": null,
+                "cost_estimate_usd": null,
+                "cost_is_stale": false,
+                "dry_run": false,
+                "ended_at": "2026-09-28T12:01:00+00:00",
+                "feature": null,
+                "files_touched_count": 0,
+                "gates": [],
+                "kind": "task",
+                "model_alias": null,
+                "model_id": null,
+                "outcome": "done",
+                "parent_run_id": null,
+                "repository_id": "00000000-0000-4000-8000-000000000101",
+                "result_channel": "none",
+                "revision": 1,
+                "run_id": "run-9",
+                "schema": "dk.run.v2",
+                "source_revision": null,
+                "started_at": "2026-09-28T12:00:00+00:00",
+                "task_id": "T001",
+                "tokens": {
+                  "completion": null,
+                  "prompt": null,
+                  "thinking": null
+                },
+                "turns": null,
+                "workspace_id": "00000000-0000-4000-8000-000000000102"
+              },
+              "schema": "dk.run.sync.v2"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "schema": "dk.run.receipt.v1",
+              "mutation_id": "<mutation:7>",
+              "run_id": "run-9",
+              "content_hash": "sha256:3bbc1b78be7c2fa7d82829b1f6db4d2343974f1d6350ede5c14f59b99a3cdcda",
+              "id": "00000000-0000-4000-8000-00000000000a",
+              "stored": true,
+              "replayed": false
+            }
+          }
+        }
+      ],
+      "handled": {
+        "accepted": 2,
+        "pending": 0,
+        "stranded": 0,
+        "conflicted": 1,
+        "rejected": 1
+      }
+    },
+    {
+      "name": "a row queued as v1 for Carbon drains as v2 under its first key",
+      "setup": "a dk.run.sync.v1 row queued by dkify before #480 (Carbon /orgs/:org/runs/sync)",
+      "exchanges": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/run-sync",
+            "headers": {
+              "Accept": "application/json",
+              "Authorization": "Bearer <REDACTED>",
+              "Content-Type": "application/json",
+              "Idempotency-Key": "<mutation:8>",
+              "User-Agent": "dkify/<version>",
+              "X-DKOS-Org": "acme"
+            },
+            "body": {
+              "content_hash": "sha256:2f9e321b943efdf713ecda808b98b5e7f3af570a32f4de48bc3dfbcf7240e59b",
+              "mutation_id": "<mutation:8>",
               "run": {
                 "agent": null,
                 "agent_session_id": null,
@@ -587,7 +918,7 @@
             "status": 200,
             "body": {
               "schema": "dk.run.receipt.v1",
-              "mutation_id": "<mutation:5>",
+              "mutation_id": "<mutation:8>",
               "run_id": "run-5",
               "content_hash": "sha256:2f9e321b943efdf713ecda808b98b5e7f3af570a32f4de48bc3dfbcf7240e59b",
               "id": "00000000-0000-4000-8000-00000000000a",
@@ -600,7 +931,9 @@
       "handled": {
         "accepted": 1,
         "pending": 0,
-        "conflicted": 1
+        "stranded": 0,
+        "conflicted": 1,
+        "rejected": 1
       }
     }
   ],
@@ -610,7 +943,7 @@
       "handled": {
         "pending": 1,
         "remedy": [
-          "run sync: no DK-OS org slug for organization org_contract (enrolled before DK-OS, or not enrolled here) \u2014 run `dkify mesh init --mode on-http && dkify mesh enroll`"
+          "run sync: this checkout was enrolled with organization org_contract before DK-OS and has no DK-OS org slug \u2014 run `dkify mesh init --mode on-http && dkify mesh enroll`"
         ]
       }
     }

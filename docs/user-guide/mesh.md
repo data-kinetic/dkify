@@ -47,9 +47,20 @@ Finished runs of an enrolled checkout go to DK-OS `POST /v1/run-sync` as
 send. Each run's `Idempotency-Key` is its `mutation_id`, so a re-send after an outage or
 a lost answer is replayed (`replayed: true`), not stored twice. Runs queued before this
 release, including v1 envelopes queued for Carbon, drain the same way under the key they
-were first queued with. A `409 idempotency_key_reused` marks the run `conflicted`,
-reports it, and does not retry it. `fixtures/contracts/dkos-run-sync/v1.json` pins this
-wire.
+were first queued with. The key covers the run and its feature snapshot, so a run
+saved again after its tasks.md changed is a new write, not a conflict.
+
+`dkify runs sync` exits 1 while anything is pending or held, and says what clears it:
+
+| held as | why | clear it |
+|---|---|---|
+| `conflicted` | DK-OS holds other bytes under the run's key (409) | `dkify runs sync --discard conflicted` |
+| `rejected` | DK-OS refused the bytes (400), or its receipt did not match them | `dkify runs sync --discard rejected` |
+| `stranded` | queued for an org this checkout is no longer enrolled with | enroll there again, or `dkify runs sync --discard stranded` |
+
+A 401 or 403 leaves runs pending and names the fix: run sync needs the
+`dkos:runs:write` scope, so `dkify auth login`, or use an org API key that carries it.
+`fixtures/contracts/dkos-run-sync/v1.json` pins this wire.
 
 `dkify mesh enroll` registers the checkout with DK-OS. It finds your repository
 through `GET /v1/projects` and `GET /v1/projects/:id/repositories`, then publishes the

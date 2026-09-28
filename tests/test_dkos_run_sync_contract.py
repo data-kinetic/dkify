@@ -79,7 +79,9 @@ def _normalize(seen: dict, names: _Names) -> dict:
     if body is not None:
         # The bytes on the wire are the RFC 8785 form that `content_hash` describes.
         assert seen["body"] == canonical_bytes(body)
-        assert body["content_hash"] == content_hash(body["run"])
+        # ...and `content_hash` is the digest of `run` — except where the script corrupted
+        # it on purpose, which DK-OS answers with 400.
+        assert (body["content_hash"] == content_hash(body["run"])) is (seen["response"]["status"] != 400)
         names.learn(body["mutation_id"])
     recorded = {}
     for name in RECORDED:
@@ -143,6 +145,22 @@ def _record(tmp_path, monkeypatch) -> dict:
         step("the key was stored with other bytes: conflict, never retried",
              "enqueue run-4; DK-OS already holds its mutation_id for a different envelope", clash)
         step("a conflicted row is not sent again", "none")
+
+        def tamper():
+            enqueue("run-7")
+            with open_store(root) as connection:
+                row = connection.execute("SELECT id, payload FROM operational_run_sync WHERE state='pending'").fetchone()
+                payload = {**json.loads(row["payload"]), "content_hash": "sha256:" + "0" * 64}
+                connection.execute("UPDATE operational_run_sync SET payload=? WHERE id=?",
+                                   (json.dumps(payload), row["id"]))
+        step("DK-OS refuses the bytes (400): rejected, never re-sent",
+             "enqueue run-7, then corrupt its queued content_hash", tamper)
+        step("a rejected row is not sent again", "none")
+        step("the credential lacks dkos:runs:write (403): nothing more goes to the org this pass",
+             "enqueue run-8 and run-9; the bearer's scopes lack dkos:runs:write",
+             lambda: (enqueue("run-8"), enqueue("run-9"), setattr(server, "scopes", ["dkos:mesh:read"])))
+        step("with the scope granted, both drain", "the bearer now carries dkos:runs:write",
+             lambda: setattr(server, "scopes", ["dkos:runs:write"]))
 
         def carbon_era_v1():
             from tests.test_operational_sync import queue_as_before_480
@@ -215,4 +233,12 @@ def test_the_pinned_exchanges_keep_the_replay_and_conflict_semantics():
     assert conflict["exchanges"][0]["response"] == {"status": 409, "body": {"error": "conflict",
                                                                            "reason": "idempotency_key_reused"}}
     assert by_name["a conflicted row is not sent again"]["exchanges"] == []
+    assert by_name["a rejected row is not sent again"]["exchanges"] == []
+    rejected = by_name["DK-OS refuses the bytes (400): rejected, never re-sent"]
+    assert rejected["exchanges"][0]["response"]["status"] == 400 and rejected["handled"]["held"][0]["state"] == "rejected"
+    denied = by_name["the credential lacks dkos:runs:write (403): nothing more goes to the org this pass"]
+    assert [e["response"] for e in denied["exchanges"]] == [
+        {"status": 403, "body": {"error": "forbidden", "scope": "dkos:runs:write"}}]
+    assert "dkos:runs:write" in denied["handled"]["remedy"][0] and denied["handled"]["pending"] == 2
+    assert by_name["with the scope granted, both drain"]["handled"]["accepted"] == 2
     assert not any("/orgs/" in e["request"]["path"] for i in pinned["interactions"] for e in i["exchanges"])
