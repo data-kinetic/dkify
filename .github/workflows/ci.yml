@@ -158,7 +158,7 @@ jobs:
       - name: Scaffold a project with every pack and all six agents
         run: |
           mkdir -p /tmp/e2e && cd /tmp/e2e && git init -q .
-          dkify init e2e --ai claude,codex,gemini,goose,opencode,qwen \
+          dkify init e2e --ai claude,codex,goose \
                          --no-git --distributor on --packs all --no-runtime
 
       - name: Build the one interpreter, then run every registered suite

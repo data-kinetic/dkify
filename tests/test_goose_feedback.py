@@ -136,6 +136,12 @@ def test_real_goose_json_usage_and_native_name(project, monkeypatch):
     monkeypatch.setenv("GOOSE_PROVIDER", "openai")
     monkeypatch.setenv("GOOSE_MODEL", "synthetic-model")
     _, argv, run = build("goose", "dk-clarify", project_root=project)
+    # The binary is run directly here, so do what the launcher does first: write the
+    # per-run recipe that carries the wheel-resolved body (runtime/invoke.py).
+    for path, content in argv.prewrite.items():
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        Path(path).write_text(content)
+    # A stale project recipe must not be what runs.
     recipe = project / '.goose/recipes/dk-clarify.yaml'
     recipe.parent.mkdir(parents=True)
     recipe.write_text('version: 1.0.0\ntitle: controlled\ndescription: controlled\nparameters:\n- key: arguments\n  input_type: string\n  description: input\n  requirement: optional\n  default: ""\n- key: dk_result_path\n  input_type: string\n  description: input\n  requirement: optional\n  default: ""\ninstructions: "Say controlled completion. {{ dk_result_path }}"\nprompt: "Say controlled completion. {{ arguments }}"\nextensions: []\n')
