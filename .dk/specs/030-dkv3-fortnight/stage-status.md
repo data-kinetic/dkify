@@ -25,7 +25,7 @@ The pointer is singular: on a stage branch it names that branch's stage.
 **Exit gate**: T013 — `test_done_guard.py` red on origin/main, green after (both state-group variants, zero HTTP calls); the `stage_maps_to: cycle` doctor fixture; a 3-stage `push --dry-run --json` shows 3 stage items, 0 cycles, 0 Done-group states (SC-004); orchestrate tests run in CI; `dkify upgrade --check` clean + PR `[DKOSPLAT-60]` merged
 **Task range**: T001-T013
 **Delegated via**: /dk-implement
-**PR**: not opened
+**PR**: https://github.com/data-kinetic/dkify/pull/501 (draft)
 
 - ✅ T001 — CI first (L038, FR-020)
 - ✅ T002 — Red first
