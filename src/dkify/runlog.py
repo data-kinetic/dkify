@@ -16,7 +16,8 @@
         diff-at-failure.patch  the task's diff when verify was not green   (capture)
         spans.jsonl          {phase, ts, ms} per phase: work, changes, gates, jev,
                              commit | rollback                            (capture)
-        board.jsonl          swarm runs: one line per worker state change
+        board.jsonl          swarm runs: one line per worker state change, {ts, task, worker,
+                             lane, status, outcome, run_id}; the dashboard shows the latest per task
       watch/<key>.jsonl      `dkify watch` events
       dashboard/             `dkify dashboard` output
 
