@@ -95,13 +95,19 @@ Parallelism: after Stage 1, Stages 2→3 and Stage 4 run in parallel (disjoint f
 **Exit gate**: all tests pass in editable and wheel mode, frozen schemas byte-identical + PR merged
 **Task range**: T019, T020, T021, T022, T030
 **Delegated via**: /dk-implement
-**PR**: not opened
+**PR**: not opened (all 5 tasks done on branch `worktree-agent-aa4be9bbf7ef53c67`, off main 8060639)
+**Evidence** (dkify 3.0.0rc3, Python 3.14, private venvs): editable suite 6317 passed, 0 failed, 59 skipped. Wheel-mode suite (release wheel from `scripts/build-release.py`, non-editable, fresh venv, `env -u PYTHONPATH`) 6316 passed, 0 failed, 60 skipped. `check-frozen-schemas.py` passes and `schemas/` is unchanged against main; `dkify tag check` passes [NOLOG] and [FROZN]; `upgrade --check` output is byte-identical to main's. The contract test (T022) was sabotage-checked: reintroducing `normalize_command` in `index_rows` fails it.
 
-- ⏳ T019 — Replace canonical_name and normalize_command with command_id(value, registry) at every ledger and pipeline sit…
-- ⏳ T020 — Withhold app runs from the wire
-- ⏳ T021 — Complete the hosted surface
-- ⏳ T022 — Test the contract invariant from ledger-app-command-ids.md
-- ⏳ T030 — How an app run enters the ledger (FR-035, research R5)
+- ✅ T019 — Replace canonical_name and normalize_command with command_id(value, registry) at every ledger and pipeline sit…
+- ✅ T020 — Withhold app runs from the wire
+- ✅ T021 — Complete the hosted surface
+- ✅ T022 — Test the contract invariant from ledger-app-command-ids.md
+- ✅ T030 — How an app run enters the ledger (FR-035, research R5)
+
+**Notes for review**:
+- The ledger store is a reader, not a refusing writer: it keeps any non-core ID verbatim, and `runtime.invoke` is the writer that refuses an unknown ID (the contract's writer list). Core and other `dk-*`/`dk.*` spellings keep `normalize_command`'s legacy rewrite (`dk.review` -> `dk-review`), through `command_names.recorded_command_id`.
+- `sync()` adds `withheld` and `withheld_by` only when N > 0, so an all-core report keeps the bytes the pinned DK-OS run-sync fixture records.
+- `LOCAL_ONLY` in `command_registry.py` is keyed by owner kind; spec 016's `PLUGIN_COMMAND_LOCAL_ONLY` is one entry, with no change at any refusal site.
 
 **Deferred from Stage 4** (with explicit reason + natural reschedule):
 - (none yet)
