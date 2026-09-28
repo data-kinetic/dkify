@@ -857,9 +857,10 @@ def test_sync_recovers_every_finished_run_the_queue_never_saw_exactly_once(tmp_p
         assert len(dkos_os.posts()) == 1
 
 
-def test_recovery_leaves_a_run_alone_once_it_has_any_row_for_this_destination(tmp_path, monkeypatch):
-    """A discarded row is the operator's decision, not a lost run: `recover` never
-    re-queues a run with a row in any state. `enqueue` takes the ledger row `recover` reads
+@pytest.mark.parametrize('state', ['discarded', 'superseded'])
+def test_recovery_leaves_a_run_alone_once_it_has_any_row_for_this_destination(tmp_path, monkeypatch, state):
+    """A discarded or superseded row is a decision already made, not a lost run: `recover`
+    never re-queues a run with a row in any state. `enqueue` takes the ledger row `recover` reads
     back and queues the same run as the `Run` would."""
     from dkify.ledger import Ledger
     from dkify.store.runs import load_run
@@ -870,9 +871,9 @@ def test_recovery_leaves_a_run_alone_once_it_has_any_row_for_this_destination(tm
     from_ledger = json.loads(rows(tmp_path)[0]['payload'])['run']
     assert from_ledger['run_id'] == run.run_id and from_ledger['command'] == 'dk-plan'
     with open_store(tmp_path) as connection:
-        connection.execute("UPDATE operational_run_sync SET state='discarded'")
+        connection.execute('UPDATE operational_run_sync SET state=?', (state,))
     assert s.recover(tmp_path) == 0
-    assert [r['state'] for r in rows(tmp_path)] == ['discarded']
+    assert [r['state'] for r in rows(tmp_path)] == [state]
     monkeypatch.setattr(s, 'load_binding', lambda root, include_pending=False: {**binding, 'org_id': 'org_other'})
     assert s.recover(tmp_path) == 1                                           # another destination: no row
 
@@ -926,3 +927,45 @@ def test_a_run_saved_while_another_process_holds_the_store_reaches_dkos_once(tmp
         assert len(dkos_os.posts()) == 1
         assert s.sync(tmp_path) == {**counts(), 'recovered': 0}
         assert len(dkos_os.posts()) == 1
+
+
+# ---------- Exit gate (DKOSPLAT-75, 030 T048): negative controls ----------
+#
+# Each control plants the defect a regression test exists to catch and requires that test
+# to fail on it. A test that stays green with its fix taken out proves nothing.
+
+def test_an_envelope_without_the_recurrence_counter_fails_the_x_y_x_test(tmp_path, monkeypatch):
+    """#483: without the counter the recurrence is re-enveloped under X's first key, which
+    is already accepted, so nothing is queued and DK-OS stays at Y."""
+    monkeypatch.setattr(s, 'envelope', lambda *a, recurrence=0, **k: envelope(*a, **k))
+    with pytest.raises(AssertionError, match='DK-OS stays at Y'):
+        test_a_feature_state_that_returns_to_an_accepted_value_reaches_dkos(tmp_path, monkeypatch)
+
+
+def test_a_sync_that_skips_the_recovery_pass_fails_the_locked_save_test(tmp_path, monkeypatch, capsys):
+    """#484: the run the locked save could not queue is never sent without `recover`."""
+    monkeypatch.setattr(s, 'recover', lambda root: 0)
+    with pytest.raises(AssertionError, match='recovered'):
+        test_a_run_saved_while_another_process_holds_the_store_reaches_dkos_once(tmp_path, monkeypatch, capsys)
+
+
+@pytest.mark.parametrize('state', ['superseded', 'discarded'])
+def test_a_recovery_pass_blind_to_superseded_rows_fails_the_any_row_test(tmp_path, monkeypatch, state):
+    """#484: a recovery that skips `superseded` (or `discarded`) rows when it asks "does this
+    run have a row?" re-queues a run the queue already decided on."""
+    real = s.recover
+
+    def blind(root):                           # the planted defect: rows in `state` are not seen
+        with open_store(root) as connection:
+            connection.execute("UPDATE operational_run_sync SET binding='hidden:'||binding WHERE state=?",
+                               (state,))
+        try:
+            return real(root)
+        finally:
+            with open_store(root) as connection:
+                connection.execute("UPDATE operational_run_sync SET binding=substr(binding, 8) "
+                                   "WHERE binding LIKE 'hidden:%'")
+
+    monkeypatch.setattr(s, 'recover', blind)
+    with pytest.raises(AssertionError):
+        test_recovery_leaves_a_run_alone_once_it_has_any_row_for_this_destination(tmp_path, monkeypatch, state)
