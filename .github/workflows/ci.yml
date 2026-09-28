@@ -16,6 +16,13 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]   # requires-python >=3.11; install.sh uses 3.12
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+      DKIFY_BUDGET_SLACK: "2.0"   # shared runners are ~2x slower than a laptop; the step below keeps the real bar
     steps:
       - uses: actions/checkout@v4
         with:

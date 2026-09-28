@@ -228,6 +228,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    if argv in (["--version"], ["-V"]):  # fast path: no command module is imported
+        sha = build_sha()
+        print(f"dkify {__version__}" + (f" ({sha[:12]})" if sha else ""))
+        return 0
     if len(argv) == 2 and argv[0] == "hook":  # fast path: hooks run on every edit
         from dkify import hooks
 
@@ -236,6 +240,11 @@ def main(argv: list[str] | None = None) -> int:
     # otherwise reset the global flag through argparse's subparser defaults.
     json_mode = "--json" in argv
     argv = [a for a in argv if a != "--json"]
+    if argv[:1] == ["config"]:
+        # Python < 3.13 argparse cannot place an option between optional positionals
+        # (`config set --local key value` → "unrecognized arguments"); options go first.
+        opts = [a for a in argv[1:] if a in ("--local", "--machine")]
+        argv = ["config", *opts, *[a for a in argv[1:] if a not in ("--local", "--machine")]]
     parser = build_parser()
     if argv and argv[0] in PASSTHROUGH:  # everything after the command belongs to the extension
         args = parser.parse_args(argv[:1])
