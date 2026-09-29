@@ -106,7 +106,11 @@ def _fetch_remedy(branch: str | None) -> str:
 def verify(feature: str = typer.Argument(None, help="Feature slug; defaults to the one the branch names."),
            strict: bool = typer.Option(False, "--strict",
                                        help="Exit 1 on any claimed, unverifiable or contradicted stage."),
-           as_json: bool = typer.Option(False, "--json", help="Emit dk.stage-status.v2 on stdout.")) -> None:
+           as_json: bool = typer.Option(False, "--json", help="Emit dk.stage-status.v2 on stdout."),
+           branch: str = typer.Option(None, "--branch",
+                                      help="Judge evidence against this ref (overrides "
+                                           "stage_evidence.branch; default origin/HEAD, "
+                                           "else main).")) -> None:
     """Derive every stage's closure from its ✅ mark and its `**Closed by**:` evidence."""
     from dkify.pipeline.stage import STAGE_STATUS, read_stage_status
 
@@ -119,7 +123,7 @@ def verify(feature: str = typer.Argument(None, help="Feature slug; defaults to t
                      console=console, soft_wrap=True)
         raise typer.Exit(2)
 
-    doc = status.to_dict_v2(name, root)
+    doc = status.to_dict_v2(name, root, branch)
     failing = [s for s in doc["stages"] if s["closure"] in _STRICT_FAIL]
     remedy = _fetch_remedy(doc["default_branch"])
 

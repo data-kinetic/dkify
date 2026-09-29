@@ -244,7 +244,8 @@ def _stage_status_v2(v1: dict, stage: dict) -> dict:
             **v1["properties"],
             "schema": {"const": _stage.SCHEMA_V2},
             "default_branch": {"type": ["string", "null"],
-                               "description": "The ref ancestry was judged against: origin/HEAD, "
+                               "description": "The ref ancestry was judged against: --branch, "
+                                              "else stage_evidence.branch, else origin/HEAD, "
                                               "else main; null without git."},
             "stages": {"type": "array", "items": stage_v2},
         },

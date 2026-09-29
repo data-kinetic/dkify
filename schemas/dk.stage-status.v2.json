@@ -240,7 +240,7 @@
         "string",
         "null"
       ],
-      "description": "The ref ancestry was judged against: origin/HEAD, else main; null without git."
+      "description": "The ref ancestry was judged against: --branch, else stage_evidence.branch, else origin/HEAD, else main; null without git."
     }
   }
 }

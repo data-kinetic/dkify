@@ -681,3 +681,97 @@ def test_every_source_subprocess_is_bounded_by_thirty_seconds(repo, monkeypatch)
     assert stage_evidence.SOURCE_TIMEOUT_S == 30
     assert seen == [("git", 30)]
 
+
+
+# ---------- The evidence branch: --branch > stage_evidence.branch > origin/HEAD ----------
+#
+# After the 3.5 cutover `main` is a different codebase and 3.x stages merge into
+# `release/3.0`. Judged against `origin/HEAD` alone, every such stage would read
+# `contradicted`. The branch is therefore configurable: `--branch` overrides the
+# `stage_evidence.branch` key in `.dk/config.yaml`, which overrides `origin/HEAD` (else
+# `main`), which stays the default.
+
+def _release_line(repo: dict) -> str:
+    """A `release/3.0` branch off `main` with a stage merged into it and not into `main`."""
+    root = repo["root"]
+    _git(root, "checkout", "-q", "-b", "release/3.0", repo["main"])
+    (root / "stage.py").write_text("z = 3\n")
+    _git(root, "add", "stage.py")
+    _git(root, "commit", "-q", "-m", "stage merged into release/3.0")
+    sha = _git(root, "rev-parse", "HEAD")
+    _git(root, "checkout", "-q", "main")
+    return sha
+
+
+def _config_branch(repo: dict, branch: str) -> None:
+    (repo["root"] / ".dk" / "config.yaml").write_text(
+        f"name: demo\nstage_evidence:\n  branch: {branch}\n")
+
+
+def test_a_stage_merged_into_the_release_line_is_contradicted_without_the_config(repo, monkeypatch):
+    _write(repo, mark="✅", sha=_release_line(repo))
+    result = _verify(repo, monkeypatch, "--json")
+    assert _stage_one(result)["closure"] == "contradicted"
+    assert json.loads(result.stdout)["default_branch"] == "main"
+
+
+def test_the_config_branch_makes_a_release_line_stage_verified(repo, monkeypatch):
+    _write(repo, mark="✅", sha=_release_line(repo))
+    _config_branch(repo, "release/3.0")
+    result = _verify(repo, monkeypatch, "--json", "--strict")
+    assert result.exit_code == 0, result.output
+    assert _stage_one(result)["closure"] == "verified"
+    assert json.loads(result.stdout)["default_branch"] == "release/3.0"
+
+
+def test_the_flag_overrides_the_config(repo, monkeypatch):
+    sha = _release_line(repo)
+    _write(repo, mark="✅", sha=sha)
+    _config_branch(repo, "release/3.0")
+    result = _verify(repo, monkeypatch, "--json", "--strict", "--branch", "main")
+    assert result.exit_code == 1
+    assert _stage_one(result)["closure"] == "contradicted"
+    assert f"not on main" in _stage_one(result)["closure_reason"]
+
+
+def test_the_flag_alone_picks_the_branch(repo, monkeypatch):
+    _write(repo, mark="✅", sha=_release_line(repo))
+    result = _verify(repo, monkeypatch, "--json", "--branch", "release/3.0")
+    assert _stage_one(result)["closure"] == "verified"
+
+
+def test_default_branch_precedence(repo, tmp_path):
+    root = repo["root"]
+    _release_line(repo)
+    assert default_branch(root) == "main"                               # no config, no origin
+    _config_branch(repo, "release/3.0")
+    assert default_branch(root) == "release/3.0"                        # config over the fallback
+    assert default_branch(root, "main") == "main"                       # flag over config
+    clone = tmp_path / "clone-cfg"
+    subprocess.run(["git", "clone", "-q", str(root), str(clone)], check=True, capture_output=True)
+    assert default_branch(clone) == "origin/main"                       # origin/HEAD stays the default
+
+
+def test_a_configured_branch_that_does_not_resolve_is_unverifiable(repo, monkeypatch):
+    _write(repo, mark="✅", sha=repo["main"])
+    _config_branch(repo, "release/9.9")
+    result = _verify(repo, monkeypatch, "--json")
+    stage = _stage_one(result)
+    assert stage["closure"] == "unverifiable"
+    assert "release/9.9" in stage["closure_reason"]
+
+
+def test_a_named_branch_with_only_a_remote_tracking_ref_uses_origin(repo, tmp_path, monkeypatch):
+    """CI and fresh clones have `origin/release/3.0` but no local `release/3.0`."""
+    sha = _release_line(repo)
+    clone = tmp_path / "clone-remote-only"
+    subprocess.run(["git", "clone", "-q", str(repo["root"]), str(clone)], check=True,
+                   capture_output=True)
+    assert _git(clone, "branch", "--list", "release/3.0") == ""
+    (clone / ".dk" / "specs" / FEATURE).mkdir(parents=True, exist_ok=True)
+    _config_branch({"root": clone}, "release/3.0")
+    assert default_branch(clone) == "origin/release/3.0"
+    _write({"root": clone}, mark="✅", sha=sha)
+    result = _verify({"root": clone}, monkeypatch, "--json", "--strict")
+    assert result.exit_code == 0, result.output
+    assert _stage_one(result)["closure"] == "verified"

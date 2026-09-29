@@ -27,7 +27,7 @@ hex before writing.
 
 Only the target stage's section changes. The test compares the rest of the file byte for byte.
 
-## `dkify feature verify [F] [--strict] [--json]` — Stage 2
+## `dkify feature verify [F] [--strict] [--json] [--branch REF]` — Stage 2
 
 | Mode | Output | Exit |
 |---|---|---|
@@ -36,6 +36,14 @@ Only the target stage's section changes. The test compares the rest of the file 
 | `--json` | `dk.stage-status.v2` on stdout, nothing else on stdout | as above (combinable with `--strict`) |
 
 `unverifiable` always prints the remedy `git fetch origin <default-branch>`.
+
+**Evidence branch**, first match wins: `--branch REF`, then `stage_evidence.branch` in
+`.dk/config.yaml`, then `origin/HEAD`, then `main`. A named ref with no local branch but an
+`origin/<name>` (CI, fresh clones) is judged as `origin/<name>`. The resolved ref is
+`default_branch` in the v2 document. A named branch that does not resolve makes every evidenced ✅ stage
+`unverifiable` naming it, never judged against another ref. This repo sets
+`stage_evidence.branch: release/3.0`: 3.x stages merge there once `main` is the 3.5 rebuild,
+and against `origin/HEAD` they would read `contradicted`. (Added in review of #507.)
 
 ## `dkify feature context [F] --json [--task T]` — Stage 3
 

@@ -201,22 +201,23 @@ class StageStatus:
         }
 
 
-    def judge(self, root: Path | None = None) -> StageStatus:
-        """Derive every stage's closure (030 FR-022) against the default branch of the
-        repository holding `root` (default: the directory the file was read from).
+    def judge(self, root: Path | None = None, branch: str | None = None) -> StageStatus:
+        """Derive every stage's closure (030 FR-022) against the evidence branch of the
+        repository holding `root` (default: the directory the file was read from):
+        `branch` (`--branch`), else `stage_evidence.branch`, else `origin/HEAD`, else `main`.
         Resolves the branch once for all stages; returns self."""
         from dkify.stage_evidence import default_branch, judge
 
         root = Path(root) if root is not None else self.root
-        self.default_branch = default_branch(root) if root is not None else None
+        self.default_branch = default_branch(root, branch) if root is not None else None
         for s in self.stages:
             s.judgement = judge(s, root or Path("."), self.default_branch)
         return self
 
-    def to_dict_v2(self, feature: str, root: Path | None = None) -> dict:
+    def to_dict_v2(self, feature: str, root: Path | None = None, branch: str | None = None) -> dict:
         """`dk.stage-status.v2`: `to_dict(feature)` unchanged, plus `default_branch` and, on
         every stage, `closure`, `closure_reason` and `evidence` (null without a line)."""
-        self.judge(root)
+        self.judge(root, branch)
         doc = self.to_dict(feature)
         for view, s in zip(doc["stages"], self.stages):
             view.update(closure=s.closure, closure_reason=s.judgement.reason,

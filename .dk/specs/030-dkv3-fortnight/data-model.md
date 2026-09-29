@@ -26,7 +26,7 @@ the JSON Schemas (research R1).
 | 4 | ✅, evidence, SHA not an ancestor of the default branch, **or** `ci_conclusion ≠ success` | `contradicted` |
 | 5 | otherwise | `verified` |
 
-Default branch: `origin/HEAD`, else `main`. With no git repository, every ✅ stage with
+Evidence branch, first match wins: `dkify feature verify --branch <ref>`, then `stage_evidence.branch` in `.dk/config.yaml`, then `origin/HEAD`, then `main` (added in review of #507: 3.x stages merge into `release/3.0` once `main` is the 3.5 rebuild). With no git repository, every ✅ stage with
 evidence is `unverifiable` and the reason says so.
 
 ## StageEvidence (new) — Stage 2

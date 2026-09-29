@@ -11,8 +11,11 @@ derives one closure per stage (FR-022). The table, first match wins (data-model.
     4  ✅, evidence, sha off the default branch or CI ≠ success  contradicted
     5  otherwise                                              verified
 
-The default branch is `origin/HEAD`, falling back to `main` (research R6). With no git
-repository every ✅ stage with evidence is `unverifiable`, and the reason says so.
+The branch evidence is judged against is, first match wins: `--branch` (the caller's
+`override`), `stage_evidence.branch` in `.dk/config.yaml`, `origin/HEAD`, then `main`
+(research R6). The override exists because 3.x stages merge into `release/3.0` once `main`
+is the 3.5 rebuild; judged against `origin/HEAD` they would all read `contradicted`. With
+no git repository every ✅ stage with evidence is `unverifiable`, and the reason says so.
 
 Nothing here writes: closure is computed at read time and never stored. `collect` is the
 other half — it gathers the evidence `write_evidence` records, from `gh`, the Actions
@@ -66,12 +69,37 @@ def _git_ok(root: Path, *args: str) -> str | None:
     return proc.stdout.strip() if proc.returncode == 0 else None
 
 
-def default_branch(root: Path) -> str | None:
-    """The ref ancestry is judged against: `origin/HEAD`'s target, else `main`.
+def configured_branch(root: Path) -> str | None:
+    """`stage_evidence.branch` from the project's `.dk/config.yaml`, or None.
 
-    None when `root` is not inside a git repository — there is no branch to judge by."""
+    Read from the git toplevel holding `root` (the project root), so a caller in a
+    subdirectory sees the same setting."""
+    from dkify.config import read_config
+
+    top = _git_ok(root, "rev-parse", "--show-toplevel")
+    block = read_config(Path(top) if top else Path(root)).get("stage_evidence")
+    branch = block.get("branch") if isinstance(block, dict) else None
+    return branch.strip() if isinstance(branch, str) and branch.strip() else None
+
+
+def default_branch(root: Path, override: str | None = None) -> str | None:
+    """The ref ancestry is judged against. First match wins: `override` (`--branch`),
+    `stage_evidence.branch` in `.dk/config.yaml`, `origin/HEAD`'s target, then `main`.
+
+    A named branch is used as given, even when it does not resolve: the judge then reports
+    `unverifiable` naming it, rather than silently judging against something else. None
+    when `root` is not inside a git repository — there is no branch to judge by."""
     if _git_ok(root, "rev-parse", "--git-dir") is None:
         return None
+    named = (override or "").strip() or configured_branch(root)
+    if named:
+        # CI and fresh clones carry `origin/<name>` but no local `<name>`, and git does not
+        # map one to the other: judge against the remote-tracking ref then.
+        if (_git_ok(root, "rev-parse", "--verify", "--quiet", f"{named}^{{commit}}") is None
+                and _git_ok(root, "rev-parse", "--verify", "--quiet",
+                            f"origin/{named}^{{commit}}") is not None):
+            return f"origin/{named}"
+        return named
     return _git_ok(root, "rev-parse", "--abbrev-ref", "origin/HEAD") or FALLBACK_BRANCH
 
 

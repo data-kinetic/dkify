@@ -537,6 +537,13 @@ CONFIG_SCHEMA = Mapping({
                          doc="marketplace git locations: owner/repo, a git URL or a local "
                              "path; absent means data-kinetic/dkify-marketplace-private"),
     }), default=None, doc="where `dkify plugin` looks for plugins"),
+    # Spec 030 Stage 2: the ref `dkify feature verify` judges stage evidence against.
+    # `--branch` overrides it; absent, `origin/HEAD`, else `main`.
+    "stage_evidence": Field(Mapping({
+        "branch": Field(Str(), default=None,
+                        doc="ref that stage evidence must be on (e.g. release/3.0); "
+                            "absent means origin/HEAD, else main"),
+    }), default=None, doc="how `dkify feature verify` judges stage closure evidence"),
     # `plane`, `telemetry` and `store` are built by their owner modules'
     # `default_*_block()` helpers and round-tripped by `upgrade`. Typing them
     # belongs with the loader that owns each (T027), not here.

@@ -112,3 +112,8 @@ jev:
   model: ~typesafe/jev-latest
   fallback_model: typesafe/jev-1.13
   on_error: open
+
+# 030 Stage 2 (#507): `dkify feature verify` judges stage evidence against this ref.
+# 3.x stages merge into release/3.0; `--branch` overrides it.
+stage_evidence:
+  branch: release/3.0
