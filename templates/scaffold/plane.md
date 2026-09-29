@@ -10,9 +10,9 @@ A Plane → dkify orchestrator. A durable Python Plane client (`plane.client_pat
 `.dk/plane/plane-cli`) is the **canonical writer** — it owns idempotency, dry-run, the
 link table, rate limits, and the write gate. The skills orchestrate it and own the MCP
 I/O for the services we *do* have (HubSpot / GitHub / Google / Slack). The canonical
-client + helper scripts ship with the **`_dk-orchestrate`** scaffold (`plane.orchestrator`);
-adopt that repo's `.dk/plane/` + `.dk/scripts/plane/`, or vendor your own client exposing
-the same verbs.
+client ships with the **`_dk-orchestrate`** scaffold (`plane.orchestrator`), and
+`dkify init --plane` vendors it into `.dk/plane/`; or point `plane.client_path` at your own
+client exposing the same verbs.
 
 ## Opt-in (ships dormant)
 

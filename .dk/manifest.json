@@ -520,9 +520,9 @@
     ".dk/memory/issue-label-system.md": {
       "class": "generated",
       "owner": "core",
-      "sha256": "8bdab3952fde5349eccd21783c6c17fdea7bb4a284bf646deeddda74ce00eeb9",
+      "sha256": "b656483caec013460793b9f9a038b46db9395c3ea25b9f07898dcf23059ab2ea",
       "source": "templates/scaffold/issue-label-system.md",
-      "version": "2.0.0"
+      "version": "3.0.0rc4"
     },
     ".dk/memory/lessons.md": {
       "class": "seeded",
@@ -534,9 +534,9 @@
     ".dk/memory/mesh.md": {
       "class": "generated",
       "owner": "core",
-      "sha256": "c139b247a7b8b3df0b06d3e3e4d24ca2d37f70880fe8d361f1d27a1869f56d55",
+      "sha256": "463310e500f2d092f06e605ad026c91ce0f3186ef118c72a32dc9aad5aaf280d",
       "source": "templates/scaffold/mesh.md",
-      "version": "2.4.0"
+      "version": "3.0.0rc4"
     },
     ".dk/memory/principles.md": {
       "class": "seeded",

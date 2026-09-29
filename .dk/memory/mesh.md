@@ -110,7 +110,7 @@ Stale statuses (> `mesh.stale_days` days old; default 7) are flagged by `dkify m
 
 ## Commands
 
-The slash command is `/dk-mesh` (see `.claude/commands/dk-mesh.md`). Every mutation goes through the `dkify mesh` Typer CLI — `/dk-mesh` is a thin intent router, not a file-writer.
+The slash command is `/dk-mesh`, rendered into each configured agent's surface; `dkify commands show dk-mesh` prints its body. Every mutation goes through the `dkify mesh` Typer CLI — `/dk-mesh` is a thin intent router, not a file-writer.
 
 | Verb | Purpose |
 |---|---|

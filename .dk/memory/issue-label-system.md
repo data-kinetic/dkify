@@ -4,6 +4,9 @@
 > coordinated across `data-kinetic/behavior-labs-ai`, `data-kinetic/dk-alchemy`,
 > and the `data-kinetic/dk-planning` coordination repo.
 >
+> A path written `<repo>:<path>` lives in that `data-kinetic` repository, not in this
+> project.
+>
 > Status as of 2026-05-15. Based on direct inspection of `issue-labels.json`,
 > `path-classifier.yaml`, all `.github/workflows/`, issue templates, the
 > platform-api `labels.py`, and live `gh label list` / issue data.
@@ -15,7 +18,7 @@
 - Both repos share a **prefixed taxonomy**: `type/`, `priority/`, `status/`, `risk/`,
   `program/` (+ repo-specific families). The shared vocabulary is **convention, not
   enforced** — there are two independent, divergent canonical sources.
-- **`behavior-labs-ai`** = file-driven. `.github/issue-labels.json` is the source of
+- **`behavior-labs-ai`** = file-driven. `behavior-labs-ai:.github/issue-labels.json` is the source of
   truth; `labels-sync.yaml` upserts it (never prunes). A large suite of
   `issue-*.yaml` governance workflows enforces lifecycle rules — but **all scheduled
   runs are dry-run**; only the on-close regression enforcer mutates state in real time.
@@ -55,7 +58,7 @@ Repo-specific (non-prefixed or local) labels are detailed in §2.5 and §3.4.
 
 ## 2. `behavior-labs-ai` — File-Driven Governance
 
-### 2.1 Canonical source — `.github/issue-labels.json`
+### 2.1 Canonical source — `behavior-labs-ai:.github/issue-labels.json`
 
 - A flat JSON array of `{ name, color, description }`. **42 labels** across 8 prefix
   families. This is the declared source of truth.
@@ -65,10 +68,10 @@ Repo-specific (non-prefixed or local) labels are detailed in §2.5 and §3.4.
   - `program/dk-phantom` → "Issue must be represented in dk-phantom scenario coverage."
   - `ci/build-failure` → "Auto-filed by `build-deploy.yaml` when CI pipeline fails."
 
-### 2.2 Sync mechanism — `.github/workflows/labels-sync.yaml`
+### 2.2 Sync mechanism — `behavior-labs-ai:.github/workflows/labels-sync.yaml`
 
 - **Trigger:** `workflow_dispatch` + push to `main`/`staging` touching
-  `issue-labels.json` or `scripts/issues/sync-labels.sh`.
+  `issue-labels.json` or `behavior-labs-ai:scripts/issues/sync-labels.sh`.
 - **Behaviour:** runs `gh label create --force` per JSON entry — an **idempotent
   upsert** (creates or updates color/description).
 - **Additive only — never prunes.** It does not list or delete labels absent from the
@@ -110,7 +113,7 @@ enforcer below.**
 
 ### 2.4 Issue templates → auto-applied labels
 
-`.github/ISSUE_TEMPLATE/config.yml` disables blank issues. Four templates, each
+`behavior-labs-ai:.github/ISSUE_TEMPLATE/config.yml` disables blank issues. Four templates, each
 seeding labels via `labels:` frontmatter:
 
 | Template | Auto-applied labels |
@@ -125,8 +128,8 @@ inside templates but are captured as form *text*, not auto-applied — they must
 added manually. Every non-triage template seeds `status/triage` (lifecycle entry) and
 `program/sanofi` (Sanofi-first program).
 
-Supporting configs: `.github/sanofi-issue-matrix.json` (5 project types × 6 function
-groups backing `program/sanofi`) and `.github/staging-sweep-endpoints.json`
+Supporting configs: `behavior-labs-ai:.github/sanofi-issue-matrix.json` (5 project types × 6 function
+groups backing `program/sanofi`) and `behavior-labs-ai:.github/staging-sweep-endpoints.json`
 (health-endpoint inventory feeding staging-sweep issue generation). Neither mutates
 labels.
 
@@ -172,7 +175,7 @@ status/done ─▶ status/in-progress                   (reopen)
 - **There is no `issue-labels.json`, no `labels.yml`, and no labels-sync workflow** in
   dk-alchemy. `.github/` contains only `ISSUE_TEMPLATE/`, `path-classifier.yaml`, and
   `workflows/`.
-- Canonical labels live **in code**: `src/platform-api/src/platform_api/routers/labels.py`
+- Canonical labels live **in code**: `dk-alchemy:src/platform-api/src/platform_api/routers/labels.py`
   → `LABEL_TAXONOMY` (categories `type`, `priority`, `status`, `risk`). Endpoints:
   - `GET /labels/taxonomy` — the canonical taxonomy.
   - `POST /labels/sync/{repo}` — create-if-missing / PATCH-if-drifted / skip per label.
@@ -183,10 +186,10 @@ status/done ─▶ status/in-progress                   (reopen)
   than the live repo (code defines `type/feature`; repo carries `type/enhancement` +
   extra `status/*`). The audit **tolerates** repo-local extras and bare `P0/P1/P2`.
 
-### 3.2 Path classifier — `.github/path-classifier.yaml` + workflow
+### 3.2 Path classifier — `dk-alchemy:.github/path-classifier.yaml` + workflow
 
 The repo's signature automation. `schema_version: 1`, runner
-`scripts/dk-alchemy-3/classify_pr.py`. Rules evaluated narrowest-first:
+`dk-alchemy:scripts/dk-alchemy-3/classify_pr.py`. Rules evaluated narrowest-first:
 
 | Rule | Path globs | Class | Target branch | Label applied |
 |---|---|---|---|---|
@@ -230,7 +233,7 @@ Issue templates: exactly one (`consumer-coupling-tracking.md`) auto-applying
   **No in-repo automation reads or writes it.** Manual coordination metadata. 2 issues.
 - `rocksteady-ignore` (`#5319e7`) — "Do not auto-pick this issue in droid sweeps."
   An **opt-out signal for an external bot** (`rocksteady-droid`,
-  `rockstead@datakinetic.com`). Context: `docs/handoffs/rocksteady-droid-loop-fix-request.md`
+  `rockstead@datakinetic.com`). Context: a dk-alchemy handoff note
   (2026-04-19) — the droid opened ~50 closed-unmerged PRs in 3 weeks (issue #581 alone
   got 11 attempts). Fix: operators label such issues `rocksteady-ignore` and the droid
   skips them. **Honored entirely by the external droid, not by any dk-alchemy code.**
@@ -263,15 +266,15 @@ hardcoded scripts.
   `.github/`, no workflows, no runs.
 - **No canonical machine-readable label set.** No `issue-labels.json`, no `labels.yaml`,
   no `labels/` dir. The only taxonomy definition is a **prose checklist** in
-  `docs/onboarding.md` §8 (status / priority / team labels), described as something new
+  `dk-planning:docs/onboarding.md` §8 (status / priority / team labels), described as something new
   repos should *manually* configure "matching governance scripts."
 - Cross-repo "aggregation" is **on-demand and label-agnostic**:
-  - `scripts/cross-repo-status.sh` — iterates a **hardcoded** repo list
+  - `dk-planning:scripts/cross-repo-status.sh` — iterates a **hardcoded** repo list
     (`dk-alchemy dk-clusters dk-template` — **note: excludes behavior-labs-ai**) and
     filters by `priority/p0`, `status/blocked`, `status/in-progress` (not `dk-managed`).
-  - `.claude/commands/dk-execute.md` / `dk-status.md` — Claude-orchestrated agents
+  - `dk-planning:.claude/commands/dk-execute.md` / `dk-status.md` — Claude-orchestrated agents
     reading issues per-repo by milestone/phase, reporting to Slack via `dk-notify.sh`.
-- `docs/issue-governance.md` explicitly flags the gaps: governance scripts are
+- `dk-planning:docs/issue-governance.md` explicitly flags the gaps: governance scripts are
   "behavior-labs-ai only — no other repos have governance," "no cross-repo
   visibility," "tightly coupled to behavior-labs-ai's label taxonomy." It
   **recommends** (does not implement) extracting these into org-level reusable
@@ -296,7 +299,7 @@ labels-sync.yaml (upsert,                 POST /labels/sync/{repo}
 
 There is **no mechanism that reconciles BLA's `issue-labels.json` against
 dk-alchemy's `LABEL_TAXONOMY`**. They agree on `type/ priority/ status/ risk/`
-because humans kept them aligned, and `docs/onboarding.md` documents the intended
+because humans kept them aligned, and `dk-planning:docs/onboarding.md` documents the intended
 shared shape — but nothing fails if they drift, and they already have
 (`type/feature` vs `type/enhancement`; differing `status/*` membership; the
 gh-projects-sync matrix references `status/approved`/`status/rejected` that don't
@@ -308,7 +311,7 @@ exist as labels).
 
 | Dimension | `behavior-labs-ai` | `dk-alchemy` |
 |---|---|---|
-| Canonical source | `.github/issue-labels.json` (file) | `platform-api` `labels.py` `LABEL_TAXONOMY` (code) |
+| Canonical source | `behavior-labs-ai:.github/issue-labels.json` (file) | `platform-api` `labels.py` `LABEL_TAXONOMY` (code) |
 | Sync trigger | `labels-sync.yaml` on push/dispatch | `POST /labels/sync/{repo}` (API call) |
 | Prune drift? | No (additive upsert only) | Audit reports `extra`, but sync only adds/patches |
 | Drift level | High (~57 live vs 42 declared) | Moderate (legacy `P0/P1/P2`, extra `status/*`) |
@@ -352,10 +355,12 @@ exist as labels).
 
 ---
 
-*Sources: `data-kinetic/behavior-labs-ai` `.github/issue-labels.json`,
-`.github/workflows/*`, `.github/ISSUE_TEMPLATE/*`, `sanofi-issue-matrix.json`;
-`data-kinetic/dk-alchemy` `.github/path-classifier.yaml`, `.github/workflows/*`,
-`src/platform-api/.../routers/labels.py`, `docs/handoffs/rocksteady-droid-loop-fix-request.md`;
-`data-kinetic/dk-planning` `README.md`, `CLAUDE.md`, `docs/issue-governance.md`,
-`docs/onboarding.md`, `scripts/cross-repo-status.sh`; live `gh label list` / `gh issue list`
-data as of 2026-05-15.*
+*Sources (`<repo>:<path>` names another `data-kinetic` repository, not this project):
+`behavior-labs-ai:.github/issue-labels.json`, its `.github/workflows/*` and
+`.github/ISSUE_TEMPLATE/*`, `behavior-labs-ai:.github/sanofi-issue-matrix.json`;
+`dk-alchemy:.github/path-classifier.yaml`, its `.github/workflows/*`,
+`dk-alchemy:src/platform-api/src/platform_api/routers/labels.py`, and a handoff note no
+longer in the tree; `dk-planning:README.md`, `dk-planning:CLAUDE.md`,
+`dk-planning:docs/issue-governance.md`, `dk-planning:docs/onboarding.md`,
+`dk-planning:scripts/cross-repo-status.sh`; live `gh label list` / `gh issue list` data as of
+2026-05-15.*
