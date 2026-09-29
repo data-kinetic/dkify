@@ -45,7 +45,7 @@ DEFER_TAGS = ("hardware-block", "operator-sign-off", "dependent-task", "scope-sp
 SENTINEL = "no runtime state changed"
 FIELD_KEYS = {"Entry gate": "entry_gate", "Exit gate type": "exit_gate_type", "Exit gate": "exit_gate",
               "Task range": "task_range", "Delegated via": "delegated_via", "PR": "pr", "Merge sha": "merge_sha",
-              "Closed by": "closed_by"}
+              "Closed by": "closed_by"}  # evidence /dk-stage records; the plane plugin derives closure
 
 
 class StageError(Exception):
@@ -175,106 +175,6 @@ def signed_off(feature_dir: Path, task_id: str) -> bool:
     return bool(m)
 
 
-# ----------------------------------------------------------------------------- evidence, closure, stage view
-
-CLOSED_BY = re.compile(r"^(?P<sha>[0-9a-f]{40}) · CI (?P<ci_url>\S+) · (?P<ci_conclusion>[\w-]+) · recorded (?P<recorded_at>\S+)"
-                       r"(?: · source: (?P<source>gh|actions|manual))?$")
-CLOSURES = ("verified", "claimed", "unverifiable", "contradicted", "open")
-STATES = {"✅": "closed", "⏳": "open", "⏸": "deferred", "⛔": "blocked"}
-
-
-def evidence(stage: Stage) -> dict | None:
-    """3.0's line: `**Closed by**: <sha> · CI <url> · <conclusion> · recorded <ts> · source: <src>`."""
-    m = CLOSED_BY.match(stage.fields.get("closed_by", ""))
-    return m and {**m.groupdict(), "source": m["source"] or "manual"}
-
-
-def closure(project: Path, stage: Stage, default: str | None) -> tuple[str, str | None]:
-    """The ✅ mark is the claim; evidence without it proves nothing is closed."""
-    from dkify.paths import git
-
-    ev = evidence(stage)
-    if not (stage.closed and ev):
-        return ("claimed", "✅ with no **Closed by** evidence") if stage.closed else ("open", None)
-    if git(project, "cat-file", "-e", ev["sha"] + "^{commit}") is None:
-        return "unverifiable", f"{ev['sha'][:12]} is not in this clone; run `git fetch`"
-    if ev["ci_conclusion"] not in ("success", "skipped", "neutral"):
-        return "contradicted", f"CI concluded {ev['ci_conclusion']} for {ev['sha'][:12]}"
-    if default is None or git(project, "merge-base", "--is-ancestor", ev["sha"], default) is None:
-        return ("unverifiable", "no default branch to judge against") if default is None else \
-            ("contradicted", f"{ev['sha'][:12]} is not on {default}")
-    return "verified", None
-
-
-def with_evidence(project: Path, sf: StageFile, stage: Stage, a) -> tuple[list[str], dict, str | None]:
-    """(lines, evidence, the line it replaced). The values come from /dk-stage (read with gh), or from
-    the GitHub Actions run this is. One Closed by line per stage; nothing else moves."""
-    from dkify.paths import git
-
-    e, url, source = os.environ, a.ci_url, a.source
-    if not url and e.get("GITHUB_ACTIONS") == "true":
-        url, source = f"{e.get('GITHUB_SERVER_URL')}/{e.get('GITHUB_REPOSITORY')}/actions/runs/{e.get('GITHUB_RUN_ID')}", "actions"
-    sha = (git(project, "rev-parse", "--verify", "--quiet", f"{a.sha}^{{commit}}") or "").strip() if a.sha else ""
-    if not (sha and a.ci_conclusion and (url or "").startswith("https://")):
-        raise StageError("evidence needs --sha/--merge-sha (a commit in this clone), an https --ci-url and --ci-conclusion: "
-                         "/dk-stage reads them from `gh pr view` and `gh run list`")
-    ev = {"sha": sha, "ci_url": url, "ci_conclusion": a.ci_conclusion, "source": source,
-          "recorded_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
-    lines, new = list(sf.lines), "**Closed by**: {sha} · CI {ci_url} · {ci_conclusion} · recorded {recorded_at} · source: {source}".format(**ev)
-    at = [i for i in range(stage.start + 1, stage.end) if FIELD.match(lines[i].strip())]
-    old = next((i for i in at if lines[i].startswith("**Closed by**")), None)
-    i = old if old is not None else max(at, default=stage.start) + 1
-    lines[i:i + (old is not None)] = [new]  # replace the old line, or insert after the last field
-    return lines, ev, None if old is None else sf.lines[old]
-
-
-def view(project: Path, feature_dir: Path, sf: StageFile) -> dict:
-    """dk.stage-status.v2: release/3.0's frozen v1 fields, plus closure from evidence."""
-    from dkify import tags, tasks
-    from dkify.graph import id_key
-
-    default, ids = tags.default_branch(project), sorted(tasks.parse(feature_dir / "tasks.md").by_id(), key=id_key)
-    stamp = next((m[1] for l in sf.lines if LAST_UPDATED.match(l) and (m := re.search(r"(\d{4}-\d\d-\d\dT\d\d:\d\d)", l))), None)
-    gate = lambda kind, text, met: [{"type": kind, "condition": text, "state": met}] if text else []  # noqa: E731
-    return {"schema": "dk.stage-status.v2", "feature": feature_dir.name, "default_branch": default,
-            "pipeline_state": sf.pipeline_state if sf.pipeline_state in ("init", "in-progress", "closing", "done") else "unknown",
-            "pointer": sf.pointer, "next_action": sf.next_action, "updated_at": stamp and stamp + ":00Z", "stages": [
-                {"id": s.number, "title": s.title, "state": STATES.get(HEADING.match(sf.lines[s.start].strip())["glyph"] or "", "unknown"),
-                 "task_ids": [t for t in ids if s.contains(t)], "deferred_task_ids": sorted(s.deferred, key=id_key),
-                 "entry_gates": gate("prerequisite", s.fields.get("entry_gate"), "met" if s.closed or s.number <= (sf.pointer or 0) else "pending"),
-                 "exit_gates": gate(s.fields.get("exit_gate_type") if s.fields.get("exit_gate_type") in ("runtime-green", "code-only-safe")
-                                    else "unspecified", s.fields.get("exit_gate"), "met" if s.closed else "pending"),
-                 **dict(zip(("closure", "closure_reason"), closure(project, s, default))), "evidence": evidence(s)} for s in sf.stages]}
-
-
-def cmd_evidence(args) -> int:
-    ctx = _context(args)
-    if isinstance(ctx, int):
-        return ctx
-    try:
-        lines, ev, replaced = with_evidence(ctx[0], ctx[2], ctx[3], args)
-    except StageError as exc:
-        emit.event("error", f"{exc}; nothing was written", log=False)
-        return 2
-    if replaced:
-        emit.warn(f"Stage {ctx[3].number}: replaced {replaced}")
-    write_atomic(ctx[2].path, "\n".join(lines) + "\n")
-    emit.result({"feature": ctx[1].name, "stage": ctx[3].number, "evidence": ev, "replaced": replaced},
-                f"Stage {ctx[3].number}: evidence recorded ({ev['sha'][:12]}, CI {ev['ci_conclusion']})")
-    return 0
-
-
-def cmd_verify(args) -> int:
-    ctx = _context(args)
-    if isinstance(ctx, int):
-        return ctx
-    doc = view(*ctx[:3])
-    for s in doc["stages"]:
-        emit.say(f"Stage {s['id']} — {s['title']}: {s['closure']}" + (f" ({s['closure_reason']})" if s["closure_reason"] else ""))
-    emit.result(doc, ", ".join(f"{k} {sum(s['closure'] == k for s in doc['stages'])}" for k in CLOSURES))
-    return int(any(s["closure"] == "contradicted" or args.strict and s["closure"] in ("claimed", "unverifiable") for s in doc["stages"]))
-
-
 # ----------------------------------------------------------------------------- cli
 
 
@@ -285,8 +185,6 @@ def register(sub) -> None:
         ("status", cmd_status, "current stage, its tasks' states and the Next action (exit 3: no stage-status.md)"),
         ("next", cmd_next, "the Next action and the runnable tasks of the current stage"),
         ("close", cmd_close, "verify the stage's tasks landed (or are tagged deferrals), mark it ✅, advance"),
-        ("evidence", cmd_evidence, "record the commit and CI run that closed a stage (**Closed by**)"),
-        ("verify", cmd_verify, "every stage's closure from its evidence, as dk.stage-status.v2 (exit 1: contradicted)"),
     ):
         q = ssub.add_parser(name, help=text)
         q.add_argument("--feature", help="feature name, number or slug (default: the current branch's feature)")
@@ -299,15 +197,6 @@ def register(sub) -> None:
                                 f"'{SENTINEL}'")
             q.add_argument("--pr", help="record the stage's PR (URL or #number)")
             q.add_argument("--merge-sha", help="record the stage's merge commit")
-            q.add_argument("--no-evidence", action="store_true", help="close with --pr but no evidence (verify: claimed)")
-        if name in ("close", "evidence"):
-            q.add_argument("--ci-url", help="the CI run (https) on the closing commit")
-            q.add_argument("--ci-conclusion", help="that run's conclusion (success, failure, …)")
-            q.add_argument("--source", choices=["gh", "manual"], default="manual", help="where the values came from")
-        if name == "evidence":
-            q.add_argument("--sha", help="the closing commit (any rev)")
-        if name == "verify":
-            q.add_argument("--strict", action="store_true", help="exit 1 on claimed or unverifiable stages too")
 
 
 def _context(args):
@@ -447,12 +336,6 @@ def cmd_close(args) -> int:
                               + [f"  {i}: {r}" for i, r in problems]))
         return 1
 
-    try:
-        args.sha = args.merge_sha
-        ev = args.pr and not args.no_evidence and with_evidence(project, sf, stage, args)[1]
-    except StageError as exc:
-        emit.event("error", f"Stage {stage.number} not closed: {exc}; or pass --no-evidence", log=False)
-        return 2
     landed = {s.id for s in rows if s.state == "landed"}
     later = sorted(s.number for s in sf.stages if s.number > stage.number and not s.closed)
     new_pointer = later[0] if later else stage.number
@@ -460,10 +343,7 @@ def cmd_close(args) -> int:
     stamp = time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime())
     text = close_text(sf, stage, landed=landed, pointer=new_pointer, pipeline=pipeline,
                       prod_rows=prod_rows or [[SENTINEL, f"Stage {stage.number}", "—"]],
-                      next_action=next_action, pr=args.pr, merge_sha=ev and ev["sha"] or args.merge_sha, stamp=stamp)
-    if ev:
-        closed = parse_text(text, sf.path)
-        text = "\n".join(with_evidence(project, closed, closed.stage(stage.number), args)[0]) + "\n"
+                      next_action=next_action, pr=args.pr, merge_sha=args.merge_sha, stamp=stamp)
     write_atomic(sf.path, text)
     emit.event("stage.close", f"Stage {stage.number} — {stage.title} ✅; pointer → Stage {new_pointer}, "
                               f"pipeline {pipeline}", feature=feature_dir.name, stage=stage.number,

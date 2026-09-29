@@ -1,7 +1,8 @@
-"""DKOSPLAT-77 (3.5 port): a closed stage carries evidence, and closure is derived from it.
-
-Planted violation: a ✅ stage with no evidence must fail `stage verify --strict` (on 3.5.0 the
-verb does not exist and the ✅ is simply trusted)."""
+"""DKOSPLAT-77 part B (3.5 port), the core half: a stage's `**Closed by**` evidence is a field
+the stage parser reads and `dkify --json stage status` reports (`stage.closed_by`), in 3.0's line
+format. /dk-stage writes the line at close; the plane plugin derives closure from it and the
+dk-os validator proves the item from main (D005). Planted violation: on 3eb8210 the line was
+not a field, so no consumer could see the evidence."""
 
 from __future__ import annotations
 
@@ -83,117 +84,28 @@ def project(tmp_path: Path) -> Path:
     return root
 
 
-def run(root: Path, *args: str) -> subprocess.CompletedProcess:
+def status(root: Path, n: int) -> dict:
     env = {**os.environ, "DKIFY_HOME": str(root.parent / "home"), "DKIFY_NO_EVENTS": "1"}
-    env.pop("GITHUB_ACTIONS", None)
-    return subprocess.run([sys.executable, "-m", "dkify", *args, "--feature", "001-demo"], cwd=root,
-                          capture_output=True, text=True, env=env)
+    out = subprocess.run([sys.executable, "-m", "dkify", "--json", "stage", "status", "--feature", "001-demo",
+                          "--stage", str(n)], cwd=root, capture_output=True, text=True, env=env)
+    assert out.returncode == 0, out.stdout + out.stderr
+    return json.loads(out.stdout.splitlines()[-1])
 
 
-def closures(root: Path) -> dict[int, str]:
-    sf = stage.load(root / ".dk" / "specs" / "001-demo")
-    return {s.number: stage.closure(root, s, "main")[0] for s in sf.stages}
-
-
-def test_claimed_stage_fails_strict_verify(project):  # the planted violation
-    r = run(project, "stage", "verify", "--strict")
-    assert r.returncode == 1, r.stdout + r.stderr
-    assert "Stage 1 — Setup: claimed" in r.stdout and "Stage 2 — Build: claimed" in r.stdout
-    assert run(project, "stage", "verify").returncode == 0  # claimed warns without --strict
-
-
-def test_evidence_is_one_line_and_nothing_else_moves(project):
-    """/dk-stage reads the merge commit and CI run from gh and passes them here (source: gh)."""
+def test_closed_by_is_a_field_stage_status_reports(project):  # the planted violation
     sha = git(project, "rev-parse", "HEAD")
-    before = (project / ".dk/specs/001-demo/stage-status.md").read_text().splitlines()
-    args = ("--json", "stage", "evidence", "--stage", "1", "--sha", sha, "--ci-url", URL, "--ci-conclusion", "success",
-            "--source", "gh")
-    assert run(project, *args).returncode == 0
-    after = (project / ".dk/specs/001-demo/stage-status.md").read_text().splitlines()
-    added = [l for l in after if l not in before]
-    assert len(added) == 1 and added[0].startswith(f"**Closed by**: {sha} · CI {URL} · success · recorded ")
-    assert added[0].endswith(" · source: gh") and [l for l in after if l != added[0]] == before
-    assert closures(project) == {1: "verified", 2: "claimed", 3: "open"}
-    assert run(project, *args).returncode == 0  # the same evidence again: still exactly one line
-    assert (project / ".dk/specs/001-demo/stage-status.md").read_text().count("**Closed by**") == 1
+    line = f"**Closed by**: {sha} · CI {URL} · success · recorded 2026-09-29T09:00:00Z · source: gh"
+    path = project / ".dk/specs/001-demo/stage-status.md"
+    path.write_text(path.read_text().replace("**Merge sha**: —", f"**Merge sha**: {sha}\n{line}"))
+    doc = status(project, 1)
+    assert doc["stage"]["closed_by"] == line.split(": ", 1)[1] and doc["stage"]["closed"] is True
+    assert [t["id"] for t in doc["tasks"]] == ["T001", "T002"]
+    assert "closed_by" not in status(project, 2)["stage"]  # no line, no field: nothing is synthesized
 
 
-def test_different_evidence_replaces_and_reports_the_old_line(project):
-    sha = git(project, "rev-parse", "HEAD")
-    assert run(project, "stage", "evidence", "--stage", "1", "--sha", sha, "--ci-url", URL,
-               "--ci-conclusion", "success").returncode == 0
-    r = run(project, "stage", "evidence", "--stage", "1", "--sha", sha, "--ci-url", URL + "2",
-            "--ci-conclusion", "failure")
-    assert r.returncode == 0 and "replaced **Closed by**" in r.stderr
-    text = (project / ".dk/specs/001-demo/stage-status.md").read_text()
-    assert text.count("**Closed by**") == 1 and "source: manual" in text
-    assert closures(project)[1] == "contradicted"
-
-
-def test_no_source_exits_2_and_writes_nothing(project):
-    before = (project / ".dk/specs/001-demo/stage-status.md").read_bytes()
-    for args in (("--sha", "HEAD"), ("--sha", "f" * 40, "--ci-url", URL, "--ci-conclusion", "success"),
-                 ("--sha", "HEAD", "--ci-url", "http://x", "--ci-conclusion", "success")):
-        r = run(project, "stage", "evidence", "--stage", "1", *args)
-        assert r.returncode == 2 and "gh run list" in (r.stdout + r.stderr), args
-    assert (project / ".dk/specs/001-demo/stage-status.md").read_bytes() == before
-
-
-def test_actions_environment_builds_the_url(project, monkeypatch):
-    monkeypatch.setenv("GITHUB_ACTIONS", "true")
-    monkeypatch.setenv("GITHUB_SERVER_URL", "https://github.com")
-    monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
-    monkeypatch.setenv("GITHUB_RUN_ID", "77")
-    import argparse
-
+def test_a_closed_by_line_does_not_end_the_stage_block(project):
+    """Rows after the line still belong to the stage (the parser treats it like every other field)."""
+    path = project / ".dk/specs/001-demo/stage-status.md"
+    path.write_text(path.read_text().replace("**PR**: #1", "**PR**: #1\n**Closed by**: x"))
     sf = stage.load(project / ".dk" / "specs" / "001-demo")
-    a = argparse.Namespace(sha="HEAD", ci_url=None, ci_conclusion="success", source="manual")
-    ev = stage.with_evidence(project, sf, sf.stage(1), a)[1]
-    assert ev["source"] == "actions" and ev["ci_url"] == "https://github.com/o/r/actions/runs/77"
-
-
-def test_every_closure_kind(project):
-    sf = stage.load(project / ".dk" / "specs" / "001-demo")
-    s1 = sf.stage(1)
-    on_main = git(project, "rev-parse", "HEAD")
-    git(project, "switch", "-qc", "side")
-    (project / "x.txt").write_text("x\n")
-    git(project, "add", "-A")
-    git(project, "commit", "-qm", "off main")
-    off_main = git(project, "rev-parse", "HEAD")
-    git(project, "switch", "-q", "main")
-
-    def kind(sha: str, conclusion: str = "success") -> str:
-        s1.fields["closed_by"] = f"{sha} · CI {URL} · {conclusion} · recorded 2026-09-29T00:00:00Z · source: manual"
-        return stage.closure(project, s1, "main")[0]
-
-    assert kind(on_main) == "verified"
-    assert kind(on_main, "failure") == "contradicted"
-    assert kind(off_main) == "contradicted"
-    assert kind("f" * 40) == "unverifiable"
-    s3 = sf.stage(3)
-    s3.fields["closed_by"] = s1.fields["closed_by"]
-    assert stage.closure(project, s3, "main") == ("open", None)  # evidence without ✅ proves nothing
-
-
-def test_close_with_pr_records_evidence_or_refuses(project):
-    sha = git(project, "rev-parse", "HEAD")
-    tasks_md = project / ".dk/specs/001-demo/tasks.md"
-    tasks_md.write_text(tasks_md.read_text().replace("- [ ] T004", "- [x] T004"))
-    r = run(project, "stage", "close", "--stage", "3", "--pr", "9", "--next-action", "done")
-    text = (project / ".dk/specs/001-demo/stage-status.md").read_text()
-    assert r.returncode == 2 and "## Stage 3 — Polish ⏳" in text and "--no-evidence" in (r.stdout + r.stderr)
-    r = run(project, "stage", "close", "--stage", "3", "--pr", "9", "--merge-sha", sha, "--ci-url", URL,
-            "--ci-conclusion", "success", "--source", "gh", "--next-action", "done")
-    assert r.returncode == 0, r.stdout + r.stderr
-    text = (project / ".dk/specs/001-demo/stage-status.md").read_text()
-    assert "## Stage 3 — Polish ✅" in text and f"**Closed by**: {sha}" in text and f"**Merge sha**: {sha}" in text
-    assert closures(project)[3] == "verified"
-
-
-def test_close_no_evidence_is_claimed(project):
-    (project / ".dk/specs/001-demo/tasks.md").write_text(
-        (project / ".dk/specs/001-demo/tasks.md").read_text().replace("- [ ] T004", "- [x] T004"))
-    r = run(project, "stage", "close", "--stage", "3", "--pr", "9", "--no-evidence", "--next-action", "done")
-    assert r.returncode == 0, r.stderr
-    assert closures(project)[3] == "claimed"
+    assert sf.stage(1).fields["closed_by"] == "x" and sf.stage(1).fields["merge_sha"] == "—"

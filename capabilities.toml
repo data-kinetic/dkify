@@ -366,15 +366,10 @@ notes = "DKOSPLAT-75 (3.5 port): events.jsonl and tasks.jsonl never drop or tear
 status = "green"
 stage = "L7"
 tests = [
-  "tests/unit/test_stage_evidence.py::test_claimed_stage_fails_strict_verify",
-  "tests/unit/test_stage_evidence.py::test_evidence_is_one_line_and_nothing_else_moves",
-  "tests/unit/test_stage_evidence.py::test_every_closure_kind",
-  "tests/unit/test_stage_evidence.py::test_close_with_pr_records_evidence_or_refuses",
-  "tests/unit/test_stage_schema.py::test_v1_is_the_frozen_release_3_0_copy",
-  "tests/unit/test_stage_schema.py::test_v2_is_generated_and_has_not_drifted",
-  "tests/unit/test_stage_schema.py::test_real_output_validates_against_v2_and_its_v1_projection",
+  "tests/unit/test_stage_evidence.py::test_closed_by_is_a_field_stage_status_reports",
+  "tests/unit/test_stage_evidence.py::test_a_closed_by_line_does_not_end_the_stage_block",
 ]
-notes = "DKOSPLAT-77 part B (3.5 port of feature 030 S2 + the S7 core half): **Closed by** evidence, derived closure, dk.stage-status v1 (frozen copy) / v2 (generated). The dk.run.sync.v3 wire is dkify-ops work."
+notes = "DKOSPLAT-77 part B, core half (D005): **Closed by** is a stage field `stage status --json` reports. /dk-stage writes it at close; closure and the stage view live in the plane plugin (dkify-marketplace-private); the dk-os validator proves the item from main."
 
 [plan-gate-branch]
 status = "green"

@@ -70,6 +70,13 @@ def resolve(rel: str, project: Path | None) -> tuple[str, Path] | None:
     return None
 
 
+def data(name: str) -> dict:
+    """share/data/<name>.json, resolved like every shared file: tables kept out of code."""
+    import json
+
+    return json.loads(resolve(f"data/{name}.json", None)[1].read_text(encoding="utf-8"))
+
+
 def list_shared(subdir: str, project: Path | None, suffix: str = "") -> dict[str, tuple[str, Path]]:
     """Every file under `subdir` across all layers, resolved: name -> (layer, path)."""
     merged: dict[str, tuple[str, Path]] = {}
