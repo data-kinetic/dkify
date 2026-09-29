@@ -371,15 +371,16 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
                                    context.MD_START, context.MD_END)
     block = lambda t: t.split(context.MD_START, 1)[1].split(context.MD_END, 1)[0].encode() if context.MD_END in t else b""  # noqa: E731
     blocks, recorded = {"AGENTS.md": sha256(block(wanted))}, record.get("blocks", {}).get("AGENTS.md")
-    if block(before) and recorded and sha256(block(before)) not in (recorded, blocks["AGENTS.md"]):
-        if not force:  # edited by hand inside the markers (#430's 3.5 twin: it was overwritten silently)
+    if block(before) and sha256(block(before)) not in (recorded, blocks["AGENTS.md"]):
+        if recorded and not force:  # edited by hand inside the markers (#430's 3.5 twin: it was overwritten silently)
             refused.append("AGENTS.md")
             blocks["AGENTS.md"], wanted = recorded, before
             emit.warn("AGENTS.md: the dkify block was edited by hand; kept. Put your version in "
                       ".dk/overrides/templates/agents-block.md, or rerun with --force (backs it up first)", path="AGENTS.md")
-        elif not check:
+        elif not check:  # --force, or a record from before block hashes: nothing proves the block unedited
             backup.mkdir(parents=True, exist_ok=True)
             shutil.copy2(agents_md, backup / "AGENTS.md")
+            emit.warn(f"AGENTS.md: the dkify block differs from the last render; backed up to {backup / 'AGENTS.md'}", path="AGENTS.md")
     merged("AGENTS.md", wanted)
     if "claude" in agents:
         claude_md = root / "CLAUDE.md"

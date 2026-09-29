@@ -593,16 +593,12 @@ def _ahead(project: Path, base: str, branch: str) -> int | None:
 # ----------------------------------------------------------------------------- merge
 
 
-MEMORY_FILE = re.compile(r"^\.dk/specs/[^/]+/memory/[^/]+\.md$")
-
-
 def _append_merge(project: Path, rel: str) -> bool:
-    """A feature memory file both lanes only APPENDED to: base + ours' tail + theirs' tail (#462's 3.5
-    twin: a second lane's new blocker aborted that lane). Anything else stays a conflict."""
+    """A feature memory file both lanes only APPENDED to: base + ours' tail + theirs' tail (#462)."""
     base, ours, theirs = (git(project, "show", f":{n}:{rel}", check=False) for n in (1, 2, 3))
     b = base.stdout if base.returncode == 0 else ""
-    if not MEMORY_FILE.match(rel) or ours.returncode or theirs.returncode or not theirs.stdout.startswith(b) \
-            or not ours.stdout.startswith(b):
+    if not re.match(r"\.dk/specs/[^/]+/memory/[^/]+\.md$", rel) or ours.returncode or theirs.returncode \
+            or not (ours.stdout.startswith(b) and theirs.stdout.startswith(b)):
         return False
     (project / rel).write_text(ours.stdout + theirs.stdout[len(b):], encoding="utf-8")
     emit.event("swarm.memory_merge", f"  merged both lanes' appends to {rel}", path=rel)

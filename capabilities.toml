@@ -414,6 +414,6 @@ tests = [
   "tests/acceptance/test_context_truth.py::test_a_symlinked_context_file_is_never_replaced",
   "tests/acceptance/test_context_truth.py::test_an_unwired_hook_the_block_claims_is_reported",
   "tests/acceptance/test_context_truth.py::test_doctor_reports_a_symlinked_context_file",
-  "tests/acceptance/test_context_truth.py::test_the_seeded_rule_with_the_squash_rationale_still_parses",
+  "tests/acceptance/test_context_truth.py::test_a_record_from_before_block_hashes_backs_up_a_hand_edit",
 ]
-notes = "DKOSPLAT-64 (3.5 port): a hand-edited AGENTS block is kept (#430's twin), a symlinked context file is never replaced and doctor reports it, an unwired hook is reported by the existing drift check, the attribution template states the squash-merge fact (T244)."
+notes = "DKOSPLAT-64 (3.5 port): a hand-edited AGENTS block is kept (#430's twin), a symlinked context file is never replaced and doctor reports it, an unwired hook is reported by the existing drift check, an edit under a pre-hash record is backed up, never lost. (T244 moved to #509.)"

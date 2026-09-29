@@ -71,21 +71,20 @@ def test_doctor_reports_a_symlinked_context_file(dk, make_repo):
     (repo / "docs" / "AGENTS.shared.md").write_text("# Shared\n")
     (repo / "AGENTS.md").symlink_to("docs/AGENTS.shared.md")
     dk.init(repo)
-    assert "AGENTS.md is a symlink" in dk("doctor", cwd=repo).stdout
+    assert "AGENTS.md or CLAUDE.md is a symlink" in dk("doctor", cwd=repo).stdout
 
 
-def test_the_seeded_rule_with_the_squash_rationale_still_parses(dk, make_repo):
-    """T244 (L036): the rationale is prose; run the consumer to prove the rule still reads the same."""
-    import subprocess
-
-    dk.home.mkdir(parents=True, exist_ok=True)
-    (dk.home / "config.toml").write_text('attribution = "dkify"\n')
+def test_a_record_from_before_block_hashes_backs_up_a_hand_edit(dk, make_repo):
+    """Review of #512: a project synced before this change has no `blocks` hash, so nothing proves its
+    block unedited. The first sync backs the file up and says so instead of overwriting in silence."""
     repo = make_repo("python")
     dk.init(repo)
-    rule = (repo / ".dk" / "memory" / "attribution.md").read_text()
-    assert "squash-merges" in rule and "only lever" in rule
-    (repo / "x.txt").write_text("x\n")
-    subprocess.run(["git", "add", "x.txt"], cwd=repo, check=True, env=dk.env | {"HOME": str(repo.parent)})
-    subprocess.run(["git", "commit", "-q", "-m", "feat: x"], cwd=repo, check=True, env=dk.env | {"HOME": str(repo.parent)})
-    body = subprocess.run(["git", "log", "-1", "--format=%B"], cwd=repo, capture_output=True, text=True).stdout
-    assert body.endswith("Buy the ticket. Take the ride.\n\nCo-Authored-By: Dkify <dkify@datakinetic.com>\n\n")
+    record = repo / ".dk" / ".sync.json"
+    doc = json.loads(record.read_text())
+    doc.pop("blocks")
+    record.write_text(json.dumps(doc))
+    _edit_block(repo)
+    res = dk.ok("sync", cwd=repo)
+    backups = list((repo / ".dk" / "runs" / "backup").rglob("AGENTS.md"))
+    assert backups and "HAND EDIT" in backups[0].read_text(), res.stderr
+    assert "backed up to" in res.stderr

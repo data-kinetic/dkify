@@ -214,15 +214,13 @@ def blockers_file(spec_dir: Path) -> Path:
 ANY_BLOCKER = re.compile(r"^(?P<lead>##\s+)(?P<id>(?:T\d+-)?B\d+)(?P<rest>\s+—.*)$")
 
 
-def next_blocker_id(text: str, task_id: str) -> str:
-    """The ONE allocator: `<task>-B<next>` after the task's highest id in `text`."""
+def next_blocker_id(text: str, task_id: str) -> str:  # the ONE allocator: after the task's highest id
     ns = [int(m["n"]) for line in text.splitlines() if (m := BLOCKER_HEAD.match(line)) and m["id"].startswith(task_id + "-")]
     return f"{task_id}-B{max(ns, default=0) + 1:03d}"
 
 
 def renumber_blockers(path: Path, task_id: str, base_text: str) -> list[tuple[str, str]]:
-    """Headings this task ADDED that are unscoped (`## B077 — …`) or reuse a defined id get
-    `<task>-B<next>` (#461's 3.5 twin: task verify committed agent-written ids as they were)."""
+    """Headings this task ADDED that are unscoped (`## B077 — …`) or reuse a defined id get `<task>-B<next>` (#461)."""
     lines, base = path.read_text(encoding="utf-8").split("\n"), base_text.split("\n")
     defined, changes = {m["id"] for line in base if (m := ANY_BLOCKER.match(line))}, []
     for i, line in enumerate(lines):
@@ -748,8 +746,7 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
     feature_rel = f".dk/specs/{snap['feature']}/"
     spec_changes = {r for r in ch.touched if r.startswith(feature_rel)}
     for rel in [r for r in spec_changes if r.endswith("/memory/blockers.md") and (project / r).is_file()]:
-        base = git(project, "show", f"{snap['pre_sha']}:{rel}", check=False)
-        for old, new in renumber_blockers(project / rel, task_id, base if isinstance(base, str) else ""):
+        for old, new in renumber_blockers(project / rel, task_id, str(git(project, "show", f"{snap['pre_sha']}:{rel}", check=False))):
             emit.warn(f"{rel}: blocker {old} renumbered to {new} (ids are task-scoped; never allocate them by hand)")
     commit_paths = sorted({r for r in ch.files if r not in kept} | spec_changes | ({tasks_rel} if ticked else set()))
     attrib = attribution(project, cfg)
