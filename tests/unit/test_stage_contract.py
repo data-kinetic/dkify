@@ -1,7 +1,8 @@
-"""DKOSPLAT-60 (3.5 port), core half: the Plane plugin reads stages ONLY through
-`dkify --json stage verify` (dk.stage-status.v2). This pins the fields it consumes, the ones
-#501's `artifacts.load_stage_view` reads, so a core change that drops one fails here, not in
-the plugin at runtime. The plugin itself lives in dkify-marketplace-private (blocker B2)."""
+"""DKOSPLAT-60 (3.5 port), core half: the plane plugin (dkify-marketplace-private) builds its
+stage view from `dkify --json stage status` (D005): the stage numbers from `dashboard[]`, then
+per stage `stage.{number, title, closed, closed_by}` and `tasks[].id`. It derives closure from
+`closed_by` itself. This pins exactly those fields on real output, so a core change that drops
+one fails here, not in the plugin at runtime."""
 
 from __future__ import annotations
 
@@ -15,26 +16,27 @@ from pathlib import Path
 import pytest
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "stage-status" / "three-stage"
-CONSUMED = {"id": int, "title": str, "task_ids": list, "closure": str}  # the plugin's stage reader
+CONSUMED = {"number": int, "title": str, "closed": bool}  # per stage; closed_by is present only with evidence
 ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
 
 
-def load_stage_view(doc: dict) -> list[dict]:
-    """What the plugin does with the document: one work item per stage, keyed stage:F/<n>."""
-    if doc.get("schema") != "dk.stage-status.v2":
-        raise ValueError(f"unsupported stage view {doc.get('schema')!r}")
+def load_stage_view(status) -> list[dict]:
+    """What the plugin does: one work item per stage, keyed stage:F/<n>, with its task ids and evidence."""
+    first = status(None)
     items = []
-    for s in doc["stages"]:
-        missing = [k for k, kind in CONSUMED.items() if not isinstance(s.get(k), kind)]
-        if missing:
-            raise ValueError(f"stage {s.get('id')}: missing {missing}")
-        items.append({"ref": f"stage:{doc['feature']}/{s['id']}", "name": f"{doc['feature']} · Stage {s['id']} — {s['title']}",
-                      "tasks": s["task_ids"], "verifying": s["closure"] == "verified"})
+    for n in [d["number"] for d in first["dashboard"]]:
+        doc = status(n)
+        missing = [k for k, kind in CONSUMED.items() if not isinstance(doc["stage"].get(k), kind)]
+        if missing or not all(isinstance(t.get("id"), str) for t in doc["tasks"]):
+            raise ValueError(f"stage {n}: missing {missing or 'tasks[].id'}")
+        s = doc["stage"]
+        items.append({"ref": f"stage:{doc['feature']}/{s['number']}", "title": s["title"], "closed": s["closed"],
+                      "tasks": [t["id"] for t in doc["tasks"]], "closed_by": s.get("closed_by")})
     return items
 
 
 @pytest.fixture
-def view(tmp_path: Path) -> dict:
+def status(tmp_path: Path):
     root = tmp_path / "p"
     feature = root / ".dk" / "specs" / "001-three"
     shutil.copytree(FIXTURE, feature)
@@ -44,25 +46,32 @@ def view(tmp_path: Path) -> dict:
     git("init", "-q", "-b", "main")
     git("add", "-A")
     git("commit", "-qm", "base")
-    status = feature / "stage-status.md"
-    status.write_text(status.read_text().replace("@SHA@", git("rev-parse", "HEAD")))
-    out = subprocess.run([sys.executable, "-m", "dkify", "--json", "stage", "verify", "--feature", "001-three"],
-                         cwd=root, capture_output=True, text=True,
-                         env={**os.environ, "DKIFY_HOME": str(tmp_path / "home"), "DKIFY_NO_EVENTS": "1"})
-    assert out.returncode == 0, out.stdout + out.stderr
-    return json.loads(out.stdout.splitlines()[-1])
+    path = feature / "stage-status.md"
+    path.write_text(path.read_text().replace("@SHA@", git("rev-parse", "HEAD")))
+
+    def run(n: int | None) -> dict:
+        argv = [sys.executable, "-m", "dkify", "--json", "stage", "status", "--feature", "001-three"]
+        out = subprocess.run(argv + (["--stage", str(n)] if n else []), cwd=root, capture_output=True, text=True,
+                             env={**os.environ, "DKIFY_HOME": str(tmp_path / "home"), "DKIFY_NO_EVENTS": "1"})
+        assert out.returncode == 0, out.stdout + out.stderr
+        return json.loads(out.stdout.splitlines()[-1])
+    return run
 
 
-def test_the_plugin_reads_every_stage_from_real_output(view):
-    items = load_stage_view(view)
+def test_the_plugin_reads_every_stage_from_real_output(status):
+    items = load_stage_view(status)
     assert [i["ref"] for i in items] == ["stage:001-three/1", "stage:001-three/2", "stage:001-three/3"]
     assert [i["tasks"] for i in items] == [["T001", "T002", "T003"], ["T004", "T005", "T006"], ["T007"]]
-    assert [i["verifying"] for i in items] == [True, False, False]  # merged + verified → Verifying, never Done
-    assert view["stages"][1]["deferred_task_ids"] == ["T006"]
+    assert [i["closed"] for i in items] == [True, False, False]
+    assert items[0]["closed_by"].split(" · ")[1:3] == ["CI https://github.com/o/r/actions/runs/11", "success"]
+    assert items[1]["closed_by"] is None  # no evidence line, no field
 
 
 @pytest.mark.parametrize("field", sorted(CONSUMED))
-def test_dropping_a_consumed_field_breaks_the_contract(view, field):  # the planted violation
-    del view["stages"][0][field]
+def test_dropping_a_consumed_field_breaks_the_contract(status, field):  # the planted violation
+    def broken(n):
+        doc = status(n)
+        doc["stage"].pop(field, None)
+        return doc
     with pytest.raises(ValueError, match=field):
-        load_stage_view(view)
+        load_stage_view(broken)

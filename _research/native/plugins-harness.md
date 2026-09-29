@@ -516,7 +516,7 @@ Inventory being moved (split plan): core `dk-plane`, `dk-bind`, `dk-business` (b
 5. No task-level work items.
 6. One work item is fetched directly (`GET …/work-items/<id>/`), never by scanning a list.
 7. `ref` prints `<PROJECT>-<sequence_id>` from the API; PRs are titled `[<ref>] …`; no cycle is derived from a stage.
-8. Stages are read **only** from `dkify --json stage verify` (`dk.stage-status.v2`: `stages[].{id,title,task_ids,closure}`, pinned in core by `tests/unit/test_stage_contract.py`). With dkify absent the plugin falls back to headings and reports `closure_source: mark`.
+8. Stages are read **only** from `dkify --json stage status` (D005): the numbers from `dashboard[]`, then per stage `stage.{number,title,closed,closed_by}` and `tasks[].id`, pinned in core by `tests/unit/test_stage_contract.py`. The plugin derives closure itself from `closed_by` (3.0's `**Closed by**` line: sha on the default branch, CI conclusion): `verified | claimed | unverifiable | contradicted | open`; a contradicted stage is never taken at face value (L042). With dkify absent it falls back to headings and reports `closure_source: mark`. Proof from main before Done is the dk-os validator's (feature 011).
 
 ### 6.2 Packs → harnesses
 
