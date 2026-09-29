@@ -507,6 +507,17 @@ Inventory being moved (split plan): core `dk-plane`, `dk-bind`, `dk-business` (b
 
 **Sequencing caution:** the old plan proved the machinery on `hubspot`/`google` (small, CLI-only) before Plane. Keep that order: the first v3 plugin should be a trivial fixture-sized one (`echo` from the #504 fixtures, then `hubspot`), with Plane second. Projects that use Plane today need a migration note: "`dkify plugin add plane`, and move the `plane:` config block to `.dk/plugins/plane/plane.yaml`".
 
+**DKOSPLAT-60 acceptance for the `plane` plugin** (ported from dkify #501 on `release/3.0`; 2026-09-29):
+
+1. One Plane work item per stage, keyed `stage:<feature>/<n>`, parented to the feature's epic, named `<feature> · Stage <n> — <title>`; re-running push is a no-op (keyed, never matched by title).
+2. A merged or closed stage (closure `verified`, or ✅ when dkify is absent) maps to the project's **Verifying** state, else the `dk:verifying` label. Nothing the plugin writes is ever in Plane's `completed` group: the done-guard refuses by state group (falling back to name candidates), raises a typed error naming the validator (DKOSPLAT-57) as the only writer of Done, and issues no HTTP write.
+3. Items already Done or Cancelled are never re-stated.
+4. `stage_items: create | link-only` comes from the binding config; `link-only` with an unlinked stage makes `push` exit **7** and list the stage as unmapped. A `link` verb adopts a hand-seeded item.
+5. No task-level work items.
+6. One work item is fetched directly (`GET …/work-items/<id>/`), never by scanning a list.
+7. `ref` prints `<PROJECT>-<sequence_id>` from the API; PRs are titled `[<ref>] …`; no cycle is derived from a stage.
+8. Stages are read **only** from `dkify --json stage verify` (`dk.stage-status.v2`: `stages[].{id,title,task_ids,closure}`, pinned in core by `tests/unit/test_stage_contract.py`). With dkify absent the plugin falls back to headings and reports `closure_source: mark`.
+
 ### 6.2 Packs → harnesses
 
 D027 revised the plan: `cf`, `cap`, `gtm`, `pitch`, `ops`, `kw` and `ci` become **marketplace harnesses in the private source** (not ejected into seven owning repos). `connectors` splits into the `hubspot` and `google` plugins. `plaid` splits out of `cf`, and `cf` requires it. The `dataset` harness stays repo-local in dk-data (`app:dataset`).

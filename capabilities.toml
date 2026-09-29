@@ -387,3 +387,12 @@ tests = [
   "tests/acceptance/test_plan_gate_branch.py::test_on_main_with_an_upstream_unpushed_plans_count_and_pushed_ones_do_not",
 ]
 notes = "DKOSPLAT-77 part A (3.5 port of feature 030 S3): off a feature branch, a code edit needs a plan added on this branch; guards.plan_gate = \"feature\" is the 3.5.0 behaviour."
+
+[plane-stage-view]
+status = "green"
+stage = "L11"
+tests = [
+  "tests/unit/test_stage_contract.py::test_the_plugin_reads_every_stage_from_real_output",
+  "tests/unit/test_stage_contract.py::test_dropping_a_consumed_field_breaks_the_contract",
+]
+notes = "DKOSPLAT-60 core half (3.5 port of dkify #501): the pinned stage view the plane plugin reads. The plugin itself (stage = work item, Verifying never Done, link-only exit 7) is dkify-marketplace-private work; its acceptance list is plugins-harness.md §6.1."
