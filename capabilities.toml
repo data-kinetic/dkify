@@ -392,7 +392,6 @@ notes = "DKOSPLAT-77 part A (3.5 port of feature 030 S3): off a feature branch, 
 status = "green"
 stage = "L11"
 tests = [
-  "tests/unit/test_stage_contract.py::test_the_plugin_reads_every_stage_from_real_output",
-  "tests/unit/test_stage_contract.py::test_dropping_a_consumed_field_breaks_the_contract",
+  "tests/unit/test_stage_contract.py::test_core_answers_what_the_plugin_captured",
 ]
 notes = "DKOSPLAT-60 core half (3.5 port of dkify #501): the pinned `stage status --json` fields the plane plugin builds its stage view from (D005). The plugin itself (stage = work item, Verifying never Done, link-only exit 7) is dkify-marketplace-private work; its acceptance list is plugins-harness.md §6.1."
