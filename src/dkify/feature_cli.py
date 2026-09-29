@@ -96,10 +96,12 @@ def _resolve_feature(root: Path, feature: str | None, verb: str) -> tuple[str, P
     raise typer.Exit(2)
 
 
-def _fetch_remedy(branch: str | None) -> str:
-    """`git fetch origin <default-branch>`, the remedy every `unverifiable` stage prints."""
-    name = (branch or "main").removeprefix("origin/")
-    return f"git fetch origin {name}"
+def _fetch_remedy(branch: str | None) -> str | None:
+    """`git fetch origin <evidence-branch>`, the remedy an `unverifiable` stage prints;
+    None outside a git repository (`branch` is None), where fetching cannot help."""
+    if branch is None:
+        return None
+    return f"git fetch origin {branch.removeprefix('origin/')}"
 
 
 @feature_app.command("verify")
@@ -129,7 +131,7 @@ def verify(feature: str = typer.Argument(None, help="Feature slug; defaults to t
 
     def describe(s: dict) -> str:
         reason = s["closure_reason"]
-        if s["closure"] == "unverifiable":
+        if s["closure"] == "unverifiable" and remedy:
             reason = f"{reason} ({remedy})" if reason else remedy
         return f"Stage {s['id']} — {s['title']}: {s['closure']}" + (f" [{reason}]" if reason else "")
 
@@ -176,7 +178,7 @@ def evidence(feature: str = typer.Argument(None, help="Feature slug; defaults to
     try:
         ev = collect(root, pr=pr, sha=sha, ci_url=ci_url, ci_conclusion=ci_conclusion,
                      workflow=workflow)
-        result = write_evidence(feature_dir, stage, ev)
+        result, replaced = write_evidence(feature_dir, stage, ev)
     except EvidenceUnavailable as exc:
         output.error(exc, console=console, soft_wrap=True)
         raise typer.Exit(exc.exit_code)
@@ -186,6 +188,8 @@ def evidence(feature: str = typer.Argument(None, help="Feature slug; defaults to
     except ValueError as exc:
         output.error(exc, console=console, soft_wrap=True)
         raise typer.Exit(2)
+    for old in replaced:
+        print(f"replaced: {old}", file=sys.stderr)
     if result == "unchanged":
         console.print("unchanged", highlight=False)
     else:

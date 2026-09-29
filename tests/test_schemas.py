@@ -699,7 +699,7 @@ def test_stage_closure_is_unknown_until_judged(tmp_path):
     status = read_stage_status(_stage_status_with_every_closure(tmp_path))
     assert [s.closure for s in status.stages] == [None] * 5
     status.judge()
-    assert [s.verified for s in status.stages] == [True, False, False, False, False]
+    assert [s.closure == "verified" for s in status.stages] == [True, False, False, False, False]
 
 
 @pytest.mark.parametrize("mutate", [

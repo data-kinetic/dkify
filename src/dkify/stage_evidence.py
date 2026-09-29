@@ -55,9 +55,6 @@ class Closure:
     closure: str
     reason: str | None = None
 
-    @property
-    def verified(self) -> bool:
-        return self.closure == "verified"
 
 
 def _git_ok(root: Path, *args: str) -> str | None:
@@ -119,9 +116,16 @@ def judge(stage: Stage, root: Path, branch: str | None) -> Closure:
     return Closure(*_derive(stage, root, branch))
 
 
-def closure_reason(stage: Stage, root: Path, branch: str | None) -> str | None:
-    """Why `stage` is not `verified` (FR-022); None when it is, or is open without evidence."""
-    return judge(stage, root, branch).reason
+def _branch_refs(root: Path, branch: str) -> list[str]:
+    """The refs that stand for `branch` here and resolve: `branch` itself and, for a local
+    name, its `origin/<branch>` too. A local branch left behind its upstream must not turn a
+    merged stage `contradicted` after `git fetch` — the remedy this tool prints — which
+    updates only `origin/*`. A SHA on either ref is on the branch."""
+    candidates = [branch]
+    if not branch.startswith("origin/"):
+        candidates.append(f"origin/{branch}")
+    return [ref for ref in candidates
+            if _git_ok(root, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}") is not None]
 
 
 def _derive(stage: Stage, root: Path, branch: str | None) -> tuple[str, str | None]:
@@ -138,11 +142,12 @@ def _derive(stage: Stage, root: Path, branch: str | None) -> tuple[str, str | No
     if _git_ok(root, "cat-file", "-e", f"{ev.sha}^{{commit}}") is None:
         return "unverifiable", _bounded(
             f"sha {_short(ev.sha)} is not in this clone — run `git fetch` and verify again")
-    if _git_ok(root, "rev-parse", "--verify", "--quiet", f"{branch}^{{commit}}") is None:
+    refs = _branch_refs(root, branch)
+    if not refs:
         return "unverifiable", _bounded(
             f"default branch {branch} does not resolve here — run `git fetch` and verify again")
-    if not gitops.is_ancestor(root, ev.sha, rev=branch):
-        return "contradicted", _bounded(f"sha {_short(ev.sha)} not on {branch}")
+    if not any(gitops.is_ancestor(root, ev.sha, rev=ref) for ref in refs):
+        return "contradicted", _bounded(f"sha {_short(ev.sha)} not on {' or '.join(refs)}")
     if ev.ci_conclusion != "success":
         return "contradicted", _bounded(f"CI concluded {ev.ci_conclusion}, not success: {ev.ci_url}")
     return "verified", None
@@ -235,7 +240,8 @@ def _ci_run(root: Path, sha: str, workflow: str | None) -> tuple[str, str]:
 
     `gh` lists newest first; a workflow that ran more than once for the commit counts by its
     newest run. `--workflow W` takes W's run. Otherwise the runs aggregate: any failed run
-    gives `failure` (its URL), all passed gives `success`, anything else passes through."""
+    gives `failure` (its URL); all passed with at least one real `success` gives `success`;
+    all skipped is not success and passes through as `skipped`; anything else passes through."""
     runs = _gh(root, "run", "list", "--commit", sha, "--json",
                "url,conclusion,workflowName,status")
     latest: dict[str, dict] = {}
@@ -256,6 +262,9 @@ def _ci_run(root: Path, sha: str, workflow: str | None) -> tuple[str, str]:
     for run in chosen:
         if run.get("conclusion") in _FAILED:
             return run["url"], "failure"
+    if not any(run.get("conclusion") == "success" for run in chosen):
+        # Every run skipped (or neutral): nothing actually judged this commit.
+        return chosen[0]["url"], chosen[0].get("conclusion") or "skipped"
     for run in chosen:
         if run.get("conclusion") not in _PASSED:
             if run.get("conclusion") not in CI_CONCLUSIONS:

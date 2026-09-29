@@ -46,7 +46,7 @@ evidence is `unverifiable` and the reason says so.
 ```
 
 Placement: the line goes immediately after the stage's `**Exit gate**:` line, or after the
-heading when there is none. Re-recording the same `(sha, ci_conclusion)` is a no-op. Different
+heading when there is none. Re-recording the same evidence — `(sha, ci_url, ci_conclusion, source)`, only the recording time differing — is a no-op (a changed URL or source replaces the line; review of #507). Different
 evidence replaces the line, and the old line goes to stderr.
 
 ## StageStatus v2 view — Stage 2

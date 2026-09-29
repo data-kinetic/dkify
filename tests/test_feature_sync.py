@@ -241,7 +241,7 @@ def test_the_examples_closed_by_lines_are_the_ones_the_writer_puts_there(tmp_pat
     (tmp_path / "stage-status.md").write_text(
         re.sub(r"(?m)^\*\*Closed by\*\*:.*\n", "", shipped))
     for n, evidence in recorded.items():
-        assert write_evidence(tmp_path, n, evidence) == "recorded"
+        assert write_evidence(tmp_path, n, evidence) == ("recorded", [])
     assert (tmp_path / "stage-status.md").read_text() == shipped
 
 

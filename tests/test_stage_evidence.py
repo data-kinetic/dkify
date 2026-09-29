@@ -53,7 +53,7 @@ from dkify.cli import app
 from dkify.pipeline.stage import StageEvidence, read_stage_status, write_evidence
 from dkify import stage_evidence
 from dkify.stage_evidence import (
-    CLOSURES, REASON_MAX, EvidenceUnavailable, closure_reason, collect, default_branch, judge,
+    CLOSURES, REASON_MAX, EvidenceUnavailable, collect, default_branch, judge,
 )
 
 runner = CliRunner()
@@ -273,13 +273,11 @@ def test_the_closure_table_first_match_wins(repo, mark, sha_key, conclusion, clo
     got = judge(stage, repo["root"], branch)
 
     assert got.closure == closure and closure in CLOSURES
-    assert got.verified is (closure == "verified")
     assert stage.closed is (mark == "✅")  # FR-024: the judge never moves the claim
     if phrase is None:
         assert got.reason is None
     else:
         assert phrase in got.reason and len(got.reason) <= REASON_MAX
-    assert closure_reason(stage, repo["root"], branch) == got.reason
 
 
 def test_default_branch_falls_back_to_main_without_origin(repo):
@@ -360,8 +358,9 @@ Stage 2.
 """
 
 
-def _evidence(sha: str = SHA, conclusion: str = "success", source: str = "gh") -> StageEvidence:
-    return StageEvidence(sha=sha, ci_url=CI_URL, ci_conclusion=conclusion,
+def _evidence(sha: str = SHA, conclusion: str = "success", source: str = "gh",
+              ci_url: str = CI_URL) -> StageEvidence:
+    return StageEvidence(sha=sha, ci_url=ci_url, ci_conclusion=conclusion,
                          recorded_at=RECORDED, source=source)
 
 
@@ -384,7 +383,7 @@ def _outside(text: str, stage: int) -> tuple[str, str]:
 def test_a_new_line_lands_in_its_stage_and_nothing_else_moves(tmp_path, capsys, stage, anchor):
     path = _file(tmp_path)
 
-    assert write_evidence(tmp_path, stage, _evidence()) == "recorded"
+    assert write_evidence(tmp_path, stage, _evidence()) == ("recorded", [])
 
     text = path.read_bytes().decode()
     assert text == TWO_STAGES.replace(anchor, anchor + _evidence().line() + "\n")
@@ -393,32 +392,33 @@ def test_a_new_line_lands_in_its_stage_and_nothing_else_moves(tmp_path, capsys, 
     assert capsys.readouterr().err == ""
 
 
-def test_the_same_sha_and_conclusion_is_a_no_op(tmp_path, capsys):
+def test_the_same_evidence_recorded_again_is_a_no_op(tmp_path, capsys):
     path = _file(tmp_path)
     write_evidence(tmp_path, 1, _evidence())
     before = path.read_bytes()
 
-    # A later recording time and another source are still the same evidence (Q2).
+    # Only the recording time differs — every recording stamps a new one (Q2).
     again = StageEvidence(sha=SHA, ci_url=CI_URL, ci_conclusion="success",
-                          recorded_at="2026-09-29T08:00:00Z", source="manual")
-    assert write_evidence(tmp_path, 1, again) == "unchanged"
+                          recorded_at="2026-09-29T08:00:00Z", source=_evidence().source)
+    assert write_evidence(tmp_path, 1, again) == ("unchanged", [])
     assert path.read_bytes() == before
     assert capsys.readouterr().err == ""
 
 
-@pytest.mark.parametrize("change", [{"sha": "f" * 40}, {"conclusion": "failure"}],
-                         ids=["other-sha", "other-conclusion"])
+@pytest.mark.parametrize("change", [{"sha": "f" * 40}, {"conclusion": "failure"},
+                                    {"ci_url": CI_URL + "0"}, {"source": "manual"}],
+                         ids=["other-sha", "other-conclusion", "other-ci-url", "other-source"])
 def test_different_evidence_replaces_the_line_in_place_and_says_so(tmp_path, capsys, change):
     path = _file(tmp_path)
     write_evidence(tmp_path, 1, _evidence())
     first = path.read_bytes().decode()
 
-    assert write_evidence(tmp_path, 1, _evidence(**change)) == "replaced"
+    assert write_evidence(tmp_path, 1, _evidence(**change)) == ("replaced", [_evidence().line()])
 
     text = path.read_bytes().decode()
     assert text == first.replace(_evidence().line(), _evidence(**change).line())
     assert text.count("**Closed by**:") == 1
-    assert capsys.readouterr().err == f"replaced: {_evidence().line()}\n"
+    assert capsys.readouterr().err == ""  # library code prints nothing; the CLI reports
 
 
 def test_a_stage_holding_several_lines_is_left_with_exactly_one(tmp_path, capsys):
@@ -428,12 +428,12 @@ def test_a_stage_holding_several_lines_is_left_with_exactly_one(tmp_path, capsys
                                        f"{malformed}\n**Task range**: T001-T003\n{dupe}\n"))
 
     # Two lines are not "the same evidence", even when one of them matches.
-    assert write_evidence(tmp_path, 1, _evidence(sha="f" * 40)) == "replaced"
+    assert write_evidence(tmp_path, 1, _evidence(sha="f" * 40)) == ("replaced", [malformed, dupe])
 
     text = (tmp_path / "stage-status.md").read_text()
     assert text == TWO_STAGES.replace("**Task range**: T001-T003\n",
                                       f"{dupe}\n**Task range**: T001-T003\n")
-    assert capsys.readouterr().err == f"replaced: {malformed}\nreplaced: {dupe}\n"
+    assert capsys.readouterr().err == ""
 
 
 def test_crlf_and_a_file_without_a_final_newline_survive(tmp_path):
@@ -586,9 +586,12 @@ def test_sha_alone_asks_gh_for_the_run(repo, gh):
     ([_run_row("cancelled", "ci", run_id=3), _run_row("success", "lint", run_id=4)], 3, "failure"),
     ([_run_row("skipped", "ci", run_id=1), _run_row("success", "lint", run_id=2)], 1, "success"),
     ([_run_row("action_required", "ci", run_id=8)], 8, "action_required"),
+    # Nothing actually judged the commit: all-skipped is not success (review of #507).
+    ([_run_row("skipped", "ci", run_id=4), _run_row("skipped", "docs", run_id=5)], 4, "skipped"),
     # A workflow that ran twice for the commit counts by its newest run (gh lists newest first).
     ([_run_row("success", "ci", run_id=9), _run_row("failure", "ci", run_id=1)], 9, "success"),
-], ids=["any-failure", "cancelled-is-failure", "skipped-passes", "passed-through", "newest-wins"])
+], ids=["any-failure", "cancelled-is-failure", "skipped-passes", "passed-through",
+         "all-skipped-is-not-success", "newest-wins"])
 def test_several_runs_aggregate(repo, gh, rows, url_id, conclusion):
     gh.runs(rows)
     ev = collect(repo["root"], sha="HEAD", env={})
@@ -775,3 +778,49 @@ def test_a_named_branch_with_only_a_remote_tracking_ref_uses_origin(repo, tmp_pa
     result = _verify({"root": clone}, monkeypatch, "--json", "--strict")
     assert result.exit_code == 0, result.output
     assert _stage_one(result)["closure"] == "verified"
+
+
+def test_a_stale_local_branch_does_not_contradict_a_fetched_upstream(repo, tmp_path, monkeypatch):
+    """Review of #507: `git fetch` (the remedy this tool prints) moves `origin/<name>`, not
+    the local branch. A stage merged upstream after the clone's local `release/3.0` was cut
+    must read `verified` once fetched — the SHA counts if it is on `<name>` OR
+    `origin/<name>`."""
+    _release_line(repo)
+    clone = tmp_path / "clone-stale"
+    subprocess.run(["git", "clone", "-q", str(repo["root"]), str(clone)], check=True,
+                   capture_output=True)
+    _git(clone, "branch", "-q", "release/3.0", "origin/release/3.0")    # local, then left behind
+
+    root = repo["root"]                                                  # upstream advances
+    _git(root, "checkout", "-q", "release/3.0")
+    (root / "later.py").write_text("w = 4\n")
+    _git(root, "add", "later.py")
+    _git(root, "commit", "-q", "-m", "stage merged upstream later")
+    merged = _git(root, "rev-parse", "HEAD")
+    _git(root, "checkout", "-q", "main")
+
+    _git(clone, "fetch", "-q", "origin")                                 # the printed remedy
+    assert _git(clone, "rev-parse", "release/3.0") != merged             # local is stale
+    assert _git(clone, "rev-parse", "origin/release/3.0") == merged
+
+    (clone / ".dk" / "specs" / FEATURE).mkdir(parents=True, exist_ok=True)
+    _config_branch({"root": clone}, "release/3.0")
+    _write({"root": clone}, mark="✅", sha=merged)
+    result = _verify({"root": clone}, monkeypatch, "--json", "--strict")
+    assert result.exit_code == 0, result.output
+    assert _stage_one(result)["closure"] == "verified"
+
+
+def test_a_sha_on_neither_ref_names_both(repo, tmp_path, monkeypatch):
+    _release_line(repo)
+    clone = tmp_path / "clone-neither"
+    subprocess.run(["git", "clone", "-q", str(repo["root"]), str(clone)], check=True,
+                   capture_output=True)
+    _git(clone, "branch", "-q", "release/3.0", "origin/release/3.0")
+    side = _git(clone, "rev-parse", "origin/side")
+    (clone / ".dk" / "specs" / FEATURE).mkdir(parents=True, exist_ok=True)
+    _config_branch({"root": clone}, "release/3.0")
+    _write({"root": clone}, mark="✅", sha=side)
+    stage = _stage_one(_verify({"root": clone}, monkeypatch, "--json"))
+    assert stage["closure"] == "contradicted"
+    assert "not on release/3.0 or origin/release/3.0" in stage["closure_reason"]

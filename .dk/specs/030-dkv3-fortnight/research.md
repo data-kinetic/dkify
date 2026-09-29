@@ -127,8 +127,9 @@ results matter mostly for `/dk-tasks`, so the line numbers are listed here once:
 - **Rationale**: this matches brief A2/A4. Each subprocess has a timeout (30 s). A missing
   object gives `unverifiable`, never a guess.
 - **Aggregate conclusion**: when several workflow runs exist for the SHA and there is no
-  `--workflow`, any `failure|cancelled|timed_out` gives `failure`. All `success` (or `skipped`)
-  gives `success`. Any run still in progress exits 2 with "CI still running". An empty list
+  `--workflow`, any `failure|cancelled|timed_out` gives `failure`. All `success` (or `skipped`),
+  with at least one real `success`, gives `success`; all `skipped` is not success and is
+  recorded as `skipped` (review of #507). Any run still in progress exits 2 with "CI still running". An empty list
   exits 2 with "no CI run for <sha>" (FR-004).
 
 ## R7 — Plan gate: resolution in bash, parity with `feature_context`

@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import os
 import re
-import sys
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -122,9 +121,6 @@ class Stage:
         """`verified | claimed | unverifiable | contradicted | open`; None until judged."""
         return self.judgement.closure if self.judgement else None
 
-    @property
-    def verified(self) -> bool:
-        return self.closure == "verified"
 
     def deferred(self) -> list[str]:
         return sorted(tid for tid, mark in self.rows.items() if mark == "⏸")
@@ -303,12 +299,16 @@ def read_stage_status(feature_dir: Path) -> StageStatus:
     return status
 
 
-def write_evidence(feature_dir: Path, stage: int, evidence: StageEvidence) -> str:
+def write_evidence(feature_dir: Path, stage: int,
+                   evidence: StageEvidence) -> tuple[str, list[str]]:
     """Record `evidence` as stage `stage`'s one `**Closed by**:` line (030 FR-021).
 
-    Returns `unchanged` when the stage already holds exactly one line with the same SHA
-    and CI conclusion (nothing is written), `replaced` when it held other evidence — each
-    replaced line is printed on stderr as `replaced: <line>` — and `recorded` otherwise.
+    Returns `(result, replaced_lines)`. `result` is `unchanged` when the stage already
+    holds exactly one line naming the same evidence — SHA, CI URL, conclusion and source;
+    only the recording time may differ, since every recording stamps a new one — and
+    nothing is written; `replaced` when it held other evidence; `recorded` otherwise.
+    `replaced_lines` are the lines taken out, for the caller to report (the CLI prints
+    them as `replaced: <line>`); this function prints nothing.
     An existing line is replaced where it stands; a new one goes after the stage's
     `**Exit gate**:` line, or after its heading when it has none. Only that stage's
     section changes: every other byte of the file is written back as it was read.
@@ -336,13 +336,13 @@ def write_evidence(feature_dir: Path, stage: int, evidence: StageEvidence) -> st
     existing = [i for i, ln in enumerate(lines) if _CLOSED_BY_LINE.match(ln)]
     if len(existing) == 1:
         old = StageEvidence.parse(lines[existing[0]])
-        if old and (old.sha, old.ci_conclusion) == (evidence.sha, evidence.ci_conclusion):
-            return "unchanged"
+        same = (evidence.sha, evidence.ci_url, evidence.ci_conclusion, evidence.source)
+        if old and (old.sha, old.ci_url, old.ci_conclusion, old.source) == same:
+            return "unchanged", []
 
     newline = "\r\n" if "\r\n" in text else "\n"
+    replaced = [lines[i].rstrip("\r\n") for i in existing]
     if existing:
-        for i in existing:
-            print(f"replaced: {lines[i].rstrip()}", file=sys.stderr)
         first = lines[existing[0]]
         lines[existing[0]] = line + first[len(first.rstrip("\r\n")):]
         # Exactly one line per stage: any further ones go, and the first is the one kept.
@@ -356,4 +356,4 @@ def write_evidence(feature_dir: Path, stage: int, evidence: StageEvidence) -> st
     tmp = path.with_name(f".{path.name}.tmp")
     tmp.write_bytes((text[:start] + "".join(lines) + text[end:]).encode("utf-8"))
     os.replace(tmp, path)
-    return "replaced" if existing else "recorded"
+    return ("replaced" if existing else "recorded"), replaced
