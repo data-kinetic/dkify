@@ -97,3 +97,21 @@ def test_event_line_is_one_append(tmp_path, monkeypatch):
         emit.configure(json_mode=False, project=None)
     text = (tmp_path / ".dk" / "runs" / "events.jsonl").read_text()
     assert len(calls) == 1 and calls[0] == len(text.encode()) > 65536
+
+
+def test_a_short_write_is_loud_never_a_silent_torn_line(tmp_path, monkeypatch):
+    """Review of #508: os.write may write fewer bytes than asked (a full disk); that must raise."""
+    from dkify import emit, runlog
+
+    real = os.write
+    monkeypatch.setattr(os, "write", lambda fd, data: real(fd, data[:10]))
+    with pytest.raises(OSError, match="short write"):
+        runlog.record_attempt(tmp_path, feature="001-x", task="T001", outcome="done")
+    (tmp_path / ".dk").mkdir(exist_ok=True)
+    monkeypatch.delenv("DKIFY_NO_EVENTS", raising=False)
+    monkeypatch.setattr(emit, "_warned", False)
+    emit.configure(json_mode=False, project=tmp_path)
+    try:
+        emit._append_event({"event": "x"})  # the event path turns it into its one warning, never a crash
+    finally:
+        emit.configure(json_mode=False, project=None)

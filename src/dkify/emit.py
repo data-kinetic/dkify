@@ -65,9 +65,9 @@ def append_line(path: Path, text: str, sync: bool = False) -> None:
     """ONE write of `text` + newline on an O_APPEND fd: concurrent writers never tear a line."""
     fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
     try:
-        os.write(fd, (text + "\n").encode("utf-8"))
-        if sync:
-            os.fsync(fd)
+        if (n := os.write(fd, data := (text + "\n").encode("utf-8"))) != len(data):  # a short write is a torn line: loud
+            raise OSError(f"short write to {path}: {n} of {len(data)} bytes")
+        os.fsync(fd) if sync else None
     finally:
         os.close(fd)
 
