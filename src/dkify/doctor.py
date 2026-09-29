@@ -79,6 +79,9 @@ def run(project: Path | None) -> int:
         finally:
             emit.JSON = emit_json
         check(drift == 0, "warn", "agent surfaces are out of date", "run `dkify sync`")
+        for rel in ("AGENTS.md", "CLAUDE.md"):  # DKOSPLAT-64: sync never writes through a link
+            check(not (project / rel).is_symlink(), "warn", f"{rel} is a symlink: sync never updates it, so its dkify "
+                  "block can be stale", "update the link's target by hand, or replace the link with a regular file")
         if cfg.get("attribution") == "dkify":  # DKOSPLAT-61
             from dkify import taskrun
 

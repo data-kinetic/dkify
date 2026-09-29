@@ -12,3 +12,4 @@
 - 2026-09-29 — Stage 1 (DKOSPLAT-77) reworked for option (d) (D005): core keeps the Closed-by field + branch plan gate; data tables to share/data. Core 10,934 after S3+S4+S1.
 - 2026-09-29 — #510 review fixes: plan gate counts plans committed on main (upstream, else last commit) in 3 git calls; `stage close` refuses without a CI-success Closed-by line (--no-evidence = claim); share/scripts/stage-evidence.sh (first non-passing run decides; no runs = refusal); data read from the packaged layer only; the loose `basic` pattern is log-only.
 - 2026-09-29 — Stage 2 (DKOSPLAT-60): T006–T007 landed on 001-dkv3-port-s2-dkosplat-60 (stage-view consumer contract; plane plugin acceptance list). No core lines added.
+- 2026-09-29 — Stage 5 (DKOSPLAT-64) rebuilt at its smallest (+55 core; the claims check dropped as redundant with the drift check). Stacked total 10,990 of 11,000 after option (d) (D005).

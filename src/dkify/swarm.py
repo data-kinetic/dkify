@@ -593,6 +593,22 @@ def _ahead(project: Path, base: str, branch: str) -> int | None:
 # ----------------------------------------------------------------------------- merge
 
 
+MEMORY_FILE = re.compile(r"^\.dk/specs/[^/]+/memory/[^/]+\.md$")
+
+
+def _append_merge(project: Path, rel: str) -> bool:
+    """A feature memory file both lanes only APPENDED to: base + ours' tail + theirs' tail (#462's 3.5
+    twin: a second lane's new blocker aborted that lane). Anything else stays a conflict."""
+    base, ours, theirs = (git(project, "show", f":{n}:{rel}", check=False) for n in (1, 2, 3))
+    b = base.stdout if base.returncode == 0 else ""
+    if not MEMORY_FILE.match(rel) or ours.returncode or theirs.returncode or not theirs.stdout.startswith(b) \
+            or not ours.stdout.startswith(b):
+        return False
+    (project / rel).write_text(ours.stdout + theirs.stdout[len(b):], encoding="utf-8")
+    emit.event("swarm.memory_merge", f"  merged both lanes' appends to {rel}", path=rel)
+    return git(project, "add", "--", rel).returncode == 0
+
+
 def merge_lane(project: Path, m: dict, tid: str, branch: str, tasks_rel: str, attrib, env: dict
                ) -> tuple[str, str | None, list[str]]:
     """(merged|conflict|merge_failed, merge sha, paths or reason). The target's tasks.md always
@@ -602,7 +618,7 @@ def merge_lane(project: Path, m: dict, tid: str, branch: str, tasks_rel: str, at
     if not in_merge:
         return "merge_failed", None, [(attempt.stderr or attempt.stdout).strip() or "git merge made no merge"]
     conflicted = [p for p in git(project, "diff", "--name-only", "--diff-filter=U").stdout.splitlines() if p]
-    other = [p for p in conflicted if p != tasks_rel]
+    other = [p for p in conflicted if p != tasks_rel and not _append_merge(project, p)]
     if other:
         git(project, "merge", "--abort", check=False)
         return "conflict", None, other
