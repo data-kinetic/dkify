@@ -172,23 +172,26 @@ def all_files(root: Path) -> list[str]:
     return sorted(found)
 
 
+def default_branch(root: Path) -> str | None:
+    head = paths.git(root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
+    if head and head.strip():
+        return head.strip()
+    for name in ("main", "master", "origin/main", "origin/master"):
+        if paths.git(root, "rev-parse", "--verify", "--quiet", name) is not None:
+            return name
+    return None
+
+
 def changed_files(root: Path, pathspecs: tuple[str, ...] = ()) -> list[str]:
     """Changed vs the merge-base with the default branch, plus the working tree and untracked;
     `pathspecs` narrows every git call (the plan gate asks only about .dk/plans and .dk/bugs)."""
-    names: set[str] = set()
-    branch = paths.default_branch(root)
+    branch, spec = default_branch(root), ["--", *pathspecs] if pathspecs else []
     base = (paths.git(root, "merge-base", "HEAD", branch) or "").strip() if branch else ""
-    spec = ["--", *pathspecs] if pathspecs else []
-    if base:
-        names.update(n for n in (paths.git(root, "diff", "--name-only", "-z", base, *spec) or "").split("\0") if n)
-    # one call for staged, unstaged and untracked (hook budget); a rename's second path is its source
+    names = set((paths.git(root, "diff", "--name-only", "-z", base, *spec) or "").split("\0")) if base else set()
+    # one call for staged, unstaged and untracked (hook budget); a rename's second NUL field is its source
     entries = iter((paths.git(root, "status", "--porcelain", "-z", "--untracked-files=all", *spec) or "").split("\0"))
-    for entry in entries:
-        if len(entry) > 3:
-            names.add(entry[3:])
-            if entry[0] in "RC":
-                next(entries, None)
-    return sorted(n for n in names if _walkable(n) and (root / n).is_file())
+    names.update(e[3:] + ("" if e[0] not in "RC" or next(entries, None) is None else "") for e in entries if len(e) > 3)
+    return sorted(n for n in names if n and _walkable(n) and (root / n).is_file())
 
 
 def _relative(root: Path, files: list[str]) -> list[str]:

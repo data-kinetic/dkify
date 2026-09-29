@@ -83,28 +83,11 @@ def project(tmp_path: Path) -> Path:
     return root
 
 
-def run(root: Path, *args: str, path_prefix: Path | None = None) -> subprocess.CompletedProcess:
+def run(root: Path, *args: str) -> subprocess.CompletedProcess:
     env = {**os.environ, "DKIFY_HOME": str(root.parent / "home"), "DKIFY_NO_EVENTS": "1"}
     env.pop("GITHUB_ACTIONS", None)
-    if path_prefix:
-        env["PATH"] = f"{path_prefix}{os.pathsep}{env['PATH']}"
     return subprocess.run([sys.executable, "-m", "dkify", *args, "--feature", "001-demo"], cwd=root,
                           capture_output=True, text=True, env=env)
-
-
-def fake_gh(tmp_path: Path, *, merged_sha: str, conclusion: str = "success") -> Path:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir(exist_ok=True)
-    script = bin_dir / "gh"
-    script.write_text(f"""#!/bin/sh
-case "$1 $2" in
-  "pr view") echo '{{"state": "MERGED", "mergeCommit": {{"oid": "{merged_sha}"}}}}' ;;
-  "run list") echo '[{{"url": "{URL}", "conclusion": "{conclusion}", "status": "completed"}}]' ;;
-  *) exit 1 ;;
-esac
-""")
-    script.chmod(0o755)
-    return bin_dir
 
 
 def closures(root: Path) -> dict[int, str]:
@@ -115,25 +98,24 @@ def closures(root: Path) -> dict[int, str]:
 def test_claimed_stage_fails_strict_verify(project):  # the planted violation
     r = run(project, "stage", "verify", "--strict")
     assert r.returncode == 1, r.stdout + r.stderr
-    assert "Stage 1 is claimed" in r.stdout and "Stage 2 is claimed" in r.stdout
+    assert "Stage 1 — Setup: claimed" in r.stdout and "Stage 2 — Build: claimed" in r.stdout
     assert run(project, "stage", "verify").returncode == 0  # claimed warns without --strict
 
 
-def test_evidence_from_gh_is_one_line_and_nothing_else_moves(project, tmp_path):
+def test_evidence_is_one_line_and_nothing_else_moves(project):
+    """/dk-stage reads the merge commit and CI run from gh and passes them here (source: gh)."""
     sha = git(project, "rev-parse", "HEAD")
     before = (project / ".dk/specs/001-demo/stage-status.md").read_text().splitlines()
-    r = run(project, "--json", "stage", "evidence", "--stage", "1", "--pr", "1",
-            path_prefix=fake_gh(tmp_path, merged_sha=sha))
-    assert r.returncode == 0, r.stderr
+    args = ("--json", "stage", "evidence", "--stage", "1", "--sha", sha, "--ci-url", URL, "--ci-conclusion", "success",
+            "--source", "gh")
+    assert run(project, *args).returncode == 0
     after = (project / ".dk/specs/001-demo/stage-status.md").read_text().splitlines()
     added = [l for l in after if l not in before]
-    assert added == [f"**Closed by**: {sha} · CI {URL} · success · recorded {added[0].split('recorded ')[1].split(' ·')[0]} · source: gh"]
-    assert [l for l in after if l != added[0]] == before
+    assert len(added) == 1 and added[0].startswith(f"**Closed by**: {sha} · CI {URL} · success · recorded ")
+    assert added[0].endswith(" · source: gh") and [l for l in after if l != added[0]] == before
     assert closures(project) == {1: "verified", 2: "claimed", 3: "open"}
-    again = run(project, "--json", "stage", "evidence", "--stage", "1", "--pr", "1",
-                path_prefix=fake_gh(tmp_path, merged_sha=sha))
-    assert json.loads(again.stdout.splitlines()[-1])["changed"] is False
-    assert (project / ".dk/specs/001-demo/stage-status.md").read_text().splitlines() == after
+    assert run(project, *args).returncode == 0  # the same evidence again: still exactly one line
+    assert (project / ".dk/specs/001-demo/stage-status.md").read_text().count("**Closed by**") == 1
 
 
 def test_different_evidence_replaces_and_reports_the_old_line(project):
@@ -148,15 +130,12 @@ def test_different_evidence_replaces_and_reports_the_old_line(project):
     assert closures(project)[1] == "contradicted"
 
 
-def test_no_source_exits_2_and_writes_nothing(project, tmp_path):
+def test_no_source_exits_2_and_writes_nothing(project):
     before = (project / ".dk/specs/001-demo/stage-status.md").read_bytes()
-    empty = tmp_path / "nogh"
-    empty.mkdir()
-    (empty / "gh").write_text("#!/bin/sh\nexit 4\n")
-    (empty / "gh").chmod(0o755)
-    for args in (("--pr", "1"), ("--sha", "HEAD")):
-        r = run(project, "stage", "evidence", "--stage", "1", *args, path_prefix=empty)
-        assert r.returncode == 2 and "gh auth login" in (r.stdout + r.stderr)
+    for args in (("--sha", "HEAD"), ("--sha", "f" * 40, "--ci-url", URL, "--ci-conclusion", "success"),
+                 ("--sha", "HEAD", "--ci-url", "http://x", "--ci-conclusion", "success")):
+        r = run(project, "stage", "evidence", "--stage", "1", *args)
+        assert r.returncode == 2 and "gh run list" in (r.stdout + r.stderr), args
     assert (project / ".dk/specs/001-demo/stage-status.md").read_bytes() == before
 
 
@@ -165,7 +144,11 @@ def test_actions_environment_builds_the_url(project, monkeypatch):
     monkeypatch.setenv("GITHUB_SERVER_URL", "https://github.com")
     monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
     monkeypatch.setenv("GITHUB_RUN_ID", "77")
-    ev = stage.gather(project, None, "HEAD", None, "success")
+    import argparse
+
+    sf = stage.load(project / ".dk" / "specs" / "001-demo")
+    a = argparse.Namespace(sha="HEAD", ci_url=None, ci_conclusion="success", source="manual")
+    ev = stage.with_evidence(project, sf, sf.stage(1), a)[1]
     assert ev["source"] == "actions" and ev["ci_url"] == "https://github.com/o/r/actions/runs/77"
 
 
@@ -193,19 +176,15 @@ def test_every_closure_kind(project):
     assert stage.closure(project, s3, "main") == ("open", None)  # evidence without ✅ proves nothing
 
 
-def test_close_with_pr_records_evidence_or_refuses(project, tmp_path):
+def test_close_with_pr_records_evidence_or_refuses(project):
     sha = git(project, "rev-parse", "HEAD")
-    (project / ".dk/specs/001-demo/tasks.md").write_text(
-        (project / ".dk/specs/001-demo/tasks.md").read_text().replace("- [ ] T004", "- [x] T004"))
-    broken = tmp_path / "broken"
-    broken.mkdir()
-    (broken / "gh").write_text("#!/bin/sh\nexit 4\n")
-    (broken / "gh").chmod(0o755)
-    r = run(project, "stage", "close", "--stage", "3", "--pr", "9", "--next-action", "done", path_prefix=broken)
+    tasks_md = project / ".dk/specs/001-demo/tasks.md"
+    tasks_md.write_text(tasks_md.read_text().replace("- [ ] T004", "- [x] T004"))
+    r = run(project, "stage", "close", "--stage", "3", "--pr", "9", "--next-action", "done")
     text = (project / ".dk/specs/001-demo/stage-status.md").read_text()
     assert r.returncode == 2 and "## Stage 3 — Polish ⏳" in text and "--no-evidence" in (r.stdout + r.stderr)
-    r = run(project, "stage", "close", "--stage", "3", "--pr", "9", "--next-action", "done",
-            path_prefix=fake_gh(tmp_path, merged_sha=sha))
+    r = run(project, "stage", "close", "--stage", "3", "--pr", "9", "--merge-sha", sha, "--ci-url", URL,
+            "--ci-conclusion", "success", "--source", "gh", "--next-action", "done")
     assert r.returncode == 0, r.stdout + r.stderr
     text = (project / ".dk/specs/001-demo/stage-status.md").read_text()
     assert "## Stage 3 — Polish ✅" in text and f"**Closed by**: {sha}" in text and f"**Merge sha**: {sha}" in text

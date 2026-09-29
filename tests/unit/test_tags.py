@@ -169,11 +169,8 @@ def test_changed_files_narrowed_by_pathspecs(root):
     assert "src/b.py" in tags.changed_files(root)
 
 
-def test_default_branch_lives_in_paths(root):
-    from dkify import paths
-
+def test_default_branch_resolves_main(root):
     _git(root, "init", "-q", "-b", "main")
     _git(root, "add", "-A")
     _git(root, "commit", "-qm", "base")
-    assert paths.default_branch(root) == "main"
-    assert not hasattr(tags, "default_branch")  # one resolver
+    assert tags.default_branch(root) == "main"

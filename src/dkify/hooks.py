@@ -53,32 +53,6 @@ def active_feature(root: Path) -> str | None:
     return features.active(root)
 
 
-_NOTED = False
-
-
-def branch_plan_reason(root: Path, rel: str) -> str | None:
-    """Off a feature branch, a code edit needs a plan written for THIS branch: a .dk/plans/*.md
-    (not README) or .dk/bugs/*/report.md changed since the merge-base, or untracked (DKOSPLAT-77)."""
-    global _NOTED
-    from dkify import tags
-
-    branch = paths.current_branch(root)
-    if branch is None or paths.default_branch(root) is None:
-        if not _NOTED:
-            print("dkify plan-gate: no branch or default branch to compare with here, so only feature "
-                  "branches are gated", file=sys.stderr)
-            _NOTED = True
-        return None
-    for p in tags.changed_files(root, (".dk/plans", ".dk/bugs")):
-        if (p.startswith(".dk/plans/") and p.endswith(".md") and not p.endswith("README.md")) \
-                or (p.startswith(".dk/bugs/") and p.endswith("/report.md")):
-            return None
-    import time
-
-    return (f"{rel}: no plan for this branch ({branch}). Add .dk/plans/{time.strftime('%Y-%m-%d')}-<slug>.md "
-            "describing this change (or start a feature with /dk-specify), then edit again.")
-
-
 def plan_gate_reason(root: Path, rel: str, mode: str = "feature") -> str | None:
     parts = Path(rel).parts
     if len(parts) >= 3 and parts[:2] == (".dk", "specs"):
@@ -96,7 +70,23 @@ def plan_gate_reason(root: Path, rel: str, mode: str = "feature") -> str | None:
     if feature and not (root / ".dk" / "specs" / feature / "plan.md").is_file():
         return (f"{rel}: branch {feature} is a dkify feature with no plan.md. Write the plan first "
                 f"(/dk-plan), or switch branch for an unrelated fix.")
-    return branch_plan_reason(root, rel) if mode == "branch" and not feature else None
+    return None if feature or mode != "branch" else branch_plan_reason(root, rel)
+
+
+def branch_plan_reason(root: Path, rel: str) -> str | None:
+    """Off a feature branch, a code edit needs a plan written for THIS branch (DKOSPLAT-77): a
+    .dk/plans/*.md (not README) or .dk/bugs/*/report.md changed since the merge-base, or untracked."""
+    from dkify import tags
+
+    branch = paths.current_branch(root)
+    if branch is None or tags.default_branch(root) is None:
+        print("dkify plan-gate: no branch or default branch here, so only feature branches are gated", file=sys.stderr)
+        return None
+    if any(re.fullmatch(r"\.dk/(plans/(?!README\.md$)[^/]+\.md|bugs/[^/]+/report\.md)", p)
+           for p in tags.changed_files(root, (".dk/plans", ".dk/bugs"))):
+        return None
+    return (f"{rel}: no plan for this branch ({branch}). Add .dk/plans/<date>-<slug>.md describing this change "
+            "(or start a feature with /dk-specify), then edit again.")
 
 
 def plan_gate(root: Path, payload: dict) -> int:

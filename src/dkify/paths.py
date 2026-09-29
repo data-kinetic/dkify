@@ -46,17 +46,6 @@ def git_root(start: Path) -> Path | None:
     return Path(out.strip()) if out else None
 
 
-def default_branch(root: Path) -> str | None:
-    """origin/HEAD, else the first of main, master, origin/main, origin/master that exists."""
-    head = git(root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
-    if head and head.strip():
-        return head.strip()
-    for name in ("main", "master", "origin/main", "origin/master"):
-        if git(root, "rev-parse", "--verify", "--quiet", name) is not None:
-            return name
-    return None
-
-
 def current_branch(root: Path) -> str | None:
     return (git(root, "branch", "--show-current", timeout=5) or "").strip() or None
 

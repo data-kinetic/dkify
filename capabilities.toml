@@ -367,7 +367,7 @@ status = "green"
 stage = "L7"
 tests = [
   "tests/unit/test_stage_evidence.py::test_claimed_stage_fails_strict_verify",
-  "tests/unit/test_stage_evidence.py::test_evidence_from_gh_is_one_line_and_nothing_else_moves",
+  "tests/unit/test_stage_evidence.py::test_evidence_is_one_line_and_nothing_else_moves",
   "tests/unit/test_stage_evidence.py::test_every_closure_kind",
   "tests/unit/test_stage_evidence.py::test_close_with_pr_records_evidence_or_refuses",
   "tests/unit/test_stage_schema.py::test_v1_is_the_frozen_release_3_0_copy",
