@@ -361,3 +361,29 @@ tests = [
   "tests/unit/test_seam.py::test_mirror_copies_a_torn_line_once_and_whole",
 ]
 notes = "DKOSPLAT-75 (3.5 port): events.jsonl and tasks.jsonl never drop or tear a line silently. #483's recurrence key, the recovered pass and the live recording are dkify-ops C3."
+
+[stage-evidence]
+status = "green"
+stage = "L7"
+tests = [
+  "tests/unit/test_stage_evidence.py::test_claimed_stage_fails_strict_verify",
+  "tests/unit/test_stage_evidence.py::test_evidence_from_gh_is_one_line_and_nothing_else_moves",
+  "tests/unit/test_stage_evidence.py::test_every_closure_kind",
+  "tests/unit/test_stage_evidence.py::test_close_with_pr_records_evidence_or_refuses",
+  "tests/unit/test_stage_schema.py::test_v1_is_the_frozen_release_3_0_copy",
+  "tests/unit/test_stage_schema.py::test_v2_is_generated_and_has_not_drifted",
+  "tests/unit/test_stage_schema.py::test_real_output_validates_against_v2_and_its_v1_projection",
+]
+notes = "DKOSPLAT-77 part B (3.5 port of feature 030 S2 + the S7 core half): **Closed by** evidence, derived closure, dk.stage-status v1 (frozen copy) / v2 (generated). The dk.run.sync.v3 wire is dkify-ops work."
+
+[plan-gate-branch]
+status = "green"
+stage = "L4"
+tests = [
+  "tests/acceptance/test_plan_gate_branch.py::test_code_edit_without_a_plan_for_this_branch_is_blocked",
+  "tests/acceptance/test_plan_gate_branch.py::test_a_plan_added_on_this_branch_unblocks",
+  "tests/acceptance/test_plan_gate_branch.py::test_feature_mode_keeps_the_3_5_0_behaviour",
+  "tests/acceptance/test_plan_gate_branch.py::test_no_git_falls_back_and_says_so",
+  "tests/acceptance/test_plan_gate_branch.py::test_branch_rule_p95_latency",
+]
+notes = "DKOSPLAT-77 part A (3.5 port of feature 030 S3): off a feature branch, a code edit needs a plan added on this branch; guards.plan_gate = \"feature\" is the 3.5.0 behaviour."

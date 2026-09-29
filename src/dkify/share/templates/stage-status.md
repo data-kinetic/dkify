@@ -12,6 +12,8 @@ Read by `dkify stage status|next|close`. The parser reads these exact lines:
   **Current stage pointer**: Stage N
   ## Stage N — Title <glyph>          glyph: ⏳ open, ✅ closed, ⏸ deferred, ⛔ blocked
   **Task range**: T001-T009,T040      spans and single ids, comma separated
+  **Closed by**: <sha> · CI <url> · <conclusion> · recorded <ts> · source: gh|actions|manual
+                                      written by `dkify stage close --pr` / `stage evidence`; read by `stage verify`
   - ⏸ T043 — <tag>: reason — natural reschedule: …   (a deferral, under its stage)
 Invariants: stage numbers never change; a ✅ stage is immutable; the production-state
 table is append-only (each close adds a row, or the sentinel "no runtime state changed");
