@@ -61,6 +61,17 @@ def result(payload: dict, human: str | None = None) -> None:
         print(human, flush=True)
 
 
+def append_line(path: Path, text: str, sync: bool = False) -> None:
+    """ONE write of `text` + newline on an O_APPEND fd: concurrent writers never tear a line."""
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+    try:
+        os.write(fd, (text + "\n").encode("utf-8"))
+        if sync:
+            os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def _append_event(record: dict) -> None:
     if _project is None or os.environ.get("DKIFY_NO_EVENTS"):
         return
@@ -69,8 +80,7 @@ def _append_event(record: dict) -> None:
         return
     try:
         runs.mkdir(parents=True, exist_ok=True)
-        with (runs / "events.jsonl").open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(record, default=str) + "\n")
+        append_line(runs / "events.jsonl", json.dumps(record, default=str))
     except OSError as exc:  # never break the command, never lose lines silently (#484's failure class)
         global _warned
         if not _warned:

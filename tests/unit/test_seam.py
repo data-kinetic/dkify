@@ -80,3 +80,20 @@ def test_mirror_copies_a_torn_line_once_and_whole(tmp_path):
     swarm.mirror(lead, m, "T001", wt)  # idempotent
     rows = (lead / ".dk" / "runs" / "tasks.jsonl").read_text().splitlines()
     assert rows == [json.dumps({"task": "T000"}), whole], rows
+
+
+def test_event_line_is_one_append(tmp_path, monkeypatch):
+    """events.jsonl goes through the same one-write appender as tasks.jsonl (review of #508)."""
+    from dkify import emit
+
+    (tmp_path / ".dk").mkdir()
+    real, calls = os.write, []
+    monkeypatch.setattr(os, "write", lambda fd, data: calls.append(len(data)) or real(fd, data))
+    monkeypatch.delenv("DKIFY_NO_EVENTS", raising=False)
+    emit.configure(json_mode=False, project=tmp_path)
+    try:
+        emit._append_event({"event": "big", "blob": "x" * 70000})
+    finally:
+        emit.configure(json_mode=False, project=None)
+    text = (tmp_path / ".dk" / "runs" / "events.jsonl").read_text()
+    assert len(calls) == 1 and calls[0] == len(text.encode()) > 65536

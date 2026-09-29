@@ -83,13 +83,9 @@ def record_attempt(project: Path, **fields: object) -> dict:
     line = {"schema": SCHEMA, "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), **fields}
     path = runs_dir(project) / "tasks.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = (json.dumps(line, default=str, ensure_ascii=False) + "\n").encode("utf-8")
-    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
-    try:  # ONE write on an O_APPEND fd: parallel lanes never interleave inside a line
-        os.write(fd, data)
-        os.fsync(fd)
-    finally:
-        os.close(fd)
+    from dkify.emit import append_line
+
+    append_line(path, json.dumps(line, default=str, ensure_ascii=False), sync=True)  # parallel lanes never tear
     return line
 
 
