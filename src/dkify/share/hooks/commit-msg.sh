@@ -10,7 +10,7 @@
 #                                          CI sets DKIFY_ATTRIBUTION_RULE to the base commit's rule file.
 #
 # `dkify sync` installs this file as .git/hooks/commit-msg when `attribution = "dkify"` and no hook
-# manager (core.hooksPath, husky, lefthook) owns the hooks. CI runs it via `dkify path hooks/commit-msg.sh`.
+# manager (core.hooksPath, husky, lefthook) owns the hooks. CI runs it via `dkify path --packaged hooks/commit-msg.sh`.
 # Banned phrases come from the rule's "Banned phrases" list (`…` in backticks), else the defaults below;
 # each matches case-insensitively as a prefix that `...`, `…` or a `<placeholder>` ends.
 

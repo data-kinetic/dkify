@@ -124,3 +124,14 @@ def test_the_seeded_rule_with_the_squash_rationale_still_parses(dk, make_repo):
     git(repo, "commit", "-q", "--allow-empty", "-m", "feat: x")
     body = git(repo, "log", "-1", "--format=%B")
     assert body.endswith("Buy the ticket. Take the ride.\n\nCo-Authored-By: Dkify <dkify@datakinetic.com>\n\n")
+
+
+def test_dkify_runs_the_same_attribution_step_on_its_own_prs():
+    """dkify dogfoods DKOSPLAT-61: its own ci.yml runs the dk.yml template's attribution step verbatim."""
+    import yaml
+
+    from conftest import REPO
+
+    ci = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text())
+    step = next(s for s in ci["jobs"]["attribution"]["steps"] if s.get("name") == "dkify attribution")
+    assert step["run"] == _ci_step() and step["env"]["BASE"].startswith("${{ github.event.pull_request.base.sha")
