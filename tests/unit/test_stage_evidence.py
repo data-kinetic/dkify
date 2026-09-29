@@ -134,7 +134,7 @@ def test_the_first_non_passing_run_decides(tmp_path):
     out = evidence(tmp_path, "completed\\tskipped\\thttps://ci/1\\ncompleted\\tfailure\\thttps://ci/2\\n")
     assert out.returncode == 0 and f"**Closed by**: {'a' * 40} · CI https://ci/2 · failure · recorded " in out.stdout
     out = evidence(tmp_path, "completed\\tskipped\\thttps://ci/1\\ncompleted\\tsuccess\\thttps://ci/2\\n")
-    assert " · CI https://ci/1 · success · recorded " in out.stdout
+    assert " · CI https://ci/2 · success · recorded " in out.stdout  # the run that succeeded
 
 
 @pytest.mark.parametrize("runs,state,why", [("", "MERGED", "no CI run"), ("in_progress\\t\\thttps://ci/1\\n", "MERGED", "still running"),
@@ -169,3 +169,20 @@ def test_no_evidence_closes_as_a_claim(project):
     out = subprocess.run([sys.executable, "-m", "dkify", "stage", "close", "--feature", "001-demo", "--stage", "3",
                           "--no-evidence", "--next-action", "done"], cwd=project, capture_output=True, text=True, env=env)
     assert out.returncode == 0
+
+
+@pytest.mark.parametrize("conclusions,recorded", [
+    (["skipped", "skipped"], "skipped"),        # all skipped is skipped, never success (3.x #507's class)
+    (["skipped", "failure"], "failure"),
+    (["neutral", "success", "skipped"], "success"),
+    (["skipped", "unknown"], None),             # an undocumented conclusion refuses, wherever it is
+    (["unknown", "skipped"], None),
+    (["success", "mystery"], None),
+])
+def test_success_needs_a_real_success_and_unknown_refuses(tmp_path, conclusions, recorded):
+    runs = "".join(f"completed\\t{c}\\thttps://ci/{i}\\n" for i, c in enumerate(conclusions))
+    out = evidence(tmp_path, runs)
+    if recorded is None:
+        assert out.returncode == 2 and out.stdout == "" and "not one GitHub documents" in out.stderr
+    else:
+        assert out.returncode == 0 and f" · {recorded} · recorded " in out.stdout, out.stderr
