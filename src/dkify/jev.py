@@ -45,7 +45,8 @@ RETRY_DIFF_CHARS = 10_000        # the one retry after max_tokens_exceeded
 _HEADER_CAP = 400
 _MIN_BODY = 80
 DATA = paths.data("jev")  # thresholds and prompt text: share/data/jev.json
-ELISION_MARKER, ELIDED_NOTE, THRESHOLDS = DATA["elision_marker"], DATA["elided_note"], DATA["thresholds"]
+ELISION_MARKER, ELIDED_NOTE, THRESHOLDS, COVERAGE_THRESHOLDS, KIND_MIN_CONFIDENCE, KIND_CRITERIA = (DATA[k] for k in (
+    "elision_marker", "elided_note", "thresholds", "coverage_thresholds", "kind_min_confidence", "kind_criteria"))
 UNNAMED = "(unnamed diff)"
 EXCLUDED = re.compile(
     r"^(\.dk/|\.claude/|\.goose/|\.codex/|\.omp/|\.agents/)"
@@ -62,8 +63,6 @@ PLAN_CHARS_PER_TOKEN = 3.0
 PLAN_TOKENS_PER_OPTION = 4
 PLAN_OVERHEAD_TOKENS = 400
 PLAN_MAX_USD = 0.05
-COVERAGE_THRESHOLDS, KIND_MIN_CONFIDENCE, KIND_CRITERIA = (DATA[k] for k in ("coverage_thresholds", "kind_min_confidence",
-                                                                        "kind_criteria"))
 _EXPLICIT_KIND = re.compile(r"\[kind:[a-zA-Z_-]+\]|\[docs\]|\[intent:verify\]")
 _REF_SPAN = re.compile(r"\b(?:FR|SC|NFR)-\d+(?:\s*[–-]\s*(?:(?:FR|SC|NFR)-)?\d+)?")
 _REF_PARTS = re.compile(r"\b(FR|SC|NFR)-(\d+)(?:\s*[–-]\s*(?:(?:FR|SC|NFR)-)?(\d+))?")

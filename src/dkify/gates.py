@@ -187,7 +187,8 @@ def configured(project: Path, cfg: dict) -> tuple[str, list[Gate]]:
 
 # ----------------------------------------------------------------------------- redaction and capture
 
-SECRET_PATTERNS = tuple(re.compile(p) for p in paths.data("secret-patterns")["patterns"])  # one list, shared with validate
+_SECRETS = paths.data("secret-patterns")  # one list, shared with validate; `log_only` is for logs alone
+SECRET_PATTERNS = tuple(re.compile(p) for p in _SECRETS["patterns"] + _SECRETS["log_only"])
 ASSIGNMENT = re.compile(
     r"(?i)\b([A-Z0-9_]*(?:api[_-]?key|token|secret|password|passwd|credential|auth)[A-Z0-9_]*)"
     r"(\s*[:=]\s*[\"']?)([^\s\"',;]{6,})"

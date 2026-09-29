@@ -71,10 +71,10 @@ def resolve(rel: str, project: Path | None) -> tuple[str, Path] | None:
 
 
 def data(name: str) -> dict:
-    """share/data/<name>.json, resolved like every shared file: tables kept out of code."""
+    """share/data/<name>.json as shipped, never overridden: the [NOLOG] secret list is nobody's to replace."""
     import json
 
-    return json.loads(resolve(f"data/{name}.json", None)[1].read_text(encoding="utf-8"))
+    return json.loads((PACKAGE_SHARE / "data" / f"{name}.json").read_text(encoding="utf-8"))
 
 
 def list_shared(subdir: str, project: Path | None, suffix: str = "") -> dict[str, tuple[str, Path]]:

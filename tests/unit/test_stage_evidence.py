@@ -109,3 +109,63 @@ def test_a_closed_by_line_does_not_end_the_stage_block(project):
     path.write_text(path.read_text().replace("**PR**: #1", "**PR**: #1\n**Closed by**: x"))
     sf = stage.load(project / ".dk" / "specs" / "001-demo")
     assert sf.stage(1).fields["closed_by"] == "x" and sf.stage(1).fields["merge_sha"] == "—"
+
+
+SCRIPT = Path(__file__).resolve().parents[2] / "src" / "dkify" / "share" / "scripts" / "stage-evidence.sh"
+
+
+def evidence(tmp_path: Path, runs: str, state: str = "MERGED") -> subprocess.CompletedProcess:
+    """share/scripts/stage-evidence.sh against a fake gh that answers with `runs` (TSV: status, conclusion, url)."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir(exist_ok=True)
+    (bindir / "gh").write_text(f"""#!/bin/sh
+case "$1 $2" in
+  "pr view") [ {state} = MERGED ] && echo {"a" * 40}; true ;;
+  "run list") printf '{runs}' ;;
+esac
+""")
+    (bindir / "gh").chmod(0o755)
+    return subprocess.run(["sh", str(SCRIPT), "7"], capture_output=True, text=True,
+                          env={**os.environ, "PATH": f"{bindir}:{os.environ['PATH']}"})
+
+
+def test_the_first_non_passing_run_decides(tmp_path):
+    """Review of #510: [skipped, failure] must record failure, not skipped."""
+    out = evidence(tmp_path, "completed\\tskipped\\thttps://ci/1\\ncompleted\\tfailure\\thttps://ci/2\\n")
+    assert out.returncode == 0 and f"**Closed by**: {'a' * 40} · CI https://ci/2 · failure · recorded " in out.stdout
+    out = evidence(tmp_path, "completed\\tskipped\\thttps://ci/1\\ncompleted\\tsuccess\\thttps://ci/2\\n")
+    assert " · CI https://ci/1 · success · recorded " in out.stdout
+
+
+@pytest.mark.parametrize("runs,state,why", [("", "MERGED", "no CI run"), ("in_progress\\t\\thttps://ci/1\\n", "MERGED", "still running"),
+                                            ("completed\\tsuccess\\thttps://ci/1\\n", "OPEN", "not merged")])
+def test_no_evidence_is_never_evidence(tmp_path, runs, state, why):
+    out = evidence(tmp_path, runs, state)
+    assert out.returncode == 2 and out.stdout == "" and why in out.stderr
+
+
+def test_close_refuses_without_a_success_line(project):
+    """Review of #510: refusing a close without evidence is enforced by `stage close`, not left to prose."""
+    tasks_md = project / ".dk/specs/001-demo/tasks.md"
+    tasks_md.write_text(tasks_md.read_text().replace("- [ ] T004", "- [x] T004"))
+    path = project / ".dk/specs/001-demo/stage-status.md"
+    env = {**os.environ, "DKIFY_HOME": str(project.parent / "home"), "DKIFY_NO_EVENTS": "1"}
+    close = lambda *a: subprocess.run([sys.executable, "-m", "dkify", "stage", "close", "--feature", "001-demo",  # noqa: E731
+                                       "--stage", "3", "--next-action", "done", *a], cwd=project, capture_output=True,
+                                      text=True, env=env)
+    assert close("--pr", "9").returncode == 2 and "## Stage 3 — Polish ⏳" in path.read_text()
+    sha = git(project, "rev-parse", "HEAD")
+    bad = f"**Closed by**: {sha} · CI {URL} · failure · recorded 2026-09-29T09:00:00Z · source: gh"
+    path.write_text(path.read_text().replace("**Task range**: T004", f"**Task range**: T004\n{bad}"))
+    assert close("--pr", "9").returncode == 2  # red CI is not evidence of a close either
+    path.write_text(path.read_text().replace(" · failure · ", " · success · "))
+    assert close("--pr", "9", "--merge-sha", sha).returncode == 0 and "## Stage 3 — Polish ✅" in path.read_text()
+
+
+def test_no_evidence_closes_as_a_claim(project):
+    tasks_md = project / ".dk/specs/001-demo/tasks.md"
+    tasks_md.write_text(tasks_md.read_text().replace("- [ ] T004", "- [x] T004"))
+    env = {**os.environ, "DKIFY_HOME": str(project.parent / "home"), "DKIFY_NO_EVENTS": "1"}
+    out = subprocess.run([sys.executable, "-m", "dkify", "stage", "close", "--feature", "001-demo", "--stage", "3",
+                          "--no-evidence", "--next-action", "done"], cwd=project, capture_output=True, text=True, env=env)
+    assert out.returncode == 0

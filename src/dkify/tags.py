@@ -182,16 +182,18 @@ def default_branch(root: Path) -> str | None:
     return None
 
 
-def changed_files(root: Path, pathspecs: tuple[str, ...] = ()) -> list[str]:
-    """Changed vs the merge-base with the default branch, plus the working tree and untracked;
-    `pathspecs` narrows every git call (the plan gate asks only about .dk/plans and .dk/bugs)."""
-    branch, spec = default_branch(root), ["--", *pathspecs] if pathspecs else []
+def changed_files(root: Path) -> list[str]:
+    """Changed vs the merge-base with the default branch, plus the working tree and untracked."""
+    names: set[str] = set()
+    branch = default_branch(root)
     base = (paths.git(root, "merge-base", "HEAD", branch) or "").strip() if branch else ""
-    names = set((paths.git(root, "diff", "--name-only", "-z", base, *spec) or "").split("\0")) if base else set()
-    # one call for staged, unstaged and untracked (hook budget); a rename's second NUL field is its source
-    entries = iter((paths.git(root, "status", "--porcelain", "-z", "--untracked-files=all", *spec) or "").split("\0"))
-    names.update(e[3:] + ("" if e[0] not in "RC" or next(entries, None) is None else "") for e in entries if len(e) > 3)
-    return sorted(n for n in names if n and _walkable(n) and (root / n).is_file())
+    for args in ((["diff", "--name-only", "-z", base] if base else None),
+                 ["diff", "--name-only", "-z", "HEAD"],
+                 ["diff", "--name-only", "-z", "--cached"],
+                 ["ls-files", "-z", "--others", "--exclude-standard"]):
+        if args:
+            names.update(n for n in (paths.git(root, *args) or "").split("\0") if n)
+    return sorted(n for n in names if _walkable(n) and (root / n).is_file())
 
 
 def _relative(root: Path, files: list[str]) -> list[str]:

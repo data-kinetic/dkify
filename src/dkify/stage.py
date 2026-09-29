@@ -44,8 +44,7 @@ RANGE_PART = re.compile(r"T(?P<lo>\d+)(?:\s*[-–—]\s*T?(?P<hi>\d+))?")
 DEFER_TAGS = ("hardware-block", "operator-sign-off", "dependent-task", "scope-split", "risk-defer")
 SENTINEL = "no runtime state changed"
 FIELD_KEYS = {"Entry gate": "entry_gate", "Exit gate type": "exit_gate_type", "Exit gate": "exit_gate",
-              "Task range": "task_range", "Delegated via": "delegated_via", "PR": "pr", "Merge sha": "merge_sha",
-              "Closed by": "closed_by"}  # evidence /dk-stage records; the plane plugin derives closure
+              "Task range": "task_range", "Delegated via": "delegated_via", "PR": "pr", "Merge sha": "merge_sha", "Closed by": "closed_by"}
 
 
 class StageError(Exception):
@@ -197,6 +196,7 @@ def register(sub) -> None:
                                 f"'{SENTINEL}'")
             q.add_argument("--pr", help="record the stage's PR (URL or #number)")
             q.add_argument("--merge-sha", help="record the stage's merge commit")
+            q.add_argument("--no-evidence", action="store_true", help="close without a **Closed by** line: a claim")
 
 
 def _context(args):
@@ -336,6 +336,10 @@ def cmd_close(args) -> int:
                               + [f"  {i}: {r}" for i, r in problems]))
         return 1
 
+    if not (args.no_evidence or re.match(r"[0-9a-f]{40} · CI https://\S+ · success · recorded ", stage.fields.get("closed_by", ""))):
+        emit.event("error", f"Stage {stage.number} has no **Closed by** line with CI success (/dk-stage close records it); "
+                            "a ✅ without it is a claim: pass --no-evidence to close it as one", log=False)
+        return 2
     landed = {s.id for s in rows if s.state == "landed"}
     later = sorted(s.number for s in sf.stages if s.number > stage.number and not s.closed)
     new_pointer = later[0] if later else stage.number

@@ -368,6 +368,9 @@ stage = "L7"
 tests = [
   "tests/unit/test_stage_evidence.py::test_closed_by_is_a_field_stage_status_reports",
   "tests/unit/test_stage_evidence.py::test_a_closed_by_line_does_not_end_the_stage_block",
+  "tests/unit/test_stage_evidence.py::test_the_first_non_passing_run_decides",
+  "tests/unit/test_stage_evidence.py::test_no_evidence_is_never_evidence",
+  "tests/unit/test_stage_evidence.py::test_close_refuses_without_a_success_line",
 ]
 notes = "DKOSPLAT-77 part B, core half (D005): **Closed by** is a stage field `stage status --json` reports. /dk-stage writes it at close; closure and the stage view live in the plane plugin (dkify-marketplace-private); the dk-os validator proves the item from main."
 
@@ -380,5 +383,7 @@ tests = [
   "tests/acceptance/test_plan_gate_branch.py::test_feature_mode_keeps_the_3_5_0_behaviour",
   "tests/acceptance/test_plan_gate_branch.py::test_no_git_falls_back_and_says_so",
   "tests/acceptance/test_plan_gate_branch.py::test_branch_rule_p95_latency",
+  "tests/acceptance/test_plan_gate_branch.py::test_on_main_a_committed_plan_keeps_counting",
+  "tests/acceptance/test_plan_gate_branch.py::test_on_main_with_an_upstream_unpushed_plans_count_and_pushed_ones_do_not",
 ]
 notes = "DKOSPLAT-77 part A (3.5 port of feature 030 S3): off a feature branch, a code edit needs a plan added on this branch; guards.plan_gate = \"feature\" is the 3.5.0 behaviour."

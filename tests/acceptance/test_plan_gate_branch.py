@@ -77,3 +77,36 @@ def test_branch_rule_p95_latency(dk, branch):
         times.append(res.elapsed * 1000)
     p95 = statistics.quantiles(times, n=20)[-1]
     assert p95 < HOOK_P95_MS * SLACK, f"branch plan-gate p95 {p95:.1f} ms (budget {HOOK_P95_MS} ms × {SLACK}); runs: {sorted(times)}"
+
+
+def test_on_main_a_committed_plan_keeps_counting(dk, make_repo):
+    """Review of #510: on the default branch the merge-base is HEAD, so a plan committed there used
+    to stop counting and the next edit was blocked again."""
+    repo = make_repo("python")
+    dk.init(repo)
+    (repo / ".dk" / "plans").mkdir(parents=True)
+    (repo / ".dk" / "plans" / "2026-09-30-x.md").write_text("# x\n")
+    assert dk("hook", "plan-gate", cwd=repo, stdin=edit("claude", repo, "src/x.py")).returncode == 0
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "plan")
+    res = dk("hook", "plan-gate", cwd=repo, stdin=edit("claude", repo, "src/x.py"))
+    assert res.returncode == 0, res.stderr
+
+
+def test_on_main_with_an_upstream_unpushed_plans_count_and_pushed_ones_do_not(dk, make_repo, tmp_path):
+    repo = make_repo("python")
+    dk.init(repo)
+    remote = tmp_path / "remote.git"
+    git(repo, "init", "-q", "--bare", str(remote))
+    git(repo, "remote", "add", "origin", str(remote))
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "init")
+    git(repo, "push", "-q", "-u", "origin", "main")
+    (repo / ".dk" / "plans").mkdir(parents=True)
+    (repo / ".dk" / "plans" / "2026-09-30-x.md").write_text("# x\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "plan")
+    assert dk("hook", "plan-gate", cwd=repo, stdin=edit("claude", repo, "src/x.py")).returncode == 0  # unpushed
+    git(repo, "push", "-q")
+    res = dk("hook", "plan-gate", cwd=repo, stdin=edit("claude", repo, "src/x.py"))
+    assert res.returncode == 2 and "no plan for this branch (main)" in res.stderr  # shipped: a new change needs a new plan

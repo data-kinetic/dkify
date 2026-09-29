@@ -74,16 +74,21 @@ def plan_gate_reason(root: Path, rel: str, mode: str = "feature") -> str | None:
 
 
 def branch_plan_reason(root: Path, rel: str) -> str | None:
-    """Off a feature branch, a code edit needs a plan written for THIS branch (DKOSPLAT-77): a
-    .dk/plans/*.md (not README) or .dk/bugs/*/report.md changed since the merge-base, or untracked."""
+    """Off a feature branch, a code edit needs a plan for THIS work (DKOSPLAT-77): a .dk/plans/*.md (not
+    README) or .dk/bugs/*/report.md uncommitted, or committed since the default branch (on the default
+    branch itself: since its upstream, else in the last commit). Three git calls (hook budget)."""
     from dkify import tags
 
-    branch = paths.current_branch(root)
-    if branch is None or tags.default_branch(root) is None:
+    spec = ("--", ".dk/plans", ".dk/bugs")
+    head, *entries = (paths.git(root, "status", "-b", "--porcelain", "-z", "--untracked-files=all", *spec) or "").split("\0")
+    branch, _, upstream = head[3:].partition("...")
+    default = tags.default_branch(root) if head.startswith("## ") and " " not in branch else None
+    if default is None:
         print("dkify plan-gate: no branch or default branch here, so only feature branches are gated", file=sys.stderr)
         return None
-    if any(re.fullmatch(r"\.dk/(plans/(?!README\.md$)[^/]+\.md|bugs/[^/]+/report\.md)", p)
-           for p in tags.changed_files(root, (".dk/plans", ".dk/bugs"))):
+    since = default if default.split("/")[-1] != branch else upstream.split(" ")[0] if upstream else "HEAD~1"
+    names = [e[3:] for e in entries] + (paths.git(root, "log", "--format=", "--name-only", f"{since}..HEAD", *spec) or "").split()
+    if any(re.fullmatch(r"\.dk/(plans/(?!README\.md$)[^/]+\.md|bugs/[^/]+/report\.md)", n) for n in names):
         return None
     return (f"{rel}: no plan for this branch ({branch}). Add .dk/plans/<date>-<slug>.md describing this change "
             "(or start a feature with /dk-specify), then edit again.")

@@ -18,13 +18,12 @@ BEFORE = json.loads((FIXTURES / "before.json").read_text(encoding="utf-8"))
 GAINED = {"gates_redact": {"bearer abc12345", "ASIAABCDEFGHIJKLMNOP", "nvapi-abcdefghijklmnopqrst",
                            "dk_abcdefghijklmnopqrstuvwxyz", "postgres://user:hunter2@db.example.com/x"},
           "validate": {"-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----",
-                       "basic QWxhZGRpbjpvcGVuc2VzYW1l", "sk-abcdefghijklmnop", "rk_live_abcdefghijklmnop",
+                       "sk-abcdefghijklmnop", "rk_live_abcdefghijklmnop",
                        "AIzaSyA-abcdefghijklmnopqrstuvwxyz01234",
                        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.abcdefghijklmnop"}}
 
 
 def test_the_loader_reads_shared_data():
-    assert paths.resolve("data/jev.json", None)[0] in ("central", "packaged", "machine")
     assert set(paths.data("jev")) >= {"thresholds", "gate_questions", "kind_criteria", "elided_note"}
 
 
@@ -54,4 +53,20 @@ def test_one_secret_list_loses_nothing_either_side_caught():
         else:
             assert validate.is_secret(sample) == BEFORE["validate_is_secret"][i], sample
             assert validate.redact(sample) == BEFORE["validate_redact"][i], sample
-    assert gates.SECRET_PATTERNS == validate.SECRET_PATTERNS  # one list
+    assert set(validate.SECRET_PATTERNS) < set(gates.SECRET_PATTERNS)  # one list; gates adds only `log_only`
+
+
+def test_prose_is_not_a_secret_in_a_manifest():
+    """Review of #510: the loose `basic <12+ chars>` log pattern flagged plain English in manifests."""
+    for phrase in ("Adds basic authentication", "Basic setup/configuration", "basic configuration for everyone"):
+        assert not validate.is_secret(phrase) and validate.secret_findings({"description": phrase}, "plugin.yaml") == []
+    assert validate.is_secret("Authorization: Basic QWxhZGRpbjpvcGVuc2VzYW1l")
+
+
+def test_data_is_read_from_the_packaged_layer_only(tmp_path, monkeypatch):
+    """Review of #510: a machine or central copy must not replace the [NOLOG] list."""
+    monkeypatch.setenv("DKIFY_HOME", str(tmp_path))
+    for layer in ("overrides", "share"):
+        (tmp_path / layer / "data").mkdir(parents=True)
+        (tmp_path / layer / "data" / "secret-patterns.json").write_text('{"patterns": [], "log_only": []}')
+    assert paths.data("secret-patterns")["patterns"]
