@@ -23,7 +23,6 @@ from pathlib import Path
 from dkify import paths
 
 AGENTS = ("claude", "codex", "omp")
-WORKER_LANES = ("fast", "mid", "premium")
 _ONLY = re.compile(r"<!-- only:([a-z,]+) -->\n?(.*?)<!-- /only -->\n?", re.S)
 
 

@@ -335,10 +335,18 @@ tests = []
 notes = "the lessons cap and memory hygiene (dkify.md baseline)."
 
 [attribution-commit-msg]
-status = "planned"
+status = "green"
 stage = "L12"
-tests = []
-notes = "a commit-msg hook for commits the agent makes outside task verify."
+tests = [
+  "tests/unit/test_attribution.py::test_reads_the_3x_rule_file_that_adopt_keeps",
+  "tests/unit/test_attribution.py::test_several_identities_are_an_error_not_a_first_pick",
+  "tests/unit/test_attribution.py::test_banned_trailers_go_body_prose_stays_trailer_once",
+  "tests/unit/test_attribution.py::test_a_squash_of_six_trailers_keeps_one",
+  "tests/acceptance/test_attribution_hook.py::test_an_agent_commit_with_a_banned_trailer_is_cleaned",
+  "tests/acceptance/test_attribution_hook.py::test_ci_range_check_rejects_a_bypassed_hook_and_fails_closed",
+  "tests/acceptance/test_attribution_hook.py::test_a_hook_manager_is_never_overwritten_and_doctor_says_so",
+]
+notes = "DKOSPLAT-61 (3.5 port): share/hooks/commit-msg.sh is the one finalizer — git's commit-msg hook (installed by sync when attribution = \"dkify\") and the CI range/PR-body check in the dk.yml template."
 
 [seam-integrity]
 status = "green"

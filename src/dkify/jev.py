@@ -28,7 +28,7 @@ import re
 import time
 from pathlib import Path
 
-from dkify import __version__, emit, paths
+from dkify import __version__, emit, paths, runlog
 
 BASE_URL = "https://openrouter.ai/api"
 SYSTEM_ONE_PATH = "/v1/systemone"
@@ -45,7 +45,6 @@ RETRY_DIFF_CHARS = 10_000        # the one retry after max_tokens_exceeded
 _HEADER_CAP = 400
 _MIN_BODY = 80
 ELISION_MARKER = "\n… [{n} chars of this file elided for the Jev context budget] …\n"
-TRUNCATION_NOTE = "\n… [diff truncated for the Jev context budget]"
 ELIDED_NOTE = ("A line `… [N chars of this file elided for the Jev context budget] …` marks text "
                "removed only to fit the review; it is not part of the change.")
 UNNAMED = "(unnamed diff)"
@@ -745,12 +744,6 @@ def run_kinds(rows: list[dict], spend: Spend) -> dict:
     return out
 
 
-def _write_json(path: Path, doc: dict) -> None:
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
-
-
 def _plan_setup(args: argparse.Namespace, kind: str) -> tuple[Path, Path, dict] | int:
     from dkify import features
 
@@ -801,7 +794,7 @@ def cmd_coverage(args: argparse.Namespace) -> int:
         return _plan_fail(project, "coverage", fdir.name, exc, spend)
     doc.update(schema="dk.jev.coverage.v1", feature=fdir.name, thresholds=dict(COVERAGE_THRESHOLDS),
                spend=spend.as_dict())
-    _write_json(_cache(project, fdir, "coverage"), doc)
+    runlog.write_json(_cache(project, fdir, "coverage"), doc)
     log(project, {"kind": "coverage", "feature": fdir.name, "verdict": doc["summary"],
                   "scores": {k: v["covered"] for k, v in doc["requirements"].items()},
                   "model": spend.model, "cost_estimate": spend.as_dict()["cost_usd"]})
@@ -845,7 +838,7 @@ def cmd_kinds(args: argparse.Namespace) -> int:
         except Exception as exc:
             return _plan_fail(project, "kinds", fdir.name, exc, spend)
         spend_d = spend.as_dict()
-        _write_json(cache, {"schema": "dk.jev.kinds.v1", "feature": fdir.name, "tasks_sha256": digest,
+        runlog.write_json(cache, {"schema": "dk.jev.kinds.v1", "feature": fdir.name, "tasks_sha256": digest,
                             "min_confidence": KIND_MIN_CONFIDENCE, "kinds": kinds, "spend": spend_d})
         log(project, {"kind": "kinds", "feature": fdir.name, "verdict": f"{len(kinds)} classified",
                       "scores": {k: v["confidence"] for k, v in kinds.items()},

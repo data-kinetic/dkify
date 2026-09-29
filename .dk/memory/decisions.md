@@ -21,3 +21,8 @@ Numbered, dated, never rewritten — supersede an old decision with a new one.
 **Decision**: `dkify/attribution.py` holds the parser (moved from taskrun), the ban list, the finalizer, the range check and the git-hook install; every commit site and the hook call it.
 **Why**: 030 FR-006/FR-040: one parser, one finalizer, one ban list.
 **Consequences**: `taskrun.parse_attribution` moves; its two callers are updated.
+
+## D004 — The ports fit CORE_LINES = 11000; logic moves out of core where 3.5 designates it (2026-09-29)
+**Decision**: Philipp's ruling on B1: no budget raise. DKOSPLAT-61's finalizer is the git hook template `share/hooks/commit-msg.sh` (git runs it on every commit, dkify's own included; CI runs it over the PR's commits and body), not a core module, CLI or `dkify check` leg. DKOSPLAT-77's gh lookup lives in the /dk-stage skill and the v2 schema generator in its test. Proven-dead constants and a triplicated JSON writer are removed from core in the same PRs.
+**Why**: CORE_LINES is a gate (plan principle 8); the hook template and skill bodies are where 3.5 puts agent-side and git-side logic.
+**Consequences**: supersedes D003 (no `dkify/attribution.py`). What still does not fit is listed per PR with its exact line cost.

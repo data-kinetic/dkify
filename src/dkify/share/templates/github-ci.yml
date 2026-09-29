@@ -49,3 +49,15 @@ jobs:
 
       - name: dkify check
         run: dkify check --format github
+
+      # DKOSPLAT-61: commits and the PR body against .dk/memory/attribution.md, for what the commit-msg
+      # hook never saw (--no-verify, other machines, hand-written PR bodies). Unresolvable range: exit 2.
+      - name: dkify attribution
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          dkify --json config get attribution | grep -q '"value": "dkify"' || { echo 'attribution = "none": nothing to check'; exit 0; }
+          printf '%s\n' "${PR_BODY:-}" > "${RUNNER_TEMP}/pr-body.md"
+          sh "$(dkify path hooks/commit-msg.sh)" --range "${BASE}..${GITHUB_SHA}" --body "${RUNNER_TEMP}/pr-body.md"

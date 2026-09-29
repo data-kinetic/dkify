@@ -41,23 +41,8 @@ Exit codes: 0 ok, 1 finding or failure, 2 usage or precondition, 3 nothing to ch
 
 Block message (stderr, exit 2): `BLOCKED by dkify plan-gate: <rel>: no plan for this branch (<branch>). Add .dk/plans/<YYYY-MM-DD>-<slug>.md describing this change (or start a feature with /dk-specify), then edit again.`
 
-## `dkify attribution check [--range A..B] [--pr-body-file F] [--commit-msg FILE [--fix]]`
+## `share/hooks/commit-msg.sh` (DKOSPLAT-61, D004)
 
-- It is a no-op pass (exit 0, "attribution = none") unless `attribution = "dkify"`.
-- `--range`: for each commit, its author must equal the rule's identity when one is set, and its trailer block must carry no banned phrase. A finding names the SHA, the line and `.dk/memory/attribution.md`. An unresolvable range exits 2 with `git fetch` as the remedy.
-- `--pr-body-file`: checks for any banned phrase anywhere in the body.
-- `--commit-msg FILE --fix`: finalizes the file in place (this is what the git hook runs). Exit 0.
-- Exit 1 on any finding.
-
-## `dkify hook commit-msg <file>`
-
-- The git `commit-msg` hook's target. It finalizes the message in place, warns on stderr naming the stripped phrase and the rule file, and always exits 0.
-- The installed shim runs `<hook_bin> hook commit-msg "$1" || true`. When the shim binary is missing it prints one line and exits 0.
-
-## `dkify check`: `attribution` leg
-
-- SKIP when `attribution != "dkify"`.
-- On `pull_request` (`GITHUB_BASE_REF` set): range `origin/$GITHUB_BASE_REF..HEAD`, plus the PR body from `$DK_PR_BODY_FILE` when set.
-- On `push`: `$DK_PUSH_BEFORE..$DK_PUSH_AFTER`.
-- Locally: `<default branch>..HEAD`.
-- An unresolvable range fails the leg. It never passes by seeing nothing.
+- `commit-msg.sh MSGFILE` is git's commit-msg hook, installed by `sync` into `git rev-parse --git-path hooks/commit-msg` when `attribution = "dkify"`, unless `core.hooksPath`, `.husky/`, `lefthook.yml` or a foreign hook owns it (then `sync` warns and prints the line to add; doctor warns). It removes banned lines from the trailer block, keeps each trailer line once, ends the message with the rule's trailer (loose trailers such as `Run-Id:` join its last paragraph), warns about banned phrases in the body, and always exits 0.
+- `commit-msg.sh --range A..B [--body F]` is the CI check the dk.yml template runs (`sh "$(dkify path hooks/commit-msg.sh)" …`): exit 1 naming each commit and line (or the PR body line), exit 2 when the range does not resolve or the rule file is missing.
+- Banned phrases: the rule file's "Banned phrases" list items, else the defaults (Claude, GPT, Gemini, Qwen, Codex and Copilot co-author lines, the robot "Generated with" footer, "Written by"). Case-insensitive prefixes, cut at `...`, `…` or `<placeholder>`.

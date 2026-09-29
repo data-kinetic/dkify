@@ -153,13 +153,13 @@ class Attribution:
 def parse_attribution(text: str) -> Attribution:
     """`Author: Name <email>` on one line; the first fenced block after a line starting
     `Trailer` is appended verbatim to the end of the commit message. See templates/attribution.md."""
-    found = Attribution()
+    found, authors = Attribution(), set()
     lines = text.splitlines()
     for i, line in enumerate(lines):
         bare = line.strip().lstrip("-* ").replace("**", "")
-        m = re.match(r"(?i)author\s*[:—-]\s*`?(?P<v>[^`<>]+<[^<>@\s]+@[^<>\s]+>)`?\s*$", bare)
-        if m and not found.author:
-            found.author = m.group("v").strip()
+        if re.match(r"(?i)author(\s+identity)?\s*[:—-]", bare):  # 3.5 `Author: …` and 3.x `**Author identity** — `…``
+            authors |= {a.strip() for a in re.findall(r"[^`<>:—-]+<[^<>@\s]+@[^<>\s]+>", bare.split(maxsplit=1)[-1])}
+            found.author = min(authors, default=None)
         if re.match(r"(?i)trailer\b", bare) and not found.trailer:
             block, inside = [], False
             for follow in lines[i + 1:]:
@@ -171,6 +171,8 @@ def parse_attribution(text: str) -> Attribution:
                 if inside:
                     block.append(follow.strip())
             found.trailer = "\n".join(block).strip()
+    if len(authors) > 1:  # a silent first pick once committed as the wrong author
+        raise TaskError(f".dk/memory/attribution.md names {len(authors)} author identities ({'; '.join(sorted(authors))}); keep one")
     return found
 
 
@@ -239,13 +241,6 @@ def add_blocker(spec_dir: Path, task_id: str, title: str, *, workaround: str = "
 
 def current_dir(project: Path) -> Path:
     return runlog.runs_dir(project) / "current"
-
-
-def _write_json(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.tmp")
-    tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
 
 
 def open_tasks(project: Path) -> dict[str, dict]:
@@ -471,8 +466,8 @@ def begin(project: Path, task_id: str, feature: str | None) -> int:
     snap = {"schema": "dk.task-snapshot.v1", "run_id": run_id, "feature": feature_name, "task": task_id,
             "pre_sha": pre, "untracked": untracked(project), "dirty": dirty, "begun": now, "attempt_started": now,
             "lane": lane_for(row), "agent": detect_agent()}
-    _write_json(runlog.run_dir(project, run_id) / "snapshot.json", snap)
-    _write_json(current_dir(project) / f"{task_id}.json",
+    runlog.write_json(runlog.run_dir(project, run_id) / "snapshot.json", snap)
+    runlog.write_json(current_dir(project) / f"{task_id}.json",
                 {"task": task_id, "feature": feature_name, "run_id": run_id, "pre_sha": pre, "begun": now})
     emit.event("task.begin", f"{task_id} open: {row.description}", task=task_id, feature=feature_name, run_id=run_id,
                pre_sha=pre, lane=snap["lane"], declared=row.files, untracked=len(snap["untracked"]), dirty=len(dirty))
@@ -505,10 +500,10 @@ def _rotate(project: Path, task_id: str, snap: dict) -> str:
     gets its own logs and its own attempt ref."""
     run_id = runlog.new_run_id()
     fresh = {**snap, "run_id": run_id, "attempt_started": time.time()}
-    _write_json(runlog.run_dir(project, run_id) / "snapshot.json", fresh)
+    runlog.write_json(runlog.run_dir(project, run_id) / "snapshot.json", fresh)
     pointer_path = current_dir(project) / f"{task_id}.json"
     pointer = json.loads(pointer_path.read_text())
-    _write_json(pointer_path, {**pointer, "run_id": run_id})
+    runlog.write_json(pointer_path, {**pointer, "run_id": run_id})
     return run_id
 
 

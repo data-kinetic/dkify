@@ -65,13 +65,6 @@ def _now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S%z")
 
 
-def _write_json(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.tmp")
-    tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
-
-
 def _write_text(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.tmp")
@@ -144,7 +137,7 @@ def pick_run(project: Path, run: str | None = None, wave: str | None = None) -> 
 
 
 def save_manifest(project: Path, m: dict) -> None:
-    _write_json(manifest_path(project, m["run"]), m)
+    runlog.write_json(manifest_path(project, m["run"]), m)
 
 
 def board_path(project: Path, run: str) -> Path:
@@ -582,7 +575,7 @@ def mirror(project: Path, m: dict, tid: str, wt: Path) -> None:
     for child in src.iterdir():
         if child.is_dir() and child.name != "current":
             shutil.copytree(child, dst / child.name, dirs_exist_ok=True)
-    _write_json(marker, offsets)
+    runlog.write_json(marker, offsets)
 
 
 def remove_worktree(project: Path, m: dict, tid: str, wt: Path) -> None:
