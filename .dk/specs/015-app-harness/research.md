@@ -168,7 +168,8 @@ So one app run would make `Ledger.index()` raise for every later reader, and fou
 
 ### Decision
 
-- Use `SpecifierSet(requires).contains(Version(__version__))` with packaging's default prerelease handling, so `3.1.0rc1` does not satisfy `>=3.1` but does satisfy `>=3.1.0rc1`.
+- Use `SpecifierSet(requires).contains(Version(__version__), prereleases=...)`, where `prereleases` is true only when some specifier in the range names a pre-release. So `3.1.0rc1` fails `>=3.1` and `>=3.0,<4`, and satisfies `>=3.1.0rc1`.
+- **Amended during Stage 6 (PR #502 review)**: the first implementation used packaging's default pre-release handling. That default changed between releases: `>=3.0,<4` rejects `3.1.0rc1` under packaging 24 and 25 and admits it under 26, and `pyproject.toml` allows `packaging>=24`. The rule is now explicit in `app_harness.validate.requires_error`, so the answer never depends on the installed packaging.
 - An unparseable range makes the harness invalid.
 - **Pilot note**: during the 3.1 release candidates, dk-data must declare `>=3.1.0rc1,<4`. `quickstart.md` states this.
 
