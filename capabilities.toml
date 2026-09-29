@@ -345,6 +345,9 @@ tests = [
   "tests/acceptance/test_attribution_hook.py::test_an_agent_commit_with_a_banned_trailer_is_cleaned",
   "tests/acceptance/test_attribution_hook.py::test_ci_range_check_rejects_a_bypassed_hook_and_fails_closed",
   "tests/acceptance/test_attribution_hook.py::test_a_hook_manager_is_never_overwritten_and_doctor_says_so",
+  "tests/acceptance/test_attribution_hook.py::test_ci_checks_the_whole_message",
+  "tests/acceptance/test_attribution_hook.py::test_ci_step_cannot_be_disarmed_by_the_pr_under_test",
+  "tests/acceptance/test_attribution_hook.py::test_the_seeded_rule_with_the_squash_rationale_still_parses",
 ]
 notes = "DKOSPLAT-61 (3.5 port): share/hooks/commit-msg.sh is the one finalizer — git's commit-msg hook (installed by sync when attribution = \"dkify\") and the CI range/PR-body check in the dk.yml template."
 

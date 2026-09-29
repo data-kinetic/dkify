@@ -266,7 +266,7 @@ def commit_msg_hook(root: Path) -> str | None:
     hook = paths.git(root, "rev-parse", "--git-path", "hooks/commit-msg")
     owner = (paths.git(root, "config", "--get", "core.hooksPath") or "").strip() or next(
         (m for m in (".husky", "lefthook.yml", ".lefthook.yml") if (root / m).exists()), None)
-    path, body = hook and root / hook.strip(), paths.resolve("hooks/commit-msg.sh", root)[1].read_text()
+    path, body = hook and root / hook.strip(), (paths.PACKAGE_SHARE / "hooks/commit-msg.sh").read_text()
     if path and not owner and (not path.exists() or "dkify commit-msg" in path.read_text(errors="replace")):
         if not path.is_file() or path.read_text() != body:
             path.parent.mkdir(parents=True, exist_ok=True)

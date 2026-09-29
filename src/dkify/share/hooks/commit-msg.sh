@@ -5,17 +5,18 @@
 #                                          every trailer line appears once, the rule's trailer ends the
 #                                          message, banned phrases in the body are only warned about.
 #                                          Never blocks a commit; CI is the backstop.
-#   commit-msg.sh --range A..B [--body F]  CI: exit 1 if a commit's trailer block, or the PR body F,
+#   commit-msg.sh --range A..B [--body F]  CI: exit 1 if any line of a commit message, or of the PR body F,
 #                                          carries a banned phrase; exit 2 if the range does not resolve.
+#                                          CI sets DKIFY_ATTRIBUTION_RULE to the base commit's rule file.
 #
 # `dkify sync` installs this file as .git/hooks/commit-msg when `attribution = "dkify"` and no hook
 # manager (core.hooksPath, husky, lefthook) owns the hooks. CI runs it via `dkify path hooks/commit-msg.sh`.
 # Banned phrases come from the rule's "Banned phrases" list (`…` in backticks), else the defaults below;
 # each matches case-insensitively as a prefix that `...`, `…` or a `<placeholder>` ends.
 
-RULE="$(git rev-parse --show-toplevel 2>/dev/null || pwd)/.dk/memory/attribution.md"
+RULE="${DKIFY_ATTRIBUTION_RULE:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)/.dk/memory/attribution.md}"
 
-apply() { # $1 = fix | check | body, $2 = file; fix prints the message, check/body print offending lines
+apply() { # $1 = fix | body, $2 = file; fix prints the message, body prints every line with a banned phrase
   awk -v mode="$1" -v rulefile="$RULE" '
     function prefix(p) { p = tolower(p); sub(/(\.\.\.|…|<).*/, "", p); sub(/[ \t]+$/, "", p); return p }
     function hit(l, anywhere,  i, t) { t = tolower(l); sub(/^[ \t]+/, "", t)
@@ -41,10 +42,9 @@ apply() { # $1 = fix | check | body, $2 = file; fix prints the message, check/bo
       for (cut = n; cut > 1 && (m[cut] ~ /^[ \t]*$/ || trailer(m[cut])); cut--) ;
       for (i = cut + 1; i <= n; i++) {                 # the trailer block
         if (m[i] ~ /^[ \t]*$/ || (m[i] in own) || seen[m[i]]++) continue
-        if (hit(m[i], 0)) { if (mode == "check") print m[i]; else print "dkify commit-msg: removed `" m[i] "` (banned by .dk/memory/attribution.md)" > "/dev/stderr"; continue }
+        if (hit(m[i], 0)) { print "dkify commit-msg: removed `" m[i] "` (banned by .dk/memory/attribution.md)" > "/dev/stderr"; continue }
         kept[++nk] = m[i]
       }
-      if (mode == "check") exit
       for (i = 1; i <= cut; i++) {                     # the body: own trailer copies go (a squash), the rest stays
         if (m[i] in own) continue
         if (i > 1 && hit(m[i], 1)) print "dkify commit-msg: the body quotes a banned phrase: " m[i] > "/dev/stderr"
@@ -65,7 +65,7 @@ if [ "$1" = "--range" ]; then
   tmp=$(mktemp) && trap 'rm -f "$tmp"' EXIT && : > "$tmp.out"
   for c in $commits; do
     git log -1 --format=%B "$c" > "$tmp"
-    apply check "$tmp" | sed "s|^|$c: banned by .dk/memory/attribution.md: |" >> "$tmp.out"
+    apply body "$tmp" | sed "s|^|$c: banned by .dk/memory/attribution.md: |" >> "$tmp.out"  # anywhere in the message
   done
   [ "$3" = "--body" ] && apply body "$4" | sed "s|^|PR body: banned by .dk/memory/attribution.md: |" >> "$tmp.out"
   cat "$tmp.out"; test ! -s "$tmp.out"; status=$?; rm -f "$tmp.out"; exit $status

@@ -64,3 +64,63 @@ def test_attribution_none_installs_nothing(dk, make_repo):
     repo = make_repo("python", name="plain")
     dk.init(repo, agents="claude")
     assert not hook_path(repo).exists()
+
+
+def test_ci_checks_the_whole_message(dk, repo):
+    """Review of #509: a banned phrase in a commit's body (not its trailer block) must fail CI too."""
+    script = dk.ok("path", "--packaged", "hooks/commit-msg.sh", cwd=repo).stdout.strip()
+    base = git(repo, "rev-parse", "HEAD").strip()
+    git(repo, "commit", "-q", "--no-verify", "--allow-empty", "-m", "feat: z\n\n🤖 Generated with [Claude Code](x)\n\nmore")
+    bad = subprocess.run(["sh", script, "--range", f"{base}..HEAD"], cwd=repo, capture_output=True, text=True)
+    assert bad.returncode == 1 and "Generated with" in bad.stdout
+
+
+def _ci_step() -> str:
+    import yaml
+
+    from conftest import REPO
+
+    doc = yaml.safe_load((REPO / "src/dkify/share/templates/github-ci.yml").read_text())
+    return next(s["run"] for s in doc["jobs"]["check"]["steps"] if s.get("name") == "dkify attribution")
+
+
+def test_ci_step_cannot_be_disarmed_by_the_pr_under_test(dk, repo, tmp_path):
+    """Review of #509: the PR turns attribution off, overrides the hook with one that passes, and
+    loosens the rule's ban list. The CI step reads mode and rule from the BASE commit and runs the
+    packaged script, so the banned trailer still fails."""
+    from conftest import dkify_argv
+
+    (repo / ".dk" / "config.toml").write_text('agents = ["claude"]\nattribution = "dkify"\n')
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "chore: dkify")
+    base = git(repo, "rev-parse", "HEAD").strip()
+    (repo / ".dk" / "config.toml").write_text('agents = ["claude"]\nattribution = "none"\n')
+    (repo / ".dk" / "overrides" / "hooks").mkdir(parents=True)
+    (repo / ".dk" / "overrides" / "hooks" / "commit-msg.sh").write_text("exit 0\n")
+    (repo / ".dk" / "memory" / "attribution.md").write_text("# Attribution\n\n## Banned phrases\n\n- `nothing`\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "--no-verify", "-m", f"chore: loosen\n\n{CLAUDE}")
+    head = git(repo, "rev-parse", "HEAD").strip()
+    bindir = tmp_path / "ci-bin"
+    bindir.mkdir()
+    (bindir / "dkify").write_text("#!/bin/sh\nexec " + " ".join(dkify_argv()) + ' "$@"\n')
+    (bindir / "dkify").chmod(0o755)
+    env = dk.env | {"PATH": f"{bindir}:{dk.env['PATH']}", "BASE": base, "GITHUB_SHA": head, "PR_BODY": "ok",
+                    "RUNNER_TEMP": str(tmp_path)}
+    run = subprocess.run(["bash", "-c", _ci_step()], cwd=repo, env=env, capture_output=True, text=True)
+    assert run.returncode == 1 and CLAUDE in run.stdout, run.stdout + run.stderr
+    clean = subprocess.run(["bash", "-c", _ci_step()], cwd=repo, env=env | {"GITHUB_SHA": base}, capture_output=True, text=True)
+    assert clean.returncode == 0, clean.stdout + clean.stderr  # positive control: an empty range passes
+
+
+def test_the_seeded_rule_with_the_squash_rationale_still_parses(dk, make_repo):
+    """T244 (L036): the rationale is prose; run the consumer to prove the rule still reads the same."""
+    dk.setup()
+    (dk.home / "config.toml").write_text('attribution = "dkify"\n')
+    repo = make_repo("python", name="t244")
+    dk.init(repo, agents="claude")
+    rule = (repo / ".dk" / "memory" / "attribution.md").read_text()
+    assert "squash-merges" in rule and "only lever" in rule
+    git(repo, "commit", "-q", "--allow-empty", "-m", "feat: x")
+    body = git(repo, "log", "-1", "--format=%B")
+    assert body.endswith("Buy the ticket. Take the ride.\n\nCo-Authored-By: Dkify <dkify@datakinetic.com>\n\n")
