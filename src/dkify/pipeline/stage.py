@@ -121,7 +121,6 @@ class Stage:
         """`verified | claimed | unverifiable | contradicted | open`; None until judged."""
         return self.judgement.closure if self.judgement else None
 
-
     def deferred(self) -> list[str]:
         return sorted(tid for tid, mark in self.rows.items() if mark == "⏸")
 

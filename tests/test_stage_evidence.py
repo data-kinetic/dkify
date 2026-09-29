@@ -824,3 +824,26 @@ def test_a_sha_on_neither_ref_names_both(repo, tmp_path, monkeypatch):
     stage = _stage_one(_verify({"root": clone}, monkeypatch, "--json"))
     assert stage["closure"] == "contradicted"
     assert "not on release/3.0 or origin/release/3.0" in stage["closure_reason"]
+
+
+@pytest.mark.parametrize("rows", [
+    [_run_row("skipped", "ci", run_id=1), _run_row("mystery", "lint", run_id=2)],
+    [_run_row("mystery", "ci", run_id=1), _run_row("skipped", "lint", run_id=2)],
+    [_run_row("success", "ci", run_id=1), _run_row("mystery", "lint", run_id=2)],
+], ids=["skipped-then-unknown", "unknown-then-skipped", "success-then-unknown"])
+def test_an_undocumented_conclusion_refuses_whatever_the_order(repo, gh, rows):
+    """Review of #507: `[skipped, <unknown>]` was recorded as `skipped`, bypassing the check."""
+    gh.runs(rows)
+    with pytest.raises(EvidenceUnavailable, match="not one GitHub documents"):
+        collect(repo["root"], sha="HEAD", env={})
+
+
+def test_outside_a_git_repository_verify_gives_no_fetch_advice(tmp_path, repo, monkeypatch):
+    bare = tmp_path / "no-git-cli"
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    (bare / ".dk" / "specs" / FEATURE).mkdir(parents=True)
+    _write({"root": bare}, mark="✅", sha=repo["main"])
+    result = _verify({"root": bare}, monkeypatch, "--strict")
+    assert result.exit_code == 1
+    assert "no git repository" in result.output
+    assert "git fetch" not in result.output

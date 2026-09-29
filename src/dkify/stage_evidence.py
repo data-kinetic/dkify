@@ -56,7 +56,6 @@ class Closure:
     reason: str | None = None
 
 
-
 def _git_ok(root: Path, *args: str) -> str | None:
     """stdout of a git command that succeeded; None when it failed or git is absent."""
     try:
@@ -259,6 +258,13 @@ def _ci_run(root: Path, sha: str, workflow: str | None) -> tuple[str, str]:
     chosen = list(latest.values())
     if any(run.get("status") != "completed" for run in chosen):
         raise EvidenceUnavailable(f"CI still running for {_short(sha)} — record it once it ends")
+    # Every run's conclusion is checked first, so no ordering (e.g. a skipped run listed
+    # before an unknown one) can record a conclusion GitHub does not document.
+    for run in chosen:
+        if run.get("conclusion") not in CI_CONCLUSIONS:
+            raise EvidenceUnavailable(
+                f"gh reported conclusion {run.get('conclusion')!r} for {run.get('url')}, "
+                f"which is not one GitHub documents — {_MANUAL_REMEDY}")
     for run in chosen:
         if run.get("conclusion") in _FAILED:
             return run["url"], "failure"
@@ -267,10 +273,6 @@ def _ci_run(root: Path, sha: str, workflow: str | None) -> tuple[str, str]:
         return chosen[0]["url"], chosen[0].get("conclusion") or "skipped"
     for run in chosen:
         if run.get("conclusion") not in _PASSED:
-            if run.get("conclusion") not in CI_CONCLUSIONS:
-                raise EvidenceUnavailable(
-                    f"gh reported conclusion {run.get('conclusion')!r} for {run.get('url')}, "
-                    f"which is not one GitHub documents — {_MANUAL_REMEDY}")
             return run["url"], run["conclusion"]
     return chosen[0]["url"], "success"
 
