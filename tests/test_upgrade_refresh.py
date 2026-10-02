@@ -1208,7 +1208,7 @@ def test_config_yaml_already_stamped_at_current_version_is_not_treated_as_a_down
 from dkify.scaffold import refresh as rf  # noqa: E402
 
 _APP_SKILL = ".claude/skills/dataset-onboard/SKILL.md"
-_PACK_SKILL = ".claude/skills/cap.setup/SKILL.md"
+_PACK_SKILL = ".claude/skills/cap-setup/SKILL.md"
 
 
 def _tracked(root: Path, rel: str, owner: str, content: bytes = b"rendered\n") -> mf.Entry:

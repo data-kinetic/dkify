@@ -1,9 +1,9 @@
 # Process: runway
 
-**Command:** `/cf.runway` · **Goal:** forecast cash runway from actual burn.
+**Command:** `/cf-runway` · **Goal:** forecast cash runway from actual burn.
 
 ## Inputs
-- A current store (`/cf.sync`). Optional `--months N` (trailing window, default 6).
+- A current store (`/cf-sync`). Optional `--months N` (trailing window, default 6).
 
 ## Steps
 1. `.dk/.venv/bin/python -m cf runway [--months N]`. It:
@@ -19,5 +19,5 @@
 
 ## Rules
 - Burn is operating-only; never let a financing inflow flatter it.
-- Reconcile against `/cf.validate` before quoting runway.
+- Reconcile against `/cf-validate` before quoting runway.
 - Idempotent.

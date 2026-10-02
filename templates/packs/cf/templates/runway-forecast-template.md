@@ -2,7 +2,7 @@
 
 **{{COMPANY}} · trailing {{WINDOW}} months ({{RANGE}}) · confidential**
 
-> Built by `/cf.runway`. Burn = average monthly operating net outflow (excludes financing
+> Built by `/cf-runway`. Burn = average monthly operating net outflow (excludes financing
 > inflows and internal transfers). Runway = current cash / monthly burn.
 
 ## Headline
@@ -31,4 +31,4 @@
 - A negative net burn month means net cash *in* (often a financing inflow slipping through the
   filter, or strong collections) — verify before trusting the average.
 - This feeds the finance story: the projected cash-out date is the urgency behind any raise.
-  Reconcile against `/cf.validate` before quoting.
+  Reconcile against `/cf-validate` before quoting.

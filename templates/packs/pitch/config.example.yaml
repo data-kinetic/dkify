@@ -9,8 +9,8 @@ brand: example                      # → design/<brand>.tokens.yaml (ships desi
 
 # ── The cross-pack feed (the single read of upstream truth) ──────────────────
 bridge:
-  gtm_facts: .dk/packs/gtm/facts.json     # emitted by /gtm.validate; figures + series + tables
-  max_age_days: 7                   # WARN if older than the last gtm.validate
+  gtm_facts: .dk/packs/gtm/facts.json     # emitted by /gtm-validate; figures + series + tables
+  max_age_days: 7                   # WARN if older than the last gtm-validate
 
 # ── Identity ─────────────────────────────────────────────────────────────────
 company:

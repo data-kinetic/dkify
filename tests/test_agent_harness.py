@@ -121,7 +121,7 @@ def test_agent_pack_and_shared_services(agent, tmp_path, monkeypatch):
     assert (tmp_path / ".dk" / "packs" / "demo").is_dir()
     assert (tmp_path / ".dk" / "runtime-base" / "dk_runtime" / "db.py").is_file()
     integration = INTEGRATIONS[agent]()
-    assert integration.command_path(tmp_path, "demo.setup").is_file(), agent
+    assert integration.command_path(tmp_path, "demo-setup").is_file(), agent
     config = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())
     assert "demo" in (config.get("packs") or [])
 

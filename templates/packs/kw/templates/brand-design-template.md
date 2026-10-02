@@ -46,7 +46,7 @@ components:
 
 **[ORG NAME] · confidential · [draft / confirmed]**
 
-> Visual system for this brand's document tracks. Built by `/kw.design` from this
+> Visual system for this brand's document tracks. Built by `/kw-design` from this
 > template. Tokens drive `export-design.sh`. Mark draft vs confirmed.
 > Sections below MUST follow the canonical order (lint rule `section-order`).
 

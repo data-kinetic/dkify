@@ -15,7 +15,7 @@ consequences, both found by reading a real deployment's files rather than the ge
      without being named, because neither has a file in the repo that hints it exists. An agent
      cannot invoke what it has never heard of, so those features were shipped and unreachable.
   2. IT NEVER MENTIONED THE PROJECT'S OWN PACKS. A project with seven packs installed described
-     none of their commands, so `cf.spend` and `gtm.sync` were as invisible as the mesh.
+     none of their commands, so `cf-spend` and `gtm-sync` were as invisible as the mesh.
 
 So the block is BUILT, not written: every core command comes from the command catalog
 (`dkify.commands`, read out of the templates' own frontmatter) and every pack
@@ -54,7 +54,7 @@ rather than a race, which is a stronger property than ordering the writes correc
 from __future__ import annotations
 
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Iterable, Sequence
 
 BEGIN_MARKER = (
@@ -158,6 +158,78 @@ def _pack_manifests(packs: Sequence[str | dict]) -> list[dict]:
             )
         out.append(manifest)
     return out
+
+
+def _shipped_pack_aliases(slug: str, shipped: dict[str, dict]) -> dict[str, str]:
+    """`<slug>.<cmd>` -> `<slug>-<cmd>` for a pack this wheel ships, else `{}`."""
+    from dkify.command_registry import pack_command_ids
+
+    manifest = shipped.get(slug) or next(
+        (m for m in shipped.values() if m.get("slug") == slug), None)
+    return pack_command_ids(slug, manifest)[1] if manifest is not None else {}
+
+
+def _app_command_lines(project_root: Path | None, agents: Sequence[str]) -> list[str]:
+    """`## App commands`: every command the project's app harnesses declare (spec 015 FR-022).
+
+    Empty, so the block is byte-identical to one rendered before harnesses existed, when
+    there is no project root or no `harness/`, and also whenever any harness would block
+    `upgrade` (`app_harness_gate`): an invalid harness, a `requires.dkify` that excludes
+    this dkify, or a namespace the registry refuses (A003). `upgrade` then renders no app
+    command at all, so a list here would name commands that do not exist; the errors are
+    `upgrade`'s and `harness verify`'s to report, not this block's. `context refresh`,
+    `pack add` and `tag render` reach this too, so it must never outrun the gate.
+
+    `rules` is linked by repo-relative path; its content is never copied. App-authored
+    text has `<!--` and `-->` neutralised, so it can never open or close an HTML comment,
+    least of all a `dk:generated` marker. Only reads. [NOHRN]
+    """
+    if project_root is None or not (Path(project_root) / "harness").is_dir():
+        return []
+    try:
+        from dkify.app_harness import discover, requires_error
+        from dkify.command_registry import Owner, Registry
+
+        registry = Registry.build(Path(project_root))
+        harnesses, invalid = discover(Path(project_root), core_verbs=registry.core_verbs)
+    except Exception:  # noqa: BLE001 — a context refresh never fails over a harness
+        return []
+    if (invalid or not harnesses
+            or any(r.owner.startswith("app:") for r in registry.refusals)
+            or any(requires_error(h.name, h.requires_dkify) for h in harnesses)
+            or any(Owner("app", h.name) not in registry.owners() for h in harnesses)):
+        return []
+
+    prefixes = [("$" if a == "codex" else "/", a) for a in agents]
+    slash = [a for p, a in prefixes if p == "/"]
+    dollar = [a for p, a in prefixes if p == "$"]
+    forms = []
+    if slash:
+        forms.append(f"`/<id>` in {' and '.join(slash)}")
+    if dollar:
+        forms.append(f"`$<id>` in {' and '.join(dollar)}")
+    out = ["", "## App commands", ""]
+    out.append(
+        "Declared by this app under `harness/<name>/harness.yaml` and rendered by `dkify "
+        "upgrade`. The ID is the invocation"
+        + (f": {', '.join(forms)}." if forms else ".")
+    )
+    for harness in sorted(harnesses, key=lambda h: h.name):
+        out.append("")
+        out.append(f"### `{harness.name}`")
+        out.append("")
+        if harness.rules:
+            rules = PurePosixPath("harness", harness.name, harness.rules).as_posix()
+            out.append(f"Rules: `{_inert(rules)}`")
+            out.append("")
+        for skill in sorted(harness.skills, key=lambda s: s.verb):
+            out.append(f"- `{skill.command_id}` — {_inert(_summarize(skill.description))}")
+    return out
+
+
+def _inert(text: str) -> str:
+    """App-authored text that can neither open nor close an HTML comment in the block."""
+    return text.replace("<!--", "&lt;!--").replace("-->", "--&gt;")
 
 
 def _session_brief_lines(owners: Sequence[str], config: dict) -> list[str]:
@@ -478,7 +550,8 @@ def render_generated_block(
     # that was never written, and the context file is the one thing it always reads.
     profile, overrides = resolve_profile(cfg)
     try:
-        specs = _cmds.resolve(_cmds.load_catalog(_find_templates_dir()), profile, overrides)
+        specs = _cmds.resolve(_cmds.load_catalog(_find_templates_dir()), profile, overrides,
+                              project_root=project_root)
     except Exception:
         specs = ()
     described = {s.name: s.summary for s in specs}
@@ -529,6 +602,14 @@ def render_generated_block(
             out.append(f"- `/{name}` — {_summarize(described[name])}")
 
     manifests = _pack_manifests(packs)
+    shipped: dict[str, dict] = {}
+    if manifests:
+        from dkify.packs import available_packs
+
+        try:
+            shipped = available_packs()
+        except FileNotFoundError:  # no templates dir on this machine
+            shipped = {}
     out.append("")
     out.append("## Domain packs")
     if not manifests:
@@ -546,12 +627,19 @@ def render_generated_block(
         if not commands:
             out.append("(no commands)")
             continue
+        # A pack this wheel ships renders its commands under dashed IDs whatever the
+        # installed `pack.yaml` still says (spec 015 FR-033, FR-034), so the block names
+        # those; only a pack the wheel no longer ships keeps the IDs it was installed with.
+        aliases = _shipped_pack_aliases(slug, shipped)
         for entry in commands:
             if isinstance(entry, dict):
                 cmd, desc = entry.get("name", "?"), entry.get("description", "")
             else:
                 cmd, desc = entry, ""
+            cmd = aliases.get(cmd, cmd)
             out.append(f"- `/{cmd}` — {_summarize(desc)}" if desc else f"- `/{cmd}`")
+
+    out.extend(_app_command_lines(project_root, agent_list))
 
     out.append("")
     # ORIENTATION. Every repo dkify touches ends up with a `.dk/` and this same command

@@ -306,3 +306,38 @@ def test_a_profile_switch_converges(tmp_path, monkeypatch):
     runner.invoke(app, ["upgrade"])
     result = runner.invoke(app, ["upgrade"])
     assert "Already up to date" in result.output, result.output
+
+
+def test_the_projects_app_ids_in_profile_overrides_are_skipped_and_reported_once(
+        catalog, tmp_path, monkeypatch, capsys):
+    """Spec 015: app commands are rendered from harness.yaml, never profile-controlled.
+
+    Only names the PROJECT's registry owns as `app:` are skipped, and each is reported
+    once however many callers resolve the profile (upgrade resolves it twice)."""
+    import warnings
+
+    from dkify import commands as commands_mod
+    from tests.app_harness_fixtures import make_harness
+
+    monkeypatch.setattr(commands_mod, "_REPORTED_APP_OVERRIDES", set())
+    make_harness(tmp_path, "dataset", skills={"onboard": "x", "catalog": "y"})
+    overrides = {"add": ["dataset-onboard", "dk-mesh"], "remove": ["dataset-catalog"]}
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        for _ in range(2):
+            out = {s.name for s in resolve(catalog, "dev", overrides, project_root=tmp_path)}
+            assert "dk-mesh" in out
+            assert not any("dataset" in name for name in out)
+    err = capsys.readouterr().err
+    assert err.count("'dataset-onboard' is an app command (app:dataset)") == 1
+    assert err.count("'dataset-catalog' is an app command") == 1
+
+
+@pytest.mark.parametrize("name", ["speciffy", "dataset-onboard", "dk-speciffy"])
+def test_a_name_the_project_does_not_own_as_an_app_still_fails(catalog, tmp_path, name):
+    """A typo is never silently dropped: without a registered harness `dataset-onboard`
+    is not an app command of this project, so it fails like any other unknown name."""
+    with pytest.raises(CatalogError, match="not a command"):
+        resolve(catalog, "dev", {"add": [name]}, project_root=tmp_path)
+    with pytest.raises(CatalogError, match="not a command"):
+        resolve(catalog, "dev", {"add": [name]})

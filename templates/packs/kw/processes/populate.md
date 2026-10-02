@@ -1,6 +1,6 @@
 # Process: Populate
 
-> Fill a track's folder from templates + discovered data. Backs `/kw.populate`.
+> Fill a track's folder from templates + discovered data. Backs `/kw-populate`.
 
 ## Inputs
 - `.dk/packs/kw/templates/*` — the document shapes
@@ -14,7 +14,7 @@
    `scripts/bash/copy-data.sh` (idempotent) to seed it self-contained.
 1b. **Design layer** — ensure the track's brand
    (`design/brands/<brand>.DESIGN.md`, per `config.yaml: tracks[].brand`) +
-   `design/FACTS.md` exist and are current (run `/kw.design` if not), then
+   `design/FACTS.md` exist and are current (run `/kw-design` if not), then
    `scripts/bash/export-design.sh css design/brands/<brand>.DESIGN.md`.
    `FACTS.md` is the source of truth for shared figures the docs reference.
 2. **Build the track's documents** — each from a `templates/*` template. Pick the

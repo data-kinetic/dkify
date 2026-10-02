@@ -2,7 +2,7 @@
 
 **[ORG NAME] · as of [AS-OF DATE] · confidential**
 
-> Track-level summary. Built by `/kw.populate`. All figures trace to the dataset
+> Track-level summary. Built by `/kw-populate`. All figures trace to the dataset
 > or a discovered document (see `source-map.md`). Mark provisional vs final.
 
 ## Status

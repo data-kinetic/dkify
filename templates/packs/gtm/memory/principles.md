@@ -17,7 +17,7 @@
 2. **Bottoms-up, not top-down.** ARR builds from pipeline × pricing × scenario assumptions — never a
    round number reverse-engineered to hit a valuation.
 3. **One canonical raise.** If the repo has conflicting raise figures, use `raise.canonical`.
-   `gtm.validate` reconciles the rest (`raise.other_figures_seen`); never silently mix them.
+   `gtm-validate` reconciles the rest (`raise.other_figures_seen`); never silently mix them.
 4. **Reuse the engine.** Forecast (runway/burn) and valuation (ARR×multiple, reconcile) come from your
    cap-table engine. The growth model produces its **inputs** (`arrRampQuarterly`, `monthlyBurn`) and
    consumes its **outputs** — it does not reimplement cap-table math.
@@ -38,7 +38,7 @@
 
 - **Idempotent.** Re-running a command for a period overwrites that report/run cleanly; the DB upserts
   by run date.
-- **Snapshot then compute.** `gtm.crm` pulls the CRM and writes a snapshot to `data/`; the Python runtime
+- **Snapshot then compute.** `gtm-crm` pulls the CRM and writes a snapshot to `data/`; the Python runtime
   computes from the snapshot + config (the MCP isn't callable from the runtime).
-- **Validate before quoting.** A figure isn't investor-ready until `gtm.validate` traces it to a source.
+- **Validate before quoting.** A figure isn't investor-ready until `gtm-validate` traces it to a source.
 - **Record surprises** in `memory/lessons.md`; reconciliations/decisions in `memory/decisions.md` (G0xx).

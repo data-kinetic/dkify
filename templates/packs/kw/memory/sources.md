@@ -1,7 +1,7 @@
 # Discovered Sources
 
 > Append-only durable record of where each source document was found.
-> Written by `/kw.discover` (and extended by `/kw.comms`). One row per artifact.
+> Written by `/kw-discover` (and extended by `/kw-comms`). One row per artifact.
 > Re-runs update the row.
 >
 > Status values: `FOUND` · `PARTIAL` · `NOT FOUND` · `LOCAL` (already on disk).
@@ -30,9 +30,9 @@ Add one row per artifact your tracks need. Examples of what to record:
 
 _None recorded yet._
 
-## Correspondence provenance (kw.comms)
+## Correspondence provenance (kw-comms)
 
-> Thread IDs captured by `/kw.comms`, newest first. Summaries live in
+> Thread IDs captured by `/kw-comms`, newest first. Summaries live in
 > `outputs/<contacts-area>/`; never paste raw email bodies.
 
 _None recorded yet._

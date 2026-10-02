@@ -64,7 +64,7 @@ def _print_updates_report(project_root: Path) -> None:
     from dkify.scaffold.refresh import Mode, Status, apply
 
     m = load_manifest(project_root)
-    if m.state in ("future", "corrupt"):
+    if m.state in ("future", "corrupt", "invalid"):
         console.print(
             f"[yellow]updates: manifest is {m.state}; cannot compare against current templates.[/yellow]"
         )
@@ -238,7 +238,8 @@ def check_command(
     _profile, _overrides = resolve_profile(config)
     try:
         expected_specs = commands.resolve(
-            commands.load_catalog(_find_templates_dir()), _profile, _overrides
+            commands.load_catalog(_find_templates_dir()), _profile, _overrides,
+            project_root=project_root,
         )
     except Exception as exc:  # a broken catalog is reportable, not fatal
         issues.append(f"command catalog unreadable: {exc}")

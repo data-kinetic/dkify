@@ -199,6 +199,7 @@ def _aggregate_env(project_root: Path, manifest: dict):
     from dkify.scaffold.owned import env_artifact
     from dkify.scaffold.refresh import apply
     m = mf.load(project_root)
+    mf.require_writable(m)  # before .env.example is touched, not only before the save
     report = apply([env_artifact(project_root, _read_project_config(project_root), [manifest])],
                    m, project_root, dkify_version=__version__)
     mf.save(project_root, m, dkify_version=__version__)
@@ -705,6 +706,11 @@ def scaffold_pack(
     quiet: bool = False,
 ) -> list[str]:
     """Scaffold a pack into the project. Returns the list of created file paths."""
+    from dkify.scaffold import manifest as mf
+
+    # Before the first write: a pack whose files were copied and rendered and then refused
+    # at the manifest save would be left on disk with nothing recording it.
+    mf.require_writable(mf.load(project_root))
     templates_dir = templates_dir or _find_templates_dir()
     packs = available_packs(templates_dir)
     if name not in packs:
@@ -723,7 +729,7 @@ def scaffold_pack(
     dest.mkdir(parents=True, exist_ok=True)
     # `scripts` was absent from this list, so `templates/packs/cf/scripts/bash/*.sh` —
     # setup-runtime.sh, common.sh, check-prerequisites.sh, verify-folder.sh — had never reached
-    # a single project. cf's own `cf.setup` command tells the operator to run one of them.
+    # a single project. cf's own `cf-setup` command tells the operator to run one of them.
     # `secrets` carries only a .gitkeep; it is here so the directory exists (and is ignored)
     # before anything tries to write a token into it.
     # `ledgers` and `scenarios` are seeded, not generated — see `artifacts.build_pack_plan`.
@@ -813,6 +819,7 @@ def scaffold_pack(
         from dkify.scaffold.refresh import apply
 
         m = mf.load(project_root)
+        mf.require_writable(m)
         report = apply([mcp_artifact(project_root, agent, extra_packs=[manifest])
                         for agent in agents], m, project_root, dkify_version=__version__)
         created.extend(o.artifact.rel for o in report.of(Status.MERGED))
@@ -876,7 +883,7 @@ def _record_pack_manifest(
     except Exception:  # pragma: no cover — bookkeeping must not break an install
         return
     m = mf.load(project_root)
-    if m.state == "future":
+    if m.state in mf.REFUSED_STATES:
         return
     from dkify.scaffold.refresh import record_existing
     for art in plan:
@@ -965,6 +972,11 @@ def pack_info(
     console.print(f"\n  runtime   {(manifest.get('runtime') or {}).get('package') or '—'}")
 
 
+#: Spec 015 FR-030. Printed to stderr only, so the install, stdout and exit code are unchanged.
+PACK_DEPRECATION = ("packs are deprecated and will be removed in dkify 4.0; "
+                    "move app tooling to harness/<name>/harness.yaml")
+
+
 @pack_app.command("add")
 def add_pack(
     names: Optional[list[str]] = typer.Argument(
@@ -981,6 +993,8 @@ def add_pack(
     """
     import sys
 
+    typer.echo(PACK_DEPRECATION, err=True)
+
     from dkify.scaffold.prompts import (
         PromptAborted,
         SelectionError,
@@ -996,6 +1010,9 @@ def add_pack(
     if not (project_root / ".dk").is_dir():
         console.print("[red]No .dk/ here. Run `dkify init` first.[/red]")
         raise typer.Exit(1)
+    from dkify.scaffold import manifest as mf
+
+    mf.require_writable(mf.load(project_root))  # refuse before the picker, not mid-install
     cfg = _read_project_config(project_root)
     agents = [a.strip().lower() for a in ai.split(",")] if ai else list(cfg.get("ai") or ["claude"])
 
@@ -1099,6 +1116,7 @@ def refresh_pack(
     registry = available_packs(templates_dir)
     agents = list(cfg.get("ai") or ["claude"])
     manifest_obj = mf.load(project_root)
+    mf.require_writable(manifest_obj)
 
     plan = []
     for target in targets:
@@ -1275,7 +1293,7 @@ def new_pack(
         "slug": name,
         "summary": f"TODO: one line, under 100 chars — this is the picker row.",
         "description": f"TODO: describe the {name} domain harness.",
-        "commands": [{"name": f"{name}.setup", "description": "Set up the pack runtime."}],
+        "commands": [{"name": f"{name}-setup", "description": "Set up the pack runtime."}],
         "requires": {"services": [], "env": [], "mcp": []},
         "runtime": {"package": name},
     }
@@ -1289,7 +1307,7 @@ def new_pack(
     # `## User Input` LAST, matching every shipped command. A model's prompt cache is a
     # prefix cache, so the one section that changes per invocation belongs at the end —
     # the skeleton teaches the layout rather than leaving a pack author to copy the old one.
-    (dest / "commands" / f"{name}.setup.md").write_text(
+    (dest / "commands" / f"{name}-setup.md").write_text(
         "## Overview\n\nTODO: describe what this command does.\n\n"
         "## User Input\n\n```text\n$ARGUMENTS\n```\n"
     )

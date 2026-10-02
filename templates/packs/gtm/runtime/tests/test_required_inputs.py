@@ -88,14 +88,14 @@ def test_the_refusal_names_the_input_the_remedy_and_the_figures_at_stake(
         validate.write_facts_json()
     msg = str(e.value)
 
-    assert "gtm.targets" in msg or "targets" in msg, "must name how to supply it"
+    assert "gtm-targets" in msg or "targets" in msg, "must name how to supply it"
     assert any(k in msg for k in CI_DEPENDENT), "must name at least one affected figure"
 
 
 # ─── the gate blocks rather than warns ───────────────────────────────────────
 
 def test_an_absent_declared_input_is_a_block_not_a_warn(declared, no_universe):
-    """It was a WARN, ranked alongside "run /gtm.targets" as though it were a to-do. A WARN on
+    """It was a WARN, ranked alongside "run /gtm-targets" as though it were a to-do. A WARN on
     a condition that moves a published figure by 24% is a category error."""
     findings = validate.check_ci_grounding(validate.config())
 

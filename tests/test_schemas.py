@@ -414,3 +414,181 @@ def test_the_findings_schema_documents_what_it_cannot_enforce():
     item = load("dk.findings.v1")["properties"]["findings"]["items"]
     assert "unique" in item["properties"]["id"]["description"]
     assert "lowercase" in item["properties"]["severity"]["description"]
+
+
+# --- dk.marketplace.v1, dk.plugin.v1, dk.lock.v1 (spec 016 T008) ---------------
+
+def _schema_ok(name: str, document) -> bool:
+    return not list(jsonschema.Draft202012Validator(load(name)).iter_errors(document))
+
+
+def test_the_marketplace_contracts_are_exported_and_drift_checked():
+    schemas = build_all()
+    for name in ("dk.marketplace.v1", "dk.plugin.v1", "dk.lock.v1"):
+        assert schemas[name]["$id"].endswith(f"/{name}.json")
+        assert name not in drift(SCHEMA_DIR)
+
+
+def test_the_marketplace_schemas_are_built_from_the_validator_constants():
+    from dkify.marketplace import index, lock, plugin
+
+    m = load("dk.marketplace.v1")
+    assert set(m["properties"]) == index.TOP_KEYS and set(m["required"]) == index.REQUIRED
+    assert set(m["properties"]["entries"]["items"]["properties"]) == index.ENTRY_KEYS
+    assert m["properties"]["name"]["pattern"] == index.NAME.pattern
+    p = load("dk.plugin.v1")
+    assert set(p["properties"]) == plugin.TOP_KEYS and set(p["required"]) == plugin.REQUIRED
+    assert p["properties"]["requires"]["properties"]["env"]["items"]["pattern"] == plugin.ENV_NAME.pattern
+    lk = load("dk.lock.v1")
+    assert set(lk["properties"]["entries"]["additionalProperties"]["properties"]) == lock.ENTRY_KEYS
+    assert lk["properties"]["entries"]["additionalProperties"]["properties"]["sha"]["pattern"] == lock.SHA.pattern
+
+
+def _real_index_documents():
+    """Real `to_dict()` output (stack.md, "Schemas"), plus the two live-shape fixtures."""
+    from dkify.marketplace import index
+
+    fixtures = REPO / "tests" / "fixtures" / "marketplaces"
+    parsed = [index.loads((fixtures / f).read_text(), f) for f in ("live-private.yaml", "live-public.yaml")]
+    parsed.append(index.MarketplaceIndex(
+        name="dkify-marketplace-private", visibility="private", scope="customer:acme",
+        description="Private plugins", entries=(
+            index.Entry("hubspot", "plugin", "plugins/hubspot", "1.0.0",
+                        index.EntryRequires(">=3.2,<4"), "HubSpot CRM"),
+            index.Entry("catalog", "harness", "harness/catalog", "0.1.0-rc.1",
+                        index.EntryRequires(">=3.4"), "A harness entry"))))
+    return [p.to_dict() for p in parsed]
+
+
+@pytest.mark.parametrize("document", _real_index_documents())
+def test_real_marketplace_indexes_satisfy_the_schema(document):
+    assert _schema_ok("dk.marketplace.v1", document)
+
+
+def test_a_real_plugin_manifest_satisfies_the_schema():
+    from dkify.marketplace import plugin
+
+    real = plugin.Plugin(
+        name="hubspot", version="1.0.0", description="HubSpot CRM",
+        requires=plugin.PluginRequires(">=3.2,<4", ("HUBSPOT_SERVICE_KEY",), ("hubspot",)),
+        commands=(plugin.Command("setup", "Install and authenticate.", "commands/setup.md"),),
+        config=("config/hubspot.example.yaml",), runtime=plugin.Runtime("runtime", "dk-hubspot"))
+    minimal = plugin.Plugin(name="echo", version="1.0.0", description="Echo",
+                            requires=plugin.PluginRequires(">=3.2"),
+                            commands=(plugin.Command("say", "Say it.", "commands/say.md"),))
+    for p in (real, minimal):
+        assert _schema_ok("dk.plugin.v1", p.to_dict())
+        assert plugin.parse(p.to_dict()) == p
+
+
+def test_a_real_lock_satisfies_the_schema(tmp_path):
+    from dkify.marketplace import lock
+
+    pins = lock.Lock({"hubspot": lock.LockEntry(
+        kind="plugin", source="data-kinetic/dkify-marketplace-private", ref="hubspot--v1.0.0",
+        version="1.0.0", sha="0123456789abcdef0123456789abcdef01234567",
+        content_hash="sha256:" + "0" * 64)})
+    lock.save(tmp_path, pins)
+    assert _schema_ok("dk.lock.v1", json.loads(lock.lock_path(tmp_path).read_text()))
+    assert _schema_ok("dk.lock.v1", lock.Lock().to_dict())
+
+
+_INDEX = {"schema": "dk.marketplace.v1", "name": "m", "visibility": "private", "entries": []}
+_ENTRY = {"name": "hubspot", "kind": "plugin", "path": "plugins/hubspot", "version": "1.0.0",
+          "requires": {"dkify": ">=3.2"}, "description": "d"}
+
+
+@pytest.mark.parametrize("document", [
+    {**_INDEX, "visibility": "public", "scope": "customer:acme"},
+    {**_INDEX, "visibility": "public", "scope": None},
+    {**_INDEX, "scope": "acme"},
+    {**_INDEX, "name": "a--b"},
+    {**_INDEX, "extra": 1},
+    {**_INDEX, "entries": [{**_ENTRY, "visibility": "private"}]},
+    {**_INDEX, "entries": [{**_ENTRY, "name": "dk-crm"}]},
+    {**_INDEX, "entries": [{**_ENTRY, "name": "dkify"}]},
+    {**_INDEX, "entries": [{**_ENTRY, "kind": "pack"}]},
+    {**_INDEX, "entries": [{**_ENTRY, "version": "1.0"}]},
+    {**_INDEX, "entries": [{**_ENTRY, "path": "../x"}]},
+    {**_INDEX, "entries": [{**_ENTRY, "path": "/x"}]},
+    {**_INDEX, "entries": [{**_ENTRY, "path": "."}]},
+    {**_INDEX, "entries": [{**_ENTRY, "path": "./"}]},
+    {**_INDEX, "entries": [{**_ENTRY, "path": ""}]},
+    {**_INDEX, "entries": [{**_ENTRY, "path": "./."}]},
+    {**_INDEX, "entries": [{**_ENTRY, "path": ".//"}]},
+    {**_INDEX, "entries": [{**_ENTRY, "path": "./plugins/x"}]},
+    {**_INDEX, "entries": [{**_ENTRY, "version": "1.0.0-."}]},
+    {**_INDEX, "entries": [{**_ENTRY, "version": "1.0.0-rc.1"}]},
+    {**_INDEX, "entries": [{**_ENTRY, "requires": {}}]},
+    {**_INDEX, "entries": [{**_ENTRY, "description": "  "}]},
+])
+def test_the_marketplace_schema_and_validator_agree(document):
+    from dkify.marketplace import index
+
+    assert _schema_ok("dk.marketplace.v1", document) == (index.check_document(document) == [])
+
+
+_PLUGIN = {"schema": "dk.plugin.v1", "name": "echo", "version": "1.0.0", "description": "Echo",
+           "requires": {"dkify": ">=3.2"},
+           "commands": [{"verb": "say", "description": "Say.", "body": "commands/say.md"}]}
+
+
+@pytest.mark.parametrize("document", [
+    _PLUGIN,
+    {**_PLUGIN, "dkify": ">=1.0"},
+    {**_PLUGIN, "name": "dk"},
+    {**_PLUGIN, "commands": []},
+    {**_PLUGIN, "commands": [{"verb": "say", "description": "Say.", "body": "say.txt"}]},
+    {**_PLUGIN, "requires": {"dkify": ">=3.2", "env": ["lower_case"]}},
+    {**_PLUGIN, "requires": {"dkify": ">=3.2", "env": ["HUBSPOT_SERVICE_KEY"], "mcp_servers": ["hubspot"]}},
+    {**_PLUGIN, "config": ["config/x.example.yaml"]},
+    {**_PLUGIN, "config": ["config/x.yaml"]},
+    {**_PLUGIN, "config": [".example.yaml"]},
+    {**_PLUGIN, "config": ["config/.example.yaml"]},
+    {**_PLUGIN, "config": ["..example.yaml"]},
+    {**_PLUGIN, "config": ["x.example.yaml/"]},
+    {**_PLUGIN, "runtime": {"path": ".", "entry": "dk-echo"}},
+    {**_PLUGIN, "runtime": {"path": "./", "entry": "dk-echo"}},
+    {**_PLUGIN, "runtime": {"path": "", "entry": "dk-echo"}},
+    {**_PLUGIN, "runtime": {"path": "./runtime", "entry": "dk-echo"}},
+    {**_PLUGIN, "requires": {"dkify": ">=3.2", "mcp_servers": ["google_workspace"]}},
+    {**_PLUGIN, "requires": {"dkify": ">=3.2", "mcp_servers": ["bad name"]}},
+    {**_PLUGIN, "version": "1.0.0-a..b"},
+    {**_PLUGIN, "runtime": {"path": "runtime", "entry": "dk-echo"}},
+    {**_PLUGIN, "runtime": {"path": "runtime"}},
+])
+def test_the_plugin_schema_and_validator_agree(document):
+    from dkify.marketplace import plugin
+
+    assert _schema_ok("dk.plugin.v1", document) == (plugin.check_document(document) == [])
+
+
+_ROW = {"kind": "plugin", "source": "s", "ref": "echo--v1.0.0", "version": "1.0.0",
+        "sha": "a" * 40, "content_hash": "sha256:" + "b" * 64}
+
+
+@pytest.mark.parametrize("entries", [
+    {"echo": _ROW},
+    {"echo": {**_ROW, "kind": "harness"}},
+    {"echo": {**_ROW, "sha": "a" * 39}},
+    {"echo": {**_ROW, "content_hash": "sha256:xyz"}},
+    {"echo": {**_ROW, "extra": 1}},
+    {"dk": {**_ROW, "ref": "dk--v1.0.0"}},
+    {"Echo": {**_ROW, "ref": "Echo--v1.0.0"}},
+])
+def test_the_lock_schema_and_validator_agree(entries):
+    from dkify.marketplace import lock
+
+    document = {"schema": "dk.lock.v1", "entries": entries}
+    assert _schema_ok("dk.lock.v1", document) == (lock.check_document(document) == [])
+
+
+def test_frozen_contracts_unchanged():
+    """[FROZN] SC-010. `.dk/scripts/check-frozen-schemas.py` holds the pins; this runs it
+    by path rather than keeping a second copy of the hashes."""
+    import subprocess
+    import sys
+
+    script = REPO / ".dk" / "scripts" / "check-frozen-schemas.py"
+    done = subprocess.run([sys.executable, str(script)], cwd=REPO, capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout + done.stderr

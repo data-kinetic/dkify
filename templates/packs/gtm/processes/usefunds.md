@@ -1,6 +1,6 @@
 # Process: usefunds
 
-**Command:** `/gtm.usefunds` · **Goal:** allocate the canonical raise across growth-tied categories.
+**Command:** `/gtm-usefunds` · **Goal:** allocate the canonical raise across growth-tied categories.
 
 ## Steps
 1. `python -m gtm usefunds`. Applies the bridge split (`config.yaml: use_of_funds.bridge_split`) to the

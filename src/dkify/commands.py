@@ -230,6 +230,8 @@ def resolve(
     specs: tuple[CommandSpec, ...],
     profile: str = DEFAULT_PROFILE,
     overrides: dict | None = None,
+    *,
+    project_root: Path | None = None,
 ) -> tuple[CommandSpec, ...]:
     """The command set a project actually installs.
 
@@ -244,10 +246,10 @@ def resolve(
         raise CatalogError(f"unknown profile {profile!r}; valid profiles are {list(PROFILES)}")
 
     overrides = overrides or {}
-    add = {canonical_name(str(n)) for n in overrides.get("add") or ()}
-    remove = {canonical_name(str(n)) for n in overrides.get("remove") or ()}
-
     known = {s.name for s in specs}
+    add = _core_overrides(overrides.get("add") or (), known, project_root)
+    remove = _core_overrides(overrides.get("remove") or (), known, project_root)
+
     for name in sorted(add | remove):
         if name not in known:
             raise CatalogError(
@@ -260,13 +262,54 @@ def resolve(
     return tuple(s for s in specs if s.name in chosen)
 
 
+#: `(project, name)` pairs already reported as skipped, so a name is reported once per
+#: process however many callers resolve the profile (an upgrade resolves it twice).
+_REPORTED_APP_OVERRIDES: set[tuple[str, str]] = set()
+
+
+def _core_overrides(names, known: set[str], project_root: Path | None) -> set[str]:
+    """`profile_overrides` names as core IDs, skipping the project's app commands.
+
+    A profile governs core commands only. App commands are always rendered from their
+    `harness.yaml` (spec 015 FR-009), so a name the PROJECT's command registry owns as
+    `app:<name>` is skipped, and reported once on stderr, rather than passed to
+    `canonical_name`, which would turn `dataset-onboard` into `dk-dataset-onboard`. Any
+    other name goes through the catalog check below exactly as before, so a typo such as
+    `speciffy` still fails with the catalog hint.
+    """
+    import sys
+
+    from dkify.command_registry import CORE, Registry, reader_registry
+
+    core = Registry()
+    core.register(CORE, {n for n in known if n.startswith("dk-")})
+    registry = None
+    out = set()
+    for raw in names:
+        name = str(raw).strip().lstrip("/")
+        if project_root is not None and not name.startswith(("dk-", "dk.")) \
+                and core.resolve(name).owner != CORE:
+            registry = registry or reader_registry(project_root)
+            owner = registry.resolve(name).owner
+            if owner is not None and owner.kind == "app":
+                key = (str(Path(project_root).resolve()), name)
+                if key not in _REPORTED_APP_OVERRIDES:
+                    _REPORTED_APP_OVERRIDES.add(key)
+                    sys.stderr.write(f"profile_overrides: {name!r} is an app command ({owner}); "
+                                     f"ignored — app commands are rendered from harness.yaml, "
+                                     f"never from a profile\n")
+                continue
+        out.add(canonical_name(name))
+    return out
+
+
 def catalog_for(project_root: Path, templates_dir: Path, config: dict | None = None):
     """`resolve()` against a project's recorded profile. The common entry point."""
     from dkify.config import read_config, resolve_profile
 
     cfg = config if config is not None else read_config(project_root)
     profile, overrides = resolve_profile(cfg)
-    return resolve(load_catalog(templates_dir), profile, overrides)
+    return resolve(load_catalog(templates_dir), profile, overrides, project_root=project_root)
 
 
 def available(*, headless_only: bool = False) -> frozenset[str]:

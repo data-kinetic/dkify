@@ -3,7 +3,7 @@
 ## Mission
 Turn ONE freeform instruction ("add Eliquis", "add BMY apixaban", "add Vertex", "add VRTX") into a concrete,
 SEC-validated target identity (a single drug) or a company handle (all its cliff drugs) — or an explicit GAP with
-a reason. This is the front door of the add-target workstream (`ci.target`). Cited-or-GAP: never invent a ticker
+a reason. This is the front door of the add-target workstream (`ci-target`). Cited-or-GAP: never invent a ticker
 or a financial number; a company that is not a real SEC filer resolves to ticker `""` (unlisted), never a guess.
 
 ## Scope

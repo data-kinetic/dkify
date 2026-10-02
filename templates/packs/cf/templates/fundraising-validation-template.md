@@ -2,7 +2,7 @@
 
 **{{COMPANY}} · generated {{DATE}} · as-of {{AS_OF}} · confidential**
 
-> Built by `/cf.validate`. Checks the numbers the finance story rests on against bank
+> Built by `/cf-validate`. Checks the numbers the finance story rests on against bank
 > actuals. Severity = how far actual drifts from the claimed figure (OK ≤2%, LOW ≤10%,
 > MEDIUM ≤25%, HIGH >25%). Fix anything above OK before quoting it to investors.
 
@@ -22,5 +22,5 @@
 ## Notes
 
 - Claimed figures trace to `.dk/packs/cf/config.yaml: financing`.
-- Actuals trace to the Plaid feed in the local store (run `/cf.sync` first).
+- Actuals trace to the Plaid feed in the local store (run `/cf-sync` first).
 - This report flags drift; it does not rewrite the upstream source-of-truth docs.

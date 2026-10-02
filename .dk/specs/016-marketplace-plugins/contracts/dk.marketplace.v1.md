@@ -18,9 +18,9 @@ and indexes its entries. dkify reads it and never writes it.
 | Field | Type | Required | Constraints | Description |
 |-------|------|----------|-------------|-------------|
 | `schema` | string | yes | const `dk.marketplace.v1` | discriminator |
-| `name` | string | yes | `^[a-z][a-z0-9-]*$` | the marketplace's own name |
+| `name` | string | yes | `^[a-z][a-z0-9]*(-[a-z0-9]+)*$` | the marketplace's own name |
 | `visibility` | string | yes | `public` \| `private` | applies to every entry (FR-002) |
-| `scope` | string | no | `^customer:[a-z][a-z0-9-]*$`; only with `visibility: private` (FR-003) | customer restriction |
+| `scope` | string | no | `^customer:[a-z][a-z0-9]*(-[a-z0-9]+)*$`; only with `visibility: private` (FR-003) | customer restriction |
 | `description` | string | no | | free text |
 | `entries` | array | yes | may be empty; `name` unique | the index |
 | `entries[].name` | string | yes | slug; not `dk`, not `dk-*` (FR-006) | entry name and command namespace |
@@ -77,8 +77,10 @@ refusal names the entry and the file, never the matched name.
 ## Migration Notes
 
 - New schema. The two live repos' current indexes (`entries: []`) must validate unchanged.
-  The first implementation task copies both files into `tests/fixtures/marketplaces/live-*.yaml`
-  and asserts it.
+  T003 holds the schema to that shape with two hand-written fixtures,
+  `tests/fixtures/marketplaces/live-private.yaml` and `live-public.yaml` (a leading comment
+  block, `schema`, `name`, `visibility`, `entries: []`, no `description`). They mirror the
+  live shape as of 2026-09-28 and are not copies: nothing is fetched from either repo.
 
 ## Tags
 

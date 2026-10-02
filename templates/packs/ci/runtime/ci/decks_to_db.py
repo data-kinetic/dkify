@@ -3,7 +3,7 @@ and persist it: a standalone HTML file under `.dk-ci/outputs/decks/` (openable /
 Postgres snapshot (`ci.artifact` as `deck_<id>`, so Metabase / downstream can reference it).
 
 Generation runs on the harness (where the cowork `claude -p` lives). No serving layer: the deck is a file
-+ a DB artifact — the agent (`/ci.deck`) drives it, humans open the HTML or view the boards in Metabase.
++ a DB artifact — the agent (`/ci-deck`) drives it, humans open the HTML or view the boards in Metabase.
 
   ci deck bmy_apixaban     # one
   ci deck --top 10         # the top N

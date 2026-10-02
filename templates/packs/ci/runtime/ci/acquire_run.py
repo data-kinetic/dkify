@@ -69,7 +69,7 @@ def main(argv) -> int:
             failed.append(name)                       # continue — a blocked step must not stop the DAG
     print(f"acquire_run: done. {len(steps) - len(failed)}/{len(steps)} ok"
           + (f" · failed: {', '.join(failed)}" if failed else ""))
-    print("Next: `ci.materialize` to re-run dependents + materialize + verify in the API.")
+    print("Next: `ci-materialize` to re-run dependents + materialize + verify in the API.")
     return 1 if failed else 0
 
 

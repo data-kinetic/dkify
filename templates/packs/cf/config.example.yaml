@@ -57,8 +57,8 @@ outputs:
 # (e.g. a SAFE/convertible/equity inflow).
 financing:
   as_of: '2026-01-31'                 # TODO: the date your baseline figures are stated as-of
-  cash_expected_usd: 500000           # TODO: baseline cash position; cf.validate checks vs summed balances
-  monthly_burn_usd: 100000            # TODO: base monthly burn; cf.runway recomputes from actuals
+  cash_expected_usd: 500000           # TODO: baseline cash position; cf-validate checks vs summed balances
+  monthly_burn_usd: 100000            # TODO: base monthly burn; cf-runway recomputes from actuals
   match:
     amount_tolerance_usd: 50          # a deposit within ±$50 of the expected amount is a candidate
     date_window_days: 21              # ...and within this many days of the expected date

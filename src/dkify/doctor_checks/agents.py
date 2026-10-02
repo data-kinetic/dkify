@@ -158,10 +158,23 @@ def agent_commands(ctx: "DoctorCtx") -> list[Finding]:
                 _cmds.load_catalog(ctx.templates_dir or _find_templates_dir()),
                 _profile,
                 _overrides,
+                # The project's registry decides which overrides are app commands to skip
+                # (spec 015); without it an app ID fails the whole resolution.
+                project_root=project_root,
             )
         ]
-    except Exception:
+    except (_cmds.CatalogError, ValueError) as exc:
+        # Said, never swallowed: an empty list would make DK020 silently check nothing.
         expected_commands = []
+        findings.append(
+            Finding(
+                "warn",
+                "DK020",
+                f"the project's command set cannot be resolved, so agent command files were not checked: {exc}",
+                "profile_overrides names something that is not a command, or the catalog is unreadable",
+                "dkify profile show",
+            )
+        )
 
     for agent in agents:
         integration_cls = INTEGRATIONS.get(agent)

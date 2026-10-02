@@ -116,8 +116,8 @@ projected onto any existing wire contract**, whatever its source's visibility. I
 
 - A **private or unknown**-source plugin command record is withheld by the leak rule, as above.
 - A **public**-source plugin command record is withheld too, under
-  `PLUGIN_COMMAND_LOCAL_ONLY = "plugin-command-local-only"`, defined in `command_registry.py`
-  beside 015's `APP_COMMAND_LOCAL_ONLY` (D-016-20). It uses the same withhold and refuse edges
+  `plugin-command-local-only`: `PLUGIN_COMMAND_LOCAL_ONLY` registered as `LOCAL_ONLY["plugin"]`
+  in `command_registry.py`, mirroring 015's `APP_COMMAND_LOCAL_ONLY` / `LOCAL_ONLY["app"]` (D-016-20). It uses the same withhold and refuse edges
   015 uses for app runs: run sync, telemetry export, hosted dispatch and
   `execution/contract._admit`. It is not a leak-rule refusal, and the output says so. The leak
   rules are checked first, so a private plugin's record reports the more specific reason.

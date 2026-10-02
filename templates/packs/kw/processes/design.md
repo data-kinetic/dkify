@@ -1,6 +1,6 @@
 # Process: Design
 
-> Build, lint, and export the design files. Backs `/kw.design`. Adopts the
+> Build, lint, and export the design files. Backs `/kw-design`. Adopts the
 > [google-labs-code/design.md](https://github.com/google-labs-code/design.md)
 > format — see `.dk/packs/kw/design/SPEC.md`.
 

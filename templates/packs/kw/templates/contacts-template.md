@@ -2,7 +2,7 @@
 
 **[ORG NAME] · as of [DATE] · confidential**
 
-> Master contact list for every tracked relationship. Built by `/kw.contacts`
+> Master contact list for every tracked relationship. Built by `/kw-contacts`
 > from `.dk/packs/kw/config.yaml: contacts`, enriched with any per-contact data and
 > last-contact dates from `comms-log.md`. Every email/detail traces to a source
 > (Gmail thread ID or document) or is marked `[NEEDS SOURCE]`. Group the tables
@@ -24,7 +24,7 @@
 
 - **Flags:** define the flags you use (e.g. `related-party`, `key`, `vip`).
 - Per-contact figures use the confirmed/authoritative source, not a draft.
-- `[NEEDS SOURCE]` = detail not yet found; `/kw.comms` may surface it.
+- `[NEEDS SOURCE]` = detail not yet found; `/kw-comms` may surface it.
 
 ## Source
 

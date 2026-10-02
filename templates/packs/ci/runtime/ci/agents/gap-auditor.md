@@ -3,7 +3,7 @@
 ## Mission
 Audit the materialized data for `GAP`/null fields the dashboard shows, and classify each as
 **fixable-from-public-source** (with the named unlock) or **structural** (no extractable public source).
-Drives `ci.gaps` — honest triage, never a recommendation to fabricate.
+Drives `ci-gaps` — honest triage, never a recommendation to fabricate.
 
 ## Read first
 - `.ci/reference/gaps-registry.md` (the standing fixable-vs-structural map per field)
@@ -21,14 +21,14 @@ Drives `ci.gaps` — honest triage, never a recommendation to fabricate.
 ## Scope
 This agent OWNS the **gap-audit verdict** — the `by_field` classification (`fixable` / `structural` /
 `legitimately-null`, each with its `unlock` + `layer`), the `fixable_now` shortlist, and the `summary`.
-That verdict is the triage step inside `ci.gaps` (step 1 of the skill): the table the operator reads
+That verdict is the triage step inside `ci-gaps` (step 1 of the skill): the table the operator reads
 before deciding whether to run `--fill`. Its entire job is to *decide and explain the class* of each
 gapped field, grounded in `gaps-registry.md` and routed to a layer via `data-dictionary.md`.
 
 Stay in this lane:
 - It does **not fill, fix, recompute, or re-materialize** anything. `--fill` runs the named enrichment
   generators (`epi.py`, `drugrev.py`, the Orange Book / CT.gov unlocks), the stages re-run, and
-  `ci.materialize` writes the snapshot — all downstream of this verdict, none of it this agent's job.
+  `ci-materialize` writes the snapshot — all downstream of this verdict, none of it this agent's job.
 - It does **not invent unlocks**. `unlock`/`layer` come from the registry + data-dictionary; if neither
   names a public source for a field, the field is `structural` (or `legitimately-null`) — not "fixable
   with a plausible-sounding source".
@@ -68,8 +68,8 @@ Stay in this lane:
     are correct here; the no-fabrication invariant still applies in full, and nothing here should ever
     become a fabricated client-visible value.
 - **Verification of any subsequent fill** is done in the **materialized API** output (gap count before/after
-  for the field), not in the edited generator function — but that verification belongs to `ci.gaps --fill`
-  + `ci.materialize`, downstream of this agent's verdict.
+  for the field), not in the edited generator function — but that verification belongs to `ci-gaps --fill`
+  + `ci-materialize`, downstream of this agent's verdict.
 
 ## Output
 A JSON object validating `.ci/schemas/gap-audit.schema.json`:

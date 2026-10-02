@@ -11,10 +11,10 @@ ownership and dilution tables that fall out. No network, no database.
 ## Getting started
 
 ```bash
-/cap.setup                 # build the runtime, fill in config.yaml
-/cap.scenarios             # what is modelled
-/cap.run baseline          # build one and see the table
-/cap.reconcile             # check it against the paperwork
+/cap-setup                 # build the runtime, fill in config.yaml
+/cap-scenarios             # what is modelled
+/cap-run baseline          # build one and see the table
+/cap-reconcile             # check it against the paperwork
 ```
 
 `scenarios/baseline.json` ships as a worked example — a founder, a pool and two SAFEs, with
@@ -24,7 +24,7 @@ round numbers so the arithmetic is checkable by hand. It is nobody's cap table. 
 
 `config.yaml` → `system_of_record.name`, and `reconciles_against.expected_safe_total` /
 `expected_safe_instruments`. Those last two come from your executed documents, typed in. Until
-they are set, `/cap.reconcile` refuses — see principle 4.
+they are set, `/cap-reconcile` refuses — see principle 4.
 
 ## Where things live
 

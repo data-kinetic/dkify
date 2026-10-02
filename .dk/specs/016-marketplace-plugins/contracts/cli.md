@@ -143,17 +143,17 @@ skipped: no origin remote`), never silently. `--json`: `dk.marketplace.validate.
 
 ## New doctor findings
 
-The codes follow the existing numbering, with a new block for plugins after DK055 (the
-highest code in use at `ddc1d5d`). If spec 015 claims any of them first, renumber to the next
-free block. The codes are not part of any wire contract.
+The codes follow the existing numbering, with a new block for plugins after DK056, which
+`doctor_checks/mesh.py` took for Carbon-era enrollments (#479). T001 renumbered the block from
+DK056–DK063 to DK057–DK064. The codes are not part of any wire contract.
 
 | Code | Level | Finding | Remedy |
 |---|---|---|---|
-| DK056 | error | `.dk/dkify.lock` unparseable or wrong schema | `git checkout .dk/dkify.lock` |
-| DK057 | error | lock row with no `plugin:<name>` rows, or rows with no lock row | `dkify plugin update <name>` / `dkify plugin remove <name>` |
-| DK058 | warn | lock differs from the rendered-from record (re-render required) | `dkify upgrade` |
-| DK059 | warn | plugin `requires.env` name (from `manifest.sources[owner]`) not set | set it in `.env.local` |
-| DK060 | warn | plugin `requires.mcp_servers` name (from `manifest.sources[owner]`) not configured for an agent | configure the MCP server |
-| DK061 | error | installed plugin's `requires.dkify` excludes this dkify | `dkify plugin update <name>` |
-| DK062 | warn | `connectors` pack installed; it is retired | `dkify plugin add hubspot && dkify plugin add google`, then `dkify pack remove connectors` |
-| DK063 | error | a configured source string is malformed or duplicated | edit `marketplace.sources` |
+| DK057 | error | `.dk/dkify.lock` unparseable or wrong schema | `git checkout .dk/dkify.lock` |
+| DK058 | error | lock row with no `plugin:<name>` rows, or rows with no lock row | `dkify plugin update <name>` / `dkify plugin remove <name>` |
+| DK059 | warn | lock differs from the rendered-from record (re-render required) | `dkify upgrade` |
+| DK060 | warn | plugin `requires.env` name (from `manifest.sources[owner]`) not set | set it in `.env.local` |
+| DK061 | warn | plugin `requires.mcp_servers` name (from `manifest.sources[owner]`) not configured for an agent | configure the MCP server |
+| DK062 | error | installed plugin's `requires.dkify` excludes this dkify | `dkify plugin update <name>` |
+| DK063 | warn | `connectors` pack installed; it is retired | `dkify plugin add hubspot && dkify plugin add google`, then `dkify pack remove connectors` |
+| DK064 | error | a configured source string is malformed or duplicated | edit `marketplace.sources` |

@@ -358,7 +358,7 @@ def test_no_section_is_ever_emitted_empty(sandboxed):
 # reads `config.yaml round.founder_pct_pre` and passes it through — no model in this pack
 # computes it. Under falsiness a config that STATES `0` was dropped from the feed, and
 # `pitch/bridge.py` then reported "the gtm feed carries no founder ownership before the round;
-# run `/gtm.validate`" — a diagnosis of an unfinished write, about a feed that said exactly what
+# run `/gtm-validate`" — a diagnosis of an unfinished write, about a feed that said exactly what
 # it was told to say, with a remedy that would emit it again unchanged.
 
 
@@ -409,7 +409,7 @@ def test_the_derived_sections_keep_the_falsiness_rule(sandboxed):
 
 
 def test_a_section_that_cannot_be_derived_is_omitted_rather_than_stubbed(sandboxed, monkeypatch):
-    """`target_universe` needs a materialized ci universe (`/gtm.targets`). With none, the
+    """`target_universe` needs a materialized ci universe (`/gtm-targets`). With none, the
     honest feed has no such key — so the consumer can tell "not produced" from "produced, and
     it is empty", which is the whole distinction this ledger exists to keep."""
     from gtm import ci
@@ -565,7 +565,7 @@ def test_producer_and_consumer_agree_on_which_table_sections_are_optional(sandbo
     a name sits in does not decide whether a read raises — `tbl()` raises for ANY name the feed
     omits, before this split and after it. What the split decides is what the reader is TOLD:
     while all three were REQUIRED, the gate's warning and the accessor's own error each said
-    "re-emit the ledger" and pointed at `/gtm.validate`, a command that emits the identical feed
+    "re-emit the ledger" and pointed at `/gtm-validate`, a command that emits the identical feed
     again. A remedy that cannot work is worse than none, because it reads as a diagnosis.
 
     `target_universe` in particular can be absent for exactly one reason:

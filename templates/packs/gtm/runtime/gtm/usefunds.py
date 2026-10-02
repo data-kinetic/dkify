@@ -1,7 +1,7 @@
 """Use of funds — the canonical raise allocated across categories, tied to the growth plan.
 
 Prefers an explicit, bottoms-up `use_of_funds.allocations` list (category → amount, e.g. adopted from
-`/gtm.allocate`) that sums to the raise. Falls back to a top-down bridge/seed split applied to the round
+`/gtm-allocate`) that sums to the raise. Falls back to a top-down bridge/seed split applied to the round
 categories + named hires when no explicit allocations are configured.
 """
 from __future__ import annotations

@@ -1,6 +1,6 @@
 # Process: validate
 
-**Skill:** `/gtm.validate` · **Goal:** the consistency gate — one canonical value per figure, every output
+**Skill:** `/gtm-validate` · **Goal:** the consistency gate — one canonical value per figure, every output
 reconciles to it, and the key-account thesis is cited-or-GAP. Built on the shared `dk_runtime.verify` engine.
 
 ## Steps
@@ -16,7 +16,7 @@ reconciles to it, and the key-account thesis is cited-or-GAP. Built on the share
      - a `latest.md` pointing at the **wrong report family** (e.g. valuation ↔ round-options).
    - runs the **`ci_grounding`** gate — the `ci` pack's **cited-or-GAP** contract applied to the key-account
      motion: BLOCK when the expansion runway is missing/uncited, WARN when LoE / revenue-at-risk is a GAP in
-     the universe snapshot. Close it by materializing the cited universe (`/gtm.targets` against a live
+     the universe snapshot. Close it by materializing the cited universe (`/gtm-targets` against a live
      `ci` backend).
    - WARNs on unresolved placeholders (`[CONFIRM]`/`[TODO]`/`TBD`).
 2. Exit code is **non-zero on any BLOCK** — wire as a pre-share / pre-commit gate. Run a single gate with

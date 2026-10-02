@@ -130,6 +130,18 @@ class PinGroup(TyperGroup):
         ctx.meta["pin_command_args"] = tuple(remaining)
         return remaining
 
+    def invoke(self, ctx):
+        # A manifest no writer may act on (`future`, or an untrusted `sources` row) can
+        # surface from any of the load-then-save paths. Every command ends the same way:
+        # the reason on stderr and exit 1, never a traceback and never a write.
+        from dkify.scaffold.manifest import ManifestRefused
+
+        try:
+            return super().invoke(ctx)
+        except ManifestRefused as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from None
+
 
 def enforce(ctx) -> None:
     argv = ((ctx.invoked_subcommand, *ctx.meta.get("pin_command_args", ()))

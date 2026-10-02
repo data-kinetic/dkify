@@ -32,11 +32,10 @@ def _operator_closed(record: dict) -> bool:
 
 
 def unresolved(ledger, parent_id: str) -> dict | None:
-    from dkify.commands import canonical_name
     pending = None
-    for row in ledger.children(parent_id):
+    for row in ledger.matching(ledger.children(parent_id), "dk-clarify"):
         record = ledger.load(row["run_id"]) or row
-        if canonical_name(str(record.get("command") or "")) != "dk-clarify" or record.get("dry_run"):
+        if record.get("dry_run"):
             continue
         if never_finished(record):
             continue

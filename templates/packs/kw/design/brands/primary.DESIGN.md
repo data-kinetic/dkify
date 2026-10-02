@@ -108,6 +108,6 @@ Soft, not rounded-for-its-own-sake: `{rounded.sm}` on callouts and chips,
 - **Do** label provisional vs final in the document chrome, per the harness
   principles. **Don't** rely on color alone to carry that distinction.
 - **Open item:** these tokens are an *example draft*. Replace with your
-  confirmed brand values (hex, fonts), then re-run `/kw.design`. To add a second
+  confirmed brand values (hex, fonts), then re-run `/kw-design`. To add a second
   brand, copy this file to `design/brands/<name>.DESIGN.md` and register it in
   `config.yaml: design.brands`.

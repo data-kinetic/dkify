@@ -353,3 +353,24 @@ def test_a_scalar_has_nothing_to_collect():
 
     ok, none = Enum(("a", "b")).validate("a", _at("x"), Context())
     assert ok == "a" and none == []
+
+
+# ---------- app command IDs (spec 015 FR-009, FR-031) ----------
+
+def test_a_registered_app_id_round_trips_verbatim(tmp_path, monkeypatch):
+    from tests.app_harness_fixtures import make_harness
+
+    def refuse(value):
+        raise AssertionError(f"normalize_command saw {value!r}")
+
+    make_harness(tmp_path, "dataset")
+    monkeypatch.setattr("dkify.command_names.normalize_command", refuse)
+    ctx = Context(project_root=tmp_path)
+    assert CommandId().coerce("dataset-onboard", WHERE, ctx) == "dataset-onboard"
+    assert CommandId().coerce("/dataset-onboard", WHERE, ctx) == "dataset-onboard"
+    assert ctx.deprecations == []
+
+
+def test_an_unregistered_app_shaped_id_is_still_refused(tmp_path):
+    with pytest.raises(FieldError):
+        CommandId().coerce("dataset-onboard", WHERE, Context(project_root=tmp_path))

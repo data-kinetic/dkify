@@ -108,7 +108,7 @@ pricing:
 
 # ── Growth scenarios (RE-BASED: computed bottoms-up from the forecast engine) ─
 # Each scenario is the same two-motion engine run with raise-funded growth levers. `total_arr` is
-# COMPUTED by `gtm.forecast` per scenario, not hardcoded. Key-account expansion is bounded by the target
+# COMPUTED by `gtm-forecast` per scenario, not hardcoded. Key-account expansion is bounded by the target
 # universe's addressable count (when one is configured).
 scenarios:
   blended_gross_margin: 0.72    # TODO
@@ -153,14 +153,14 @@ assumptions:
   cac_source: cf_spend           # CAC denominator = sales+marketing spend from the spend store
   assumed_cac_usd: 25000         # [ASSUMPTION] fallback when no spend store is configured
   # Valuation basis: price on NTM forward-ARR (small trailing base; M24×10× often breaks the reconcile
-  # band). Multiples come from the comp set (`valuation_comps`); gtm.valuation leads the band floor.
+  # band). Multiples come from the comp set (`valuation_comps`); gtm-valuation leads the band floor.
   valuation_basis: ntm           # ntm | m24
   ntm_multiple: 12               # TODO: chosen NTM multiple (e.g. the floor of your comp band)
   m24_multiple: 9                # reference multiple on the M24 build
   forward_multiple: 12           # legacy alias (== ntm_multiple)
   m24_arr_target: 5000000
 
-# ── Valuation comp set — source for gtm.valuation's band + the gtm.compset skill ─────────────
+# ── Valuation comp set — source for gtm-valuation's band + the gtm-compset skill ─────────────
 # Replace with your researched comps. Flags: reported = disclosed; derived = computed; estimate = modeled.
 valuation_comps:
   basis_note: "TODO: how the band was derived; what lifts/discounts it for this company."
@@ -173,7 +173,7 @@ valuation_comps:
 
 # ── Forecast (bottoms-up, grounded in CRM actuals) ───────────────────────────
 forecast:
-  base_arr_usd: 1000000          # TODO: confirmed ARR base (CRM won, TTM) — from /gtm.crm, don't invent
+  base_arr_usd: 1000000          # TODO: confirmed ARR base (CRM won, TTM) — from /gtm-crm, don't invent
   win_rate: 0.29                 # TODO: from CRM actuals (won / (won + lost))
   avg_won_deal_usd: 49000        # historical services avg; go-forward pricing comes from `pricing`
   horizon_quarters: 8            # M24
@@ -223,13 +223,13 @@ use_of_funds:
     - { role: Solution Engineer,   count: 2 }
     - { role: Sales,               count: 2 }
   # OPTIONAL bottoms-up allocation (preferred over bridge_split when present — e.g. adopted from
-  # /gtm.allocate). Explicit category amounts that sum to raise.canonical.amount_usd:
+  # /gtm-allocate). Explicit category amounts that sum to raise.canonical.amount_usd:
   # allocations:
   #   - { category: sales_acceleration, amount_usd: 2880000, basis: 'direct GTM heads, 24mo' }
   #   - { category: partner_ecosystem,  amount_usd: 400000,  basis: 'programmatic enablement' }
   #   - ...
 
-# ── Capital-planning harness (gtm.allocate) — read-only inputs for evaluating SPEND PATTERNS ──
+# ── Capital-planning harness (gtm-allocate) — read-only inputs for evaluating SPEND PATTERNS ──
 # Maps dollars → motion capacity → the forecast engine → ARR + capital efficiency, to challenge a
 # top-down use_of_funds split. All ASSUMPTION inputs (tunable); the harness is report-only.
 capital_planning:
@@ -262,7 +262,7 @@ raise:
     dilution_pct: 0.10           # TODO
     post_money_usd: 50000000     # TODO: amount / dilution
     scenario_id: ''              # TODO: cap-table scenario id, if you reconcile against one
-  other_figures_seen: []         # optional: conflicting figures to reconcile in gtm.validate (do NOT use)
+  other_figures_seen: []         # optional: conflicting figures to reconcile in gtm-validate (do NOT use)
 
 # ── Round options (financing structures against the re-based ladder) ─────────
 round:

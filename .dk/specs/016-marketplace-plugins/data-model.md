@@ -34,19 +34,23 @@ and `doctor` through the registry (`config/registry.py`).
 | Field | Type | Required | Rule |
 |---|---|---|---|
 | `schema` | const `dk.marketplace.v1` | yes | |
-| `name` | slug | yes | `^[a-z][a-z0-9-]*$` |
+| `name` | slug | yes | `^[a-z][a-z0-9]*(-[a-z0-9]+)*$` |
 | `visibility` | `public \| private` | yes | |
 | `scope` | `customer:<slug>` | no | allowed only when `visibility: private` (FR-003) |
 | `entries` | list of Entry | yes | may be empty (the live repos today) |
-| `description` | str | no | accepted so the live READMEs' indexes validate unchanged (FR-001); confirm against the live files in the first task |
+| `description` | str | no | optional; the live indexes carry none (T001, 2026-09-28) |
 
 `additionalProperties: false`. An unknown top-level key is invalid.
+
+Slugs (index, entry and plugin names, verbs; not MCP server names, which follow the agent key grammar) use the harness name grammar
+of 015 amendment A001, `app_harness.validate.NAME`: no trailing `-` and no `--`. The `--`
+rule is what keeps the release tag `<name>--v<version>` unambiguous (T003).
 
 ## 3. Entry
 
 | Field | Type | Required | Rule |
 |---|---|---|---|
-| `name` | slug | yes | FR-006: `^[a-z][a-z0-9-]*$`, not `dk`, not `dk-*`; unique within the index |
+| `name` | slug | yes | FR-006: `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`, not `dk`, not `dk-*`; unique within the index |
 | `kind` | `plugin \| harness` | yes | |
 | `path` | relative POSIX path | yes | no `..`, no leading `/`; must exist at the tagged commit and hold `plugin.yaml` (kind plugin) or `harness.yaml` (kind harness) |
 | `version` | semver | yes | `MAJOR.MINOR.PATCH[-pre]` (research R6) |
@@ -70,7 +74,7 @@ Evolves `dk.pack.v1` (FR-005). A field-by-field mapping is in
 | `description` | str | yes | |
 | `requires.dkify` | specifier set | yes | replaces `dk.pack.v1`'s top-level `dkify:` |
 | `requires.env` | list of env-var names | no | `^[A-Z][A-Z0-9_]*$` only; any `=` or value-shaped item is refused (FR-007) |
-| `requires.mcp_servers` | list of names | no | slugs; checked by doctor (D-016-10) |
+| `requires.mcp_servers` | list of names | no | `^[A-Za-z0-9][A-Za-z0-9_.-]*$`, as agents key MCP servers (`google_workspace`); checked by doctor (D-016-10) |
 | `commands[]` | list | yes, ≥1 | `{verb, description, body}`. `verb` is a slug; `body` is a path to a markdown file inside the entry; the rendered ID is `<name>-<verb>` |
 | `config[]` | list of paths | no | each ends `.example.yaml`; seeded to `.dk/plugins/<name>/<basename without .example>` |
 | `runtime` | object | no | `{path, entry}`: `path` is a directory holding `pyproject.toml`; `entry` is the console script to run (research R4) |
@@ -138,6 +142,7 @@ New, once per owner (research R10):
 "sources": {
   "plugin:hubspot": {
     "ref": "hubspot--v1.0.0", "sha": "…", "content_hash": "sha256:…",
+    "source": "data-kinetic/dkify-marketplace-private",
     "visibility": "private", "scope": null,
     "requires_env": ["HUBSPOT_SERVICE_KEY"], "requires_mcp_servers": []
   }
@@ -147,7 +152,7 @@ New, once per owner (research R10):
 `visibility` and `scope` are copied from the fetched index at the rendered SHA (FR-010). They
 are what lets the leak rule decide provenance offline ([contracts/leak-rule.md](contracts/leak-rule.md)).
 `requires_env` and `requires_mcp_servers` are copied from `plugin.yaml` at the rendered SHA
-(names only, never values). `dkify check` and `dkify doctor` (DK059, DK060) read them here, so
+(names only, never values). `dkify check` and `dkify doctor` (DK060, DK061) read them here, so
 they report missing names offline, on a cold cache and in CI (FR-025).
 
 `schema` is `2` when `sources` is non-empty, else `1`.
@@ -177,7 +182,7 @@ Emitted by `dkify.marketplace.leak.classify` at send time (see
 | `record_id` | str | the record's own ID (a run ID, a task ID, a journal line ID) |
 | `plugin` | str | the owning plugin name, or, for a command ID the owner registry does not resolve, the ID itself |
 | `source_kind` | `private \| customer \| unknown \| public` | `unknown` = fail closed (FR-027); `public` only for the wire-contract refusal (D035) |
-| `reason` | const text | `private source` / `customer-scoped source` / `source unknown` / `plugin-command-local-only` (the constant `command_registry.PLUGIN_COMMAND_LOCAL_ONLY`, D-016-20) |
+| `reason` | const text | `private source` / `customer-scoped source` / `source unknown` / `plugin-command-local-only` (`command_registry.PLUGIN_COMMAND_LOCAL_ONLY`, registered as `LOCAL_ONLY["plugin"]`, D-016-20) |
 
 It never carries content, config values or secrets. Human output is one line per refusal.
 `--json` output adds a `refused: [...]` array to the command's existing JSON.

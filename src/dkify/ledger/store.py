@@ -279,11 +279,23 @@ class Ledger:
     def children(self, run_id: str) -> list[dict]:
         return [r for r in self.index() if r.get("parent_run_id") == run_id]
 
+    def matching(self, rows: list[dict], command: str) -> list[dict]:
+        """`rows` whose stored command is `command`, through the command registry.
+
+        A query matches the resolved ID and every legacy alias the registry maps to it, so
+        `cap.setup` and `cap-setup` both find a pre-migration `cap.setup` run; the stored
+        IDs are returned as stored, never rewritten (spec 015 FR-028, D029).
+        """
+        from dkify.command_names import same_command
+        from dkify.command_registry import reader_registry
+
+        registry = reader_registry(self.project_root)
+        return [r for r in rows if same_command(str(r.get("command") or ""), command, registry)]
+
     def latest(self, *, command: str | None = None, kind: str | None = None) -> dict | None:
         rows = self.index()
         if command:
-            from dkify.commands import canonical_name
-            rows = [r for r in rows if canonical_name(str(r.get("command") or "")) == canonical_name(command)]
+            rows = self.matching(rows, command)
         if kind:
             rows = [r for r in rows if r.get("kind") == kind]
         return rows[-1] if rows else None

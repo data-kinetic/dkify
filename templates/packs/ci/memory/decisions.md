@@ -7,11 +7,11 @@
 
 <!-- Next ID: D022 -->
 
-## D021 — `ci.target`: one-instruction add-a-target workstream (2026-06-23)
+## D021 — `ci-target`: one-instruction add-a-target workstream (2026-06-23)
 **Context**: Adding a target should be a single skill call ("add a target and it does everything
 e2e") at both drug and company grain, not a hand-edit of a seed list chained through run/acquire/
 materialize by hand.
-**Decision**: One skill **`ci.target`** (verbs `add|stage|build|promote|list`) composes existing
+**Decision**: One skill **`ci-target`** (verbs `add|stage|build|promote|list`) composes existing
 mechanics (discover, run, stages, validate, materialize, cowork) + existing cowork agents; the only
 new agent is **`company-resolver`** (freeform → grain + SEC-validated identity / company set). E2e
 chain: resolve+verify (live, cited-or-GAP) → idempotent append to the universe → full deterministic
@@ -177,8 +177,8 @@ the sibling packs (`gtm`/`cf`/`kw`), which are operated by the agent through ski
 as the human dashboard. The web SPA's home views (call list / cliff map / companies) are already
 reproduced as Metabase boards, and the bespoke read-API existed only to feed that SPA.
 **Decision**: Remove `runtime/api`, `runtime/web`, `runtime/compose.yaml`, `serve.py`, and the orphaned
-host helpers (`deckworker.py`, `askbl_bridge.py`) + the `ci.serve` command. The harness is **agent-driven
-via the `ci.*` skills**; the human view is **Metabase** (`/ci.dashboard`); client decks are written to
+host helpers (`deckworker.py`, `askbl_bridge.py`) + the `ci-serve` command. The harness is **agent-driven
+via the `ci.*` skills**; the human view is **Metabase** (`/ci-dashboard`); client decks are written to
 `outputs/decks/<id>.html` (+ the live snapshot). Ask-BL is retired — the agent answers from the cited data.
 **Rationale**: One consistent pack shape; far less surface to maintain; and it eliminates the api's
 CORS/SSRF/stored-XSS attack surface entirely. No data is lost — decks are files + DB artifacts, dashboards

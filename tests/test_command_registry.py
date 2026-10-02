@@ -220,3 +220,53 @@ def test_pack_command_ids_accepts_both_spellings():
     assert ids == {"cap-setup", "cap-run"}
     assert aliases == {"cap.setup": "cap-setup", "cap.run": "cap-run"}
 
+
+
+# ---------- the named refusal that keeps app runs local (FR-029, A002) ----------
+
+def test_app_runs_are_local_only_under_one_named_refusal(registry):
+    from dkify.command_registry import (APP_COMMAND_LOCAL_ONLY, APP_COMMAND_LOCAL_ONLY_MESSAGE,
+                                        local_only)
+
+    assert APP_COMMAND_LOCAL_ONLY == "app-command-local-only"
+    assert APP_COMMAND_LOCAL_ONLY_MESSAGE == (
+        "app commands run locally; the DK-OS handoff is deferred until after spec 016")
+    refusal = local_only("dataset-onboard", registry)
+    assert (refusal.name, refusal.message) == (APP_COMMAND_LOCAL_ONLY, APP_COMMAND_LOCAL_ONLY_MESSAGE)
+    assert str(refusal) == f"{APP_COMMAND_LOCAL_ONLY}: {APP_COMMAND_LOCAL_ONLY_MESSAGE}"
+    for value in ("dk-plan", "dk.plan", "plan", "nope-x", ""):
+        assert local_only(value, registry) is None, value
+
+
+def test_a_new_local_only_owner_kind_slots_in_without_new_call_sites(registry, monkeypatch):
+    """Spec 016 adds `plugin` beside `app`: one table entry, no change at the refusal sites."""
+    from dkify import command_registry
+    from dkify.command_registry import LocalOnly, local_only
+
+    registry.register(Owner("plugin", "slack"), {"slack-post"})
+    assert local_only("slack-post", registry) is None
+    monkeypatch.setitem(command_registry.LOCAL_ONLY, "plugin",
+                        LocalOnly("plugin-command-local-only", "plugin commands run locally"))
+    assert local_only("slack-post", registry).name == "plugin-command-local-only"
+
+
+def test_the_wire_fails_closed(registry):
+    """Review of #493: only core, pack and unowned `dk` spellings may be sent."""
+    from dkify.command_registry import (APP_COMMAND_LOCAL_ONLY, UNOWNED_COMMAND_LOCAL_ONLY, Registry,
+                                        wire_refusal)
+
+    def name(command, reg=registry, owner=None):
+        refusal = wire_refusal(command, reg, owner)
+        return refusal.name if refusal else None
+
+    for sent in ("dk-plan", "dk.plan", "plan", "dk.review", "dk-refinement-adopt"):
+        assert name(sent) is None, sent
+    assert name("dataset-onboard") == APP_COMMAND_LOCAL_ONLY
+    for unowned in ("nope-x", "review", "", None, 3):
+        assert name(unowned) == UNOWNED_COMMAND_LOCAL_ONLY, unowned
+    # The stamp wins over whatever the registry says now.
+    assert name("dk-plan", owner="app:dataset") == APP_COMMAND_LOCAL_ONLY
+    assert name("dataset-onboard", Registry(), owner="app:dataset") == APP_COMMAND_LOCAL_ONLY
+    # An empty registry (a failed build) sends nothing outside the dk namespace.
+    assert name("dataset-onboard", Registry()) == UNOWNED_COMMAND_LOCAL_ONLY
+    assert name("dk-plan", Registry()) is None

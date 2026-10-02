@@ -32,7 +32,13 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Iterable, Literal
 
-SCHEMA_VERSION = 1
+#: The newest schema this build reads. A manifest is WRITTEN as 1 unless it carries a
+#: `sources` record, and as 2 only then (spec 016 research R10, D037): a project with no
+#: plugins stays byte-identical and readable by a dkify that knows only 1, and a project
+#: with plugins is refused by that dkify (`state="future"`) rather than rewritten without
+#: the record it does not understand.
+SCHEMA_VERSION = 2
+BASE_SCHEMA = 1
 MANIFEST_REL = ".dk/manifest.json"
 
 #: What dkify may do to a file on a later run. Declared as data, and consulted in one place, so
@@ -90,8 +96,85 @@ class Entry:
 
 
 @dataclass
+class RenderedFrom:
+    """What one marketplace owner's rows were rendered from, once per owner (spec 016 §7).
+
+    The lock (`.dk/dkify.lock`) is what the project asked for; this is what is on disk.
+    When the two differ a re-render is required. `visibility` and `scope` come from the
+    source's index at `sha` and let the leak rule decide provenance offline; the two name
+    lists come from `plugin.yaml` at `sha` so `check` and `doctor` work on a cold cache.
+    Names only, never values. [NOLOG]
+    """
+
+    ref: str
+    sha: str
+    content_hash: str
+    source: str
+    visibility: Literal["private", "public"]
+    scope: str | None = None
+    requires_env: list[str] = field(default_factory=list)
+    requires_mcp_servers: list[str] = field(default_factory=list)
+
+
+_RENDERED_FROM_REQUIRED = ("ref", "sha", "content_hash", "source", "visibility")
+_RENDERED_FROM_KEYS = frozenset(_RENDERED_FROM_REQUIRED) | {"scope", "requires_env",
+                                                            "requires_mcp_servers"}
+
+
+def _rendered_from_problem(owner: object, data: object, index: int) -> str | None:
+    """Why one `sources` row cannot be trusted, or None. The message names the row and the
+    key and never a value; an owner or key that fails validation is shown by position only,
+    since it could be anything, a credential included. [NOLOG]"""
+    # Imported here: the formats live in dkify.marketplace, which must stay importable
+    # without the scaffold, and the scaffold must not import it at module load.
+    from dkify.marketplace.hashing import CONTENT_HASH
+    from dkify.marketplace.index import SCOPE, SEMVER, name_problem
+    from dkify.marketplace.lock import SHA
+    from dkify.marketplace.plugin import ENV_NAME, MCP_SERVER
+
+    name = owner[len("plugin:"):] if isinstance(owner, str) and owner.startswith("plugin:") else None
+    if name is None or name_problem(name):
+        return f"sources.<owner #{index}>: the owner must be plugin:<name>"
+    at = f"sources.{owner}"
+    if not isinstance(data, dict):
+        return f"{at}: must be an object"
+    for j, key in enumerate(data):
+        if key not in _RENDERED_FROM_KEYS:
+            return f"{at}.<key #{j}>: is not a known key"
+    for key in _RENDERED_FROM_REQUIRED:
+        if not (isinstance(data.get(key), str) and data[key].strip()):
+            return f"{at}.{key}: is required and must be a non-empty string"
+    ref = data["ref"]
+    if not (ref.startswith(f"{name}--v") and SEMVER.match(ref[len(name) + 3:])):
+        return f"{at}.ref: must be {name}--v<version>"
+    if not SHA.match(data["sha"]):
+        return f"{at}.sha: must be a full lowercase commit ID"
+    if not CONTENT_HASH.match(data["content_hash"]):
+        return f"{at}.content_hash: must be sha256:<64 hex>"
+    if data["visibility"] not in ("private", "public"):
+        return f"{at}.visibility: must be private or public"
+    scope = data.get("scope")
+    if scope is not None and not (isinstance(scope, str) and SCOPE.match(scope)):
+        return f"{at}.scope: must be null or customer:<slug>"
+    if scope is not None and data["visibility"] != "private":
+        return f"{at}.scope: is allowed only on a private source"
+    for key, grammar in (("requires_env", ENV_NAME), ("requires_mcp_servers", MCP_SERVER)):
+        names = data.get(key, [])
+        if not (isinstance(names, list) and all(isinstance(n, str) and grammar.match(n) for n in names)):
+            return f"{at}.{key}: must be a list of names"
+    return None
+
+
+def _rendered_from(data: dict) -> RenderedFrom:
+    """Build a row `_rendered_from_problem` has already accepted."""
+    return RenderedFrom(**{k: data[k] for k in _RENDERED_FROM_REQUIRED}, scope=data.get("scope"),
+                        requires_env=list(data.get("requires_env", [])),
+                        requires_mcp_servers=list(data.get("requires_mcp_servers", [])))
+
+
+@dataclass
 class Manifest:
-    schema: int = SCHEMA_VERSION
+    schema: int = BASE_SCHEMA
     dkify_version: str = ""
     entries: dict[str, Entry] = field(default_factory=dict)
     #: Seed tombstones (issue #32). A `.dk/` seed a project DELIBERATELY deleted stays
@@ -100,13 +183,20 @@ class Manifest:
     #: when the seed is written again (presence wins), so re-seeding is a decision, not a trap.
     tombstones: list[str] = field(default_factory=list)
     migrations: list[str] = field(default_factory=list)
+    #: Per-owner rendered-from records, keyed by owner (`plugin:<name>`). Empty for every
+    #: project without a marketplace plugin, and then not written at all.
+    sources: dict[str, RenderedFrom] = field(default_factory=dict)
     #: How `load` fared. Callers branch on this rather than on exceptions, because every
     #: failure mode here has a sane conservative answer and none of them should stop an upgrade.
     #:   ok       read and understood
     #:   absent   no manifest — a project predating this feature, or a fresh one
     #:   corrupt  unreadable; treated as absent, but the operator is told
     #:   future   written by a newer dkify; refuse to interpret rather than rewrite it down
-    state: Literal["ok", "absent", "corrupt", "future"] = "absent"
+    #:   invalid  a `sources` row this build cannot trust; refused like `future`, never
+    #:            treated as absent, because rewriting it would drop the plugin's record
+    state: Literal["ok", "absent", "corrupt", "future", "invalid"] = "absent"
+    #: For `invalid`: which row and key, and what is wrong. Never a value. [NOLOG]
+    problem: str = ""
 
     def entries_digest(self) -> dict[str, str | None]:
         """Stable recorded file hashes for upgrade characterization."""
@@ -233,6 +323,21 @@ def load(project_root: Path) -> Manifest:
         tombstones = []
     tombstones = [t for t in tombstones if isinstance(t, str)]
 
+    # A `sources` row says where a plugin's files came from, and the leak rule decides
+    # provenance from it. A row this build cannot trust is REFUSED, like a future schema:
+    # `corrupt` would let a writer rebuild the manifest without it, which drops the plugin's
+    # record and reads as "no plugin here".
+    raw_sources = raw.get("sources", {})
+    if not isinstance(raw_sources, dict):
+        return Manifest(schema=schema, state="invalid",
+                        problem="sources: must be an object keyed by plugin:<name>")
+    sources: dict[str, RenderedFrom] = {}
+    for i, (owner, data) in enumerate(raw_sources.items()):
+        problem = _rendered_from_problem(owner, data, i)
+        if problem:
+            return Manifest(schema=schema, state="invalid", problem=problem)
+        sources[owner] = _rendered_from(data)
+
     return Manifest(
         schema=schema,
         dkify_version=raw.get("dkify_version", ""),
@@ -240,6 +345,7 @@ def load(project_root: Path) -> Manifest:
         tombstones=tombstones,
         migrations=[v for v in raw.get("migrations", []) if isinstance(v, str)]
         if isinstance(raw.get("migrations", []), list) else [],
+        sources=sources,
         state="ok",
     )
 
@@ -268,7 +374,7 @@ def untombstone(m: Manifest, rel: str) -> bool:
 
 def _serialize(m: Manifest, dkify_version: str) -> str:
     payload = {
-        "schema": SCHEMA_VERSION,
+        "schema": SCHEMA_VERSION if m.sources else BASE_SCHEMA,
         "dkify_version": dkify_version or m.dkify_version,
         "tombstones": sorted(set(m.tombstones)),
         "migrations": sorted(set(m.migrations)),
@@ -281,6 +387,10 @@ def _serialize(m: Manifest, dkify_version: str) -> str:
             for rel, e in sorted(m.entries.items())
         },
     }
+    # Only when non-empty: a manifest with no plugin stays byte-identical to what a
+    # schema-1 dkify writes (R10).
+    if m.sources:
+        payload["sources"] = {owner: asdict(row) for owner, row in sorted(m.sources.items())}
     # Sorted keys and a trailing newline: this file is committed, so its diffs are read by
     # people. An unstable serialisation would make every upgrade look like it touched
     # everything. No timestamp, for the same reason — a `generated_at` field would guarantee
@@ -288,12 +398,52 @@ def _serialize(m: Manifest, dkify_version: str) -> str:
     return json.dumps(payload, indent=2, sort_keys=True) + "\n"
 
 
+#: States no writer may act on: the file holds something this build must not rewrite.
+REFUSED_STATES = ("future", "invalid")
+
+
+class ManifestRefused(Exception):
+    """A manifest this build must neither interpret nor rewrite.
+
+    `dkify.pin.PinGroup.invoke` turns it into the message on stderr and exit 1 for every
+    command, whichever of the many load-then-save paths it came through. A direct
+    `Exception` subclass, so an `except ValueError` or `except RuntimeError` meant for
+    something else does not catch it; a bare `except Exception` still does, and the
+    guard in `save` is what keeps such a caller from writing.
+    """
+
+
+def refusal(m: Manifest) -> str | None:
+    """Why `m` must not be interpreted or rewritten, or None when it may be."""
+    if m.state == "future":
+        return (f".dk/manifest.json was written by a newer dkify (schema {m.schema}; this build "
+                f"understands {SCHEMA_VERSION}). Refusing to interpret or rewrite it; upgrade dkify.")
+    if m.state == "invalid":
+        return (f".dk/manifest.json has a sources row this dkify cannot trust: {m.problem}. "
+                "Fix or remove that row; nothing reads or rewrites the manifest until then.")
+    return None
+
+
+def require_writable(m: Manifest) -> None:
+    """Raise `ManifestRefused` for a manifest no writer may act on. Call it right after
+    `load`, before writing any file the manifest would record."""
+    if message := refusal(m):
+        raise ManifestRefused(message)
+
+
 def save(project_root: Path, m: Manifest, *, dkify_version: str = "") -> bool:
     """Write the manifest if its content changed. Returns whether it wrote.
 
     The no-op return matters: `upgrade` reports what it did, and rewriting an identical file
     every run would make "already up to date" untrue in its own summary.
+
+    Refuses (`ManifestRefused`) when `m` was loaded from a manifest no writer may act on, or
+    when the file on disk is one: a caller that never checked `state` must not rewrite a
+    newer schema, or an untrusted `sources` row, down to what it understands. That exact
+    clobber is what a pre-guard dkify does to a schema-2 manifest through `pack add`.
     """
+    require_writable(m)
+    require_writable(load(project_root))
     path = manifest_path(project_root)
     text = _serialize(m, dkify_version)
     if path.exists() and path.read_text() == text:

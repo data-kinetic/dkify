@@ -529,6 +529,14 @@ CONFIG_SCHEMA = Mapping({
                        doc="auto: the agent answers clarify with the recommended option; "
                            "human: a person answers, and each answer is recorded as theirs"),
     "jev": Field(_JEV, default=None),
+    # Spec 016 FR-008, D-016-02. The key absent (or `sources` absent) is None, which
+    # `dkify.marketplace.sources` reads as the private default source; an explicit `[]`
+    # means no sources. Duplicate and malformed locations are reported there (DK064).
+    "marketplace": Field(Mapping({
+        "sources": Field(Sequence(Str()), default=None,
+                         doc="marketplace git locations: owner/repo, a git URL or a local "
+                             "path; absent means data-kinetic/dkify-marketplace-private"),
+    }), default=None, doc="where `dkify plugin` looks for plugins"),
     # `plane`, `telemetry` and `store` are built by their owner modules'
     # `default_*_block()` helpers and round-tripped by `upgrade`. Typing them
     # belongs with the loader that owns each (T027), not here.

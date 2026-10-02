@@ -1,7 +1,7 @@
-# Process — `/ci.enrich` (the agentic enrichment DAG)
+# Process — `/ci-enrich` (the agentic enrichment DAG)
 
-Turn the raw external pulls into cited, pinned intelligence. `/ci.acquire` is the LIVE DATA FETCH
-(SEC/FDA/PubMed raw pulls); **`/ci.enrich` is the agentic layer on top** that routes each step through the
+Turn the raw external pulls into cited, pinned intelligence. `/ci-acquire` is the LIVE DATA FETCH
+(SEC/FDA/PubMed raw pulls); **`/ci-enrich` is the agentic layer on top** that routes each step through the
 cowork runner against an agent contract and pins a cited artifact. Read `.dk/packs/ci/memory/principles.md`
 first.
 
@@ -37,7 +37,7 @@ recorded ⛔ but does NOT stop the DAG — the other steps still run.
 1. `python -m ci enrich [<step>] [--force]` — runs the DAG (or one named step) in dependency order,
    skipping pinned steps unless `--force`.
 2. Report each step's ✓ / ⛔ / skip and where each pin landed.
-3. Run `/ci.materialize` afterward to re-project the pins into the analysis layer + verify in the API —
+3. Run `/ci-materialize` afterward to re-project the pins into the analysis layer + verify in the API —
    a pin is invisible to the dashboard until then.
 
 ## Prerequisites
@@ -51,6 +51,6 @@ recorded ⛔ but does NOT stop the DAG — the other steps still run.
 ## Failure handling
 - **A blocked step GAPs, it does not stop the DAG.** Fix its contract / inputs, then `--force` that one
   step — don't re-bake the whole universe.
-- **A pin changes nothing the dashboard serves until `/ci.materialize`.** Always re-project after enrich.
+- **A pin changes nothing the dashboard serves until `/ci-materialize`.** Always re-project after enrich.
 - **Never widen concurrency per-step** — SEC rate-limits bursts; the cap is central.
-- This is the agentic layer, NOT the raw fetch (`/ci.acquire`) and NOT the deterministic DAG (`/ci.run`).
+- This is the agentic layer, NOT the raw fetch (`/ci-acquire`) and NOT the deterministic DAG (`/ci-run`).

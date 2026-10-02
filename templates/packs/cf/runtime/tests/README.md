@@ -73,7 +73,7 @@ a suite somebody deletes, and because each one is a to-do with a test already wr
   tie-out it reports is `abs(x - x) < 0.01`: a ✓ printed unconditionally, in the one artifact
   whose entire purpose is the tie. The deployment replaced it with a check that can fail — a
   depository account rolling below zero when the month is rolled back, which means missing
-  history — and returns `negative_accounts` alongside it. Until that lands here, `/cf.close`
+  history — and returns `negative_accounts` alongside it. Until that lands here, `/cf-close`
   prints a tick it has not earned.
 * **`test_falsifiability.py`** — the machine that finds checks like the one above, by
   perturbing inputs and flagging any `tie_*` / `*_ok` verdict that never changes. It needs

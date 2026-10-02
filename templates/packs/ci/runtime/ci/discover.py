@@ -699,7 +699,7 @@ def enrich_tail(path):
 
 
 # ── add-target: single-molecule / single-company live discovery + idempotent append (feature 011) ──
-# The add-target workstream (`ci.target` / target_add.py) calls these to admit ONE drug or ONE company's
+# The add-target workstream (`ci-target` / target_add.py) calls these to admit ONE drug or ONE company's
 # cliff drugs into the EXISTING universe without a full re-discovery. Admission is cited-or-GAP: a molecule
 # with substring-verified revenue is `admission="ranked"`; one without is `admission="gap_unranked"` with a
 # reason, carrying NO revenue figure (never fabricated). Idempotency key = (ticker upper, molecule normalized).

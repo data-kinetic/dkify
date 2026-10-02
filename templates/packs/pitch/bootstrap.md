@@ -8,7 +8,7 @@ A pitch / investor-materials harness. It reads the **gtm canonical ledger** (`.d
 generates a fundraising **deck** (self-contained branded HTML, 16:9 → print-to-PDF, plus an editable
 **PPTX** with native charts) and the **supporting documents** (exec summary, teaser, FAQ, board pack,
 data-room index, team, term sheet). It computes **no numbers of its own** — change the model in
-`.dk/packs/gtm`, re-run `/gtm.validate`, then regenerate here. Every figure traces to one ledger.
+`.dk/packs/gtm`, re-run `/gtm-validate`, then regenerate here. Every figure traces to one ledger.
 
 ## First run
 

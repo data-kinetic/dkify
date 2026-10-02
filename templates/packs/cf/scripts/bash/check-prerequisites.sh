@@ -30,7 +30,7 @@ if [[ -f "$TOKENS" ]] && grep -q '"access_token"' "$TOKENS" 2>/dev/null; then
   n="$(grep -c '"access_token"' "$TOKENS" 2>/dev/null || echo 0)"
   ok "linked items: $n"
 else
-  warn "no linked accounts yet — run: /cf.link"
+  warn "no linked accounts yet — run: /cf-link"
 fi
 
 echo

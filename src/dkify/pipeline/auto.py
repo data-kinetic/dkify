@@ -254,9 +254,11 @@ def load_pipeline(project_root: Path) -> Pipeline:
         )
         for entry in document.data["phases"]
     ]
-    from dkify.commands import canonical_name
+    from dkify.command_names import same_command
+    from dkify.command_registry import reader_registry
+    registry = reader_registry(Path(project_root))
     for phase in phases:
-        if phase.decisions and canonical_name(phase.command) != "dk-clarify":
+        if phase.decisions and not same_command(phase.command, "dk-clarify", registry):
             # Only clarify reads it; accepting it elsewhere would promise a person answers
             # a phase that never asks (#415 review).
             raise PipelineError(
@@ -303,11 +305,15 @@ def _feature_from(ledger: Ledger, parent_run_id: str) -> str | None:
 
 def _completed(ledger: Ledger, parent_run_id: str) -> set[str]:
     """Commands that already finished successfully under this pipeline run."""
-    from dkify.commands import canonical_name
+    from dkify.command_names import command_id
+    from dkify.command_registry import reader_registry
+    # Keyed as a phase names its command: resolved through the registry, so an app ID
+    # stays as written and a legacy alias reads as the ID it maps to.
+    registry = reader_registry(ledger.project_root)
     latest = {}
     for row in ledger.children(parent_run_id):
         if not row.get("dry_run"):
-            latest[canonical_name(str(row.get("command") or ""))] = row
+            latest[command_id(str(row.get("command") or ""), registry, strict=False)] = row
     # An unmet `loop_until` verdict is never a completed phase, whatever outcome the row
     # carries: a crash between loops must not let resume walk past outstanding findings.
     # The index row has no `result`, so the full record is read for the success rows.
@@ -462,9 +468,8 @@ def _completed_detail(ledger: Ledger, run_id: str, command: str) -> str:
 
 def _latest_attempt(ledger: Ledger, run_id: str, command: str) -> dict | None:
     """The most recent non-dry attempt at `command` under `run_id`, or None."""
-    from dkify.commands import canonical_name
-    attempts = [ledger.load(row["run_id"]) or row for row in ledger.children(run_id)
-                if canonical_name(str(row.get("command") or "")) == command and not row.get("dry_run")]
+    attempts = [ledger.load(row["run_id"]) or row for row in ledger.matching(ledger.children(run_id), command)
+                if not row.get("dry_run")]
     return attempts[-1] if attempts else None
 
 
@@ -560,11 +565,10 @@ def _record_adoption(project_root: Path, ledger: Ledger, run_id: str, command: s
     attempt's `started_at` included -- so an adopted attempt can never show a
     `started_at` later than its own `ended_at` (#244 finding 3).
     """
-    from dkify.commands import canonical_name
     from dkify.store.runs import upsert_payload
     stamp = now.isoformat()
-    attempts = [ledger.load(row["run_id"]) or row for row in ledger.children(run_id)
-                if canonical_name(str(row.get("command") or "")) == command and not row.get("dry_run")]
+    attempts = [ledger.load(row["run_id"]) or row for row in ledger.matching(ledger.children(run_id), command)
+                if not row.get("dry_run")]
     if attempts:
         record = attempts[-1]
     else:
@@ -716,11 +720,10 @@ def _raised_attempt(ledger: Ledger, parent_id: str, command: str, agent: str,
     The real invoker closes its own record before re-raising; one that raised before it
     wrote anything gets a record here, so the attempt is never missing from the ledger.
     """
-    from dkify.commands import canonical_name
     from dkify.execution.worker import retained_run
     from dkify.runtime.agent_process import describe
-    fresh = [row for row in ledger.children(parent_id) if row.get("run_id") not in before
-             and canonical_name(str(row.get("command") or "")) == command]
+    fresh = [row for row in ledger.matching(ledger.children(parent_id), command)
+             if row.get("run_id") not in before]
     record = (ledger.load(fresh[-1]["run_id"]) or fresh[-1]) if fresh else None
     run = retained_run(record) if record else Run(
         run_id=make_run_id(command, agent), command=command, parent_run_id=parent_id,
@@ -868,8 +871,7 @@ def _run_pipeline(
         record = ledger.load(resume_run_id)
         if record is None:
             raise PipelineError(f"no run {resume_run_id} in {ledger.root}")
-        from dkify.commands import canonical_name
-        if canonical_name(str(record.get("command") or "")) != "dk-auto":
+        if not ledger.matching([record], "dk-auto"):
             raise PipelineError("Only dk-auto runs can be resumed as a pipeline")
         parent_id = resume_run_id
         # One process walks a run at a time (#344). Taken before anything is read for the

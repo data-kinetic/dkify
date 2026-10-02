@@ -185,7 +185,7 @@ def maybe(ctx):
             )
         )
         or ctx.invoked_subcommand
-        in ("doctor", "check", "mcp", "namespace", "auth", "upgrades", "models")
+        in ("doctor", "check", "mcp", "namespace", "auth", "upgrades", "models", "harness")
         or any(
             word in argv
             for word in (

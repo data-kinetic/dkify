@@ -18,9 +18,9 @@ discover  →  populate  →  validate
  sources     tracks       doc vs its template
 ```
 
-Each stage is a slash-command (`/kw.discover`, `/kw.populate`, `/kw.validate`)
-backed by the process docs, templates, and design system here. `/kw.swarm` runs
-populate across all tracks in parallel; `/kw.captable` is a convenience wrapper
+Each stage is a slash-command (`/kw-discover`, `/kw-populate`, `/kw-validate`)
+backed by the process docs, templates, and design system here. `/kw-swarm` runs
+populate across all tracks in parallel; `/kw-captable` is a convenience wrapper
 that refreshes a single structured-data track.
 
 > **Worked example.** This pack ships configured for a generic two-track setup
@@ -49,29 +49,29 @@ The `design/` folder uses the [DESIGN.md format](https://github.com/google-labs-
 `brands/<brand>.DESIGN.md` is one visual system per brand, and each track in
 `config.yaml` picks one via `tracks[].brand`. `FACTS.md` is the
 **canonical-figures ledger** every track shares, reconciled against `config.yaml`
-by the design lint's `drift` rule. Build it with `/kw.design`.
+by the design lint's `drift` rule. Build it with `/kw-design`.
 
 ## How to drive it
 
-1. **`/kw.discover`** — search each enabled source system for the artifacts your
+1. **`/kw-discover`** — search each enabled source system for the artifacts your
    tracks need, record findings (message/file IDs) in `memory/sources.md` and
    each track's `discovery-log.md`, and flag anything missing.
-2. **`/kw.design`** — build/lint/export `design/brands/<brand>.DESIGN.md` (one
+2. **`/kw-design`** — build/lint/export `design/brands/<brand>.DESIGN.md` (one
    per brand) and `design/FACTS.md` (canonical figures). The ledger is the single
    source of truth the tracks reference; its `drift` lint reconciles it with
    `config.yaml`. Runs before populate (populate calls it if stale).
-3. **`/kw.populate [track]`** — fill a track folder from `templates/` using the
+3. **`/kw-populate [track]`** — fill a track folder from `templates/` using the
    discovered data. With no track, populates all of them. Idempotent.
-4. **`/kw.validate [track]`** — check every populated doc against its template +
+4. **`/kw-validate [track]`** — check every populated doc against its template +
    `templates/validation-checklist-template.md`. The consistency gate (also
    lints the design files).
 
-Or run the whole thing: `/kw.swarm` (parallel populate) then `/kw.validate`.
+Or run the whole thing: `/kw-swarm` (parallel populate) then `/kw-validate`.
 
 A relationship layer rides alongside the document tracks:
 
-- **`/kw.contacts`** — build a master contact list from `config.yaml: contacts`.
-- **`/kw.comms [slug]`** — review a contact's correspondence in Gmail
+- **`/kw-contacts`** — build a master contact list from `config.yaml: contacts`.
+- **`/kw-comms [slug]`** — review a contact's correspondence in Gmail
   (read-only) and maintain a comms log of commitments and action items.
 
 ## Principles

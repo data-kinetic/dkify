@@ -1,6 +1,6 @@
 # Process: model
 
-**Command:** `/gtm.model` · **Goal:** bottoms-up ARR build → `arrRampQuarterly` for the engine.
+**Command:** `/gtm-model` · **Goal:** bottoms-up ARR build → `arrRampQuarterly` for the engine.
 
 ## Inputs
 - `config.yaml: scenarios/pricing/assumptions`; a CRM snapshot (optional but recommended).

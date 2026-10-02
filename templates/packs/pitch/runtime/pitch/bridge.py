@@ -1,6 +1,6 @@
 """bridge.py — the ONLY read of upstream truth, through the shared ledger reader.
 
-Reads the gtm canonical ledger feed (`facts.json`, emitted by `/gtm.validate`) and exposes it to
+Reads the gtm canonical ledger feed (`facts.json`, emitted by `/gtm-validate`) and exposes it to
 every builder. No builder recomputes a number or imports the gtm package — they all go through here, so
 the pitch outputs can only ever carry figures that gtm already reconciled. Reading one committed,
 version-stamped JSON artifact (vs a cross-venv import or markdown parsing) is the honest, robust feed.
@@ -79,7 +79,7 @@ from ._ctx import config, resolve
 #: bare `json.JSONDecodeError`.
 BridgeError = LedgerError
 
-_REMEDY = ("run `/gtm.validate` (or `.dk/.venv/bin/python -m gtm validate`) to emit facts.json")
+_REMEDY = ("run `/gtm-validate` (or `.dk/.venv/bin/python -m gtm validate`) to emit facts.json")
 
 #: The series and tables this pack's builders read WITHOUT guarding, each paired with what stops
 #: rendering when the feed omits it — a warning that names only the key tells a reader which
@@ -107,7 +107,7 @@ REQUIRED_TABLES = {
 #: absence is a statement about the upstream model, not a hole in the feed, so each names the
 #: remedy that actually applies.
 #:
-#: All three sat in REQUIRED_TABLES, next to a warning that said "run `/gtm.validate`" — a
+#: All three sat in REQUIRED_TABLES, next to a warning that said "run `/gtm-validate`" — a
 #: command that would emit the identical feed again. `target_universe` is the sharp case:
 #: `gtm.validate._check_inputs` REFUSES to write the ledger when
 #: `sources.customer_intelligence` is enabled and the universe cannot be read, so the section
@@ -138,7 +138,7 @@ CONDITIONAL_TABLES = {
         "config.yaml — with that source enabled and the universe unreadable, gtm refuses to "
         "write the ledger at all rather than publishing one without it. So this feed is stating "
         "that the upstream model does not use a target universe. Materialise it with "
-        "`/gtm.targets` and enable the source upstream, or stop rendering the slides that need "
+        "`/gtm-targets` and enable the source upstream, or stop rendering the slides that need "
         "it."),
 }
 
@@ -227,7 +227,7 @@ def missing_sections() -> list[str]:
 
     Every line used to end in `_REMEDY`, which is right only for the sections gtm always
     produces. For a `CONDITIONAL_TABLES` section the feed is not unfinished — the upstream model
-    does not carry it — and "run `/gtm.validate`" sends the reader to the command that produced
+    does not carry it — and "run `/gtm-validate`" sends the reader to the command that produced
     this very feed. A remedy that cannot work is worse than none: it reads as a diagnosis.
 
     Both the wording and the split come from `_section_note`, the same source `_read_section`

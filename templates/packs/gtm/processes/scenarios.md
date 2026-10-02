@@ -1,6 +1,6 @@
 # Process: scenarios
 
-**Command:** `/gtm.scenarios` · **Goal:** the Conservative / Base / Aggressive ladder + quarterly ramps.
+**Command:** `/gtm-scenarios` · **Goal:** the Conservative / Base / Aggressive ladder + quarterly ramps.
 
 ## Steps
 1. `python -m gtm scenarios`. Emits the three scenarios with ARR, customers, gross profit, and the

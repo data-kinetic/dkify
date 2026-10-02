@@ -67,7 +67,7 @@ def _scan_one(repo: Path, *, packs: bool = True) -> dict:
         # this command, and the lenient read would compare against `{}` instead.
         config = read_config(repo, strict=True)
         m = load_manifest(repo)
-        if m.state in ("future", "corrupt", "missing"):
+        if m.state in ("future", "corrupt", "invalid", "missing"):
             return {"error": f"manifest {m.state} — cannot compare"}
         ai = config.get("ai", [])
         if isinstance(ai, str):

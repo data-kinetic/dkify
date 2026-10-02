@@ -109,6 +109,9 @@ app.add_typer(fidelity_app, name="fidelity")
 from dkify.runs_cli import runs_app  # noqa: E402
 app.add_typer(runs_app, name="runs")
 
+from dkify.harness_cli import harness_app  # noqa: E402
+app.add_typer(harness_app, name="harness")
+
 from dkify.conductor_cli import conductor_app  # noqa: E402
 app.add_typer(conductor_app, name="conductor")
 

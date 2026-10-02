@@ -1,6 +1,6 @@
 # Process: Validate
 
-> The consistency gate. Backs `/kw.validate`. A track is "done" only when it passes.
+> The consistency gate. Backs `/kw-validate`. A track is "done" only when it passes.
 
 ## Inputs
 - Populated track folder(s)
