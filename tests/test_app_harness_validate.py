@@ -263,6 +263,39 @@ def test_requires_dkify_uses_standard_specifier_semantics(version, spec, ok):
         assert spec in error.message and version in error.message
 
 
+RANGES = (">=3.1", ">=3.0,<4", ">=3.1.0rc1,<4", "==3.1.0rc1", ">=3.1,<4")
+#: (range, version) -> admitted. A pre-release is admitted only by a range that names one.
+ADMITS = {
+    (">=3.1", "3.1.0rc1"): False, (">=3.1", "3.1.0"): True, (">=3.1", "3.0.0rc4"): False,
+    (">=3.0,<4", "3.1.0rc1"): False, (">=3.0,<4", "3.1.0"): True,
+    (">=3.0,<4", "3.0.0rc4"): False,
+    (">=3.1.0rc1,<4", "3.1.0rc1"): True, (">=3.1.0rc1,<4", "3.1.0"): True,
+    (">=3.1.0rc1,<4", "3.0.0rc4"): False,
+    ("==3.1.0rc1", "3.1.0rc1"): True, ("==3.1.0rc1", "3.1.0"): False,
+    ("==3.1.0rc1", "3.0.0rc4"): False,
+    (">=3.1,<4", "3.1.0rc1"): False, (">=3.1,<4", "3.1.0"): True,
+    (">=3.1,<4", "3.0.0rc4"): False,
+}
+
+
+@pytest.mark.parametrize("spec", RANGES)
+@pytest.mark.parametrize("version", ("3.1.0rc1", "3.1.0", "3.0.0rc4"))
+def test_a_prerelease_satisfies_only_a_range_that_names_one(spec, version):
+    """Deterministic whatever `packaging` is installed: under packaging 26 the default
+    would admit `3.1.0rc1` into `>=3.0,<4`, and under 25 it would not."""
+    assert (requires_error("dataset", spec, version) is None) is ADMITS[(spec, version)]
+
+
+@pytest.mark.parametrize("spec", ["===foo", "==3.*", ">=3.0,==3.*"])
+def test_an_unparsable_specifier_version_names_no_prerelease(spec):
+    from packaging.specifiers import SpecifierSet
+
+    from dkify.app_harness.validate import names_prerelease
+
+    assert names_prerelease(SpecifierSet(spec)) is False
+    requires_error("dataset", spec, "3.1.0rc1")  # never raises
+
+
 def test_requires_dkify_defaults_to_the_running_version(monkeypatch):
     monkeypatch.setattr("dkify.__version__", "3.0.2")
     assert requires_error("dataset", ">=3.1,<4") is not None

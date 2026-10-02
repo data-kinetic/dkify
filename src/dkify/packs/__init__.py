@@ -972,6 +972,11 @@ def pack_info(
     console.print(f"\n  runtime   {(manifest.get('runtime') or {}).get('package') or '—'}")
 
 
+#: Spec 015 FR-030. Printed to stderr only, so the install, stdout and exit code are unchanged.
+PACK_DEPRECATION = ("packs are deprecated and will be removed in dkify 4.0; "
+                    "move app tooling to harness/<name>/harness.yaml")
+
+
 @pack_app.command("add")
 def add_pack(
     names: Optional[list[str]] = typer.Argument(
@@ -987,6 +992,8 @@ def add_pack(
     the source or guessing.
     """
     import sys
+
+    typer.echo(PACK_DEPRECATION, err=True)
 
     from dkify.scaffold.prompts import (
         PromptAborted,
