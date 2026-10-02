@@ -1241,7 +1241,7 @@ Stages are listed in merge order, and each stage is one PR. Stage 8 is the only 
 
 **Change.** build.yaml: see DKOS-06. ci.yml secret grep: replace the `grep -v placeholder` exemption with an explicit allowlist file .github/secret-scan-allow.txt (`<path>:<pattern>` per line, currently the fresh-db-install placeholders in ci.yaml:235-254 and test fixtures) and run `gitleaks detect --no-git --redact --config .gitleaks.toml` pinned (the API image already bakes a pinned gitleaks, gitlog d0013a7) — or keep git grep but filter by path allowlist only. Rule WP-ORTRUE: `|| true` is forbidden in `run:` unless the same line assigns to a variable that a later line in the step tests with `-n`/`-z`/`$?`, or carries `# dk:allow-or-true <reason>`.
 
-**Negative test [GATENEG].** Planted: fixture bad-ortrue.yaml (`make lint || true`) → exit 1; secret-scan selftest writes `AKIA0000000000000000 placeholder` into a temp file outside the allowlist → scan must fail.
+**Negative test [GATENEG].** Planted: fixture bad-ortrue.yaml (`make lint || true`) → exit 1; secret-scan selftest writes `AKIA<placeholder> placeholder` into a temp file outside the allowlist → scan must fail.
 
 #### BL-CI-G-10: continue-on-error / soft_fail on a required leg
 
