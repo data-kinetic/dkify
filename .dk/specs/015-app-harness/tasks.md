@@ -174,13 +174,13 @@ A001 applies throughout: the **command ID** is `<name>-<verb>` (`dataset-onboard
 
 ## Phase 10 — US-8: Put harness rules and commands into agent context (P3)
 
-- [ ] T023 [US8] [needs:T008] Add `## App commands` to `render_generated_block`, between `## Domain packs` and `## This project and the tool`, and only when `project_root` has at least one valid harness. The section has one row per command, sorted by harness then verb: the ID, which is also the invocation (`/dataset-onboard` in claude and goose, `$dataset-onboard` in codex), and the description. It adds a `Rules: harness/<name>/RULES.md` line for each harness that declares `rules`, with the file's content never copied. An invalid harness is omitted rather than raised on. Tests: the block is byte-identical when there is no `harness/`, the sort order, the rules link, and no per-agent rules file (FR-022, R10). — `src/dkify/scaffold/context.py`, `tests/test_app_harness_context.py`
+- [x] T023 [US8] [needs:T008] Add `## App commands` to `render_generated_block`, between `## Domain packs` and `## This project and the tool`, and only when `project_root` has at least one valid harness. The section has one row per command, sorted by harness then verb: the ID, which is also the invocation (`/dataset-onboard` in claude and goose, `$dataset-onboard` in codex), and the description. It adds a `Rules: harness/<name>/RULES.md` line for each harness that declares `rules`, with the file's content never copied. An invalid harness is omitted rather than raised on. Tests: the block is byte-identical when there is no `harness/`, the sort order, the rules link, and no per-agent rules file (FR-022, R10). — `src/dkify/scaffold/context.py`, `tests/test_app_harness_context.py`
 
 ## Phase 11 — US-9: Signal the pack deprecation (P3)
 
 *This phase has no dependencies and can run in the first wave.*
 
-- [ ] T024 [P] [US9] `add_pack` prints to stderr `packs are deprecated and will be removed in dkify 4.0; move app tooling to harness/<name>/harness.yaml`. The install and the exit code are unchanged. Test: CliRunner with a separate stderr, asserting that the exit code equals the pre-change value and that the pack files are installed (FR-030). — `src/dkify/packs/__init__.py`, `tests/test_pack_deprecation.py`
+- [x] T024 [P] [US9] `add_pack` prints to stderr `packs are deprecated and will be removed in dkify 4.0; move app tooling to harness/<name>/harness.yaml`. The install and the exit code are unchanged. Test: CliRunner with a separate stderr, asserting that the exit code equals the pre-change value and that the pack files are installed (FR-030). — `src/dkify/packs/__init__.py`, `tests/test_pack_deprecation.py`
 
 ## Phase 12 — US-10: Migrate dotted pack command IDs to dashes (P2)
 
@@ -200,8 +200,8 @@ A001 applies throughout: the **command ID** is `<name>-<verb>` (`dataset-onboard
 
 ## Phase 13 — Polish & Cross-Cutting
 
-- [ ] T025 [needs:T011,T015,T016,T023] [NOHRN] FR-014 read-only gate. Take a tree hash of `harness/` before and after each of `init`, `upgrade`, `upgrade --check`, `upgrade --force` and `harness verify`, on valid, invalid, stale and deleted-render fixtures. It must be unchanged in every case. In the same task, activate `[NOHRN]` in `.dk/tags.yaml` with enforcement `.dk/.venv/bin/pytest -q tests/test_app_harness_readonly.py`, and regenerate the tag table and context copies with `.dk/.venv/bin/dkify tag activate NOHRN` or `.dk/.venv/bin/dkify context refresh`. — `tests/test_app_harness_readonly.py`, `.dk/tags.yaml`, `.dk/memory/tags.md`, `AGENTS.md`, `.goosehints`
-- [ ] T026 [needs:T015,T022,T023,T024,T034] [docs] Write the harness authoring guide. It covers:
+- [x] T025 [needs:T011,T015,T016,T023] [NOHRN] FR-014 read-only gate. Take a tree hash of `harness/` before and after each of `init`, `upgrade`, `upgrade --check`, `upgrade --force` and `harness verify`, on valid, invalid, stale and deleted-render fixtures. It must be unchanged in every case. In the same task, activate `[NOHRN]` in `.dk/tags.yaml` with enforcement `python3 -m pytest -q -p no:cacheprovider tests/test_app_harness_readonly.py` (the active interpreter, as `[FROZN]` uses `python3`: CI runs from an activated `.venv`, not `.dk/.venv`), and regenerate the tag table and context copies with `.dk/.venv/bin/dkify tag activate NOHRN` or `.dk/.venv/bin/dkify context refresh`. — `tests/test_app_harness_readonly.py`, `.dk/tags.yaml`, `.dk/memory/tags.md`, `AGENTS.md`, `.goosehints`
+- [x] T026 [needs:T015,T022,T023,T024,T034] [docs] Write the harness authoring guide. It covers:
   - the `harness.yaml` fields, including the reserved `lane` and `worktree_setup`;
   - command IDs: one dashed string, `dataset-onboard`, stored, shown and typed (`/dataset-onboard`, `$dataset-onboard`), and the names a harness may not use (`dk`, `dk-*`, core verbs, reserved plugin names);
   - the `--describe --json` contract and exit codes;
@@ -211,8 +211,8 @@ A001 applies throughout: the **command ID** is `<name>-<verb>` (`dataset-onboard
   - `dkify runs list`, and the fact that app runs stay local and are withheld from sync under `app-command-local-only` (the DK-OS handoff is deferred until after spec 016).
 
   Link the guide from the docs index. — `docs/user-guide/harnesses.md`, `docs/README.md`
-- [ ] T027 [needs:T026] [docs] Write the 3.1 release notes. The repo has no `CHANGELOG.md`, so this follows the `releases-3.0.md` convention. The notes cover app harnesses, `dkify harness verify`, `dkify runs list`, dashed command IDs everywhere and the one-time migration of dotted pack commands (`cap.setup` → `cap-setup`, historical runs keep their IDs), the pack deprecation (removal in 4.0), and the frozen contracts being unchanged. Link them from the docs index. — `docs/releases-3.1.md`, `docs/README.md`
-- [ ] T028 [needs:T002,T006,T012,T018,T022,T025,T027,T034] [intent:verify] Final gate, with evidence recorded in the run result:
+- [x] T027 [needs:T026] [docs] Write the 3.1 release notes. The repo has no `CHANGELOG.md`, so this follows the `releases-3.0.md` convention. The notes cover app harnesses, `dkify harness verify`, `dkify runs list`, dashed command IDs everywhere and the one-time migration of dotted pack commands (`cap.setup` → `cap-setup`, historical runs keep their IDs), the pack deprecation (removal in 4.0), and the frozen contracts being unchanged. Link them from the docs index. — `docs/releases-3.1.md`, `docs/README.md`
+- [x] T028 [needs:T002,T006,T012,T018,T022,T025,T027,T034] [intent:verify] Final gate, with evidence recorded in the run result:
   - `.dk/.venv/bin/pytest -q` is fully green;
   - `.dk/.venv/bin/dkify tag check` passes `[FROZN]`, `[NOHRN]` and `[NOLOG]`;
   - `python3 .dk/scripts/check-frozen-schemas.py` passes (sha256 pins; CI clones have no tags);

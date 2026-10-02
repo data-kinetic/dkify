@@ -1,200 +1,215 @@
-# Hygiene batch: progress and release-packaging assessment
+# dkify 3.x delivery notes
 
-Assessment date: 2026-09-27. Branch: `feat/hygiene-batch`. Implementation baseline: `a040bfd`.
+As of 2026-09-28. Written by the "dkify-v3" orchestration session. It replaces the 2026-09-27 hygiene assessment that used to live in this file; that version is still in git history (`git show HEAD:notes.md`).
 
-## Assessment
+## Where things stand
 
-The approved hygiene implementation is substantially complete: all 20 tasks have been independently reviewed, all six delivery groups passed their local acceptance gates, and the final branch review's one Important and five Minor findings were fixed and accepted in a scoped rereview. Support is now limited to **Claude, Codex and Goose**. Claude Code and Claude Desktop remain separate remote MCP configurations within the Claude family.
+**Delivery is paused.** You paused it after a pilot project on 3.0.0rc4 hit Python and uv-workspace gaps (see [Known problems](#known-problems-in-300rc4)).
 
-**Candidate construction is proven; release certification and publication are not complete.** A clean-source wheel/sdist build, installed-wheel acceptance, historical migrations and an actual runner-image build have passed. That does not establish a certified Carbon/dkify release, a successful Linux release workflow, or an authorized publication.
+- **Stopped:** the 3.1.0rc1 version bump, the verification agent, the gate watcher and the scheduled watcher tick.
+- **Untouched:** no release, tag or merge was made by the pause.
+- **The unfinished version bump** is uncommitted in the worktree `.claude/worktrees/agent-adb6118f526b491c3`.
 
-The final local acceptance checkpoint is complete: CI at `3bb435d` recorded **5,982 passed, 59 skipped, six baseline warnings and only the permitted local DK048 failure**. Dogfood commit `e93046e` regenerated the four reviewed debug surfaces plus their manifest; post-upgrade CHECK is clean. The remaining release gates are version/source selection, release documentation, exact final artifacts, remote release checks and shared certification—not unfinished hygiene code.
+| Item | State |
+|---|---|
+| Latest published release | `v3.0.0rc4`, a prerelease: tag `c5af147` on commit `21c2d73` |
+| `main` | `5ca9863`, which contains spec 015 (all six stages) and spec 016 Stage 1 |
+| Spec 015, app harness (3.1) | **Complete on main.** Not yet released. |
+| Spec 016, marketplace plugins (3.2) | Stage 1 merged. Stage 2 approved as PR #504 and held for the release. Stages 3–8 not started. |
+| 3.1.0rc1 | Not cut. The rc4 gaps should be fixed first. |
 
-The file named in the request, [2026-09-27-hygiene-verification.md](.dk/plans/2026-09-27-hygiene-verification.md), is the acceptance and decision record. The original task requirements and approved amendments are in [2026-09-26-hygiene-batch.md](.dk/plans/2026-09-26-hygiene-batch.md). Both were reviewed against current code, workflows and recorded execution results. Earlier per-task status paragraphs are historical checkpoints; later final evidence takes precedence.
+## Releases
 
-## Progress against the original plan
+| Tag | Commit | Contents | Notes |
+|---|---|---|---|
+| v3.0.0rc2 | `d79bc46` | Hygiene batch (#470) | The release failed on install-mode-dependent tests. Tags are immutable, so it was superseded rather than re-tagged. |
+| v3.0.0rc3 | `a035f2d` | #474, #478, #479, #480, #481, #482 | Suite made install-mode independent; DK-OS `/v1` mesh; run sync to DK-OS; sharded release workflow |
+| v3.0.0rc4 | `21c2d73` | #485, #489, #491 on top of rc3 | ARC serve SIGTERM/SIGINT hang fixed |
+| 3.1.0rc1 | none | spec 015, spec 016 Stage 1, and the rc4 fixes still to come | Held (see above) |
 
-| Plan area | Current assessment | Remaining qualification |
+The DK-OS runner is pinned to rc3 through DK-OS PR #31, and DK-OS keeps running rc3.
+
+## Changes merged to main
+
+### Release and test infrastructure
+- **#470, the hygiene batch (rc2).** Support narrowed to Claude, Codex and Goose. The owner's deleted files were restored. `QWEN.md` and one orphaned file were deleted.
+- **#474, suite made install-mode independent (rc3).** Adds the `editable_install` fixture and stubs for the runtime `ready`/`retained` checks.
+- **#478, test infrastructure:**
+  - an autouse hermetic `HOME` fixture;
+  - a PR job that tests the built wheel;
+  - a parallel release suite;
+  - the tested-first tag gate.
+- **#482, sharded release workflow.** It builds the wheel once, tests that exact wheel in six shards plus gates, then packages it. A release run takes about 13 minutes instead of 70.
+- **#500, the scaffold cache.** Test scaffolds are now built in a staging directory and renamed into place, so a failed build never poisons a worker's cache. Fixes #498, where one test poisoned an xdist worker and 54 tests failed with 87 errors.
+- **Tag ruleset 24096332** is now "release tags: immutable", covering deletion, update and non-fast-forward. Its old required-status-check rule blocked every tag creation, so it was removed. The release workflow still refuses a tag unless a `workflow_dispatch` run on the same commit passed.
+- **`.dk/scripts/check-frozen-schemas.py`** pins the sha256 of `dk.execution.v2`, `dk.run.sync.v2`, `dk.run.v2` and `dk.routing.v1`. It runs as the `[FROZN]` tag, replacing a `git diff v3.0.0rc2` check that failed in CI's shallow, tagless checkout.
+
+### DK-OS, the control plane that supersedes Carbon
+- **#479, closing #372: hosted mesh and enrollment speak DK-OS `/v1`.**
+  - The org is sent as an `X-DKOS-Org: <slug>` header.
+  - The slug is confirmed through `GET /v1/session` and fails closed if unconfirmed.
+  - The client wire is pinned by `fixtures/contracts/dkos-mesh-client/v1.json`.
+  - Doctor code DK056.
+- **#480 and #481: operational run sync posts `dk.run.sync.v2` to `POST /v1/run-sync`.** One idempotency key per envelope, handling of a final 400 or 409, replay, and discard of locked or held runs. Pinned by `fixtures/contracts/dkos-run-sync/v1.json`.
+- **#472:** `sync-models` calls `dkd route --list-models`.
+
+### Execution fixes
+- **#485, #489 and #491: ARC serve no longer loses SIGTERM or SIGINT and hangs.** Both signals go through one stop event, the waiter is released, and an inherited SIGINT ignore is kept. The write-up is in `.dk/bugs/2026-09-28-arc-serve-sigterm/`.
+- **#487 and #495:** the ingest poster never starts without `DK_EVENTS_TOKEN`, and tests no longer inherit exported ingest URLs.
+
+### Spec 015, the app harness (ships in 3.1)
+Harnesses live at `harness/<name>/harness.yaml` (`dk.app-harness.v1`). Each skill renders to Claude, Codex and Goose as `<name>-<verb>`.
+
+| Stage | PR | What it delivered |
 |---|---|---|
-| Task 1: cached pristine scaffold and rc1 fixture | Implemented, reviewed, correctness and isolated-copy checks pass. | **Performance target missed:** measured 552.75s → 531.05s, a 3.9% gain versus the requested 40%. Accepted explicitly; further optimization remains separate work. |
-| Tasks 2–4: upgrade/init/doctor tables | Implemented and characterized against prior behavior. Doctor isolates individual check failures and continues. | Six baseline dotted-command deprecation warnings remain. The allowed local DK048 test failure is disclosed, not called a green test. |
-| Tasks 5–6: prune scaffold, retire unsupported targets, manifest ownership, move dkd tests/docs | Implemented for the three supported agent families. Pristine retirement, edited-file preservation, seed deletion intent and shared contributions have guards. dkd tests now live under `tests/dkd`. | Full combined contribution-change and null-seed delete/off-on/re-init lifecycle coverage is a nonblocking follow-up. Historical fixtures deliberately retain old agent names. |
-| Tasks 7–9: version pin, central packaged dkd runtime, vendor retirement | Implemented and reviewed. Runtime generations have permanent paths, locking and atomic publication. Required migration failures preserve the old pin. | The final root `--no-refresh` interaction was fixed: upgrade, diagnosis and nested help retain exemptions, while ordinary commands still refuse mismatched pins without echoing private arguments. |
-| Tasks 10–12: wheel command bodies, project overrides, hosted digest trust | Implemented. Edited legacy bodies become preserved overrides; hosted workers validate image-owned trust. Actual Docker build now passes. | Command-migration actions could expose the specific pristine-proof category for better auditability. A local image build does not replace the workflow's vulnerability scan or hosted staging acceptance. |
-| Tasks 13–15: sparse config and bounded catalogue refresh | Implemented with explicit layered/replacement markers, configured price-source preservation, immutable old-reader comparisons and identity-bound cache data. Offline acceptance makes zero network attempts. | Intentional manual catalogue/provider commands retain their network behavior; `--no-refresh` is not a universal network prohibition. Old edited projects may retain larger replacement-mode files. |
-| Tasks 16–18: MCP targets, shared helpers, output and deprecations | Implemented. Remote targets are Claude Code/Desktop, Codex and Goose. Shared helpers retain necessary behavior adapters. Removal deadlines are recorded at 4.0. | Remote `harnesses.py`, compatibility wrappers and ordinary imports inside the isolated dkd child remain intentionally; deleting them was not safe equivalence. |
-| Task 19: worktree receipt/index projection | Implemented; canonical SQLite rows project into physical JSONL with repeat/conflict/repair coverage. Feature inference reuses the existing resolver. | A real final-worker/child-loop integration test remains a nonblocking follow-up; the final call sites were inspected. |
-| Task 20: backlog hygiene | Completed as the approved **proposal-only** deliverable: 31 dispositions, three proposed edits, 28 no-ops. | Zero proposed closures and zero backlog reduction. Distinct issue requirements were preserved. No GitHub mutation was performed. |
-| Final review | One broad review, one combined product fix wave and one scoped rereview completed; all six findings addressed. | Subsequent CI exposed stale test expectations. Test-only synchronization was separately audited and reviewed; the final rerun passed the agreed local acceptance gate. |
+| 1 | #486 | Command registry (`command_registry.py`: `Owner`, `Registry.build/register/resolve`), app-harness model and validation, render plumbing (`escape_body_braces`), frozen-contract pins |
+| 2 | #488 | Harness rendering live in `init` and `upgrade`, stale-render detection, and a regression gate for projects with no `harness/` |
+| 3 | #496 | `dkify harness verify`, removal, namespaces. After review: the describe timeout is bounded, output is redacted before it is cut [NOLOG], and a hand-made file at an app render path is never adopted |
+| 4 | #493 | Ledger and invocation use dashed command IDs. App runs are withheld from the wire (`app-command-local-only`, fail-closed `wire_refusal`) and owner-stamped |
+| 5 | #499 | All 64 pack commands renamed `<slug>.<cmd>` → `<slug>-<cmd>`. The upgrade step `pack_command_ids` migrates old projects in one run: it keeps edited files, reports blocked renames and suggests `upgrade --packs`. The context block lists IDs from the registry |
+| 6 | #502 | The `## App commands` context section; a pack deprecation notice on stderr; the `[NOHRN]` read-only gate; the authoring guide `docs/user-guide/harnesses.md`; release notes `docs/releases-3.1.md`; deterministic pre-release handling in `requires.dkify` |
 
-The original plan should not be described as “every original numerical target achieved.” The 40% speed target was missed, issue-count reduction was superseded by evidence-based proposal-only delivery, and some proposed module deletions were narrowed to preserve contracts. These decisions are explicit in the verification record.
+### Spec 016, marketplace plugins (ships in 3.2)
+- **Stage 1 (#497): formats and the manifest save guard.**
+  - `dkify.marketplace` with `content_hash`, the `dk.marketplace.v1` index, `dk.plugin.v1` with a secret scan, and the `dk.lock.v1` lock (written atomically, deleted when empty).
+  - A `sources` record in `.dk/manifest.json`. **Schema 2 is written only once a plugin is installed.**
+  - `manifest.save` refuses a newer or invalid manifest (`ManifestRefused`), and `require_writable` runs before any write.
+  - The `marketplace.sources` config key and three new schemas.
+  - Doctor codes renumbered to DK057–DK064.
+- **Stage 2 (PR #504, approved, held for the release): sources, a hardened `git.py`, the cache and resolve.** Details are under [Plugins and marketplace](#plugins-and-marketplace).
 
-## Verification strength and exact identities
+### Repositories
+- The private marketplace `data-kinetic/dkify-marketplace-private` was created, as the spec requires.
+- The public marketplace `data-kinetic/dkify-plugins` was created with an empty index and is not configured by default.
 
-### Completed evidence
+## Owner rulings in effect
 
-- Six group-level CI-form runs passed their acceptance criteria with only the expressly permitted local DK048 failure. Group 6 at `dba8596` recorded **5,971 passed, 59 skipped, six baseline warnings**, in 477.47 seconds.
-- Final reviewed product/scaffold candidate: **`457421722a415682a9673d57347358be0b9b9213`**. Product fixes are `0f0cd6d`; the single-run dogfood gate is isolated in scaffold-only `4574217`.
-- The final focused regression replay recorded **11 failed / 64 passed** on the prior code, then **75 passed** with fixes. Adjacent coverage passed **107 tests**.
-- Four installed-wheel gates passed at `4574217`: standalone execution/scaffold/trust; central dkd runtime; all three historical upgrade versions with pristine and edited cases; and 16 immutable legacy behavior cases. **Each reported zero network attempts.**
-- Python **3.11.14** installed-wheel standalone acceptance also passed with zero network attempts. Primary local CI uses Python **3.14**; the runner image uses Python **3.12**. This is not a claim that the full suite ran locally on every supported interpreter.
-- Real offline release output exists at `/tmp/dkify-final-release-4574217`. Wheel and sdist build, release inventory hashes, `SHA256SUMS`, installed clean packaged provenance and the installed command digest all passed.
-- Final command-body digest: `26e387d9e3be27b63e146eb72552a8755a71f5db2cc49e9119c7718dbd26d094`.
-- Local runner image: `dkify-hygiene:4574217`. Verified image manifest: `sha256:dc35f32aaf9dfff2989452e4924c4c1b0ef9185549a53bc622bd1c9da1835de0`. The build checks source identity, installed package, depot wheel, runner pin, trusted command digest and child environment. It was not pushed.
-- The three frozen hygiene contracts remain byte-identical: `dk.execution.v2`, `dk.run.sync.v2`, `dk.routing.v1`. Their exact hashes are in the verification record.
-- Last measured scaffold counts: distributor on **273 → 100**, off **142 → 97**, rc1 upgraded project **402 → 146**. Final changes alter debug bytes, not scaffold paths; the fixture audit confirms no inventory change.
+- **Command IDs use dashes** (`<name>-<verb>`) everywhere. Dotted IDs are migrated.
+- **DK-OS v3 supersedes Carbon.** Plugins and harnesses come first, then dkify is wired to DK-OS.
+- **The plugin and harness split** is decision D027 and plan `.dk/plans/2026-09-27-plugin-harness-split.md`.
+  - Plugins: plane, hubspot, google, slack and plaid.
+  - Harnesses: cf, cap, gtm, pitch, ops, kw and ci, all in the private marketplace.
+  - Connectors become the hubspot and google plugins.
+  - Plugins and harnesses stay private for now, but the public path is built and tested.
+- **Each session runs a project-local dkify that matches the pin** (ruling "b"). The global dkify is not shared, and the pin-aware launcher is #494.
+- **Use `dk-*` skills,** never superpowers.
+- **Attribution.** Author `Dkify by Data Kinetic <dkify@datakinetic.com>`, and every commit and PR ends with "Buy the ticket. Take the ride." plus `Co-Authored-By: Dkify <dkify@datakinetic.com>`. No Claude, GPT or "Generated with" lines.
+- **Merges to DK-OS main** are yours to decide, in the dk-os-v3 session.
+- **T003 fixtures.** You approved verbatim copies of the live marketplace indexes, but the auto-mode classifier still refuses reading the private repo. The fixtures stay hand-written (D-016-21) until a Bash allow rule is added.
 
-### Final CI correction
+## Important details about the application
 
-The first full run after the reviewed fixes at `4574217` reported **13 failed, 5,970 passed, 59 skipped, six warnings**, in 481.74 seconds. It is not an accepted final run. Twelve failures were stale expectations: eight init golden snapshots, three upgrade golden snapshots, and one assertion for the superseded “overrides (none)” message. The thirteenth was the allowed DK048 case.
+### Wire contracts and the rollback floor
+- **Frozen contracts:** `dk.execution.v2`, `dk.run.sync.v2`, `dk.run.v2` and `dk.routing.v1`. Every change must pass `check-frozen-schemas.py`.
+- **Manifest schema 2 (016 Stage 1) sets the rollback floor.** 3.0.0rc4 and older read a schema-2 manifest as "future" with no entries. Their `pack add` then saves it as schema 1, **losing every manifest row**. The safe floor is **3.1.0rc1, becoming 3.1.0 once released.**
+- **Two endpoints are easy to confuse.** Telemetry ingest (`/harness/runs`) is not the execution path. Execution is `runs/dispatch` plus a placement provider.
 
-Test-only commit **`3bb435d26a9fd0507069284a545fc8b0efa64f6e`** synchronizes those expectations. A scratch capture was audited before copying: exactly **60 changed hash leaves**, **2,382 unchanged leaves**, and only these four reviewed output paths:
-
-- `.claude/skills/dk-debug/SKILL.md`
-- `.codex/skills/dk-debug/SKILL.md`
-- `.goose/recipes/dk-debug.yaml`
-- `.dk/commands/reference/dk-debug/config.md`
-
-No snapshot normalization, path inventory, config hash, Git-index hash, exit-code expectation or preservation assertion changed. All **27** affected/adjacent tests passed in ordinary noncapture mode. Independent test-only review passed. The wheel/image evidence remains tied to `4574217`; the later commit changes tests only and does not relabel those artifacts as a new source revision.
-
-## Remaining gates to clear release packaging
-
-### 1. Local acceptance checkpoint — completed
-
-The final rerun has no unexpected failures. The four previewed debug documentation updates were applied with this checkout's `.dk/.venv/bin/dkify`, audited and committed separately with their manifest. Post-upgrade CHECK exits 0 and reports Up to date; all ten behavior fingerprints are unchanged. Doctor has no DK054 pin mismatch. It still reports the pre-existing mesh finding (DK055 at the time; doctor reports it as DK040 on 2026-09-27), an unset OpenRouter key and a stale dependency graph. These local operational findings are not cleared by packaging; do not supply credentials or rewrite project state merely to suppress them.
-
-**Exit evidence:** exact CI revision/counts, scoped review outcome, scaffold-only commit, post-upgrade CHECK exit 0, and retained verification record. Do not treat the allowed DK048 exception or pre-existing mesh warning as a clean doctor report.
-
-### 2. Choose a release identity and freeze a clean source revision
-
-Both [pyproject.toml](pyproject.toml) and [src/dkify/__init__.py](src/dkify/__init__.py) still declare **`3.0.0rc1`**; the dogfood pin matches. This work has not selected a new release version or verified whether a proposed remote tag is available.
-
-For another pilot, choose an unused prerelease version after checking existing published artifacts. For stable fleet updates, choose a stable package version and satisfy the shared certification gate; current prerelease identity is not a stable-update target. Keep the Python metadata, exported version, release tag and intended consumer pin coherent. Never overwrite already published versioned artifacts.
-
-Build from a clean checkout of the exact selected commit. The owner working tree deliberately retains four deletions and an unrelated untracked DK-OS plan. In particular, `LICENSE` is deleted locally but remains in committed source; it is included in sdist configuration and the sealed build-input list. The successful clean-clone builds included committed `LICENSE`. They do not validate a package incorporating that deletion. Leave owner work untouched and make any future release-scope change explicit.
-
-**Exit evidence:** an exact reviewed source SHA and consistent intended version/tag, with a clean release checkout. Do not restore or stage owner files merely to make the working tree look clean.
-
-### 3. Rebuild the final distributable set from that selected revision
-
-The current wheel/image are strong implementation evidence, but their source marker is `4574217`. A release selected from a later revision or version needs its own build and exact-artifact verification.
-
-Use [scripts/build-release.py](scripts/build-release.py) to produce the wheel, sdist, `commands-digest.txt`, candidate `release.json` and `SHA256SUMS` into a new empty directory. Install the exact wheel non-editably, with no `PYTHONPATH` source shortcut. Verify packaged provenance, templates, central dkd runtime, historical CHECK purity/convergence and command trust. Retain the acceptance JSON alongside artifacts and checksum the final retained evidence set, as the release workflow does.
-
-Build the runner from the same reviewed source identity using [deploy/dkify/README.md](deploy/dkify/README.md). Its own built wheel and read-only `/opt/dkify/commands-digest.txt` must agree; keep the immutable image digest and source pin with the package evidence.
-
-**Exit evidence:** a reproducible source-to-wheel-to-image identity chain for the actual release candidate, not just a similarly named local package. `release.json` intentionally remains a **candidate**, not a certificate.
-
-### 4. Pass the existing Linux CI and release-specific gates
-
-No new remote workflow execution or current remote status was verified in this assessment. Existing workflows still need to pass on the selected release revision:
-
-| Gate | Repository definition | Why current local evidence is insufficient |
+### Tags enforced by `dkify tag check`
+| Tag | Rule | Enforcement |
 |---|---|---|
-| Full test matrix and project integration jobs | [ci.yml](.github/workflows/ci.yml) | Matrix is Python 3.11, 3.13 and 3.14 on Linux; local full CI is macOS/Python 3.14. |
-| Full suite against the exact noneditable wheel | [release.yml](.github/workflows/release.yml), [build-runner.yaml](.github/workflows/build-runner.yaml) | Focused installed-wheel acceptance is not the complete wheel-mode suite. |
-| Pinned Goose 1.50.0 rendering | `release.yml` and `ci.yml` | Real pinned-binary checks must run with the required-render setting; skipped optional local checks are not equivalent. |
-| Linux amd64 runner build and critical-vulnerability scan | `build-runner.yaml` | Local Docker build passed, but no Trivy scan evidence is claimed. |
-| Installer/package checks on the selected artifacts | Release/full wheel suite and [test_release_installer.py](tests/test_release_installer.py) | Candidate source/version changes require evidence for their exact artifacts. |
+| `[NOLOG]` | No secrets in output | grep |
+| `[FROZN]` | Frozen contracts stay byte-identical | `python3 .dk/scripts/check-frozen-schemas.py` |
+| `[NOHRN]` | dkify never writes under `harness/` | `python3 -m pytest -q -p no:cacheprovider tests/test_app_harness_readonly.py` |
+| `[NOLEAK]`, inactive | Private content never leaves | **Still points at `.dk/.venv/bin/pytest`. Fix it before activating (016 T033), or CI fails with exit 127, as NOHRN did.** |
 
-The local DK048 exception is approved for this hygiene batch only. Do not add a release-CI waiver or remove the test to obtain a green badge. If it fails in the clean release environment, investigate that environment/behavior explicitly.
+### Doctor codes
+| Range | Owner |
+|---|---|
+| up to DK055 | existing checks |
+| DK056 | DK-OS mesh (#479) |
+| DK057–DK064 | spec 016, reserved |
+| DK065 and up | free. Spec 030 (PR #505) was asked to use DK065 and DK066. |
 
-### 5. Update release-facing documentation before freezing the release
+### App harnesses
+- **Authors pin** `requires.dkify: ">=3.1.0rc1,<4"`. A pre-release satisfies a range only when the range names a pre-release. This is now deterministic; before, it varied between `packaging` 25 and 26.
+- **`harness verify` exit codes:** 0 ok, 1 findings, 2 usage or no supported agent, 3 pin refusal.
+- **A harness with zero skills is invalid** (amendment A004). Delete `harness.yaml` to remove a harness.
+- **A hand-made file at a render path** is never adopted. Move it aside, or run `upgrade --force`, which backs it up first.
+- **Harness descriptions** that contain generated-block markers are refused.
 
-[docs/releases-3.0.md](docs/releases-3.0.md) still opens with a historical `2297b56`/PR #339 snapshot and prose about the vendored runtime. Its statement about remote release existence has not been refreshed in this task. Treat it as stale release narration, not evidence that a tag does or does not currently exist.
+### Plugins and marketplace
+- **Sources:**
+  - `owner/repo` maps to GitHub HTTPS, and local sources start with `./` or `../`.
+  - Refused: `http://`, `git://`, credentials in a URL, query strings and `ext::`/`fd::` locations.
+- **Git and credentials:**
+  - git ≥ 2.24 is required, and `git.py` is the only module that spawns git.
+  - The user's git credential helpers are tried first, then `gh`. If access fails and `gh` is installed, dkify retries once using `gh` only.
+- **Git hardening:**
+  - Repository-local `GIT_*` variables are dropped.
+  - Fetches use `fetch.fsckObjects`, with hooks and submodules off.
+  - Each call has a 300s wall clock plus HTTP low-speed limits.
+- **Cache:** per user; a `DKIFY_CACHE_DIR` or XDG cache path is honoured only if it's absolute. A `flock` is taken per `(name, sha)`, every use re-hashes, and `.git` segments and symlinks are refused.
 
-Add the user-visible hygiene changes to the release notes and upgrade guide: only three supported agent families; preservation/retirement behavior; enforced project pin; packaged dkd and central runtime; wheel command bodies and overrides; sparse/replacement config; refresh controls; and hosted command-digest requirements. Include the measured performance result accurately and explain the 4.0 deprecation schedule. Make migration instructions explicit for live rc1 consumers, without treating the research kits 009–012 as implemented.
+## Lessons learned
 
-The original plan also retains 34 unchecked illustrative step lines despite later completed task-status paragraphs. Reconcile those into a final amended checklist: mark genuinely completed steps and label superseded examples explicitly, especially the proposed `harnesses.py` deletion and old module names. Do not mechanically tick obsolete acceptance criteria or interpret unchecked historical examples as proof that reviewed implementation is missing.
+### Process
+1. **Our gates only covered the project layouts we test.** rc4 shipped Python and uv-workspace gaps because every fixture is a single-package project. **Pilot each release candidate on a real project, including a uv workspace, before tagging.**
+2. **Independent review earned its cost every time.** Review found real defects in every stage that looked green:
+   - a manifest wipe through old `pack add` (#497);
+   - `GIT_DIR` redirection and SHA command injection in the git module (#504);
+   - AGENTS.md growing on every upgrade from marker injection (#502);
+   - dead dotted IDs left in the context file (#499);
+   - an unbounded timeout and a partial token leak (#496).
+3. **A tag check can pass locally and fail in CI.** `[NOHRN]` passed only because an agent had symlinked `.dk/.venv` to its private venv. Run gates in a clean tree without local shims, and write enforcement commands that don't assume a venv path.
+4. **One process for version bumps.** Bumps must run `uv lock`: `uv.lock` has been stuck at 3.0.0rc1 through rc2, rc3 and rc4. Mirror the previous bump (`b44744d`) and change only dkify's own entry.
+5. **A slow CI run isn't a hung one.** I cancelled an rc3 run that was only slow on a two-core runner. Sharding (#482) fixed the time, and a lost runner shows up as a failure with no failed step and no log.
+6. **Give each agent its own scratch venv.** Agents that shared venvs overwrote each other's installs.
+7. **Never route around a permission refusal.** Surface it and let you decide. Splitting a compound command because the worktree guard asks for it is fine.
+8. **Don't move main under a release.** Hold unrelated PRs until the tag lands.
+9. **Changing the global dkify breaks other sessions.** Reinstalling it globally broke DK-OS's rc3-pinned checkout, which led to the project-local ruling.
+10. **Check a worry against the code before raising it.** An overlap I suspected between spec 030 and spec 011 turned out not to exist. An `err` from the watcher and a "LIVE" DK-OS host were a network blip and a bug in the watcher script, not real events.
 
-This is release finishing work, not a reason to reopen unrelated architecture. The current task creates this assessment; it does not silently rewrite release scope or publish those documents.
+### Technical
+- **Tags are immutable.** A failed release is superseded by the next rc, never re-tagged.
+- **Old code can rewrite a newer file format.** Every load-then-save path needs a state guard, and the guard belongs inside `save`.
+- **Redact first, then cut.** Cutting first can leave a partial secret that the redactor no longer recognises.
+- **A process waiting on pipes can hang forever.** Use temporary files, or kill the process group, when a child can leave grandchildren holding the pipes.
+- **Test caches must be built atomically.** Build in a staging directory, then rename, or one failed build poisons later tests.
+- **The zsh `$var:r` modifier breaks git refspecs.** Write `"${var}:refs/…"`. The shell's `sed` is GNU sed, so `sed -i ''` fails.
+- **Full SHAs only.** `gh pr merge --match-head-commit` and `--force-with-lease` need the full SHA.
 
-### 6. Keep publication and shared certification separate
+## Known problems in 3.0.0rc4
 
-[.github/workflows/release.yml](.github/workflows/release.yml) can build an artifact-only candidate via workflow dispatch. An `rc` tag push also enables its pilot job, which creates a GitHub prerelease. [build-runner.yaml](.github/workflows/build-runner.yaml) publishes the exact scanned image on eligible main/tag events after its build and wheel jobs pass. **Pushing a release tag is therefore a publishing action**, not a harmless way to test packaging.
+These come from a pilot project laid out as a uv workspace: a root `pyproject.toml` with workspace members and no package of its own. **They are reported, not yet confirmed in code.** The confirming check was stopped by the pause.
+1. **Stack detection runs only at `init`.** When a repo becomes Python later, `upgrade` never offers the Python gates. The preset's mypy and pytest commands also fail in a workspace layout.
+2. **`.dk/.venv` setup reads only the root `pyproject.toml`,** so the app isn't installed, yet it still reports "runtime ready". The workaround is to sync the app with `uv sync --inexact`; without `--inexact`, uv removes the ruff and mypy already installed.
+3. **The missing-dependency check can't see the app's dependencies.**
 
-Shared stable certification is an additional gate. [src/dkify/release_baseline.py](src/dkify/release_baseline.py) requires an accepted `dk.release-baseline.v1` manifest, exact Carbon/dkify sources, immutable API/runner image digests, compatible contracts, and passing evidence for **AT01–AT15**. The canonical shared manifest is maintained in Carbon according to [docs/release-baseline.md](docs/release-baseline.md). No current Carbon deployment or live E2B/ARC/provider acceptance is established by this local work.
+Also open:
+- **#503:** `upgrade --check` reports AGENTS.md and .goosehints as "added" after `pack add`.
+- **Stage 2 review leftovers, for Stage 3:**
+  - an interrupted download is reported as an integrity failure;
+  - cache listings must skip `*.lock` files;
+  - the Windows lock gives up after about 10 seconds;
+  - an scp-style `user:pass@` source is still accepted;
+  - a cache/lock mismatch error needs a remedy line;
+  - two type-check errors in `plugin.py:194`.
 
-The shared baseline currently enumerates five v1 contract identities. The hygiene batch's three byte-frozen v2/v1 files are a different check. Preserving those three files does **not** prove that the shared manifest is certified or current; use the release baseline's actual validation contract.
+## Remaining plan (paused)
 
-Do not use `scripts/build-release.py --promote-v230` for this release. That operation is explicitly bound to the historical 2.3.0 release and its immutable assets. A 3.x promotion requires the appropriate reviewed release procedure and certification evidence. There is no PyPI publication performed or proposed by this assessment.
+1. **Confirm the three rc4 gaps in code, then fix them,** with tests on a real uv-workspace fixture:
+   - Build `.dk/.venv` from workspace members using `uv sync --inexact`.
+   - Make "runtime ready" fail when the app isn't installed.
+   - Make the missing-dependency check read the members.
+   - Re-detect the stack on upgrade and offer the Python gates.
+2. **Add a pre-tag pilot** on a real project to the release process.
+3. **Cut 3.1.0rc1:**
+   1. Bump the version and run `uv lock`.
+   2. Merge the bump PR.
+   3. Run `release.yml` on the merged commit.
+   4. Tag only when that run passes.
+4. **Merge #504** (016 Stage 2).
+5. **Spec 016 Stages 3, 4 and 5 in order,** with Stages 6 (leak rule) and 7 (`marketplace validate`) alongside.
+6. **Write and tag the hubspot and google plugins** in the private marketplace (X1).
+7. **016 Stage 8,** which retires connectors, then release 3.2.
+8. **Smaller items:** #503, and the `[NOLEAK]` enforcement path.
 
-**Exit evidence for stable release:** approved publication operation, retained package and image digests, passing required release workflows, and a validated shared certified manifest with real acceptance evidence. Local unit tests must not be substituted for live cross-system acceptance.
+**Waiting on someone else:**
+- **DK-OS wiring** needs a current DK-OS image deployed; the mesh endpoint returns 404.
+- **PhilippSchloz's PRs.** #505 has changes requested for the doctor-code clash. #501 follows #505. #492 is re-approved and waits on him marking it ready. Merge all three after the 3.1.0rc1 tag.
 
-## Recommendations and priority
-
-1. **Retain the completed local checkpoint.** Final CI and dogfood synchronization have passed the agreed gates; preserve their exact evidence and owner changes.
-2. **Prepare one bounded release-finishing change.** Align release version/tag intent and refresh release/upgrade documentation. Consider an explicit tag-to-package-version assertion in the release workflow, since the current workflow triggers on `v*` but does not visibly compare tag text to package metadata. This is a recommendation, not an already implemented gate.
-3. **Freeze once, build once per candidate, then verify those bytes.** Use a clean release checkout; retain wheel/sdist/checksums/acceptance and the scanned runner image. Do not rebuild after scanning and publish different resolved dependencies.
-4. **Run the existing Linux and exact-wheel gates.** Do not broaden the hygiene batch to chase the 40% performance target or implement research kits as part of packaging.
-5. **Obtain separate authorization for external delivery.** Push/PR/merge, tag creation, image/release publication, consumer upgrades, Carbon changes and issue edits are not implied by local implementation approval.
-6. **Track three nonblocking follow-ups explicitly.** Add the combined seed/contribution lifecycle test, pristine-proof reporting, and a final-worker/child-loop index regression in subsequent preservation work. No concrete release-blocking defect was established for these by the final review.
-7. **Keep backlog proposals separate.** Review [the concrete proposal](.dk/plans/2026-09-27-backlog-hygiene-proposal.md) before applying its three edits. Recheck live issue metadata at that time; zero issues were closed here.
-
-## Completion addendum
-
-Final CI at `3bb435d26a9fd0507069284a545fc8b0efa64f6e`: **5,982 passed, 59 skipped, six warnings; one expressly allowed DK048 failure; 481.59 seconds**. Independent fixture-sync review passed. Dogfood `e93046e` is scaffold-only; CHECK reports Up to date and all ten behavior fingerprints match. No runtime/build-input files changed after the verified `4574217` product candidate.
-
-All implementation and assessment work remains local on `feat/hygiene-batch`. No branch push, merge, tag, image/release publication, consumer upgrade or GitHub issue mutation was performed. Root `notes.md` is the requested assessment; version selection and external release operations remain separate work.
-
-## Rulings I made
-
-This chronological summary includes every recorded ruling and its potential cost. The [verification record](.dk/plans/2026-09-27-hygiene-verification.md#chronological-rulings) retains the complete wording and rationale.
-
-| # | Decision | Cost if wrong |
-|---:|---|---|
-| 1 | Use the approved feature branch in this checkout. | Relocate work before any concurrent session. |
-| 2 | Treat six groups as local verification boundaries, without automatic publication. | External delivery remains a later operation. |
-| 3 | Review the correctness-verified cache change while its paired benchmark runs. | A review fix could require another timing run. |
-| 4 | Accept the 913 KB historical fixture rather than the estimated 400 KB. | Small repository-size increase. |
-| 5 | Retain the simple cache and disclose the unmet 40% target. | Further performance work remains necessary for a larger gain. |
-| 6 | Detect the stack before the interactive walk. | Revisit ordering if characterization exposes drift. |
-| 7 | Temporarily retain unmanifested compatibility writers until Task 5 adds inventory. | Temporary duplication until the ownership transition. |
-| 8 | Defer unused Plane/mesh plan parameters until real feature gating exists. | Add the parameters at their first actual use. |
-| 9 | Apply the three-family restriction to remote MCP too; retain both Claude variants. | Adjust the remote catalog if the interpretation changes. |
-| 10 | Split Task 5 into sequential target, pruning and ownership parts. | More local commits and reviews. |
-| 11 | Use Claude for config-less adoption instead of invalid `ai: [default]`. | A legacy project may need explicit supported-target selection. |
-| 12 | Reuse nullable seed hashes and contribution receipts as ownership evidence. | Conservative retention or a later provenance-format extension. |
-| 13 | Use pinned release hashes for disabled Plane assets. | Unknown historical files remain conservatively retained. |
-| 14 | Require explicit sparse/replacement markers; preserve unmarked legacy semantics. | More format documentation and some larger files. |
-| 15 | Transfer defaults ownership only for independently pristine, equivalent seeds. | Less footprint reduction for edited or unknown files. |
-| 16 | Resolve identity before cache, respecting higher-precedence configuration. | Intentional overrides can hide newer cached metadata. |
-| 17 | Keep external/symlink custom price sources read-only during upgrade. | Full legacy config remains until explicitly relocated or edited. |
-| 18 | Retain justified adapters and distinct scheduling orchestration. | Some duplicate-looking entry points remain. |
-| 19 | Refuse deprecated unscoped rollback, retaining the `None` no-op. | External callers must handle a controlled failure. |
-| 20 | Preserve run-ID and exception/return contracts through thin adapters. | Smaller consolidation than the illustrative plan suggested. |
-| 21 | Permit declared transforms on present seeds for existing additive alias behavior. | Maintain one optional artifact seam; tombstones still win. |
-| 22 | Report blocked required setup as controlled failure after recording safe progress. | Callers must repair/retry instead of accepting partial setup. |
-| 23 | Change the moved dogfood test path in a separate scaffold commit. | Revert one local configuration edit if necessary. |
-| 24 | Let explicit configure installation restore a missing CI seed. | Maintain an explicit-intent option distinct from automatic reconciliation. |
-| 25 | Put only known command words in pin-mismatch remedies. | Users must reenter their private arguments/options. |
-| 26 | Retain the old pin when required migration is incomplete. | Callers must handle refusal and retry safely completed partial work. |
-| 27 | Keep #245's unimplemented branch-default requirement open. | One issue remains; proposed reduction falls below the original estimate. |
-| 28 | Preserve and refuse an unexpected physical central-runtime directory. | Operator intervention is required before rebuilding that installation. |
-| 29 | Put fresh wheel-command completion in Task 10 and existing-project migration in Task 11. | Some manifest plumbing moved one task earlier. |
-| 30 | Validate raw pin configuration without trapping legacy target repair in full-schema validation. | Non-pin schema errors reach the owning command/check later. |
-| 31 | Let `effective(..., None)` follow current-directory resolution; use `packaged()` for defaults. | Callers assuming hermetic defaults must use the explicit API. |
-| 32 | Preserve existing model omissions and provider requirements over roster expansion. | Old projects must explicitly adopt newer defaults. |
-| 33 | Publish cache data, freshness and ETag atomically in one snapshot. | Tools expecting illustrative per-name YAML files need the documented interface. |
-| 34 | Limit no-refresh controls to automatic/optional refresh, retaining explicit network commands. | Fully offline operators must avoid deliberate provider/catalogue commands. |
-| 35 | Retain remote `harnesses.py` because its contracts differ from project adapters. | The separate module remains until an equivalent interface exists. |
-| 36 | Centralize host private loading while keeping normal imports inside the selected child runtime. | Two documented import boundaries remain and need provenance checks. |
-| 37 | Set unspecified compatibility-removal deadlines to 4.0; distinguish announcement from introduction. | Compatibility may remain longer; #443 timing must align. |
-| 38 | Keep all 11 proposed duplicate-source issues distinct; propose no closures. | Backlog count does not fall; future consolidation needs explicit requirement transfer. |
-| 39 | Finish omitted test-fixture synchronization after scoped review, without another product fix wave. | Extra validation and risk of blessing unintended bytes, mitigated by exact hash/path audit and independent review. |
-
-## Close-out addendum (2026-09-27, later session)
-
-Owner decisions: release identity **3.0.0rc2**; the four working-tree deletions restored; backlog edits, PR closure and follow-up issues authorised; hygiene evidence moved into the repo. The 3.1 entry question (harness vocabulary) is still open and recorded in [the close-out plan](.dk/plans/2026-09-27-hygiene-closeout-and-3.1-entry.md).
-
-What changed after the completion addendum above:
-
-- **The permitted DK048 exception is retired.** The failing test was not a machine artifact. `doctor_checks/runtime.py` read the probe's stdout and ignored its exit code, so a venv whose interpreter dies before printing (a copied uv-managed CPython launcher on macOS) was reported healthy. The probe now reports "interpreter does not run" as its own DK048 finding; two regression tests cover a crashing and a non-executable probe, and the original test builds its venv with symlinks. Gate §1's "only DK048 may fail" wording no longer applies: the suite is expected fully green.
-- **Version selected.** `pyproject.toml`, `src/dkify/__init__.py` and the dogfood pin read `3.0.0rc2`; the pin was moved by `dkify upgrade` and `upgrade --check` reports Up to date. `release.yml` now refuses a tag whose text does not match the package version, the assertion recommendation 2 asked for.
-- **Release documentation refreshed.** `docs/releases-3.0.md` gains the rc2 hygiene section and a corrected release status; `docs/user-guide/upgrading-to-3.0.md` gains "From 3.0.0rc1 to 3.0.0rc2". The 34 illustrative step lines in the batch plan are reconciled with a reconciliation note and two *Superseded example* labels.
-- **Evidence is in the repo.** The six `.superpowers/sdd/…` files the backlog proposal and Task 9 record linked to are copied under `.dk/plans/evidence/2026-09-26-hygiene-batch/` and the links repointed. `.superpowers/` is no longer referenced.
-- **Issue operations performed** (live metadata matched the Task 20 snapshot for all three before editing): #245 title and body, #246 title, #443 body, exactly as proposed. PR #302 closed with a reason (Cursor retired). Follow-ups filed: #467 (lifecycle test), #468 (pristine-proof category), #469 (final-worker index regression), label `hygiene-follow-up`.
-- **Doctor wording.** The mesh finding recorded above as DK055 is reported by doctor as DK040 on this date; wording is corrected in place, not rewritten.
-
-Still open: pushing the branch, the Linux CI and release gates (§4), any tag push (§6), `QWEN.md` and the `.dk/github-ci.yml` orphan in this repo, and the 3.1 vocabulary decision.
-
+**Waiting on you:**
+- the live-index fixture permission rule (D-016-21);
+- confirming the frozen-contract reuse (D-016-22);
+- a go on spec 017, which moves `.dk/scripts`, `.dk/templates` and the command reference into the wheel;
+- "resume".
