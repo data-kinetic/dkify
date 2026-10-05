@@ -154,6 +154,12 @@ install does not strand a project with an older dkify.
   Such a worker now posts nothing and prints one stderr line naming the missing
   variable. The line never includes a value. The run's outcome is the same as one with
   no ingest variables.
+- **A signal during the Jev gate's launch no longer orphans uv (DKOSPLAT-99).**
+  `jev_gate.py` starts uv in its own session and kills that session on SIGTERM or
+  SIGINT. A signal that landed after uv had started, but before the launcher had
+  recorded it, found nothing to kill: the gate printed "jev: interrupted" and exited,
+  and uv kept running. The launcher now holds such a signal until uv is recorded, then
+  kills the session. `dkify upgrade` refreshes `.dk/scripts/typesafe/jev_gate.py`.
 
 ## Contracts
 

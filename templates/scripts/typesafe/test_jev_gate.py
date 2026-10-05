@@ -351,6 +351,72 @@ def test_a_signal_to_the_launcher_kills_the_child_and_exits_0_or_1(
         assert _gone(pid), f"pid {pid} survived the launcher's {sig}"
 
 
+# DKOSPLAT-99. A signal that lands after Popen has started uv but before `_launch` records
+# it found no process, so the launcher printed "interrupted" and exited while uv's group
+# (its own session) ran on. The test above only hit that window by luck under CI load.
+# Here a Popen subclass, injected into the launcher's process, waits until the fake uv has
+# recorded both pids and then raises the signal inside Popen.__init__, before `_launch`
+# can record anything: the window, every run, with no timing involved.
+_MID_LAUNCH = """\
+import signal, subprocess, sys, time
+from pathlib import Path
+
+sys.path.insert(0, {gate_dir!r})
+import jev_gate
+
+_Popen = subprocess.Popen
+
+
+class SignalledMidLaunch(_Popen):
+    def __init__(self, cmd, *args, **kwargs):
+        super().__init__(cmd, *args, **kwargs)
+        if list(cmd)[:1] != ["uv"]:   # config_root's `git rev-parse` also comes through here
+            return
+        pids = Path({pids!r})
+        deadline = time.monotonic() + 10
+        while (not pids.exists() or len(pids.read_text().split()) < 2) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        signal.raise_signal(signal.{sig})
+
+
+jev_gate.subprocess.Popen = SignalledMidLaunch
+sys.exit(jev_gate.main())
+"""
+
+
+@posix_only
+@pytest.mark.parametrize(("sig", "on_error", "code"), [
+    ("SIGTERM", "open", 0), ("SIGTERM", "block", 1), ("SIGINT", "open", 0),
+])
+def test_a_signal_before_the_launcher_records_uv_still_kills_it(
+    tmp_path: Path, sig: str, on_error: str, code: int
+) -> None:
+    pids = tmp_path / "pids"
+    _fake_uv(tmp_path / "bin", pids)
+    runner = tmp_path / "mid_launch.py"
+    runner.write_text(_MID_LAUNCH.format(gate_dir=str(Path(jev_gate.__file__).parent),
+                                         pids=str(pids), sig=sig))
+    env = {**os.environ, "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}",
+           "DK_JEV_ON_ERROR": on_error, "DK_JEV_TIMEOUT_S": "30"}
+    env.pop("DK_JEV_MODE", None)
+    proc = subprocess.run([sys.executable, str(runner)], cwd=tmp_path, env=env,
+                          capture_output=True, text=True, timeout=30)
+    out = proc.stdout + proc.stderr
+    recorded = list(map(int, pids.read_text().split())) if pids.exists() else []
+    try:
+        assert len(recorded) == 2, f"the fake uv should record itself and its child: {out}"
+        assert proc.returncode == code, out
+        assert "jev: interrupted" in out
+        for pid in recorded:
+            assert _gone(pid), f"pid {pid} survived a {sig} that arrived before uv was recorded"
+    finally:
+        for pid in recorded:   # a failing run must not leave `sleep 60` behind
+            try:
+                os.kill(pid, 9)
+            except OSError:
+                pass
+
+
 # --- dkify#357: a gate that never got to run still leaves a row -------------------------
 
 def test_uv_missing_writes_an_error_row(launcher, tmp_path, monkeypatch) -> None:
