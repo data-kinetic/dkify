@@ -108,6 +108,16 @@ jobs:
       - name: Principle tags, on this tree
         if: matrix.shard == 1
         run: dkify tag check --severity error
+      # The scaffold, on THIS tree. The scaffold job proves a fresh project upgrades clean;
+      # nothing proved dkify's own dogfood scaffold did, and it drifted: a clean checkout
+      # reported `+ .env.example`, generated once and never committed because `.env.*` in
+      # .gitignore hid it (DKOSPLAT-97). Same editable dkify as the tag check, never a
+      # PATH-installed build reading other templates. A `jev:` line about .dk/gates.yaml
+      # having no jev gate is a hint, not drift, and does not set the exit code: this repo's
+      # gates.yaml runs pytest only, on purpose (see the file).
+      - name: dkify's own tree matches its scaffold
+        if: matrix.shard == 1
+        run: dkify upgrade --check < /dev/null
       # Fresh weights for the next `scripts/merge_test_durations.py` refresh. Main only:
       # that is the suite as merged, and a PR's timings are for a tree that may never land.
       # Last, and never a failure: the weights are an optimisation, and a failed upload must
