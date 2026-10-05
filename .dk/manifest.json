@@ -695,9 +695,9 @@
     ".dk/scripts/typesafe/jev_gate.py": {
       "class": "generated",
       "owner": "core",
-      "sha256": "6f05d9b561b7f6865cb1dd2a5a96dee9c2d28daf8e8f1eedd3af94442cebf198",
+      "sha256": "7d6b7a2371ce6593becf31c361b99107f1874b9510d9c8da85c48897e9ed5b1a",
       "source": "templates/scripts/typesafe/jev_gate.py",
-      "version": "3.0.0rc1"
+      "version": "3.0.0rc4"
     },
     ".dk/scripts/typesafe/jev_run.py": {
       "class": "generated",

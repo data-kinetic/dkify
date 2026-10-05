@@ -286,6 +286,10 @@ def _launch(argv, on_error, state):
     extra = {"start_new_session": True} if hasattr(os, "killpg") else {}
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **extra)
     state["proc"] = proc
+    # A signal that arrived while Popen was starting uv found no process to kill, so the
+    # handler only recorded it. uv is recorded now: act on it before anything else runs.
+    if state.get("pending_signal") is not None:
+        _interrupt(state, state["pending_signal"], on_error)
     seen = {"ran": False, "reported": None, "first": ""}
 
     def pump():
@@ -330,14 +334,30 @@ def _launch(argv, on_error, state):
     return _on_error(on_error)
 
 
+def _interrupt(state, signum, on_error):
+    """Take the child's group down and exit per on_error — never 130/143."""
+    _kill_group(state.get("proc"))
+    print(f"jev: interrupted (signal {signum}); on_error={on_error}", flush=True)
+    record_error(state, "interrupted", f"signal {signum}")
+    os._exit(_on_error(on_error))
+
+
 def _install_handlers(state, on_error):
-    """SIGTERM/SIGINT take the child's group down and exit per on_error — never 130/143."""
+    """SIGTERM/SIGINT go to `_interrupt`, at once or as soon as uv is recorded.
+
+    Popen starts uv (in its own session) before `_launch` can record it. A signal in that
+    window used to find no process, exit "interrupted" and leave uv's whole group running
+    (DKOSPLAT-99). Until a process is recorded the handler only records the signal, and
+    `_launch` acts on it the moment it records uv. Python runs handlers in the main thread
+    between bytecodes, so the signal is seen either before that record or by the check
+    straight after it, never by neither.
+    """
 
     def handler(signum, _frame):
-        _kill_group(state.get("proc"))
-        print(f"jev: interrupted (signal {signum}); on_error={on_error}", flush=True)
-        record_error(state, "interrupted", f"signal {signum}")
-        os._exit(_on_error(on_error))
+        if state.get("proc") is None:
+            state["pending_signal"] = signum
+            return
+        _interrupt(state, signum, on_error)
 
     previous = {}
     for sig in (signal.SIGTERM, signal.SIGINT):
