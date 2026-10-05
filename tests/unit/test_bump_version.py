@@ -66,7 +66,9 @@ def test_changelog_lists_first_parent_subjects_since_the_last_tag(tmp_path):
     _git(tmp_path, "switch", "-q", "main")
     _git(tmp_path, "merge", "-q", "--no-ff", "side", "-m", "Merge main into side")
     _git(tmp_path, "commit", "-q", "--allow-empty", "-m", "feat: two (#2)")
-    assert bump.landed_since_last_tag(tmp_path) == ["feat: two (#2)", "fix: one (#1)"]
+    _git(tmp_path, "commit", "-q", "--allow-empty", "-m", "chore(release): version tooling (#3)")
+    assert bump.landed_since_last_tag(tmp_path) == ["chore(release): version tooling (#3)", "feat: two (#2)",
+                                                    "fix: one (#1)"]
 
 
 def test_changelog_sections_are_newest_first_under_one_header():
