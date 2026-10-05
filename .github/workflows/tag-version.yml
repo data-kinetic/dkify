@@ -1,0 +1,34 @@
+name: tag-version
+
+# When a version bump lands on main (scripts/bump_version.py opens that PR), tag it vX.Y.Z.
+# Tag only: no wheel and no GitHub release while releases are frozen (owner, 2026-10-05).
+# Install a tagged version with DKIFY_REF=vX.Y.Z.
+on:
+  push:
+    branches: [main]
+    paths: [pyproject.toml]
+
+permissions:
+  contents: write
+
+jobs:
+  tag:
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Tag the version in pyproject.toml
+        run: |
+          set -euo pipefail
+          v=$(sed -n '/^\[project\]/,/^\[/{s/^version = "\(.*\)"/\1/p;}' pyproject.toml | head -1)
+          [ -n "$v" ] || { echo "::error::no [project] version in pyproject.toml"; exit 1; }
+          if git rev-parse -q --verify "refs/tags/v$v" >/dev/null; then
+            echo "v$v is already tagged at $(git rev-parse --short "v$v^{commit}")"; exit 0
+          fi
+          git -c user.name="Dkify by Data Kinetic" -c user.email=dkify@datakinetic.com \
+            tag -a "v$v" -m "dkify $v"
+          git push origin "v$v"
+          echo "tagged v$v at $(git rev-parse --short HEAD)"
