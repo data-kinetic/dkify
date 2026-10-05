@@ -69,3 +69,9 @@ Attempt: 2026-09-28T10-11-25Z-dk-analyze-c857d03859ba
 Audited spec/plan/tasks for 030-dkv3-fortnight: no graph cycles, missing deps, orphans or declaration warnings, and every FR maps to a task. 2 high, 4 medium, 4 low and 2 info findings, with no files changed (no --fix).
 B001 — Jev coverage pre-pass skipped: OPENROUTER_API_KEY not set; full manual coverage pass done instead (Resolved)
 <!-- dkify:auto:2026-09-28T10-11-25Z-dk-analyze-c857d03859ba:end -->
+
+## T026 follow-up: `.env.example` fix moved to dkify #540
+
+Date: 2026-10-05
+
+T026's committed `.env.example`, its `!.env.example` line in `.gitignore` and the `version`-only change to its manifest row were moved to dkify #540 (DKOSPLAT-97), which carries the same change plus a CI guard; removed here to avoid a duplicate. Reverted in a new commit on the Stage 2 branch with no history rewritten; T026 stays ticked. Until #540 merges, `upgrade --check` reports the known `+ .env.example` drift here, as on `release/3.0`.

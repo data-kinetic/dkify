@@ -31,3 +31,4 @@
 - T026-B002 — upgrade --check drift from gitignored .env.example (also on origin/main) (Resolved)
 - T026-B001 — .dk/.venv absent in worktree; ran every gate command through the gates.yaml `uv run --extra dev` install (Resolved)
 - T026-B002 — `dkify upgrade --check` reported `+ .env.example` drift on this branch AND on origin/main: `.gitignore` `.env.*` ignored the committed template, so no checkout had it. Added `!.env.example`, committed the value-free file, and dropped the fresh-worktree `.dk/debug-sweep-config.json` tombstone (as T022-B002); check now `Up to date.` (Resolved)
+- T026-B002 follow-up (2026-10-05) — the `.env.example` / `!.env.example` change was moved to dkify #540 (DKOSPLAT-97), which carries the same change plus a CI guard; removed here to avoid a duplicate; `upgrade --check` drift on `.env.example` is fixed by #540, not by #507

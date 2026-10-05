@@ -36,10 +36,8 @@ templates/**/.pytest_cache/
 .dk/dkify.sqlite-shm
 
 # DK - credentials. `.env.*` covers the backup shapes (.env.local.bak-<date>);
-# it does not match .envrc, which is commonly committed. `.env.example` is the committed,
-# value-free template dkify maintains; ignoring it left every fresh checkout in drift.
+# it does not match .envrc, which is commonly committed.
 .env.*
-!.env.example
 
 # DK - the shared interpreter. Named explicitly: `python -m venv` happens to drop a
 # .gitignore containing `*` inside it, but `virtualenv` and older Pythons do not, and

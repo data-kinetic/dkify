@@ -93,6 +93,7 @@ FR-040–FR-047, US-14–US-17, SC-008. Owning ids: 011 T230–T233; #438. New t
 - [x] T024 [P] [US6] [needs:T021] [intent:verify] [extends DKOSPLAT-77b] Dogfood (SC-005): run `.dk/.venv/bin/dkify feature verify --strict` over this repo's own specs and quote the list of `claimed` stages in the addendum plan; backfill nothing that cannot be proven (A-011) — `.dk/plans/2026-09-28-dkosplat-77b-stage-evidence.md`
 - [x] T025 [P] [docs] [needs:T021] [extends DKOSPLAT-77b] Append-only: one release-ledger entry for DKOSPLAT-77 part 1 of 3 (no version bump) — `docs/releases-3.0.md`
 - [x] T026 [US5] [US6] [needs:T021,T022,T024] [intent:verify] [extends DKOSPLAT-77b] **Exit gate**: `tests/test_stage_evidence.py` red on the base (`release/3.0`, then at `5ca9863`), green after; v1 byte-identity green; `test_schemas.py` dual validation green; write `## Exit gate (DKOSPLAT-77b)` into the addendum plan and tick it; `dkify upgrade --check` clean — `.dk/plans/2026-09-28-dkosplat-77b-stage-evidence.md`, `tests/test_stage_evidence.py`
+  - Note (2026-10-05): the `.env.example` / `!.env.example` part of this gate's `upgrade --check` fix was moved to dkify #540 (DKOSPLAT-97), which carries the same change plus a CI guard; removed here to avoid a duplicate. Until #540 merges, `upgrade --check` on this branch reports the known `+ .env.example` drift, as on `release/3.0`.
 
 ## Phase 4 — [DKOSPLAT-75] Run sync neither loses nor mis-states a run
 

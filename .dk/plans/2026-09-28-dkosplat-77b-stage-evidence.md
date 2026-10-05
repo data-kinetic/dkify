@@ -82,7 +82,7 @@ merges; until then `verify` reports them as `claimed`.
 | v1 byte-identity, `test_feature_sync.py::test_v1_output_is_byte_identical_to_its_pin` (FR-024) | — | green |
 | `pytest tests/test_schemas.py -k v2` — `dk.stage-status.v2` dual validation (FR-025) | — | green — 11 passed |
 | `pytest tests/test_schemas.py tests/test_feature_sync.py tests/test_feature_cli.py` | — | green — 216 passed |
-| `dkify upgrade --check` | drift — `+ .env.example` | `Up to date.`, exit 0 |
+| `dkify upgrade --check` | drift — `+ .env.example` | `Up to date.`, exit 0 at T026 (see note: the `.env.example` fix moved to dkify #540) |
 
 Red, from a scratch worktree of `origin/main` with this branch's test file copied in:
 
@@ -104,3 +104,10 @@ and commits the file (only the `OPENROUTER_API_KEY=` name, no value [NOLOG]). Th
 changes only in `version`; its hash was already this content. The `upgrade` run also
 tombstoned the gitignored `.dk/debug-sweep-config.json`, the same fresh-worktree artifact as
 T022-B002. That tombstone was not kept.
+
+**Note (2026-10-05) — the `.env.example` fix moved to dkify #540.** The `.env.example` file,
+the `!.env.example` line in `.gitignore` and the `version`-only change to its manifest row,
+all described above, were moved to dkify #540 (DKOSPLAT-97), which carries the same change plus a CI guard; removed here to avoid a duplicate. They were reverted in a later commit on this branch, so
+these three files now match `release/3.0`. The record above stays as it was run at T026. Until
+#540 merges, `dkify upgrade --check` on this branch reports the known `+ .env.example` drift,
+the same as on `release/3.0`. Nothing in Stage 2's code or tests depends on the file.
