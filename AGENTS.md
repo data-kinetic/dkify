@@ -17,6 +17,12 @@ This repo is **the dkify tool**, rebuilt from scratch per `_research/plan-lazaru
 - **Tests:** `uv run pytest`. Unit tests in `tests/unit/`, black-box tests (run the `dkify` binary in a temp repo with `DKIFY_HOME` set to a temp dir) in `tests/acceptance/`. Every behaviour you port gets the test that proves it. Never touch the real `~/.dk`.
 - **Writes** go through `scaffold.Transaction` or write-temp-then-`os.replace`. Nothing half-written.
 
+## Versions and releases
+
+- The version lives only in `pyproject.toml`; `dkify --version` adds the commit. **Bump it only when asked:** `uv run scripts/bump_version.py patch|minor|major|X.Y.Z --dry-run`, then the same with `--pr`. When that PR merges, `.github/workflows/tag-version.yml` tags `main` `vX.Y.Z`.
+- **No wheels and no GitHub releases** until the PR and issue backlog is clear (owner, 2026-10-05). The `package-release` workflow is disabled. Installs come from `main` (or `DKIFY_REF=vX.Y.Z`) through `install.sh`.
+- **3.x is frozen:** `release/3.0` takes security fixes only. Work goes to `main`, under epic #553.
+
 ## Commits
 
 Author `Dkify by Data Kinetic <dkify@datakinetic.com>`. End every commit message with:

@@ -20,7 +20,7 @@ Needs `uv` and `git`; `gh` for the private repo. Re-run the same line to update.
 
 | Variable | Effect |
 |---|---|
-| `DKIFY_REF=<branch>` | install another branch (e.g. `release/3.0`, the 3.x line) |
+| `DKIFY_REF=<branch or tag>` | install a version tag (e.g. `v3.6.0`) or another branch (`release/3.0`, the frozen 3.x line) |
 | `DKIFY_SOURCE=~/Code/dkify` | install from a local checkout instead of GitHub |
 
 Check it: `dkify --version` and `dkify doctor`. Doctor flags a missing hook shim, or a different `dkify` earlier on your PATH.
