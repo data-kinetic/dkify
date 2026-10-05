@@ -98,8 +98,9 @@ _ISOLATION = ("--output-format", "text", "--setting-sources", "", "--strict-mcp-
 
 #: The oldest Claude Code dkify runs headless: the core adapter's floor (DKOSPLAT-83, #525), so
 #: one upgrade covers both. The pack cannot import it, because pack runtimes run in `.dk/.venv`,
-#: which holds dk_runtime and the packs but not dkify. tests/test_ci_pack_claude_isolation.py
-#: holds the two equal.
+#: which holds dk_runtime and the packs but not dkify. dkify's tests/test_ci_pack_claude_isolation.py
+#: imports core and fails if this copy, the hazards core derives its floor from, or the version
+#: parse below diverge from core's.
 MIN_HEADLESS_VERSION = (2, 1, 221)
 _FLOOR = ".".join(map(str, MIN_HEADLESS_VERSION))
 _WHY = (f"{_FLOOR} is the oldest Claude Code dkify runs headless (DKOSPLAT-83): before 2.1.101, a "

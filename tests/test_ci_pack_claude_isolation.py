@@ -22,6 +22,9 @@ from pathlib import Path
 
 import pytest
 
+from dkify.agents import claude as core
+from dkify.agents.runtime import UnsupportedInvocation
+
 REPO = Path(__file__).resolve().parents[1]
 RUNTIME = REPO / "templates" / "packs" / "ci" / "runtime"
 PACKAGE = RUNTIME / "ci"
@@ -239,12 +242,71 @@ def test_a_missing_claude_is_still_a_gap_not_a_crash(ci, stub, monkeypatch, tmp_
     assert ci.report_analyze.claude_extract("Acme", "10-K", "statement") is None
 
 
+# ---------- the pack's copy of the floor cannot drift from core's ----------
+#
+# Why a copy exists at all: the pack runtime is vendored into user projects and runs from the
+# project's `.dk/.venv`, which installs dk_runtime and the pack runtimes but not dkify, so
+# `cowork.py` cannot import `dkify.agents.claude`. dkify's own suite always can. So these tests
+# hold the copy to the original: the floor, the hazards it was derived from, and the parse.
+
+#: The `fixed` versions of core's `_HEADLESS_HAZARDS` that `cowork.MIN_HEADLESS_VERSION` was
+#: reviewed against. A new hazard can raise the floor or not; either way it needs a look.
+_REVIEWED_HAZARD_FIXES = ((2, 1, 101), (2, 1, 221))
+
+_UPDATE = ("Update cowork.MIN_HEADLESS_VERSION in templates/packs/ci/runtime/ci/cowork.py to "
+           "core's floor, check the new hazard against the pack's flags (cowork._ISOLATION), "
+           "then update _REVIEWED_HAZARD_FIXES in this test.")
+
+
 def test_the_pack_floor_is_the_core_adapters(ci):
-    """One Claude Code version runs every dkify headless call. The pack cannot import the core
-    constant: pack runtimes run in `.dk/.venv`, which holds dk_runtime and the packs, not dkify.
-    Until the core floor lands (#525) this pins the value both sides document."""
-    from dkify.agents import claude as core
-    assert ci.cowork.MIN_HEADLESS_VERSION == getattr(core, "MIN_HEADLESS_VERSION", (2, 1, 221))
+    fixes = tuple(fixed for fixed, _why in core._HEADLESS_HAZARDS)
+    assert fixes == _REVIEWED_HAZARD_FIXES, (
+        f"core's _HEADLESS_HAZARDS changed: the fixes are now {fixes}, so core's floor is "
+        f"{core.MIN_HEADLESS_VERSION}. {_UPDATE}")
+    assert ci.cowork.MIN_HEADLESS_VERSION == core.MIN_HEADLESS_VERSION, (
+        f"cowork.MIN_HEADLESS_VERSION is {ci.cowork.MIN_HEADLESS_VERSION}, but core's floor "
+        f"(derived from dkify.agents.claude._HEADLESS_HAZARDS) is {core.MIN_HEADLESS_VERSION}. "
+        f"{_UPDATE}")
+
+
+#: What `claude --version` printed, its exit code, and whether a headless call may run.
+_VERSIONS = [
+    ("2.1.289 (Claude Code)", 0, True),     # newer
+    ("3.0.0 (Claude Code)", 0, True),       # a newer major
+    ("2.1.221 (Claude Code)", 0, True),     # the floor itself
+    ("2.1.221-rc.1 (Claude Code)", 0, True),
+    ("  2.1.300\n", 0, True),               # leading whitespace
+    ("2.1.220 (Claude Code)", 0, False),    # just below
+    ("2.1.100 (Claude Code)", 0, False),    # the cleanup hazard
+    ("1.0.60 (Claude Code)", 0, False),
+    ("2.1 (Claude Code)", 0, False),        # unparseable: two components
+    ("Claude Code 2.1.289", 0, False),      # unparseable: not at the start
+    ("not a version", 0, False),
+    ("", 0, False),                         # printed nothing
+    ("2.1.289 (Claude Code)", 1, False),    # the probe did not run
+    ("", 127, False),
+]
+
+
+@pytest.mark.parametrize("printed,rc,runs", _VERSIONS,
+                         ids=[f"{p.strip() or 'empty'}-rc{rc}" for p, rc, _ in _VERSIONS])
+def test_the_pack_reads_a_claude_version_exactly_as_core_does(ci, stub, real_claude_version_probe,
+                                                             printed, rc, runs):
+    """Both sides' own checks, against the same `--version` output. Core's real probe, not the
+    suite's autouse at-the-floor stand-in (conftest `real_claude_version_probe`)."""
+    stub.version(printed, rc)
+    try:
+        core.require_headless_version(str(stub.path))
+        core_runs = True
+    except UnsupportedInvocation:
+        core_runs = False
+    try:
+        ci.cowork.require_headless_version()
+        pack_runs = True
+    except ci.cowork.UnsupportedClaude:
+        pack_runs = False
+    assert pack_runs == core_runs, f"pack {'runs' if pack_runs else 'refuses'}, core does not"
+    assert core_runs == runs
 
 
 # ---------- `ci setup` reports what the agentic stages will do ----------
