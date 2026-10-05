@@ -417,6 +417,61 @@ CLAUDE_SETTINGS = {
 }
 
 
+def _count(value) -> int | None:
+    """A token count, or None. A bool is not an integer here, and neither is a negative."""
+    return value if type(value) is int and value >= 0 else None
+
+
+def _disjoint(output, thinking) -> tuple[int | None, int | None]:
+    """`(completion, thinking)` from one output count and the thinking reported beside it.
+
+    Anthropic's output count INCLUDES the thinking, and the ledger's buckets are disjoint,
+    so thinking is subtracted out (DKOSPLAT-86). A count that cannot be split leaves the
+    output whole and thinking unknown. The one copy of this rule: `usage` and every
+    `modelUsage` entry go through it.
+    """
+    output = _count(output)
+    if output is None or type(thinking) is not int or not 0 <= thinking <= output:
+        return output, None
+    return output - thinking, thinking
+
+
+def _usage_counts(usage) -> tuple[int | None, ...]:
+    """`(prompt, cache_read, cache_write, completion, thinking)` from the main-model `usage`.
+
+    The fallback: `usage` covers the model that carried the run and omits side-task
+    models. A count that cannot be read is None, never 0 (FR-003).
+    """
+    usage = usage if isinstance(usage, dict) else {}
+    details = usage.get("output_tokens_details")
+    completion, thinking = _disjoint(
+        usage.get("output_tokens"),
+        details.get("thinking_tokens") if isinstance(details, dict) else None)
+    return (_count(usage.get("input_tokens")), _count(usage.get("cache_read_input_tokens")),
+            _count(usage.get("cache_creation_input_tokens")), completion, thinking)
+
+
+def _summed_model_usage(model_usage) -> tuple[int | None, ...] | None:
+    """The same five counts summed over every model in `modelUsage`, or None to fall back.
+
+    Only when every entry carries all four counts as integers: a partial sum would mix
+    sources without saying so (FR-002). Thinking is split per model; one model whose
+    thinking cannot be split makes the run's thinking unknown and keeps that model's
+    output whole in completion.
+    """
+    keys = ("inputTokens", "cacheReadInputTokens", "cacheCreationInputTokens", "outputTokens")
+    if not isinstance(model_usage, dict) or not model_usage:
+        return None
+    entries = list(model_usage.values())
+    if not all(isinstance(e, dict) and all(_count(e.get(k)) is not None for k in keys)
+               for e in entries):
+        return None
+    splits = [_disjoint(e["outputTokens"], e.get("thinkingTokens")) for e in entries]
+    thinking = None if any(t is None for _, t in splits) else sum(t for _, t in splits)
+    return (*(sum(e[k] for e in entries) for k in keys[:3]),
+            sum(c for c, _ in splits), thinking)
+
+
 def _models_by_use(model_usage) -> tuple[str, ...]:
     """The model ids in an envelope's `modelUsage`, the one that carried the run first.
 
@@ -717,24 +772,23 @@ class ClaudeIntegration(AgentIntegration):
             return Envelope(ok=returncode == 0, exit_code=returncode, note="stdout was not JSON")
         if isinstance(data, list):
             data = data[-1] if data else {}
-        usage = data.get("usage") or {}
-        # Anthropic's `output_tokens` INCLUDES the thinking it reports beside it, and the
-        # ledger's buckets are disjoint, so thinking is subtracted out (DKOSPLAT-86). A
-        # count that cannot be split leaves the output whole and thinking unknown.
-        output = usage.get("output_tokens")
-        details = usage.get("output_tokens_details")
-        thinking = details.get("thinking_tokens") if isinstance(details, dict) else None
-        if not (type(output) is int and type(thinking) is int and 0 <= thinking <= output):
-            thinking = None
+        counts = _summed_model_usage(data.get("modelUsage"))
+        source = "modelUsage"
+        if counts is None:
+            counts, source = _usage_counts(data.get("usage")), "usage"
+        prompt, cache_read, cache_write, completion, thinking = counts
         return Envelope(
             ok=returncode == 0 and not data.get("is_error"),
             exit_code=returncode,
             session_id=data.get("session_id"),
             models=_models_by_use(data.get("modelUsage")),
             duration_ms=data.get("duration_ms"),
-            prompt_tokens=usage.get("input_tokens"),
-            completion_tokens=output if thinking is None else output - thinking,
+            prompt_tokens=prompt,
+            completion_tokens=completion,
             thinking_tokens=thinking,
+            cache_read_tokens=cache_read,
+            cache_write_tokens=cache_write,
+            usage_source=source,
             total_cost_usd=data.get("total_cost_usd"),
             turns=data.get("num_turns"),
         )

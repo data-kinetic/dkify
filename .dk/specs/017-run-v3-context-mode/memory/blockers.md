@@ -18,3 +18,5 @@
 - T021-B001 — push of f9dcd680 and the one #505 comment are operator-sign-off (stage-status ⏸); dispatch has no remote/gh access (Active)
 - T009-B001 — worktree has no .dk/.venv; ran tests via the gates.yaml uv run invocation (Resolved)
 - T009-B002 — thinking-token tests mutated only usage, which modelUsage now outranks; updated to exercise both sources (Resolved)
+- T009-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation instead (Resolved)
+- T009-B002 — test_claude_thinking_tokens helpers mutated only `usage`, which `modelUsage` now outranks; they now drop `modelUsage` for the fallback path and the unsplittable-thinking test runs against both sources (Resolved)

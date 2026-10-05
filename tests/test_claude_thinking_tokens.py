@@ -39,15 +39,27 @@ def _parse(stdout: str, returncode: int = 0):
 
 
 def _without_details(path: Path) -> str:
-    """The same real envelope as an older CLI wrote it: no `output_tokens_details`."""
+    """The same real envelope as an older CLI wrote it: no thinking split anywhere."""
     data = json.loads(path.read_text())
     del data["usage"]["output_tokens_details"]
+    for entry in data["modelUsage"].values():
+        del entry["thinkingTokens"]
     return json.dumps(data)
 
 
-def _with_thinking(value) -> str:
+def _with_thinking(value, source: str) -> str:
+    """The thinking envelope with one thinking count replaced, read from `source`.
+
+    Both sources go through the one disjoint rule; `usage` is reached by dropping
+    `modelUsage`, which otherwise wins (FR-002).
+    """
     data = json.loads(THINKING.read_text())
-    data["usage"]["output_tokens_details"] = {"thinking_tokens": value}
+    if source == "usage":
+        del data["modelUsage"]
+        data["usage"]["output_tokens_details"] = {"thinking_tokens": value}
+    else:
+        for entry in data["modelUsage"].values():
+            entry["thinkingTokens"] = value
     return json.dumps(data)
 
 
@@ -82,13 +94,15 @@ def test_an_envelope_without_details_keeps_output_whole():
     assert envelope.completion_tokens == 125
 
 
+@pytest.mark.parametrize("source", ["modelUsage", "usage"])
 @pytest.mark.parametrize("value", [126, -1, True, "118", 1.5, None],
                          ids=["over-output", "negative", "bool", "string", "float", "null"])
-def test_a_thinking_count_that_cannot_be_split_is_treated_as_unknown(value):
+def test_a_thinking_count_that_cannot_be_split_is_treated_as_unknown(value, source):
     """More thinking than output, a negative, a bool or a non-integer cannot be subtracted
     safely. Recording it would make `completion` negative or wrong."""
-    envelope = _parse(_with_thinking(value))
+    envelope = _parse(_with_thinking(value, source))
 
+    assert envelope.usage_source == source
     assert envelope.thinking_tokens is None
     assert envelope.completion_tokens == 125
 
@@ -96,6 +110,7 @@ def test_a_thinking_count_that_cannot_be_split_is_treated_as_unknown(value):
 @pytest.mark.parametrize("details", [None, [], "118", 118], ids=["null", "list", "string", "int"])
 def test_details_that_are_not_an_object_are_ignored(details):
     data = json.loads(THINKING.read_text())
+    del data["modelUsage"]
     data["usage"]["output_tokens_details"] = details
 
     envelope = _parse(json.dumps(data))
