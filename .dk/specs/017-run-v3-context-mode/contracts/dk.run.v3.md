@@ -93,6 +93,30 @@ dkify's v3 projection always emits all five `tokens` keys (`null` for unknown).
 Every projection is validated by `run_sync._validate` before it is returned (`[ZVAL]`); an
 invalid v3 projection raises and is never queued.
 
+## Producer mappings (into the disjoint buckets)
+
+The five `tokens` buckets are **disjoint**: `prompt + cache_read + cache_write` is the input,
+and `completion + thinking` is the output. Each producer maps its own counts into them.
+
+| Producer | `prompt` | `cache_read` | `cache_write` | `completion` | `thinking` | Delivered by |
+|---|---|---|---|---|---|---|
+| Claude Code (`--output-format json`) | Σ `modelUsage[*].inputTokens` | Σ `cacheReadInputTokens` | Σ `cacheCreationInputTokens` | Σ (`outputTokens` − `thinkingTokens`) | Σ `thinkingTokens` | this feature (T009); falls back to `usage` when `modelUsage` is incomplete |
+| Codex (`codex exec --json`, `turn.completed.usage`) | `input_tokens` − `cached_input_tokens` − `cache_write_input_tokens` | `cached_input_tokens` | `cache_write_input_tokens` | `output_tokens` − `reasoning_output_tokens` | `reasoning_output_tokens` | **not this feature**: DKOSPLAT-90's v3 half; until then the codex adapter leaves `cache_read`/`cache_write` `null` |
+
+**The codex row is the spec for DKOSPLAT-90's v3 half.** It was verified in dkify#530 against
+`openai/codex@823ea830c0fd`. Codex's `input_tokens` **includes** both `cached_input_tokens` and
+`cache_write_input_tokens`; codex's own test has 100 = 40 cached + 60 written. So its `prompt` is
+the remainder, and passing `input_tokens` through as `prompt` would double-count the cache.
+dkify#530 delivers the `completion`/`thinking` split (the v2 part). The rules every producer
+follows:
+- **Input split.** If a cache count is not an `int` (`bool` rejected), or the remainder would be
+  negative, `prompt` is `null`, never a clamp to `0`. The cache buckets keep whatever they could
+  read.
+- **Output split (DKOSPLAT-86's disjoint rule).** `completion = output − thinking` only when both
+  are `int` and `0 ≤ thinking ≤ output`. Otherwise `completion` is the whole output and
+  `thinking` is `null`.
+- A count the producer does not report is `null`.
+
 ## Not on the wire (record-only, `result`)
 
 `result.usage_source` (`"modelUsage" | "usage"`), `result.usage_basis` (`"session-cumulative"`,
