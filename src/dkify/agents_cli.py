@@ -111,8 +111,11 @@ def cmd_plan(
         raise typer.Exit(1)
 
     console.print("\n  [dim]Preview only; no run is allocated.[/dim]")
-    if argv.metadata:
-        console.print(f"  provider={argv.metadata.get('provider')} model={argv.metadata.get('model')} source={argv.metadata.get('source')}")
+    # Only the keys the adapter set: goose sets all three, claude only the model.
+    known = [f"{key}={argv.metadata[key]}" for key in ("provider", "model", "source")
+             if key in argv.metadata]
+    if known:
+        console.print("  " + " ".join(known))
     if argv.prewrite:
         for path in argv.prewrite:
             console.print(f"  [dim]writes first[/dim] {path}")

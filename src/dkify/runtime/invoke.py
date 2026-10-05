@@ -441,6 +441,10 @@ def _await_agent(spec, argv, run, tx, ledger, integration, *, command, writes, f
     )
     run.cost_actual_usd = envelope.total_cost_usd
     run.session_token = envelope.session_id
+    # The model that ran, in the agent's own words (DKOSPLAT-85). A routed run keeps the
+    # id routing chose: `routing._history` finds its evidence by exactly that id.
+    if envelope.model_id and "routing" not in run.result:
+        run.model_id = envelope.model_id
     run.result_channel = result.channel
     run.result = {**run.result, "reported_outcome": result.outcome, "summary": result.summary,
                    "artifacts": [a.path for a in result.artifacts], "payload": result.payload}
@@ -466,6 +470,7 @@ def _await_agent(spec, argv, run, tx, ledger, integration, *, command, writes, f
         "stderr_tail": redact((stderr or "")[-tail_limit:]),
         "retention": "degraded" if tail_limit > 2_048 else "normal",
         "native_session": envelope.session_id,
+        "models": list(envelope.models),
         "blocking_questions": result.payload.get("questions")
         if isinstance(result.payload, dict) else None,
     }

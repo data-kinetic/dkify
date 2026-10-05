@@ -172,6 +172,9 @@ class Envelope:
     ok: bool
     exit_code: int
     session_id: str | None = None
+    #: Every model the agent says it used, the one that carried the run first. Claude Code
+    #: runs side tasks on a small model, so one run can name several (DKOSPLAT-85).
+    models: tuple[str, ...] = ()
     duration_ms: int | None = None
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
@@ -180,6 +183,11 @@ class Envelope:
     #: Set when the envelope could not be parsed at all. Not an error by itself: an agent
     #: with no structured stdout is expected to land here.
     note: str = ""
+
+    @property
+    def model_id(self) -> str | None:
+        """The model that ran, or None when the agent did not say."""
+        return self.models[0] if self.models else None
 
 
 class UnsupportedInvocation(RuntimeError):
