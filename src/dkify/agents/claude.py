@@ -417,6 +417,40 @@ CLAUDE_SETTINGS = {
 }
 
 
+def _models_by_use(model_usage) -> tuple[str, ...]:
+    """The model ids in an envelope's `modelUsage`, the one that carried the run first.
+
+    Claude Code keys `modelUsage` by the concrete model id and runs side tasks on a small
+    model, so one run can list several (DKOSPLAT-85). The run's model is the one that did
+    most of the work: highest `costUSD` when every entry has one, otherwise most tokens.
+    The token count includes cache reads and writes, because the main model's fresh input
+    can be smaller than a side task's. Ties keep the envelope's order. An entry that
+    cannot be read names no model.
+    """
+    import math
+
+    if not isinstance(model_usage, dict):
+        return ()
+    entries = [(model, usage) for model, usage in model_usage.items()
+               if isinstance(model, str) and model and isinstance(usage, dict)]
+
+    def number(value):
+        ok = type(value) in (int, float) and math.isfinite(value) and value >= 0
+        return value if ok else None
+
+    def tokens(usage):
+        return sum(number(usage.get(key)) or 0 for key in (
+            "inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens"))
+
+    by_cost = all(number(usage.get("costUSD")) is not None for _, usage in entries)
+
+    def weight(entry):
+        usage = entry[1]
+        return (number(usage["costUSD"]), tokens(usage)) if by_cost else (tokens(usage),)
+
+    return tuple(model for model, _ in sorted(entries, key=weight, reverse=True))
+
+
 class ClaudeIntegration(AgentIntegration):
     @property
     def key(self) -> str:
@@ -478,8 +512,12 @@ class ClaudeIntegration(AgentIntegration):
         if mcp.is_file():
             argv += ["--mcp-config", str(mcp)]
         argv.append("--strict-mcp-config")
+        # The model asked for, so the start record names it. `sonnet` is a floating CLI
+        # alias; the envelope's `modelUsage` names the model that ran (DKOSPLAT-85).
+        metadata = {}
         if spec.model:
-            argv += ["--model", str(self.resolve_model(spec.model, spec.cwd))]
+            metadata["model"] = str(self.resolve_model(spec.model, spec.cwd))
+            argv += ["--model", metadata["model"]]
         if spec.budget_usd is not None:
             argv += ["--max-budget-usd", f"{spec.budget_usd:.2f}"]
         if spec.worktree is not None and spec.worktree.path is None:
@@ -490,7 +528,8 @@ class ClaudeIntegration(AgentIntegration):
             argv.append("--dangerously-skip-permissions")
         # Auto-memory is not a setting source: without this a worker still reads and writes
         # `~/.claude/projects/<cwd>/memory/`, which every later session there loads.
-        return ArgvSpec(argv=argv, cwd=spec.cwd, env={"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"})
+        return ArgvSpec(argv=argv, cwd=spec.cwd, env={"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"},
+                       metadata=metadata)
 
     def idle_signal(self, spec: InvocationSpec, argv: ArgvSpec) -> str | None:
         """`--output-format json` prints nothing until the end, but claude appends every
@@ -578,6 +617,7 @@ class ClaudeIntegration(AgentIntegration):
             ok=returncode == 0 and not data.get("is_error"),
             exit_code=returncode,
             session_id=data.get("session_id"),
+            models=_models_by_use(data.get("modelUsage")),
             duration_ms=data.get("duration_ms"),
             prompt_tokens=usage.get("input_tokens"),
             completion_tokens=usage.get("output_tokens"),
