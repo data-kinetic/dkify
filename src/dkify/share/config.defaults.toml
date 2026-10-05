@@ -21,8 +21,10 @@ ci = false
 attribution = "none"
 
 [guards]
-# plan-gate: feature (on a feature branch, code edits need that feature's plan.md), off.
-plan_gate = "feature"
+# plan-gate: branch (a feature branch needs that feature's plan.md; any other branch needs a plan
+# added on it: .dk/plans/*.md or .dk/bugs/*/report.md changed since the merge-base, or untracked),
+# feature (only feature branches are gated: the 3.5.0 behaviour), or off.
+plan_gate = "branch"
 
 [gates]
 # Gate preset: auto (from the stack), python, uv-workspace, node, go, rust, or none.

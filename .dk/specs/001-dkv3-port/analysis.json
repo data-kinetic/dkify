@@ -1,0 +1,58 @@
+[
+  {
+    "id": "A1",
+    "severity": "medium",
+    "title": "plan.md project structure omits tests/unit/test_stage_schema.py and tests/unit/test_tags.py that T001/T003 declare",
+    "location": {
+      "path": ".dk/specs/001-dkv3-port/plan.md",
+      "line": 55
+    },
+    "source": "dk-analyze",
+    "fix": "Add both paths to the tree (applied, round 1)",
+    "status": "fixed"
+  },
+  {
+    "id": "A2",
+    "severity": "low",
+    "title": "FR-024 (one draft PR per Plane item, planted violation per exit gate) is a delivery rule with no task row",
+    "location": {
+      "path": ".dk/specs/001-dkv3-port/spec.md",
+      "line": 1
+    },
+    "source": "dk-analyze",
+    "fix": "Covered by stage-status.md exit gates and the PR bodies; no code task needed"
+  },
+  {
+    "id": "A3",
+    "severity": "info",
+    "title": "graph check: 18 rows, 0 errors, 0 warnings; 7 waves, widest 4",
+    "location": {
+      "path": ".dk/specs/001-dkv3-port/tasks.md",
+      "line": 1
+    },
+    "source": "graph",
+    "fix": "none"
+  },
+  {
+    "id": "A4",
+    "severity": "info",
+    "title": "jev coverage skipped (auto_no_key); coverage done by hand: FR-001..FR-023 each map to T001..T018 (see tasks.md FR citations)",
+    "location": {
+      "path": ".dk/specs/001-dkv3-port/tasks.md",
+      "line": 1
+    },
+    "source": "jev",
+    "fix": "none"
+  },
+  {
+    "id": "A5",
+    "severity": "medium",
+    "title": "Core line budget (10,956/11,000) will fail test_core_line_budget in every code stage; owner ruling pending (spec Clarifications, brief B1)",
+    "location": {
+      "path": ".dk/specs/001-dkv3-port/spec.md",
+      "line": 1
+    },
+    "source": "dk-analyze",
+    "fix": "Not ours to loosen: report per PR, HOLD for owner ruling"
+  }
+]

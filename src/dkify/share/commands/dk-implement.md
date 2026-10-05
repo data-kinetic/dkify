@@ -53,7 +53,7 @@ Record anything that stops a task in `memory/blockers.md` in the feature dir, wi
 **Needs**: <who or what unblocks it>
 ```
 
-Never delete a blocker; mark it `Resolved` with the evidence.
+Never pick a number by hand: take the next `<task>-B<n>` after that task's highest id. `task verify` renumbers any new heading that is unscoped (`## B077`) or reuses an id, and says so. Never delete a blocker; mark it `Resolved` with the evidence.
 
 ## Stages
 

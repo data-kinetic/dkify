@@ -80,7 +80,6 @@ _FILE_MODES = {"100644": False, "100755": True}
 GH_HELPER = "!gh auth git-credential"
 _HELPER_KEY = "credential.https://github.com.helper"
 CONFIG_KEY = "marketplace.sources"
-LOCAL_HINT = "local paths start with ./"
 
 GITHUB = re.compile(r"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$(?!\n)")
 SCP = re.compile(r"^(?:([A-Za-z0-9._-]+)@)?([A-Za-z0-9][A-Za-z0-9.-]*):(?!//)([^\s?#]+)$(?!\n)")

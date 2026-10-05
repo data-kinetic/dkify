@@ -190,7 +190,10 @@ def test_stage_status_next_close(project):
     assert [t["id"] for t in nxt["runnable"]] == ["T004"]
 
     project("stage", "close", "--feature", FEATURE, code=2)  # --next-action is required
-    closed = result(project("stage", "close", "--feature", FEATURE, "--json", "--pr", "#7",
+    # no **Closed by** evidence: refused (DKOSPLAT-77), and nothing is written
+    project("stage", "close", "--feature", FEATURE, "--pr", "#7", "--next-action", "x", code=2)
+    assert "## Stage 1 — Setup ⏳" in (project.feature / "stage-status.md").read_text()
+    closed = result(project("stage", "close", "--feature", FEATURE, "--json", "--pr", "#7", "--no-evidence",
                             "--next-action", "Run `/dk-swarm` for Stage 2."))
     assert closed["closed"] and closed["pointer"] == 2
     text = (project.feature / "stage-status.md").read_text()
