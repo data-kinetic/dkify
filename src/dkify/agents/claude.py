@@ -463,6 +463,21 @@ class ClaudeIntegration(AgentIntegration):
         body = spec.body if not spec.arguments else spec.body.replace("$ARGUMENTS", spec.arguments)
         argv = [self.cli_binary, "-p", body + self.result_instruction(spec),
                 "--output-format", "json"]
+        # DKOSPLAT-83. A headless run is a worker, not the developer's session. A bare
+        # `claude -p` loads the user scope: `~/.claude` settings with their plugins and
+        # hooks, user MCP servers and the account's claude.ai connectors, and a worker runs
+        # with --dangerously-skip-permissions, so every tool they bring is one it can call
+        # unasked. It keeps the project's own config: project and local settings carry the
+        # plan gate and tag hooks, and the project `.mcp.json` the dkify and pack servers.
+        # Both flags predate --max-budget-usd (2.0.28), so they add no version floor.
+        argv += ["--setting-sources", "project,local"]
+        # `--mcp-config <configs...>` is variadic, so it goes after the positional prompt
+        # and an option follows it. The path is absolute because claude resolves a relative
+        # one against its own cwd. Strict with no file: no MCP server at all.
+        mcp = self.mcp_config_path(Path(spec.cwd or ".").absolute())
+        if mcp.is_file():
+            argv += ["--mcp-config", str(mcp)]
+        argv.append("--strict-mcp-config")
         if spec.model:
             argv += ["--model", str(self.resolve_model(spec.model, spec.cwd))]
         if spec.budget_usd is not None:
@@ -473,7 +488,9 @@ class ClaudeIntegration(AgentIntegration):
             argv += ["--resume", spec.resume_token]
         if spec.autonomous:
             argv.append("--dangerously-skip-permissions")
-        return ArgvSpec(argv=argv, cwd=spec.cwd)
+        # Auto-memory is not a setting source: without this a worker still reads and writes
+        # `~/.claude/projects/<cwd>/memory/`, which every later session there loads.
+        return ArgvSpec(argv=argv, cwd=spec.cwd, env={"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"})
 
     def idle_signal(self, spec: InvocationSpec, argv: ArgvSpec) -> str | None:
         """`--output-format json` prints nothing until the end, but claude appends every

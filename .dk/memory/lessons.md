@@ -518,3 +518,11 @@ Tags: CLI, contracts, output, testing, NOLOG
 **Root cause**: Python runs a signal handler at the next bytecode boundary in the main thread, which can be inside a weakref callback, `__del__` or GC. Exceptions raised there are discarded, and the signal is consumed.
 **Lesson**: A signal handler only records the request (set an Event or flag). Something that owns the loop acts on it: here, a waiter thread calls `server.shutdown()`. Never raise from a handler to unwind a server. When a shutdown test times out only under load, dump the stacks (`-X faulthandler` + SIGABRT) before calling it starvation. A regression test can make the lossy interleaving deterministic with `signal.raise_signal` inside a weakref callback.
 **Tags**: signals, sigterm, shutdown, threading, weakref, execution, arc, flaky, NOLOG
+
+## 2026-10-05 — A headless worker ran in the developer's personal Claude config [NOLOG]
+
+**Context**: DKOSPLAT-83. `ClaudeIntegration.headless_invoke` built `claude -p … --dangerously-skip-permissions` with no scope flags.
+**What happened**: A worker on one developer's machine loaded 24 MCP servers, 5 user plugins, 142 tools (connected google-docs `delete-doc` among them) and `~/.claude/CLAUDE.md`, and auto-memory was on. `--setting-sources project,local` alone still left the claude.ai connectors and auto-memory. An explicit `--mcp-config` exits on a malformed or `{}` file, and it ignores `disabledMcpjsonServers`.
+**Root cause**: `claude -p` is the developer's session minus the TTY. Every user-scope source is on unless a flag turns it off, and auto-memory is not a setting source at all.
+**Lesson**: Read the stream-json `system/init` event and an `InstructionsLoaded` hook log to see what a run actually loaded; the argv alone does not say. A worker gets `--setting-sources project,local`, `--strict-mcp-config` with the project `.mcp.json`, and `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`. Probing hooks also showed dkify's own Claude hooks exit 1, which Claude Code treats as non-blocking. Only exit 2 blocks.
+**Tags**: claude, headless, isolation, mcp, hooks, security, NOLOG

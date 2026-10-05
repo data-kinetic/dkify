@@ -821,3 +821,84 @@ def test_upgrade_migrates_into_an_execution_goose_that_is_null_or_not_a_mapping(
     data = yaml.safe_load(path.read_text())
     assert data["execution"]["goose"] == {"max_turns": 25}
     assert "max_turns" not in data["goose"]
+
+
+# ---------- claude: a headless run is a worker, not the developer's session (DKOSPLAT-83) ----------
+#
+# A bare `claude -p` loads the user scope: `~/.claude` settings with their plugins and hooks,
+# user MCP servers, and the account's claude.ai connectors. On the machine this was found on
+# (Claude Code 2.1.289) a worker saw 24 MCP servers, 9 plugins and 142 tools, google-docs
+# `delete-doc` among them, while running with --dangerously-skip-permissions. Only the
+# project's own config may load: project and local settings carry dkify's plan gate and tag
+# hooks, and the project `.mcp.json` carries the dkify and pack servers.
+
+
+@pytest.mark.parametrize("kwargs", [
+    {},
+    {"model": "fast", "budget_usd": 1.0},
+    {"resume_token": "sess-1"},
+    {"worktree": WorktreeSpec(name="w")},
+], ids=["plain", "model+budget", "resume", "native-worktree"])
+def test_a_claude_headless_run_loads_only_the_projects_own_config(project, kwargs):
+    _spec, argv, _run = build("claude", "dk-plan", project_root=project, **kwargs)
+    mcp = project / ".mcp.json"
+    assert mcp.is_file(), "init registers dkify's MCP server in the project .mcp.json"
+
+    assert _flag(argv.argv, "--setting-sources") == "project,local"
+    assert "--strict-mcp-config" in argv.argv
+    assert _flag(argv.argv, "--mcp-config") == str(mcp.absolute())
+    assert argv.env.get("CLAUDE_CODE_DISABLE_AUTO_MEMORY") == "1"
+
+
+def test_claude_mcp_config_cannot_swallow_the_prompt_or_another_argument(project):
+    """`--mcp-config <configs...>` is variadic: every bare word after it is read as one more
+    config file. The prompt is positional, so it has to come first, and the next thing after
+    the path has to be an option."""
+    _spec, argv, _run = build("claude", "dk-plan", project_root=project,
+                              model="fast", budget_usd=1.0, resume_token="sess-1")
+    at = argv.argv.index("--mcp-config")
+    assert argv.argv[1] == "-p" and at > 2, "the prompt must precede --mcp-config"
+    following = argv.argv[at + 2:]
+    assert not following or following[0].startswith("--"), following[:1]
+
+
+def test_without_a_project_mcp_json_a_claude_run_gets_no_mcp_server_at_all(project):
+    (project / ".mcp.json").unlink()
+    _spec, argv, _run = build("claude", "dk-plan", project_root=project)
+    assert "--strict-mcp-config" in argv.argv
+    assert "--mcp-config" not in argv.argv
+    assert _flag(argv.argv, "--setting-sources") == "project,local"
+
+
+@pytest.mark.parametrize("cwd", [None, Path(".")], ids=["no-cwd", "relative-cwd"])
+def test_the_claude_mcp_config_is_the_file_where_the_process_runs(tmp_path, monkeypatch, cwd):
+    """An absolute path: claude would resolve a relative one against its own cwd, and the
+    process inherits ours when the spec names none."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".mcp.json").write_text('{"mcpServers": {}}\n')
+    spec = InvocationSpec(command="dk-plan", body="x", run_id="r",
+                          result_path=tmp_path / "result.json", cwd=cwd)
+    argv = INTEGRATIONS["claude"]().headless_invoke(spec)
+    assert _flag(argv.argv, "--mcp-config") == str(Path.cwd() / ".mcp.json")
+
+
+def test_the_claude_isolation_reaches_the_process(project, monkeypatch):
+    """Asserted on what the child received. The env reaches it through `child_environment`,
+    which a test of `headless_invoke` alone never exercises, and it beats an inherited value."""
+    monkeypatch.setenv("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "0")
+    seen = project / "seen.json"
+    stub = _stub_agent(project, f'''
+import json, os, sys
+json.dump({{"argv": sys.argv[1:],
+           "auto_memory": os.environ.get("CLAUDE_CODE_DISABLE_AUTO_MEMORY")}},
+          open({str(seen)!r}, "w"))
+''')
+    monkeypatch.setattr(INTEGRATIONS["claude"], "cli_binary", property(lambda self: str(stub)))
+
+    run_headless("claude", "dk-plan", project_root=project)
+
+    got = json.loads(seen.read_text())
+    assert got["auto_memory"] == "1"
+    assert _flag(got["argv"], "--setting-sources") == "project,local"
+    assert "--strict-mcp-config" in got["argv"]
+    assert _flag(got["argv"], "--mcp-config") == str((project / ".mcp.json").absolute())
