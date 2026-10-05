@@ -4,6 +4,10 @@ Read by `dkify task verify` when the commit is made, and only when `attribution 
 is set in `.dk/config.toml` (the default is `"none"`: git's own identity, nothing added).
 Edit this file to change who a green task's commit is authored by and how it ends.
 
+Why the author line matters: when GitHub squash-merges a PR it rebuilds the commit and adds a
+`Co-authored-by:` line for each branch commit author. The author field is the only lever over
+that line, so keep it set; banned phrases are also checked in CI (`hooks/commit-msg.sh --range`, every line of every commit).
+
 The format is deliberately small:
 
 - one line `Author: Name <email>` — the commit's author (the committer stays you);

@@ -6,3 +6,5 @@
 - 2026-09-29 — /dk-tasks: 18 tasks, graph clean, 7 waves (widest 4).
 - 2026-09-29 — /dk-analyze --fix: 1 round; critical 0, high 0, medium 2 (A1 fixed, A5 = B1 budget), low 1.
 - 2026-09-29 — Stage 3 (DKOSPLAT-75): T008 cdecc63, T009 6f9a188, T010 21da0b3 landed via task verify; core lines 10,964 (+8, within budget). Stage not closed: a close needs a person.
+- 2026-09-29 — Stage 4 (DKOSPLAT-61) reworked for the budget (D004): finalizer = share/hooks/commit-msg.sh; core 10,993 after S3+S4 (+20 net, with 13 lines of proven-dead or duplicated core removed).
+- 2026-09-29 — #509 review fixes: packaged-only hook (sync + `dkify path --packaged`), CI reads mode and rule from the base commit, whole-message range check, T244 template moved here from #512.

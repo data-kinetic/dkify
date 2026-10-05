@@ -260,6 +260,24 @@ def _unwire(root: Path, tx: Transaction, *rels: str) -> None:
             tx.delete(rel)
 
 
+def commit_msg_hook(root: Path) -> str | None:
+    """share/hooks/commit-msg.sh, the attribution finalizer, as git's commit-msg hook (outside the
+    tree, never tracked); never over a hook manager's or the user's own hook. Returns why it is not ours."""
+    hook = paths.git(root, "rev-parse", "--git-path", "hooks/commit-msg")
+    owner = (paths.git(root, "config", "--get", "core.hooksPath") or "").strip() or next(
+        (m for m in (".husky", "lefthook.yml", ".lefthook.yml") if (root / m).exists()), None)
+    path, body = hook and root / hook.strip(), (paths.PACKAGE_SHARE / "hooks/commit-msg.sh").read_text()
+    if path and not owner and (not path.exists() or "dkify commit-msg" in path.read_text(errors="replace")):
+        if not path.is_file() or path.read_text() != body:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(body)
+            path.chmod(0o755)
+        return None
+    why = f"{owner or 'another commit-msg hook'} owns it" if path else "not a git repository"
+    emit.warn(f"commit-msg hook not installed ({why}): have it run `sh \"$(dkify path hooks/commit-msg.sh)\" \"$1\"`")
+    return why
+
+
 def _load_record(root: Path) -> dict:
     try:
         return json.loads((root / SYNC_RECORD).read_text())
@@ -336,6 +354,8 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
             continue
         own.delete(rel)
 
+    if cfg.get("attribution") == "dkify" and not check:
+        commit_msg_hook(root)
     # merged files: dkify owns only its block or its own entries
     agents = cfg.get("agents", [])
     agents_md = root / "AGENTS.md"

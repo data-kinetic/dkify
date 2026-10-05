@@ -79,6 +79,19 @@ def run(project: Path | None) -> int:
         finally:
             emit.JSON = emit_json
         check(drift == 0, "warn", "agent surfaces are out of date", "run `dkify sync`")
+        if cfg.get("attribution") == "dkify":  # DKOSPLAT-61
+            from dkify import taskrun
+
+            try:
+                rule = taskrun.attribution(project, cfg)
+                check(bool(rule.author and rule.trailer), "error", ".dk/memory/attribution.md parses to no author or no "
+                      "trailer, so commits go out without them", "follow `dkify path templates/attribution.md`")
+            except taskrun.TaskError as exc:
+                findings.append(("error", str(exc), "edit .dk/memory/attribution.md"))
+            hook = (paths.git(project, "rev-parse", "--git-path", "hooks/commit-msg") or "").strip()
+            check(bool(hook) and "dkify commit-msg" in ((project / hook).read_text(errors="replace") if (project / hook).is_file() else ""),
+                  "warn", "the commit-msg hook is not installed: agent commits skip .dk/memory/attribution.md",
+                  "run `dkify sync`, or have your hook manager run hooks/commit-msg.sh (`dkify path hooks/commit-msg.sh`)")
         check((project / scaffold.CI_WORKFLOW).is_file(), "warn",
               f"no {scaffold.CI_WORKFLOW}: nothing checks work the hooks never saw (shell edits, untrusted sessions)",
               "run `dkify init --force --ci`, or add `dkify check` to your own CI")
