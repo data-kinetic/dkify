@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 TABLE = re.compile(r"(?m)^\[([^\]]+)\]\s*$")
 VERSION_LINE = re.compile(r'(?m)^version = "([^"]+)"')
-SKIP = re.compile(r"^(Merge |chore\(release\): v)")
+SKIP = re.compile(r"^(Merge |chore\(release\): v\d+\.\d+\.\d+$)")
 AUTHOR = {"GIT_AUTHOR_NAME": "Dkify by Data Kinetic", "GIT_AUTHOR_EMAIL": "dkify@datakinetic.com",
           "GIT_COMMITTER_NAME": "Dkify by Data Kinetic", "GIT_COMMITTER_EMAIL": "dkify@datakinetic.com"}
 TRAILER = "Buy the ticket. Take the ride.\n\nCo-Authored-By: Dkify <dkify@datakinetic.com>"
