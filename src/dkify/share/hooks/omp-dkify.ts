@@ -10,17 +10,23 @@
 // Shell writes are caught best-effort only (redirects, tee); CI (`dkify check`) is the backstop.
 
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 // The stable shim `dkify setup` writes, so an older dkify earlier on PATH never answers a hook.
 const DKIFY_HOME = process.env.DKIFY_HOME || join(homedir(), ".dk");
 const SHIM = join(DKIFY_HOME, "bin", "dkify");
 const DKIFY_BIN = existsSync(SHIM) ? SHIM : "dkify";
 
+// Resolved from the module file, not the cwd, so this is correct in worktrees and when OMP
+// starts in a subdirectory: the render always lives at <repo>/.omp/extensions/dkify.ts.
+const SKILLS_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..", ".claude", "skills");
+
 type HookAnswer = { code: number; stdout: string; stderr: string };
 type Payload = Record<string, unknown>;
+type HookSupport = "ok" | "absent" | "no-hook";
 
 const HOOK_TIMEOUT_MS = 15_000;
 // OMP's file-writing tools. VERIFY: "ast_edit" is the tool name in 18.4 (tools/ast-edit.ts).
@@ -67,7 +73,7 @@ function drift(what: string): void {
     "in this session. Run `dkify doctor`, and report it (CI still checks every PR).");
 }
 
-function runHook(name: string, payload: Payload, cwd: string): Promise<HookAnswer> {
+function spawnHook(name: string, payload: Payload, cwd: string): Promise<HookAnswer> {
   return new Promise((resolve) => {
     let settled = false;
     const done = (answer: HookAnswer) => {
@@ -104,6 +110,39 @@ function runHook(name: string, payload: Payload, cwd: string): Promise<HookAnswe
   });
 }
 
+let hookSupport: Promise<HookSupport> | undefined;
+
+// Probed once per process: a real hook run outside any project, which touches nothing
+// (hooks.run returns 0 whenever the cwd is not a dkify project) but still tells us whether
+// `dkify hook` behaves. `dkify hook --help` is NOT a safe probe: dkify's `hook` fast path
+// treats any second argv as a hook name, so `--help` exits 2 even on a hook-capable dkify.
+function probeHookSupport(): Promise<HookSupport> {
+  hookSupport ??= spawnHook("brief", { cwd: "/", hook_event_name: "SessionStart", source: "startup" }, "/").then(
+    // Node reports a missing binary as ENOENT; Bun throws "Executable not found in $PATH".
+    (answer): HookSupport =>
+      answer.code === 0 ? "ok" : /ENOENT|Executable not found/.test(answer.stderr) ? "absent" : "no-hook",
+  );
+  return hookSupport;
+}
+
+let hookSupportWarned = false;
+
+// Every handler below only cares whether the answer is "block" (exit 2); a dkify with no
+// `hook` command also exits non-zero (a Typer/argparse usage error), and reading that as
+// "block" refuses every edit forever and loops session_stop. Route every call through the
+// probe first so a stale or missing dkify always allows, and say so once — the same "say it
+// loudly once" pattern as drift() — instead of silently turning the guards off.
+async function runHook(name: string, payload: Payload, cwd: string): Promise<HookAnswer> {
+  const support = await probeHookSupport();
+  if (support === "ok") return spawnHook(name, payload, cwd);
+  if (support === "no-hook" && !hookSupportWarned) {
+    hookSupportWarned = true;
+    console.error("dkify: `dkify hook` did not answer like a hook (an old dkify earlier on PATH?) — dkify's " +
+      "guards are NOT enforcing in this session. Run `dkify setup`, or upgrade dkify.");
+  }
+  return { code: -1, stdout: "", stderr: "" }; // "absent" keeps the existing not-installed contract
+}
+
 function asList(value: unknown): string[] {
   if (typeof value === "string" && value) return [value];
   if (Array.isArray(value)) return value.filter((v): v is string => typeof v === "string" && v.length > 0);
@@ -127,7 +166,99 @@ function payloadFor(cwd: string, event: string, toolName: string, files: string[
   return { cwd, hook_event_name: event, tool_name: CLAUDE_NAME[toolName] ?? toolName, tool_input: toolInput };
 }
 
+type SkillCommand = { name: string; description: string; dir: string };
+type CommandContext = { ui?: { notify?(message: string, level: string): void } };
+
+const SKILL_NAME = /^[a-z0-9][a-z0-9-]*$/;
+
+// Frontmatter is plain `key: value` lines between the two "---" fences (the same shape
+// dkify's own render.py writes: name, description, argument-hint). Good enough for the
+// scalar fields read here; no yaml dependency for a handful of strings.
+function parseFrontmatter(text: string): Record<string, string> {
+  const fields: Record<string, string> = {};
+  if (!text.startsWith("---\n")) return fields;
+  const end = text.indexOf("\n---\n", 4);
+  if (end < 0) return fields;
+  for (const line of text.slice(4, end).split("\n")) {
+    const m = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(line);
+    if (m) fields[m[1]] = m[2].trim().replace(/^(["'])(.*)\1$/, "$2");
+  }
+  return fields;
+}
+
+function stripFrontmatter(text: string): string {
+  if (!text.startsWith("---\n")) return text;
+  const end = text.indexOf("\n---\n", 4);
+  return end < 0 ? text : text.slice(end + 5);
+}
+
+// dkify renders its commands only as .claude/skills/<name>/SKILL.md — the only place they
+// live (AGENTS.md tells users to run /dk-specify, …). OMP's claude provider discovers them,
+// but only as /skill:<name>, with no $ARGUMENTS expansion: that only applies to
+// .claude/commands/*.md file commands, not skills. Register each skill as a real command so
+// /dk-specify works, one level deep, the same layout Claude and OMP use for skills.
+function claudeSkills(): SkillCommand[] {
+  let entries;
+  try {
+    entries = readdirSync(SKILLS_DIR, { withFileTypes: true });
+  } catch {
+    return []; // no .claude/skills: nothing to register
+  }
+  const skills: SkillCommand[] = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const dir = join(SKILLS_DIR, entry.name);
+    let text: string;
+    try {
+      text = readFileSync(join(dir, "SKILL.md"), "utf8");
+    } catch {
+      continue; // no SKILL.md, or unreadable: skip it
+    }
+    const fields = parseFrontmatter(text);
+    if (fields["user-invocable"] === "false") continue; // Claude hides these from the slash menu
+    const name = fields.name || entry.name;
+    if (!SKILL_NAME.test(name)) continue;
+    skills.push({ name, description: fields.description ?? "", dir });
+  }
+  return skills;
+}
+
+// Expanded the way Claude Code expands a skill invocation: strip the frontmatter, replace
+// every $ARGUMENTS with the trimmed input (a function replacer, so a literal $& or $1 in the
+// user's own text is never read as a replacement pattern), and if the body never named the
+// placeholder, append the arguments instead of dropping them.
+function expandSkill(dir: string, args: string): string {
+  const body = stripFrontmatter(readFileSync(join(dir, "SKILL.md"), "utf8"));
+  const trimmed = args.trim();
+  const hadPlaceholder = body.includes("$ARGUMENTS");
+  let expanded = body.replace(/\$ARGUMENTS/g, () => trimmed);
+  if (!hadPlaceholder && trimmed) expanded = expanded.replace(/\n*$/, "") + `\n\nARGUMENTS: ${trimmed}`;
+  return `Base directory for this skill: ${dir}\n\n${expanded}`;
+}
+
 export default function dkify(pi: any) {
+  // Commands must be registered during load: registerCommand is allowed there, unlike
+  // actions such as sendMessage, which OMP refuses before the session is initialised.
+  // Precedence: OMP publishes built-ins, then skill:*, then extension commands, then file
+  // commands, so /dk-* can never hide a built-in, and /skill:dk-* keeps working alongside it.
+  for (const skill of claudeSkills()) {
+    pi.registerCommand(skill.name, {
+      description: skill.description,
+      handler: (args: string, ctx: CommandContext) => {
+        let text: string;
+        try {
+          // Read again on every call, so a re-synced skill applies with no restart.
+          text = expandSkill(skill.dir, args ?? "");
+        } catch (err) {
+          ctx.ui?.notify?.(`dkify: could not read the ${skill.name} skill: ${String(err)}`, "error");
+          return;
+        }
+        // Idle: starts a turn. Streaming: queued as a steer, matching free-text Enter.
+        pi.sendUserMessage(text);
+      },
+    });
+  }
+
   // PreToolUse → plan-gate. Exit 2 blocks the call; stderr is the reason the model sees.
   pi.on("tool_call", async (event: any, ctx: any) => {
     if (typeof event?.toolName !== "string" || typeof ctx?.cwd !== "string") {

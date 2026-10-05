@@ -76,7 +76,8 @@ def plan_gate_reason(root: Path, rel: str, mode: str = "feature") -> str | None:
 def branch_plan_reason(root: Path, rel: str) -> str | None:
     """Off a feature branch, a code edit needs a plan for THIS work (DKOSPLAT-77): a .dk/plans/*.md (not
     README) or .dk/bugs/*/report.md uncommitted, or committed since the default branch (on the default
-    branch itself: since its upstream, else in the last commit). Three git calls (hook budget)."""
+    branch itself: since its upstream, else in the last commit). Two git calls (hook budget): the branch
+    and default branch are read from .git."""
     from dkify import tags
 
     spec = ("--", ".dk/plans", ".dk/bugs")
