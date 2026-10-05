@@ -16,3 +16,17 @@ Attempt: 2026-10-05T13-15-41Z-dk-specify-c857d0f35e24
 
 Wrote spec 017-run-v3-context-mode on the current branch from the DKDEVOPS-418 brief: 6 user stories, 41 FRs, 7 SCs, 10 assumptions, with the requirements checklist and the spec memory.
 <!-- dkify:auto:2026-10-05T13-15-41Z-dk-specify-c857d0f35e24:end -->
+
+## 2026-10-05 — /dk-clarify (dkify auto)
+
+- Run `2026-10-05T13-18-42Z-dk-clarify-c857d0fff37d`: 5 questions resolved as autonomous assumptions, recorded under `## Clarifications`
+- Updated FR-002, FR-012, FR-024, FR-031, FR-035 and FR-038 (pilot arm order, SPEND accounting, re-read path source, lock-timeout record, explicit-request and usage-source terms)
+- No blockers; no new requirements introduced
+
+<!-- dkify:auto:2026-10-05T13-18-42Z-dk-clarify-c857d0fff37d:begin -->
+## dk-clarify: done
+
+Attempt: 2026-10-05T13-18-42Z-dk-clarify-c857d0fff37d
+
+Resolved 5 ambiguities in spec 017 as autonomous assumptions grounded in the brief (pilot arm order, SPEND accounting, rereads_after path source, lock-timeout record, explicit-request/usage_source terms), updating FR-002, FR-012, FR-024, FR-031, FR-035 and FR-038.
+<!-- dkify:auto:2026-10-05T13-18-42Z-dk-clarify-c857d0fff37d:end -->

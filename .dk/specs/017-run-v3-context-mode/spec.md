@@ -313,7 +313,7 @@ Scenario: the 3.5 blocker
 - **FR-002**: When every per-model entry in the envelope has integer counts, those counts MUST be
   the sum over every model the run called, with the thinking-disjoint rule applied per model.
   Otherwise they MUST fall back to the main-model summary, and the record MUST state which source
-  was used.
+  was used, as `result.usage_source` = `"modelUsage"` or `"usage"` (Clarification Q5).
 - **FR-003**: A count that cannot be read MUST be recorded as null, never 0. A non-integer, a
   boolean included, MUST NOT pass as a count.
 - **FR-004**: A run started from a resume token MUST be labelled `session-cumulative`. A run
@@ -344,7 +344,10 @@ Scenario: the 3.5 blocker
   transcript MUST carry `compaction_capture_unavailable`.
 - **FR-012**: Each entry MUST carry `rereads_after`. This is the number of distinct paths read by
   `Read`, `Grep`, `Glob` or `Edit` in [run start, boundary) that are read again after the boundary,
-  through the end of the run. Paths are compared as written. It MUST be null when the entry came
+  through the end of the run. The path is the tool call's `input.file_path` or `input.path` when that
+  is a string; a call with neither (for example a `Grep` or `Glob` with no `path`) contributes no
+  path, and a `Glob` `pattern` is never a path. Paths are compared as written, without
+  normalisation (Clarification Q3). It MUST be null when the entry came
   from hook events alone or the transcript cannot be read, and 0 when a readable transcript shows
   no re-read.
 - **FR-013**: Only integer counts MAY leave the compaction reader. No path, file content or tool
@@ -383,7 +386,9 @@ Scenario: the 3.5 blocker
 - **FR-023**: Agent capabilities MUST declare Context Mode support, and only Claude declares it.
   Any other agent MUST refuse a Context Mode request, and conformance MUST check that refusal.
 - **FR-024**: A run inside a dispatched execution MUST have Context Mode forced off with the
-  reason recorded (`context_mode_off`). An explicit request in that setting MUST be refused. A
+  reason recorded (`context_mode_off`). An explicit request in that setting MUST be refused. An
+  explicit request is a caller passing `context_mode=True` to `build()`; the
+  `claude.context_mode` config value is never explicit (Clarification Q5). A
   code mechanism enforces this, not documentation.
 - **FR-025**: Context Mode MUST be exactly `context-mode` 1.0.169 with the brief's integrity
   digest, installed from a lock file that ships with dkify. dkify MUST NOT ship the ELv2 package
@@ -406,7 +411,10 @@ Scenario: the 3.5 blocker
 - **FR-031**: Context Mode runs MUST be serialized machine-wide. A waiter MUST record who holds
   the lock (`context_mode_wait`, with run id and pid). Waiting MUST NOT consume the agent's wall
   timeout. A wait past the run's timeout MUST close it as `timeout` with reason
-  `context-mode-lock`.
+  `context-mode-lock`. That record carries `extensions = []`,
+  `result.context_mode = {requested: true, loaded: false}` and `compactions = null` (with
+  `compaction_capture_unavailable`), but no `context_mode_not_loaded` event and no not-loaded
+  warning, because the agent never started (Clarification Q4).
 - **FR-032**: `extensions` MUST be stamped only on proof of load. Without that proof, the run
   MUST record `context_mode.loaded: false`, the `context_mode_not_loaded` event and a stderr
   warning, and the run's outcome stands.
@@ -421,7 +429,10 @@ Scenario: the 3.5 blocker
   throwaway worktree's config.
 - **FR-035**: Each case's outcome MUST map from the task status and the review verdict per the
   brief's table (pass / partial / fail / error / unrunnable). Unrunnable cases MUST be reported
-  separately and excluded from the comparison.
+  separately and excluded from the comparison. The baseline (`off`) arm runs first. A baseline
+  that is anything but `pass` (`partial`, `fail`, `error` or `unrunnable`) makes the case
+  `unrunnable`, with the baseline outcome as its reason, and the candidate arm is not run
+  (Clarification Q1).
 - **FR-036**: The verdict MUST be the existing routing comparison with baseline `off`, candidate
   `context-mode` and a minimum of 10 cases. That is go if eligible, no-go if any case newly
   fails, and extend otherwise, naming the failed condition. No new thresholds.
@@ -432,7 +443,11 @@ Scenario: the 3.5 blocker
   not say" and "What would make this verdict wrong" sections, the latter naming at least
   nondeterminism at N=10 and the one-repo sample.
 - **FR-038**: The replay MUST stay within SPEND: per-run budget `usd_per_run`, halting at
-  `usd_per_feature`. It MUST NOT egress, and it MUST run the dkify under test without editing the
+  `usd_per_feature`. Σ is the `cost_actual_usd` of every agent invocation the harness makes: both
+  arms, both reviews, and the arms of cases later found unrunnable. A null cost counts as
+  `usd_per_run`. Σ is checked before each invocation, and the harness halts once
+  Σ ≥ `usd_per_feature`; the overshoot is bounded by one invocation's budget (Clarification Q2).
+  It MUST NOT egress, and it MUST run the dkify under test without editing the
   dk-os pin. Committed evidence MUST contain no paths.
 
 **3.5 and process (US-6)**
@@ -535,4 +550,58 @@ Scenario: the 3.5 blocker
 
 ## Clarifications
 
-*Initially empty. `/dk-clarify` records this feature's current sessions here. Link source features as references; never copy their Q&A as this feature's answers.*
+*`/dk-clarify` records this feature's current sessions here. Link source features as references; never copy their Q&A as this feature's answers.*
+
+### Session 2026-10-05 — 017-run-v3-context-mode — 2026-10-05T13-18-42Z-dk-clarify-c857d0fff37d
+
+Mode: `dkify auto`. Every answer below is an **autonomous assumption**, not a user answer: each
+picks the recommended option, stays inside the brief, and can be reversed by editing the named
+requirement. Where the brief already settles a point, it is cited, and the clarification only
+carries the brief's text into the spec.
+
+- **Q1 (Edge cases, pilot): In which order do a case's arms run, and what does "a baseline arm that
+  does not pass" cover?**
+  Options: (A) baseline first; any non-`pass` baseline (`partial`, `fail`, `error`, `unrunnable`)
+  makes the case `unrunnable` and the candidate arm is skipped; (B) run both arms always, then
+  classify, which doubles spend on cases that can never count; (C) treat only `fail`/`error` as
+  not passing, which leaves baseline-`partial` cases in the matrix, where `compare_results`'
+  parity (every case passing in both arms) makes the whole pilot ineligible.
+  **Answer: A.** Source: autonomous assumption. Rationale: brief Acceptance 21 and SC-5 require
+  every compared case to pass in both arms, so a non-passing baseline can never be compared, and
+  skipping its candidate arm saves SPEND for the next candidate. Updated: FR-035.
+- **Q2 (Constraints, SPEND): What does Σ cost include, and when is the cap checked?**
+  Options: (A) every agent invocation's `cost_actual_usd` (arms, reviews, abandoned baselines),
+  a null cost counted at `usd_per_run`, checked before each invocation, halting at
+  Σ ≥ `usd_per_feature`; (B) only the compared arms' cost, which lets reviews and replaced cases
+  spend past the cap unseen; (C) refuse to start an invocation unless Σ + `usd_per_run` ≤ cap,
+  which is a new threshold the brief rules out ("No new number", row 30).
+  **Answer: A.** Source: autonomous assumption. Rationale: the cap is about real money, so all
+  spend counts. Counting an unknown cost at its ceiling keeps it `[LOUD]` rather than free, and the
+  halt rule stays exactly the brief's. Updated: FR-038.
+- **Q3 (Domain, `rereads_after`): Which tool-call field is "the path", and what happens to calls
+  without one?**
+  Options: (A) `input.file_path` or `input.path` when it is a string, otherwise skipped (so a
+  `Grep`/`Glob` with no `path`, and every `Glob` `pattern`, contribute nothing), compared as
+  written; (B) also count patterns and the implicit cwd, which turns globs into fake paths;
+  (C) normalise paths to absolute, which the brief does not ask for and which needs the run's cwd
+  inside the reader.
+  **Answer: A.** Source: autonomous assumption, carrying brief amendment X-2 ("Source, for
+  Claude") into the spec. Rationale: X-2 is binding, and Acceptance 8a's `src/` is a `Grep` `path`.
+  Updated: FR-012.
+- **Q4 (Failure handling, US-4): What does a run closed by the Context Mode lock timeout record?**
+  Options: (A) `extensions = []`, `result.context_mode = {requested: true, loaded: false}`,
+  `compactions = null` with `compaction_capture_unavailable`, and no `context_mode_not_loaded`
+  event or warning; (B) emit `context_mode_not_loaded` and its warning as well, which would show a
+  lock wait as a Context Mode load failure; (C) write no run record, which hides a timeout.
+  **Answer: A.** Source: autonomous assumption. Rationale: every field stays truthful (unknown is
+  null, nothing loaded is `[]`), and the `context-mode-lock` timeout reason already names the
+  cause. `context_mode_not_loaded` keeps meaning "the agent ran and Context Mode did not load".
+  Updated: FR-031.
+- **Q5 (Terminology): What is an "explicit" Context Mode request, and where does the record name
+  its accounting source?**
+  Options: (A) explicit means a caller passing `context_mode=True` to `build()` (config is never
+  explicit, `None` means "read config"), and the source is `result.usage_source` =
+  `"modelUsage" | "usage"`; (B) treat a committed `claude.context_mode: true` as explicit too,
+  which would refuse every dispatched run in a repo that opted in, the opposite of brief row 16.
+  **Answer: A.** Source: autonomous assumption, carrying brief rows 5 and 16 into the spec.
+  Rationale: the brief already names both. Updated: FR-002, FR-024.

@@ -55,10 +55,26 @@ Tags active on this feature: `[FROZN]` `[NOLOG]` `[NOHRN]` `[VERSN]` `[ZVAL]` `[
 - Source brief: `briefs/00-run-v3-context-mode-opt-in.md` (Reuse map, Environment matrix, Enforcement map)
 - `plan.md`, `tasks.md`, `contracts/dk.run.v3.md`: pending
 
+## Important Context
+
+Clarified 2026-10-05 by `/dk-clarify` (run `2026-10-05T13-18-42Z-dk-clarify-c857d0fff37d`, `dkify auto`; all autonomous assumptions, see spec `## Clarifications`):
+
+- Pilot: the baseline arm runs first; any non-`pass` baseline makes the case `unrunnable` and the candidate arm is skipped (FR-035).
+- SPEND Σ counts every harness invocation (arms, reviews, abandoned baselines); a null cost counts as `usd_per_run`; halt at Σ ≥ `usd_per_feature`, checked before each invocation (FR-038).
+- `rereads_after` paths come from `input.file_path`/`input.path` strings only, compared as written (FR-012, X-2).
+- A lock-timeout record: `extensions []`, `context_mode {requested: true, loaded: false}`, `compactions null`; no `context_mode_not_loaded` (FR-031).
+- "Explicit" Context Mode request means `build(context_mode=True)`; the accounting source is `result.usage_source` (FR-002, FR-024).
+
+## Open Questions
+
+None. A-8 (stale `/tmp` marker after SIGKILL) stays open by design until the live crash test.
+
 ## Current Stage
 
 
-dk-specify
+
+dk-clarify
+
 
 
 Last updated: `2026-10-05` by `/dk-specify`
@@ -66,10 +82,10 @@ Last updated: `2026-10-05` by `/dk-specify`
 <!-- dkify:auto:state:begin -->
 ## Pipeline state
 
-Current Stage: dk-specify
+Current Stage: dk-clarify
 Status: done
 Pipeline: 2026-10-05T13-15-41Z-dk-auto-c857d0691b0b
-Attempt: 2026-10-05T13-15-41Z-dk-specify-c857d0f35e24
+Attempt: 2026-10-05T13-18-42Z-dk-clarify-c857d0fff37d
 
-Wrote spec 017-run-v3-context-mode on the current branch from the DKDEVOPS-418 brief: 6 user stories, 41 FRs, 7 SCs, 10 assumptions, with the requirements checklist and the spec memory.
+Resolved 5 ambiguities in spec 017 as autonomous assumptions grounded in the brief (pilot arm order, SPEND accounting, rereads_after path source, lock-timeout record, explicit-request/usage_source terms), updating FR-002, FR-012, FR-024, FR-031, FR-035 and FR-038.
 <!-- dkify:auto:state:end -->
