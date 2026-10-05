@@ -4,7 +4,7 @@ This repo is **the dkify tool**, rebuilt from scratch per `_research/plan-lazaru
 
 ## Conventions (every module)
 
-- **Python ≥ 3.11, stdlib only**, plus PyYAML (import it lazily, inside functions, and only to read harness/plugin/marketplace YAML). No other dependency without the owner's approval.
+- **Python ≥ 3.12, stdlib only** (dkify runs on 3.14: `.python-version`, `install.sh`), plus PyYAML (import it lazily, inside functions, and only to read harness/plugin/marketplace YAML). No other dependency without the owner's approval.
 - **Startup budget.** `dkify --version` < 60 ms, hooks < 80 ms. Module top-levels import only stdlib and other dkify modules; anything heavy goes inside functions.
 - **Commands register themselves.** A command module exposes `register(sub)` (argparse subparsers) and sets `fn=` handlers returning an int exit code. `cli.COMMAND_MODULES` lists the modules. Never add a flag without `--help` text.
 - **Emit, never hide** (`dkify/emit.py`): `emit.event(kind, human_line, **data)` for every state change (it also appends to `.dk/runs/events.jsonl`); `emit.result(payload, human)` for the final answer; `emit.warn`. Every command works with the global `--json` (NDJSON).
