@@ -193,6 +193,34 @@ def _hermetic_home(tmp_path_factory, monkeypatch):
     return home
 
 
+@pytest.fixture(autouse=True)
+def _claude_cli_at_the_floor(monkeypatch):
+    """Every in-process headless launch sees a Claude Code at the floor (DKOSPLAT-83).
+
+    The suite's stub `claude` binaries answer every argv with a run, so asked `--version` they
+    print no version and the floor would refuse them. The installed CLI is machine state, like
+    HOME: on CI there is none. The floor's own tests take the real probe back with
+    `real_claude_version_probe`; stubs launched in a subprocess answer `--version` themselves.
+    """
+    from dkify.agents import claude
+
+    real = claude._version_output
+    floor = ".".join(map(str, claude.MIN_HEADLESS_VERSION))
+    monkeypatch.setattr(claude, "_version_output", lambda binary: f"{floor} (Claude Code)")
+    return real
+
+
+@pytest.fixture
+def real_claude_version_probe(_claude_cli_at_the_floor, monkeypatch):
+    """The real `claude --version` probe, with an empty per-process cache on both sides."""
+    from dkify.agents import claude
+
+    monkeypatch.setattr(claude, "_version_output", _claude_cli_at_the_floor)
+    _claude_cli_at_the_floor.cache_clear()
+    yield
+    _claude_cli_at_the_floor.cache_clear()
+
+
 @pytest.fixture
 def editable_install(monkeypatch):
     """Run as an editable checkout, where a pin mismatch warns instead of refusing.

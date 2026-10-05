@@ -43,9 +43,15 @@ def _stub_claude(tmp_path: Path) -> Path:
     bindir = tmp_path / "bin"
     bindir.mkdir()
     stub = bindir / "claude"
+    # `--version` is answered first, like a real CLI, and records no pid: the headless floor
+    # (DKOSPLAT-83) asks before every launch, and these runs happen in a child process that
+    # the conftest's in-process stand-in for that probe does not reach.
     stub.write_text(
         f"#!{sys.executable}\n"
-        "import os, pathlib, signal, time\n"
+        "import os, pathlib, signal, sys, time\n"
+        "if sys.argv[1:] == ['--version']:\n"
+        "    print('2.1.221 (Claude Code)')\n"
+        "    sys.exit(0)\n"
         "if os.environ.get('DK_TEST_IGNORE_TERM'):\n"
         "    signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
         "with pathlib.Path(os.environ['DK_TEST_AGENT_PIDS']).open('a') as f:\n"

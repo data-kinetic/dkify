@@ -10,6 +10,7 @@ import json
 import os
 import stat
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -902,3 +903,105 @@ json.dump({{"argv": sys.argv[1:],
     assert _flag(got["argv"], "--setting-sources") == "project,local"
     assert "--strict-mcp-config" in got["argv"]
     assert _flag(got["argv"], "--mcp-config") == str((project / ".mcp.json").absolute())
+
+
+# ---------- claude: the oldest CLI a headless run will start (DKOSPLAT-83) ----------
+#
+# The isolation flags above are unsafe on an older Claude Code. Before 2.1.101 a
+# `--setting-sources` without `user` made cleanup ignore `cleanupPeriodDays` and delete
+# conversation history older than 30 days; before 2.1.221 `--mcp-config` servers were not
+# connected for the first `-p` turn. [LOUD]: such a run is refused before anything starts,
+# never launched with weaker isolation.
+
+
+def _versioned_claude(tmp_path: Path, monkeypatch, version_line: str, *, rc: int = 0):
+    """A `claude` that answers `--version` and otherwise records that it was run."""
+    probes, ran = tmp_path / "version-probes", tmp_path / "ran"
+    path = tmp_path / "claude-versioned"
+    path.write_text(f"""#!{sys.executable}
+import sys
+if sys.argv[1:] == ["--version"]:
+    open({str(probes)!r}, "a").write("probe\\n")
+    print({version_line!r})
+    sys.exit({rc})
+open({str(ran)!r}, "a").write("run\\n")
+""")
+    path.chmod(path.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setattr(INTEGRATIONS["claude"], "cli_binary", property(lambda self: str(path)))
+    return probes, ran
+
+
+@pytest.mark.parametrize("version, reasons", [
+    ("1.0.60 (Claude Code)", ("conversation history", "--mcp-config")),
+    ("2.1.100 (Claude Code)", ("conversation history", "--mcp-config")),
+    ("2.1.101 (Claude Code)", ("--mcp-config",)),
+    ("2.1.220 (Claude Code)", ("--mcp-config",)),
+])
+def test_an_old_claude_cli_is_refused_before_anything_starts(
+        project, tmp_path, monkeypatch, real_claude_version_probe, version, reasons):
+    _probes, ran = _versioned_claude(tmp_path, monkeypatch, version)
+    with pytest.raises(UnsupportedInvocation) as refused:
+        run_headless("claude", "dk-plan", project_root=project)
+    message = str(refused.value)
+    assert version.split()[0] in message and "2.1.221" in message
+    for reason in reasons:
+        assert reason in message
+    if "conversation history" not in reasons:
+        assert "conversation history" not in message, "only the hazards this version has"
+    assert "claude update" in message
+    assert not ran.exists(), "an old CLI must not be launched with weaker isolation either"
+    assert not (project / ".dk/runs").exists(), "refused before a record exists"
+
+
+@pytest.mark.parametrize("version", ["2.1.221 (Claude Code)", "2.1.289 (Claude Code)", "3.0.0"])
+def test_the_floor_and_newer_claude_clis_run(
+        project, tmp_path, monkeypatch, real_claude_version_probe, version):
+    _probes, ran = _versioned_claude(tmp_path, monkeypatch, version)
+    run_headless("claude", "dk-plan", project_root=project)
+    assert ran.exists()
+
+
+@pytest.mark.parametrize("output", ["Claude Code", "", "v-next (Claude Code)"])
+def test_an_unparseable_claude_version_is_refused(
+        project, tmp_path, monkeypatch, real_claude_version_probe, output):
+    _probes, ran = _versioned_claude(tmp_path, monkeypatch, output)
+    with pytest.raises(UnsupportedInvocation, match="not a version") as refused:
+        run_headless("claude", "dk-plan", project_root=project)
+    assert "2.1.221" in str(refused.value) and "claude update" in str(refused.value)
+    assert not ran.exists()
+
+
+def test_a_failing_claude_version_probe_is_refused_not_trusted(
+        project, tmp_path, monkeypatch, real_claude_version_probe):
+    """A probe that did not run printed nothing, and nothing is not a pass."""
+    _probes, ran = _versioned_claude(tmp_path, monkeypatch, "2.1.289 (Claude Code)", rc=3)
+    with pytest.raises(UnsupportedInvocation, match="did not run"):
+        run_headless("claude", "dk-plan", project_root=project)
+    assert not ran.exists()
+
+
+def test_the_claude_version_is_probed_once_per_process(
+        project, tmp_path, monkeypatch, real_claude_version_probe):
+    probes, ran = _versioned_claude(tmp_path, monkeypatch, "2.1.289 (Claude Code)")
+    run_headless("claude", "dk-plan", project_root=project)
+    run_headless("claude", "dk-plan", project_root=project)
+    assert ran.read_text().count("run") == 2
+    assert probes.read_text().count("probe") == 1
+
+
+def test_building_a_claude_argv_never_probes_the_cli(
+        project, tmp_path, monkeypatch, real_claude_version_probe):
+    """`--dry-run`, `agents plan` and CI's argv check build on machines with no claude."""
+    probes, _ran = _versioned_claude(tmp_path, monkeypatch, "2.1.100 (Claude Code)")
+    build("claude", "dk-plan", project_root=project)
+    assert runner.invoke(app, ["agents", "plan", "claude", "dk-plan"]).exit_code == 0
+    assert not probes.exists()
+
+
+def test_a_missing_claude_is_still_reported_not_refused(
+        project, monkeypatch, real_claude_version_probe):
+    monkeypatch.setattr(INTEGRATIONS["claude"], "cli_binary",
+                        property(lambda self: "definitely-not-installed"))
+    done = run_headless("claude", "dk-plan", project_root=project)
+    assert done.run.outcome == "model_error"
+    assert "not on PATH" in done.run.error

@@ -299,6 +299,11 @@ def _run_headless(
             "Goose provider/model could not be resolved. Configure goose.provider and "
             "goose.model in .dk/config.yaml, pass --model with a provider/model alias, "
             "or configure Goose / export GOOSE_PROVIDER and GOOSE_MODEL.")
+    # Like the goose refusal above: before a record, a session or a process exists. Read
+    # with getattr, like `idle_signal`: the dkd runtime is not an `AgentIntegration`.
+    preflight = getattr(integration_for(run.agent), "preflight", None)
+    if preflight is not None:
+        preflight(argv)
     from contextlib import nullcontext
     from dkify.enrollment import automatic_session
     context = kwargs.get("run_context") or {}

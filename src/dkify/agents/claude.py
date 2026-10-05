@@ -2,14 +2,26 @@
 
 import copy
 import json
+import os
+import re
+import shutil
 import stat
+import subprocess
+from functools import lru_cache
 from pathlib import Path
 
 import yaml
 
 from dkify.config import read_config
 
-from dkify.agents.runtime import ArgvSpec, Capabilities, Envelope, InvocationSpec, Tier
+from dkify.agents.runtime import (
+    ArgvSpec,
+    Capabilities,
+    Envelope,
+    InvocationSpec,
+    Tier,
+    UnsupportedInvocation,
+)
 from typing import ClassVar
 
 from dkify.agents.base import command_body, AgentIntegration
@@ -417,6 +429,66 @@ CLAUDE_SETTINGS = {
 }
 
 
+#: DKOSPLAT-83. Why each step of the headless floor exists: the release that fixed it, and
+#: what an older Claude Code does with the isolation flags `headless_invoke` passes.
+_HEADLESS_HAZARDS = (
+    ((2, 1, 101), "a `--setting-sources` without `user` makes cleanup ignore your "
+                  "cleanupPeriodDays and delete conversation history older than 30 days"),
+    ((2, 1, 221), "servers passed with `--mcp-config` are not connected for the first `-p` turn"),
+)
+#: The oldest Claude Code a headless run starts on. [LOUD]: below it the run is refused,
+#: never launched with weaker isolation. The hosted runner pins 2.1.270.
+MIN_HEADLESS_VERSION = max(fixed for fixed, _why in _HEADLESS_HAZARDS)
+_FLOOR = ".".join(map(str, MIN_HEADLESS_VERSION))
+_UPGRADE = ("Upgrade with `claude update` (an npm install: "
+            "`npm install -g @anthropic-ai/claude-code@latest`), then run again.")
+
+
+@lru_cache(maxsize=None)
+def _version_output(binary: str) -> str:
+    """What `<binary> --version` prints, asked once per binary per process.
+
+    Keyed on the resolved path, so an upgrade in place is a new binary. A probe that fails
+    raises, and `lru_cache` keeps no exceptions, so the next launch asks again. The return
+    code is read before the output: a CLI that did not run printed nothing, and nothing is
+    not a version.
+    """
+    done = subprocess.run([binary, "--version"], capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL, timeout=30)
+    if done.returncode != 0:
+        lines = (done.stderr or done.stdout or "").strip().splitlines()
+        raise OSError(f"exit {done.returncode}" + (f": {lines[-1][:160]}" if lines else ""))
+    return done.stdout
+
+
+def require_headless_version(binary: str) -> None:
+    """Refuse a headless launch of `binary` below MIN_HEADLESS_VERSION, or when it cannot be
+    told. A missing binary is not refused here: the launch reports "not on PATH" itself."""
+    found = shutil.which(binary)
+    if found is None:
+        return
+    try:
+        out = _version_output(os.path.realpath(found))
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise UnsupportedInvocation(
+            f"`{found} --version` did not run ({exc}), so dkify cannot check it is Claude "
+            f"Code {_FLOOR} or newer, the oldest it runs headless. {_UPGRADE}") from None
+    match = re.match(r"\s*(\d+)\.(\d+)\.(\d+)", out)
+    if match is None:
+        shown = (out.strip().splitlines() or [""])[0][:80]
+        raise UnsupportedInvocation(
+            f"`{found} --version` printed {shown!r}, which is not a version dkify can compare "
+            f"with {_FLOOR}, the oldest Claude Code it runs headless. Check which `claude` is "
+            f"on PATH. {_UPGRADE}")
+    installed = tuple(int(part) for part in match.groups())
+    hazards = [why for fixed, why in _HEADLESS_HAZARDS if installed < fixed]
+    if hazards:
+        raise UnsupportedInvocation(
+            f"Claude Code {'.'.join(match.groups())} ({found}) is older than {_FLOOR}, the "
+            f"oldest dkify runs headless. With the isolation flags dkify passes, this version: "
+            f"{'; and '.join(hazards)}. {_UPGRADE}")
+
+
 class ClaudeIntegration(AgentIntegration):
     @property
     def key(self) -> str:
@@ -491,6 +563,10 @@ class ClaudeIntegration(AgentIntegration):
         # Auto-memory is not a setting source: without this a worker still reads and writes
         # `~/.claude/projects/<cwd>/memory/`, which every later session there loads.
         return ArgvSpec(argv=argv, cwd=spec.cwd, env={"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"})
+
+    def preflight(self, argv: ArgvSpec) -> None:
+        """The isolation flags above are unsafe on an older CLI (`_HEADLESS_HAZARDS`)."""
+        require_headless_version(argv.argv[0])
 
     def idle_signal(self, spec: InvocationSpec, argv: ArgvSpec) -> str | None:
         """`--output-format json` prints nothing until the end, but claude appends every

@@ -28,6 +28,26 @@ headless invocation contract.
   bet a budget on these.
 Only these three receive new project command artifacts.
 
+## A headless Claude run is a worker, not your session
+
+`claude -p` loads your user scope by default: `~/.claude` settings with their plugins and
+hooks, your MCP servers, your account's claude.ai connectors, `~/.claude/CLAUDE.md` and
+auto-memory. A worker runs with `--dangerously-skip-permissions`, so dkify keeps only the
+project's own config (DKOSPLAT-83):
+
+- `--setting-sources project,local` keeps the plan gate and tag hooks.
+- `--strict-mcp-config`, with `--mcp-config <project>/.mcp.json` when the file exists, keeps
+  the dkify and pack servers and nothing else.
+- `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, because auto-memory is not a setting source.
+
+**Headless runs need Claude Code 2.1.221 or newer.** Older versions are unsafe with these
+flags. Before 2.1.101, leaving `user` out of `--setting-sources` made cleanup delete
+conversation history older than 30 days. Before 2.1.221, `--mcp-config` servers were not
+connected for the first `-p` turn. dkify runs `claude --version` once per process before the
+first launch. It refuses an older or unreadable version, before anything starts, with the
+upgrade command (`claude update`). It never falls back to a run without isolation. Building
+an argv (`agents plan`, `--dry-run`) never runs the probe.
+
 ## Budget cannot be delegated
 
 **Only claude has `--max-budget-usd`.** goose has turn caps. The rest have neither.

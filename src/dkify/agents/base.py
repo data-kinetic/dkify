@@ -336,6 +336,13 @@ class AgentIntegration(ABC):
 
         return _models.resolve(alias, self.key, project_root)
 
+    def preflight(self, argv: ArgvSpec) -> None:
+        """Refuse, with `UnsupportedInvocation`, a launch the installed CLI cannot run safely.
+
+        Called just before the agent is spawned, never from `headless_invoke`: `--dry-run`,
+        `agents plan` and CI build an argv where no agent is installed. Default: no check.
+        """
+
     def supports(self, spec: InvocationSpec) -> None:
         """Raise unless every constraint in `spec` can actually be honoured.
 
