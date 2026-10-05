@@ -91,7 +91,9 @@ None. A-8 (stale `/tmp` marker after SIGKILL) stays open by design until the liv
 
 
 
-dk-tasks
+
+dk-graph
+
 
 
 
@@ -102,11 +104,11 @@ Last updated: `2026-10-05` by `/dk-plan`
 <!-- dkify:auto:state:begin -->
 ## Pipeline state
 
-Current Stage: dk-tasks
+Current Stage: dk-graph
 Status: done
 Pipeline: 2026-10-05T13-15-41Z-dk-auto-c857d0691b0b
-Attempt: 2026-10-05T13-27-29Z-dk-tasks-c857d02bfebb
+Attempt: 2026-10-05T13-31-01Z-dk-graph-c857d0d9e30e
 
-Wrote tasks.md for 017-run-v3-context-mode: 41 tasks in 9 phases mapped to PR-A..PR-E and FR-001..FR-041; graph declarations, orphans and cycles all clean.
-B001 — no .dk/.venv in this worktree; ran dkify graph via `uv run --frozen` (an unfrozen run touched uv.lock, reverted) (Resolved)
+Rebuilt .dk/graph/graph.json: 355 tasks, 1692 declared dependencies, 194 inferred conflicts; no errors, no GRAPH-SPARSE warning.
+B001 — .dk/.venv/bin/dkify missing in this worktree; PATH dkify points at another worktree (dkify-runner-525). Used worktree-local .venv/bin/dkify instead. (Resolved)
 <!-- dkify:auto:state:end -->

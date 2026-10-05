@@ -55,3 +55,12 @@ Attempt: 2026-10-05T13-27-29Z-dk-tasks-c857d02bfebb
 Wrote tasks.md for 017-run-v3-context-mode: 41 tasks in 9 phases mapped to PR-A..PR-E and FR-001..FR-041; graph declarations, orphans and cycles all clean.
 B001 — no .dk/.venv in this worktree; ran dkify graph via `uv run --frozen` (an unfrozen run touched uv.lock, reverted) (Resolved)
 <!-- dkify:auto:2026-10-05T13-27-29Z-dk-tasks-c857d02bfebb:end -->
+
+<!-- dkify:auto:2026-10-05T13-31-01Z-dk-graph-c857d0d9e30e:begin -->
+## dk-graph: done
+
+Attempt: 2026-10-05T13-31-01Z-dk-graph-c857d0d9e30e
+
+Rebuilt .dk/graph/graph.json: 355 tasks, 1692 declared dependencies, 194 inferred conflicts; no errors, no GRAPH-SPARSE warning.
+B001 — .dk/.venv/bin/dkify missing in this worktree; PATH dkify points at another worktree (dkify-runner-525). Used worktree-local .venv/bin/dkify instead. (Resolved)
+<!-- dkify:auto:2026-10-05T13-31-01Z-dk-graph-c857d0d9e30e:end -->
