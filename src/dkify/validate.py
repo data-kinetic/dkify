@@ -23,6 +23,8 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
+from dkify import paths
+
 _END = r"$(?!\n)"  # `$` alone lets "x\n" through re.match
 NAME = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*" + _END)
 #: Strict semver, one grammar for every format (3.x's harness schema also admitted +build).
@@ -66,19 +68,7 @@ class Invalid(ValueError):
 
 # ----------------------------------------------------------------------------- secrets [NOLOG]
 
-SECRET_PATTERNS = (
-    re.compile(r"(?i)\bbearer\s+[A-Za-z0-9_\-.+/=]{8,}"),
-    re.compile(r"\bnvapi-[A-Za-z0-9_\-]{16,}"),
-    re.compile(r"\bsk-[A-Za-z0-9_\-]{20,}"),
-    re.compile(r"\bsk_(?:live|test)_[A-Za-z0-9]{16,}"),
-    re.compile(r"\bdk_[A-Za-z0-9]{24,}"),
-    re.compile(r"(?i)authorization:\s*(?:bearer|basic)\s+[A-Za-z0-9_\-.=+/]{8,}"),
-    re.compile(r"\b(?:ghp|gho|ghs|ghu|ghr)_[A-Za-z0-9]{20,}"),
-    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}"),
-    re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"),
-    re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}"),
-    re.compile(r"\b[A-Za-z][A-Za-z0-9+.\-]*://[^\s:/@]*:[^\s@/]+@"),  # scheme://user:password@
-)
+SECRET_PATTERNS = tuple(re.compile(p) for p in paths.data("secret-patterns")["patterns"])  # the one list gates reads
 
 
 def is_secret(value: object) -> bool:

@@ -319,8 +319,6 @@ def cmd_new(args: argparse.Namespace) -> int:
 
 
 def build(root: Path, repo: str | None = None) -> tuple[int, list[str]]:
-    from dkify import validate
-
     doc, problems = _index(root)
     if problems or not isinstance(doc, dict):
         for p in problems:

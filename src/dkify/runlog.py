@@ -58,6 +58,14 @@ def run_dir(project: Path, run_id: str) -> Path:
     return path
 
 
+def write_json(path: Path, data: dict) -> None:
+    """The one atomic JSON writer (swarm, taskrun, jev): temp file, then os.replace."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
 def read_jsonl(path: Path) -> list[dict]:
     """Every dict line of a jsonl file; a torn line after a crash is skipped, never fatal."""
     if not path.is_file():
@@ -83,10 +91,9 @@ def record_attempt(project: Path, **fields: object) -> dict:
     line = {"schema": SCHEMA, "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), **fields}
     path = runs_dir(project) / "tasks.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(line, default=str, ensure_ascii=False) + "\n")
-        fh.flush()
-        os.fsync(fh.fileno())
+    from dkify.emit import append_line
+
+    append_line(path, json.dumps(line, default=str, ensure_ascii=False), sync=True)  # parallel lanes never tear
     return line
 
 

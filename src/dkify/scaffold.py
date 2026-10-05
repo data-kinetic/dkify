@@ -260,6 +260,24 @@ def _unwire(root: Path, tx: Transaction, *rels: str) -> None:
             tx.delete(rel)
 
 
+def commit_msg_hook(root: Path) -> str | None:
+    """share/hooks/commit-msg.sh, the attribution finalizer, as git's commit-msg hook (outside the
+    tree, never tracked); never over a hook manager's or the user's own hook. Returns why it is not ours."""
+    hook = paths.git(root, "rev-parse", "--git-path", "hooks/commit-msg")
+    owner = (paths.git(root, "config", "--get", "core.hooksPath") or "").strip() or next(
+        (m for m in (".husky", "lefthook.yml", ".lefthook.yml") if (root / m).exists()), None)
+    path, body = hook and root / hook.strip(), (paths.PACKAGE_SHARE / "hooks/commit-msg.sh").read_text()
+    if path and not owner and (not path.exists() or "dkify commit-msg" in path.read_text(errors="replace")):
+        if not path.is_file() or path.read_text() != body:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(body)
+            path.chmod(0o755)
+        return None
+    why = f"{owner or 'another commit-msg hook'} owns it" if path else "not a git repository"
+    emit.warn(f"commit-msg hook not installed ({why}): have it run `sh \"$(dkify path hooks/commit-msg.sh)\" \"$1\"`")
+    return why
+
+
 def _load_record(root: Path) -> dict:
     try:
         return json.loads((root / SYNC_RECORD).read_text())
@@ -336,15 +354,37 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
             continue
         own.delete(rel)
 
+    if cfg.get("attribution") == "dkify" and not check:
+        commit_msg_hook(root)
     # merged files: dkify owns only its block or its own entries
+    def merged(rel: str, content: str) -> None:  # never replace a symlinked context file, never write through it (#430)
+        if (root / rel).is_symlink():
+            refused.append(rel)
+            emit.warn(f"{rel} is a symlink to {os.readlink(root / rel)}; dkify neither replaces nor writes through it", path=rel)
+        else:
+            own.write(rel, content)
+
     agents = cfg.get("agents", [])
     agents_md = root / "AGENTS.md"
-    own.write("AGENTS.md", context.replace_block(
-        agents_md.read_text() if agents_md.exists() else "", context.agents_block(root, cfg, project_stack, owners=owners),
-        context.MD_START, context.MD_END))
+    before = agents_md.read_text() if agents_md.is_file() else ""
+    wanted = context.replace_block(before, context.agents_block(root, cfg, project_stack, owners=owners),
+                                   context.MD_START, context.MD_END)
+    block = lambda t: t.split(context.MD_START, 1)[1].split(context.MD_END, 1)[0].encode() if context.MD_END in t else b""  # noqa: E731
+    blocks, recorded = {"AGENTS.md": sha256(block(wanted))}, record.get("blocks", {}).get("AGENTS.md")
+    if block(before) and sha256(block(before)) not in (recorded, blocks["AGENTS.md"]):
+        if recorded and not force:  # edited by hand inside the markers (#430's 3.5 twin: it was overwritten silently)
+            refused.append("AGENTS.md")
+            blocks["AGENTS.md"], wanted = recorded, before
+            emit.warn("AGENTS.md: the dkify block was edited by hand; kept. Put your version in "
+                      ".dk/overrides/templates/agents-block.md, or rerun with --force (backs it up first)", path="AGENTS.md")
+        elif not check:  # --force, or a record from before block hashes: nothing proves the block unedited
+            backup.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(agents_md, backup / "AGENTS.md")
+            emit.warn(f"AGENTS.md: the dkify block differs from the last render; backed up to {backup / 'AGENTS.md'}", path="AGENTS.md")
+    merged("AGENTS.md", wanted)
     if "claude" in agents:
         claude_md = root / "CLAUDE.md"
-        own.write("CLAUDE.md", context.claude_md(claude_md.read_text() if claude_md.exists() else ""))
+        merged("CLAUDE.md", context.claude_md(claude_md.read_text() if claude_md.exists() else ""))
         settings = ".claude/settings.json" if cfg.get("commit_renders") else ".claude/settings.local.json"
         other = ".claude/settings.local.json" if cfg.get("commit_renders") else ".claude/settings.json"
         existing = root / settings
@@ -373,7 +413,7 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
         changed.append(("rerender", "harness/plugin rendered-from record"))
     if not check:
         own.write(SYNC_RECORD, json.dumps({"version": __version__, "stack": project_stack, "files": new_record,
-                                           "owners": owners}, indent=2, sort_keys=True) + "\n")
+                                           "owners": owners, "blocks": blocks}, indent=2, sort_keys=True) + "\n")
     for action, rel in changed:
         emit.event(f"sync.{action}", f"  {action:<7} {rel}", path=rel, check=check)
     verb = "would change" if check else "changed"

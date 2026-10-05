@@ -53,7 +53,7 @@ def active_feature(root: Path) -> str | None:
     return features.active(root)
 
 
-def plan_gate_reason(root: Path, rel: str) -> str | None:
+def plan_gate_reason(root: Path, rel: str, mode: str = "feature") -> str | None:
     parts = Path(rel).parts
     if len(parts) >= 3 and parts[:2] == (".dk", "specs"):
         feature = parts[2]
@@ -70,13 +70,35 @@ def plan_gate_reason(root: Path, rel: str) -> str | None:
     if feature and not (root / ".dk" / "specs" / feature / "plan.md").is_file():
         return (f"{rel}: branch {feature} is a dkify feature with no plan.md. Write the plan first "
                 f"(/dk-plan), or switch branch for an unrelated fix.")
-    return None
+    return None if feature or mode != "branch" else branch_plan_reason(root, rel)
+
+
+def branch_plan_reason(root: Path, rel: str) -> str | None:
+    """Off a feature branch, a code edit needs a plan for THIS work (DKOSPLAT-77): a .dk/plans/*.md (not
+    README) or .dk/bugs/*/report.md uncommitted, or committed since the default branch (on the default
+    branch itself: since its upstream, else in the last commit). Two git calls (hook budget): the branch
+    and default branch are read from .git."""
+    from dkify import tags
+
+    spec = ("--", ".dk/plans", ".dk/bugs")
+    head, *entries = (paths.git(root, "status", "-b", "--porcelain", "-z", "--untracked-files=all", *spec) or "").split("\0")
+    branch, _, upstream = head[3:].partition("...")
+    default = tags.default_branch(root) if head.startswith("## ") and " " not in branch else None
+    if default is None:
+        print("dkify plan-gate: no branch or default branch here, so only feature branches are gated", file=sys.stderr)
+        return None
+    since = default if default.split("/")[-1] != branch else upstream.split(" ")[0] if upstream else "HEAD~1"
+    names = [e[3:] for e in entries] + (paths.git(root, "log", "--format=", "--name-only", f"{since}..HEAD", *spec) or "").split()
+    if any(re.fullmatch(r"\.dk/(plans/(?!README\.md$)[^/]+\.md|bugs/[^/]+/report\.md)", n) for n in names):
+        return None
+    return (f"{rel}: no plan for this branch ({branch}). Add .dk/plans/<date>-<slug>.md describing this change "
+            "(or start a feature with /dk-specify), then edit again.")
 
 
 def plan_gate(root: Path, payload: dict) -> int:
     from dkify import config  # tomllib only
 
-    mode = config.get(config.load(root)[0], "guards.plan_gate", "feature")
+    mode = config.get(config.load(root)[0], "guards.plan_gate", "branch")
     if mode == "off":
         return 0
     cwd = Path(payload.get("cwd") or ".")
@@ -89,7 +111,7 @@ def plan_gate(root: Path, payload: dict) -> int:
             rel = str(path.relative_to(owner))
         except ValueError:
             continue  # outside the project: not this gate's business
-        reason = plan_gate_reason(owner, rel)
+        reason = plan_gate_reason(owner, rel, mode)
         if reason:
             print(f"BLOCKED by dkify plan-gate: {reason}", file=sys.stderr)
             return BLOCK
