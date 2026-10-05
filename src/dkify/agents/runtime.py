@@ -181,6 +181,14 @@ class Envelope:
     #: disjoint (see `TokenUsage`). `None` thinking means the split is unknown.
     completion_tokens: int | None = None
     thinking_tokens: int | None = None
+    #: Input served from, and written to, the prompt cache. Disjoint from `prompt_tokens`,
+    #: which is the uncached input only. `None` is unknown, never 0 (FR-001, FR-003).
+    cache_read_tokens: int | None = None
+    cache_write_tokens: int | None = None
+    #: Which part of the envelope the counts came from: `"modelUsage"` (summed over every
+    #: model) or `"usage"` (the main-model summary). `None` for an adapter that reads
+    #: neither (FR-002).
+    usage_source: str | None = None
     total_cost_usd: float | None = None
     turns: int | None = None
     #: Set when the envelope could not be parsed at all. Not an error by itself: an agent
