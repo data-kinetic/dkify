@@ -68,6 +68,8 @@ jobs:
           fetch-depth: 0
 
       - uses: astral-sh/setup-uv@v6
+        with:
+          version-file: .github/uv-version.toml
 
       - name: Sync
         run: uv sync --locked && echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
