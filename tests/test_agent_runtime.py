@@ -902,3 +902,39 @@ json.dump({{"argv": sys.argv[1:],
     assert _flag(got["argv"], "--setting-sources") == "project,local"
     assert "--strict-mcp-config" in got["argv"]
     assert _flag(got["argv"], "--mcp-config") == str((project / ".mcp.json").absolute())
+
+
+# --- 017 B2: the envelope's cache counts and their source (FR-001, FR-002, FR-003) ----
+
+
+def test_envelope_cache_counts_and_source_default_to_unknown():
+    """[ZVAL] Unknown is None, never 0. A constructor written before 017 keeps working
+    and says nothing about the cache or where its counts came from."""
+    from dkify.agents.runtime import Envelope
+
+    env = Envelope(ok=True, exit_code=0, prompt_tokens=10, completion_tokens=5)
+    assert env.cache_read_tokens is None
+    assert env.cache_write_tokens is None
+    assert env.usage_source is None
+    assert env.prompt_tokens == 10 and env.completion_tokens == 5
+
+
+def test_envelope_carries_cache_counts_beside_uncached_input():
+    from dkify.agents.runtime import Envelope
+
+    env = Envelope(ok=True, exit_code=0, prompt_tokens=3, cache_read_tokens=1200,
+                   cache_write_tokens=0, usage_source="modelUsage")
+    assert (env.prompt_tokens, env.cache_read_tokens, env.cache_write_tokens) == (3, 1200, 0)
+    assert env.usage_source == "modelUsage"
+    with pytest.raises(AttributeError):
+        env.cache_read_tokens = 1  # frozen
+
+
+@pytest.mark.parametrize("agent", [k for k in HEADLESS if k != "claude"])
+def test_a_non_claude_envelope_states_no_cache_counts_or_source(agent):
+    """US-1 edge case: only the Claude parser reads cache counts. Every other adapter
+    leaves them, and the source, unknown rather than inventing a 0."""
+    env = INTEGRATIONS[agent]().parse_envelope("", "", 0)
+    assert env.cache_read_tokens is None
+    assert env.cache_write_tokens is None
+    assert env.usage_source is None
