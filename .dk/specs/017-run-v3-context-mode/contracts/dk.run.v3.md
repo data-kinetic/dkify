@@ -1,0 +1,119 @@
+# Schema Contract: `dk.run.v3` — the headless run record, v3 projection
+
+> Owned by DKDEVOPS-418 (this spec). The dk-os and rocksteady briefs consume it verbatim.
+> Amended 2026-10-05 by X-2 (`compactions[].rereads_after`).
+
+## Purpose
+
+One headless agent invocation as projected for a receiver that has negotiated v3: the
+`dk.run.v2` projection plus truthful input accounting, compactions, an extension cohort stamp
+and an agent profile. It is the `run` of `dk.run.sync.v3` (spec 030 S7, not built here).
+
+## Storage
+
+- **Backend**: JSON on the wire; the ledger keeps the source fields in SQLite `payload` JSON and
+  `.dk/runs/<run_id>/run.json` (no migration).
+- **Location**: `schemas/dk.run.v3.json`, generated from `dkify.run_sync.run_projection_schema(3)`
+  through `dkify.schemas.EXPORTS["dk.run.v3"]`, drift-gated by `python -m dkify.schemas --check`.
+- **Lifecycle**: versioned and additive. **Not** in `.dk/scripts/check-frozen-schemas.py`
+  `PINNED` until DK-OS pins it (030 FR-055); joining is a separate PR.
+
+## Canonical contract (verbatim, shared)
+
+> `dk.run.v3` = `dk.run.v2` plus:
+> - `tokens: {prompt, completion, thinking, cache_read, cache_write}`.
+>   - `prompt` = uncached input tokens (the v2 meaning is unchanged).
+>   - `cache_read` = cache-read input tokens.
+>   - `cache_write` = cache-creation input tokens.
+>   - `completion` excludes thinking, per DKOSPLAT-86.
+>   - Context size = prompt + cache_read + cache_write. It is derived, never stored.
+> - `compactions: [{at: ISO-8601, trigger: "auto"|"manual", tokens_before: int|null, tokens_after: int|null, rereads_after: int|null}]`
+>   - `rereads_after` (optional; amendment X-2) = the number of distinct files read before that
+>     compaction that are read again after it, within the same run. `null` when unknown.
+> - `extensions: [{name, version, patch_sha: str|null}]`: the cohort stamp, e.g. `{name: "context-mode", version: "1.0.169", patch_sha: null}`.
+> - `agent_profile: str|null`: the agent instance within a runtime, e.g. `"main"` for Rocksteady's OpenClaw main agent.
+>
+> `dk.run.sync.v3`: `run` is `dk.run.v3` instead of "identical to v2". `[FROZN]`/`[VERSN]`/`[ZVAL]`;
+> v2 stays pinned and untouched; v3 joins PINNED only after DK-OS pins it; negotiation through
+> `GET /v1/capabilities`.
+
+## Binding encoding (what `run_projection_schema(3)` emits; JSON Schema 2020-12)
+
+```json
+{
+  "schema":        {"const": "dk.run.v3"},
+  "command":       {"type": "string", "pattern": "^dk-[a-z][a-z0-9-]*$"},
+  "tokens":        {"type": "object", "additionalProperties": false, "properties": {
+                     "prompt":      {"type": ["integer", "null"], "minimum": 0},
+                     "completion":  {"type": ["integer", "null"], "minimum": 0},
+                     "thinking":    {"type": ["integer", "null"], "minimum": 0},
+                     "cache_read":  {"type": ["integer", "null"], "minimum": 0},
+                     "cache_write": {"type": ["integer", "null"], "minimum": 0}}},
+  "compactions":   {"type": ["array", "null"], "items": {"type": "object", "additionalProperties": false,
+                     "required": ["at", "trigger", "tokens_before", "tokens_after"],
+                     "properties": {
+                       "at":            {"type": "string", "format": "date-time"},
+                       "trigger":       {"enum": ["auto", "manual"]},
+                       "tokens_before": {"type": ["integer", "null"], "minimum": 0},
+                       "tokens_after":  {"type": ["integer", "null"], "minimum": 0},
+                       "rereads_after": {"type": ["integer", "null"], "minimum": 0}}}},
+  "extensions":    {"type": "array", "items": {"type": "object", "additionalProperties": false,
+                     "required": ["name", "version", "patch_sha"],
+                     "properties": {
+                       "name":      {"type": "string", "minLength": 1, "maxLength": 200},
+                       "version":   {"type": "string", "minLength": 1, "maxLength": 200},
+                       "patch_sha": {"type": ["string", "null"], "pattern": "^[0-9a-f]{7,64}$"}}}},
+  "agent_profile": {"type": ["string", "null"], "minLength": 1, "maxLength": 200}
+}
+```
+
+Every other property is `run_projection_schema(2)`'s, unchanged.
+`required = v2's required + ["compactions", "extensions", "agent_profile"]`. Within a
+`compactions[]` entry `rereads_after` is optional; dkify's own capture always writes it.
+
+## Fields added over v2
+
+| Field | Type | Required | Constraints | Description |
+|-------|------|----------|-------------|-------------|
+| `tokens.cache_read` | int \| null | no (key always emitted by dkify) | ≥ 0 | cache-read input tokens, every model |
+| `tokens.cache_write` | int \| null | no (key always emitted by dkify) | ≥ 0 | cache-creation input tokens, every model |
+| `compactions` | array \| null | yes | entries per above | `null` = not observable; `[]` = observed none |
+| `extensions` | array | yes | entries per above | `[]` = no extension loaded |
+| `agent_profile` | string \| null | yes | 1–200 chars | always `null` from dkify adapters |
+
+dkify's v3 projection always emits all five `tokens` keys (`null` for unknown).
+
+## Projection rules (`project_sync_run`)
+
+| Version | `tokens` | `compactions` / `extensions` / `agent_profile` |
+|---|---|---|
+| 1, 2 | exactly the keys among `prompt`, `completion`, `thinking` that the record has — today's bytes | not emitted (`additionalProperties: false`) |
+| 3 | all five keys, `None` for absent | record value, or `null` / `[]` / `null` for a pre-v3 record |
+
+Every projection is validated by `run_sync._validate` before it is returned (`[ZVAL]`); an
+invalid v3 projection raises and is never queued.
+
+## Not on the wire (record-only, `result`)
+
+`result.usage_source` (`"modelUsage" | "usage"`), `result.usage_basis` (`"session-cumulative"`,
+only on resume), `result.compaction = {attempts, completed, source}`,
+`result.context_mode = {requested, loaded}`. `result` is not part of any run projection.
+
+## Invariants
+
+- v1 and v2 projections, the telemetry v1 scrub and the hosted result's `run` are byte-identical
+  (RFC 8785) for a record with and without the new fields.
+- Unknown is `null`, never `0` or `[]`.
+- No path, file content or tool output appears in any field; `rereads_after` is a count.
+- A pre-v3 record projects to a valid v3 document.
+
+## Migration Notes
+
+- No ledger migration: new `Run` fields default (`None`, `[]`, `None`) and SQLite stores them in
+  `payload` JSON. `schemas/dk.run.v1.json` (the generated ledger-record schema) is regenerated
+  additively in the same commit.
+- Rollback: remove `_WIRE[3]` and `EXPORTS["dk.run.v3"]`; v1/v2 are unaffected by construction.
+
+## Tags
+
+`[FROZN]` `[VERSN]` `[ZVAL]` `[LOUD]` `[PRIVY]` `[NOLOG]` `[TYPED]`

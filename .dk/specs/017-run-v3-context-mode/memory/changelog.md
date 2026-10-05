@@ -30,3 +30,19 @@ Attempt: 2026-10-05T13-18-42Z-dk-clarify-c857d0fff37d
 
 Resolved 5 ambiguities in spec 017 as autonomous assumptions grounded in the brief (pilot arm order, SPEND accounting, rereads_after path source, lock-timeout record, explicit-request/usage_source terms), updating FR-002, FR-012, FR-024, FR-031, FR-035 and FR-038.
 <!-- dkify:auto:2026-10-05T13-18-42Z-dk-clarify-c857d0fff37d:end -->
+
+## 2026-10-05 — /dk-plan (dkify auto)
+
+- Run `2026-10-05T13-20-21Z-dk-plan-c857d06a386f`: wrote `plan.md`, `research.md` (R-1 to R-11), `data-model.md`, `quickstart.md`
+- Wrote contracts: `dk.run.v3.md` (canonical, verbatim), `compaction-events.md`, `context-mode-runtime.md`, `replay-report.md`
+- Re-verified every Reuse-map row against this tree (83 to 86 merged); line numbers updated in `research.md`
+- Memory: `stack.md` (+3 rows, +2 patterns), decisions D039 to D043; no tag activated
+
+<!-- dkify:auto:2026-10-05T13-20-21Z-dk-plan-c857d06a386f:begin -->
+## dk-plan: done
+
+Attempt: 2026-10-05T13-20-21Z-dk-plan-c857d06a386f
+
+Planned spec 017 against the binding brief: plan.md with PR-A..E component breakdown and testing strategy, research (Reuse map re-verified against this tree), data model, four contracts (dk.run.v3 verbatim, compaction events, Context Mode runtime, replay report), quickstart, and memory updates (stack, D039-D043, no tag activated).
+B001 — this worktree has no .dk/.venv; ran `dkify context refresh` via `uv run`, which rewrote uv.lock as a side effect (reverted) (Resolved)
+<!-- dkify:auto:2026-10-05T13-20-21Z-dk-plan-c857d06a386f:end -->

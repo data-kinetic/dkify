@@ -53,7 +53,10 @@ Tags active on this feature: `[FROZN]` `[NOLOG]` `[NOHRN]` `[VERSN]` `[ZVAL]` `[
 - `spec.md`: user stories, requirements, acceptance criteria
 - `checklists/requirements.md`: spec quality gate
 - Source brief: `briefs/00-run-v3-context-mode-opt-in.md` (Reuse map, Environment matrix, Enforcement map)
-- `plan.md`, `tasks.md`, `contracts/dk.run.v3.md`: pending
+- `plan.md`, `research.md`, `data-model.md`, `quickstart.md`: written by `/dk-plan` (2026-10-05)
+- `contracts/dk.run.v3.md` (canonical, verbatim), `contracts/compaction-events.md`,
+  `contracts/context-mode-runtime.md`, `contracts/replay-report.md`
+- `tasks.md`: pending (`/dk-tasks`)
 
 ## Important Context
 
@@ -65,27 +68,43 @@ Clarified 2026-10-05 by `/dk-clarify` (run `2026-10-05T13-18-42Z-dk-clarify-c857
 - A lock-timeout record: `extensions []`, `context_mode {requested: true, loaded: false}`, `compactions null`; no `context_mode_not_loaded` (FR-031).
 - "Explicit" Context Mode request means `build(context_mode=True)`; the accounting source is `result.usage_source` (FR-002, FR-024).
 
+Planned 2026-10-05 by `/dk-plan` (run `2026-10-05T13-20-21Z-dk-plan-c857d06a386f`):
+
+- Reuse-map rows re-located in this tree (83…86 merged); see `research.md` R-1. Notable: `parse_envelope` at `claude.py:606`, `headless_invoke` at `:495`, `liveness.acquire` at `:77`.
+- Run dir for per-run files is `spec.result_path.parent`; no new `InvocationSpec` field.
+- `run_headless` forwards `**kwargs` to `build()`, so the reviewer's `partial(run_headless, context_mode=False)` needs no plumbing.
+- Transcript-dir munging is factored out of `transcript_probe` and shared with the compaction reader, not copied.
+- One event name beyond the brief's four: `compaction_event_dropped` (FR-014's "transcript note"); recorded under Complexity Tracking.
+- Decisions D039–D043 in `.dk/memory/decisions.md`; no tag activated (D043).
+
 ## Open Questions
 
 None. A-8 (stale `/tmp` marker after SIGKILL) stays open by design until the live crash test.
+
+- [ ] Raise on #526 (DKOSPLAT-86) that `usage` omits secondary-model calls, before PR-B opens.
+- [ ] Create the three Plane sub-items under DKDEVOPS-418 before PR-B opens.
+- [ ] Proof-of-load file name under `<run>/cm/`: pinned by the live test (P-9).
 
 ## Current Stage
 
 
 
-dk-clarify
+
+dk-plan
 
 
 
-Last updated: `2026-10-05` by `/dk-specify`
+
+Last updated: `2026-10-05` by `/dk-plan`
 
 <!-- dkify:auto:state:begin -->
 ## Pipeline state
 
-Current Stage: dk-clarify
+Current Stage: dk-plan
 Status: done
 Pipeline: 2026-10-05T13-15-41Z-dk-auto-c857d0691b0b
-Attempt: 2026-10-05T13-18-42Z-dk-clarify-c857d0fff37d
+Attempt: 2026-10-05T13-20-21Z-dk-plan-c857d06a386f
 
-Resolved 5 ambiguities in spec 017 as autonomous assumptions grounded in the brief (pilot arm order, SPEND accounting, rereads_after path source, lock-timeout record, explicit-request/usage_source terms), updating FR-002, FR-012, FR-024, FR-031, FR-035 and FR-038.
+Planned spec 017 against the binding brief: plan.md with PR-A..E component breakdown and testing strategy, research (Reuse map re-verified against this tree), data model, four contracts (dk.run.v3 verbatim, compaction events, Context Mode runtime, replay report), quickstart, and memory updates (stack, D039-D043, no tag activated).
+B001 — this worktree has no .dk/.venv; ran `dkify context refresh` via `uv run`, which rewrote uv.lock as a side effect (reverted) (Resolved)
 <!-- dkify:auto:state:end -->
