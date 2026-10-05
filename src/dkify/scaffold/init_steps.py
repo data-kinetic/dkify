@@ -801,7 +801,12 @@ def record_manifest(ctx: InitCtx) -> None:
 
 
 def gitignore(ctx: InitCtx) -> None:
-    pass  # Shared plan writes rules before the initial manifest.
+    # The shared plan writes the rules before the initial manifest. All that is left is to
+    # say, loudly, when it held `!.env.example` back from a template that sets values
+    # (DKOSPLAT-98) — `init` into an existing repo can meet one. Names only. [NOLOG]
+    from dkify.scaffold.init import warn_env_example_refusal
+
+    warn_env_example_refusal(ctx.project_root)
 
 
 def runtime(ctx: InitCtx) -> None:

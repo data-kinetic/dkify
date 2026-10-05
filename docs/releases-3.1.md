@@ -13,9 +13,10 @@ groundwork for plugins (spec 016). Changes since `v3.0.0rc4`: spec 015 Stages 2â
 
 Install 3.1 and run `dkify upgrade` once. You do not need to change any configuration.
 
-- **No harness and no pack:** the upgrade only moves the pin. `init`, `upgrade` and
-  `--check` produce the same output, manifest and context block as before, and the
-  existing goldens prove this.
+- **No harness and no pack:** the upgrade moves the pin and adds one `.gitignore` rule,
+  `!.env.example` (see [Fixes](#fixes)). Otherwise `init`, `upgrade` and `--check`
+  produce the same output, manifest and context block as before, and the existing
+  goldens prove this.
 - **A pack installed before 3.1:** its dotted commands are renamed to dashed ones. See
   [Dashed command IDs](#dashed-command-ids-everywhere).
 - **Before you roll out,** read [Rollback floor](#rollback-floor-310rc1).
@@ -148,6 +149,14 @@ install does not strand a project with an older dkify.
 
 ## Fixes
 
+- **New projects commit their `.env.example` (DKOSPLAT-98).** The scaffold's `.env.*`
+  rule, meant for `.env.local` backups, also ignored `.env.example`: the value-free
+  template dkify writes for you to commit. No project committed it, and every fresh clone
+  reported `+ .env.example` as drift. `init` and `upgrade` now add `!.env.example` after
+  `.env.*`. If your `.env.example` sets any value (any `KEY=value`; comment lines do not
+  count), `upgrade` does not add the rule. The file stays ignored, and a warning names
+  each variable and its line, never a value. To clear it, move the values to
+  `.env.local`, leave `KEY=` in the template, and run `dkify upgrade` again.
 - **The ARC ingest poster needs its token (#495).** A worker with `DK_EVENTS_URL` or
   `DK_RESULT_URL` set but no `DK_EVENTS_TOKEN` used to post every event batch
   unauthenticated. Each post was refused with a 401 and recorded as a `deliveryError`.

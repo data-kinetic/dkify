@@ -2303,6 +2303,13 @@ def summary(ctx: UpgradeCtx) -> None:
     except Exception:  # noqa: BLE001 — a hint is never worth failing an upgrade over
         pass
 
+    # DKOSPLAT-98: `!.env.example` was held back because the template sets values. Loud,
+    # on --check as well, and never drift: nothing is waiting to be written until the values
+    # are gone. Names only, never a value. [NOLOG]
+    from dkify.scaffold.init import warn_env_example_refusal
+
+    warn_env_example_refusal(project_root)
+
     if backup_dir is not None and backup_dir.exists():
         console.print(f"\n[dim]Overwritten files backed up to {backup_dir.relative_to(project_root)}/[/dim]")
 

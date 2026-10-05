@@ -1,6 +1,7 @@
 """dkify init — Initialize a DK project."""
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -158,6 +159,9 @@ def default_plane_block(*, enabled: bool = False, agent: str | None = None,
     }
 
 
+#: The one negation in `GITIGNORE_ENTRIES`: `.env.*` also matches the committed template.
+ENV_EXAMPLE_RULE = "!.env.example"
+
 # What a dk project must never stage. Each line is matched against the existing .gitignore
 # before being appended, so this is safe to re-run and safe to grow.
 #
@@ -178,6 +182,12 @@ def default_plane_block(*, enabled: bool = False, agent: str | None = None,
 # `.env.local.bak-20260810`, which is what an editor, a migration script or a careful human
 # writes before touching a credentials file. It deliberately does not match `.envrc` — direnv
 # files are commonly committed.
+#
+# It does match `.env.example`, the value-free template this scaffold writes and means to be
+# committed, so `!.env.example` comes straight after it (DKOSPLAT-98). Without it every
+# project ignored its own template, and each fresh clone reported `+ .env.example` as drift.
+# `ensure_gitignore` holds that one rule back while `.env.example` sets a value: un-ignoring
+# it then would make the values stageable (`env_example_held_values`).
 GITIGNORE_ENTRIES: list[str] = [
     "\n# DK - local state files",
     ".dk/debug-e2e-state.json",
@@ -213,6 +223,8 @@ GITIGNORE_ENTRIES: list[str] = [
     "# it does not match .envrc, which is commonly committed.",
     ".env",
     ".env.*",
+    "\n# .env.example is the committed, value-free template (values go in .env.local).",
+    ENV_EXAMPLE_RULE,
     "\n# DK - the shared interpreter. Named explicitly: `python -m venv` happens to drop a",
     "# .gitignore containing `*` inside it, but `virtualenv` and older Pythons do not, and",
     "# a few hundred MB of site-packages would then be staged by the next `git add -A`.",
@@ -316,14 +328,21 @@ def retire_distributor_gitignore(project_root: Path, dry: bool) -> bool:
     return True
 
 
-def ensure_gitignore(project_root: Path) -> list[str]:
-    """Append missing rules, preserving existing patterns, comments and ordering."""
+def ensure_gitignore(project_root: Path, *, unignore_env_example: bool = True) -> list[str]:
+    """Append missing rules, preserving existing patterns, comments and ordering.
+
+    `unignore_env_example=False` holds back `!.env.example` (and its comment line), which is
+    what a project whose `.env.example` sets a value gets: see `env_example_held_values`.
+    """
     gitignore = project_root / ".gitignore"
     existing = gitignore.read_text() if gitignore.exists() else ""
     # Match on whitespace-split TOKENS, not substrings. The old check was `entry not in text`,
     # which reports `.env` as already present the moment `.env.local` appears anywhere in the
     # file — a rule silently skipped because a longer rule contains it.
     present = set(existing.split())
+    # A heading the file already carries is not written again above a rule added under it
+    # later; that left a second copy of a section's heading, or one with no rules, at the end.
+    comments = {line.strip() for line in existing.splitlines() if line.lstrip().startswith("#")}
 
     out: list[str] = []
     pending: list[str] = []  # comment/blank lines awaiting a rule that actually gets written
@@ -331,10 +350,15 @@ def ensure_gitignore(project_root: Path) -> list[str]:
     for entry in GITIGNORE_ENTRIES:
         stripped = entry.strip()
         if not stripped or stripped.startswith("#"):
-            pending.append(entry)
+            if stripped not in comments:
+                pending.append(entry)
             continue
         if stripped in present:
             continue  # keep `pending` — the heading still belongs to the next missing rule
+        if stripped == ENV_EXAMPLE_RULE and not unignore_env_example:
+            # Its comment and section heading must not drift onto the next section's rule.
+            pending.clear()
+            continue
         out.extend(pending)
         pending.clear()
         out.append(entry)
@@ -345,6 +369,79 @@ def ensure_gitignore(project_root: Path) -> list[str]:
     with open(gitignore, "a") as f:
         f.write("\n".join(out) + "\n")
     return added
+
+
+# `KEY=value` or `export KEY=value`. An inline comment needs whitespace before its `#`, as in
+# dotenv; `KEY=#x` is the value `#x`.
+_ENV_ASSIGNMENT = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*=(.*)$")
+_ENV_INLINE_COMMENT = re.compile(r"\s+#.*$")
+
+
+def env_example_held_values(project_root: Path) -> list[str]:
+    """What in `.env.example` holds a value: `NAME (line N)` per variable, in file order.
+
+    Empty when the file is absent or value-free (`KEY=`, `KEY=""`, `KEY= # note`, comment
+    lines). A file dkify cannot read as text, or a link, is reported as one finding rather
+    than assumed empty: the answer gates whether the file becomes stageable, so an unknown
+    counts as held. Names and line numbers only, never a value. [NOLOG]
+    """
+    path = project_root / ".env.example"
+    if path.is_symlink():
+        return [".env.example itself (a symbolic link, so dkify cannot check what it holds)"]
+    if not path.exists():
+        return []
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return [".env.example itself (not readable as UTF-8 text)"]
+    held = []
+    for number, line in enumerate(text.splitlines(), 1):
+        if line.lstrip().startswith("#"):
+            continue
+        match = _ENV_ASSIGNMENT.match(line)
+        if not match:
+            continue
+        value = _ENV_INLINE_COMMENT.sub("", match.group(2)).strip()
+        if value in ("", '""', "''"):
+            continue
+        held.append(f"{match.group(1)} (line {number})")
+    return held
+
+
+def env_example_refusal(project_root: Path) -> str | None:
+    """The warning for a `.env.example` that `ensure_gitignore` keeps ignored, or None.
+
+    None when there is nothing to refuse: no values, or `.gitignore` already names the rule
+    (a project that un-ignored the file itself made that call). Never quotes a value. [NOLOG]
+    """
+    held = env_example_held_values(project_root)
+    if not held:
+        return None
+    gitignore = project_root / ".gitignore"
+    try:
+        present = set(gitignore.read_text().split()) if gitignore.is_file() else set()
+    except (OSError, UnicodeDecodeError):
+        present = set()
+    if ENV_EXAMPLE_RULE in present:
+        return None
+    return (
+        ".env.example holds values, so dkify left it gitignored.\n"
+        "  dkify un-ignores .env.example, the committed and value-free template, by adding\n"
+        f"  `{ENV_EXAMPLE_RULE}` to .gitignore. This one sets {len(held)} value(s): "
+        + ", ".join(held) + ".\n"
+        "  Un-ignored, `git add -A` would commit them. To clear them:\n"
+        "    1. keep each value in .env.local (gitignored), e.g. `cp .env.example .env.local`\n"
+        "    2. empty it in .env.example and keep the name: `NAME=`\n"
+        "    3. run `dkify upgrade` again; it un-ignores the file once no value is left"
+    )
+
+
+def warn_env_example_refusal(project_root: Path) -> None:
+    """Print `env_example_refusal` loudly when there is one (init and upgrade, --check too)."""
+    message = env_example_refusal(project_root)
+    if message:
+        console.print("\n[bold red]WARNING:[/bold red] ", end="")
+        console.print(message, markup=False, highlight=False, soft_wrap=True)
 
 
 #: Files `GITIGNORE_ENTRIES` ignores because every machine writes its own copy, which a

@@ -23,8 +23,9 @@ def preview_writer(rel, writer, current):
         return path.read_bytes() if path.exists() else current or b''
 
 
-def rule_artifact(rel, writer):
-    merge = lambda current: preview_writer(rel, writer, current)
+def rule_artifact(rel, writer, **options):
+    """`options` reach the writer as keywords; the recorded source stays the writer's name."""
+    merge = lambda current: preview_writer(rel, lambda root: writer(root, **options), current)
     return Artifact(rel, 'merge', lambda: merge(None), f'dkify.scaffold.init:{writer.__name__}', merge=merge)
 
 
