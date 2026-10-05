@@ -195,6 +195,13 @@ def project_sync_run(run: Run | Mapping[str, Any], *, remote_hash: str | None = 
     # one mapping lives in `dkify.ledger.schema.wire_outcome`, shared with telemetry.
     if "outcome" in result:
         result["outcome"] = wire_outcome(result["outcome"])
+    # `tokens` is rebuilt FOR the version: v1/v2 keep only the keys present among
+    # prompt/completion/thinking, so a record carrying the dk.run.v3 cache counts projects
+    # byte-identically to one without them (017, FR-016). A no-op on a record that has
+    # only the three keys. [FROZN]
+    if isinstance(result.get("tokens"), Mapping):
+        allowed = properties["tokens"]["properties"]
+        result["tokens"] = {k: v for k, v in result["tokens"].items() if k in allowed}
     result.update(schema=_WIRE[version]["run"], dry_run=data.get("dry_run", False),
                   revision=data.get("revision", 1), attempt=data.get("attempt", 1),
                   files_touched_count=len(data.get("files_touched") or []))

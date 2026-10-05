@@ -158,12 +158,9 @@ def _scrub(record):
     return scrub_run(record)
 
 
-_RED_FIRST = pytest.mark.xfail(strict=True, reason="FR-016 red first; green at T007/T006")
-
-
 @pytest.mark.parametrize("surface", [
-    pytest.param(_project_v1, id="v1", marks=_RED_FIRST),
-    pytest.param(_project_v2, id="v2", marks=_RED_FIRST),
+    pytest.param(_project_v1, id="v1"),
+    pytest.param(_project_v2, id="v2"),
     pytest.param(_scrub, id="scrub_run"),
 ])
 def test_new_run_fields_leave_v1_v2_and_telemetry_bytes_unchanged(surface):
