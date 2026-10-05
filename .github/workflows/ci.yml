@@ -17,10 +17,14 @@ jobs:
     # A repo variable picks the runners: unset = GitHub's; `trinity` = our pool (.github/runners/).
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
+    continue-on-error: ${{ matrix.canary || false }}
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.11", "3.12", "3.13"]   # requires-python >=3.11; install.sh uses 3.12
+        python: ["3.12", "3.13", "3.14"]   # requires-python >=3.12; install.sh and .python-version use 3.14
+        include:
+          - python: "3.15"   # pre-release canary: reports, never blocks; promote it once 3.15.0 is final
+            canary: true
     env:
       UV_PYTHON: ${{ matrix.python }}
       DKIFY_BUDGET_SLACK: "2.0"   # shared runners are ~2x slower than a laptop; the step below keeps the real bar
