@@ -1,0 +1,4 @@
+{"type": "queue-operation", "operation": "enqueue", "content": "FILE-CONTENT-NEVER-LEAVES"}
+{"type": "user", "sessionId": "0b7f6c1e-5d2a-4c3b-9e8f-1a2b3c4d5e6f", "timestamp": "2026-10-05T10:01:00.000Z", "cwd": "/work/wt/T001", "entrypoint": "sdk-cli", "isSidechain": false, "message": {"role": "user", "content": [{"type": "text", "text": "FILE-CONTENT-NEVER-LEAVES"}]}}
+{"type": "assistant", "sessionId": "0b7f6c1e-5d2a-4c3b-9e8f-1a2b3c4d5e6f", "timestamp": "2026-10-05T10:02:00.000Z", "cwd": "/work/wt/T001", "entrypoint": "sdk-cli", "isSidechain": false, "message": {"role": "assistant", "content": [{"type": "text", "text": "FILE-CONTENT-NEVER-LEAVES"}]}}
+{"type": "system", "subtype": "informational", "sessionId": "0b7f6c1e-5d2a-4c3b-9e8f-1a2b3c4d5e6f", "timestamp": "2026-10-05T10:03:00.000Z", "content": "FILE-CONTENT-NEVER-LEAVES"}
