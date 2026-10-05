@@ -622,4 +622,63 @@ script by subprocess.
 stays offline and honest, and one command is responsible for FR-012's error on a fresh clone.
 **Tags**: `[NOLOG]`
 
-<!-- Next ID: D039 -->
+## D039 — `dk.run.v3` tokens are rebuilt per wire version in `project_sync_run` (2026-10-05)
+
+**Context**: Spec 017 adds `cache_read`/`cache_write` to `TokenUsage`. `project_sync_run` copied
+`tokens` whole, so a fifth key would fail every v2 sync and hosted result against
+`additionalProperties: false`, and `Ledger.save` swallows the error.
+**Decision**: Rebuild `tokens` per version at the projection boundary: v1/v2 carry exactly the
+keys among `prompt`, `completion`, `thinking` that the record has; v3 carries all five, `null`
+for unknown. The byte-identity test is written first, red.
+**Rationale**: One fix covers all seven v1/v2 callers and keeps their bytes identical.
+**Tags**: `[FROZN]` `[VERSN]` `[ZVAL]`
+
+## D040 — Headless Claude input is summed over `modelUsage`, with `usage` as the fallback (2026-10-05)
+
+**Context**: `usage` covers only the main-loop model; secondary calls (WebFetch, compaction)
+appear only in `modelUsage`, so token counts did not reconcile with `total_cost_usd`.
+**Decision**: Sum every `modelUsage` entry when all carry integer counts, applying DKOSPLAT-86's
+disjoint thinking rule per model; otherwise fall back to `usage`. Record which in
+`result.usage_source`.
+**Rationale**: Fix at the source (`[ROOTC]`); a silent mixed source would violate `[LOUD]`.
+**Tags**: `[TYPED]` `[LOUD]`
+
+## D041 — Compaction recorders ride a per-run `--settings` file (2026-10-05)
+
+**Context**: Compactions must be captured on every headless Claude run, whatever the target
+repo's scaffold state, and must not leak into interactive sessions.
+**Decision**: `headless_invoke` always passes `--settings <run>/claude-settings.json` with
+stdlib-only `PreCompact`/`SessionStart(compact)` recorders; the reader prefers the session
+transcript and falls back to the hook events, and is `null` when it sees neither.
+**Rationale**: `CLAUDE_SETTINGS` would be pushed into every scaffolded project by
+`scaffold_extras`; the hosted runner reads whatever the repo committed.
+**Tags**: `[LOUD]` `[PRIVY]` `[NOLOG]`
+
+## D042 — Context Mode is a user-bootstrapped, local-only, serialized opt-in enforced in `build()` (2026-10-05)
+
+**Context**: `context-mode` 1.0.169 is ELv2, writes `~/.claude` from its postinstall, start script
+and hooks, and hard-codes a `/tmp` marker.
+**Decision**: Ship only `package.json` + `package-lock.json` as package data; the user runs
+`dkify agents context-mode bootstrap` (`npm ci --ignore-scripts`, one native rebuild, probes,
+marker) into `~/.dk/runtimes/`. Every hook and the server are rewritten with a per-run
+`CLAUDE_CONFIG_DIR` and the proxy neutraliser. `build()` forces it off for dispatched executions
+and refuses an explicit request there; runs serialize on `/tmp/dkify-context-mode.lock`.
+**Rationale**: Licence (no ELv2 in the MIT wheel, no hosted use without a ruling), isolation of
+the developer's setup, and a mechanism rather than documentation for `[ENVSEP]`.
+**Tags**: `[ENVSEP]` `[NOSECRET]` `[PRIVY]`
+
+## D043 — No principle tag is activated for spec 017 (2026-10-05)
+
+**Context**: `/dk-plan` reviews Available tags against the stack. Available in `.dk/tags.yaml`:
+`NOLEAK`, `TYPED`, `TESTD`, `NOTODO`.
+**Decision**: Activate none. `[FROZN]`, `[NOLOG]` and `[NOHRN]` (already active) cover this
+feature's tag-checkable constraints; the rest of the brief's tags (`[VERSN]`, `[ZVAL]`, `[LOUD]`,
+`[ENVSEP]`, …) are enforced by the named tests in the plan's Testing strategy.
+**Rationale**: `TYPED` runs `mypy --strict src/`; mypy is not in `.dk/.venv` and `src/` has never
+been checked under `--strict`, so activating it would fail `dkify tag check` for every
+contributor. The feature's `[TYPED]` intent (typed fields, `type(x) is int` at the boundary) is
+enforced by its parser tests instead. `NOLEAK` waits on spec 016 S6. `TESTD`
+and `NOTODO` are unrelated to this feature's risk.
+**Tags**: `[FROZN]` `[NOLOG]`
+
+<!-- Next ID: D044 -->

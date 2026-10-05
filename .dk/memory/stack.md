@@ -22,6 +22,9 @@
 | Marketplace (3.2, planned) | git subprocess + `gh auth git-credential` | git ≥ 2.30 | `dkify.marketplace.git` is the only module that spawns git for sources; no token held by dkify; `.dk/dkify.lock` pins by SHA |
 | Plugin runtimes (3.2, planned) | uv venv per plugin per SHA | — | per-user cache `<cache>/dkify/plugins/<name>/<sha>/` (`DKIFY_CACHE_DIR` → `XDG_CACHE_HOME` → `~/.cache`); run via `dkify plugin exec`, never `.dk/.venv` |
 | Gated task engine | `dk.run.v1` + gitops | — | `pipeline/implement.py`: pre-sha → agent → gates → commit/rollback; ledger is the record, tasks.md tick is the human view |
+| Run record v3 (017, planned) | `dk.run.v3` projection | — | `run_projection_schema(3)` → generated `schemas/dk.run.v3.json`; not in `PINNED` until DK-OS pins it; v1/v2 bytes unchanged |
+| Compaction capture (017, planned) | Claude hooks + session JSONL | Claude Code 2.1.289 | per-run `--settings` with stdlib-only recorders (`runtime/compaction.py`); never in `CLAUDE_SETTINGS` |
+| Context Mode opt-in (017, planned) | `context-mode` (npm, ELv2) on Node | 1.0.169, exact | user-bootstrapped into `~/.dk/runtimes/context-mode-1.0.169-<ABI>/`, never in the wheel; local headless only; `/tmp` flock |
 | App harness (015, planned 3.1) | `harness/<name>/harness.yaml` → `refresh.Artifact` owner `app:<name>` | `dk.app-harness.v1` / `dk.app-harness-cli.v1` | read-only `dkify.app_harness` + `dkify.command_registry`; renders through `command_bodies.app_body`; harness CLI by subprocess only |
 
 ## Patterns
@@ -68,6 +71,13 @@
   `command_names.command_id(value, registry)`, app IDs never through `normalize_command`;
   app runs withheld from `dk.run.sync.*` and refused by hosted dispatch
   (`app-command-local-only`); dotted pack IDs migrate per manifest row (D033).
+- **Run-record accounting (017, planned)**: unknown is `null`, never `0`; `null` compactions = not
+  observable, `[]` = observed none. A new token key is projected per wire version inside
+  `project_sync_run`, so frozen wires keep the keys they had. Context size is a derived
+  property, never stored.
+- **Opt-in decisions live in `build()` (017, planned)**: `None` = read config; a dispatched
+  execution (`run_context.execution`) forces it off and records why; an explicit request there
+  is refused; `supports()` refuses it for adapters that do not declare the capability.
 - **Marketplace plugins (spec 016, planned)**: owner `plugin:<name>` (version-free);
   the lock is intent, `manifest.sources` is what was rendered. Offline `--check` classifies a
   plugin owner from disk hashes alone while the two agree. Install is one `Changeset`

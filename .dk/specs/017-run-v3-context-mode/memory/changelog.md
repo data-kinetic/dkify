@@ -64,3 +64,13 @@ Attempt: 2026-10-05T13-31-01Z-dk-graph-c857d0d9e30e
 Rebuilt .dk/graph/graph.json: 355 tasks, 1692 declared dependencies, 194 inferred conflicts; no errors, no GRAPH-SPARSE warning.
 B001 — .dk/.venv/bin/dkify missing in this worktree; PATH dkify points at another worktree (dkify-runner-525). Used worktree-local .venv/bin/dkify instead. (Resolved)
 <!-- dkify:auto:2026-10-05T13-31-01Z-dk-graph-c857d0d9e30e:end -->
+
+<!-- dkify:auto:2026-10-05T13-31-29Z-dk-analyze-c857d057b665:begin -->
+## dk-analyze: done
+
+Attempt: 2026-10-05T13-31-29Z-dk-analyze-c857d057b665
+
+Audited 017-run-v3-context-mode spec/plan/tasks: graph clean (41 tasks, no cycles, no orphans, no declaration warnings), every FR-001..FR-041 has a task; 0 critical, 0 high, 5 medium (untested spec edge cases and SC-002/egress checks), 4 low, 2 info. No files changed (no --fix).
+B001 — .dk/.venv missing in this worktree; used 'uv run dkify' from the worktree source instead (Resolved)
+B002 — Jev coverage pre-pass skipped: OPENROUTER_API_KEY not set; full manual coverage pass done instead (Resolved)
+<!-- dkify:auto:2026-10-05T13-31-29Z-dk-analyze-c857d057b665:end -->
