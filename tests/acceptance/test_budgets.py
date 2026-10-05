@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 import ast
 import statistics
 import subprocess
@@ -15,6 +17,7 @@ CORE_LINES = 11000  # 8k core + plugins/harness/marketplace + adopt/connect (own
 AGENTS_BLOCK_BYTES = 8 * 1024
 
 
+@pytest.mark.timing
 def test_version_is_fast(dk, tmp_path):
     dk.ok("--version", cwd=tmp_path)  # warm
     times = [dk.ok("--version", cwd=tmp_path).elapsed * 1000 for _ in range(10)]

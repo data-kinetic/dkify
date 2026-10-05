@@ -18,7 +18,9 @@ case "${1:-}" in
     for unit in $(systemctl list-units --all --plain --no-legend 'dk-runner@*' | awk '{print $1}'); do
       systemctl disable --now "$unit"
     done
-    rm -f /etc/systemd/system/dk-runner@.service && systemctl daemon-reload
+    systemctl disable -q --now dk-runner-update.timer 2>/dev/null || true
+    rm -f /etc/systemd/system/dk-runner@.service /etc/systemd/system/dk-runner-update.{service,timer}
+    systemctl daemon-reload
     echo "dk-runner: slots stopped and removed (kept /etc/dk-runner/env and the dk-runner image)"
     exit 0 ;;
   --slots) slots="${2:?--slots needs a number}" ;;
@@ -27,13 +29,15 @@ case "${1:-}" in
 esac
 for cmd in docker jq curl iptables systemctl; do command -v "$cmd" >/dev/null || die "$cmd is required"; done
 
-version=$(sed -n 's/^ARG RUNNER_VERSION=//p' "$here/Dockerfile")
-docker build -q -t "dk-runner:$version" -t dk-runner:latest "$here" >/dev/null
-echo "dk-runner: image dk-runner:$version built"
-
 install -d -m 0755 /opt/dk-runner
-install -m 0755 "$here/dk-runner.sh" "$here/dk-runner-net.sh" /opt/dk-runner/
-install -m 0644 "$here/dk-runner@.service" /etc/systemd/system/dk-runner@.service
+install -m 0755 "$here/dk-runner.sh" "$here/dk-runner-net.sh" "$here/dk-runner-update.sh" /opt/dk-runner/
+install -m 0644 "$here/Dockerfile" /opt/dk-runner/Dockerfile
+install -m 0644 "$here/dk-runner@.service" "$here/dk-runner-update.service" "$here/dk-runner-update.timer" \
+  /etc/systemd/system/
+# The image: the Dockerfile's version, or newer if actions/runner has released since.
+version=$(sed -n 's/^ARG RUNNER_VERSION=//p' "$here/Dockerfile")
+docker build -q -t "dk-runner:$version" -t dk-runner:latest /opt/dk-runner >/dev/null
+/opt/dk-runner/dk-runner-update.sh
 install -d -m 0700 /etc/dk-runner
 if [ ! -f /etc/dk-runner/env ]; then
   install -m 0600 /dev/null /etc/dk-runner/env
@@ -60,7 +64,12 @@ fi
 grep -Eq '^(GH_RUNNER_TOKEN|DOPPLER_PROJECT)=.+' /etc/dk-runner/env \
   || die "no token source in /etc/dk-runner/env (GH_RUNNER_TOKEN or DOPPLER_PROJECT)"
 
+cpus_per_slot=$(sed -n 's/^RUNNER_CPUS=//p' /etc/dk-runner/env); cpus_per_slot="${cpus_per_slot:-3}"
+[ $(( slots * cpus_per_slot )) -le "$(nproc)" ] \
+  || die "$slots slots x $cpus_per_slot cores is more than this host's $(nproc); lower --slots or RUNNER_CPUS"
+
 systemctl daemon-reload
+systemctl enable -q --now dk-runner-update.timer
 for n in $(seq 1 "$slots"); do systemctl enable -q "dk-runner@$n" && systemctl restart "dk-runner@$n"; done
 # Slots above N from an earlier, larger install.
 for unit in $(systemctl list-units --all --plain --no-legend 'dk-runner@*' | awk '{print $1}'); do

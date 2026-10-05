@@ -12,7 +12,10 @@ dependencies = ["PyYAML>=6.0"]
 dkify = "dkify.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = [
+    "pytest>=8",
+    "pytest-xdist>=3.6",
+]
 
 [build-system]
 requires = ["hatchling>=1.25"]
@@ -26,3 +29,5 @@ artifacts = ["src/dkify/_build.json"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q -p no:cacheprovider"
+# CI runs `-n auto -m "not timing"`, then `-m timing` alone, so a busy worker cannot fail a budget
+markers = ["timing: asserts wall-clock budgets; run serially (CI runs these on their own)"]

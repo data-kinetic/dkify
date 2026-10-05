@@ -133,6 +133,7 @@ def test_commits_in_head_outside_git_raises(tmp_path):
         state.commits_in_head(tmp_path, ["abc"])
 
 
+@pytest.mark.timing
 def test_300_rows_under_half_a_second(repo):
     shas = [commit(repo, f"f{i}") for i in range(20)]
     git(repo, "switch", "-q", "-c", "lane")

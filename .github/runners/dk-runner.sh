@@ -18,6 +18,10 @@ slot="${1:?usage: dk-runner.sh <slot>}"
 : "${RUNNER_MEMORY:=8g}"
 : "${RUNNER_NETWORK:=dk-runners}"
 api="https://api.github.com/orgs/$GH_ORG/actions/runners"
+# Each slot owns its own cores, so `pytest -n auto` sees RUNNER_CPUS of them (a --cpus quota would
+# still show every core) and slots never compete: slot 1 = 0..2, slot 2 = 3..5, …
+first=$(( (slot - 1) * RUNNER_CPUS ))
+cpus="$first-$(( first + RUNNER_CPUS - 1 ))"
 
 token() {
   if [ -n "${DOPPLER_PROJECT:-}" ]; then
@@ -46,7 +50,7 @@ while true; do
   echo "dk-runner[$slot]: $name (runner $id) waiting for a job"
   # The config travels as an env var, so it is not on the host's process list.
   JIT=$(jq -r '.encoded_jit_config' <<<"$reply") docker run --rm --name "dk-runner-$slot" \
-    --network "$RUNNER_NETWORK" --cpus "$RUNNER_CPUS" --memory "$RUNNER_MEMORY" --pids-limit 4096 \
+    --network "$RUNNER_NETWORK" --cpuset-cpus "$cpus" --memory "$RUNNER_MEMORY" --pids-limit 4096 \
     --security-opt no-new-privileges -e JIT \
     "$RUNNER_IMAGE" bash -c './run.sh --jitconfig "$JIT"' || echo "dk-runner[$slot]: container exited $?" >&2
   # A jit runner deletes itself after its job; this covers a container that died first.
