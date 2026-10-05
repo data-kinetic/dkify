@@ -661,6 +661,87 @@ def test_an_agent_that_declares_a_turn_cap_passes_one(project, agent):
     assert "--max-turns" in argv.argv, f"{agent} declares turn_cap but passes no turn limit"
 
 
+# ---------- session resume (DKOSPLAT-95) ----------
+#
+# codex declared `session_resume=True` and `headless_invoke` never read `resume_token`, so
+# `supports()` let a resume through and codex started a fresh thread with exit 0. The same
+# shape as #453: a capability declared and never applied.
+
+RESUME_TOKEN = "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+RESUMES = [k for k in HEADLESS if INTEGRATIONS[k]().capabilities.session_resume]
+
+
+@pytest.mark.parametrize("agent", RESUMES)
+def test_an_agent_that_declares_session_resume_passes_the_token(project, agent):
+    _spec, argv, _run = build(agent, "dk-plan", project_root=project, resume_token=RESUME_TOKEN)
+    assert RESUME_TOKEN in argv.argv, f"{agent} declares session_resume but never passes the token"
+
+
+@pytest.mark.parametrize("agent", [k for k in HEADLESS if k not in RESUMES])
+def test_an_agent_without_session_resume_refuses_a_resume(project, agent):
+    with pytest.raises(UnsupportedInvocation, match=f"{agent} cannot resume a session"):
+        build(agent, "dk-plan", project_root=project, resume_token=RESUME_TOKEN)
+
+
+def test_codex_refuses_a_resume_rather_than_starting_a_fresh_thread(project, monkeypatch):
+    """Refused before anything runs: no codex process, no ledger row.
+
+    `codex exec resume <id>` exists, but its `turn.completed` usage is the thread's
+    cumulative total, so a resumed run would re-count every earlier turn in the ledger,
+    and a thread name codex cannot resolve starts a fresh thread anyway. Until both are
+    handled, the honest answer is a refusal.
+    """
+    assert INTEGRATIONS["codex"]().capabilities.session_resume is False
+    spawned = project / "codex-was-spawned"
+    stub = _stub_agent(project, f"open({str(spawned)!r}, 'w').close()\n")
+    monkeypatch.setattr(INTEGRATIONS["codex"], "cli_binary", property(lambda self: str(stub)))
+
+    with pytest.raises(UnsupportedInvocation, match="codex cannot resume a session"):
+        run_headless("codex", "dk-plan", project_root=project, resume_token=RESUME_TOKEN)
+
+    assert not spawned.exists(), "a refused resume still started codex"
+    assert Ledger(project).index() == []
+
+
+def test_conformance_fails_an_agent_that_declares_resume_and_drops_the_token(project, monkeypatch):
+    """What would have caught DKOSPLAT-95: conformance checks the declaration, not just
+    that an argv comes out."""
+    import dataclasses
+
+    codex = INTEGRATIONS["codex"]
+    monkeypatch.setattr(
+        codex, "capabilities", dataclasses.replace(codex.capabilities, session_resume=True)
+    )
+    result = runner.invoke(app, ["agents", "conformance", "--agent", "codex"])
+    assert result.exit_code == 1, result.output
+    assert "session_resume" in result.output
+
+
+def test_the_capability_table_in_the_docs_matches_the_declarations():
+    """docs/tech/agents.md kept codex's resume tick, and missed goose's JSON from #135,
+    because nothing compared the table with `Capabilities`."""
+    doc = (Path(__file__).resolve().parents[1] / "docs/tech/agents.md").read_text()
+    rows = {}
+    for line in doc.splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if line.startswith("|") and len(cells) == 8 and cells[0] in INTEGRATIONS:
+            rows[cells[0]] = cells
+    assert set(rows) == set(INTEGRATIONS)
+    for key, (_, binary, tier, headless, json_, worktree, budget, resume) in rows.items():
+        it = INTEGRATIONS[key]()
+        caps = it.capabilities
+        assert binary == f"`{it.cli_binary}`", key
+        assert tier == caps.tier.value, key
+        assert bool(headless) == caps.headless, key
+        for column, cell, declared in (
+            ("json", json_, caps.structured_stdout),
+            ("worktree", worktree, caps.worktree_native),
+            ("budget", budget, caps.budget_flag),
+            ("resume", resume, caps.session_resume),
+        ):
+            assert ("✓" in cell) == declared, f"{key} {column}: table {cell!r}, declared {declared}"
+
+
 def test_goose_turn_caps_default_when_unset(project):
     from dkify.config.registry import (
         DEFAULT_GOOSE_MAX_TOOL_REPETITIONS,

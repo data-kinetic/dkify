@@ -16,8 +16,18 @@ Every flag below was read from `--help` on an installed binary, not from documen
 | agent | binary | tier | headless | json | worktree | budget | resume |
 |---|---|---|---|---|---|---|---|
 | claude | `claude` | A | `-p` | ✓ | ✓ | **✓** | ✓ |
-| codex | `codex` | A | `exec` | ✓ | | | ✓ |
-| goose | `goose` | A | `run --recipe` | | | | ✓ |
+| codex | `codex` | A | `exec` | ✓ | | | |
+| goose | `goose` | A | `run --recipe` | ✓ | | | ✓ |
+
+The table is `Capabilities` as each adapter declares it; `tests/test_agent_runtime.py`
+fails when the two disagree, and `dkify agents conformance` fails an adapter whose
+declared resume does not reach its command line.
+
+**codex resume is refused (DKOSPLAT-95).** `codex exec resume <id>` exists, but dkify
+does not use it. Exec's `turn.completed` usage is the thread's running total, seeded from
+the saved session on resume, so a resumed run's ledger row would re-count every earlier
+turn. A thread name that codex cannot resolve also starts a fresh thread with exit 0. A
+resume request to codex raises `UnsupportedInvocation` instead.
 
 ## Tiers
 

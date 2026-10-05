@@ -36,7 +36,12 @@ class CodexIntegration(AgentIntegration):
         structured_stdout=True,     # --json (JSONL events)
         result_file_native=False,   # -o captures prose, not the authoritative report
         output_schema=True,         # --output-schema — the only agent that enforces one
-        session_resume=True,        # codex exec resume
+        # False on purpose (DKOSPLAT-95). `codex exec resume <id>` exists, but exec's
+        # `turn.completed` usage is the THREAD's running total, seeded from the saved
+        # session on resume, so a resumed run would re-count every earlier turn. A thread
+        # name codex cannot resolve also starts a fresh thread with exit 0. Declaring
+        # False makes `supports()` refuse a resume instead of running a new session.
+        session_resume=False,
         mcp=True,
     )
 

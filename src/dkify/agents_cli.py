@@ -127,6 +127,30 @@ def _quote(arg: str) -> str:
     return f"'{arg}'" if (" " in arg or "\n" in arg) else arg
 
 
+#: Any well-formed id. Conformance only checks where the token lands; nothing is resumed.
+_PROBE_SESSION = "00000000-0000-4000-8000-000000000000"
+
+
+def _resume_problem(key: str, declared: bool, project_root: Path) -> str | None:
+    """A declared resume must put the token on the argv; an undeclared one must be refused.
+    Failing either is a resume request that silently runs a fresh session, which is what
+    codex did while it declared a resume it never passed (DKOSPLAT-95)."""
+    from dkify.runtime.invoke import build
+
+    try:
+        _spec, argv, _run = build(key, "dk-plan", project_root=project_root, model="mid",
+                                  resume_token=_PROBE_SESSION)
+    except UnsupportedInvocation as exc:
+        return f"declares session_resume but refuses a resume: {exc}" if declared else None
+    except Exception as exc:  # noqa: BLE001 — a conformance report, not a crash
+        return f"a resume build raised {type(exc).__name__}: {exc}"
+    if not declared:
+        return "does not declare session_resume but accepted a resume token"
+    if _PROBE_SESSION not in argv.argv:
+        return "declares session_resume but the session token never reaches its argv"
+    return None
+
+
 @agents_app.command("conformance")
 def cmd_conformance(
     tier: str = typer.Option(None, "--tier", help="Only agents at this tier (A, B, C)."),
@@ -135,9 +159,9 @@ def cmd_conformance(
     """Check that each agent's declared capabilities hold up.
 
     Static checks only — this spends nothing and needs no API key. It verifies that an
-    adapter which CLAIMS to be headless can build an argv, that its binary name resolves,
-    and that a tier-A agent is actually installed. A live conformance run belongs behind
-    an explicit flag, because it costs money.
+    adapter which CLAIMS to be headless builds an argv that starts with its binary, and
+    that a declared session resume puts the token on that argv while an undeclared one is
+    refused. A live conformance run belongs behind an explicit flag, because it costs money.
     """
     from dkify.runtime.invoke import build
 
@@ -176,6 +200,10 @@ def cmd_conformance(
                 problems.append(f"claims headless but refuses: {exc}")
             except Exception as exc:  # noqa: BLE001 — a conformance report, not a crash
                 problems.append(f"headless_invoke raised {type(exc).__name__}: {exc}")
+            if not problems:
+                problem = _resume_problem(key, caps.session_resume, project_root)
+                if problem:
+                    problems.append(problem)
         else:
             try:
                 build(key, "dk-plan", project_root=project_root)
