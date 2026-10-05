@@ -271,6 +271,18 @@ def _typed_config_findings(project_root: Path) -> list[Finding]:
 
         for note in document.deprecations:
             at = (f"{entry.rel}:{note.where.line}" if note.where.line else entry.rel)
+            if note.new is None:
+                # A retired key (`config.types.Retired`). The message names the change
+                # and the reason after its absolute location, which `at` replaces.
+                prefix = f"{note.where}: "
+                text = note.message.removeprefix(prefix)
+                out.append(Finding(
+                    "warn", "DK006",
+                    f"{entry.rel} carries a key dkify no longer reads",
+                    f"{at}: {text}",
+                    f"delete {note.where.key} from {entry.rel}; `dkify upgrade` removes it",
+                ))
+                continue
             out.append(Finding(
                 "warn", "DK006",
                 f"{entry.rel} uses a retired spelling",

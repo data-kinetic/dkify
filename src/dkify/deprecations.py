@@ -38,6 +38,10 @@ REGISTER: tuple[Deprecation, ...] = (
                 "Older .dk-<slug>/ installations remain readable during migration."),
     Deprecation("pack add", "3.0.0rc1", "4.0.0", "packs/__init__.py",
                 "The standalone pack-add flow is scheduled for removal in 4.0."),
+    Deprecation("gates.yaml reviewer.prompt_template", "3.0.0rc5", "4.0.0",
+                "config/registry.py; config/migrate.py",
+                "Scaffolded 2026-08-29 to 2026-09-11 and never read. Loads with a warning; "
+                "upgrade deletes it (DKOSPLAT-92)."),
 )
 
 

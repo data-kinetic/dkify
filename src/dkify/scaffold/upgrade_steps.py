@@ -629,6 +629,7 @@ class UpgradeCtx:
     command_projection: dict[str, str] | None = None
     command_migration_ready: bool = False
     migrated_commands: list = field(default_factory=list)
+    retired_keys: list = field(default_factory=list)
     config_changed: bool = False
     target_config_changed: bool = False
     clear_disabled_reviewer: bool = False
@@ -1906,6 +1907,19 @@ def command_ids(ctx: UpgradeCtx) -> None:
         ctx.added.append("project config command ids (normalized)")
 
 
+def retired_keys(ctx: UpgradeCtx) -> None:
+    """Delete keys dkify once scaffolded and no longer reads (DKOSPLAT-92).
+
+    They load with a warning, so a key this cannot remove is reported and never blocks
+    the pin.
+    """
+    from dkify.config.migrate import remove_retired_keys
+
+    ctx.retired_keys = remove_retired_keys(ctx.project_root, apply=not ctx.dry)
+    if any(not r.skipped for r in ctx.retired_keys):
+        ctx.added.append("project config retired keys (removed)")
+
+
 def principles(ctx: UpgradeCtx) -> None:
     project_root = ctx.project_root
     templates_dir = ctx.templates_dir
@@ -2092,6 +2106,15 @@ def summary(ctx: UpgradeCtx) -> None:
         console.print(f"  [cyan]{verb}[/cyan]:  {len(migrated)} retired command id(s)")
         for rewrite in migrated:
             console.print(f"      [dim]{rewrite.describe()}[/dim]")
+    removed_keys = [r for r in ctx.retired_keys if not r.skipped]
+    if removed_keys:
+        verb = "would remove" if dry else "removed"
+        console.print(f"  [cyan]{verb}[/cyan]:  {len(removed_keys)} retired config key(s)")
+        for removal in removed_keys:
+            console.print(f"      [dim]{removal.describe()}[/dim]", highlight=False)
+    for removal in (r for r in ctx.retired_keys if r.skipped):
+        console.print(f"  [yellow]retired key kept[/yellow]: {removal.describe()}",
+                      highlight=False)
 
     removed = [o for o in dropped if o.action == "removed"]
     kept = [o for o in dropped if o.action == "kept"]
@@ -2370,6 +2393,7 @@ UPGRADE_STEPS: tuple[Step, ...] = (
     Step("lane_report", lane_report),
     Step("commit_state", commit_state),
     Step("command_ids", command_ids),
+    Step("retired_keys", retired_keys),
     Step("pin", pin),
     Step("summary", summary),
 )

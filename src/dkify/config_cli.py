@@ -265,6 +265,10 @@ def validate_command(
                     console.print(f"      [cyan]did you mean {escape(repr(problem.suggestion))}?[/cyan]")
             continue
         for note in document.deprecations:
+            if note.new is None:
+                console.print(f"[yellow]WARN[/yellow]  {entry.rel}: "
+                              f"{escape(note.message.removeprefix(f'{note.where}: '))}")
+                continue
             console.print(
                 f"[yellow]WARN[/yellow]  {entry.rel}: {note.where.key}: "
                 f"{note.old!r} is the old name for {note.new!r}"

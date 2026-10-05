@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Literal
 
 from dkify.config import ConfigError, load as config_load
+from dkify.config.resolve import announce
 from dkify.ledger.schema import GateResult
 
 GATES_REL = ".dk/gates.yaml"
@@ -64,6 +65,7 @@ def load_gates(project_root: Path) -> list[GateSpec]:
         document = config_load(GATES_REL, project_root)
     except ConfigError as exc:
         raise GateConfigError(f"{exc}; no task dispatched") from exc
+    announce(document)
 
     out: list[GateSpec] = []
     seen: set[str] = set()

@@ -518,3 +518,11 @@ Tags: CLI, contracts, output, testing, NOLOG
 **Root cause**: Python runs a signal handler at the next bytecode boundary in the main thread, which can be inside a weakref callback, `__del__` or GC. Exceptions raised there are discarded, and the signal is consumed.
 **Lesson**: A signal handler only records the request (set an Event or flag). Something that owns the loop acts on it: here, a waiter thread calls `server.shutdown()`. Never raise from a handler to unwind a server. When a shutdown test times out only under load, dump the stacks (`-X faulthandler` + SIGABRT) before calling it starvation. A regression test can make the lossy interleaving deterministic with `signal.raise_signal` inside a weakref callback.
 **Tags**: signals, sigterm, shutdown, threading, weakref, execution, arc, flaky, NOLOG
+
+## 2026-10-05 — A key dropped from a template becomes fatal once its file is typed [NOLOG]
+
+**Context**: DKOSPLAT-92. `dkify implement` refused every project scaffolded 2026-08-29 to 2026-09-11 with `reviewer.prompt_template: is not a declared key`.
+**What happened**: 4556d5c1 removed the never-read key from `templates/scaffold/gates.yaml`. Weeks later 009 typed the file with `additionalProperties: false`, and projects that still had the line could no longer run. `upgrade` kept it because `gates.yaml` is seeded and the sparse conversion is lossless. The version chain could not help: the file has never had a version key, so every copy reads as current.
+**Root cause**: Nothing linked "a template stops writing a key" to "projects still carry it". Typing a file treated every historical scaffold key it did not list as a typo.
+**Lesson**: When a template stops writing a key, or a schema stops declaring one, declare it `Retired` in the same change (`config/types.py`). It then loads with a warning, `doctor` reports it and `upgrade` deletes it. Before typing a seeded file, validate every historical version of its template against the new schema, not only the current one. Keep the negative test: a near-miss of a retired name must still fail.
+**Tags**: config, schema, scaffold, templates, migration, upgrade, D104, NOLOG

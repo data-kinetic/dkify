@@ -29,7 +29,8 @@ missing:
 
 `additionalProperties: false` is the default on every `Mapping` (D104,
 FR-003), matching the posture `.dk/manifest.json` already takes. A typo must be
-louder than silence.
+louder than silence. The third obligation applies to keys as well: a key dkify
+itself once wrote and has stopped reading is declared `Retired`, not left unknown.
 """
 
 from __future__ import annotations
@@ -89,12 +90,47 @@ class Deprecation:
 
     Carried rather than raised: `dkify upgrade` turns these into the migration
     the 2.5.1 rename omitted (Phase 6, T070), and `doctor` reports them.
+
+    `new` is None for a RETIRED KEY (`Retired`): there is nothing to write
+    instead, and the fix is to delete it.
     """
 
     where: Where
     old: str
-    new: str
+    new: str | None
     message: str
+
+
+@dataclass(frozen=True)
+class Retired:
+    """A key dkify itself once wrote and nothing reads any more: old, not wrong.
+
+    D104 makes an undeclared key an error, and that is right for a typo. It is wrong
+    for a line dkify scaffolded into a project and later dropped from its templates:
+    refusing it turns dkify's own output into an error the project cannot run past.
+    `reviewer.prompt_template` is the case that needed this (DKOSPLAT-92). Every
+    `dkify implement` on a project enrolled before 4556d5c1 refused over a key that
+    no version of dkify ever read.
+
+    The version chain (`versioning.gate`) cannot carry it. These files have never
+    had a version key, and an absent one reads as current on purpose, so a declared
+    `Migration` would never run for any of them. A retired key is the key-level
+    counterpart of the `command-id` rule: accept the old shape, record a
+    `Deprecation`, let `doctor` report it and `dkify upgrade` delete it
+    (`config/migrate.py:remove_retired_keys`).
+
+    `comment` holds comment lines dkify wrote directly above the key. Upgrade deletes
+    them with the key, but only when they match these lines exactly.
+    """
+
+    change: str
+    why: str
+    comment: tuple[str, ...] = ()
+
+    def message(self, where: Where) -> str:
+        return (f"{where}: {where.key} is ignored. dkify removed it from the scaffold in "
+                f"{self.change}; {self.why}. It is safe to delete, and `dkify upgrade` "
+                "removes it.")
 
 
 def _closest(value: str, known: _Sequence[str]) -> str | None:
@@ -532,6 +568,11 @@ class Mapping(FieldType):
     `additional=True` exists for exactly one shape — a mapping whose *keys* are
     the data, such as `models:` keyed by alias — and every use of it is
     justified at the declaration site.
+
+    `retired` names keys dkify once wrote here and no longer reads (`Retired`).
+    Such a key is dropped from the result and recorded as a deprecation instead of
+    failing. Only the names listed are forgiven: anything else undeclared still
+    raises, including a near-miss of a retired name.
     """
 
     name = "mapping"
@@ -543,10 +584,15 @@ class Mapping(FieldType):
         additional: bool = False,
         values: FieldType | None = None,
         identity: str | None = None,
+        retired: dict[str, Retired] | None = None,
     ):
         self.fields = dict(fields)
         self.additional = additional or values is not None
         self.values = values
+        self.retired = dict(retired or {})
+        both = sorted(set(self.fields) & set(self.retired))
+        if both:
+            raise ValueError(f"{', '.join(both)}: both declared and retired")
         #: The field that IDENTIFIES this mapping among its siblings, for collecting
         #: mode. It does two things a plain `required` cannot. An entry whose identity
         #: is missing or unreadable is dropped rather than repaired, because everything
@@ -583,7 +629,8 @@ class Mapping(FieldType):
             elif spec.has_default:
                 out[name] = spec.default
 
-        unknown = [k for k in value if k not in self.fields]
+        self._retire(value, where, ctx)
+        unknown = [k for k in value if k not in self.fields and k not in self.retired]
         if unknown and not self.additional:
             known = tuple(self.fields)
             first = str(unknown[0])
@@ -653,7 +700,8 @@ class Mapping(FieldType):
             elif spec.has_default:
                 out[name] = spec.default
 
-        for name in [k for k in value if k not in self.fields]:
+        self._retire(value, where, ctx)
+        for name in [k for k in value if k not in self.fields and k not in self.retired]:
             key = f"{where.key}.{name}" if where.key else str(name)
             at = where.with_key(key)
             if not self.additional:
@@ -670,6 +718,14 @@ class Mapping(FieldType):
             if not errs:
                 out[name] = got
         return out, problems
+
+    def _retire(self, value: dict, where: Where, ctx: Context) -> None:
+        """Record each retired key `value` carries. Its value is never examined: nothing
+        reads it, so no value of it can be wrong."""
+        for name, retired in self.retired.items():
+            if name in value:
+                at = where.with_key(f"{where.key}.{name}" if where.key else name)
+                ctx.deprecate(at, at.key, None, retired.message(at))
 
     def identify(self, value: Any) -> str | None:
         """This mapping's identity VALUE, for labelling a problem path. Best effort."""

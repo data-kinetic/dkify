@@ -445,6 +445,28 @@ def load(
     return Document(entry, path, exists, data, resolved, list(ctx.deprecations), problems)
 
 
+#: Messages `announce` has already printed in this process.
+_ANNOUNCED: set[str] = set()
+
+
+def announce(document: Document) -> None:
+    """Print each deprecation `document` carries, once per process, on stderr.
+
+    `load` records and never prints (see `Document.problems`). A consumer about to act
+    on the file calls this, so whoever runs `dkify implement` sees that a value is old.
+    Otherwise only someone who also runs `doctor` would see it. Once per process,
+    because one run loads `.dk/gates.yaml` several times (preflight, every task, the
+    reviewer).
+    """
+    import sys
+
+    for note in document.deprecations:
+        if note.message in _ANNOUNCED:
+            continue
+        _ANNOUNCED.add(note.message)
+        sys.stderr.write(f"dkify: warning: {note.message}\n")
+
+
 def resolve(
     rel: str | ConfigFile,
     key: str,

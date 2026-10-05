@@ -1,0 +1,81 @@
+# Verification gates — run after each dispatched task before commit/review.
+#
+# Gates fail the run if the command exits non-zero. Failure triggers retry up
+# the escalation_chain (see distributor.yaml). All commands run from repo_root.
+#
+# This file's `gates:` block is consulted by `dkd run` (when the distributor is
+# enabled) AND by `dkify implement`/`dkify swarm` on the interactive path — those two
+# read only `gates:`. The `reviewer:` block below is distributor-only: it is read by
+# `dkd` on the distributed path and means nothing to `dkify implement`, which has no
+# reviewer (self- or otherwise) yet. (`--allow-self-review` is a `dkd` flag.)
+#
+# Customize per project: add/remove gates, swap commands for the project's
+# language. The defaults assume a Python project with ruff/mypy/pytest, but
+# stubs for other ecosystems are provided below.
+
+gates:
+  # --- Python (default, uncomment if applicable) ---
+  # SCOPED TO THE DIFF, AND SPELLED THROUGH THE VENV. Both matter, and the defaults used to
+  # do neither.
+  #
+  # `ruff check .` and `mypy --strict src/` gate a task on the WHOLE repository, so any
+  # pre-existing finding anywhere fails every task forever — in one real project that was
+  # 781 and 809 findings, almost none of them in the tree being worked on. And the commands
+  # were bare names: `ruff`, `mypy` and `pytest` live in `.dk/.venv`, not on PATH, so all
+  # three exited 127 — "command not found" — and every task in that project was committed
+  # unverified while the gate reported failure for a reason nobody read.
+  #
+  # A gate that cannot go green is a gate that gets waived. Scoped to the files a task
+  # actually changed, it asks the question it was meant to ask.
+  - name: ruff
+    command: "bash .dk/scripts/bash/gate-changed.sh ruff check"
+    must_exit: 0
+    timeout_s: 60
+  - name: mypy
+    command: "bash .dk/scripts/bash/gate-changed.sh mypy --strict"
+    must_exit: 0
+    timeout_s: 120
+  # Unscoped on purpose: a change in one module breaks a test in another, which is the whole
+  # reason to run the suite rather than the diff.
+  - name: pytest
+    # Exit 5 is "no tests collected" — true of every project before its first test file
+    # exists, and not a failure of the task under gate. Every other non-zero still fails.
+    command: "bash -c '\"${DK_VENV:-.dk/.venv}/bin/pytest\" -x -q; ec=$?; [ \"$ec\" = 5 ] && exit 0 || exit \"$ec\"'"
+    must_exit: 0
+    timeout_s: 180
+
+  # --- TypeScript / Node (uncomment for TS projects) ---
+  # - name: eslint
+  #   command: "pnpm lint"
+  #   must_exit: 0
+  #   timeout_s: 60
+  # - name: tsc
+  #   command: "pnpm tsc --noEmit"
+  #   must_exit: 0
+  #   timeout_s: 120
+  # - name: vitest
+  #   command: "pnpm test --run"
+  #   must_exit: 0
+  #   timeout_s: 180
+
+  # --- Go (uncomment for Go projects) ---
+  # - name: vet
+  #   command: "go vet ./..."
+  #   must_exit: 0
+  #   timeout_s: 60
+  # - name: gotest
+  #   command: "go test ./..."
+  #   must_exit: 0
+  #   timeout_s: 180
+
+# Reviewer pass — DISTRIBUTOR ONLY (see the header). `dkify implement` does not read
+# this block; it has no reviewer, self- or otherwise (tracked: data-kinetic/dkify#62).
+# The reviewer LLM (chosen via routes.by_task_kind.review in distributor.yaml)
+# reads the diff and emits a verdict. Reviewer family MUST differ from
+# implementer per [FAMLY] unless `--allow-self-review` (a `dkd` flag) is set.
+reviewer:
+  enabled: true
+  allow_self_review: false
+  # Inert today: not read by `dkd run` either (the distributor's reviewer uses its own
+  # prompt). dkify#62 either ships this template or drops the key.
+  prompt_template: ".dk/templates/reviewer-prompt.md"

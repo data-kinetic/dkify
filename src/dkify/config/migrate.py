@@ -14,6 +14,9 @@ That is the same argument DK006 makes for being generated rather than enumerated
 
 ONLY PROJECT SCOPE, and only files that exist. A machine-global file is shared by
 every checkout on the box and is not a project upgrade's to rewrite.
+
+RETIRED KEYS GO THE SAME WAY (DKOSPLAT-92). A key a schema declares `Retired` loads
+with a deprecation, and `remove_retired_keys` deletes it, driven by the same schemas.
 """
 
 from __future__ import annotations
@@ -22,9 +25,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from dkify.config.registry import ConfigFile, entries
 from dkify.config.resolve import _declared_keys, line_of, read_raw
-from dkify.config.types import CommandId
+from dkify.config.types import CommandId, Mapping, Retired, Sequence
 
 
 @dataclass(frozen=True)
@@ -141,3 +146,127 @@ def normalize_command_ids(project_root: Path, *, apply: bool = True) -> list[Rew
             path.write_text("".join(lines), encoding="utf-8")
 
     return rewrites
+
+
+# ---------- retired keys (DKOSPLAT-92) ----------
+
+
+@dataclass(frozen=True)
+class Removal:
+    """One retired key `remove_retired_keys` deleted, would delete, or had to leave."""
+
+    rel: str
+    key: str
+    #: Why the key was left in place. Empty when it was (or would be) removed.
+    skipped: str = ""
+
+    def describe(self) -> str:
+        return f"{self.rel}: {self.key}" + (f" (kept: {self.skipped})" if self.skipped else "")
+
+
+def retired_fields(schema: Mapping | None, prefix: str = "") -> list[tuple[str, Retired]]:
+    """The dotted paths a schema declares retired, `[]` for every element of a list.
+
+    Mappings keyed by data (`values=`) are not walked: their keys are not names a
+    schema can retire.
+    """
+    if schema is None:
+        return []
+    out = [(f"{prefix}.{name}" if prefix else name, retired)
+           for name, retired in schema.retired.items()]
+    for name, spec in schema.fields.items():
+        key = f"{prefix}.{name}" if prefix else name
+        inner = spec.type
+        if isinstance(inner, Sequence) and isinstance(inner.item, Mapping):
+            out += retired_fields(inner.item, f"{key}[]")
+        elif isinstance(inner, Mapping):
+            out += retired_fields(inner, key)
+    return out
+
+
+def _span(text: str, where: str) -> tuple[int, int] | None:
+    """0-based `[first, stop)` lines holding `where`'s key and value, or None."""
+    try:
+        node = yaml.compose(text)
+    except yaml.YAMLError:
+        return None
+    parts = where.split(".")
+    for position, part in enumerate(parts):
+        name, _, indices = part.partition("[")
+        if not isinstance(node, yaml.MappingNode):
+            return None
+        pair = next(((k, v) for k, v in node.value if getattr(k, "value", None) == name), None)
+        if pair is None:
+            return None
+        if position == len(parts) - 1 and not indices:
+            key, value = pair
+            end = value.end_mark
+            return key.start_mark.line, end.line + (1 if end.column else 0)
+        node = pair[1]
+        for chunk in indices.split("[") if indices else ():
+            index = chunk.rstrip("]")
+            if not index.isdigit() or not isinstance(node, yaml.SequenceNode):
+                return None
+            if int(index) >= len(node.value):
+                return None
+            node = node.value[int(index)]
+    return None
+
+
+def remove_retired_keys(project_root: Path, *, apply: bool = True) -> list[Removal]:
+    """Delete every retired key from project-owned config. The persisting half of `Retired`.
+
+    A LINE EDIT, like `normalize_command_ids`: the key's lines go, plus dkify's own
+    comment directly above it when it matches `Retired.comment` exactly, and nothing
+    else. The result must read back as the old document minus those keys. When a line
+    edit cannot give that (flow style, a key sharing a line), the comment-preserving
+    writer does it instead, under the same check. A file that is reached through a
+    symlink is reported and left alone.
+
+    `apply=False` reports and writes nothing, so `dkify upgrade --check` stays CI-usable.
+    """
+    from dkify.config.sparse_migrate import publish, safe_path
+    from dkify.config.yaml_write import render_yaml
+
+    removals: list[Removal] = []
+    for entry in entries(scope="project", typed=True):
+        fields = retired_fields(entry.schema)
+        path = entry.path(project_root)
+        if not fields or not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        raw = read_raw(entry, project_root)
+        found = [(container, key, where, retired)
+                 for dotted, retired in fields
+                 for container, key, where in _walk(raw, dotted.split("."))]
+        if not found:
+            continue
+        if not safe_path(project_root, path):
+            removals += [Removal(entry.rel, where, "reached through a symlink; delete it there")
+                         for _, _, where, _ in found]
+            continue
+
+        lines = text.splitlines(keepends=True)
+        doomed: set[int] = set()
+        for container, key, where, retired in found:
+            span = _span(text, where)
+            if span is not None:
+                first, stop = span
+                above = len(retired.comment)
+                if above and first >= above and tuple(
+                        line.strip() for line in lines[first - above:first]) == retired.comment:
+                    first -= above
+                doomed.update(range(first, stop))
+            del container[key]
+        expected = raw
+        candidate = "".join(line for i, line in enumerate(lines) if i not in doomed)
+        if (yaml.safe_load(candidate) or {}) != expected:
+            candidate = render_yaml(expected, text)
+        if (yaml.safe_load(candidate) or {}) != expected:
+            removals += [Removal(entry.rel, where, "could not be removed without other changes")
+                         for _, _, where, _ in found]
+            continue
+        removals += [Removal(entry.rel, where) for _, _, where, _ in found]
+        if apply:
+            publish(path, candidate)
+    return removals

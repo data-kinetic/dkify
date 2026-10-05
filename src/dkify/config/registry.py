@@ -102,6 +102,7 @@ from dkify.config.types import (
     ModelAlias,
     Opaque,
     PathField,
+    Retired,
     Sequence,
     ShellCommands,
     Str,
@@ -582,6 +583,19 @@ _REVIEWER = Mapping({
     # The 1..1800 range lived in `pipeline/reviewer.py` and nowhere else.
     "timeout_s": Field(Int(minimum=1, maximum=1800), default=300),
     "agent": Field(AgentId(), default=None),
+}, retired={
+    # DKOSPLAT-92. The scaffold wrote this from 187e1448 (2026-08-29) to 4556d5c1
+    # (2026-09-11). Neither dkify nor dkd ever read it. Declared-and-unknown, it made
+    # `dkify implement` refuse every project enrolled in that window.
+    "prompt_template": Retired(
+        change="4556d5c1 (2026-09-11)",
+        why="no dkify version ever read it",
+        # c1cf14d1's template put this above the key; 187e1448's had an inline comment.
+        comment=(
+            "# Inert today: not read by `dkd run` either (the distributor's reviewer uses its own",
+            "# prompt). dkify#62 either ships this template or drops the key.",
+        ),
+    ),
 })
 
 GATES_SCHEMA = Mapping({

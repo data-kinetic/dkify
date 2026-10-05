@@ -16,6 +16,7 @@ from pathlib import Path
 
 from dkify.agents import INTEGRATIONS
 from dkify.config import ConfigError, load as config_load, read_config
+from dkify.config.resolve import announce
 from dkify.pipeline.gates import GATES_REL
 from dkify.ledger import Ledger
 
@@ -95,9 +96,11 @@ def select_reviewer(
     # `timeout_s: 9999` unnoticed until the day it enabled the reviewer and the
     # refusal arrived with the feature. D104 says a typo is louder than silence.
     try:
-        block = config_load(GATES_REL, root).data["reviewer"] or {}
+        document = config_load(GATES_REL, root)
     except ConfigError as exc:
         raise ReviewerConfigError(str(exc)) from exc
+    announce(document)
+    block = document.data["reviewer"] or {}
     consent = block.get("schema") == REVIEWER_SCHEMA and block.get("enabled") is True
     if reviewer is None and not consent:
         return ReviewConfig()

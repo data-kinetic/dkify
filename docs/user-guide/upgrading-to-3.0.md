@@ -108,7 +108,7 @@ kept your .dk/distributor.yaml; dkify ships an updated one — compare with <ins
 | `.dk/distributor.yaml` | replaced by the OpenRouter roster | kept; upgrade warns about a `gates:` block, dkd about `by_phase_label` |
 | `.dk/prices.yaml` | replaced (five OpenRouter rows) | kept |
 | `.dk/models.yaml` | kept for a 2.5.1 render (see below); missing bands (`bulk-mechanical`) are appended | kept; missing bands are appended |
-| `.dk/gates.yaml` | replaced; gains the `jev` gate | kept; a hint shows how to add the `jev` gate |
+| `.dk/gates.yaml` | replaced; gains the `jev` gate | kept; a hint shows how to add the `jev` gate; a scaffolded `reviewer.prompt_template` is deleted |
 | `.dk/config.yaml` | never replaced: `execution:` and `jev:` are backfilled, the dead `distributor.gates_path` and `distributor.last_bootstrapped` keys are removed, comments are kept | same |
 | `.env.example` | gains `OPENROUTER_API_KEY=` (the Jev gate's key) while `jev.mode` is not `off`; left alone if it already names the key | same |
 | `.dk/extensions.yml` | deleted (nothing ever read it) | kept as an orphan |
@@ -267,6 +267,13 @@ targets through `make -f "$RUNNER_TEMP/dk.mk"` instead of running the repo's `ma
 and its suite guard now fails unless `lint-suites` names the planted suite — a missing
 target no longer passes it (#417). An existing `ci.yml` is never rewritten; compare it
 with a fresh `dkify init` if your repo has its own Makefile.
+
+Removed: `reviewer.prompt_template`. Scaffolds wrote it from 2026-08-29 (187e1448) until
+2026-09-11 (4556d5c1), and nothing ever read it. A file that still has it loads with a
+one-line warning, `doctor` reports it (`DK006`, warn), and `upgrade` deletes the line along
+with dkify's own comment above it. Until rc5 such a file stopped `dkify implement` with
+`reviewer.prompt_template: is not a declared key` (DKOSPLAT-92). Any other undeclared key
+still stops it.
 
 This file is now the only gate definition. dkd, `dkify implement` and swarm all run it.
 Two keys you can address through `dkify config` are new. `gates.reviewer.enabled` and
