@@ -70,6 +70,10 @@ and an agent profile. It is the `run` of `dk.run.sync.v3` (spec 030 S7, not buil
 Every other property is `run_projection_schema(2)`'s, unchanged.
 `required = v2's required + ["compactions", "extensions", "agent_profile"]`. Within a
 `compactions[]` entry `rereads_after` is optional; dkify's own capture always writes it.
+dkify's Claude producer computes it from DKOSPLAT-87's tool-call reader (`tool_calls`, split at
+each boundary's timestamp), counting as a file read exactly what `score_run` counts in
+`files_read`. See `compaction-events.md` "Re-reads". It is a lower bound: a file read through a
+tool that names no file, or through a shell command the parser cannot classify, is not counted.
 
 ## Fields added over v2
 

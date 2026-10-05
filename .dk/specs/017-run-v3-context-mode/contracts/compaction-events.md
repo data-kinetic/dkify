@@ -2,6 +2,8 @@
 
 > Internal, per-run, never on a wire. Written by dkify's recorder hook; read by
 > `dkify.runtime.compaction.read_compactions`.
+> `rereads_after` is not read from these files: it comes from DKOSPLAT-87's tool-call reader
+> (`count_rereads`, below).
 
 ## Purpose
 
@@ -53,11 +55,17 @@ Dropped at the source: `custom_instructions` and every other payload key.
 - Imports nothing from dkify; stdlib only.
 - Every command and path is `shlex.quote`d (checkout paths contain spaces).
 
-## Reader (`read_compactions(events_path, transcript_path, started_at) -> (list | None, dict)`)
+## Reader (`read_compactions(events_path, transcript_paths, started_at) -> (list | None, dict)`)
+
+The transcript is the hook payload's `transcript_path` when a valid event carries one, else
+`transcript_paths`: the caller passes `ClaudeIntegration.session_logs(session_token)`, the
+session-id lookup factored out of DKOSPLAT-87's `tool_calls` (`[]` when that raises
+`Unmeasured`). The reader parses `system`/`compact_boundary` lines only and never a `tool_use`
+block.
 
 | Inputs available | `compactions` | `result.compaction.source` | `rereads_after` |
 |---|---|---|---|
-| readable transcript | one entry per `compact_boundary` at/after `started_at` | `transcript` | integer |
+| readable transcript | one entry per `compact_boundary` at/after `started_at` | `transcript` | from `count_rereads`: an integer, or `null` when `tool_calls` raises `Unmeasured` |
 | events only | one entry per `SessionStart(source=compact)`, trigger from the preceding `PreCompact`, tokens `null` | `hooks` | `null` |
 | neither | `null`, plus transcript event `compaction_capture_unavailable` | — (`result.compaction` absent) | — |
 
@@ -65,6 +73,26 @@ Dropped at the source: `custom_instructions` and every other payload key.
 A malformed line (bad JSON, unknown trigger, non-int, naive timestamp) is dropped with a
 `compaction_event_dropped` transcript note carrying the line number only. The reader never raises
 into the run close.
+
+## Re-reads (`count_rereads(integration, record, project_root, boundaries) -> list[int | None]`, amendment X-2)
+
+For each boundary time B (the `compact_boundary` line's `timestamp`, the entry's `at`):
+
+```
+before = files_read(integration.tool_calls({**record, "ended_at": B}, project_root))
+after  = files_read(integration.tool_calls({**record, "started_at": B}, project_root))
+rereads_after = len(before & after)
+```
+
+- `integration.tool_calls` is DKOSPLAT-87's reader (#531/#537), so its rules apply unchanged: the
+  main conversation only, the closed window `[started_at, ended_at]`, each `tool_use` id once.
+- `files_read` is the one helper `score_run` also uses (`agents/runtime.py`, data-model §4a). A
+  `Read` path and a plain shell read (`cat`, `head`, `tail`, `nl`, `sed -n`, and a read filtered
+  through `grep`/`cut`) count. `Grep`, `Glob`, `Edit` and unclassified shell commands do not.
+  Spans are ignored.
+- `Unmeasured` (or `UnsupportedInvocation`) from either call gives `null` for every entry. It
+  never gives `0`. Hooks-only entries are `null` without a call.
+- The paths stay inside this function. Only the integers are returned.
 
 ## Tags
 

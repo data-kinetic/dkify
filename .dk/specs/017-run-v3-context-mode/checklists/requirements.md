@@ -26,7 +26,7 @@ Specification quality gate for `spec.md`. Tick each item before `/dk-plan`.
 - [x] `[LOUD]`: unknown is null, never 0 or [] (FR-003, FR-011, FR-012, FR-032)
 - [x] `[NOLOG]` / `[PRIVY]`: only integers and `extensions` leave the run (FR-013, FR-033)
 - [x] `[ENVSEP]`: Context Mode forced off for dispatched executions, by mechanism (FR-024)
-- [x] `[NODUP]`: S7 and DKOSPLAT-83…86 are not re-implemented, and the brief's Reuse map binds the plan (FR-020, header)
+- [x] `[NODUP]`: S7 and DKOSPLAT-83…87 are not re-implemented (`rereads_after` reuses DKOSPLAT-87's `tool_calls` and shares `score_run`'s "files read" helper), and the brief's Reuse map binds the plan (FR-012, FR-020, header)
 - [x] `[NOHRN]`: nothing written under an app's `harness/` (no FR touches one)
 - [x] `[GATENEG]`: a planted violation for every new check (FR-041)
 - [x] P-1 … P-10 isolation constraints are covered by FR-025 … FR-033

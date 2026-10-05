@@ -33,7 +33,7 @@
 
 - [ ] T001 [intent:verify] [kind:setup] B0 — confirm the `498e736736` secret-scan fix is on this branch (content of both files equals `498e736736`'s; it is, as `0c9e6ed3`); if a rebase drops it, re-cherry-pick without `-x` as the first PR-B commit. Evidence: `git diff 498e736736 HEAD -- _research/unify/` empty — `_research/unify/DK-OS-v3.json`, `_research/unify/DK-OS-v3.md`
 - [ ] T002 [P] [kind:setup] B14 — the `live` marker description gains `DK_CLAUDE_LIVE=1` + `claude`/`node` on PATH; add a `tests/conftest.py` skip helper keyed on it (FR-041 support, plan Testing strategy) — `pyproject.toml`, `tests/conftest.py`
-- [ ] T003 [P] [kind:test] Hermetic compaction fixtures: transcripts with 0/1/2 completed boundaries, a pre-run boundary, a `Read`/`Grep`/`Glob`/`Edit` mix with repeated, distinct and path-less calls, an unreadable transcript, and hook-event JSONL with valid, malformed, bool-as-int, naive-timestamp and space-in-path lines (FR-010…FR-014, contracts/compaction-events.md) — `tests/fixtures/compaction/README.md`, `tests/fixtures/compaction/transcript-two-boundaries.jsonl`, `tests/fixtures/compaction/transcript-no-boundary.jsonl`, `tests/fixtures/compaction/transcript-pre-run-boundary.jsonl`, `tests/fixtures/compaction/hook-events.jsonl`, `tests/fixtures/compaction/hook-events-malformed.jsonl`
+- [ ] T003 [P] [kind:test] Hermetic compaction fixtures. Static files: transcripts with 0/1/2 completed `compact_boundary` lines and a pre-run boundary (no `tool_use` lines; the compaction reader never parses them), an unreadable transcript, and hook-event JSONL with valid, malformed, bool-as-int, naive-timestamp and space-in-path lines. Session logs that carry tool calls are not hand-written here. `[NODUP]`: hoist DKOSPLAT-87's builder (`_claude_log`, `_read`, `SESSION`, `CONTENT`, `IN_RUN`) out of `tests/test_tags.py` into `tests/claude_log_fixtures.py` unchanged. Add a `compact_boundary(at, trigger, pre, post)` line builder and an `extra` argument for raw lines, then make `tests/test_tags.py` import them. Its tests pass unmodified (FR-010…FR-014, contracts/compaction-events.md) — `tests/claude_log_fixtures.py`, `tests/test_tags.py`, `tests/fixtures/compaction/README.md`, `tests/fixtures/compaction/transcript-two-boundaries.jsonl`, `tests/fixtures/compaction/transcript-no-boundary.jsonl`, `tests/fixtures/compaction/transcript-pre-run-boundary.jsonl`, `tests/fixtures/compaction/hook-events.jsonl`, `tests/fixtures/compaction/hook-events-malformed.jsonl`
 
 ## Phase 2 — Foundational: record fields and byte identity (PR-B)
 
@@ -52,7 +52,7 @@ the fields. A `TokenUsage` with cache keys makes every `Run`-based v1/v2 project
 
 *Acceptance 1–4. Independently testable on the DKOSPLAT-85/-86 envelope fixtures.*
 
-- [ ] T009 [US1] [needs:T005] B7 — `parse_envelope` sums `modelUsage` over every model when every entry is integer-complete (bool rejected), applying 86's thinking-disjoint rule per model through one shared helper, else falls back to `usage`; sets `usage_source`; unreadable counts are `None`, never 0; Σ cost within ±1e-9 (FR-001…FR-003) — `src/dkify/agents/claude.py`, `tests/test_claude_usage_accounting.py`, `tests/test_claude_thinking_tokens.py`
+- [ ] T009 [US1] [needs:T005] B7 — `parse_envelope` sums `modelUsage` over every model when every entry is integer-complete (bool rejected), applying 86's thinking-disjoint rule per model through one shared helper, which is DKOSPLAT-86's inline split factored out of `parse_envelope` (not a second copy) and also used by the `usage` fallback, else falls back to `usage`; sets `usage_source`; unreadable counts are `None`, never 0; Σ cost within ±1e-9 (FR-001…FR-003) — `src/dkify/agents/claude.py`, `tests/test_claude_usage_accounting.py`, `tests/test_claude_thinking_tokens.py`
 - [ ] T010 [US1] [needs:T006,T009] B10 (accounting half) — `_await_agent` copies the five counts into `run.tokens`, `result.usage_source`, and `result.usage_basis = "session-cumulative"` only for a resumed run; a non-Claude agent's envelope leaves `cache_read`/`cache_write` null and its other counts byte-for-byte unchanged (US-1 edge case) (FR-001, FR-002, FR-004) — `src/dkify/runtime/invoke.py`, `tests/test_claude_usage_accounting.py`
 - [ ] T011 [P] [US1] [needs:T006] B12 — OTLP run span: `gen_ai.usage.input_tokens` cache-inclusive, plus `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_creation.input_tokens`, `dk.compactions.count`, `dk.extensions`; absent values omitted; the span contract's attribute table updated and states the sink is dormant (FR-007) — `src/dkify/telemetry/spans.py`, `tests/test_telemetry_spans.py`, `.dk/specs/001-phase7-telemetry/contracts/otlp-spans.md`
 - [ ] T012 [P] [US1] [needs:T006] B13 — dk-auto parent rollup sums all five counts under the existing `None → 0` rule; parent `compactions = None`; `extensions` is the ordered union of the children's (FR-006) — `src/dkify/pipeline/auto.py`, `tests/test_auto_pipeline.py`
@@ -61,11 +61,12 @@ the fields. A `TokenUsage` with cache keys makes every `Run`-based v1/v2 project
 
 *Acceptance 5–8b. The recorder is stdlib-only and never enters a scaffolded settings file.*
 
-- [ ] T013 [US2] [needs:T009] [kind:refactor] `[NODUP]` — factor the transcript-directory munging out of `transcript_probe` into one module-level helper the compaction reader also calls; `transcript_probe` behaviour unchanged (plan Constitution Check) — `src/dkify/agents/claude.py`, `tests/test_claude_run_model.py`
+- [ ] T013 [US2] [needs:T009,T003] [kind:refactor] `[NODUP]` B17: reuse DKOSPLAT-87's session-log lookup, never a second one. Factor `ClaudeIntegration.tool_calls`' lookup (the session-id check, `_projects_dir().glob("*/<session>.jsonl")` and its two `Unmeasured` reasons) into `ClaudeIntegration.session_logs(session) -> list[Path]`, which `tool_calls` then calls. Behaviour is unchanged: the `tests/test_tags.py` session-log tests pass unmodified. Add one test that `session_logs` returns exactly the logs `tool_calls` reads, in the worktree-cwd and moved-`CLAUDE_CONFIG_DIR` cases. It is the compaction reader's transcript fallback (T017). `transcript_probe` and its cwd munging stay untouched, and no munging helper is added (plan Constitution Check) — `src/dkify/agents/claude.py`, `tests/test_tags.py`
+- [ ] T042 [US2] [needs:T013] [kind:refactor] `[NODUP]` B18, X-2: one "files read" set for both consumers. Add `files_read(log: ToolLog) -> frozenset[str]` beside `ToolLog`: every `ToolCall.read` path, every `shell_reads` path and every `shell_partial` path, spans dropped. Refactor `score_run` to compute `EfficiencyScore.files_read` as `len(files_read(log))`, behaviour unchanged (DKOSPLAT-87's score tests pass unmodified). A new test asserts `score_run(...).files_read == len(files_read(log))` on a log that mixes `Read`, `cat`, `sed -n`, `cat f | grep x`, `Grep`, `Glob` and `Edit`, and that the helper holds exactly the read and shell paths. Planted violation, uncommitted: an inline set in `score_run` that drops `shell_partial` fails the equality test. Quote the output, then revert (FR-012, FR-041) — `src/dkify/agents/runtime.py`, `src/dkify/tags/budgets.py`, `tests/test_tags.py`, `.dk/specs/017-run-v3-context-mode/verification/gateneg.md`
 - [ ] T014 [P] [US2] [needs:T003] B8 (recorder) — `runtime/compaction.py`: `HOOK_SCRIPT` (stdlib only, always exits 0 even on garbage stdin, keeps event/trigger-or-source/session id/transcript path/own timestamp, drops `custom_instructions`) and `settings_fragment(events_path)` for `PreCompact`/`PostCompact`/`SessionStart:compact` with every command and path quoted to survive spaces (FR-008, FR-009, FR-014) — `src/dkify/runtime/compaction.py`, `tests/test_compaction_capture.py`
-- [ ] T015 [US2] [needs:T013,T014] B8 (reader) — `read_compactions(transcript, events, run_start)`: completed boundaries at/after run start from the transcript, hook events otherwise; attempts vs. completions with source under the summary; `rereads_after` = distinct `input.file_path`/`input.path` strings read by `Read`/`Grep`/`Glob`/`Edit` before a boundary and again after it, compared as written, `Glob.pattern` ignored, `None` from hooks alone, 0 when readable with no re-read; private `_tool_paths`; validated parser drops malformed lines with a line-number note; only integers leave the module. Planted violations, each an uncommitted mutation whose failing output is quoted and then reverted: counting `PreCompact` as a compaction fails Acceptance 5; counting reads instead of distinct paths fails 8a (FR-010…FR-014, FR-041) — `src/dkify/runtime/compaction.py`, `tests/test_compaction_capture.py`, `.dk/specs/017-run-v3-context-mode/verification/gateneg.md`
+- [ ] T015 [US2] [needs:T013,T014,T042] B8 (reader). (a) `read_compactions(events_path, transcript_paths, started_at)` returns completed boundaries at or after the run start. They come from the transcript (the hook payload's `transcript_path` when an event carries one, else `transcript_paths`), and from hook events otherwise. Attempts and completions are counted separately, with their source, under the summary. The validated parser drops a malformed line with a line-number note. It reads `system`/`compact_boundary` lines only. (b) `count_rereads(integration, record, project_root, boundaries)` (amendment X-2): for a boundary at time B, take `files_read(integration.tool_calls({**record, "ended_at": B}, project_root))` ∩ `files_read(integration.tool_calls({**record, "started_at": B}, project_root))`, each file counted once. `Unmeasured` or `UnsupportedInvocation` gives `None` for every entry. A hooks-only entry is `None`. A readable log with no re-read is 0. This module holds no `tool_use` parser: no `_tool_paths`, no reader of `assistant` lines. Only integers leave it. Tests build session logs with `tests/claude_log_fixtures.py`: Acceptance 8a as the brief states it (before: `Read` a.py, `cat b.py`, `Grep` src/; after: `Read` a.py at another offset and once more, `sed -n '1,9p' b.py`, `Read` c.py → 2); the two-boundary case; 8b (hooks only → null; no session token → `Unmeasured` → null; no read before → 0). Planted violations, each uncommitted, its failing output quoted, then reverted: counting `PreCompact` as a compaction fails Acceptance 5; summing per-call reads instead of distinct files fails 8a (FR-010…FR-014, FR-041) — `src/dkify/runtime/compaction.py`, `tests/test_compaction_capture.py`, `.dk/specs/017-run-v3-context-mode/verification/gateneg.md`
 - [ ] T016 [US2] [needs:T014,T013] B9 — every headless Claude run writes `<run>/claude-settings.json` (run dir = `spec.result_path.parent`) via `ArgvSpec.prewrite` and passes `--settings` to it; never touches `CLAUDE_SETTINGS`, `scaffold_extras` or a project settings file; golden argv with Context Mode off (FR-008, FR-029 off-branch) — `src/dkify/agents/claude.py`, `tests/test_claude_run_model.py`, `tests/test_compaction_capture.py`
-- [ ] T017 [US2] [needs:T010,T015,T016] B10 (compaction half) — `_await_agent` close: `run.compactions` + `result.compaction` summary from `read_compactions`; `extensions = []`; `compactions = None` with a `compaction_capture_unavailable` transcript event when blind; `compaction_event_dropped` (line number only) per dropped line; the close never crashes on reader errors (FR-010, FR-011, FR-013, FR-014, FR-021) — `src/dkify/runtime/invoke.py`, `tests/test_compaction_capture.py`
+- [ ] T017 [US2] [needs:T010,T015,T016] B10 (compaction half) — `_await_agent` close, after `run.ended_at` and `run.session_token` are set: `run.compactions` + `result.compaction` summary from `read_compactions` with `integration.session_logs(run.session_token)` as the transcript fallback (an empty list when it raises `Unmeasured`); when the source is `transcript`, each entry's `rereads_after` from `count_rereads` over `run.to_dict()` and the entries' `at`, through the same reader `score_run` uses; `extensions = []`; `compactions = None` with a `compaction_capture_unavailable` transcript event when blind; `compaction_event_dropped` (line number only) per dropped line; the close never crashes on reader errors (FR-010, FR-011, FR-013, FR-014, FR-021) — `src/dkify/runtime/invoke.py`, `tests/test_compaction_capture.py`
 - [ ] T018 [US2] [needs:T017,T002] B16 — live test, Context Mode off: a forced `/compact` headless run records one compaction with `rereads_after` an integer, `usage_source == "modelUsage"`, cache counts non-null; re-asserts A-2 hook semantics; skipped without `DK_CLAUDE_LIVE=1` (Verification 4) — `tests/test_context_mode_live.py`
 
 ## Phase 5 — US-3 A versioned wire (P1, PR-B)
@@ -122,8 +123,9 @@ the fields. A `TokenUsage` with cache keys makes every `Run`-based v1/v2 project
 T001 ─┬─ T004 ── T007 ── T006 ─┬─ T010 (also T009) ──────┐
       │                        ├─ T019 ── T020 ─────────┤
       │                        └─ T008, T011, T012 (P) ─┤
-      └─ T005 ── T009 ── T013 ─┐                        │
-T003 ── T014 ──────────────────┴─ T015                  │
+      └─ T005 ── T009 ── T013 ── T042 ─┐                │
+T003 ─┬─ T014 ─────────────────────────┴─ T015          │
+      └─ T013 (also T009)                               │
                  T016 (T013,T014)                       │
        T017 (T010,T015,T016) ── T018 (also T002) ───────┴─ T022  ═══ PR-B done
 T022 ─┬─ T023 ┐
@@ -136,26 +138,28 @@ T022 ── T039 (waits on #508–#512 on main)        ═══ PR-E
 T022, T035, T038 ── T040 ── T041
 ```
 
-**Critical path** (20 tasks): T001 → T004 → T007 → T006 → T010 → T017 → T018 → T022 → T025 →
-T027 → T031 → T032 → T033 → T034 → T035 → T036 → T037 → T038 → T040 → T041. The live tasks T018, T034 and
+**Critical path** (21 tasks by `[needs:]`): T001 → T005 → T009 → T013 → T042 → T015 → T017 → T018 →
+T022 → T025 → T027 → T031 → T032 → T033 → T034 → T035 → T036 → T037 → T038 → T040 → T041. The
+reuse of DKOSPLAT-87 (T013, T042) now sits on it. `dkify graph critical-path`, which also
+serializes rows on shared files, reports 28 deep. The live tasks T018, T034 and
 T038 are on it and are the long poles (real `claude` + `node`, SPEND-bounded).
 
 **Shared files that serialize rows** (by declaration, not by `[needs:]` alone):
 `src/dkify/agents/claude.py` (T009, T013, T016, T024, T032), `src/dkify/runtime/invoke.py`
 (T010, T017, T029, T033, T034), `src/dkify/run_sync.py` (T007, T019),
-`verification/gateneg.md` (T004, T007, T015, T029, T031, T034),
+`verification/gateneg.md` (T004, T007, T015, T029, T031, T034, T042),
 `tests/test_run_sync.py` (T004, T007, T019), `src/dkify/agents/context_mode.py` (T027, T031),
 `src/dkify/agents_cli.py` (T028, T030), `docs/releases-3.0.md` (T022, T035),
-`src/dkify/agents/runtime.py` (T005, T024), `pyproject.toml` (T002, T025),
+`src/dkify/agents/runtime.py` (T005, T024, T042), `pyproject.toml` (T002, T025),
 `tests/test_context_mode.py` (T025, T027–T033), `tests/test_compaction_capture.py`
 (T014–T017), `tests/test_claude_usage_accounting.py` (T009, T010),
-`tests/test_claude_run_model.py` (T013, T016), `tests/test_agent_runtime.py` (T005, T024, T030),
+`tests/test_tags.py` (T003, T013, T042), `tests/test_agent_runtime.py` (T005, T024, T030),
 `tests/test_execution_worker.py` (T004, T006, T029), `tests/test_auto_pipeline.py` (T012, T026),
 `tests/test_schemas.py` (T006, T020), `tests/test_context_mode_live.py` (T018, T034),
 `tests/test_context_mode_replay.py` (T036, T037).
 
 **Parallel opportunities** (12): T002 ‖ T003 (setup); T005 ‖ T004; T008 ‖ T011 ‖ T012 after
-T006; T014 ‖ the US-1 chain; T019/T020 ‖ T010–T017; T021 any time; T023 ‖ T024 ‖ T025 ‖ T026 at
+T006; T014 ‖ the US-1 chain and T013/T042; T019/T020 ‖ T010–T017; T021 any time; T023 ‖ T024 ‖ T025 ‖ T026 at
 the start of PR-C; T028 ‖ T031.
 
 ## Implementation Strategy

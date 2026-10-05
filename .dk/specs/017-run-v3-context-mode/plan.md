@@ -28,7 +28,7 @@ existing symbol. Delivery is five PRs (A–E) in the brief's order.
 | Testing Framework | pytest ≥ 8, hermetic fixtures; `@pytest.mark.live` gated on `DK_CLAUDE_LIVE=1` + `claude`/`node` on PATH |
 | Target Platform | local dkify CLI (macOS/Linux). Hosted E2B and `dkify.execution serve`: accounting yes, Context Mode forced off |
 | Project Type | CLI / library |
-| Performance Goals | no measurable cost on the run close: one JSONL pass over the session transcript; lock wait outside the agent's wall timeout |
+| Performance Goals | no measurable cost on the run close: one pass over the session log for boundaries, plus two passes of DKOSPLAT-87's `tool_calls` per compaction for `rereads_after` (runs compact a handful of times at most); lock wait outside the agent's wall timeout |
 | Constraints | `[FROZN]` v1/v2 bytes; unknown = null; no path leaves the reader; no `~/.claude`/`~/.npm` writes; no registry at run time; SPEND $5/run, $50/feature |
 | Scale/Scope | 41 FRs, ~20 files touched, 3 new modules, 5 PRs |
 
@@ -43,7 +43,7 @@ No `.dk/memory/constitution.md`; gates are `.dk/memory/principles.md` and the ac
 | Simple — build only what is asked | PASS | 030 S7 (`sync_schema(3)`, negotiation, v3 enqueue) explicitly not built (FR-020); no per-model wire breakdown; no default-on |
 | Complete — verified | PASS (planned) | every FR maps to a test or a named PR-checklist guideline (Testing strategy) |
 | Plan before code | PASS | this plan; PreToolUse hook enforces it |
-| `[NODUP]` | PASS | no sibling of `transcript_probe`, `liveness.acquire`, `dkd_runtime`, `compare_results`, `project_sync_run`; transcript-dir munging factored out of `transcript_probe`, not copied |
+| `[NODUP]` | PASS | no sibling of `transcript_probe`, `liveness.acquire`, `dkd_runtime`, `compare_results`, `project_sync_run`, or of DKOSPLAT-87's `tool_calls`/`score_run`: `rereads_after` reuses `tool_calls`, its session-log lookup is factored out as `session_logs` (not copied, no cwd-munging helper), and the "files read" set is one helper `score_run` is refactored onto. DKOSPLAT-86's output/thinking split is factored into the per-model helper, not copied. Rule (Philipp, 2026-10-05): no two open PRs implement the same thing, so for DKOSPLAT-83…90 import or stack. A copy that cannot be avoided gets a test asserting equality with the source |
 | `[FROZN]` (active) | PASS | `PINNED` and the four frozen files untouched; `dk.run.v3` not pinned |
 | `[NOLOG]` (active) | PASS | no env value, path or tool output in transcript events or the record; recorder drops `custom_instructions` |
 | `[NOHRN]` (active) | PASS | nothing writes under `harness/` |
@@ -55,13 +55,13 @@ No `.dk/memory/constitution.md`; gates are `.dk/memory/principles.md` and the ac
 ```
 src/dkify/
 ├── agents/
-│   ├── runtime.py            # Envelope +cache_read/cache_write/usage_source; InvocationSpec.context_mode; Capabilities.context_mode
+│   ├── runtime.py            # Envelope +cache_read/cache_write/usage_source; InvocationSpec.context_mode; Capabilities.context_mode; files_read(log) beside ToolLog (X-2, shared with score_run)
 │   ├── base.py               # supports(): refuse context_mode without the capability
-│   ├── claude.py             # parse_envelope (modelUsage Σ); headless_invoke (+--settings always; CM argv); transcript-dir helper
+│   ├── claude.py             # parse_envelope (modelUsage Σ); headless_invoke (+--settings always; CM argv); session_logs() factored out of tool_calls (DKOSPLAT-87)
 │   ├── context_mode.py       # NEW — runtime layout/ensure/preflight, hook rewrite, server entry, module constants
 │   └── context_mode/         # NEW package data: package.json (exact pin), package-lock.json (integrity)
 ├── runtime/
-│   ├── compaction.py         # NEW — HOOK_SCRIPT, settings fragment, read_compactions (+ private tool-path reader)
+│   ├── compaction.py         # NEW — HOOK_SCRIPT, settings fragment, read_compactions (boundaries only), count_rereads (DKOSPLAT-87's tool_calls + files_read; no tool_use parser)
 │   └── invoke.py             # build(context_mode=…); _execute_headless lock; _await_agent fills tokens/compactions/extensions/result
 ├── ledger/schema.py          # TokenUsage +cache_read/cache_write, context_size; Run +compactions/extensions/agent_profile
 ├── run_sync.py               # _WIRE[3]; run_projection_schema(3); per-version tokens rebuild
@@ -70,6 +70,7 @@ src/dkify/
 ├── pipeline/
 │   ├── liveness.py           # acquire(..., wait_s=) with back-off
 │   └── auto.py               # five-key rollup; compactions None; extensions union
+├── tags/budgets.py           # score_run: files_read via the shared helper, behaviour unchanged (X-2)
 ├── config/registry.py        # claude.context_mode
 ├── agents_cli.py             # `agents context-mode bootstrap [--check]`; conformance passes context_mode=False + new check
 └── routing_cli.py            # preview passes context_mode=False
@@ -80,6 +81,8 @@ tests/
 ├── test_run_sync.py          # byte-identity (red first), v3 projection, schema-file equality
 ├── test_claude_usage_accounting.py   # NEW — Acceptance 1–4 on the 85/86 fixtures
 ├── test_compaction_capture.py        # NEW — Acceptance 5–8b, recorder, parser [ZVAL]
+├── test_tags.py                      # session-log builder hoisted out; session_logs + files_read equality tests
+├── claude_log_fixtures.py            # NEW — DKOSPLAT-87's `_claude_log` builder, hoisted from test_tags.py, + compact_boundary lines
 ├── test_context_mode.py              # NEW — P-1…P-10 hermetic
 ├── test_context_mode_live.py         # NEW — live steps 4–6 (DK_CLAUDE_LIVE)
 ├── test_execution_worker.py          # dispatched-off (Verification 7)
@@ -103,7 +106,8 @@ See [`research.md`](research.md). Decisions in brief:
 - **R-3 Byte identity**: rebuild `tokens` per version inside `project_sync_run`; v1/v2 keep the
   keys present among the three.
 - **R-4/R-5 Compactions**: per-run `--settings` with stdlib-only recorders; one transcript pass
-  for boundaries and X-2 re-reads; hooks-only fallback; null when blind.
+  for boundaries; X-2 re-reads from DKOSPLAT-87's `tool_calls` split at each boundary's
+  timestamp, through the `files_read` helper `score_run` shares; hooks-only fallback; null when blind.
 - **R-6 Runtime**: the `dkd_runtime` layout; `npm ci --ignore-scripts` + one native rebuild + two
   probes + marker.
 - **R-7 Decision point**: `build()` resolves and enforces Context Mode; preflight before any agent.
@@ -147,7 +151,7 @@ Dependency order inside each PR is top to bottom. `→` names what a component n
 | B5 | `_WIRE[3]`, `run_projection_schema(3)` | 7 | B3 | v3 defaults for pre-v3 records |
 | B6 | `EXPORTS["dk.run.v3"]` + `schemas/dk.run.v3.json` | 8 | B5 | generated; test asserts file == builder |
 | B7 | `parse_envelope` Σ `modelUsage` | 1 | B2 | per-model disjoint helper; fallback; type-strict |
-| B8 | `runtime/compaction.py` | 12 | — | `HOOK_SCRIPT`, `settings_fragment(events_path)`, `read_compactions`, private `_tool_paths`; transcript-dir helper factored from `transcript_probe` |
+| B8 | `runtime/compaction.py` | 12 | B17, B18 | `HOOK_SCRIPT`, `settings_fragment(events_path)`, `read_compactions` (boundaries and hook events only), `count_rereads` (X-2: `integration.tool_calls` before/after each boundary, intersected through `files_read`); no `tool_use` parser |
 | B9 | `--settings <run>/claude-settings.json` on every headless Claude run | 13, 14 | B8 | via `ArgvSpec.prewrite`; run dir = `spec.result_path.parent` |
 | B10 | `_await_agent` close | 5, 31 | B3, B7, B8 | tokens, `usage_source`, `usage_basis`, compactions + summary, `extensions = []`, `compaction_capture_unavailable` |
 | B11 | telemetry v1 regression test | 11 | B3 | no code change |
@@ -156,6 +160,8 @@ Dependency order inside each PR is top to bottom. `→` names what a component n
 | B14 | `live` marker | 32 | — | `DK_CLAUDE_LIVE=1` in `pyproject.toml` |
 | B15 | release-ledger entry | 33 | — | one entry under `## 3.0.0rc4` |
 | B16 | live test, Context Mode off | — | B10 | Verification 4 (skips in CI) |
+| B17 | `ClaudeIntegration.session_logs(session)` | 12 | B7 | factored out of DKOSPLAT-87's `tool_calls` (session-id check, `_projects_dir().glob("*/<session>.jsonl")`, its `Unmeasured` reasons); `tool_calls` calls it, unchanged; the compaction reader's transcript fallback. Replaces the planned cwd-munging helper: `transcript_probe` is untouched |
+| B18 | `files_read(log)` beside `ToolLog` | 12 | B17 | the one "files read" set; `score_run` refactored onto it with behaviour unchanged; equality test + planted violation |
 
 ### PR-C — the opt-in (rows 15–23)
 
@@ -202,7 +208,8 @@ ships with a planted violation shown to make it fail. The violation is an uncomm
 | FR-016 v1/v2 byte identity | `test_run_sync.py::*byte_identical*` (red first, proven and committed strict-`xfail`) | revert the tokens rebuild → v2 fails |
 | FR-015/017/018/019 v3 | `test_run_sync.py::*v3*`, `test_schemas.py`, `test_frozen_contracts.py`, `test_dkos_run_sync_contract.py` | invalid v3 record raises |
 | FR-001…004 accounting | `test_claude_usage_accounting.py` (85/86 fixtures; Acceptance 1–4; bool rejected; Σ cost ±1e-9) | — |
-| FR-008…014 compactions | `test_compaction_capture.py` (Acceptance 5–8b; malformed lines; spaces in paths; recorder exits 0 on garbage stdin; recorder imports no dkify) | count PreCompact as compactions → Acceptance 5 fails; count reads not distinct paths → 8a fails |
+| FR-008…014 compactions | `test_compaction_capture.py` (Acceptance 5–8b on session logs built with `tests/claude_log_fixtures.py`; `Unmeasured` → null; malformed lines; spaces in paths; recorder exits 0 on garbage stdin; recorder imports no dkify) | count PreCompact as compactions → Acceptance 5 fails; sum per-call reads instead of distinct files → 8a fails |
+| FR-012 one "files read" set (X-2) | `test_tags.py`: `score_run(...).files_read == len(files_read(log))` on a mixed log; DKOSPLAT-87's score tests unmodified | an inline set in `score_run` that drops `shell_partial` → equality test fails |
 | FR-006 rollup | `test_auto*` extension | — |
 | FR-007 spans | `test_telemetry_spans*` extension | — |
 | `[PRIVY]`/`[NOLOG]` | `test_telemetry_projection.py::test_whitelist_real_run_record` extended | — |
@@ -248,7 +255,7 @@ dkify ships as a wheel from `release/3.0`; this feature adds no service.
 | Claude CLI changes hook/transcript semantics | silent capture loss | live test re-asserts A-2; reader degrades to `hooks` or `null`, never `[]` |
 | Proof-of-load file name unknown until live | P-9 check over-broad | hermetic test uses "any regular file under `cm/`"; live test pins the name and narrows it |
 | Not enough passing baselines / $50 cap | pilot gives *extend* | harness reports the stop reason; FR-036 maps it to extend |
-| DKOSPLAT-87 tool-call reader | duplication | `_tool_paths` stays private; PR body names the overlap |
+| DKOSPLAT-87 tool-call reader | duplication | resolved: stacked on #531/#537; no private reader. `rereads_after` uses `tool_calls`, `session_logs` and `files_read`. The PR body says the feature is stacked on #531/#537 and adds no second reader. If #531/#537 change before merge, rebase and re-run the B18 equality test |
 
 ## Complexity Tracking
 

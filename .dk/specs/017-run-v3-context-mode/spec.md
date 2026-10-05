@@ -21,8 +21,14 @@ consume it verbatim.
 
 **Builds on (not re-implemented here):** DKOSPLAT-83 (headless isolation flags), -84 (agent
 stdin is `/dev/null`), -85 (model id from `modelUsage`) and -86 (thinking tokens, disjoint
-rule). All four are merged into this branch. Also spec 030 Stage 7 (T070–T074: the
-`dk.run.sync.v3` envelope and capability negotiation, on `docs/030-spec-kit`, #505).
+rule). All four are merged into this branch. Also DKOSPLAT-87 (#531 with #537: the run's
+tool-call reader `ClaudeIntegration.tool_calls(record, project_root) -> ToolLog`, `ToolCall`,
+`Unmeasured`, `agents/shell_reads.py` and `tags/budgets.py` `score_run`), which `rereads_after`
+is computed from, and #492 (the local implement gate's test fixes), both merged into this branch
+too. Also spec 030 Stage 7 (T070–T074: the `dk.run.sync.v3` envelope and capability negotiation,
+on `docs/030-spec-kit`, #505). **No two open PRs implement the same thing** (Philipp, 2026-10-05):
+for DKOSPLAT-83…90 this feature imports or stacks, never re-creates. A copy that is truly
+unavoidable carries a test asserting equality with the canonical source.
 
 ---
 
@@ -129,24 +135,30 @@ Scenario: resume does not inherit history
   Then only boundaries at or after this run's start are counted
 
 Scenario: re-reads after a compaction (amendment X-2)
-  Given a transcript whose file-tool calls after the run started read a.py, src/ and b.py before a boundary,
-        and a.py, b.py and c.py after it
+  Given a session log in which, at or after the run started, the run reads a.py (Read),
+        b.py (`cat b.py` through Bash) and greps src/ (Grep, not a read) before a compact_boundary,
+        and after it reads a.py (Read with a different offset), b.py (`sed -n '1,9p' b.py`) and c.py
   When the run closes
   Then that entry's rereads_after = 2
-  And with two boundaries, each entry counts the distinct paths read in [run start, that boundary)
-      that are read again after that boundary, through the end of the run
+       (a.py and b.py; c.py was not read before; src/ was never read)
+  And a file read twice after the boundary counts once, whatever the ranges
+  And with two boundaries, each entry counts the distinct files read in [run start, that boundary]
+      that are read again in [that boundary, run end]
 
 Scenario: re-reads unknown vs none
-  Given compactions recovered from hook events alone
-  Then every entry's rereads_after is null
-  Given a readable transcript with no file-tool call before a boundary
+  Given compactions recovered from hook events alone (the session log cannot be read),
+        or a run whose tool-call reader raises Unmeasured
+  Then every entry's rereads_after is null, never 0
+  Given a readable session log with no file read before a boundary
   Then that entry's rereads_after = 0
 ```
 
 **Edge Cases:**
 - A malformed hook-event line is dropped with a transcript note and never crashes the run close.
 - Checkout paths containing spaces still record compactions.
-- A read path counts once however many times it is read after the boundary.
+- A file counts once however many times, and over whatever ranges, it is read after the boundary.
+- `Grep`, `Glob` and `Edit` are not reads; a `ctx_*` tool that names no file and a shell command
+  the parser cannot classify are not counted either, so `rereads_after` is a lower bound.
 
 ### US-3: A versioned wire that cannot break a receiver (P1)
 
@@ -342,14 +354,21 @@ Scenario: the 3.5 blocker
   completions MUST be counted separately under `result.compaction` with their source.
 - **FR-011**: With no hook event and no readable transcript, `compactions` MUST be null and the
   transcript MUST carry `compaction_capture_unavailable`.
-- **FR-012**: Each entry MUST carry `rereads_after`. This is the number of distinct paths read by
-  `Read`, `Grep`, `Glob` or `Edit` in [run start, boundary) that are read again after the boundary,
-  through the end of the run. The path is the tool call's `input.file_path` or `input.path` when that
-  is a string; a call with neither (for example a `Grep` or `Glob` with no `path`) contributes no
-  path, and a `Glob` `pattern` is never a path. Paths are compared as written, without
-  normalisation (Clarification Q3). It MUST be null when the entry came
-  from hook events alone or the transcript cannot be read, and 0 when a readable transcript shows
-  no re-read.
+- **FR-012**: Each entry MUST carry `rereads_after`: the number of distinct files read in
+  [run start, boundary] that are read again in [boundary, run end] (amendment X-2, as re-sourced
+  on 2026-10-05). The calls MUST come from DKOSPLAT-87's reader,
+  `integration_for(run.agent).tool_calls(record, project_root)`. For a boundary at time B
+  (that `compact_boundary` line's `timestamp`), "before" is
+  `tool_calls({**record, "ended_at": B})` and "after" is `tool_calls({**record, "started_at": B})`,
+  so the reader's own window, main-conversation and `--resume` rules apply unchanged. **A file read**
+  MUST be exactly what `score_run` counts in `files_read`: a `ToolCall.read` path, a `shell_reads`
+  path or a `shell_partial` path. Both MUST get that set from one shared helper beside `ToolLog`,
+  so they cannot disagree. So `Grep`, `Glob` and `Edit` are not reads, while `cat`, `sed -n` and
+  `head` through `Bash` are. Spans are ignored: a file read again after a compaction is a re-read
+  whatever its range. This feature MUST NOT add a `tool_use` parser of its own (Clarification Q3,
+  superseded). `rereads_after` MUST be null when the entry came from hook events alone, when the
+  session log cannot be read, or when `tool_calls` raises `Unmeasured`. It MUST be 0 when a readable
+  log shows no re-read.
 - **FR-013**: Only integer counts MAY leave the compaction reader. No path, file content or tool
   output may be stored on the record, in transcript events or on the wire.
 - **FR-014**: The hook-event parser MUST validate every value (trigger ∈ {auto, manual}, integers
@@ -438,7 +457,8 @@ Scenario: the 3.5 blocker
   fails, and extend otherwise, naming the failed condition. No new thresholds.
 - **FR-037**: The report MUST give each metric per arm in its own column: passes out of exercised
   cases, total and median cost, median peak per-call context, compactions per run, bailed attempts,
-  median `rereads_after` per compaction, and wall time. It MUST print verbatim "These metrics are
+  median `rereads_after` per compaction (reported, never gated on; it is a lower bound, and possibly
+  a lower one for the Context Mode arm, whose `ctx_*` reads name no file), and wall time. It MUST print verbatim "These metrics are
   reported independently. No overall score is calculated." It MUST include "What this pilot does
   not say" and "What would make this verdict wrong" sections, the latter naming at least
   nondeterminism at N=10 and the one-repo sample.
@@ -531,9 +551,12 @@ Scenario: the 3.5 blocker
   test instead of silently.
 - **A-3**: The Context Mode server needs only Node built-ins plus one native SQLite module. A
   locked install plus a rebuild of that module is therefore a complete runtime.
-- **A-4**: The DKOSPLAT-83…86 symbols in this tree are final. They were merged in from their PRs
-  before reaching `release/3.0`, and the implementation reads them from the code, not from the
-  brief.
+- **A-4**: The DKOSPLAT-83…87 symbols in this tree are final, and so is #492. They were merged in
+  from their PRs (#525–#528, #531/#537, #492) before reaching `release/3.0`, and the
+  implementation reads them from the code, not from the brief. Where this feature needs what
+  one of them already does (DKOSPLAT-87's session-log lookup and tool-call reader, DKOSPLAT-86's
+  output/thinking split), it imports or factors out the existing code. It never writes a second
+  copy.
 - **A-5**: `/tmp` is the only machine-wide collision point on a single-user machine.
   Serialization is therefore sufficient there. A lock owned by another user is a loud refusal.
 - **A-6**: The dk-os ledgers hold enough candidates (36 + 15 qualifying runs), and twenty arms
@@ -588,6 +611,12 @@ carries the brief's text into the spec.
   **Answer: A.** Source: autonomous assumption, carrying brief amendment X-2 ("Source, for
   Claude") into the spec. Rationale: X-2 is binding, and Acceptance 8a's `src/` is a `Grep` `path`.
   Updated: FR-012.
+  **Superseded 2026-10-05** by the binding brief (commit `bd264360`, Philipp's rule: no two open
+  PRs implement the same thing). There is no private path reader to configure any more. A file
+  read is what DKOSPLAT-87's `score_run` counts in `files_read` (a read-tool path, or a plain
+  shell read resolved against the call's `cwd` by `shell_reads`), through the one helper both
+  use. `Grep`/`Glob`/`Edit` are not reads, and Acceptance 8a's `src/` is a `Grep` that is never
+  counted. Updated: FR-012, Acceptance 8a/8b.
 - **Q4 (Failure handling, US-4): What does a run closed by the Context Mode lock timeout record?**
   Options: (A) `extensions = []`, `result.context_mode = {requested: true, loaded: false}`,
   `compactions = null` with `compaction_capture_unavailable`, and no `context_mode_not_loaded`

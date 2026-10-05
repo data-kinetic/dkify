@@ -64,7 +64,7 @@ Clarified 2026-10-05 by `/dk-clarify` (run `2026-10-05T13-18-42Z-dk-clarify-c857
 
 - Pilot: the baseline arm runs first; any non-`pass` baseline makes the case `unrunnable` and the candidate arm is skipped (FR-035).
 - SPEND Σ counts every harness invocation (arms, reviews, abandoned baselines); a null cost counts as `usd_per_run`; halt at Σ ≥ `usd_per_feature`, checked before each invocation (FR-038).
-- `rereads_after` paths come from `input.file_path`/`input.path` strings only, compared as written (FR-012, X-2).
+- `rereads_after` paths come from `input.file_path`/`input.path` strings only, compared as written (FR-012, X-2). **Superseded 2026-10-05** (brief `bd264360`): `rereads_after` comes from DKOSPLAT-87's `tool_calls`, split at each boundary's timestamp. A file read is what `score_run` counts in `files_read`, through one shared helper. `Unmeasured` gives null.
 - A lock-timeout record: `extensions []`, `context_mode {requested: true, loaded: false}`, `compactions null`; no `context_mode_not_loaded` (FR-031).
 - "Explicit" Context Mode request means `build(context_mode=True)`; the accounting source is `result.usage_source` (FR-002, FR-024).
 
@@ -73,7 +73,7 @@ Planned 2026-10-05 by `/dk-plan` (run `2026-10-05T13-20-21Z-dk-plan-c857d06a386f
 - Reuse-map rows re-located in this tree (83…86 merged); see `research.md` R-1. Notable: `parse_envelope` at `claude.py:606`, `headless_invoke` at `:495`, `liveness.acquire` at `:77`.
 - Run dir for per-run files is `spec.result_path.parent`; no new `InvocationSpec` field.
 - `run_headless` forwards `**kwargs` to `build()`, so the reviewer's `partial(run_headless, context_mode=False)` needs no plumbing.
-- Transcript-dir munging is factored out of `transcript_probe` and shared with the compaction reader, not copied.
+- ~~Transcript-dir munging is factored out of `transcript_probe`~~ (superseded 2026-10-05): the compaction reader's transcript fallback is `ClaudeIntegration.session_logs`, factored out of DKOSPLAT-87's `tool_calls`; `transcript_probe` is untouched.
 - One event name beyond the brief's four: `compaction_event_dropped` (FR-014's "transcript note"); recorded under Complexity Tracking.
 - Decisions D039–D043 in `.dk/memory/decisions.md`; no tag activated (D043).
 

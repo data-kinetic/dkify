@@ -12,7 +12,7 @@
     ".dk/specs/014-auto-adopt/tasks.md": "b53f157777759cca75d21d7a9cb17631e0640d43d2b9cca1d6b4553ab0a02406",
     ".dk/specs/015-app-harness/tasks.md": "b662c27bfd91ddcc0d9f3694ee60a42577b9e6650b98d10d19d9a144e2d28d82",
     ".dk/specs/016-marketplace-plugins/tasks.md": "2952eb7e8fb390fe78a98f47e6cb51a26efd5d0a04e1dcbb237d17cb811a9e41",
-    ".dk/specs/017-run-v3-context-mode/tasks.md": "42335b71695ba72cd28d0e48f39ecd97306a3169a6e0e084199d653243438b03"
+    ".dk/specs/017-run-v3-context-mode/tasks.md": "d4ad5d3d11adf6a08244c126c809b2be7a5c964437b3ffdd8b6c4d8d277c3afe"
   },
   "nodes": [
     {
@@ -731,6 +731,11 @@
       "label": "src/dkify/store/schema.sql"
     },
     {
+      "id": "file:src/dkify/tags/budgets.py",
+      "type": "file",
+      "label": "src/dkify/tags/budgets.py"
+    },
+    {
       "id": "file:src/dkify/task_sync.py",
       "type": "file",
       "label": "src/dkify/task_sync.py"
@@ -879,6 +884,11 @@
       "id": "file:tests/app_harness_fixtures.py",
       "type": "file",
       "label": "tests/app_harness_fixtures.py"
+    },
+    {
+      "id": "file:tests/claude_log_fixtures.py",
+      "type": "file",
+      "label": "tests/claude_log_fixtures.py"
     },
     {
       "id": "file:tests/conftest.py",
@@ -1319,6 +1329,11 @@
       "id": "file:tests/test_schemas.py",
       "type": "file",
       "label": "tests/test_schemas.py"
+    },
+    {
+      "id": "file:tests/test_tags.py",
+      "type": "file",
+      "label": "tests/test_tags.py"
     },
     {
       "id": "file:tests/test_task_sync.py",
@@ -5575,7 +5590,7 @@
     {
       "id": "task:017-run-v3-context-mode/T003",
       "type": "task",
-      "label": "Hermetic compaction fixtures: transcripts with 0/1/2 completed boundaries, a pre-run boundary, a `Read`/`Grep`/`Glob`/`Edit` mix with repeated, distinct and path-less calls, an unreadable transcript, ",
+      "label": "Hermetic compaction fixtures. Static files: transcripts with 0/1/2 completed `compact_boundary` lines and a pre-run boundary (no `tool_use` lines; the compaction reader never parses them), an unreadab",
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T003",
@@ -5709,7 +5724,7 @@
     {
       "id": "task:017-run-v3-context-mode/T013",
       "type": "task",
-      "label": "`[NODUP]` \u2014 factor the transcript-directory munging out of `transcript_probe` into one module-level helper the compaction reader also calls; `transcript_probe` behaviour unchanged (plan Constitution C",
+      "label": "`[NODUP]` B17: reuse DKOSPLAT-87's session-log lookup, never a second one. Factor `ClaudeIntegration.tool_calls`' lookup (the session-id check, `_projects_dir().glob(\"*/<session>.jsonl\")` and its two ",
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T013",
@@ -5737,7 +5752,7 @@
     {
       "id": "task:017-run-v3-context-mode/T015",
       "type": "task",
-      "label": "B8 (reader)",
+      "label": "B8 (reader). (a) `read_compactions(events_path, transcript_paths, started_at)` returns completed boundaries at or after the run start. They come from the transcript (the hook payload's `transcript_pat",
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T015",
@@ -6106,6 +6121,20 @@
         "parallel": false,
         "phase": "Polish & Cross-Cutting",
         "intent": "change"
+      }
+    },
+    {
+      "id": "task:017-run-v3-context-mode/T042",
+      "type": "task",
+      "label": "`[NODUP]` B18, X-2: one \"files read\" set for both consumers. Add `files_read(log: ToolLog) -> frozenset[str]` beside `ToolLog`: every `ToolCall.read` path, every `shell_reads` path and every `shell_pa",
+      "attrs": {
+        "feature": "017-run-v3-context-mode",
+        "task_id": "T042",
+        "done": false,
+        "parallel": false,
+        "phase": "US-2 Compactions on the record (P1, PR-B)",
+        "intent": "change",
+        "story": "US2"
       }
     }
   ],
@@ -21017,6 +21046,26 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T003",
+      "to": "task:017-run-v3-context-mode/T013",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_tags.py"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T003",
+      "to": "task:017-run-v3-context-mode/T042",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_tags.py"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T003",
+      "to": "file:tests/claude_log_fixtures.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T003",
       "to": "file:tests/fixtures/compaction/README.md",
       "type": "touches-file",
       "source": "declared"
@@ -21048,6 +21097,12 @@
     {
       "from": "task:017-run-v3-context-mode/T003",
       "to": "file:tests/fixtures/compaction/transcript-two-boundaries.jsonl",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T003",
+      "to": "file:tests/test_tags.py",
       "type": "touches-file",
       "source": "declared"
     },
@@ -21102,6 +21157,13 @@
     {
       "from": "task:017-run-v3-context-mode/T004",
       "to": "task:017-run-v3-context-mode/T034",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T004",
+      "to": "task:017-run-v3-context-mode/T042",
       "type": "conflicts-with",
       "source": "inferred",
       "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
@@ -21163,6 +21225,13 @@
       "type": "conflicts-with",
       "source": "inferred",
       "why": "both write tests/test_agent_runtime.py"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T005",
+      "to": "task:017-run-v3-context-mode/T042",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/agents/runtime.py"
     },
     {
       "from": "task:017-run-v3-context-mode/T005",
@@ -21304,6 +21373,13 @@
     {
       "from": "task:017-run-v3-context-mode/T007",
       "to": "task:017-run-v3-context-mode/T034",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T007",
+      "to": "task:017-run-v3-context-mode/T042",
       "type": "conflicts-with",
       "source": "inferred",
       "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
@@ -21717,6 +21793,19 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T013",
+      "to": "task:017-run-v3-context-mode/T042",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_tags.py"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T013",
+      "to": "task:017-run-v3-context-mode/T003",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T013",
       "to": "task:017-run-v3-context-mode/T009",
       "type": "depends-on",
       "source": "declared"
@@ -21750,7 +21839,7 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T013",
-      "to": "file:tests/test_claude_run_model.py",
+      "to": "file:tests/test_tags.py",
       "type": "touches-file",
       "source": "declared"
     },
@@ -21905,6 +21994,12 @@
     {
       "from": "task:017-run-v3-context-mode/T015",
       "to": "task:017-run-v3-context-mode/T014",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T015",
+      "to": "task:017-run-v3-context-mode/T042",
       "type": "depends-on",
       "source": "declared"
     },
@@ -22204,6 +22299,13 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T019",
+      "to": "task:017-run-v3-context-mode/T042",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US-3 A versioned wire (P1, PR-B)"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T019",
       "to": "file:src/dkify/run_sync.py",
       "type": "touches-file",
       "source": "declared"
@@ -22267,6 +22369,13 @@
       "to": "task:017-run-v3-context-mode/T019",
       "type": "depends-on",
       "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T020",
+      "to": "task:017-run-v3-context-mode/T042",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US-3 A versioned wire (P1, PR-B)"
     },
     {
       "from": "task:017-run-v3-context-mode/T020",
@@ -22342,6 +22451,13 @@
     {
       "from": "task:017-run-v3-context-mode/T021",
       "to": "task:017-run-v3-context-mode/T018",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US-3 A versioned wire (P1, PR-B)"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T021",
+      "to": "task:017-run-v3-context-mode/T042",
       "type": "depends-on",
       "source": "inferred",
       "why": "phase order: US-3 A versioned wire (P1, PR-B)"
@@ -22429,6 +22545,13 @@
       "to": "task:017-run-v3-context-mode/T020",
       "type": "depends-on",
       "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T022",
+      "to": "task:017-run-v3-context-mode/T042",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US-3 A versioned wire (P1, PR-B)"
     },
     {
       "from": "task:017-run-v3-context-mode/T022",
@@ -23890,6 +24013,105 @@
     {
       "from": "task:017-run-v3-context-mode/T041",
       "to": "file:.dk/specs/017-run-v3-context-mode/memory/changelog.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T042",
+      "to": "feature:017-run-v3-context-mode",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T042",
+      "to": "task:017-run-v3-context-mode/T015",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T042",
+      "to": "task:017-run-v3-context-mode/T024",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/agents/runtime.py"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T042",
+      "to": "task:017-run-v3-context-mode/T029",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T042",
+      "to": "task:017-run-v3-context-mode/T031",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T042",
+      "to": "task:017-run-v3-context-mode/T034",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T042",
+      "to": "task:017-run-v3-context-mode/T009",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US-2 Compactions on the record (P1, PR-B)"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T042",
+      "to": "task:017-run-v3-context-mode/T010",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US-2 Compactions on the record (P1, PR-B)"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T042",
+      "to": "task:017-run-v3-context-mode/T011",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US-2 Compactions on the record (P1, PR-B)"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T042",
+      "to": "task:017-run-v3-context-mode/T012",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US-2 Compactions on the record (P1, PR-B)"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T042",
+      "to": "task:017-run-v3-context-mode/T013",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T042",
+      "to": "file:.dk/specs/017-run-v3-context-mode/verification/gateneg.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T042",
+      "to": "file:src/dkify/agents/runtime.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T042",
+      "to": "file:src/dkify/tags/budgets.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T042",
+      "to": "file:tests/test_tags.py",
       "type": "touches-file",
       "source": "declared"
     }

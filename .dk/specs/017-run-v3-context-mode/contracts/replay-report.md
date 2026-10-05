@@ -76,4 +76,7 @@ The verbatim `compare_results(rows, "off", "context-mode", min_cases=10)` output
   each failed condition (`cases < 10`, `cost not strictly lower`, `latency > 1.1×`,
   `more retries`, `unknown metrics`).
 - "What this pilot does not say" and "What would make this verdict wrong" (at least:
-  nondeterminism at N=10, the one-repo sample).
+  nondeterminism at N=10, the one-repo sample). "What this pilot does not say" also states that
+  `rereads_after` is a lower bound: it counts what DKOSPLAT-87's reader calls a file read. A
+  `ctx_*` read that names no file, or an unclassified shell command, is not counted, so the
+  Context Mode arm can be under-counted more than `off`. The verdict never gates on it.

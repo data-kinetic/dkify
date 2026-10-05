@@ -58,9 +58,18 @@ regenerated additively.
 | `trigger` | `"auto" \| "manual"` | `compactMetadata.trigger`; hooks-only: the paired PreCompact's |
 | `tokens_before` | `int \| None` | `compactMetadata.preTokens`; hooks-only `None` |
 | `tokens_after` | `int \| None` | `compactMetadata.postTokens`; hooks-only `None` |
-| `rereads_after` | `int \| None` | `|paths[start, Lᵢ) ∩ paths(Lᵢ, end]|`; hooks-only / unreadable `None`; `0` = none observed |
+| `rereads_after` | `int \| None` | `|files_read(tool_calls(record ∣ ended_at=Bᵢ)) ∩ files_read(tool_calls(record ∣ started_at=Bᵢ))|`, Bᵢ = the boundary's `timestamp`; DKOSPLAT-87's reader and the `files_read` helper `score_run` uses (amendment X-2); hooks-only, unreadable log or `Unmeasured` → `None`; `0` = none observed |
 
 Only boundaries with `at >= run.started_at`.
+
+### 4a. "A file read" — `files_read(log: ToolLog) -> frozenset[str]` (`src/dkify/agents/runtime.py`, beside `ToolLog`)
+
+DKOSPLAT-87's `ToolLog`/`ToolCall` are reused as-is. The new piece is this single helper:
+`{c.read for c in log.calls if c.read} ∪ {p for c in log.calls for p, _ in c.shell_reads} ∪
+{p for c in log.calls for p in c.shell_partial}`. Spans are dropped. `score_run` computes
+`EfficiencyScore.files_read = len(files_read(log))` (refactored onto it, behaviour unchanged), and
+the compaction reader intersects its before/after sets. Paths are kept in memory only to count
+them; nothing but the integer leaves (`[PRIVY]`, `[NOLOG]`).
 
 ## 5. `CompactionSummary` (`Run.result["compaction"]`)
 

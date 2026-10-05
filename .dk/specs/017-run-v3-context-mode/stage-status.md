@@ -40,7 +40,7 @@ Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 
 - ⏳ T001 — B0: verify the `498e736736` secret-scan fix is on the branch (as `0c9e6ed3`)
 - ⏳ T002 — B14: `live` marker gains `DK_CLAUDE_LIVE=1`; conftest skip helper
-- ⏳ T003 — hermetic compaction fixtures (transcripts + hook-event JSONL)
+- ⏳ T003 — hermetic compaction fixtures (transcripts + hook-event JSONL); DKOSPLAT-87's session-log builder hoisted to `tests/claude_log_fixtures.py`
 - ⏳ T004 — B1: byte-identity test, **red first**: red run quoted in `verification/gateneg.md`; red cases committed `xfail(strict=True)` so the gate passes
 - ⏳ T005 — B2: `Envelope` gains cache counts + `usage_source`
 - ⏳ T007 — B4: per-version `tokens` rebuild in `project_sync_run`; T004's v1/v2 cases go green and lose their markers; planted revert (uncommitted, quoted) fails v2
@@ -60,7 +60,7 @@ Ordering inside the stage: T004 → T007 → T006 (FR-016). Every task commits o
 **Entry gate**: Stage 1 closed (commit group on the branch, gates green) + T004 green with no `xfail` marker left
 **Exit gate type**: runtime-green
 **Exit gate**: full pytest + `dkify tag check` green + T018 passes live (`DK_CLAUDE_LIVE=1`, real `claude`/`node`: a forced `/compact` records one compaction with integer `rereads_after`, `usage_source == "modelUsage"`, non-null cache counts) + `schemas/dk.run.v3.json` equals builder output with `PINNED` and the four frozen schemas untouched + PR-B release-ledger entry written + commit group on the feature branch + stage-status.md updated
-**Task range**: T009-T020,T022
+**Task range**: T009-T020,T022,T042
 **Delegated via**: /dk-swarm (three lanes after T007/T006: accounting `claude.py`→`invoke.py`, compactions `runtime/compaction.py`, wire `run_sync.py`/`schemas/`; T019/T020 are the schema rows — keep them in their own wave)
 **PR**: not opened (single PR for the feature)
 
@@ -68,9 +68,10 @@ Ordering inside the stage: T004 → T007 → T006 (FR-016). Every task commits o
 - ⏳ T010 — B10 (accounting): `_await_agent` copies the five counts, `usage_source`, `usage_basis` for resumed runs
 - ⏳ T011 — B12: OTLP span cache-inclusive input tokens + cache/compaction/extension attributes
 - ⏳ T012 — B13: dk-auto parent rollup of all five counts; `extensions` ordered union
-- ⏳ T013 — `[NODUP]` refactor: shared transcript-directory helper
+- ⏳ T013 — `[NODUP]` refactor: `ClaudeIntegration.session_logs` factored out of DKOSPLAT-87's `tool_calls`
+- ⏳ T042 — `[NODUP]` X-2: one `files_read(log)` helper beside `ToolLog`; `score_run` refactored onto it; equality test + planted violation
 - ⏳ T014 — B8 (recorder): `runtime/compaction.py` `HOOK_SCRIPT` + `settings_fragment`
-- ⏳ T015 — B8 (reader): `read_compactions`; planted violations for Acceptance 5 and 8a
+- ⏳ T015 — B8 (reader): `read_compactions` + `count_rereads` (DKOSPLAT-87's `tool_calls`, no private reader); planted violations for Acceptance 5 and 8a
 - ⏳ T016 — B9: per-run `claude-settings.json` via `ArgvSpec.prewrite` + `--settings`; golden argv off
 - ⏳ T017 — B10 (compactions): `_await_agent` close records compactions, blind/dropped-line events, never crashes
 - ⏳ T018 — B16: live test, Context Mode off (skipped without `DK_CLAUDE_LIVE=1`)

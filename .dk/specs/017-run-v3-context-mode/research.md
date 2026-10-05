@@ -3,7 +3,8 @@
 Phase 0 of `/dk-plan`. The brief (`briefs/00-run-v3-context-mode-opt-in.md`) already settles the
 technology: this is a change inside an existing Python CLI, so every "unknown" is a question about
 the code it extends, not about which library to pick. Each was answered by reading the tree at
-`5b3dd094` (DKOSPLAT-83…86 merged in). Line numbers below are from that tree; the brief's are from
+`5b3dd094` (DKOSPLAT-83…86 merged in), and re-checked at `bd264360` after #492 and #531/#537
+(DKOSPLAT-87) were merged in. Line numbers below are from that tree; the brief's are from
 `d61991a` and several have moved.
 
 ## R-1 — Where the Reuse-map rows actually are now
@@ -13,11 +14,12 @@ the code it extends, not about which library to pick. Each was answered by readi
 
 | Row | Brief said | In this tree | Note |
 |---|---|---|---|
-| 1 | `claude.py:550-569` `parse_envelope` | `src/dkify/agents/claude.py:606-635` | 86's disjoint rule is applied to `usage` only; `_models_by_use(data.get("modelUsage"))` (85) already walks `modelUsage` for model ids |
+| 1 | `claude.py:550-569` `parse_envelope` | `src/dkify/agents/claude.py:711-740` (was :606 before #531/#537 merged) | 86's disjoint rule is applied to `usage` only; `_models_by_use(data.get("modelUsage"))` (85) already walks `modelUsage` for model ids |
 | 2 | `runtime.py:163-182` `Envelope` | `src/dkify/agents/runtime.py:163-183` | `thinking_tokens` present |
 | 3 | `schema.py:58-67` `TokenUsage` | `src/dkify/ledger/schema.py:60-78`; `output_tokens()` at :80 | `total` sums three keys |
 | 5 | `invoke.py:437-446` | `src/dkify/runtime/invoke.py:439-442` | `_await_agent` at :367 |
 | 6/7 | `run_sync.py:52-96`, `:173-207` | same (`_WIRE` :52, `run_projection_schema` :60, `project_sync_run` :173) | `tokens` is copied whole at :187 — the defect row 6 fixes |
+| 12 | `claude.py:483-548` `transcript_probe` | `transcript_probe` at `claude.py:539`; **DKOSPLAT-87 (#531/#537)**: `_projects_dir()` at `:607`, `tool_calls(record, project_root) -> ToolLog` at `:613`; `ToolCall`/`ToolLog`/`Unmeasured` at `agents/runtime.py:205-248`; `score_run` at `tags/budgets.py:224` (`files_read` computed inline at :278-286) | `rereads_after` is computed from `tool_calls`, and the transcript fallback is its session-id lookup (R-4). No `tool_use` parser and no cwd-munging helper is written here |
 | 13 | `claude.py:461-476` | `headless_invoke` at `claude.py:495-532` | 83's `--setting-sources`, `--mcp-config`, `--strict-mcp-config`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY` present |
 | 16 | `base.py:339-361` | `supports` at `src/dkify/agents/base.py:339` | |
 | 16 | `agents_cli.py:100,170,181` | `:100`, `:173`, `:184` | |
@@ -65,14 +67,22 @@ the code it extends, not about which library to pick. Each was answered by readi
   `subtype == "compact_boundary"` and a timezone-aware `timestamp >= run.started_at` is a completed
   compaction; `compactMetadata.{trigger, preTokens, postTokens}` give `trigger`,
   `tokens_before`, `tokens_after` (each type-checked; a bad value becomes `null`, a bad trigger
-  drops the line with a note). `assistant` lines' `message.content[]` blocks of
-  `type == "tool_use"` and `name ∈ {Read, Grep, Glob, Edit}` yield `input.file_path` or
-  `input.path` when a string. For boundary *i* at line *Lᵢ*: `before = {paths in [start, Lᵢ)}`,
-  `after = {paths in (Lᵢ, end]}`, `rereads_after = |before ∩ after|`.
+  drops the line with a note). That pass reads `system` lines only. It never parses `tool_use`.
+- **`rereads_after` (amendment X-2, re-sourced 2026-10-05, brief commit `bd264360`)**: from
+  DKOSPLAT-87's reader, never a second one. For boundary *i* at time *Bᵢ* (its line's
+  `timestamp`): `before = files_read(integration.tool_calls({**record, "ended_at": Bᵢ}, root))`,
+  `after = files_read(integration.tool_calls({**record, "started_at": Bᵢ}, root))`,
+  `rereads_after = |before ∩ after|`. `files_read(log)` is the one helper beside `ToolLog`
+  (`agents/runtime.py`) that `score_run` is refactored onto, with its behaviour unchanged: every
+  `ToolCall.read` path, `shell_reads` path and `shell_partial` path. Both windows are the
+  reader's own: closed `[started_at, ended_at]`, main conversation only, each `tool_use` id once.
+  `Unmeasured` gives `None` for every entry. Cost: two log passes per compaction, and runs
+  compact a handful of times at most.
 - **Transcript path**: the hook payload's `transcript_path` when any event carries one, else
-  `transcript_probe`'s rule (`<CLAUDE_CONFIG_DIR or ~/.claude>/projects/<munged cwd>/<session_id>.jsonl`,
-  `session_id` from the envelope). The munging is factored out of `transcript_probe` into a
-  private helper both use, rather than copied (`[NODUP]`).
+  `ClaudeIntegration.session_logs(session_token)`, the lookup factored out of
+  `tool_calls` (`_projects_dir().glob("*/<session>.jsonl")`). It finds a task worktree's log as
+  well, which a cwd-munged path would miss. `transcript_probe` and its cwd munging stay as they
+  are (`[NODUP]`: one lookup by session id, shared, never copied).
 - **Attempts**: the count of `PreCompact` events in `compaction-events.jsonl`. Completed is
   `len(compactions)`. Source is `transcript` or `hooks`.
 - **Hooks-only**: each `SessionStart` event with `source == "compact"` pairs with the latest
