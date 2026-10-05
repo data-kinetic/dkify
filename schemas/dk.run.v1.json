@@ -312,6 +312,35 @@
     "dry_run": {
       "type": "boolean"
     },
+    "compactions": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "extensions": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "agent_profile": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "schema": {
       "const": "dk.run.v1"
     }
@@ -376,6 +405,26 @@
           ]
         },
         "thinking": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cache_read": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cache_write": {
           "anyOf": [
             {
               "type": "integer"

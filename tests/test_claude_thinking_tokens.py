@@ -140,7 +140,8 @@ def test_a_claude_run_records_disjoint_tokens_and_a_total(project, monkeypatch):
     # input + output, each counted once. It used to be None for every Claude run.
     assert done.run.tokens.total == 10 + 125
     stored = Ledger(project).load(done.run.run_id)
-    assert stored["tokens"] == {"prompt": 10, "completion": 7, "thinking": 118}
+    assert stored["tokens"] == {"prompt": 10, "completion": 7, "thinking": 118,
+                                "cache_read": None, "cache_write": None}
 
 
 def test_a_claude_run_without_details_records_what_it_always_did(project, monkeypatch):

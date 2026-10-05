@@ -65,16 +65,30 @@ class TokenUsage:
     of `completion`, as dkd's `_usage_from` and Claude's `parse_envelope` do, so `total`
     counts every token once. `thinking=None` means the split is unknown, and
     `completion` is then the provider's whole output.
+
+    `prompt` is the UNCACHED input. `cache_read` and `cache_write` are the cached input
+    on either side of the prompt cache, `None` when the adapter cannot see them (FR-001).
+    They are not in `total`, which stays the v1/v2 sum.
     """
 
     prompt: int | None = None
     completion: int | None = None
     thinking: int | None = None
+    cache_read: int | None = None
+    cache_write: int | None = None
 
     @property
     def total(self) -> int | None:
         values = (self.prompt, self.completion, self.thinking)
         return sum(values) if all(value is not None for value in values) else None
+
+    @property
+    def context_size(self) -> int | None:
+        """Every input token the model saw: uncached + cache read + cache write. Derived,
+        never stored (FR-005); `None` when the uncached count is unknown."""
+        if self.prompt is None:
+            return None
+        return self.prompt + (self.cache_read or 0) + (self.cache_write or 0)
 
 
 def output_tokens(tokens: Mapping[str, int | None]) -> int | None:
@@ -164,6 +178,14 @@ class Run:
     #: have happened actually did: children are absent and `_completed()` must not treat
     #: the parent's all-skipped phases as real completions (#44).
     dry_run: bool = False
+
+    #: Completed compactions at or after the run's start (FR-010). `None` when they could
+    #: not be observed, `[]` when none happened — unknown is never an empty list.
+    compactions: list[dict] | None = None
+    #: Extensions loaded into the agent, one stamp each; `[]` when none loaded (FR-021).
+    extensions: list[dict] = field(default_factory=list)
+    #: Reserved for a profile-aware runtime; every dkify adapter leaves it `None` (FR-021).
+    agent_profile: str | None = None
 
     @property
     def duration_s(self) -> float | None:
