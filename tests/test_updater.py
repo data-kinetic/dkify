@@ -1,6 +1,7 @@
 """Promotion preserves the last working install and never installs checkout bytes. [NOLOG]"""
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import zipfile
@@ -164,10 +165,15 @@ def test_real_wheel_install_promote_and_restore(tmp_path, monkeypatch):
     launcher.write_text("#!/bin/sh\necho original\n")
     launcher.chmod(0o755)
     assert updater.update(data, extras=[], launcher=launcher)["status"] == "updated"
-    result = subprocess.run([str(launcher), "--help"], capture_output=True, text=True)
-    assert result.returncode == 0 and "verified fixture" in result.stdout
+    # The launcher runs as a user's shell would, without the caller's import paths — as
+    # `updater._run` does. `dkify implement` prepends the checkout's `src` to every gate's
+    # PYTHONPATH, and inherited, it made the staged venv import the checkout instead of the
+    # fixture wheel (`No module named 'typer'`): red on every gate, green by hand.
+    clean = {k: v for k, v in os.environ.items() if k not in {"PYTHONPATH", "PYTHONHOME"}}
+    result = subprocess.run([str(launcher), "--help"], capture_output=True, text=True, env=clean)
+    assert result.returncode == 0 and "verified fixture" in result.stdout, result.stderr
     updater.rollback()
-    assert subprocess.run([str(launcher)], capture_output=True, text=True).stdout.strip() == "original"
+    assert subprocess.run([str(launcher)], capture_output=True, text=True, env=clean).stdout.strip() == "original"
 
 
 def test_activation_metadata_failure_restores_launcher(accepted, tmp_path, monkeypatch):

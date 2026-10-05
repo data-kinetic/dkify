@@ -534,3 +534,17 @@ Tags: CLI, contracts, output, testing, NOLOG
 **Root cause**: `stdin=None` means "inherit", not "nothing". pytest's fd capture puts /dev/null on fd 0, so a child that inherited the test's stdin read nothing, and tests passed either way.
 **Lesson**: A child that has no input gets `stdin=subprocess.DEVNULL` explicitly. Only a deliberately interactive wrapper inherits it. To test fd inheritance, make the test process's own fd 0 a pipe that carries data (`os.dup2`, restored afterwards). Include a control test showing that a plain inheriting child does read that data, or the assertion passes vacuously.
 **Tags**: runtime, subprocess, stdin, claude, prompt-injection, testing, pytest-capture
+
+## 2026-09-28 — A uv overlay env is not the interpreter's site-packages
+
+**Context**: Starting 030 with `dkify implement` on this repo. The gate in `.dk/gates.yaml` failed on `origin/main` with CI green.
+**What happened**: 4 tests in `tests/test_dkd_runtime.py` failed locally on every gate run. Their fixture runtimes linked `sysconfig.get_path('purelib')` via a `.pth`. Under `uv run --with-editable`, that path is uv's throwaway overlay env, and the project's dependencies sit in `.venv`. The child raised `No module named 'typer'`. CI installs one env, so there `purelib` held everything. Separately, `uv.lock` still said rc1 after the rc4 bump, so every gate run rewrote it into the task's diff.
+**Lesson**: To lend a child interpreter "my dependencies", link every `site-packages` dir on `sys.path`, not `purelib`. Measure a gate's baseline on the unchanged tree before the first task: a red baseline rolls back every task. A version bump must relock, or `uv run` dirties the tree.
+**Tags**: testing, uv, gates, baseline, dkd, ci-parity
+
+## 2026-09-28 — A gate_failed preserve drops a task's `.dk/plans` output
+
+**Context**: 030 T038 (S4) failed its gate on an unrelated test. It declares both `tests/test_operational_sync.py` and a section in `.dk/plans/2026-09-28-480-dkos-run-sync.md`.
+**What happened**: The retained attempt commit held only the test file. `implement.PIPELINE_PATHS` lists `.dk/plans/`, and the preserve path keeps only `real_diff`. The plan section the task was asked to write was gone, with nothing saying so. Adopting that commit would record the task done with half its deliverable.
+**Lesson**: Before `recover --adopt-commit`, diff the preserved commit against the task row's declared outputs, not only against what the agent reported. A declared output under a pipeline path needs its own preservation rule.
+**Tags**: implement, recover, preserve, pipeline-paths, verification
