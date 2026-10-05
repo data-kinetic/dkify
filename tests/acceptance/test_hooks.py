@@ -136,6 +136,7 @@ def test_rendered_hook_settings_call_the_same_entry(dk, project):
     assert "apply_patch" in codex["hooks"]["PreToolUse"][0]["matcher"]
 
 
+@pytest.mark.timing
 def test_plan_gate_p95_latency(dk, project):
     stdin = edit("claude", project, "src/x.py")
     dk("hook", "plan-gate", cwd=project, stdin=stdin)  # warm the page cache

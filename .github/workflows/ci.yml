@@ -14,7 +14,8 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # A repo variable picks the runners: unset = GitHub's; `trinity` = our pool (.github/runners/).
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -41,7 +42,10 @@ jobs:
         run: uv run python .github/scripts/check-uv-pinned.py
 
       - name: Tests
-        run: uv run pytest
+        run: uv run pytest -n auto -m "not timing"
+
+      - name: Timing budgets (serial, so a busy worker cannot fail one)
+        run: uv run pytest -m timing
 
       - name: Budget — dkify --version < 60 ms
         run: |
@@ -60,7 +64,7 @@ jobs:
   # (tests/acceptance/test_attribution_hook.py keeps the two `run:` blocks identical). Mode, rule and
   # script come from the base commit and the checked-out dkify's packaged share, never the PR's overrides.
   attribution:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4

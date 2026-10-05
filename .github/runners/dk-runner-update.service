@@ -1,0 +1,8 @@
+[Unit]
+Description=Rebuild the dk-runner image when actions/runner releases a new version
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/dk-runner/dk-runner-update.sh

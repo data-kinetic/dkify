@@ -19,6 +19,7 @@ REPO_SHARE = Path(__file__).resolve().parents[2] / "src" / "dkify" / "share"
 FILE_BUDGET = 25
 
 
+@pytest.mark.timing
 def test_init_exits_zero_within_budget(dk, repo):
     dk.setup()
     res = dk.ok("init", "--agents", ALL_AGENTS, cwd=repo)

@@ -1,0 +1,53 @@
+name: runner-heartbeat
+
+# While CI runs on our own runners (repo variable CI_RUNNER), check every hour that one picks up a
+# job. If none does within 15 minutes, open (or comment on) an issue; close it once one does again.
+# The fallback is to delete CI_RUNNER, which sends ci.yml back to GitHub's runners.
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write   # cancel the queued ping when no runner takes it
+  issues: write
+
+jobs:
+  ping:
+    if: vars.CI_RUNNER != ''
+    runs-on: ${{ vars.CI_RUNNER }}
+    timeout-minutes: 5
+    steps:
+      - run: echo "runner $RUNNER_NAME took the heartbeat"
+
+  watch:
+    if: vars.CI_RUNNER != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN: ${{ github.run_id }}
+      LABEL: ${{ vars.CI_RUNNER }}
+      TITLE: "CI runners are not picking up jobs (heartbeat)"
+    steps:
+      - run: |
+          set -uo pipefail
+          url="$GITHUB_SERVER_URL/$REPO/actions/runs/$RUN"
+          open=$(gh issue list -R "$REPO" --state open --search "\"$TITLE\" in:title" --json number --jq '.[0].number // empty')
+          for _ in $(seq 1 30); do   # 30 x 30 s = 15 minutes
+            state=$(gh api "repos/$REPO/actions/runs/$RUN/jobs" --jq '.jobs[] | select(.name == "ping") | .status')
+            if [ "$state" = in_progress ] || [ "$state" = completed ]; then
+              echo "a '$LABEL' runner took the ping"
+              [ -z "$open" ] || gh issue close "$open" -R "$REPO" --comment "Recovered: a \`$LABEL\` runner took the heartbeat ($url)."
+              exit 0
+            fi
+            sleep 30
+          done
+          body="No \`$LABEL\` runner picked up the hourly heartbeat within 15 minutes ($url).
+          - On trinity: \`systemctl status 'dk-runner@*'\` and \`journalctl -u 'dk-runner@*' --since -1h\`.
+          - To fall back to GitHub's runners now: delete the \`CI_RUNNER\` repo variable."
+          if [ -n "$open" ]; then gh issue comment "$open" -R "$REPO" --body "$body"
+          else gh issue create -R "$REPO" --title "$TITLE" --body "$body"; fi
+          gh run cancel "$RUN" -R "$REPO" || true   # the ping would otherwise queue for a day
+          exit 1
