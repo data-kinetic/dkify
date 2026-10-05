@@ -140,11 +140,11 @@ Dependency order inside each PR is top to bottom. `→` names what a component n
 | # | Component | Row | → | Change |
 |---|---|---|---|---|
 | B0 | cherry-pick `498e736736` | — | — | first commit, no `-x` |
-| B1 | byte-identity test (red) | 6 | — | `tests/test_run_sync.py`: a record with every new field vs. stripped; v1, v2, `scrub_run`, worker hosted `run` — RFC 8785 equal. Fails until B4 |
+| B1 | byte-identity test (red) | 6 | — | `tests/test_run_sync.py`: a record with every new field vs. stripped; v1, v2, `scrub_run`, worker hosted `run` — RFC 8785 equal. Red run quoted. Red cases committed `xfail(strict=True)` (the whole-suite gate rolls back a failing commit). The markers come off in B4 (v1/v2) and B3 (worker) |
 | B2 | `Envelope` fields | 2 | — | `cache_read_tokens`, `cache_write_tokens`, `usage_source` |
-| B3 | `TokenUsage` / `Run` fields | 3, 4 | — | + `context_size` property; regenerate `schemas/dk.run.v1.json` |
-| B4 | per-version `tokens` rebuild | 6 | B3 | `project_sync_run`; B1 goes green; planted revert re-reds it |
-| B5 | `_WIRE[3]`, `run_projection_schema(3)` | 7 | B4 | v3 defaults for pre-v3 records |
+| B3 | `TokenUsage` / `Run` fields | 3, 4 | B4 | + `context_size` property; regenerate `schemas/dk.run.v1.json` |
+| B4 | per-version `tokens` rebuild | 6 | B1 | `project_sync_run`; lands before B3, because B3 alone makes every v1/v2 projection raise; B1's v1/v2 cases go green; planted revert (uncommitted, quoted) re-reds it |
+| B5 | `_WIRE[3]`, `run_projection_schema(3)` | 7 | B3 | v3 defaults for pre-v3 records |
 | B6 | `EXPORTS["dk.run.v3"]` + `schemas/dk.run.v3.json` | 8 | B5 | generated; test asserts file == builder |
 | B7 | `parse_envelope` Σ `modelUsage` | 1 | B2 | per-model disjoint helper; fallback; type-strict |
 | B8 | `runtime/compaction.py` | 12 | — | `HOOK_SCRIPT`, `settings_fragment(events_path)`, `read_compactions`, private `_tool_paths`; transcript-dir helper factored from `transcript_probe` |
@@ -195,11 +195,11 @@ Rows 22 (stdin `/dev/null`, 84) and 23 (`model_id`, 85) are reused as-is — no 
 ## Testing strategy
 
 Hermetic by default; the brief's Enforcement map is the test list. `[GATENEG]`: each new check
-ships with a planted violation shown to make it fail.
+ships with a planted violation shown to make it fail. The violation is an uncommitted mutation. Its failing output is quoted in `verification/gateneg.md` and it is reverted before the task's gate, since every task commits only through the whole-suite `pytest` gate.
 
 | Constraint / FR | Test | Planted violation |
 |---|---|---|
-| FR-016 v1/v2 byte identity | `test_run_sync.py::*byte_identical*` (red first) | revert the tokens rebuild → v2 fails |
+| FR-016 v1/v2 byte identity | `test_run_sync.py::*byte_identical*` (red first, proven and committed strict-`xfail`) | revert the tokens rebuild → v2 fails |
 | FR-015/017/018/019 v3 | `test_run_sync.py::*v3*`, `test_schemas.py`, `test_frozen_contracts.py`, `test_dkos_run_sync_contract.py` | invalid v3 record raises |
 | FR-001…004 accounting | `test_claude_usage_accounting.py` (85/86 fixtures; Acceptance 1–4; bool rejected; Σ cost ±1e-9) | — |
 | FR-008…014 compactions | `test_compaction_capture.py` (Acceptance 5–8b; malformed lines; spaces in paths; recorder exits 0 on garbage stdin; recorder imports no dkify) | count PreCompact as compactions → Acceptance 5 fails; count reads not distinct paths → 8a fails |

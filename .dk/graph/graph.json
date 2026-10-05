@@ -12,7 +12,7 @@
     ".dk/specs/014-auto-adopt/tasks.md": "b53f157777759cca75d21d7a9cb17631e0640d43d2b9cca1d6b4553ab0a02406",
     ".dk/specs/015-app-harness/tasks.md": "b662c27bfd91ddcc0d9f3694ee60a42577b9e6650b98d10d19d9a144e2d28d82",
     ".dk/specs/016-marketplace-plugins/tasks.md": "2952eb7e8fb390fe78a98f47e6cb51a26efd5d0a04e1dcbb237d17cb811a9e41",
-    ".dk/specs/017-run-v3-context-mode/tasks.md": "da61a7a126fa9c830c6512518e8cd47614f2e1a7454eea9e945e3561c7ca58f3"
+    ".dk/specs/017-run-v3-context-mode/tasks.md": "42335b71695ba72cd28d0e48f39ecd97306a3169a6e0e084199d653243438b03"
   },
   "nodes": [
     {
@@ -159,6 +159,11 @@
       "id": "file:.dk/specs/017-run-v3-context-mode/verification/comparison.json",
       "type": "file",
       "label": ".dk/specs/017-run-v3-context-mode/verification/comparison.json"
+    },
+    {
+      "id": "file:.dk/specs/017-run-v3-context-mode/verification/gateneg.md",
+      "type": "file",
+      "label": ".dk/specs/017-run-v3-context-mode/verification/gateneg.md"
     },
     {
       "id": "file:.dk/specs/017-run-v3-context-mode/verification/green.md",
@@ -5583,7 +5588,7 @@
     {
       "id": "task:017-run-v3-context-mode/T004",
       "type": "task",
-      "label": "B1 \u2014 byte-identity test, **red first**: a record carrying every new field (`cache_read`, `cache_write`, `compactions`, `extensions`, `agent_profile`, `usage_source`) vs. the same record stripped proje",
+      "label": "B1 \u2014 byte-identity test, **red first**: a record carrying every new field (`cache_read`, `cache_write`, `compactions`, `extensions`, `agent_profile`, `usage_source`), built as a mapping so it exists b",
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T004",
@@ -5622,7 +5627,7 @@
     {
       "id": "task:017-run-v3-context-mode/T007",
       "type": "task",
-      "label": "B4 \u2014 rebuild `tokens` per projection version inside `project_sync_run`: v1/v2 keep only the keys present among `prompt`/`completion`/`thinking`; T004 goes green; plant a revert of the rebuild and show",
+      "label": "B4 \u2014 rebuild `tokens` per projection version inside `project_sync_run`: v1/v2 keep only the keys present among `prompt`/`completion`/`thinking`. The rebuild is a no-op on today's records. T004's v1/v2",
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T007",
@@ -5997,7 +6002,7 @@
     {
       "id": "task:017-run-v3-context-mode/T034",
       "type": "task",
-      "label": "C14 \u2014 live tests: SC-004 differential snapshot of `~/.claude`/`~/.npm` on vs. off (planted: drop the `CLAUDE_CONFIG_DIR` prefix \u2192 `~/.claude/context-mode/` appears), two concurrent runs serialize, `ki",
+      "label": "C14 \u2014 live tests: SC-004 differential snapshot of `~/.claude`/`~/.npm` on vs. off (planted, uncommitted: drop the `CLAUDE_CONFIG_DIR` prefix \u2192 `~/.claude/context-mode/` appears; quote both change sets",
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T034",
@@ -6080,7 +6085,7 @@
     {
       "id": "task:017-run-v3-context-mode/T040",
       "type": "task",
-      "label": "SC-006 green per PR: `.dk/.venv/bin/pytest -q`, wheel job (package data present, ELv2 package absent), `dkify tag check` (`[FROZN]`, `[NOLOG]`, `[NOHRN]`), CI `hygiene`; `git diff --stat` shows `PINNE",
+      "label": "SC-006 green per PR: the `.dk/gates.yaml` `pytest` command verbatim (`uv run \u2026 python -m pytest tests -q -n auto`; `.dk/.venv` does not exist in this worktree), wheel job (package data present, ELv2 p",
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T040",
@@ -21054,10 +21059,24 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T004",
+      "to": "task:017-run-v3-context-mode/T006",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_execution_worker.py"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T004",
       "to": "task:017-run-v3-context-mode/T007",
       "type": "conflicts-with",
       "source": "inferred",
       "why": "both write tests/test_run_sync.py"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T004",
+      "to": "task:017-run-v3-context-mode/T015",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
     },
     {
       "from": "task:017-run-v3-context-mode/T004",
@@ -21072,6 +21091,20 @@
       "type": "conflicts-with",
       "source": "inferred",
       "why": "both write tests/test_execution_worker.py"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T004",
+      "to": "task:017-run-v3-context-mode/T031",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T004",
+      "to": "task:017-run-v3-context-mode/T034",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
     },
     {
       "from": "task:017-run-v3-context-mode/T004",
@@ -21092,6 +21125,12 @@
       "type": "depends-on",
       "source": "inferred",
       "why": "phase order: Foundational: record fields and byte identity (PR-B)"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T004",
+      "to": "file:.dk/specs/017-run-v3-context-mode/verification/gateneg.md",
+      "type": "touches-file",
+      "source": "declared"
     },
     {
       "from": "task:017-run-v3-context-mode/T004",
@@ -21172,6 +21211,13 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T006",
+      "to": "task:017-run-v3-context-mode/T029",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_execution_worker.py"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T006",
       "to": "task:017-run-v3-context-mode/T001",
       "type": "depends-on",
       "source": "inferred",
@@ -21193,7 +21239,7 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T006",
-      "to": "task:017-run-v3-context-mode/T004",
+      "to": "task:017-run-v3-context-mode/T007",
       "type": "depends-on",
       "source": "declared"
     },
@@ -21211,6 +21257,12 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T006",
+      "to": "file:tests/test_execution_worker.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T006",
       "to": "file:tests/test_schemas.py",
       "type": "touches-file",
       "source": "declared"
@@ -21223,10 +21275,38 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T007",
+      "to": "task:017-run-v3-context-mode/T015",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T007",
       "to": "task:017-run-v3-context-mode/T019",
       "type": "conflicts-with",
       "source": "inferred",
       "why": "both write tests/test_run_sync.py"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T007",
+      "to": "task:017-run-v3-context-mode/T029",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T007",
+      "to": "task:017-run-v3-context-mode/T031",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T007",
+      "to": "task:017-run-v3-context-mode/T034",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
     },
     {
       "from": "task:017-run-v3-context-mode/T007",
@@ -21251,8 +21331,14 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T007",
-      "to": "task:017-run-v3-context-mode/T006",
+      "to": "task:017-run-v3-context-mode/T004",
       "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T007",
+      "to": "file:.dk/specs/017-run-v3-context-mode/verification/gateneg.md",
+      "type": "touches-file",
       "source": "declared"
     },
     {
@@ -21451,14 +21537,14 @@
       "from": "task:017-run-v3-context-mode/T010",
       "to": "task:017-run-v3-context-mode/T006",
       "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-1 Honest input accounting (P1, PR-B)"
+      "source": "declared"
     },
     {
       "from": "task:017-run-v3-context-mode/T010",
       "to": "task:017-run-v3-context-mode/T007",
       "type": "depends-on",
-      "source": "declared"
+      "source": "inferred",
+      "why": "phase order: US-1 Honest input accounting (P1, PR-B)"
     },
     {
       "from": "task:017-run-v3-context-mode/T010",
@@ -21763,6 +21849,27 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T015",
+      "to": "task:017-run-v3-context-mode/T029",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T015",
+      "to": "task:017-run-v3-context-mode/T031",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T015",
+      "to": "task:017-run-v3-context-mode/T034",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T015",
       "to": "task:017-run-v3-context-mode/T009",
       "type": "depends-on",
       "source": "inferred",
@@ -21799,6 +21906,12 @@
       "from": "task:017-run-v3-context-mode/T015",
       "to": "task:017-run-v3-context-mode/T014",
       "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T015",
+      "to": "file:.dk/specs/017-run-v3-context-mode/verification/gateneg.md",
+      "type": "touches-file",
       "source": "declared"
     },
     {
@@ -22043,7 +22156,7 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T019",
-      "to": "task:017-run-v3-context-mode/T007",
+      "to": "task:017-run-v3-context-mode/T006",
       "type": "depends-on",
       "source": "declared"
     },
@@ -22795,7 +22908,7 @@
       "to": "task:017-run-v3-context-mode/T031",
       "type": "conflicts-with",
       "source": "inferred",
-      "why": "both write tests/test_context_mode.py"
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
     },
     {
       "from": "task:017-run-v3-context-mode/T029",
@@ -22816,7 +22929,7 @@
       "to": "task:017-run-v3-context-mode/T034",
       "type": "conflicts-with",
       "source": "inferred",
-      "why": "both write src/dkify/runtime/invoke.py"
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
     },
     {
       "from": "task:017-run-v3-context-mode/T029",
@@ -22862,6 +22975,12 @@
       "from": "task:017-run-v3-context-mode/T029",
       "to": "task:017-run-v3-context-mode/T027",
       "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T029",
+      "to": "file:.dk/specs/017-run-v3-context-mode/verification/gateneg.md",
+      "type": "touches-file",
       "source": "declared"
     },
     {
@@ -23001,6 +23120,13 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T031",
+      "to": "task:017-run-v3-context-mode/T034",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T031",
       "to": "task:017-run-v3-context-mode/T016",
       "type": "depends-on",
       "source": "declared"
@@ -23037,6 +23163,12 @@
       "from": "task:017-run-v3-context-mode/T031",
       "to": "task:017-run-v3-context-mode/T027",
       "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T031",
+      "to": "file:.dk/specs/017-run-v3-context-mode/verification/gateneg.md",
+      "type": "touches-file",
       "source": "declared"
     },
     {
@@ -23243,6 +23375,12 @@
       "from": "task:017-run-v3-context-mode/T034",
       "to": "task:017-run-v3-context-mode/T033",
       "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T034",
+      "to": "file:.dk/specs/017-run-v3-context-mode/verification/gateneg.md",
+      "type": "touches-file",
       "source": "declared"
     },
     {

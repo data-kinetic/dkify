@@ -40,8 +40,15 @@ Co-Authored-By: Dkify <dkify@datakinetic.com>
 
 ## 4. PR-B (the record): red first
 
+Every task commits only through the `.dk/gates.yaml` `pytest` gate (the whole suite), so "red
+first" means the red run is **quoted**, not committed. T004 records the run below in
+`verification/gateneg.md` and commits the red cases as `xfail(strict=True)`. T007 (v1/v2) and T006
+(worker) remove the markers as they turn the cases green. Planted violations are uncommitted
+mutations, quoted the same way and then reverted. Where `.dk/.venv` is absent, run the gate's
+`uv run --extra dev … python -m pytest` form instead.
+
 ```bash
-.dk/.venv/bin/pytest -q tests/test_run_sync.py -k "byte_identical or v3"   # must FAIL first
+.dk/.venv/bin/pytest -q tests/test_run_sync.py -k "byte_identical or v3"   # must FAIL first (before T004's markers)
 # implement rows 1–8, 11–14, 24, 25, 31–33
 .dk/.venv/bin/python -m dkify.schemas            # regenerate dk.run.v1.json, write dk.run.v3.json
 .dk/.venv/bin/pytest -q tests/test_run_sync.py tests/test_schemas.py \

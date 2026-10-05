@@ -33,7 +33,7 @@ Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 
 **Entry gate**: feature branch created and tasks.md generated
 **Exit gate type**: code-only-safe
-**Exit gate**: `.dk/.venv/bin/pytest -q` green + `dkify tag check` green (`[FROZN]`, `[NOLOG]`, `[NOHRN]`) + every new field defaults to `None`/`[]` and T004's byte-identity test proves v1, v2, `scrub_run` and the worker's hosted `run` project RFC 8785–equal with and without them (the fallback: nothing on the wire changes) + commit group on the feature branch + stage-status.md updated. Follow-up enablement is Stage 2.
+**Exit gate**: the `.dk/gates.yaml` `pytest` command green + `dkify tag check` green (`[FROZN]`, `[NOLOG]`, `[NOHRN]`) + every new field defaults to `None`/`[]` and T004's byte-identity test proves v1, v2, `scrub_run` and the worker's hosted `run` project RFC 8785–equal with and without them (the fallback: nothing on the wire changes) + commit group on the feature branch + stage-status.md updated. Follow-up enablement is Stage 2.
 **Task range**: T001-T008,T021
 **Delegated via**: /dk-implement
 **PR**: not opened (single PR for the feature, opened at Stage 7)
@@ -41,14 +41,14 @@ Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 - ⏳ T001 — B0: verify the `498e736736` secret-scan fix is on the branch (as `0c9e6ed3`)
 - ⏳ T002 — B14: `live` marker gains `DK_CLAUDE_LIVE=1`; conftest skip helper
 - ⏳ T003 — hermetic compaction fixtures (transcripts + hook-event JSONL)
-- ⏳ T004 — B1: byte-identity test, **red first**, committed failing
+- ⏳ T004 — B1: byte-identity test, **red first**: red run quoted in `verification/gateneg.md`; red cases committed `xfail(strict=True)` so the gate passes
 - ⏳ T005 — B2: `Envelope` gains cache counts + `usage_source`
-- ⏳ T006 — B3: `TokenUsage` cache fields + derived `context_size`; `Run` gains `compactions`/`extensions`/`agent_profile`; additive `dk.run.v1.json`
-- ⏳ T007 — B4: per-version `tokens` rebuild in `project_sync_run`; T004 goes green; planted revert fails v2
+- ⏳ T007 — B4: per-version `tokens` rebuild in `project_sync_run`; T004's v1/v2 cases go green and lose their markers; planted revert (uncommitted, quoted) fails v2
+- ⏳ T006 — B3: `TokenUsage` cache fields + derived `context_size`; `Run` gains `compactions`/`extensions`/`agent_profile`; additive `dk.run.v1.json`; T004's worker case loses its marker
 - ⏳ T008 — B11: telemetry v1 whitelist regression on a record carrying every new field
 - ⏳ T021 — A2 / FR-020: verify `f9dcd680` on `docs/030-spec-kit-v3-run` touches only the four named spots, carries the Dkify trailer, rewrites no reviewed commit (verification half only)
 
-Ordering inside the stage: T004 is committed red before T006/T007 turn it green (FR-016). T021 is [P] and independent; it sits here so the operator can push PR-A early — #505 reviewers need it.
+Ordering inside the stage: T004 → T007 → T006 (FR-016). Every task commits only through the whole-suite `pytest` gate, so T004 proves its red state and quotes it, and does not commit it red. T007 lands before T006: with the cache keys on `TokenUsage` and no rebuild, every `Run`-based v1/v2 projection raises `run.tokens.cache_read: not permitted`, and the gate would roll T006 back. T021 is [P] and independent; it sits here so the operator can push PR-A early — #505 reviewers need it.
 
 **Deferred from Stage 1** (with explicit reason + natural reschedule):
 - ⏸ T021 (push + #505 comment) — operator-sign-off: the operator pushes `f9dcd680` from `_wt/dkify-505-contract` and posts the one #505 comment; no dispatched task pushes or comments. Reschedule: as soon as T021's verification half passes, before Stage 1 closes — preconditions doc: verification/T021.md
@@ -57,11 +57,11 @@ Ordering inside the stage: T004 is committed red before T006/T007 turn it green 
 
 ## Stage 2 — Honest accounting, compactions on the record, versioned wire (PR-B, Phases 3–5) ⏳
 
-**Entry gate**: Stage 1 closed (commit group on the branch, gates green) + T004 green
+**Entry gate**: Stage 1 closed (commit group on the branch, gates green) + T004 green with no `xfail` marker left
 **Exit gate type**: runtime-green
 **Exit gate**: full pytest + `dkify tag check` green + T018 passes live (`DK_CLAUDE_LIVE=1`, real `claude`/`node`: a forced `/compact` records one compaction with integer `rereads_after`, `usage_source == "modelUsage"`, non-null cache counts) + `schemas/dk.run.v3.json` equals builder output with `PINNED` and the four frozen schemas untouched + PR-B release-ledger entry written + commit group on the feature branch + stage-status.md updated
 **Task range**: T009-T020,T022
-**Delegated via**: /dk-swarm (three lanes after T006/T007: accounting `claude.py`→`invoke.py`, compactions `runtime/compaction.py`, wire `run_sync.py`/`schemas/`; T019/T020 are the schema rows — keep them in their own wave)
+**Delegated via**: /dk-swarm (three lanes after T007/T006: accounting `claude.py`→`invoke.py`, compactions `runtime/compaction.py`, wire `run_sync.py`/`schemas/`; T019/T020 are the schema rows — keep them in their own wave)
 **PR**: not opened (single PR for the feature)
 
 - ⏳ T009 — B7: `parse_envelope` sums `modelUsage` across models, falls back to `usage`, sets `usage_source`
@@ -166,7 +166,7 @@ Not on the critical path: Stage 7 does not need it, so the pointer skips past th
 
 **Entry gate**: Stages 2, 4 and 5 closed (T022, T035, T038 done)
 **Exit gate type**: runtime-green
-**Exit gate**: T040 SC-006 evidence in `verification/green.md` — `.dk/.venv/bin/pytest -q`, wheel job, `dkify tag check`, CI `hygiene` all green; `git diff --stat` shows `PINNED` and the four frozen schemas untouched + #526 raised (GitHub) before the PR opens + `memory/changelog.md` records the run + verification/T041.md signed off + the single PR opened `feat/dkdevops-418-context-mode-pilot` → `release/3.0` and merged after the HOLD sign-off + stage-status.md updated
+**Exit gate**: T040 SC-006 evidence in `verification/green.md` — the `.dk/gates.yaml` `pytest` command, wheel job, `dkify tag check`, CI `hygiene` all green; `git diff --stat` shows `PINNED` and the four frozen schemas untouched + #526 raised (GitHub) before the PR opens + `memory/changelog.md` records the run + verification/T041.md signed off + the single PR opened `feat/dkdevops-418-context-mode-pilot` → `release/3.0` and merged after the HOLD sign-off + stage-status.md updated
 **Task range**: T040-T041
 **Delegated via**: /dk-implement
 **PR**: not opened
