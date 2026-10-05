@@ -46,9 +46,12 @@ class DirectIntegration:
     def parse_envelope(self, stdout, stderr, returncode):
         try:
             data = json.loads(stdout.splitlines()[-1])
+            # dkd's buckets are already disjoint (`_usage_from` splits reasoning out of
+            # completion), so thinking is carried as reported, not subtracted (DKOSPLAT-89).
             return Envelope(ok=returncode == 0, exit_code=returncode,
                             total_cost_usd=data.get("cost_usd"), prompt_tokens=data.get("prompt_tokens"),
-                            completion_tokens=data.get("completion_tokens"), turns=data.get("turns"))
+                            completion_tokens=data.get("completion_tokens"),
+                            thinking_tokens=data.get("thinking_tokens"), turns=data.get("turns"))
         except (ValueError, IndexError, AttributeError):
             return Envelope(ok=False, exit_code=returncode, note="direct provider usage unavailable")
 
@@ -94,6 +97,7 @@ def main():
                       "budget": {"scope": data["budget_scope"], "limit_usd": limit, "enforcement": "metered-reservations"},
                       "prompt_tokens": result.run.tokens.prompt,
                       "completion_tokens": result.run.tokens.completion,
+                      "thinking_tokens": result.run.tokens.thinking,
                       "turns": result.run.turns}))
     return 0 if result.run.outcome in {"done", "blocked", "deferred"} else 1
 
