@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -185,6 +186,128 @@ def test_projected_surface_is_exactly_the_contract_table():
     }
     assert set(payload["tokens"]) == {"prompt", "completion", "thinking"}
     assert set(payload["result"]) == {"ok", "outcome"}
+
+
+# --- telemetry v1 stays v1 when the record carries v3 fields (FR-016) ---------
+#
+# [PRIVY] [NOLOG] [FROZN] — the record grew `cache_read`/`cache_write`, `compactions`,
+# `extensions`, `agent_profile` and new `result` keys; the v1 scrub must not move a byte.
+
+
+def _v3_run(**overrides) -> Run:
+    """`_real_run()` carrying every field this feature added, each holding something
+    that must never leave: a client path, a count of paths, an extension's identity."""
+    client_path = "/Users/nick/Code/acme-private/client/src/main.py"
+    fields = {
+        # Fixed, so a planted count cannot collide with a clock reading in the leak test.
+        "started_at": datetime(2026, 9, 5, 10, 0, tzinfo=timezone.utc),
+        "ended_at": datetime(2026, 9, 5, 10, 45, tzinfo=timezone.utc),
+        "tokens": TokenUsage(
+            prompt=100, completion=200, thinking=50, cache_read=48_213, cache_write=7_391
+        ),
+        "compactions": [
+            {
+                "at": "2026-09-05T10:30:00+00:00",
+                "trigger": "auto",
+                "tokens_before": 167_017,
+                "tokens_after": 31_337,
+                "rereads_after": 913,
+            }
+        ],
+        "extensions": [
+            {"name": "context-mode", "version": "1.0.169", "patch_sha": "e5f9c2a7b1d3"}
+        ],
+        "agent_profile": "profile-" + client_path,
+        "result": {
+            "ok": True,
+            "outcome": "done",
+            "summary": "plan written; reviewer said: ship it",
+            "usage_source": "modelUsage",
+            "usage_basis": "session-cumulative",
+            "compaction": {"attempts": 4, "completed": 1, "source": "transcript"},
+            "context_mode": {"requested": True, "loaded": True},
+            "context_mode_off": {"reason": "dispatched execution at " + client_path},
+        },
+    }
+    fields.update(overrides)
+    return _real_run(**fields)
+
+
+def _stripped(run: Run) -> dict:
+    """The same record as it was before this feature: none of the new fields."""
+    record = run.to_dict()
+    for key in ("compactions", "extensions", "agent_profile"):
+        record.pop(key, None)
+    for key in ("cache_read", "cache_write"):
+        record["tokens"].pop(key, None)
+    for key in ("usage_source", "usage_basis", "compaction", "context_mode", "context_mode_off"):
+        record["result"].pop(key, None)
+    return record
+
+
+def test_v3_fields_scrub_to_the_v1_bytes():
+    """A real record with every new field scrubs to exactly the bytes of the same record
+    without them — the same surface, the same three token counts, nothing added."""
+    run = _v3_run()
+    record = run.to_dict()
+    assert record["tokens"]["cache_read"] == 48_213  # the fields really are on the record
+    assert record["compactions"] and record["extensions"] and record["agent_profile"]
+
+    payload = scrub_run(run)
+    assert _dump(payload) == _dump(scrub_run(_stripped(run)))
+    assert _dump(payload) == _dump(scrub_run(record))  # Run and dict forms agree too
+    assert set(payload) == PROJECTED_SURFACE
+    assert payload["tokens"] == {"prompt": 100, "completion": 200, "thinking": 50}
+    assert payload["result"] == {"ok": True, "outcome": "done"}
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        pytest.param({}, id="every-field"),
+        pytest.param({"compactions": None}, id="compactions-unobservable"),
+        pytest.param({"compactions": [], "extensions": []}, id="observed-none"),
+        pytest.param(
+            {"tokens": TokenUsage(prompt=None, completion=None, thinking=None)},
+            id="unreadable-counts",
+        ),
+    ],
+)
+def test_v3_field_variants_never_move_the_v1_bytes(overrides: dict):
+    run = _v3_run(**overrides)
+    assert _dump(scrub_run(run)) == _dump(scrub_run(_stripped(run)))
+
+
+def test_no_path_count_or_extension_detail_leaks():
+    """Nothing the new fields carry appears anywhere in the v1 payload: not the path,
+    not a count of paths (`rereads_after`), not a cache count, not the extension."""
+    text = _dump(scrub_run(_v3_run()))
+    for leaked in (
+        "/Users/nick",
+        "profile-",
+        "context-mode",
+        "context_mode",
+        "1.0.169",
+        "e5f9c2a7b1d3",
+        "modelUsage",
+        "session-cumulative",
+        "transcript",
+        "dispatched execution",
+        "48213",
+        "7391",
+        "167017",
+        "31337",
+        "913",
+        "cache_read",
+        "cache_write",
+        "compaction",
+        "extensions",
+        "agent_profile",
+        "rereads_after",
+        "usage_source",
+        "usage_basis",
+    ):
+        assert leaked not in text, leaked
 
 
 # --- the four result channels (FR-006, SC-010) -------------------------------
