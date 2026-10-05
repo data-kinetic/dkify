@@ -30,6 +30,9 @@
 #      same install CI's `test` job does.
 #   2. `timeout_s: 300` against a suite that takes ~430s single-process. `-n auto` runs it in
 #      parallel (CI's own flag); 1200s leaves room for a cold `uv` sync on a fresh worktree.
+#      1800s since 2026-10-05: on a machine shared with other agents' suites (load 100-160 on
+#      14 cores) the suite measured 1506s (6903 passed, 60 skipped), so 1200s rolled back
+#      every task at the gate whatever its diff.
 #   3. `-x` stopped at the first failure, so one known failure hid every other result.
 #   4. The engine exports DK_VENV and a venv-first PATH to every gate, and one test read
 #      DK_VENV from the environment it inherited. The suite is hermetic about it now; this
@@ -46,7 +49,7 @@ gates:
       uv run --quiet --extra dev --with-editable 'templates/scaffold-distributor[dev]'
       python -m pytest tests -q -p no:cacheprovider -n auto --dist worksteal < /dev/null
     must_exit: 0
-    timeout_s: 1200
+    timeout_s: 1800
     forbid_output: ["no tests ran"]
 _dk:
   schema: dk.layered.v1
