@@ -52,6 +52,43 @@ class DirectIntegration:
         except (ValueError, IndexError, AttributeError):
             return Envelope(ok=False, exit_code=returncode, note="direct provider usage unavailable")
 
+    def tool_calls(self, record, project_root):
+        """This run's tool calls, from dkd's own transcript (DKOSPLAT-87).
+
+        dkd's provider loop appends one `tool_call` or `tool_error` event per call to
+        `.dk/telemetry/runs/<run_id>.transcript.jsonl`, carrying the raw arguments and
+        the first 4KB of the result. The reader keeps the tool's name and, for a read
+        (`read_file`), its `path` and integer `start`/`end`. Everything else is dropped
+        as it is parsed. [PRIVY] [NOLOG]
+        """
+        from dkify.agents.runtime import ToolCall, ToolLog, Unmeasured, read_span
+
+        name = f"{record.get('run_id')}.transcript.jsonl"
+        path = Path(project_root) / ".dk/telemetry/runs" / name
+        if not path.is_file():
+            raise Unmeasured(f"dkd's transcript .dk/telemetry/runs/{name} is not in this project")
+        calls = []
+        with path.open(encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(event, dict) or event.get("type") not in ("tool_call", "tool_error"):
+                    continue
+                data = event.get("data") if isinstance(event.get("data"), dict) else {}
+                tool = str(data.get("name") or "")
+                try:
+                    args = json.loads(data.get("arguments") or "{}")
+                except (TypeError, ValueError):
+                    args = {}
+                target = args.get("path") if isinstance(args, dict) else None
+                if "read" in tool.lower() and isinstance(target, str) and target:
+                    calls.append(ToolCall(tool, target, read_span(args.get("start"), args.get("end"))))
+                else:
+                    calls.append(ToolCall(tool, shell=tool == "run_bash"))
+        return ToolLog("dkd transcript", tuple(calls))
+
 
 def main():
     from dkify.pin import require

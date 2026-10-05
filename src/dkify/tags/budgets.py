@@ -15,19 +15,20 @@ the exact mistake the old `Enforcement` column made.
           let the leaderboard carry the truth.
   MDLFL   HARD.   Clamped in model resolution; a marker that breaks the ceiling errors.
   PARLL   HARD.   Read by the swarm's wave sizing.
-  CTXBG   SCORED. Hard where an agent has a PreToolUse hook; measured after the fact
-          everywhere else, from the transcript the ledger already keeps.
-  REREAD  SCORED. Same.
-  OFFLD   SCORED. Same.
+  CTXBG   SCORED. Measured after the fact (`score_run`, `dkify tag score <run>`) from
+          the agent's own record of its tool calls: Claude Code's session log, dkd's
+          transcript. No hook enforces it. An agent with no such record (codex,
+          goose) and an interactive run are reported UNMEASURED, never as 0.
+  REREAD  SCORED. Same source, same rule.
 
 You cannot hard-block a model mid-turn from a config file. Pretending otherwise would
-repeat the mistake; measuring it and putting the number on the leaderboard is what is
-actually available.
+repeat the mistake; measuring it after the run, and saying when there was nothing to
+measure, is what is actually available.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from dkify.tags.model import Budget, TagFile
@@ -183,69 +184,100 @@ def max_workers(tagfile: TagFile, requested: int, *, command: str | None = None)
 
 @dataclass
 class EfficiencyScore:
-    duplicate_reads: int = 0
-    files_read: int = 0
-    tool_calls: int = 0
-    notes: list[str] = None  # type: ignore[assignment]
+    """What a finished run read, or why nobody can say.
 
-    def __post_init__(self) -> None:
-        if self.notes is None:
-            self.notes = []
+    Every count is `None` when `unmeasured` is set. A 0 is a measurement, so it must
+    never stand in for a missing one: that is how CTXBG and REREAD scored every run 0
+    while measuring nothing (DKOSPLAT-87). [LOUD]
+    """
+
+    #: Reads of a file and range already read earlier in the run (REREAD).
+    duplicate_reads: int | None = None
+    #: Distinct files read (CTXBG).
+    files_read: int | None = None
+    tool_calls: int | None = None
+    #: Shell commands among `tool_calls`. A file read through one (`cat`, `sed -n`) is
+    #: not counted above, so while this is nonzero the read counts are lower bounds.
+    shell_calls: int | None = None
+    #: Which record of the agent's the counts came from, e.g. "claude session log".
+    source: str | None = None
+    #: Why there are no counts.
+    unmeasured: str | None = None
+    notes: list[str] = field(default_factory=list)
+
+    @property
+    def measured(self) -> bool:
+        return self.source is not None
+
+    @property
+    def lower_bound(self) -> bool:
+        """True when shell commands may have read files the counts do not include."""
+        return bool(self.shell_calls)
 
 
 def score_run(project_root: Path, run_id: str, tagfile: TagFile) -> EfficiencyScore:
-    """Measure the scored budgets against a finished run's transcript.
+    """Measure the scored budgets against a finished run's tool calls.
 
-    Post-hoc, and honestly so. The transcript already records every tool call, so this
-    costs nothing extra — and the numbers become leaderboard columns rather than a claim
-    that the model was prevented from doing it.
+    Post-hoc, and honestly so. The calls come from the AGENT's own record of them, read
+    through the run's integration (`tool_calls`): Claude Code's session log, dkd's
+    transcript. dkify's ledger transcript records the run's lifecycle (spec 001 SC-013)
+    and never a tool call. This function used to count `tool_call` events there, found
+    none, and scored every run 0 (DKOSPLAT-87). Where the agent keeps no record, or it
+    is gone, the score says `unmeasured` and why.
+
+    A re-read is a second read of the same file AND range. Claude's Read stops at 2000
+    lines, so a large file is read in chunks, and none of those chunks was already in
+    context. Across 99 real sessions, counting by file alone reported 63 re-reads, and
+    38 of them were chunks. CTXBG counts distinct files.
+
+    Reads through a shell command are not counted. Their paths are inside a command line
+    (`cat > f` is a write, and heredocs, variables and globs make the path a guess), so
+    the score counts those calls in `shell_calls` and, while there are any, `lower_bound`
+    is true. A breach note is still a breach. A clean score is a clean lower bound.
 
     Scoped by `applies_to` (FR-010). This is the function the shipped `tags.yaml` was
     written for: CTXBG carries `applies_to: [dk-implement, dk-auto, dk-swarm]`, which
     is a statement about which commands have "tasks" for a per-task file budget to mean
     anything at all. Scoring a `dk-specify` run against it counted files nobody claimed
-    a budget over.
+    a budget over. The command is the run record's own, so the scoring cannot disagree
+    with the record it is scoring.
     """
-    import json
+    from collections import Counter
 
+    from dkify.agents.runtime import Unmeasured, UnsupportedInvocation
     from dkify.ledger import Ledger
+    from dkify.runtime.invoke import integration_for
+    from dkify.store.db import db_path
 
-    ledger = Ledger(project_root)
-    path = ledger.transcript_path(run_id)
-    score = EfficiencyScore()
-    if not path.exists():
-        return score
+    root = Path(project_root)
+    if not db_path(root).exists():
+        # Checked first: reading would create the store, and scoring must not write.
+        return EfficiencyScore(unmeasured="this project has no run ledger")
+    record = Ledger(root).load(run_id)
+    if record is None:
+        return EfficiencyScore(unmeasured=f"no run {run_id} in the ledger")
+    agent = record.get("agent")
+    try:
+        log = integration_for(agent).tool_calls(record, root)
+    except UnsupportedInvocation:
+        return EfficiencyScore(unmeasured=f"the run's agent {agent!r} is not one dkify knows")
+    except Unmeasured as exc:
+        return EfficiencyScore(unmeasured=str(exc))
 
-    seen_reads: dict[str, int] = {}
-    command: str | None = None
-    for line in path.read_text().splitlines():
-        try:
-            event = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if event.get("type") == "run_start":
-            # Which command this run WAS, so `applies_to` can be honoured (FR-010).
-            # Taken from the transcript rather than added to this function's signature
-            # because the transcript is already open and already authoritative — asking
-            # the caller would let the scoring disagree with the record it is scoring.
-            command = str((event.get("data") or {}).get("command") or "") or None
-            continue
-        if event.get("type") != "tool_call":
-            continue
-        score.tool_calls += 1
-        data = event.get("data") or {}
-        name = str(data.get("name", "")).lower()
-        target = str(data.get("path") or data.get("file_path") or "")
-        if "read" in name and target:
-            score.files_read += 1
-            seen_reads[target] = seen_reads.get(target, 0) + 1
+    reads = Counter((call.read, call.span) for call in log.calls if call.read)
+    score = EfficiencyScore(
+        source=log.source,
+        tool_calls=len(log.calls),
+        shell_calls=sum(1 for call in log.calls if call.shell),
+        files_read=len({path for path, _span in reads}),
+        duplicate_reads=sum(n - 1 for n in reads.values()),
+    )
 
-    score.duplicate_reads = sum(n - 1 for n in seen_reads.values() if n > 1)
-
+    command = str(record.get("command") or "") or None
     reread = tagfile.budget("REREAD", command=command)
     if reread and reread.active and score.duplicate_reads:
         score.notes.append(
-            f"[REREAD] {score.duplicate_reads} file(s) read more than once"
+            f"[REREAD] {score.duplicate_reads} re-read(s) of a file already in context"
         )
     ctxbg = tagfile.budget("CTXBG", command=command)
     if ctxbg and ctxbg.active:

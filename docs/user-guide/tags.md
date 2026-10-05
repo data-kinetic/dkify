@@ -111,8 +111,31 @@ budgets:
 - **hard** — refused at the point of spending. `SPEND` checks accumulated ledger cost
   before a run; `MDLFL` errors on a `[model:]` marker that breaks a tier ceiling; `PARLL`
   is read by the swarm's wave sizing.
-- **scored** — measured afterwards from the run transcript the ledger already keeps, and
-  surfaced as leaderboard columns.
+- **scored** — measured after the run by `dkify tag score <run-id>` (`--json` for a
+  script). The count comes from the agent's own record of its tool calls, because the
+  ledger's transcript records the run's lifecycle and not its calls. `CTXBG` counts
+  distinct files read. `REREAD` counts reads of a file and range the run had already
+  read, so reading a large file in chunks is not a re-read. Only the main conversation
+  counts: a subagent has its own context.
+
+  | run | source | result |
+  |---|---|---|
+  | claude, headless | Claude Code's session log, `$CLAUDE_CONFIG_DIR/projects/*/<session-id>.jsonl` (default `~/.claude`), entries inside the run's start and end | measured |
+  | dkd | `.dk/telemetry/runs/<run-id>.transcript.jsonl` | measured |
+  | codex | none: it reads through shell commands | unmeasured |
+  | goose | its own session database, which dkify does not read | unmeasured |
+  | interactive (`dkify implement begin`) | none: dkify did not launch the session | unmeasured |
+
+  An unmeasured run exits 2 and says why, and every count is `null`, never 0. That
+  includes a Claude run whose session log Claude Code has since deleted
+  (`cleanupPeriodDays`). Nothing is copied: the score keeps counts, and the readers keep
+  only tool names, read paths and line ranges.
+
+  A file read through a shell command (`cat`, `sed -n` in `Bash`, dkd's `run_bash`) is
+  not counted, because its path is inside a command line. The score counts those
+  commands as `shell_calls`, and while there are any it is a lower bound
+  (`lower_bound: true`, and a line saying so). A breach is still a breach. A clean score
+  means only that the run stayed under the budget with its `Read` calls.
 
 You cannot hard-block a model mid-turn from a config file. Claiming otherwise would repeat
 exactly the mistake the old Enforcement column made.

@@ -155,7 +155,8 @@ class Budget:
 
     `enforcement` is stated per budget and is deliberately honest:
       hard    refused at the point of spending
-      scored  measured after the fact, from the transcript the ledger already keeps
+      scored  measured after the fact, from the agent's own record of its tool calls
+              (`budgets.score_run`); "unmeasured", never 0, where there is none
     """
 
     id: str

@@ -518,3 +518,11 @@ Tags: CLI, contracts, output, testing, NOLOG
 **Root cause**: Python runs a signal handler at the next bytecode boundary in the main thread, which can be inside a weakref callback, `__del__` or GC. Exceptions raised there are discarded, and the signal is consumed.
 **Lesson**: A signal handler only records the request (set an Event or flag). Something that owns the loop acts on it: here, a waiter thread calls `server.shutdown()`. Never raise from a handler to unwind a server. When a shutdown test times out only under load, dump the stacks (`-X faulthandler` + SIGABRT) before calling it starvation. A regression test can make the lossy interleaving deterministic with `signal.raise_signal` inside a weakref callback.
 **Tags**: signals, sigterm, shutdown, threading, weakref, execution, arc, flaky, NOLOG
+
+## 2026-10-05 — A scorer that counts an event nobody emits scores a perfect 0 [NOLOG]
+
+**Context**: DKOSPLAT-87. CTXBG and REREAD are `enforcement: scored` in every shipped `tags.yaml`.
+**What happened**: `score_run` counted `tool_call` events in the ledger transcript. The ledger never writes one (SC-013), so every run scored 0 files read and 0 re-reads. Its tests passed because they wrote the event they counted by hand. The docs called the numbers leaderboard columns, though nothing called the function.
+**Root cause**: The source was taken from a docstring ("the transcript already records every tool call") and never checked against a real run. The fixture encoded the same assumption.
+**Lesson**: Shape a measurement's fixture like the real source (here, a Claude session log), and run it once on real records before choosing the definition. Real logs showed that 38 of 63 by-file "re-reads" were chunks of large files, and that headless runs read mostly through `Bash`. Report "no source" as `unmeasured` with a reason and `None` counts, never 0, and report a partial source as a lower bound.
+**Tags**: tags, budgets, scoring, fixtures, real-data, LOUD, NOLOG

@@ -499,20 +499,309 @@ def test_a_misspelled_applies_to_narrows_the_budget_and_does_not_raise():
     assert max_workers(tf, 8, command="dk-implement") == 8
 
 
-def _transcript(project, run_id: str, command: str, reads: list[str]) -> None:
+# ---------- scored budgets measure the agent's own tool calls (DKOSPLAT-87) ----------
+#
+# `score_run` counted `tool_call` events in the LEDGER transcript. The core ledger never
+# writes one (SC-013: its vocabulary is the run's lifecycle), so CTXBG and REREAD scored
+# every real run 0, and these tests passed only because they wrote that event by hand.
+# The source is now the agent's own record of its calls: Claude Code's session log, dkd's
+# transcript. No record, no number: `unmeasured` with the reason and None counts, never a
+# 0 that reads as "read nothing". [LOUD]
+
+SESSION = "0b7f6c1e-5d2a-4c3b-9e8f-1a2b3c4d5e6f"
+#: Planted in tool inputs, outputs and messages. Names and paths only may survive. [PRIVY]
+CONTENT = "FILE-CONTENT-NEVER-LEAVES"
+IN_RUN = "2026-10-05T10:05:00.000Z"
+
+
+def _ledger_run(root, run_id="r1", *, agent="claude", command="dk-implement",
+                session=SESSION):
+    """A finished run as `run_headless` records it: claude's envelope `session_id` is
+    `session_token`, inside a 10:00-10:30 window."""
+    from datetime import datetime
+
+    from dkify.ledger import Ledger, Run
+
+    Ledger(root).save(Run(
+        run_id=run_id, command=command, kind="task", agent=agent, outcome="done",
+        started_at=datetime.fromisoformat("2026-10-05T10:00:00+00:00"),
+        ended_at=datetime.fromisoformat("2026-10-05T10:30:00+00:00"),
+        session_token=session,
+    ), export=False)
+
+
+def _read(path, **span):
+    return {"name": "Read", "input": {"file_path": path, **span}}
+
+
+def _claude_log(calls, *, session=SESSION, cwd="/work/wt/T001", subdir=None):
+    """A session log as `claude -p` writes it, under `~/.claude/projects/<cwd>/`.
+
+    One `assistant` entry per content block; each `tool_use` is followed by the `user`
+    entry carrying its result. Every input other than a path, every result and every
+    message carries CONTENT.
+    """
+    import re
+    from pathlib import Path
+
+    folder = Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", cwd)
+    path = folder / (subdir or "") / f"{session}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    def entry(kind, block, at, sidechain=False):
+        return {"type": kind, "sessionId": session, "timestamp": at, "cwd": cwd,
+                "entrypoint": "sdk-cli", "isSidechain": sidechain,
+                "message": {"role": kind, "content": [block]}}
+
+    lines = [{"type": "queue-operation", "operation": "enqueue", "content": CONTENT},
+             entry("user", {"type": "text", "text": CONTENT}, IN_RUN)]
+    for i, call in enumerate(calls):
+        at = call.get("at", IN_RUN)
+        lines.append(entry("assistant", {"type": "text", "text": CONTENT}, at))
+        lines.append(entry("assistant", {"type": "tool_use", "id": f"toolu_{i}",
+                                         "name": call["name"], "input": call["input"]},
+                           at, call.get("sidechain", False)))
+        lines.append(entry("user", {"type": "tool_result", "tool_use_id": f"toolu_{i}",
+                                    "content": CONTENT}, at))
+    path.write_text("".join(json.dumps(line) + "\n" for line in lines))
+    return path
+
+
+def _scored(**limits):
+    return TagFile(budgets=[Budget(id="REREAD", title="t"),
+                            Budget(id="CTXBG", title="t", limits=limits)])
+
+
+def test_three_reads_of_one_file_are_two_rereads_of_one_distinct_file(tmp_path):
+    """The bug, end to end: a real-shaped claude run scores what it read."""
+    import dataclasses
+
+    _ledger_run(tmp_path)
+    _claude_log([_read("/w/a.py"), _read("/w/a.py"), _read("/w/a.py"), _read("/w/b.py"),
+                 {"name": "Edit", "input": {"file_path": "/w/a.py", "old_string": CONTENT,
+                                            "new_string": CONTENT}},
+                 {"name": "Bash", "input": {"command": f"cat /w/c.py # {CONTENT}"}}])
+
+    score = score_run(tmp_path, "r1", _scored(max_files_read_per_task=1))
+
+    assert score.measured and score.unmeasured is None
+    assert score.source == "claude session log"
+    assert score.duplicate_reads == 2, "the 2nd and 3rd read of a.py"
+    assert score.files_read == 2, "CTXBG counts distinct files: a.py, b.py"
+    assert score.tool_calls == 6
+    assert score.shell_calls == 1 and score.lower_bound, "the `cat` in Bash is not a Read"
+    assert "[REREAD] 2 re-read(s) of a file already in context" in score.notes
+    assert "[CTXBG] 2 files read, over the 1 per-task budget" in score.notes
+    assert CONTENT not in json.dumps(dataclasses.asdict(score))
+
+
+def test_reading_another_part_of_a_large_file_is_not_a_reread(tmp_path):
+    """Claude's Read stops at 2000 lines, so a large file is read in chunks. None of
+    those chunks was already in context; reading the first one again was."""
+    _ledger_run(tmp_path)
+    _claude_log([_read("/w/big.py", offset=1, limit=2000),
+                 _read("/w/big.py", offset=2001, limit=2000),
+                 _read("/w/big.py", offset=4001, limit=2000),
+                 _read("/w/big.py", offset=1, limit=2000)])
+
+    score = score_run(tmp_path, "r1", _scored())
+
+    assert (score.files_read, score.duplicate_reads) == (1, 1)
+    assert score.shell_calls == 0 and not score.lower_bound
+
+
+def test_a_resumed_session_counts_only_this_runs_calls(tmp_path):
+    """`--resume` appends to the session it resumes, so the log also holds the calls
+    of the run before this one, and of whatever resumes it next."""
+    _ledger_run(tmp_path)
+    _claude_log([_read("/w/a.py") | {"at": "2026-10-05T09:59:59.999Z"},
+                 _read("/w/a.py"),
+                 _read("/w/a.py") | {"at": "2026-10-05T10:30:00.001Z"}])
+
+    score = score_run(tmp_path, "r1", _scored())
+
+    assert (score.tool_calls, score.files_read, score.duplicate_reads) == (1, 1, 0)
+
+
+def test_a_subagents_reads_are_not_this_contexts_reads(tmp_path):
+    """A subagent has its own context and its own log (`<session>/subagents/`), and an
+    older Claude Code wrote its turns inline as `isSidechain`. Neither is a read into
+    the context CTXBG budgets or a re-read of something already in it."""
+    _ledger_run(tmp_path)
+    _claude_log([_read("/w/a.py"), _read("/w/a.py") | {"sidechain": True}])
+    _claude_log([_read("/w/a.py"), _read("/w/b.py")], session="agent-1",
+                subdir=f"{SESSION}/subagents")
+
+    score = score_run(tmp_path, "r1", _scored())
+
+    assert (score.tool_calls, score.files_read, score.duplicate_reads) == (1, 1, 0)
+
+
+def test_the_log_is_found_wherever_the_run_was_started(tmp_path):
+    """A task worktree's log sits under the WORKTREE's encoded path, not the project's,
+    and CLAUDE_CONFIG_DIR moves the whole tree. The session id finds it either way."""
+    _ledger_run(tmp_path)
+    _claude_log([_read("/w/a.py"), _read("/w/a.py")],
+                cwd=str(tmp_path / ".dk/runs/parent/worktrees/T001"))
+
+    assert score_run(tmp_path, "r1", _scored()).duplicate_reads == 1
+
+
+def test_claude_config_dir_is_where_the_logs_are(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    _ledger_run(tmp_path)
+    home_log = _claude_log([_read("/w/a.py")])
+    moved = tmp_path / "claude-config"
+    (moved / "projects").mkdir(parents=True)
+    home_log.parent.rename(moved / "projects" / home_log.parent.name)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(moved))
+
+    score = score_run(tmp_path, "r1", _scored())
+
+    assert score.files_read == 1
+    assert not (Path.home() / ".claude/projects" / home_log.parent.name).exists()
+
+
+def test_a_dkd_run_is_scored_from_its_own_transcript(tmp_path):
+    """The direct provider loop appends one `tool_call`/`tool_error` event per call to
+    `.dk/telemetry/runs/<run_id>.transcript.jsonl`, with the raw arguments and the first
+    4KB of the result. Only the tool name and a read's path and range are kept."""
+    import dataclasses
+
+    _ledger_run(tmp_path, agent="dkd", session=None)
+    path = tmp_path / ".dk/telemetry/runs/r1.transcript.jsonl"
+    path.parent.mkdir(parents=True)
+
+    def event(kind, name, args):
+        return {"ts": IN_RUN, "type": kind, "data": {"name": name, "arguments": json.dumps(args),
+                                                     "result": CONTENT, "elapsed_ms": 3}}
+
+    events = [{"ts": IN_RUN, "type": "turn_start", "data": {"turn": 1}},
+              event("tool_call", "read_file", {"path": "src/a.py"}),
+              event("tool_call", "read_file", {"path": "src/a.py"}),
+              event("tool_error", "read_file", {"path": "src/a.py"}),
+              event("tool_call", "read_file", {"path": "src/a.py", "start": 10, "end": 20}),
+              event("tool_call", "apply_patch", {"diff": CONTENT}),
+              event("tool_call", "run_bash", {"command": f"cat src/b.py # {CONTENT}"}),
+              {"ts": IN_RUN, "type": "assistant_delta", "data": {"text": CONTENT}}]
+    path.write_text("".join(json.dumps(e) + "\n" for e in events))
+
+    score = score_run(tmp_path, "r1", _scored())
+
+    assert score.source == "dkd transcript"
+    assert (score.tool_calls, score.files_read, score.duplicate_reads) == (6, 1, 2)
+    assert score.shell_calls == 1
+    assert CONTENT not in json.dumps(dataclasses.asdict(score))
+
+
+def test_the_readers_keep_names_and_paths_only(tmp_path):
+    """What leaves the parse is a tool name, a read's path, and an integer range."""
+    from dkify.agents.claude import ClaudeIntegration
     from dkify.ledger import Ledger
 
-    path = Ledger(project).transcript_path(run_id)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    lines = [json.dumps({"type": "run_start", "data": {"command": command}})]
-    lines += [json.dumps({"type": "tool_call", "data": {"name": "Read", "path": p}})
-              for p in reads]
-    path.write_text("\n".join(lines) + "\n")
+    _ledger_run(tmp_path)
+    _claude_log([_read("/w/a.py", offset=5, limit=CONTENT),
+                 {"name": "Write", "input": {"file_path": "/w/n.py", "content": CONTENT}}])
+
+    log = ClaudeIntegration().tool_calls(Ledger(tmp_path).load("r1"), tmp_path)
+
+    assert [(c.name, c.read, c.span, c.shell) for c in log.calls] == [
+        ("Read", "/w/a.py", (5, None), False), ("Write", None, None, False)]
+
+
+# The no-source cases. Each one used to be a 0; each is now a reason.
+
+def _unmeasured(score, *words):
+    assert not score.measured
+    assert score.source is None
+    assert (score.tool_calls, score.files_read, score.duplicate_reads,
+            score.shell_calls) == (None, None, None, None)
+    assert score.notes == [], "no judgement on a number nobody measured"
+    for word in words:
+        assert word in score.unmeasured, score.unmeasured
+
+
+def test_a_claude_run_whose_log_is_gone_is_unmeasured_not_zero(tmp_path):
+    """Including when the LEDGER transcript carries `tool_call` events: that file is
+    the run's lifecycle, and the old scorer's source is not a source."""
+    from dkify.ledger import Ledger
+
+    _ledger_run(tmp_path)
+    with Ledger(tmp_path).transcript("r1") as tx:
+        tx.event("run_start", command="dk-implement")
+        for _ in range(3):
+            tx.event("tool_call", name="Read", path="/w/a.py")
+
+    _unmeasured(score_run(tmp_path, "r1", _scored(max_files_read_per_task=1)),
+                f"{SESSION}.jsonl", "CLAUDE_CONFIG_DIR")
+
+
+def test_a_run_with_no_session_id_is_unmeasured(tmp_path):
+    """An interactive run (`dkify implement begin`) is the user's own session, which
+    dkify did not launch and holds no id for."""
+    _ledger_run(tmp_path, session=None)
+    _unmeasured(score_run(tmp_path, "r1", _scored()), "no Claude session id")
+
+
+def test_a_session_id_that_is_not_one_claude_writes_is_not_globbed(tmp_path):
+    _ledger_run(tmp_path, session="../../*")
+    _claude_log([_read("/w/a.py")])
+    _unmeasured(score_run(tmp_path, "r1", _scored()), "not a Claude session id")
+
+
+@pytest.mark.parametrize("agent, words", [
+    ("codex", ("codex", "shell commands")),
+    ("goose", ("goose", "session database")),
+    ("dkd", ("dkd", "r1.transcript.jsonl")),
+])
+def test_an_agent_with_no_readable_tool_log_is_unmeasured(tmp_path, agent, words):
+    _ledger_run(tmp_path, agent=agent, session=None)
+    _claude_log([_read("/w/a.py")])
+    _unmeasured(score_run(tmp_path, "r1", _scored()), *words)
+
+
+def test_a_run_the_ledger_does_not_have_is_unmeasured(tmp_path):
+    _unmeasured(score_run(tmp_path, "r1", _scored()), "no run ledger")
+    _ledger_run(tmp_path, run_id="r2")
+    _unmeasured(score_run(tmp_path, "r1", _scored()), "no run r1")
+
+
+def test_tag_score_prints_the_measurement(tmp_path, monkeypatch):
+    _ledger_run(tmp_path)
+    _claude_log([_read("/w/a.py"), _read("/w/a.py"),
+                 {"name": "Bash", "input": {"command": "cat /w/b.py"}}])
+    monkeypatch.chdir(tmp_path)
+
+    shown = runner.invoke(app, ["tag", "score", "r1", "--json"])
+
+    assert shown.exit_code == 0, shown.output
+    data = json.loads(shown.output)
+    assert data["measured"] is True and data["lower_bound"] is True
+    assert (data["tool_calls"], data["files_read"], data["duplicate_reads"],
+            data["shell_calls"]) == (3, 1, 1, 1)
+    plain = runner.invoke(app, ["tag", "score", "r1"]).output
+    assert "1 re-read" in plain and "lower bounds: 1 shell command" in plain
+
+
+def test_tag_score_says_unmeasured_and_exits_2(tmp_path, monkeypatch):
+    """Exit 2, like `tag check` with zero checks run: a script must be able to tell
+    "measured, and fine" from "nothing to measure"."""
+    _ledger_run(tmp_path, agent="codex", session=None)
+    monkeypatch.chdir(tmp_path)
+
+    shown = runner.invoke(app, ["tag", "score", "r1", "--json"])
+    assert shown.exit_code == 2, shown.output
+    data = json.loads(shown.output)
+    assert data["measured"] is False and data["files_read"] is None
+    plain = runner.invoke(app, ["tag", "score", "r1"])
+    assert plain.exit_code == 2 and "unmeasured" in plain.output
 
 
 def test_ctxbg_is_scored_for_a_command_it_names(tmp_path):
     """The shipped configuration, end to end."""
-    _transcript(tmp_path, "r1", "dk-implement", [f"f{i}.py" for i in range(5)])
+    _ledger_run(tmp_path, command="dk-implement")
+    _claude_log([_read(f"/w/f{i}.py") for i in range(5)])
     tf = TagFile(budgets=[Budget(id="CTXBG", title="t", applies_to=("dk-implement",),
                                  limits={"max_files_read_per_task": 2})])
 
@@ -523,9 +812,10 @@ def test_ctxbg_is_scored_for_a_command_it_names(tmp_path):
 
 
 def test_ctxbg_is_not_scored_for_a_command_it_does_not_name(tmp_path):
-    """Same transcript, same budget, a command outside its scope — and the whole
+    """Same log, same budget, a command outside its scope — and the whole
     point of the key: a per-TASK file budget says nothing about `dk-specify`."""
-    _transcript(tmp_path, "r1", "dk-specify", [f"f{i}.py" for i in range(5)])
+    _ledger_run(tmp_path, command="dk-specify")
+    _claude_log([_read(f"/w/f{i}.py") for i in range(5)])
     tf = TagFile(budgets=[Budget(id="CTXBG", title="t", applies_to=("dk-implement",),
                                  limits={"max_files_read_per_task": 2})])
 

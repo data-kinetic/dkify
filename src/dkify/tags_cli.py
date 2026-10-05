@@ -157,8 +157,54 @@ def cmd_list() -> None:
         console.print(b_table)
         console.print(
             "\n  [dim]hard: refused at the point of spending.  "
-            "scored: measured afterwards from the run transcript.[/dim]\n"
+            "scored: measured afterwards from the agent's own record of its tool calls "
+            "(dkify tag score <run-id>).[/dim]\n"
         )
+
+
+@tag_app.command("score")
+def cmd_score(
+    run_id: str = typer.Argument(..., help="A run id, as `dkify runs list` shows it."),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Score a finished run against the scored budgets (CTXBG, REREAD).
+
+    Counted from the agent's own record of its tool calls: Claude Code's session log, or
+    dkd's transcript. A run with no such record (codex, goose, an interactive run, a
+    session log Claude Code has since deleted) is reported `unmeasured` with the reason,
+    and exits 2, never as zero reads.
+    """
+    from dataclasses import asdict
+
+    from dkify.ledger.store import LedgerError
+    from dkify.tags.budgets import score_run
+
+    root = _root()
+    try:
+        score = score_run(root, run_id, load_tags(root))
+    except LedgerError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+
+    if as_json:
+        print(json.dumps({"run_id": run_id, "measured": score.measured,
+                          "lower_bound": score.lower_bound, **asdict(score)}, indent=2))
+    elif not score.measured:
+        console.print(f"[yellow]unmeasured[/yellow] {run_id}: {score.unmeasured}")
+    else:
+        console.print(
+            f"  {run_id}  [dim]from the {score.source}[/dim]\n"
+            f"  {score.tool_calls} tool call(s), {score.files_read} distinct file(s) read, "
+            f"{score.duplicate_reads} re-read(s)"
+        )
+        if score.lower_bound:
+            console.print(
+                f"  [dim]lower bounds: {score.shell_calls} shell command(s) not inspected; "
+                f"a file read with cat or sed is not counted[/dim]")
+        for note in score.notes:
+            console.print(f"  [yellow]{note}[/yellow]")
+    if not score.measured:
+        raise typer.Exit(2)
 
 
 @tag_app.command("migrate")

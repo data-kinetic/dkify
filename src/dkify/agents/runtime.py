@@ -188,3 +188,47 @@ class UnsupportedInvocation(RuntimeError):
     Raised rather than silently dropping the constraint. A budget that is quietly ignored
     is worse than one that is refused, because the caller believes it has a ceiling.
     """
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    """One tool call a run made: its name, and the file it read. Nothing else. [PRIVY]
+
+    `read` is the path a call to the agent's read tool named, `None` for every other
+    call. A read that failed still counts: 2 of 618 real Claude reads did, which is not
+    worth a second pass over the tool results. `span` is the part of that file it asked
+    for, as the agent's own integers (Claude's offset/limit, dkd's start/end), `None` for
+    all of it. That is enough to count files and re-reads (CTXBG, REREAD) and no more:
+    inputs, outputs and messages are parsed on the way past and never kept. [NOLOG]
+
+    `shell` marks a shell command. A file it reads (`cat`, `sed -n`) is not a `read`:
+    the path is inside a command line, and dkify does not guess it out. Counting these
+    calls is what lets a score say it is a lower bound rather than imply it is complete.
+    """
+
+    name: str
+    read: str | None = None
+    span: tuple[int | None, int | None] | None = None
+    shell: bool = False
+
+
+@dataclass(frozen=True)
+class ToolLog:
+    """The tool calls one run made, and which record of the agent's they came from."""
+
+    source: str
+    calls: tuple[ToolCall, ...] = ()
+
+
+class Unmeasured(LookupError):
+    """There is no record of this run's tool calls, and the message says why.
+
+    Raised instead of returning no calls, because no calls reads as "read nothing" and
+    turns a missing measurement into a perfect score (DKOSPLAT-87). [LOUD]
+    """
+
+
+def read_span(first, second) -> tuple[int | None, int | None] | None:
+    """A read's range, keeping integers only: a range is not content."""
+    span = tuple(v if type(v) is int else None for v in (first, second))
+    return None if span == (None, None) else span

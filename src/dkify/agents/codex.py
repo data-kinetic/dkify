@@ -105,6 +105,15 @@ class CodexIntegration(AgentIntegration):
             completion_tokens=tokens_out,
         )
 
+    def tool_calls(self, record: dict, project_root: Path):
+        """Unmeasured, by design. codex has no read tool. It reads with `cat`, `sed -n`
+        and `rg` in its shell, and guessing files from a shell command line would report
+        a number nobody measured (DKOSPLAT-87)."""
+        from dkify.agents.runtime import Unmeasured
+
+        raise Unmeasured("codex reads files through shell commands, which dkify does not "
+                         "parse into file reads")
+
     def render_command(self, command_name: str, description: str, body: str) -> str:
         body = command_body(body)
         return f"""---
