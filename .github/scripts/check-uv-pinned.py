@@ -2,10 +2,10 @@
 """Every `astral-sh/setup-uv` step installs the one pinned uv (DKOSPLAT-96).
 
 With neither `version:` nor `version-file:`, setup-uv falls back to the newest uv release,
-so the same commit built on two days could install two different uvs. That made release and
-runner-image builds unreproducible, and let a uv release change what `uv lock --check`
-decides. The pin lives in one file, `.github/uv-version.toml`, and every step reads it
-through `version-file:`.
+so the same commit built on two days could install two different uvs, and a uv release
+could change what `uv lock --check` or `uv sync --locked` decides. The pin lives in one
+file, `.github/uv-version.toml`, and every step reads it through `version-file:`.
+release/3.0 and main carry this script and that file byte for byte; keep them in step.
 
 This check fails when:
   - the pin file is missing, unreadable, or holds anything but an exact `==X.Y.Z`

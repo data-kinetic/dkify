@@ -1,11 +1,12 @@
 """Every setup-uv step installs the one pinned uv, and the check that says so can fail.
 
-Before DKOSPLAT-96 all six `astral-sh/setup-uv` steps ran with no version, so every run
-installed the newest uv: release and runner-image builds could not be reproduced, and a
-uv release could change what `uv lock --check` decides. `.github/uv-version.toml` is now
-the one pin, and `.github/scripts/check-uv-pinned.py` (ci.yml's hygiene job) refuses a
-step that does not read it. These tests run that script on this repository and on planted
-trees, so it is shown to FAIL, not just to exist. [NOLOG]
+Before DKOSPLAT-96 every `astral-sh/setup-uv` step ran with no version, so every run
+installed the newest uv: one commit could build with different uvs on different days, and
+a uv release could change what `uv lock --check` or `uv sync --locked` decides.
+`.github/uv-version.toml` is now the one pin, and `.github/scripts/check-uv-pinned.py`
+(run in ci.yml) refuses a step that does not read it. These tests run that script on this
+repository and on planted trees, so it is shown to FAIL, not just to exist. release/3.0
+and main carry this file, the script and the pin byte for byte. [NOLOG]
 """
 from __future__ import annotations
 
