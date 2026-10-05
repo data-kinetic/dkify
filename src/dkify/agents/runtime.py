@@ -192,24 +192,31 @@ class UnsupportedInvocation(RuntimeError):
 
 @dataclass(frozen=True)
 class ToolCall:
-    """One tool call a run made: its name, and the file it read. Nothing else. [PRIVY]
+    """One tool call a run made: its name, and the files it read. Nothing else. [PRIVY]
 
     `read` is the path a call to the agent's read tool named, `None` for every other
     call. A read that failed still counts: 2 of 618 real Claude reads did, which is not
     worth a second pass over the tool results. `span` is the part of that file it asked
-    for, as the agent's own integers (Claude's offset/limit, dkd's start/end), `None` for
-    all of it. That is enough to count files and re-reads (CTXBG, REREAD) and no more:
-    inputs, outputs and messages are parsed on the way past and never kept. [NOLOG]
+    for, as `(first, last)` lines, 1-based and inclusive (`last` None runs to the end, a
+    negative `first` counts from the end), and `None` for all of it. One convention for
+    every agent and the shell, so `Read(offset=10, limit=11)` and `sed -n '10,20p'` are
+    the same read. That is enough to count files and re-reads (CTXBG, REREAD) and no
+    more: inputs, outputs and messages are parsed on the way past and never kept. [NOLOG]
 
-    `shell` marks a shell command. A file it reads (`cat`, `sed -n`) is not a `read`:
-    the path is inside a command line, and dkify does not guess it out. Counting these
-    calls is what lets a score say it is a lower bound rather than imply it is complete.
+    `shell` marks a shell command. `shell_reads` holds the files it plainly read, with
+    their ranges, and `shell_partial` the files it read through a filter that keeps no
+    nameable range (`cat f | grep x`). `classified` says the parser accounted for the
+    whole command (`dkify.agents.shell_reads`). An unclassified one may have read files
+    nobody counted, which is what keeps a score a lower bound.
     """
 
     name: str
     read: str | None = None
-    span: tuple[int | None, int | None] | None = None
+    span: tuple[int, int | None] | None = None
     shell: bool = False
+    shell_reads: tuple[tuple[str, tuple[int, int | None] | None], ...] = ()
+    shell_partial: tuple[str, ...] = ()
+    classified: bool = False
 
 
 @dataclass(frozen=True)
@@ -228,7 +235,19 @@ class Unmeasured(LookupError):
     """
 
 
-def read_span(first, second) -> tuple[int | None, int | None] | None:
-    """A read's range, keeping integers only: a range is not content."""
-    span = tuple(v if type(v) is int else None for v in (first, second))
-    return None if span == (None, None) else span
+def line_span(first, last) -> tuple[int, int | None] | None:
+    """A read's range as 1-based inclusive lines, from integers only: a range is not
+    content. A missing `first` is line 1, and the whole file is None."""
+    first = first if type(first) is int and first >= 1 else None
+    last = last if type(last) is int and last >= 1 else None
+    if first is None and last is None:
+        return None
+    span = (first or 1, last)
+    return None if span == (1, None) else span
+
+
+def offset_span(offset, limit) -> tuple[int, int | None] | None:
+    """Claude's `Read(offset, limit)` as lines: line `offset` and the `limit` after it."""
+    first = offset if type(offset) is int and offset >= 1 else 1
+    count = limit if type(limit) is int and limit >= 1 else None
+    return line_span(first, None if count is None else first + count - 1)

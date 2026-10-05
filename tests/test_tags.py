@@ -580,7 +580,7 @@ def test_three_reads_of_one_file_are_two_rereads_of_one_distinct_file(tmp_path):
     _claude_log([_read("/w/a.py"), _read("/w/a.py"), _read("/w/a.py"), _read("/w/b.py"),
                  {"name": "Edit", "input": {"file_path": "/w/a.py", "old_string": CONTENT,
                                             "new_string": CONTENT}},
-                 {"name": "Bash", "input": {"command": f"cat /w/c.py # {CONTENT}"}}])
+                 {"name": "Bash", "input": {"command": f"npm test -- --grep {CONTENT}"}}])
 
     score = score_run(tmp_path, "r1", _scored(max_files_read_per_task=1))
 
@@ -589,7 +589,8 @@ def test_three_reads_of_one_file_are_two_rereads_of_one_distinct_file(tmp_path):
     assert score.duplicate_reads == 2, "the 2nd and 3rd read of a.py"
     assert score.files_read == 2, "CTXBG counts distinct files: a.py, b.py"
     assert score.tool_calls == 6
-    assert score.shell_calls == 1 and score.lower_bound, "the `cat` in Bash is not a Read"
+    assert score.shell_calls == 1 and score.shell_unclassified == 1 and score.lower_bound, \
+        "`npm test` may have read files nobody counted"
     assert "[REREAD] 2 re-read(s) of a file already in context" in score.notes
     assert "[CTXBG] 2 files read, over the 1 per-task budget" in score.notes
     assert CONTENT not in json.dumps(dataclasses.asdict(score))
@@ -683,15 +684,16 @@ def test_a_dkd_run_is_scored_from_its_own_transcript(tmp_path):
               event("tool_error", "read_file", {"path": "src/a.py"}),
               event("tool_call", "read_file", {"path": "src/a.py", "start": 10, "end": 20}),
               event("tool_call", "apply_patch", {"diff": CONTENT}),
-              event("tool_call", "run_bash", {"command": f"cat src/b.py # {CONTENT}"}),
+              event("tool_call", "run_bash", {"cmd": f"sed -n '10,20p' src/a.py # {CONTENT}"}),
               {"ts": IN_RUN, "type": "assistant_delta", "data": {"text": CONTENT}}]
     path.write_text("".join(json.dumps(e) + "\n" for e in events))
 
     score = score_run(tmp_path, "r1", _scored())
 
     assert score.source == "dkd transcript"
-    assert (score.tool_calls, score.files_read, score.duplicate_reads) == (6, 1, 2)
-    assert score.shell_calls == 1
+    assert (score.tool_calls, score.files_read, score.duplicate_reads) == (6, 1, 3), \
+        "whole file x3, and lines 10-20 by read_file and again by sed"
+    assert (score.shell_calls, score.shell_reads, score.shell_unclassified) == (1, 1, 0)
     assert CONTENT not in json.dumps(dataclasses.asdict(score))
 
 
@@ -710,13 +712,68 @@ def test_the_readers_keep_names_and_paths_only(tmp_path):
         ("Read", "/w/a.py", (5, None), False), ("Write", None, None, False)]
 
 
+def _bash(command):
+    return {"name": "Bash", "input": {"command": command, "description": CONTENT}}
+
+
+def test_plain_shell_reads_count_and_close_the_lower_bound(tmp_path):
+    """The headless shape: the agent reads with `cat` and `sed -n` as often as with Read.
+
+    A shell read and a Read of the same file and lines are the same read, relative
+    paths resolve against the entry's `cwd` (and any `cd`), and a read through `grep`
+    counts as a file read but never as a re-read."""
+    _ledger_run(tmp_path)
+    _claude_log([_read("/work/wt/T001/a.py"),
+                 _bash("cat a.py"),                                  # a re-read of a.py
+                 _bash("cd /work/wt/T001/src && sed -n '10,20p' b.py"),
+                 _read("/work/wt/T001/src/b.py", offset=10, limit=11),  # a re-read of 10-20
+                 _bash(f"grep -rn '{CONTENT}' src | head -20"),       # quiet: Grep's twin
+                 _bash(f"cat d.py | grep {CONTENT}"),               # part of d.py
+                 _bash(f"cat d.py | grep {CONTENT}")])              # never a re-read
+
+    score = score_run(tmp_path, "r1", _scored())
+
+    assert (score.files_read, score.duplicate_reads) == (3, 2), "a, src/b, d"
+    assert (score.shell_calls, score.shell_reads, score.shell_unclassified) == (5, 4, 0)
+    assert not score.lower_bound, "every shell command was accounted for"
+
+
+def test_a_refused_or_unknown_shell_command_keeps_the_lower_bound(tmp_path):
+    """`cat > f` writes and `npm test` is unknowable: neither reads, both are counted."""
+    _ledger_run(tmp_path)
+    _claude_log([_read("/w/a.py"),
+                 _bash("cat /w/a.py > /w/copy.py"),
+                 _bash(f"cat > /w/n.py <<'EOF'\ncat /w/a.py\n{CONTENT}\nEOF"),
+                 _bash("npm test 2>&1 | tail -30")])
+
+    score = score_run(tmp_path, "r1", _scored())
+
+    assert (score.files_read, score.duplicate_reads) == (1, 0), "nothing counted from the shell"
+    assert (score.shell_calls, score.shell_reads, score.shell_unclassified) == (3, 0, 3)
+    assert score.lower_bound
+
+
+def test_the_claude_reader_keeps_shell_paths_and_ranges_only(tmp_path):
+    from dkify.agents.claude import ClaudeIntegration
+    from dkify.ledger import Ledger
+
+    _ledger_run(tmp_path)
+    _claude_log([_bash(f"cat src/a.py | head -5 # {CONTENT}"), _bash(f"echo {CONTENT}")])
+
+    log = ClaudeIntegration().tool_calls(Ledger(tmp_path).load("r1"), tmp_path)
+
+    assert [(c.shell, c.shell_reads, c.shell_partial, c.classified) for c in log.calls] == [
+        (True, (("/work/wt/T001/src/a.py", (1, 5)),), (), True), (True, (), (), True)]
+    assert CONTENT not in repr(log)
+
+
 # The no-source cases. Each one used to be a 0; each is now a reason.
 
 def _unmeasured(score, *words):
     assert not score.measured
     assert score.source is None
-    assert (score.tool_calls, score.files_read, score.duplicate_reads,
-            score.shell_calls) == (None, None, None, None)
+    assert (score.tool_calls, score.files_read, score.duplicate_reads, score.shell_calls,
+            score.shell_reads, score.shell_unclassified) == (None,) * 6
     assert score.notes == [], "no judgement on a number nobody measured"
     for word in words:
         assert word in score.unmeasured, score.unmeasured
@@ -751,7 +808,7 @@ def test_a_session_id_that_is_not_one_claude_writes_is_not_globbed(tmp_path):
 
 
 @pytest.mark.parametrize("agent, words", [
-    ("codex", ("codex", "shell commands")),
+    ("codex", ("codex", "session rollout")),
     ("goose", ("goose", "session database")),
     ("dkd", ("dkd", "r1.transcript.jsonl")),
 ])
@@ -770,7 +827,8 @@ def test_a_run_the_ledger_does_not_have_is_unmeasured(tmp_path):
 def test_tag_score_prints_the_measurement(tmp_path, monkeypatch):
     _ledger_run(tmp_path)
     _claude_log([_read("/w/a.py"), _read("/w/a.py"),
-                 {"name": "Bash", "input": {"command": "cat /w/b.py"}}])
+                 {"name": "Bash", "input": {"command": "cat /w/b.py"}},
+                 {"name": "Bash", "input": {"command": "npm test"}}])
     monkeypatch.chdir(tmp_path)
 
     shown = runner.invoke(app, ["tag", "score", "r1", "--json"])
@@ -778,10 +836,11 @@ def test_tag_score_prints_the_measurement(tmp_path, monkeypatch):
     assert shown.exit_code == 0, shown.output
     data = json.loads(shown.output)
     assert data["measured"] is True and data["lower_bound"] is True
-    assert (data["tool_calls"], data["files_read"], data["duplicate_reads"],
-            data["shell_calls"]) == (3, 1, 1, 1)
-    plain = runner.invoke(app, ["tag", "score", "r1"]).output
-    assert "1 re-read" in plain and "lower bounds: 1 shell command" in plain
+    assert (data["tool_calls"], data["files_read"], data["duplicate_reads"], data["shell_calls"],
+            data["shell_reads"], data["shell_unclassified"]) == (4, 2, 1, 2, 1, 1)
+    plain = " ".join(runner.invoke(app, ["tag", "score", "r1"]).output.split())  # rich wraps
+    assert "1 re-read" in plain and "1 read(s) through the shell" in plain
+    assert "lower bounds: 1 of 2 shell command(s) not understood" in plain
 
 
 def test_tag_score_says_unmeasured_and_exits_2(tmp_path, monkeypatch):

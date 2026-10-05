@@ -574,17 +574,21 @@ class ClaudeIntegration(AgentIntegration):
 
         Names and paths only. From each `tool_use` the reader keeps the tool's name and,
         for a read (a tool whose name says read and that names a file), the path and
-        the integer `offset`/`limit`. Inputs, results and messages share the lines and
-        are dropped as they are parsed. [PRIVY] [NOLOG]
+        the integer `offset`/`limit` as lines. Inputs, results and messages share the
+        lines and are dropped as they are parsed. [PRIVY] [NOLOG]
 
-        A `Bash` call is marked `shell` and its command is not inspected. Headless runs
-        read through the shell a lot: in one project's 248 headless runs, 196 used `cat`,
-        `sed` or `head` on files. So the counts are lower bounds, and the score says so.
+        A `Bash` call is a shell call. Its command goes through `shell_reads`, resolved
+        against the entry's `cwd`, which keeps only the paths and line ranges of the
+        plain reads in it (`cat`, `head`, `tail`, `nl`, `sed -n`). Headless runs read
+        through the shell a lot: in one project's 248 headless runs, 196 used `cat`,
+        `sed` or `head` on files. A command the parser cannot account for leaves the
+        score a lower bound, and the score says so.
         """
         import re
         from datetime import UTC, datetime
 
-        from dkify.agents.runtime import ToolCall, ToolLog, Unmeasured, read_span
+        from dkify.agents.runtime import ToolCall, ToolLog, Unmeasured, offset_span
+        from dkify.agents.shell_reads import shell_reads
 
         session = record.get("session_token")
         if not session:
@@ -636,9 +640,16 @@ class ClaudeIntegration(AgentIntegration):
                                      if isinstance(args.get(k), str) and args[k]), None)
                         if "read" in name.lower() and path:
                             calls.append(ToolCall(name, path,
-                                                  read_span(args.get("offset"), args.get("limit"))))
+                                                  offset_span(args.get("offset"), args.get("limit"))))
+                        elif name == "Bash":
+                            command = args.get("command")
+                            found = shell_reads(command if isinstance(command, str) else "",
+                                                cwd=entry.get("cwd") if isinstance(entry.get("cwd"), str) else None)
+                            calls.append(ToolCall(name, shell=True, shell_reads=found.reads,
+                                                  shell_partial=found.partial,
+                                                  classified=found.classified))
                         else:
-                            calls.append(ToolCall(name, shell=name == "Bash"))
+                            calls.append(ToolCall(name))
         return ToolLog("claude session log", tuple(calls))
 
     def parse_envelope(self, stdout: str, stderr: str, returncode: int) -> Envelope:

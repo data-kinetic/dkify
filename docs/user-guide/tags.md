@@ -122,7 +122,7 @@ budgets:
   |---|---|---|
   | claude, headless | Claude Code's session log, `$CLAUDE_CONFIG_DIR/projects/*/<session-id>.jsonl` (default `~/.claude`), entries inside the run's start and end | measured |
   | dkd | `.dk/telemetry/runs/<run-id>.transcript.jsonl` | measured |
-  | codex | none: it reads through shell commands | unmeasured |
+  | codex | its own session rollout, which the run does not record | unmeasured |
   | goose | its own session database, which dkify does not read | unmeasured |
   | interactive (`dkify implement begin`) | none: dkify did not launch the session | unmeasured |
 
@@ -131,11 +131,21 @@ budgets:
   (`cleanupPeriodDays`). Nothing is copied: the score keeps counts, and the readers keep
   only tool names, read paths and line ranges.
 
-  A file read through a shell command (`cat`, `sed -n` in `Bash`, dkd's `run_bash`) is
-  not counted, because its path is inside a command line. The score counts those
-  commands as `shell_calls`, and while there are any it is a lower bound
-  (`lower_bound: true`, and a line saying so). A breach is still a breach. A clean score
-  means only that the run stayed under the budget with its `Read` calls.
+  Shell commands (`Bash`, dkd's `run_bash`) count when their reads are plain: `cat`,
+  `head`, `tail`, `nl` and `sed -n '<range>p'` on literal paths, resolved against the
+  run's working directory and any `cd`. Pipes may only narrow the text. Through `head`,
+  `tail` or `sed -n` the read keeps its line range, so `cat f | head -50` and
+  `Read(f, limit=50)` are the same read. Through `grep`, `cut` or `sort` it counts as a
+  file read but never as a re-read. `grep`, `rg`, `ls`, `find`, `wc` and `echo` read
+  nothing into the context, like the Grep and Glob tools.
+
+  The parser refuses anything else on the line, and counts no read from it: a redirect
+  other than `2>&1` and `2>/dev/null`, a heredoc, `$` (variables and command
+  substitution), backticks, globs, braces, `~`, subshells, `sed -i` and pipes into
+  anything that writes. Those commands, and ones it cannot account for (`npm test`,
+  `git diff`), are `shell_unclassified`. While there are any the score is a lower bound
+  (`lower_bound: true`, and a line saying so). A breach is still a breach. A clean
+  score is a clean lower bound.
 
 You cannot hard-block a model mid-turn from a config file. Claiming otherwise would repeat
 exactly the mistake the old Enforcement column made.

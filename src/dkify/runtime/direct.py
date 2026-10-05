@@ -58,10 +58,12 @@ class DirectIntegration:
         dkd's provider loop appends one `tool_call` or `tool_error` event per call to
         `.dk/telemetry/runs/<run_id>.transcript.jsonl`, carrying the raw arguments and
         the first 4KB of the result. The reader keeps the tool's name and, for a read
-        (`read_file`), its `path` and integer `start`/`end`. Everything else is dropped
-        as it is parsed. [PRIVY] [NOLOG]
+        (`read_file`), its `path` and integer `start`/`end`. A `run_bash` command goes
+        through `shell_reads` for the plain reads in it. Everything else is dropped as it
+        is parsed. [PRIVY] [NOLOG]
         """
-        from dkify.agents.runtime import ToolCall, ToolLog, Unmeasured, read_span
+        from dkify.agents.runtime import ToolCall, ToolLog, Unmeasured, line_span
+        from dkify.agents.shell_reads import shell_reads
 
         name = f"{record.get('run_id')}.transcript.jsonl"
         path = Path(project_root) / ".dk/telemetry/runs" / name
@@ -84,9 +86,16 @@ class DirectIntegration:
                     args = {}
                 target = args.get("path") if isinstance(args, dict) else None
                 if "read" in tool.lower() and isinstance(target, str) and target:
-                    calls.append(ToolCall(tool, target, read_span(args.get("start"), args.get("end"))))
+                    calls.append(ToolCall(tool, target, line_span(args.get("start"), args.get("end"))))
+                elif tool == "run_bash":
+                    # Run from the repo root, so its relative paths match `read_file`'s.
+                    command = args.get("cmd") if isinstance(args, dict) else None
+                    found = shell_reads(command if isinstance(command, str) else "")
+                    calls.append(ToolCall(tool, shell=True, shell_reads=found.reads,
+                                          shell_partial=found.partial,
+                                          classified=found.classified))
                 else:
-                    calls.append(ToolCall(tool, shell=tool == "run_bash"))
+                    calls.append(ToolCall(tool))
         return ToolLog("dkd transcript", tuple(calls))
 
 

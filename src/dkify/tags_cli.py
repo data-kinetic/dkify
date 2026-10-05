@@ -192,15 +192,16 @@ def cmd_score(
     elif not score.measured:
         console.print(f"[yellow]unmeasured[/yellow] {run_id}: {score.unmeasured}")
     else:
+        through = f" ({score.shell_reads} read(s) through the shell)" if score.shell_reads else ""
         console.print(
             f"  {run_id}  [dim]from the {score.source}[/dim]\n"
-            f"  {score.tool_calls} tool call(s), {score.files_read} distinct file(s) read, "
-            f"{score.duplicate_reads} re-read(s)"
+            f"  {score.tool_calls} tool call(s), {score.files_read} distinct file(s) read"
+            f"{through}, {score.duplicate_reads} re-read(s)"
         )
         if score.lower_bound:
             console.print(
-                f"  [dim]lower bounds: {score.shell_calls} shell command(s) not inspected; "
-                f"a file read with cat or sed is not counted[/dim]")
+                f"  [dim]lower bounds: {score.shell_unclassified} of {score.shell_calls} shell "
+                f"command(s) not understood; a file one of them read is not counted[/dim]")
         for note in score.notes:
             console.print(f"  [yellow]{note}[/yellow]")
     if not score.measured:

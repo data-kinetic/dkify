@@ -17,7 +17,7 @@ the exact mistake the old `Enforcement` column made.
   PARLL   HARD.   Read by the swarm's wave sizing.
   CTXBG   SCORED. Measured after the fact (`score_run`, `dkify tag score <run>`) from
           the agent's own record of its tool calls: Claude Code's session log, dkd's
-          transcript. No hook enforces it. An agent with no such record (codex,
+          transcript, and the plain reads in their shell commands. No hook enforces it. An agent with no such record (codex,
           goose) and an interactive run are reported UNMEASURED, never as 0.
   REREAD  SCORED. Same source, same rule.
 
@@ -196,9 +196,15 @@ class EfficiencyScore:
     #: Distinct files read (CTXBG).
     files_read: int | None = None
     tool_calls: int | None = None
-    #: Shell commands among `tool_calls`. A file read through one (`cat`, `sed -n`) is
-    #: not counted above, so while this is nonzero the read counts are lower bounds.
+    #: Shell commands among `tool_calls`.
     shell_calls: int | None = None
+    #: Reads found in those commands (`cat`, `head`, `tail`, `nl`, `sed -n`), already
+    #: included in `files_read` and `duplicate_reads`.
+    shell_reads: int | None = None
+    #: Shell commands the parser could not account for (`npm test`, `git diff`, a
+    #: heredoc). Any file one of them read is not counted, so while this is nonzero the
+    #: read counts are lower bounds.
+    shell_unclassified: int | None = None
     #: Which record of the agent's the counts came from, e.g. "claude session log".
     source: str | None = None
     #: Why there are no counts.
@@ -212,7 +218,7 @@ class EfficiencyScore:
     @property
     def lower_bound(self) -> bool:
         """True when shell commands may have read files the counts do not include."""
-        return bool(self.shell_calls)
+        return bool(self.shell_unclassified)
 
 
 def score_run(project_root: Path, run_id: str, tagfile: TagFile) -> EfficiencyScore:
@@ -230,9 +236,12 @@ def score_run(project_root: Path, run_id: str, tagfile: TagFile) -> EfficiencySc
     context. Across 99 real sessions, counting by file alone reported 63 re-reads, and
     38 of them were chunks. CTXBG counts distinct files.
 
-    Reads through a shell command are not counted. Their paths are inside a command line
-    (`cat > f` is a write, and heredocs, variables and globs make the path a guess), so
-    the score counts those calls in `shell_calls` and, while there are any, `lower_bound`
+    Reads through the shell count when they are plain: `cat`, `head`, `tail`, `nl` and
+    `sed -n '<range>p'` of literal paths, through pipes that only narrow the text
+    (`dkify.agents.shell_reads`). A read through `grep` or `cut` counts as a file read,
+    but never as a re-read, because nobody can say which part was kept. Anything the
+    parser refuses (a redirect, heredoc, variable, glob, `sed -i`) or cannot account for
+    (`npm test`) is counted in `shell_unclassified`. While there are any, `lower_bound`
     is true. A breach note is still a breach. A clean score is a clean lower bound.
 
     Scoped by `applies_to` (FR-010). This is the function the shipped `tags.yaml` was
@@ -265,11 +274,16 @@ def score_run(project_root: Path, run_id: str, tagfile: TagFile) -> EfficiencySc
         return EfficiencyScore(unmeasured=str(exc))
 
     reads = Counter((call.read, call.span) for call in log.calls if call.read)
+    reads.update(read for call in log.calls for read in call.shell_reads)
+    partial = {path for call in log.calls for path in call.shell_partial}
+    shell = [call for call in log.calls if call.shell]
     score = EfficiencyScore(
         source=log.source,
         tool_calls=len(log.calls),
-        shell_calls=sum(1 for call in log.calls if call.shell),
-        files_read=len({path for path, _span in reads}),
+        shell_calls=len(shell),
+        shell_reads=sum(len(c.shell_reads) + len(c.shell_partial) for c in shell),
+        shell_unclassified=sum(1 for c in shell if not c.classified),
+        files_read=len({path for path, _span in reads} | partial),
         duplicate_reads=sum(n - 1 for n in reads.values()),
     )
 
