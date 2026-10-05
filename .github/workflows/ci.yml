@@ -89,6 +89,22 @@ jobs:
             pyproject.toml
             uv.lock
             templates/scaffold-distributor/pyproject.toml
+      # uv.lock agrees with pyproject.toml. A version bump that skips `uv lock` leaves the
+      # lock naming the old version, and every later `uv run` or `uv sync` rewrites it,
+      # dirtying the checkout and each worktree: 3.0.0rc4 was declared with the lock still
+      # on rc1 (DKOSPLAT-94). The lock is universal, so one shard per Python is enough.
+      # The second half is the planted negative: that same bump, with no relock, must be
+      # refused, or this check could not fail.
+      - name: uv.lock matches pyproject.toml, and refuses a bump without a relock
+        if: matrix.shard == 1
+        run: |
+          uv lock --check
+          sed -i 's/^version = ".*"$/version = "0.0.0"/' pyproject.toml
+          if uv lock --check >/dev/null 2>&1; then
+            echo "::error::uv lock --check accepted a version bump with no relock"
+            exit 1
+          fi
+          git checkout -- pyproject.toml
       - name: Install (editable — how the suite is developed)
         run: uv pip install -e ".[dev]" -e "templates/scaffold-distributor[dev]"
       - name: Test
