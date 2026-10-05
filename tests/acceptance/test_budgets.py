@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 import ast
 import statistics
 import subprocess
@@ -11,10 +13,12 @@ from conftest import REPO, SLACK, agents_block
 
 SRC = REPO / "src" / "dkify"
 VERSION_MEDIAN_MS = 60
-CORE_LINES = 11000  # 8k core + plugins/harness/marketplace + adopt/connect (owner ruling 2026-09-28)
+CORE_LINES = 11500  # 8k core + plugins/harness/marketplace + adopt/connect (owner ruling 2026-09-28);
+# raised 500 for the 3.5 epic (owner ruling 2026-10-05), paid back by moving Jev and the gh code to connectors
 AGENTS_BLOCK_BYTES = 8 * 1024
 
 
+@pytest.mark.timing
 def test_version_is_fast(dk, tmp_path):
     dk.ok("--version", cwd=tmp_path)  # warm
     times = [dk.ok("--version", cwd=tmp_path).elapsed * 1000 for _ in range(10)]

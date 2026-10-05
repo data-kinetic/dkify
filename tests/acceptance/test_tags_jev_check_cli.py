@@ -82,6 +82,7 @@ def test_changed_only_sees_changed_files(repo):
     assert dk(repo, "tag", "check", "--changed").returncode == 1
 
 
+@pytest.mark.timing
 def test_changed_budget(repo):
     add_nolog(repo)
     (repo / "src" / "new.py").write_text("x = 1\n")

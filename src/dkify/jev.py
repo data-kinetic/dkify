@@ -28,7 +28,7 @@ import re
 import time
 from pathlib import Path
 
-from dkify import __version__, emit, paths
+from dkify import __version__, emit, paths, runlog
 
 BASE_URL = "https://openrouter.ai/api"
 SYSTEM_ONE_PATH = "/v1/systemone"
@@ -44,20 +44,10 @@ MAX_DIFF_CHARS = 40_000          # 20k tokens at 2 chars/token (#392)
 RETRY_DIFF_CHARS = 10_000        # the one retry after max_tokens_exceeded
 _HEADER_CAP = 400
 _MIN_BODY = 80
-ELISION_MARKER = "\n… [{n} chars of this file elided for the Jev context budget] …\n"
-TRUNCATION_NOTE = "\n… [diff truncated for the Jev context budget]"
-ELIDED_NOTE = ("A line `… [N chars of this file elided for the Jev context budget] …` marks text "
-               "removed only to fit the review; it is not part of the change.")
+DATA = paths.data("jev")  # thresholds and prompt text: share/data/jev.json
+ELISION_MARKER, ELIDED_NOTE, THRESHOLDS, COVERAGE_THRESHOLDS, KIND_MIN_CONFIDENCE, KIND_CRITERIA = (DATA[k] for k in (
+    "elision_marker", "elided_note", "thresholds", "coverage_thresholds", "kind_min_confidence", "kind_criteria"))
 UNNAMED = "(unnamed diff)"
-THRESHOLDS = {
-    "implements_fail": 0.15,
-    "implements_pass": 0.80,
-    "scope_out": 0.30,
-    "scope_in": 0.70,
-    "stub_flag": 0.30,
-    "stub_fail": 0.85,
-    "completeness_conf": 0.60,
-}
 EXCLUDED = re.compile(
     r"^(\.dk/|\.claude/|\.goose/|\.codex/|\.omp/|\.agents/)"
     r"|^(AGENTS\.md|CLAUDE\.md|\.gitignore|\.env\.example)$"  # sync-managed; still reviewed when the row lists them
@@ -73,22 +63,6 @@ PLAN_CHARS_PER_TOKEN = 3.0
 PLAN_TOKENS_PER_OPTION = 4
 PLAN_OVERHEAD_TOKENS = 400
 PLAN_MAX_USD = 0.05
-COVERAGE_THRESHOLDS = {"gap": 0.50, "weak": 0.70, "candidates": 3}
-KIND_MIN_CONFIDENCE = 0.80
-KIND_CRITERIA = {
-    "setup": ("Project scaffolding: creating packages, workspace or tool configuration, CI "
-              "jobs, infrastructure, dependencies, or copying in a template. It does not "
-              "build product behavior."),
-    "test": ("The deliverable is tests or verification: writing a test suite, or running "
-             "checks and recording pass evidence without changing product code."),
-    "docs": ("The deliverable is prose for people: a README, guide, ADR, brief, record, "
-             "glossary, plan or work order. Code that contains comments is not docs."),
-    "refactor": ("Restructuring existing code without changing what it does: rename, move, "
-                 "extract or consolidate."),
-    "code": ("Building working product behavior: services, endpoints, packages, UI, database "
-             "migrations, workers or scripts. A row that writes code together with its tests "
-             "is code."),
-}
 _EXPLICIT_KIND = re.compile(r"\[kind:[a-zA-Z_-]+\]|\[docs\]|\[intent:verify\]")
 _REF_SPAN = re.compile(r"\b(?:FR|SC|NFR)-\d+(?:\s*[–-]\s*(?:(?:FR|SC|NFR)-)?\d+)?")
 _REF_PARTS = re.compile(r"\b(FR|SC|NFR)-(\d+)(?:\s*[–-]\s*(?:(?:FR|SC|NFR)-)?(\d+))?")
@@ -342,34 +316,18 @@ def diff_chars(state: dict) -> int:
 # ============================================================================ gate: questions
 
 def gate_questions(changes: dict) -> dict:
-    q: dict = {
-        "implements": {"type": "noul",
-                       "instructions": "Do the diffs in `changes` make the change that `task.description` asks for?",
-                       "criteria": {"true": "Working code or content that does what the task description says is present.",
-                                    "false": "The described change is missing, or a different change was made instead."}},
-        "completeness": {"type": "choice",
-                         "instructions": "How much of `task.description` do the diffs in `changes` accomplish?",
-                         "criteria": {"complete": "Everything the task description asks for is done. " + ELIDED_NOTE,
-                                      "partial": "Some of the task is done, but part of it is missing or unfinished.",
-                                      "unrelated": "The changes do not work on this task at all."}},
-    }
+    """The questions share/data/jev.json words: implements and completeness once, scope (for a file the
+    task does not list) and stub per changed file."""
+    def fill(node: object, fid: str = "") -> object:
+        if isinstance(node, dict):
+            return {k: fill(v, fid) for k, v in node.items()}
+        return node.replace("{fid}", fid).replace("{note}", ELIDED_NOTE)
+
+    q = {k: fill(DATA["gate_questions"][k]) for k in ("implements", "completeness")}
     for fid, change in changes.items():
         if not change["listed_in_task"]:
-            q[f"scope_{fid}"] = {
-                "type": "noul",
-                "instructions": f"Does the change in `changes.{fid}.diff` serve the work that `task.description` describes?",
-                "criteria": {"true": ("It is part of that work, or a test, export, dependency, configuration or "
-                                      "documentation entry the work needs."),
-                             "false": "It changes behavior or adds a feature the task description does not ask for."}}
-        q[f"stub_{fid}"] = {
-            "type": "noul",
-            "instructions": f"Does `changes.{fid}.diff` add stub code where `task.description` asks for working logic?",
-            "criteria": {"true": ("A function or branch the task asks for has no real body: a TODO or FIXME "
-                                  "instead of code, `pass`, `...`, `raise NotImplementedError`, "
-                                  "`throw new Error('not implemented')`, an empty body, a skipped or todo "
-                                  "test, or a hard-coded return in place of the logic."),
-                         "false": ("The logic is implemented, or the file holds no logic the task asks for. "
-                                   "A stub or test double the task itself asks for is not a placeholder. " + ELIDED_NOTE)}}
+            q[f"scope_{fid}"] = fill(DATA["gate_questions"]["scope"], fid)
+        q[f"stub_{fid}"] = fill(DATA["gate_questions"]["stub"], fid)
     return q
 
 
@@ -745,12 +703,6 @@ def run_kinds(rows: list[dict], spend: Spend) -> dict:
     return out
 
 
-def _write_json(path: Path, doc: dict) -> None:
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
-
-
 def _plan_setup(args: argparse.Namespace, kind: str) -> tuple[Path, Path, dict] | int:
     from dkify import features
 
@@ -801,7 +753,7 @@ def cmd_coverage(args: argparse.Namespace) -> int:
         return _plan_fail(project, "coverage", fdir.name, exc, spend)
     doc.update(schema="dk.jev.coverage.v1", feature=fdir.name, thresholds=dict(COVERAGE_THRESHOLDS),
                spend=spend.as_dict())
-    _write_json(_cache(project, fdir, "coverage"), doc)
+    runlog.write_json(_cache(project, fdir, "coverage"), doc)
     log(project, {"kind": "coverage", "feature": fdir.name, "verdict": doc["summary"],
                   "scores": {k: v["covered"] for k, v in doc["requirements"].items()},
                   "model": spend.model, "cost_estimate": spend.as_dict()["cost_usd"]})
@@ -845,7 +797,7 @@ def cmd_kinds(args: argparse.Namespace) -> int:
         except Exception as exc:
             return _plan_fail(project, "kinds", fdir.name, exc, spend)
         spend_d = spend.as_dict()
-        _write_json(cache, {"schema": "dk.jev.kinds.v1", "feature": fdir.name, "tasks_sha256": digest,
+        runlog.write_json(cache, {"schema": "dk.jev.kinds.v1", "feature": fdir.name, "tasks_sha256": digest,
                             "min_confidence": KIND_MIN_CONFIDENCE, "kinds": kinds, "spend": spend_d})
         log(project, {"kind": "kinds", "feature": fdir.name, "verdict": f"{len(kinds)} classified",
                       "scores": {k: v["confidence"] for k, v in kinds.items()},

@@ -1,0 +1,42 @@
+{
+  "secrets": [
+    "-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----",
+    "Authorization: Bearer abcdefghijklmnop",
+    "bearer abc12345",
+    "basic QWxhZGRpbjpvcGVuc2VzYW1l",
+    "sk-ant-abcdefghijklmnopqrst",
+    "sk-abcdefghijklmnop",
+    "sk-abcdefghijklmnopqrstuvwx",
+    "ghp_abcdefghijklmnopqrstuvwx",
+    "github_pat_abcdefghijklmnopqrstuvwx",
+    "xoxb-1234567890-abc",
+    "AKIAABCDEFGHIJKLMNOP",
+    "ASIAABCDEFGHIJKLMNOP",
+    "rk_live_abcdefghijklmnop",
+    "sk_test_abcdefghijklmnop",
+    "AIzaSyA-abcdefghijklmnopqrstuvwxyz01234",
+    "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.abcdefghijklmnop",
+    "nvapi-abcdefghijklmnopqrst",
+    "dk_abcdefghijklmnopqrstuvwxyz",
+    "postgres://user:hunter2@db.example.com/x",
+    "API_TOKEN=abcdef123456",
+    "plain text, no secret here",
+    "the word bearer alone"
+  ],
+  "env_outputs": [
+    "bash: pytest: command not found",
+    "sh: 1: ruff: not found",
+    "error: Failed to spawn: `mypy`",
+    "ModuleNotFoundError: No module named 'pytest'",
+    "SRE module mismatch",
+    "claude: not on PATH",
+    "OPENROUTER_API_KEY is not set",
+    "HTTP 401 Unauthorized",
+    "please run /login",
+    "429 Too Many Requests",
+    "error: insufficient_quota",
+    "worktree setup failed: boom",
+    "AssertionError: expected 401 unauthorized",
+    "FAILED tests/test_x.py::test_y"
+  ]
+}

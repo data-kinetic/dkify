@@ -81,11 +81,15 @@ def test_outside_a_dkify_project_is_allowed(dk, make_repo, agent):
 
 
 @pytest.mark.parametrize("agent", AGENTS)
-def test_main_branch_is_not_gated(dk, make_repo, agent):
+def test_main_branch_needs_a_plan_in_progress(dk, make_repo, agent):
+    """guards.plan_gate = "branch" (DKOSPLAT-77): main is gated like any non-feature branch."""
     repo = make_repo("python")
     dk.init(repo)
     res = dk("hook", "plan-gate", cwd=repo, stdin=edit(agent, repo, "src/x.py"))
-    assert res.returncode == 0, res.stderr
+    assert res.returncode == 2 and "no plan for this branch (main)" in res.stderr
+    (repo / ".dk" / "plans").mkdir(parents=True)
+    (repo / ".dk" / "plans" / "2026-09-30-x.md").write_text("# x\n")
+    assert dk("hook", "plan-gate", cwd=repo, stdin=edit(agent, repo, "src/x.py")).returncode == 0
 
 
 def test_codex_relative_paths_resolve_against_cwd(dk, project):
@@ -132,6 +136,7 @@ def test_rendered_hook_settings_call_the_same_entry(dk, project):
     assert "apply_patch" in codex["hooks"]["PreToolUse"][0]["matcher"]
 
 
+@pytest.mark.timing
 def test_plan_gate_p95_latency(dk, project):
     stdin = edit("claude", project, "src/x.py")
     dk("hook", "plan-gate", cwd=project, stdin=stdin)  # warm the page cache

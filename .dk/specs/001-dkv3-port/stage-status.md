@@ -1,0 +1,101 @@
+# Feature 001-dkv3-port — Stage Status (as of 2026-09-29)
+
+**Branch**: 001-dkv3-port
+**Feature dir**: .dk/specs/001-dkv3-port/
+**Pipeline state**: in-progress
+**Current stage pointer**: Stage 1
+**Last updated by**: /dk-stage init at 2026-09-29T02:00Z
+
+## Dashboard
+
+Stage 1 ⏳  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳
+
+---
+
+## Stage 1 — DKOSPLAT-77: closure from evidence, plan gate for code ⏳
+
+**Entry gate**: spec, plan and tasks analysed (/dk-analyze clean of critical and high)
+**Exit gate type**: code-only-safe
+**Exit gate**: planted violations red on main and green on the branch; v1 byte-identical, v2 drift-free; plan-gate p95 < 80 ms; draft PR open (merge is the owner's)
+**Task range**: T001-T005
+**Delegated via**: /dk-implement
+**PR**: not opened
+**Merge sha**: —
+
+- ⏳ T001 — Move default_branch into paths; changed_files pathspecs
+- ⏳ T002 — Stage evidence, closure, verify, close --no-evidence
+- ⏳ T003 — v1 schema copy, v2 schema generated
+- ⏳ T004 — Plan-gate branch mode
+- ⏳ T005 — dk-stage docs and ledger rows
+
+## Stage 2 — DKOSPLAT-60: pinned stage view for the Plane plugin ⏳
+
+**Entry gate**: Stage 1 branch green
+**Exit gate type**: code-only-safe
+**Exit gate**: the consumer contract test is green and its planted field drop fails; the plugin half stays an unchecked box (B2)
+**Task range**: T006-T007
+**Delegated via**: /dk-implement
+**PR**: not opened
+**Merge sha**: —
+
+- ⏳ T006 — Consumer contract fixture and test
+- ⏳ T007 — Plugin acceptance list and ledger row
+
+## Stage 3 — DKOSPLAT-75: the run seam never drops or tears a line ⏳
+
+**Entry gate**: baseline suite green on main
+**Exit gate type**: code-only-safe
+**Exit gate**: three fault injections red on main and green on the branch; dk.task-attempt.v1 fixture unchanged; dkify-ops half an unchecked box (B3)
+**Task range**: T008-T010
+**Delegated via**: /dk-implement
+**PR**: not opened
+**Merge sha**: —
+
+- ⏳ T008 — Warn once on an unwritable event log
+- ⏳ T009 — One O_APPEND write per attempt line
+- ⏳ T010 — Mirror complete lines only
+
+## Stage 4 — DKOSPLAT-61: attribution enforced wherever a commit is made ⏳
+
+**Entry gate**: baseline suite green on main
+**Exit gate type**: code-only-safe
+**Exit gate**: parser, hook and CI-check planted violations red on main and green on the branch; every commit site uses the finalizer; attribution-commit-msg ledger row green
+**Task range**: T011-T014
+**Delegated via**: /dk-implement
+**PR**: not opened
+**Merge sha**: —
+
+- ⏳ T011 — Attribution module, bans, finalizer
+- ⏳ T012 — commit-msg hook and truthful context line
+- ⏳ T013 — attribution check command and CI leg
+- ⏳ T014 — Doctor attribution finding
+
+## Stage 5 — DKOSPLAT-64: context and memory say only what is true ⏳
+
+**Entry gate**: Stage 4 branch green
+**Exit gate type**: code-only-safe
+**Exit gate**: memory-merge, blocker, block-hash, symlink and claims planted violations red on main and green on the branch; T244 parser-equality green
+**Task range**: T015-T018
+**Delegated via**: /dk-implement
+**PR**: not opened
+**Merge sha**: —
+
+- ⏳ T015 — Swarm memory append merge
+- ⏳ T016 — Blocker renumbering at verify
+- ⏳ T017 — Block hash and symlink guard
+- ⏳ T018 — Doctor claims, symlink finding, T244 rationale
+
+## Cumulative production state
+
+| Change | Where | Reversal |
+|---|---|---|
+
+## New decisions by stage
+
+## Replan history
+
+- 2026-09-29 — Option (d) (D005): T002/T003 shrink to the `**Closed by**` field; closure, the stage view and the schemas move to the plane plugin and the dk-os validator; T006's contract pins `stage status --json`. Data tables move to share/data (no task row: budget work, recorded here).
+
+- 2026-09-29 — B1 ruled: fit CORE_LINES = 11000 (D004). Merge order 508 (S3) → 509 (S4) → 510 (S1) → 511 (S2) → 512 (S5), stacked in that order so each PR's CI measures the cumulative core.
+
+**Next action**: Run `/dk-implement` for Stage 1 on branch `001-dkv3-port/s1-dkosplat-77`.

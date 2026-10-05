@@ -1,0 +1,62 @@
+{
+  "_comment": "Jev's thresholds and prompt text, kept out of code (dkify.jev reads them through paths.data). {fid} is a changed file's id, {note} the elided-text note, {n} the elided character count.",
+  "thresholds": {
+    "implements_fail": 0.15,
+    "implements_pass": 0.8,
+    "scope_out": 0.3,
+    "scope_in": 0.7,
+    "stub_flag": 0.3,
+    "stub_fail": 0.85,
+    "completeness_conf": 0.6
+  },
+  "coverage_thresholds": {
+    "gap": 0.5,
+    "weak": 0.7,
+    "candidates": 3
+  },
+  "kind_min_confidence": 0.8,
+  "elision_marker": "\n… [{n} chars of this file elided for the Jev context budget] …\n",
+  "elided_note": "A line `… [N chars of this file elided for the Jev context budget] …` marks text removed only to fit the review; it is not part of the change.",
+  "kind_criteria": {
+    "setup": "Project scaffolding: creating packages, workspace or tool configuration, CI jobs, infrastructure, dependencies, or copying in a template. It does not build product behavior.",
+    "test": "The deliverable is tests or verification: writing a test suite, or running checks and recording pass evidence without changing product code.",
+    "docs": "The deliverable is prose for people: a README, guide, ADR, brief, record, glossary, plan or work order. Code that contains comments is not docs.",
+    "refactor": "Restructuring existing code without changing what it does: rename, move, extract or consolidate.",
+    "code": "Building working product behavior: services, endpoints, packages, UI, database migrations, workers or scripts. A row that writes code together with its tests is code."
+  },
+  "gate_questions": {
+    "implements": {
+      "type": "noul",
+      "instructions": "Do the diffs in `changes` make the change that `task.description` asks for?",
+      "criteria": {
+        "true": "Working code or content that does what the task description says is present.",
+        "false": "The described change is missing, or a different change was made instead."
+      }
+    },
+    "completeness": {
+      "type": "choice",
+      "instructions": "How much of `task.description` do the diffs in `changes` accomplish?",
+      "criteria": {
+        "complete": "Everything the task description asks for is done. {note}",
+        "partial": "Some of the task is done, but part of it is missing or unfinished.",
+        "unrelated": "The changes do not work on this task at all."
+      }
+    },
+    "scope": {
+      "type": "noul",
+      "instructions": "Does the change in `changes.{fid}.diff` serve the work that `task.description` describes?",
+      "criteria": {
+        "true": "It is part of that work, or a test, export, dependency, configuration or documentation entry the work needs.",
+        "false": "It changes behavior or adds a feature the task description does not ask for."
+      }
+    },
+    "stub": {
+      "type": "noul",
+      "instructions": "Does `changes.{fid}.diff` add stub code where `task.description` asks for working logic?",
+      "criteria": {
+        "true": "A function or branch the task asks for has no real body: a TODO or FIXME instead of code, `pass`, `...`, `raise NotImplementedError`, `throw new Error('not implemented')`, an empty body, a skipped or todo test, or a hard-coded return in place of the logic.",
+        "false": "The logic is implemented, or the file holds no logic the task asks for. A stub or test double the task itself asks for is not a placeholder. {note}"
+      }
+    }
+  }
+}

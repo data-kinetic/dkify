@@ -4,3 +4,15 @@ __pycache__/
 dist/
 src/dkify/_build.json
 .DS_Store
+
+# dk:generated:start
+.claude/agents/dk-*.md
+.claude/settings.local.json
+.claude/skills/dk-*/
+.claude/skills/lessons-learned/
+.dk/.sync.json
+.dk/config.local.toml
+.dk/runs/
+.env
+.env.local
+# dk:generated:end
