@@ -45,7 +45,9 @@ fresh container that is thrown away afterwards: a just-in-time runner, registere
   closes that issue once a ping gets through again.
 - **Size:** each slot owns 3 cores (pinned, so `pytest -n auto` runs 3 workers) and 8 GB
   (`RUNNER_CPUS`, `RUNNER_MEMORY`). Four slots use cores 0–11 at most, and only while jobs run.
-  Cores 12–15 stay free for Mission Graph and the host.
+  Cores 12–15 stay free for Mission Graph and the host. The job's workspace and `/tmp` are RAM
+  disks (`RUNNER_TMPFS`, 4 GB cap each, used only as filled): on the overlay filesystem the
+  suite was about 4× slower with three jobs running.
 
 ## Safety
 
