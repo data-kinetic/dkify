@@ -7,6 +7,7 @@ of the harness needs and the distributor did not.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from typing import Literal
@@ -57,6 +58,15 @@ Outcome = Literal[
 
 @dataclass
 class TokenUsage:
+    """Token counts in DISJOINT buckets: `completion` excludes `thinking`.
+
+    Providers report reasoning inside their output count (Anthropic's `output_tokens`,
+    OpenAI's `completion_tokens`). An adapter that records `thinking` subtracts it out
+    of `completion`, as dkd's `_usage_from` and Claude's `parse_envelope` do, so `total`
+    counts every token once. `thinking=None` means the split is unknown, and
+    `completion` is then the provider's whole output.
+    """
+
     prompt: int | None = None
     completion: int | None = None
     thinking: int | None = None
@@ -65,6 +75,15 @@ class TokenUsage:
     def total(self) -> int | None:
         values = (self.prompt, self.completion, self.thinking)
         return sum(values) if all(value is not None for value in values) else None
+
+
+def output_tokens(tokens: Mapping[str, int | None]) -> int | None:
+    """Every output token, thinking included: what a provider bills as output, and what
+    OTel's `gen_ai.usage.output_tokens` means. `tokens` is a `TokenUsage` as a dict."""
+    completion, thinking = tokens.get("completion"), tokens.get("thinking")
+    if completion is None:
+        return None
+    return completion + (thinking or 0)
 
 
 @dataclass

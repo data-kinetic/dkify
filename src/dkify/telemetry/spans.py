@@ -38,7 +38,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
-from dkify.ledger.schema import Run, wire_outcome
+from dkify.ledger.schema import Run, output_tokens, wire_outcome
 
 #: The one true verdict — the same rule project.py's `scrub_run` derives `ok`
 #: from: only `done` means the run succeeded, so the root span's status tests
@@ -151,7 +151,7 @@ def _root_attributes(
     if remote_hash is not None:
         attrs["dk.repo.remote_hash"] = remote_hash
     _put(attrs, "gen_ai.usage.input_tokens", tokens.get("prompt"))
-    _put(attrs, "gen_ai.usage.output_tokens", tokens.get("completion"))
+    _put(attrs, "gen_ai.usage.output_tokens", output_tokens(tokens))
     _put(attrs, "dk.cost.estimate_usd", data.get("cost_estimate_usd"))
     _put(attrs, "dk.cost.actual_usd", data.get("cost_actual_usd"))
     _put(attrs, "dk.cost.stale", data.get("cost_is_stale"))

@@ -177,7 +177,10 @@ class Envelope:
     models: tuple[str, ...] = ()
     duration_ms: int | None = None
     prompt_tokens: int | None = None
+    #: Excludes `thinking_tokens` whenever those are known: the ledger's buckets are
+    #: disjoint (see `TokenUsage`). `None` thinking means the split is unknown.
     completion_tokens: int | None = None
+    thinking_tokens: int | None = None
     total_cost_usd: float | None = None
     turns: int | None = None
     #: Set when the envelope could not be parsed at all. Not an error by itself: an agent
