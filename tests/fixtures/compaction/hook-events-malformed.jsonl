@@ -1,0 +1,10 @@
+{"hook_event_name": "PreCompact", "trigger": "auto", "session_id": "0b7f6c1e-5d2a-4c3b-9e8f-1a2b3c4d5e6f", "transcript_path": "/Users/dev/My Projects/work tree/.claude/projects/-work-wt-T001/0b7f6c1e-5d2a-4c3b-9e8f-1a2b3c4d5e6f.jsonl", "at": "2026-10-05T10:09:58.000+00:00"}
+{"hook_event_name": "PreCompact", "trigger": "auto", "at": 
+{"hook_event_name": "PreCompact", "trigger": "sideways", "session_id": "0b7f6c1e-5d2a-4c3b-9e8f-1a2b3c4d5e6f", "at": "2026-10-05T10:12:00.000+00:00"}
+{"hook_event_name": "PreCompact", "trigger": true, "session_id": "0b7f6c1e-5d2a-4c3b-9e8f-1a2b3c4d5e6f", "at": "2026-10-05T10:13:00.000+00:00"}
+{"hook_event_name": "PreCompact", "trigger": "auto", "session_id": "0b7f6c1e-5d2a-4c3b-9e8f-1a2b3c4d5e6f", "at": "2026-10-05T10:14:00"}
+{"hook_event_name": "PreCompact", "trigger": "auto", "session_id": "0b7f6c1e-5d2a-4c3b-9e8f-1a2b3c4d5e6f", "transcript_path": 7, "at": "2026-10-05T10:15:00.000+00:00"}
+["not", "an", "object"]
+{"hook_event_name": "SessionStart", "source": "compact", "session_id": "0b7f6c1e-5d2a-4c3b-9e8f-1a2b3c4d5e6f", "transcript_path": "/Users/dev/My Projects/work tree/.claude/projects/-work-wt-T001/0b7f6c1e-5d2a-4c3b-9e8f-1a2b3c4d5e6f.jsonl", "at": "2026-10-05T10:16:00.000+00:00"}
+{"hook_event_name": "SessionStart", "source": "compact", "session_id": "0b7f6c1e-5d2a-4c3b-9e8f-1a2b3c4d5e6f", "at": true}
+{"hook_event_name": "SessionStart", "source": "compact", "session_id": "0b7f6c1e-5d2a-4c3b-9e8f-1a2b3c4d5e6f", "at": 1728122400}

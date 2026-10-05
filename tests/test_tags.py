@@ -22,6 +22,7 @@ from dkify.tags.budgets import BudgetExceeded, check_spend, clamp_model, max_wor
 from dkify.tags.check import run_tags
 from dkify.tags.migrate import parse_markdown_tags
 from dkify.tags.model import Budget, Enforcement, Scope, Tag, TagFile
+from tests.claude_log_fixtures import CONTENT, IN_RUN, SESSION, _bash, _claude_log, _read
 
 runner = CliRunner()
 
@@ -507,11 +508,9 @@ def test_a_misspelled_applies_to_narrows_the_budget_and_does_not_raise():
 # The source is now the agent's own record of its calls: Claude Code's session log, dkd's
 # transcript. No record, no number: `unmeasured` with the reason and None counts, never a
 # 0 that reads as "read nothing". [LOUD]
-
-SESSION = "0b7f6c1e-5d2a-4c3b-9e8f-1a2b3c4d5e6f"
-#: Planted in tool inputs, outputs and messages. Names and paths only may survive. [PRIVY]
-CONTENT = "FILE-CONTENT-NEVER-LEAVES"
-IN_RUN = "2026-10-05T10:05:00.000Z"
+#
+# The session-log builder (`_claude_log`, `_read`, `_bash`) lives in
+# `tests/claude_log_fixtures.py`, shared with the compaction reader's tests. [NODUP]
 
 
 def _ledger_run(root, run_id="r1", *, agent="claude", command="dk-implement",
@@ -528,43 +527,6 @@ def _ledger_run(root, run_id="r1", *, agent="claude", command="dk-implement",
         ended_at=datetime.fromisoformat("2026-10-05T10:30:00+00:00"),
         session_token=session,
     ), export=False)
-
-
-def _read(path, **span):
-    return {"name": "Read", "input": {"file_path": path, **span}}
-
-
-def _claude_log(calls, *, session=SESSION, cwd="/work/wt/T001", subdir=None):
-    """A session log as `claude -p` writes it, under `~/.claude/projects/<cwd>/`.
-
-    One `assistant` entry per content block; each `tool_use` is followed by the `user`
-    entry carrying its result. Every input other than a path, every result and every
-    message carries CONTENT.
-    """
-    import re
-    from pathlib import Path
-
-    folder = Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", cwd)
-    path = folder / (subdir or "") / f"{session}.jsonl"
-    path.parent.mkdir(parents=True, exist_ok=True)
-
-    def entry(kind, block, at, sidechain=False):
-        return {"type": kind, "sessionId": session, "timestamp": at, "cwd": cwd,
-                "entrypoint": "sdk-cli", "isSidechain": sidechain,
-                "message": {"role": kind, "content": [block]}}
-
-    lines = [{"type": "queue-operation", "operation": "enqueue", "content": CONTENT},
-             entry("user", {"type": "text", "text": CONTENT}, IN_RUN)]
-    for i, call in enumerate(calls):
-        at = call.get("at", IN_RUN)
-        lines.append(entry("assistant", {"type": "text", "text": CONTENT}, at))
-        lines.append(entry("assistant", {"type": "tool_use", "id": f"toolu_{i}",
-                                         "name": call["name"], "input": call["input"]},
-                           at, call.get("sidechain", False)))
-        lines.append(entry("user", {"type": "tool_result", "tool_use_id": f"toolu_{i}",
-                                    "content": CONTENT}, at))
-    path.write_text("".join(json.dumps(line) + "\n" for line in lines))
-    return path
 
 
 def _scored(**limits):
@@ -710,10 +672,6 @@ def test_the_readers_keep_names_and_paths_only(tmp_path):
 
     assert [(c.name, c.read, c.span, c.shell) for c in log.calls] == [
         ("Read", "/w/a.py", (5, None), False), ("Write", None, None, False)]
-
-
-def _bash(command):
-    return {"name": "Bash", "input": {"command": command, "description": CONTENT}}
 
 
 def test_plain_shell_reads_count_and_close_the_lower_bound(tmp_path):
