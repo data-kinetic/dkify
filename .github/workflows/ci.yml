@@ -64,7 +64,7 @@ jobs:
   # (tests/acceptance/test_attribution_hook.py keeps the two `run:` blocks identical). Mode, rule and
   # script come from the base commit and the checked-out dkify's packaged share, never the PR's overrides.
   attribution:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4

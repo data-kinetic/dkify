@@ -67,6 +67,7 @@ def test_no_git_falls_back_and_says_so(dk, tmp_path):
     assert res.returncode == 0 and "only feature branches are gated" in res.stderr
 
 
+@pytest.mark.timing
 def test_branch_rule_p95_latency(dk, branch):
     stdin = edit("claude", branch, "src/x.py")
     dk("hook", "plan-gate", cwd=branch, stdin=stdin)  # warm the page cache
