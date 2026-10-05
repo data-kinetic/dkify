@@ -209,6 +209,8 @@ sys.stdout.write(open({str(envelope)!r}).read())
     assert (result["tokensIn"], result["tokensOut"]) == (10, 125)
     assert Ledger(root).load("shared-1")["tokens"] == {
         "prompt": 10, "completion": 7, "thinking": 118,
+        # 017 (T006): the record carries the cache keys; the worker does not fill them yet.
+        "cache_read": None, "cache_write": None,
     }
 
 
@@ -873,7 +875,6 @@ def test_installed_acceptance_wheel_trust_extension(tmp_path, monkeypatch):
     assert set(result) == {'matching', 'mismatch', 'missing'}
 
 
-@pytest.mark.xfail(strict=True, reason="FR-016 red first; green at T007/T006")
 @pytest.mark.parametrize("version", [1, 2])
 def test_hosted_run_is_byte_identical_under_the_new_run_fields(tmp_path, version):
     """FR-016, the fourth surface of the byte-identity test in tests/test_run_sync.py: the

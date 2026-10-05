@@ -33,7 +33,7 @@ import pathlib
 import pytest
 import yaml
 
-from dkify.ledger.schema import GateResult, Run, make_run_id, utc_now
+from dkify.ledger.schema import GateResult, Run, TokenUsage, make_run_id, utc_now
 from dkify.mesh.records import (
     MeshDecision,
     MeshHandoff,
@@ -165,6 +165,53 @@ def test_run_schema_rejects_an_undeclared_field():
     record["cost_actual_gbp"] = 1.0
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate(record, load("dk.run.v1"))
+
+
+# 017 (FR-005, FR-018, FR-021): the record fields land additively. [FROZN]
+
+def test_run_schema_accepts_the_017_fields():
+    run = a_real_run()
+    run.tokens = TokenUsage(prompt=1200, completion=300, thinking=40,
+                            cache_read=90000, cache_write=4000)
+    run.compactions = [{"at": "2026-10-05T12:03:00+00:00", "trigger": "auto",
+                        "tokens_before": 150000, "tokens_after": 20000, "rereads_after": 3}]
+    run.extensions = [{"name": "context-mode", "version": "1.0.169", "patch_sha": None}]
+    jsonschema.validate(run.to_dict(), load("dk.run.v1"))
+
+
+def test_a_new_run_defaults_the_017_fields_to_unknown_or_empty():
+    record = Run(run_id=make_run_id("dk-plan"), command="dk-plan").to_dict()
+    assert record["tokens"]["cache_read"] is None and record["tokens"]["cache_write"] is None
+    assert record["compactions"] is None
+    assert record["extensions"] == []
+    assert record["agent_profile"] is None
+
+
+def test_the_017_fields_are_optional_in_the_record_schema():
+    """Additive: a record written before 017 still validates."""
+    record = a_real_run().to_dict()
+    for key in ("compactions", "extensions", "agent_profile"):
+        del record[key]
+    del record["tokens"]["cache_read"], record["tokens"]["cache_write"]
+    jsonschema.validate(record, load("dk.run.v1"))
+    schema = load("dk.run.v1")
+    assert not {"compactions", "extensions", "agent_profile"} & set(schema["required"])
+
+
+@pytest.mark.parametrize("tokens,size", [
+    (TokenUsage(prompt=1200, cache_read=90000, cache_write=4000), 95200),
+    (TokenUsage(prompt=1200), 1200),
+    (TokenUsage(prompt=0, cache_read=7), 7),
+    (TokenUsage(cache_read=90000, cache_write=4000), None),
+])
+def test_context_size_is_uncached_plus_both_cache_counts(tokens, size):
+    assert tokens.context_size == size
+
+
+def test_context_size_is_derived_never_stored():
+    tokens = TokenUsage(prompt=1, completion=2, thinking=3, cache_read=4, cache_write=5)
+    assert "context_size" not in Run(run_id="r", command="c", tokens=tokens).to_dict()["tokens"]
+    assert tokens.total == 6  # unchanged: the v1/v2 sum, cache excluded
 
 
 # --- dk.mesh.v1 --------------------------------------------------------------
