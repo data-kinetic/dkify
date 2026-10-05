@@ -211,20 +211,42 @@ def blockers_file(spec_dir: Path) -> Path:
     return spec_dir / "memory" / "blockers.md"
 
 
+ANY_BLOCKER = re.compile(r"^(?P<lead>##\s+)(?P<id>(?:T\d+-)?B\d+)(?P<rest>\s+—.*)$")
+
+
+def next_blocker_id(text: str, task_id: str) -> str:  # the ONE allocator: after the task's highest id
+    ns = [int(m["n"]) for line in text.splitlines() if (m := BLOCKER_HEAD.match(line)) and m["id"].startswith(task_id + "-")]
+    return f"{task_id}-B{max(ns, default=0) + 1:03d}"
+
+
+def renumber_blockers(path: Path, task_id: str, base_text: str) -> list[tuple[str, str]]:
+    """Headings this task ADDED that are unscoped (`## B077 — …`) or reuse a defined id get `<task>-B<next>` (#461)."""
+    lines, base = path.read_text(encoding="utf-8").split("\n"), base_text.split("\n")
+    defined, changes = {m["id"] for line in base if (m := ANY_BLOCKER.match(line))}, []
+    for i, line in enumerate(lines):
+        if (m := ANY_BLOCKER.match(line)) and line in base:
+            base.remove(line)
+        elif m:
+            if not re.fullmatch(r"T\d+-B\d+", m["id"]) or m["id"] in defined:
+                changes.append((m["id"], new := next_blocker_id("\n".join(lines), task_id)))
+                lines[i] = m["lead"] + new + m["rest"]
+            defined.add(ANY_BLOCKER.match(lines[i])["id"])
+    if changes:
+        path.write_text("\n".join(lines), encoding="utf-8")
+    return changes
+
+
 def add_blocker(spec_dir: Path, task_id: str, title: str, *, workaround: str = "none yet", status: str = "Active",
                 affects: list[str] | None = None, detail: str = "") -> tuple[str, bool]:
     """Append `## T004-B001 — title (date)`. Idempotent: the same task + title returns the
     existing id. Ids are task-scoped so parallel lanes never collide (#358)."""
     path = blockers_file(spec_dir)
     text = path.read_text(encoding="utf-8") if path.is_file() else "# Blockers\n"
-    highest = 0
     for line in text.splitlines():
         m = BLOCKER_HEAD.match(line)
-        if m and m.group("id").startswith(task_id + "-"):
-            if m.group("title").strip() == title.strip():
-                return m.group("id"), False
-            highest = max(highest, int(m.group("n")))
-    bid = f"{task_id}-B{highest + 1:03d}"
+        if m and m.group("id").startswith(task_id + "-") and m.group("title").strip() == title.strip():
+            return m.group("id"), False
+    bid = next_blocker_id(text, task_id)
     entry = (f"\n## {bid} — {title.strip()} ({time.strftime('%Y-%m-%d')})\n"
              f"**Workaround**: {workaround}\n**Status**: {status}\n**Affects**: {', '.join(affects or [task_id])}\n")
     if detail:
@@ -723,6 +745,9 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
     # changelog, blockers) land in the same commit as the code that follows them.
     feature_rel = f".dk/specs/{snap['feature']}/"
     spec_changes = {r for r in ch.touched if r.startswith(feature_rel)}
+    for rel in [r for r in spec_changes if r.endswith("/memory/blockers.md") and (project / r).is_file()]:
+        for old, new in renumber_blockers(project / rel, task_id, str(git(project, "show", f"{snap['pre_sha']}:{rel}", check=False))):
+            emit.warn(f"{rel}: blocker {old} renumbered to {new} (ids are task-scoped; never allocate them by hand)")
     commit_paths = sorted({r for r in ch.files if r not in kept} | spec_changes | ({tasks_rel} if ticked else set()))
     attrib = attribution(project, cfg)
     message = commit_message(task_id, row.description, run_id, attrib)

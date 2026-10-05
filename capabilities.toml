@@ -395,3 +395,25 @@ tests = [
   "tests/unit/test_stage_contract.py::test_core_answers_what_the_plugin_captured",
 ]
 notes = "DKOSPLAT-60 core half (3.5 port of dkify #501): the pinned `stage status --json` fields the plane plugin builds its stage view from (D005). The plugin itself (stage = work item, Verifying never Done, link-only exit 7) is dkify-marketplace-private work; its acceptance list is plugins-harness.md §6.1."
+
+[memory-merge]
+status = "green"
+stage = "L12"
+tests = [
+  "tests/unit/test_memory_truth.py::test_two_lanes_appending_blockers_both_merge",
+  "tests/unit/test_memory_truth.py::test_overlapping_edits_still_abort",
+  "tests/unit/test_memory_truth.py::test_task_verify_renumbers_agent_written_blocker_ids",
+]
+notes = "DKOSPLAT-64 (3.5 port): swarm merges append-only memory files (#462's twin); task verify renumbers agent-written blocker ids with the one allocator (#461). The lessons cap stays under memory-hygiene."
+
+[context-truth]
+status = "green"
+stage = "L12"
+tests = [
+  "tests/acceptance/test_context_truth.py::test_a_hand_edited_block_is_kept_with_a_warning",
+  "tests/acceptance/test_context_truth.py::test_a_symlinked_context_file_is_never_replaced",
+  "tests/acceptance/test_context_truth.py::test_an_unwired_hook_the_block_claims_is_reported",
+  "tests/acceptance/test_context_truth.py::test_doctor_reports_a_symlinked_context_file",
+  "tests/acceptance/test_context_truth.py::test_a_record_from_before_block_hashes_backs_up_a_hand_edit",
+]
+notes = "DKOSPLAT-64 (3.5 port): a hand-edited AGENTS block is kept (#430's twin), a symlinked context file is never replaced and doctor reports it, an unwired hook is reported by the existing drift check, an edit under a pre-hash record is backed up, never lost. (T244 moved to #509.)"
