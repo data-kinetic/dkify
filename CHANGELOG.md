@@ -1,0 +1,42 @@
+# Changelog
+
+One section per version tag (`scripts/bump_version.py`). Newest first.
+
+## 3.6.0 (2026-10-05)
+
+- fix(release): the changelog skips only earlier bump commits
+- chore(release): version bumps on request (tag-only), release freeze documented (#565)
+- chore(python): run on 3.14, support 3.12+ (#564)
+- ci: self-hosted runner pool on trinity (switched by the CI_RUNNER variable) (#563)
+- [DKOSPLAT-96] fix(ci): pin uv on main too — 3.5 CI stops floating with uv's latest (#541)
+- [DKOSPLAT-64] fix(context): memory merges, scoped blockers, and a context block that never lies (3.5 port) (#512)
+- [DKOSPLAT-60] feat(stage): pinned stage view for the Plane plugin — stage = work item lives in the plugin (3.5 port) (#511)
+- [DKOSPLAT-77] feat(stage): closure from recorded evidence; plan gate for code off feature branches (3.5 port) (#510)
+- [DKOSPLAT-61] feat(attribution): one finalizer, commit-msg hook, CI check; read 3.x rule files (3.5 port) (#509)
+- [DKOSPLAT-75] fix(runlog): the run seam never drops or tears a line — #484's failure class (3.5 port) (#508)
+- omp: never let a hook-less dkify block edits; expose Claude skills as `/` commands (#514)
+- Python 3.11/3.12 parity: config options anywhere, --version fast path, CI matrix
+- plan-runtime: build the runner in dk-os (RD1), reusing its E2B templates, sandbox provider and contracts
+- UPGRADING.md: install from main, adopt 3.x projects, go back to release/3.0
+- AGENTS.md: point at _research/plan-lazarus.md
+- plan-runtime: the DK-OS hosted runtime (OpenHands on E2B), stages R0–R6
+- Unwiring a dropped agent finds dkify's hooks in JSON-escaped settings
+- Manifests accept extensions: owner keys pass through, shape and secrets checked
+- adopt never deletes project memory
+- adopt: dropped 3.x core commands are reviewed, not revived; .dk/.venv checks repointed
+- adopt: edited 3.x copies of shipped commands are set aside, manual tag legs keep their note
+- OMP review: real lanes, louder guard, wider write detection, one hook call per tool
+- Feature docs a task changes land in its commit; planning and stage-close commits
+- Tasks never absorb undeclared sync-managed changes; sync --all waits for open tasks
+- /dk-build: build a planned feature to completion, with spawned multi-agent modes
+- task verify commits a task's own edits to sync-managed files
+- Feedback #2 fixes and .env.example on init
+- Repos without git: feature new records the active feature; feature use/show
+- Ship the install.sh commit stamp in the wheel
+- Ledger: plugins-harness green
+- L0 spike fixes: hook shim, dkify allow rule, OMP extension committed, nudge without --bare
+- Tests: --json fixed on main; render budget counts non-render files
+- --json anywhere on the line; attribution seeded only when attribution = dkify
+- graph.check(project, feature) for the CI leg
+- Core seams: tasks.md parser, features, task-attempt log, command registry, hook fast path
+- L1: skeleton — config, init, sync, render for claude/codex/omp
