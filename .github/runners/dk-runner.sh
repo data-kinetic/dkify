@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# One runner slot: ask GitHub for a just-in-time (single-job) runner, run it in a fresh container,
+# remove its registration, repeat. systemd runs one copy per slot (dk-runner@<n>.service).
+#
+#   dk-runner.sh <slot>
+#
+# Settings come from /etc/dk-runner/env (see install.sh). The token needs the org permission
+# "Self-hosted runners: read and write" (fine-grained PAT) and is read from Doppler when
+# DOPPLER_PROJECT is set, else from GH_RUNNER_TOKEN.
+set -euo pipefail
+
+slot="${1:?usage: dk-runner.sh <slot>}"
+: "${GH_ORG:=data-kinetic}"
+: "${RUNNER_LABELS:=trinity}"
+: "${RUNNER_GROUP_ID:=1}"
+: "${RUNNER_IMAGE:=dk-runner:latest}"
+: "${RUNNER_CPUS:=3}"
+: "${RUNNER_MEMORY:=8g}"
+: "${RUNNER_NETWORK:=dk-runners}"
+api="https://api.github.com/orgs/$GH_ORG/actions/runners"
+
+token() {
+  if [ -n "${DOPPLER_PROJECT:-}" ]; then
+    doppler secrets get GH_RUNNER_TOKEN --plain --project "$DOPPLER_PROJECT" --config "${DOPPLER_CONFIG:-prd}"
+  else
+    printf '%s' "${GH_RUNNER_TOKEN:?set GH_RUNNER_TOKEN or DOPPLER_PROJECT in /etc/dk-runner/env}"
+  fi
+}
+
+gh_api() {  # gh_api <method> <url> [json]: prints the body, fails on HTTP >= 400
+  curl -fsS -X "$1" "$2" -H "Authorization: Bearer $(token)" -H "Accept: application/vnd.github+json" \
+    -H "X-GitHub-Api-Version: 2022-11-28" ${3:+-d "$3"}
+}
+
+while true; do
+  name="trinity-$slot-$(date +%s)"
+  labels=$(jq -cn --arg l "$RUNNER_LABELS" '$l | split(",")')
+  body=$(jq -cn --arg n "$name" --argjson g "$RUNNER_GROUP_ID" --argjson l "$labels" \
+    '{name: $n, runner_group_id: $g, labels: $l, work_folder: "_work"}')
+  if ! reply=$(gh_api POST "$api/generate-jitconfig" "$body"); then
+    echo "dk-runner[$slot]: could not get a jit config from GitHub; retrying in 60 s" >&2
+    sleep 60
+    continue
+  fi
+  id=$(jq -r '.runner.id' <<<"$reply")
+  echo "dk-runner[$slot]: $name (runner $id) waiting for a job"
+  # The config travels as an env var, so it is not on the host's process list.
+  JIT=$(jq -r '.encoded_jit_config' <<<"$reply") docker run --rm --name "dk-runner-$slot" \
+    --network "$RUNNER_NETWORK" --cpus "$RUNNER_CPUS" --memory "$RUNNER_MEMORY" --pids-limit 4096 \
+    --security-opt no-new-privileges -e JIT \
+    "$RUNNER_IMAGE" bash -c './run.sh --jitconfig "$JIT"' || echo "dk-runner[$slot]: container exited $?" >&2
+  # A jit runner deletes itself after its job; this covers a container that died first.
+  gh_api DELETE "$api/$id" >/dev/null 2>&1 || true
+done
