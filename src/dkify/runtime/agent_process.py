@@ -656,6 +656,11 @@ def run(argv, *, cwd=None, input=None, timeout=None, env=None, idle_timeout=None
     tell), no CPU use by its process group and no new process in it; checked every
     `poll` seconds, and only once `armed()` (if given) is true. A falsy value disables
     either.
+
+    `input` is written to the agent's stdin, which is then closed. Without it, stdin is
+    /dev/null, never this process's own (DKOSPLAT-84): `claude -p` appends piped stdin
+    to its prompt, so whatever a caller piped into dkify became the agent's instructions,
+    and an open pipe with nothing in it stalled the agent before it began.
     """
     if _STOPPING.is_set():
         return AgentExit("", "not started: the pipeline is being interrupted", -signal.SIGTERM, True)
@@ -669,7 +674,7 @@ def run(argv, *, cwd=None, input=None, timeout=None, env=None, idle_timeout=None
             held.hold()
             proc = subprocess.Popen(
                 argv, cwd=cwd, env=env, text=True,
-                stdin=subprocess.PIPE if input is not None else None,
+                stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 start_new_session=True,
             )
