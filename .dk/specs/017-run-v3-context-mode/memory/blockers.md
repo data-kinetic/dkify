@@ -16,3 +16,5 @@
 - T008-B002 — leak-test fixture needed pinned tz-aware datetimes (to_dict requires datetimes; utc_now could collide with planted counts) (Resolved)
 - T008-B002 — leak-test fixture first used string timestamps (Run.to_dict needs datetimes) and utc_now() could collide with planted digit counts; pinned tz-aware datetimes (Resolved)
 - T021-B001 — push of f9dcd680 and the one #505 comment are operator-sign-off (stage-status ⏸); dispatch has no remote/gh access (Active)
+- T009-B001 — worktree has no .dk/.venv; ran tests via the gates.yaml uv run invocation (Resolved)
+- T009-B002 — thinking-token tests mutated only usage, which modelUsage now outranks; updated to exercise both sources (Resolved)
