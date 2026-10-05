@@ -37,6 +37,10 @@ gh_api() {  # gh_api <method> <url> [json]: prints the body, fails on HTTP >= 40
     -H "X-GitHub-Api-Version: 2022-11-28" ${3:+-d "$3"}
 }
 
+id=""
+# A stop or restart (systemd TERM) removes this slot's registration, so none is left offline.
+trap '[ -z "$id" ] || gh_api DELETE "$api/$id" >/dev/null 2>&1; exit 0' TERM INT
+
 while true; do
   name="trinity-$slot-$(date +%s)"
   labels=$(jq -cn --arg l "$RUNNER_LABELS" '$l | split(",")')
