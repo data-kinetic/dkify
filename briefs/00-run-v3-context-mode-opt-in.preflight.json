@@ -1,0 +1,192 @@
+{
+  "ready": true,
+  "blockers": [],
+  "nits": [
+    {
+      "persona": "Spec Director",
+      "note": "Rows marked (in flight) name DKOSPLAT-83/-84/-85/-86 symbols read from uncommitted worktrees on 2026-10-05 (Envelope.thinking_tokens, output_tokens(), the --mcp-config/--strict-mcp-config placement). Final names are whatever merges.",
+      "fix": "Before PR-B, re-read the merged diffs of 83-86 on release/3.0 and update reuse rows 1, 2, 5, 13, 22, 23 and 24 to the landed names; quote the commit SHAs in the PR body."
+    },
+    {
+      "persona": "Platform Steward",
+      "note": "Whether the E2B base image (e2bdev/base@sha256:4a369f01...) ships a Claude Code CLI is unverified; the dkos-standard/dkos-system Dockerfiles install none.",
+      "fix": "Leave it to the dk-os brief and the hosted Context Mode follow-up. It changes nothing here, because Context Mode is forced off for every dispatched run by build()."
+    },
+    {
+      "persona": "Platform Steward",
+      "note": "How Context Mode's hard-coded /tmp 'server running' marker behaves after a SIGKILL is unknown.",
+      "fix": "Verification step 6 kills a run and starts the next. On failure, record a blocker on DKDEVOPS-418 naming the marker path. Never add blind /tmp cleanup."
+    },
+    {
+      "persona": "Brook Miller",
+      "note": "Peak per-call context, the pilot's most legible number, is computed from transcripts by the harness rather than carried as a first-class field.",
+      "fix": "It is already disclosed in 'What this pilot does not say'. If the go verdict depends on it, propose a dk.run.v4 field in the dk-os brief rather than widening v3 after DK-OS has pinned it."
+    },
+    {
+      "persona": "Ops Backbone",
+      "note": "The machine-wide flock lives in /tmp, so a shared multi-user machine would see PermissionError across users. That is a stated limitation, not handled.",
+      "fix": "Keep it a loud refusal, as the brief specifies. Revisit only if multi-user pilot machines appear."
+    },
+    {
+      "persona": "Spec Director",
+      "note": "The pre-existing None→0 token rollup in pipeline/auto.py violates 'unknown is null' for parent records. The brief extends it consistently and defers the fix.",
+      "fix": "Plane sub-item 3 under DKDEVOPS-418. Fix all five keys at once, with a migration note for existing parent records."
+    }
+  ],
+  "preflight_log": {
+    "passes": 3,
+    "personas_run": ["Platform Steward", "Spec Director", "Demo Sprinter", "Ops Backbone", "Brook Miller"],
+    "special_passes_run": ["[NODUP] duplication/drift (5)", "[NODUP]/[ROOTC] existing-implementation (5b)", "[WHOLE]/[PROOF] completion-gate soundness (5c)", "[ENVSEP] environment separation (5d)", "[OPSRD] ops-readiness (6): N/A, no backend process, reason recorded", "[OBSTK] existing stack (7)"],
+    "blockers_found": 17,
+    "blockers_fixed": 17,
+    "nits_found": 10,
+    "nits_folded_count": 4,
+    "nits_surviving": 6,
+    "fixed_blockers": [
+      {
+        "pass": 1,
+        "persona": "Platform Steward",
+        "tag": "[LOUD]",
+        "issue": "Row 1's fallback from the modelUsage sum to main-model-only `usage` was silent. A record could under-report secondary-model and compaction tokens, with nothing saying so.",
+        "quote": "\"fix(auth): fail loudly when Redis unavailable instead of broken in-memory fallback (#469)\" (dk-alchemy ac42253)",
+        "fix": "Row 5 now records result.usage_source = \"modelUsage\"|\"usage\" on every run."
+      },
+      {
+        "pass": 1,
+        "persona": "Ops Backbone",
+        "tag": "[NODUP]",
+        "issue": "The extend rows 2, 3 and 6 listed no call-sites, and row 6 named only 2 of the 7 project_sync_run callers. It missed the v1 Carbon events sink (telemetry/exporter.py:170,175), the byte-hash audit re-render (telemetry/journal.py:182) and verify-live (telemetry/cli.py:430).",
+        "quote": "\"A worker adding a util/helper that already exists — refused and logged in the daily journal's Symbols section\" (rocksteady PLAYBOOK §Journal Hygiene)",
+        "fix": "Every extend row now lists its call-sites. Row 6 lists all 7 callers covered by the single per-version token rebuild."
+      },
+      {
+        "pass": 1,
+        "persona": "Spec Director",
+        "tag": "[NODUP]",
+        "issue": "L001, an unverified contract. Row 16 claimed build()'s call-sites were unchanged. In fact `agents conformance` (agents_cli.py:170,181) and `routing preview` (routing_cli.py:18) would be refused on any Context Mode-on project whose runtime was not bootstrapped, misreporting a certified adapter as broken.",
+        "quote": "\"Verify reuse claims against real signatures before hand-off\" (kit memory/lessons.md L001)",
+        "fix": "All 5 build() call-sites are enumerated. Conformance and preview pass context_mode=False, and conformance gains a check that non-declaring adapters refuse the opt-in."
+      },
+      {
+        "pass": 1,
+        "persona": "Spec Director",
+        "tag": "[NODUP]",
+        "issue": "Row 18 named a non-existent `agents check` subcommand. The real Typer commands are list (:31), plan (:84) and conformance (:130).",
+        "quote": "\"Verify reuse claims against real signatures before hand-off\" (kit memory/lessons.md L001)",
+        "fix": "Row 18 now cites agents_app's real commands and their decorator signature."
+      },
+      {
+        "pass": 1,
+        "persona": "Spec Director",
+        "tag": "[NODUP]",
+        "issue": "Row 22's agent_process.run signature was copied from a call site, not read from its definition.",
+        "quote": "\"Verify reuse claims against real signatures before hand-off\" (kit memory/lessons.md L001)",
+        "fix": "Replaced with the definition at agent_process.py:643: def run(argv, *, cwd=None, input=None, timeout=None, env=None, idle_timeout=None, activity=None, armed=None, poll=None) -> AgentExit."
+      },
+      {
+        "pass": 1,
+        "persona": "Ops Backbone",
+        "tag": "[WHY1]",
+        "issue": "The follow-ups were 'tracked as DKDEVOPS-418 follow-ups' with no item, owner or id: hosted Context Mode and its licence, the inert CTXBG/REREAD, and the None→0 rollup.",
+        "quote": "\"all context, decisions, and history live on the issue — not in Slack\" (rocksteady clawd/MEMORY.md)",
+        "fix": "The Constraints now require three Plane sub-items before PR-B, with owners, the licence ask as an @-mention comment, ids quoted in every PR, and [DONE]/[FAIL]/[WIP] status comments."
+      },
+      {
+        "pass": 1,
+        "persona": "Spec Director",
+        "tag": "[TYPED]",
+        "issue": "Several constraints lived only in prose with no test or label: P-1..P-10, 'unknown is null', human-merge, merge order and slicing.",
+        "quote": "\"One tag per constraint. If you can't write a test for it, it's not a tag — it's a guideline. Tags are enforced at CI.\" (tumeke-tools templates/scaffold/tags.md)",
+        "fix": "Added an Enforcement map, constraint → test. The process rules are explicitly labelled guidelines and verified by the PR checklist."
+      },
+      {
+        "pass": 1,
+        "persona": "Platform Steward",
+        "tag": "[GATENEG]",
+        "issue": "The brief added gates (byte-identity, hook prefix, dispatched-off, compaction attempts) without requiring that each be shown to block. [PROOF], [GATENEG], [NOSECRET] and [TYPED] had no Constraint lines.",
+        "quote": "\"#1085 TEST: negative gate (do not merge)\" (dk-alchemy #1085)",
+        "fix": "Added the [PROOF], [GATENEG], [NOSECRET] and [TYPED] constraints. Every new gate has a named planted violation in Verification steps 1, 3, 5 and 7."
+      },
+      {
+        "pass": 2,
+        "persona": "Spec Director",
+        "tag": "[PROOF]",
+        "issue": "SC-4 and Verification 5 asserted 'no byte under ~/.claude changes'. Claude Code itself writes there on every run (session logs, its own caches), so the gate would fail correct configuration and be switched off.",
+        "quote": "\"Never claim completion without proof.\" (tumeke-tools .dk/memory/principles.md; cf. dk-alchemy #885)",
+        "fix": "The predicate is now differential: the Context Mode-on change set must be a subset of the Context Mode-off change set for the same task, ~/.claude/context-mode/ must never exist, and the planted violation is re-expressed in those terms."
+      },
+      {
+        "pass": 2,
+        "persona": "Platform Steward",
+        "tag": "[NOSECRET]",
+        "issue": "The coordinator's cherry-pick of 498e736736 was scoped to 'the implementation branch', but the brief slices into PR-B, PR-C and PR-D on separate branches cut from release/3.0. Without it, each fails the `no secrets, no baked paths` job (ci.yml:572, AKIA[0-9A-Z]{16}).",
+        "quote": "\"No secrets or .env files in git — Doppler (or the repo's sanctioned secret op) only.\" (kit memory/tags.md [NOSECRET]; scan enforced in dkify ci.yml hygiene job)",
+        "fix": "Every implementation branch now cherry-picks 498e736736 as its first commit, without -x so the trailer stays last. PR-A rides docs/030-spec-kit, which already has it as 448c7e8."
+      },
+      {
+        "pass": 2,
+        "persona": "Spec Director",
+        "tag": "[PROOF]",
+        "issue": "L022, a harness trap. The replay would run the feature-branch dkify inside dk-os worktrees, which pin `version: 3.0.0rc3`. `pin.require` (pin.py:99), reached from build(), refuses any non-editable dkify of another version, so the pilot would produce no evidence.",
+        "quote": "\"runtime-green — Feature works end-to-end in prod with real config… Default to runtime-green.\" (tumeke-tools templates/scaffold/gate-vocabulary.md)",
+        "fix": "The harness runs from the feature worktree's editable venv (.dk/.venv/bin/python), asserts pin.evaluate(worktree).kind in (ok, warn) before the first case, and never edits the dk-os pin."
+      },
+      {
+        "pass": 2,
+        "persona": "Platform Steward",
+        "tag": "[VERLOG]",
+        "issue": "'One release-ledger entry in the same PR' was ambiguous across four code PRs.",
+        "quote": "\"Every platform change carries VERSION + CHANGELOG (his top-2 files, 140+ touches); history is append-only.\" (kit personas/platform-steward.md, dk-alchemy VERSION/CHANGELOG history)",
+        "fix": "PR-B and PR-C each append their own docs/releases-3.0.md entry. PR-D (repo-only tooling) adds none. The version bump stays with dkify's release PR, per its release.yml process."
+      },
+      {
+        "pass": 2,
+        "persona": "Platform Steward",
+        "tag": "[LOUD]",
+        "issue": "The machine-wide lock's timeout path was unspecified. Raising inside _execute_headless lands in its generic BaseException handler and records `model_error`, mislabelling a lock wait as a model failure.",
+        "quote": "\"fix(auth): fail loudly when Redis unavailable instead of broken in-memory fallback (#469)\" (dk-alchemy ac42253)",
+        "fix": "P-8 now closes the record as outcome 'timeout', with result.timeout = {reason: 'context-mode-lock', limit_s} (the existing shape at invoke.py:397) and an error naming the holder's run id and pid."
+      },
+      {
+        "pass": 2,
+        "persona": "Platform Steward",
+        "tag": "[ENVSEP]",
+        "issue": "Row 4 regenerates schemas/dk.run.v1.json without establishing which consumers pin it, so the cross-repo reach of an 'additive' change was assumed.",
+        "quote": "\"Say what you did NOT touch. 'CNPG left unchanged: its operator already manages graceful pg_ctl shutdown… injecting a raw preStop would conflict.'\" (kit personas/platform-steward.md)",
+        "fix": "Verified and recorded: dk.run.v1.json is pinned neither by dkify PINNED nor by dk-os packages/contracts/dkify/dkify-pin.json (10 schemas, not including it)."
+      },
+      {
+        "pass": 3,
+        "persona": "Ops Backbone",
+        "tag": "[PROOF]",
+        "issue": "SC-5's decision rule left a hole. Parity plus lower cost, but latency over 1.1× or more retries, matched neither go, no-go nor extend.",
+        "quote": "\"Name the 12-month success state with a measurable noun (p99, count/sec, %, MB/s) before any spec proceeds\" (rocksteady D12/N5)",
+        "fix": "Extend is now 'anything that is neither go nor no-go', naming the failing condition. No-go explicitly includes a partial in newly_failing."
+      },
+      {
+        "pass": 3,
+        "persona": "Spec Director",
+        "tag": "[NODUP]",
+        "issue": "L001 against compare_results. Acceptance 21 kept replaced cases as `unrunnable` rows, but compare_results counts any unrunnable/error row as not_exercised, which voids parity (routing_cli.py:55-56). Every pilot with a single replaced case would be ineligible.",
+        "quote": "\"Verify reuse claims against real signatures before hand-off\" (kit memory/lessons.md L001)",
+        "fix": "Replaced cases are listed in the report and excluded from the matrix passed to compare_results."
+      },
+      {
+        "pass": 3,
+        "persona": "Ops Backbone",
+        "tag": "[NODUP]",
+        "issue": "The extend rows 4, 7 and 13 still lacked call-sites: Run constructors and retained_run, the run_projection_schema callers including execution/contract.py:373, and the headless_invoke caller.",
+        "quote": "\"A worker adding a util/helper that already exists — refused and logged in the daily journal's Symbols section\" (rocksteady PLAYBOOK §Journal Hygiene)",
+        "fix": "Call-sites added to all three rows."
+      }
+    ],
+    "nits_folded_into_brief": [
+      "Brook Miller [NOCOMP]/[UNSAID] (kit bm-tags): the pilot report prints 'These metrics are reported independently. No overall score is calculated.' and carries 'What this pilot does not say' and 'What would make this verdict wrong'.",
+      "Brook Miller [OWNED]: the follow-up sub-items and the go/no-go decision carry an owner and a default date (2026-10-11, the fortnight close).",
+      "Ops Backbone D12: SC-7 gains a provisional default target (cohort USD per verified task ≤ 0.8× baseline at an equal pass rate) with Philipp as confirmer.",
+      "Formatting: reuse-map row 16 was split across lines, which broke the markdown table, and Acceptance 20 lacked the replay inputs (feature, task_id, model_alias)."
+    ],
+    "demo_sprinter": "No findings. There is no UI or client artifact. The vertical slices (PR-B/C/D) are each demo-able in a real run, and the replay uses real dk-os tasks rather than filler.",
+    "secret_shape_scan_of_brief": "clean — git grep pattern '(sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY)' finds nothing in the brief"
+  }
+}
