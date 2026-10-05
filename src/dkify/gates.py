@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from fnmatch import fnmatch
 from pathlib import Path
 
-from dkify import emit
+from dkify import emit, paths
 
 OUTCOMES = ("pass", "fail", "unavailable", "timeout")
 GATE_KEYS = {"name", "run", "timeout_s", "must_exit", "min_tests", "max_skips", "forbid_output", "changed_only"}
@@ -187,18 +187,8 @@ def configured(project: Path, cfg: dict) -> tuple[str, list[Gate]]:
 
 # ----------------------------------------------------------------------------- redaction and capture
 
-SECRET_PATTERNS = (
-    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.S),
-    re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{12,}"),
-    re.compile(r"\bsk-(?:ant-|proj-|or-)?[A-Za-z0-9_-]{16,}"),
-    re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}"),
-    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}"),
-    re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}"),
-    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
-    re.compile(r"\b[rs]k_(?:live|test)_[A-Za-z0-9]{16,}"),
-    re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b"),
-    re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"),  # JWT
-)
+_SECRETS = paths.data("secret-patterns")  # one list, shared with validate; `log_only` is for logs alone
+SECRET_PATTERNS = tuple(re.compile(p) for p in _SECRETS["patterns"] + _SECRETS["log_only"])
 ASSIGNMENT = re.compile(
     r"(?i)\b([A-Z0-9_]*(?:api[_-]?key|token|secret|password|passwd|credential|auth)[A-Z0-9_]*)"
     r"(\s*[:=]\s*[\"']?)([^\s\"',;]{6,})"
@@ -228,18 +218,7 @@ def cap(text: str, max_bytes: int) -> str:
 # Named signatures only: anything else is the code's fault and belongs to the agent.
 # `gate` signatures are read from gate output; `agent` ones from what an agent CLI or a
 # worktree setup reported (a test that asserts a 401 must not look like missing credentials).
-ENV_SIGNATURES = (
-    ("gate", "tool_missing", re.compile(r"(?m)^.*(?:command not found|^(?:/bin/)?(?:ba|da|z)?sh: (?:\d+: )?\S+: not found$).*$")),
-    ("gate", "tool_missing", re.compile(r"(?m)^.*Failed to spawn: `[^`]+`.*$")),
-    ("gate", "tool_missing", re.compile(r"(?m)^.*No module named '?(?:pytest|ruff|mypy|dkify|dkd)'?.*$")),
-    ("gate", "interpreter", re.compile(r"(?m)^.*(?:SRE module mismatch|Could not find platform (?:independent )?libraries).*$")),
-    ("agent", "tool_missing", re.compile(r"(?m)^.*(?:command not found|not on PATH).*$")),
-    ("agent", "credentials", re.compile(r"(?mi)^.*(?:[A-Z_]+_API_KEY\b.*\bnot set|\b401\b.*unauthori[sz]ed"
-                                        r"|unauthori[sz]ed.*\b401\b|please run /login|\bnot logged in\b).*$")),
-    ("agent", "quota", re.compile(r"(?mi)^.*(?:\b402\b.*payment required|\b429\b|too many requests"
-                                  r"|rate limit(?:ed)?|insufficient[_ ]quota).*$")),
-    ("agent", "worktree", re.compile(r"(?mi)^.*(?:worktree (?:setup|add) failed|fatal: .*worktree).*$")),
-)
+ENV_SIGNATURES = tuple((w, c, re.compile(p)) for w, c, p in paths.data("env-signatures")["signatures"])
 
 
 def environment_signature(output: str, exit_code: int | None = None, source: str = "gate") -> tuple[str, str] | None:

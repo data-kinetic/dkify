@@ -46,7 +46,26 @@ def git_root(start: Path) -> Path | None:
     return Path(out.strip()) if out else None
 
 
+def git_file(root: Path, rel: str) -> str | None:
+    """`<git dir>/<rel>` read from disk ('' when absent; refs/ and packed-refs from the common dir), or
+    None when git must be asked: root is not a checkout's top, GIT_DIR is set, or refs are a reftable.
+    The plan-gate hook reads HEAD and refs this way because each git call costs ~9 ms of its 80."""
+    dot = root / ".git"
+    try:
+        gitdir = dot if dot.is_dir() else (root / dot.read_text().strip().removeprefix("gitdir: ")).resolve()
+        common = (gitdir / (gitdir / "commondir").read_text().strip()).resolve() if (gitdir / "commondir").is_file() else gitdir
+        if "GIT_DIR" in os.environ or not (gitdir / "HEAD").is_file() or (common / "reftable").exists():
+            return None
+        path = (gitdir if rel == "HEAD" else common) / rel
+        return path.read_text() if path.is_file() else ""
+    except OSError:
+        return None
+
+
 def current_branch(root: Path) -> str | None:
+    head = git_file(root, "HEAD")
+    if head is not None:
+        return head.strip().removeprefix("ref: refs/heads/") if head.startswith("ref: refs/heads/") else None
     return (git(root, "branch", "--show-current", timeout=5) or "").strip() or None
 
 
@@ -68,6 +87,13 @@ def resolve(rel: str, project: Path | None) -> tuple[str, Path] | None:
         if path.is_file():
             return label, path
     return None
+
+
+def data(name: str) -> dict:
+    """share/data/<name>.json as shipped, never overridden: the [NOLOG] secret list is nobody's to replace."""
+    import json
+
+    return json.loads((PACKAGE_SHARE / "data" / f"{name}.json").read_text(encoding="utf-8"))
 
 
 def list_shared(subdir: str, project: Path | None, suffix: str = "") -> dict[str, tuple[str, Path]]:

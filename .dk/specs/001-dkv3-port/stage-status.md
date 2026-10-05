@@ -94,6 +94,8 @@ Stage 1 ⏳  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳
 
 ## Replan history
 
+- 2026-09-29 — Option (d) (D005): T002/T003 shrink to the `**Closed by**` field; closure, the stage view and the schemas move to the plane plugin and the dk-os validator; T006's contract pins `stage status --json`. Data tables move to share/data (no task row: budget work, recorded here).
+
 - 2026-09-29 — B1 ruled: fit CORE_LINES = 11000 (D004). Merge order 508 (S3) → 509 (S4) → 510 (S1) → 511 (S2) → 512 (S5), stacked in that order so each PR's CI measures the cumulative core.
 
 **Next action**: Run `/dk-implement` for Stage 1 on branch `001-dkv3-port/s1-dkosplat-77`.
