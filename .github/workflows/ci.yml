@@ -28,10 +28,17 @@ jobs:
         with:
           fetch-depth: 0
 
+      # The one uv pin, shared byte for byte with release/3.0 (DKOSPLAT-96). Without it
+      # setup-uv installs the newest uv on every run.
       - uses: astral-sh/setup-uv@v6
+        with:
+          version-file: .github/uv-version.toml
 
       - name: Sync
         run: uv sync --locked
+
+      - name: Every setup-uv step installs the pinned uv
+        run: uv run python .github/scripts/check-uv-pinned.py
 
       - name: Tests
         run: uv run pytest
