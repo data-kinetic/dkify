@@ -378,6 +378,31 @@ requires_delegated_execution = pytest.mark.skipif(
 )
 
 
+def claude_live_unavailable() -> str | None:
+    """Why the live Claude Code tier cannot run here, or None when it can.
+
+    The tier spends real model calls through the installed `claude` CLI, and Context Mode's
+    hook runtime needs `node`, so it is opt-in twice over: `DK_CLAUDE_LIVE=1` says the
+    developer means it, and both binaries must resolve on PATH. Each missing piece is named,
+    so a skipped run says what to fix rather than only that it skipped. [NOLOG]
+    """
+    missing = []
+    if os.environ.get("DK_CLAUDE_LIVE") != "1":
+        missing.append("DK_CLAUDE_LIVE=1")
+    missing += [f"`{tool}` on PATH" for tool in ("claude", "node") if not shutil.which(tool)]
+    return f"live Claude tier needs {' + '.join(missing)}" if missing else None
+
+
+#: The live Claude Code tier (spec 017, FR-041): `live` for `-m live` selection, skipped
+#: unless `claude_live_unavailable()` finds nothing missing. Evaluated at collection, before
+#: `_hermetic_home` runs, so it reads the developer's real environment and PATH.
+requires_claude_live = [
+    pytest.mark.live,
+    pytest.mark.skipif(claude_live_unavailable() is not None,
+                       reason=claude_live_unavailable() or "live Claude tier available"),
+]
+
+
 # --- CI sharding: `pytest --shard=i/n` runs the i-th of n disjoint slices ----------------
 #
 # CI splits the engine suite across a matrix of shards per Python version (one job took
