@@ -173,6 +173,11 @@ def all_files(root: Path) -> list[str]:
 
 
 def default_branch(root: Path) -> str | None:
+    if (head := paths.git_file(root, "refs/remotes/origin/HEAD")) is not None:  # from disk (hook budget)
+        packed = {line.split(" ")[-1] for line in (paths.git_file(root, "packed-refs") or "").splitlines()}
+        return head.strip().removeprefix("ref: refs/remotes/") if head.startswith("ref: refs/remotes/") else next(
+            (n for n in ("main", "master", "origin/main", "origin/master") for r in (f"refs/heads/{n}", f"refs/remotes/{n}")
+             if r in packed or paths.git_file(root, r)), None)
     head = paths.git(root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
     if head and head.strip():
         return head.strip()
