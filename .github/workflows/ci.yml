@@ -79,9 +79,11 @@ jobs:
       # there is no separate setup-python: `activate-environment` creates .venv on the
       # requested version and puts it first on PATH for every later step. install.sh
       # requires uv, and tests/test_release_installer.py runs the real script, so the
-      # runner needs uv on PATH regardless.
+      # runner needs uv on PATH regardless. Every setup-uv step reads the one pin in
+      # .github/uv-version.toml; without it each run installed the newest uv (DKOSPLAT-96).
       - uses: astral-sh/setup-uv@v6
         with:
+          version-file: .github/uv-version.toml
           python-version: ${{ matrix.python }}
           activate-environment: true
           enable-cache: true
@@ -168,6 +170,8 @@ jobs:
           cache: pip
       # tests/test_release_installer.py runs the real install.sh, which requires uv.
       - uses: astral-sh/setup-uv@v6
+        with:
+          version-file: .github/uv-version.toml
       - uses: actions/download-artifact@v4
         with:
           name: ci-wheel-${{ github.sha }}
@@ -590,3 +594,13 @@ jobs:
             echo "::error::a home directory is baked into a template"
             exit 1
           fi
+      # A setup-uv step with no version installs the newest uv on the day, so a release or
+      # runner-image build could not be reproduced (DKOSPLAT-96). The check refuses a step
+      # that does not read .github/uv-version.toml, and a range in that file.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Every setup-uv step installs the pinned uv
+        run: |
+          python -m pip install pyyaml
+          python .github/scripts/check-uv-pinned.py

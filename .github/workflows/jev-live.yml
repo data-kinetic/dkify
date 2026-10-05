@@ -36,6 +36,8 @@ jobs:
         if: env.OPENROUTER_API_KEY != ''
       - uses: astral-sh/setup-uv@v6
         if: env.OPENROUTER_API_KEY != ''
+        with:
+          version-file: .github/uv-version.toml
       - name: Live Jev tests
         if: env.OPENROUTER_API_KEY != ''
         env:
