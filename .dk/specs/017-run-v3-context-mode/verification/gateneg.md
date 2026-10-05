@@ -50,3 +50,37 @@ gate. T007 removes the v1/v2 markers and T006 removes the worker marker.
 
 After marking, `tests/test_run_sync.py tests/test_execution_worker.py`:
 `54 passed, 3 skipped, 4 xfailed`.
+
+## T007 — per-version `tokens` rebuild (FR-016, FR-041)
+
+**Change**: `project_sync_run` rebuilds `tokens` from the target version's schema, keeping only
+the keys that version's `tokens` object permits. For v1/v2 that is `prompt`/`completion`/`thinking`,
+and only the ones present. On a record that carries only those keys, the rebuild changes nothing.
+The `xfail` markers on the v1/v2 cases from T004 are removed in this commit.
+
+**With the rebuild** (committed tree):
+
+```
+$ uv run … python -m pytest -q -p no:cacheprovider tests/test_run_sync.py tests/test_execution_worker.py \
+    -k "byte_identical or new_run_fields" -rA
+PASSED tests/test_run_sync.py::test_new_run_fields_leave_v1_v2_and_telemetry_bytes_unchanged[v1]
+PASSED tests/test_run_sync.py::test_new_run_fields_leave_v1_v2_and_telemetry_bytes_unchanged[v2]
+PASSED tests/test_run_sync.py::test_new_run_fields_leave_v1_v2_and_telemetry_bytes_unchanged[scrub_run]
+XFAIL tests/test_execution_worker.py::test_hosted_run_is_byte_identical_under_the_new_run_fields[1] - FR-016 red first; green at T007/T006
+XFAIL tests/test_execution_worker.py::test_hosted_run_is_byte_identical_under_the_new_run_fields[2] - FR-016 red first; green at T007/T006
+3 passed, 56 deselected, 2 xfailed in 0.35s
+```
+
+**Planted violation** (uncommitted): the rebuild line replaced with `pass`. The rest of the tree was unchanged.
+
+```
+$ uv run … python -m pytest -q -p no:cacheprovider tests/test_run_sync.py -k "new_run_fields" -rA
+E           ValueError: run.tokens.cache_read: not permitted; run.tokens.cache_write: not permitted
+FAILED tests/test_run_sync.py::test_new_run_fields_leave_v1_v2_and_telemetry_bytes_unchanged[v1]
+FAILED tests/test_run_sync.py::test_new_run_fields_leave_v1_v2_and_telemetry_bytes_unchanged[v2]
+PASSED tests/test_run_sync.py::test_new_run_fields_leave_v1_v2_and_telemetry_bytes_unchanged[scrub_run]
+2 failed, 1 passed, 11 deselected in 74.70s (0:01:14)
+```
+
+The rebuild was restored afterwards (`git diff` shows only the committed change). The worker cases are
+still strict-`xfail`. They fail at `TokenUsage(**…)` before projection, and T006 turns them green.
