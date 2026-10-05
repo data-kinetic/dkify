@@ -190,7 +190,7 @@ Then the dk.stage-status.v1 output is byte-for-byte unchanged
 ```gherkin
 Given a binding recorded run_sync: dk.run.sync.v3 at mesh enroll because DK-OS's capabilities listed it
 When a run is enqueued
-Then the envelope is dk.run.sync.v3 and its feature.stage_status validates against dk.stage-status.v2
+Then the envelope is dk.run.sync.v3, its feature.stage_status validates against dk.stage-status.v2, and its run validates against dk.run.v3
 
 Given a binding that did not record v3
 When a run is enqueued
@@ -541,7 +541,7 @@ Each FR's detailed acceptance, reuse map and gap proof is in the cited brief sec
 
 ### Stage 7 — DKOSPLAT-77 part B, phase 2 (brief §DKOSPLAT-77 Part B, acceptance 7)
 
-- **FR-054**: `dk.run.sync.v3` = v2 + a `feature.stage_status` in `dk.stage-status.v2` form. It is sent only to a binding whose recorded capabilities list v3. Every other binding gets v2, byte-identical. The v3 schema is generated from code.
+- **FR-054**: `dk.run.sync.v3` = v2 + a `feature.stage_status` in `dk.stage-status.v2` form, and `run` is `dk.run.v3` (contract owned by the DKDEVOPS-418 spec). It is sent only to a binding whose recorded capabilities list v3. Every other binding gets v2, byte-identical. The v3 schema is generated from code.
 - **FR-055**: The new schema files are added to the frozen-schema pins only after DK-OS pins them. DK-OS's consumer half and its gate stay an explicit unchecked box until DK-OS ships.
 
 ### Key Entities
