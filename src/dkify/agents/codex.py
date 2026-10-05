@@ -86,7 +86,7 @@ class CodexIntegration(AgentIntegration):
     def parse_envelope(self, stdout: str, stderr: str, returncode: int) -> Envelope:
         import json as _json
 
-        tokens_in = tokens_out = None
+        tokens_in = tokens_out = reasoning = None
         for line in (stdout or "").splitlines():
             line = line.strip()
             if not line.startswith("{"):
@@ -97,12 +97,22 @@ class CodexIntegration(AgentIntegration):
                 continue
             usage = event.get("usage") or (event.get("info") or {}).get("usage") or {}
             tokens_in = usage.get("input_tokens", tokens_in)
-            tokens_out = usage.get("output_tokens", tokens_out)
+            if "output_tokens" in usage:
+                # Reasoning comes from the same usage as the output it is split from.
+                tokens_out, reasoning = usage["output_tokens"], usage.get("reasoning_output_tokens")
+        # Codex copies the Responses API's `output_tokens`, which INCLUDES the
+        # `output_tokens_details.reasoning_tokens` it reports as `reasoning_output_tokens`.
+        # The ledger's buckets are disjoint, so reasoning is subtracted out (DKOSPLAT-90).
+        # A count that cannot be split leaves the output whole and thinking unknown.
+        # `input_tokens` still includes `cached_input_tokens`; the cache split is dk.run.v3's.
+        if not (type(tokens_out) is int and type(reasoning) is int and 0 <= reasoning <= tokens_out):
+            reasoning = None
         return Envelope(
             ok=returncode == 0,
             exit_code=returncode,
             prompt_tokens=tokens_in,
-            completion_tokens=tokens_out,
+            completion_tokens=tokens_out if reasoning is None else tokens_out - reasoning,
+            thinking_tokens=reasoning,
         )
 
     def render_command(self, command_name: str, description: str, body: str) -> str:

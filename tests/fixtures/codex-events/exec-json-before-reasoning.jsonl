@@ -1,0 +1,5 @@
+{"type":"thread.started","thread_id":"019a1f0c-4b7e-7d42-9c1a-3f5e8b2d6a10"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"reasoning","text":"**Writing the result file**"}}
+{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"Done. The report is in result.json."}}
+{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":40,"output_tokens":10}}
