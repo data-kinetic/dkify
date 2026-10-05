@@ -10,9 +10,12 @@
 | **Slug** | `run-v3-context-mode-opt-in` |
 | **Repo** | `data-kinetic/dkify` |
 | **Line** | `release/3.0`, the line DK-OS pins (`a035f2d9`, 3.0.0rc3). Branch `feat/dkdevops-418-context-mode-pilot`, cut from `origin/release/3.0` at `d61991a` (3.0.0rc4 in `pyproject.toml`). |
+| **Spec branch** | Keep the spec on the current branch: `/dk-specify` passes `--no-branch` to `create-new-feature.sh`. Every artifact and commit lands on `feat/dkdevops-418-context-mode-pilot`, the branch the PR opens from. |
 | **Parent ticket** | Plane **DKDEVOPS-418** |
 | **Owns** | the canonical `dk.run.v3` run-record contract. The dk-os and rocksteady briefs share it verbatim and consume it. |
 | **Builds on** | DKOSPLAT-83, -84, -85 and -86 (in flight, not re-implemented here), spec 030 Stage 7 (T070–T074, the `dk.run.sync.v3` envelope and negotiation), and #505 (the 030 spec kit) |
+| **Stacked on** | #525 (DKOSPLAT-83), #527 (-84), #528 (-85) and #526 (-86), merged into this branch as merge commits on 2026-10-05 because none had reached `release/3.0`. The rows marked **(in flight)** below are therefore real symbols in this tree: read them from the code, not from this brief. The two conflicts between those PRs (`.dk/memory/lessons.md`, and `headless_invoke`'s `ArgvSpec(env=…, metadata=…)`) were resolved by keeping both sides. |
+| **Amended** | 2026-10-05, contract amendment **X-2** (agreed with the dk-os brief): `compactions[].rereads_after`. See "Contract amendment X-2" under the canonical contract. |
 
 ---
 
@@ -112,6 +115,15 @@ This brief does two things, in this order:
    It is never `[]`.
 8. **Given** a `--resume` run whose transcript holds compactions from an earlier run, **then** only
    boundaries at or after this run's `started_at` are counted.
+8a. **Given** a transcript whose `tool_use` blocks at or after `started_at` read `a.py` (`Read`
+    `file_path`), `src/` (`Grep` `path`) and `b.py` (`Edit` `file_path`) before a `compact_boundary`,
+    and `a.py`, `b.py` and `c.py` after it, **when** the run closes, **then** that entry's
+    `rereads_after = 2` (`a.py` and `b.py`; `c.py` was not read before; a path read twice after the
+    boundary counts once). With two boundaries, each entry counts the distinct paths read in
+    [`started_at`, that boundary) that are read again after that boundary, through the end of the run.
+8b. **Given** compactions recovered from hook events alone (the transcript cannot be read, Acceptance
+    6), **then** every entry's `rereads_after` is `null`, never `0`. **Given** a readable transcript
+    with no `tool_use` before a boundary, **then** that entry's `rereads_after = 0` (observed none).
 
 **Wire (US-3)**
 9. **Given** any ledger record carrying the new fields, **when** it is projected for v1 or v2
@@ -192,7 +204,8 @@ This brief does two things, in this order:
 - **SC-5, pilot value. The decision rule is stated before the data exists.** The harness reports
   each metric for each arm on its own: passes out of exercised cases, Σ and median per-case
   `cost_actual_usd`, median per-case peak per-call context, compactions per run, bailed
-  attempts, and wall time. **No combined score is computed.**
+  attempts, median `rereads_after` per compaction (amendment X-2; reported, not gated), and wall
+  time. **No combined score is computed.**
   - **Go** means `dk.routing-comparison.v1` reports `eligible: true` for baseline `off` vs
     candidate `context-mode` with `min_cases=10`. That is quality parity (no newly failing case,
     every case passing in both arms), Σ cost strictly lower, latency within 1.1× and no more
@@ -231,7 +244,7 @@ the DKOSPLAT worktrees on 2026-10-05; their final names are whatever merges.
 | 9 | The `dk.run.sync.v3` envelope and its negotiation | **reuse-as-is (owned elsewhere)** | spec 030 Stage 7, T070–T074 (#505 `tasks.md:136-140`): `sync_schema(3)`, `EXPORTS["dk.run.sync.v3"]`, `enrollment.run_sync_schema` (`enrollment.py:165-182`, reads `GET /v1/capabilities`), `operational_sync.enqueue` (`:57-104`, hard-codes `version=2`) | `run_sync_schema(binding) -> 'dk.run.sync.v1'\|'dk.run.sync.v2'` | **Do not implement here.** Amend the S7 contract so `run` is `dk.run.v3` (see "#505 handling"). S7's T071 then consumes row 7. |
 | 10 | Frozen pins | **reuse-as-is** | `.dk/scripts/check-frozen-schemas.py` `PINNED` (4 files); `tests/test_frozen_contracts.py` | `FROZEN = {"dk.execution.v2.json", "dk.run.sync.v2.json", "dk.run.v2.json", "dk.routing.v1.json"}` | Unchanged. `dk.run.v3.json` joins only after DK-OS pins it (030 FR-055). |
 | 11 | Telemetry v1 (frozen) projection | **reuse-as-is** | `src/dkify/telemetry/project.py:41-52` `_project_tokens` (exactly three keys); `telemetry/validate.py:96` `_TOKEN_KEYS`, `:117-119` rejects unknown keys | `def scrub_run(run: Run \| Mapping) -> dict` whitelists by construction | No code change. Add a regression test: a record with cache keys still scrubs to the frozen v1 shape and `validate_payload` returns `[]`. |
-| 12 | Compaction capture | **genuine gap** (new module) | nearest: `claude.py:483-548` `transcript_probe` (session-log location rules) and `ArgvSpec.prewrite` (`agents/runtime.py:158`, written by `invoke.py:339-342`) | `ArgvSpec(argv, cwd, env: dict, stdin, prewrite: dict[str,str], metadata)` | Create `src/dkify/runtime/compaction.py` next to `runtime/result.py` and `agent_process.py`. It holds the `HOOK_SCRIPT` constant (an inline Python body run as `shlex.quote(sys.executable) -c …`, so it imports no dkify and always exits 0) and `read_compactions(events_path, transcript_path, started_at) -> (list \| None, dict)`. The transcript path comes from the hook payload's `transcript_path`, falling back to `transcript_probe`'s `<CLAUDE_CONFIG_DIR>/projects/<munged cwd>/<session_id>.jsonl`. |
+| 12 | Compaction capture | **genuine gap** (new module) | nearest: `claude.py:483-548` `transcript_probe` (session-log location rules) and `ArgvSpec.prewrite` (`agents/runtime.py:158`, written by `invoke.py:339-342`) | `ArgvSpec(argv, cwd, env: dict, stdin, prewrite: dict[str,str], metadata)` | Create `src/dkify/runtime/compaction.py` next to `runtime/result.py` and `agent_process.py`. It holds the `HOOK_SCRIPT` constant (an inline Python body run as `shlex.quote(sys.executable) -c …`, so it imports no dkify and always exits 0) and `read_compactions(events_path, transcript_path, started_at) -> (list \| None, dict)`. The transcript path comes from the hook payload's `transcript_path`, falling back to `transcript_probe`'s `<CLAUDE_CONFIG_DIR>/projects/<munged cwd>/<session_id>.jsonl`. The same transcript pass computes each entry's `rereads_after` (amendment X-2) through a private `(name, path)` reader of `tool_use` blocks; that is the minimal reader, see the DKOSPLAT-87 overlap note. |
 | 13 | A per-run settings file on every headless Claude run | **extend** | `src/dkify/agents/claude.py:461-476` `headless_invoke(self, spec) -> ArgvSpec`; **(in flight)** DKOSPLAT-83 adds `--setting-sources project,local`, `--mcp-config <project .mcp.json>`, `--strict-mcp-config` and `env={"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}` | returns `ArgvSpec(argv=argv, cwd=spec.cwd)` | Always add `--settings <run>/claude-settings.json` (with Context Mode on or off). It holds dkify's `PreCompact` (matcher `""`) and `SessionStart` (matcher `"compact"`) recorders, delivered through `ArgvSpec.prewrite`. **Never** write them into `CLAUDE_SETTINGS` (`:358-417`): `scaffold_extras` (`:581-603`) would push them into every scaffolded project's interactive sessions. The hosted runner reads whichever `.claude/settings.json` the target repo committed, while a per-run file reaches every run, whatever the repo's scaffold state. Call-sites of `headless_invoke`: 1 (`invoke.py:219`). |
 | 14 | Per-run working directory | **reuse-as-is** | `src/dkify/ledger/store.py:62-72` `Ledger.run_dir(run_id)`, `result_path`, `transcript_path`; `.dk/runs/` is gitignored (`scaffold/init.py` `GITIGNORE_ENTRIES`) | `def run_dir(self, run_id: str) -> Path: return self.root / run_id` | Place `claude-settings.json`, `compaction-events.jsonl`, and for Context Mode `mcp.json`, `cm/` (`CONTEXT_MODE_DIR`) and `cfg/` (the hooks' `CLAUDE_CONFIG_DIR`) under it. |
 | 15 | The opt-in config key | **extend** | `src/dkify/config/registry.py:552-557` `"claude": Field(Mapping({"context_file": …}), default=None)`; pattern: `mesh.session_start_hook` / `distributor.session_start_hook` (`:235`, `:250`), each `Field(Bool(), default=False)` | `Field(<type>, default=…, doc=…)` | Add `"context_mode": Field(Bool(), default=False, doc="opt in to the pinned Context Mode for local headless Claude runs; serialized machine-wide; never for dispatched executions")`. Document it in `docs/tech/agents.md` beside `claude.context_file` (:115). |
@@ -309,7 +322,9 @@ remote-tracking refs in the shared object store.
 >   - `cache_write` = cache-creation input tokens.
 >   - `completion` excludes thinking, per DKOSPLAT-86.
 >   - Context size = prompt + cache_read + cache_write. It is derived, never stored.
-> - `compactions: [{at: ISO-8601, trigger: "auto"|"manual", tokens_before: int|null, tokens_after: int|null}]`
+> - `compactions: [{at: ISO-8601, trigger: "auto"|"manual", tokens_before: int|null, tokens_after: int|null, rereads_after: int|null}]`
+>   - `rereads_after` (optional; amendment X-2) = the number of distinct files read before that
+>     compaction that are read again after it, within the same run. `null` when unknown.
 > - `extensions: [{name, version, patch_sha: str|null}]`: the cohort stamp, e.g. `{name: "context-mode", version: "1.0.169", patch_sha: null}`.
 > - `agent_profile: str|null`: the agent instance within a runtime, e.g. `"main"` for Rocksteady's OpenClaw main agent.
 >
@@ -336,7 +351,8 @@ remote-tracking refs in the shared object store.
                        "at":            {"type": "string", "format": "date-time"},
                        "trigger":       {"enum": ["auto", "manual"]},
                        "tokens_before": {"type": ["integer", "null"], "minimum": 0},
-                       "tokens_after":  {"type": ["integer", "null"], "minimum": 0}}}},
+                       "tokens_after":  {"type": ["integer", "null"], "minimum": 0},
+                       "rereads_after": {"type": ["integer", "null"], "minimum": 0}}}},
   "extensions":    {"type": "array", "items": {"type": "object", "additionalProperties": false,
                      "required": ["name", "version", "patch_sha"],
                      "properties": {
@@ -348,7 +364,39 @@ remote-tracking refs in the shared object store.
 ```
 
 Every other property is `run_projection_schema(2)`'s, unchanged.
-`required = v2's required + ["compactions", "extensions", "agent_profile"]`.
+`required = v2's required + ["compactions", "extensions", "agent_profile"]`. Within a
+`compactions[]` entry, `required` stays `["at", "trigger", "tokens_before", "tokens_after"]`:
+`rereads_after` is optional on the wire, so an entry from a producer that cannot compute it stays
+valid. dkify's own capture always writes the key, as an integer or `null`.
+
+**Contract amendment X-2 (2026-10-05, agreed with the dk-os brief's X-2; binding).**
+- **Why.** The pilot's compaction-recovery failure criterion (c) is "re-reads 3 or more files it
+  had already read before the compaction". The `compactions[]` shape above X-2 gave DK-OS nothing
+  to evaluate it with.
+- **What.** Each `compactions[]` entry gains `rereads_after: int | null`: the number of distinct
+  files read before that compaction that are read again after it, within the same run.
+- **Source, for Claude.** The run's own Claude session transcript JSONL, the same file and the
+  same single pass that yields the `compact_boundary` lines (row 12). Take the `tool_use` content
+  blocks of `assistant` lines whose tool `name` is `Read`, `Grep`, `Glob` or `Edit`, and their
+  `input.file_path` or `input.path` (a string; anything else is skipped). "Before" is the
+  half-open window [`run.started_at`, that boundary's line); "after" is everything past that
+  boundary's line through the end of the transcript. Paths are compared as written by the tool
+  call.
+- **Privacy (`[NOLOG]`, `[PRIVY]`).** The reader keeps paths in memory only to count them. Only
+  the integer leaves the reader: no path, file content or tool output is stored on the record, in
+  the transcript events or on the wire.
+- **No source means null (`[LOUD]`).** Compactions recovered from hook events alone, or a transcript
+  that cannot be read, give `rereads_after: null`, never `0`. `0` means a readable transcript
+  showed no re-read.
+- **Other producers.** The Rocksteady extractor fills it from OpenClaw compaction
+  `details.readFiles` plus the later reads (the rocksteady brief; not here).
+- **Overlap with DKOSPLAT-87 (in flight, a separate PR).** It makes the `CTXBG`/`REREAD` budgets
+  read real tool calls. If both need a tool-call reader, this one stays minimal: a private helper
+  in `runtime/compaction.py` that yields `(name, path)` pairs from `tool_use` blocks and nothing
+  else, with no new public API. The PR body names the overlap so the two converge (whichever
+  lands second reuses the other's reader) rather than duplicate.
+- **Where it applies.** dkify's `dk.run.v3` shape (this brief's `contracts/dk.run.v3.md` and
+  `run_projection_schema(3)`), and the #505 `dk.run.sync.v3` amendment (see "#505 handling").
 
 Semantics dkify commits to:
 - `compactions: null` means *not observable* (a non-Claude agent, or the capture failed). `[]`
@@ -545,9 +593,10 @@ The brief **does change telemetry** (OTLP span attributes, row 24), so `[OBSTK]`
   - Add **one follow-up commit** on `docs/030-spec-kit`, scoped `docs(030): dk.run.sync.v3
     carries dk.run.v3 (DKDEVOPS-418)`, which changes only:
     - `contracts/dk.run.sync.v3.md`: the `run` row becomes "`dk.run.v3` (contract owned by the
-      DKDEVOPS-418 spec)"; Storage gains `schemas/dk.run.v3.json`, generated from
-      `run_projection_schema(3)`, under the same PINNED rule; Invariant 1 also covers the record
-      fields.
+      DKDEVOPS-418 spec)", and names the v3 record fields including `compactions[].rereads_after`
+      (amendment X-2: optional, `int | null`, null when unknown); Storage gains
+      `schemas/dk.run.v3.json`, generated from `run_projection_schema(3)`, under the same PINNED
+      rule; Invariant 1 also covers the record fields.
     - `spec.md` FR-054: "v2 + `feature.stage_status` in `dk.stage-status.v2` form, and `run` is
       `dk.run.v3`".
     - `tasks.md` T071: "consumes DKDEVOPS-418's `_WIRE[3]` and `run_projection_schema(3)`; adds
@@ -733,6 +782,7 @@ The brief **does change telemetry** (OTLP span attributes, row 24), so `[OBSTK]`
 | P-6 `ask` refusal | refusal test for `settings.json` and `settings.local.json` |
 | P-8 serialization | a two-process `flock` test plus live step 6 |
 | P-9 proof of load | the not-loaded test (an empty `<run>/cm/` gives `extensions == []`) |
+| X-2 `rereads_after` (distinct re-reads; null without a transcript) | Acceptance 8a and 8b as tests, with the planted violation in Verification 3 |
 | P-10, `[NOLOG]`, `[PRIVY]` | the existing `tests/test_telemetry_projection.py::test_whitelist_real_run_record`, extended with a record carrying the new fields |
 | Context Mode forced off when dispatched (`[ENVSEP]`) | worker test plus its planted violation (Verification 7) |
 | Hygiene and secret shapes | CI `hygiene` job |
@@ -763,6 +813,9 @@ The brief **does change telemetry** (OTLP span attributes, row 24), so `[OBSTK]`
     interactive sessions, or without forced compaction.
   - Peak per-call context is computed by the harness from transcripts. It is local evidence, not a
     wire field.
+  - `rereads_after` counts only `Read`/`Grep`/`Glob`/`Edit` paths (amendment X-2). A file the
+    Context Mode arm reads through a `ctx_*` tool is not counted, so that arm's re-reads can be
+    under-counted. The pilot reports `rereads_after` per arm and does not gate on it.
   - A go verdict says "adopt for local opt-in", never "enable by default".
 
 ## Assumptions (each may be challenged with evidence)
@@ -819,8 +872,10 @@ anything unverified stays an **unchecked** box with what would unblock it.
 3. **Fixture accounting.**
    - The two 85 fixtures and the two 86 fixtures (`tests/fixtures/claude-envelopes/haiku-thinking{,-off}.json`)
      reproduce Acceptance 1–3 exactly.
-   - A hand-built transcript and hook-event fixture reproduces Acceptance 5–8.
+   - A hand-built transcript and hook-event fixture reproduces Acceptance 5–8b.
    - **Planted violation:** count PreCompact events as compactions, and Acceptance 5 must fail.
+   - **Planted violation (X-2):** count a path once per read instead of once per distinct path, and
+     Acceptance 8a must fail.
 4. **Live single run, Context Mode off** (`DK_CLAUDE_LIVE=1`). Run one `dk-plan`-sized headless
    run in a scratch dkify project:
    - the record has integer `cache_read`/`cache_write`;
@@ -864,7 +919,7 @@ anything unverified stays an **unchecked** box with what would unblock it.
    table under the spec's `verification/`. Quote:
    - the exercised and unrunnable counts;
    - the per-arm passes, Σ and median cost, median peak per-call context, compactions per run,
-     bailed attempts and wall time;
+     bailed attempts, median `rereads_after` per compaction and wall time;
    - `eligible` and why.
    Post the report on Plane DKDEVOPS-418 with an @-mention of Philipp for the go / no-go /
    extend decision. The default due date is the fortnight close, **2026-10-11**, unless
