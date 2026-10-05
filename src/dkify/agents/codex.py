@@ -105,6 +105,16 @@ class CodexIntegration(AgentIntegration):
             completion_tokens=tokens_out,
         )
 
+    def tool_calls(self, record: dict, project_root: Path):
+        """Unmeasured for now (DKOSPLAT-87). codex has no read tool and reads with `cat`,
+        `sed -n` and `rg`, which `shell_reads` could count. But its commands live in its
+        own session rollout under `$CODEX_HOME/sessions`, keyed by a thread id the run
+        does not record, and the `exec --json` stream that carries them is not kept."""
+        from dkify.agents.runtime import Unmeasured
+
+        raise Unmeasured("codex keeps its shell commands in its own session rollout, which "
+                         "the run does not record")
+
     def render_command(self, command_name: str, description: str, body: str) -> str:
         body = command_body(body)
         return f"""---

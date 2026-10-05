@@ -11,6 +11,8 @@ from dkify.agents.runtime import (
     Envelope,
     InvocationSpec,
     Tier,
+    ToolLog,
+    Unmeasured,
     UnsupportedInvocation,
 )
 
@@ -330,6 +332,16 @@ class AgentIntegration(ABC):
         Carbon runs in production.
         """
         return Envelope(ok=returncode == 0, exit_code=returncode, note="no envelope parser")
+
+    def tool_calls(self, record: dict, project_root: Path) -> ToolLog:
+        """The tool calls a finished run made, from a record the agent keeps itself.
+
+        What the scored budgets (CTXBG, REREAD) count. dkify's own ledger transcript is
+        the run's lifecycle and holds no tool call (spec 001 SC-013), so each agent that
+        keeps a record of its calls reads it here. One that does not raises `Unmeasured`
+        with the reason, never returns an empty log: an empty log is a perfect score.
+        """
+        raise Unmeasured(f"dkify has no reader for {self.key}'s tool calls")
 
     def resolve_model(self, alias: str, project_root: Path | None = None):
         from dkify.agents import models as _models

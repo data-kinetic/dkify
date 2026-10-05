@@ -548,3 +548,11 @@ Tags: CLI, contracts, output, testing, NOLOG
 **What happened**: The retained attempt commit held only the test file. `implement.PIPELINE_PATHS` lists `.dk/plans/`, and the preserve path keeps only `real_diff`. The plan section the task was asked to write was gone, with nothing saying so. Adopting that commit would record the task done with half its deliverable.
 **Lesson**: Before `recover --adopt-commit`, diff the preserved commit against the task row's declared outputs, not only against what the agent reported. A declared output under a pipeline path needs its own preservation rule.
 **Tags**: implement, recover, preserve, pipeline-paths, verification
+
+## 2026-10-05 — A scorer that counts an event nobody emits scores a perfect 0 [NOLOG]
+
+**Context**: DKOSPLAT-87. CTXBG and REREAD are `enforcement: scored` in every shipped `tags.yaml`.
+**What happened**: `score_run` counted `tool_call` events in the ledger transcript. The ledger never writes one (SC-013), so every run scored 0 files read and 0 re-reads. Its tests passed because they wrote the event they counted by hand. The docs called the numbers leaderboard columns, though nothing called the function.
+**Root cause**: The source was taken from a docstring ("the transcript already records every tool call") and never checked against a real run. The fixture encoded the same assumption.
+**Lesson**: Shape a measurement's fixture like the real source (here, a Claude session log), and run it once on real records before choosing the definition. Real logs showed that 38 of 63 by-file "re-reads" were chunks of large files, and that headless runs read mostly through `Bash`. Report "no source" as `unmeasured` with a reason and `None` counts, never 0, and report a partial source as a lower bound.
+**Tags**: tags, budgets, scoring, fixtures, real-data, LOUD, NOLOG

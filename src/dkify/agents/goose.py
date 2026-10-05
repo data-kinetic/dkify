@@ -428,6 +428,16 @@ class GooseIntegration(AgentIntegration):
         except (ValueError, KeyError, TypeError, AttributeError):
             return Envelope(ok=returncode == 0, exit_code=returncode, note="Goose usage unavailable")
 
+    def tool_calls(self, record: dict, project_root: Path):
+        """Unmeasured for now (DKOSPLAT-87). goose does name its reads
+        (`developer__text_editor` `view` with a `path`), but they live in goose's own
+        session database, keyed by a session id the run does not record, and the
+        `--output-format json` envelope that carries them is not kept."""
+        from dkify.agents.runtime import Unmeasured
+
+        raise Unmeasured("goose keeps its tool calls in its own session database, which "
+                         "dkify does not read")
+
     def render_command(self, command_name: str, description: str, body: str, *,
                        literal_body: bool = False, escape_body_braces: bool = False) -> str:
         """Render a recipe. `escape_body_braces` is for bodies dkify did not write (app

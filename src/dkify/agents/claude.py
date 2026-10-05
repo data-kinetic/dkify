@@ -555,7 +555,7 @@ class ClaudeIntegration(AgentIntegration):
         cwd = argv.cwd or spec.cwd
         if cwd is None:
             return None
-        base = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
+        base = self._projects_dir()
         dirs = sorted({base / re.sub(r"[^A-Za-z0-9]", "-", str(p))
                        for p in (Path(cwd), Path(cwd).resolve())})
 
@@ -602,6 +602,111 @@ class ClaudeIntegration(AgentIntegration):
 
         probe.found = lambda: bool(seen_any) or bool(probe())
         return probe
+
+    @staticmethod
+    def _projects_dir() -> Path:
+        """Where Claude Code keeps its session logs: `$CLAUDE_CONFIG_DIR/projects`."""
+        import os
+
+        return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
+
+    def tool_calls(self, record: dict, project_root: Path):
+        """This run's tool calls (a `ToolLog`), from Claude Code's own session log
+        (DKOSPLAT-87).
+
+        `claude -p` writes `<session-id>.jsonl` like an interactive session does, and the
+        envelope's `session_id` is the run's `session_token`. The log is found by that
+        name in any project directory, because a task worktree's sits under the
+        worktree's encoded path, not the project's.
+
+        Three things narrow it to what this run put into its own context:
+
+          * the main conversation only. A subagent has its own context and its own log
+            (`<session-id>/subagents/`), and older releases wrote its turns inline with
+            `isSidechain`. Neither is opened or counted.
+          * entries stamped inside the run's `[started_at, ended_at]`, because
+            `--resume` appends to the session it resumes.
+          * each `tool_use` block once, by its id.
+
+        Names and paths only. From each `tool_use` the reader keeps the tool's name and,
+        for a read (a tool whose name says read and that names a file), the path and
+        the integer `offset`/`limit` as lines. Inputs, results and messages share the
+        lines and are dropped as they are parsed. [PRIVY] [NOLOG]
+
+        A `Bash` call is a shell call. Its command goes through `shell_reads`, resolved
+        against the entry's `cwd`, which keeps only the paths and line ranges of the
+        plain reads in it (`cat`, `head`, `tail`, `nl`, `sed -n`). Headless runs read
+        through the shell a lot: in one project's 248 headless runs, 196 used `cat`,
+        `sed` or `head` on files. A command the parser cannot account for leaves the
+        score a lower bound, and the score says so.
+        """
+        import re
+        from datetime import UTC, datetime
+
+        from dkify.agents.runtime import ToolCall, ToolLog, Unmeasured, offset_span
+        from dkify.agents.shell_reads import shell_reads
+
+        session = record.get("session_token")
+        if not session:
+            raise Unmeasured(
+                "no Claude session id was recorded for this run: an interactive run, or "
+                "one that stopped before claude reported")
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", str(session)):
+            raise Unmeasured("the recorded session id is not a Claude session id")
+        logs = sorted(self._projects_dir().glob(f"*/{session}.jsonl"))
+        if not logs:
+            raise Unmeasured(
+                f"Claude's session log {session}.jsonl is gone (Claude Code deletes old "
+                f"sessions after cleanupPeriodDays) or is under another CLAUDE_CONFIG_DIR")
+
+        def stamp(value):
+            try:
+                at = datetime.fromisoformat(str(value))
+            except (TypeError, ValueError):
+                return None
+            return at if at.tzinfo else at.replace(tzinfo=UTC)
+
+        start, end = stamp(record.get("started_at")), stamp(record.get("ended_at"))
+        calls, seen = [], set()
+        for log in logs:
+            with log.open(encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    try:
+                        entry = json.loads(line)
+                    except ValueError:
+                        continue
+                    if (not isinstance(entry, dict) or entry.get("type") != "assistant"
+                            or entry.get("isSidechain")):
+                        continue
+                    at = stamp(entry.get("timestamp"))
+                    if at is not None and ((start and at < start) or (end and at > end)):
+                        continue
+                    message = entry.get("message")
+                    content = message.get("content") if isinstance(message, dict) else None
+                    for block in content if isinstance(content, list) else ():
+                        if not isinstance(block, dict) or block.get("type") != "tool_use":
+                            continue
+                        if block.get("id") is not None:
+                            if block["id"] in seen:
+                                continue
+                            seen.add(block["id"])
+                        name = str(block.get("name") or "")
+                        args = block.get("input") if isinstance(block.get("input"), dict) else {}
+                        path = next((args[k] for k in ("file_path", "notebook_path", "path")
+                                     if isinstance(args.get(k), str) and args[k]), None)
+                        if "read" in name.lower() and path:
+                            calls.append(ToolCall(name, path,
+                                                  offset_span(args.get("offset"), args.get("limit"))))
+                        elif name == "Bash":
+                            command = args.get("command")
+                            found = shell_reads(command if isinstance(command, str) else "",
+                                                cwd=entry.get("cwd") if isinstance(entry.get("cwd"), str) else None)
+                            calls.append(ToolCall(name, shell=True, shell_reads=found.reads,
+                                                  shell_partial=found.partial,
+                                                  classified=found.classified))
+                        else:
+                            calls.append(ToolCall(name))
+        return ToolLog("claude session log", tuple(calls))
 
     def parse_envelope(self, stdout: str, stderr: str, returncode: int) -> Envelope:
         import json as _json

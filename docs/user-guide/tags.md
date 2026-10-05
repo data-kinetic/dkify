@@ -111,8 +111,41 @@ budgets:
 - **hard** — refused at the point of spending. `SPEND` checks accumulated ledger cost
   before a run; `MDLFL` errors on a `[model:]` marker that breaks a tier ceiling; `PARLL`
   is read by the swarm's wave sizing.
-- **scored** — measured afterwards from the run transcript the ledger already keeps, and
-  surfaced as leaderboard columns.
+- **scored** — measured after the run by `dkify tag score <run-id>` (`--json` for a
+  script). The count comes from the agent's own record of its tool calls, because the
+  ledger's transcript records the run's lifecycle and not its calls. `CTXBG` counts
+  distinct files read. `REREAD` counts reads of a file and range the run had already
+  read, so reading a large file in chunks is not a re-read. Only the main conversation
+  counts: a subagent has its own context.
+
+  | run | source | result |
+  |---|---|---|
+  | claude, headless | Claude Code's session log, `$CLAUDE_CONFIG_DIR/projects/*/<session-id>.jsonl` (default `~/.claude`), entries inside the run's start and end | measured |
+  | dkd | `.dk/telemetry/runs/<run-id>.transcript.jsonl` | measured |
+  | codex | its own session rollout, which the run does not record | unmeasured |
+  | goose | its own session database, which dkify does not read | unmeasured |
+  | interactive (`dkify implement begin`) | none: dkify did not launch the session | unmeasured |
+
+  An unmeasured run exits 2 and says why, and every count is `null`, never 0. That
+  includes a Claude run whose session log Claude Code has since deleted
+  (`cleanupPeriodDays`). Nothing is copied: the score keeps counts, and the readers keep
+  only tool names, read paths and line ranges.
+
+  Shell commands (`Bash`, dkd's `run_bash`) count when their reads are plain: `cat`,
+  `head`, `tail`, `nl` and `sed -n '<range>p'` on literal paths, resolved against the
+  run's working directory and any `cd`. Pipes may only narrow the text. Through `head`,
+  `tail` or `sed -n` the read keeps its line range, so `cat f | head -50` and
+  `Read(f, limit=50)` are the same read. Through `grep`, `cut` or `sort` it counts as a
+  file read but never as a re-read. `grep`, `rg`, `ls`, `find`, `wc` and `echo` read
+  nothing into the context, like the Grep and Glob tools.
+
+  The parser refuses anything else on the line, and counts no read from it: a redirect
+  other than `2>&1` and `2>/dev/null`, a heredoc, `$` (variables and command
+  substitution), backticks, globs, braces, `~`, subshells, `sed -i` and pipes into
+  anything that writes. Those commands, and ones it cannot account for (`npm test`,
+  `git diff`), are `shell_unclassified`. While there are any the score is a lower bound
+  (`lower_bound: true`, and a line saying so). A breach is still a breach. A clean
+  score is a clean lower bound.
 
 You cannot hard-block a model mid-turn from a config file. Claiming otherwise would repeat
 exactly the mistake the old Enforcement column made.
