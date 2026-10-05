@@ -45,8 +45,17 @@ def test_only_the_project_version_is_read_and_rewritten():
     assert 'version = "9.9.9"' in out and out.replace("3.6.0", "3.5.0", 1) == PYPROJECT
 
 
-def test_the_repo_pyproject_parses():
-    assert bump.VERSION.match(bump.read_version((SCRIPT.parents[1] / "pyproject.toml").read_text()))
+def test_the_package_reports_the_pyproject_version():
+    """`dkify --version` reads __version__; v3.6.0 was tagged with it still saying 3.5.0."""
+    import dkify
+
+    version = bump.read_version((SCRIPT.parents[1] / "pyproject.toml").read_text())
+    assert bump.VERSION.match(version) and dkify.__version__ == version
+
+
+def test_the_dunder_is_rewritten_alone():
+    init = '"""doc"""\n\n__version__ = "3.5.0"  # comment\nOTHER = "3.5.0"\n'
+    assert bump.write_dunder(init, "3.6.0") == init.replace('"3.5.0"  #', '"3.6.0"  #')
 
 
 def _git(repo: Path, *args: str) -> None:

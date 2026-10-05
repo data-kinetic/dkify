@@ -19,7 +19,7 @@ This repo is **the dkify tool**, rebuilt from scratch per `_research/plan-lazaru
 
 ## Versions and releases
 
-- The version lives only in `pyproject.toml`; `dkify --version` adds the commit. **Bump it only when asked:** `uv run scripts/bump_version.py patch|minor|major|X.Y.Z --dry-run`, then the same with `--pr`. When that PR merges, `.github/workflows/tag-version.yml` tags `main` `vX.Y.Z`.
+- The version is `pyproject.toml`'s, mirrored in `src/dkify/__init__.py` for the `--version` fast path (a test holds them equal); `dkify --version` adds the commit. **Bump it only when asked:** `uv run scripts/bump_version.py patch|minor|major|X.Y.Z --dry-run`, then the same with `--pr`. When that PR merges, `.github/workflows/tag-version.yml` tags `main` `vX.Y.Z`.
 - **No wheels and no GitHub releases** until the PR and issue backlog is clear (owner, 2026-10-05). The `package-release` workflow is disabled. Installs come from `main` (or `DKIFY_REF=vX.Y.Z`) through `install.sh`.
 - **3.x is frozen:** `release/3.0` takes security fixes only. Work goes to `main`, under epic #553.
 
