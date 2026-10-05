@@ -43,7 +43,7 @@
 *Acceptance 1–4. Independently testable on the DKOSPLAT-85/-86 envelope fixtures.*
 
 - [ ] T009 [US1] [needs:T005] B7 — `parse_envelope` sums `modelUsage` over every model when every entry is integer-complete (bool rejected), applying 86's thinking-disjoint rule per model through one shared helper, else falls back to `usage`; sets `usage_source`; unreadable counts are `None`, never 0; Σ cost within ±1e-9 (FR-001…FR-003) — `src/dkify/agents/claude.py`, `tests/test_claude_usage_accounting.py`, `tests/test_claude_thinking_tokens.py`
-- [ ] T010 [US1] [needs:T007,T009] B10 (accounting half) — `_await_agent` copies the five counts into `run.tokens`, `result.usage_source`, and `result.usage_basis = "session-cumulative"` only for a resumed run (FR-001, FR-002, FR-004) — `src/dkify/runtime/invoke.py`, `tests/test_claude_usage_accounting.py`
+- [ ] T010 [US1] [needs:T007,T009] B10 (accounting half) — `_await_agent` copies the five counts into `run.tokens`, `result.usage_source`, and `result.usage_basis = "session-cumulative"` only for a resumed run; a non-Claude agent's envelope leaves `cache_read`/`cache_write` null and its other counts byte-for-byte unchanged (US-1 edge case) (FR-001, FR-002, FR-004) — `src/dkify/runtime/invoke.py`, `tests/test_claude_usage_accounting.py`
 - [ ] T011 [P] [US1] [needs:T006] B12 — OTLP run span: `gen_ai.usage.input_tokens` cache-inclusive, plus `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_creation.input_tokens`, `dk.compactions.count`, `dk.extensions`; absent values omitted; the span contract's attribute table updated and states the sink is dormant (FR-007) — `src/dkify/telemetry/spans.py`, `tests/test_telemetry_spans.py`, `.dk/specs/001-phase7-telemetry/contracts/otlp-spans.md`
 - [ ] T012 [P] [US1] [needs:T006] B13 — dk-auto parent rollup sums all five counts under the existing `None → 0` rule; parent `compactions = None`; `extensions` is the ordered union of the children's (FR-006) — `src/dkify/pipeline/auto.py`, `tests/test_auto_pipeline.py`
 
@@ -78,10 +78,10 @@
 - [ ] T027 [US4] [needs:T025] C5 — `agents/context_mode.py`: module constants, `runtime_dir()` under `~/.dk/runtimes/context-mode-1.0.169-<ABI>/`, `identity()`, `_ready()`, `ensure()`, the bootstrap command list (`npm ci --ignore-scripts`, one native rebuild, native probe, proxy-neutraliser probe), marker with version/lock digest/node path/node version/ABI/platform; P-2 command-list test (FR-025, FR-026) — `src/dkify/agents/context_mode.py`, `tests/test_context_mode.py`
 - [ ] T028 [US4] [needs:T027] C6 — `dkify agents context-mode bootstrap [--check]` Typer sub-command; `--check` exits non-zero naming the remedy (FR-026) — `src/dkify/agents_cli.py`, `tests/test_context_mode.py`
 - [ ] T029 [US4] [needs:T023,T024,T027] C3 + C7 — `build(context_mode=None)`: resolve from config; inside a dispatched execution force off with `run.result["context_mode_off"] = {"reason": "dispatched-execution"}`, refuse an explicit `True` with `UnsupportedInvocation`; preflight before any agent starts refuses a missing runtime, a marker that does not match the current Node, a failed proxy probe, or an `ask` rule in `.claude/settings.json`/`.claude/settings.local.json` (naming file and rules). Planted violation: removing the `execution` check fails the worker test (FR-024, FR-027, FR-028, FR-041) — `src/dkify/runtime/invoke.py`, `tests/test_context_mode.py`, `tests/test_execution_worker.py`
-- [ ] T030 [US4] [needs:T029] C3 call sites — `agents conformance` and `routing preview` pass `context_mode=False`; conformance gains the "non-Claude refuses Context Mode" check (FR-023) — `src/dkify/agents_cli.py`, `src/dkify/routing_cli.py`, `tests/test_agent_runtime.py`, `tests/test_routing_policy.py`
+- [ ] T030 [US4] [needs:T029,T032] C3 call sites — `agents conformance` and `routing preview` pass `context_mode=False` and never require the runtime; conformance gains the "non-Claude refuses Context Mode" check (FR-023). `agents plan` resolves Context Mode from config: on, it prints the exact Context Mode argv (`--mcp-config`, `--strict-mcp-config`, `--settings`, `--disallowedTools`), the `prewrite` files and the `ArgvSpec.env` keys; a preflight refusal prints the reason and its remedy (`dkify agents context-mode bootstrap`) and exits 1 (US-4 edge cases) — `src/dkify/agents_cli.py`, `src/dkify/routing_cli.py`, `tests/test_agent_runtime.py`, `tests/test_routing_policy.py`, `tests/test_context_mode.py`
 - [ ] T031 [US4] [needs:T027,T016] C8 — every command in the vendored `hooks/hooks.json` rewritten (never raw): `${CLAUDE_PLUGIN_ROOT}` resolved, prefixed `CLAUDE_CONFIG_DIR=<q(run/cfg)> NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:9 <q(node)>`, pinned event set enforced, merged with the recorders into `<run>/claude-settings.json`; `SERVER` = marker node + `server.bundle.mjs` with `CONTEXT_MODE_DIR=<run>/cm`, `CTX_FETCH_STRICT=1` and the proxy neutraliser, never the package's start script; `<run>/mcp.json` = project `.mcp.json` servers + `plugin_context-mode_context-mode`; never via `scaffold_mcp`. Planted violation: one un-prefixed hook fails the hook test (FR-029, FR-033, FR-041) — `src/dkify/agents/context_mode.py`, `tests/test_context_mode.py`
 - [ ] T032 [US4] [needs:T031,T024] C9 — `headless_invoke` with Context Mode on: `--mcp-config <run>/mcp.json` replaces 83's path, `--strict-mcp-config`, `--settings <run>/claude-settings.json`, `--disallowedTools mcp__plugin_context-mode_context-mode__ctx_upgrade` followed by an option; `ArgvSpec.env` = `CLAUDE_CODE_DISABLE_AUTO_MEMORY`, `CONTEXT_MODE_DIR`, `CTX_FETCH_STRICT` and never `CLAUDE_CONFIG_DIR`, `NODE_USE_ENV_PROXY` or `HTTPS_PROXY` (P-5); golden argv/env on and off (FR-029, FR-030) — `src/dkify/agents/claude.py`, `tests/test_context_mode.py`
-- [ ] T033 [US4] [needs:T026,T029,T032,T017] C11 + C12 — `_execute_headless` takes `/tmp/dkify-context-mode.lock` via `acquire(wait_s=spec.timeout_s)` outside the agent's wall timeout, logs `context_mode_wait` (run id, pid); a wait past the timeout closes `timeout` / `context-mode-lock` with `extensions = []`, `context_mode {requested: true, loaded: false}`, `compactions = None` + `compaction_capture_unavailable` and no not-loaded event; on close, `extensions` stamped only on proof of load (any regular file under `<run>/cm/`), else `loaded: false`, `context_mode_not_loaded` and a stderr warning, outcome unchanged (FR-031, FR-032, FR-033) — `src/dkify/runtime/invoke.py`, `tests/test_context_mode.py`
+- [ ] T033 [US4] [needs:T026,T029,T032,T017] C11 + C12 — `_execute_headless` takes `/tmp/dkify-context-mode.lock` via `acquire(wait_s=spec.timeout_s)` outside the agent's wall timeout, logs `context_mode_wait` (run id, pid); a wait past the timeout closes `timeout` / `context-mode-lock` with `extensions = []`, `context_mode {requested: true, loaded: false}`, `compactions = None` + `compaction_capture_unavailable` and no not-loaded event; a `PermissionError` opening the lock (a lock file another OS user owns) is a loud refusal naming the path, never a skip and never a run without the lock (US-4 edge case, contracts/context-mode-runtime.md §7); on close, `extensions` stamped only on proof of load (any regular file under `<run>/cm/`), else `loaded: false`, `context_mode_not_loaded` and a stderr warning, outcome unchanged (FR-031, FR-032, FR-033) — `src/dkify/runtime/invoke.py`, `tests/test_context_mode.py`
 - [ ] T034 [US4] [needs:T033,T028,T018] C14 — live tests: SC-004 differential snapshot of `~/.claude`/`~/.npm` on vs. off (planted: drop the `CLAUDE_CONFIG_DIR` prefix → `~/.claude/context-mode/` appears), two concurrent runs serialize, `kill -9` holder recovery (A-8: failure is a DKDEVOPS-418 blocker naming the marker, never a `/tmp` delete); pin the proof-of-load file name and narrow T033's check to it (FR-030, FR-031, FR-032, Verification 5–6) — `tests/test_context_mode_live.py`, `src/dkify/runtime/invoke.py`
 - [ ] T035 [docs] [needs:T034,T030] C13 — PR-C release-ledger entry under `## 3.0.0rc4`; PR body carries `## ⛔ HOLD MERGE — needs human sign-off (Philipp or Nick)` and the environment matrix with the `runner-manifest.json` pin (FR-040) — `docs/releases-3.0.md`
 
@@ -89,9 +89,9 @@
 
 *After PR-B and PR-C. Repo-only script; no egress; dk-os pin unedited.*
 
-- [ ] T036 [US5] [needs:T035] D1 — `scripts/context-mode-replay.py` per `contracts/replay-report.md`: select the most recent qualifying dk-os `dk-implement` runs from ledger paths + checkout given as arguments (no baked paths); throwaway worktree per case with the arm set through its config; baseline `off` first, a non-`pass` baseline makes the case `unrunnable` and skips the candidate; reviewer via `partial(run_headless, context_mode=False)`; outcome mapping from TaskOutcome status/cause + verdict; SPEND Σ over every invocation, null cost = `usd_per_run`, checked before each, halt at Σ ≥ `usd_per_feature`; stop reasons; verdict via `compare_results(baseline="off", candidate="context-mode", min_cases=10)`; writes `matrix.json`, `comparison.json`, `report.md` with per-arm columns and the verbatim sentences/sections (FR-034…FR-038) — `scripts/context-mode-replay.py`, `tests/test_context_mode_replay.py`
-- [ ] T037 [US5] [needs:T036] D2 — hermetic harness tests: outcome table, baseline-not-pass skips candidate, SPEND halt incl. the null-cost ceiling and one-invocation overshoot bound, unrunnable excluded from comparison, no path anywhere in output, verbatim report text and both required sections (FR-035…FR-038) — `tests/test_context_mode_replay.py`
-- [ ] T038 [US5] [needs:T037] [intent:verify] D3 — run the live replay on Philipp's dk-os ledgers/checkout; commit path-free evidence; post the verdict (go / no-go / extend with the failed condition) to DKDEVOPS-418 with @Philipp before 2026-10-11 (FR-036, FR-038, SC) — `.dk/specs/017-run-v3-context-mode/verification/matrix.json`, `.dk/specs/017-run-v3-context-mode/verification/comparison.json`, `.dk/specs/017-run-v3-context-mode/verification/report.md`
+- [ ] T036 [US5] [needs:T035] D1 — `scripts/context-mode-replay.py` per `contracts/replay-report.md`: select the most recent qualifying dk-os `dk-implement` runs from ledger paths + checkout given as arguments (no baked paths); a base commit that cannot be checked out makes the case `unrunnable` (reason `checkout-failed`), never `error`, and the next candidate is drawn; throwaway worktree per case with the arm set through its config; baseline `off` first, a non-`pass` baseline makes the case `unrunnable` and skips the candidate; reviewer via `partial(run_headless, context_mode=False)`; outcome mapping from TaskOutcome status/cause + verdict; SPEND Σ over every invocation, null cost = `usd_per_run`, checked before each, halt at Σ ≥ `usd_per_feature`; stop reasons; verdict via `compare_results(baseline="off", candidate="context-mode", min_cases=10)`; per arm, an SC-002 check: each completed compaction's `tokens_before` equals the transcript's pre-compaction count, and at least one compaction was captured, else `sc002: fail` with the reason; writes `matrix.json`, `comparison.json`, `report.md` with per-arm columns, the SC-002 result and the verbatim sentences/sections (FR-034…FR-038, SC-002) — `scripts/context-mode-replay.py`, `tests/test_context_mode_replay.py`
+- [ ] T037 [US5] [needs:T036] D2 — hermetic harness tests: outcome table, baseline-not-pass skips candidate, un-checkout-able base commit is `unrunnable` not `error`, SC-002 pass/fail (a `tokens_before` mismatch and an arm with zero compactions both fail), no egress and the dkify under test (every invocation's env has `DK_TELEMETRY=0`, `load_binding(worktree) is None` per worktree, a `pin.evaluate` kind other than `ok`/`warn` refuses before the first case, the pin file is byte-unchanged after the run), SPEND halt incl. the null-cost ceiling and one-invocation overshoot bound, unrunnable excluded from comparison, no path anywhere in output, verbatim report text and both required sections (FR-035…FR-038) — `tests/test_context_mode_replay.py`
+- [ ] T038 [US5] [needs:T037] [intent:verify] D3 — run the live replay on Philipp's dk-os ledgers/checkout; commit path-free evidence including the per-arm SC-002 result; post the verdict (go / no-go / extend with the failed condition) to DKDEVOPS-418 with @Philipp before 2026-10-11 (FR-036, FR-038, SC) — `.dk/specs/017-run-v3-context-mode/verification/matrix.json`, `.dk/specs/017-run-v3-context-mode/verification/comparison.json`, `.dk/specs/017-run-v3-context-mode/verification/report.md`
 
 ## Phase 8 — US-6 The 3.5 line knows why (P3, PR-E)
 
@@ -101,7 +101,7 @@
 
 ## Phase 9 — Polish & Cross-Cutting
 
-- [ ] T040 [intent:verify] [needs:T022,T035,T037] SC-006 green per PR: `.dk/.venv/bin/pytest -q`, wheel job (package data present, ELv2 package absent), `dkify tag check` (`[FROZN]`, `[NOLOG]`, `[NOHRN]`), CI `hygiene`; `git diff --stat` shows `PINNED` and the four frozen schemas untouched — `.dk/specs/017-run-v3-context-mode/verification/green.md`
+- [ ] T040 [intent:verify] [needs:T022,T035,T038] SC-006 green per PR: `.dk/.venv/bin/pytest -q`, wheel job (package data present, ELv2 package absent), `dkify tag check` (`[FROZN]`, `[NOLOG]`, `[NOHRN]`), CI `hygiene`; `git diff --stat` shows `PINNED` and the four frozen schemas untouched — `.dk/specs/017-run-v3-context-mode/verification/green.md`
 - [ ] T041 [docs] [needs:T040] FR-040 process trail: the three Plane sub-items under DKDEVOPS-418 quoted in every PR body; #526 raised (`usage` omits secondary calls, cite 85's fixture) before PR-B opens; `[DONE]`/`[FAIL]`/`[WIP]` comment per PR; record the run in `memory/changelog.md` — `.dk/specs/017-run-v3-context-mode/memory/changelog.md`
 
 ---
@@ -118,24 +118,31 @@ T003 ── T014 ──────────┼────────┴─
                        ├─ T008, T011, T012 (P) ────────┴─ T022  ═══ PR-B done
 T002 ──────────────────────────────────────── T018
 T022 ─┬─ T023 ┐
-      ├─ T024 ┼─ T029 ── T030 ───────────────────┐
-      ├─ T025 ── T027 ─┬─ T028 ──────────────────┤
-      │                └─ T031 ── T032 ┐         │
+      ├─ T024 ┼─ T029 ─────────────────┐         │
+      ├─ T025 ── T027 ─┬─ T028 ────────┼─────────┤
+      │                └─ T031 ── T032 ┴─ T030 ──┤
       └─ T026 ─────────────────────── T033 ── T034 ── T035  ═══ PR-C done
 T035 ── T036 ── T037 ── T038                     ═══ PR-D done
 T022 ── T039 (waits on #508–#512 on main)        ═══ PR-E
-T022, T035, T037 ── T040 ── T041
+T022, T035, T038 ── T040 ── T041
 ```
 
-**Critical path** (18 tasks): T001 → T004 → T006 → T007 → T010 → T017 → T018 → T022 → T025 →
-T027 → T031 → T032 → T033 → T034 → T035 → T036 → T037 → T038. The live tasks T018, T034 and
+**Critical path** (20 tasks): T001 → T004 → T006 → T007 → T010 → T017 → T018 → T022 → T025 →
+T027 → T031 → T032 → T033 → T034 → T035 → T036 → T037 → T038 → T040 → T041. The live tasks T018, T034 and
 T038 are on it and are the long poles (real `claude` + `node`, SPEND-bounded).
 
 **Shared files that serialize rows** (by declaration, not by `[needs:]` alone):
 `src/dkify/agents/claude.py` (T009, T013, T016, T024, T032), `src/dkify/runtime/invoke.py`
 (T010, T017, T029, T033, T034), `src/dkify/run_sync.py` (T007, T019),
 `tests/test_run_sync.py` (T004, T007, T019), `src/dkify/agents/context_mode.py` (T027, T031),
-`src/dkify/agents_cli.py` (T028, T030), `docs/releases-3.0.md` (T022, T035).
+`src/dkify/agents_cli.py` (T028, T030), `docs/releases-3.0.md` (T022, T035),
+`src/dkify/agents/runtime.py` (T005, T024), `pyproject.toml` (T002, T025),
+`tests/test_context_mode.py` (T025, T027–T033), `tests/test_compaction_capture.py`
+(T014–T017), `tests/test_claude_usage_accounting.py` (T009, T010),
+`tests/test_claude_run_model.py` (T013, T016), `tests/test_agent_runtime.py` (T005, T024, T030),
+`tests/test_execution_worker.py` (T004, T029), `tests/test_auto_pipeline.py` (T012, T026),
+`tests/test_schemas.py` (T006, T020), `tests/test_context_mode_live.py` (T018, T034),
+`tests/test_context_mode_replay.py` (T036, T037).
 
 **Parallel opportunities** (12): T002 ‖ T003 (setup); T005 ‖ T004; T008 ‖ T011 ‖ T012 after
 T006; T014 ‖ the US-1 chain; T019/T020 ‖ T010–T017; T021 any time; T023 ‖ T024 ‖ T025 ‖ T026 at

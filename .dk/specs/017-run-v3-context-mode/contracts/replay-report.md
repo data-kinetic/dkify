@@ -21,7 +21,9 @@ dk-os pin. It sets `DK_TELEMETRY=0` and asserts `load_binding(worktree) is None`
 
 Runs with `command == "dk-implement"`, `agent == "claude"`, `outcome == "done"`, `commit_sha`
 set, newest first, across every `--ledger`. Each case: `git worktree add <tmp> <commit_sha>^`;
-the record's `feature`, `task_id`, `model_alias`.
+the record's `feature`, `task_id`, `model_alias`. A base commit that cannot be checked out
+(`git worktree add` fails) makes the case `unrunnable` with reason `checkout-failed`, never
+`error`; the next candidate is drawn.
 
 ## Per case
 
@@ -37,6 +39,10 @@ invocation; halt at Σ ≥ `usd_per_feature`.
 
 Stop reasons: `cases-reached`, `candidates-exhausted`, `spend-cap`.
 
+SC-002, per arm: every completed compaction's `tokens_before` equals the transcript's
+pre-compaction count, and at least one compaction was captured. Either failing sets
+`sc002[arm] = {"ok": false, "reason": …}`; the harness reports it and does not stop.
+
 ## `matrix.json`
 
 ```json
@@ -48,7 +54,8 @@ Stop reasons: `cases-reached`, `candidates-exhausted`, `spend-cap`.
            "cost_usd": 1.11, "latency_s": 412.0, "retries": 0,
            "peak_context": 44900, "compactions": 2, "bailed_attempts": 1,
            "rereads_after": [3, 1], "wall_s": 412.0}],
- "unrunnable": [{"case_id": "…", "reason": "partial"}]}
+ "unrunnable": [{"case_id": "…", "reason": "partial"}],
+ "sc002": {"off": {"ok": true}, "context-mode": {"ok": true}}}
 ```
 
 `compare_results` receives only `{model_alias, case_id, outcome, cost_usd, latency_s, retries}`
@@ -61,7 +68,7 @@ The verbatim `compare_results(rows, "off", "context-mode", min_cases=10)` output
 
 ## `report.md`
 
-- Exercised and unrunnable counts, the stop reason.
+- Exercised and unrunnable counts, the stop reason, and the SC-002 result per arm.
 - One table, one column per arm: passes / exercised, Σ cost, median cost, median peak per-call
   context, compactions per run, bailed attempts, median `rereads_after` per compaction, wall time.
 - Verbatim: "These metrics are reported independently. No overall score is calculated."

@@ -84,7 +84,7 @@ tests/
 ├── test_context_mode_live.py         # NEW — live steps 4–6 (DK_CLAUDE_LIVE)
 ├── test_execution_worker.py          # dispatched-off (Verification 7)
 ├── test_telemetry_projection.py      # extended: new fields still scrub to v1
-├── test_liveness.py / existing       # wait_s + two-process flock
+├── test_auto_pipeline.py             # existing (no test_liveness.py): wait_s + two-process flock
 ├── test_context_mode_replay.py       # NEW — outcome mapping, SPEND, path-free matrix, report text
 └── fixtures/compaction/              # NEW — transcripts + hook-event JSONL
 docs/tech/agents.md            # claude.context_mode beside claude.context_file

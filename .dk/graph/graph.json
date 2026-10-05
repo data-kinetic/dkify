@@ -12,7 +12,7 @@
     ".dk/specs/014-auto-adopt/tasks.md": "b53f157777759cca75d21d7a9cb17631e0640d43d2b9cca1d6b4553ab0a02406",
     ".dk/specs/015-app-harness/tasks.md": "b662c27bfd91ddcc0d9f3694ee60a42577b9e6650b98d10d19d9a144e2d28d82",
     ".dk/specs/016-marketplace-plugins/tasks.md": "2952eb7e8fb390fe78a98f47e6cb51a26efd5d0a04e1dcbb237d17cb811a9e41",
-    ".dk/specs/017-run-v3-context-mode/tasks.md": "2d1b9c30c1de5cc5d6e1335cd436dce9f7079a0585aef6fc38529b64b0d5960e"
+    ".dk/specs/017-run-v3-context-mode/tasks.md": "da61a7a126fa9c830c6512518e8cd47614f2e1a7454eea9e945e3561c7ca58f3"
   },
   "nodes": [
     {
@@ -6038,7 +6038,7 @@
     {
       "id": "task:017-run-v3-context-mode/T037",
       "type": "task",
-      "label": "D2 \u2014 hermetic harness tests: outcome table, baseline-not-pass skips candidate, SPEND halt incl. the null-cost ceiling and one-invocation overshoot bound, unrunnable excluded from comparison, no path a",
+      "label": "D2 \u2014 hermetic harness tests: outcome table, baseline-not-pass skips candidate, un-checkout-able base commit is `unrunnable` not `error`, SC-002 pass/fail (a `tokens_before` mismatch and an arm with ze",
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T037",
@@ -6052,7 +6052,7 @@
     {
       "id": "task:017-run-v3-context-mode/T038",
       "type": "task",
-      "label": "D3 \u2014 run the live replay on Philipp's dk-os ledgers/checkout; commit path-free evidence; post the verdict (go / no-go / extend with the failed condition) to DKDEVOPS-418 with @Philipp before 2026-10-1",
+      "label": "D3 \u2014 run the live replay on Philipp's dk-os ledgers/checkout; commit path-free evidence including the per-arm SC-002 result; post the verdict (go / no-go / extend with the failed condition) to DKDEVOP",
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T038",
@@ -22474,6 +22474,13 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T025",
+      "to": "task:017-run-v3-context-mode/T030",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_context_mode.py"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T025",
       "to": "task:017-run-v3-context-mode/T031",
       "type": "conflicts-with",
       "source": "inferred",
@@ -22611,6 +22618,13 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T027",
+      "to": "task:017-run-v3-context-mode/T030",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_context_mode.py"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T027",
       "to": "task:017-run-v3-context-mode/T031",
       "type": "conflicts-with",
       "source": "inferred",
@@ -22694,7 +22708,7 @@
       "to": "task:017-run-v3-context-mode/T030",
       "type": "conflicts-with",
       "source": "inferred",
-      "why": "both write src/dkify/agents_cli.py"
+      "why": "both write tests/test_context_mode.py"
     },
     {
       "from": "task:017-run-v3-context-mode/T028",
@@ -22768,6 +22782,13 @@
       "to": "feature:017-run-v3-context-mode",
       "type": "belongs-to",
       "source": "inferred"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T029",
+      "to": "task:017-run-v3-context-mode/T030",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_context_mode.py"
     },
     {
       "from": "task:017-run-v3-context-mode/T029",
@@ -22869,6 +22890,27 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T030",
+      "to": "task:017-run-v3-context-mode/T031",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_context_mode.py"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T030",
+      "to": "task:017-run-v3-context-mode/T032",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_context_mode.py"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T030",
+      "to": "task:017-run-v3-context-mode/T033",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_context_mode.py"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T030",
       "to": "task:017-run-v3-context-mode/T019",
       "type": "depends-on",
       "source": "inferred",
@@ -22903,6 +22945,12 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T030",
+      "to": "task:017-run-v3-context-mode/T032",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T030",
       "to": "file:src/dkify/agents_cli.py",
       "type": "touches-file",
       "source": "declared"
@@ -22916,6 +22964,12 @@
     {
       "from": "task:017-run-v3-context-mode/T030",
       "to": "file:tests/test_agent_runtime.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T030",
+      "to": "file:tests/test_context_mode.py",
       "type": "touches-file",
       "source": "declared"
     },
@@ -23659,7 +23713,7 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T040",
-      "to": "task:017-run-v3-context-mode/T037",
+      "to": "task:017-run-v3-context-mode/T038",
       "type": "depends-on",
       "source": "declared"
     },
