@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import threading
+from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -171,6 +172,44 @@ def test_real_local_process_runs_gate_commits_and_preserves_unknown_metrics(
         content = returned[artifact["path"]]
         assert artifact["sha256"] == hashlib.sha256(content).hexdigest()
         assert artifact["byteLength"] == len(content)
+
+
+def test_claude_run_reports_billed_output_tokens(execution_project, tmp_path):
+    """`tokensOut` is every output token, thinking included: what Anthropic billed as
+    `output_tokens`. The ledger splits thinking into its own bucket (DKOSPLAT-86); the
+    result must not shrink to the visible remainder because of it."""
+    root, request = execution_project
+    envelope = Path(__file__).parent / "fixtures/claude-envelopes/haiku-thinking.json"
+    (root / ".dk/config.yaml").write_text("project: controlled\nagents: [claude]\n")
+    git(root, "commit", "-am", "claude")
+    request = {**request, "agent": "claude", "sourceRevision": git(root, "rev-parse", "HEAD")}
+    request["taskSequence"] = {**request["taskSequence"],
+                               "source_revision": request["sourceRevision"]}
+    claude = tmp_path / "bin" / "claude"
+    claude.write_text(f"""#!{sys.executable}
+import json, re, sys
+from pathlib import Path
+Path('greeting.txt').write_text('hello')
+prompt = sys.argv[sys.argv.index('-p') + 1]
+path = re.search(r"(/\\S+/result\\.json)", prompt).group(1)
+Path(path).write_text(json.dumps({{"schema": "dk.result.v1", "ok": True, "outcome": "done",
+                                  "artifacts": [{{"path": "greeting.txt"}}]}}))
+sys.stdout.write(open({str(envelope)!r}).read())
+""")
+    claude.chmod(0o755)
+
+    proc = subprocess.run(
+        [sys.executable, "-m", "dkify.execution", "run", "--request", "-", "--root", str(root)],
+        input=json.dumps(request), text=True, capture_output=True, timeout=30,
+    )
+
+    assert proc.returncode == 0, proc.stderr + "\n" + proc.stdout
+    result = json.loads(proc.stdout.splitlines()[-1])
+    assert result["outcome"] == "done", result
+    assert (result["tokensIn"], result["tokensOut"]) == (10, 125)
+    assert Ledger(root).load("shared-1")["tokens"] == {
+        "prompt": 10, "completion": 7, "thinking": 118,
+    }
 
 
 @pytest.mark.parametrize(

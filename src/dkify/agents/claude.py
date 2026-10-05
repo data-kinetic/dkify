@@ -557,13 +557,22 @@ class ClaudeIntegration(AgentIntegration):
         if isinstance(data, list):
             data = data[-1] if data else {}
         usage = data.get("usage") or {}
+        # Anthropic's `output_tokens` INCLUDES the thinking it reports beside it, and the
+        # ledger's buckets are disjoint, so thinking is subtracted out (DKOSPLAT-86). A
+        # count that cannot be split leaves the output whole and thinking unknown.
+        output = usage.get("output_tokens")
+        details = usage.get("output_tokens_details")
+        thinking = details.get("thinking_tokens") if isinstance(details, dict) else None
+        if not (type(output) is int and type(thinking) is int and 0 <= thinking <= output):
+            thinking = None
         return Envelope(
             ok=returncode == 0 and not data.get("is_error"),
             exit_code=returncode,
             session_id=data.get("session_id"),
             duration_ms=data.get("duration_ms"),
             prompt_tokens=usage.get("input_tokens"),
-            completion_tokens=usage.get("output_tokens"),
+            completion_tokens=output if thinking is None else output - thinking,
+            thinking_tokens=thinking,
             total_cost_usd=data.get("total_cost_usd"),
             turns=data.get("num_turns"),
         )

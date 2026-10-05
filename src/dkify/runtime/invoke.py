@@ -437,7 +437,8 @@ def _await_agent(spec, argv, run, tx, ledger, integration, *, command, writes, f
     run.ended_at = utc_now()
     run.turns = envelope.turns
     run.tokens = TokenUsage(
-        prompt=envelope.prompt_tokens, completion=envelope.completion_tokens
+        prompt=envelope.prompt_tokens, completion=envelope.completion_tokens,
+        thinking=envelope.thinking_tokens,
     )
     run.cost_actual_usd = envelope.total_cost_usd
     run.session_token = envelope.session_id

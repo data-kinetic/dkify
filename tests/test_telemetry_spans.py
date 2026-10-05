@@ -25,6 +25,8 @@ import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
+
 from dkify.ledger.schema import GateResult, Run, TokenUsage
 from dkify.telemetry.spans import SpanRecord, spans_from_run
 
@@ -203,12 +205,32 @@ def test_root_span_shape_and_attribute_surface():
         "dk.task_id": "T007",
         "dk.result_channel": "file",
         "gen_ai.usage.input_tokens": 100,
-        "gen_ai.usage.output_tokens": 200,
+        # completion 200 + thinking 50: OTel's output_tokens includes reasoning.
+        "gen_ai.usage.output_tokens": 250,
         "dk.cost.estimate_usd": 0.42,
         "dk.cost.stale": False,
         "dk.files_touched.count": 2,
         "dk.turns": 3,
     }
+
+
+@pytest.mark.parametrize(
+    ("tokens", "expected"),
+    [
+        (TokenUsage(prompt=10, completion=7, thinking=118), 125),  # a real Claude split
+        (TokenUsage(prompt=10, completion=25, thinking=0), 25),
+        (TokenUsage(prompt=10, completion=125, thinking=None), 125),  # split unknown
+        (TokenUsage(prompt=10, completion=None, thinking=118), None),
+    ],
+)
+def test_output_tokens_count_thinking_as_output(tokens, expected):
+    """`gen_ai.usage.output_tokens` is every output token, reasoning included (OTel
+    GenAI conventions). The ledger keeps thinking in its own bucket, so the span
+    adds it back. A Claude run reports the `output_tokens` Anthropic billed, not the
+    visible remainder (DKOSPLAT-86)."""
+    attrs = spans_from_run(_real_run(tokens=tokens))[0].attributes
+    assert attrs.get("gen_ai.usage.output_tokens") == expected
+    assert attrs["gen_ai.usage.input_tokens"] == 10
 
 
 def test_gate_span_shape_and_verdicts():

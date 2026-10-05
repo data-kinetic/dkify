@@ -23,7 +23,7 @@ from dkify import attribution
 from dkify.commands import canonical_name
 from dkify.execution.contract import identity, validate
 from dkify.ledger import Ledger, Run, utc_now
-from dkify.ledger.schema import GateResult, TokenUsage
+from dkify.ledger.schema import GateResult, TokenUsage, output_tokens
 from dkify.pipeline import gates
 from dkify.pipeline.refinement import artifact_evidence, certify_refinement, feature_dir
 
@@ -525,7 +525,7 @@ def execute(request: dict, root: Path, emit=lambda *_: None) -> dict:
         if (record.get("result") or {}).get("refinement_branch"):
             result["refinementBranch"] = record["result"]["refinement_branch"]
         result["tokensIn"] = (record.get("tokens") or {}).get("prompt")
-        result["tokensOut"] = (record.get("tokens") or {}).get("completion")
+        result["tokensOut"] = output_tokens(record.get("tokens") or {})
         cost = record.get("cost_actual_usd")
         result["costCents"] = None if cost is None else math.floor(cost * 100 + 0.5)
         result["artifacts"] = artifacts(root, request, record)
