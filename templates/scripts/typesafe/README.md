@@ -88,6 +88,11 @@ one), no `uv`, a timeout (`DK_JEV_TIMEOUT_S`, default 150s) or a Jev error each 
 `jev: …` note (with `--json`: `{"skipped": <reason>, "note": …}`) and exit 0. The caller
 then does what it did before Jev. Each run ends with a spend line: calls, input tokens, $.
 
+**Which checkout.** The feature (tasks.md, spec.md and the answers saved next to them) is
+read in the checkout the command runs in, so a git worktree's branch-only spec is found.
+Settings and `.env.local` come from the main checkout, as for the gate. `--root <dir>`
+makes one directory the root for all of it.
+
 **Budget.** The state and every question are estimated at 3.0 chars per token (3.2 was
 measured on these rows). A call is packed to at most 32k tokens of state plus its longest
 question, and 60k in total. Questions that do not fit go to another call. A single

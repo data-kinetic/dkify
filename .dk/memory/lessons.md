@@ -518,3 +518,11 @@ Tags: CLI, contracts, output, testing, NOLOG
 **Root cause**: Python runs a signal handler at the next bytecode boundary in the main thread, which can be inside a weakref callback, `__del__` or GC. Exceptions raised there are discarded, and the signal is consumed.
 **Lesson**: A signal handler only records the request (set an Event or flag). Something that owns the loop acts on it: here, a waiter thread calls `server.shutdown()`. Never raise from a handler to unwind a server. When a shutdown test times out only under load, dump the stacks (`-X faulthandler` + SIGABRT) before calling it starvation. A regression test can make the lossy interleaving deterministic with `signal.raise_signal` inside a weakref callback.
 **Tags**: signals, sigterm, shutdown, threading, weakref, execution, arc, flaky, NOLOG
+
+## 2026-10-05 — A root that serves two jobs is wrong in a worktree
+
+**Context**: `jev_run.py coverage --feature F`, run from a git worktree (DKOSPLAT-93).
+**What happened**: It exited 2 with `jev: no tasks.md at <main checkout>/.dk/specs/F/tasks.md`, though the worktree's branch had the spec. Had the main checkout also held F, it would have scored main's tasks.md instead of the branch's and written `coverage.jev.json` into the main checkout. `kinds` did the same, and with dkd's explicit `--tasks` it cached its answers under the main checkout.
+**Root cause**: `_plan_setup` used one root, the main checkout (`--git-common-dir`), for settings, `.env.local`, the feature and the saved answers. The gate in the same file already kept two: `work_root()` for the diff and tasks.md, `log_root()` for settings and logs. Its key lookup had been fixed earlier for the opposite mistake, `.env.local` read from the worktree.
+**Lesson**: A path that follows the branch (specs, tasks, diffs, answers saved beside them) resolves from `--show-toplevel`. A path dkify keeps on the main checkout (settings, `.env.local`, logs that outlive a worktree) resolves from the common dir. Name both at the top of the function. Test from inside a real `git worktree` holding a branch-only spec: a tmp dir that is both roots at once hides the mix-up.
+**Tags**: worktree, git, paths, jev, testing

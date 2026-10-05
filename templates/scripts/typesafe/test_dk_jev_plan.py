@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import json
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -348,6 +349,89 @@ def test_kinds_off_and_no_key_skip(tmp_path: Path, monkeypatch: pytest.MonkeyPat
 
 def test_kinds_without_tasks_md_is_a_usage_error(tmp_path: Path, jev_on: None) -> None:
     assert _run(tmp_path, "kinds") == 2
+
+
+# --- which checkout: the worktree's feature, the main checkout's settings and key ----------
+
+def _worktree_with_branch_only_spec(tmp_path: Path) -> tuple[Path, Path, Path]:
+    """(main checkout, worktree, the worktree's feature dir). FEATURE's spec is committed
+    on the worktree's branch only, so the main checkout has no `.dk/specs/` at all. The
+    worktree's own config turns Jev off: reading settings there would skip the command."""
+    repo, wt = tmp_path / "repo", tmp_path / "wt"
+    repo.mkdir()
+
+    def git(*args: str, cwd: Path = repo) -> None:
+        subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", *args],
+                       cwd=cwd, check=True, capture_output=True)
+
+    git("init", "-q")
+    git("commit", "-q", "--allow-empty", "-m", "base")
+    git("worktree", "add", "-q", "-b", "feature", str(wt))
+    feature = _project(wt)
+    (wt / ".dk" / "config.yaml").write_text("jev:\n  mode: off\n")
+    git("add", ".dk", cwd=wt)
+    git("commit", "-q", "-m", "spec", cwd=wt)
+    # The main checkout's settings, and its .env.local: gitignored, so no worktree has one.
+    (repo / ".dk").mkdir()
+    (repo / ".dk" / "config.yaml").write_text("jev:\n  mode: shadow\n  model: typesafe/jev-main\n")
+    (repo / ".env.local").write_text("OPENROUTER_API_KEY=sk-or-main\n")
+    return repo, wt, feature
+
+
+def _client_from(monkeypatch: pytest.MonkeyPatch, fake: FakeJev) -> list[tuple[Any, ...]]:
+    built: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(dk_jev, "OpenRouterJev", lambda *a: built.append(a) or fake)
+    monkeypatch.delenv("DK_JEV_MODE", raising=False)
+    monkeypatch.delenv("DK_JEV_MODEL", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    return built
+
+
+def test_coverage_in_a_worktree_reads_the_worktrees_spec_with_the_main_settings(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    # DKOSPLAT-93: run from a worktree, coverage looked for tasks.md in the MAIN checkout
+    # and exited 2 ("jev: no tasks.md at <main>/.dk/specs/<f>/tasks.md").
+    repo, wt, feature = _worktree_with_branch_only_spec(tmp_path)
+    built = _client_from(monkeypatch, _coverage_fake())
+    monkeypatch.chdir(wt / ".dk")  # anywhere inside the worktree
+    assert dk_jev.main(["coverage", "--feature", FEATURE, "--json"]) == 0
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["feature"] == FEATURE
+    assert doc["tasks_sha256"] == dk_jev._sha256(feature / "tasks.md")
+    assert json.loads((feature / "coverage.jev.json").read_text()) == doc
+    assert not (repo / ".dk" / "specs").exists()  # nothing written to the main checkout
+    assert built == [("sk-or-main", "typesafe/jev-main", dk_jev.FALLBACK_MODEL)]
+
+
+@pytest.mark.parametrize("explicit_tasks", [False, True], ids=["default", "dkd-tasks-flag"])
+def test_kinds_in_a_worktree_saves_its_answers_next_to_the_worktrees_tasks_md(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+        explicit_tasks: bool) -> None:
+    # dkd allocate passes `--tasks <path>` and runs from the project root. The tasks were
+    # found, but the answers were cached under the main checkout's .dk/specs/<f>/.
+    repo, wt, feature = _worktree_with_branch_only_spec(tmp_path)
+    built = _client_from(monkeypatch, FakeJev(kinds={"T002": ("code", 0.97)}))
+    monkeypatch.chdir(wt)
+    tasks = ["--tasks", str(feature / "tasks.md")] if explicit_tasks else []
+    assert dk_jev.main(["kinds", "--feature", FEATURE, "--json", *tasks]) == 0
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["kinds"]["T002"] == {"kind": "code", "confidence": 0.97}
+    assert json.loads((feature / "kinds.jev.json").read_text())["kinds"] == doc["kinds"]
+    assert not (repo / ".dk" / "specs").exists()
+    assert [a[:2] for a in built] == [("sk-or-main", "typesafe/jev-main")]
+
+
+def test_an_explicit_root_is_the_one_root_for_feature_settings_and_key(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    # `--root` keeps its meaning: one project root for everything. Here that root is the
+    # worktree, whose config turns Jev off.
+    _repo, wt, _feature = _worktree_with_branch_only_spec(tmp_path)
+    _client_from(monkeypatch, FakeJev())
+    monkeypatch.chdir(tmp_path)
+    assert dk_jev.main(["coverage", "--feature", FEATURE, "--root", str(wt), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["skipped"] == "off"
 
 
 # --- the launcher --------------------------------------------------------------------------

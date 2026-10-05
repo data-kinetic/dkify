@@ -1263,14 +1263,23 @@ NO_KEY_HINT = ("jev: OPENROUTER_API_KEY not set — {what} skipped. Set it in th
 
 
 def _plan_setup(args: argparse.Namespace, what: str) -> tuple[Path, Path, Any] | int:
-    """(root, feature dir, client) for a planning command, or the exit code of a skip."""
-    root = Path(args.root).resolve() if args.root else log_root()
+    """(root, feature dir, client) for a planning command, or the exit code of a skip.
+
+    Two roots, as for the gate. The feature (tasks.md, spec.md and the answers saved next
+    to them) is read in the checkout this runs in: a worktree's branch can hold a spec the
+    main checkout does not have, or another version of it. Settings and `.env.local` come
+    from the main checkout. `--root` is one root for all of it.
+    """
+    if args.root:
+        root = settings_root = Path(args.root).resolve()
+    else:
+        root, settings_root = work_root(), log_root()
     import contextlib
 
     # Settings notes (an unparseable `jev:` block, an invalid value) go to stderr here:
     # stdout is the answer, and under --json a caller parses it.
     with contextlib.redirect_stdout(sys.stderr):
-        settings = resolve_settings(root)
+        settings = resolve_settings(settings_root)
     if settings.mode == "off":
         return _plan_skip(args, "off", f"jev: off — {what} skipped "
                           "(set jev.mode to shadow or enforce to enable)")
@@ -1279,7 +1288,7 @@ def _plan_setup(args: argparse.Namespace, what: str) -> tuple[Path, Path, Any] |
     if not tasks.is_file():
         print(f"jev: no tasks.md at {tasks}", file=sys.stderr)
         return 2
-    key = load_api_key(root)
+    key = load_api_key(settings_root)
     if not key:
         return _plan_skip(args, "no_api_key", NO_KEY_HINT.format(what=what))
     return root, feature_dir, OpenRouterJev(key, settings.model, settings.fallback_model)
@@ -1512,7 +1521,9 @@ def main(argv: list[str] | None = None) -> int:
         plan.add_argument("--feature", required=True, help="feature directory under .dk/specs/")
         plan.add_argument("--json", action="store_true", help="print JSON instead of markdown")
         plan.add_argument("--out", help="where to save the JSON (default: next to tasks.md)")
-        plan.add_argument("--root", help="project root (default: the main checkout)")
+        plan.add_argument("--root", help="one project root for the feature, settings and key "
+                          "(default: the feature from this checkout, settings and key from "
+                          "the main checkout)")
         plan.add_argument("--max-usd", type=float, default=PLAN_MAX_USD,
                           help=f"stop before the estimated spend passes this (default {PLAN_MAX_USD})")
         if name == "coverage":
