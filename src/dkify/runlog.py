@@ -58,6 +58,14 @@ def run_dir(project: Path, run_id: str) -> Path:
     return path
 
 
+def write_json(path: Path, data: dict) -> None:
+    """The one atomic JSON writer (swarm, taskrun, jev): temp file, then os.replace."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
 def read_jsonl(path: Path) -> list[dict]:
     """Every dict line of a jsonl file; a torn line after a crash is skipped, never fatal."""
     if not path.is_file():

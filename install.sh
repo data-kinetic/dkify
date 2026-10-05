@@ -39,7 +39,7 @@ main() {
   sha="$(git -C "$checkout" rev-parse HEAD)"
   printf '{"sha": "%s", "ref": "%s"}\n' "$sha" "$ref" > "$checkout/src/dkify/_build.json"
   echo "dkify install: $ref at ${sha:0:12}" >&2
-  uv tool install --force --quiet --python 3.12 "$checkout" >&2 \
+  uv tool install --force --quiet --python 3.14 "$checkout" >&2 \
     || die "uv tool install failed; the previous installation, if any, is unchanged"
 
   local bin

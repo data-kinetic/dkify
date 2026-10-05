@@ -1,0 +1,45 @@
+{
+  "_comment": "Environment-fault signatures (dkify.gates.environment_signature): [source, category, regex]. `gate` ones are read from gate output, `agent` ones from what an agent CLI or a worktree setup reported. Anything unmatched is the code's fault.",
+  "signatures": [
+    [
+      "gate",
+      "tool_missing",
+      "(?m)^.*(?:command not found|^(?:/bin/)?(?:ba|da|z)?sh: (?:\\d+: )?\\S+: not found$).*$"
+    ],
+    [
+      "gate",
+      "tool_missing",
+      "(?m)^.*Failed to spawn: `[^`]+`.*$"
+    ],
+    [
+      "gate",
+      "tool_missing",
+      "(?m)^.*No module named '?(?:pytest|ruff|mypy|dkify|dkd)'?.*$"
+    ],
+    [
+      "gate",
+      "interpreter",
+      "(?m)^.*(?:SRE module mismatch|Could not find platform (?:independent )?libraries).*$"
+    ],
+    [
+      "agent",
+      "tool_missing",
+      "(?m)^.*(?:command not found|not on PATH).*$"
+    ],
+    [
+      "agent",
+      "credentials",
+      "(?mi)^.*(?:[A-Z_]+_API_KEY\\b.*\\bnot set|\\b401\\b.*unauthori[sz]ed|unauthori[sz]ed.*\\b401\\b|please run /login|\\bnot logged in\\b).*$"
+    ],
+    [
+      "agent",
+      "quota",
+      "(?mi)^.*(?:\\b402\\b.*payment required|\\b429\\b|too many requests|rate limit(?:ed)?|insufficient[_ ]quota).*$"
+    ],
+    [
+      "agent",
+      "worktree",
+      "(?mi)^.*(?:worktree (?:setup|add) failed|fatal: .*worktree).*$"
+    ]
+  ]
+}

@@ -117,7 +117,8 @@ def cmd_feature(args: argparse.Namespace) -> int:
 
 
 def cmd_path(args: argparse.Namespace) -> int:
-    found = paths.resolve(args.rel, paths.find_project())
+    found = ("packaged", paths.PACKAGE_SHARE / args.rel) if args.packaged else paths.resolve(args.rel, paths.find_project())
+    found = found if found and found[1].is_file() else None
     if not found:
         emit.event("error", f"no layer provides {args.rel}", log=False)
         return 1
@@ -212,6 +213,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("path", help="print the resolved path of a shared file (override > machine > central > packaged)")
     p.add_argument("rel", help="e.g. templates/spec.md")
+    p.add_argument("--packaged", action="store_true", help="only the copy this dkify ships (what CI trusts)")
     p.set_defaults(fn=cmd_path)
 
     for module in COMMAND_MODULES:

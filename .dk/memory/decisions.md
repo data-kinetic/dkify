@@ -21,3 +21,13 @@ Numbered, dated, never rewritten — supersede an old decision with a new one.
 **Decision**: `dkify/attribution.py` holds the parser (moved from taskrun), the ban list, the finalizer, the range check and the git-hook install; every commit site and the hook call it.
 **Why**: 030 FR-006/FR-040: one parser, one finalizer, one ban list.
 **Consequences**: `taskrun.parse_attribution` moves; its two callers are updated.
+
+## D004 — The ports fit CORE_LINES = 11000; logic moves out of core where 3.5 designates it (2026-09-29)
+**Decision**: Philipp's ruling on B1: no budget raise. DKOSPLAT-61's finalizer is the git hook template `share/hooks/commit-msg.sh` (git runs it on every commit, dkify's own included; CI runs it over the PR's commits and body), not a core module, CLI or `dkify check` leg. DKOSPLAT-77's gh lookup lives in the /dk-stage skill and the v2 schema generator in its test. Proven-dead constants and a triplicated JSON writer are removed from core in the same PRs.
+**Why**: CORE_LINES is a gate (plan principle 8); the hook template and skill bodies are where 3.5 puts agent-side and git-side logic.
+**Consequences**: supersedes D003 (no `dkify/attribution.py`). What still does not fit is listed per PR with its exact line cost.
+
+## D005 — Stage closure and the stage view leave core; data tables leave code (2026-09-29)
+**Decision**: Philipp chose option (d). Core keeps the `**Closed by**` stage field (reported by `dkify --json stage status`) and the branch plan gate. /dk-stage writes the evidence line at close. The plane plugin (dkify-marketplace-private) derives each stage's closure and builds the stage view from `dkify --json stage status`; the dk-os validator (feature 011, `harness prove`) proves an item from main before Done. `dkify stage verify`, `stage evidence` and the dk.stage-status v1/v2 schema files are withdrawn from core. Jev's thresholds and prompts, the environment-fault signatures and ONE merged credential-pattern list move to `share/data/*.json`, read by `paths.data`.
+**Why**: CORE_LINES = 11000 is not raised (D004); plugins, skills and data files are where 3.5 puts this.
+**Consequences**: supersedes D001 (no stage-status schemas in core). `stage verify --strict` is no longer a core gate: the validator's proof and the plugin's view replace it. The secret-pattern merge makes gate-log redaction and manifest secret checks each catch what the other caught (a deliberate, listed widening).
