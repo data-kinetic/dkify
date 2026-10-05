@@ -823,7 +823,7 @@
       "owner": "core",
       "sha256": "contrib:6b5ec280607611f05c7d60eaa1e915c558ab3a50ac5edb9656225b5ca80d0df7",
       "source": "dkify.scaffold.owned:environment",
-      "version": "3.0.0rc1"
+      "version": "3.0.0rc4"
     },
     ".gitattributes": {
       "class": "merge",
@@ -1081,6 +1081,7 @@
   ],
   "schema": 1,
   "tombstones": [
+    ".dk/debug-sweep-config.json",
     ".dk/plane-bindings.yaml"
   ]
 }
