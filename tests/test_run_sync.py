@@ -105,3 +105,72 @@ def test_the_v2_schema_itself_refuses_a_dotted_command():
     payload.pop("files_touched")
     errors = _validate(payload, run_projection_schema(2))
     assert any("command" in e for e in errors), errors
+
+
+# ---------- byte identity under the dk.run.v3 fields (017, FR-016) [FROZN] [PRIVY] ----------
+
+def v3_record_pair() -> tuple[dict, dict]:
+    """A ledger record carrying every field 017 adds, and the same record without them.
+
+    Built as a mapping, not a `Run`, so it exists before `TokenUsage` and `Run` grow the
+    fields (T006). The stripped record is today's shape; every v1/v2 surface must turn
+    both into the same bytes.
+    """
+    from datetime import UTC, datetime
+
+    from dkify.ledger.schema import GateResult, Run, TokenUsage
+
+    stripped = Run(
+        run_id="2026-10-05T12-00-00Z-dk-implement-c857d0000001", command="dk-implement",
+        agent="claude", model_alias="sonnet", model_id="claude-sonnet-5-5",
+        feature="017-run-v3-context-mode", task_id="T004",
+        started_at=datetime(2026, 10, 5, 12, 0, tzinfo=UTC),
+        ended_at=datetime(2026, 10, 5, 12, 5, tzinfo=UTC), outcome="done",
+        tokens=TokenUsage(prompt=1200, completion=300, thinking=40), turns=7,
+        cost_actual_usd=0.42, files_touched=["src/a.py"], commit_sha="abc123",
+        gates=[GateResult(name="pytest", command="pytest -q", exit_code=0, elapsed_ms=900)],
+        result_channel="file", result={"ok": True},
+    ).to_dict()
+    full = {
+        **stripped,
+        "tokens": {**stripped["tokens"], "cache_read": 90000, "cache_write": 4000},
+        "compactions": [{"at": "2026-10-05T12:03:00+00:00", "trigger": "auto",
+                         "tokens_before": 150000, "tokens_after": 20000, "rereads_after": 3}],
+        "extensions": [{"name": "context-mode", "version": "1.0.169", "patch_sha": None}],
+        "agent_profile": None,
+        "result": {**stripped["result"], "usage_source": "modelUsage"},
+    }
+    return full, stripped
+
+
+def _project_v1(record):
+    from dkify.run_sync import project_sync_run
+    return project_sync_run(record, version=1)
+
+
+def _project_v2(record):
+    from dkify.run_sync import project_sync_run
+    return project_sync_run(record, version=2)
+
+
+def _scrub(record):
+    from dkify.telemetry.project import scrub_run
+    return scrub_run(record)
+
+
+_RED_FIRST = pytest.mark.xfail(strict=True, reason="FR-016 red first; green at T007/T006")
+
+
+@pytest.mark.parametrize("surface", [
+    pytest.param(_project_v1, id="v1", marks=_RED_FIRST),
+    pytest.param(_project_v2, id="v2", marks=_RED_FIRST),
+    pytest.param(_scrub, id="scrub_run"),
+])
+def test_new_run_fields_leave_v1_v2_and_telemetry_bytes_unchanged(surface):
+    """FR-016, written red first: the v1/v2 run projections and the telemetry v1 scrub
+    are byte-identical (RFC 8785) for a record with or without the dk.run.v3 fields. The
+    worker's hosted `run` is the fourth surface, in tests/test_execution_worker.py."""
+    from dkify.run_sync import canonical_bytes
+
+    full, stripped = v3_record_pair()
+    assert canonical_bytes(surface(full)) == canonical_bytes(surface(stripped))

@@ -3,3 +3,4 @@
 <!-- Append blockers encountered during implementation -->
 - T002-B001 — worktree has no .dk/.venv; verified via the gates.yaml uv run invocation instead (Resolved)
 - T003-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation instead (Resolved)
+- T004-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation instead (Resolved)

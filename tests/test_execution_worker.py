@@ -871,3 +871,23 @@ def test_installed_acceptance_wheel_trust_extension(tmp_path, monkeypatch):
     namespace = runpy.run_path(str(script))
     result = namespace['verify_wheel_commands'](tmp_path, monkeypatch, sys.modules[__name__], execute)
     assert set(result) == {'matching', 'mismatch', 'missing'}
+
+
+@pytest.mark.xfail(strict=True, reason="FR-016 red first; green at T007/T006")
+@pytest.mark.parametrize("version", [1, 2])
+def test_hosted_run_is_byte_identical_under_the_new_run_fields(tmp_path, version):
+    """FR-016, the fourth surface of the byte-identity test in tests/test_run_sync.py: the
+    worker's hosted `run`, built the way `execute` builds it — `retained_run` over the
+    stored record, saved, reloaded, projected for the request's wire version."""
+    from dkify.execution.worker import retained_run
+    from dkify.run_sync import canonical_bytes, project_sync_run
+    from tests.test_run_sync import v3_record_pair
+
+    def hosted(record, root):
+        ledger = Ledger(root)
+        ledger.save(retained_run(record), export=False)
+        return project_sync_run(ledger.load(record["run_id"]), remote_hash=None, version=version)
+
+    full, stripped = v3_record_pair()
+    assert canonical_bytes(hosted(full, tmp_path / "full")) == canonical_bytes(
+        hosted(stripped, tmp_path / "stripped"))
