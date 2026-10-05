@@ -5,6 +5,8 @@ Requires=docker.service
 Wants=network-online.target
 
 [Service]
+# The Doppler CLI refuses to run without $HOME, which systemd does not set.
+Environment=HOME=/root
 EnvironmentFile=/etc/dk-runner/env
 ExecStartPre=/opt/dk-runner/dk-runner-net.sh
 ExecStart=/opt/dk-runner/dk-runner.sh %i
