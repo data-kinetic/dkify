@@ -25,13 +25,16 @@ on the **machine-global** shared Postgres, apply the harness schema, and check t
 3. Apply the schema + check prerequisites: `python -m ci setup`. It applies `db/init` to the provisioned
    DB, confirms the `claude` CLI is on PATH (the agentic `acquire`/`deck` stages shell out to it; falls
    back to `ANTHROPIC_API_KEY` if absent), and verifies `SEC_USER_AGENT` / `NCBI_API_KEY` /
-   `OPENFDA_API_KEY` are set for the acquire stages.
+   `OPENFDA_API_KEY` are set for the acquire stages. The agentic stages need Claude Code 2.1.221 or
+   newer. Each call runs isolated from your personal Claude config: no user settings, plugins, hooks,
+   MCP servers, `CLAUDE.md` or auto-memory, and no tools. Below that version, setup reports it as
+   refused and those stages GAP until `claude update`.
 
 ## Output
 ```
 Setup: .dk/.venv ready, schema applied
 Database: <postgres (provisioned) | sqlite fallback>
-Agentic: claude CLI <on PATH | missing — using ANTHROPIC_API_KEY>; source keys <ok | missing: …>
+Agentic: claude CLI <on PATH, Claude Code ≥ 2.1.221 | refused: older than 2.1.221 | missing — using ANTHROPIC_API_KEY>; source keys <ok | missing: …>
 Next: /ci-run
 ```
 

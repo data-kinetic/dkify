@@ -44,6 +44,21 @@ def cwork_guard() -> tuple[bool, list]:
     # ambient ANTHROPIC_API_KEY (e.g. from `doppler run`) can't hijack it out of the Max-plan session.
     if not ("env=_claude_env()" in cw and "ANTHROPIC_API_KEY" in cw and "env.pop(" in cw):
         offenders.append("cowork.py does not scrub the metered API key from the claude -p env")
+    # DKOSPLAT-88: every call is isolated from the developer's personal Claude config, and cowork is
+    # the only module that starts claude (a module with its own argv skips the isolation and the floor).
+    from . import cowork
+    iso = list(cowork._ISOLATION)
+    for flag, value in (("--setting-sources", ""), ("--tools", "")):
+        if flag not in iso or iso[iso.index(flag) + 1] != value:
+            offenders.append(f"cowork claude -p is missing {flag} {value!r}")
+    if "--strict-mcp-config" not in iso or "--mcp-config" in iso:
+        offenders.append("cowork claude -p may load MCP servers")
+    if cowork._claude_env().get("CLAUDE_CODE_DISABLE_AUTO_MEMORY") != "1":
+        offenders.append("cowork claude -p runs with auto-memory on")
+    spawn = _re.compile(r"\[\s*(?:CLAUDE|['\"]claude['\"])\s*,|^CLAUDE\s*=", _re.M)
+    for p in sorted(bind.glob("*.py")):
+        if p.name not in ("cowork.py", "selftest.py") and spawn.search(p.read_text()):
+            offenders.append(f"{p.name}: starts claude itself instead of cowork.claude_p")
     if "cowork" not in (bind / "target_add.py").read_text():
         offenders.append("target_add.py not routed via cowork")
     return (not offenders), offenders

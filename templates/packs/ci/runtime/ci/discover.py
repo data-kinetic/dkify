@@ -216,7 +216,6 @@ def map_company(applicant):
     return None, "USA"
 
 
-CLAUDE = os.environ.get("CLAUDE_BIN") or "claude"
 _SEC_TK = [None]
 
 
@@ -235,7 +234,7 @@ def map_companies_agentic(applicants, batch=40):
     """Resolve applicant strings → (parent, SEC ticker, hq) via the Claude cowork harness, then VALIDATE
     each ticker against SEC's real filer list (only companies that actually file with SEC map — which is
     exactly what enables the 10-K/20-F enrichment). Subsidiaries/acquisitions resolve to the parent."""
-    import subprocess
+    from . import cowork
     sect = _sec_tickers()
     out = {}
     uniq = [a for a in dict.fromkeys(applicants) if a]
@@ -250,7 +249,7 @@ def map_companies_agentic(applicants, batch=40):
             "mapping each name EXACTLY as given to {\"ticker\":\"<TICKER or empty>\",\"parent\":\"<name>\","
             "\"hq\":\"<country>\"}. NAMES:\n" + "\n".join(f"- {a}" for a in chunk))
         try:
-            r = subprocess.run([CLAUDE, "-p"], input=prompt, capture_output=True, text=True, cwd="/tmp", timeout=180)
+            r = cowork.claude_p(prompt, timeout=180)
             mt = re.search(r"\{.*\}", r.stdout or "", re.S)
             d = json.loads(mt.group(0)) if mt else {}
         except Exception:

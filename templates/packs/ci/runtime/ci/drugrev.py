@@ -13,14 +13,11 @@ it up), one 10-K fetch per company. Idempotent — skips drugs that already have
 """
 from __future__ import annotations
 import json
-import os
 import re
-import subprocess
 import sys
 
 from . import ci_lib as L
 
-CLAUDE = os.environ.get("CLAUDE_BIN") or "claude"
 WINDOW = 46_000
 _DOLLAR = re.compile(r"\$\s*[\d,]{2,}")                        # a money figure like "$ 1,234"
 

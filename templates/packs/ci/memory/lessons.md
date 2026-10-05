@@ -49,3 +49,23 @@ the expensive per-entity authority from the existing pin and only compute the ch
 `socket.setdefaulttimeout()` so a network harness degrades to GAP, never hangs. Speed of a pin-seeded
 re-rank is only realized with a WARM pin (a prior full build).
 **Tags**: re-rank, pin-seed, socket-timeout, CI_RERANK, add-target
+
+## 2026-10-05 — A `claude -p` call ran in the developer's personal Claude config (DKOSPLAT-88)
+
+**Context**: cowork and five inline callers (agentic_deck, jpdrugrev, discover, report_analyze,
+acquire_kols) started `claude -p` with no scope flags, in `cwd="/tmp"`.
+**What happened**: Each call loaded the user scope: plugins, MCP servers (connected claude.ai
+connectors with write tools), `permissions.allow` rules, hooks, `~/.claude/CLAUDE.md` and
+auto-memory. Whether a researcher contract could use WebSearch depended on a user allow rule.
+Without one, the call was denied (Haiku replied "I need your permission to use the WebSearch tool").
+The inline callers also skipped the `[CWORK]` env scrub.
+**Root cause**: `claude -p` is the interactive session without a TTY. Every user-scope source is on
+unless a flag turns it off, and auto-memory is not a setting source. Nothing forced callers through
+one runner.
+**Lesson**: Start claude only through `cowork.claude_p`. Use `--setting-sources ""`, not
+`project,local`: in `/tmp`, "project" is a directory anyone can write, and a planted
+`.claude/settings.json` hook ran under `project,local` in a probe. Also pass `--strict-mcp-config`
+with no config, `--tools ""` (every pack call is text in, JSON out), `--no-session-persistence` and
+`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`. Refuse Claude Code below 2.1.221 rather than run unisolated.
+Web retrieval for the researcher agents would be a new capability, not a lost one.
+**Tags**: cowork, isolation, claude-p, mcp, hooks, auto-memory, [CWORK], DKOSPLAT-88

@@ -10,29 +10,34 @@ MIGRATION STATUS (be honest — do not claim what isn't wired): callers routed t
 today = drugrev.py, epi.py, reimburse.py, loesettle.py, classify.py (classify_agentic), buyer.py
 (buyers_agentic), successor.py (from_filing), transcripts.py (claude_extract) — these read their
 `.ci/agents/<name>.md` contract at runtime and validate against `.ci/schemas/<extract>.json`. Still on
-their own inline `subprocess.run([CLAUDE, "-p"], …)` blocks (NOT yet reading their contract at runtime) =
-agentic_deck, jpdrugrev, discover, report_analyze. Finishing that migration — so every agent contract is
-the single source of judgment — is tracked work; until a caller is migrated, editing its contract does
-NOT change runtime behaviour.
+their own inline prompts (NOT yet reading their contract at runtime) = agentic_deck, jpdrugrev, discover,
+report_analyze, acquire_kols. Those start claude through `claude_p` below, so they get the same isolation,
+env scrub and version floor, but finishing the migration — so every agent contract is the single source
+of judgment — is tracked work; until a caller is migrated, editing its contract does NOT change runtime
+behaviour.
 
   from . import cowork
   cowork.run("epi-researcher", {"brand": "Keytruda", "molecule": "pembrolizumab",
              "drug_class": "PD-1", "ta": "Oncology"}, schema="epi.schema.json")
 
 One place owns the SEC/EDGAR concurrency policy: fan out with `run_many(...)`, never per-caller bursts.
+One place starts claude: `claude_p(prompt, timeout)`. No other module builds a `claude` argv.
 """
 from __future__ import annotations
 import concurrent.futures as _cf
+import functools
 import json
 import os
 import re
+import shutil
 import subprocess
+import sys
 import threading
 
 from . import ci_lib as L
 from . import context as _ctx
 
-CLAUDE = os.environ.get("CLAUDE_BIN", "claude")
+CLAUDE = os.environ.get("CLAUDE_BIN") or "claude"
 # agents + schemas ship bundled in the package; rubrics live in the pack `templates/` dir
 # (with a vendored fallback in the package for the docs WS1 did not copy there).
 _AGENTS = _ctx.pkg_dir() / "agents"
@@ -67,7 +72,105 @@ def _claude_env() -> dict:
     env = dict(os.environ)
     for var in _METERED_ENV:
         env.pop(var, None)
+    # Auto-memory is not a setting source, so the flags below leave it on. Without this a call
+    # reads `~/.claude/projects/<cwd>/memory/` and can write to it (DKOSPLAT-88).
+    env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
     return env
+
+
+# DKOSPLAT-88. A cowork call is a worker, not the developer's Claude session. A bare `claude -p`
+# loads the user scope: `~/.claude` settings with their plugins, hooks and `permissions.allow`
+# rules, the user's MCP servers (connected google-docs servers with `delete-doc` among them), the
+# account's claude.ai connectors, and `~/.claude/CLAUDE.md`. So what a call could do, what it
+# cost, and what it answered all depended on the machine. Every pack call is text in, JSON out:
+# the data is in the prompt, and the pack documents cowork as memory-only
+# (templates/gaps-registry.md). So it loads nothing:
+#   --setting-sources ""      no settings file. Not the core adapter's `project,local` (#525): these
+#                             calls run in /tmp, so "project" scope would be /tmp, where any local
+#                             process can plant a `.claude/settings.json` hook or a CLAUDE.md.
+#   --strict-mcp-config       with no --mcp-config: no MCP server at all.
+#   --tools ""                no built-in tool. A WebSearch that a user allow rule happened to permit
+#                             was per-machine drift; without one it was denied and only cost a turn.
+#   --no-session-persistence  no transcript of the prompt (filings, dossiers) under ~/.claude/projects.
+# `--tools` is variadic, so an option always follows it; the prompt goes on stdin.
+_ISOLATION = ("--output-format", "text", "--setting-sources", "", "--strict-mcp-config",
+              "--tools", "", "--no-session-persistence")
+
+#: The oldest Claude Code dkify runs headless: the core adapter's floor (DKOSPLAT-83, #525), so
+#: one upgrade covers both. The pack cannot import it, because pack runtimes run in `.dk/.venv`,
+#: which holds dk_runtime and the packs but not dkify. tests/test_ci_pack_claude_isolation.py
+#: holds the two equal.
+MIN_HEADLESS_VERSION = (2, 1, 221)
+_FLOOR = ".".join(map(str, MIN_HEADLESS_VERSION))
+_WHY = (f"{_FLOOR} is the oldest Claude Code dkify runs headless (DKOSPLAT-83): before 2.1.101, a "
+        f"call without your user settings deletes conversation history older than 30 days. "
+        f"Upgrade with `claude update`, then run again; agentic steps GAP until then.")
+
+
+class UnsupportedClaude(RuntimeError):
+    """The installed claude cannot run an isolated call safely. The call is refused, never
+    started without the isolation."""
+
+
+@functools.lru_cache(maxsize=None)
+def _version_output(binary: str) -> str:
+    """What `<binary> --version` prints, asked once per resolved binary per process. A probe that
+    fails raises, and lru_cache keeps no exceptions, so the next call asks again. The return code
+    is read first: a CLI that did not run printed nothing, and nothing is not a version."""
+    done = subprocess.run([binary, "--version"], capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL, timeout=30, env=_claude_env())
+    if done.returncode != 0:
+        lines = (done.stderr or done.stdout or "").strip().splitlines()
+        raise OSError(f"exit {done.returncode}" + (f": {lines[-1][:160]}" if lines else ""))
+    return done.stdout
+
+
+def require_headless_version() -> str | None:
+    """The installed version ("2.1.289"), or UnsupportedClaude below MIN_HEADLESS_VERSION or when
+    it cannot be read. A missing binary returns None and is not refused here: the launch raises
+    FileNotFoundError, which every caller already treats as GAP."""
+    found = shutil.which(CLAUDE)
+    if found is None:
+        return None
+    try:
+        out = _version_output(os.path.realpath(found))
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise UnsupportedClaude(f"`{found} --version` did not run ({exc}), so it cannot be checked "
+                                f"against Claude Code {_FLOOR}. {_WHY}") from None
+    m = re.match(r"\s*(\d+)\.(\d+)\.(\d+)", out)
+    if m is None:
+        shown = (out.strip().splitlines() or [""])[0][:80]
+        raise UnsupportedClaude(f"`{found} --version` printed {shown!r}, which is not a version to "
+                                f"compare with {_FLOOR}. Check CLAUDE_BIN and which `claude` is on "
+                                f"PATH. {_WHY}")
+    installed = ".".join(m.groups())
+    if tuple(int(part) for part in m.groups()) < MIN_HEADLESS_VERSION:
+        raise UnsupportedClaude(f"Claude Code {installed} ({found}) is older than {_FLOOR}. {_WHY}")
+    return installed
+
+
+_warned: set[str] = set()
+_warned_lock = threading.Lock()
+
+
+def claude_p(prompt: str, timeout: float) -> subprocess.CompletedProcess:
+    """Run one isolated `claude -p`, `prompt` on stdin. The one way this package starts claude.
+
+    Raises what subprocess.run raises (FileNotFoundError, TimeoutExpired), and UnsupportedClaude
+    below the version floor; every caller treats an exception as GAP. The refusal is printed once,
+    because cowork.run and most inline callers swallow exceptions."""
+    try:
+        require_headless_version()
+    except UnsupportedClaude as exc:
+        with _warned_lock:
+            first = str(exc) not in _warned
+            _warned.add(str(exc))
+        if first:
+            print(f"cowork: {exc}", file=sys.stderr, flush=True)
+        raise
+    return subprocess.run([CLAUDE, "-p", *_ISOLATION], input=prompt, capture_output=True,
+                          text=True, cwd="/tmp", timeout=timeout, env=_claude_env())
+
 
 _READ_FIRST = re.compile(r"^\s*-\s*`?\.ci/reference/([\w./-]+\.md)`?", re.M)
 
@@ -142,11 +245,12 @@ def run(agent: str, context: dict, schema: str | None = None,
         prompt = _compose_prompt(body, rubrics, context, nudge)
         try:
             with _SEM:                                   # central SEC/EDGAR + cowork concurrency cap
-                r = subprocess.run([CLAUDE, "-p"], input=prompt, capture_output=True,
-                                   text=True, cwd="/tmp", timeout=timeout, env=_claude_env())
+                r = claude_p(prompt, timeout)
             obj = _extract_json(r.stdout or "")
             if _validate(obj, schema):
                 return obj
+        except UnsupportedClaude:
+            return None                                  # a retry cannot change the installed version
         except subprocess.TimeoutExpired:
             pass
         except Exception:

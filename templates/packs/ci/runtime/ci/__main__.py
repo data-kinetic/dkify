@@ -23,15 +23,20 @@ import sys
 
 def _cmd_setup(argv) -> int:
     import shutil
-    from . import db, context
+    from . import cowork, db, context
 
     print("ci setup — prerequisites")
     # 1. DB schema (idempotent; no-op if Postgres unreachable)
     rc = db.apply_schema()
-    # 2. agentic runner: claude CLI on PATH, else a metered key fallback
-    claude = shutil.which("claude")
+    # 2. agentic runner: the claude cowork will start (CLAUDE_BIN, else PATH), at the version floor
+    claude = shutil.which(cowork.CLAUDE)
     if claude:
-        print(f"  claude CLI: {claude} (agentic stages use the Max-plan session)")
+        try:
+            version = cowork.require_headless_version()
+            print(f"  claude CLI: {claude} (Claude Code {version}; agentic stages use the Max-plan "
+                  f"session, isolated from your personal Claude config)")
+        except cowork.UnsupportedClaude as exc:
+            print(f"  claude CLI: {claude} REFUSED: {exc}")
     elif context.env("ANTHROPIC_API_KEY"):
         print("  claude CLI: NOT on PATH — ANTHROPIC_API_KEY present (metered fallback; cowork prefers claude).")
     else:

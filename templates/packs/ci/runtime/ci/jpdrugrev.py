@@ -16,12 +16,11 @@ import glob
 import json
 import os
 import re
-import subprocess
 import sys
 
 from . import ci_lib as L
+from . import cowork
 
-CLAUDE = os.environ.get("CLAUDE_BIN") or "claude"
 # NO DEFAULT PATH. This shipped as a literal `/Users/<someone>/Downloads/Japan Pharma` — one
 # person's machine, baked into a template every project installs. On anybody else's machine the
 # directory does not exist, so `enrich` printed "not found — skipping" and returned None: a
@@ -162,7 +161,7 @@ def extract(ticker, company, drugs):
     for _ in range(2):
         prompt = PROMPT.format(company=company, drugs=", ".join(brands), text=corpus)
         try:
-            r = subprocess.run([CLAUDE, "-p"], input=prompt, capture_output=True, text=True, cwd="/tmp", timeout=240)
+            r = cowork.claude_p(prompt, timeout=240)
             m = re.search(r"\{.*\}", r.stdout or "", re.S)
             d = json.loads(m.group(0)) if m else {}
         except Exception:

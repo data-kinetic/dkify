@@ -21,14 +21,12 @@ stages read (same pattern as news.py / leadership.py). Reproducibility comes fro
 """
 from __future__ import annotations
 import json
-import os
 import re
-import subprocess
 import sys
 
 from . import ci_lib as L
+from . import cowork
 
-CLAUDE = os.environ.get("CLAUDE_BIN") or "claude"
 WINDOW = 52_000                                              # chars of financial-statement text to feed
 _TAG = re.compile(r"<[^>]+>")
 _WS = re.compile(r"[ \t]+")
@@ -130,8 +128,9 @@ TEXT:
 def claude_extract(company: str, form: str, window: str) -> dict | None:
     prompt = PROMPT.format(company=company, form=form, text=window)
     try:
-        out = subprocess.run([CLAUDE, "-p"], input=prompt, capture_output=True, text=True,
-                             cwd="/tmp", timeout=240)
+        out = cowork.claude_p(prompt, timeout=240)
+    except cowork.UnsupportedClaude:
+        return None                                          # cowork has said why, once
     except Exception as e:
         print(f"  claude error: {e}", file=sys.stderr)
         return None

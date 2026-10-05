@@ -70,7 +70,9 @@ Postgres is unreachable. There is no per-pack docker-compose for the DB.
 > Agentic stages (`acquire`, `deck`) shell the `claude` CLI for Max-plan work and must run with it on
 > PATH (a Max subscription), falling back to `ANTHROPIC_API_KEY`. Any harness that shells `claude`
 > strips `ANTHROPIC_API_KEY`/`ANTHROPIC_AUTH_TOKEN`/`ANTHROPIC_BASE_URL` so Max-plan is used
-> regardless of ambient secrets — see `memory/lessons.md`.
+> regardless of ambient secrets — see `memory/lessons.md`. Every call goes through
+> `cowork.claude_p`, which loads none of your personal Claude config (no user settings, plugins,
+> hooks, MCP servers, `CLAUDE.md` or auto-memory, and no tools) and needs Claude Code 2.1.221 or newer.
 
 ## The bar
 

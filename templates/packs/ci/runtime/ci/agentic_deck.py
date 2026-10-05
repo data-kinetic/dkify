@@ -14,14 +14,13 @@ structure is constant. Every figure is a substring-verified citation or a disclo
 from __future__ import annotations
 import concurrent.futures as cf
 import json
-import os
 import re
 import subprocess
 import sys
 
 from . import ci_lib as L
+from . import cowork
 
-CLAUDE = os.environ.get("CLAUDE_BIN") or "claude"
 AO = None
 
 
@@ -308,8 +307,7 @@ def _claude(prompt, timeout=220, retries=2):
     last = {}
     for attempt in range(retries + 1):
         try:
-            r = subprocess.run([CLAUDE, "-p"], input=prompt, capture_output=True,
-                               text=True, cwd="/tmp", timeout=timeout)
+            r = cowork.claude_p(prompt, timeout=timeout)
             obj = _extract_json(r.stdout or "")
             if obj:                       # non-empty dict → success
                 return obj

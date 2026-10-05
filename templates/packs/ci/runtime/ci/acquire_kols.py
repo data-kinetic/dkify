@@ -12,15 +12,13 @@ and for the residual bad ones resolve the drug's PRIMARY FDA indication via a si
 from __future__ import annotations
 import json
 import re
-import subprocess
 import sys
 
 from . import ci_lib as L
+from . import cowork
 from . import stages
 from . import classify
 from . import kol
-
-CLAUDE = "claude"
 
 
 def _clean(c):
@@ -52,7 +50,7 @@ def _resolve_conditions(items):
         "shared indication. Output ONLY a JSON object mapping each target_id EXACTLY to its condition string. "
         "DRUGS (target_id | molecule | brand):\n" + listing)
     try:
-        r = subprocess.run([CLAUDE, "-p"], input=prompt, capture_output=True, text=True, cwd="/tmp", timeout=240)
+        r = cowork.claude_p(prompt, timeout=240)
         mt = re.search(r"\{.*\}", r.stdout or "", re.S)
         return {k: v for k, v in (json.loads(mt.group(0)) if mt else {}).items() if isinstance(v, str)}
     except Exception as e:
