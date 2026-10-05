@@ -83,10 +83,9 @@ def record_attempt(project: Path, **fields: object) -> dict:
     line = {"schema": SCHEMA, "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), **fields}
     path = runs_dir(project) / "tasks.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(line, default=str, ensure_ascii=False) + "\n")
-        fh.flush()
-        os.fsync(fh.fileno())
+    from dkify.emit import append_line
+
+    append_line(path, json.dumps(line, default=str, ensure_ascii=False), sync=True)  # parallel lanes never tear
     return line
 
 

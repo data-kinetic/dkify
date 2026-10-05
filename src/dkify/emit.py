@@ -14,6 +14,7 @@ from pathlib import Path
 
 JSON = False  # set once by the CLI from --json
 _project: Path | None = None
+_warned = False  # one warning per process when events.jsonl cannot be appended
 
 
 def configure(*, json_mode: bool, project: Path | None) -> None:
@@ -60,6 +61,17 @@ def result(payload: dict, human: str | None = None) -> None:
         print(human, flush=True)
 
 
+def append_line(path: Path, text: str, sync: bool = False) -> None:
+    """ONE write of `text` + newline on an O_APPEND fd: concurrent writers never tear a line."""
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+    try:
+        if (n := os.write(fd, data := (text + "\n").encode("utf-8"))) != len(data):  # a short write is a torn line: loud
+            raise OSError(f"short write to {path}: {n} of {len(data)} bytes")
+        os.fsync(fd) if sync else None
+    finally:
+        os.close(fd)
+
+
 def _append_event(record: dict) -> None:
     if _project is None or os.environ.get("DKIFY_NO_EVENTS"):
         return
@@ -68,7 +80,10 @@ def _append_event(record: dict) -> None:
         return
     try:
         runs.mkdir(parents=True, exist_ok=True)
-        with (runs / "events.jsonl").open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(record, default=str) + "\n")
-    except OSError:
-        pass  # logging must never break the command it describes
+        append_line(runs / "events.jsonl", json.dumps(record, default=str))
+    except OSError as exc:  # never break the command, never lose lines silently (#484's failure class)
+        global _warned
+        if not _warned:
+            _warned = True
+            print(f"warning: could not append to {runs / 'events.jsonl'} ({exc.strerror or exc}): events after "
+                  "this are not recorded; fix the path's permissions", file=sys.stderr, flush=True)

@@ -339,3 +339,14 @@ status = "planned"
 stage = "L12"
 tests = []
 notes = "a commit-msg hook for commits the agent makes outside task verify."
+
+[seam-integrity]
+status = "green"
+stage = "L9"
+tests = [
+  "tests/unit/test_seam.py::test_unwritable_event_log_warns_once_and_the_command_goes_on",
+  "tests/unit/test_seam.py::test_writable_event_log_is_silent",
+  "tests/unit/test_seam.py::test_attempt_line_is_one_append",
+  "tests/unit/test_seam.py::test_mirror_copies_a_torn_line_once_and_whole",
+]
+notes = "DKOSPLAT-75 (3.5 port): events.jsonl and tasks.jsonl never drop or tear a line silently. #483's recurrence key, the recovered pass and the live recording are dkify-ops C3."
