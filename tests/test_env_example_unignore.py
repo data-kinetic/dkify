@@ -139,8 +139,14 @@ def test_no_warning_once_the_rule_is_in_place(tmp_path, monkeypatch):
     _init(tmp_path, monkeypatch)
     example = tmp_path / ".env.example"
     example.write_text(example.read_text() + f"SHARED_DEFAULT={FAKE}\n")
-    result = runner.invoke(app, ["upgrade", "--check"])
-    assert "WARNING" not in result.output
+    before = _snapshot(tmp_path)
+    for args in (["upgrade", "--check"], ["upgrade"]):
+        result = runner.invoke(app, args)
+        # Not drift either: the contribution keeps the rule the file already has, so its
+        # recorded hash does not move just because the template now holds a value.
+        assert result.exit_code == 0, result.output
+        assert "WARNING" not in result.output
+    assert _snapshot(tmp_path) == before
 
 
 @pytest.mark.parametrize("text", [

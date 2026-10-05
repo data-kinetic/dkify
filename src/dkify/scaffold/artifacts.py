@@ -448,11 +448,11 @@ def build_core_plan(
     if sweep.is_file():
         plan.append(_file_artifact(".dk/debug-sweep-config.json", sweep, "seeded", templates_dir=templates_dir))
     from dkify.scaffold.owned import env_artifact, mcp_artifact, rule_artifact
-    from dkify.scaffold.init import ensure_gitignore, ensure_gitattributes, env_example_held_values
+    from dkify.scaffold.init import ensure_gitignore, ensure_gitattributes, may_unignore_env_example
     # `!.env.example` only while the project's `.env.example` is value-free (DKOSPLAT-98):
     # un-ignoring a template that holds values would make them stageable.
     gitignore = rule_artifact(".gitignore", ensure_gitignore,
-                              unignore_env_example=not env_example_held_values(project_root))
+                              unignore_env_example=may_unignore_env_example(project_root))
     plan.extend([gitignore, rule_artifact(".gitattributes", ensure_gitattributes), env_artifact(project_root, config)])
     plan.extend(mcp_artifact(project_root, agent, config=config) for agent in agents if agent in INTEGRATIONS)
     # CI remains opt-in. Existing files get a non-authorizing seeded inventory row.

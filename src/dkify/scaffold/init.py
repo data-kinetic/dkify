@@ -332,7 +332,7 @@ def ensure_gitignore(project_root: Path, *, unignore_env_example: bool = True) -
     """Append missing rules, preserving existing patterns, comments and ordering.
 
     `unignore_env_example=False` holds back `!.env.example` (and its comment line), which is
-    what a project whose `.env.example` sets a value gets: see `env_example_held_values`.
+    what a project whose `.env.example` sets a value gets: see `may_unignore_env_example`.
     """
     gitignore = project_root / ".gitignore"
     existing = gitignore.read_text() if gitignore.exists() else ""
@@ -408,22 +408,33 @@ def env_example_held_values(project_root: Path) -> list[str]:
     return held
 
 
+def _env_example_rule_present(project_root: Path) -> bool:
+    gitignore = project_root / ".gitignore"
+    try:
+        return gitignore.is_file() and ENV_EXAMPLE_RULE in gitignore.read_text().split()
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
+def may_unignore_env_example(project_root: Path) -> bool:
+    """Whether the `.gitignore` contribution carries `!.env.example` for this project.
+
+    Yes when `.env.example` is value-free, and yes when `.gitignore` already has the rule:
+    the file is un-ignored then whatever it holds, and dropping the rule from the
+    contribution would only move its hash, which `upgrade --check` reads as drift.
+    """
+    return _env_example_rule_present(project_root) or not env_example_held_values(project_root)
+
+
 def env_example_refusal(project_root: Path) -> str | None:
     """The warning for a `.env.example` that `ensure_gitignore` keeps ignored, or None.
 
-    None when there is nothing to refuse: no values, or `.gitignore` already names the rule
-    (a project that un-ignored the file itself made that call). Never quotes a value. [NOLOG]
+    None when there is nothing to refuse (`may_unignore_env_example`). Never quotes a
+    value. [NOLOG]
     """
+    if may_unignore_env_example(project_root):
+        return None
     held = env_example_held_values(project_root)
-    if not held:
-        return None
-    gitignore = project_root / ".gitignore"
-    try:
-        present = set(gitignore.read_text().split()) if gitignore.is_file() else set()
-    except (OSError, UnicodeDecodeError):
-        present = set()
-    if ENV_EXAMPLE_RULE in present:
-        return None
     return (
         ".env.example holds values, so dkify left it gitignored.\n"
         "  dkify un-ignores .env.example, the committed and value-free template, by adding\n"
