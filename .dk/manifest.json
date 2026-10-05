@@ -841,9 +841,9 @@
     ".gitignore": {
       "class": "merge",
       "owner": "core",
-      "sha256": "contrib:5b1da31c14aa085a6dd7c0aad1642dcdd4113d41fa107ea7cdb5656149feed94",
+      "sha256": "contrib:4980f7382d171cd7d4db78d1bf26c297b3ecf523f597f08be38f96f49fcc348d",
       "source": "dkify.scaffold.init:ensure_gitignore",
-      "version": "3.0.0rc1"
+      "version": "3.0.0rc4"
     },
     ".goose/env.sh": {
       "agent": "goose",
