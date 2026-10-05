@@ -197,8 +197,11 @@ def test_doctor_reports_it_as_a_warning_with_the_fix(tmp_path, monkeypatch):
 
     _git_project(tmp_path, monkeypatch, "187e1448")
 
-    findings = [f for f in collect(tmp_path) if f.code == "DK006"]
+    every = collect(tmp_path)
+    findings = [f for f in every if f.code == "DK006"]
 
+    # DK016 loads the gates too; it crashed into DK055 ("doctor check DK016 failed").
+    assert [f for f in every if f.code == "DK055"] == []
     [finding] = findings
     assert finding.level == "warn"
     assert "reviewer.prompt_template" in finding.detail
@@ -318,3 +321,75 @@ def test_upgrade_does_not_write_through_a_symlinked_file(tmp_path, monkeypatch):
 
     assert removal.skipped
     assert outside.read_bytes() == LEGACY["187e1448"].read_bytes()
+
+
+# ---------- the same class in config.yaml: distributor keys every 2.x scaffold wrote ----------
+
+#: `DEFAULT_DISTRIBUTOR_BLOCK` as 2.6.0 wrote it (`git show v2.6.0:src/dkify/distributor.py`).
+#: `gates_path` and `last_bootstrapped` were written from 187e1448 until 3.0 (#207);
+#: `venv_path` until 3.0.0rc2.
+DISTRIBUTOR_260 = {
+    "mode": "off",
+    "session_start_hook": False,
+    "config_path": ".dk/distributor.yaml",
+    "prices_path": ".dk/prices.yaml",
+    "gates_path": ".dk/gates.yaml",
+    "telemetry_dir": ".dk/telemetry",
+    "venv_path": ".dk/distributor/.venv",
+    "last_bootstrapped": None,
+}
+RETIRED_DISTRIBUTOR = ("distributor.gates_path", "distributor.last_bootstrapped",
+                       "distributor.venv_path")
+
+
+def _with_260_distributor(root: Path) -> Path:
+    path = root / ".dk/config.yaml"
+    data = yaml.safe_load(path.read_text())
+    data["distributor"] = dict(DISTRIBUTOR_260)
+    path.write_text(yaml.safe_dump(data, sort_keys=False))
+    return path
+
+
+def test_upgrade_strips_exactly_what_the_schema_retires():
+    """Two declarations of one fact must not drift: the loader forgives what upgrade removes."""
+    from dkify.config.registry import CONFIG_SCHEMA
+    from dkify.distributor import VESTIGIAL_DISTRIBUTOR_KEYS
+
+    retired = CONFIG_SCHEMA.fields["distributor"].type.retired
+    assert set(VESTIGIAL_DISTRIBUTOR_KEYS) == set(retired)
+
+
+def test_a_2_6_config_loads_before_upgrade_with_a_warning_per_key(tmp_path, monkeypatch):
+    _git_project(tmp_path, monkeypatch, "187e1448")
+    _with_260_distributor(tmp_path)
+
+    document = config_load(".dk/config.yaml", tmp_path)
+
+    assert sorted(n.where.key for n in document.deprecations) == sorted(RETIRED_DISTRIBUTOR)
+    assert set(document.data["distributor"]) == {
+        "mode", "session_start_hook", "config_path", "prices_path", "telemetry_dir"}
+    assert document.get("execution.mode") == "headless"
+
+
+def test_doctor_warns_on_them_instead_of_suggesting_prices_path(tmp_path, monkeypatch):
+    from dkify.doctor import collect
+
+    _git_project(tmp_path, monkeypatch, "187e1448")
+    _with_260_distributor(tmp_path)
+
+    findings = [f for f in collect(tmp_path) if f.code in ("DK006", "DK055")]
+
+    assert {f.level for f in findings} == {"warn"}
+    assert all("prices_path" not in f.detail for f in findings)
+    assert sum("distributor." in f.detail for f in findings) == 3
+
+
+def test_upgrade_still_strips_the_distributor_keys(tmp_path, monkeypatch):
+    path = _with_260_distributor(_git_project(tmp_path, monkeypatch, "187e1448"))
+
+    result = runner.invoke(app, ["upgrade"])
+
+    assert result.exit_code == 0, result.output
+    block = yaml.safe_load(path.read_text())["distributor"]
+    assert not set(block) & {"gates_path", "last_bootstrapped", "venv_path"}
+    assert config_load(".dk/config.yaml", tmp_path).deprecations == []

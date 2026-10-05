@@ -23,7 +23,6 @@ swap, the two-render insert-then-delete `qualified.write_preset` does.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
@@ -132,14 +131,10 @@ def stage_typed(entry: ConfigFile, raw: dict, key: str, text: str, root: Path) -
     where = Where(entry.rel, "")
     ctx = Context(project_root=root)
     # Check the whole file as it would be on disk, not just the one field: a value can be
-    # individually valid and still contradict the rest.
-    # The rc1 scaffold can still carry distributor.venv_path until upgrade removes
-    # it. An ai repair must be possible before that migration; validate the edited
-    # document against current fields while retaining that historical byte in raw.
+    # individually valid and still contradict the rest. A key the schema declares
+    # `Retired` (an rc1 scaffold's `distributor.venv_path`) passes with a deprecation and
+    # stays in `raw` until `upgrade` removes it, so a repair works before that migration.
     validation = raw
-    if entry.rel == CONFIG_REL and key == "ai" and isinstance(raw.get("distributor"), dict):
-        validation = deepcopy(raw)
-        validation["distributor"].pop("venv_path", None)
     if entry.layered:
         import os
         from dkify.config.layered import inputs
@@ -157,8 +152,6 @@ def stage_typed(entry: ConfigFile, raw: dict, key: str, text: str, root: Path) -
         cursor[parts[-1]] = text
         if entry.layered:
             validation, _ = inputs(entry.layered, entry.path(root), raw, dict(os.environ))
-        elif validation is not raw:
-            validation["ai"] = text
         coerced = entry.schema.coerce(validation, where, ctx)
         parsed = text
 

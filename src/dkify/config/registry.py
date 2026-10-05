@@ -252,6 +252,16 @@ _DISTRIBUTOR = Mapping({
     "config_path": Field(PathField(), default=".dk/distributor.yaml"),
     "prices_path": Field(PathField(), default=".dk/prices.yaml"),
     "telemetry_dir": Field(PathField(), default=".dk/telemetry"),
+}, retired={
+    # Every scaffold from 187e1448 wrote these, 2.6.0 included. `upgrade` strips them
+    # (`distributor.VESTIGIAL_DISTRIBUTOR_KEYS`, pinned equal to this set); retiring them
+    # here means a project that has not upgraded yet gets a warning rather than D104's
+    # "is not a declared key ... did you mean 'prices_path'?" (DKOSPLAT-92).
+    "gates_path": Retired(change="3.0 (f447110a, #207)", why="nothing read it"),
+    "last_bootstrapped": Retired(change="3.0 (f447110a, #207)",
+                                 why="it was written as null and never set"),
+    "venv_path": Retired(change="3.0.0rc2 (dd98c771)",
+                         why="dkd runs from a shared runtime under ~/.dk/runtimes now"),
 })
 # `gates_path` and `last_bootstrapped` were declared here until T042's gate found
 # them unread. Their four siblings are all live — `distributor_config(root)["config_path"]`
