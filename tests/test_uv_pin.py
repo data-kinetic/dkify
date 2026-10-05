@@ -1,12 +1,13 @@
-"""Every setup-uv step installs the one pinned uv, and the check that says so can fail.
+"""Every setup-uv and setup-bun step installs its pinned version, and the check can fail.
 
 Before DKOSPLAT-96 every `astral-sh/setup-uv` step ran with no version, so every run
 installed the newest uv: one commit could build with different uvs on different days, and
 a uv release could change what `uv lock --check` or `uv sync --locked` decides.
-`.github/uv-version.toml` is now the one pin, and `.github/scripts/check-uv-pinned.py`
-(run in ci.yml) refuses a step that does not read it. These tests run that script on this
-repository and on planted trees, so it is shown to FAIL, not just to exist. release/3.0
-and main carry this file, the script and the pin byte for byte. [NOLOG]
+`.github/uv-version.toml` is now the one uv pin; DKOSPLAT-100 added `oven-sh/setup-bun`
+and its pin, `.github/.bun-version`. `.github/scripts/check-uv-pinned.py` (run in ci.yml)
+refuses a step that does not read its pin. These tests run that script on this repository
+and on planted trees, so it is shown to FAIL, not just to exist. release/3.0 and main
+carry this file, the script and the uv pin byte for byte. [NOLOG]
 """
 from __future__ import annotations
 
@@ -106,3 +107,56 @@ def test_a_tree_with_no_workflows_is_refused(tmp_path):
     result = _run(tmp_path)
     assert result.returncode == 1
     assert "no workflow files" in result.stderr
+
+
+BUN_STEP = """
+    - uses: oven-sh/setup-bun@v2
+      with:
+        bun-version-file: .github/.bun-version
+"""
+
+
+def _bun_tree(tmp_path: Path, step: str = BUN_STEP, *, pin: str | None = "1.3.14\n") -> Path:
+    _tree(tmp_path, step)
+    if pin is not None:
+        (tmp_path / ".github" / ".bun-version").write_text(pin)
+    return tmp_path
+
+
+def test_a_pinned_bun_step_passes(tmp_path):
+    result = _run(_bun_tree(tmp_path))
+    assert result.returncode == 0, result.stderr
+    assert "bun pinned: 1 setup-bun step(s) read .github/.bun-version (bun 1.3.14)" in result.stdout
+
+
+@pytest.mark.parametrize(("step", "says"), [
+    ("- uses: oven-sh/setup-bun@v2", "so setup-bun installs the newest bun"),
+    ("- uses: oven-sh/setup-bun@v2\n  with:\n    bun-version: latest", "sets `bun-version:` inline"),
+    ("- uses: oven-sh/setup-bun@v2\n  with:\n    bun-version-file: package.json", "the pin is .github/.bun-version"),
+])
+def test_an_unpinned_bun_step_fails_and_names_its_line(tmp_path, step, says):
+    result = _run(_bun_tree(tmp_path, step))
+    assert result.returncode == 1
+    assert ".github/workflows/ci.yml:7: " in result.stderr
+    assert says in result.stderr
+
+
+@pytest.mark.parametrize("pin", [None, "", "latest\n", "1.3\n", "^1.3.14\n", "1.3.14 # OMP's floor\n"])
+def test_a_missing_or_loose_bun_pin_fails(tmp_path, pin):
+    result = _run(_bun_tree(tmp_path, pin=pin))
+    assert result.returncode == 1
+    assert result.stderr.startswith(".github/.bun-version: ")
+    assert ("missing" if pin is None else "one exact X.Y.Z") in result.stderr
+
+
+def test_a_loose_bun_pin_fails_even_before_a_step_reads_it(tmp_path):
+    _tree(tmp_path, "- run: true")
+    (tmp_path / ".github" / ".bun-version").write_text("latest\n")
+    result = _run(tmp_path)
+    assert result.returncode == 1 and ".github/.bun-version: holds 'latest'" in result.stderr
+
+
+def test_no_bun_step_and_no_bun_pin_needs_no_bun_pin(tmp_path):
+    result = _run(_tree(tmp_path, "- uses: astral-sh/setup-uv@v6\n  with:\n    version-file: .github/uv-version.toml"))
+    assert result.returncode == 0, result.stderr
+    assert "bun" not in result.stdout

@@ -34,13 +34,23 @@ jobs:
         with:
           version-file: .github/uv-version.toml
 
+      # bun runs the OMP extension fixtures (tests/unit/test_omp_extension.py), which skip
+      # without it. ubuntu-latest ships no bun, so until DKOSPLAT-100 they never ran in CI.
+      # Pinned at OMP's own minimum (Bun >= 1.3.14, _research/native/omp.md): the oldest bun
+      # a user's OMP can load the extension with.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .github/.bun-version
+
       - name: Sync
         run: uv sync --locked
 
-      - name: Every setup-uv step installs the pinned uv
+      - name: Every setup-uv and setup-bun step installs its pinned version
         run: uv run python .github/scripts/check-uv-pinned.py
 
       - name: Tests
+        env:
+          DKIFY_REQUIRE_BUN: "1"   # a missing bun fails the OMP fixtures instead of skipping them
         run: uv run pytest
 
       - name: Budget — dkify --version < 60 ms
