@@ -90,7 +90,9 @@ None. A-8 (stale `/tmp` marker after SIGKILL) stays open by design until the liv
 
 
 
-dk-plan
+
+dk-tasks
+
 
 
 
@@ -100,11 +102,11 @@ Last updated: `2026-10-05` by `/dk-plan`
 <!-- dkify:auto:state:begin -->
 ## Pipeline state
 
-Current Stage: dk-plan
+Current Stage: dk-tasks
 Status: done
 Pipeline: 2026-10-05T13-15-41Z-dk-auto-c857d0691b0b
-Attempt: 2026-10-05T13-20-21Z-dk-plan-c857d06a386f
+Attempt: 2026-10-05T13-27-29Z-dk-tasks-c857d02bfebb
 
-Planned spec 017 against the binding brief: plan.md with PR-A..E component breakdown and testing strategy, research (Reuse map re-verified against this tree), data model, four contracts (dk.run.v3 verbatim, compaction events, Context Mode runtime, replay report), quickstart, and memory updates (stack, D039-D043, no tag activated).
-B001 — this worktree has no .dk/.venv; ran `dkify context refresh` via `uv run`, which rewrote uv.lock as a side effect (reverted) (Resolved)
+Wrote tasks.md for 017-run-v3-context-mode: 41 tasks in 9 phases mapped to PR-A..PR-E and FR-001..FR-041; graph declarations, orphans and cycles all clean.
+B001 — no .dk/.venv in this worktree; ran dkify graph via `uv run --frozen` (an unfrozen run touched uv.lock, reverted) (Resolved)
 <!-- dkify:auto:state:end -->
