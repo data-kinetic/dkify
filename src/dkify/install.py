@@ -197,7 +197,8 @@ def _update_one(project: Path, kind: str, request: str, *, force: bool) -> int:
     problem = None
     try:
         release = gitsrc.resolve(request, gitsrc.configured(project), kind=kind, choose=row["source"], project=project)
-        if release.version == row["version"] and release.sha != row["sha"]:
+        if release.version == row["version"] and release.sha != row["sha"] and not gitsrc.is_dir(release.source):
+            # a release tag is immutable; a dir: source is a working tree, where edits are the point (#545)
             raise gitsrc.IntegrityError(f"tag moved: {release.ref} in {release.source.label} now points at "
                                         f"{release.sha[:12]}, the lock pins {row['sha'][:12]}; refused")
         entry, digest = _stage(project, release)
