@@ -237,7 +237,9 @@ def init(root: Path, agents: list[str] | None, force: bool = False, ci: bool = F
     emit.result(
         {"project": str(root), "agents": chosen, "files_created": created, "elapsed_s": round(elapsed, 3)},
         f"dkify {__version__}: {root.name} ready for {', '.join(chosen)} — {created} files, {elapsed:.2f}s.\n"
-        "Next: /dk-constitution, then /dk-specify <brief>."
+        "Next: " + "; in Codex: ".join(f"{render.invocation('dk-constitution', a)}, then {render.invocation('dk-specify', a)} <brief>"
+                                       for a in (["claude"] if set(chosen) - {"codex"} else []) + (["codex"] if "codex" in chosen else []))
+        + "."
         + ("\nCodex: open this repo in codex once, trust the project and approve dkify's hooks in /hooks;"
            " until then only CI guards Codex edits." if "codex" in chosen else ""),
     )
