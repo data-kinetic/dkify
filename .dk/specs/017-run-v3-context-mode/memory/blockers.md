@@ -37,3 +37,4 @@
 - T016-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation (Resolved)
 - T016-B002 — `test_agents_plan_spends_nothing_and_shows_the_real_argv` matched `--model sonnet` in Rich-wrapped output; the added `--settings` arg moved the wrap point between the two words. The test now compares whitespace-normalised output (Resolved)
 - T019-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation (Resolved)
+- T020-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation (Resolved)
