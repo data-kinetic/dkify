@@ -769,3 +769,49 @@ def test_read_request(tmp_path):
     assert transcript.read_request(tmp_path, sid) is None
     for bad in ("../x", "a b", ""):
         assert transcript.read_request(tmp_path, bad) is None
+
+
+# --- T035: <synthetic> lines and Context Mode's shell tools (FR-004, FR-005) ---------------------
+
+def test_a_synthetic_assistant_line_changes_nothing():
+    real = [_line("m1", "2026-10-06T05:01:00Z"), _line("m2", "2026-10-06T05:02:00Z", model="m-b")]
+    synthetic = _line("s1", "2026-10-06T05:03:00Z", model="<synthetic>", version="2.1.291",
+                      input_tokens=0, cache_read_input_tokens=0, cache_creation_input_tokens=0,
+                      output_tokens=0, output_tokens_details=_DROP)
+    with_it = transcript.usage(real[:1] + [synthetic] + real[1:] + [synthetic], WINDOW, main=True)
+    assert with_it == transcript.usage(real, WINDOW, main=True)
+    assert with_it["messages"] == 2 and "<synthetic>" not in with_it["models"]
+    assert with_it["tokens"]["thinking"] == 10 and with_it["claude_version"] == "2.1.290"
+
+
+CM = transcript.CONTEXT_MODE_PREFIX
+
+
+def _cm(mid: str, ts: str, tool: str, **tool_input) -> dict:
+    line = _line(mid, ts)
+    line["message"]["content"] = [{"type": "tool_use", "id": f"tu_{mid}", "name": CM + tool,
+                                   "input": tool_input}]
+    return line
+
+
+@pytest.mark.parametrize("line", [
+    _cm("c1", "2026-10-06T05:04:00Z", "ctx_execute", language="shell", code="cd /w && dkify task verify T1"),
+    _cm("c1", "2026-10-06T05:04:00Z", "ctx_batch_execute",
+        commands=[{"label": "v", "command": "dkify task verify T1"}], queries=["x"]),
+    _cm("c1", "2026-10-06T05:04:00Z", "ctx_batch_execute", commands=["ls", "dkify task abandon T1 --reason x"]),
+    _cm("c1", "2026-10-06T05:04:00Z", "ctx_batch_execute", commands=[3, None, {"command": "dkify task verify T1"}]),
+])
+def test_a_verify_call_through_context_modes_shell_tools_is_found(tmp_path, line):
+    main, subagents = _tree(tmp_path, [_bash("m1", "2026-10-06T05:02:00Z", "ls"), line],
+                            [_bash("a1", "2026-10-06T05:03:00Z", "ls")])
+    assert transcript.find_verify_file(main + subagents, "T1", WINDOW) == (main[0], "session")
+
+
+@pytest.mark.parametrize("line", [
+    _cm("c1", "2026-10-06T05:04:00Z", "ctx_execute", language="javascript", code="// task verify T1"),
+    _cm("c1", "2026-10-06T05:04:00Z", "ctx_execute_file", path="f", language="shell", code="task verify T1"),
+    _cm("c1", "2026-10-06T05:04:00Z", "ctx_batch_execute", commands="task verify T1"),
+])
+def test_context_mode_calls_that_are_not_shell_verify_calls_are_not_found(tmp_path, line):
+    main, _ = _tree(tmp_path, [line], [])
+    assert transcript.find_verify_file(main, "T1", WINDOW) is None
