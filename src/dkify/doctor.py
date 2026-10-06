@@ -5,7 +5,7 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-from dkify import __version__, config, emit, paths
+from dkify import __version__, build_sha, config, emit, paths
 
 AGENT_BINARIES = {"claude": "claude", "codex": "codex", "omp": "omp"}
 AGENTS_BLOCK_BUDGET = 8 * 1024
@@ -78,6 +78,18 @@ def run(project: Path | None) -> int:
     from dkify import feedback
 
     findings += feedback.doctor_findings()
+    shim = paths.dk_home() / "bin" / "dkify"
+    if shim.is_file():  # hooks run the shim's dkify: it must be this build (#550)
+        import subprocess
+
+        try:
+            hooked = subprocess.run([str(shim), "--version"], capture_output=True, text=True, timeout=10).stdout.strip()
+        except (OSError, subprocess.TimeoutExpired):
+            hooked = ""
+        sha = build_sha()
+        mine = f"dkify {__version__}" + (f" ({sha[:12]})" if sha else "")
+        check(hooked.startswith(mine), "warn", f"agent hooks run {hooked or 'an unreadable dkify'} "
+              f"(~/.dk/bin/dkify), not {mine}", "run `dkify setup` (or re-run install.sh)")
     share_version = paths.central_share() / "VERSION"
     check(share_version.is_file(), "warn", "central share missing (~/.dk/share)", "run `dkify setup`")
     if share_version.is_file():
@@ -105,12 +117,12 @@ def run(project: Path | None) -> int:
         if "codex" in cfg.get("agents", []):
             findings += codex_findings(project)
         for agent in [a for a in cfg.get("agents", []) if a in ("codex", "omp")]:
-            pinned = [lane for lane in ("fast", "mid", "premium", "judge")
-                      if str((cfg.get("lanes", {}).get(lane) or {}).get(agent) or "").strip()]
-            check(bool(pinned), "warn",
-                  f"no lane pins a model for {agent}: dk-worker-fast/mid/premium and dk-judge all run the "
-                  "session's model, so escalation changes nothing",
-                  f"`dkify config set --machine lanes.<lane>.{agent} <model id>` for fast, mid, premium and judge")
+            lanes = ("fast", "docs", "mid", "premium", "judge")  # every lane a worker or the judge runs on (#550)
+            unpinned = [lane for lane in lanes if not str((cfg.get("lanes", {}).get(lane) or {}).get(agent) or "").strip()]
+            check(not unpinned, "warn",
+                  f"no model pinned for {agent} on lane(s) {', '.join(unpinned)}: those workers run the session's "
+                  "model" + (", so escalation changes nothing" if len(unpinned) == len(lanes) else ""),
+                  f"`dkify config set --machine lanes.<lane>.{agent} <model id>` for {', '.join(unpinned)}")
         agents_md = project / "AGENTS.md"
         if agents_md.is_file():
             text = agents_md.read_text()
