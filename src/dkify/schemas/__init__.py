@@ -761,6 +761,27 @@ def routing_schema() -> dict:
 from dkify.execution.contract import event_schema, request_schema, result_schema
 
 
+def run_v3_schema() -> dict:
+    """`dk.run.v3` (017, FR-018): built from `run_projection_schema(3)`, not extracted
+    like the frozen v2 file. Not in `PINNED` until DK-OS pins it (030 FR-055). [FROZN]"""
+    from dkify.run_sync import run_projection_schema
+
+    return {
+        "$schema": DIALECT,
+        "$id": f"{BASE_URI}/dk.run.v3.json",
+        "title": "dk.run.v3",
+        "description": (
+            "A run record on the v3 wire: the scrubbed projection of a ledger run. It is "
+            "dk.run.v2 plus five-key `tokens` (prompt = uncached input, cache_read, "
+            "cache_write; context size = prompt + cache_read + cache_write, derived, never "
+            "stored), `compactions` (null when not captured), `extensions` (the cohort "
+            "stamp) and `agent_profile`. It is the `run` of dk.run.sync.v3 (spec 030 S7). "
+            "See .dk/specs/017-run-v3-context-mode/contracts/dk.run.v3.md."
+        ),
+        **run_projection_schema(3),
+    }
+
+
 def _exported_contract(name: str) -> dict:
     source = pathlib.Path(__file__).resolve().parents[3] / "schemas" / f"{name}.json"
     packaged = pathlib.Path(__file__).resolve().parent / "exported" / f"{name}.json"
@@ -788,6 +809,7 @@ EXPORTS = {
     # #400: v2 is built again (it was read back from its own file, so its drift check
     # compared the file with itself) now that it has grown the optional `feature` section.
     "dk.run.sync.v2": lambda: __import__("dkify.run_sync", fromlist=["sync_schema"]).sync_schema(2),
+    "dk.run.v3": run_v3_schema,
     "dk.graph.v1": lambda: __import__("dkify.feature_sync", fromlist=["graph_schema"]).graph_schema(),
     "dk.stage-status.v1": lambda: __import__("dkify.feature_sync", fromlist=["x"]).stage_status_schema(),
     **{

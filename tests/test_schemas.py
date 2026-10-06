@@ -214,6 +214,54 @@ def test_context_size_is_derived_never_stored():
     assert tokens.total == 6  # unchanged: the v1/v2 sum, cache excluded
 
 
+# --- dk.run.v3 (017 FR-018): generated from run_projection_schema(3) [FROZN] ----
+
+def test_the_v3_file_is_the_builder_output():
+    """Generated, not extracted like v2: the committed bytes are exactly the builder's."""
+    from dkify.run_sync import run_projection_schema
+    from dkify.schemas import EXPORTS
+
+    assert (SCHEMA_DIR / "dk.run.v3.json").read_text() == render(EXPORTS["dk.run.v3"]())
+    on_disk = load("dk.run.v3")
+    assert {k: v for k, v in on_disk.items() if k in run_projection_schema(3)} == run_projection_schema(3)
+    assert on_disk["$id"].endswith("/dk.run.v3.json")
+
+
+def test_v3_is_v2_plus_exactly_the_017_fields():
+    v2, v3 = load("dk.run.v2"), load("dk.run.v3")
+    added = {"compactions", "extensions", "agent_profile"}
+    assert set(v3["properties"]) - set(v2["properties"]) == added
+    assert set(v3["required"]) == set(v2["required"]) | added
+    assert set(v3["properties"]["tokens"]["properties"]) == {
+        "prompt", "completion", "thinking", "cache_read", "cache_write"}
+    for key in set(v2["properties"]) - {"schema", "tokens"}:
+        assert v3["properties"][key] == v2["properties"][key], key
+    assert v3["properties"]["schema"] == {"const": "dk.run.v3"}
+
+
+def test_a_real_v3_projection_validates_against_the_file():
+    from dkify.run_sync import project_sync_run
+
+    run = a_real_run()
+    run.tokens = TokenUsage(prompt=1200, completion=300, thinking=40,
+                            cache_read=90000, cache_write=4000)
+    run.compactions = [{"at": "2026-10-05T12:03:00+00:00", "trigger": "auto",
+                        "tokens_before": 150000, "tokens_after": 20000}]
+    run.extensions = [{"name": "context-mode", "version": "1.0.169", "patch_sha": None}]
+    jsonschema.validate(project_sync_run(run, version=3), load("dk.run.v3"))
+    # A pre-017 record projects to the v3 defaults, which the file also accepts.
+    legacy = a_real_run().to_dict()
+    for key in ("compactions", "extensions", "agent_profile"):
+        del legacy[key]
+    jsonschema.validate(project_sync_run(legacy, version=3), load("dk.run.v3"))
+
+
+def test_v3_is_not_pinned_until_dkos_pins_it():
+    """030 FR-055: joining PINNED is a separate PR."""
+    text = (REPO / ".dk" / "scripts" / "check-frozen-schemas.py").read_text()
+    assert "dk.run.v3" not in text
+
+
 # --- dk.mesh.v1 --------------------------------------------------------------
 
 def mesh_records() -> dict[str, object]:
