@@ -166,3 +166,42 @@ def test_recorder_is_stdlib_only():
     assert imported <= set(sys.stdlib_module_names)
     assert "dkify" not in imported
 
+
+
+# -- B9: the per-run settings file, and nowhere else ------------------------------------------
+
+
+def test_the_recorders_reach_no_settings_file_an_interactive_session_loads(
+        scaffold_factory, monkeypatch):
+    """FR-008: a headless Claude run gets the recorders through `<run>/claude-settings.json`.
+    `CLAUDE_SETTINGS`, `scaffold_extras` and the project's own settings files never carry
+    them, because every interactive session in a scaffolded project loads those."""
+    from dkify.agents import INTEGRATIONS
+    from dkify.agents.claude import CLAUDE_SETTINGS, _build_claude_settings
+    from dkify.runtime.invoke import build
+
+    project = scaffold_factory()
+    claude_dir = project / ".claude"
+    before = {p: p.read_bytes() for p in claude_dir.glob("settings*.json")}
+    assert before, "the scaffold writes .claude/settings.json"
+
+    spec, argv, _run = build("claude", "dk-plan", project_root=project)
+    for path, content in argv.prewrite.items():   # what `_execute_headless` does
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        Path(path).write_text(content)
+
+    run_dir = spec.result_path.absolute().parent
+    assert list(argv.prewrite) == [str(run_dir / "claude-settings.json")]
+    assert {p: p.read_bytes() for p in claude_dir.glob("settings*.json")} == before
+    assert json.loads((run_dir / "claude-settings.json").read_text()) == settings_fragment(
+        run_dir / "compaction-events.jsonl")
+    # JSON escapes the script's newlines, so look for what a recorder entry must contain.
+    for settings in (CLAUDE_SETTINGS, _build_claude_settings(project)):
+        text = json.dumps(settings)
+        assert "PreCompact" not in text and "compaction-events" not in text
+    written = INTEGRATIONS["claude"]().scaffold_extras(project)
+    for rel in written:
+        if (project / rel).is_file():
+            text = (project / rel).read_text()
+            assert "PreCompact" not in text and "compaction-events" not in text, rel
+    assert "--settings" in argv.argv and set(argv.env) == {"CLAUDE_CODE_DISABLE_AUTO_MEMORY"}
