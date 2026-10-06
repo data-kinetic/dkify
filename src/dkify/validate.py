@@ -372,6 +372,7 @@ class Entry:
     requires_dkify: str
     requires_plugins: tuple[str, ...] = ()
     plugin_ranges: tuple[tuple[str, str], ...] = ()  # (plugin, version range) for {name: range} requires (#557)
+    role: str | None = None  # plugin `role:` ("connector" wraps one outside system; #545)
     requires_env: tuple[str, ...] = ()
     requires_mcp_servers: tuple[str, ...] = ()
     description: str = ""
@@ -635,7 +636,9 @@ def load_harness(root: Path, *, core: frozenset[str] = frozenset(), name: str | 
 
 
 PLUGIN_KEYS = frozenset({"schema", "name", "version", "description", "requires", "commands", "config", "runtime",
-                         "extensions"})
+                         "extensions", "role"})
+#: `role: connector`: the plugin wraps one outside system (transport, credentials). No role = skills only (#545).
+PLUGIN_ROLES = ("connector",)
 
 
 def discover_skills(root: Path, name: str, file: str, core: frozenset[str]) -> tuple[list[Skill], list[Problem]]:
@@ -726,6 +729,8 @@ def load_plugin(root: Path, *, core: frozenset[str] = frozenset(), name: str | N
             elif path is not None:
                 example, found = read_yaml(path, f"{file.rsplit('/', 1)[0]}/{rel}")
                 out += found or secret_findings(example, f"{file.rsplit('/', 1)[0]}/{rel}")
+    if "role" in doc and doc["role"] not in PLUGIN_ROLES:
+        out.append(Problem(file, "role", f"must be one of: {', '.join(PLUGIN_ROLES)} (or absent for a skills-only plugin)"))
     runtime = doc.get("runtime")
     if "runtime" in doc:
         if not isinstance(runtime, dict):
@@ -748,7 +753,7 @@ def load_plugin(root: Path, *, core: frozenset[str] = frozenset(), name: str | N
     if out:
         return None, out
     return Entry(
-        kind="plugin", name=name, version=doc["version"], root=root, skills=tuple(skills),
+        kind="plugin", name=name, version=doc["version"], root=root, skills=tuple(skills), role=doc.get("role"),
         requires_dkify=requires["dkify"], requires_env=tuple(requires.get("env") or ()),
         requires_mcp_servers=tuple(requires.get("mcp_servers") or ()), description=doc["description"].strip(),
         config=tuple(config), runtime=runtime if isinstance(runtime, dict) else None,
