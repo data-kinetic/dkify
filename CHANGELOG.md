@@ -2,6 +2,19 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
+## 3.6.4 (2026-10-06)
+
+- test(budgets): raise CORE_LINES to 12,000 (owner ruling 2026-10-06) (#593)
+- fix(init): name a protected agent directory and the fix, not a bare Errno 1 (#592)
+- fix(task): a declared file already changed before task begin is the task's (#591)
+- feat(config): a server layer from DK-OS, whose locked keys win (dkify-ops seam S-A) (#590)
+- feat(harness): requires.plugins takes version ranges ({plugin: range}) (#589)
+- fix(task): verify commits a declared .dk/plans/ file with the task (#588)
+- chore(adopt): finish removing goose; list 3.x leftovers adopt keeps (#586)
+- feat(names): allow dk-<category> harness and plugin names for DK (owner ruling) (#585)
+- fix(gates): the pytest preset counts tests whatever a repo's addopts say (#584)
+- feat(feedback): offer dkify's own incidents upstream, only on --yes (#583)
+
 ## 3.6.3 (2026-10-06)
 
 - test(budgets): raise CORE_LINES to 11,700 (owner ruling 2026-10-06) (#578)
