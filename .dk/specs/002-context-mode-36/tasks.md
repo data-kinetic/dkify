@@ -11,7 +11,7 @@ repository's object store: 058858bb (dk.run.v3.json), 2a80cc75 (dkify#537 shell 
 
 - [x] T001 [US1] [kind:code] [model:mid] Record `agent_session_id` on an attempt only when it is made inside Claude Code with `CLAUDE_CODE_SESSION_ID` set, with a planted unconditional-record test that must fail (FR-001, FR-003) — `src/dkify/taskrun.py`, `tests/unit/test_taskrun_units.py`
 - [x] T002 [P] [US1] [kind:code] [model:mid] Carry the redacted gate command on every gate record and `gate.result` event, a secret in the command redacted (FR-002) — `src/dkify/gates.py`, `tests/unit/test_gates.py`
-- [ ] T003 [US1] [needs:T001,T002] [kind:test] [model:fast] Add both fields to the frozen attempt fixture and prove the writer, the report and the dashboard still read it unchanged (FR-003) — `tests/fixtures/task-attempt.v1.json`, `tests/unit/test_runlog.py`
+- [x] T003 [US1] [needs:T001,T002] [kind:test] [model:fast] Add both fields to the frozen attempt fixture and prove the writer, the report and the dashboard still read it unchanged (FR-003) — `tests/fixtures/task-attempt.v1.json`, `tests/unit/test_runlog.py`
 - [ ] T004 [US1] [needs:T003] [kind:docs] [model:fast] Add the `session-seam` ledger row naming its tests (FR-032) — `capabilities.toml`
 
 ## Phase 2 — Stage 2: usage capture and the `dk.run.v3` export (US2, US3)
