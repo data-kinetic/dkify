@@ -2,6 +2,14 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
+## 3.6.3 (2026-10-06)
+
+- test(budgets): raise CORE_LINES to 11,700 (owner ruling 2026-10-06) (#578)
+- fix(attribution): ban AI credit however it is spelled, and stop banning "written by hand" (#577)
+- feat(gates): plugins can judge a task in task verify (dk.plugin-gate.v1) (#576)
+- fix(task): verify commits a deletion the task already staged; say where Run-Id goes (#575)
+- feat(feedback): dkify records its own incidents on this machine, with a local fix loop (#574)
+
 ## 3.6.2 (2026-10-06)
 
 - feat(codex): gate shell writes, report Codex trust in doctor, re-approval notice, read-only allow rules (#572)
