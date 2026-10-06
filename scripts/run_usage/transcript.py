@@ -347,3 +347,88 @@ def measure_compactions(lines: list[dict], window: Window, *, main: bool) -> lis
     entries = compactions(lines, window, main=main)
     counts = rereads(tool_calls(lines, window, main=main), [parse_ts(e["at"]) for e in entries])
     return [{**entry, "rereads_after": count} for entry, count in zip(entries, counts)]
+
+
+#: Context Mode's MCP tool prefix and server name (contract rule 8).
+CONTEXT_MODE_PREFIX = "mcp__plugin_context-mode_context-mode__"
+CONTEXT_MODE_SERVER = "plugin_context-mode_context-mode"
+_REQUEST_SCHEMA = "dk.context-mode-request.v1"
+
+
+def _server_name(entry: object) -> str | None:
+    """A ``failedMcpServers`` entry's name (a string, or a dict with ``name``), ``:`` read as ``_``."""
+    name = entry.get("name") if isinstance(entry, dict) else entry
+    return name.replace(":", "_") if isinstance(name, str) else None
+
+
+def load_state(main_lines: list[dict]) -> str:
+    """``"loaded"``, ``"failed"`` or ``"absent"`` for Context Mode, from a session's MAIN transcript.
+
+    An MCP server belongs to the session, not to a subagent, so only main-file lines are given.
+    Each ``deferred_tools_delta`` attachment that mentions the server (an ``addedNames`` entry with
+    the Context Mode prefix, or the server in ``failedMcpServers``) is a verdict; the LAST such
+    attachment decides, and one that both adds a tool and lists the server as failed is a failure.
+    No such attachment is ``"absent"``. Claude Code spells the server ``plugin:context-mode:context-mode``
+    in ``failedMcpServers``; ``:`` is compared as ``_``.
+    """
+    state = "absent"
+    for line in main_lines:
+        attachment = line.get("attachment") if line.get("type") == "attachment" else None
+        if not isinstance(attachment, dict) or attachment.get("type") != "deferred_tools_delta":
+            continue
+        added = attachment.get("addedNames")
+        failed = attachment.get("failedMcpServers")
+        names = {_server_name(e) for e in failed} if isinstance(failed, list) else set()
+        if CONTEXT_MODE_SERVER in names:
+            state = "failed"
+        elif isinstance(added, list) and any(isinstance(n, str) and n.startswith(CONTEXT_MODE_PREFIX)
+                                             for n in added):
+            state = "loaded"
+    return state
+
+
+def read_request(project: Path, session_id: str) -> dict | None:
+    """``<project>/.dk/runs/context-mode/<sid>/request.json`` when it is a v1 request object, else None."""
+    if not isinstance(session_id, str) or SESSION_ID.fullmatch(session_id) is None:
+        return None
+    path = Path(project) / ".dk" / "runs" / "context-mode" / session_id / "request.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return None
+    return data if isinstance(data, dict) and data.get("schema") == _REQUEST_SCHEMA else None
+
+
+def cohort(session_id: str | None, root: Path, request: dict | None, *,
+           opener: Callable = open) -> tuple[list[dict] | None, dict | None, str | None]:
+    """``(extensions, context_mode, warning)`` of an attempt's session (contract rule 8, FR-012).
+
+    ``extensions`` is stamped only on proof of load, ``[]`` when the session did not load Context
+    Mode, and None (cohort unknown) when the main transcript cannot be read. Reads the main file
+    only, never a subagent file. ``request`` is the session's request record, if any.
+    """
+    if not isinstance(session_id, str) or not session_id:
+        return [], None, None
+    asked_on = request is not None and request.get("arm") == "on"
+    main = session_files(root, session_id)[0]
+    lines: list[dict] | None = None
+    if main:
+        try:
+            lines = [line for path in main for line in read_lines(path, opener)]
+        except OSError:
+            lines = None
+    if lines is None:
+        context_mode = None if request is None else {"requested": asked_on, "loaded": False}
+        return None, context_mode, "cohort unknown: the session's main transcript cannot be read"
+    if load_state(lines) == "loaded":
+        if request is None:
+            return [{"name": "context-mode", "version": "unknown", "patch_sha": None}], None, None
+        extension = {"name": "context-mode", "version": request.get("version"),
+                     "patch_sha": request.get("patch_sha")}
+        return [extension], {"requested": asked_on, "loaded": True}, None
+    if request is None:
+        return [], None, None
+    if asked_on:
+        return [], {"requested": True, "loaded": False}, (
+            f"Context Mode was requested for session {session_id} but did not load")
+    return [], {"requested": False, "loaded": False}, None
