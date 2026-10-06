@@ -698,6 +698,50 @@ class _Priced(FakeInvoker):
         return completed
 
 
+_CM = {"name": "context-mode", "version": "1.0.169", "patch_sha": None}
+_OTHER = {"name": "other", "version": "2", "patch_sha": "abc"}
+
+
+class _Counted(FakeInvoker):
+    """Each phase reports v3 counts; dk-clarify's adapter sees no cache (None)."""
+
+    def __call__(self, agent, command, **kwargs):
+        from dkify.ledger import TokenUsage
+
+        completed = super().__call__(agent, command, **kwargs)
+        cached = None if command == "dk-clarify" else 10
+        completed.run.tokens = TokenUsage(prompt=1, completion=2, thinking=None,
+                                          cache_read=cached, cache_write=cached and 3)
+        completed.run.compactions = [{"at": "2026-10-06T00:00:00+00:00", "trigger": "auto",
+                                      "tokens_before": 9, "tokens_after": 1}]
+        completed.run.extensions = {"dk-specify": [_OTHER], "dk-plan": [_CM, _OTHER],
+                                    "dk-tasks": [_CM]}.get(command, [])
+        Ledger(kwargs["project_root"]).save(completed.run)
+        return completed
+
+
+def test_the_parent_rolls_up_five_counts_nulls_compactions_and_unions_extensions(project):
+    """FR-006 / B13. All five counts sum under the existing `None → 0` rule, the parent's
+    compactions are null whatever its children observed, and extensions are the ordered,
+    de-duplicated union of the children's."""
+    inv = _Counted()
+    rid, _ = run_pipeline(project, agent="claude", invoke=inv)
+    ledger = Ledger(project)
+    # Engine-written children (graph refresh, certification) carry no tokens: `None → 0`.
+    n = len(inv.calls)
+    cached = n - sum(1 for command, _ in inv.calls if command == "dk-clarify")
+    assert n > 1 and cached < n
+
+    parent = ledger.load(rid)
+    assert parent["tokens"]["prompt"] == n
+    assert parent["tokens"]["completion"] == 2 * n
+    assert parent["tokens"]["thinking"] == 0
+    assert parent["tokens"]["cache_read"] == 10 * cached
+    assert parent["tokens"]["cache_write"] == 3 * cached
+    assert parent["compactions"] is None
+    assert parent["extensions"] == [_OTHER, _CM]
+
+
 def test_run_output_is_usable_in_a_log(project, monkeypatch):
     """#347: off a terminal, each phase prints its outcome, run id and spend as it
     finishes, the run ends with a total, and no run id is truncated at 80 columns."""

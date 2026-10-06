@@ -1204,13 +1204,21 @@ def _run_pipeline(
     parent.turns = sum(int(child.get("turns") or 0) for child in children) or None
     parent.cost_estimate_usd = sum(float(child.get("cost_estimate_usd") or 0) for child in children) or None
     parent.cost_actual_usd = sum(float(child.get("cost_actual_usd") or 0) for child in children) or None
-    token_fields = ("prompt", "completion", "thinking")
+    # All five counts under the pre-existing `None → 0` rule (FR-006); changing that rule is
+    # a tracked follow-up, not this feature.
+    token_fields = ("prompt", "completion", "thinking", "cache_read", "cache_write")
     token_totals = {
         key: sum(int((child.get("tokens") or {}).get(key) or 0) for child in children)
         for key in token_fields
     }
     if any(token_totals.values()):
         parent.tokens = TokenUsage(**token_totals)
+    # A parent spans several sessions, so no single compaction list is true of it.
+    parent.compactions = None
+    parent.extensions = list({
+        json.dumps(stamp, sort_keys=True): stamp
+        for child in children for stamp in child.get("extensions") or []
+    }.values())
     parent.files_touched = list(dict.fromkeys(
         path for child in children for path in child.get("files_touched") or []
     ))
