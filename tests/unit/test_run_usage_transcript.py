@@ -481,3 +481,162 @@ def test_attempt_window_is_none_without_a_usable_ts_and_duration(change):
 def test_unmeasured_reasons_are_the_closed_list():
     assert transcript.UNMEASURED == ("no-session-id", "transcript-missing", "verify-call-not-found", "window-empty")
     assert transcript.SESSION_ID.fullmatch(EXPECTED["2.1.288-worker"]["session_id"])
+
+
+# ---------- compactions and re-reads (FR-008) ----------
+
+COMPACTION_CASES = [c for c in CASES if EXPECTED[c]["compactions"]]
+
+
+def _case_lines(case: str):
+    path, context = _locate(case)
+    return transcript.read_lines(path), context == "session"
+
+
+def _instants(entries: list[dict]) -> list[dict]:
+    return [{**e, "at": transcript.parse_ts(e["at"])} for e in entries]
+
+
+def _per_read_count(calls, boundary) -> int:
+    """The planted violation: one per read call after the boundary on a file read before it."""
+    before = transcript.files_read(c for t, c in calls if t <= boundary)
+    return sum(
+        1 for t, c in calls if t > boundary
+        for f in transcript.files_read([c]) if f in before
+    )
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_measure_compactions_reproduces_the_expected_compactions(case):
+    lines, main = _case_lines(case)
+    got = transcript.measure_compactions(lines, _window(case), main=main)
+    assert _instants(got) == _instants(EXPECTED[case]["compactions"])
+    for entry in got:
+        assert transcript.parse_ts(entry["at"]).utcoffset() == timedelta(0)
+    if not EXPECTED[case]["compactions"]:
+        assert got == []
+
+
+@pytest.mark.parametrize("case", COMPACTION_CASES)
+def test_rereads_count_distinct_files_not_reads(case):
+    """The fixture discriminates per distinct path from per read: a is read twice after the boundary."""
+    lines, main = _case_lines(case)
+    calls = transcript.tool_calls(lines, _window(case), main=main)
+    (entry,) = EXPECTED[case]["compactions"]
+    boundary = transcript.parse_ts(entry["at"])
+    per_read = _per_read_count(calls, boundary)
+    assert per_read != entry["rereads_after"]
+    assert per_read > entry["rereads_after"]
+    assert transcript.rereads(calls, [boundary]) == [entry["rereads_after"]]
+
+
+@pytest.mark.parametrize("case", COMPACTION_CASES)
+def test_rereads_counts_each_boundary_and_a_boundary_with_no_later_reads_is_zero(case):
+    lines, main = _case_lines(case)
+    calls = transcript.tool_calls(lines, _window(case), main=main)
+    late = max(t for t, _ in calls) + timedelta(seconds=1)
+    early = min(t for t, _ in calls) - timedelta(seconds=1)
+    assert transcript.rereads(calls, [late, early]) == [0, 0]
+
+
+def _boundary(**over) -> dict:
+    line = {
+        "type": "system", "subtype": "compact_boundary", "timestamp": "2026-10-06T10:00:30Z",
+        "compactMetadata": {"trigger": "auto", "preTokens": 100, "postTokens": 10},
+    }
+    line.update(over)
+    return line
+
+
+WIN = (datetime(2026, 10, 6, 10, 0, 0, tzinfo=timezone.utc), datetime(2026, 10, 6, 10, 5, 0, tzinfo=timezone.utc))
+
+
+def test_a_subagent_boundary_counts_in_a_subagent_file_and_drops_from_a_main_file():
+    lines = [_boundary(isSidechain=True)]
+    assert len(transcript.compactions(lines, WIN, main=False)) == 1
+    assert transcript.compactions(lines, WIN, main=True) == []
+    assert transcript.measure_compactions(lines, WIN, main=False)[0]["rereads_after"] == 0
+    assert transcript.measure_compactions(lines, WIN, main=True) == []
+
+
+def test_the_subagent_fixture_boundary_survives_scope_is_the_file():
+    lines, main = _case_lines("2.1.290-subagent-compaction")
+    assert main is False
+    assert len(transcript.compactions(lines, _window("2.1.290-subagent-compaction"), main=False)) == 1
+    assert transcript.compactions(lines, _window("2.1.290-subagent-compaction"), main=True) == []
+
+
+@pytest.mark.parametrize("bad", [
+    _boundary(timestamp="2026-10-06T10:00:30"),
+    _boundary(timestamp=None),
+    _boundary(timestamp=12),
+    _boundary(timestamp="garbage"),
+    _boundary(compactMetadata={"trigger": "sometimes", "preTokens": 100, "postTokens": 10}),
+    _boundary(compactMetadata={"preTokens": 100, "postTokens": 10}),
+    _boundary(compactMetadata={"trigger": "auto", "preTokens": True, "postTokens": 10}),
+    _boundary(compactMetadata={"trigger": "auto", "preTokens": 100, "postTokens": False}),
+    _boundary(compactMetadata={"trigger": "auto", "preTokens": -1, "postTokens": 10}),
+    _boundary(compactMetadata={"trigger": "auto", "preTokens": 100}),
+    _boundary(compactMetadata={"trigger": "auto", "preTokens": "100", "postTokens": 10}),
+    _boundary(compactMetadata="x"),
+    {k: v for k, v in _boundary().items() if k != "compactMetadata"},
+    _boundary(timestamp="2026-10-06T09:00:00Z"),
+])
+def test_an_invalid_or_out_of_window_boundary_is_dropped_not_raised(bad):
+    assert transcript.compactions([bad], WIN, main=True) == []
+    assert transcript.measure_compactions([bad], WIN, main=False) == []
+
+
+def test_boundaries_come_back_in_time_order_with_a_valid_one_kept_among_invalid():
+    late = _boundary(timestamp="2026-10-06T10:04:00+00:00")
+    early = _boundary(timestamp="2026-10-06T10:01:00Z", compactMetadata={"trigger": "manual", "preTokens": 5, "postTokens": 1})
+    got = transcript.compactions([late, _boundary(timestamp="nope"), early], WIN, main=True)
+    assert [e["trigger"] for e in got] == ["manual", "auto"]
+
+
+def _read_line(ts: str, tool_id: str, name: str, inp: dict, **extra) -> dict:
+    return {"type": "assistant", "timestamp": ts, "cwd": "/repo",
+            "message": {"id": "m" + tool_id, "content": [{"type": "tool_use", "id": tool_id, "name": name, "input": inp}]},
+            **extra}
+
+
+def test_tool_calls_reads_the_read_tool_the_shell_and_other_tools_once_per_id():
+    lines = [
+        _read_line("2026-10-06T10:00:01Z", "t1", "Read", {"file_path": "/repo/a.py", "offset": 5, "limit": 3}),
+        _read_line("2026-10-06T10:00:02Z", "t1", "Read", {"file_path": "/repo/a.py"}),  # same id: once
+        _read_line("2026-10-06T10:00:03Z", "t2", "NotebookRead", {"notebook_path": "/repo/n.ipynb"}),
+        _read_line("2026-10-06T10:00:04Z", "t3", "Bash", {"command": "cat b.py"}),
+        _read_line("2026-10-06T10:00:05Z", "t4", "Bash", {"command": "npm test"}),
+        _read_line("2026-10-06T10:00:06Z", "t5", "Edit", {"file_path": "/repo/z.py"}),
+        _read_line("2026-10-06T10:00:07Z", "t6", "Read", {"file_path": "/repo/s.py"}, isSidechain=True),
+        _read_line("2026-10-06T09:00:00Z", "t7", "Read", {"file_path": "/repo/old.py"}),  # before the window
+    ]
+    calls = [c for _, c in transcript.tool_calls(lines, WIN, main=True)]
+    assert [c.name for c in calls] == ["Read", "NotebookRead", "Bash", "Bash", "Edit"]
+    assert calls[0].read == "/repo/a.py" and calls[0].span == (5, 7)
+    assert calls[1].read == "/repo/n.ipynb"
+    assert calls[2].shell and calls[2].shell_reads == (("/repo/b.py", None),) and calls[2].classified
+    assert calls[3].shell and not calls[3].shell_reads and not calls[3].classified
+    assert calls[4].read is None and not calls[4].shell
+    sub = [c.read for _, c in transcript.tool_calls(lines, WIN, main=False) if c.read]
+    assert "/repo/s.py" in sub
+
+
+def test_rereads_counts_a_shell_read_and_a_read_tool_call_as_the_same_file():
+    ts = lambda s: datetime(2026, 10, 6, 10, 0, s, tzinfo=timezone.utc)  # noqa: E731
+    calls = [
+        (ts(1), transcript.ToolCall("Read", read="/repo/a.py")),
+        (ts(2), transcript.ToolCall("Bash", shell=True, shell_partial=("/repo/b.py",))),
+        (ts(4), transcript.ToolCall("Bash", shell=True, shell_reads=(("/repo/a.py", None),))),
+        (ts(5), transcript.ToolCall("Read", read="/repo/a.py")),
+        (ts(6), transcript.ToolCall("Bash", shell=True, shell_partial=("/repo/b.py",))),
+    ]
+    assert transcript.rereads(calls, [ts(3)]) == [2]
+    assert transcript.rereads([], [ts(3)]) == [0]
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_the_canary_never_reaches_a_compaction_record(case):
+    lines, main = _case_lines(case)
+    assert CANARY not in repr(transcript.measure_compactions(lines, _window(case), main=main))
+    assert CANARY not in repr(transcript.compactions(lines, _window(case), main=main))
