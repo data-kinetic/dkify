@@ -24,11 +24,54 @@ class ConfigError(Exception):
     pass
 
 
+_MISSING = object()
+OPS_DIR = Path(".dk") / "runs" / "ops"  # written by dkify-ops (DK-OS); core only reads it (#580)
+
+
 def layer_files(project: Path | None) -> list[tuple[str, Path]]:
     files = [("packaged", DEFAULTS), ("machine", paths.dk_home() / "config.toml")]
     if project is not None:
-        files += [("project", project / ".dk" / "config.toml"), ("local", project / ".dk" / "config.local.toml")]
+        files += [("server", project / OPS_DIR / "config.toml"), ("project", project / ".dk" / "config.toml"),
+                  ("local", project / ".dk" / "config.local.toml")]
     return files
+
+
+def locked_keys(project: Path | None) -> list[str]:
+    """Dotted keys DK-OS locks (`.dk/runs/ops/locks.json`: a list, or {"keys": [...]}); [] when absent."""
+    if project is None:
+        return []
+    try:
+        doc = json.loads((project / OPS_DIR / "locks.json").read_text())
+    except (OSError, ValueError):
+        return []
+    keys = doc.get("keys", []) if isinstance(doc, dict) else doc
+    return [k for k in keys if isinstance(k, str)] if isinstance(keys, list) else []
+
+
+def _set(cfg: dict, dotted: str, value: object) -> None:
+    *parents, leaf = dotted.split(".")
+    for part in parents:
+        if not isinstance(cfg.get(part), dict):
+            cfg[part] = {}
+        cfg = cfg[part]
+    cfg[leaf] = value
+
+
+def rejected_overrides(project: Path | None) -> list[tuple[str, str, object, object]]:
+    """(key, layer, its value, the locked server value) for each project/local setting a lock overrode."""
+    keys = locked_keys(project)
+    if not keys:
+        return []
+    server = read_toml(project / OPS_DIR / "config.toml")
+    out = []
+    for label, path in layer_files(project):
+        if label in ("project", "local"):
+            data = read_toml(path)
+            for key in keys:
+                mine, theirs = get(data, key, _MISSING), get(server, key, _MISSING)
+                if mine is not _MISSING and theirs is not _MISSING and mine != theirs:
+                    out.append((key, label, mine, theirs))
+    return out
 
 
 def read_toml(path: Path) -> dict:
@@ -67,6 +110,12 @@ def load(project: Path | None) -> tuple[dict, dict[str, str]]:
     origin: dict[str, str] = {}
     for label, path in layer_files(project):
         _merge(merged, read_toml(path), origin, label)
+    if keys := locked_keys(project):  # a DK-OS lock wins over project and local, whatever they say
+        server = read_toml(project / OPS_DIR / "config.toml")
+        for key in keys:
+            if (value := get(server, key, _MISSING)) is not _MISSING:
+                _set(merged, key, value)
+                origin[key] = "server (locked)"
     return merged, origin
 
 
