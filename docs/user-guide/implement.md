@@ -202,6 +202,16 @@ gates:
 - **Two projects can set different budgets.** A process uses slots `0` to `budget-1`, so
   projects set to 4 and 8 never hold more than 8 together, and the first never holds
   more than 4.
+- **dkify 3.0 and 3.6 share one budget.** The files follow one protocol,
+  `dk.gate-budget.v1`, which both lines implement:
+  - Slot `i` is `~/.dk/gate-budget/slot-{i:03d}.lock`. A process with budget N uses
+    slots `0` to `N-1`.
+  - Holding a slot is a BSD `flock(LOCK_EX | LOCK_NB)` on that file. A `fcntl` record
+    lock would not conflict with it.
+  - Slots are taken and given back while holding a blocking `flock` on
+    `turnstile.lock`.
+  - A held slot contains a JSON record (`format`, `pid`, `host`, `gate`, `since`). It is
+    informational only, and the slot is emptied before release.
 
 ### The reviewer pass
 

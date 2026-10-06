@@ -13,6 +13,8 @@ test asserts that a wait fails.
 
 from __future__ import annotations
 
+import fcntl
+import json
 import os
 import signal
 import subprocess
@@ -255,6 +257,55 @@ def test_two_processes_share_one_budget(tmp_path):
         mine.release()
     finally:
         _stop(holder)
+
+
+#: The other dkify line's CLI, reduced to the `dk.gate-budget.v1` protocol and nothing else:
+#: no dkify import. dkify 3.6 (`main`) implements the same list natively; this is what
+#: lets a 3.0 and a 3.6 CLI on one machine share one budget.
+PROTOCOL_ONLY_HOLDER = textwrap.dedent(r"""
+    import fcntl, json, os, sys, time
+    from pathlib import Path
+    want, ready = int(sys.argv[1]), Path(sys.argv[2])
+    directory = Path(os.environ["HOME"]) / ".dk" / "gate-budget"
+    directory.mkdir(parents=True, exist_ok=True)
+    held = []
+    with (directory / "turnstile.lock").open("a") as turnstile:
+        fcntl.flock(turnstile, fcntl.LOCK_EX)
+        for i in range(want):
+            slot = (directory / f"slot-{i:03d}.lock").open("a+")
+            fcntl.flock(slot, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            slot.seek(0); slot.truncate()
+            slot.write(json.dumps({"format": "dk.gate-budget.v1", "pid": os.getpid(),
+                                   "host": "other-line", "gate": "vitest", "since": "now"}))
+            slot.flush()
+            held.append(slot)
+        fcntl.flock(turnstile, fcntl.LOCK_UN)
+    ready.write_text("held")
+    time.sleep(60)
+""")
+
+
+def test_a_protocol_only_holder_shares_the_budget(tmp_path):
+    """The other direction too: what this side writes is what the protocol says."""
+    ready = tmp_path / "other.ready"
+    other = subprocess.Popen([sys.executable, "-c", PROTOCOL_ONLY_HOLDER, "3", str(ready)])
+    try:
+        _wait_for(ready.exists, "the protocol-only holder to take its slots")
+        budget, lines = _quiet(4, timeout_s=1)
+        mine = budget.acquire("pytest")
+        assert mine.workers == 1  # slots 0-2 are the other CLI's: 3 + 1, one budget
+        directory = gate_budget.budget_dir()
+        record = json.loads((directory / "slot-003.lock").read_text())
+        assert record["format"] == gate_budget.LOCK_FORMAT == "dk.gate-budget.v1"
+        assert {"pid", "host", "gate", "since"} <= set(record) and record["pid"] == os.getpid()
+        with (directory / "slot-003.lock").open("a+") as probe, pytest.raises(BlockingIOError):
+            fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)  # a plain flock(2) conflicts
+        with pytest.raises(GateBudgetUnavailable, match=r"\(vitest, 3 slots\)"):
+            budget.acquire("third")
+        mine.release()
+        assert (directory / "slot-003.lock").read_text() == "{}"
+    finally:
+        _stop(other)
 
 
 #: One gate, run by `gates.run_all` in its own dkify process: what a second session does.

@@ -45,6 +45,21 @@ Either way the gate never ran, and the caller records `gate_unavailable`.
 
 TWO BUDGETS ON ONE MACHINE. A process uses slots `0 … budget-1`, so projects configured
 for 4 and 8 together hold at most 8, and the one with 4 never holds more than 4.
+
+THE FILES ARE A CONTRACT, `dk.gate-budget.v1`, shared with dkify 3.6 (`main`), so a 3.0 and
+a 3.6 CLI on one machine respect ONE budget. Anything that takes part must do exactly this:
+
+* the directory is `$HOME/.dk/gate-budget/`;
+* slot `i` is `slot-{i:03d}.lock`; a process with budget N uses only slots `0 … N-1`;
+* holding a slot is `flock(LOCK_EX | LOCK_NB)` (BSD `flock(2)`, never `fcntl`/`lockf`
+  record locks, which do not conflict with it) on that file, kept open for the gate;
+* `turnstile.lock` is held with a blocking `flock(LOCK_EX)` while slots are taken and
+  while they are given back, and never while a gate runs;
+* a held slot's content is one JSON object, `{"format": "dk.gate-budget.v1", "pid", "host",
+  "gate", "since", ...}`, informational only; it is emptied before release.
+
+`tests/test_gate_budget.py::test_a_protocol_only_holder_shares_the_budget` holds slots with
+nothing but this list, no dkify import, as the other version's CLI would.
 """
 
 from __future__ import annotations
@@ -67,6 +82,8 @@ from dkify.config.registry import DEFAULT_GATE_BUDGET_TIMEOUT_S
 POLL_S = 1.0
 #: Held only while slots are taken or given back.
 TURNSTILE = "turnstile.lock"
+#: The on-disk protocol's name (see the module docstring), shared with dkify 3.6.
+LOCK_FORMAT = "dk.gate-budget.v1"
 
 
 def default_size(cpus: int | None = None) -> int:
@@ -278,8 +295,8 @@ class Budget:
         want = max(1, min(request or self.size, self.size))
         directory = self.directory or budget_dir()
         directory.mkdir(parents=True, exist_ok=True)
-        record = {"pid": os.getpid(), "host": socket.gethostname(), "gate": gate,
-                  **self.holder, "since": utc_now().isoformat()}
+        record = {"format": LOCK_FORMAT, "pid": os.getpid(), "host": socket.gethostname(),
+                  "gate": gate, **self.holder, "since": utc_now().isoformat()}
         start = time.monotonic()
         deadline = start + self.timeout_s
         waiting = False
