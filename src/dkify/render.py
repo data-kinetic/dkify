@@ -270,16 +270,13 @@ def load_entries(project: Path, lock_entries: dict | None = None) -> list[tuple[
             "visibility": meta.get("visibility", "unknown"), "scope": meta.get("scope"),
             "requires_env": list(entry.requires_env), "requires_mcp_servers": list(entry.requires_mcp_servers),
         }))
-    plugins = {n for n, r in locked.items() if r["kind"] == "plugin"}
+    plugins = {n: r["version"] for n, r in locked.items() if r["kind"] == "plugin"}
     for owner, entry, _ in found:
         if entry is None:
             continue
         if why := validate.requires_problem(entry.requires_dkify):
             problems.append(f"{owner}: {why}")
-        for needed in entry.requires_plugins:
-            if needed not in plugins:
-                problems.append(f"{owner}: requires plugin {needed}, which is not installed; "
-                                f"run `dkify plugin add {needed}`")
+        problems += [f"{owner}: {why}" for why in validate.plugin_requirement_problems(entry, plugins)]
     spaces = {owner: (owner.split(":", 1)[1], (e.command_ids if e is not None else set(rec.get("commands", {}))))
               for owner, e, rec in found}
     problems += validate.namespace_problems(spaces, core)
