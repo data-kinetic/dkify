@@ -752,6 +752,30 @@ def test_the_claude_reader_keeps_shell_paths_and_ranges_only(tmp_path):
     assert CONTENT not in repr(log)
 
 
+def test_ctxbg_counts_the_one_files_read_set(tmp_path):
+    """CTXBG and the compaction reader's re-read count share one "files read" set, so
+    they cannot disagree on what a read is (X-2). Read, plain and filtered shell reads
+    are in it; a search and an edit are not. [NODUP]"""
+    from dkify.agents.claude import ClaudeIntegration
+    from dkify.agents.runtime import files_read
+    from dkify.ledger import Ledger
+
+    _ledger_run(tmp_path)
+    _claude_log([_read("/w/a.py"),
+                 _bash("cat /w/b.py"),
+                 _bash("sed -n '1,9p' /w/c.py"),
+                 _bash(f"cat /w/d.py | grep {CONTENT}"),
+                 {"name": "Grep", "input": {"pattern": CONTENT, "path": "/w/e.py"}},
+                 {"name": "Glob", "input": {"pattern": "/w/f*.py"}},
+                 {"name": "Edit", "input": {"file_path": "/w/g.py", "old_string": CONTENT,
+                                            "new_string": CONTENT}}])
+
+    log = ClaudeIntegration().tool_calls(Ledger(tmp_path).load("r1"), tmp_path)
+
+    assert files_read(log) == {"/w/a.py", "/w/b.py", "/w/c.py", "/w/d.py"}
+    assert score_run(tmp_path, "r1", _scored()).files_read == len(files_read(log))
+
+
 # The no-source cases. Each one used to be a 0; each is now a reason.
 
 def _unmeasured(score, *words):

@@ -84,3 +84,40 @@ PASSED tests/test_run_sync.py::test_new_run_fields_leave_v1_v2_and_telemetry_byt
 
 The rebuild was restored afterwards (`git diff` shows only the committed change). The worker cases are
 still strict-`xfail`. They fail at `TokenUsage(**…)` before projection, and T006 turns them green.
+
+## T042 — one "files read" set (FR-012, FR-041) `[NODUP]`
+
+**Change**: `files_read(log: ToolLog) -> frozenset[str]` sits beside `ToolLog` in
+`src/dkify/agents/runtime.py`. It holds every `ToolCall.read` path, every `shell_reads` path and
+every `shell_partial` path, with spans dropped. `score_run` now sets `EfficiencyScore.files_read`
+to `len(files_read(log))`, and its inline `reads | partial` set is gone. `duplicate_reads` still
+counts `(path, span)` pairs, so it is unchanged. The DKOSPLAT-87 score tests pass unmodified.
+
+**Test**: `tests/test_tags.py::test_ctxbg_counts_the_one_files_read_set`. The log holds `Read`
+a.py, `cat` b.py, `sed -n '1,9p'` c.py, `cat d.py | grep x`, `Grep`, `Glob` and `Edit`. The helper
+must hold exactly a, b, c and d, and `score_run(...).files_read == len(files_read(log))`.
+
+**With the helper** (committed tree):
+
+```
+$ uv run … python -m pytest -q -p no:cacheprovider tests/test_tags.py tests/test_agent_runtime.py
+165 passed, 1 skipped in 72.43s (0:01:12)
+```
+
+**Planted violation** (uncommitted): `score_run` given an inline set that drops `shell_partial`,
+`files_read=len({path for path, _span in reads})`. The rest of the tree was unchanged.
+
+```
+$ uv run … python -m pytest -q -p no:cacheprovider tests/test_tags.py \
+    -k "files_read_set or shell_reads_count" -rA
+E       AssertionError: a, src/b, d
+E       assert (2, 2) == (3, 2)
+E       AssertionError: assert 3 == 4
+E        +  where 3 = EfficiencyScore(duplicate_reads=0, files_read=3, tool_calls=7, shell_calls=3, shell_reads=3, shell_unclassified=0, source='claude session log', unmeasured=None, notes=[]).files_read
+E        +  and   4 = len(frozenset({'/w/a.py', '/w/b.py', '/w/c.py', '/w/d.py'}))
+FAILED tests/test_tags.py::test_plain_shell_reads_count_and_close_the_lower_bound
+FAILED tests/test_tags.py::test_ctxbg_counts_the_one_files_read_set - Asserti...
+2 failed, 80 deselected in 87.23s (0:01:27)
+```
+
+The helper call was restored afterwards. `git diff` shows only the committed change.

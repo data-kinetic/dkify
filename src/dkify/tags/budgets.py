@@ -253,7 +253,7 @@ def score_run(project_root: Path, run_id: str, tagfile: TagFile) -> EfficiencySc
     """
     from collections import Counter
 
-    from dkify.agents.runtime import Unmeasured, UnsupportedInvocation
+    from dkify.agents.runtime import Unmeasured, UnsupportedInvocation, files_read
     from dkify.ledger import Ledger
     from dkify.runtime.invoke import integration_for
     from dkify.store.db import db_path
@@ -275,7 +275,6 @@ def score_run(project_root: Path, run_id: str, tagfile: TagFile) -> EfficiencySc
 
     reads = Counter((call.read, call.span) for call in log.calls if call.read)
     reads.update(read for call in log.calls for read in call.shell_reads)
-    partial = {path for call in log.calls for path in call.shell_partial}
     shell = [call for call in log.calls if call.shell]
     score = EfficiencyScore(
         source=log.source,
@@ -283,7 +282,7 @@ def score_run(project_root: Path, run_id: str, tagfile: TagFile) -> EfficiencySc
         shell_calls=len(shell),
         shell_reads=sum(len(c.shell_reads) + len(c.shell_partial) for c in shell),
         shell_unclassified=sum(1 for c in shell if not c.classified),
-        files_read=len({path for path, _span in reads} | partial),
+        files_read=len(files_read(log)),
         duplicate_reads=sum(n - 1 for n in reads.values()),
     )
 

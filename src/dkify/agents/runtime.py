@@ -246,6 +246,19 @@ class ToolLog:
     calls: tuple[ToolCall, ...] = ()
 
 
+def files_read(log: ToolLog) -> frozenset[str]:
+    """The distinct files a log's calls read, spans dropped: every read-tool path, every
+    plain shell read and every filtered one (`cat f | grep x`).
+
+    The one "files read" set. CTXBG counts it (`score_run`) and the compaction reader
+    intersects it across a boundary, so the two cannot disagree on what a read is. [NODUP]
+    """
+    paths = {call.read for call in log.calls if call.read}
+    paths.update(path for call in log.calls for path, _span in call.shell_reads)
+    paths.update(path for call in log.calls for path in call.shell_partial)
+    return frozenset(paths)
+
+
 class Unmeasured(LookupError):
     """There is no record of this run's tool calls, and the message says why.
 
