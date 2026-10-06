@@ -130,3 +130,9 @@ autoclose = "ask"
 pr = "none"
 # /dk-build coding strategy: auto (swarm for independent waves, a spawned single lane otherwise), self (the lead codes), lane (one spawned worker per task, serially), or swarm.
 mode = "auto"
+
+[feedback]
+# Record dkify's own failures (crashes, hook errors, slow hooks, friction from `dkify feedback add`) in ~/.dk/feedback. Local only, nothing is sent; false records nothing.
+capture = true
+# The dkify checkout fixes are made in: `dkify feedback fix <fp> --sha` checks the commit there, and doctor says when the installed dkify predates a fix.
+source = "~/Code/dkify"

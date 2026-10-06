@@ -75,6 +75,9 @@ def run(project: Path | None) -> int:
         check(seen.startswith(f"dkify {__version__}"), "warn",
               f"`dkify` on PATH ({on_path}) is {seen or 'unreadable'}, not {__version__}: skills that run "
               "`dkify …` will use it", "re-run install.sh, or put the right bin directory first on PATH")
+    from dkify import feedback
+
+    findings += feedback.doctor_findings()
     share_version = paths.central_share() / "VERSION"
     check(share_version.is_file(), "warn", "central share missing (~/.dk/share)", "run `dkify setup`")
     if share_version.is_file():

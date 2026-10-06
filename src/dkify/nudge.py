@@ -480,8 +480,11 @@ def on_stop(root: Path, payload: dict) -> int:
         return 0  # no feature on this branch: nothing to keep spooling, and never guess one
     try:
         result = decide(root, fdir, cfg, mode="auto", source="stop-hook")
-    except Exception as exc:  # a broken nudge must never trap the agent
+    except Exception as exc:  # a broken nudge must never trap the agent, but it is a dkify bug (#552)
+        from dkify import feedback
+
         print(f"dkify nudge skipped: {exc!r}", file=sys.stderr)
+        feedback.record("hook_error", "hook stop (nudge)", exc=exc, project=root)
         return 0
     # stop_hook_active means this stop already follows a hook continuation; the
     # max_consecutive-without-progress rail inside decide() is what caps that chain.
