@@ -12,7 +12,7 @@
     ".dk/specs/014-auto-adopt/tasks.md": "b53f157777759cca75d21d7a9cb17631e0640d43d2b9cca1d6b4553ab0a02406",
     ".dk/specs/015-app-harness/tasks.md": "b662c27bfd91ddcc0d9f3694ee60a42577b9e6650b98d10d19d9a144e2d28d82",
     ".dk/specs/016-marketplace-plugins/tasks.md": "2952eb7e8fb390fe78a98f47e6cb51a26efd5d0a04e1dcbb237d17cb811a9e41",
-    ".dk/specs/017-run-v3-context-mode/tasks.md": "d4ad5d3d11adf6a08244c126c809b2be7a5c964437b3ffdd8b6c4d8d277c3afe"
+    ".dk/specs/017-run-v3-context-mode/tasks.md": "054a8a2d4dadf9ef501f03b4dc9daf40356181e4c62b775aba792cc00a4ac0ad"
   },
   "nodes": [
     {
@@ -344,6 +344,16 @@
       "id": "file:docs/user-guide/swarm.md",
       "type": "file",
       "label": "docs/user-guide/swarm.md"
+    },
+    {
+      "id": "file:fixtures/contracts/dk-run-v3/README.md",
+      "type": "file",
+      "label": "fixtures/contracts/dk-run-v3/README.md"
+    },
+    {
+      "id": "file:fixtures/contracts/dk-run-v3/v1.json",
+      "type": "file",
+      "label": "fixtures/contracts/dk-run-v3/v1.json"
     },
     {
       "id": "file:pyproject.toml",
@@ -1169,6 +1179,11 @@
       "id": "file:tests/test_context_refresh.py",
       "type": "file",
       "label": "tests/test_context_refresh.py"
+    },
+    {
+      "id": "file:tests/test_dk_run_v3_vectors.py",
+      "type": "file",
+      "label": "tests/test_dk_run_v3_vectors.py"
     },
     {
       "id": "file:tests/test_dkos_run_sync_contract.py",
@@ -5568,7 +5583,7 @@
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T001",
-        "done": false,
+        "done": true,
         "parallel": false,
         "phase": "Setup (PR-B)",
         "intent": "verify"
@@ -5581,7 +5596,7 @@
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T002",
-        "done": false,
+        "done": true,
         "parallel": true,
         "phase": "Setup (PR-B)",
         "intent": "change"
@@ -5594,7 +5609,7 @@
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T003",
-        "done": false,
+        "done": true,
         "parallel": true,
         "phase": "Setup (PR-B)",
         "intent": "change"
@@ -5607,7 +5622,7 @@
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T004",
-        "done": false,
+        "done": true,
         "parallel": false,
         "phase": "Foundational: record fields and byte identity (PR-B)",
         "intent": "change"
@@ -5620,7 +5635,7 @@
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T005",
-        "done": false,
+        "done": true,
         "parallel": true,
         "phase": "Foundational: record fields and byte identity (PR-B)",
         "intent": "change"
@@ -5633,7 +5648,7 @@
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T006",
-        "done": false,
+        "done": true,
         "parallel": false,
         "phase": "Foundational: record fields and byte identity (PR-B)",
         "intent": "change"
@@ -5646,7 +5661,7 @@
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T007",
-        "done": false,
+        "done": true,
         "parallel": false,
         "phase": "Foundational: record fields and byte identity (PR-B)",
         "intent": "change"
@@ -5659,7 +5674,7 @@
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T008",
-        "done": false,
+        "done": true,
         "parallel": true,
         "phase": "Foundational: record fields and byte identity (PR-B)",
         "intent": "change"
@@ -5672,7 +5687,7 @@
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T009",
-        "done": false,
+        "done": true,
         "parallel": false,
         "phase": "US-1 Honest input accounting (P1, PR-B)",
         "intent": "change",
@@ -5686,7 +5701,7 @@
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T010",
-        "done": false,
+        "done": true,
         "parallel": false,
         "phase": "US-1 Honest input accounting (P1, PR-B)",
         "intent": "change",
@@ -5700,7 +5715,7 @@
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T011",
-        "done": false,
+        "done": true,
         "parallel": true,
         "phase": "US-1 Honest input accounting (P1, PR-B)",
         "intent": "change",
@@ -5714,7 +5729,7 @@
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T012",
-        "done": false,
+        "done": true,
         "parallel": true,
         "phase": "US-1 Honest input accounting (P1, PR-B)",
         "intent": "change",
@@ -5728,7 +5743,7 @@
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T013",
-        "done": false,
+        "done": true,
         "parallel": false,
         "phase": "US-2 Compactions on the record (P1, PR-B)",
         "intent": "change",
@@ -5742,7 +5757,7 @@
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T014",
-        "done": false,
+        "done": true,
         "parallel": true,
         "phase": "US-2 Compactions on the record (P1, PR-B)",
         "intent": "change",
@@ -5756,7 +5771,7 @@
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T015",
-        "done": false,
+        "done": true,
         "parallel": false,
         "phase": "US-2 Compactions on the record (P1, PR-B)",
         "intent": "change",
@@ -5770,7 +5785,7 @@
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T016",
-        "done": false,
+        "done": true,
         "parallel": false,
         "phase": "US-2 Compactions on the record (P1, PR-B)",
         "intent": "change",
@@ -5784,7 +5799,7 @@
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T017",
-        "done": false,
+        "done": true,
         "parallel": false,
         "phase": "US-2 Compactions on the record (P1, PR-B)",
         "intent": "change",
@@ -5798,7 +5813,7 @@
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T018",
-        "done": false,
+        "done": true,
         "parallel": false,
         "phase": "US-2 Compactions on the record (P1, PR-B)",
         "intent": "change",
@@ -5812,7 +5827,7 @@
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T019",
-        "done": false,
+        "done": true,
         "parallel": false,
         "phase": "US-3 A versioned wire (P1, PR-B)",
         "intent": "change",
@@ -5826,7 +5841,7 @@
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T020",
-        "done": false,
+        "done": true,
         "parallel": false,
         "phase": "US-3 A versioned wire (P1, PR-B)",
         "intent": "change",
@@ -5854,7 +5869,7 @@
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T022",
-        "done": false,
+        "done": true,
         "parallel": false,
         "phase": "US-3 A versioned wire (P1, PR-B)",
         "intent": "change"
@@ -5867,9 +5882,9 @@
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T023",
-        "done": false,
+        "done": true,
         "parallel": true,
-        "phase": "US-4 Context Mode as a safe opt-in (P2, PR-C)",
+        "phase": "Retarget: golden vectors and removal of the inert opt-in",
         "intent": "change",
         "story": "US4"
       }
@@ -5881,9 +5896,9 @@
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T024",
-        "done": false,
+        "done": true,
         "parallel": true,
-        "phase": "US-4 Context Mode as a safe opt-in (P2, PR-C)",
+        "phase": "Retarget: golden vectors and removal of the inert opt-in",
         "intent": "change",
         "story": "US4"
       }
@@ -5897,9 +5912,10 @@
         "task_id": "T025",
         "done": false,
         "parallel": true,
-        "phase": "US-4 Context Mode as a safe opt-in (P2, PR-C)",
+        "phase": "US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held",
         "intent": "change",
-        "story": "US4"
+        "story": "US4",
+        "status": "blocked"
       }
     },
     {
@@ -5911,9 +5927,10 @@
         "task_id": "T026",
         "done": false,
         "parallel": true,
-        "phase": "US-4 Context Mode as a safe opt-in (P2, PR-C)",
+        "phase": "US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held",
         "intent": "change",
-        "story": "US4"
+        "story": "US4",
+        "status": "blocked"
       }
     },
     {
@@ -5925,9 +5942,10 @@
         "task_id": "T027",
         "done": false,
         "parallel": false,
-        "phase": "US-4 Context Mode as a safe opt-in (P2, PR-C)",
+        "phase": "US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held",
         "intent": "change",
-        "story": "US4"
+        "story": "US4",
+        "status": "blocked"
       }
     },
     {
@@ -5939,9 +5957,10 @@
         "task_id": "T028",
         "done": false,
         "parallel": false,
-        "phase": "US-4 Context Mode as a safe opt-in (P2, PR-C)",
+        "phase": "US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held",
         "intent": "change",
-        "story": "US4"
+        "story": "US4",
+        "status": "blocked"
       }
     },
     {
@@ -5953,9 +5972,10 @@
         "task_id": "T029",
         "done": false,
         "parallel": false,
-        "phase": "US-4 Context Mode as a safe opt-in (P2, PR-C)",
+        "phase": "US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held",
         "intent": "change",
-        "story": "US4"
+        "story": "US4",
+        "status": "blocked"
       }
     },
     {
@@ -5967,9 +5987,10 @@
         "task_id": "T030",
         "done": false,
         "parallel": false,
-        "phase": "US-4 Context Mode as a safe opt-in (P2, PR-C)",
+        "phase": "US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held",
         "intent": "change",
-        "story": "US4"
+        "story": "US4",
+        "status": "blocked"
       }
     },
     {
@@ -5981,9 +6002,10 @@
         "task_id": "T031",
         "done": false,
         "parallel": false,
-        "phase": "US-4 Context Mode as a safe opt-in (P2, PR-C)",
+        "phase": "US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held",
         "intent": "change",
-        "story": "US4"
+        "story": "US4",
+        "status": "blocked"
       }
     },
     {
@@ -5995,9 +6017,10 @@
         "task_id": "T032",
         "done": false,
         "parallel": false,
-        "phase": "US-4 Context Mode as a safe opt-in (P2, PR-C)",
+        "phase": "US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held",
         "intent": "change",
-        "story": "US4"
+        "story": "US4",
+        "status": "blocked"
       }
     },
     {
@@ -6009,9 +6032,10 @@
         "task_id": "T033",
         "done": false,
         "parallel": false,
-        "phase": "US-4 Context Mode as a safe opt-in (P2, PR-C)",
+        "phase": "US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held",
         "intent": "change",
-        "story": "US4"
+        "story": "US4",
+        "status": "blocked"
       }
     },
     {
@@ -6023,9 +6047,10 @@
         "task_id": "T034",
         "done": false,
         "parallel": false,
-        "phase": "US-4 Context Mode as a safe opt-in (P2, PR-C)",
+        "phase": "US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held",
         "intent": "change",
-        "story": "US4"
+        "story": "US4",
+        "status": "blocked"
       }
     },
     {
@@ -6037,8 +6062,9 @@
         "task_id": "T035",
         "done": false,
         "parallel": false,
-        "phase": "US-4 Context Mode as a safe opt-in (P2, PR-C)",
-        "intent": "change"
+        "phase": "US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held",
+        "intent": "change",
+        "status": "blocked"
       }
     },
     {
@@ -6050,9 +6076,10 @@
         "task_id": "T036",
         "done": false,
         "parallel": false,
-        "phase": "US-5 The pilot proves or disproves value (P2, PR-D)",
+        "phase": "US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held",
         "intent": "change",
-        "story": "US5"
+        "story": "US5",
+        "status": "blocked"
       }
     },
     {
@@ -6064,9 +6091,10 @@
         "task_id": "T037",
         "done": false,
         "parallel": false,
-        "phase": "US-5 The pilot proves or disproves value (P2, PR-D)",
+        "phase": "US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held",
         "intent": "change",
-        "story": "US5"
+        "story": "US5",
+        "status": "blocked"
       }
     },
     {
@@ -6078,9 +6106,10 @@
         "task_id": "T038",
         "done": false,
         "parallel": false,
-        "phase": "US-5 The pilot proves or disproves value (P2, PR-D)",
+        "phase": "US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held",
         "intent": "verify",
-        "story": "US5"
+        "story": "US5",
+        "status": "blocked"
       }
     },
     {
@@ -6092,15 +6121,16 @@
         "task_id": "T039",
         "done": false,
         "parallel": false,
-        "phase": "US-6 The 3.5 line knows why (P3, PR-E)",
+        "phase": "US-6 The 3.5 line knows why (P3) \u2014 out of scope, held",
         "intent": "change",
-        "story": "US6"
+        "story": "US6",
+        "status": "blocked"
       }
     },
     {
       "id": "task:017-run-v3-context-mode/T040",
       "type": "task",
-      "label": "SC-006 green per PR: the `.dk/gates.yaml` `pytest` command verbatim (`uv run \u2026 python -m pytest tests -q -n auto`; `.dk/.venv` does not exist in this worktree), wheel job (package data present, ELv2 p",
+      "label": "SC-006 green on the one PR's head, each command and its output quoted: (1) the `.dk/gates.yaml` `pytest` command verbatim, run with `PYTEST_XDIST_AUTO_NUM_WORKERS=3` in its environment (Philipp's load",
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T040",
@@ -6113,7 +6143,7 @@
     {
       "id": "task:017-run-v3-context-mode/T041",
       "type": "task",
-      "label": "[docs] FR-040 process trail: the three Plane sub-items under DKDEVOPS-418 quoted in every PR body; #526 raised (`usage` omits secondary calls, cite 85's fixture) before PR-B opens; `[DONE]`/`[FAIL]`/`",
+      "label": "[docs] FR-040 process trail, the repo half: the note on #526 that `usage` omits secondary calls (cite 85's fixture; the text is drafted in the changelog for the operator to post if this run cannot com",
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T041",
@@ -6130,11 +6160,39 @@
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T042",
-        "done": false,
+        "done": true,
         "parallel": false,
         "phase": "US-2 Compactions on the record (P1, PR-B)",
         "intent": "change",
         "story": "US2"
+      }
+    },
+    {
+      "id": "task:017-run-v3-context-mode/T043",
+      "type": "task",
+      "label": "R1",
+      "attrs": {
+        "feature": "017-run-v3-context-mode",
+        "task_id": "T043",
+        "done": false,
+        "parallel": true,
+        "phase": "Retarget: golden vectors and removal of the inert opt-in",
+        "intent": "change",
+        "story": "US3"
+      }
+    },
+    {
+      "id": "task:017-run-v3-context-mode/T044",
+      "type": "task",
+      "label": "R2 \u2014 remove the inert opt-in, the whole of what T023 and T024 added: the `claude.context_mode` field in `config/registry.py`; its orphan-key exemption (and the comment above it) in `tests/test_no_orph",
+      "attrs": {
+        "feature": "017-run-v3-context-mode",
+        "task_id": "T044",
+        "done": false,
+        "parallel": false,
+        "phase": "Retarget: golden vectors and removal of the inert opt-in",
+        "intent": "change",
+        "story": "US3"
       }
     }
   ],
@@ -21170,6 +21228,20 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T004",
+      "to": "task:017-run-v3-context-mode/T043",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T004",
+      "to": "task:017-run-v3-context-mode/T044",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T004",
       "to": "task:017-run-v3-context-mode/T001",
       "type": "depends-on",
       "source": "declared"
@@ -21229,6 +21301,13 @@
     {
       "from": "task:017-run-v3-context-mode/T005",
       "to": "task:017-run-v3-context-mode/T042",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/agents/runtime.py"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T005",
+      "to": "task:017-run-v3-context-mode/T044",
       "type": "conflicts-with",
       "source": "inferred",
       "why": "both write src/dkify/agents/runtime.py"
@@ -21386,6 +21465,20 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T007",
+      "to": "task:017-run-v3-context-mode/T043",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T007",
+      "to": "task:017-run-v3-context-mode/T044",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T007",
       "to": "task:017-run-v3-context-mode/T001",
       "type": "depends-on",
       "source": "inferred",
@@ -21505,6 +21598,13 @@
     {
       "from": "task:017-run-v3-context-mode/T009",
       "to": "task:017-run-v3-context-mode/T032",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/agents/claude.py"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T009",
+      "to": "task:017-run-v3-context-mode/T044",
       "type": "conflicts-with",
       "source": "inferred",
       "why": "both write src/dkify/agents/claude.py"
@@ -21800,6 +21900,13 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T013",
+      "to": "task:017-run-v3-context-mode/T044",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/agents/claude.py"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T013",
       "to": "task:017-run-v3-context-mode/T003",
       "type": "depends-on",
       "source": "declared"
@@ -21959,6 +22066,20 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T015",
+      "to": "task:017-run-v3-context-mode/T043",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T015",
+      "to": "task:017-run-v3-context-mode/T044",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T015",
       "to": "task:017-run-v3-context-mode/T009",
       "type": "depends-on",
       "source": "inferred",
@@ -22044,6 +22165,13 @@
     {
       "from": "task:017-run-v3-context-mode/T016",
       "to": "task:017-run-v3-context-mode/T032",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/agents/claude.py"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T016",
+      "to": "task:017-run-v3-context-mode/T044",
       "type": "conflicts-with",
       "source": "inferred",
       "why": "both write src/dkify/agents/claude.py"
@@ -22567,24 +22695,31 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T023",
+      "to": "task:017-run-v3-context-mode/T044",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/config/registry.py"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T023",
       "to": "task:017-run-v3-context-mode/T019",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
+      "why": "phase order: Retarget: golden vectors and removal of the inert opt-in"
     },
     {
       "from": "task:017-run-v3-context-mode/T023",
       "to": "task:017-run-v3-context-mode/T020",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
+      "why": "phase order: Retarget: golden vectors and removal of the inert opt-in"
     },
     {
       "from": "task:017-run-v3-context-mode/T023",
       "to": "task:017-run-v3-context-mode/T021",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
+      "why": "phase order: Retarget: golden vectors and removal of the inert opt-in"
     },
     {
       "from": "task:017-run-v3-context-mode/T023",
@@ -22632,24 +22767,31 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T024",
+      "to": "task:017-run-v3-context-mode/T044",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/agents/runtime.py"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T024",
       "to": "task:017-run-v3-context-mode/T019",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
+      "why": "phase order: Retarget: golden vectors and removal of the inert opt-in"
     },
     {
       "from": "task:017-run-v3-context-mode/T024",
       "to": "task:017-run-v3-context-mode/T020",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
+      "why": "phase order: Retarget: golden vectors and removal of the inert opt-in"
     },
     {
       "from": "task:017-run-v3-context-mode/T024",
       "to": "task:017-run-v3-context-mode/T021",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
+      "why": "phase order: Retarget: golden vectors and removal of the inert opt-in"
     },
     {
       "from": "task:017-run-v3-context-mode/T024",
@@ -22738,30 +22880,23 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T025",
-      "to": "task:017-run-v3-context-mode/T019",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T025",
-      "to": "task:017-run-v3-context-mode/T020",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T025",
-      "to": "task:017-run-v3-context-mode/T021",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T025",
       "to": "task:017-run-v3-context-mode/T022",
       "type": "depends-on",
       "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T025",
+      "to": "task:017-run-v3-context-mode/T040",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T025",
+      "to": "task:017-run-v3-context-mode/T041",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T025",
@@ -22795,30 +22930,23 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T026",
-      "to": "task:017-run-v3-context-mode/T019",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T026",
-      "to": "task:017-run-v3-context-mode/T020",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T026",
-      "to": "task:017-run-v3-context-mode/T021",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T026",
       "to": "task:017-run-v3-context-mode/T022",
       "type": "depends-on",
       "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T026",
+      "to": "task:017-run-v3-context-mode/T040",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T026",
+      "to": "task:017-run-v3-context-mode/T041",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T026",
@@ -22882,37 +23010,23 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T027",
-      "to": "task:017-run-v3-context-mode/T019",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T027",
-      "to": "task:017-run-v3-context-mode/T020",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T027",
-      "to": "task:017-run-v3-context-mode/T021",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T027",
-      "to": "task:017-run-v3-context-mode/T022",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T027",
       "to": "task:017-run-v3-context-mode/T025",
       "type": "depends-on",
       "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T027",
+      "to": "task:017-run-v3-context-mode/T040",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T027",
+      "to": "task:017-run-v3-context-mode/T041",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T027",
@@ -22969,37 +23083,23 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T028",
-      "to": "task:017-run-v3-context-mode/T019",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T028",
-      "to": "task:017-run-v3-context-mode/T020",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T028",
-      "to": "task:017-run-v3-context-mode/T021",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T028",
-      "to": "task:017-run-v3-context-mode/T022",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T028",
       "to": "task:017-run-v3-context-mode/T027",
       "type": "depends-on",
       "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T028",
+      "to": "task:017-run-v3-context-mode/T040",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T028",
+      "to": "task:017-run-v3-context-mode/T041",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T028",
@@ -23056,34 +23156,6 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T029",
-      "to": "task:017-run-v3-context-mode/T019",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T029",
-      "to": "task:017-run-v3-context-mode/T020",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T029",
-      "to": "task:017-run-v3-context-mode/T021",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T029",
-      "to": "task:017-run-v3-context-mode/T022",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T029",
       "to": "task:017-run-v3-context-mode/T023",
       "type": "depends-on",
       "source": "declared"
@@ -23099,6 +23171,20 @@
       "to": "task:017-run-v3-context-mode/T027",
       "type": "depends-on",
       "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T029",
+      "to": "task:017-run-v3-context-mode/T040",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T029",
+      "to": "task:017-run-v3-context-mode/T041",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T029",
@@ -23153,34 +23239,6 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T030",
-      "to": "task:017-run-v3-context-mode/T019",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T030",
-      "to": "task:017-run-v3-context-mode/T020",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T030",
-      "to": "task:017-run-v3-context-mode/T021",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T030",
-      "to": "task:017-run-v3-context-mode/T022",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T030",
       "to": "task:017-run-v3-context-mode/T029",
       "type": "depends-on",
       "source": "declared"
@@ -23190,6 +23248,20 @@
       "to": "task:017-run-v3-context-mode/T032",
       "type": "depends-on",
       "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T030",
+      "to": "task:017-run-v3-context-mode/T040",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T030",
+      "to": "task:017-run-v3-context-mode/T041",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T030",
@@ -23256,37 +23328,23 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T031",
-      "to": "task:017-run-v3-context-mode/T019",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T031",
-      "to": "task:017-run-v3-context-mode/T020",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T031",
-      "to": "task:017-run-v3-context-mode/T021",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T031",
-      "to": "task:017-run-v3-context-mode/T022",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T031",
       "to": "task:017-run-v3-context-mode/T027",
       "type": "depends-on",
       "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T031",
+      "to": "task:017-run-v3-context-mode/T040",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T031",
+      "to": "task:017-run-v3-context-mode/T041",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T031",
@@ -23321,34 +23379,6 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T032",
-      "to": "task:017-run-v3-context-mode/T019",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T032",
-      "to": "task:017-run-v3-context-mode/T020",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T032",
-      "to": "task:017-run-v3-context-mode/T021",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T032",
-      "to": "task:017-run-v3-context-mode/T022",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T032",
       "to": "task:017-run-v3-context-mode/T024",
       "type": "depends-on",
       "source": "declared"
@@ -23358,6 +23388,20 @@
       "to": "task:017-run-v3-context-mode/T031",
       "type": "depends-on",
       "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T032",
+      "to": "task:017-run-v3-context-mode/T040",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T032",
+      "to": "task:017-run-v3-context-mode/T041",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T032",
@@ -23392,34 +23436,6 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T033",
-      "to": "task:017-run-v3-context-mode/T019",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T033",
-      "to": "task:017-run-v3-context-mode/T020",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T033",
-      "to": "task:017-run-v3-context-mode/T021",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T033",
-      "to": "task:017-run-v3-context-mode/T022",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T033",
       "to": "task:017-run-v3-context-mode/T026",
       "type": "depends-on",
       "source": "declared"
@@ -23435,6 +23451,20 @@
       "to": "task:017-run-v3-context-mode/T032",
       "type": "depends-on",
       "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T033",
+      "to": "task:017-run-v3-context-mode/T040",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T033",
+      "to": "task:017-run-v3-context-mode/T041",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T033",
@@ -23462,34 +23492,6 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T034",
-      "to": "task:017-run-v3-context-mode/T019",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T034",
-      "to": "task:017-run-v3-context-mode/T020",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T034",
-      "to": "task:017-run-v3-context-mode/T021",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T034",
-      "to": "task:017-run-v3-context-mode/T022",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T034",
       "to": "task:017-run-v3-context-mode/T028",
       "type": "depends-on",
       "source": "declared"
@@ -23499,6 +23501,20 @@
       "to": "task:017-run-v3-context-mode/T033",
       "type": "depends-on",
       "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T034",
+      "to": "task:017-run-v3-context-mode/T040",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T034",
+      "to": "task:017-run-v3-context-mode/T041",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T034",
@@ -23526,34 +23542,6 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T035",
-      "to": "task:017-run-v3-context-mode/T019",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T035",
-      "to": "task:017-run-v3-context-mode/T020",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T035",
-      "to": "task:017-run-v3-context-mode/T021",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T035",
-      "to": "task:017-run-v3-context-mode/T022",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-4 Context Mode as a safe opt-in (P2, PR-C)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T035",
       "to": "task:017-run-v3-context-mode/T030",
       "type": "depends-on",
       "source": "declared"
@@ -23563,6 +23551,20 @@
       "to": "task:017-run-v3-context-mode/T034",
       "type": "depends-on",
       "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T035",
+      "to": "task:017-run-v3-context-mode/T040",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T035",
+      "to": "task:017-run-v3-context-mode/T041",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: US-4 Context Mode as a safe opt-in (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T035",
@@ -23585,87 +23587,73 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T036",
-      "to": "task:017-run-v3-context-mode/T023",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T036",
-      "to": "task:017-run-v3-context-mode/T024",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T036",
       "to": "task:017-run-v3-context-mode/T025",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
+      "why": "phase order: US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T036",
       "to": "task:017-run-v3-context-mode/T026",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
+      "why": "phase order: US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T036",
       "to": "task:017-run-v3-context-mode/T027",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
+      "why": "phase order: US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T036",
       "to": "task:017-run-v3-context-mode/T028",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
+      "why": "phase order: US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T036",
       "to": "task:017-run-v3-context-mode/T029",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
+      "why": "phase order: US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T036",
       "to": "task:017-run-v3-context-mode/T030",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
+      "why": "phase order: US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T036",
       "to": "task:017-run-v3-context-mode/T031",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
+      "why": "phase order: US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T036",
       "to": "task:017-run-v3-context-mode/T032",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
+      "why": "phase order: US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T036",
       "to": "task:017-run-v3-context-mode/T033",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
+      "why": "phase order: US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T036",
       "to": "task:017-run-v3-context-mode/T034",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
+      "why": "phase order: US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T036",
@@ -23693,94 +23681,80 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T037",
-      "to": "task:017-run-v3-context-mode/T023",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T037",
-      "to": "task:017-run-v3-context-mode/T024",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T037",
       "to": "task:017-run-v3-context-mode/T025",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
+      "why": "phase order: US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T037",
       "to": "task:017-run-v3-context-mode/T026",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
+      "why": "phase order: US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T037",
       "to": "task:017-run-v3-context-mode/T027",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
+      "why": "phase order: US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T037",
       "to": "task:017-run-v3-context-mode/T028",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
+      "why": "phase order: US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T037",
       "to": "task:017-run-v3-context-mode/T029",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
+      "why": "phase order: US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T037",
       "to": "task:017-run-v3-context-mode/T030",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
+      "why": "phase order: US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T037",
       "to": "task:017-run-v3-context-mode/T031",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
+      "why": "phase order: US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T037",
       "to": "task:017-run-v3-context-mode/T032",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
+      "why": "phase order: US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T037",
       "to": "task:017-run-v3-context-mode/T033",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
+      "why": "phase order: US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T037",
       "to": "task:017-run-v3-context-mode/T034",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
+      "why": "phase order: US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T037",
       "to": "task:017-run-v3-context-mode/T035",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
+      "why": "phase order: US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T037",
@@ -23802,94 +23776,80 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T038",
-      "to": "task:017-run-v3-context-mode/T023",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T038",
-      "to": "task:017-run-v3-context-mode/T024",
-      "type": "depends-on",
-      "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T038",
       "to": "task:017-run-v3-context-mode/T025",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
+      "why": "phase order: US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T038",
       "to": "task:017-run-v3-context-mode/T026",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
+      "why": "phase order: US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T038",
       "to": "task:017-run-v3-context-mode/T027",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
+      "why": "phase order: US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T038",
       "to": "task:017-run-v3-context-mode/T028",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
+      "why": "phase order: US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T038",
       "to": "task:017-run-v3-context-mode/T029",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
+      "why": "phase order: US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T038",
       "to": "task:017-run-v3-context-mode/T030",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
+      "why": "phase order: US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T038",
       "to": "task:017-run-v3-context-mode/T031",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
+      "why": "phase order: US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T038",
       "to": "task:017-run-v3-context-mode/T032",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
+      "why": "phase order: US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T038",
       "to": "task:017-run-v3-context-mode/T033",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
+      "why": "phase order: US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T038",
       "to": "task:017-run-v3-context-mode/T034",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
+      "why": "phase order: US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T038",
       "to": "task:017-run-v3-context-mode/T035",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-5 The pilot proves or disproves value (P2, PR-D)"
+      "why": "phase order: US-5 The pilot proves or disproves value (P2) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T038",
@@ -23932,21 +23892,21 @@
       "to": "task:017-run-v3-context-mode/T036",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-6 The 3.5 line knows why (P3, PR-E)"
+      "why": "phase order: US-6 The 3.5 line knows why (P3) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T039",
       "to": "task:017-run-v3-context-mode/T037",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-6 The 3.5 line knows why (P3, PR-E)"
+      "why": "phase order: US-6 The 3.5 line knows why (P3) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T039",
       "to": "task:017-run-v3-context-mode/T038",
       "type": "depends-on",
       "source": "inferred",
-      "why": "phase order: US-6 The 3.5 line knows why (P3, PR-E)"
+      "why": "phase order: US-6 The 3.5 line knows why (P3) \u2014 out of scope, held"
     },
     {
       "from": "task:017-run-v3-context-mode/T039",
@@ -23968,22 +23928,29 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T040",
-      "to": "task:017-run-v3-context-mode/T035",
-      "type": "depends-on",
-      "source": "declared"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T040",
-      "to": "task:017-run-v3-context-mode/T038",
-      "type": "depends-on",
-      "source": "declared"
-    },
-    {
-      "from": "task:017-run-v3-context-mode/T040",
-      "to": "task:017-run-v3-context-mode/T039",
+      "to": "task:017-run-v3-context-mode/T023",
       "type": "depends-on",
       "source": "inferred",
       "why": "phase order: Polish & Cross-Cutting"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T040",
+      "to": "task:017-run-v3-context-mode/T024",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: Polish & Cross-Cutting"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T040",
+      "to": "task:017-run-v3-context-mode/T043",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T040",
+      "to": "task:017-run-v3-context-mode/T044",
+      "type": "depends-on",
+      "source": "declared"
     },
     {
       "from": "task:017-run-v3-context-mode/T040",
@@ -23999,7 +23966,14 @@
     },
     {
       "from": "task:017-run-v3-context-mode/T041",
-      "to": "task:017-run-v3-context-mode/T039",
+      "to": "task:017-run-v3-context-mode/T023",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: Polish & Cross-Cutting"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T041",
+      "to": "task:017-run-v3-context-mode/T024",
       "type": "depends-on",
       "source": "inferred",
       "why": "phase order: Polish & Cross-Cutting"
@@ -24009,6 +23983,20 @@
       "to": "task:017-run-v3-context-mode/T040",
       "type": "depends-on",
       "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T041",
+      "to": "task:017-run-v3-context-mode/T043",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: Polish & Cross-Cutting"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T041",
+      "to": "task:017-run-v3-context-mode/T044",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: Polish & Cross-Cutting"
     },
     {
       "from": "task:017-run-v3-context-mode/T041",
@@ -24053,6 +24041,20 @@
     {
       "from": "task:017-run-v3-context-mode/T042",
       "to": "task:017-run-v3-context-mode/T034",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T042",
+      "to": "task:017-run-v3-context-mode/T043",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T042",
+      "to": "task:017-run-v3-context-mode/T044",
       "type": "conflicts-with",
       "source": "inferred",
       "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
@@ -24112,6 +24114,232 @@
     {
       "from": "task:017-run-v3-context-mode/T042",
       "to": "file:tests/test_tags.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T043",
+      "to": "feature:017-run-v3-context-mode",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T043",
+      "to": "task:017-run-v3-context-mode/T029",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T043",
+      "to": "task:017-run-v3-context-mode/T031",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T043",
+      "to": "task:017-run-v3-context-mode/T034",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T043",
+      "to": "task:017-run-v3-context-mode/T044",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T043",
+      "to": "task:017-run-v3-context-mode/T019",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: Retarget: golden vectors and removal of the inert opt-in"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T043",
+      "to": "task:017-run-v3-context-mode/T020",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T043",
+      "to": "task:017-run-v3-context-mode/T021",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: Retarget: golden vectors and removal of the inert opt-in"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T043",
+      "to": "task:017-run-v3-context-mode/T022",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: Retarget: golden vectors and removal of the inert opt-in"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T043",
+      "to": "file:.dk/specs/017-run-v3-context-mode/verification/gateneg.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T043",
+      "to": "file:fixtures/contracts/dk-run-v3/README.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T043",
+      "to": "file:fixtures/contracts/dk-run-v3/v1.json",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T043",
+      "to": "file:tests/test_dk_run_v3_vectors.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T044",
+      "to": "feature:017-run-v3-context-mode",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T044",
+      "to": "task:017-run-v3-context-mode/T029",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T044",
+      "to": "task:017-run-v3-context-mode/T030",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_agent_runtime.py"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T044",
+      "to": "task:017-run-v3-context-mode/T031",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T044",
+      "to": "task:017-run-v3-context-mode/T032",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/agents/claude.py"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T044",
+      "to": "task:017-run-v3-context-mode/T034",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/specs/017-run-v3-context-mode/verification/gateneg.md"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T044",
+      "to": "task:017-run-v3-context-mode/T019",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: Retarget: golden vectors and removal of the inert opt-in"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T044",
+      "to": "task:017-run-v3-context-mode/T020",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: Retarget: golden vectors and removal of the inert opt-in"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T044",
+      "to": "task:017-run-v3-context-mode/T021",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: Retarget: golden vectors and removal of the inert opt-in"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T044",
+      "to": "task:017-run-v3-context-mode/T022",
+      "type": "depends-on",
+      "source": "inferred",
+      "why": "phase order: Retarget: golden vectors and removal of the inert opt-in"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T044",
+      "to": "task:017-run-v3-context-mode/T023",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T044",
+      "to": "task:017-run-v3-context-mode/T024",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T044",
+      "to": "file:.dk/specs/017-run-v3-context-mode/verification/gateneg.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T044",
+      "to": "file:docs/tech/agents.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T044",
+      "to": "file:src/dkify/agents/base.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T044",
+      "to": "file:src/dkify/agents/claude.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T044",
+      "to": "file:src/dkify/agents/runtime.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T044",
+      "to": "file:src/dkify/config/registry.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T044",
+      "to": "file:tests/test_agent_runtime.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T044",
+      "to": "file:tests/test_claude_run_model.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T044",
+      "to": "file:tests/test_config_registry.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:017-run-v3-context-mode/T044",
+      "to": "file:tests/test_no_orphan_config_keys.py",
       "type": "touches-file",
       "source": "declared"
     }
