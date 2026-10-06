@@ -8,7 +8,7 @@ from pathlib import Path
 
 from obs_fixtures import FEATURE, attempt, bindir, fake_gh, git, project  # noqa: F401
 
-from dkify import cli, report
+from dkify import __version__, cli, report
 
 GREEN = [{"name": "pytest", "exit": 0, "passed": True, "ms": 100}]
 
@@ -127,7 +127,7 @@ def test_issue_draft_sections_and_signature(project: Path) -> None:
                     "### Diff at failure", "### Attempts"):
         assert section in body, section
     assert "dkify task verify T002" in body
-    assert "dkify 3.5.0" in body
+    assert f"dkify {__version__}" in body
     assert "`src/app/tokens.py` +2 −1" in body
     assert "| 1 | gate_failed | fast | pytest |" in body
     assert draft["gate"] == "pytest" and draft["outcome"] == "gate_failed" and draft["command"] == "task verify"

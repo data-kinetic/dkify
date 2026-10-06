@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Bump dkify's version, on request only: `uv run scripts/bump_version.py minor --pr`.
 
-The version lives in ONE place, pyproject.toml (`dkify --version` adds the commit). This writes
-the new version, refreshes uv.lock, and adds a CHANGELOG.md section listing what landed on main
+The version is pyproject.toml's, mirrored in src/dkify/__init__.py so `dkify --version` answers
+without reading package metadata (its 60 ms budget); a test holds the two equal. This writes the
+new version to both, refreshes uv.lock, and adds a CHANGELOG.md section listing what landed on main
 since the last v* tag. With --pr it commits on chore/release-vX.Y.Z and opens the PR, so CI runs
 on it like any other PR. When it merges, .github/workflows/tag-version.yml tags main vX.Y.Z.
 
@@ -26,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 TABLE = re.compile(r"(?m)^\[([^\]]+)\]\s*$")
 VERSION_LINE = re.compile(r'(?m)^version = "([^"]+)"')
+DUNDER = re.compile(r'(?m)^(__version__ = ")([^"]+)(")')
 SKIP = re.compile(r"^(Merge |chore\(release\): v\d+\.\d+\.\d+$)")
 AUTHOR = {"GIT_AUTHOR_NAME": "Dkify by Data Kinetic", "GIT_AUTHOR_EMAIL": "dkify@datakinetic.com",
           "GIT_COMMITTER_NAME": "Dkify by Data Kinetic", "GIT_COMMITTER_EMAIL": "dkify@datakinetic.com"}
@@ -77,6 +79,12 @@ def write_version(pyproject: str, version: str) -> str:
     return pyproject[:m.start(1)] + version + pyproject[m.end(1):]
 
 
+def write_dunder(init: str, version: str) -> str:
+    if not DUNDER.search(init):
+        raise ValueError("no __version__ in src/dkify/__init__.py")
+    return DUNDER.sub(lambda m: m.group(1) + version + m.group(3), init, count=1)
+
+
 def git(*args: str, cwd: Path = ROOT, env: dict | None = None) -> str:
     return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True,
                           env={**os.environ, **(env or {})}).stdout
@@ -114,6 +122,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     pyproject_path, changelog_path = ROOT / "pyproject.toml", ROOT / "CHANGELOG.md"
+    init_path = ROOT / "src" / "dkify" / "__init__.py"
     pyproject = pyproject_path.read_text()
     current = read_version(pyproject)
     try:
@@ -130,16 +139,17 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     pyproject_path.write_text(write_version(pyproject, new))
+    init_path.write_text(write_dunder(init_path.read_text(), new))
     existing = changelog_path.read_text() if changelog_path.exists() else ""
     changelog_path.write_text(prepend_changelog(existing, section))
     subprocess.run(["uv", "lock", "--quiet"], cwd=ROOT, check=True)
     if not args.pr:
-        print("Wrote pyproject.toml, uv.lock and CHANGELOG.md. Review, then commit, or re-run with --pr.")
+        print("Wrote pyproject.toml, src/dkify/__init__.py, uv.lock and CHANGELOG.md. Review, then commit, or re-run with --pr.")
         return 0
 
     branch = f"chore/release-v{new}"
     git("switch", "-c", branch)
-    git("add", "pyproject.toml", "uv.lock", "CHANGELOG.md")
+    git("add", "pyproject.toml", "uv.lock", "CHANGELOG.md", "src/dkify/__init__.py")
     git("commit", "-q", "-m", f"chore(release): v{new}\n\n{section}\n{TRAILER}", env=AUTHOR)
     git("push", "-q", "-u", "origin", branch)
     subprocess.run(["gh", "pr", "create", "--base", "main", "--head", branch, "--title", f"chore(release): v{new}",
