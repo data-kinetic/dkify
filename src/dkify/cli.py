@@ -117,3 +117,6 @@ app.add_typer(conductor_app, name="conductor")
 
 from dkify.worker_cli import worker_app
 app.add_typer(worker_app, name="worker")
+
+from dkify.clean_cli import clean_command  # noqa: E402
+app.command(name="clean")(clean_command)

@@ -83,6 +83,22 @@ def load_gates(project_root: Path) -> list[GateSpec]:
     return out
 
 
+def load_teardown(project_root: Path):
+    """`teardown:` from `.dk/gates.yaml` as a `task_cleanup.Teardown`, or None.
+
+    Read through the same schema as the gates (DKOSPLAT-103), so a malformed teardown
+    refuses the run before any agent is dispatched, as a malformed gate does.
+    """
+    from dkify.pipeline.task_cleanup import Teardown
+
+    try:
+        document = config_load(GATES_REL, project_root)
+    except ConfigError as exc:
+        raise GateConfigError(f"{exc}; no task dispatched") from exc
+    block = document.data["teardown"]
+    return Teardown(command=block["command"], timeout_s=block["timeout_s"]) if block else None
+
+
 #: Exit code meaning "the tool/command was not found" (shell). A gate that resolves a
 #: tool under `.dk/.venv` in a git worktree (which has no venv) exits 127 — "command not
 #: found", not "the checks failed". Distinguishing the two is the difference between a

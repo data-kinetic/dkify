@@ -148,6 +148,21 @@ install does not strand a project with an older dkify.
 
 ## Fixes
 
+- **Tasks clean up after themselves (DKOSPLAT-103).** Cleaning a Mac by hand once
+  removed 114 orphaned Docker volumes and 7 test containers whose task worktrees were
+  gone. Gates now get `DK_RUN_ID`, `DK_TASK_ID` and `DK_WORKTREE`. An optional
+  `teardown:` in `.dk/gates.yaml` runs after every task, whatever its outcome, with its
+  output in the task's transcript. After the teardown, dkify removes containers and
+  volumes labelled `dk.run=<run_id>`, and says so loudly if that fails. The new
+  `dkify clean` (and `--dry-run`) removes leftovers across the machine:
+  - `dk.run` resources whose run is finished or whose worktree is gone;
+  - resources under a project's own worktree label, such as dk-os's `dkos.test-db`
+    (`clean.worktree_labels`), once their path is gone;
+  - the project's own reaper (`clean.command`) also runs.
+
+  A resource with any label valued `shared`, which is how dk-os marks its one shared
+  test container, is never removed, and neither is an unlabelled one. See
+  [After every task](user-guide/implement.md#after-every-task-teardown-and-docker-cleanup).
 - **A gate's processes end with it (DKOSPLAT-102).** A gate used to share dkify's
   process group, and a timeout killed only its shell. The test runner and its workers
   kept running under init. That happened after a timeout, after a stop reached a swarm

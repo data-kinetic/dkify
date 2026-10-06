@@ -1123,9 +1123,28 @@ def gate_environment(
     return env
 
 
-def implement_task(
+def implement_task(project_root: Path, **kwargs) -> TaskOutcome:
+    """One task, gated, then cleaned up after, whatever happened (DKOSPLAT-103).
+
+    `_implement_task` is the task; this owns its cleanup. Once the task has reached its
+    agent, `task_cleanup.TaskCleanup.finish` runs on every way out: done, failed, rolled
+    back, rejected, an exception, an interrupt. It runs the project's `teardown:` and
+    removes the Docker resources labelled with the task's run. Each escalation attempt is
+    one call here, so each attempt's resources go before the next attempt starts.
+    """
+    from dkify.pipeline.task_cleanup import TaskCleanup
+
+    after = TaskCleanup()
+    try:
+        return _implement_task(project_root, _after=after, **kwargs)
+    finally:
+        after.finish()
+
+
+def _implement_task(
     project_root: Path,
     *,
+    _after,
     agent: str,
     feature: str,
     task_id: str,
@@ -1349,6 +1368,7 @@ def implement_task(
     # committing to in #55/#58. The venv env is built here too; the "done" path below
     # reuses it instead of re-deriving it.
     specs = gates_mod.load_gates(root) if gate_specs is None else gate_specs
+    teardown = gates_mod.load_teardown(root)
     gate_env = gate_environment(root, gate_root)
     if specs:
         unresolved = gates_mod.preflight(specs, root, env=gate_env)
@@ -1419,6 +1439,13 @@ def implement_task(
     if prior_attempts:
         arguments += "\n\n" + prior_attempts.rstrip("\n")
 
+    # DKOSPLAT-103: from here the task can leave things running; `implement_task` cleans
+    # up after it on every exit. The gates and the teardown see where they run and for
+    # which run, so what they start can be labelled and removed (`dk.run=$DK_RUN_ID`).
+    task_env = {**gate_env, "DK_TASK_ID": task_id, "DK_FEATURE": feature,
+                "DK_PRE_SHA": pre_sha or "", "DK_WORKTREE": str(root.resolve())}
+    _after.arm(root=root, log_root=bookkeeping_root, task_id=task_id, env=task_env,
+               teardown=teardown)
     completed = invoke(
         agent,
         "dk-implement",
@@ -1433,6 +1460,8 @@ def implement_task(
         **({"routing_decision": routing_decision} if routing_decision is not None else {}),
     )
     run = completed.run
+    task_env = {**task_env, "DK_RUN_ID": run.run_id}
+    _after.started(run.run_id, task_env)
     # The commit the task started from: a lane's commit descends from it, which is what
     # lets `merged_commits` answer "is this lane on the target?" in one exact git call.
     if pre_sha:
@@ -1613,8 +1642,7 @@ def implement_task(
     # Gates were resolved by the #63 preflight above; the agent has run, so run them.
     # They get the task context too, so a gate can check one task (a semantic check, a
     # linter scoped to the task's diff) without reconstructing which task from git state.
-    gate_env = {**gate_env, "DK_TASK_ID": task_id, "DK_FEATURE": feature,
-                "DK_PRE_SHA": pre_sha or "", "DK_RUN_ID": run.run_id}
+    gate_env = task_env  # DK_TASK_ID, DK_FEATURE, DK_PRE_SHA, DK_RUN_ID, DK_WORKTREE
     # DKOSPLAT-101: every gate takes its workers from the machine's one gate budget. A
     # gate that cannot get a slot never ran: like exit 127 below, the tree is left as it
     # is and the row stays pending, rather than rolling back work nobody judged.

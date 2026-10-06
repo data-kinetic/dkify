@@ -245,6 +245,76 @@ killed outright. Either way, `dkify implement recover <run_id> --discard <task>`
 the worktree and branch and removes them. `recover` leaves a registration alone while
 the dkify process that wrote it is still running.
 
+### After every task: teardown and Docker cleanup
+
+Some of what a gate starts outlives its process group: a Docker container, for example,
+belongs to the Docker daemon. Every task that reached its agent cleans up after itself,
+whatever its outcome: done, failed, rolled back or interrupted. Each escalation attempt
+cleans up before the next one starts.
+
+The gates and the teardown get `DK_RUN_ID`, `DK_TASK_ID` and `DK_WORKTREE` (the tree the
+task runs in), alongside `DK_FEATURE` and `DK_PRE_SHA`. Label what they start with them:
+
+```bash
+docker run -d --label dk.run="$DK_RUN_ID" --label dk.task="$DK_TASK_ID" \
+  --label dk.worktree="$DK_WORKTREE" postgres:16.4
+```
+
+```yaml
+# .dk/gates.yaml
+teardown:
+  command: "bash scripts/test-db.sh --teardown"   # runs in the task's tree
+  timeout_s: 120                               # default 120
+```
+
+After the task, in this order:
+
+1. **`teardown:`** runs, when declared. It gets the gates' environment and runs in its
+   own process group. When `timeout_s` passes, that group is stopped. Its output goes to
+   the task's transcript (`.dk/runs/<run_id>/transcript.jsonl`, event `teardown`). A
+   non-zero exit or a timeout is also printed on stderr. It does not change the task's
+   outcome.
+2. **Containers labelled `dk.run=<run_id>`** are removed with their anonymous volumes
+   (`docker rm -fv`), and volumes with that label are removed too. A resource that also
+   carries a label valued `shared` is kept, and is listed as kept in the log. This needs
+   a `docker` on PATH and a daemon that answers; otherwise it is skipped. A failed
+   removal is printed as `ERROR` on stderr and logged as `docker_reap`.
+
+### `dkify clean`
+
+Run `dkify clean` to find what a task left behind because it never reached its own
+cleanup: dkify was killed, the daemon was down, or a removal failed. It looks at every
+container and volume on the machine carrying `dk.run`, `dk.task` or `dk.worktree`, or a
+label key the current project declares. Then it runs the project's own reaper, if one is
+declared:
+
+```yaml
+# .dk/config.yaml (dk-os's own setup)
+clean:
+  worktree_labels: [dkos.test-db]                      # old per-worktree containers
+  command: "bash scripts/test-db.sh --reap --yes"       # the databases in its shared container
+  dry_run_command: "bash scripts/test-db.sh --reap"     # what --dry-run runs instead
+```
+
+| The resource's labels say | `dkify clean` |
+|---|---|
+| any label has the value `shared` | keeps it, always, as a task's own cleanup does |
+| its run (`dk.run`) is still live | keeps it |
+| `dk.run`, and a worktree label naming an absolute path that no longer exists | removes it |
+| `dk.run`, and the run is finished | removes it |
+| no `dk.run`, and a declared key names an absolute path that no longer exists | removes it |
+| anything else: no `dk.run`, a worktree that exists, a value that is not a path, or only `dk.task` / `dk.worktree` | keeps it, and says why |
+| none of these labels | never lists it, never touches it |
+
+`dkify clean --dry-run` prints the same list and removes nothing. It runs
+`clean.dry_run_command` if one is set; otherwise it only prints the `clean.command` it
+would run. A reaper that exits non-zero makes `dkify clean` exit 1.
+
+A run is live while a dkify process holds `~/.dk/tasks/<run_id>.lock`, from its gates to
+the end of its cleanup. The kernel drops that lock if dkify dies. dkify does not use the
+ledger for this, because a task's record is closed when its agent ends, before its gates
+run.
+
 ### The reviewer pass
 
 When the distributor is enabled, `gates.yaml` also drives an optional **reviewer pass** —

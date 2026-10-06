@@ -198,6 +198,22 @@ def _hermetic_home(tmp_path_factory, monkeypatch):
     return home
 
 
+@pytest.fixture(autouse=True)
+def _no_real_docker(request, monkeypatch):
+    """No test talks to a real Docker daemon unless it asks to (DKOSPLAT-103).
+
+    Every task now removes the Docker resources labelled with its run, through whatever
+    `docker` is on PATH, and a developer's machine and a CI runner both have one. A test
+    that wants the fake CLI requests `docker` (tests/test_task_cleanup.py); one that wants
+    the real daemon requests `real_docker`.
+    """
+    if {"docker", "real_docker"} & set(request.fixturenames):
+        return
+    from dkify.pipeline import task_cleanup
+
+    monkeypatch.setattr(task_cleanup.Docker, "find", classmethod(lambda cls: None))
+
+
 @pytest.fixture
 def editable_install(monkeypatch):
     """Run as an editable checkout, where a pin mismatch warns instead of refusing.

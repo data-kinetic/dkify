@@ -544,6 +544,22 @@ CONFIG_SCHEMA = Mapping({
                        doc="auto: the agent answers clarify with the recommended option; "
                            "human: a person answers, and each answer is recorded as theirs"),
     "jev": Field(_JEV, default=None),
+    # DKOSPLAT-103. `dkify clean` (`pipeline/task_cleanup.py`) removes Docker resources
+    # labelled dk.run/dk.task/dk.worktree; these are the project's own label keys whose
+    # value is a worktree path, removed once that path is gone.
+    "clean": Field(Mapping({
+        "worktree_labels": Field(Sequence(Str()), default=[],
+                                 doc="Docker label keys whose value is a worktree path, e.g. "
+                                     "`dkos.test-db`; `dkify clean` removes a container or "
+                                     "volume carrying one once that absolute path no longer "
+                                     "exists. The value `shared` is never removed"),
+        "command": Field(Str(), default=None,
+                         doc="the project's own reaper, run by `dkify clean` in the project "
+                             "root, e.g. `bash scripts/test-db.sh --reap --yes`"),
+        "dry_run_command": Field(Str(), default=None,
+                                 doc="what `dkify clean --dry-run` runs instead, e.g. "
+                                     "`bash scripts/test-db.sh --reap`"),
+    }), default=None, doc="what `dkify clean` may remove beyond the dk.run labels"),
     # Spec 016 FR-008, D-016-02. The key absent (or `sources` absent) is None, which
     # `dkify.marketplace.sources` reads as the private default source; an explicit `[]`
     # means no sources. Duplicate and malformed locations are reported there (DK064).
@@ -604,9 +620,25 @@ _REVIEWER = Mapping({
     "agent": Field(AgentId(), default=None),
 })
 
+#: DKOSPLAT-103: the command run in the task's tree after every task, whatever its
+#: outcome (`pipeline/task_cleanup.py`). Unset: no teardown, the behaviour before the key.
+DEFAULT_TEARDOWN_TIMEOUT_S = 120
+
+_TEARDOWN = Mapping({
+    "command": Field(Str(), required=True,
+                     doc="shell command, run in the task's tree with the gates' environment "
+                         "(DK_RUN_ID, DK_TASK_ID, DK_WORKTREE), e.g. `bash scripts/test-db.sh "
+                         "--teardown`"),
+    "timeout_s": Field(Int(minimum=1), default=DEFAULT_TEARDOWN_TIMEOUT_S,
+                       doc="seconds before its process group is stopped"),
+})
+
 GATES_SCHEMA = Mapping({
     "gates": Field(Sequence(_GATE), default=[]),
     "reviewer": Field(_REVIEWER, default=None),
+    "teardown": Field(_TEARDOWN, default=None,
+                      doc="run after every task that reached its agent (pass, fail or "
+                          "cancel); its output goes to the task's transcript"),
 })
 
 #: `.dk/secrets.yaml` — `dk.secrets.v1`. It holds *declarations*, never values
