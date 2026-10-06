@@ -11,7 +11,7 @@
 > | **Decision implemented** | Philipp, 2026-10-06: the DKDEVOPS-418 dkify pilot lane is re-targeted to dkify 3.6 — Context Mode (`mksglu/context-mode` 1.0.169, Elastic-2.0) for the operator's own Claude session and its `dk-worker` subagents in dk-os. |
 > | **Single home for** | US-4, US-5 and US-6 of feature 017 on `release/3.0` (the Context Mode runtime, the replay harness, the dkify-default evidence), which 017's retarget commit `9bbda300` marks "moved to 3.6". Source designs: 017 `contracts/dk.run.v3.md`, `contracts/replay-report.md`, `contracts/context-mode-runtime.md`, `contracts/compaction-events.md`. |
 > | **Sibling lanes** | Rocksteady (OpenClaw `main`, rocksteady#77, draft PR, emits `dk.run.v3`); DK-OS spec 012 (`briefs/02-run-records-and-pilot-lane.md` on dk-os `feat/dkdevops-418-run-records`): stores run records and **owns replay selection, the pilot report and its pre-registered decision rule**. |
-> | **Open decisions** | **R1, R2, R3 are reserved for Philipp** and are NOT decided here. See "Open decisions". Stage 3 and the `on` arm of Stage 4 do not start until R1 and R2 are recorded. |
+> | **Decisions** | **R1, R2 and R3 were reserved for Philipp and he decided all three on 2026-10-06: R1 = A, R2 = C, R3 = B.** See "Decisions reserved for Philipp". Nothing is open, so Stage 3 and the `on` arm of Stage 4 no longer wait on a decision. |
 > | **Read-only sources** | 017 worktree `_wt/dkify-ctxmode-pilot` @ `9bbda300`; dk-os `origin/main` `05b2302` and `origin/feat/dkdevops-418-run-records` `c8f7c36`; an unpacked `context-mode@1.0.169` whose lockfile integrity matches the pin; transcripts written on this Mac by Claude Code 2.1.278–2.1.291. |
 
 ---
@@ -146,7 +146,7 @@ records, and the dkify-side conditions a default must meet.
     `export` emits no document for it, lists it as `cohort-unknown`, and exits 1. It is never
     exported as "no extension".
 
-**The opt-in (US-4) — after R1 and R2**
+**The opt-in (US-4) — built on R1 = A and R2 = C**
 
 14. Given the runtime has not been bootstrapped, when the operator opts a session in, then it is
     refused before Claude starts, naming the bootstrap command.
@@ -163,7 +163,8 @@ records, and the dkify-side conditions a default must meet.
     *(If this fails it is recorded as a default-readiness failure with the transcript evidence;
     it is not papered over.)*
 19. Given two opted-in sessions on one machine, when one's server dies, then the other's server
-    is never treated as its own. *(Behaviour depends on R1.)*
+    is never treated as its own. *(R1 = A: a session's hooks scan only that session's own marker
+    directory.)*
 
 **The replay (US-5)**
 
@@ -229,7 +230,7 @@ origin/release/3.0` → none), so 3.0 rows are ports with a parity test, never a
 | 7 | Find the project, dkify home, config | **reuse-as-is** | `src/dkify/paths.py:26`, `:18`; `src/dkify/config.py:107`, `:122` | `find_project(start=None) -> Path | None` (needs `.dk/config.toml`); `dk_home() -> Path` (honours `DKIFY_HOME`); `load(project) -> tuple[dict, dict[str,str]]`; `get(cfg, dotted, default=None)` | Tooling never hard-codes `~/.dk`, so tests never touch the real one. |
 | 8 | Gate a shell write made through an MCP shell tool | **extend** | `src/dkify/hooks.py:56`, `:68`, `:40` | `is_shell(payload) -> bool` (tool name is `bash`); `edited_paths(payload) -> list[str]` reads `tool_input.patch|input|command`; `shell_targets(command) -> list[str]` | `is_shell` is also true when `tool_input.language == "shell"` or `tool_input.commands` is a list; `edited_paths` also feeds `tool_input.code` and each `commands[].command` to `shell_targets`. The `shell_targets` rule table is unchanged, so the OMP parity table is untouched. Call-sites: `hooks.py:77`, `:131`, `:139`, `:156`, `:167`, `:309` (no signature change). About +6 core lines. |
 | 9 | The dkify hook command string | **reuse-as-is** | `src/dkify/context.py:106` | `hook_bin() -> str` (`"$HOME/.dk/bin/dkify"`, or the quoted `DKIFY_HOME` shim) | Guard-parity hook entries in the opt-in's settings call `<hook_bin()> hook plan-gate` / `tag-gate`. |
-| 10 | Know what `dkify sync` keeps in Claude settings | **reuse-as-is** | `src/dkify/context.py:132`, `:16` | `merge_hooks(existing_text: str, agent: str) -> str` removes entries matching `OWN_HOOK` (`dkify … hook (plan-gate|tag-gate|brief|stop|session-end)`) and re-adds `hook_entries(agent)`; every other entry is kept | Consequence: a hook entry that calls `dkify hook …` and is written into `.claude/settings.local.json` is **stripped at the next sync**. So guard-parity entries live in the per-session settings file (R2-B), or in `hook_entries` itself (R2-A). |
+| 10 | Know what `dkify sync` keeps in Claude settings | **reuse-as-is** | `src/dkify/context.py:132`, `:16` | `merge_hooks(existing_text: str, agent: str) -> str` removes entries matching `OWN_HOOK` (`dkify … hook (plan-gate|tag-gate|brief|stop|session-end)`) and re-adds `hook_entries(agent)`; every other entry is kept | Consequence: a hook entry that calls `dkify hook …` and is written into `.claude/settings.local.json` is **stripped at the next sync**. So guard-parity entries live in the per-session settings file (R2-B), or in `hook_entries` itself (R2-A). **Decided, R2 = C: the per-session settings file; `hook_entries` is not touched.** |
 | 11 | Run a child in its own process group and kill the group on timeout | **reuse-as-is** | `src/dkify/swarm.py:265` | `_shell(command: str, cwd: Path, env: dict, timeout: float, log) -> int | None` (`start_new_session=True`, `os.killpg` on timeout, `None` on timeout) | The replay's agent and setup children run through it. When DKOSPLAT-102's main port lands, the harness moves to that terminate helper in the same PR. |
 | 12 | Worktree setup for a replay worktree | **reuse-as-is** | `src/dkify/swarm.py:240`, `:278`, `:55` | `setup_commands(cfg) -> tuple[list[str], int]`; `run_setup(wt, commands, timeout, env, log_path) -> str | None` (None = ready; a tracked-file change is a failure); `git(cwd, *args, check=True, …)` | The harness runs `[execution] worktree_setup` exactly as a swarm lane does. Worktrees are created one at a time (`swarm.py:506`). |
 | 13 | Redact and cap captured text | **reuse-as-is** | `src/dkify/gates.py:200`, `:207` | `redact(text: str) -> str`; `cap(text: str, max_bytes: int) -> str` | Replay logs go through both. |
@@ -249,7 +250,7 @@ origin/release/3.0` → none), so 3.0 rows are ports with a parity test, never a
 | G2 | Project an attempt to `dk.run.v3` | **genuine-gap** | — | mapping table below | Create `scripts/run_usage/project.py` (`export`). One projection, dkify-side. |
 | G3 | Pinned Context Mode runtime (bootstrap, check, marker) | **genuine-gap** | — | 017 `contracts/context-mode-runtime.md` §2–3 is the source design; never built (no lockfile in the 017 tree) | Create `scripts/context_mode/runtime.py` + `package.json` + `package-lock.json`. |
 | G4 | Generate the per-session MCP and settings files | **genuine-gap** | — | 017 `contracts/context-mode-runtime.md` §4 (source design) | Create `scripts/context_mode/wiring.py`. |
-| G5 | Start a session with or without Context Mode | **genuine-gap, shape depends on R2** | — | — | `scripts/context_mode/launch.py` (R2-B), or `enable`/`disable` (R2-A). |
+| G5 | Start a session with or without Context Mode | **genuine-gap** (shape decided by R2 = C: the launcher) | — | — | `scripts/context_mode/launch.py`. The project-scoped `enable`/`disable` (R2-A) is **not built**; it returns only with a "dkify default" verdict. |
 | G6 | Forced-compaction replay | **genuine-gap** | — | 017 `contracts/replay-report.md` (source design) | Create `scripts/context_mode/replay.py`. |
 | G7 | Check a document against a vendored JSON Schema with the standard library | **genuine-gap** | — | `src/dkify/validate.py:3`: "Hand-written (no jsonschema dependency)", and it validates dkify's own YAML formats only; the dev group is `pytest`, `pytest-xdist` | Create `scripts/run_usage/schema_check.py`: the keywords `dk.run.v3.json` uses (`type`, `enum`, `const`, `required`, `properties`, `additionalProperties`, `items`, `minimum`, `minLength`, `maxLength`, `pattern`, `format: date-time`), and it **raises on any keyword it does not implement**, so a schema change can never pass unchecked. Used by `export` and by the tests. |
 
@@ -405,7 +406,7 @@ scripts/run_usage/schema_check.py                the subset validator (G7)
 scripts/context_mode/__main__.py                 bootstrap | check | run | replay
 scripts/context_mode/runtime.py                  pinned install and marker (G3)
 scripts/context_mode/wiring.py                   per-session mcp.json and settings.json (G4)
-scripts/context_mode/launch.py                   the delivery layer chosen by R2 (G5)
+scripts/context_mode/launch.py                   the per-session launcher (R2 = C; G5)
 scripts/context_mode/replay.py                   the harness and its recorder script (G6)
 scripts/context_mode/package.json, package-lock.json   the pin; the package itself is never committed
 tests/unit/test_run_usage_*.py, test_context_mode_*.py
@@ -423,7 +424,7 @@ uv run --project $DK python $DK/scripts/run_usage capture [--since 2026-10-05] [
 uv run --project $DK python $DK/scripts/run_usage export  [--since …] > records.ndjson
 uv run --project $DK python $DK/scripts/context_mode bootstrap          # once per machine and node ABI
 uv run --project $DK python $DK/scripts/context_mode check              # no network, no install
-uv run --project $DK python $DK/scripts/context_mode run [--arm on|off] -- <claude args>     # R2-B
+uv run --project $DK python $DK/scripts/context_mode run [--arm on|off] -- <claude args>     # the launcher (R2 = C)
 uv run --project $DK python $DK/scripts/context_mode replay --tasks <replay-tasks.json> \
     --repo <dk-os checkout> --root <replay root> --out <dir> [--max-runs 20] \
     [--expect-workspace <uuid> --expect-api-base <url>]
@@ -464,7 +465,7 @@ git merge-base origin/main origin/release/3.0               # none: the hosted 3
 | **Philipp's Mac, the replay root** | **Yes**, by the harness. | Throwaway worktrees at 3.6-era `base_sha`s, one headless `claude -p` at a time, its own DK-OS workspace binding. | **Yes**, with three preconditions stated under Constraints: the gate CPU budget on main, 3.6-era replay tasks, and — when connected — a binding proved to be the replay workspace and not the live lane's. |
 | **Other developers' machines** | **Core seam only**, at their next install. `scripts/` only if they run them. Context Mode: no. | Unknown Claude Code and Node versions. | **Yes.** The seam adds one optional field; nothing else changes for them. Capture is never run for them, so nothing reads their transcripts. |
 | **CI** (dkify's `ci.yml` on 3.12–3.14; dk-os's `dk.yml` → `dkify check`, pinned at `a4ac60e3`) | dkify CI: the new unit tests. dk-os CI: nothing until dk-os re-pins. | No Claude Code, no Node requirement, no `~/.claude/projects`, no network in tests. | **Yes.** `agent_session_id` is absent there by construction. Every new test runs from fixtures, offline, with `DKIFY_HOME` in a temp dir. No test starts `claude`, `node` or `npm`. |
-| **Hosted runner** (E2B image on the 3.0 line; taken from this brief's premise, **not verified here**) | **No.** | dkify 3.x CLI, headless workers, dispatched executions. | **Scoped out**, and correctly: the 3.0 line gets `dk.run.v3` from feature 017, where Context Mode is forced off for dispatched runs. A hosted Context Mode needs R3 first (ELv2's hosted-service clause) and a runtime that runs Claude Code; neither exists. |
+| **Hosted runner** (E2B image on the 3.0 line; taken from this brief's premise, **not verified here**) | **No.** | dkify 3.x CLI, headless workers, dispatched executions. | **Scoped out**, and correctly: the 3.0 line gets `dk.run.v3` from feature 017, where Context Mode is forced off for dispatched runs. A hosted Context Mode needs R3's ruling first (ELv2's hosted-service clause) and a runtime that runs Claude Code; neither exists. |
 | **DK-OS staging** (`api.staging.datakinetic.com`, pilot org) | **Not by this repo's code.** Only through dkify-ops once it has run sync. | Run records and `GET /v1/run-records` are spec 012 S1/S2, not yet deployed (012 stage-status at `c8f7c36`: every stage open — **unverified live**). | Yes: nothing here opens a socket to it. |
 | **DK-OS prod** | **No.** | — | Scoped out: the pilot's keys and workspaces are staging's (012 O-2, O-3). |
 | **Rocksteady VM** | **No.** | Its own lane and extractor (rocksteady#77). | Scoped out. |
@@ -480,7 +481,7 @@ git merge-base origin/main origin/release/3.0               # none: the hosted 3
 | Machine-wide gate CPU budget (`dk.gate-budget.v1`) | `release/3.0` (dkify#602, open) | `main` | **Tracked: DKOSPLAT-101's main port.** Prerequisite for the replay. |
 | Task teardown and `dkify clean` | `release/3.0` (dkify#604, open) | `main` | **Tracked: DKOSPLAT-103's main port.** Until it lands the harness does its own leftover check and names what it could not remove; it does not grow a second cleaner. |
 | Headless-worker isolation (`--setting-sources`, `--strict-mcp-config`, stdin `/dev/null`) | `release/3.0` (dkify#525, #527, open) | `main` has no headless worker; `nudge.py:234-235` is already isolated | The replay's `claude -p` carries the isolation flags itself (L034). |
-| `.mcp.json` readers | Claude Code **and OMP** (`_research/native/omp.md:154`) | Codex | A project-scoped opt-in (R2-A) would hand OMP the server without the hooks. Carried into R2. |
+| `.mcp.json` readers | Claude Code **and OMP** (`_research/native/omp.md:154`) | Codex | A project-scoped opt-in (R2-A) would hand OMP the server without the hooks. Carried into R2, and decided against for the pilot (R2 = C). |
 | dkify-ops binding (`.dk/runs/ops/`, `[ops] enabled`) | checkouts where `dkify connect` ran | everywhere else | Unconnected is the normal state. Records stay local; nothing fails. |
 | dkify line | 3.6 on developer machines and dk-os CI | 3.0 on the hosted runner | Two producers of one contract. The equality test holds the schema file identical. |
 | Billing | subscription (`costBasis: list`) on this Mac | metered on the hosted runner | `cost_actual_usd` is `null` here; spend is quota, counted in runs. |
@@ -777,7 +778,8 @@ footprint**. The two observability bullets are binding because it adds telemetry
   G1, G2, G7). One PR. Independent of R1–R3. Needs the 017 PR merged to `release/3.0` for the schema
   and vectors.
 - **Stage 3 — the Context Mode opt-in.** `scripts/context_mode/` runtime, wiring, delivery
-  (rows 8–10, G3–G5). One PR. **Starts after R1 and R2.**
+  (rows 8–10, G3–G5). One PR. R1 = A and R2 = C are recorded (2026-10-06), so this stage no
+  longer waits on a decision; it builds option A's marker directory and the launcher.
 - **Stage 4 — the replay harness and its run.** Rows 11–13, 20, 25, G6. One PR for the harness; the
   run itself is evidence committed under the spec's `verification/`. Needs Stages 2 and 3, the
   dk-os amendments and the DKOSPLAT-101 main port.
@@ -798,14 +800,24 @@ footprint**. The two observability bullets are binding because it adds telemetry
   body; the `scripts/` copy is deleted in the PR that closes it.
 - **Context Mode on keep or default:** it becomes a `role: connector` plugin in `dk-harnesses`
   (the private marketplace, owner ruling on dkify#561), filed there as an issue with this brief's
-  P-1…P-12 as its acceptance list. Entry gate: R3 recorded in `.dk/memory/decisions.md`.
+  P-1…P-12 as its acceptance list. Entry gate: the Elastic-2.0 **ruling** that R3 = B set in motion is
+  in, and recorded in `.dk/memory/decisions.md`. (The decision to seek it is made; the ruling is not.)
 - **Context Mode on drop** (the rule's result for "inconclusive" too): `scripts/context_mode/`
   is deleted in one PR that lists every removal; the runtime directory's removal command is in the
   PR body.
 
-## Open decisions — reserved for Philipp (NOT decided here)
+## Decisions reserved for Philipp — all three decided 2026-10-06 (nothing is open)
 
-Each has a recommendation. A recommendation is not a decision; nothing below is built on it.
+| Id | Decided | What is built on it |
+|---|---|---|
+| **R1** | **A** — a per-session marker directory, with **no change to the package**. A wrapper starts the server and writes the marker into a per-session directory, which the hooks honour through `CONTEXT_MODE_MCP_SENTINEL_DIR`. `patch_sha` stays `null`. | Stage 3 builds A. The upstream issue is **drafted for Philipp to file; nobody else files it** (it is an external repository). If the first live two-session test disproves A's two pinned assumptions, the fallback is **B** (patch the bundle at bootstrap, stamp `patch_sha`). That is **reported first and never switched to silently**. |
+| **R2** | **C** — a launcher now: `claude --session-id --mcp-config --settings`, per session, with **no core lines**. | Stage 3 builds `scripts/context_mode/launch.py` and nothing project-scoped. The project-wide surface (option A) is built **only if the verdict is "dkify default"**. |
+| **R3** | **B** — the Elastic-2.0 ruling starts now, in parallel. Internal pilot use proceeds. | The four questions (download-not-bundle, the hosted-service clause, patching, customer-scoped marketplaces) go into the PR body as an **owner ask**. The package is never in the repository or the wheel, **enforced by a test** (P-12). The ruling itself is still outstanding: what is decided is that it is sought now. |
+
+Decider: Philipp, 2026-10-06. The option tables below are kept as the record of what was weighed.
+Each subsection ends with the decision, and the stages build on those decisions, not on the
+recommendations. The preflight verdict beside this brief was written before the decisions and
+still lists the three as open; it is left as the record of that pass.
 
 ### R1 — Context Mode's machine-global "server running" marker, with several sessions at once
 
@@ -833,8 +845,13 @@ several at once. Serializing them is not practical.
 **Recommendation: A**, falling back to B only if the first live two-session test shows A's two
 assumptions do not hold on 1.0.169. *What would make A wrong:* a Context Mode already installed
 natively in your own `~/.claude` (it would see our servers' `/tmp` files), or a version bump that
-drops the hook-side override. **Decider: Philipp. Needed before Stage 3 starts** — to hold 012's
-calendar, by 2026-10-07.
+drops the hook-side override.
+
+**Decided (Philipp, 2026-10-06): A.** A wrapper starts the server and writes the marker into a
+per-session directory that the hooks honour (`CONTEXT_MODE_MCP_SENTINEL_DIR`); the package is not
+changed. The upstream issue text is drafted for Philipp to file and is not filed by anyone else.
+If the first two-session test disproves A, the fallback is B (patch the bundle at bootstrap, stamp
+`patch_sha`): reported, never switched to silently.
 
 ### R2 — Does the opt-in apply to all dk-os Claude sessions, or only to sessions started through dkify?
 
@@ -850,8 +867,11 @@ This changes what Stage 3 builds, so it must be decided before Stage 3 starts.
 honestly, and the replay needs per-run wiring anyway. A's wider reach is worth its cost only after
 the evidence. *What would make C wrong:* if most of your dk-os sessions start from the desktop
 app, an IDE or cmux and not from a terminal command, B leaves the `with` cohort nearly empty and
-A is the better choice despite its reach. **Decider: Philipp. Needed before Stage 3 starts** — by
-2026-10-07 to hold 012's calendar.
+A is the better choice despite its reach.
+
+**Decided (Philipp, 2026-10-06): C.** The launcher is built now (`claude --session-id
+--mcp-config --settings`, per session, no core lines). The project-wide surface is built only if
+the verdict is "dkify default".
 
 ### R3 — Elastic-2.0 licence sign-off before any "dkify default"
 
@@ -859,7 +879,7 @@ Internal pilot use is assumed fine. The questions a default raises: (1) may MIT-
 ship wiring that downloads the ELv2 package at the user's request, never bundling it; (2) does a
 hosted DK-OS runtime that runs Context Mode for customers' runs count as providing it "as a hosted
 or managed service", which ELv2 forbids — this also gates the "Hosted Context Mode: licence ruling
-+ E2B template" item that 017 moved here; (3) may we patch it (only if R1-B); (4) may a
++ E2B template" item that 017 moved here; (3) may we patch it (only if R1 falls back to B); (4) may a
 customer-scoped marketplace entry reference it.
 
 | Option | What it is | Forfeits |
@@ -870,21 +890,24 @@ customer-scoped marketplace entry reference it.
 
 **Recommendation: B.** Whatever is chosen, the boundary is enforced by mechanism and not by
 promise: the package is never in the repo or the wheel (P-12, a test), the opt-in is off unless
-asked for, and productising it has an entry gate that reads the recorded decision. **Decider:
-Philipp (with whoever rules on licences for DK). Needed before any default is acted on**; 012's
-verdict is due 2026-10-19/20, so the ruling should be asked for this week.
+asked for, and productising it has an entry gate that reads the recorded ruling.
+
+**Decided (Philipp, 2026-10-06): B.** The ruling is started now, in parallel; internal pilot use
+proceeds. The four questions above go into the PR body as an owner ask, to whoever rules on
+licences for DK. 012's verdict is due 2026-10-19/20, so the ruling is needed before then. Until it
+is in, a "default recommended" result cannot be acted on.
 
 ## Default readiness (US-6; filled at the verdict, never left blank)
 
 | # | Condition for "make it a dkify default" | Proved by | Approver | State on 2026-10-06 |
 |---|---|---|---|---|
 | 1 | DK-OS's rule reports `dkify_default_recommended` | 012's `pilot-report.json` | Philipp | no data yet |
-| 2 | R3 recorded | `.dk/memory/decisions.md` | Philipp | not decided |
+| 2 | R3's ruling recorded | `.dk/memory/decisions.md` | Philipp | R3 = B decided 2026-10-06: the ruling is being sought; **the ruling itself is not in yet** |
 | 3 | Isolation holds (SC-4) | the differential change sets | Nick reviews | not yet tested (what the hooks write was established on 2026-10-05; the differential run never happened — 017 moved it here) |
 | 4 | Guard parity holds (scenario 17) | the planted shell write is blocked | Nick reviews | not yet built |
 | 5 | Workers stay confined (scenario 18) | lead's `git status` after a worker run | Nick reviews | not yet tested; a known risk (the shell tools' working directory is pinned to the project) |
-| 6 | Sessions do not trust each other's server (scenario 19) | the two-session test under the chosen R1 | Philipp | not decided (R1) |
-| 7 | No fork is required, or the upstream change has merged | `patch_sha` is `null`, or the upstream PR link | Philipp | depends on R1 |
+| 6 | Sessions do not trust each other's server (scenario 19) | the two-session test under R1 = A | Philipp | R1 = A decided 2026-10-06; not yet built or tested |
+| 7 | No fork is required, or the upstream change has merged | `patch_sha` is `null`, or the upstream PR link | Philipp | R1 = A: no fork intended (`patch_sha` `null`); holds unless the two-session test forces the fallback to B |
 | 8 | The connector is sized and filed | the dk-harnesses issue | Philipp | not yet filed |
 
 ## Prerequisites and coordination in other repositories
@@ -923,7 +946,7 @@ The dates are derived from spec 012's calendar (live week 2026-10-12 → 10-18, 
   pilot's lane is Claude. Their attempts export with `tokens` all `null`, which the report counts
   as unknown.
 - **Context Mode on the hosted runner.** Needs R3's ruling on hosted use and a runtime that runs
-  Claude Code. Scheduled behind R3.
+  Claude Code. Scheduled behind R3's ruling.
 - **A core CLI command, config key or rendered surface for Context Mode.** Scheduled in "After the
   verdict", behind the evidence and R3.
 - **A session-level record** of the lead's orchestration tokens. `dk.run.v3` records are per
@@ -1037,7 +1060,7 @@ run one at a time.
    be a subset of the `without` one and `~/.claude/context-mode/` must be absent (SC-4). Then
    scenarios 16–19, each quoted. **Planted violation:** drop the `CLAUDE_CONFIG_DIR` prefix from
    one hook; `~/.claude/context-mode/` must appear.
-   - [ ] R1 and R2 recorded.
+   - [x] R1 and R2 recorded (Philipp, 2026-10-06: R1 = A, R2 = C).
 7. **Stage 4, dry.** The harness against a two-task list in a scratch 3.6 repository, both arms:
    the matrix has four rows, the leftover check is empty, and a run killed with `kill -9`
    mid-flight leaves nothing after the harness's cleanup. **Planted violation:** skip worktree
@@ -1080,7 +1103,7 @@ run one at a time.
 | P-10 state location | path assertions on everything the opt-in generates; none under the home directory |
 | P-11 guard parity | `hooks.edited_paths` on recorded payloads of the three shell tools; the planted write is blocked |
 | P-12 no ELv2 package in the tree | the repository scan, with a planted path |
-| R1 (whichever is chosen) | the two-session test of scenario 19; for option A, a test that greps the pinned package for the override and the marker format |
+| R1 = A | the two-session test of scenario 19, and a test that greps the pinned package for the hook-side override and the marker format |
 | Replay: serial, alternating order, same model, `--max-runs`, not-a-3.6-project, load wait | harness unit tests with an injected clock, load function and a fake `claude` |
 | Replay: nothing left behind | the leftover check, with planted leftovers of each kind |
 | Replay: bound to the right workspace or not at all | the refusal test, with `ops status` output that lacks the two fields |
