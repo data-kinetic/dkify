@@ -101,7 +101,7 @@ function spawnHook(name: string, payload: Payload, cwd: string): Promise<HookAns
     };
     let child;
     try {
-      child = spawn(DKIFY_BIN, ["hook", name], { cwd, stdio: ["pipe", "pipe", "pipe"] });
+      child = spawn(DKIFY_BIN, ["hook", name, "--agent", "omp"], { cwd, stdio: ["pipe", "pipe", "pipe"] });
     } catch (err) {
       done({ code: -1, stdout: "", stderr: String(err) });
       return;
@@ -308,7 +308,8 @@ export default function dkify(pi: any) {
   });
 
   // SessionStart → brief. OMP has no additionalContext return here, so the brief is queued
-  // as a hidden message for the first turn. VERIFY: deliverAs "nextTurn" semantics.
+  // as a hidden message for the first turn (deliverAs "nextTurn": seen by the model on turn one,
+  // in a live OMP 18.6.1 run, #549).
   pi.on("session_start", async (_event: any, ctx: any) => {
     const answer = await runHook("brief", { cwd: ctx.cwd, hook_event_name: "SessionStart", source: "startup" }, ctx.cwd);
     if (answer.code !== 0 || !answer.stdout.trim()) return;
