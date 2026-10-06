@@ -36,6 +36,7 @@ from pathlib import Path
 from dkify import emit, gates, paths, runlog
 
 # Never committed as task work, never saved to an attempt ref, never rolled back.
+LOCAL_ONLY = (".dk/runs/", ".dk/config.local.toml", ".dk/.sync.json")  # this machine's, never committed
 PIPELINE_PATHS = (".dk/runs/", ".dk/telemetry/", ".dk/specs/", ".dk/graph/", ".dk/memory/", ".dk/plans/",
                   ".dk/bugs/", ".dk/packs/", ".dk/overrides/", ".dk/config.local.toml", ".dk/.sync.json")
 # Files `dkify sync` also writes (its marked block, hook entries, ignore lines, renders). They
@@ -320,8 +321,13 @@ def changes(project: Path, snap: dict, declared: list[str] | None = None) -> Cha
     new = {rel for rel in untracked(project) if rel not in before}
     touched = sorted(tracked | new)
     declared = declared or []
-    return Changes(files=[r for r in touched if not is_pipeline(r)
-                          and (not is_sync_managed(r) or declared_touched(declared, [r])[0])], touched=touched,
+
+    def owned(r: str) -> bool:  # pipeline and sync-managed files are the task's only when its row declares them
+        if is_pipeline(r):  # a declared .dk/plans/ edit commits too; machine-local paths never do
+            return not r.startswith(LOCAL_ONLY) and bool(declared_touched(declared, [r])[0])
+        return not is_sync_managed(r) or bool(declared_touched(declared, [r])[0])
+
+    return Changes(files=[r for r in touched if owned(r)], touched=touched,
                    tracked=sorted(tracked), new_untracked=sorted(new))
 
 
@@ -785,7 +791,9 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
     ticked = tasks.tick(tasks_md, task_id)
     tasks_rel = str(tasks_md.relative_to(project))
     protected = settings(cfg)["protected"]
-    kept = [r for r in ch.files if is_protected(r, protected)]
+    # Pipeline paths are protected from rollback, not from this commit: ch.files holds one only when
+    # the row declares it (a .dk/plans/ work order), and then it lands with the task's code.
+    kept = [r for r in ch.files if is_protected(r, protected) and not is_pipeline(r)]
     if kept:
         emit.warn(f"{len(kept)} changed file(s) under protected paths are left uncommitted: {', '.join(kept[:5])}")
     # The feature's own docs the task changed (a contract amended to match the code, the

@@ -366,6 +366,22 @@ def test_a_listed_plugin_gate_that_is_not_installed_fails_closed(tmp_path: Path)
     assert last["outcome"] == "gate_failed" and last["plugin_gates"]["ghost"]["exit"] == 2
 
 
+def test_a_declared_plans_file_is_committed_with_the_task(tmp_path: Path) -> None:
+    """Reported through `dkify feedback` (dk-os 014 T011): a row declaring a .dk/plans/ file got
+    only its other files committed, and the plan edit was left behind with no warning."""
+    tasks_md = "# Tasks\n\n- [ ] T001 Runbook and work order — `docs/runbook.md`, `.dk/plans/work-order.md`\n"
+    repo = make_repo(tmp_path, tasks_md, config='[gates]\npreset = "none"\nextra = [{ name = "ok", run = "true" }]\n',
+                     files={".dk/plans/work-order.md": "v1\n"})
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    repo.write("docs/runbook.md", "# runbook\n")
+    repo.write(".dk/plans/work-order.md", "v2\n")
+    repo.write(".dk/plans/not-declared.md", "scratch\n")
+    repo.dk("task", "verify", "T001", expect=0)
+    committed = repo.git("show", "--name-only", "--format=", "HEAD")
+    assert "docs/runbook.md" in committed and ".dk/plans/work-order.md" in committed
+    assert ".dk/plans/not-declared.md" not in committed  # undeclared pipeline files stay out, as before
+
+
 def test_verify_refuses_when_agent_committed(tmp_path: Path) -> None:
     repo = make_repo(tmp_path, GEN_TASKS, config='[gates]\npreset = "none"\n')
     repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
