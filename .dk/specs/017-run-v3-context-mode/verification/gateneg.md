@@ -211,3 +211,50 @@ Every vector fails on bytes and digest together, and so do the whole-file drift 
 legacy-shape check. The schema checks stay green, as they should: a `tokens` without
 `cache_write` is still a valid v3 document, which is why bytes are pinned and not only the
 schema. Reverted with `git checkout src/dkify/run_sync.py`; the file then passed 18 of 18 again.
+
+## T044 — remove the inert opt-in (FR-041, FR-043)
+
+Removed what T023 and T024 added: the `claude.context_mode` registry field and its orphan-key
+exemption, `InvocationSpec.context_mode`, `Capabilities.context_mode`, Claude's
+`context_mode=True`, the refusal in `supports()`, the `docs/tech/agents.md` paragraph, and the
+six tests that held them. `test_the_golden_argv_with_context_mode_off` is now
+`test_the_golden_argv`. Two new tests hold the removal:
+`test_config_registry.py::test_claude_declares_no_context_mode_key` and
+`test_agent_runtime.py::test_context_mode_is_gone_from_the_invocation_contract`.
+`result.context_mode*` stay as planted hostile keys in `tests/test_telemetry_projection.py`.
+
+**Proof**: no `context_mode` left in `src`.
+
+```
+$ git grep -n context_mode -- src; echo "git grep exit=$?"
+git grep exit=1
+```
+
+**Focused tests** (worktree `src` on `PYTHONPATH`, a sibling worktree's `.dk/.venv`; this
+worktree has none):
+
+```
+$ python -m pytest -q -p no:cacheprovider -n 3 tests/test_no_orphan_config_keys.py \
+    tests/test_agent_runtime.py tests/test_config_registry.py tests/test_claude_run_model.py \
+    tests/test_telemetry_projection.py
+187 passed, 1 skipped in 109.26s (0:01:49)
+```
+
+**Planted violation** (uncommitted): the registry field put back, with no reader and no
+exemption.
+
+```
+$ git diff src/dkify/config/registry.py | grep '^[-+] '
++        "context_mode": Field(Bool(), default=False, doc="planted"),
+$ python -m pytest -q -p no:cacheprovider tests/test_no_orphan_config_keys.py
+E       AssertionError: these keys are declared in the registry and nothing reads them. Wire a reader, delete the declaration, or add it to ALLOWED with a reason (T042, FR-011):
+E           .dk/config.yaml  claude.context_mode
+E       assert not [('.dk/config.yaml', 'claude.context_mode')]
+
+tests/test_no_orphan_config_keys.py:160: AssertionError
+FAILED tests/test_no_orphan_config_keys.py::test_every_declared_config_key_has_a_reader - AssertionError: these keys are declared in the registry and nothing...
+1 failed, 9 passed in 0.85s
+```
+
+Reverted by restoring the file. `git grep -n context_mode -- src` again printed nothing and
+exited 1.

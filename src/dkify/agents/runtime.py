@@ -92,9 +92,6 @@ class Capabilities:
     turn_cap: bool = False
     hooks: bool = False
     mcp: bool = True
-    #: Can load the pinned context-mode MCP server and its hooks into a headless run
-    #: (FR-023). Claude alone; `supports()` refuses a Context Mode spec elsewhere.
-    context_mode: bool = False
 
     @property
     def certified(self) -> bool:
@@ -143,9 +140,6 @@ class InvocationSpec:
     budget_scope: str | None = None
     #: Use the supplied resolved body, including wheel bodies, instead of an installed recipe.
     body_override: bool = False
-    #: Run with Context Mode loaded. The RESOLVED decision — `build()` turns config, the
-    #: caller's request and a dispatched execution into this bool; it is never `None`.
-    context_mode: bool = False
 
 
 @dataclass(frozen=True)

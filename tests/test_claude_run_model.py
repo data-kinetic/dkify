@@ -161,7 +161,7 @@ def test_a_requested_model_is_on_the_record_before_the_run(project):
     assert run.model_alias == "mid"
 
 
-def test_the_golden_argv_with_context_mode_off(project):
+def test_the_golden_argv(project):
     """017 B9: 83's argv plus `--settings <run>/claude-settings.json`, recorders only, and
     nothing else — the environment is 83's too (FR-008, FR-029 off-branch)."""
     spec, argv, _run = build("claude", "dk-plan", project_root=project, model="mid",

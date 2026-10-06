@@ -130,32 +130,14 @@ def test_a_harness_made_worktree_is_accepted_by_an_agent_without_the_flag(projec
     it.supports(spec)  # does not raise
 
 
-def test_only_claude_claims_context_mode():
-    """FR-023. Context Mode loads a Claude Code MCP server and Claude Code hooks; no other
-    agent has a surface to load them into."""
-    claiming = {k for k, v in INTEGRATIONS.items() if v().capabilities.context_mode}
-    assert claiming == {"claude"}
-    assert InvocationSpec(command="c", body="x", run_id="r", result_path=Path("/r")).context_mode is False
-
-
-@pytest.mark.parametrize("agent", [a for a in HEADLESS if a != "claude"])
-def test_a_context_mode_spec_is_refused_without_the_capability(agent):
-    """FR-023. Dropping the request silently would record a run as Context Mode that never
-    loaded it."""
-    spec = InvocationSpec(
-        command="dk-plan", body="x", run_id="r", result_path=Path("/tmp/r.json"),
-        context_mode=True,
-    )
-    with pytest.raises(UnsupportedInvocation, match="Context Mode"):
-        INTEGRATIONS[agent]().supports(spec)
-
-
-def test_claude_accepts_a_context_mode_spec():
-    spec = InvocationSpec(
-        command="dk-plan", body="x", run_id="r", result_path=Path("/tmp/r.json"),
-        context_mode=True,
-    )
-    INTEGRATIONS["claude"]().supports(spec)  # does not raise
+def test_context_mode_is_gone_from_the_invocation_contract():
+    """017 T044 (FR-043): the inert Context Mode opt-in was removed, not left switched off.
+    Neither the spec nor the capability set can carry it."""
+    assert not hasattr(InvocationSpec(command="c", body="x", run_id="r", result_path=Path("/r")),
+                       "context_mode")
+    assert not hasattr(Capabilities(tier=Tier.A), "context_mode")
+    assert "context_mode" not in Capabilities.__dataclass_fields__
+    assert "context_mode" not in InvocationSpec.__dataclass_fields__
 
 
 def test_codex_passes_the_body_on_stdin(project):

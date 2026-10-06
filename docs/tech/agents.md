@@ -115,10 +115,6 @@ pointer, and a symlinked `CLAUDE.md` is never written through (`scaffold.context
 `pointer_merge`). `claude.context_file: CLAUDE.md` in `.dk/config.yaml` renders the full
 block there instead.
 
-`claude.context_mode: true` in `.dk/config.yaml` runs headless Claude with the vendored
-Context Mode MCP server (default `false`). Local headless runs only; forced off for
-dispatched executions.
-
 ## The rendered surface, measured
 
 *Historical measurement from 2026-09-20 against a six-surface scaffold (212 files).
