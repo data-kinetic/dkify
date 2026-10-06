@@ -27,6 +27,7 @@ from typer.testing import CliRunner
 from dkify.agents import INTEGRATIONS
 from dkify.cli import app
 from dkify.ledger import Ledger
+from dkify.runtime.compaction import settings_fragment
 from dkify.runtime.invoke import build, run_headless
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -158,6 +159,40 @@ def test_a_requested_model_is_on_the_record_before_the_run(project):
     assert argv.metadata == {"model": "sonnet"}
     assert run.model_id == "sonnet"
     assert run.model_alias == "mid"
+
+
+def test_the_golden_argv_with_context_mode_off(project):
+    """017 B9: 83's argv plus `--settings <run>/claude-settings.json`, recorders only, and
+    nothing else — the environment is 83's too (FR-008, FR-029 off-branch)."""
+    spec, argv, _run = build("claude", "dk-plan", project_root=project, model="mid",
+                             budget_usd=1.0, resume_token="sess-1")
+    settings = spec.result_path.absolute().parent / "claude-settings.json"
+
+    assert argv.argv == [
+        "claude", "-p", argv.argv[2], "--output-format", "json",
+        "--setting-sources", "project,local",
+        "--mcp-config", str((project / ".mcp.json").absolute()), "--strict-mcp-config",
+        "--settings", str(settings),
+        "--model", "sonnet", "--max-budget-usd", "1.00", "--resume", "sess-1",
+        *(["--dangerously-skip-permissions"] if spec.autonomous else []),
+    ]
+    assert argv.env == {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
+    assert argv.prewrite == {str(settings): json.dumps(
+        settings_fragment(settings.parent / "compaction-events.jsonl"), indent=2) + "\n"}
+
+
+def test_every_headless_claude_run_writes_its_settings_file_and_passes_it(project, monkeypatch):
+    """Asserted on the run that happened: the file is in the run dir and the agent was
+    handed that path."""
+    stub_claude(project, monkeypatch, envelope("haiku"))
+    run = run_headless("claude", "dk-plan", project_root=project).run
+
+    run_dir = Ledger(project).result_path(run.run_id).absolute().parent
+    settings = run_dir / "claude-settings.json"
+    argv = run_start(project, run.run_id)["argv"]
+    assert argv[argv.index("--settings") + 1] == str(settings)
+    assert json.loads(settings.read_text()) == settings_fragment(
+        run_dir / "compaction-events.jsonl")
 
 
 def test_without_a_requested_model_nothing_is_claimed_before_the_run(project):

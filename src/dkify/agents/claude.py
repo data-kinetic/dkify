@@ -13,6 +13,7 @@ from dkify.agents.runtime import ArgvSpec, Capabilities, Envelope, InvocationSpe
 from typing import ClassVar
 
 from dkify.agents.base import command_body, AgentIntegration
+from dkify.runtime.compaction import settings_fragment
 
 MESH_SESSION_START_HOOK = {
     "matcher": ".*",
@@ -567,6 +568,15 @@ class ClaudeIntegration(AgentIntegration):
         if mcp.is_file():
             argv += ["--mcp-config", str(mcp)]
         argv.append("--strict-mcp-config")
+        # 017 B9: the compaction recorders ride in a per-run settings file beside the
+        # result, never in `CLAUDE_SETTINGS` or a project settings file, which every
+        # interactive session in a scaffolded project would load (FR-008). Absolute for
+        # the same reason as `--mcp-config`.
+        run_dir = spec.result_path.absolute().parent
+        settings = run_dir / "claude-settings.json"
+        prewrite = {str(settings): json.dumps(
+            settings_fragment(run_dir / "compaction-events.jsonl"), indent=2) + "\n"}
+        argv += ["--settings", str(settings)]
         # The model asked for, so the start record names it. `sonnet` is a floating CLI
         # alias; the envelope's `modelUsage` names the model that ran (DKOSPLAT-85).
         metadata = {}
@@ -584,7 +594,7 @@ class ClaudeIntegration(AgentIntegration):
         # Auto-memory is not a setting source: without this a worker still reads and writes
         # `~/.claude/projects/<cwd>/memory/`, which every later session there loads.
         return ArgvSpec(argv=argv, cwd=spec.cwd, env={"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"},
-                       metadata=metadata)
+                       prewrite=prewrite, metadata=metadata)
 
     def idle_signal(self, spec: InvocationSpec, argv: ArgvSpec) -> str | None:
         """`--output-format json` prints nothing until the end, but claude appends every

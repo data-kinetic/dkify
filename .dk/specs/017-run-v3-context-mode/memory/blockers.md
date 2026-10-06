@@ -34,3 +34,5 @@
 - T014-B002 — tasks.md T014 names `PostCompact` hooks; contracts/compaction-events.md lists only PreCompact/SessionStart. `settings_fragment` registers all three (task row wins). T015's reader must accept `PostCompact` lines (with `trigger`) without counting them as attempts or dropping them as malformed. Recorder also runs as `python -I -c …` (contract omits `-I`) so a target repo's cwd cannot shadow stdlib modules (Resolved)
 - T016-B001 — worktree has no .dk/.venv; used the gates.yaml uv run invocation (Resolved)
 - T016-B002 — agents-plan preview test matched across a Rich line wrap; now compares whitespace-normalised output (Resolved)
+- T016-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation (Resolved)
+- T016-B002 — `test_agents_plan_spends_nothing_and_shows_the_real_argv` matched `--model sonnet` in Rich-wrapped output; the added `--settings` arg moved the wrap point between the two words. The test now compares whitespace-normalised output (Resolved)

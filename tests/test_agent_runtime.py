@@ -445,8 +445,10 @@ def test_agents_list_names_the_binary_not_the_key(project):
 def test_agents_plan_spends_nothing_and_shows_the_real_argv(project):
     result = runner.invoke(app, ["agents", "plan", "claude", "dk-plan", "-m", "impl-mid"])
     assert result.exit_code == 0, result.output
-    assert "--output-format json" in result.output
-    assert "--model sonnet" in result.output
+    # Rich wraps the argv at the console width, so compare it with the wrapping undone.
+    shown = " ".join(result.output.split())
+    assert "--output-format json" in shown
+    assert "--model sonnet" in shown
 
 
 # ---------- #58: a blocker the agent RESOLVED must not cost it the result ----------
