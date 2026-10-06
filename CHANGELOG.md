@@ -2,6 +2,10 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
+## 3.6.7 (2026-10-06)
+
+- fix(omp): hooks run with --agent omp; live OMP smoke test passes (#549) (#619)
+
 ## 3.6.6 (2026-10-06)
 
 - fix(task): commit declared new files that existed before task begin (#616)
