@@ -562,3 +562,42 @@ def test_a_harness_agents_registry_renders_for_every_agent(project):
 
     shutil.rmtree(project / "harness/ops")
     assert scaffold.sync(project) == 0 and not claude.exists() and not codex.exists()
+
+
+def test_a_dir_source_installs_from_the_marketplace_working_tree(project, market):
+    """#545 (and #517): `dir:<path>` reads a marketplace's working tree, no tag needed; only git-tracked
+    files ship (an untracked .venv or stray file never does), and an edit lands on `plugin update`."""
+    market.release("plane", "plugin", plugin_files("plane"), "0.1.0", tag=False)
+    (market.root / "plugins/plane/.venv/bin").mkdir(parents=True)
+    (market.root / "plugins/plane/.venv/bin/python").write_text("not shipped\n")
+    (market.root / "plugins/plane/scratch.txt").write_text("untracked, not shipped\n")
+    use_sources(project, f"dir:{market.root}")
+    assert install.add(project, "plugin", "plane") == 0
+    row = lock.load(project)["plane"]
+    assert row["source"] == f"dir:{market.root}" and row["ref"] == "plane--v0.1.0" and len(row["sha"]) == 40
+    from dkify import gitsrc
+
+    cache = gitsrc.cached("plane", row["sha"], row["content_hash"])
+    shipped = {p.relative_to(cache).as_posix() for p in cache.rglob("*") if p.is_file()}
+    assert "plugin.yaml" in shipped and not any(".venv" in p or "scratch" in p for p in shipped)
+    skill = market.root / "plugins/plane/skills/setup/SKILL.md"
+    skill.write_text(skill.read_text().replace("Do the thing.", "Do the new thing."))  # tracked, edited
+    assert install.update(project, "plugin", ["plane"]) == 0
+    assert lock.load(project)["plane"]["sha"] != row["sha"]
+    assert "Do the new thing." in (project / ".claude/skills/plane-setup/SKILL.md").read_text()
+    assert install.add(project, "plugin", "plane@9.9.9") != 0  # a dir: source has the one version it lists
+
+
+@pytest.mark.parametrize("needs, ok", [("[]", True), ("[slack]", True), ('{slack: ">=0.1,<1"}', True), ("[Bad Name]", False)])
+def test_a_plugin_may_require_other_plugins(tmp_path, needs, ok):
+    """Found by #545's acceptance run: every dk-harnesses connector declares `requires.plugins`, which
+    only harnesses were allowed; a connector may depend on another plugin the same way."""
+    from dkify import validate
+
+    files = plugin_files("plane")
+    files["plugin.yaml"] = files["plugin.yaml"].replace("requires:\n", f"requires:\n  plugins: {needs}\n")
+    write_tree(tmp_path / "plane", files)
+    entry, problems = validate.load_plugin(tmp_path / "plane")
+    assert (entry is not None) is ok, problems
+    if ok and "slack" in needs:
+        assert entry.requires_plugins == ("slack",)
