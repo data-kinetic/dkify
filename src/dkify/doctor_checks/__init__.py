@@ -59,7 +59,7 @@ from .runtime import (
     credentials,
     machine_local,
 )
-from .store import store
+from .store import store, task_leftovers
 
 CHECKS: tuple[Check, ...] = (
     Check(("DK047",), launcher),
@@ -77,6 +77,7 @@ CHECKS: tuple[Check, ...] = (
     Check(("DK027",), mcp),
     Check(("DK045",), telemetry),
     Check(("DK046",), store),
+    Check(("DK057",), task_leftovers),
     Check(("DK024", "DK025"), agent_runtimes),
     Check(("DK018",), pack_manifests),
     Check(("DK020",), agent_commands),

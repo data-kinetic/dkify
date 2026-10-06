@@ -50,6 +50,7 @@ DK049 a machine-local file (`.goose/slash-commands.yaml`) tracked by git ·
 DK054 project version pin mismatch or invalid pin ·
 DK055 a project check that raised unexpectedly ·
 DK056 a checkout enrolled with Carbon, before DK-OS (#372) ·
+DK057 task worktrees and task branches no run accounts for (DKOSPLAT-103) ·
 DK050–DK053 the agent session roster: the namespace registry, names it does not recognise,
 two sessions in one working tree, and sessions past their declared exit criteria.
 """
@@ -404,7 +405,8 @@ _LEVEL_LABEL = {"error": "FAIL", "warn": "WARN", "info": "note"}
 def doctor_command(
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Show the detail for every finding."),
     fix: bool = typer.Option(
-        False, "--fix", help="Repair what can be repaired safely (currently: stale absolute paths)."
+        False, "--fix", help="Repair what can be repaired safely: stale absolute paths, and task "
+                             "worktrees and branches no run accounts for (as `dkify clean` does)."
     ),
     deprecations: bool = typer.Option(False, "--deprecations", help="List compatibility paths and removal versions."),
 ):
@@ -427,7 +429,15 @@ def doctor_command(
         repaired = rehome(project_root)
         for rel in repaired:
             console.print(f"  [green]fixed[/green] {rel} [dim](rehomed)[/dim]")
-        if repaired:
+        from dkify.pipeline.task_cleanup import remove_orphans, task_orphans
+
+        orphans = [o for o in task_orphans(project_root) if o.remove]
+        failed = dict((id(o), why) for o, why in remove_orphans(project_root, orphans))
+        for orphan in orphans:
+            line = (f"could not remove {orphan.what}: {failed[id(orphan)]}" if id(orphan) in failed
+                    else f"fixed {orphan.what} (removed: no run accounts for it)")
+            console.print(f"  {line}", markup=False, highlight=False, soft_wrap=True)
+        if repaired or orphans:
             console.print()
 
     findings = collect(project_root) + session_findings()

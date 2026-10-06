@@ -417,6 +417,114 @@ def test_a_failing_reaper_fails_clean(project, docker):
     assert "ERROR echo nope >&2; exit 4 exited 4" in result.output
 
 
+# ---------- task worktrees and branches no run accounts for ----------
+
+RUN = "2026-10-06T04-31-01Z-dk-implement-c857d0ac28ad"  # the run that left T025 behind
+
+
+def _git(cwd: Path, *args: str) -> str:
+    out = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+    assert out.returncode == 0, f"git {args}: {out.stderr}"
+    return out.stdout.strip()
+
+
+def _orphan(project: Path, task: str, *, prefix: str = "dkify/task/", run: str = RUN) -> tuple[Path, str]:
+    """What an interrupt used to leave: a task worktree and its branch, in no ledger record."""
+    branch, path = f"{prefix}{run}-{task}", project / ".dk" / "runs" / run / "worktrees" / task
+    _git(project, "worktree", "add", "-q", "-b", branch, str(path))
+    return path, branch
+
+
+def _commit(worktree: Path, name: str) -> None:
+    (worktree / name).write_text("work\n")
+    _git(worktree, "add", name)
+    _git(worktree, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-qm", name)
+
+
+def _dkify_branches(project: Path) -> set[str]:
+    return set(_git(project, "branch", "--list", "dkify/*", "--format=%(refname:short)").split())
+
+
+@pytest.fixture
+def orphans(project, docker):
+    """Five leftovers and three things that are not: see each assertion below."""
+    made = {
+        "clean": _orphan(project, "T025"),
+        "dirty": _orphan(project, "T026"),
+        "unmerged": _orphan(project, "T027"),
+        "swarm": _orphan(project, "T028", prefix="dkify/wt/", run="2026-10-06T05-00-00Z-dk-swarm-aaaa"),
+    }
+    (made["dirty"][0] / "half.txt").write_text("half-written by the agent\n")
+    (made["dirty"][0] / ".dk" / "gates.yaml").write_text("gates: []  # the agent edited this\n")
+    _commit(made["unmerged"][0], "real-work.txt")
+    _git(project, "branch", f"dkify/task/{RUN}-T030")                    # a bare branch, nothing on it
+    _git(project, "branch", f"dkify/task/{RUN}-T031", made["unmerged"][1])  # a bare branch with a commit
+    _git(project, "branch", "feature/mine")                               # not a task branch
+    # Registered since DKOSPLAT-102: named by a registration, so it is `recover`'s, not clean's.
+    from dkify.pipeline.implement import register_attempt
+    registered = project / ".dk" / "runs" / RUN / "worktrees" / "T040"
+    register_attempt(project, parent_run_id=RUN, agent="claude", feature="001-x", task_id="T040",
+                     worktree=registered, branch=f"dkify/task/{RUN}-T040")
+    _git(project, "worktree", "add", "-q", "-b", f"dkify/task/{RUN}-T040", str(registered))
+    return made
+
+
+def test_clean_dry_run_lists_task_leftovers_and_removes_nothing(project, orphans):
+    before = _dkify_branches(project)
+    result = runner.invoke(app, ["clean", "--dry-run"])
+    assert result.exit_code == 0, result.output
+    out = result.output
+    assert f"would remove worktree .dk/runs/{RUN}/worktrees/T025 and branch dkify/task/{RUN}-T025: no run accounts for it" in out
+    assert (f"would remove worktree .dk/runs/{RUN}/worktrees/T026 and branch dkify/task/{RUN}-T026: no run accounts "
+            f"for it; its 2 uncommitted file(s) would be saved at refs/dkify/attempts/{RUN}/T026") in out
+    assert f"keeping worktree .dk/runs/{RUN}/worktrees/T027 and branch dkify/task/{RUN}-T027: 1 commit(s)" in out
+    assert "T028 and branch dkify/wt/2026-10-06T05-00-00Z-dk-swarm-aaaa-T028: no run accounts for it" in out
+    assert f"would remove branch dkify/task/{RUN}-T030: no run accounts for it" in out
+    assert f"keeping branch dkify/task/{RUN}-T031: 1 commit(s) are not in HEAD" in out
+    assert "T040" not in out and "feature/mine" not in out
+    assert all(path.is_dir() for path, _ in orphans.values()) and _dkify_branches(project) == before
+
+
+def test_clean_removes_only_what_no_run_accounts_for_and_nothing_with_unmerged_commits(project, orphans):
+    result = runner.invoke(app, ["clean"])
+    assert result.exit_code == 0, result.output
+    gone, kept = ("clean", "dirty", "swarm"), ("unmerged",)
+    assert not any(orphans[name][0].exists() for name in gone)
+    assert all(orphans[name][0].is_dir() for name in kept)
+    assert _dkify_branches(project) == {f"dkify/task/{RUN}-T027", f"dkify/task/{RUN}-T031",
+                                        f"dkify/task/{RUN}-T040"}
+    assert (project / ".dk" / "runs" / RUN / "worktrees" / "T040").is_dir()  # registered: left to `recover`
+    assert "feature/mine" in _git(project, "branch", "--list", "feature/*")
+    # Nothing was destroyed: the dirty worktree's files are in the saved ref.
+    ref = f"refs/dkify/attempts/{RUN}/T026"
+    assert _git(project, "show", f"{ref}:half.txt") == "half-written by the agent"
+    assert "the agent edited this" in _git(project, "show", f"{ref}:.dk/gates.yaml")
+    assert "saved before its unrecorded worktree was removed" in _git(project, "log", "-1", "--format=%s", ref)
+    assert "No Docker resource carries a dkify label." in result.output  # the Docker pass still runs
+
+
+def test_a_worktree_a_ledger_record_names_is_never_a_leftover(project, docker):
+    """A retained worktree of a recorded task is `implement recover`'s to adopt or discard."""
+    _write_gates(project, "false")
+    outcome = _run(project)
+    assert outcome.status == "gate_failed"
+    retained = Path(Ledger(project).load(outcome.run_id)["worktree"])
+    assert retained.is_dir() and task_cleanup.task_orphans(project) == []
+    assert "worktree" not in runner.invoke(app, ["clean", "--dry-run"]).output
+    assert retained.is_dir()
+
+
+def test_doctor_lists_task_leftovers_and_fix_removes_them(project, orphans):
+    listed = runner.invoke(app, ["doctor", "--verbose"]).output
+    assert "DK057" in listed and "6 task worktree(s) or branch(es) that no run accounts for" in listed
+    fixed = runner.invoke(app, ["doctor", "--fix"]).output
+    assert f"fixed worktree" in fixed and "T025" in fixed
+    assert not orphans["clean"][0].exists() and not orphans["dirty"][0].exists()
+    assert orphans["unmerged"][0].is_dir()  # commits not in HEAD: never removed
+    assert _dkify_branches(project) == {f"dkify/task/{RUN}-T027", f"dkify/task/{RUN}-T031",
+                                        f"dkify/task/{RUN}-T040"}
+
+
 # ---------- the real daemon, when there is one ----------
 
 def _real_docker_image() -> str | None:

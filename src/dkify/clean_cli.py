@@ -27,7 +27,7 @@ def _project_root() -> Path | None:
 def clean_command(
     dry_run: bool = typer.Option(False, "--dry-run", help="List what would be removed; remove nothing."),
 ):
-    """Remove what finished dkify tasks left: dk.run-labelled Docker resources, then the project's clean.command."""
+    """Remove what finished dkify tasks left: unrecorded task worktrees and branches, dk.run-labelled Docker resources, then the project's clean.command."""
     # The rules are `task_cleanup._decide`: a `shared` label or a live run keeps a resource;
     # without dk.run only a `clean.worktree_labels` rule can remove one; an unlabelled
     # resource is never touched. `clean.command` is the project's own reaper.
@@ -35,11 +35,32 @@ def clean_command(
 
     root = _project_root()
     rules = tc.clean_settings(root)
-    failed = _docker_pass(tc, rules.worktree_labels, dry_run)
+    failed = _git_pass(tc, root, dry_run) if root is not None else False
+    failed = _docker_pass(tc, rules.worktree_labels, dry_run) or failed
     if root is not None and (rules.command or rules.dry_run_command):
         failed = _project_pass(tc, root, rules, dry_run) or failed
     if failed:
         raise typer.Exit(1)
+
+
+def _git_pass(tc, root: Path, dry_run: bool) -> bool:
+    """This project's task worktrees and task branches that no run accounts for
+    (`task_cleanup.task_orphans`). True if a removal failed."""
+    orphans = tc.task_orphans(root)
+    for orphan in orphans:
+        what = orphan.what.replace(str(root) + "/", "")
+        saved = (f"; its {len(orphan.dirty)} uncommitted file(s) "
+                 f"{'would be' if dry_run else 'are'} saved at {orphan.saved_ref}"
+                 if orphan.remove and orphan.dirty else "")
+        verb = ("would remove" if dry_run else "removing") if orphan.remove else "keeping"
+        console.print(f"  {verb} {what}: {orphan.reason}{saved}", markup=False, highlight=False,
+                      soft_wrap=True)
+    if dry_run or not orphans:
+        return False
+    errors = tc.remove_orphans(root, orphans)
+    for orphan, why in errors:
+        console.print(f"[red]ERROR[/red] {escape(orphan.what)}: {escape(why)}", soft_wrap=True)
+    return bool(errors)
 
 
 def _project_pass(tc, root: Path, rules, dry_run: bool) -> bool:

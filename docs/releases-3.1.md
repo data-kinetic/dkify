@@ -161,7 +161,13 @@ install does not strand a project with an older dkify.
   - the project's own reaper (`clean.command`) also runs.
 
   A resource with any label valued `shared`, which is how dk-os marks its one shared
-  test container, is never removed, and neither is an unlabelled one. See
+  test container, is never removed, and neither is an unlabelled one.
+
+  `dkify clean` also removes this project's task worktrees and `dkify/task/*` or
+  `dkify/wt/*` branches that no run accounts for, which an interrupt could leave behind
+  before DKOSPLAT-102. It never removes one with commits that are not in HEAD, and it
+  saves a worktree's uncommitted files to `refs/dkify/attempts/<run_id>/<task>` first.
+  `dkify doctor` lists them as `DK057`, and `dkify doctor --fix` removes them. See
   [After every task](user-guide/implement.md#after-every-task-teardown-and-docker-cleanup).
 - **A gate's processes end with it (DKOSPLAT-102).** A gate used to share dkify's
   process group, and a timeout killed only its shell. The test runner and its workers

@@ -310,6 +310,26 @@ clean:
 `clean.dry_run_command` if one is set; otherwise it only prints the `clean.command` it
 would run. A reaper that exits non-zero makes `dkify clean` exit 1.
 
+Before the Docker pass, `dkify clean` looks at this project's own leftovers: task
+worktrees under `.dk/runs/*/worktrees/` and `dkify/task/*` or `dkify/wt/*` branches that
+no run accounts for. "Accounted for" means a ledger record of their run names them, or a
+registration does (see
+[An interrupted task can always be recovered](#an-interrupted-task-can-always-be-recovered)).
+Those belong to `dkify implement recover`. The rest were left by an interrupt before
+registration existed, and no dkify command could see them.
+
+| The worktree or branch | `dkify clean` |
+|---|---|
+| has commits that are not in HEAD | keeps it, always |
+| is a worktree with uncommitted files | saves them to `refs/dkify/attempts/<run_id>/<task>`, then removes the worktree and its branch |
+| has nothing of its own | removes it |
+| is named by a ledger record or a registration | never lists it |
+| is a branch outside `dkify/task/` and `dkify/wt/` | never lists it |
+
+`dkify doctor` reports the same leftovers as `DK057`, and `dkify doctor --fix` removes
+them under the same rules. `git show refs/dkify/attempts/<run_id>/<task>` shows what was
+saved.
+
 A run is live while a dkify process holds `~/.dk/tasks/<run_id>.lock`, from its gates to
 the end of its cleanup. The kernel drops that lock if dkify dies. dkify does not use the
 ledger for this, because a task's record is closed when its agent ends, before its gates

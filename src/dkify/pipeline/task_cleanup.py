@@ -469,3 +469,146 @@ def clean(docker: Docker, leftovers: list[Leftover]) -> list[str]:
         except (DockerError, DockerUnavailable) as exc:
             errors.append(str(exc))
     return errors
+
+
+# ---------- task worktrees and branches no run accounts for ----------
+
+#: Where the engine cuts a task's branch: `implement run` and `swarm`.
+TASK_BRANCHES = ("dkify/task/", "dkify/wt/")
+
+
+@dataclass
+class Orphan:
+    """A task worktree or task branch that no ledger record and no registration names."""
+
+    run: str
+    task: str
+    worktree: Path | None
+    branch: str | None
+    remove: bool
+    reason: str
+    dirty: list[str] = field(default_factory=list)  # uncommitted paths in the worktree
+
+    @property
+    def what(self) -> str:
+        parts = ([f"worktree {self.worktree}"] if self.worktree else []) + (
+            [f"branch {self.branch}"] if self.branch else [])
+        return " and ".join(parts)
+
+    @property
+    def saved_ref(self) -> str:
+        return f"refs/dkify/attempts/{self.run}/{self.task}"
+
+
+def _unmerged(root: Path, branch: str) -> int:
+    """Commits on `branch` that are not in HEAD's history. Unknown counts as some."""
+    from dkify.pipeline import gitops
+
+    out = gitops._git(root, "rev-list", "--count", f"HEAD..{branch}", check=False)
+    return int(out.stdout.strip()) if out.returncode == 0 and out.stdout.strip().isdigit() else 1
+
+
+def task_orphans(project_root: Path) -> list[Orphan]:
+    """Task worktrees under `.dk/runs/*/worktrees/` and `dkify/task/*` / `dkify/wt/*`
+    branches that nothing accounts for: no ledger record of their run names them, and no
+    registration (`attempts/<task>.json`, DKOSPLAT-102) does. Before registration existed,
+    an interrupt at the wrong moment left exactly these, visible to no dkify command.
+
+    One with commits that are not in HEAD is never removed. A worktree's uncommitted
+    files are listed, and `remove_orphans` saves them to a ref first.
+    """
+    import json
+
+    from dkify.ledger import Ledger
+    from dkify.pipeline import gitops
+
+    root = Path(project_root)
+    runs = root / ".dk" / "runs"
+    worktrees = sorted(p for p in runs.glob("*/worktrees/*") if p.is_dir())
+    refs = gitops._git(root, "for-each-ref", "--format=%(refname:short)",
+                       *(f"refs/heads/{prefix}" for prefix in TASK_BRANCHES), check=False)
+    branches = [b for b in refs.stdout.split() if b] if refs.returncode == 0 else []
+    if not worktrees and not branches:
+        return []
+
+    ledger = Ledger(root)
+    rows = ledger.index()
+    known: dict[str, set[str]] = {}
+
+    def accounted(run: str) -> set[str]:
+        """Every worktree (resolved path) and branch a record or registration of `run` names."""
+        if run not in known:
+            entries: list[dict] = []
+            for row in rows:
+                if run in (row.get("parent_run_id"), row.get("run_id")):
+                    record = ledger.load(row["run_id"]) or {}
+                    entries.append({"worktree": record.get("worktree")})
+                    entries.append((record.get("result") or {}).get("recovery") or {})
+            for path in (runs / run / "attempts").glob("*.json"):
+                try:
+                    entries.append(json.loads(path.read_text()))
+                except (OSError, ValueError):  # unreadable, but a registration all the same
+                    entries.append({"worktree": runs / run / "worktrees" / path.stem})
+            known[run] = ({str(Path(e["worktree"]).resolve()) for e in entries if e.get("worktree")}
+                          | {str(e["branch"]) for e in entries if e.get("branch")})
+        return known[run]
+
+    found: list[Orphan] = []
+    seen: set[str] = set()
+    for path in worktrees:
+        run, task = path.parent.parent.name, path.name
+        head = gitops._git(path, "rev-parse", "--abbrev-ref", "HEAD", check=False)
+        branch = head.stdout.strip() if head.returncode == 0 else None
+        if branch:
+            seen.add(branch)
+        if str(path.resolve()) in accounted(run) or (branch and branch in accounted(run)):
+            continue
+        if not branch or gitops._git(path, "rev-parse", "--show-toplevel", check=False
+                                     ).stdout.strip() != str(path.resolve()):
+            found.append(Orphan(run, task, path, None, False, "not a git worktree; left alone"))
+            continue
+        if not branch.startswith(TASK_BRANCHES):
+            found.append(Orphan(run, task, path, None, False,
+                                f"on {branch}, not a dkify task branch; left alone"))
+            continue
+        ahead = _unmerged(root, branch)
+        dirty = gitops.changed_files(path, gitops.head_sha(path))
+        found.append(Orphan(
+            run, task, path, branch, ahead == 0, dirty=dirty,
+            reason=("no run accounts for it" if ahead == 0
+                    else f"{ahead} commit(s) on {branch} are not in HEAD")))
+    for branch in branches:
+        run, _, task = branch.split("/", 2)[2].rpartition("-")
+        if branch in seen or branch in accounted(run):
+            continue
+        ahead = _unmerged(root, branch)
+        found.append(Orphan(run, task, None, branch, ahead == 0,
+                            "no run accounts for it" if ahead == 0
+                            else f"{ahead} commit(s) are not in HEAD"))
+    return found
+
+
+def remove_orphans(project_root: Path, orphans: list[Orphan]) -> list[tuple[Orphan, str]]:
+    """Remove what `task_orphans` marked; return each one that could not be removed, with
+    why. A worktree's uncommitted files are committed to `refs/dkify/attempts/<run>/<task>`
+    first, so nothing is destroyed."""
+    from dkify import attribution
+    from dkify.pipeline import gitops
+
+    root, errors = Path(project_root), []
+    for orphan in (o for o in orphans if o.remove):
+        try:
+            if orphan.worktree is not None:
+                if orphan.dirty:
+                    gitops.save_attempt(
+                        orphan.worktree, gitops.head_sha(orphan.worktree), orphan.saved_ref,
+                        f"dkify clean: {orphan.task} of {orphan.run}, saved before its "
+                        "unrecorded worktree was removed",
+                        identity=attribution.name_email(root), paths=orphan.dirty)
+                gitops.worktree_remove(root, orphan.worktree, force=True)
+                gitops.worktree_prune(root)
+            if orphan.branch and gitops.branch_exists(root, orphan.branch):
+                gitops.branch_delete(root, orphan.branch)
+        except (gitops.GitError, OSError) as exc:
+            errors.append((orphan, str(exc)))
+    return errors

@@ -59,3 +59,29 @@ def store(ctx: "DoctorCtx") -> list[Finding]:
             )
 
     return findings
+
+
+def task_leftovers(ctx: "DoctorCtx") -> list[Finding]:
+    """DK057: task worktrees and task branches no run accounts for (DKOSPLAT-103).
+
+    Before attempts were registered (DKOSPLAT-102), an interrupt at the wrong moment left
+    a `.dk/runs/<run>/worktrees/<task>` worktree and its `dkify/task/…` branch with no
+    ledger record: `implement recover` could not see them, and neither could doctor.
+    """
+    from dkify.pipeline.task_cleanup import task_orphans
+
+    orphans = task_orphans(ctx.project_root)
+    if not orphans:
+        return []
+    root = str(ctx.project_root) + "/"
+    removable = sum(1 for o in orphans if o.remove)
+    lines = [f"{o.what.replace(root, '')}: {o.reason}"
+             + (f" ({len(o.dirty)} uncommitted file(s))" if o.dirty else "") for o in orphans]
+    return [Finding(
+        "warn", "DK057",
+        f"{len(orphans)} task worktree(s) or branch(es) that no run accounts for",
+        "\n".join(lines) + f"\n{removable} can be removed; one with commits that are not in "
+        "HEAD is always kept, and uncommitted files are saved to a ref first.",
+        "dkify clean --dry-run, then dkify clean (or dkify doctor --fix)",
+    )]
+
