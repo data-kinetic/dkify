@@ -572,6 +572,7 @@ class Verify:
     ch: Changes | None = None
     spans: runlog.Spans = field(default_factory=runlog.Spans)
     jev: dict | None = None
+    plugin_gates: dict | None = None
 
     def capture(self, green: bool, diff: str | None) -> dict:
         """The capture bundle per `[capture] mode`; returns the attempt's `diff` field if any."""
@@ -591,6 +592,8 @@ class Verify:
         extra.update(self.capture(outcome == "done", diff))
         if self.jev is not None:
             extra.setdefault("jev", self.jev)
+        if self.plugin_gates:
+            extra.setdefault("plugin_gates", self.plugin_gates)
         return _record(self.project, self.snap, self.row, outcome, **extra)
 
 
@@ -599,8 +602,8 @@ def _jev(v: Verify, results: list) -> str | None:
     from dkify import jev
 
     st = jev.settings(v.project, v.cfg)
-    if st["mode"] == "off":
-        return None
+    if st["mode"] == "off" or "jev" in (v.cfg.get("gates") or {}).get("plugins", []):
+        return None  # off, or the jev connector judges the task instead (#546)
     with v.spans("jev"):
         found = jev.gate_task(v.project, st, task_id=v.snap["task"], feature=v.snap["feature"],
                               description=v.row.description.strip(" —-,"), listed=v.row.files,
@@ -631,6 +634,39 @@ def _env_failed(v: Verify, spec_dir: Path, results: list, category: str, reason:
                 f"next: fix the environment ({signature}), then `dkify task verify {snap['task']}` again; "
                 f"blocker {bid} is in {blockers_file(spec_dir).relative_to(project)}")
     return 1
+
+
+def _plugin_gates(v: Verify, results: list) -> str | None:
+    """`[gates] plugins`: installed plugins that judge the task (dk.plugin-gate.v1, #546). Each runs as
+    `plugin exec <name> gate` with the request as JSON on stdin and prints a JSON result as its last
+    stdout line ({verdict, reasons, …}). Exit 0 passes; anything else blocks, a listed plugin that is
+    not installed included (fail closed). Results land in the attempt as `plugin_gates`."""
+    names = [n for n in (v.cfg.get("gates") or {}).get("plugins", []) if isinstance(n, str)]
+    if not names:
+        return None
+    from dkify import install
+
+    request = json.dumps({"schema": "dk.plugin-gate.v1", "project": str(v.project), "feature": v.snap["feature"],
+                          "task": v.snap["task"], "description": v.row.description.strip(" —-,"),
+                          "files": list(v.row.files), "base": v.snap["pre_sha"], "run_id": v.snap["run_id"]})
+    v.plugin_gates, blocks = {}, []
+    for name in names:
+        with v.spans(f"plugin:{name}"):
+            got = install.plugin_exec(v.project, name, ["gate"], stdin=request)
+        code, out = got if isinstance(got, tuple) else (got, "")  # an early refusal (not installed) is a bare code
+        try:
+            result = json.loads((out.strip().splitlines() or ["{}"])[-1])
+        except ValueError:
+            result = {}
+        result = result if isinstance(result, dict) else {}
+        v.plugin_gates[name] = {"exit": code, **result}
+        if code:
+            why = f"plugin gate {name}: " + ("; ".join(map(str, result.get("reasons") or [])) or
+                                              str(result.get("verdict") or f"exit {code}, no result"))
+            results.append({"name": f"plugin:{name}", "exit": code, "passed": False, "ms": v.spans.rows[-1]["ms"],
+                            "log": None, "reason": why})
+            blocks.append(why)
+    return "; ".join(blocks) or None
 
 
 def _red(v: Verify, why: str, results: list, extra: dict | None = None) -> int:
@@ -737,11 +773,12 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
         return _env_failed(v, spec_dir, results, bad.env_category or "tool_missing",
                            f"gate {bad.name}: {bad.reason}", bad.signature or bad.reason)
     jev_block = _jev(v, results)  # on red too: Jev-vs-gates agreement needs both kinds of attempt
+    plugin_block = _plugin_gates(v, results)
     if outcome in ("fail", "timeout"):
-        bad = next(r for r in results if not r.passed)
+        bad = next(r for r in results if not getattr(r, "passed", True))
         return _red(v, bad.reason or f"{bad.name} failed", results, {**extra, "failure": outcome})
-    if jev_block:
-        return _red(v, jev_block, results, {**extra, "failure": "jev"})
+    if jev_block or plugin_block:
+        return _red(v, jev_block or plugin_block, results, {**extra, "failure": "jev" if jev_block else "plugin"})
 
     # GREEN: commit only the task's paths plus the tick.
     original = tasks_md.read_bytes()

@@ -356,6 +356,16 @@ def test_a_deletion_the_task_already_staged_is_committed(tmp_path: Path) -> None
     assert "D\tcore/README.md" in committed and "M\tkeep.py" in committed
 
 
+def test_a_listed_plugin_gate_that_is_not_installed_fails_closed(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path, GEN_TASKS, config='[gates]\npreset = "none"\nplugins = ["ghost"]\n')
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    repo.write("gen/a.txt", "a\n")
+    res = repo.dk("task", "verify", "T001", expect=1)
+    assert "plugin gate ghost" in res.stdout + res.stderr
+    last = repo.attempts()[-1]
+    assert last["outcome"] == "gate_failed" and last["plugin_gates"]["ghost"]["exit"] == 2
+
+
 def test_verify_refuses_when_agent_committed(tmp_path: Path) -> None:
     repo = make_repo(tmp_path, GEN_TASKS, config='[gates]\npreset = "none"\n')
     repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)

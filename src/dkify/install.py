@@ -327,7 +327,7 @@ def list_rows(project: Path, kind: str) -> list[dict]:
             for n, r in sorted(locked.items()) if r["kind"] == kind]
 
 
-def plugin_exec(project: Path, name: str, args: list[str]) -> int:
+def plugin_exec(project: Path, name: str, args: list[str], *, stdin: str | None = None) -> int | tuple[int, str]:
     """Run the plugin's runtime entry with `uv run --project <copy>` in its own environment,
     as a child process; never inside dkify. The runtime is copied out of the (hashed) cache
     once per sha, so uv's venv and lockfile never alter the cached entry."""
@@ -375,4 +375,8 @@ def plugin_exec(project: Path, name: str, args: list[str]) -> int:
     env.update(gitsrc.credential_env(env))
     argv = [uv, "run", "--quiet", "--project", str(runtime), entry.runtime["entry"], *args]
     emit.event("plugin.exec", "", name=name, entry=entry.runtime["entry"], log=True)
-    return subprocess.run(argv, cwd=project, env=env).returncode
+    if stdin is None:
+        return subprocess.run(argv, cwd=project, env=env).returncode
+    # A plugin gate (task verify): the request on stdin, stdout captured for the result line.
+    proc = subprocess.run(argv, cwd=project, env=env, input=stdin, stdout=subprocess.PIPE, text=True)
+    return proc.returncode, proc.stdout
