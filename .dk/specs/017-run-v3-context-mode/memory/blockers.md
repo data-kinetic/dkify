@@ -50,3 +50,5 @@
 - T018-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation (Resolved)
 - T018-B002 — `claude` is not logged in under `_hermetic_home`'s empty HOME; the live fixture inits the scratch project hermetically, then restores the HOME captured at import so the agent child finds its login. `model="haiku"` is not a lane (`fast` is Haiku for claude). `claude -p` takes one prompt, so the forced compaction is a second run resuming the first with `/compact`. A-2 re-confirmed on 2.1.290: PreCompact(manual) → SessionStart(compact) → PostCompact(manual); boundary carries preTokens/postTokens; `/compact`'s envelope zeroes `usage` and fills `modelUsage` (Resolved)
 - T022-B001 — no feature PR exists yet (single PR opens at Stage 7, operator-owned); PR-B body sections staged in verification/pr-body.md instead of a live PR body (Resolved)
+- T023-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation (Resolved)
+- T023-B002 — claude.context_mode has no reader until T029; ALLOWED entry in test_no_orphan_config_keys names T029, which must delete it (Resolved)
