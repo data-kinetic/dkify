@@ -161,6 +161,7 @@ COMMAND_MODULES = (
     "check",           # check (CI)
     "adopt",           # adopt (3.x migration)
     "connect",         # connect|disconnect|ops (dkify-ops)
+    "feedback",        # feedback add|list|show|fix|wontfix|reopen (#552)
 )
 PASSTHROUGH = ("connect", "disconnect", "ops")  # argv goes to the dkify-ops extension untouched
 
@@ -271,6 +272,17 @@ def main(argv: list[str] | None = None) -> int:
         return args.fn(args) or 0
     except KeyboardInterrupt:
         return 130
+    except Exception as exc:  # a dkify bug: say so, keep the traceback, and record it (#552)
+        import traceback
+
+        from dkify import feedback
+
+        command = " ".join(a for a in (args.command, getattr(args, "action", None)) if isinstance(a, str))
+        fp = feedback.record("exception", command, exc=exc, project=paths.find_project())
+        traceback.print_exc()
+        print(f"dkify: this is a bug in dkify, not in your project"
+              + (f"; recorded as {fp} (`dkify feedback show {fp}`)" if fp else ""), file=sys.stderr)
+        return 70
 
 
 if __name__ == "__main__":

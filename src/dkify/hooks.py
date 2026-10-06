@@ -224,23 +224,38 @@ def stop(root: Path, payload: dict) -> int:
 HANDLERS = {"plan-gate": plan_gate, "tag-gate": tag_gate, "brief": brief, "stop": stop}
 
 
+HOOK_BUDGET_MS = 80
+
+
 def run(name: str, agent: str | None = None) -> int:
+    import time
+
     global AGENT
     AGENT = agent
-    payload = _payload()
-    cwd = Path(payload.get("cwd") or ".")
-    root = paths.find_project(cwd)
-    if root is None:
-        return 0  # not a dkify project: never interfere
-    from dkify import emit
-
-    emit.configure(json_mode=False, project=root)
+    started = time.perf_counter()
+    root = None
     try:
+        payload = _payload()
+        root = paths.find_project(Path(payload.get("cwd") or "."))
+        if root is None:
+            return 0  # not a dkify project: never interfere
+        from dkify import emit
+
+        emit.configure(json_mode=False, project=root)
         code = HANDLERS[name](root, payload)
     except Exception as exc:  # a broken hook must say so, not silently allow or block
+        from dkify import emit, feedback
+
         print(f"dkify hook {name} failed: {exc!r}", file=sys.stderr)
         emit._append_event({"ts": emit._now(), "event": "hook.error", "hook": name, "error": repr(exc)})
+        feedback.record("hook_error", f"hook {name}", exc=exc, project=root, agent=agent)
         return 1
+    elapsed = (time.perf_counter() - started) * 1000
+    if elapsed > HOOK_BUDGET_MS:  # over budget in the handler alone (startup comes on top): record it
+        from dkify import feedback
+
+        feedback.record("hook_slow", f"hook {name}", message=f"hook {name} took over {HOOK_BUDGET_MS} ms",
+                        project=root, ms=round(elapsed), agent=agent)
     if code:
         emit._append_event({"ts": emit._now(), "event": "hook.block" if code == BLOCK else "hook.fail",
                             "hook": name, "code": code, "paths": edited_paths(payload)})
