@@ -121,3 +121,50 @@ FAILED tests/test_tags.py::test_ctxbg_counts_the_one_files_read_set - Asserti...
 ```
 
 The helper call was restored afterwards. `git diff` shows only the committed change.
+
+## T015 — the compaction reader (FR-010…FR-014, FR-041)
+
+**Change**: `read_compactions(events_path, transcript_paths, started_at)` and
+`count_rereads(integration, record, project_root, boundaries)` in
+`src/dkify/runtime/compaction.py`. The reader returns `CompactionCapture(compactions, summary,
+dropped)`. `dropped` holds `(file, line)` pairs, which T017 turns into `compaction_event_dropped`
+notes. `count_rereads` intersects `files_read` of `tool_calls` cut at each boundary. The module has
+no `tool_use` parser, and a test checks that.
+
+**With the reader** (committed tree):
+
+```
+$ uv run … python -m pytest -q -p no:cacheprovider tests/test_compaction_capture.py
+36 passed in 77.93s (0:01:17)
+```
+
+**Planted violation 1** (uncommitted): `PreCompact` counted as a completed compaction, with
+`"completed": attempts` in the summary. The rest of the tree was unchanged.
+
+```
+$ uv run … python -m pytest -q -p no:cacheprovider tests/test_compaction_capture.py \
+    -k "attempts or hooks_only or bailed" -rA
+E           summary: {'attempts': 3, 'completed': 3, 'source': 'transcript'} != {'attempts': 3, 'completed': 2, 'source': 'transcript'}...
+E         {'completed': 3} != {'completed': 2}
+E         At index 1 diff: {'attempts': 1, 'completed': 1, 'source': 'hooks'} != {'attempts': 1, 'completed': 0, 'source': 'hooks'}
+FAILED tests/test_compaction_capture.py::test_completed_compactions_not_attempts
+FAILED tests/test_compaction_capture.py::test_hooks_only_pairs_each_completion_with_the_trigger_before_it
+```
+
+Acceptance 5 (`test_completed_compactions_not_attempts`) fails, and so do the hooks-only and
+bailed-attempt cases.
+
+**Planted violation 2** (uncommitted): per-call reads after the boundary are summed when their
+path was read before, in place of `len(before & after)`.
+
+```
+$ uv run … python -m pytest -q -p no:cacheprovider tests/test_compaction_capture.py -k rereads -rA
+E       assert [3] == [2]
+E       assert [2, 2] == [1, 2]
+FAILED tests/test_compaction_capture.py::test_rereads_after_counts_distinct_files_read_on_both_sides
+FAILED tests/test_compaction_capture.py::test_rereads_after_two_boundaries_each_count_their_own_window
+2 failed, 3 passed, 31 deselected in 0.11s
+```
+
+Acceptance 8a gives 3, because a.py is read twice after the boundary. The two-boundary case fails
+as well. After each plant the module was restored from a copy, and `cmp` confirmed it matched.

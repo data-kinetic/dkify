@@ -39,3 +39,5 @@
 - T019-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation (Resolved)
 - T020-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation (Resolved)
 - T042-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation (Resolved)
+- T015-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation (Resolved)
+- T015-B002 — the contract's `read_compactions -> (list | None, dict)` has nowhere to carry FR-014's dropped-line notes. It returns `CompactionCapture(compactions, summary, dropped)` instead, a NamedTuple where `dropped` holds `(file, line)` pairs. T017 emits one `compaction_event_dropped` per pair. `count_rereads` takes `None` for an entry recovered from hook events alone and returns `None` for it without calling `tool_calls`. A hooks-only `SessionStart` with no `PreCompact`/`PostCompact` before it carries no valid trigger (v3 requires one), so it is dropped with a note (Resolved)

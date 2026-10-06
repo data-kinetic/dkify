@@ -1,7 +1,10 @@
-"""Compaction capture (017 US-2): the recorder hook and its per-run settings fragment. [ZVAL] [LOUD] [TYPED] [PRIVY] [NOLOG]
+"""Compaction capture (017 US-2): the recorder hook, its per-run settings fragment, and the
+reader that turns both into `Run.compactions`. [ZVAL] [LOUD] [TYPED] [PRIVY] [NOLOG] [NODUP]
 
 The recorder is exercised the way Claude Code runs it: the fragment's command string through
-`sh -c`, the hook payload on stdin, from a cwd that is not this repo. Contract:
+`sh -c`, the hook payload on stdin, from a cwd that is not this repo. The reader's session
+logs are built by `tests/claude_log_fixtures.py`, the same builder DKOSPLAT-87's tests use,
+and read through the real `ClaudeIntegration.tool_calls`. Contract:
 `.dk/specs/017-run-v3-context-mode/contracts/compaction-events.md` (FR-008, FR-009, FR-014).
 """
 
@@ -17,8 +20,16 @@ from pathlib import Path
 
 import pytest
 
-from dkify.runtime.compaction import HOOK_SCRIPT, recorder_command, settings_fragment
-from tests.claude_log_fixtures import CONTENT, SESSION
+from dkify.runtime.compaction import (
+    HOOK_SCRIPT,
+    CompactionCapture,
+    Dropped,
+    count_rereads,
+    read_compactions,
+    recorder_command,
+    settings_fragment,
+)
+from tests.claude_log_fixtures import CONTENT, SESSION, _bash, _claude_log, _read, compact_boundary
 
 TRANSCRIPT = f"/Users/dev/My Projects/work tree/.claude/projects/-wt/{SESSION}.jsonl"
 
@@ -205,3 +216,275 @@ def test_the_recorders_reach_no_settings_file_an_interactive_session_loads(
             text = (project / rel).read_text()
             assert "PreCompact" not in text and "compaction-events" not in text, rel
     assert "--settings" in argv.argv and set(argv.env) == {"CLAUDE_CODE_DISABLE_AUTO_MEMORY"}
+
+
+# -- B8: the reader -------------------------------------------------------------------------
+
+STARTED = "2026-10-05T10:00:00+00:00"
+ENDED = "2026-10-05T10:30:00+00:00"
+CWD = "/work/wt/T001"
+
+
+def _events_file(run_dir: Path, *lines) -> Path:
+    """An events file as the recorder writes it; a `str` line is written raw (malformed)."""
+    path = run_dir / "compaction-events.jsonl"
+    path.write_text("".join((line if isinstance(line, str) else json.dumps(line)) + "\n"
+                            for line in lines))
+    return path
+
+
+def _ev(name, at, **fields):
+    return {"hook_event_name": name, **fields, "session_id": SESSION, "at": at}
+
+
+def _record(session=SESSION):
+    return {"run_id": "r1", "agent": "claude", "session_token": session,
+            "started_at": STARTED, "ended_at": ENDED}
+
+
+def _claude():
+    from dkify.agents import INTEGRATIONS
+
+    return INTEGRATIONS["claude"]()
+
+
+def _at(minute):
+    return f"2026-10-05T10:{minute:02d}:00.000Z"
+
+
+def test_completed_compactions_not_attempts(run_dir):
+    """Acceptance 5: two boundaries after the start, three PreCompacts (the first bailed).
+    A boundary from before the run (a `--resume`d session) is not this run's."""
+    log = _claude_log([], extra=[compact_boundary("2026-10-05T09:40:00.000Z", "auto", 1, 1),
+                                 compact_boundary(_at(12), "auto", 150_000, 21_000),
+                                 compact_boundary(_at(24), "manual", 90_000, 18_000)])
+    events = _events_file(
+        run_dir,
+        _ev("PreCompact", "2026-10-05T10:05:00+00:00", trigger="auto", transcript_path=str(log)),
+        _ev("PreCompact", "2026-10-05T10:11:00+00:00", trigger="auto", transcript_path=str(log)),
+        _ev("PostCompact", "2026-10-05T10:12:00+00:00", trigger="auto", transcript_path=str(log)),
+        _ev("SessionStart", "2026-10-05T10:12:01+00:00", source="compact",
+            transcript_path=str(log)),
+        _ev("PreCompact", "2026-10-05T10:23:00+00:00", trigger="manual", transcript_path=str(log)),
+        _ev("SessionStart", "2026-10-05T10:24:01+00:00", source="compact",
+            transcript_path=str(log)))
+
+    capture = read_compactions(events, [], STARTED)
+
+    assert capture == CompactionCapture(
+        [{"at": "2026-10-05T10:12:00+00:00", "trigger": "auto", "tokens_before": 150_000,
+          "tokens_after": 21_000, "rereads_after": None},
+         {"at": "2026-10-05T10:24:00+00:00", "trigger": "manual", "tokens_before": 90_000,
+          "tokens_after": 18_000, "rereads_after": None}],
+        {"attempts": 3, "completed": 2, "source": "transcript"}, ())
+    assert CONTENT not in json.dumps(capture)   # the summary text is never read [PRIVY]
+
+
+def test_hooks_only_pairs_each_completion_with_the_trigger_before_it(run_dir):
+    """The transcript a hook named is gone and no other was passed: the events stand in."""
+    gone = str(run_dir / "gone" / f"{SESSION}.jsonl")
+    events = _events_file(
+        run_dir,
+        _ev("PreCompact", "2026-10-05T10:05:00+00:00", trigger="auto", transcript_path=gone),
+        _ev("PreCompact", "2026-10-05T10:06:00+00:00", trigger="manual", transcript_path=gone),
+        _ev("PostCompact", "2026-10-05T10:07:00+00:00", trigger="manual"),
+        _ev("SessionStart", "2026-10-05T10:07:01+00:00", source="compact"),
+        _ev("SessionStart", "2026-10-05T10:08:00+00:00", source="resume"),  # not a compaction
+        _ev("PreCompact", "2026-10-05T10:20:00+00:00", trigger="auto"),
+        _ev("SessionStart", "2026-10-05T10:21:00+00:00", source="compact"))
+
+    capture = read_compactions(events, [], STARTED)
+
+    assert capture.compactions == [
+        {"at": "2026-10-05T10:07:01+00:00", "trigger": "manual", "tokens_before": None,
+         "tokens_after": None, "rereads_after": None},
+        {"at": "2026-10-05T10:21:00+00:00", "trigger": "auto", "tokens_before": None,
+         "tokens_after": None, "rereads_after": None}]
+    assert capture.summary == {"attempts": 3, "completed": 2, "source": "hooks"}
+    assert capture.dropped == ()
+
+
+def test_a_bailed_attempt_alone_is_observed_none_not_unknown(run_dir):
+    events = _events_file(run_dir, _ev("PreCompact", "2026-10-05T10:05:00+00:00", trigger="auto"))
+
+    capture = read_compactions(events, [], STARTED)
+
+    assert (capture.compactions, capture.summary) == (
+        [], {"attempts": 1, "completed": 0, "source": "hooks"})
+
+
+@pytest.mark.parametrize("events_content", [None, "", "\n"])
+def test_nothing_observable_is_null_never_empty(run_dir, events_content):
+    """FR-011: no hook event and no readable transcript. `[]` would read as "none"."""
+    events = run_dir / "compaction-events.jsonl"
+    if events_content is not None:
+        events.write_text(events_content)
+
+    capture = read_compactions(events, [run_dir / "missing.jsonl"], STARTED)
+
+    assert capture == CompactionCapture(None, None, ())
+
+
+def test_a_readable_transcript_with_no_boundary_is_empty_not_null():
+    log = _claude_log([_read(f"{CWD}/a.py")])
+
+    capture = read_compactions(None, [log], STARTED)
+
+    assert (capture.compactions, capture.summary) == (
+        [], {"attempts": 0, "completed": 0, "source": "transcript"})
+
+
+def test_an_unreadable_named_transcript_falls_back_to_the_session_logs(run_dir):
+    log = _claude_log([], extra=[compact_boundary(_at(12), "auto", 10, 5)])
+    events = _events_file(run_dir, _ev("PreCompact", "2026-10-05T10:11:00+00:00", trigger="auto",
+                                       transcript_path=str(run_dir / "gone.jsonl")))
+
+    capture = read_compactions(events, [log], STARTED)
+
+    assert capture.summary == {"attempts": 1, "completed": 1, "source": "transcript"}
+
+
+def test_a_subagent_boundary_is_not_the_runs_compaction():
+    sidechain = {**compact_boundary(_at(12), "auto", 10, 5), "isSidechain": True}
+    log = _claude_log([], extra=[sidechain])
+
+    assert read_compactions(None, [log], STARTED).compactions == []
+
+
+def test_malformed_lines_are_dropped_by_number_and_never_crash(run_dir):
+    """FR-014: every value validated; a bad line is reported by number, never by content."""
+    events = _events_file(
+        run_dir,
+        f'{{"hook_event_name": "PreCompact", "trigger": "{CONTENT}',             # 1 bad JSON
+        _ev("PreCompact", "2026-10-05T10:05:00+00:00", trigger=CONTENT),          # 2 trigger
+        _ev("PreCompact", "2026-10-05T10:05:00", trigger="auto"),                 # 3 naive
+        _ev("PreCompact", "2026-10-05T10:05:00+00:00", trigger="auto",
+            transcript_path=7),                                                   # 4 not a str
+        _ev(CONTENT, "2026-10-05T10:05:00+00:00", trigger="auto"),                # 5 event name
+        '["not", "an", "object"]',                                                # 6
+        _ev("SessionStart", "2026-10-05T10:06:00+00:00", source="compact"),       # 7 unpaired
+        _ev("SessionStart", "2026-10-05T10:06:00+00:00", source=True),            # 8 source
+        _ev("PreCompact", "2026-10-05T10:09:00+00:00", trigger="manual"),         # 9 valid
+        _ev("SessionStart", "2026-10-05T10:10:00+00:00", source="compact"))       # 10 valid
+    log = _claude_log([], extra=[
+        compact_boundary(_at(12), "auto", "150000", 1),
+        compact_boundary(_at(13), "auto", -1, 1),
+        compact_boundary(_at(14), "auto", True, 1),
+        compact_boundary("2026-10-05T10:15:00", "auto", 1, 1),
+        compact_boundary(_at(16), CONTENT, 1, 1),
+        compact_boundary(_at(17), "manual", None, 4_000),    # unknown pre-count: valid, null
+    ])
+    with log.open("a") as fh:
+        fh.write('{"type": "system", "subtype": "compact_boundary", "timest')   # truncated
+
+    hooks = read_compactions(events, [], STARTED)
+    transcript = read_compactions(events, [log], STARTED)
+
+    assert hooks.dropped == tuple(Dropped("events", n) for n in (1, 2, 3, 4, 5, 6, 8, 7))
+    assert hooks.compactions == [{"at": "2026-10-05T10:10:00+00:00", "trigger": "manual",
+                                  "tokens_before": None, "tokens_after": None,
+                                  "rereads_after": None}]
+    assert hooks.summary == {"attempts": 1, "completed": 1, "source": "hooks"}
+    first = 2   # the queue entry and the prompt come first; no calls
+    assert [d for d in transcript.dropped if d.file == "transcript"] == [
+        Dropped("transcript", n) for n in (first + 1, first + 2, first + 3, first + 4,
+                                           first + 5, first + 7)]
+    assert transcript.compactions == [{"at": "2026-10-05T10:17:00+00:00", "trigger": "manual",
+                                       "tokens_before": None, "tokens_after": 4_000,
+                                       "rereads_after": None}]
+    assert CONTENT not in json.dumps([hooks, transcript])
+
+
+# -- B8: re-reads after a boundary (amendment X-2) -------------------------------------------
+
+
+def _before_after(before, after, *, boundary=12):
+    """Calls stamped either side of one boundary at 10:`boundary`."""
+    return ([{**call, "at": _at(5)} for call in before]
+            + [{**call, "at": _at(boundary + 3)} for call in after])
+
+
+def test_rereads_after_counts_distinct_files_read_on_both_sides():
+    """Acceptance 8a: a.py (Read) and b.py (`cat`) before; a.py twice at other ranges,
+    b.py through `sed -n` and c.py after. `src/` is a Grep, never a read. -> 2."""
+    grep = {"name": "Grep", "input": {"pattern": CONTENT, "path": "src/"}}
+    calls = _before_after(
+        [_read(f"{CWD}/a.py"), _bash("cat b.py"), grep],
+        [_read(f"{CWD}/a.py", offset=40, limit=20), _read(f"{CWD}/a.py"),
+         _bash("sed -n '1,9p' b.py"), _read(f"{CWD}/c.py")])
+    _claude_log(calls, extra=[compact_boundary(_at(12), "auto", 150_000, 21_000)])
+    capture = read_compactions(None, _claude().session_logs(SESSION), STARTED)
+
+    counts = count_rereads(_claude(), _record(), Path(CWD),
+                           [entry["at"] for entry in capture.compactions])
+
+    assert counts == [2]
+    assert all(type(n) is int for n in counts)   # only integers leave [PRIVY]
+
+
+def test_rereads_after_two_boundaries_each_count_their_own_window():
+    """Each boundary: files read in [start, B] that are read again in [B, end]."""
+    calls = [{**_read(f"{CWD}/a.py"), "at": _at(5)},
+             {**_read(f"{CWD}/b.py"), "at": _at(14)}, {**_read(f"{CWD}/a.py"), "at": _at(15)},
+             {**_read(f"{CWD}/a.py"), "at": _at(25)}, {**_bash("head b.py"), "at": _at(26)}]
+    _claude_log(calls, extra=[compact_boundary(_at(10), "auto", 1, 1),
+                              compact_boundary(_at(20), "auto", 1, 1)])
+
+    assert count_rereads(_claude(), _record(), Path(CWD), [_at(10), _at(20)]) == [1, 2]
+
+
+def test_rereads_after_is_zero_when_nothing_was_read_before():
+    """Acceptance 8b: a readable log that shows no re-read is 0, not null."""
+    _claude_log(_before_after([], [_read(f"{CWD}/a.py")]),
+                extra=[compact_boundary(_at(12), "auto", 1, 1)])
+
+    assert count_rereads(_claude(), _record(), Path(CWD), [_at(12)]) == [0]
+
+
+def test_rereads_after_is_null_when_the_tool_call_reader_is_unmeasured():
+    """Acceptance 8b: no session token -> `Unmeasured` -> null for every entry, never 0."""
+    _claude_log(_before_after([_read(f"{CWD}/a.py")], [_read(f"{CWD}/a.py")]))
+
+    assert count_rereads(_claude(), _record(session=None), Path(CWD),
+                         [_at(12), _at(20)]) == [None, None]
+
+
+def test_rereads_after_is_null_when_the_agent_cannot_say():
+    from dkify.agents.runtime import UnsupportedInvocation
+
+    class NoLog:
+        def tool_calls(self, record, project_root):
+            raise UnsupportedInvocation("no tool-call record")
+
+    assert count_rereads(NoLog(), _record(), Path(CWD), [_at(12)]) == [None]
+
+
+def test_a_hooks_only_entry_is_null_without_a_call(run_dir):
+    """Acceptance 8b: entries recovered from hook events alone carry no boundary time the
+    session log can be split at, so the reader is never consulted."""
+    class Refuses:
+        def tool_calls(self, record, project_root):
+            raise AssertionError("tool_calls consulted for a hooks-only entry")
+
+    events = _events_file(run_dir,
+                          _ev("PreCompact", "2026-10-05T10:05:00+00:00", trigger="auto"),
+                          _ev("SessionStart", "2026-10-05T10:06:00+00:00", source="compact"))
+    capture = read_compactions(events, [], STARTED)
+
+    assert capture.summary["source"] == "hooks"
+    assert [entry["rereads_after"] for entry in capture.compactions] == [None]
+    assert count_rereads(Refuses(), _record(), Path(CWD), [None]) == [None]
+
+
+def test_the_reader_has_no_tool_use_parser_of_its_own():
+    """X-2 / [NODUP]: re-reads come from DKOSPLAT-87's `tool_calls` and `files_read`. A
+    second parser of `assistant`/`tool_use` lines here could disagree with `score_run`."""
+    import dkify.runtime.compaction as module
+
+    tree = ast.parse(Path(module.__file__).read_text())
+    strings = {node.value for node in ast.walk(tree)
+               if isinstance(node, ast.Constant) and isinstance(node.value, str)}
+    names = {node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)}
+
+    assert not {"tool_use", "assistant", "file_path"} & strings
+    assert "_tool_paths" not in names
