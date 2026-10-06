@@ -26,6 +26,8 @@ If `stage-status.md` does not exist, run `/dk-stage init`, using `build-plan.md`
 
 ## Phase 2 — Stages, one at a time
 
+When the last stage closes and dkify says it recorded problems with itself, show the user `dkify feedback send` (a draft; nothing is sent) and run `dkify feedback send --yes` only if they agree.
+
 Loop until `dkify --json stage status` reports `Pipeline state: done`:
 
 1. **Next wave.** Read `dkify --json stage next` and `dkify --json graph waves`. Take the current stage's runnable tasks.

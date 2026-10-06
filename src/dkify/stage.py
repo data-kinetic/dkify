@@ -352,6 +352,12 @@ def cmd_close(args) -> int:
     emit.event("stage.close", f"Stage {stage.number} — {stage.title} ✅; pointer → Stage {new_pointer}, "
                               f"pipeline {pipeline}", feature=feature_dir.name, stage=stage.number,
                pointer=new_pointer, pipeline_state=pipeline, deferred=deferred, next_action=next_action)
+    if pipeline == "done":  # the end of a feature: offer dkify's own incidents upstream (#552), never send
+        from dkify import feedback
+
+        if pending := feedback.unsent():
+            emit.warn(f"dkify recorded {len(pending)} problem(s) with itself on this machine: "
+                      "`dkify feedback send` shows the draft (nothing is sent without --yes)")
     emit.result({"feature": feature_dir.name, "stage": stage.number, "closed": True, "pointer": new_pointer,
                  "pipeline_state": pipeline, "deferred": deferred, "next_action": next_action},
                 f"Next action: {next_action}")

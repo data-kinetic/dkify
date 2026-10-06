@@ -28,6 +28,9 @@ NETWORK_MODULES: dict[str, tuple[str, str, str]] = {
     "nudge": ("outbound", "the configured agent CLI or OpenRouter: the state packet (stage, next action, "
                           "failure excerpts, blockers)", "project content leaves the machine only in "
                           "[nudge] mode suggest/auto; via = claude|codex uses the user's own agent"),
+    "feedback": ("outbound", "gh issue search/create/comment on [feedback] repo (dkify feedback send --yes)",
+                 "only dkify's own incident fields (kind, command, version, frame, summary, count): never "
+                 "project names, paths or content; nothing is sent without --yes"),
     "report": ("outbound", "gh issue search with an error signature (report issue --dedupe)",
                "sends a hash, never content; issue drafts are printed, never filed"),
 }

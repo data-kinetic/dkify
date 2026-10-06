@@ -108,3 +108,48 @@ def test_doctor_counts_open_incidents(env):
 def test_recording_never_raises(env, monkeypatch):
     monkeypatch.setattr(feedback, "store", lambda: Path("/dev/null/cannot"))
     assert feedback.record("friction", "", message="x") is None
+
+
+def test_send_without_yes_only_drafts(env, project, monkeypatch, capsys):
+    import subprocess
+
+    feedback.record("friction", "task verify", message="verify missed a staged deletion", project=project)
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("send without --yes touched the network"))
+    assert feedback.send(project, yes=False) == 0
+    draft = (feedback.store() / "outbox.md").read_text()
+    assert "dkfp" in draft and "verify missed a staged deletion" in draft
+    assert project.name not in draft and str(project) not in draft  # no project names or paths upstream
+    assert "Nothing was sent" in capsys.readouterr().out
+
+
+def test_send_yes_files_once_then_comments_on_a_repeat(env, project, monkeypatch):
+    import subprocess
+
+    calls = []
+
+    def gh(argv, **kw):
+        calls.append(argv)
+        if argv[:3] == ["gh", "issue", "list"]:
+            return subprocess.CompletedProcess(argv, 0, "https://github.com/x/y/issues/9\n" if len(calls) > 2 else "", "")
+        return subprocess.CompletedProcess(argv, 0, "https://github.com/x/y/issues/9\n", "")
+
+    monkeypatch.setattr(subprocess, "run", gh)
+    fp = feedback.record("friction", "", message="odd output", project=project)
+    assert feedback.send(project, yes=True) == 0
+    assert calls[1][:3] == ["gh", "issue", "create"] and "--repo" in calls[1]
+    assert feedback.send(project, yes=True) == 0 and len(calls) == 2  # nothing new: no second filing
+    feedback.record("friction", "", message="odd output", project=project)  # it happened again
+    assert feedback.send(project, yes=True) == 0
+    assert calls[-1][:3] == ["gh", "issue", "comment"] and calls[-1][3].endswith("/issues/9")
+    rec = json.loads((feedback.store() / f"{fp}.json").read_text())
+    assert rec["filed_count"] == 2 and rec["issue"].endswith("/issues/9")
+
+
+def test_share_never_turns_send_off(env, project, monkeypatch):
+    import subprocess
+
+    home = Path(__import__("os").environ["DKIFY_HOME"])
+    (home / "config.toml").write_text('[feedback]\nshare = "never"\n')
+    feedback.record("friction", "", message="x", project=project)
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("share = never still sent"))
+    assert feedback.send(project, yes=True) == 0 and not (feedback.store() / "outbox.md").exists()
