@@ -7,6 +7,8 @@ enter them at construction; the hook is where agent text arrives."""
 
 from __future__ import annotations
 
+import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -100,3 +102,20 @@ def test_default_bans_and_no_rule_means_untouched(repo, tmp_path):
     assert "GPT-4" not in out and out.endswith(TRAILER + "\n")
     (repo / ".dk" / "memory" / "attribution.md").unlink()
     assert finalize(repo, "x\n\nCo-authored-by: GPT-4 <g@x>\n")[0] == "x\n\nCo-authored-by: GPT-4 <g@x>\n"
+
+
+EVASIONS = json.loads((Path(__file__).parents[1] / "fixtures" / "attribution" / "evasions.json").read_text())["cases"]
+
+
+@pytest.mark.parametrize("case", EVASIONS, ids=[c["name"] for c in EVASIONS])
+def test_ci_check_bans_ai_credit_however_it_is_spelled(repo, case):
+    """#522: dk-os#57's evasion corpus, run through the CI path (`--range … --body`). Look-alike and
+    invisible characters are folded first; "written by hand" and human co-authors pass."""
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "base"],
+                   cwd=repo, check=True)  # HEAD..HEAD: an empty range, so only the body is checked
+    body = repo / "body.md"
+    body.write_text(case["line"] + "\n")
+    rule = paths.PACKAGE_SHARE / "templates" / "attribution.md"
+    out = subprocess.run(["sh", str(HOOK), "--range", "HEAD..HEAD", "--body", str(body)], cwd=repo,
+                         capture_output=True, text=True, env={**os.environ, "DKIFY_ATTRIBUTION_RULE": str(rule)})
+    assert out.returncode == (1 if case["banned"] else 0), (case, out.stdout, out.stderr)

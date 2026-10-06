@@ -8,6 +8,10 @@ Why the author line matters: when GitHub squash-merges a PR it rebuilds the comm
 `Co-authored-by:` line for each branch commit author. The author field is the only lever over
 that line, so keep it set; banned phrases are also checked in CI (`hooks/commit-msg.sh --range`, every line of every commit).
 
+Always banned, however it is spelled (look-alike or invisible characters are folded first): AI credit in a
+co-author key, in `Signed-off-by:` / `Assisted-by:`, or as "generated / made / written … with / by / using <an AI>"
+anywhere in a line. A human co-author, "written by hand" or "generated with openapi-ts" is not AI credit and passes.
+
 The format is deliberately small:
 
 - one line `Author: Name <email>` — the commit's author (the committer stays you);

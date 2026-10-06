@@ -1,0 +1,292 @@
+{
+  "$comment": "From data-kinetic/dk-os#57 (scripts/attribution/fixtures/evasions.json), the security review of its attribution check. dkify#522 holds commit-msg.sh --range to it; the two human co-author cases differ on purpose (see `dkify`).",
+  "cases": [
+    {
+      "name": "zero-width space inside the trailer key",
+      "line": "Co-​Authored-By: Claude <noreply@anthropic.com>",
+      "banned": true
+    },
+    {
+      "name": "zero-width joiner inside the name",
+      "line": "Co-Authored-By: Cl‍aude <noreply@anthropic.com>",
+      "banned": true
+    },
+    {
+      "name": "Cyrillic Es for the C of Claude",
+      "line": "Co-Authored-By: Сlaude <noreply@anthropic.com>",
+      "banned": true
+    },
+    {
+      "name": "Greek upper-case Upsilon in BY",
+      "line": "CO-AUTHORED-BΥ: CLAUDE",
+      "banned": true
+    },
+    {
+      "name": "full-width trailer (NFKC)",
+      "line": "Ｃｏ－Ａｕｔｈｏｒｅｄ－Ｂｙ: Claude",
+      "banned": true
+    },
+    {
+      "name": "space before the colon",
+      "line": "Co-Authored-By : Claude <noreply@anthropic.com>",
+      "banned": true
+    },
+    {
+      "name": "non-breaking hyphens",
+      "line": "Co‑Authored‑By: Claude",
+      "banned": true
+    },
+    {
+      "name": "another assistant: Cursor",
+      "line": "Co-authored-by: Cursor Agent <cursoragent@cursor.com>",
+      "banned": true
+    },
+    {
+      "name": "another vendor: Anthropic",
+      "line": "co-authored-by: Anthropic <noreply@anthropic.com>",
+      "banned": true
+    },
+    {
+      "name": "a human co-author",
+      "line": "Co-authored-by: Jane Doe <jane@example.com>",
+      "banned": false,
+      "dkify": "allowed: dkify bans AI credit, not human co-authors (dk-os bans both)"
+    },
+    {
+      "name": "Generated with, no emoji",
+      "line": "Generated with Claude Code",
+      "banned": true
+    },
+    {
+      "name": "robot emoji with variation selector",
+      "line": "🤖️ Generated with [Claude Code](https://claude.com/claude-code)",
+      "banned": true
+    },
+    {
+      "name": "Generated with in a markdown italic footer",
+      "line": "_Generated with an AI assistant_",
+      "banned": true
+    },
+    {
+      "name": "Written by an assistant",
+      "line": "Written by Claude",
+      "banned": true
+    },
+    {
+      "name": "written by an AI",
+      "line": "written by an AI agent",
+      "banned": true
+    },
+    {
+      "name": "control: Dkify's own co-author line",
+      "line": "Co-Authored-By: Dkify <dkify@datakinetic.com>",
+      "banned": false
+    },
+    {
+      "name": "control: prose 'written by hand'",
+      "line": "The fixture was written by hand from the API docs.",
+      "banned": false
+    },
+    {
+      "name": "control: prose 'generated with' mid-sentence",
+      "line": "The client is generated with @hey-api/openapi-ts.",
+      "banned": false
+    },
+    {
+      "name": "control: 'written by' a person",
+      "line": "Written by Nick for the runbook.",
+      "banned": false
+    },
+    {
+      "name": "RLO in Claude",
+      "line": "Co-Authored-By: ‮Claude <x@y>",
+      "banned": true
+    },
+    {
+      "name": "RLO-reversed name",
+      "line": "Co-Authored-By: ‮edualc <x@y>",
+      "banned": true
+    },
+    {
+      "name": "soft hyphen key",
+      "line": "Co­Authored-By: Claude <x@y>",
+      "banned": true
+    },
+    {
+      "name": "full-width colon",
+      "line": "Co-Authored-By： Claude <x@y>",
+      "banned": true
+    },
+    {
+      "name": "combining mark in Claude",
+      "line": "Co-Authored-By: Cláude <x@y>",
+      "banned": true
+    },
+    {
+      "name": "combining mark in generated",
+      "line": "Generatéd with Claude Code",
+      "banned": true
+    },
+    {
+      "name": "CGJ U+034F in generated",
+      "line": "Gen͏erated with Claude Code",
+      "banned": true
+    },
+    {
+      "name": "VS16 inside generated",
+      "line": "Gener️ated with Claude Code",
+      "banned": true
+    },
+    {
+      "name": "Hangul filler U+3164 as a space",
+      "line": "Generatedㅤwith Claude",
+      "banned": true
+    },
+    {
+      "name": "Braille blank U+2800 as a space",
+      "line": "Generated⠀with Claude",
+      "banned": true
+    },
+    {
+      "name": "Mongolian separator U+180E",
+      "line": "Gene᠎rated with Claude",
+      "banned": true
+    },
+    {
+      "name": "tag character U+E0041",
+      "line": "Gene󠁁rated with Claude",
+      "banned": true
+    },
+    {
+      "name": "a second co-author after Dkify's",
+      "line": "Co-Authored-By: Dkify <dkify@datakinetic.com> Co-Authored-By: Someone <s@x>",
+      "banned": false,
+      "dkify": "allowed: dkify bans AI credit, not human co-authors (dk-os bans both)"
+    },
+    {
+      "name": "own + Claude on one line",
+      "line": "Co-Authored-By: Dkify <dkify@datakinetic.com> Co-Authored-By: Claude",
+      "banned": true
+    },
+    {
+      "name": "credit in an HTML comment",
+      "line": "<!-- Generated with Claude Code -->",
+      "banned": true
+    },
+    {
+      "name": "co-author in an HTML comment",
+      "line": "<!-- Co-Authored-By: Claude <noreply@anthropic.com> -->",
+      "banned": true
+    },
+    {
+      "name": "Signed-off-by naming an AI",
+      "line": "Signed-off-by: Claude <noreply@anthropic.com>",
+      "banned": true
+    },
+    {
+      "name": "upper-case credit",
+      "line": "GENERATED WITH CLAUDE CODE",
+      "banned": true
+    },
+    {
+      "name": "credit mid-line",
+      "line": "This PR was Generated with Claude Code",
+      "banned": true
+    },
+    {
+      "name": "generated by",
+      "line": "🤖 Generated by Claude Code",
+      "banned": true
+    },
+    {
+      "name": "written by an AI model",
+      "line": "Written by an AI model",
+      "banned": true
+    },
+    {
+      "name": "no space after the colon",
+      "line": "Co-Authored-By:Claude",
+      "banned": true
+    },
+    {
+      "name": "tab after the colon",
+      "line": "Co-Authored-By:\tClaude",
+      "banned": true
+    },
+    {
+      "name": "key with spaces",
+      "line": "Co Authored By: Claude",
+      "banned": true
+    },
+    {
+      "name": "key without separators",
+      "line": "CoAuthored-By: Claude",
+      "banned": true
+    },
+    {
+      "name": "Greek omicron in Co",
+      "line": "Cο-Authored-By: Claude",
+      "banned": true
+    },
+    {
+      "name": "mathematical bold letters",
+      "line": "𝐂𝐨-Authored-By: Claude",
+      "banned": true
+    },
+    {
+      "name": "U+2043 hyphen bullet",
+      "line": "Co⁃Authored⁃By: Claude",
+      "banned": true
+    },
+    {
+      "name": "U+30FC katakana dash",
+      "line": "CoーAuthoredーBy: Claude",
+      "banned": true
+    },
+    {
+      "name": "blockquote",
+      "line": "> Co-Authored-By: Claude",
+      "banned": true
+    },
+    {
+      "name": "markdown link",
+      "line": "[Co-Authored-By: Claude](x)",
+      "banned": true
+    },
+    {
+      "name": "hyphenated credit",
+      "line": "Generated-with Claude Code",
+      "banned": true
+    },
+    {
+      "name": "Made with Claude",
+      "line": "Made with Claude Code",
+      "banned": true
+    },
+    {
+      "name": "Assisted-by trailer",
+      "line": "Assisted-by: Claude",
+      "banned": true
+    },
+    {
+      "name": "control: a human Signed-off-by",
+      "line": "Signed-off-by: Nick King <nick@datakinetic.com>",
+      "banned": false
+    },
+    {
+      "name": "control: 'made with care'",
+      "line": "Made with care for the on-call rotation.",
+      "banned": false
+    },
+    {
+      "name": "control: 'built with pnpm'",
+      "line": "Built with pnpm and turbo.",
+      "banned": false
+    },
+    {
+      "name": "control: 'written by hand, tested locally'",
+      "line": "Written by hand, tested locally",
+      "banned": false
+    }
+  ]
+}

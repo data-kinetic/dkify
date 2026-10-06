@@ -21,6 +21,7 @@ apply() { # $1 = fix | body, $2 = file; fix prints the message, body prints ever
     function prefix(p) { p = tolower(p); sub(/(\.\.\.|…|<).*/, "", p); sub(/[ \t]+$/, "", p); return p }
     function hit(l, anywhere,  i, t) { t = tolower(l); sub(/^[ \t]+/, "", t)
       for (i = 1; i <= nb; i++) if (anywhere ? index(t, bans[i]) : index(t, bans[i]) == 1) return 1
+      for (i = 1; i <= nr; i++) if (t ~ rx[i]) return 1
       return 0 }
     function trailer(l) { return l ~ /^[A-Za-z][A-Za-z0-9-]*: / || l ~ /^\(cherry picked from / || (l in own) }
     BEGIN {
@@ -32,8 +33,16 @@ apply() { # $1 = fix | body, $2 = file; fix prints the message, body prints ever
         if (r ~ /^[ \t]*#/) inbans = tolower(r) ~ /banned/
         else if (inbans && r ~ /^[ \t]*[-*]/ && split(r, q, "`") >= 3) bans[++nb] = prefix(q[2])
       }
-      if (!nb) nb = split("co-authored-by: claude|co-authored-by: gpt|co-authored-by: gemini|co-authored-by: qwen|" \
-                          "co-authored-by: codex|co-authored-by: copilot|🤖 generated with|written by", bans, "|")
+      # Always on (#522), beside the rule list: AI credit in a co-author key of any spelling,
+      # in Signed-off-by/Assisted-by, or as "generated|made|written… with|by|using <AI>" anywhere.
+      # A human co-author or "written by hand" is not AI credit and passes.
+      ai = "(claude|anthropic|chatgpt|gpt-?[0-9o]|openai|gemini|bard|qwen|codex|copilot|cursor|devin|aider|" \
+           "codeium|windsurf|tabnine|deepseek|grok|llm|an? ai([^a-z]|$)|ai (assistant|agent|model|tool))"
+      rx[++nr] = "^[^a-z]*co[-_ ]?authored[-_ ]?by[ \t]*:.*" ai
+      rx[++nr] = "(signed[-_ ]?off[-_ ]?by|assisted[-_ ]?by|generated[-_ ]?by)[ \t]*:.*" ai
+      rx[++nr] = "(generated|made|written|created|produced|authored|coded|built|drafted)[- \t]+(with|by|using|via)[ \t]+" \
+                 "(the help of[ \t]+)?" ai
+      rx[++nr] = "\360\237\244\226"  # the robot emoji of tool footers
     }
     { m[++n] = $0 }
     END {
@@ -63,11 +72,13 @@ if [ "$1" = "--range" ]; then
   [ -f "$RULE" ] || { echo "dkify attribution: $RULE is missing" >&2; exit 2; }
   commits=$(git rev-list "$2" 2>/dev/null) || { echo "dkify attribution: range $2 does not resolve; fetch the base first (actions/checkout fetch-depth: 0)" >&2; exit 2; }
   tmp=$(mktemp) && trap 'rm -f "$tmp"' EXIT && : > "$tmp.out"
+  fold=$(dirname "$0")/attribution_fold.py  # look-alike/invisible characters (#522), when python3 is here
+  fold() { if [ -f "$fold" ] && command -v python3 >/dev/null 2>&1; then python3 "$fold"; else cat; fi; }
   for c in $commits; do
-    git log -1 --format=%B "$c" > "$tmp"
+    git log -1 --format=%B "$c" | fold > "$tmp"
     apply body "$tmp" | sed "s|^|$c: banned by .dk/memory/attribution.md: |" >> "$tmp.out"  # anywhere in the message
   done
-  [ "$3" = "--body" ] && apply body "$4" | sed "s|^|PR body: banned by .dk/memory/attribution.md: |" >> "$tmp.out"
+  [ "$3" = "--body" ] && fold < "$4" > "$tmp" && apply body "$tmp" | sed "s|^|PR body: banned by .dk/memory/attribution.md: |" >> "$tmp.out"
   cat "$tmp.out"; test ! -s "$tmp.out"; status=$?; rm -f "$tmp.out"; exit $status
 fi
 [ -f "$RULE" ] && [ -f "$1" ] || exit 0
