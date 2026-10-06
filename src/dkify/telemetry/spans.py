@@ -128,6 +128,33 @@ def _put(attrs: dict[str, AttrValue], key: str, value: object) -> None:
         attrs[key] = value
 
 
+def _input_tokens(tokens: Mapping[str, Any]) -> int | None:
+    """Every input token, cached included: OTel's `gen_ai.usage.input_tokens`. The
+    ledger's `prompt` is the uncached bucket, so the span adds both cache buckets
+    back — `TokenUsage.context_size`'s rule, `None` when `prompt` is unknown (FR-007)."""
+    prompt = tokens.get("prompt")
+    if prompt is None:
+        return None
+    return prompt + (tokens.get("cache_read") or 0) + (tokens.get("cache_write") or 0)
+
+
+def _extensions(stamps: Any) -> str | None:
+    """`Run.extensions` as one scalar: sorted `name@version[+patch_sha]`, comma-joined.
+
+    OTLP attributes here are scalars, so the cohort stamp rides as a string; `None`
+    (omitted) when no extension was loaded. Only the three whitelisted stamp fields
+    are read."""
+    if not stamps:
+        return None
+    labels = []
+    for stamp in stamps:
+        label = f"{stamp.get('name')}@{stamp.get('version')}"
+        if stamp.get("patch_sha"):
+            label += f"+{stamp['patch_sha']}"
+        labels.append(label)
+    return ",".join(sorted(labels))
+
+
 def _root_attributes(
     data: dict[str, Any], remote_hash: str | None
 ) -> dict[str, AttrValue]:
@@ -150,13 +177,19 @@ def _root_attributes(
     _put(attrs, "dk.result_channel", data.get("result_channel"))
     if remote_hash is not None:
         attrs["dk.repo.remote_hash"] = remote_hash
-    _put(attrs, "gen_ai.usage.input_tokens", tokens.get("prompt"))
+    _put(attrs, "gen_ai.usage.input_tokens", _input_tokens(tokens))
     _put(attrs, "gen_ai.usage.output_tokens", output_tokens(tokens))
+    _put(attrs, "gen_ai.usage.cache_read.input_tokens", tokens.get("cache_read"))
+    _put(attrs, "gen_ai.usage.cache_creation.input_tokens", tokens.get("cache_write"))
     _put(attrs, "dk.cost.estimate_usd", data.get("cost_estimate_usd"))
     _put(attrs, "dk.cost.actual_usd", data.get("cost_actual_usd"))
     _put(attrs, "dk.cost.stale", data.get("cost_is_stale"))
     attrs["dk.files_touched.count"] = data.get("files_touched_count", len(data.get("files_touched") or []))
     _put(attrs, "dk.turns", data.get("turns"))
+    compactions = data.get("compactions")
+    if isinstance(compactions, list):
+        attrs["dk.compactions.count"] = len(compactions)
+    _put(attrs, "dk.extensions", _extensions(data.get("extensions")))
     return attrs
 
 

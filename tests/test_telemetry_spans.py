@@ -313,3 +313,73 @@ def test_span_record_is_a_dataclass_document():
     assert isinstance(span, SpanRecord)
     assert span.to_dict()["name"] == "dk.run"
     assert json.dumps(span.to_dict(), sort_keys=True)  # JSON-serializable
+
+# --- context accounting (017 FR-007) ---------------------------------------
+
+
+def test_input_tokens_are_cache_inclusive():
+    """`gen_ai.usage.input_tokens` means every input token (OTel GenAI conventions);
+    the ledger's `prompt` is only the uncached bucket, so both cache buckets are added
+    back and also ride on their own attributes."""
+    tokens = TokenUsage(prompt=6, completion=7, thinking=0, cache_read=14160, cache_write=7168)
+    attrs = spans_from_run(_real_run(tokens=tokens))[0].attributes
+    assert attrs["gen_ai.usage.input_tokens"] == 6 + 14160 + 7168
+    assert attrs["gen_ai.usage.cache_read.input_tokens"] == 14160
+    assert attrs["gen_ai.usage.cache_creation.input_tokens"] == 7168
+
+
+def test_absent_cache_counts_are_omitted():
+    """An adapter that cannot see the cache leaves both buckets `None`: the cache
+    attributes are omitted, and input tokens fall back to the uncached count."""
+    attrs = spans_from_run(_real_run())[0].attributes
+    assert "gen_ai.usage.cache_read.input_tokens" not in attrs
+    assert "gen_ai.usage.cache_creation.input_tokens" not in attrs
+    assert attrs["gen_ai.usage.input_tokens"] == 100
+
+
+def test_unknown_prompt_omits_input_tokens_even_with_cache_counts():
+    tokens = TokenUsage(prompt=None, completion=1, cache_read=50, cache_write=0)
+    attrs = spans_from_run(_real_run(tokens=tokens))[0].attributes
+    assert "gen_ai.usage.input_tokens" not in attrs
+    assert attrs["gen_ai.usage.cache_read.input_tokens"] == 50
+    assert attrs["gen_ai.usage.cache_creation.input_tokens"] == 0
+
+
+@pytest.mark.parametrize(
+    ("compactions", "expected"),
+    [
+        (None, None),  # not observable: omitted, never a fabricated 0
+        ([], 0),  # observed none
+        (
+            [
+                {"at": "2026-09-05T10:00:01+00:00", "trigger": "auto",
+                 "tokens_before": 9000, "tokens_after": 1200, "rereads_after": 2},
+                {"at": "2026-09-05T10:00:03+00:00", "trigger": "manual",
+                 "tokens_before": None, "tokens_after": None, "rereads_after": None},
+            ],
+            2,
+        ),
+    ],
+)
+def test_compactions_count(compactions, expected):
+    attrs = spans_from_run(_real_run(compactions=compactions))[0].attributes
+    assert attrs.get("dk.compactions.count") == expected
+
+
+def test_extensions_ride_as_one_sorted_scalar():
+    extensions = [
+        {"name": "zeta", "version": "2.0", "patch_sha": "abc1234"},
+        {"name": "context-mode", "version": "1.0.169", "patch_sha": None},
+    ]
+    attrs = spans_from_run(_real_run(extensions=extensions))[0].attributes
+    assert attrs["dk.extensions"] == "context-mode@1.0.169,zeta@2.0+abc1234"
+    assert "dk.extensions" not in spans_from_run(_real_run())[0].attributes
+
+
+def test_context_attributes_agree_across_run_and_dict_forms():
+    run = _real_run(
+        tokens=TokenUsage(prompt=6, completion=7, cache_read=10, cache_write=20),
+        compactions=[],
+        extensions=[{"name": "context-mode", "version": "1.0.169", "patch_sha": None}],
+    )
+    assert spans_from_run(run) == spans_from_run(json.loads(json.dumps(run.to_dict())))
