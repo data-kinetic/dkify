@@ -62,7 +62,7 @@ Stage 1 ⏳  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⛔
 **Entry gate**: Stage 2 landed on the branch; R1 and R2 recorded (done 2026-10-06, D009)
 **Exit gate type**: code-only-safe
 **Exit gate**: P-1…P-12 tests with their planted violations; the guard-parity planted write is blocked; SC-4's differential and scenarios 16–19 recorded under verification/ (or failed with evidence); PR merged
-**Task range**: T017-T024
+**Task range**: T017-T024,T037
 **Delegated via**: /dk-implement --spawn (one dk-worker at a time)
 **PR**: not opened
 **Merge sha**: —
@@ -75,6 +75,7 @@ Stage 1 ⏳  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⛔
 - ⏳ T022 — the launcher
 - ⏳ T023 — opt-in and guards ledger rows
 - ⏳ T024 — live bootstrap, SC-4 differential, scenarios 16–19
+- ⏳ T037 — stop the hooks' npm install (found live by T024)
 
 ## Stage 4 — The replay harness (US5, US6) ⏳
 
@@ -119,6 +120,8 @@ Stage 1 ⏳  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⛔
 
 ## Replan history
 
+- 2026-10-06: T037 added to Stage 3. T024's first live run found Context Mode's hooks running `npm install better-sqlite3` on every call (their dependency check looks under the package, npm ci hoists it): five 120 s stalls and writes to `~/.npm` (SC-4 failed). T024's attempt was abandoned; it re-runs after T037.
+
 - 2026-10-06: Stage 2's rows landed on the branch (T005–T016, T035, T036); live step 4 recorded in verification/step-4-live-capture.md; dkify#615 filed for the core move. Stays ⏳ until the PR merges (D010).
 
 - 2026-10-06: T036 added to Stage 2 as the review follow-up of T014 (its scan only catches a write on the same line as the log name); T015 now needs it.
@@ -127,4 +130,4 @@ Stage 1 ⏳  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⛔
 
 - 2026-10-06: Stage 1's four rows landed on the branch (T001 94d961ea, T002 5c1d5c71, T003 008cb432, T004 2cf2723a). It stays ⏳ until the feature PR merges and a person closes it (D010).
 
-**Next action**: Run `/dk-implement T017-T024` (Stage 3; Stages 1 and 2 landed on the branch and close with `/dk-stage close` after the PR merges, D010).
+**Next action**: Run `/dk-implement T037,T024` (Stage 3; T017–T023 landed).
