@@ -337,8 +337,10 @@ def remember_session(project: Path, payload: dict) -> None:
     sid = payload.get("session_id")
     if not sid:
         return
-    record = {"session_id": sid, "transcript_path": payload.get("transcript_path"), "cwd": payload.get("cwd"),
-              "agent": payload.get("agent") or ("codex" if "codex" in str(payload.get("transcript_path", "")) else "claude"),
+    from dkify import hooks  # the agent whose hook entry called us (`--agent`); OMP sessions are not Claude's
+
+    agent = payload.get("agent") or hooks.AGENT or ("codex" if "codex" in str(payload.get("transcript_path", "")) else "claude")
+    record = {"session_id": sid, "transcript_path": payload.get("transcript_path"), "cwd": payload.get("cwd"), "agent": agent,
               "ts": emit._now()}
     target = runs(project) / "last-session.json"
     try:
