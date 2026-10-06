@@ -209,8 +209,9 @@ sys.stdout.write(open({str(envelope)!r}).read())
     assert (result["tokensIn"], result["tokensOut"]) == (10, 125)
     assert Ledger(root).load("shared-1")["tokens"] == {
         "prompt": 10, "completion": 7, "thinking": 118,
-        # 017 (T006): the record carries the cache keys; the worker does not fill them yet.
-        "cache_read": None, "cache_write": None,
+        # 017 (T010): the record carries the cache counts; the hosted result's `tokensIn`
+        # above stays the uncached input, unchanged (FR-016).
+        "cache_read": 14160, "cache_write": 7168,
     }
 
 
