@@ -29,3 +29,5 @@
 - T012-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation (Resolved)
 - T012-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation instead (Resolved)
 - T013-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation (Resolved)
+- T014-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation (Resolved)
+- T014-B002 — tasks.md T014 names `PostCompact` hooks; contracts/compaction-events.md lists only PreCompact/SessionStart. `settings_fragment` registers all three (task row wins). T015's reader must accept `PostCompact` lines (with `trigger`) without counting them as attempts or dropping them as malformed. Recorder also runs as `python -I -c …` (contract omits `-I`) so a target repo's cwd cannot shadow stdlib modules (Resolved)
