@@ -126,3 +126,5 @@ B002 — Jev coverage pre-pass skipped: OPENROUTER_API_KEY not set; full manual 
 - **Why not here**: the rule predates this feature. FR-006 extends it to five keys unchanged and
   the spec lists changing it under "Out of scope". It is tracked as the remaining DKDEVOPS-418
   Plane sub-item, which the operator quotes in the PR body.
+
+- 2026-10-06 — /dk-stage close: Stage 1 "Branch hygiene, record fields and byte identity (PR-B, Phases 1–2) + PR-A check" closed, gate code-only-safe passed (evidence: ledger gate record of T021 rerun `2026-10-06T15-06-46Z-dk-implement-c857d0cc2eb1`, exit 0, 7185 passed); nothing deferred; no runtime state changed.

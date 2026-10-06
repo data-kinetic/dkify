@@ -3,8 +3,8 @@
 **Branch**: feat/dkdevops-418-context-mode-pilot
 **Feature dir**: .dk/specs/017-run-v3-context-mode/
 **Pipeline state**: in-progress
-**Current stage pointer**: Stage 7
-**Last updated by**: /dk-stage replan at 2026-10-06T11:51:40Z
+**Current stage pointer**: Stage 2
+**Last updated by**: /dk-stage close (Stage 1) at 2026-10-06T17:05:00Z
 
 **Delivery shape (brief "Retarget", 2026-10-06, D044)**: the feature ships in **one PR** from
 `feat/dkdevops-418-context-mode-pilot` to `release/3.0`: Stages 1, 2 and 7. A stage boundary is a
@@ -13,11 +13,10 @@ the feature branch with its gates green". Stages 3–6 (US-4, US-5, US-6; former
 PR-E) are **out of scope** and ⛔: US-4 is moot on 3.0, US-5 and US-6 moved to the 3.6 feature.
 Their tasks are held (`⛔`) rows in tasks.md and are never dispatched. The pointer skips them.
 
-**Where the work is**: every task of Stages 1 and 2 is done in the ledger, and T021 is signed
-off. Neither stage is closed: the closes are sequenced after T041 (pre-merge action 4). They run
-no suite. So the pointer sits on **Stage 7**, the one stage with open work (T043, T044, T040,
-T041), and `dkify implement --stage` resolves to those four rows. Stages 1 and 2 stay ⏳ until
-their closes run.
+**Where the work is** (2026-10-06, after the Stage 1 close): every task is done in the ledger —
+T001–T024 and T040–T044 — and T041 has landed, so the closes of pre-merge action 4 are running.
+Stage 1 is ✅. The pointer sits on **Stage 2**, whose close is next; then Stage 7, which still
+waits on the operator's sign-off of verification/T041.md and the opened PR.
 
 **Machine load rule (Philipp, binding for every delegation below)**: one task at a time; every
 suite run carries `PYTEST_XDIST_AUTO_NUM_WORKERS=3`; nothing that runs the suite starts unless the
@@ -42,13 +41,13 @@ No longer operator work of this feature: T021 (done, signed off in verification/
 
 ## Dashboard
 
-Stage 1 ⏳  Stage 2 ⏳  Stage 3 ⛔  Stage 4 ⛔  Stage 5 ⛔  Stage 6 ⛔  Stage 7 ⏳
+Stage 1 ✅  Stage 2 ⏳  Stage 3 ⛔  Stage 4 ⛔  Stage 5 ⛔  Stage 6 ⛔  Stage 7 ⏳
 
 Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 
 ---
 
-## Stage 1 — Branch hygiene, record fields and byte identity (PR-B, Phases 1–2) + PR-A check ⏳
+## Stage 1 — Branch hygiene, record fields and byte identity (PR-B, Phases 1–2) + PR-A check ✅
 
 **Entry gate**: feature branch created and tasks.md generated
 **Exit gate type**: code-only-safe
@@ -72,6 +71,8 @@ Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 **Close pending (2026-10-06T11:51:40Z)** — the blocker above is gone: verification/T021.md carries its `Signed-off-by:` (`5905633d`). Every task here is ✅. The stage is not closed because the closes are sequenced after T041 (pre-merge action 4). The close runs no suite: its full-suite evidence is the ledger gate record of T008, the last task of this stage to land through the gate (run `2026-10-05T23-17-20Z-dk-implement-c857d0424cc2`: `exit_code` 0, `elapsed_ms` 522090, `7033 passed, 60 skipped`). T021 landed as a sign-off and has no gate record. T021's row in tasks.md is still `[ ]`; the close ticks it.
 
 Ordering inside the stage: T004 → T007 → T006 (FR-016). Every task commits only through the whole-suite `pytest` gate, so T004 proves its red state and quotes it, and does not commit it red. T007 lands before T006: with the cache keys on `TokenUsage` and no rebuild, every `Run`-based v1/v2 projection raises `run.tokens.cache_read: not permitted`, and the gate would roll T006 back. T021 is [P] and independent; it sits here so the operator can push PR-A early — #505 reviewers need it.
+
+**Closed 2026-10-06T17:05:00Z** (`/dk-stage close`, gate passed: code-only-safe). Every task in T001-T008,T021 is ✅ in the ledger. Full-suite evidence, quoted from the ledger and not re-run: the last task of this stage to land through the gate is T021's rerun, run `2026-10-06T15-06-46Z-dk-implement-c857d0cc2eb1` (it supersedes the T008 record named in "Close pending" above, which predates the rerun): `pytest` gate, command `env -u VIRTUAL_ENV COLUMNS=80 uv run --quiet --extra dev --with-editable 'templates/scaffold-distributor[dev]' python -m pytest tests -q -p no:cacheprovider -n auto --dist worksteal < /dev/null`, `exit_code` 0, `elapsed_ms` 1072863, `7185 passed, 61 skipped, 6 warnings in 1070.89s`. T008's record (run `2026-10-05T23-17-20Z-dk-implement-c857d0424cc2`: `exit_code` 0, `elapsed_ms` 522090, `7033 passed, 60 skipped`) stands as the record of the code tasks. Tag check: the same gate runs `tests/test_app_harness_readonly.py` (`[NOHRN]`); `dkify tag check` was green on `6c8f8ad2` (close attempt above), and `[FROZN]` re-checked at this close on `db280853`: `check-frozen-schemas.py` exit 0, no schema under `schemas/` changed since `6c8f8ad2`. Byte identity: T004's test is in that suite with no `xfail` marker left (T006/T007). Operator sign-off: verification/T021.md, `Signed-off-by:` present (`5905633d`). Production state: none changed (sentinel row below). New decisions: none. No suite, gate or `dkify implement` was run by this close (machine load rule).
 
 **Deferred from Stage 1** (with explicit reason + natural reschedule):
 - (none open. The push + #505 comment half of T021 was deferred as operator-sign-off and came back 2026-10-06: pushed, commented and signed off — verification/T021.md)
@@ -239,13 +240,15 @@ T043 and T044 could run in parallel by the graph (they meet only in `verificatio
 
 | Change | Where | Reversal |
 |---|---|---|
+| no runtime state changed (Stage 1: dkify is a CLI with no deployment; nothing deployed — the code reaches users only via a `release/3.0` merge and a release) | — | — |
 
-(Populated as each stage closes. Empty until Stage 1 closes.)
+(Populated as each stage closes.)
 
 ---
 
 ## New decisions by stage
 
+- Stage 1: none
 - (Populated as each stage closes with any new D-numbered entries from .dk/memory/decisions.md)
 
 ---
@@ -270,4 +273,4 @@ These are human gates before the one PR is un-drafted. They are not stage exit g
 
 ## Next action
 
-When `sysctl -n vm.loadavg` shows a 1-minute load below 7, run `/dk-implement T043` with `PYTEST_XDIST_AUTO_NUM_WORKERS=3` in the environment; then, one at a time and under the same two conditions, `T044`, `T040`, `T041`. Do not run `/dk-stage close` until T041 has landed (pre-merge action 4); the closes run no suite.
+Run `/dk-stage close` for **Stage 2** (the pointer). It runs no suite: its full-suite evidence is the ledger gate record of T022 (run `2026-10-06T03-27-39Z-dk-implement-c857d0a444d1`). After it the pointer goes to Stage 7, past the ⛔ stages; Stage 7 closes only once the operator has signed off verification/T041.md and opened the one PR to `release/3.0`.
