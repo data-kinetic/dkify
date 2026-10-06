@@ -254,3 +254,12 @@ def test_published_schemas_carry_the_v3_deviations():
     assert "skills/<verb>/SKILL.md" in plugin_schema["description"] and "commands" not in plugin_schema["required"]
     for name in ("dk.app-harness", "dk.app-harness-cli", "dk.marketplace", "dk.plugin", "dk.lock"):
         assert json.loads((root / f"{name}.v1.json").read_text())["$id"].endswith(f"{name}.v1.json")
+
+
+def test_a_protected_agent_directory_gets_a_hint():
+    """#520: init/sync name the protected directory and the fix instead of a bare Errno 1."""
+    from dkify import scaffold
+
+    hint = scaffold._permission_hint(PermissionError(1, "Operation not permitted", "/repo/.agents"))
+    assert ".agents is not writable" in hint and "own terminal" in hint
+    assert scaffold._permission_hint(ValueError("x")) == ""
