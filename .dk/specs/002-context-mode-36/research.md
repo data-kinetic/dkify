@@ -144,3 +144,23 @@ two-session test disproves A.
   `--model`, `--dangerously-skip-permissions`, stdin `/dev/null`. A variadic flag is always
   followed by another option, never by the prompt.
 - **Verified**: the flags exist on 2.1.291 (`claude --help`); the interactive combination is A-4.
+
+## R-14 — Context Mode's hooks run npm unless better-sqlite3 is nested
+
+- **Finding**: every hook imports `hooks/ensure-deps.mjs`, which at import runs `ensureDeps()`.
+  For `better-sqlite3` it checks `existsSync(resolve(root, "node_modules", pkg))` with `root` the
+  package dir (`.../node_modules/context-mode`), the plugin-cache layout. When absent it runs
+  `npm install better-sqlite3 --no-package-lock --no-save --silent` (cwd = package dir, timeout
+  120 s); when present it checks `build/Release/better_sqlite3.node` and otherwise runs a heal
+  path. Our `npm ci` hoists the dependency to `<runtime>/node_modules/better-sqlite3`, so the
+  check missed.
+- **Evidence** (T024, 2026-10-06): during one Haiku session five `npm install better-sqlite3`
+  runs chained at the 120 s timeout, all ECONNREFUSED through the closed proxy, and npm wrote
+  `~/.npm/_logs` and cache index entries.
+- **Decision** (R1 = A holds, no package change): bootstrap links
+  `context-mode/node_modules/better-sqlite3` to `../../better-sqlite3` and checks the binary
+  through the link; `pinned_internals` also fails if `ensure-deps.mjs` stops containing the
+  lookup text. Defence in depth: the hook prefix and the server env carry
+  `npm_config_cache=<state>/npm-cache`, `npm_config_offline=true`,
+  `npm_config_update_notifier=false`, so an npm spawned anyway cannot reach the network or write
+  `~/.npm` and fails fast. Claude's own environment does not get them.

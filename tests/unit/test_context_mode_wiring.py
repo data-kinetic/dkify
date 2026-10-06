@@ -62,6 +62,9 @@ def test_golden_mcp_json(env):
                     "CTX_FETCH_STRICT": "1",
                     "NODE_USE_ENV_PROXY": "1",
                     "HTTPS_PROXY": "http://127.0.0.1:9",
+                    "npm_config_cache": str(state / "npm-cache"),
+                    "npm_config_offline": "true",
+                    "npm_config_update_notifier": "false",
                 },
             }
         }
@@ -121,14 +124,17 @@ def test_rewritten_commands(env):
                 assert c.startswith(prefix)
                 assert "${CLAUDE_PLUGIN_ROOT}" not in c and "/start.mjs" not in c
                 argv = shlex.split(c)
-                assert argv[:4] == [
+                assert argv[:7] == [
                     f"CLAUDE_CONFIG_DIR={state / 'cfg'}",
                     f"CONTEXT_MODE_MCP_SENTINEL_DIR={state / 'sentinel'}",
                     "NODE_USE_ENV_PROXY=1",
                     "HTTPS_PROXY=http://127.0.0.1:9",
+                    f"npm_config_cache={state / 'npm-cache'}",
+                    "npm_config_offline=true",
+                    "npm_config_update_notifier=false",
                 ]
-                assert argv[4] == NODE
-                assert argv[5].startswith(pkg + "/hooks/")
+                assert argv[7] == NODE
+                assert argv[8].startswith(pkg + "/hooks/")
     assert count == 14
 
 
@@ -137,6 +143,29 @@ def test_planted_unprefixed_command_refused(env, monkeypatch):
     monkeypatch.setattr(wiring, "_prefix", lambda s: "")
     with pytest.raises(wiring.WiringError):
         wiring.rewrite_hooks(build_hooks(), state=state, node=NODE, runtime=runtime)
+
+
+def test_hook_missing_npm_settings_refused(env, monkeypatch):
+    project, runtime, state = env
+    full = wiring._prefix(state)
+    monkeypatch.setattr(wiring, "_prefix", lambda s: full.split(" npm_config_")[0] + " ")
+    with pytest.raises(wiring.WiringError, match="isolation prefix"):
+        wiring.rewrite_hooks(build_hooks(), state=state, node=NODE, runtime=runtime)
+
+
+def test_npm_env_in_server_and_not_in_claude_env(env):
+    project, runtime, state = env
+    want = {
+        "npm_config_cache": str(state / "npm-cache"),
+        "npm_config_offline": "true",
+        "npm_config_update_notifier": "false",
+    }
+    assert wiring.NPM_ENV(state) == want
+    server = wiring.server_entry(state, NODE, runtime)
+    assert all(server["env"][k] == v for k, v in want.items())
+    assert not any(k in wiring.claude_env({}, state) for k in want)
+    base = {"npm_config_cache": "/mine"}
+    assert wiring.claude_env(base, state)["npm_config_cache"] == "/mine"
 
 
 def test_non_node_command_refused(env):

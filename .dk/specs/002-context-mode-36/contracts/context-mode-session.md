@@ -16,7 +16,7 @@ uv run --project $DK python $DK/scripts/context_mode run [--arm on|off] [--lanes
 
 | Command | Does | Exit |
 |---|---|---|
-| `bootstrap` | in a generation dir under `<dk_home()>/runtimes/`: copy the pin, then exactly (P-2) `npm ci --ignore-scripts --no-audit --no-fund --cache <gen>/.npm-cache`; `npm rebuild better-sqlite3 --ignore-scripts=false`; `<node> -e "new (require('better-sqlite3'))(':memory:').close()"`; `<node> -e <fetch probe>` under `NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:9`, which must fail to fetch; verify the pinned internals (R-08: 14 hooks / six events, the sentinel override in `hooks/core/mcp-ready.mjs`, the server's `context-mode-mcp-ready-` marker); write the marker last; `os.replace` the generation in | 0 ready; 1 naming the failed step (the generation is removed, an older runtime is untouched) |
+| `bootstrap` | in a generation dir under `<dk_home()>/runtimes/`: copy the pin, then exactly (P-2) `npm ci --ignore-scripts --no-audit --no-fund --cache <gen>/.npm-cache`; `npm rebuild better-sqlite3 --ignore-scripts=false`; `<node> -e "new (require('better-sqlite3'))(':memory:').close()"`; `<node> -e <fetch probe>` under `NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:9`, which must fail to fetch; **link step `link-native-dep`** (R-14): `<runtime>/node_modules/context-mode/node_modules/better-sqlite3` becomes the relative symlink `../../better-sqlite3` (refused if a non-link already sits there; install layout, `patch_sha` stays null); verify the pinned internals (R-08: 14 hooks / six events, the sentinel override in `hooks/core/mcp-ready.mjs`, the server's `context-mode-mcp-ready-` marker; R-14: `hooks/ensure-deps.mjs` still looks up `resolve(root, "node_modules", pkg)`, and `node_modules/better-sqlite3/build/Release/better_sqlite3.node` exists through the link); write the marker last; `os.replace` the generation in | 0 ready; 1 naming the failed step (the generation is removed, an older runtime is untouched) |
 | `check` | read the marker; compare with the current node, lock digest and platform; `proxy_probe == "ok"` | 0 ready; 1 missing or mismatched, naming `bootstrap` |
 | `run` | refuse unless `check` passes (arm `on`); write the session state (data-model §5); for `on`: start the server once through the wrapper and require an MCP `initialize` answer within 20 s (P-8), then stop it; warn on `permissions.ask` rules (P-7); exec `claude --session-id <uuid> --mcp-config <state>/mcp.json --settings <state>/settings.json <claude args>`; after `claude` exits, run `run_usage capture --session <uuid>` (unless `--no-capture`) | `claude`'s exit code; 2 on a refusal before Claude starts |
 
@@ -39,14 +39,14 @@ not overridden (P-10).
 the server is `<marker node> <runtime>/node_modules/context-mode/server.bundle.mjs` (never
 `start.mjs`, P-3), started through the one-line marker wrapper (R1 = A), with
 `CONTEXT_MODE_DIR`, `CONTEXT_MODE_MCP_SENTINEL_DIR`, `CTX_FETCH_STRICT=1`,
-`NODE_USE_ENV_PROXY=1`, `HTTPS_PROXY=http://127.0.0.1:9`. `off`: `{"mcpServers": {}}`.
+`NODE_USE_ENV_PROXY=1`, `HTTPS_PROXY=http://127.0.0.1:9`, and the npm triple `npm_config_cache=<state>/npm-cache`, `npm_config_offline=true`, `npm_config_update_notifier=false` (R-14). `off`: `{"mcpServers": {}}`.
 
 ## `settings.json` (`on`)
 
 - **Hooks (P-4)**: every command of the runtime's `hooks/hooks.json`, `${CLAUDE_PLUGIN_ROOT}`
   resolved to the runtime's package dir, a leading `node` replaced by the marker's node, and the
   prefix `CLAUDE_CONFIG_DIR=<state>/cfg CONTEXT_MODE_MCP_SENTINEL_DIR=<state>/sentinel
-  NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:9`, every part `shlex.quote`d. Exactly 14
+  NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:9 npm_config_cache=<state>/npm-cache npm_config_offline=true npm_config_update_notifier=false` (the npm triple, R-14; Claude's own environment does not get it), every part `shlex.quote`d, and a command without all seven assignments fails the build. Exactly 14
   commands over `PostToolUse` 1, `PreCompact` 1, `PreToolUse` 9, `UserPromptSubmit` 1,
   `SessionStart` 1, `Stop` 1; anything else fails the build (and `bootstrap`).
 - **Deny (P-6)**: `permissions.deny` = `["mcp__plugin_context-mode_context-mode__ctx_upgrade"]`.

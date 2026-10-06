@@ -27,7 +27,15 @@ WRAPPER = 'printf \'%s\' "$$" > "$1/context-mode-mcp-ready-$$" && exec "$2" "$3"
 REQUEST_SCHEMA = "dk.context-mode-request.v1"  # data-model section 5
 SESSION_ID = re.compile(r"[A-Za-z0-9_-]+")
 CONFIG_VAR = "CLAUDE_CONFIG_DIR"
-REQUIRED = (f"{CONFIG_VAR}=", f"{SENTINEL_VAR}=", "NODE_USE_ENV_PROXY=1", "HTTPS_PROXY=")  # the isolation prefix, checked independently of how it was built
+REQUIRED = (
+    f"{CONFIG_VAR}=",
+    f"{SENTINEL_VAR}=",
+    "NODE_USE_ENV_PROXY=1",
+    "HTTPS_PROXY=",
+    "npm_config_cache=",
+    "npm_config_offline=true",
+    "npm_config_update_notifier=false",
+)  # the isolation prefix, checked independently of how it was built
 STRIPPED_ENV = (CONFIG_VAR, "NODE_USE_ENV_PROXY", "HTTPS_PROXY", SENTINEL_VAR)
 
 
@@ -39,6 +47,18 @@ def state_dir(project: Path, session_id: str) -> Path:
     if not SESSION_ID.fullmatch(session_id):
         raise WiringError(f"bad session id {session_id!r}")
     return Path(project) / ".dk" / "runs" / "context-mode" / session_id
+
+
+def npm_env(state: Path) -> dict:
+    """Defence in depth (R-14): a Context Mode process that spawns npm can neither reach the network nor write ~/.npm."""
+    return {
+        "npm_config_cache": str(state / "npm-cache"),
+        "npm_config_offline": "true",
+        "npm_config_update_notifier": "false",
+    }
+
+
+NPM_ENV = npm_env
 
 
 def server_entry(state: Path, node: str, runtime: Path) -> dict:
@@ -59,6 +79,7 @@ def server_entry(state: Path, node: str, runtime: Path) -> dict:
             "CTX_FETCH_STRICT": "1",
             "NODE_USE_ENV_PROXY": "1",
             "HTTPS_PROXY": PROXY,
+            **NPM_ENV(state),
         },
     }
 
@@ -74,6 +95,7 @@ def _prefix(state: Path) -> str:
         f"{CONFIG_VAR}={shlex.quote(str(state / 'cfg'))} "
         f"{SENTINEL_VAR}={shlex.quote(str(state / 'sentinel'))} "
         f"NODE_USE_ENV_PROXY=1 HTTPS_PROXY={shlex.quote(PROXY)} "
+        + "".join(f"{k}={shlex.quote(v)} " for k, v in NPM_ENV(state).items())
     )
 
 
@@ -112,8 +134,8 @@ def rewrite_hooks(hooks_json: dict, *, state: Path, node: str, runtime: Path) ->
     for event, groups in out.items():
         for group in groups:
             for hook in group["hooks"]:
-                lead = shlex.split(hook["command"])[:4]
-                if len(lead) < 4 or not all(w.startswith(t) for w, t in zip(lead, REQUIRED)):
+                lead = shlex.split(hook["command"])[: len(REQUIRED)]
+                if len(lead) < len(REQUIRED) or not all(w.startswith(t) for w, t in zip(lead, REQUIRED)):
                     raise WiringError(f"{event}: a command lacks the isolation prefix")
     return out
 

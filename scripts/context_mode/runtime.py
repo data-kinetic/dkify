@@ -52,6 +52,8 @@ FACTS_JS = (
 HOOK_COMMAND = re.compile(
     r'^node "\$\{CLAUDE_PLUGIN_ROOT\}/hooks/[A-Za-z0-9_.-]+\.mjs"$'
 )
+NATIVE_DEP = "better-sqlite3"  # the dependency hooks/ensure-deps.mjs checks for under the package dir (research R-14)
+ENSURE_DEPS_LOOKUP = 'resolve(root, "node_modules", pkg)'  # the exact call the link below satisfies
 NPM_TIMEOUT = 900
 NODE_TIMEOUT = 60
 
@@ -115,6 +117,29 @@ def bootstrap_commands(gen: Path, node: str, npm: str) -> list[list[str]]:
     ]
 
 
+class _Step(Exception):
+    pass
+
+
+def native_dep_link(pkg: Path) -> Path:
+    """Where the hooks look for better-sqlite3: `<package dir>/node_modules/better-sqlite3`."""
+    return pkg / "node_modules" / NATIVE_DEP
+
+
+def link_native_dep(runtime: Path) -> None:
+    """Link the hoisted better-sqlite3 where hooks/ensure-deps.mjs looks (R-14). Install layout, not a package change."""
+    hoisted = runtime / "node_modules" / NATIVE_DEP
+    if not hoisted.is_dir():
+        raise _Step(f"npm ci did not install {NATIVE_DEP} at {hoisted}")
+    link = native_dep_link(package_dir(runtime))
+    if link.is_symlink():
+        link.unlink()
+    elif link.exists():
+        raise _Step(f"{link} exists and is not a link: refusing to replace it")
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(os.path.join("..", "..", NATIVE_DEP))
+
+
 def pinned_internals(pkg: Path) -> list[str]:
     """Problems with the two unpublished internals R1 = A relies on (empty = ok)."""
     problems: list[str] = []
@@ -153,6 +178,19 @@ def pinned_internals(pkg: Path) -> list[str]:
         problems.append(f"hooks/core/mcp-ready.mjs unreadable: {exc}")
 
     try:
+        text = (pkg / "hooks" / "ensure-deps.mjs").read_text()
+        if ENSURE_DEPS_LOOKUP not in text:
+            problems.append(
+                f"hooks/ensure-deps.mjs no longer looks up {ENSURE_DEPS_LOOKUP}: the better-sqlite3 link may not satisfy it, re-check"
+            )
+    except OSError as exc:
+        problems.append(f"hooks/ensure-deps.mjs unreadable: {exc}")
+
+    binary = native_dep_link(pkg) / "build" / "Release" / "better_sqlite3.node"
+    if not binary.is_file():
+        problems.append(f"{binary} is missing: the hooks would run npm to heal it")
+
+    try:
         server = (pkg / "server.bundle.mjs").read_text(errors="replace")
         if SENTINEL_PREFIX not in server:
             problems.append(f"server.bundle.mjs has no {SENTINEL_PREFIX} marker")
@@ -171,10 +209,6 @@ def marker(abi: str) -> dict | None:
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) else None
-
-
-class _Step(Exception):
-    pass
 
 
 def bootstrap(
@@ -247,6 +281,15 @@ def bootstrap(
                     else f"exited {proc.returncode}"
                 )
                 raise _Step(why)
+
+        step = "link-native-dep"
+        emit.event(
+            "context_mode.bootstrap",
+            f"bootstrap: {step}",
+            step=step,
+            link=str(native_dep_link(package_dir(gen))),
+        )
+        link_native_dep(gen)
 
         step = "pinned-internals"
         problems = pinned_internals(package_dir(gen))
