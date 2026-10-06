@@ -22,12 +22,14 @@ A gate is a shell command with a policy:
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import shlex
 import shutil
 import signal
 import subprocess
+import sys
 import time
 import tomllib
 from dataclasses import dataclass, field
@@ -338,19 +340,69 @@ def _policy(gate: Gate, output: str) -> str:
     return "; ".join(reasons)
 
 
+def _alive(pgid: int) -> bool:
+    """Whether process group `pgid` has a live member. A zombie is not one: Linux answers killpg for it
+    (macOS says EPERM), and an orphan's zombie outlasts us under a PID 1 that does not reap."""
+    try:
+        os.killpg(pgid, 0)
+    except OSError:
+        return False
+    if not os.path.isdir("/proc/self"):
+        return True
+    for name in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            state, _ppid, pgrp = Path(f"/proc/{name}/stat").read_text().rsplit(")", 1)[1].split()[:3]
+        except (OSError, ValueError):
+            continue
+        if int(pgrp) == pgid and state != "Z":
+            return True
+    return False
+
+
+def end_group(pgid: int, grace: float = 5.0) -> None:
+    """End a command's whole process group: SIGTERM, up to `grace` seconds, SIGKILL, then wait until no
+    live member is left, and say so if one is. Killing the shell alone left a gate's test runner and its
+    workers running after a Ctrl-C, after the gate exited, and after dkify itself was killed."""
+    for sig, limit in ((signal.SIGTERM, grace), (signal.SIGKILL, 5.0)):
+        with contextlib.suppress(OSError):
+            os.killpg(pgid, sig)
+        deadline = time.monotonic() + limit
+        while _alive(pgid) and time.monotonic() < deadline:
+            time.sleep(0.05)
+    if _alive(pgid):
+        emit.warn(f"process group {pgid} still has live members after SIGKILL")
+
+
+# Its own session, reading a pipe only dkify writes: EOF with nothing read means dkify died without
+# releasing it (SIGTERM, SIGKILL, a crash), and the watchdog ends the gate's group itself.
+_WATCHDOG = ("import os,signal,sys,time\npgid=int(sys.argv[1])\nif not os.read(0,1):\n"
+             " for s,w in((signal.SIGTERM,5),(signal.SIGKILL,0)):\n  try:os.killpg(pgid,s)\n"
+             "  except OSError:break\n  time.sleep(w)\n")
+
+
 def _spawn(command: str, project: Path, env: dict, timeout_s: int) -> tuple[int, str, str, bool]:
+    """Run one shell command as the leader of its own session, and own its whole group on every way out."""
     proc = subprocess.Popen(command, shell=True, cwd=project, env=env, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, start_new_session=True)
+    watchdog = subprocess.Popen([sys.executable, "-I", "-c", _WATCHDOG, str(proc.pid)], stdin=subprocess.PIPE,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    timed_out = False
     try:
-        out, err = proc.communicate(timeout=timeout_s)
-        timed_out = False
-    except subprocess.TimeoutExpired:
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except OSError:
-            proc.kill()
-        out, err = proc.communicate()
-        timed_out = True
+            out, err = proc.communicate(timeout=timeout_s)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            end_group(proc.pid, 0)
+            out, err = proc.communicate()
+        end_group(proc.pid, 1.0)  # whatever the gate left running goes with it
+    except BaseException:  # Ctrl-C, or anything else on the way out
+        end_group(proc.pid)
+        raise
+    finally:
+        with contextlib.suppress(OSError):
+            watchdog.stdin.write(b"x")  # released: the watchdog exits without touching the group
+            watchdog.stdin.close()
+        watchdog.wait()
     return proc.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace"), timed_out
 
 
