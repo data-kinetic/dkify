@@ -474,3 +474,34 @@ def test_a_dk_category_entry_is_a_valid_lock_row():
 
     row = {**ROW, "ref": "dk-o2c--v" + ROW["ref"].split("--v", 1)[1]}
     assert "dk-o2c" in lock.serialize({"dk-o2c": row})
+
+
+def _ranged(name: str, needs: str) -> dict[str, str]:
+    files = harness_files(name)
+    files["harness.yaml"] = files["harness.yaml"].replace('  dkify: ">=3.5.0,<4"\n', f'  dkify: ">=3.5.0,<4"\n  plugins: {needs}\n')
+    return files
+
+
+@pytest.mark.parametrize("needs, ok", [('{demo: ">=1,<2"}', True), ('{demo: ""}', True), ('{demo: ">=2"}', False)])
+def test_requires_plugins_with_a_version_range(project, market, capsys, needs, ok):
+    """#557: requires.plugins may be {plugin: range}; sync refuses an installed version out of range."""
+    market.release("demo", "plugin", plugin_files("demo"), "1.0.0")
+    use_sources(project, str(market.root))
+    assert install.add(project, "plugin", "demo") == 0
+    write_tree(project / "harness/ops", _ranged("ops", needs))
+    capsys.readouterr()
+    assert scaffold.sync(project) == (0 if ok else 1)
+    if not ok:
+        out = capsys.readouterr()
+        assert "requires plugin demo >=2, but 1.0.0 is installed" in out.out + out.err
+
+
+def test_a_bad_plugin_range_is_a_validation_problem(tmp_path):
+    from dkify import validate
+
+    write_tree(tmp_path / "ops", _ranged("ops", '{demo: "not a range"}'))
+    entry, problems = validate.load_harness(tmp_path / "ops")
+    assert entry is None and any("requires.plugins.demo" in str(p) for p in problems)
+    write_tree(tmp_path / "ok", _ranged("ok", '{demo: ">=0.1,<1"}'))
+    entry, problems = validate.load_harness(tmp_path / "ok")
+    assert problems == [] and entry.requires_plugins == ("demo",) and entry.plugin_ranges == (("demo", ">=0.1,<1"),)

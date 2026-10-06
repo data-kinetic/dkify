@@ -326,6 +326,18 @@ def specifier_problem(value: object) -> str | None:
     return None
 
 
+def plugin_requirement_problems(entry: "Entry", installed: dict[str, str]) -> list[str]:
+    """`requires.plugins` against the lock (plugin -> locked version): missing, or out of range."""
+    ranges, out = dict(entry.plugin_ranges), []
+    for p in entry.requires_plugins:
+        if p not in installed:
+            out.append(f"requires plugin {p}, which is not installed; run `dkify plugin add {p}`")
+        elif p in ranges and not admits(ranges[p], installed[p]):
+            out.append(f"requires plugin {p} {ranges[p]}, but {installed[p]} is installed; "
+                       f"run `dkify plugin update {p}`")
+    return out
+
+
 def requires_problem(range_text: str, version: str | None = None) -> str | None:
     if version is None:
         from dkify import __version__ as version
@@ -359,6 +371,7 @@ class Entry:
     skills: tuple[Skill, ...]
     requires_dkify: str
     requires_plugins: tuple[str, ...] = ()
+    plugin_ranges: tuple[tuple[str, str], ...] = ()  # (plugin, version range) for {name: range} requires (#557)
     requires_env: tuple[str, ...] = ()
     requires_mcp_servers: tuple[str, ...] = ()
     description: str = ""
@@ -541,9 +554,14 @@ def load_harness(root: Path, *, core: frozenset[str] = frozenset(), name: str | 
             out += _missing(requires, frozenset({"dkify"}), "requires.", file)
             if "dkify" in requires and (why := specifier_problem(requires["dkify"])):
                 out.append(Problem(file, "requires.dkify", why))
-            if "plugins" in requires and not (_string_list(requires["plugins"])
-                                               and all(name_problem(p) is None for p in requires["plugins"])):
-                out.append(Problem(file, "requires.plugins", "must be a list of plugin names"))
+            needs = requires.get("plugins")
+            if isinstance(needs, dict):  # {plugin: range}: a version range per plugin ("" = any)
+                for p, rng in needs.items():
+                    if name_problem(p) is not None or not isinstance(rng, str) or (rng and specifier_problem(rng)):
+                        out.append(Problem(file, f"requires.plugins.{p}", "must map a plugin name to a version "
+                                           "range such as '>=0.1,<1' (or '' for any)"))
+            elif "plugins" in requires and not (_string_list(needs) and all(name_problem(p) is None for p in needs)):
+                out.append(Problem(file, "requires.plugins", "must be a list of plugin names, or {name: range}"))
     requires = requires if isinstance(requires, dict) else {}
 
     cli = doc.get("cli")
@@ -609,6 +627,8 @@ def load_harness(root: Path, *, core: frozenset[str] = frozenset(), name: str | 
     return Entry(
         kind="harness", name=name, version=doc["version"], root=root, skills=tuple(skills),
         requires_dkify=requires["dkify"], requires_plugins=tuple(requires.get("plugins") or ()),
+        plugin_ranges=tuple((p, r) for p, r in (requires.get("plugins") or {}).items() if r)
+        if isinstance(requires.get("plugins"), dict) else (),
         cli=tuple(cli["command"]) if isinstance(cli, dict) else None, rules=rules,
         gates=tuple(doc.get("gates") or ()),
     ), []

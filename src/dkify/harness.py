@@ -352,7 +352,7 @@ def verify(project: Path, name: str | None = None) -> list[dict]:
                       if not cfg.get("commit_renders") else None)
     core = validate.core_names(project)
     dirs = render.skill_dirs_for(agents)
-    plugins = {n for n, r in locked.items() if r["kind"] == "plugin"}
+    plugins = {n: r["version"] for n, r in locked.items() if r["kind"] == "plugin"}
 
     loaded: dict[str, tuple[object, list]] = {}
     spaces: dict[str, tuple[str, set]] = {}
@@ -383,9 +383,7 @@ def verify(project: Path, name: str | None = None) -> list[dict]:
         errors = [str(p) for p in problems] + [p for p in overlaps if re.search(rf"\b{re.escape(owner)}\b", p)]
         schema = _check("a", errors)
         if entry is not None:
-            fails = [validate.requires_problem(entry.requires_dkify)] + [
-                f"requires plugin {p}, which is not installed; run `dkify plugin add {p}`"
-                for p in entry.requires_plugins if p not in plugins]
+            fails = [validate.requires_problem(entry.requires_dkify)] + validate.plugin_requirement_problems(entry, plugins)
             requires = _check("b", [f for f in fails if f])
         else:
             requires = _check("b", na="the harness did not load (see a)")

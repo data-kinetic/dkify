@@ -20,6 +20,7 @@ harness/<name>/
 - Names and verbs are lowercase slugs (`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`). The command id is `<name>-<verb>`, dashed, at most 64 characters. `dk` and the core verbs are reserved.
 - `harness.yaml` accepts only its known keys; every error is reported at once.
 - `requires.dkify` pins the dkify range the harness needs.
+- `requires.plugins` lists the plugins it calls: `[plane, hubspot]`, or with versions `{plane: ">=0.1,<1", hubspot: ""}`. Sync refuses while one is missing or its installed version is out of range.
 
 ## Steps
 
