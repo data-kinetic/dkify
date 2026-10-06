@@ -128,3 +128,31 @@ def test_doctor_tells_running_from_changed(project, codex_home, monkeypatch):
 
 def test_no_codex_config_means_untrusted_not_a_crash(project, codex_home):
     assert "does not trust" in doctor.codex_findings(project)[0][1]
+
+
+def test_doctor_names_each_unpinned_lane_including_docs_and_judge(project, capsys):
+    """#550: a lane pinned for codex on fast/mid/premium only still leaves docs and judge on the session model."""
+    from dkify import config
+
+    cfg = project / ".dk" / "config.toml"
+    for lane in ("fast", "mid", "premium"):
+        config.set_value(cfg, f"lanes.{lane}.codex", "gpt-6.1-mini")
+    capsys.readouterr()
+    doctor.run(project)
+    out = capsys.readouterr().out
+    assert "no model pinned for codex on lane(s) docs, judge" in out and "escalation changes nothing" not in out
+
+
+def test_doctor_flags_a_hook_shim_running_another_build(project, capsys):
+    """#550: hooks run ~/.dk/bin/dkify; doctor says when that is not this dkify."""
+    import os
+
+    from dkify import paths
+
+    shim = paths.dk_home() / "bin" / "dkify"
+    shim.parent.mkdir(parents=True, exist_ok=True)
+    shim.write_text("#!/bin/sh\necho 'dkify 3.0.0rc3'\n")
+    os.chmod(shim, 0o755)
+    capsys.readouterr()
+    doctor.run(project)
+    assert "agent hooks run dkify 3.0.0rc3 (~/.dk/bin/dkify)" in capsys.readouterr().out
