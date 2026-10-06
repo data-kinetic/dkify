@@ -14,6 +14,7 @@ import hashlib
 import json
 import os
 import shutil
+import sys
 import time
 from pathlib import Path
 
@@ -365,9 +366,13 @@ def plugin_exec(project: Path, name: str, args: list[str]) -> int:
             os.replace(tmp, runtime)
         except OSError:
             shutil.rmtree(tmp, ignore_errors=True)  # a concurrent copy won; identical content
-    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
+    # The runtime's own requires-python picks its interpreter (dk-core: <3.13, dkify: 3.14).
+    env = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "UV_PYTHON")}
+    shim = paths.dk_home() / "bin" / "dkify"
     env.update({"DK_PROJECT_ROOT": str(project), "DK_PLUGIN_CONFIG": str(project / ".dk" / "plugins" / name),
-                "UV_PROJECT_ENVIRONMENT": str(runtime / ".venv")})
+                "UV_PROJECT_ENVIRONMENT": str(runtime / ".venv"),  # DKIFY_BIN: this dkify, not PATH's (#516)
+                "DKIFY_BIN": str(shim) if shim.is_file() else (shutil.which("dkify") or sys.argv[0])})
+    env.update(gitsrc.credential_env(env))
     argv = [uv, "run", "--quiet", "--project", str(runtime), entry.runtime["entry"], *args]
     emit.event("plugin.exec", "", name=name, entry=entry.runtime["entry"], log=True)
     return subprocess.run(argv, cwd=project, env=env).returncode

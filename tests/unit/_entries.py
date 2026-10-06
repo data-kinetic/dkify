@@ -36,7 +36,8 @@ def skill_md(description: str, body: str = "Do the thing.\n") -> str:
 
 
 def plugin_files(name: str, version: str = "1.0.0", verbs=("setup",), *, env_names=("DEMO_KEY",),
-                 requires: str = ">=3.5.0,<4", config_example: bool = True, runtime: bool = False) -> dict[str, str]:
+                 requires: str = ">=3.5.0,<4", config_example: bool = True, runtime: bool = False,
+                 runtime_pyproject: str | None = None) -> dict[str, str]:
     lines = ["schema: dk.plugin.v1", f"name: {name}", f"version: {version}", f"description: {name} integration",
              "requires:", f'  dkify: "{requires}"', f"  env: [{', '.join(env_names)}]"]
     files = {}
@@ -45,7 +46,7 @@ def plugin_files(name: str, version: str = "1.0.0", verbs=("setup",), *, env_nam
         files[f"config/{name}.example.yaml"] = "base_url: https://example.invalid\n"
     if runtime:
         lines += ["runtime:", "  path: runtime", f"  entry: dk-{name}"]
-        files["runtime/pyproject.toml"] = f'[project]\nname = "dk-{name}"\nversion = "0.1.0"\n'
+        files["runtime/pyproject.toml"] = runtime_pyproject or f'[project]\nname = "dk-{name}"\nversion = "0.1.0"\n'
     files["plugin.yaml"] = "\n".join(lines) + "\n"
     for verb in verbs:
         files[f"skills/{verb}/SKILL.md"] = skill_md(f"{name} {verb} for version {version}")

@@ -361,3 +361,91 @@ def test_plugin_exec_runs_uv_in_its_own_environment(project, market, monkeypatch
     assert seen["env"]["DK_PLUGIN_CONFIG"].endswith(".dk/plugins/demo")
     assert seen["env"]["UV_PROJECT_ENVIRONMENT"].startswith(str(runtime))
     assert "VIRTUAL_ENV" not in seen["env"]
+
+
+# ----------------------------------------------------------------------------- dkify#556: runtimes from git
+
+SHA = "21333fd8cadcd6dc098c996023c24cbae3ebbdbf"
+DK_CORE = f"dk-core[pg] @ git+https://github.com/data-kinetic/dk-os@{SHA}#subdirectory=python/dk-core"
+
+
+def runtime_problems(tmp_path, pyproject: str) -> list[tuple[str, str]]:
+    from dkify import validate
+
+    (tmp_path / "pyproject.toml").write_text(pyproject)
+    return validate.runtime_dependency_problems(tmp_path)
+
+
+def test_a_runtime_may_depend_on_dk_core_from_dk_os_at_a_commit(tmp_path):
+    ok = f'''[project]
+name = "dk-plugin-plane"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = ["{DK_CORE}", "httpx>=0.28"]
+
+[tool.uv.sources]
+dk-rules = {{ git = "https://github.com/data-kinetic/dk-os", rev = "{SHA}", subdirectory = "python/dk-rules" }}
+vendored = {{ path = "vendor/vendored" }}
+'''
+    assert runtime_problems(tmp_path, ok) == []
+
+
+@pytest.mark.parametrize("dependency, source", [
+    ("dk-core @ git+https://github.com/data-kinetic/dk-os@main#subdirectory=python/dk-core", None),
+    ("dk-core @ git+https://github.com/data-kinetic/dk-os#subdirectory=python/dk-core", None),
+    ("dk-core @ git+ssh://git@github.com/data-kinetic/dk-os#subdirectory=python/dk-core", None),
+    (None, 'dk-core = { workspace = true }'),
+    (None, 'dk-core = { git = "https://github.com/data-kinetic/dk-os", tag = "dk-core--v0.3.0" }'),
+    (None, 'dk-core = { git = "https://github.com/data-kinetic/dk-os", branch = "main" }'),
+    (None, 'dk-core = { path = "../../core" }'),
+])
+def test_a_runtime_that_cannot_resolve_from_its_copy_is_refused(tmp_path, dependency, source):
+    text = f'[project]\nname = "x"\nversion = "0.1.0"\ndependencies = [{repr(dependency) if dependency else ""}]\n'
+    if source:
+        text += f"\n[tool.uv.sources]\n{source}\n"
+    problems = runtime_problems(tmp_path, text)
+    assert len(problems) == 1, problems
+    assert "commit" in problems[0][1] or "inside the runtime" in problems[0][1], problems
+
+
+def test_plugin_add_refuses_a_runtime_pinned_to_a_branch(project, market):
+    bad = '[project]\nname = "dk-demo"\nversion = "0.1.0"\ndependencies = ["dk-core @ git+https://github.com/data-kinetic/dk-os@main"]\n'
+    market.release("demo", "plugin", plugin_files("demo", runtime=True, runtime_pyproject=bad), "1.0.0")
+    use_sources(project, str(market.root))
+    assert install.add(project, "plugin", "demo") == 1
+    assert not (project / ".dk" / "dkify.lock").exists() or "demo" not in (project / ".dk" / "dkify.lock").read_text()
+
+
+def test_plugin_exec_lets_uv_fetch_private_git_with_the_gh_helper(project, market, monkeypatch):
+    import shutil as _shutil
+    import subprocess
+
+    from dkify import gitsrc
+
+    market.release("demo", "plugin", plugin_files("demo", runtime=True), "1.0.0")
+    use_sources(project, str(market.root))
+    install.add(project, "plugin", "demo")
+    real_which = _shutil.which
+    monkeypatch.setattr(gitsrc.shutil, "which", lambda cmd: "/usr/bin/gh" if cmd == "gh" else real_which(cmd))
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "core.autocrlf")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "false")
+    monkeypatch.setenv("UV_PYTHON", "3.14")
+    seen = {}
+    monkeypatch.setattr(subprocess, "run", lambda argv, cwd=None, env=None: seen.update(env=env) or
+                        subprocess.CompletedProcess(argv, 0))
+    assert install.plugin_exec(project, "demo", []) == 0
+    env = seen["env"]
+    assert env["GIT_CONFIG_COUNT"] == "2" and env["GIT_CONFIG_KEY_0"] == "core.autocrlf"  # the user's pair kept
+    assert env["GIT_CONFIG_KEY_1"] == "credential.https://github.com.helper"
+    assert env["GIT_CONFIG_VALUE_1"] == "!gh auth git-credential" and env["GIT_TERMINAL_PROMPT"] == "0"
+    assert "UV_PYTHON" not in env  # the runtime's requires-python decides (dk-core needs <3.13)
+    assert env["DKIFY_BIN"]  # dkify#516: plugins call this dkify, not whatever is first on PATH
+    assert not any("ghp_" in v or "github_pat_" in v for v in env.values())
+
+
+def test_no_gh_means_no_helper_and_no_git_config_change(monkeypatch):
+    from dkify import gitsrc
+
+    monkeypatch.setattr(gitsrc.shutil, "which", lambda cmd: None)
+    assert gitsrc.credential_env({"GIT_CONFIG_COUNT": "3"}) == {}

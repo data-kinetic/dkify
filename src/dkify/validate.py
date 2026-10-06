@@ -33,6 +33,7 @@ SCOPE = re.compile(r"^customer:[a-z][a-z0-9]*(-[a-z0-9]+)*" + _END)
 ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]*" + _END)
 MCP_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*" + _END)
 RUNTIME_ENTRY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*" + _END)
+GIT_SHA = re.compile(r"^[0-9a-f]{40}" + _END)
 SHA = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?" + _END)
 CONTENT_HASH = re.compile(r"^sha256:[0-9a-f]{64}" + _END)
 CLI_COMMAND_NAME = re.compile(r"^[a-z][a-z0-9-]*( [a-z][a-z0-9-]*)*" + _END)
@@ -108,6 +109,38 @@ def secret_findings(doc: object, file: str, at: str = "") -> list[Problem]:
 
 
 # ----------------------------------------------------------------------------- small checks
+
+
+def runtime_dependency_problems(runtime: Path) -> list[tuple[str, str]]:
+    """`plugin exec` runs a COPY of the runtime on its own (dkify#556), so each dependency must
+    resolve from that copy: a git one pinned to a 40-hex commit (a branch or tag can move), and no
+    uv workspace member or path outside the runtime. dk-core comes from dk-os this way."""
+    import tomllib
+
+    try:
+        doc = tomllib.loads((runtime / "pyproject.toml").read_text())
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        return [("runtime.path", f"pyproject.toml does not parse: {exc}")]
+    out, pin = [], "pin a 40-hex commit (`…@<sha>`); a branch or tag can move"
+    deps = (doc.get("project") or {}).get("dependencies") or []
+    for i, dep in enumerate(deps if isinstance(deps, list) else []):
+        if isinstance(dep, str) and "git+" in dep:
+            url = re.split(r"[#;\s]", dep.split("git+", 1)[1], maxsplit=1)[0].split("://", 1)[-1]
+            if not GIT_SHA.match(url.rsplit("@", 1)[1] if "@" in url else ""):
+                out.append((f"runtime: dependencies[{i}]", f"a git dependency must {pin}"))
+    sources = ((doc.get("tool") or {}).get("uv") or {}).get("sources") or {}
+    for dep, specs in (sources.items() if isinstance(sources, dict) else ()):
+        for spec in specs if isinstance(specs, list) else [specs]:
+            where = f"runtime: tool.uv.sources.{dep}"
+            if not isinstance(spec, dict):
+                continue
+            if spec.get("workspace"):
+                out.append((where, "a workspace member is not in the copied runtime; depend on it by git at a commit"))
+            elif "git" in spec and (spec.get("branch") or spec.get("tag") or not GIT_SHA.match(str(spec.get("rev", "")))):
+                out.append((where, f"`rev` must {pin}"))
+            elif "path" in spec and (why := relative_path_problem(spec["path"])):
+                out.append((where, f"path {why} (it must stay inside the runtime)"))
+    return out
 
 
 def name_problem(name: object) -> str | None:
@@ -658,6 +691,8 @@ def load_plugin(root: Path, *, core: frozenset[str] = frozenset(), name: str | N
                     out.append(Problem(file, "runtime.path", why))
                 elif not (root / runtime["path"] / "pyproject.toml").is_file():
                     out.append(Problem(file, "runtime.path", "must be a directory holding pyproject.toml"))
+                else:
+                    out += [Problem(file, w, m) for w, m in runtime_dependency_problems(root / runtime["path"])]
             if "entry" in runtime and not (isinstance(runtime["entry"], str) and RUNTIME_ENTRY.match(runtime["entry"])):
                 out.append(Problem(file, "runtime.entry", "must be a console script name"))
     out += secret_findings(doc, file)
