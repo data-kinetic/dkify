@@ -128,7 +128,9 @@ def preset(root: Path, name: str) -> list[Gate]:
             gates.append(Gate("ruff", f"{prefix}ruff check", 60, changed_only=[".py"]))
         if _configured(root, "mypy"):
             gates.append(Gate("mypy", f"{prefix}mypy", 120, changed_only=[".py"]))
-        gates.append(Gate("pytest", f"{prefix}pytest -x -q", 180, min_tests=1,
+        # --verbosity=-1, not -q: it sets the level outright, so a repo's own `addopts = "-q"` cannot
+        # stack it to -qq, which drops the "N passed" line min_tests reads (#515).
+        gates.append(Gate("pytest", f"{prefix}pytest -x --verbosity=-1", 180, min_tests=1,
                           forbid_output=["no tests ran", "collected 0 items"]))
         return gates
     if name == "node":
