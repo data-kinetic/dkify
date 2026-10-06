@@ -518,3 +518,22 @@ Tags: CLI, contracts, output, testing, NOLOG
 **Root cause**: Python runs a signal handler at the next bytecode boundary in the main thread, which can be inside a weakref callback, `__del__` or GC. Exceptions raised there are discarded, and the signal is consumed.
 **Lesson**: A signal handler only records the request (set an Event or flag). Something that owns the loop acts on it: here, a waiter thread calls `server.shutdown()`. Never raise from a handler to unwind a server. When a shutdown test times out only under load, dump the stacks (`-X faulthandler` + SIGABRT) before calling it starvation. A regression test can make the lossy interleaving deterministic with `signal.raise_signal` inside a weakref callback.
 **Tags**: signals, sigterm, shutdown, threading, weakref, execution, arc, flaky, NOLOG
+
+## 2026-10-06 — A runner's worker variable can raise a limit as well as cap it [NOLOG]
+
+**Context**: DKOSPLAT-101 gave every gate a share of one machine-wide worker budget and
+had to tell each test runner its share.
+**What happened**: `VITEST_MAX_WORKERS` (Vitest 4/5) and `VITEST_MAX_FORKS` (3.x) looked
+like the obvious cap. A probe of four test files that record how many of them run at
+once showed otherwise: under `fileParallelism: false`, or an explicit `maxWorkers: 1`,
+`VITEST_MAX_WORKERS=4` ran all four files at once on 5.0.2, and `VITEST_MAX_FORKS=3` ran
+three at once on 3.2.4 against `maxWorkers: 1`.
+**Root cause**: Vitest applies these variables after it resolves the project's config,
+so they replace the project's number rather than bounding it. A project that serialises
+a shared-database suite on purpose would have raced its own fixtures.
+**Lesson**: Before exporting a runner's concurrency variable, measure what it does to a
+project that already asked for less. Export it only where the runner treats it as a
+default (`PYTEST_XDIST_AUTO_NUM_WORKERS` affects only `-n auto`), and otherwise publish
+the number (`DK_GATE_WORKERS`) for the command line to pass. `--maxWorkers` keeps
+`fileParallelism: false`. Node refuses `--test-concurrency` in `NODE_OPTIONS`.
+**Tags**: gates, budget, vitest, pytest-xdist, concurrency, verify-before-done, NOLOG

@@ -1523,7 +1523,23 @@ def implement_task(
     # linter scoped to the task's diff) without reconstructing which task from git state.
     gate_env = {**gate_env, "DK_TASK_ID": task_id, "DK_FEATURE": feature,
                 "DK_PRE_SHA": pre_sha or "", "DK_RUN_ID": run.run_id}
-    results = gates_mod.run_all(specs, root, env=gate_env) if specs else []
+    # DKOSPLAT-101: every gate takes its workers from the machine's one gate budget. A
+    # gate that cannot get a slot never ran: like exit 127 below, the tree is left as it
+    # is and the row stays pending, rather than rolling back work nobody judged.
+    from dkify.pipeline import gate_budget
+    slots = gate_budget.Budget.for_project(root, project=bookkeeping_root.name,
+                                           task=task_id, run=run.run_id)
+    try:
+        results = gates_mod.run_all(specs, root, env=gate_env, budget=slots) if specs else []
+    except gate_budget.GateBudgetUnavailable as exc:
+        run.gates = exc.results
+        mark_pending(root, feature, task_id)
+        run.outcome = "gate_unavailable"
+        run.error = (f"{exc}; the gate never ran and the tree was left as-is; re-run once "
+                     "the machine's other gates have finished")
+        ledger.save(run, export=finalize_export)
+        return TaskOutcome(task_id, run.run_id, "gate_unavailable", gates=exc.results,
+                           detail=run.error)
     run.gates = results
     conflict = conflict_outcome()
     if conflict:

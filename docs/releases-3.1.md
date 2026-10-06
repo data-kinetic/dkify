@@ -148,6 +148,15 @@ install does not strand a project with an older dkify.
 
 ## Fixes
 
+- **One CPU budget for every gate on the machine (DKOSPLAT-101).** Each test runner used
+  to size itself to the whole machine. One `pytest -n auto` beside two Vitest gates from
+  other sessions put a 14-core Mac at load 36. Gates now share `execution.gate_budget`
+  worker slots, half the cores by default, across every project and session. A gate
+  gets at least one slot and at most its `workers:`. Its command reads the number from
+  `DK_GATE_WORKERS`, and from `PYTEST_XDIST_AUTO_NUM_WORKERS` for `pytest -n auto`. When
+  no slot is free the gate waits and says so. After `execution.gate_budget_timeout_s`
+  the task ends `gate_unavailable`, with its work kept. See
+  [The machine's gate budget](user-guide/implement.md#the-machines-gate-budget).
 - **The ARC ingest poster needs its token (#495).** A worker with `DK_EVENTS_URL` or
   `DK_RESULT_URL` set but no `DK_EVENTS_TOKEN` used to post every event batch
   unauthenticated. Each post was refused with a 401 and recorded as a `deliveryError`.

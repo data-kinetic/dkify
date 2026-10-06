@@ -158,6 +158,11 @@ _MACHINE_CREDENTIALS = (
     "DKIFY_MCP_TOKEN", "DKIFY_OAUTH_ISSUER", "DKIFY_OAUTH_CLIENT_ID",
 )
 
+#: This suite is itself run as a gate (DKOSPLAT-101). A grant it inherited would be kept by
+#: the budget's "never raise a smaller value" rule and change the worker counts the budget
+#: tests assert on.
+_GATE_GRANT = ("PYTEST_XDIST_AUTO_NUM_WORKERS",)
+
 _TEST_GITCONFIG = """\
 [user]
 \tname = dkify tests
@@ -188,7 +193,7 @@ def _hermetic_home(tmp_path_factory, monkeypatch):
     home = tmp_path_factory.mktemp("home")
     (home / ".gitconfig").write_text(_TEST_GITCONFIG)
     monkeypatch.setenv("HOME", str(home))
-    for var in (*_HOME_REDIRECTS, *_MACHINE_CREDENTIALS):
+    for var in (*_HOME_REDIRECTS, *_MACHINE_CREDENTIALS, *_GATE_GRANT):
         monkeypatch.delenv(var, raising=False)
     return home
 

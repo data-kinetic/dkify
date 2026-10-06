@@ -158,6 +158,51 @@ gates:
   by `dkify distributor run`. In both, a failure can kick off the escalation chain (see
   [Escalation](#escalation)).
 
+### The machine's gate budget
+
+Every gate on a machine shares one pool of worker slots. That includes gates from every
+project, every session and every swarm lane. The pool is half the CPU cores, rounded
+down and at least 1. Without it, each test runner sizes itself to the whole machine: one
+`pytest -n auto` beside two Vitest gates once put a 14-core Mac at load 36.
+
+```yaml
+# .dk/config.yaml
+execution:
+  gate_budget: 4               # slots on this machine (default: half the cores)
+  gate_budget_timeout_s: 3600  # how long a gate waits for a free slot (default 3600)
+```
+
+```yaml
+# .dk/gates.yaml
+gates:
+  - name: lint
+    command: "pnpm lint"
+    workers: 1                 # slots this gate asks for (default: the whole budget)
+```
+
+- **A gate gets at least one slot** and at most `workers`. It takes what is free and
+  gives it back when it finishes, before the next gate asks.
+- **Its command learns the number** from `DK_GATE_WORKERS`. dkify also sets
+  `PYTEST_XDIST_AUTO_NUM_WORKERS`, which is how many workers `pytest -n auto` starts
+  (an explicit `-n 8` is left alone). For other runners, pass the number on:
+  `vitest run --maxWorkers=$DK_GATE_WORKERS`, `jest --maxWorkers=$DK_GATE_WORKERS`,
+  `node --test --test-concurrency=$DK_GATE_WORKERS`.
+- **dkify does not set Vitest's variables.** `VITEST_MAX_WORKERS` (Vitest 4 and later)
+  and `VITEST_MAX_THREADS`/`VITEST_MAX_FORKS` (3.x) override the project's own config.
+  They raise `fileParallelism: false` or `maxWorkers: 1` to the number given, so a
+  database suite that runs its files one at a time would run them in parallel.
+  `--maxWorkers` keeps `fileParallelism: false`.
+- **When every slot is taken, the gate waits.** It prints one line naming who holds the
+  slots, and another when it gets its own. After `gate_budget_timeout_s`, or as soon as
+  the run is interrupted, the task ends `gate_unavailable`: the gate never ran, the work
+  stays in the tree, and the row stays pending.
+- **A crashed holder frees its slots.** A slot is an exclusive `flock` on a file under
+  `~/.dk/gate-budget/`, and the kernel drops it when the process dies, even under
+  SIGKILL.
+- **Two projects can set different budgets.** A process uses slots `0` to `budget-1`, so
+  projects set to 4 and 8 never hold more than 8 together, and the first never holds
+  more than 4.
+
 ### The reviewer pass
 
 When the distributor is enabled, `gates.yaml` also drives an optional **reviewer pass** —

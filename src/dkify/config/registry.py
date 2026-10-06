@@ -417,6 +417,13 @@ _CHAIN = Mapping({
 #: behaviour before the key existed. Neither `init` nor `upgrade` writes it.
 DEFAULT_WORKTREE_SETUP_TIMEOUT_S = 600
 
+#: `execution.gate_budget` / `gate_budget_timeout_s` (DKOSPLAT-101) — the machine-wide
+#: worker slots every dkify gate shares (`pipeline/gate_budget.py`). The budget unset is
+#: half the CPU cores, computed on the machine that runs the gate, so it has no constant.
+#: The timeout bounds how long a gate waits for a free slot; it is generous because a
+#: holder is always a live gate under its own `timeout_s`.
+DEFAULT_GATE_BUDGET_TIMEOUT_S = 3600
+
 #: `execution.goose.max_turns` / `max_tool_repetitions` (#453) — goose's own runaway guard,
 #: passed on every headless `goose run` as `--max-turns` / `--max-tool-repetitions`. The
 #: only in-process ceiling goose has (it has no dollar flag), so without them a looping run
@@ -475,6 +482,14 @@ _EXECUTION = Mapping({
                                         "may take"),
     "goose": Field(_EXECUTION_GOOSE, default=None,
                    doc="turn caps passed to every headless `goose run`"),
+    "gate_budget": Field(Int(minimum=1), default=None,
+                         doc="worker slots all dkify gates on this machine share, across "
+                             "projects and sessions; a gate gets at least one and is told "
+                             "how many in DK_GATE_WORKERS and PYTEST_XDIST_AUTO_NUM_WORKERS. "
+                             "Unset: half the CPU cores, at least 1"),
+    "gate_budget_timeout_s": Field(Int(minimum=1), default=DEFAULT_GATE_BUDGET_TIMEOUT_S,
+                                   doc="seconds a gate waits for a free slot before it fails "
+                                       "as gate_unavailable"),
 })
 
 #: `jev:` — the TypeSafe Jev semantic gate (`.dk/scripts/typesafe/dk_jev.py`, the LAST gate
@@ -570,6 +585,11 @@ _GATE = Mapping({
     "min_tests": Field(Int(minimum=0), default=None),
     "max_skips": Field(Int(minimum=0), default=None),
     "forbid_output": Field(Sequence(Str()), default=()),
+    # DKOSPLAT-101: how many of the machine's gate-budget slots this gate asks for.
+    "workers": Field(Int(minimum=1), default=None,
+                     doc="slots this gate asks for from the machine's gate budget "
+                         "(execution.gate_budget); it gets at least one. Unset: the whole "
+                         "budget"),
 })
 
 _REVIEWER = Mapping({

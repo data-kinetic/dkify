@@ -42,6 +42,8 @@ class GateSpec:
     min_tests: int | None = None
     max_skips: int | None = None
     forbid_output: tuple[str, ...] = ()
+    #: Slots asked of the machine's gate budget (`gate_budget.py`); None: all of it.
+    workers: int | None = None
 
 
 def load_gates(project_root: Path) -> list[GateSpec]:
@@ -76,6 +78,7 @@ def load_gates(project_root: Path) -> list[GateSpec]:
             must_exit=row["must_exit"], timeout_s=row["timeout_s"],
             min_tests=row["min_tests"], max_skips=row["max_skips"],
             forbid_output=tuple(row["forbid_output"]),
+            workers=row["workers"],
         ))
     return out
 
@@ -382,16 +385,33 @@ def run_gate(gate: GateSpec, root: Path, *, env: dict[str, str] | None = None) -
         )
 
 
-def run_all(gates: list[GateSpec], root: Path, *, env: dict[str, str] | None = None) -> list[GateResult]:
+def run_all(gates: list[GateSpec], root: Path, *, env: dict[str, str] | None = None,
+            budget=None) -> list[GateResult]:
     """Every gate, in order, stopping at the first failure.
 
     Stopping is deliberate: once `ruff` has failed there is nothing to learn from running
     `pytest` on the same tree, and a task's turnaround is the thing that decides whether
     per-task gating is usable at all.
+
+    Each gate runs inside the machine's gate budget (DKOSPLAT-101, `gate_budget.py`): it
+    takes its slots before it starts, its command is told how many it got, and it gives
+    them back before the next gate asks. `budget` is a `gate_budget.Budget`; None reads
+    the project's settings from `root`. A gate that cannot get a slot raises
+    `GateBudgetUnavailable`, carrying the results of the gates that ran before it.
     """
+    from dkify.pipeline import gate_budget
+
+    if budget is None:
+        budget = gate_budget.Budget.for_project(root)
+    base = os.environ if env is None else env
     results: list[GateResult] = []
     for gate in gates:
-        result = run_gate(gate, root, env=env)
+        try:
+            with budget.hold(gate.name, gate.workers) as grant:
+                result = run_gate(gate, root, env=grant.env(base))
+        except gate_budget.GateBudgetUnavailable as exc:
+            exc.results = list(results)
+            raise
         results.append(result)
         if result.exit_code != gate.must_exit:
             break
