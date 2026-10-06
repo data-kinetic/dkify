@@ -14,14 +14,23 @@ PR-E) are **out of scope** and ⛔: US-4 is moot on 3.0, US-5 and US-6 moved to 
 Their tasks are held (`⛔`) rows in tasks.md and are never dispatched. The pointer skips them.
 
 **Where the work is**: every task of Stages 1 and 2 is done in the ledger, and T021 is signed
-off. Neither stage is closed: a close needs the full-suite exit gate, and that run waits for the
-heavy slot. So the pointer sits on **Stage 7**, the one stage with open work (T043, T044, T040,
+off. Neither stage is closed: the closes are sequenced after T041 (pre-merge action 4). They run
+no suite. So the pointer sits on **Stage 7**, the one stage with open work (T043, T044, T040,
 T041), and `dkify implement --stage` resolves to those four rows. Stages 1 and 2 stay ⏳ until
 their closes run.
 
 **Machine load rule (Philipp, binding for every delegation below)**: one task at a time; every
 suite run carries `PYTEST_XDIST_AUTO_NUM_WORKERS=3`; nothing that runs the suite starts unless the
-1-minute load is below 7 (`sysctl -n vm.loadavg`, first figure). A stage close is such a run.
+1-minute load is below 7 (`sysctl -n vm.loadavg`, first figure). The only thing that runs the
+suite is the engine's per-task `pytest` gate (`dkify implement`), which inherits that variable.
+
+**Full-suite evidence (binding for every exit gate below)**: neither a dispatched worker nor a
+stage close runs the whole suite. A worker cannot: one Bash call is capped at 600 s, the agent's
+wall limit is 1800 s, background tasks are off, and at 3 workers the suite takes longer than
+600 s. The engine already runs the `.dk/gates.yaml` `pytest` command as every task's gate and
+records `command`, `exit_code`, `elapsed_ms` and the summary tail in `.dk/runs/<run_id>/run.json`
+(`gates[]`). A stage's full-suite evidence is that record for the stage's last landed task,
+quoted with its run id. It is never a re-run. Workers run focused tests only.
 
 **Operator-gated work (this run may not touch Plane; pushes and PR comments are the
 operator's)** — a `verification/<TID>.md` stub holds it, so its stage cannot close until a human
@@ -43,7 +52,7 @@ Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 
 **Entry gate**: feature branch created and tasks.md generated
 **Exit gate type**: code-only-safe
-**Exit gate**: the `.dk/gates.yaml` `pytest` command green + `dkify tag check` green (`[FROZN]`, `[NOLOG]`, `[NOHRN]`) + every new field defaults to `None`/`[]` and T004's byte-identity test proves v1, v2, `scrub_run` and the worker's hosted `run` project RFC 8785–equal with and without them (the fallback: nothing on the wire changes) + commit group on the feature branch + stage-status.md updated. Follow-up enablement is Stage 2.
+**Exit gate**: the full-suite evidence (the ledger gate record of this stage's last landed task, quoted, never a re-run): the `.dk/gates.yaml` `pytest` command, `exit_code` 0 + `dkify tag check` green (`[FROZN]`, `[NOLOG]`, `[NOHRN]`) + every new field defaults to `None`/`[]` and T004's byte-identity test proves v1, v2, `scrub_run` and the worker's hosted `run` project RFC 8785–equal with and without them (the fallback: nothing on the wire changes) + commit group on the feature branch + stage-status.md updated. Follow-up enablement is Stage 2.
 **Task range**: T001-T008,T021
 **Delegated via**: /dk-implement
 **PR**: not opened (single PR for the feature, opened at Stage 7)
@@ -60,7 +69,7 @@ Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 
 **Close attempt 2026-10-06T03:35:53Z** — refused. T001–T008 ✅; the exit gate's code checks are green on `6c8f8ad2`: the `.dk/gates.yaml` `pytest` command → `7178 passed, 61 skipped`; `dkify tag check` (via `uv run`) → `[NOLOG]` ✓ `[FROZN]` ✓ `[NOHRN]` ✓. Blocking the close: verification/T021.md has no `Signed-off-by:` (push of `docs/030-spec-kit-v3-run` and the #505 comment are the operator's; this run has no remote access). Stage 2's tasks are all done too (see below); it closes right after Stage 1.
 
-**Close pending (2026-10-06T11:51:40Z)** — the blocker above is gone: verification/T021.md carries its `Signed-off-by:` (`5905633d`). Every task here is ✅. The stage is not closed because the exit gate is re-proven on the current head by a full-suite run, and that run waits for the heavy slot (machine load rule). T021's row in tasks.md is still `[ ]`; the close ticks it.
+**Close pending (2026-10-06T11:51:40Z)** — the blocker above is gone: verification/T021.md carries its `Signed-off-by:` (`5905633d`). Every task here is ✅. The stage is not closed because the closes are sequenced after T041 (pre-merge action 4). The close runs no suite: its full-suite evidence is the ledger gate record of T008, the last task of this stage to land through the gate (run `2026-10-05T23-17-20Z-dk-implement-c857d0424cc2`: `exit_code` 0, `elapsed_ms` 522090, `7033 passed, 60 skipped`). T021 landed as a sign-off and has no gate record. T021's row in tasks.md is still `[ ]`; the close ticks it.
 
 Ordering inside the stage: T004 → T007 → T006 (FR-016). Every task commits only through the whole-suite `pytest` gate, so T004 proves its red state and quotes it, and does not commit it red. T007 lands before T006: with the cache keys on `TokenUsage` and no rebuild, every `Run`-based v1/v2 projection raises `run.tokens.cache_read: not permitted`, and the gate would roll T006 back. T021 is [P] and independent; it sits here so the operator can push PR-A early — #505 reviewers need it.
 
@@ -73,7 +82,7 @@ Ordering inside the stage: T004 → T007 → T006 (FR-016). Every task commits o
 
 **Entry gate**: Stage 1 closed (commit group on the branch, gates green) + T004 green with no `xfail` marker left
 **Exit gate type**: runtime-green
-**Exit gate**: full pytest + `dkify tag check` green + T018 passes live (`DK_CLAUDE_LIVE=1`, real `claude`/`node`: a forced `/compact` records one compaction with integer `rereads_after`, `usage_source == "modelUsage"`, non-null cache counts) + `schemas/dk.run.v3.json` equals builder output with `PINNED` and the four frozen schemas untouched + PR-B release-ledger entry written + commit group on the feature branch + stage-status.md updated
+**Exit gate**: the full-suite evidence (the ledger gate record of this stage's last landed task, quoted, never a re-run) + `dkify tag check` green + T018 passes live (`DK_CLAUDE_LIVE=1`, real `claude`/`node`: a forced `/compact` records one compaction with integer `rereads_after`, `usage_source == "modelUsage"`, non-null cache counts) + `schemas/dk.run.v3.json` equals builder output with `PINNED` and the four frozen schemas untouched + PR-B release-ledger entry written + commit group on the feature branch + stage-status.md updated
 **Task range**: T009-T020,T022,T042
 **Delegated via**: /dk-swarm (three lanes after T007/T006: accounting `claude.py`→`invoke.py`, compactions `runtime/compaction.py`, wire `run_sync.py`/`schemas/`; T019/T020 are the schema rows — keep them in their own wave)
 **PR**: not opened (single PR for the feature)
@@ -93,7 +102,7 @@ Ordering inside the stage: T004 → T007 → T006 (FR-016). Every task commits o
 - ✅ T020 — B6: `EXPORTS["dk.run.v3"]`, generated `schemas/dk.run.v3.json`; `[FROZN]` untouched
 - ✅ T022 — B15: PR-B release-ledger entry under `## 3.0.0rc4`; `git grep '"thinking"'` classification and the unchecked PR-E box go into the feature PR's body
 
-**Close pending (2026-10-06T11:51:40Z)** — every task here is ✅ and T018 passed live. Not closed: it follows Stage 1, and its exit gate needs the same full-suite run, which waits for the heavy slot (machine load rule).
+**Close pending (2026-10-06T11:51:40Z)** — every task here is ✅ and T018 passed live. Not closed: it follows Stage 1 (pre-merge action 4). The close runs no suite: its full-suite evidence is the ledger gate record of T022, the last task of this stage to land (run `2026-10-06T03-27-39Z-dk-implement-c857d0a444d1`: `exit_code` 0, `elapsed_ms` 380573, `7178 passed, 61 skipped`).
 
 **Deferred from Stage 2** (with explicit reason + natural reschedule):
 - (none)
@@ -108,7 +117,7 @@ Ordering inside the stage: T004 → T007 → T006 (FR-016). Every task commits o
 **Natural reschedule**: none on 3.0. If the 3.6 feature builds a Context Mode opt-in, it re-plans from these rows as design input; they never come back to this branch.
 **Entry gate**: unblocked when — never, on 3.0 (was: Stage 2 closed, PR-B commit group on the branch, T018 live-green)
 **Exit gate type**: code-only-safe
-**Exit gate**: not owed by this feature. As designed: full pytest + `dkify tag check` + wheel job (package data present, ELv2 `context-mode` package absent) green + `claude.context_mode` defaults to `False` and every refusal path (dispatched execution, missing/mismatched runtime, failed proxy probe, `ask` rule, lock `PermissionError`) is covered by a hermetic test naming `dkify agents context-mode bootstrap` + commit group on the feature branch + stage-status.md updated.
+**Exit gate**: not owed by this feature. As designed: the full-suite evidence (the ledger gate record of this stage's last landed task, quoted, never a re-run) + `dkify tag check` + wheel job (package data present, ELv2 `context-mode` package absent) green + `claude.context_mode` defaults to `False` and every refusal path (dispatched execution, missing/mismatched runtime, failed proxy probe, `ask` rule, lock `PermissionError`) is covered by a hermetic test naming `dkify agents context-mode bootstrap` + commit group on the feature branch + stage-status.md updated.
 **Task range**: T025-T033
 **Delegated via**: nothing — held rows are never dispatched
 **PR**: none (PR-C does not exist)
@@ -136,7 +145,7 @@ Ordering inside the stage: T004 → T007 → T006 (FR-016). Every task commits o
 **Natural reschedule**: none on 3.0. Design input for the 3.6 feature only.
 **Entry gate**: unblocked when — never, on 3.0 (was: Stage 3 closed, code-only-safe commit group on the branch)
 **Exit gate type**: runtime-green
-**Exit gate**: not owed by this feature. As designed: T034 passes live — SC-004 differential snapshot shows `~/.claude`/`~/.npm` unchanged on vs. off (and the planted prefix drop makes `~/.claude/context-mode/` appear), two concurrent runs serialize, `kill -9` holder recovery works without deleting anything under `/tmp` (failure is a DKDEVOPS-418 blocker naming the marker) + proof-of-load file name pinned and T033 narrowed to it + PR-C release-ledger entry written + full pytest + tag check green + commit group on the feature branch + stage-status.md updated
+**Exit gate**: not owed by this feature. As designed: T034 passes live — SC-004 differential snapshot shows `~/.claude`/`~/.npm` unchanged on vs. off (and the planted prefix drop makes `~/.claude/context-mode/` appear), two concurrent runs serialize, `kill -9` holder recovery works without deleting anything under `/tmp` (failure is a DKDEVOPS-418 blocker naming the marker) + proof-of-load file name pinned and T033 narrowed to it + PR-C release-ledger entry written + the full-suite evidence (the ledger gate record of this stage's last landed task, quoted, never a re-run) + tag check green + commit group on the feature branch + stage-status.md updated
 **Task range**: T034-T035
 **Delegated via**: nothing — held rows are never dispatched
 **PR**: none (PR-C does not exist)
@@ -197,9 +206,9 @@ Stage 7 does not need Stages 3–6, so the pointer skips past them while they st
 
 *The one stage with open work, and the last. When it closes the feature is done: Stages 3–6 stay ⛔ as the record and are not a next stage.*
 
-**Entry gate**: every Stage 1 and Stage 2 task done in the ledger, T018 live-green and T021 signed off — met 2026-10-06 (T022 `6c8f8ad2`, T021 `5905633d`). The *closes* of Stages 1 and 2 are not part of this gate: they wait for the heavy slot and change no code.
+**Entry gate**: every Stage 1 and Stage 2 task done in the ledger, T018 live-green and T021 signed off — met 2026-10-06 (T022 `6c8f8ad2`, T021 `5905633d`). The *closes* of Stages 1 and 2 are not part of this gate: they come after T041, run no suite and change no code.
 **Exit gate type**: runtime-green
-**Exit gate**: T043's vector test green (stored RFC 8785 bytes and digests match the v3 projection; invalid cases rejected) + T044 done with `git grep -n context_mode -- src` empty + T040 SC-006 evidence in `verification/green.md` on the PR head: the `.dk/gates.yaml` `pytest` command with `PYTEST_XDIST_AUTO_NUM_WORKERS=3`, `python -m dkify.schemas --check`, `check-frozen-schemas.py`, `dkify tag check`, and no ELv2 package data in the wheel; `PINNED` and the four frozen schemas untouched + the note on #526 posted or drafted + `memory/changelog.md` records the run + verification/T041.md signed off + Stages 1 and 2 closed + the one PR to `release/3.0` opened by the operator
+**Exit gate**: T043's vector test green (stored RFC 8785 bytes and digests match the v3 projection; invalid cases rejected) + T044 done with `git grep -n context_mode -- src` empty + T040 SC-006 evidence in `verification/green.md` on the PR head: T044's gate record quoted from the ledger (run id, `command`, `exit_code`, `elapsed_ms`, the `N passed` line), with the worker's own runs of `python -m dkify.schemas --check`, `check-frozen-schemas.py`, `dkify tag check`, and no ELv2 package data in the wheel; `PINNED` and the four frozen schemas untouched + the full-suite evidence (the ledger gate record of this stage's last landed task, quoted, never a re-run): T041's; T040's gate record, on the head that carries all the code, is the one the operator quotes in the PR body + the note on #526 posted or drafted + `memory/changelog.md` records the run + verification/T041.md signed off + Stages 1 and 2 closed + the one PR to `release/3.0` opened by the operator
 **Task range**: T043,T044,T040,T041
 **Delegated via**: /dk-implement, one task at a time, in the order T043 → T044 → T040 → T041
 **PR**: not opened (the one PR for the feature, `feat/dkdevops-418-context-mode-pilot` → `release/3.0`, opened by the operator at the end of this stage)
@@ -214,10 +223,10 @@ Stage 7 does not need Stages 3–6, so the pointer skips past them while they st
 **How to delegate** (machine load rule above):
 
 1. Check the load: `sysctl -n vm.loadavg`. Go on only when the first figure is below 7.
-2. Run one task: `PYTEST_XDIST_AUTO_NUM_WORKERS=3` in the environment, then `/dk-implement T043`. Its `pytest` gate is the whole suite, so this is the heavy step; never start a second one beside it.
+2. Run one task: `PYTEST_XDIST_AUTO_NUM_WORKERS=3` in the environment, then `/dk-implement T043`. Its `pytest` gate is the whole suite, run by the engine after the worker exits, so this is the heavy step; never start a second one beside it. The worker itself runs focused tests only.
 3. Repeat from step 1 for `T044`, then `T040`, then `T041`.
 
-T043 and T044 could run in parallel by the graph (they meet only in `verification/gateneg.md`); the load rule says they do not. T040 needs both, and must run on the head the PR will carry. T041 needs T040.
+T043 and T044 could run in parallel by the graph (they meet only in `verification/gateneg.md`); the load rule says they do not. T040 needs both, and must run on the head the PR will carry. Its worker does not run the suite: `verification/green.md` quotes T044's gate record, and T040's own gate re-proves the suite on that head. T041 needs T040.
 
 **Deferred from Stage 7** (with explicit reason + natural reschedule):
 - ⏸ Plane items of T041 — operator-sign-off: this run may not touch Plane; the operator quotes the remaining Plane sub-item (the `None → 0` rollup follow-up) in the PR body and posts the `[DONE]`/`[FAIL]`/`[WIP]` comment on DKDEVOPS-418. Reschedule: when the one PR is opened — preconditions doc: verification/T041.md
@@ -248,16 +257,17 @@ These are human gates before the one PR is un-drafted. They are not stage exit g
 1. Done 2026-10-06: the operator pushed `f9dcd680` and posted the #505 comment (verification/T021.md, signed off).
 2. The PR body (draft: verification/pr-body.md) carries, from the start: the stacked-on note (#525–#528, #492, #531/#537), the R0 statement (`dk.run.v3.json` + golden vectors here; `dk.run.sync.v3.json` is spec 030 S7's), the rule that DK-OS pins the `release/3.0` merge commit and never a branch SHA, and the `git grep -n '"thinking"' -- src` classification (`[WHOLE]`). Merge waits on Philipp or Nick.
 3. No pilot verdict is owed by this feature: the 2026-10-11 deadline moved with US-5 to the 3.6 feature.
-4. The closes, in the heavy slot (1-minute load below 7, 3 xdist workers), after T041: Stage 1, then Stage 2, then Stage 7. `/dk-stage close` works on the pointer, so set **Current stage pointer** to Stage 1 first; after Stage 2 it goes to Stage 7, past the ⛔ stages. All three are commit groups on one branch, so one full-suite run on the PR head is the evidence for all three exit gates. Each close writes its own cumulative-production-state row.
+4. The closes, after T041: Stage 1, then Stage 2, then Stage 7. They run no suite, so they need no heavy slot. `/dk-stage close` works on the pointer, so set **Current stage pointer** to Stage 1 first; after Stage 2 it goes to Stage 7, past the ⛔ stages. Each close quotes the ledger gate record of its stage's last landed task as its full-suite evidence: T008's for Stage 1, T022's for Stage 2, T041's for Stage 7 (the PR head). Each close writes its own cumulative-production-state row.
 
 ---
 
 ## Replan history
 
 - 2026-10-06: Retarget (brief `9bbda300`, decision D044, analyze checkpoint `624d28ee`). Spec 017 now delivers the run record and its contract only, in one PR to `release/3.0`. Stages 3–6 (T025–T039) are ⛔ out of scope, each with its reason and reschedule: US-4 moot on 3.0, no reschedule there; US-5 and US-6 moved to the 3.6 feature. T023 and T024 moved from Stage 3 to Stage 7, beside T044, which removes them. T021 is ✅: verification half passed, operator half signed off in verification/T021.md (`5905633d`). T038's and T039's operator work left with their stories; the Plane items of T041 stay operator-only. The pointer moved from Stage 1 to Stage 7, the one stage with open work (T043, T044, T040, T041), delegated one task at a time under the machine load rule. No stage was closed in this replan and no suite, gate or `dkify implement` was run: the closes need the full-suite exit gate, which waits for the heavy slot. Stage numbers are unchanged, so verification/T021.md, T038.md and T041.md still name the right stage. No orphaned tasks: T001–T044 each sit in exactly one stage.
+- 2026-10-06: Full-suite evidence (dk-analyze `--fix`, operator finding). T040 item (1) and the exit gates of Stages 1, 2 and 7 assumed a worker or a stage close re-runs the whole suite. A headless worker cannot (600 s per Bash call, 1800 s wall, no background tasks). The evidence is now the ledger gate record of the stage's last landed task, quoted; the closes no longer wait for a heavy slot. The 03:35 close attempt and the Retarget entry above are left as written. No task moved, no stage closed, no suite run.
 
 ---
 
 ## Next action
 
-When `sysctl -n vm.loadavg` shows a 1-minute load below 7, run `/dk-implement T043` with `PYTEST_XDIST_AUTO_NUM_WORKERS=3` in the environment; then, one at a time and under the same two conditions, `T044`, `T040`, `T041`. Do not run `/dk-stage close` until the heavy slot (pre-merge action 4).
+When `sysctl -n vm.loadavg` shows a 1-minute load below 7, run `/dk-implement T043` with `PYTEST_XDIST_AUTO_NUM_WORKERS=3` in the environment; then, one at a time and under the same two conditions, `T044`, `T040`, `T041`. Do not run `/dk-stage close` until T041 has landed (pre-merge action 4); the closes run no suite.
