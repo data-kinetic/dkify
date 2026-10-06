@@ -22,3 +22,5 @@
 - T009-B002 — test_claude_thinking_tokens helpers mutated only `usage`, which `modelUsage` now outranks; they now drop `modelUsage` for the fallback path and the unsplittable-thinking test runs against both sources (Resolved)
 - T010-B001 — worktree has no .dk/.venv; used the gates.yaml uv run invocation (Resolved)
 - T010-B002 — three stored-token assertions expected T006's null cache counts; updated to fixture values (hosted tokensIn unchanged) (Resolved)
+- T010-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation instead (Resolved)
+- T010-B002 — three exact-equality token assertions (test_execution_worker billed_output, two in test_claude_thinking_tokens) expected null cache counts left by T006; updated to the fixture's real cache_read 14160 / cache_write 7168. Hosted `tokensIn` unchanged (Resolved)

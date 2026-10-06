@@ -151,12 +151,13 @@ def test_a_claude_run_records_disjoint_tokens_and_a_total(project, monkeypatch):
     done = run_headless("claude", "dk-plan", project_root=project)
 
     assert done.run.outcome == "done"
-    assert done.run.tokens == TokenUsage(prompt=10, completion=7, thinking=118)
+    assert done.run.tokens == TokenUsage(prompt=10, completion=7, thinking=118,
+                                         cache_read=14160, cache_write=7168)
     # input + output, each counted once. It used to be None for every Claude run.
     assert done.run.tokens.total == 10 + 125
     stored = Ledger(project).load(done.run.run_id)
     assert stored["tokens"] == {"prompt": 10, "completion": 7, "thinking": 118,
-                                "cache_read": None, "cache_write": None}
+                                "cache_read": 14160, "cache_write": 7168}
 
 
 def test_a_claude_run_without_details_records_what_it_always_did(project, monkeypatch):
@@ -166,5 +167,6 @@ def test_a_claude_run_without_details_records_what_it_always_did(project, monkey
 
     done = run_headless("claude", "dk-plan", project_root=project)
 
-    assert done.run.tokens == TokenUsage(prompt=10, completion=125, thinking=None)
+    assert done.run.tokens == TokenUsage(prompt=10, completion=125, thinking=None,
+                                         cache_read=14160, cache_write=7168)
     assert done.run.tokens.total is None

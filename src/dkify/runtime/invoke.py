@@ -436,9 +436,12 @@ def _await_agent(spec, argv, run, tx, ledger, integration, *, command, writes, f
 
     run.ended_at = utc_now()
     run.turns = envelope.turns
+    # Five disjoint counts (FR-001). An adapter that cannot see the prompt cache leaves
+    # its two counts None, so a non-Claude run records them null, never 0.
     run.tokens = TokenUsage(
         prompt=envelope.prompt_tokens, completion=envelope.completion_tokens,
-        thinking=envelope.thinking_tokens,
+        thinking=envelope.thinking_tokens, cache_read=envelope.cache_read_tokens,
+        cache_write=envelope.cache_write_tokens,
     )
     run.cost_actual_usd = envelope.total_cost_usd
     run.session_token = envelope.session_id
@@ -449,6 +452,13 @@ def _await_agent(spec, argv, run, tx, ledger, integration, *, command, writes, f
     run.result_channel = result.channel
     run.result = {**run.result, "reported_outcome": result.outcome, "summary": result.summary,
                    "artifacts": [a.path for a in result.artifacts], "payload": result.payload}
+    # Record-only, never projected (contracts/dk.run.v3.md). Which envelope summary the
+    # counts came from (FR-002), and, for a resumed session, that the agent reported the
+    # whole session's usage rather than this run's alone (FR-004). Absent otherwise.
+    if envelope.usage_source is not None:
+        run.result["usage_source"] = envelope.usage_source
+    if spec.resume_token:
+        run.result["usage_basis"] = "session-cumulative"
     run.files_touched = [a.path for a in result.artifacts]
     # G2: the agent's blockers reach the record only if we copy them — `run` was
     # built from argv/spec before the result existed, so its blockers are still [].

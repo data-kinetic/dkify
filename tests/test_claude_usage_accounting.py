@@ -5,6 +5,8 @@ Claude Code's envelope carries two summaries. `usage` is the main model's alone;
 `parse_envelope` sums `modelUsage` when every entry is integer-complete, applying
 DKOSPLAT-86's thinking-disjoint rule per model, and otherwise falls back to `usage`. Which
 one it read is `Envelope.usage_source`. A count that cannot be read is None, never 0.
+`_await_agent` copies the five counts into `run.tokens` and the source into
+`result.usage_source`, and labels a resumed run `session-cumulative` (FR-004).
 
 The fixtures are real `claude 2.1.289` stdout (see `tests/test_claude_run_model.py`).
 
@@ -15,12 +17,19 @@ from __future__ import annotations
 
 import inspect
 import json
+import stat
+import subprocess
 from pathlib import Path
 
 import pytest
+from typer.testing import CliRunner
 
 from dkify.agents import INTEGRATIONS
 from dkify.agents import claude as claude_module
+from dkify.cli import app
+from dkify.ledger import Ledger
+from dkify.ledger.schema import TokenUsage
+from dkify.runtime.invoke import run_headless
 
 FIXTURES = Path(__file__).parent / "fixtures"
 HAIKU = "claude-haiku-4-5-20251001"
@@ -194,3 +203,96 @@ def test_both_paths_split_thinking_through_the_one_helper():
     assert source.count("0 <= thinking <= output") == 1
     assert "_disjoint(" in inspect.getsource(claude_module._usage_counts)
     assert "_disjoint(" in inspect.getsource(claude_module._summed_model_usage)
+
+
+# ---------- through invoke, into the ledger (FR-001, FR-002, FR-004) ----------
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    subprocess.run(["git", "init", str(tmp_path)], capture_output=True)
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(app, ["init", "rt", "--ai", "claude", "--no-git"])
+    assert result.exit_code == 0, result.output
+    return tmp_path
+
+
+def _stub(project: Path, monkeypatch, agent: str, stdout: str) -> None:
+    """An agent CLI that writes a done result to the path its prompt names, then prints
+    `stdout`. Claude reads the prompt from `-p`; codex from stdin."""
+    printed = project / f"{agent}-stdout"
+    printed.write_text(stdout)
+    stub = project / f"stub-{agent}"
+    stub.write_text(f'''#!/usr/bin/env python3
+import json, re, sys
+argv = sys.argv[1:]
+prompt = argv[argv.index("-p") + 1] if "-p" in argv else sys.stdin.read()
+path = re.search(r"(/\\S+/result\\.json)", prompt).group(1)
+json.dump({{"ok": True, "outcome": "done", "summary": "stub"}}, open(path, "w"))
+sys.stdout.write(open({str(printed)!r}).read())
+''')
+    stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setattr(INTEGRATIONS[agent], "cli_binary", property(lambda self: str(stub)))
+
+
+def test_a_claude_run_records_all_five_counts_and_their_source(project, monkeypatch):
+    _stub(project, monkeypatch, "claude", json.dumps(envelope("sonnet-webfetch")))
+
+    done = run_headless("claude", "dk-plan", project_root=project)
+
+    assert done.run.outcome == "done"
+    assert done.run.tokens == TokenUsage(prompt=195, completion=213, thinking=0,
+                                         cache_read=43524, cache_write=5982)
+    assert done.run.result["usage_source"] == "modelUsage"
+    # FR-004: a fresh session carries no label.
+    assert "usage_basis" not in done.run.result
+    stored = Ledger(project).load(done.run.run_id)
+    assert stored["tokens"] == {"prompt": 195, "completion": 213, "thinking": 0,
+                                "cache_read": 43524, "cache_write": 5982}
+    assert stored["result"]["usage_source"] == "modelUsage"
+    assert "usage_basis" not in stored["result"]
+
+
+def test_the_fallback_source_reaches_the_record(project, monkeypatch):
+    data = envelope("sonnet-webfetch")
+    del data["modelUsage"]
+    _stub(project, monkeypatch, "claude", json.dumps(data))
+
+    done = run_headless("claude", "dk-plan", project_root=project)
+
+    assert done.run.result["usage_source"] == "usage"
+    assert (done.run.tokens.prompt, done.run.tokens.cache_read, done.run.tokens.cache_write,
+            done.run.tokens.completion, done.run.tokens.thinking) == SONNET_USAGE
+
+
+def test_a_resumed_run_is_labelled_session_cumulative(project, monkeypatch):
+    """Acceptance 4: a resumed Claude session reports the whole session's usage."""
+    _stub(project, monkeypatch, "claude", json.dumps(envelope("sonnet-webfetch")))
+
+    done = run_headless("claude", "dk-plan", project_root=project,
+                        resume_token="0b6c6f5e-0000-4000-8000-000000000000")
+
+    assert done.run.result["usage_basis"] == "session-cumulative"
+    assert Ledger(project).load(done.run.run_id)["result"]["usage_basis"] == "session-cumulative"
+
+
+def test_a_non_claude_run_leaves_cache_counts_null_and_the_rest_unchanged(project, monkeypatch):
+    """US-1 edge case: codex reports no cache split dkify reads, so its cache counts are
+    null (never 0), its other counts are exactly what its envelope said, and no source is
+    named."""
+    events = [{"type": "thread.started"},
+              {"type": "turn.completed",
+               "usage": {"input_tokens": 100, "cached_input_tokens": 40, "output_tokens": 7}}]
+    stdout = "\n".join(json.dumps(e) for e in events) + "\n"
+    _stub(project, monkeypatch, "codex", stdout)
+    parsed = INTEGRATIONS["codex"]().parse_envelope(stdout, "", 0)
+
+    done = run_headless("codex", "dk-plan", project_root=project)
+
+    assert done.run.outcome == "done"
+    assert done.run.tokens == TokenUsage(prompt=parsed.prompt_tokens,
+                                         completion=parsed.completion_tokens,
+                                         thinking=parsed.thinking_tokens)
+    assert (done.run.tokens.prompt, done.run.tokens.completion) == (100, 7)
+    assert done.run.tokens.cache_read is None and done.run.tokens.cache_write is None
+    assert "usage_source" not in done.run.result
+    assert "usage_basis" not in done.run.result
