@@ -22,7 +22,9 @@ const DKIFY_BIN = existsSync(SHIM) ? SHIM : "dkify";
 
 // Resolved from the module file, not the cwd, so this is correct in worktrees and when OMP
 // starts in a subdirectory: the render always lives at <repo>/.omp/extensions/dkify.ts.
-const SKILLS_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..", ".claude", "skills");
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+// Where dkify renders skills: .claude/skills with Claude, else .agents/skills (render.skill_dirs_for).
+const SKILLS_DIRS = [join(ROOT, ".claude", "skills"), join(ROOT, ".agents", "skills")];
 
 type HookAnswer = { code: number; stdout: string; stderr: string };
 type Payload = Record<string, unknown>;
@@ -207,33 +209,35 @@ function stripFrontmatter(text: string): string {
   return end < 0 ? text : text.slice(end + 5);
 }
 
-// dkify renders its commands only as .claude/skills/<name>/SKILL.md — the only place they
-// live (AGENTS.md tells users to run /dk-specify, …). OMP's claude provider discovers them,
-// but only as /skill:<name>, with no $ARGUMENTS expansion: that only applies to
-// .claude/commands/*.md file commands, not skills. Register each skill as a real command so
-// /dk-specify works, one level deep, the same layout Claude and OMP use for skills.
+// dkify renders its commands only as skills: .claude/skills/<name>/SKILL.md, or .agents/skills in
+// a project without Claude (#549) — the only place they live (AGENTS.md tells users to run
+// /dk-specify, …). OMP discovers them, but only as /skill:<name>, with no $ARGUMENTS expansion:
+// that only applies to .claude/commands/*.md file commands, not skills. Register each skill as a
+// real command so /dk-specify works, one level deep; a name in both dirs registers once, Claude's.
 function claudeSkills(): SkillCommand[] {
-  let entries;
-  try {
-    entries = readdirSync(SKILLS_DIR, { withFileTypes: true });
-  } catch {
-    return []; // no .claude/skills: nothing to register
-  }
   const skills: SkillCommand[] = [];
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    const dir = join(SKILLS_DIR, entry.name);
-    let text: string;
+  for (const root of SKILLS_DIRS) {
+    let entries;
     try {
-      text = readFileSync(join(dir, "SKILL.md"), "utf8");
+      entries = readdirSync(root, { withFileTypes: true });
     } catch {
-      continue; // no SKILL.md, or unreadable: skip it
+      continue; // no skills dir here: nothing to register from it
     }
-    const fields = parseFrontmatter(text);
-    if (fields["user-invocable"] === "false") continue; // Claude hides these from the slash menu
-    const name = fields.name || entry.name;
-    if (!SKILL_NAME.test(name)) continue;
-    skills.push({ name, description: fields.description ?? "", dir });
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const dir = join(root, entry.name);
+      let text: string;
+      try {
+        text = readFileSync(join(dir, "SKILL.md"), "utf8");
+      } catch {
+        continue; // no SKILL.md, or unreadable: skip it
+      }
+      const fields = parseFrontmatter(text);
+      if (fields["user-invocable"] === "false") continue; // Claude hides these from the slash menu
+      const name = fields.name || entry.name;
+      if (!SKILL_NAME.test(name) || skills.some((s) => s.name === name)) continue;
+      skills.push({ name, description: fields.description ?? "", dir });
+    }
   }
   return skills;
 }
