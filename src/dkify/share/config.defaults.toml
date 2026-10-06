@@ -120,6 +120,8 @@ success_days = 14
 [marketplace]
 # Plugin and harness sources, e.g. ["data-kinetic/dkify-plugins"]. Visibility belongs to the source.
 sources = []
+# Harness and plugin names starting `dk-` (DK's own: dk-o2c, dk-support): auto allows them in a data-kinetic repo or with a data-kinetic source; true or false forces it. A name equal to a core command (dk-plan) is always refused.
+dk_names = "auto"
 
 [ops]
 # Set by `dkify connect`. Enables the DK-OS connector (dkify-ops).

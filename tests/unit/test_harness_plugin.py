@@ -449,3 +449,28 @@ def test_no_gh_means_no_helper_and_no_git_config_change(monkeypatch):
 
     monkeypatch.setattr(gitsrc.shutil, "which", lambda cmd: None)
     assert gitsrc.credential_env({"GIT_CONFIG_COUNT": "3"}) == {}
+
+
+def test_dk_category_names_follow_marketplace_dk_names(project):
+    """#554: DK's own harnesses are named dk-<category>. Allowed with a data-kinetic source or in a
+    data-kinetic repo (auto), or when forced; a core command's own name and bare `dk` never are."""
+    from dkify import config, validate
+
+    assert validate.reserved_reason("dk-o2c", validate.core_names(project), harness=True)  # auto: no DK source
+    config.set_value(project / ".dk" / "config.toml", "marketplace.sources", ["data-kinetic/dk-harnesses"])
+    core = validate.core_names(project)
+    assert core.allow_dk and validate.reserved_reason("dk-o2c", core, harness=True) is None
+    assert validate.reserved_reason("dk-plan", core, harness=True) == "is a core command"
+    assert validate.reserved_reason("dk", core, harness=True)
+    config.set_value(project / ".dk" / "config.toml", "marketplace.dk_names", False)
+    assert not validate.core_names(project).allow_dk  # false wins over a DK source
+    assert _new(project, name="dk-o2c") == 2
+    config.set_value(project / ".dk" / "config.toml", "marketplace.dk_names", True)
+    assert _new(project, name="dk-o2c") == 0 and (project / "harness" / "dk-o2c" / "harness.yaml").is_file()
+
+
+def test_a_dk_category_entry_is_a_valid_lock_row():
+    from test_entry_formats import ROW
+
+    row = {**ROW, "ref": "dk-o2c--v" + ROW["ref"].split("--v", 1)[1]}
+    assert "dk-o2c" in lock.serialize({"dk-o2c": row})

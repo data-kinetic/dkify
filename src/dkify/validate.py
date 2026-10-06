@@ -146,9 +146,9 @@ def runtime_dependency_problems(runtime: Path) -> list[tuple[str, str]]:
 def name_problem(name: object) -> str | None:
     if not isinstance(name, str) or not NAME.match(name) or is_secret(name):
         return "must be a lowercase slug: letters, digits and single dashes, starting with a letter"
-    if name == "dk" or name.startswith("dk-"):
-        return "is reserved for core (dk, dk-*)"
-    return None
+    if name == "dk":
+        return "is reserved for core"
+    return None  # `dk-*` is policy, not shape: reserved_reason decides it with the project's context (#554)
 
 
 def relative_path_problem(value: object) -> str | None:
@@ -436,18 +436,45 @@ CORE_COMMANDS = frozenset({
 })
 
 
-def core_names(project: Path | None) -> frozenset[str]:
+class CoreNames(frozenset):
+    """Core command names, and whether `dk-<category>` entry names are allowed here (#554)."""
+    allow_dk = False
+
+
+def dk_names_allowed(project: Path | None) -> bool:
+    """[marketplace] dk_names: true/false, or auto (default): a data-kinetic marketplace source, or a
+    data-kinetic repo. DK's own harnesses are named dk-<category>; everyone else keeps off dk-*."""
+    from dkify import config
+
+    if project is None:
+        return False
+    cfg = config.load(project)[0]
+    setting = config.get(cfg, "marketplace.dk_names", "auto")
+    if setting in (True, False):
+        return setting
+    sources = [str(s) for s in config.get(cfg, "marketplace.sources", []) or []]
+    origin = paths.git_file(project, "config") or ""  # remote URLs, read from disk: no git process
+    return any(s.startswith("data-kinetic/") or "github.com/data-kinetic/" in s for s in [*sources, origin])
+
+
+def core_names(project: Path | None) -> CoreNames:
     """Every core command name (`dk-specify`, `lessons-learned`, …) as resolved for
     `project`, plus the planned catalog."""
     from dkify.render import load_sources
 
-    return CORE_COMMANDS | frozenset(s.name for s in load_sources("commands", project))
+    names = CoreNames(CORE_COMMANDS | frozenset(s.name for s in load_sources("commands", project)))
+    names.allow_dk = dk_names_allowed(project)
+    return names
 
 
 def reserved_reason(name: str, core: frozenset[str], *, harness: bool) -> str | None:
     if why := name_problem(name):
         return why
-    if name in {n[3:] for n in core if n.startswith("dk-")} or name in core:
+    if name in core:
+        return "is a core command"
+    if name.startswith("dk-") and not getattr(core, "allow_dk", False):
+        return "is reserved for core and DK's own harnesses (dk-*); see `dkify config explain marketplace.dk_names`"
+    if name in {n[3:] for n in core if n.startswith("dk-")}:
         return f"is a core verb (the bare alias of dk-{name})"
     if harness and name in RESERVED_PLUGIN_NAMES:
         return "is reserved for a plugin"
