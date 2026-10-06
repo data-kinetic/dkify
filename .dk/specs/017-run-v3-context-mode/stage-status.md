@@ -3,8 +3,8 @@
 **Branch**: feat/dkdevops-418-context-mode-pilot
 **Feature dir**: .dk/specs/017-run-v3-context-mode/
 **Pipeline state**: in-progress
-**Current stage pointer**: Stage 1
-**Last updated by**: /dk-analyze --fix (Retarget folded in; last /dk-stage close refused on the T021 sign-off, since given) at 2026-10-06T11:40:10Z
+**Current stage pointer**: Stage 7
+**Last updated by**: /dk-stage replan at 2026-10-06T11:51:40Z
 
 **Delivery shape (brief "Retarget", 2026-10-06, D044)**: the feature ships in **one PR** from
 `feat/dkdevops-418-context-mode-pilot` to `release/3.0`: Stages 1, 2 and 7. A stage boundary is a
@@ -13,11 +13,23 @@ the feature branch with its gates green". Stages 3–6 (US-4, US-5, US-6; former
 PR-E) are **out of scope** and ⛔: US-4 is moot on 3.0, US-5 and US-6 moved to the 3.6 feature.
 Their tasks are held (`⛔`) rows in tasks.md and are never dispatched. The pointer skips them.
 
+**Where the work is**: every task of Stages 1 and 2 is done in the ledger, and T021 is signed
+off. Neither stage is closed: a close needs the full-suite exit gate, and that run waits for the
+heavy slot. So the pointer sits on **Stage 7**, the one stage with open work (T043, T044, T040,
+T041), and `dkify implement --stage` resolves to those four rows. Stages 1 and 2 stay ⏳ until
+their closes run.
+
+**Machine load rule (Philipp, binding for every delegation below)**: one task at a time; every
+suite run carries `PYTEST_XDIST_AUTO_NUM_WORKERS=3`; nothing that runs the suite starts unless the
+1-minute load is below 7 (`sysctl -n vm.loadavg`, first figure). A stage close is such a run.
+
 **Operator-gated work (this run may not touch Plane; pushes and PR comments are the
-operator's)** — each is a `⏸` bullet with a `verification/<TID>.md` stub, so its stage cannot
-close until a human signs it off:
-- T021 — push of `f9dcd680` and the #505 comment
+operator's)** — a `verification/<TID>.md` stub holds it, so its stage cannot close until a human
+signs it off:
 - T041 — the Plane items (the remaining sub-item quoted in the PR body, the `[DONE]`/`[FAIL]`/`[WIP]` comment)
+
+No longer operator work of this feature: T021 (done, signed off in verification/T021.md,
+`5905633d`), T038's verdict post and T039 (both moved to the 3.6 feature with US-5 and US-6).
 
 ## Dashboard
 
@@ -44,14 +56,16 @@ Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 - ✅ T007 — B4: per-version `tokens` rebuild in `project_sync_run`; T004's v1/v2 cases go green and lose their markers; planted revert (uncommitted, quoted) fails v2
 - ✅ T006 — B3: `TokenUsage` cache fields + derived `context_size`; `Run` gains `compactions`/`extensions`/`agent_profile`; additive `dk.run.v1.json`; T004's worker case loses its marker
 - ✅ T008 — B11: telemetry v1 whitelist regression on a record carrying every new field
-- ⏸ T021 — A2 / FR-020: verify (verification half ✅ 2026-10-06, evidence in verification/T021.md; push + comment ⏸ below) `f9dcd680` on `docs/030-spec-kit-v3-run` touches only the four named spots, carries the Dkify trailer, rewrites no reviewed commit (verification half only)
+- ✅ T021 — A2 / FR-020: `f9dcd680` touches only the four named spots, carries the Dkify trailer, rewrites no reviewed commit (verification half passed 2026-10-06); the operator pushed it to `docs/030-spec-kit` and posted the #505 comment (operator half signed off in verification/T021.md, `5905633d`)
 
 **Close attempt 2026-10-06T03:35:53Z** — refused. T001–T008 ✅; the exit gate's code checks are green on `6c8f8ad2`: the `.dk/gates.yaml` `pytest` command → `7178 passed, 61 skipped`; `dkify tag check` (via `uv run`) → `[NOLOG]` ✓ `[FROZN]` ✓ `[NOHRN]` ✓. Blocking the close: verification/T021.md has no `Signed-off-by:` (push of `docs/030-spec-kit-v3-run` and the #505 comment are the operator's; this run has no remote access). Stage 2's tasks are all done too (see below); it closes right after Stage 1.
+
+**Close pending (2026-10-06T11:51:40Z)** — the blocker above is gone: verification/T021.md carries its `Signed-off-by:` (`5905633d`). Every task here is ✅. The stage is not closed because the exit gate is re-proven on the current head by a full-suite run, and that run waits for the heavy slot (machine load rule). T021's row in tasks.md is still `[ ]`; the close ticks it.
 
 Ordering inside the stage: T004 → T007 → T006 (FR-016). Every task commits only through the whole-suite `pytest` gate, so T004 proves its red state and quotes it, and does not commit it red. T007 lands before T006: with the cache keys on `TokenUsage` and no rebuild, every `Run`-based v1/v2 projection raises `run.tokens.cache_read: not permitted`, and the gate would roll T006 back. T021 is [P] and independent; it sits here so the operator can push PR-A early — #505 reviewers need it.
 
 **Deferred from Stage 1** (with explicit reason + natural reschedule):
-- ⏸ T021 (push + #505 comment) — operator-sign-off: the operator pushes `f9dcd680` from `_wt/dkify-505-contract` and posts the one #505 comment; no dispatched task pushes or comments. Reschedule: as soon as T021's verification half passes, before Stage 1 closes — preconditions doc: verification/T021.md
+- (none open. The push + #505 comment half of T021 was deferred as operator-sign-off and came back 2026-10-06: pushed, commented and signed off — verification/T021.md)
 
 ---
 
@@ -79,24 +93,26 @@ Ordering inside the stage: T004 → T007 → T006 (FR-016). Every task commits o
 - ✅ T020 — B6: `EXPORTS["dk.run.v3"]`, generated `schemas/dk.run.v3.json`; `[FROZN]` untouched
 - ✅ T022 — B15: PR-B release-ledger entry under `## 3.0.0rc4`; `git grep '"thinking"'` classification and the unchecked PR-E box go into the feature PR's body
 
+**Close pending (2026-10-06T11:51:40Z)** — every task here is ✅ and T018 passed live. Not closed: it follows Stage 1, and its exit gate needs the same full-suite run, which waits for the heavy slot (machine load rule).
+
 **Deferred from Stage 2** (with explicit reason + natural reschedule):
-- (none yet)
+- (none)
 
 ---
 
-## Stage 3 — Context Mode opt-in, code path (PR-C, Phase 6 through C12) ⛔
+## Stage 3 — Context Mode opt-in, code path (formerly PR-C; tasks.md Phase 8 through C12) ⛔
 
-*Out of scope since 2026-10-06 (brief "Retarget", D044): moot on 3.0. T023 and T024 landed before the Retarget and are removed by T044 (Stage 7). Kept as the record and as design input for the 3.6 feature; nothing here is dispatched.*
+*Out of scope since 2026-10-06 (brief "Retarget", D044): moot on 3.0. Kept as the record and as design input for the 3.6 feature; nothing here is dispatched. T023 and T024, which opened this stage and landed before the Retarget, now sit in Stage 7 beside T044, the task that removes them.*
 
-**Entry gate**: Stage 2 closed (PR-B commit group on the branch, T018 live-green)
+**Blocked**: out of scope — US-4 is moot on 3.0: no pilot runs on the 3.0 headless `claude -p` worker (D044), so the opt-in has no user.
+**Natural reschedule**: none on 3.0. If the 3.6 feature builds a Context Mode opt-in, it re-plans from these rows as design input; they never come back to this branch.
+**Entry gate**: unblocked when — never, on 3.0 (was: Stage 2 closed, PR-B commit group on the branch, T018 live-green)
 **Exit gate type**: code-only-safe
-**Exit gate**: full pytest + `dkify tag check` + wheel job (package data present, ELv2 `context-mode` package absent) green + `claude.context_mode` defaults to `False` and every refusal path (dispatched execution, missing/mismatched runtime, failed proxy probe, `ask` rule, lock `PermissionError`) is covered by a hermetic test naming `dkify agents context-mode bootstrap` (the fallback: off by default, forced off for dispatched executions) + commit group on the feature branch + stage-status.md updated. Follow-up enablement proof is Stage 4.
-**Task range**: T023-T033
-**Delegated via**: /dk-swarm (four parallel openers T023 ‖ T024 ‖ T025 ‖ T026, then a mostly serial chain `context_mode.py` → `claude.py` → `invoke.py`; T028 ‖ T031)
-**PR**: not opened (single PR for the feature)
+**Exit gate**: not owed by this feature. As designed: full pytest + `dkify tag check` + wheel job (package data present, ELv2 `context-mode` package absent) green + `claude.context_mode` defaults to `False` and every refusal path (dispatched execution, missing/mismatched runtime, failed proxy probe, `ask` rule, lock `PermissionError`) is covered by a hermetic test naming `dkify agents context-mode bootstrap` + commit group on the feature branch + stage-status.md updated.
+**Task range**: T025-T033
+**Delegated via**: nothing — held rows are never dispatched
+**PR**: none (PR-C does not exist)
 
-- ✅ T023 — C1: `claude.context_mode` config field, default False, documented
-- ✅ T024 — C2: `InvocationSpec.context_mode` + `Capabilities.context_mode`; `supports()` refuses without capability
 - ⛔ T025 — C4: vendored `package.json`/`package-lock.json` pinning `context-mode` 1.0.169; wheel contents; module/data-dir shadowing check
 - ⛔ T026 — C10: `liveness.acquire(..., wait_s=)` with capped back-off; two-process `flock` test
 - ⛔ T027 — C5: `agents/context_mode.py` runtime dir, identity, `ensure()`, bootstrap command list, marker
@@ -108,85 +124,105 @@ Ordering inside the stage: T004 → T007 → T006 (FR-016). Every task commits o
 - ⛔ T033 — C11 + C12: serialized lock outside the wall timeout, lock-timeout close, `PermissionError` refusal, proof-of-load stamping
 
 **Deferred from Stage 3** (with explicit reason + natural reschedule):
-- (none yet)
+- (none: the whole stage is ⛔, see **Blocked** and **Natural reschedule** above)
 
 ---
 
-## Stage 4 — Context Mode live isolation proof + PR-C ledger (PR-C, Phase 6 C13–C14) ⛔
+## Stage 4 — Context Mode live isolation proof + PR-C ledger (formerly PR-C; tasks.md Phase 8, C13–C14) ⛔
 
 *Out of scope since 2026-10-06 (brief "Retarget", D044): moot on 3.0. Kept as the record and as design input for the 3.6 feature; nothing here is dispatched.*
 
-**Entry gate**: Stage 3 closed (code-only-safe commit group on the branch)
+**Blocked**: out of scope — US-4 is moot on 3.0 (D044); there is no Context Mode code path on this branch to prove.
+**Natural reschedule**: none on 3.0. Design input for the 3.6 feature only.
+**Entry gate**: unblocked when — never, on 3.0 (was: Stage 3 closed, code-only-safe commit group on the branch)
 **Exit gate type**: runtime-green
-**Exit gate**: T034 passes live — SC-004 differential snapshot shows `~/.claude`/`~/.npm` unchanged on vs. off (and the planted prefix drop makes `~/.claude/context-mode/` appear), two concurrent runs serialize, `kill -9` holder recovery works without deleting anything under `/tmp` (failure is a DKDEVOPS-418 blocker naming the marker) + proof-of-load file name pinned and T033 narrowed to it + PR-C release-ledger entry written + full pytest + tag check green + commit group on the feature branch + stage-status.md updated
+**Exit gate**: not owed by this feature. As designed: T034 passes live — SC-004 differential snapshot shows `~/.claude`/`~/.npm` unchanged on vs. off (and the planted prefix drop makes `~/.claude/context-mode/` appear), two concurrent runs serialize, `kill -9` holder recovery works without deleting anything under `/tmp` (failure is a DKDEVOPS-418 blocker naming the marker) + proof-of-load file name pinned and T033 narrowed to it + PR-C release-ledger entry written + full pytest + tag check green + commit group on the feature branch + stage-status.md updated
 **Task range**: T034-T035
-**Delegated via**: /dk-implement
-**PR**: not opened (single PR for the feature)
+**Delegated via**: nothing — held rows are never dispatched
+**PR**: none (PR-C does not exist)
 
 - ⛔ T034 — C14: live isolation, serialization and holder-recovery tests; pin proof-of-load file
 - ⛔ T035 — C13: PR-C release-ledger entry; the `## ⛔ HOLD MERGE — needs human sign-off (Philipp or Nick)` banner and the environment matrix (`runner-manifest.json` pin) go into the feature PR's body
 
 **Deferred from Stage 4** (with explicit reason + natural reschedule):
-- (none yet)
+- (none: the whole stage is ⛔, see **Blocked** and **Natural reschedule** above)
 
 ---
 
-## Stage 5 — The pilot: replay harness and live verdict (PR-D, Phase 7) ⛔
+## Stage 5 — The pilot: replay harness and live verdict (formerly PR-D; tasks.md Phase 9) ⛔
 
 *Out of scope since 2026-10-06 (brief "Retarget", D044): moved to the 3.6 feature. Kept as the record and as design input for the 3.6 feature; nothing here is dispatched.*
 
-**Entry gate**: Stage 4 closed (Context Mode live-green on the branch)
+**Blocked**: out of scope — scope-split: US-5 (the pilot lane, T036–T038) moved to the dkify 3.6 feature (D044). T038's verdict post to DKDEVOPS-418 went with it and is no longer operator work of this feature; verification/T038.md says so and needs no sign-off here.
+**Natural reschedule**: the 3.6 feature plans and runs the pilot. Nothing on 3.0; the 2026-10-11 verdict deadline moved with it.
+**Entry gate**: unblocked when — never, in this feature (was: Stage 4 closed, Context Mode live-green on the branch)
 **Exit gate type**: runtime-green
-**Exit gate**: T037 hermetic harness tests green (no egress, `DK_TELEMETRY=0`, pin file byte-unchanged, SPEND halt, no path in output) + T038 live replay run on Philipp's dk-os ledgers/checkout with path-free `verification/matrix.json`, `comparison.json`, `report.md` committed, including the per-arm SC-002 result + verdict (go / no-go / extend with the failed condition) written into `report.md` + verification/T038.md signed off + commit group on the feature branch + stage-status.md updated. Deadline: verdict before **2026-10-11**.
+**Exit gate**: not owed by this feature. As designed: T037 hermetic harness tests green (no egress, `DK_TELEMETRY=0`, pin file byte-unchanged, SPEND halt, no path in output) + T038 live replay run on Philipp's dk-os ledgers/checkout with path-free `verification/matrix.json`, `comparison.json`, `report.md` committed, including the per-arm SC-002 result + verdict (go / no-go / extend with the failed condition) written into `report.md` + verification/T038.md signed off + commit group on the feature branch + stage-status.md updated. Deadline: verdict before **2026-10-11**.
 **Task range**: T036-T038
-**Delegated via**: /dk-implement
-**PR**: not opened (single PR for the feature)
+**Delegated via**: nothing — held rows are never dispatched
+**PR**: none (PR-D does not exist)
 
 - ⛔ T036 — D1: `scripts/context-mode-replay.py` per `contracts/replay-report.md`
 - ⛔ T037 — D2: hermetic harness tests
-- ⛔ T038 — D3: run the live replay, commit path-free evidence (evidence half only)
+- ⛔ T038 — D3: run the live replay, commit path-free evidence, post the verdict
 
 **Deferred from Stage 5** (with explicit reason + natural reschedule):
-- (none: T038 is out of scope with the stage; verification/T038.md says so)
+- (none: the whole stage is ⛔, see **Blocked** and **Natural reschedule** above)
 
 ---
 
-## Stage 6 — The 3.5 line knows why (PR-E, Phase 8) ⛔
+## Stage 6 — The 3.5 line knows why (formerly PR-E; tasks.md Phase 10) ⛔
 
 *Out of scope since 2026-10-06 (brief "Retarget", D044): moved to the 3.6 feature. Kept as the record and as design input for the 3.6 feature; nothing here is dispatched.*
 
-**Entry gate**: unblocked when #508, #509, #510, #511 and #512 are all merged to `main` (all five OPEN against `main` as of 2026-10-05)
+**Blocked**: out of scope — scope-split: US-6 (T039, the `DKDEVOPS-418-B001` blocker entry on `main`) moved to the dkify 3.6 feature (D044). It is no longer operator work of this feature.
+**Natural reschedule**: the 3.6 feature. Nothing on 3.0, and nothing in the one PR's body waits on it.
+**Entry gate**: unblocked when — never, in this feature (was: #508, #509, #510, #511 and #512 all merged to `main`)
 **Exit gate type**: runtime-green
-**Exit gate**: `DKDEVOPS-418-B001` present on `main` in `.dk/specs/001-dkv3-port/memory/blockers.md` with the brief's Workaround / Status / Affects / Needs text + the unchecked PR-E box in the feature PR's body ticked + stage-status.md updated
+**Exit gate**: not owed by this feature. As designed: `DKDEVOPS-418-B001` present on `main` in `.dk/specs/001-dkv3-port/memory/blockers.md` with the brief's Workaround / Status / Affects / Needs text + stage-status.md updated
 **Task range**: T039
-**Delegated via**: /dk-implement (on a branch off `main` — **not** part of the feature PR to `release/3.0`)
-**PR**: not opened (separate change to `main`)
+**Delegated via**: nothing — held rows are never dispatched
+**PR**: none (PR-E does not exist)
 
 - ⛔ T039 — E1: add `DKDEVOPS-418-B001` to `.dk/specs/001-dkv3-port/memory/blockers.md` on `main`
 
 Stage 7 does not need Stages 3–6, so the pointer skips past them while they stay ⛔.
 
 **Deferred from Stage 6** (with explicit reason + natural reschedule):
-- (none yet)
+- (none: the whole stage is ⛔, see **Blocked** and **Natural reschedule** above)
 
 ---
 
-## Stage 7 — Golden vectors, opt-in removal, polish and the process trail (Phases 6–7) ⏳
+## Stage 7 — Golden vectors, opt-in removal, SC-006 and the process trail (final; tasks.md Phases 6–7) ⏳
 
-**Entry gate**: Stage 2 closed (T022 done; T018 live-green)
+*The one stage with open work, and the last. When it closes the feature is done: Stages 3–6 stay ⛔ as the record and are not a next stage.*
+
+**Entry gate**: every Stage 1 and Stage 2 task done in the ledger, T018 live-green and T021 signed off — met 2026-10-06 (T022 `6c8f8ad2`, T021 `5905633d`). The *closes* of Stages 1 and 2 are not part of this gate: they wait for the heavy slot and change no code.
 **Exit gate type**: runtime-green
-**Exit gate**: T043's vector test green (stored RFC 8785 bytes and digests match the v3 projection; invalid cases rejected) + T044 done with `git grep -n context_mode -- src` empty + T040 SC-006 evidence in `verification/green.md` on the PR head: the `.dk/gates.yaml` `pytest` command with `PYTEST_XDIST_AUTO_NUM_WORKERS=3`, `python -m dkify.schemas --check`, `check-frozen-schemas.py`, `dkify tag check`, and no ELv2 package data in the wheel; `PINNED` and the four frozen schemas untouched + the note on #526 posted or drafted + `memory/changelog.md` records the run + verification/T041.md signed off
+**Exit gate**: T043's vector test green (stored RFC 8785 bytes and digests match the v3 projection; invalid cases rejected) + T044 done with `git grep -n context_mode -- src` empty + T040 SC-006 evidence in `verification/green.md` on the PR head: the `.dk/gates.yaml` `pytest` command with `PYTEST_XDIST_AUTO_NUM_WORKERS=3`, `python -m dkify.schemas --check`, `check-frozen-schemas.py`, `dkify tag check`, and no ELv2 package data in the wheel; `PINNED` and the four frozen schemas untouched + the note on #526 posted or drafted + `memory/changelog.md` records the run + verification/T041.md signed off + Stages 1 and 2 closed + the one PR to `release/3.0` opened by the operator
 **Task range**: T043,T044,T040,T041
-**Delegated via**: /dk-implement
-**PR**: not opened (the one PR for the feature, opened by the operator at the end of this stage)
+**Delegated via**: /dk-implement, one task at a time, in the order T043 → T044 → T040 → T041
+**PR**: not opened (the one PR for the feature, `feat/dkdevops-418-context-mode-pilot` → `release/3.0`, opened by the operator at the end of this stage)
 
+- ✅ T023 — C1: `claude.context_mode` config field, default False, documented (landed before the Retarget, `c436884d`; removed by T044)
+- ✅ T024 — C2: `InvocationSpec.context_mode` + `Capabilities.context_mode`; `supports()` refuses without capability (landed before the Retarget, `d51a47b0`; removed by T044)
 - ⏳ T043 — R1: `dk.run.v3` golden vectors under `fixtures/contracts/dk-run-v3/` with a drift test
 - ⏳ T044 — R2: remove the inert `claude.context_mode` opt-in (key, exemption, spec/capability flags, `supports()` check, docs, tests)
 - ⏳ T040 — SC-006 green on the one PR's head, recorded in `verification/green.md`
 - ⏳ T041 — FR-040 process trail, repo half: the note on #526, the `None → 0` rollup follow-up, the changelog record
 
+**How to delegate** (machine load rule above):
+
+1. Check the load: `sysctl -n vm.loadavg`. Go on only when the first figure is below 7.
+2. Run one task: `PYTEST_XDIST_AUTO_NUM_WORKERS=3` in the environment, then `/dk-implement T043`. Its `pytest` gate is the whole suite, so this is the heavy step; never start a second one beside it.
+3. Repeat from step 1 for `T044`, then `T040`, then `T041`.
+
+T043 and T044 could run in parallel by the graph (they meet only in `verification/gateneg.md`); the load rule says they do not. T040 needs both, and must run on the head the PR will carry. T041 needs T040.
+
 **Deferred from Stage 7** (with explicit reason + natural reschedule):
-- ⏸ T041 (Plane items) — operator-sign-off: this run may not touch Plane; the operator quotes the remaining Plane sub-item in the PR body and posts the `[DONE]`/`[FAIL]`/`[WIP]` comment. Reschedule: when the one PR is opened — preconditions doc: verification/T041.md
+- ⏸ Plane items of T041 — operator-sign-off: this run may not touch Plane; the operator quotes the remaining Plane sub-item (the `None → 0` rollup follow-up) in the PR body and posts the `[DONE]`/`[FAIL]`/`[WIP]` comment on DKDEVOPS-418. Reschedule: when the one PR is opened — preconditions doc: verification/T041.md
+
+*That bullet names the Plane items, not the row, on purpose: a `⏸ T041` row here takes the whole of T041 out of `dkify implement --stage`, repo half included. T041's repo half is the ⏳ row above and is dispatched; the stage still cannot close until verification/T041.md is signed off.*
 
 ---
 
@@ -212,9 +248,16 @@ These are human gates before the one PR is un-drafted. They are not stage exit g
 1. Done 2026-10-06: the operator pushed `f9dcd680` and posted the #505 comment (verification/T021.md, signed off).
 2. The PR body (draft: verification/pr-body.md) carries, from the start: the stacked-on note (#525–#528, #492, #531/#537), the R0 statement (`dk.run.v3.json` + golden vectors here; `dk.run.sync.v3.json` is spec 030 S7's), the rule that DK-OS pins the `release/3.0` merge commit and never a branch SHA, and the `git grep -n '"thinking"' -- src` classification (`[WHOLE]`). Merge waits on Philipp or Nick.
 3. No pilot verdict is owed by this feature: the 2026-10-11 deadline moved with US-5 to the 3.6 feature.
+4. The closes, in the heavy slot (1-minute load below 7, 3 xdist workers), after T041: Stage 1, then Stage 2, then Stage 7. `/dk-stage close` works on the pointer, so set **Current stage pointer** to Stage 1 first; after Stage 2 it goes to Stage 7, past the ⛔ stages. All three are commit groups on one branch, so one full-suite run on the PR head is the evidence for all three exit gates. Each close writes its own cumulative-production-state row.
+
+---
+
+## Replan history
+
+- 2026-10-06: Retarget (brief `9bbda300`, decision D044, analyze checkpoint `624d28ee`). Spec 017 now delivers the run record and its contract only, in one PR to `release/3.0`. Stages 3–6 (T025–T039) are ⛔ out of scope, each with its reason and reschedule: US-4 moot on 3.0, no reschedule there; US-5 and US-6 moved to the 3.6 feature. T023 and T024 moved from Stage 3 to Stage 7, beside T044, which removes them. T021 is ✅: verification half passed, operator half signed off in verification/T021.md (`5905633d`). T038's and T039's operator work left with their stories; the Plane items of T041 stay operator-only. The pointer moved from Stage 1 to Stage 7, the one stage with open work (T043, T044, T040, T041), delegated one task at a time under the machine load rule. No stage was closed in this replan and no suite, gate or `dkify implement` was run: the closes need the full-suite exit gate, which waits for the heavy slot. Stage numbers are unchanged, so verification/T021.md, T038.md and T041.md still name the right stage. No orphaned tasks: T001–T044 each sit in exactly one stage.
 
 ---
 
 ## Next action
 
-Run `/dk-stage close` (Stage 1: T021 is signed off in verification/T021.md, `5905633d`), then `/dk-stage close` again (Stage 2: every task done, T018 live-green). The pointer then skips Stages 3–6 (⛔, out of scope) to Stage 7: `/dk-implement` T043 and T044, then T040, then T041.
+When `sysctl -n vm.loadavg` shows a 1-minute load below 7, run `/dk-implement T043` with `PYTEST_XDIST_AUTO_NUM_WORKERS=3` in the environment; then, one at a time and under the same two conditions, `T044`, `T040`, `T041`. Do not run `/dk-stage close` until the heavy slot (pre-merge action 4).
