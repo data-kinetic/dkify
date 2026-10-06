@@ -1,0 +1,10 @@
+{
+  "name": "dkify-context-mode-runtime",
+  "version": "1.0.169",
+  "private": true,
+  "description": "Pin for the Context Mode runtime that `scripts/context_mode bootstrap` installs into dkify's home (feature 002-context-mode-36). The repository holds this file and package-lock.json, never the Elastic-2.0 package itself.",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "context-mode": "1.0.169"
+  }
+}
