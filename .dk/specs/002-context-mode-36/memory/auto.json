@@ -1,0 +1,16 @@
+{
+  "brief": "briefs/01-context-mode-36-lane.md",
+  "feature": "002-context-mode-36",
+  "phases": {
+    "specify": "done",
+    "clarify": "done",
+    "plan": "done",
+    "tasks": "done",
+    "graph": "done",
+    "analyze": "done"
+  },
+  "assumptions": 3,
+  "analyze_rounds": 1,
+  "stopped": null,
+  "updated": "2026-10-06T15:24:55Z"
+}

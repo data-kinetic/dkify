@@ -1,0 +1,7 @@
+# Changelog: 002-context-mode-36
+
+- 2026-10-06 — Feature created by `/dk-auto` from `briefs/01-context-mode-36-lane.md` (after Step 0 recorded R1 = A, R2 = C, R3 = B). `spec.md` written: 6 stories, 32 requirements, 8 success criteria. The coordinator's updates folded in: X-G partly resolved by Philipp's version router; X-B owned by dk-os 014 S5. `contracts/run-usage-export.md` written first, as the agreed hand-off to dkify-ops.
+- 2026-10-06 — `/dk-clarify --auto`: 5 answered (2 from the coordinator's relayed instructions, 3 assumptions), 0 pending. Sections updated: Clarifications.
+- 2026-10-06 — `/dk-plan`: plan.md, research.md (R-01–R-13), data-model.md, quickstart.md, contracts task-usage.md, context-mode-session.md, replay.md; decisions D006–D011. The pinned tarball was fetched into the scratchpad (private npm cache, no scripts) to verify the hook set and the sentinel override.
+- 2026-10-06 — `/dk-tasks`: 34 tasks in 5 phases (4 delivery stages + 5 held rows for X-A, X-B, X-C/X-D and the verdict). `dkify graph check`: 34 rows, 0 errors, 0 warnings; 26 waves, widest 3 (one worker at a time by the load rule); critical path 27.
+- 2026-10-06 — `/dk-analyze --fix`, 1 fix round: two highs fixed in tasks.md (T016 cannot produce a main-session attempt from a subagent operator; T028's dry run needs #607's `dkify.budget` overlay). Remaining: medium 1 (A3, plan tree test names), low 1, info 3. graph check clean.
