@@ -51,7 +51,7 @@ def test_requires_problem_names_range_and_version():
 @pytest.mark.parametrize("name,ok", [
     ("dataset", True), ("data-set", True), ("a1-b2", True),
     ("Data", False), ("data-", False), ("data--set", False), ("1data", False), ("data.set", False),
-    ("data\n", False), ("dk", False), ("dk-foo", False),
+    ("data\n", False), ("dk", False), ("dk-foo", True),  # dk-* is policy (reserved_reason, #554), not shape
 ])
 def test_name_grammar(name, ok):
     assert (validate.name_problem(name) is None) is ok
@@ -241,7 +241,7 @@ def test_lock_writer_refuses_future_or_invalid(tmp_path):
     with pytest.raises(lock.LockError):
         lock.serialize({"demo": {**ROW, "ref": "other--v1.0.0"}})
     with pytest.raises(lock.LockError):
-        lock.serialize({"dk-x": ROW})
+        lock.serialize({"dk": ROW})
 
 
 def test_published_schemas_carry_the_v3_deviations():
