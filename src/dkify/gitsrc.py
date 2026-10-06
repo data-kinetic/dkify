@@ -267,6 +267,18 @@ def credential_args(url: str, *, reset: bool = False) -> list[str]:
     return []
 
 
+def credential_env(env: dict[str, str]) -> dict[str, str]:
+    """The same gh helper for a git dkify does not start itself (uv fetching a plugin runtime's
+    git dependencies, e.g. dk-core from private dk-os): set through GIT_CONFIG_*, after any pairs
+    the user set, so their own helpers still run first. Never a token in a URL or argv."""
+    if not shutil.which("gh"):
+        return {}
+    count = env.get("GIT_CONFIG_COUNT", "0")
+    n = int(count) if count.isdigit() else 0
+    return {"GIT_CONFIG_COUNT": str(n + 1), f"GIT_CONFIG_KEY_{n}": _HELPER_KEY,
+            f"GIT_CONFIG_VALUE_{n}": GH_HELPER, "GIT_TERMINAL_PROMPT": "0"}
+
+
 def _kill_group(proc: subprocess.Popen) -> None:
     if os.name == "posix":
         with suppress(OSError):
