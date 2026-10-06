@@ -52,3 +52,4 @@
 - T022-B001 — no feature PR exists yet (single PR opens at Stage 7, operator-owned); PR-B body sections staged in verification/pr-body.md instead of a live PR body (Resolved)
 - T023-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation (Resolved)
 - T023-B002 — claude.context_mode has no reader until T029; ALLOWED entry in test_no_orphan_config_keys names T029, which must delete it (Resolved)
+- T023-B002 — `claude.context_mode` has no reader until T029, so `test_no_orphan_config_keys` failed; added an ALLOWED entry naming T029. **T029 must delete that entry** once `build()` reads the key (Resolved)
