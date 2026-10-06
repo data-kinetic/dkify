@@ -20,3 +20,5 @@
 - T009-B002 — thinking-token tests mutated only usage, which modelUsage now outranks; updated to exercise both sources (Resolved)
 - T009-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation instead (Resolved)
 - T009-B002 — test_claude_thinking_tokens helpers mutated only `usage`, which `modelUsage` now outranks; they now drop `modelUsage` for the fallback path and the unsplittable-thinking test runs against both sources (Resolved)
+- T010-B001 — worktree has no .dk/.venv; used the gates.yaml uv run invocation (Resolved)
+- T010-B002 — three stored-token assertions expected T006's null cache counts; updated to fixture values (hosted tokensIn unchanged) (Resolved)
