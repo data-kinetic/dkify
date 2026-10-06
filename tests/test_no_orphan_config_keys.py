@@ -80,6 +80,10 @@ ALLOWED: dict[str, str] = {
                                                 "shared with the engine",
     ".dk/config.yaml:execution.worktree_setup_timeout_s": "read by dkd/worktree_setup."
                                                         "settings, shared with the engine",
+    # Spec 017: T023 declares the key, T029 (`runtime/invoke.build`) reads it. T029
+    # deletes this entry; a stale exemption here would hide a key that lost its reader.
+    ".dk/config.yaml:claude.context_mode": "declared by 017 T023 ahead of its reader, "
+                                           "runtime/invoke.build (017 T029)",
 }
 
 

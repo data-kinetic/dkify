@@ -553,6 +553,11 @@ CONFIG_SCHEMA = Mapping({
         "context_file": Field(Enum(("AGENTS.md", "CLAUDE.md")), default="AGENTS.md",
                               doc="the file dkify renders Claude's context into; CLAUDE.md "
                                   "only for Claude Code older than 2.1.277"),
+        # spec 017 FR-022: opt-in, Claude only, never inside a dispatched execution.
+        "context_mode": Field(Bool(), default=False,
+                              doc="run headless Claude with the Context Mode MCP server; "
+                                  "local headless runs only; forced off for dispatched "
+                                  "executions"),
     }), default=None),
 })
 
