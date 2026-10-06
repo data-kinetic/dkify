@@ -30,7 +30,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import time
 from pathlib import Path
@@ -269,8 +268,7 @@ def _shell(command: str, cwd: Path, env: dict, timeout: float, log) -> int | Non
     try:
         return proc.wait(timeout=max(timeout, 0.1))
     except subprocess.TimeoutExpired:
-        with contextlib.suppress(OSError):
-            os.killpg(proc.pid, signal.SIGKILL)
+        gates.end_group(proc.pid, 0)
         proc.wait()
         return None
     except BaseException:  # Ctrl-C: the setup's whole group goes, not just this wait
@@ -817,10 +815,7 @@ def report(project: Path, args: argparse.Namespace) -> int:
 
 def _handler(action: str):
     def run(args: argparse.Namespace) -> int:
-        project = paths.find_project()
-        if project is None:
-            emit.event("error", "not inside a dkify project (no .dk/config.toml); run `dkify init`", log=False)
-            return 2
+        project = paths.require_project()
         try:
             if action == "report":
                 return report(project, args)

@@ -10,14 +10,6 @@ from pathlib import Path
 from dkify import __version__, build_sha, emit, paths
 
 
-def _project_or_die() -> Path:
-    project = paths.find_project()
-    if project is None:
-        emit.event("error", "not inside a dkify project (no .dk/config.toml); run `dkify init`", log=False)
-        raise SystemExit(2)
-    return project
-
-
 # ----------------------------------------------------------------------------- commands
 
 
@@ -39,7 +31,7 @@ def cmd_sync(args: argparse.Namespace) -> int:
 
     if args.all:
         return scaffold.sync_registered()
-    return scaffold.sync(_project_or_die(), check=args.check, force=args.force)
+    return scaffold.sync(paths.require_project(), check=args.check, force=args.force)
 
 
 def cmd_config(args: argparse.Namespace) -> int:
@@ -97,7 +89,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 def cmd_feature(args: argparse.Namespace) -> int:
     from dkify import features
 
-    project = _project_or_die()
+    project = paths.require_project()
     try:
         if args.action == "new":
             info = features.create(project, args.name, branch=not args.no_branch)

@@ -768,9 +768,8 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
         _, gate_list = gates.configured(project, cfg)
     except gates.GateConfigError as exc:
         raise TaskError(str(exc)) from None
-    context = {"DK_TASK_ID": task_id, "DK_FEATURE": snap["feature"], "DK_PRE_SHA": snap["pre_sha"], "DK_RUN_ID": run_id}
     with v.spans("gates"):
-        results = gates.run_all(project, gate_list, run_id=run_id, changed=ch.files, context=context, cfg=cfg)
+        results = gates.run_all(project, gate_list, run_id=run_id, changed=ch.files, context=context(project, snap), cfg=cfg)
     outcome = gates.verdict(results)
     extra = {"untouched_declared": untouched} if untouched else {}
 
@@ -900,16 +899,25 @@ def _project() -> Path:
     return project
 
 
+def context(project: Path, snap: dict) -> dict[str, str]:
+    """What the gates and `[gates] teardown` are told: label what they start with these (DKOSPLAT-103)."""
+    return {"DK_TASK_ID": snap["task"], "DK_FEATURE": snap["feature"], "DK_PRE_SHA": snap["pre_sha"],
+            "DK_RUN_ID": snap["run_id"], "DK_WORKTREE": str(project)}
+
+
 def _handler(action: str):
     def run(args: argparse.Namespace) -> int:
+        from dkify import config
+
         task_id = args.task.upper()
         try:
             project = _project()
             if action == "begin":
                 return begin(project, task_id, args.feature)
-            if action == "verify":
-                return verify(project, task_id, args.feature)
-            return abandon(project, task_id, args.feature, forget=args.forget)
+            if action == "abandon" and args.forget:
+                return abandon(project, task_id, args.feature, forget=True)
+            with gates.task_run(project, config.load(project)[0], context(project, _open(project, task_id)[1])):
+                return (verify if action == "verify" else abandon)(project, task_id, args.feature)
         except TaskError as exc:
             emit.event("error", str(exc), log=False)
             return 2
