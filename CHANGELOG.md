@@ -2,6 +2,11 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
+## 3.6.6 (2026-10-06)
+
+- fix(task): commit declared new files that existed before task begin (#616)
+- fix(omp): register / commands from .agents/skills too (#549) (#614)
+
 ## 3.6.5 (2026-10-06)
 
 - fix(hooks): plan-gate follows cd in shell writes (#611)
