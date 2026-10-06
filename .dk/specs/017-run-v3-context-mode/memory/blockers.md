@@ -45,3 +45,5 @@
 - T017-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation (Resolved)
 - T017-B002 — non-Claude close unspecified: compactions stays null with no event; events file name shared via compaction.events_path (Resolved)
 - T017-B002 — the task row does not say what a non-Claude run's close records. `_capture_compactions` reads only when the integration has `session_logs` (Claude): any other agent keeps `compactions = None` (unknown) with NO `compaction_capture_unavailable` event, since it has no recorder to be blind with; `extensions = []` for every agent. The events file name moved to `compaction.events_path(run_dir)`, shared by `build()` and the close. A reader exception closes the run as blind (`reason: reader_error`, the exception's type only, never its message) (Resolved)
+- T018-B001 — worktree has no .dk/.venv; used the gates.yaml uv run invocation (Resolved)
+- T018-B002 — claude not logged in under hermetic HOME; live fixture restores the real HOME for the agent child; `fast` lane instead of `haiku`; forced compaction is a resumed second run (Resolved)
