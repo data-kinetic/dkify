@@ -417,3 +417,18 @@ tests = [
   "tests/acceptance/test_context_truth.py::test_a_record_from_before_block_hashes_backs_up_a_hand_edit",
 ]
 notes = "DKOSPLAT-64 (3.5 port): a hand-edited AGENTS block is kept (#430's twin), a symlinked context file is never replaced and doctor reports it, an unwired hook is reported by the existing drift check, an edit under a pre-hash record is backed up, never lost. (T244 moved to #509.)"
+
+[session-seam]
+status = "green"
+stage = "L9"
+tests = [
+  "tests/unit/test_taskrun_units.py::test_attempt_carries_claude_session_id_inside_claude",
+  "tests/unit/test_taskrun_units.py::test_attempt_has_no_session_key_inside_claude_without_the_variable",
+  "tests/unit/test_taskrun_units.py::test_attempt_has_no_session_key_outside_claude",
+  "tests/unit/test_gates.py::test_record_carries_the_redacted_command",
+  "tests/unit/test_gates.py::test_record_command_is_redacted",
+  "tests/unit/test_gates.py::test_gate_result_event_carries_the_redacted_command",
+  "tests/unit/test_runlog.py::test_fixture_pins_the_field_names",
+  "tests/unit/test_runlog.py::test_fixture_round_trips_through_the_writer_and_the_readers",
+]
+notes = "DKDEVOPS-418 (feature 002, Stage 1): an attempt recorded inside Claude Code carries agent_session_id (the parent session's id from a subagent's shell), never outside it; every gates[] entry and gate.result event carries the redacted command. dk.task-attempt.v1 gains both fields, none renamed. Capture reads the transcript through this id (scripts/run_usage)."
