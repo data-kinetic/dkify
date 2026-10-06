@@ -402,6 +402,16 @@ def apply_rollback(project: Path, snap: dict, plan: RollbackPlan) -> None:
             target.unlink()
 
 
+def _addable(project: Path, rels: list[str]) -> list[str]:
+    """`git add -A -- p` refuses a path in neither the working tree nor the index: a deletion the
+    task already staged (git rm, git apply --index). That deletion is staged; `commit --` takes it."""
+    gone = [r for r in rels if not (project / r).exists() and not (project / r).is_symlink()]
+    if not gone:
+        return rels
+    indexed = set(filter(None, str(git(project, "ls-files", "-z", "--", *gone)).split("\0")))
+    return [r for r in rels if r not in gone or r in indexed]
+
+
 def _chunks(items: list[str], size: int = 200):
     for i in range(0, len(items), size):
         yield items[i:i + size]
@@ -753,7 +763,7 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
     message = commit_message(task_id, row.description, run_id, attrib)
     try:
         with v.spans("commit"):
-            for chunk in _chunks(commit_paths):
+            for chunk in _chunks(_addable(project, commit_paths)):
                 git(project, "add", "-A", "--", *chunk)
             argv = ["commit", "-q", "-F", "-"]
             if attrib.author:
