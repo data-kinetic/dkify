@@ -29,3 +29,5 @@
 - T012-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation (Resolved)
 - T012-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation instead (Resolved)
 - T013-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation (Resolved)
+- T014-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation (Resolved)
+- T014-B002 — PostCompact is in the task row but not the contract; registered it, T015 reader must accept PostCompact lines without counting them; recorder runs with -I (Resolved)
