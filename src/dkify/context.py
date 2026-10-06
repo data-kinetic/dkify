@@ -15,7 +15,8 @@ SH_START, SH_END = "# dk:generated:start", "# dk:generated:end"
 # Any dkify hook command, bare or through the shim: `dkify hook x`, `"$HOME/.dk/bin/dkify" hook x`.
 OWN_HOOK = re.compile(r"dkify\\?\"?'?\s+hook\s+(plan-gate|tag-gate|brief|stop)\b")  # also JSON-escaped: dkify\" hook
 ALLOW = "Bash(dkify:*)"  # skills call `dkify …`; without this Claude asks per call (L0 spike 1)
-EDIT_MATCHER = {"claude": "Edit|Write|MultiEdit|NotebookEdit", "codex": "apply_patch|Edit|Write"}
+# Bash too (#548): shell writes (`> f`, `tee`, `sed -i`, `cp`) are gated like edits, best effort.
+EDIT_MATCHER = {"claude": "Edit|Write|MultiEdit|NotebookEdit|Bash", "codex": "apply_patch|Edit|Write|Bash"}
 
 
 def replace_block(existing: str, block: str, start: str, end: str) -> str:

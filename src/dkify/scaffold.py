@@ -396,7 +396,12 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
         _unwire(root, own, ".claude/settings.json", ".claude/settings.local.json")
     if "codex" in agents:
         hooks = root / ".codex" / "hooks.json"
-        own.write(".codex/hooks.json", context.merge_hooks(hooks.read_text() if hooks.exists() else "", "codex"))
+        before = hooks.read_text() if hooks.exists() else ""
+        after = context.merge_hooks(before, "codex")
+        own.write(".codex/hooks.json", after)
+        if before.strip() and after != before and not check:  # Codex trusts each hook by its exact hash
+            emit.warn("Codex: dkify's hooks changed, and Codex skips changed hooks until you approve them again: "
+                      "open this repo in Codex and run /hooks. Until then only CI guards Codex edits.")
     else:
         _unwire(root, own, ".codex/hooks.json")
     env = root / ".env.example"

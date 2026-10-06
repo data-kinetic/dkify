@@ -9,6 +9,49 @@ from dkify import __version__, config, emit, paths
 
 AGENT_BINARIES = {"claude": "claude", "codex": "codex", "omp": "omp"}
 AGENTS_BLOCK_BUDGET = 8 * 1024
+CODEX_EVENTS = ("pre_tool_use", "post_tool_use", "session_start", "stop")
+
+
+def codex_findings(project: Path) -> list[tuple[str, str, str]]:
+    """Codex runs a project's hooks only if it trusts the project and `/hooks` approved each hook's
+    exact hash, and it skips a changed hook silently (#548). Read-only: $CODEX_HOME/config.toml
+    (default ~/.codex) and the marker Codex's session-start hook writes (hooks.note_codex_hooks)."""
+    import hashlib
+    import json
+    import os
+    import tomllib
+
+    from dkify import hooks as hook_mod
+
+    hooks = project / ".codex" / "hooks.json"
+    if not hooks.is_file():
+        return []  # sync's drift check reports a missing render
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    try:
+        cfg = tomllib.loads((home / "config.toml").read_text())
+    except FileNotFoundError:
+        cfg = {}
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        return [("warn", f"cannot read {home / 'config.toml'} ({exc}), so Codex's trust in this project is unknown",
+                 "fix or check that file")]
+    fix = "open this repo in Codex, run /hooks and approve dkify's hooks, then start a session"
+    projects = cfg.get("projects") or {}
+    if not any((projects.get(str(r)) or {}).get("trust_level") == "trusted" for r in (project, paths.git_root(project)) if r):
+        return [("warn", "Codex does not trust this project, so it loads none of dkify's hooks; only CI guards Codex edits",
+                 "open this repo in Codex and trust it, then approve dkify's hooks in /hooks")]
+    state = (cfg.get("hooks") or {}).get("state") or {}
+    approved = {key[len(str(hooks)) + 1:].split(":", 1)[0] for key in state if key.startswith(f"{hooks}:")}
+    if missing := [e for e in CODEX_EVENTS if e not in approved]:
+        return [("warn", f"Codex never approved dkify's {', '.join(missing)} hook(s), so it skips them", fix)]
+    try:
+        seen = json.loads((project / hook_mod.CODEX_SEEN).read_text()).get("hooks_sha256")
+    except (OSError, ValueError, AttributeError):
+        seen = None
+    if seen != hashlib.sha256(hooks.read_bytes()).hexdigest():
+        return [("warn", "Codex has not run dkify's current hooks: .codex/hooks.json changed since a Codex session last "
+                 "ran them, and Codex skips changed hooks until you approve them again" if seen else
+                 "no Codex session has run dkify's hooks here yet, so their approval is unconfirmed", fix)]
+    return []
 
 
 def run(project: Path | None) -> int:
@@ -53,6 +96,8 @@ def run(project: Path | None) -> int:
             binary = AGENT_BINARIES.get(agent)
             check(binary is None or shutil.which(binary) is not None, "warn",
                   f"agent `{agent}` is configured but `{binary}` is not on PATH", f"install {agent} or remove it from agents")
+        if "codex" in cfg.get("agents", []):
+            findings += codex_findings(project)
         for agent in [a for a in cfg.get("agents", []) if a in ("codex", "omp")]:
             pinned = [lane for lane in ("fast", "mid", "premium", "judge")
                       if str((cfg.get("lanes", {}).get(lane) or {}).get(agent) or "").strip()]

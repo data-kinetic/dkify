@@ -4,9 +4,10 @@ One implementation for every agent. Claude Code and Codex share the payload and
 exit-code contract (exit 2 blocks PreToolUse; on PostToolUse and Stop it feeds stderr
 back to the agent). OMP's extension (.omp/extensions/dkify.ts) calls the same entry.
 
-What these hooks cannot catch: writes made through the shell (`sed -i`, redirects),
-edits in sessions where hooks are not trusted (Codex before /hooks approval), and
-agents with no hook surface. CI runs `dkify check` on every PR for exactly that reason.
+Shell writes are caught best effort (`> f`, `tee`, `sed -i`, `cp`; shell_targets). What these
+hooks cannot catch: a script that writes files itself, sessions where hooks are not trusted
+(Codex before /hooks approval, or after any change to its hooks), and agents with no hook
+surface. CI runs `dkify check` on every PR for exactly that reason.
 Budget: < 80 ms. Nothing here imports yaml or touches the network.
 """
 
@@ -29,6 +30,31 @@ def cmd(name: str) -> str:
 PRE_PLAN = {"spec.md", "plan.md", "research.md", "data-model.md", "quickstart.md", "clarify.md", "README.md"}
 PRE_PLAN_DIRS = {"checklists", "contracts", "memory"}
 _PATCH_FILE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$", re.M)
+# Shell writes (#548), the same rules as the OMP extension's shellTargets (one test table holds
+# both): `> f`, `>> f`, `>| f`, `&> f` (not `2> f`), `tee [-a] f`, `sed|perl -i … f`,
+# `cp|mv|install|ln … f`, `dd of=f`. Best effort: a missed write is a gap, never a false block.
+_REDIRECT = re.compile(r"(?:^|[^0-9&>])(?:&>>?|>\||>>?)\s*([^\s;&|<>()]+)")
+_TEE = re.compile(r"\btee\s+(?:-a\s+)?([^\s;&|<>()]+)")
+
+
+def shell_targets(command: str) -> list[str]:
+    found = [m.group(1) for rx in (_REDIRECT, _TEE) for m in rx.finditer(command)]
+    for segment in re.split(r"&&|\|\||[;|\n]", command):
+        words = segment.split()
+        if len(words) < 2:
+            continue
+        head, rest = words[0], words[1:]
+        in_place = head in ("sed", "perl", "gsed") and any(re.match(r"^-[a-zA-Z]*i", w) or w.startswith("--in-place")
+                                                            for w in rest)
+        if in_place or (head in ("cp", "mv", "install", "ln") and len([w for w in rest if not w.startswith("-")]) >= 2):
+            found.append(rest[-1])
+        if head == "dd":
+            found += [w[3:] for w in rest if w.startswith("of=")][:1]
+    return [f for f in found if f and f != "/dev/null" and not re.search(r"[\"'`$]", f)]
+
+
+def is_shell(payload: dict) -> bool:
+    return str(payload.get("tool_name", "")).lower() == "bash"
 
 
 def _payload() -> dict:
@@ -48,7 +74,7 @@ def edited_paths(payload: dict) -> list[str]:
     if isinstance(patch, list):
         patch = "\n".join(map(str, patch))
     if isinstance(patch, str):
-        found += _PATCH_FILE.findall(patch)
+        found += shell_targets(patch) if is_shell(payload) else _PATCH_FILE.findall(patch)
     return [p for p in found if isinstance(p, str) and p]
 
 
@@ -102,6 +128,8 @@ def branch_plan_reason(root: Path, rel: str) -> str | None:
 
 
 def plan_gate(root: Path, payload: dict) -> int:
+    if not edited_paths(payload):
+        return 0  # nothing written (most shell calls): no config, no git, within the hook budget
     from dkify import config  # tomllib only
 
     mode = config.get(config.load(root)[0], "guards.plan_gate", "branch")
@@ -125,6 +153,8 @@ def plan_gate(root: Path, payload: dict) -> int:
 
 
 def tag_gate(root: Path, payload: dict) -> int:
+    if is_shell(payload) and not edited_paths(payload):
+        return 0  # a shell call that writes nothing must not check the whole tree
     from dkify import config
 
     cfg = config.load(root)[0]
@@ -143,7 +173,30 @@ def tag_gate(root: Path, payload: dict) -> int:
     return 0
 
 
+CODEX_SEEN = Path(".dk") / "runs" / "codex-hooks.json"
+
+
+def note_codex_hooks(root: Path) -> None:
+    """Codex runs a project's hooks only after `/hooks` approves their exact hash, and silently
+    skips them after any change. Record which hooks.json Codex last ran, so `dkify doctor` can
+    tell "approved and running" from "changed since" (#548). Never fails the hook."""
+    import hashlib
+    import os
+
+    try:
+        digest = hashlib.sha256((root / ".codex" / "hooks.json").read_bytes()).hexdigest()
+        target = root / CODEX_SEEN
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_name(f".{target.name}.{os.getpid()}")
+        tmp.write_text(json.dumps({"hooks_sha256": digest}) + "\n")
+        os.replace(tmp, target)
+    except OSError:
+        pass
+
+
 def brief(root: Path, payload: dict) -> int:
+    if AGENT == "codex":
+        note_codex_hooks(root)
     lines = []
     feature = active_feature(root)
     if feature:
