@@ -396,14 +396,14 @@ def verify(project: Path, name: str | None = None) -> list[dict]:
             renders = _check("c", na="the harness failed (a)" if owner.startswith("app:")
                              else "not in this machine's cache; `dkify harness update " + h + "` fetches it")
         else:
-            renders = _check("c", render_failures(project, owner, render.entry_files(owner, entry, dirs), record))
+            renders = _check("c", render_failures(project, owner, render.entry_files(owner, entry, dirs, agents=agents, cfg=cfg), record))
         if entry is None:
             cli = _check("d", na="the harness did not load (see a)")
         elif owner.startswith("harness:"):
             cli = _check("d", na="marketplace harness: its CLI is verified in its marketplace")
         else:
             cli = cli_check(project, entry.cli, [(s.verb, s.body) for s in sorted(entry.skills, key=lambda s: s.verb)])
-        expected = render.entry_files(owner, entry, dirs) if entry is not None else {}
+        expected = render.entry_files(owner, entry, dirs, agents=agents, cfg=cfg) if entry is not None else {}
         skip = _check("e", skip_failures(project, owner, expected, record))
         reports.append({"harness": h, "owner": owner, "vanished": False,
                         "checks": [schema, requires, renders, cli, skip]})

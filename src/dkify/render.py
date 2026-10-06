@@ -161,7 +161,7 @@ def render_all(project: Path, cfg: dict, *, lock_entries: dict | None = None,
         for src in workers:
             for rel, content in worker_files(src, agent, cfg).items():
                 files[rel] = (content, src.label)
-    entry_files, entry_owners = render_entries(project, skill_dirs, lock_entries)
+    entry_files, entry_owners = render_entries(project, skill_dirs, lock_entries, agents=agents, cfg=cfg)
     files.update(entry_files)
     if owners is not None:
         owners.update(entry_owners)
@@ -285,8 +285,8 @@ def load_entries(project: Path, lock_entries: dict | None = None) -> list[tuple[
     return found
 
 
-def render_entries(project: Path, skill_dirs: list[tuple[str, str]],
-                   lock_entries: dict | None = None) -> tuple[dict[str, tuple[str, str]], dict[str, dict]]:
+def render_entries(project: Path, skill_dirs: list[tuple[str, str]], lock_entries: dict | None = None, *,
+                   agents: list[str] = (), cfg: dict | None = None) -> tuple[dict[str, tuple[str, str]], dict[str, dict]]:
     import hashlib
     import json as _json
 
@@ -308,7 +308,7 @@ def render_entries(project: Path, skill_dirs: list[tuple[str, str]],
                         files[rel] = (data.decode(), rec["source"])
             owners[owner] = record
             continue
-        files.update(entry_files(owner, entry, skill_dirs))
+        files.update(entry_files(owner, entry, skill_dirs, agents=agents, cfg=cfg))
         commands = {s.command_id: s.description for s in entry.skills}
         rules = rules_path(owner, entry)
         owners[owner] = {**record, "commands": commands, **({"rules": rules} if rules else {})}
@@ -321,9 +321,17 @@ def rules_path(owner: str, entry) -> str | None:
     return f"harness/{entry.name}/{entry.rules}" if owner.startswith("app:") else f".dk/harnesses/{entry.name}/RULES.md"
 
 
-def entry_files(owner: str, entry, skill_dirs: list[tuple[str, str]]) -> dict[str, tuple[str, str]]:
-    """One owner's renders: each skill for each agent, plus a marketplace harness's RULES.md."""
+def entry_files(owner: str, entry, skill_dirs: list[tuple[str, str]], *, agents: list[str] = (),
+                cfg: dict | None = None) -> dict[str, tuple[str, str]]:
+    """One owner's renders: each skill for each agent, its agents/<role>.md as `<name>-<role>` agent
+    definitions (#558; lanes and models as for dkify's own workers), and a marketplace RULES.md."""
     files: dict[str, tuple[str, str]] = {}
+    for path in sorted((entry.root / "agents").glob("*.md")) if (entry.root / "agents").is_dir() else []:
+        meta, body = split_frontmatter(path.read_text())
+        src = Source(f"{entry.name}-{path.stem}", owner, path, meta, body)
+        for agent in agents:
+            for rel, content in worker_files(src, agent, cfg or {}).items():
+                files[rel] = (content, f"{owner}:agents/{path.name}")
     for s in entry.skills:
         src = Source(s.command_id, owner, entry.root / s.source, {"description": s.description}, s.body)
         for base, agent in skill_dirs:
