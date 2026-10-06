@@ -13,7 +13,7 @@ from dkify.agents.runtime import ArgvSpec, Capabilities, Envelope, InvocationSpe
 from typing import ClassVar
 
 from dkify.agents.base import command_body, AgentIntegration
-from dkify.runtime.compaction import settings_fragment
+from dkify.runtime.compaction import events_path, settings_fragment
 
 MESH_SESSION_START_HOOK = {
     "matcher": ".*",
@@ -575,7 +575,7 @@ class ClaudeIntegration(AgentIntegration):
         run_dir = spec.result_path.absolute().parent
         settings = run_dir / "claude-settings.json"
         prewrite = {str(settings): json.dumps(
-            settings_fragment(run_dir / "compaction-events.jsonl"), indent=2) + "\n"}
+            settings_fragment(events_path(run_dir)), indent=2) + "\n"}
         argv += ["--settings", str(settings)]
         # The model asked for, so the start record names it. `sonnet` is a floating CLI
         # alias; the envelope's `modelUsage` names the model that ran (DKOSPLAT-85).
