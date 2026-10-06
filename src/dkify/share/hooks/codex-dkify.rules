@@ -1,0 +1,9 @@
+# dkify's read-only reports run in Codex without a prompt (rendered to .codex/rules/dkify.rules).
+# Codex's "allow" also lifts the sandbox, so only commands that only read are listed: everything
+# else dkify does (task verify, plugin exec, sync, swarm) keeps Codex's normal prompt.
+prefix_rule(pattern = ["dkify", "--version"], decision = "allow", justification = "dkify: version (read-only)")
+prefix_rule(pattern = ["dkify", "tasks"], decision = "allow", justification = "dkify: task list (read-only)")
+prefix_rule(pattern = ["dkify", "stage", "status"], decision = "allow", justification = "dkify: stage status (read-only)")
+prefix_rule(pattern = ["dkify", "graph", "waves"], decision = "allow", justification = "dkify: task waves (read-only)")
+prefix_rule(pattern = ["dkify", "tag", "list"], decision = "allow", justification = "dkify: principle tags (read-only)")
+prefix_rule(pattern = ["dkify", "doctor"], decision = "allow", justification = "dkify: health check (read-only)")

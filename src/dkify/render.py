@@ -165,6 +165,10 @@ def render_all(project: Path, cfg: dict, *, lock_entries: dict | None = None,
     files.update(entry_files)
     if owners is not None:
         owners.update(entry_owners)
+    if "codex" in agents:  # Codex allows dkify's read-only reports without a prompt (#548)
+        rules = paths.resolve("hooks/codex-dkify.rules", project)
+        if rules:
+            files[".codex/rules/dkify.rules"] = (rules[1].read_text(), f"{rules[0]}:hooks/codex-dkify.rules")
     if "omp" in agents:
         ext = paths.resolve("hooks/omp-dkify.ts", project)
         if ext:
@@ -181,7 +185,7 @@ def owned_globs(cfg: dict) -> list[str]:
     if "codex" in agents or "omp" in agents:
         globs += [".agents/skills/dk-*/", ".agents/skills/lessons-learned/"]
     if "codex" in agents:
-        globs += [".codex/agents/dk-*.toml"]
+        globs += [".codex/agents/dk-*.toml", ".codex/rules/dkify.rules"]
     if "omp" in agents:
         pass  # nothing under .omp/ is ignored: OMP skips gitignored extensions (L0 spike 4)
     return globs

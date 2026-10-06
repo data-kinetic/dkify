@@ -1,0 +1,130 @@
+"""dkify#548: shell writes are gated like edits, Codex's trust and hook approval show up in
+doctor, a hooks.json change tells the user to re-approve, and Codex may run dkify's read-only
+reports without a prompt."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+
+from _entries import env, git, project  # noqa: F401
+from dkify import doctor, hooks, render, scaffold
+
+# The same table as tests/fixtures/omp/shell_targets.test.ts: Python and the OMP extension agree.
+SHELL_CASES = [
+    ("echo hi > out.txt", ["out.txt"]), ("cat a >> b.log", ["b.log"]), ("make &> build.log", ["build.log"]),
+    ("x >| f.txt", ["f.txt"]), ("cmd 2> err.txt", []), ("cmd 2>&1 | tee -a run.log", ["run.log"]),
+    ("sed -i '' 's/a/b/' src/app.py", ["src/app.py"]), ("perl -pi -e 's/x/y/' lib.pl", ["lib.pl"]),
+    ("cp template.py src/new.py && git add .", ["src/new.py"]), ("mv -f old.py new.py", ["new.py"]),
+    ("dd if=/dev/zero of=disk.img bs=1", ["disk.img"]), ("ls -la; echo > /dev/null", []), ("grep foo src", []),
+]
+
+
+@pytest.mark.parametrize("command, targets", SHELL_CASES)
+def test_shell_targets_match_the_omp_extension(command, targets):
+    assert hooks.shell_targets(command) == targets
+
+
+def bash(cwd: Path, command: str) -> dict:
+    return {"cwd": str(cwd), "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command}}
+
+
+def test_a_shell_write_to_code_is_gated_like_an_edit(project, capsys):
+    git(project, "add", "-A")
+    git(project, "commit", "-qm", "init")  # a default branch to judge fix/foo against
+    git(project, "switch", "-qc", "fix/foo")
+    assert hooks.plan_gate(project, bash(project, "echo 'x = 1' > src/x.py")) == hooks.BLOCK
+    assert "no plan for this branch" in capsys.readouterr().err
+    assert hooks.plan_gate(project, bash(project, "echo note > .dk/plans/2026-10-06-foo.md")) == 0  # planning is exempt
+
+
+def test_a_shell_call_that_writes_nothing_costs_nothing(project, monkeypatch):
+    from dkify import config, tags
+
+    monkeypatch.setattr(config, "load", lambda *a, **k: pytest.fail("plan-gate read config for a read-only command"))
+    assert hooks.plan_gate(project, bash(project, "git status && ls -la")) == 0
+    monkeypatch.undo()
+    monkeypatch.setattr(tags, "check", lambda *a, **k: pytest.fail("tag-gate checked the whole tree for `ls`"))
+    assert hooks.tag_gate(project, bash(project, "ls -la")) == 0
+
+
+def test_edits_and_patches_still_read_as_before(project):
+    patch = "*** Begin Patch\n*** Update File: src/a.py\n@@\n-x\n+y\n*** End Patch\n"
+    assert hooks.edited_paths({"tool_name": "apply_patch", "tool_input": {"command": patch}}) == ["src/a.py"]
+    assert hooks.edited_paths({"tool_name": "Edit", "tool_input": {"file_path": "src/b.py"}}) == ["src/b.py"]
+
+
+def test_rendered_matchers_include_bash(project):
+    for rel in (".claude/settings.local.json", ".codex/hooks.json"):
+        pre = json.loads((project / rel).read_text())["hooks"]["PreToolUse"][0]["matcher"]
+        assert "Bash" in pre.split("|"), (rel, pre)
+
+
+def test_codex_gets_the_read_only_allow_rules(project):
+    rules = (project / ".codex" / "rules" / "dkify.rules").read_text()
+    assert 'pattern = ["dkify", "tasks"]' in rules and 'decision = "allow"' in rules
+    for writes in ('"task", "verify"', '"plugin"', '"sync"', '"stage", "close"'):
+        assert writes not in rules, writes
+    assert ".codex/rules/dkify.rules" in render.owned_globs({"agents": ["codex"]})
+    assert ".codex/rules/dkify.rules" not in render.owned_globs({"agents": ["claude"]})
+
+
+def test_sync_says_to_reapprove_when_codex_hooks_change(project, capsys):
+    hooks_json = project / ".codex" / "hooks.json"
+    hooks_json.write_text(hooks_json.read_text().replace("--agent codex", ""))  # what pre-#571 dkify wrote
+    capsys.readouterr()
+    assert scaffold.sync(project) == 0
+    out = capsys.readouterr()
+    assert "approve them again" in out.out + out.err and "/hooks" in out.out + out.err
+    assert "--agent codex" in hooks_json.read_text()
+    assert scaffold.sync(project) == 0  # nothing changed this time: no warning
+    out = capsys.readouterr()
+    assert "approve them again" not in out.out + out.err
+
+
+@pytest.fixture
+def codex_home(tmp_path, monkeypatch):
+    home = tmp_path / "codex-home"
+    home.mkdir()
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    return home
+
+
+def write_codex_config(home: Path, project: Path, *, trusted=True, events=doctor.CODEX_EVENTS) -> None:
+    lines = [f'[projects."{project}"]', f'trust_level = "{"trusted" if trusted else "untrusted"}"', "", "[hooks.state]"]
+    for event in events:
+        lines += [f'[hooks.state."{project}/.codex/hooks.json:{event}:0:0"]', 'trusted_hash = "sha256:00"', ""]
+    (home / "config.toml").write_text("\n".join(lines) + "\n")
+
+
+def test_doctor_reports_an_untrusted_project(project, codex_home):
+    write_codex_config(codex_home, project, trusted=False)
+    [(level, what, fix)] = doctor.codex_findings(project)
+    assert "does not trust this project" in what and "trust it" in fix
+
+
+def test_doctor_reports_hooks_never_approved(project, codex_home):
+    write_codex_config(codex_home, project, events=("pre_tool_use", "post_tool_use"))
+    [(_, what, fix)] = doctor.codex_findings(project)
+    assert "session_start, stop" in what and "/hooks" in fix
+
+
+def test_doctor_tells_running_from_changed(project, codex_home, monkeypatch):
+    write_codex_config(codex_home, project)
+    assert "unconfirmed" in doctor.codex_findings(project)[0][1]  # approved, but never seen running
+    monkeypatch.setattr(hooks, "AGENT", "codex")
+    hooks.brief(project, {"cwd": str(project)})  # a Codex session starts: the marker records hooks.json
+    assert doctor.codex_findings(project) == []
+    hooks_json = project / ".codex" / "hooks.json"
+    hooks_json.write_text(hooks_json.read_text() + " ")  # dkify sync changed it since
+    [(_, what, _fix)] = doctor.codex_findings(project)
+    assert "changed since a Codex session last ran them" in what
+    seen = json.loads((project / hooks.CODEX_SEEN).read_text())["hooks_sha256"]
+    assert seen != hashlib.sha256(hooks_json.read_bytes()).hexdigest()
+
+
+def test_no_codex_config_means_untrusted_not_a_crash(project, codex_home):
+    assert "does not trust" in doctor.codex_findings(project)[0][1]
