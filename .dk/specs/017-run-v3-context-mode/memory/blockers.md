@@ -39,3 +39,5 @@
 - T019-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation (Resolved)
 - T020-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation (Resolved)
 - T042-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation (Resolved)
+- T015-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation (Resolved)
+- T015-B002 — contract's 2-tuple return cannot carry FR-014 dropped-line notes; returns CompactionCapture(compactions, summary, dropped) for T017; None boundary = hooks-only entry; unpaired hooks-only SessionStart dropped with a note (Resolved)
