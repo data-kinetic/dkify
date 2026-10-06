@@ -120,6 +120,8 @@ Stage 1 ⏳  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⛔
 
 ## Replan history
 
+- 2026-10-06: Stage 3's rows landed on the branch (T017–T024, T037). Live step 6 in verification/step-6-live-opt-in.md: SC-4 failed on the first on run (the hooks' npm), passed after T037; scenarios 14, 15, 17, 18 (confinement depends on the worker's cd, both arms), 19 (mechanism level) recorded; 16 fixture-proven. Stays ⏳ until the PR merges (D010).
+
 - 2026-10-06: T037 added to Stage 3. T024's first live run found Context Mode's hooks running `npm install better-sqlite3` on every call (their dependency check looks under the package, npm ci hoists it): five 120 s stalls and writes to `~/.npm` (SC-4 failed). T024's attempt was abandoned; it re-runs after T037.
 
 - 2026-10-06: Stage 2's rows landed on the branch (T005–T016, T035, T036); live step 4 recorded in verification/step-4-live-capture.md; dkify#615 filed for the core move. Stays ⏳ until the PR merges (D010).
@@ -130,4 +132,4 @@ Stage 1 ⏳  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⛔
 
 - 2026-10-06: Stage 1's four rows landed on the branch (T001 94d961ea, T002 5c1d5c71, T003 008cb432, T004 2cf2723a). It stays ⏳ until the feature PR merges and a person closes it (D010).
 
-**Next action**: Run `/dk-implement T037,T024` (Stage 3; T017–T023 landed).
+**Next action**: Run `/dk-implement T025-T029` (Stage 4; Stages 1–3 landed on the branch and close with `/dk-stage close` after the PR merges, D010).
