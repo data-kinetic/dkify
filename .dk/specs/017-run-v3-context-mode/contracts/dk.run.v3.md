@@ -1,7 +1,23 @@
 # Schema Contract: `dk.run.v3` — the headless run record, v3 projection
 
 > Owned by DKDEVOPS-418 (this spec). The dk-os and rocksteady briefs consume it verbatim.
-> Amended 2026-10-05 by X-2 (`compactions[].rereads_after`).
+> Amended 2026-10-05 by X-2 (`compactions[].rereads_after`). Retargeted 2026-10-06 (brief
+> "Retarget", D044): this contract and its golden vectors are what the feature delivers, in one
+> PR to `release/3.0`.
+
+## R0 — what DK-OS and Rocksteady pin
+
+R0 has three parts:
+
+| Part | Where | Delivered by |
+|---|---|---|
+| `schemas/dk.run.v3.json` | generated from `run_projection_schema(3)` | **this feature** (T019, T020) |
+| the `dk.run.v3` golden vectors | `fixtures/contracts/dk-run-v3/v1.json` (+ `README.md`) | **this feature** (T043, FR-042) |
+| `schemas/dk.run.sync.v3.json` | spec 030 S7 | **external dependency**: spec 030 S7, T070/T071, owner 030's. It consumes this feature's `_WIRE[3]`; the #505 amendment `f9dcd680` makes its `run` this contract |
+
+**DK-OS pins the `release/3.0` merge commit, never a branch SHA.** This branch is stacked on open
+PRs (#525–#528, #492, #531/#537), and its commits change when it rebases onto them.
+`dk.run.v3.json` joins dkify's `PINNED` only after DK-OS pins it (030 FR-055).
 
 ## Purpose
 
@@ -15,6 +31,11 @@ and an agent profile. It is the `run` of `dk.run.sync.v3` (spec 030 S7, not buil
   `.dk/runs/<run_id>/run.json` (no migration).
 - **Location**: `schemas/dk.run.v3.json`, generated from `dkify.run_sync.run_projection_schema(3)`
   through `dkify.schemas.EXPORTS["dk.run.v3"]`, drift-gated by `python -m dkify.schemas --check`.
+- **Golden vectors**: `fixtures/contracts/dk-run-v3/v1.json` (T043): a pre-v3 record projected
+  to v3, a Claude record with every new field (`rereads_after` an int and `null`), a non-Claude
+  record with `null` cache counts, an observed-none record (`compactions: []`), each with its
+  RFC 8785 bytes and `sha256`, plus invalid documents this schema rejects. A test fails when the
+  projection's bytes stop matching. Recorded once here; DK-OS and Rocksteady vendor it.
 - **Lifecycle**: versioned and additive. **Not** in `.dk/scripts/check-frozen-schemas.py`
   `PINNED` until DK-OS pins it (030 FR-055); joining is a separate PR.
 
@@ -82,7 +103,7 @@ tool that names no file, or through a shell command the parser cannot classify, 
 | `tokens.cache_read` | int \| null | no (key always emitted by dkify) | ≥ 0 | cache-read input tokens, every model |
 | `tokens.cache_write` | int \| null | no (key always emitted by dkify) | ≥ 0 | cache-creation input tokens, every model |
 | `compactions` | array \| null | yes | entries per above | `null` = not observable; `[]` = observed none |
-| `extensions` | array | yes | entries per above | `[]` = no extension loaded |
+| `extensions` | array | yes | entries per above | `[]` = no extension loaded; dkify 3.0 loads none, so it always writes `[]` |
 | `agent_profile` | string \| null | yes | 1–200 chars | always `null` from dkify adapters |
 
 dkify's v3 projection always emits all five `tokens` keys (`null` for unknown).
@@ -124,8 +145,9 @@ follows:
 ## Not on the wire (record-only, `result`)
 
 `result.usage_source` (`"modelUsage" | "usage"`), `result.usage_basis` (`"session-cumulative"`,
-only on resume), `result.compaction = {attempts, completed, source}`,
-`result.context_mode = {requested, loaded}`. `result` is not part of any run projection.
+only on resume), `result.compaction = {attempts, completed, source}`. `result` is not part of any
+run projection. (`result.context_mode = {requested, loaded}` was US-4's, which is out of scope since
+2026-10-06; dkify 3.0 never writes it.)
 
 ## Invariants
 

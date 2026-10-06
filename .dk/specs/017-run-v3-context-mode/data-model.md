@@ -1,5 +1,9 @@
 # Data model — 017-run-v3-context-mode
 
+> **Retarget (2026-10-06, D044):** sections 1–6 stand. Section 7 is removed by T044 (FR-043).
+> Sections 8–10, the `context_mode*` result keys and the lock-timeout reason are out of scope (US-4
+> moot on 3.0, US-5 moved to the 3.6 feature) and kept as that feature's design input.
+
 Python dataclasses are the source of truth (`stack.md` → Patterns → Schemas). Every new field is
 typed and defaulted, so every existing keyword constructor keeps working unchanged.
 
@@ -43,9 +47,9 @@ New keys inside the existing free-form `result` dict:
 | `usage_source` | `"modelUsage" \| "usage"` | a Claude envelope was parsed |
 | `usage_basis` | `"session-cumulative"` | `spec.resume_token` was set |
 | `compaction` | `{attempts: int, completed: int, source: "transcript" \| "hooks"}` | compactions not `None` |
-| `context_mode` | `{requested: bool, loaded: bool}` | Context Mode was requested |
-| `context_mode_off` | `{reason: str}` | config asked for it and a dispatched execution forced it off |
-| `timeout` | existing shape; new `reason: "context-mode-lock"` | lock wait exceeded |
+| ~~`context_mode`~~ | `{requested: bool, loaded: bool}` | out of scope (US-4): never written on 3.0 |
+| ~~`context_mode_off`~~ | `{reason: str}` | out of scope (US-4): never written on 3.0 |
+| `timeout` | existing shape; ~~new `reason: "context-mode-lock"`~~ | unchanged; the lock reason is out of scope (US-4) |
 
 Storage: SQLite `payload` JSON (`store/runs.py`), no migration. `schemas/dk.run.v1.json`
 regenerated additively.
@@ -79,25 +83,28 @@ without a recorded PreCompact is still counted (the transcript is authoritative 
 
 ## 6. `ExtensionStamp` (dict inside `Run.extensions`)
 
-`{name: str, version: str, patch_sha: str | None}`; dkify writes only
-`{"name": "context-mode", "version": "1.0.169", "patch_sha": None}`, and only on proof of load.
+`{name: str, version: str, patch_sha: str | None}`. On 3.0 dkify loads no extension, so every
+record it makes carries `extensions = []` (FR-021). The wire still carries the field: another
+producer (or the 3.6 feature) may stamp one, e.g. `{"name": "context-mode", "version": "1.0.169",
+"patch_sha": None}`, and the golden vectors (T043) cover both shapes.
 
-## 7. `InvocationSpec` / `Capabilities` (`src/dkify/agents/runtime.py`) — extended
+## 7. `InvocationSpec` / `Capabilities` — removed (T044, FR-043)
 
-- `InvocationSpec.context_mode: bool = False` — the resolved decision (never `None` here).
-- `Capabilities.context_mode: bool = False` — `True` for Claude only.
+T024 added `InvocationSpec.context_mode: bool = False` and `Capabilities.context_mode: bool = False`
+(`True` for Claude), with a `supports()` refusal. Nothing reads them on 3.0, so T044 removes both
+fields, Claude's `True` and the refusal; afterwards `git grep -n context_mode -- src` is empty.
 
-## 8. `ContextModeRuntime` marker (`~/.dk/runtimes/context-mode-1.0.169-<ABI>/.dkify-runtime.json`)
+## 8. `ContextModeRuntime` marker — out of scope (US-4, moot on 3.0) (`~/.dk/runtimes/context-mode-1.0.169-<ABI>/.dkify-runtime.json`)
 
 `{version, lock_sha256, node_path, node_version, abi, platform, proxy_probe}` — see
 `contracts/context-mode-runtime.md` §3. Ready iff every field matches the current node and the
 shipped lock.
 
-## 9. Lock holder (`/tmp/dkify-context-mode.lock` content, existing `liveness` shape)
+## 9. Lock holder — out of scope (US-4, moot on 3.0) (`/tmp/dkify-context-mode.lock` content, existing `liveness` shape)
 
 `{run_id, pid, host, acquired_at}` — written by `acquire`, read on contention.
 
-## 10. Replay entities (harness only, `contracts/replay-report.md`)
+## 10. Replay entities — out of scope (US-5, moved to the 3.6 feature) (harness only, `contracts/replay-report.md`)
 
 - **ReplayCase**: `case_id = "<feature>/<task_id>"`, source run id (not committed), base commit,
   `model_alias`.
@@ -106,7 +113,21 @@ shipped lock.
   `bailed_attempts`, `rereads_after[]`, `wall_s`.
 - **PilotReport**: exercised/unrunnable counts, stop reason, per-arm metrics, `eligible`, verdict.
 
+## 10a. Golden vectors (`fixtures/contracts/dk-run-v3/v1.json`, T043, FR-042)
+
+`{schema: "dk.run-v3-vectors.v1", valid: [...], invalid: [...]}`.
+- `valid[]`: `{name, run, canonical, sha256}`. `run` is the `dk.run.v3` projection; `canonical` is
+  its RFC 8785 bytes as a UTF-8 string; `sha256` is `run_sync.content_hash(run)`. Names:
+  `pre-v3`, `claude-every-field` (two compactions: `rereads_after` an int and `null`),
+  `non-claude-null-cache`, `observed-none` (`compactions: []`).
+- `invalid[]`: `{name, run, reason}`, each rejected by `schemas/dk.run.v3.json`.
+No path-shaped value anywhere (`[PRIVY]`).
+
 ## State transitions
+
+*The `build()` refusal, the lock and proof of load are out of scope since 2026-10-06 (US-4). On 3.0
+the path is `_execute_headless → _await_agent → parse_envelope → read_compactions → ledger.save →
+project_sync_run`.*
 
 ```
 build()  ──refuse──▶ UnsupportedInvocation (no run started)

@@ -7,30 +7,40 @@
 
 ## Summary
 
+> **Retargeted 2026-10-06 (brief "Retarget", Philipp's decision, D044; binding).** This plan now
+> delivers the `dk.run.v3` record and contract only, in **one PR** to `release/3.0`: PR-A (landed)
+> and PR-B, plus two new components, **R1** (golden vectors) and **R2** (removal of the inert
+> opt-in). PR-C (US-4) is moot on 3.0; PR-D (US-5) and PR-E (US-6) move to the 3.6 feature. Their
+> sections below are kept, marked out of scope, as the 3.6 feature's design input.
+> `contracts/context-mode-runtime.md` and `contracts/replay-report.md` are kept for the same
+> reason. **R0** = `schemas/dk.run.v3.json` + the golden vectors (this feature) +
+> `schemas/dk.run.sync.v3.json` (external: spec 030 S7, T070/T071). DK-OS pins the `release/3.0`
+> merge commit, never a branch SHA.
+
 **Primary requirement**: make every headless Claude run record tell the truth — cache reads,
 cache writes, every model, compactions and an extension cohort — as `dk.run.v3`, with v1/v2
-byte-identical; then ship Context Mode 1.0.169 as an isolated, machine-serialized, local-only
-opt-in and judge it with a forced-compaction A/B replay of ~10 dk-os tasks.
+byte-identical; record golden vectors for it; and remove the inert `claude.context_mode` opt-in.
+*(Out of scope since 2026-10-06: shipping Context Mode 1.0.169 as an opt-in and the A/B replay.)*
 
 **Technical approach**: extend, never fork. Every change lands on a row of the brief's Reuse map
-(34 rows, verified against this tree in `research.md` R-1). Three genuinely new modules:
-`runtime/compaction.py` (row 12), `agents/context_mode.py` + its package data (row 17) and
-`scripts/context-mode-replay.py` (row 29). Everything else is a field, a branch or a keyword on an
-existing symbol. Delivery is five PRs (A–E) in the brief's order.
+(34 rows, verified against this tree in `research.md` R-1; rows 15–23, 27–30 and 34 are out of
+scope since the Retarget). One genuinely new module, `runtime/compaction.py` (row 12), and one new
+fixture set, `fixtures/contracts/dk-run-v3/` (R1). Everything else is a field, a branch or a
+keyword on an existing symbol. Delivery is one PR (FR-040, amended).
 
 ## Technical Context
 
 | Dimension | Value |
 |-----------|-------|
-| Language/Version | Python ≥ 3.11 (CI 3.11/3.13/3.14); Node ≥ whatever the user has, **probed** not floored (Context Mode runtime only) |
-| Primary Dependencies | none new in Python. `context-mode` 1.0.169 (npm, ELv2) is downloaded by the user's bootstrap, never in the wheel |
-| Storage | ledger SQLite `payload` JSON + `.dk/runs/<run_id>/` (no migration); `~/.dk/runtimes/context-mode-1.0.169-<ABI>/`; `/tmp/dkify-context-mode.lock` |
+| Language/Version | Python ≥ 3.11 (CI 3.11/3.13/3.14). No Node: the Context Mode runtime is out of scope (Retarget) |
+| Primary Dependencies | none new. No ELv2 package and no `context-mode` package data in the wheel (T040 checks) |
+| Storage | ledger SQLite `payload` JSON + `.dk/runs/<run_id>/` (no migration); golden vectors in `fixtures/contracts/dk-run-v3/v1.json` (repo only, not in the wheel) |
 | Testing Framework | pytest ≥ 8, hermetic fixtures; `@pytest.mark.live` gated on `DK_CLAUDE_LIVE=1` + `claude`/`node` on PATH |
 | Target Platform | local dkify CLI (macOS/Linux). Hosted E2B and `dkify.execution serve`: accounting yes, Context Mode forced off |
 | Project Type | CLI / library |
 | Performance Goals | no measurable cost on the run close: one pass over the session log for boundaries, plus two passes of DKOSPLAT-87's `tool_calls` per compaction for `rereads_after` (runs compact a handful of times at most); lock wait outside the agent's wall timeout |
-| Constraints | `[FROZN]` v1/v2 bytes; unknown = null; no path leaves the reader; no `~/.claude`/`~/.npm` writes; no registry at run time; SPEND $5/run, $50/feature |
-| Scale/Scope | 41 FRs, ~20 files touched, 3 new modules, 5 PRs |
+| Constraints | `[FROZN]` v1/v2 bytes; unknown = null; no path leaves the reader; full suite at most 3 xdist workers on this machine (`PYTEST_XDIST_AUTO_NUM_WORKERS=3`) |
+| Scale/Scope | 43 FRs (FR-022–FR-039 out of scope), ~20 files touched, 1 new module, 1 new fixture set, 1 PR |
 
 No `[NEEDS RESEARCH]` remains; every question is answered in `research.md` (R-1…R-11).
 
@@ -40,7 +50,7 @@ No `.dk/memory/constitution.md`; gates are `.dk/memory/principles.md` and the ac
 
 | Gate | Status | Notes |
 |------|--------|-------|
-| Simple — build only what is asked | PASS | 030 S7 (`sync_schema(3)`, negotiation, v3 enqueue) explicitly not built (FR-020); no per-model wire breakdown; no default-on |
+| Simple — build only what is asked | PASS | the inert opt-in is removed rather than kept unread (FR-043); 030 S7 (`sync_schema(3)`, negotiation, v3 enqueue) explicitly not built (FR-020); no per-model wire breakdown; no default-on |
 | Complete — verified | PASS (planned) | every FR maps to a test or a named PR-checklist guideline (Testing strategy) |
 | Plan before code | PASS | this plan; PreToolUse hook enforces it |
 | `[NODUP]` | PASS | no sibling of `transcript_probe`, `liveness.acquire`, `dkd_runtime`, `compare_results`, `project_sync_run`, or of DKOSPLAT-87's `tool_calls`/`score_run`: `rereads_after` reuses `tool_calls`, its session-log lookup is factored out as `session_logs` (not copied, no cwd-munging helper), and the "files read" set is one helper `score_run` is refactored onto. DKOSPLAT-86's output/thinking split is factored into the per-model helper, not copied. Rule (Philipp, 2026-10-05): no two open PRs implement the same thing, so for DKOSPLAT-83…90 import or stack. A copy that cannot be avoided gets a test asserting equality with the source |
@@ -55,46 +65,43 @@ No `.dk/memory/constitution.md`; gates are `.dk/memory/principles.md` and the ac
 ```
 src/dkify/
 ├── agents/
-│   ├── runtime.py            # Envelope +cache_read/cache_write/usage_source; InvocationSpec.context_mode; Capabilities.context_mode; files_read(log) beside ToolLog (X-2, shared with score_run)
-│   ├── base.py               # supports(): refuse context_mode without the capability
-│   ├── claude.py             # parse_envelope (modelUsage Σ); headless_invoke (+--settings always; CM argv); session_logs() factored out of tool_calls (DKOSPLAT-87)
-│   ├── context_mode.py       # NEW — runtime layout/ensure/preflight, hook rewrite, server entry, module constants
-│   └── context_mode/         # NEW package data: package.json (exact pin), package-lock.json (integrity)
+│   ├── runtime.py            # Envelope +cache_read/cache_write/usage_source; files_read(log) beside ToolLog (X-2, shared with score_run); R2 removes InvocationSpec/Capabilities.context_mode
+│   ├── base.py               # R2 removes supports()'s context_mode refusal
+│   └── claude.py             # parse_envelope (modelUsage Σ); headless_invoke (+--settings always); session_logs() factored out of tool_calls (DKOSPLAT-87); R2 removes context_mode=True
+│   # out of scope (US-4): agents/context_mode.py and its context_mode/ package data
 ├── runtime/
 │   ├── compaction.py         # NEW — HOOK_SCRIPT, settings fragment, read_compactions (boundaries only), count_rereads (DKOSPLAT-87's tool_calls + files_read; no tool_use parser)
-│   └── invoke.py             # build(context_mode=…); _execute_headless lock; _await_agent fills tokens/compactions/extensions/result
+│   └── invoke.py             # _await_agent fills tokens/compactions/extensions/result (build(context_mode=…) and the lock: out of scope)
 ├── ledger/schema.py          # TokenUsage +cache_read/cache_write, context_size; Run +compactions/extensions/agent_profile
 ├── run_sync.py               # _WIRE[3]; run_projection_schema(3); per-version tokens rebuild
 ├── schemas/__init__.py       # EXPORTS["dk.run.v3"]
 ├── telemetry/spans.py        # cache-inclusive input_tokens + 4 attributes
 ├── pipeline/
-│   ├── liveness.py           # acquire(..., wait_s=) with back-off
 │   └── auto.py               # five-key rollup; compactions None; extensions union
 ├── tags/budgets.py           # score_run: files_read via the shared helper, behaviour unchanged (X-2)
-├── config/registry.py        # claude.context_mode
-├── agents_cli.py             # `agents context-mode bootstrap [--check]`; conformance passes context_mode=False + new check
-└── routing_cli.py            # preview passes context_mode=False
+└── config/registry.py        # R2 removes claude.context_mode (T023 added it)
 schemas/dk.run.v3.json        # NEW, generated
 schemas/dk.run.v1.json        # regenerated additively
-scripts/context-mode-replay.py  # NEW, repo-only
+fixtures/contracts/dk-run-v3/ # NEW (R1) — v1.json golden vectors (RFC 8785 bytes + digests, invalid cases), README.md
+# out of scope: liveness.py wait_s, agents_cli/routing_cli Context Mode, scripts/context-mode-replay.py
 tests/
 ├── test_run_sync.py          # byte-identity (red first), v3 projection, schema-file equality
 ├── test_claude_usage_accounting.py   # NEW — Acceptance 1–4 on the 85/86 fixtures
 ├── test_compaction_capture.py        # NEW — Acceptance 5–8b, recorder, parser [ZVAL]
 ├── test_tags.py                      # session-log builder hoisted out; session_logs + files_read equality tests
 ├── claude_log_fixtures.py            # NEW — DKOSPLAT-87's `_claude_log` builder, hoisted from test_tags.py, + compact_boundary lines
-├── test_context_mode.py              # NEW — P-1…P-10 hermetic
-├── test_context_mode_live.py         # NEW — live steps 4–6 (DK_CLAUDE_LIVE)
-├── test_execution_worker.py          # dispatched-off (Verification 7)
+├── test_dk_run_v3_vectors.py         # NEW (R1) — vector bytes/digests, schema validation, invalid cases rejected
+├── test_context_mode_live.py         # NEW — live step 4 only (DK_CLAUDE_LIVE; T018). Steps 5–6 out of scope
+├── test_agent_runtime.py, test_config_registry.py, test_no_orphan_config_keys.py   # R2 removes the opt-in's tests/exemption
+├── test_execution_worker.py          # byte-identity of the hosted run (T004/T006)
 ├── test_telemetry_projection.py      # extended: new fields still scrub to v1
-├── test_auto_pipeline.py             # existing (no test_liveness.py): wait_s + two-process flock
-├── test_context_mode_replay.py       # NEW — outcome mapping, SPEND, path-free matrix, report text
+├── test_auto_pipeline.py             # five-key rollup (T012)
 └── fixtures/compaction/              # NEW — transcripts + hook-event JSONL
-docs/tech/agents.md            # claude.context_mode beside claude.context_file
-docs/releases-3.0.md           # one entry each for PR-B and PR-C under ## 3.0.0rc4
-pyproject.toml                 # `live` marker description gains DK_CLAUDE_LIVE; package data for context_mode/
+docs/tech/agents.md            # R2 removes the claude.context_mode paragraph (T023 added it)
+docs/releases-3.0.md           # one entry under ## 3.0.0rc4 (T022)
+pyproject.toml                 # `live` marker description gains DK_CLAUDE_LIVE (no package data)
 .dk/specs/001-phase7-telemetry/contracts/otlp-spans.md   # attribute table + "sink is dormant"
-.dk/specs/017-run-v3-context-mode/verification/          # PR-D evidence
+.dk/specs/017-run-v3-context-mode/verification/          # gateneg.md, green.md (T040), operator sign-offs
 ```
 
 ## Phase 0 — Research
@@ -108,6 +115,7 @@ See [`research.md`](research.md). Decisions in brief:
 - **R-4/R-5 Compactions**: per-run `--settings` with stdlib-only recorders; one transcript pass
   for boundaries; X-2 re-reads from DKOSPLAT-87's `tool_calls` split at each boundary's
   timestamp, through the `files_read` helper `score_run` shares; hooks-only fallback; null when blind.
+- *R-6 to R-10 are out of scope since 2026-10-06 (Retarget) and kept as the 3.6 feature's design input:*
 - **R-6 Runtime**: the `dkd_runtime` layout; `npm ci --ignore-scripts` + one native rebuild + two
   probes + marker.
 - **R-7 Decision point**: `build()` resolves and enforces Context Mode; preflight before any agent.
@@ -122,10 +130,11 @@ See [`research.md`](research.md). Decisions in brief:
   encoding, verbatim (PR-A's artifact).
 - [`contracts/compaction-events.md`](contracts/compaction-events.md) — per-run settings file,
   hook-event line, reader table.
-- [`contracts/context-mode-runtime.md`](contracts/context-mode-runtime.md) — config key,
-  bootstrap CLI, marker, per-run files, the P-7 invocation, refusals, lock, transcript events.
-- [`contracts/replay-report.md`](contracts/replay-report.md) — harness CLI, `matrix.json`,
-  `comparison.json`, `report.md`.
+- [`contracts/context-mode-runtime.md`](contracts/context-mode-runtime.md) — *design input for
+  the 3.6 feature (US-4, out of scope here)*: config key, bootstrap CLI, marker, per-run files, the
+  P-7 invocation, refusals, lock, transcript events.
+- [`contracts/replay-report.md`](contracts/replay-report.md) — *design input for the 3.6 feature
+  (US-5, moved there)*: harness CLI, `matrix.json`, `comparison.json`, `report.md`.
 - [`quickstart.md`](quickstart.md).
 
 ## Component breakdown
@@ -163,7 +172,16 @@ Dependency order inside each PR is top to bottom. `→` names what a component n
 | B17 | `ClaudeIntegration.session_logs(session)` | 12 | B7 | factored out of DKOSPLAT-87's `tool_calls` (session-id check, `_projects_dir().glob("*/<session>.jsonl")`, its `Unmeasured` reasons); `tool_calls` calls it, unchanged; the compaction reader's transcript fallback. Replaces the planned cwd-munging helper: `transcript_probe` is untouched |
 | B18 | `files_read(log)` beside `ToolLog` | 12 | B17 | the one "files read" set; `score_run` refactored onto it with behaviour unchanged; equality test + planted violation |
 
-### PR-C — the opt-in (rows 15–23)
+### Retarget — R1 and R2 (2026-10-06, in the one PR)
+
+| # | Component | → | Change |
+|---|---|---|---|
+| R1 | `dk.run.v3` golden vectors (T043) | B5, B6 | `fixtures/contracts/dk-run-v3/v1.json` + `README.md`, following `fixtures/contracts/dkos-run-sync/`: valid vectors (pre-v3 projected to v3; Claude with every field and `rereads_after` int and `null`; non-Claude with null cache counts; observed-none `compactions: []`), each with its RFC 8785 bytes and `sha256`; `invalid[]` the v3 schema rejects. `tests/test_dk_run_v3_vectors.py` regenerates under `DKIFY_REGENERATE_CONTRACT_FIXTURES=1` and otherwise fails on drift. Recorded once here; DK-OS and Rocksteady vendor it (FR-042) |
+| R2 | remove the inert opt-in (T044) | C1, C2 (landed) | delete `claude.context_mode`, its orphan-key exemption, `InvocationSpec.context_mode`, `Capabilities.context_mode` and Claude's `True`, the `supports()` check, the `docs/tech/agents.md` paragraph and their tests, through the gate. Proof: `git grep -n context_mode -- src` prints nothing (FR-043) |
+
+### PR-C — the opt-in (rows 15–23) — out of scope since 2026-10-06: moot on 3.0
+
+C1 and C2 landed (T023, T024) and are removed by R2. The rest is the 3.6 feature's design input.
 
 | # | Component | Row | → | Change |
 |---|---|---|---|---|
@@ -184,7 +202,7 @@ Dependency order inside each PR is top to bottom. `→` names what a component n
 
 Rows 22 (stdin `/dev/null`, 84) and 23 (`model_id`, 85) are reused as-is — no code.
 
-### PR-D — the pilot (rows 27–30)
+### PR-D — the pilot (rows 27–30) — out of scope since 2026-10-06: moved to the 3.6 feature
 
 | # | Component | Change |
 |---|---|---|
@@ -192,7 +210,7 @@ Rows 22 (stdin `/dev/null`, 84) and 23 (`model_id`, 85) are reused as-is — no 
 | D2 | hermetic harness tests | outcome table, SPEND halt incl. null-cost ceiling, baseline-not-pass skips candidate, no path in output, verbatim report sentences |
 | D3 | the live replay + committed evidence | under `verification/`; posted to DKDEVOPS-418 with @Philipp |
 
-### PR-E — 3.5 (row 34)
+### PR-E — 3.5 (row 34) — out of scope since 2026-10-06: moved to the 3.6 feature
 
 | # | Component | Change |
 |---|---|---|
@@ -213,6 +231,9 @@ ships with a planted violation shown to make it fail. The violation is an uncomm
 | FR-006 rollup | `test_auto*` extension | — |
 | FR-007 spans | `test_telemetry_spans*` extension | — |
 | `[PRIVY]`/`[NOLOG]` | `test_telemetry_projection.py::test_whitelist_real_run_record` extended | — |
+| FR-042 golden vectors (R1) | `test_dk_run_v3_vectors.py`: stored bytes == `canonical_bytes(project_sync_run(run, version=3))`, digest == `content_hash`, every stored `run` validates against `schemas/dk.run.v3.json`, every `invalid[]` case rejected by `jsonschema` and `_validate` | v3 projection drops `cache_write` → bytes and digest mismatch |
+| FR-043 opt-in removed (R2) | the removal test (no `claude.context_mode` field, no `context_mode` attribute); `git grep -n context_mode -- src` empty | put the registry field back → `test_no_orphan_config_keys.py` fails |
+| *Out of scope since 2026-10-06 (Retarget), rows kept as design input:* | | |
 | FR-022…024 config/caps/dispatched-off | `test_context_mode.py`, `test_execution_worker.py` | remove the `execution` check → worker test fails |
 | FR-025/026 pin + bootstrap | P-1 lock test; P-2 command-list test | — |
 | FR-027/028 refusals | missing/mismatched marker, proxy probe, `ask` in both files | — |
@@ -221,35 +242,42 @@ ships with a planted violation shown to make it fail. The violation is an uncomm
 | FR-032 proof of load | empty `<run>/cm/` → `extensions == []` + event + warning | — |
 | FR-030 / SC-004 isolation | live differential snapshot (Verification 5) | drop `CLAUDE_CONFIG_DIR` prefix → `~/.claude/context-mode/` appears |
 | FR-034…038 pilot | `test_context_mode_replay.py` + live run | — |
-| SC-006 green | `.dk/.venv/bin/pytest -q`, wheel job, `dkify tag check`, CI `hygiene` | — |
+| SC-006 green (T040) | the `.dk/gates.yaml` `pytest` command with `PYTEST_XDIST_AUTO_NUM_WORKERS=3`, `python -m dkify.schemas --check`, `check-frozen-schemas.py`, `dkify tag check`, no ELv2 package data in the wheel | — |
 
 Live tests (`-m live`, `DK_CLAUDE_LIVE=1`) re-assert A-2's hook semantics, so a newer CLI fails
 loudly. **Guidelines with no CI check** (verified only by the PR checklist, per FR-040): human
-merge, merge order, delivery slicing, #505 handling, the 3.5 record, the Plane trail, the
-release-ledger entries, the PR-C hold banner.
+merge, merge order, one-PR delivery, #505 handling, the note on #526, the release-ledger entry.
+The Plane items are operator-only.
 
 ## Deployment approach
 
-dkify ships as a wheel from `release/3.0`; this feature adds no service.
+dkify ships as a wheel from `release/3.0`; this feature adds no service. *(Rewritten 2026-10-06
+for the Retarget.)*
 
-1. **Merge order**: DKOSPLAT-83/-84/-85/-86 → `release/3.0` first; PR-B and PR-C rebase onto them;
-   PR-D after B and C; S7 (T070–T074) builds on PR-B; PR-E after #508–#512 reach `main`. Rebase
-   onto #506/#507 whichever merges first (non-overlapping hunks).
-2. **Before PR-B opens**: raise on #526 that `usage` omits secondary calls (cite 85's fixture);
-   create the three Plane sub-items under DKDEVOPS-418 and quote their ids in every PR body.
-3. **Each PR**: human-merged; body Problem → Changes → Evidence → Verify with quoted commands
-   (`[PROOF]`); PR-B quotes `git grep -n '"thinking"' -- src` with every hit classified
-   (`[WHOLE]`); PR-C carries `## ⛔ HOLD MERGE — needs human sign-off (Philipp or Nick)` and the
-   environment matrix with the `runner-manifest.json` pin.
-4. **Hosted**: nothing changes until DK-OS re-pins; then accounting runs in the sandbox ledger and
-   leaves as `dk.execution.result.v2` (unchanged). Context Mode is forced off there by `build()`.
-5. **After merge**: `[DONE]`/`[FAIL]`/`[WIP]` comment on DKDEVOPS-418 per PR; pilot verdict due
-   2026-10-11 (Philipp).
+1. **One PR** from `feat/dkdevops-418-context-mode-pilot` to `release/3.0`, titled
+   `[DKDEVOPS-418] feat(run): dk.run.v3 — cache, compaction and extension accounting on every
+   headless Claude run`. The top of its body states that it includes #525–#528, #492 and
+   #531/#537 until they merge. Human-merged; body Problem → Changes → Evidence → Verify with quoted
+   commands (`[PROOF]`); it quotes `git grep -n '"thinking"' -- src` with every hit classified
+   (`[WHOLE]`). Draft: `verification/pr-body.md`.
+2. **Merge order**: DKOSPLAT-83/-84/-85/-86, #492 and #531/#537 → `release/3.0` first, or with this
+   PR; rebase onto #506/#507, whichever merges first (non-overlapping hunks). S7 (T070–T074) builds
+   on this PR.
+3. **R0**: `schemas/dk.run.v3.json` and the golden vectors land here; `schemas/dk.run.sync.v3.json`
+   is spec 030 S7's (T070/T071), an external dependency. **DK-OS pins the `release/3.0` merge
+   commit, never a branch SHA**: this branch's commits change when it rebases onto the PRs it is
+   stacked on. `dk.run.v3.json` joins `PINNED` only after DK-OS pins it (030 FR-055).
+4. **Before the PR opens**: the note on #526 that `usage` omits secondary calls (cite 85's fixture).
+   The Plane items are the operator's.
+5. **Hosted**: nothing changes until DK-OS re-pins; then accounting runs in the sandbox ledger and
+   leaves as `dk.execution.result.v2` (unchanged).
 
 ## Risks and open items
 
 | Item | Effect | Handling |
 |---|---|---|
+| R0's `dk.run.sync.v3` half is not built here | DK-OS and Rocksteady cannot pin all of R0 from this PR alone | external dependency on spec 030 S7 (T070/T071), owner 030's; this PR delivers `_WIRE[3]`, which S7 consumes |
+| *Out of scope since 2026-10-06 (US-4/US-5), kept for the 3.6 feature:* | | |
 | A-8 stale `/tmp` marker after SIGKILL | a killed run could block the next | live step 6 decides; failure = blocker on DKDEVOPS-418 with the marker path, never a `/tmp` delete |
 | #526 adopts the `modelUsage` sum first | B7 shrinks to cache fields | rebase; keep 86's disjoint rule as the single implementation |
 | Claude CLI changes hook/transcript semantics | silent capture loss | live test re-asserts A-2; reader degrades to `hooks` or `null`, never `[]` |
@@ -262,4 +290,4 @@ dkify ships as a wheel from `release/3.0`; this feature adds no service.
 | Area | Violation | Justification | Approved By |
 |------|-----------|---------------|-------------|
 | New transcript event `compaction_event_dropped` | brief row 31 names four events; FR-014 requires "a transcript note" for a dropped line without naming it | the note needs a type; it carries only the line number | plan (this file); revisit in review |
-| Node dependency for one opt-in | a non-Python runtime in a Python CLI | user-bootstrapped, outside the wheel, probed, local-only; off by default | brief P-1/P-2 |
+| ~~Node dependency for one opt-in~~ | out of scope since 2026-10-06 (US-4, moot on 3.0); no Node dependency ships | — | brief Retarget |

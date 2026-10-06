@@ -30,8 +30,9 @@ repo's scaffold state and of Context Mode.
 ```
 
 `<RECORDER>` = `shlex.quote(sys.executable) + " -c " + shlex.quote(HOOK_SCRIPT) + " " +
-shlex.quote(str(events_path))`. With Context Mode on, the file also carries the rewritten
-Context Mode hooks (see `context-mode-runtime.md`); the recorders are merged in, never replaced.
+shlex.quote(str(events_path))`. (With Context Mode on, the file would also carry the rewritten
+Context Mode hooks; that is US-4, out of scope since 2026-10-06 and the 3.6 feature's design
+input. On 3.0 Context Mode is always off.)
 
 **Never** written into `CLAUDE_SETTINGS` (`agents/claude.py:358`) or any repo settings file —
 `scaffold_extras` would push it into every scaffolded project's interactive sessions.

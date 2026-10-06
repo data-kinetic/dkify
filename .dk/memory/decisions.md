@@ -656,6 +656,8 @@ transcript and falls back to the hook events, and is `null` when it sees neither
 
 ## D042 — Context Mode is a user-bootstrapped, local-only, serialized opt-in enforced in `build()` (2026-10-05)
 
+*Superseded for 3.0 by D044 (2026-10-06): not built on `release/3.0`; kept as design input for the 3.6 feature.*
+
 **Context**: `context-mode` 1.0.169 is ELv2, writes `~/.claude` from its postinstall, start script
 and hooks, and hard-codes a `/tmp` marker.
 **Decision**: Ship only `package.json` + `package-lock.json` as package data; the user runs
@@ -681,4 +683,26 @@ enforced by its parser tests instead. `NOLEAK` waits on spec 016 S6. `TESTD`
 and `NOTODO` are unrelated to this feature's risk.
 **Tags**: `[FROZN]` `[NOLOG]`
 
-<!-- Next ID: D044 -->
+## D044 — Spec 017 is retargeted to the run record; the Context Mode pilot lane moves to dkify 3.6 (2026-10-06)
+
+**Context**: dk-os `main` adopted dkify 3.6 on 2026-10-05/06. Its gates live in `.dk/config.toml`,
+which a 3.0 CLI cannot read, and 3.6 (`origin/main` `dee5cb8c`, 3.6.4) has no headless worker, no
+`run_sync`, no `dk.run.*` schema, no `tool_calls` reader and no `compare_results`. So no pilot
+will run on the 3.0 headless `claude -p` worker. Decided by Philipp; the brief's "Retarget"
+section (commit `9bbda300`) is binding.
+**Decision**: 017 delivers the `dk.run.v3` record and contract only, in one PR to `release/3.0`:
+US-1, US-2 and US-3, plus `dk.run.v3` golden vectors under `fixtures/contracts/dk-run-v3/` (T043)
+and the removal of the inert `claude.context_mode` opt-in (T044). US-4 is out of scope (moot on
+3.0); US-5 and US-6 move to the 3.6 feature. Their FRs (FR-022–FR-039), SC-4, SC-5 and SC-7 stay
+in the spec, marked out of scope in place, and tasks T025–T039 are held (`⛔`) rows the engine
+never dispatches. PR-C, PR-D and PR-E do not exist. R0 is `schemas/dk.run.v3.json` and the golden
+vectors (this feature) plus `schemas/dk.run.sync.v3.json` (an external dependency: spec 030 S7,
+T070/T071). DK-OS pins the `release/3.0` merge commit, never a branch SHA. This supersedes D042
+for 3.0: its design is kept as input for the 3.6 feature.
+**Rationale**: DK-OS spec 012, rocksteady#77 (R0), the hosted 3.0 runner and the 3.0 CLI depend on
+the record, not on the pilot. A config key and a capability that are accepted and ignored are
+worse than ones that do not exist, so what T023/T024 landed is removed through a gated task, not
+a hand revert. A branch SHA changes when this stacked branch rebases; a merge commit does not.
+**Tags**: `[FROZN]` `[VERSN]` `[LOUD]` `[NODUP]`
+
+<!-- Next ID: D045 -->

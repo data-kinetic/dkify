@@ -2,6 +2,11 @@
 
 Specification quality gate for `spec.md`. Tick each item before `/dk-plan`.
 
+> **Retarget (2026-10-06, D044).** The gate was passed on the original six-story spec. Since the
+> Retarget, US-4–US-6 and FR-022–FR-039 are out of scope (kept in place), FR-040/FR-041 are amended
+> and FR-042 (golden vectors) and FR-043 (opt-in removal) are added from the binding brief. The
+> items below that name US-4–US-6 or P-1…P-10 describe the kept-as-input text, not owed work.
+
 ## Content quality
 
 - [x] Describes WHAT and WHY. HOW is limited to the named contracts the brief fixes (schema ids, config key, command, event names, pin)

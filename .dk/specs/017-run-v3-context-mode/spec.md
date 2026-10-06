@@ -16,6 +16,18 @@ contract amendment X-2 (`compactions[].rereads_after`). The brief's **Reuse map*
 **Environment matrix** and its **Enforcement map** bind the plan. This spec restates the outcomes
 those tables have to produce. It does not copy them.
 
+**Retargeted 2026-10-06 (Philipp's decision; the brief's "Retarget" section is binding and
+overrides every conflicting line here; decision D044).** dk-os `main` adopted dkify 3.6, which has
+no headless worker, no `run_sync`, no `dk.run.*` schema, no tool-call reader and no
+`compare_results`. So the Context Mode pilot lane moved to the 3.6 feature, and this feature
+delivers the `dk.run.v3` record and its contract only: US-1, US-2 and US-3, the `dk.run.v3` golden
+vectors (FR-042) and the removal of the inert `claude.context_mode` opt-in (FR-043), in **one PR**
+to `release/3.0`. US-4 (moot on 3.0), US-5 and US-6 (moved to the 3.6 feature) are out of scope;
+their requirements are kept below, marked in place, never deleted. **R0**, the pin DK-OS and
+Rocksteady wait on, is `schemas/dk.run.v3.json` and the golden vectors (this feature) plus
+`schemas/dk.run.sync.v3.json` (an external dependency: spec 030 S7, T070/T071, owner 030's).
+**DK-OS pins the `release/3.0` merge commit, never a branch SHA.**
+
 **Owns:** the canonical `dk.run.v3` run-record contract. The dk-os and rocksteady briefs
 consume it verbatim.
 
@@ -46,7 +58,8 @@ of real DK work without making the work worse?** This feature answers it in two 
 1. **The record tells the truth.** Cache reads, cache writes, compactions and an extension cohort
    stamp become first-class fields of `dk.run.v3`. Every existing wire (v1, v2, telemetry v1, the
    hosted result) stays byte-identical.
-2. **Context Mode as an opt-in, then evidence.** Context Mode is a pinned, vendored opt-in for
+2. **Context Mode as an opt-in, then evidence.** *(Out of scope since 2026-10-06, Retarget: this
+   step is the 3.6 feature's. The text is kept as its design input.)* Context Mode is a pinned, vendored opt-in for
    local headless Claude runs. It never touches `~/.claude` or the npm registry, never runs in a
    dispatched execution, and never runs two at once on one machine. A replay of about 10 recent
    dk-os tasks, run with and without it under forced compaction, then ends the pilot in a
@@ -195,7 +208,12 @@ Scenario: frozen pins and generated schemas
 - An invalid v3 projection is refused before it can be queued for sync.
 - A destination whose binding recorded v2 keeps receiving v2, even after the local dkify can produce v3.
 
-### US-4: Context Mode as a safe opt-in (P2)
+### US-4: Context Mode as a safe opt-in (P2) — out of scope
+
+> **Out of scope since 2026-10-06 (Retarget): moot on 3.0.** Its argv, per-run settings, `mcp.json`, dispatched-off rule and `/tmp` serialization are
+> properties of the 3.0 headless `claude -p` worker, which no pilot now uses. The pin and
+> integrity, the no-scripts bootstrap and the isolation findings move to the 3.6 feature as design
+> input, with SC-004's differential snapshot method. Kept below as that input.
 
 **As a** developer on a dkify project, **I want to** set `claude.context_mode: true` and have my
 local headless Claude runs use a pinned, vendored Context Mode, **so that** I can use it without
@@ -259,7 +277,11 @@ Scenario: other agents refuse, never ignore
 - A killed Context Mode run must not stop the next one from starting (see Assumption A-8).
 - A lock file another OS user owns is a loud refusal, never a skip.
 
-### US-5: The pilot proves or disproves value (P2)
+### US-5: The pilot proves or disproves value (P2) — out of scope
+
+> **Out of scope since 2026-10-06 (Retarget): moved to the 3.6 feature.** The forced-compaction replay and the go / no-go evidence are the 3.6 feature's. Its
+> decision rule (`contracts/replay-report.md`) is carried over as text, because 3.6 has no
+> `compare_results`.
 
 **As** Philipp, the decider for DKDEVOPS-418, **I want** a replay report over about 10 recent
 dk-os tasks, each run with and without Context Mode under forced compaction, giving quality,
@@ -298,7 +320,10 @@ Scenario: no egress, and the dkify under test
 - A base commit that cannot be checked out makes the case `unrunnable`, not `error`.
 - Fewer than 10 exercised cases gives *extend*, naming that condition.
 
-### US-6: The 3.5 line knows why it has none of this (P3)
+### US-6: The 3.5 line knows why it has none of this (P3) — out of scope
+
+> **Out of scope since 2026-10-06 (Retarget): moved to the 3.6 feature.** Its spec starts from this story's Workaround/Needs text: a 3.x capture point feeding a run
+> seam, and `dk.run.sync.v3` there.
 
 **As** the 3.5 port, **I want** dkify `main` to record that the headless Claude worker does not
 exist on 3.5, in the port spec's own blocker convention, **so that** the gap is scheduled rather
@@ -397,72 +422,72 @@ Scenario: the 3.5 blocker
 - **FR-021**: `extensions` MUST be `[]` when no extension loaded. `agent_profile` MUST be null for
   every record a dkify adapter makes.
 
-**Context Mode opt-in (US-4)**
+**Context Mode opt-in (US-4) — out of scope since 2026-10-06 (Retarget): moot on 3.0**
 
-- **FR-022**: A project config key `claude.context_mode` (boolean, default false) MUST opt local
+- **FR-022** *(out of scope 2026-10-06, Retarget: moot on 3.0)*: A project config key `claude.context_mode` (boolean, default false) MUST opt local
   headless Claude runs into Context Mode. It MUST be documented beside `claude.context_file` as
   "local headless runs only; forced off for dispatched executions".
-- **FR-023**: Agent capabilities MUST declare Context Mode support, and only Claude declares it.
+- **FR-023** *(out of scope 2026-10-06, Retarget: moot on 3.0)*: Agent capabilities MUST declare Context Mode support, and only Claude declares it.
   Any other agent MUST refuse a Context Mode request, and conformance MUST check that refusal.
-- **FR-024**: A run inside a dispatched execution MUST have Context Mode forced off with the
+- **FR-024** *(out of scope 2026-10-06, Retarget: moot on 3.0)*: A run inside a dispatched execution MUST have Context Mode forced off with the
   reason recorded (`context_mode_off`). An explicit request in that setting MUST be refused. An
   explicit request is a caller passing `context_mode=True` to `build()`; the
   `claude.context_mode` config value is never explicit (Clarification Q5). A
   code mechanism enforces this, not documentation.
-- **FR-025**: Context Mode MUST be exactly `context-mode` 1.0.169 with the brief's integrity
+- **FR-025** *(out of scope 2026-10-06, Retarget: moot on 3.0)*: Context Mode MUST be exactly `context-mode` 1.0.169 with the brief's integrity
   digest, installed from a lock file that ships with dkify. dkify MUST NOT ship the ELv2 package
   itself: the user's bootstrap downloads it. Changing the pin is its own change.
-- **FR-026**: `dkify agents context-mode bootstrap [--check]` MUST install the runtime without
+- **FR-026** *(out of scope 2026-10-06, Retarget: moot on 3.0)*: `dkify agents context-mode bootstrap [--check]` MUST install the runtime without
   running package scripts, except for rebuilding the one native module. It MUST then probe that
   module and that Node honours the proxy neutraliser, and write a marker identifying version, lock
   digest, node path, node version, ABI and platform. This command is the remedy every refusal names.
-- **FR-027**: A Context Mode run MUST be refused before any agent starts if the runtime is
+- **FR-027** *(out of scope 2026-10-06, Retarget: moot on 3.0)*: A Context Mode run MUST be refused before any agent starts if the runtime is
   missing, its marker does not match the current Node, or the proxy probe fails.
-- **FR-028**: A Context Mode run MUST be refused, naming the file and the rules, when the
+- **FR-028** *(out of scope 2026-10-06, Retarget: moot on 3.0)*: A Context Mode run MUST be refused, naming the file and the rules, when the
   project's `.claude/settings.json` or `.claude/settings.local.json` declares any permission
   `ask` rule.
-- **FR-029**: A Context Mode run MUST use the verified invocation (brief P-7). Its MCP server and
+- **FR-029** *(out of scope 2026-10-06, Retarget: moot on 3.0)*: A Context Mode run MUST use the verified invocation (brief P-7). Its MCP server and
   hooks MUST carry their own config directory and the proxy neutraliser. These MUST NOT appear in
   the agent's own environment. Every vendored hook MUST be rewritten, never used raw, and the
   vendored package's start script MUST NOT be used.
-- **FR-030**: A Context Mode run MUST NOT change any path under `~/.claude` or `~/.npm` that the
+- **FR-030** *(out of scope 2026-10-06, Retarget: moot on 3.0)*: A Context Mode run MUST NOT change any path under `~/.claude` or `~/.npm` that the
   same task with Context Mode off does not also change. `~/.claude/context-mode/` MUST never exist.
-- **FR-031**: Context Mode runs MUST be serialized machine-wide. A waiter MUST record who holds
+- **FR-031** *(out of scope 2026-10-06, Retarget: moot on 3.0)*: Context Mode runs MUST be serialized machine-wide. A waiter MUST record who holds
   the lock (`context_mode_wait`, with run id and pid). Waiting MUST NOT consume the agent's wall
   timeout. A wait past the run's timeout MUST close it as `timeout` with reason
   `context-mode-lock`. That record carries `extensions = []`,
   `result.context_mode = {requested: true, loaded: false}` and `compactions = null` (with
   `compaction_capture_unavailable`), but no `context_mode_not_loaded` event and no not-loaded
   warning, because the agent never started (Clarification Q4).
-- **FR-032**: `extensions` MUST be stamped only on proof of load. Without that proof, the run
+- **FR-032** *(out of scope 2026-10-06, Retarget: moot on 3.0)*: `extensions` MUST be stamped only on proof of load. Without that proof, the run
   MUST record `context_mode.loaded: false`, the `context_mode_not_loaded` event and a stderr
   warning, and the run's outcome stands.
-- **FR-033**: Context Mode session state and config for a run MUST live under that run's
+- **FR-033** *(out of scope 2026-10-06, Retarget: moot on 3.0)*: Context Mode session state and config for a run MUST live under that run's
   gitignored directory, and nothing from them may be projected.
 
-**Pilot (US-5)**
+**Pilot (US-5) — out of scope since 2026-10-06 (Retarget): moved to the 3.6 feature**
 
-- **FR-034**: A repo-only replay script MUST select the most recent qualifying dk-os
+- **FR-034** *(out of scope 2026-10-06, Retarget: moved to the 3.6 feature)*: A repo-only replay script MUST select the most recent qualifying dk-os
   `dk-implement` runs from ledger paths and a checkout given as arguments, with no paths baked
   in. It MUST replay each case in both arms as US-5 describes, with the arm set through the
   throwaway worktree's config.
-- **FR-035**: Each case's outcome MUST map from the task status and the review verdict per the
+- **FR-035** *(out of scope 2026-10-06, Retarget: moved to the 3.6 feature)*: Each case's outcome MUST map from the task status and the review verdict per the
   brief's table (pass / partial / fail / error / unrunnable). Unrunnable cases MUST be reported
   separately and excluded from the comparison. The baseline (`off`) arm runs first. A baseline
   that is anything but `pass` (`partial`, `fail`, `error` or `unrunnable`) makes the case
   `unrunnable`, with the baseline outcome as its reason, and the candidate arm is not run
   (Clarification Q1).
-- **FR-036**: The verdict MUST be the existing routing comparison with baseline `off`, candidate
+- **FR-036** *(out of scope 2026-10-06, Retarget: moved to the 3.6 feature)*: The verdict MUST be the existing routing comparison with baseline `off`, candidate
   `context-mode` and a minimum of 10 cases. That is go if eligible, no-go if any case newly
   fails, and extend otherwise, naming the failed condition. No new thresholds.
-- **FR-037**: The report MUST give each metric per arm in its own column: passes out of exercised
+- **FR-037** *(out of scope 2026-10-06, Retarget: moved to the 3.6 feature)*: The report MUST give each metric per arm in its own column: passes out of exercised
   cases, total and median cost, median peak per-call context, compactions per run, bailed attempts,
   median `rereads_after` per compaction (reported, never gated on; it is a lower bound, and possibly
   a lower one for the Context Mode arm, whose `ctx_*` reads name no file), and wall time. It MUST print verbatim "These metrics are
   reported independently. No overall score is calculated." It MUST include "What this pilot does
   not say" and "What would make this verdict wrong" sections, the latter naming at least
   nondeterminism at N=10 and the one-repo sample.
-- **FR-038**: The replay MUST stay within SPEND: per-run budget `usd_per_run`, halting at
+- **FR-038** *(out of scope 2026-10-06, Retarget: moved to the 3.6 feature)*: The replay MUST stay within SPEND: per-run budget `usd_per_run`, halting at
   `usd_per_feature`. Σ is the `cost_actual_usd` of every agent invocation the harness makes: both
   arms, both reviews, and the arms of cases later found unrunnable. A null cost counts as
   `usd_per_run`. Σ is checked before each invocation, and the harness halts once
@@ -470,17 +495,38 @@ Scenario: the 3.5 blocker
   It MUST NOT egress, and it MUST run the dkify under test without editing the
   dk-os pin. Committed evidence MUST contain no paths.
 
-**3.5 and process (US-6)**
+**3.5 (US-6, out of scope: moved to the 3.6 feature) and process**
 
-- **FR-039**: Once the 001-dkv3-port spec is on `main`, its blockers file MUST gain
+- **FR-039** *(out of scope 2026-10-06, Retarget: moved to the 3.6 feature)*: Once the 001-dkv3-port spec is on `main`, its blockers file MUST gain
   `DKDEVOPS-418-B001` with the brief's Workaround / Status / Affects / Needs text.
-- **FR-040**: Delivery MUST follow the brief's slicing: PR-A contract, PR-B record, PR-C opt-in,
-  PR-D pilot, PR-E 3.5. The merge order, attribution, the `498e736736` cherry-pick (without
-  `-x`), the release-ledger entries (PR-B, PR-C), the Plane trail (three sub-items under
-  DKDEVOPS-418) and the human-merge rule MUST apply, with the PR-C hold banner. These are
-  guidelines verified by the PR checklist, and the plan says so.
+- **FR-040** *(amended 2026-10-06, Retarget)*: Delivery MUST be **one PR** from
+  `feat/dkdevops-418-context-mode-pilot` to `release/3.0`, titled `[DKDEVOPS-418] feat(run):
+  dk.run.v3 — cache, compaction and extension accounting on every headless Claude run`, carrying
+  the record (US-1–US-3), FR-042 and FR-043. The top of its body MUST state that it includes
+  #525–#528, #492 and #531/#537 until they merge. PR-A (the #505 amendment, `f9dcd680`) has
+  landed. PR-C, PR-D and PR-E do not exist. The merge order, attribution, the `498e736736`
+  cherry-pick (without `-x`), the release-ledger entry, the note on #526 and the human-merge rule
+  MUST apply. The Plane items are operator-only. These are guidelines verified by the PR
+  checklist, and the plan says so.
 - **FR-041**: Every new check MUST ship with a planted violation it is shown to block: v2 byte
-  identity, the hook prefix, dispatched-off, compaction attempts, and distinct re-reads.
+  identity, compaction attempts, distinct re-reads, the golden-vector bytes (FR-042) and the
+  orphan-key check once the opt-in is removed (FR-043). The hook-prefix and dispatched-off
+  violations were US-4's and are out of scope since 2026-10-06 (Retarget).
+
+**Retarget additions (2026-10-06, from the binding brief)**
+
+- **FR-042**: dkify MUST record `dk.run.v3` golden vectors under `fixtures/contracts/`, following
+  `fixtures/contracts/dkos-run-sync/`: a pre-v3 record projected to v3; a Claude record carrying
+  every new field, with `compactions[].rereads_after` both an integer and `null`; a non-Claude
+  record with `null` cache counts; an observed-none record (`compactions: []`); and invalid cases
+  the v3 schema MUST reject. Each valid vector MUST store its RFC 8785 bytes and digest, and a
+  test MUST fail when the projection's bytes stop matching. It is recorded once in dkify; DK-OS
+  and Rocksteady vendor it.
+- **FR-043**: The inert opt-in MUST be removed through a gated task, never a hand revert: the
+  `claude.context_mode` config key, its orphan-key exemption, `InvocationSpec.context_mode`,
+  `Capabilities.context_mode` (and Claude's `True`), the `supports()` check, the
+  `docs/tech/agents.md` section and their tests. Afterwards no `context_mode` symbol remains in
+  `src/`. A setting that is accepted and ignored is worse than one that does not exist.
 
 ### Key Entities
 
@@ -489,10 +535,10 @@ Scenario: the 3.5 blocker
 | Run record (`dk.run.v3`) | One headless invocation, as projected for a v3 receiver | v2 fields; `tokens{prompt, completion, thinking, cache_read, cache_write}`; `compactions`; `extensions`; `agent_profile` |
 | Compaction | One completed context compaction within the run | `at`, `trigger` (auto/manual), `tokens_before`, `tokens_after`, `rereads_after` |
 | Compaction capture summary | How the compactions were observed | `attempts`, `completed`, `source` (transcript/hooks) |
-| Extension stamp | The cohort a run ran under | `name`, `version`, `patch_sha` |
-| Context Mode runtime | The user-bootstrapped, pinned install | version, lock digest, node path/version/ABI, platform (marker) |
-| Replay case | One historical task replayed in two arms | case id, arm (`off`/`context-mode`), outcome, cost, latency, retries, plus reported-only context, compaction and wall-time columns |
-| Pilot report | The go / no-go / extend evidence | exercised vs unrunnable counts, per-arm metrics, `eligible` and why, stop reason |
+| Extension stamp | The cohort a run ran under; on 3.0 dkify loads no extension, so it writes `[]` | `name`, `version`, `patch_sha` |
+| Context Mode runtime *(out of scope: US-4)* | The user-bootstrapped, pinned install | version, lock digest, node path/version/ABI, platform (marker) |
+| Replay case *(out of scope: US-5)* | One historical task replayed in two arms | case id, arm (`off`/`context-mode`), outcome, cost, latency, retries, plus reported-only context, compaction and wall-time columns |
+| Pilot report *(out of scope: US-5)* | The go / no-go / extend evidence | exercised vs unrunnable counts, per-arm metrics, `eligible` and why, stop reason |
 
 ## Success Criteria
 
@@ -500,31 +546,52 @@ Scenario: the 3.5 blocker
   counts. Target: 100% of new headless Claude records with a parsable envelope carry integer
   cache-read and cache-write counts. The fixture sums reconcile, and the summed per-model costs
   equal the total cost within ±1e-9.
-- **SC-002 (compaction fidelity)**: In the replay, every completed compaction appears with
+- **SC-002 (compaction fidelity)** *(rescoped 2026-10-06, Retarget: the fixture and live single-run half is kept, proven by T015 and T018; the replay half moved to the 3.6 feature)*: In the replay, every completed compaction appears with
   `tokens_before` equal to the transcript's pre-compaction count. Bailed attempts are counted as
   attempts and never as compactions. At least one compaction is captured per arm. If none is,
   capture is unproven and SC-002 fails.
 - **SC-003 (wire safety)**: v1/v2 projections are byte-identical with or without the new fields.
   The DK-OS run-sync fixture validates, the frozen-schema check exits 0 with its pins unchanged,
   and the schema drift check reports none.
-- **SC-004 (isolation, measured differentially)**: A Context Mode run changes no path under
+- **SC-004 (isolation, measured differentially)** *(out of scope 2026-10-06, Retarget: moot on 3.0; the method moves to the 3.6 feature)*: A Context Mode run changes no path under
   `~/.claude` or `~/.npm` that the same task with Context Mode off does not also change, and
   `~/.claude/context-mode/` never exists. The hooks and server carry the proxy neutraliser: this
   is asserted statically on the generated files and confirmed in a live run.
-- **SC-005 (pilot value; the rule is fixed before the data exists)**: The report gives every
+- **SC-005 (pilot value; the rule is fixed before the data exists)** *(out of scope 2026-10-06, Retarget: moved to the 3.6 feature)*: The report gives every
   metric per arm, with no combined score. **Go:** the routing comparison is eligible for `off` →
   `context-mode` at min 10 cases. That is quality parity, total cost strictly lower, latency
   within 1.1× and no more retries. **No-go:** any newly failing case, a `partial` included.
   **Extend:** anything else, with the failed condition named. Decider: Philipp, recorded on
   DKDEVOPS-418 (default due 2026-10-11).
 - **SC-006 (green)**: The full test suite, the wheel-mode suite, the `[FROZN]`, `[NOHRN]` and
-  `[NOLOG]` tag checks and CI's secret-shape hygiene job all pass on each PR head.
-- **SC-007 (12-month state)**: USD cost per verified task, split by extension cohort, can be
+  `[NOLOG]` tag checks and CI's secret-shape hygiene job all pass on the one PR's head. On this
+  machine the full suite runs with at most 3 xdist workers (`PYTEST_XDIST_AUTO_NUM_WORKERS=3`).
+- **SC-007 (12-month state)** *(out of scope 2026-10-06, Retarget: moved to the 3.6 feature)*: USD cost per verified task, split by extension cohort, can be
   computed for every headless Claude run DK-OS ingests. The pilot sets the first baseline.
   Provisional target: the context-mode cohort is at most 0.8× the baseline cohort at an equal
   pass rate, or the opt-in is retired. Confirmer: Philipp.
 
 ## Out of Scope
+
+**Since 2026-10-06 (brief "Retarget", decided by Philipp, D044):**
+
+- **US-4, Context Mode as a safe opt-in, and FR-022–FR-033 and SC-4: moot on 3.0.** They describe
+  the 3.0 headless `claude -p` worker, which no pilot now uses. The pin and integrity, the
+  no-scripts bootstrap and the isolation findings move to the 3.6 feature as design input.
+  `contracts/context-mode-runtime.md` is kept as that input. The two parts that landed ahead of a
+  reader (`claude.context_mode`, the capability flag) are removed by FR-043.
+- **US-5, the pilot, and FR-034–FR-038, SC-5 and SC-7: moved to the 3.6 feature.**
+  `contracts/replay-report.md` is kept as design input; its decision rule carries over as text.
+- **US-6, the 3.5 blocker record, and FR-039: moved to the 3.6 feature.**
+- **SC-002's replay half: moved to the 3.6 feature.** The fixture and live single-run half stays.
+- **PR-C, PR-D and PR-E: they do not exist.** Delivery is one PR (FR-040).
+- **`schemas/dk.run.sync.v3.json`, the third part of R0: an external dependency** owned by spec
+  030 S7 (T070/T071). It consumes this feature's `_WIRE[3]`.
+- The Plane sub-items: "Hosted Context Mode: licence ruling + E2B template" moves to the 3.6
+  feature; "CTXBG/REREAD read `tool_call` events the ledger never writes" is resolved by
+  DKOSPLAT-87 (#531/#537), which this branch stacks.
+
+**Since the start:**
 
 - The `dk.run.sync.v3` envelope, its feature section and its negotiation (spec 030 S7, T070–T074),
   and DK-OS's consumer half (vendoring, advertising, storage, dashboards and alerts: the dk-os
@@ -549,7 +616,7 @@ Scenario: the 3.5 blocker
   in headless mode, and the transcript writes a compaction boundary with trigger and pre/post
   tokens on success only. The live test re-asserts this, so a newer CLI that changes it fails the
   test instead of silently.
-- **A-3**: The Context Mode server needs only Node built-ins plus one native SQLite module. A
+- **A-3** *(out of scope 2026-10-06, Retarget: US-4, moot on 3.0)*: The Context Mode server needs only Node built-ins plus one native SQLite module. A
   locked install plus a rebuild of that module is therefore a complete runtime.
 - **A-4**: The DKOSPLAT-83…87 symbols in this tree are final, and so is #492. They were merged in
   from their PRs (#525–#528, #531/#537, #492) before reaching `release/3.0`, and the
@@ -557,13 +624,13 @@ Scenario: the 3.5 blocker
   one of them already does (DKOSPLAT-87's session-log lookup and tool-call reader, DKOSPLAT-86's
   output/thinking split), it imports or factors out the existing code. It never writes a second
   copy.
-- **A-5**: `/tmp` is the only machine-wide collision point on a single-user machine.
+- **A-5** *(out of scope 2026-10-06, Retarget: US-4, moot on 3.0)*: `/tmp` is the only machine-wide collision point on a single-user machine.
   Serialization is therefore sufficient there. A lock owned by another user is a loud refusal.
-- **A-6**: The dk-os ledgers hold enough candidates (36 + 15 qualifying runs), and twenty arms
+- **A-6** *(out of scope 2026-10-06, Retarget: US-5, moved to the 3.6 feature)*: The dk-os ledgers hold enough candidates (36 + 15 qualifying runs), and twenty arms
   plus twenty reviews fit the $50 per-feature cap. The harness halts and reports if they do not.
 - **A-7**: No live consumer reads dkify OTLP spans (the sink is off by default and gated
   upstream), so realigning input tokens to the cache-inclusive meaning breaks no dashboard.
-- **A-8**: Whether a stale Context Mode "server running" marker survives a killed run is **open**.
+- **A-8** *(out of scope 2026-10-06, Retarget: US-4, moot on 3.0)*: Whether a stale Context Mode "server running" marker survives a killed run is **open**.
   The live crash test decides it. A failure is a blocker on DKDEVOPS-418 with the marker path,
   never a workaround that deletes `/tmp` files.
 - **A-9**: Context size on a multi-call run is total input volume, which is what cost tracks. It
@@ -582,7 +649,8 @@ picks the recommended option, stays inside the brief, and can be reversed by edi
 requirement. Where the brief already settles a point, it is cited, and the clarification only
 carries the brief's text into the spec.
 
-- **Q1 (Edge cases, pilot): In which order do a case's arms run, and what does "a baseline arm that
+- *(Out of scope 2026-10-06, Retarget: answers a US-5 question; kept as the 3.6 feature's design input.)*
+  **Q1 (Edge cases, pilot): In which order do a case's arms run, and what does "a baseline arm that
   does not pass" cover?**
   Options: (A) baseline first; any non-`pass` baseline (`partial`, `fail`, `error`, `unrunnable`)
   makes the case `unrunnable` and the candidate arm is skipped; (B) run both arms always, then
@@ -592,7 +660,8 @@ carries the brief's text into the spec.
   **Answer: A.** Source: autonomous assumption. Rationale: brief Acceptance 21 and SC-5 require
   every compared case to pass in both arms, so a non-passing baseline can never be compared, and
   skipping its candidate arm saves SPEND for the next candidate. Updated: FR-035.
-- **Q2 (Constraints, SPEND): What does Σ cost include, and when is the cap checked?**
+- *(Out of scope 2026-10-06, Retarget: answers a US-5 question; kept as the 3.6 feature's design input.)*
+  **Q2 (Constraints, SPEND): What does Σ cost include, and when is the cap checked?**
   Options: (A) every agent invocation's `cost_actual_usd` (arms, reviews, abandoned baselines),
   a null cost counted at `usd_per_run`, checked before each invocation, halting at
   Σ ≥ `usd_per_feature`; (B) only the compared arms' cost, which lets reviews and replaced cases
@@ -617,7 +686,8 @@ carries the brief's text into the spec.
   shell read resolved against the call's `cwd` by `shell_reads`), through the one helper both
   use. `Grep`/`Glob`/`Edit` are not reads, and Acceptance 8a's `src/` is a `Grep` that is never
   counted. Updated: FR-012, Acceptance 8a/8b.
-- **Q4 (Failure handling, US-4): What does a run closed by the Context Mode lock timeout record?**
+- *(Out of scope 2026-10-06, Retarget: answers a US-4 question; kept as the 3.6 feature's design input.)*
+  **Q4 (Failure handling, US-4): What does a run closed by the Context Mode lock timeout record?**
   Options: (A) `extensions = []`, `result.context_mode = {requested: true, loaded: false}`,
   `compactions = null` with `compaction_capture_unavailable`, and no `context_mode_not_loaded`
   event or warning; (B) emit `context_mode_not_loaded` and its warning as well, which would show a
@@ -634,3 +704,4 @@ carries the brief's text into the spec.
   which would refuse every dispatched run in a repo that opted in, the opposite of brief row 16.
   **Answer: A.** Source: autonomous assumption, carrying brief rows 5 and 16 into the spec.
   Rationale: the brief already names both. Updated: FR-002, FR-024.
+  *(Since 2026-10-06 the FR-024 half is out of scope with US-4; the `usage_source` half stands.)*

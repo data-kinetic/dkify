@@ -13,6 +13,15 @@ Mode 1.0.169 becomes an isolated, machine-serialized, local-only opt-in, judged 
 forced-compaction A/B replay of about 10 dk-os tasks. Benefits DK-OS/Rocksteady operators and
 Philipp, who decides DKDEVOPS-418.
 
+**Retargeted 2026-10-06 (brief "Retarget", Philipp's decision, D044).** The feature now delivers
+the `dk.run.v3` record and contract only, in one PR to `release/3.0`: US-1–US-3, `dk.run.v3`
+golden vectors (T043, FR-042) and the removal of the inert `claude.context_mode` opt-in (T044,
+FR-043). US-4 is out of scope (moot on 3.0); US-5 and US-6 moved to the 3.6 feature; T025–T039
+are held (`⛔`) rows. R0 = `dk.run.v3.json` + golden vectors (here) + `dk.run.sync.v3.json`
+(spec 030 S7, T070/T071, external). DK-OS pins the `release/3.0` merge commit, never a branch SHA.
+Full-suite runs on this machine use at most 3 xdist workers. Lines below that describe the
+Context Mode opt-in or the pilot are kept as history.
+
 ## Key Constraints
 
 Tags active on this feature: `[FROZN]` `[NOLOG]` `[NOHRN]` `[VERSN]` `[ZVAL]` `[LOUD]` `[ENVSEP]` `[NODUP]` `[PRIVY]` `[GATENEG]` `[ATTRB]` `[WHY1]` `[VERLOG]` `[PROOF]` `[TYPED]` `[NOSECRET]`
@@ -26,25 +35,24 @@ Tags active on this feature: `[FROZN]` `[NOLOG]` `[NOHRN]` `[VERSN]` `[ZVAL]` `[
 
 ## Scope
 
-- **User stories**: 6 (US-1–3 P1, US-4–5 P2, US-6 P3)
-- **Requirements**: 41 functional (FR-001–FR-041), 7 success criteria
+- **User stories**: 6 (US-1–3 P1 in scope; US-4–5 P2 and US-6 P3 out of scope since 2026-10-06)
+- **Requirements**: 43 functional (FR-001–FR-043; FR-022–FR-039 out of scope), 7 success criteria (SC-004, SC-005, SC-007 out of scope; SC-002's replay half moved)
 - **Out of scope**: `dk.run.sync.v3` and its negotiation (030 S7); the DK-OS consumer half; Rocksteady `agent_profile`; hosted Context Mode and `dk.execution.result.v3`; CTXBG/REREAD; the dk-auto None→0 rollup; Context Mode on by default
 
 ## Hard Deadlines
 
-- `2026-10-11`: pilot go / no-go / extend decision on DKDEVOPS-418 (default fortnight close, unless re-planned on the item)
+- ~~`2026-10-11`: pilot go / no-go / extend decision~~ — moved with US-5 to the 3.6 feature (2026-10-06)
 
 ## External Prerequisites
 
-- DKOSPLAT-83/-84/-85/-86 reaching `release/3.0` (merged into this branch already; PR-B and PR-C rebase onto them)
+- DKOSPLAT-83/-84/-85/-86, #492 and #531/#537 reaching `release/3.0` (merged into this branch already; the one PR rebases onto them)
 - `docs/030-spec-kit` (#505) for the PR-A follow-up commit
-- dk-os ledgers and checkout on Philipp's machine for the replay
+- spec 030 S7 (T070/T071) for R0's `dk.run.sync.v3.json` half (external; owner 030's)
 - `498e736736` cherry-pick until `release/3.0` carries the secret-scan fix
-- `.dk/specs/001-dkv3-port/` on `main` (the #508–#512 stack) for PR-E
 
 ## Policy Decisions
 
-- **Delivery slicing**: PR-A contract, PR-B record, PR-C opt-in, PR-D pilot, PR-E 3.5 (from the brief)
+- **Delivery**: one PR to `release/3.0` (Retarget, 2026-10-06); PR-A (#505 amendment) landed; PR-C/D/E do not exist
 - **#505 handling**: one follow-up commit, with no rewrite of reviewed commits (from the brief)
 - **Hosted Context Mode**: deliberately excluded, pending a licence ruling (from the brief)
 
@@ -56,7 +64,7 @@ Tags active on this feature: `[FROZN]` `[NOLOG]` `[NOHRN]` `[VERSN]` `[ZVAL]` `[
 - `plan.md`, `research.md`, `data-model.md`, `quickstart.md`: written by `/dk-plan` (2026-10-05)
 - `contracts/dk.run.v3.md` (canonical, verbatim), `contracts/compaction-events.md`,
   `contracts/context-mode-runtime.md`, `contracts/replay-report.md`
-- `tasks.md`: pending (`/dk-tasks`)
+- `tasks.md`: Phases 1–5 done; Phases 6–7 open (T043, T044, T040, T041); Phases 8–10 held
 
 ## Important Context
 

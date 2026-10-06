@@ -7,6 +7,12 @@ the code it extends, not about which library to pick. Each was answered by readi
 (DKOSPLAT-87) were merged in. Line numbers below are from that tree; the brief's are from
 `d61991a` and several have moved.
 
+> **Retarget (2026-10-06, D044).** R-1 to R-5 stand. R-6 to R-11 answer US-4 and US-5 questions,
+> which are out of scope here (US-4 moot on 3.0; US-5 moved to the 3.6 feature); they are kept as
+> that feature's design input. Verified for the Retarget against dkify `origin/main` `dee5cb8c`
+> (3.6.4): no headless worker, no `run_sync`, no `dk.run.*` schema, no `tool_calls` reader and no
+> `compare_results`; its only run record is `runlog.py`'s `dk.task-attempt.v1` (brief "Retarget").
+
 ## R-1 — Where the Reuse-map rows actually are now
 
 - **Decision**: Build on the rows as the brief names them, at these verified locations.
@@ -106,7 +112,7 @@ the code it extends, not about which library to pick. Each was answered by readi
 - **Alternatives considered**: a script file under the run dir — one more prewrite and one more
   path to quote, for no gain; `dkify` CLI as the hook — fails when dkify is not importable.
 
-## R-6 — Context Mode runtime layout and bootstrap
+## R-6 — Context Mode runtime layout and bootstrap — out of scope (US-4; design input for the 3.6 feature)
 
 - **Decision**: `src/dkify/agents/context_mode.py` mirrors `dkd_runtime.py`: `runtime_dir()` →
   `~/.dk/runtimes/context-mode-1.0.169-<ABI>/`, `MARKER` reused from `dkd_runtime`,
@@ -128,7 +134,7 @@ the code it extends, not about which library to pick. Each was answered by readi
   `npm install --package-lock-only --ignore-scripts context-mode@1.0.169` in a scratch dir; the
   test (P-1) pins the version and the integrity digest. Regenerating it is its own PR.
 
-## R-7 — Where Context Mode decisions are made
+## R-7 — Where Context Mode decisions are made — out of scope (US-4; design input for the 3.6 feature)
 
 - **Decision**: `build()` resolves `context_mode: bool | None`:
   `None` → `read_config(...)["claude"]["context_mode"]`; then if `run_context` carries
@@ -146,7 +152,7 @@ the code it extends, not about which library to pick. Each was answered by readi
   `Ledger.result_path(run_id)` = `<run>/result.json`, so `headless_invoke` uses
   `spec.result_path.parent`. No new spec field.
 
-## R-8 — Machine-wide serialization
+## R-8 — Machine-wide serialization — out of scope (US-4; design input for the 3.6 feature)
 
 - **Decision**: `liveness.acquire(..., wait_s: float = _ACQUIRE_WAIT_S)` keeps the 0.02 s poll for
   the first 0.2 s, then backs off doubling to 1 s. `_execute_headless` wraps `_await_agent` in
@@ -161,7 +167,7 @@ the code it extends, not about which library to pick. Each was answered by readi
 - **Alternatives considered**: a lock per project — Context Mode's `/tmp` marker is machine-wide.
 - **Open**: A-8 (stale `/tmp` "server running" marker after SIGKILL) — decided by live step 6.
 
-## R-9 — Proof of load
+## R-9 — Proof of load — out of scope (US-4; design input for the 3.6 feature)
 
 - **Decision**: After the agent exits, `loaded = any((run_dir / "cm").rglob("*"))` restricted to
   regular files; the live test pins the exact file name the server creates, and the check is
@@ -169,7 +175,7 @@ the code it extends, not about which library to pick. Each was answered by readi
   "patch_sha": None}]` only when loaded.
 - **Rationale**: P-9; a requested-but-dead server must not be stamped.
 
-## R-10 — Replay outcome, cost and retries
+## R-10 — Replay outcome, cost and retries — out of scope (US-5; design input for the 3.6 feature)
 
 - **Decision**: `TaskOutcome.status` ∈ {done, gate_failed, gate_unavailable, failed, skipped,
   deferred, dependency_unmet}; `failed` carries `cause` (model_error, timeout, no_result, …). Map:
@@ -186,7 +192,7 @@ the code it extends, not about which library to pick. Each was answered by readi
   `skipped`/`deferred`/`dependency_unmet` are not in the brief's table; they cannot be judged, so
   they are `unrunnable` (recorded as an implementation-time interpretation, not a new rule).
 
-## R-11 — Peak per-call context (pilot metric only)
+## R-11 — Peak per-call context (pilot metric only) — out of scope (US-5; design input for the 3.6 feature)
 
 - **Decision**: from the arm's transcript, `max` over `assistant` lines of
   `message.usage.input_tokens + cache_read_input_tokens + cache_creation_input_tokens`. Harness

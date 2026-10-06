@@ -1,11 +1,34 @@
-# Feature PR body — PR-B sections (T022, FR-040)
+# Feature PR body — draft (T022, FR-040; retargeted 2026-10-06)
 
-The feature ships as one PR from `feat/dkdevops-418-context-mode-pilot` to `release/3.0`
-(stage-status.md, "Delivery shape"). This file holds the PR-B (the record) parts of that PR's
-body, so they are in the body from the start. T035 adds the PR-C hold banner and environment
-matrix. T041 adds the three Plane sub-item ids. The operator opens the PR.
+The feature ships as **one PR** from `feat/dkdevops-418-context-mode-pilot` to `release/3.0`,
+titled `[DKDEVOPS-418] feat(run): dk.run.v3 — cache, compaction and extension accounting on every
+headless Claude run` (brief "Retarget", D044). PR-C, PR-D and PR-E do not exist. T041 adds the
+note on #526 and the changelog record; the Plane items are the operator's. The operator opens the
+PR.
 
 ---
+
+> **Stacked.** This PR includes #525, #526, #527 and #528 (DKOSPLAT-83…86), #492 and #531/#537
+> (DKOSPLAT-87) until they merge to `release/3.0`.
+
+## R0 — what DK-OS and Rocksteady pin
+
+R0 has three parts:
+
+- `schemas/dk.run.v3.json`: **this PR** (generated from `run_projection_schema(3)`, drift-gated).
+- The `dk.run.v3` golden vectors, `fixtures/contracts/dk-run-v3/v1.json`: **this PR** (T043).
+- `schemas/dk.run.sync.v3.json`: an **external dependency**, spec 030 S7 (T070/T071), owner 030's.
+  The #505 amendment (`f9dcd680`, on `docs/030-spec-kit`) makes its `run` `dk.run.v3`.
+
+**DK-OS pins the `release/3.0` merge commit of this PR, never a branch SHA.** This branch's
+commits change when it rebases onto the PRs it is stacked on.
+
+## Removed: the inert `claude.context_mode` opt-in
+
+The config key, the capability flag and the `supports()` check landed ahead of a reader that will
+now never land on 3.0 (the Context Mode pilot lane moved to dkify 3.6). A setting that is accepted
+and ignored is worse than one that does not exist, so T044 removes them; `git grep -n context_mode
+-- src` is empty.
 
 ## Every `"thinking"` in `src`, classified (`[WHOLE]`)
 
@@ -39,9 +62,8 @@ Result: 7 hits. 2 are the new five-key lists. 3 are deliberately three-key, for 
 and telemetry. 1 is output-only by definition, and 1 is an estimate outside the record. None
 drops a cache count from a surface that should carry it.
 
-## Not in this PR — 3.5 (PR-E)
+## Not in this PR
 
-- [ ] **PR-E / T039**: on `main`, add `DKDEVOPS-418-B001` (the headless Claude worker does not
-  exist on 3.5) to `.dk/specs/001-dkv3-port/memory/blockers.md`, with the brief's Workaround /
-  Status / Affects / Needs text (FR-039). It waits until #508–#512 reach `main`. This box stays
-  unchecked until that commit lands there.
+- US-4 (Context Mode as an opt-in): moot on 3.0. Its design findings go to the 3.6 feature.
+- US-5 (the replay pilot) and US-6 (the 3.5 blocker record, formerly PR-E / T039): moved to the
+  3.6 feature.

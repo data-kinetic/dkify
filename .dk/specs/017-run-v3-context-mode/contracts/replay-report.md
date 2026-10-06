@@ -1,5 +1,9 @@
 # Contract: the Context Mode replay harness and its evidence
 
+> **Design input for the 3.6 feature — not built here.** Since 2026-10-06 (brief "Retarget",
+> D044) US-5 has moved to the 3.6 feature. 3.6 has no `compare_results`, so this file's decision
+> rule (go / no-go / extend) carries over as text.
+
 > Repo-only tooling (`scripts/context-mode-replay.py`), not shipped in the wheel.
 
 ## CLI

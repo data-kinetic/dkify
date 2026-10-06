@@ -2,18 +2,25 @@
 
 For a developer picking up this feature cold.
 
+> **Retarget (2026-10-06, D044):** one PR to `release/3.0` with the record (Phases 1–5), the golden
+> vectors (T043) and the removal of the inert opt-in (T044). Sections 5 and 6 are out of scope (US-4
+> moot on 3.0, US-5 moved to the 3.6 feature) and kept only as that feature's design input. Do not
+> run them here.
+
 ## 1. Environment
 
 ```bash
 cd <dkify worktree on feat/dkdevops-418-context-mode-pilot>
 uv sync                                  # or: the existing .dk/.venv
-.dk/.venv/bin/pytest -q                  # the baseline must be green before you start
+# the baseline must be green before you start: the .dk/gates.yaml pytest command, at most
+# 3 xdist workers on a shared machine (Philipp's load rule)
+PYTEST_XDIST_AUTO_NUM_WORKERS=3 <the .dk/gates.yaml pytest command>
 python3 .dk/scripts/check-frozen-schemas.py; echo $?   # 0
 .dk/.venv/bin/python -m dkify.schemas --check          # no drift
 ```
 
-Read first: `briefs/00-run-v3-context-mode-opt-in.md` (Reuse map, Constraints P-1…P-10,
-Verification), then this spec's `plan.md` and `contracts/`.
+Read first: `briefs/00-run-v3-context-mode-opt-in.md`, its **Retarget** section above all (it
+overrides every conflicting line), then this spec's `plan.md` and `contracts/dk.run.v3.md`.
 
 ## 2. Every implementation branch starts with the CI unblock
 
@@ -59,7 +66,18 @@ Fixtures already in tree: `tests/fixtures/claude-envelope-2.1.289-{haiku,sonnet-
 `tests/fixtures/claude-envelopes/haiku-thinking{,-off}.json`. New hand-built fixtures go under
 `tests/fixtures/compaction/`.
 
-## 5. PR-C (the opt-in): live gates
+## 4a. The golden vectors and the opt-in removal (T043, T044)
+
+```bash
+DKIFY_REGENERATE_CONTRACT_FIXTURES=1 uv run … python -m pytest tests/test_dk_run_v3_vectors.py   # record once
+uv run … python -m pytest tests/test_dk_run_v3_vectors.py                                         # drift gate
+git grep -n context_mode -- src; echo $?                                                          # nothing, 1 (T044)
+```
+
+DK-OS and Rocksteady vendor `fixtures/contracts/dk-run-v3/v1.json`. They pin the `release/3.0`
+merge commit, never this branch's SHA.
+
+## 5. PR-C (the opt-in): live gates — out of scope (US-4, moot on 3.0)
 
 Hermetic tests need nothing. The live ones need:
 
@@ -80,7 +98,7 @@ claude:
 
 and `dkify agents plan dk-plan` shows the exact argv (or the refusal and its remedy).
 
-## 6. PR-D (the pilot)
+## 6. PR-D (the pilot) — out of scope (US-5, moved to the 3.6 feature)
 
 ```bash
 .dk/.venv/bin/python scripts/context-mode-replay.py \

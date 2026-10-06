@@ -1,5 +1,12 @@
 # Contract: the Context Mode runtime, its bootstrap command and the opt-in invocation
 
+> **Design input for the 3.6 feature — not built here.** Since 2026-10-06 (brief "Retarget",
+> D044) US-4 is out of scope for 017: it is moot on 3.0, because every rule below is a property of
+> the 3.0 headless `claude -p` worker, which no pilot now uses. This file is kept so the 3.6
+> feature can start from the pin and integrity (P-1), the no-scripts bootstrap (P-2, P-3), the
+> isolation findings (P-4 to P-6, P-8) and the SC-004 differential snapshot method. §1's config
+> key and the capability flag landed ahead of a reader (T023, T024) and are removed by T044.
+
 > Local headless Claude runs only; forced off for dispatched executions.
 
 ## 1. Config key
