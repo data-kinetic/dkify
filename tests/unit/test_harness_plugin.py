@@ -544,3 +544,21 @@ def test_plugin_new_refuses_a_core_command_name(env, tmp_path, monkeypatch):
 
     monkeypatch.chdir(tmp_path)
     assert cli.main(["plugin", "new", "dk-plan"]) == 2 and not (tmp_path / "plugins").exists()
+
+
+def test_a_harness_agents_registry_renders_for_every_agent(project):
+    """#558 (dk-harnesses K10): harness/<name>/agents/<role>.md becomes a `<name>-<role>` agent
+    definition for each configured agent, verified like the skills, and removed with the harness."""
+    files = harness_files("ops")
+    files["agents/reviewer.md"] = "---\ndescription: Reviews an ops change against RULES.md\n---\n\nMission: review.\n"
+    write_tree(project / "harness/ops", files)
+    assert scaffold.sync(project) == 0
+    claude = project / ".claude/agents/ops-reviewer.md"
+    codex = project / ".codex/agents/ops-reviewer.toml"
+    assert claude.is_file() and "Reviews an ops change" in claude.read_text() and "Mission: review." in claude.read_text()
+    assert codex.is_file() and "developer_instructions" in codex.read_text()
+    assert scaffold.sync(project, check=True) == 0  # idempotent
+    import shutil
+
+    shutil.rmtree(project / "harness/ops")
+    assert scaffold.sync(project) == 0 and not claude.exists() and not codex.exists()
