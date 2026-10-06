@@ -39,6 +39,7 @@ Phase status is one of `pending`, `running`, `done`, `stopped`. Before phase 1 f
 1. **Start or resume.**
    - `--resume`, or a feature whose `memory/auto.json` exists: read it and continue from the first phase that is not `done`. A phase left `running` is redone from its start: check what it already wrote and keep what is valid.
    - Otherwise: the input is the brief. Refuse an empty brief.
+   - A brief written from `dkify path templates/intent.md` maps onto the phases: its Workstreams become prioritised stories, "Done when" becomes success criteria, Known answers become clarifications (`source: brief`, not assumptions), and "Decisions only a person makes" become stop points and operator sign-offs. Any other brief works too.
 2. **Run the phases in order**, updating the checkpoint before and after each.
 3. **Clarify without asking.** Take the recommended option for every ordinary, reversible question, and record it in `spec.md` under `## Clarifications` with `(source: assumption)` and a one-line rationale. Count them in the checkpoint.
 4. **Graph.** Fix what `graph check` reports in `tasks.md` and re-run it; after two attempts that still fail, stop.
