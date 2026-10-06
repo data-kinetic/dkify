@@ -224,7 +224,7 @@ def build_parser() -> argparse.ArgumentParser:
             continue  # module not built yet
 
     p = sub.add_parser("hook", help="agent hook entry point (reads the hook payload on stdin)")
-    p.add_argument("name", choices=["plan-gate", "tag-gate", "brief", "stop"])
+    p.add_argument("name", choices=["plan-gate", "tag-gate", "brief", "stop", "session-end"])
     p.add_argument("--agent", choices=["claude", "codex", "omp"], help="the calling agent, so messages use its syntax")
     p.set_defaults(fn=cmd_hook)
     return parser
