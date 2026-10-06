@@ -16,6 +16,8 @@ import pytest
 
 from conftest import REPO, SLACK
 
+from dkify import __version__
+
 FIXTURES = REPO / "tests" / "fixtures" / "hooks"
 EDIT_FIXTURE = {"claude": "pre_tool_use_edit.json", "codex": "pre_tool_use_apply_patch.json", "omp": "tool_call_edit.json"}
 AGENTS = tuple(EDIT_FIXTURE)
@@ -168,7 +170,7 @@ def test_setup_writes_a_working_shim(dk, project):
     shim = dk.home / "bin" / "dkify"
     assert shim.is_file(), "dkify setup wrote no hook shim"
     out = subprocess.run([str(shim), "--version"], capture_output=True, text=True)
-    assert out.returncode == 0 and "dkify 3.5" in out.stdout, out
+    assert out.returncode == 0 and f"dkify {__version__}" in out.stdout, out
 
 
 def test_omp_extension_is_not_gitignored(dk, make_repo):
