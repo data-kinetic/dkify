@@ -45,16 +45,33 @@ def _nullable(kind: str, **kwargs: Any) -> dict:
     return {"type": [kind, "null"], **kwargs}
 
 
-#: The two wire versions this module can produce. v1 is the frozen contract older
+#: The wire versions this module can produce. v1 is the frozen contract older
 #: clients still send; v2 is the canonical one, differing ONLY in the spelling of
 #: `command` and the value of `schema`. Carbon accepts both (carbon-monorepo#222),
 #: so there is no flag day — which is the point of keeping v1 producible.
+#:
+#: v3 is a RUN projection only (017, FR-015): v2 plus the five-key `tokens`,
+#: `compactions`, `extensions` and `agent_profile`. It has no `sync` name because the
+#: `dk.run.sync.v3` envelope is spec 030 S7, not built here (FR-020).
 _WIRE = {
     1: {"run": "dk.run.v1", "sync": "dk.run.sync.v1",
         "command": r"^dk\.[a-z][a-z0-9._-]*$"},
     2: {"run": "dk.run.v2", "sync": "dk.run.sync.v2",
         "command": r"^dk-[a-z][a-z0-9-]*$"},
+    3: {"run": "dk.run.v3", "command": r"^dk-[a-z][a-z0-9-]*$"},
 }
+
+#: The `tokens` buckets per version. v1/v2 are frozen at three; v3 adds the cached input
+#: on either side of the prompt cache (contracts/dk.run.v3.md).
+_TOKEN_KEYS = {1: ("prompt", "completion", "thinking"), 2: ("prompt", "completion", "thinking"),
+               3: ("prompt", "completion", "thinking", "cache_read", "cache_write")}
+
+
+def _sync_name(version: int) -> str:
+    name = _WIRE[version].get("sync")
+    if name is None:
+        raise ValueError(f"dk.run.sync.v{version} is not producible: only its run projection exists")
+    return name
 
 
 def run_projection_schema(version: int = 1) -> dict:
@@ -81,7 +98,7 @@ def run_projection_schema(version: int = 1) -> dict:
         "cost_is_stale": _nullable("boolean"),
         "tokens": {"type": "object", "additionalProperties": False,
                    "properties": {k: _nullable("integer", minimum=0)
-                                  for k in ("prompt", "completion", "thinking")}},
+                                  for k in _TOKEN_KEYS[version]}},
         "gates": {"type": "array", "items": {
             "type": "object", "additionalProperties": False,
             "required": ["name", "command", "exit_code", "elapsed_ms", "passed"],
@@ -91,16 +108,45 @@ def run_projection_schema(version: int = 1) -> dict:
                 "passed": {"type": "boolean"},
             }}},
     })
+    required = ["schema", "run_id", "command", "kind", "outcome", "dry_run",
+                "revision", "attempt", "files_touched_count", "gates"]
+    if version >= 3:
+        props.update(_v3_properties())
+        required += ["compactions", "extensions", "agent_profile"]
     return {"type": "object", "additionalProperties": False, "properties": props,
-            "required": ["schema", "run_id", "command", "kind", "outcome", "dry_run",
-                         "revision", "attempt", "files_touched_count", "gates"]}
+            "required": required}
+
+
+def _v3_properties() -> dict:
+    """The binding encoding in contracts/dk.run.v3.md, amendment X-2 included:
+    `rereads_after` is optional within a compaction entry. [FROZN] [VERSN]"""
+    count = _nullable("integer", minimum=0)
+    return {
+        "compactions": {"type": ["array", "null"], "items": {
+            "type": "object", "additionalProperties": False,
+            "required": ["at", "trigger", "tokens_before", "tokens_after"],
+            "properties": {
+                "at": {"type": "string", "format": "date-time"},
+                "trigger": {"enum": ["auto", "manual"]},
+                "tokens_before": count, "tokens_after": count, "rereads_after": count,
+            }}},
+        "extensions": {"type": "array", "items": {
+            "type": "object", "additionalProperties": False,
+            "required": ["name", "version", "patch_sha"],
+            "properties": {
+                "name": {"type": "string", "minLength": 1, "maxLength": 200},
+                "version": {"type": "string", "minLength": 1, "maxLength": 200},
+                "patch_sha": _nullable("string", pattern=r"^[0-9a-f]{7,64}$"),
+            }}},
+        "agent_profile": _nullable("string", minLength=1, maxLength=200),
+    }
 
 
 def sync_schema(version: int = 1) -> dict:
     """v1 is frozen. v2 gained an OPTIONAL `feature` section (#400) — additive, so every
     v2 envelope without it still validates, and outside `run`, so `content_hash` (the
     RFC 8785 digest of `run`) and the `mutation_id` derived from it mean what they meant."""
-    properties = {"schema": {"const": _WIRE[version]["sync"]},
+    properties = {"schema": {"const": _sync_name(version)},
                   "mutation_id": {"type": "string", "format": "uuid"},
                   "content_hash": {"type": "string", "pattern": HASH_PATTERN},
                   "run": run_projection_schema(version)}
@@ -109,7 +155,7 @@ def sync_schema(version: int = 1) -> dict:
         properties["feature"] = feature_section_schema()
     return {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "$id": f"https://schemas.datakinetic.com/dkify/{_WIRE[version]['sync']}.json",
+        "$id": f"https://schemas.datakinetic.com/dkify/{_sync_name(version)}.json",
         "type": "object", "additionalProperties": False,
         "required": ["schema", "mutation_id", "content_hash", "run"],
         "properties": properties,
@@ -202,6 +248,16 @@ def project_sync_run(run: Run | Mapping[str, Any], *, remote_hash: str | None = 
     if isinstance(result.get("tokens"), Mapping):
         allowed = properties["tokens"]["properties"]
         result["tokens"] = {k: v for k, v in result["tokens"].items() if k in allowed}
+    # v3 always emits all five buckets and the three required fields. A record made
+    # before 017 has none of them and projects as unknown — null cache counts, null
+    # compactions (NOT [], which would claim "observed none"), no extensions, no
+    # profile (FR-017). Anything else is the record's value, validated below.
+    if version >= 3:
+        tokens = result.get("tokens") if isinstance(result.get("tokens"), Mapping) else {}
+        result["tokens"] = {k: tokens.get(k) for k in _TOKEN_KEYS[version]}
+        result.setdefault("compactions", None)
+        result.setdefault("extensions", [])
+        result.setdefault("agent_profile", None)
     result.update(schema=_WIRE[version]["run"], dry_run=data.get("dry_run", False),
                   revision=data.get("revision", 1), attempt=data.get("attempt", 1),
                   files_touched_count=len(data.get("files_touched") or []))
@@ -231,7 +287,7 @@ def envelope(run: dict, *, binding: str = "", mutation_id: str | None = None,
     """
     digest = content_hash(run)
     keyed = digest if feature is None else content_hash([run, feature])
-    result = {"schema": _WIRE[version]["sync"], "mutation_id": mutation_id or str(uuid5(NAMESPACE_URL, binding + keyed)),
+    result = {"schema": _sync_name(version), "mutation_id": mutation_id or str(uuid5(NAMESPACE_URL, binding + keyed)),
               "content_hash": digest, "run": run}
     if feature is not None:
         if version < 2:
