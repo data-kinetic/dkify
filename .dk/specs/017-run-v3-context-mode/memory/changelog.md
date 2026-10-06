@@ -74,3 +74,55 @@ Audited 017-run-v3-context-mode spec/plan/tasks: graph clean (41 tasks, no cycle
 B001 — .dk/.venv missing in this worktree; used 'uv run dkify' from the worktree source instead (Resolved)
 B002 — Jev coverage pre-pass skipped: OPENROUTER_API_KEY not set; full manual coverage pass done instead (Resolved)
 <!-- dkify:auto:2026-10-05T13-31-29Z-dk-analyze-c857d057b665:end -->
+
+## 2026-10-06 — T041, FR-040 process trail (repo half)
+
+- Run `2026-10-06T16-41-27Z-dk-implement-c857d00521d6` (batch `…-c857d0d492e3`), after T040's
+  SC-006 evidence (`5ff7217d`, merged `f2229016`).
+- **Note on #526: drafted, not posted.** This dispatch has no GitHub access (same as T021-B001 and
+  T040-B002), so the operator posts the text below on #526 (DKOSPLAT-86) before the feature PR
+  opens (plan.md "Merge order", step 4).
+- **`None → 0` dk-auto rollup: recorded as a 3.0 follow-up** (below). Unchanged by this feature
+  (spec "Out of scope"); the remaining Plane sub-item, quoted in the PR body by the operator.
+- Plane (sub-item ids in the PR body, the `[DONE]`/`[FAIL]`/`[WIP]` comment on DKDEVOPS-418):
+  operator-only, open in `verification/T041.md`.
+
+### Draft for #526 (operator to post)
+
+> **`usage` omits secondary-model calls — sum `modelUsage` instead**
+>
+> The envelope's top-level `usage` counts the primary model only. Any call Claude Code
+> makes on a second model (WebFetch's summariser, for one) is in `modelUsage` and nowhere else.
+>
+> DKOSPLAT-85's fixture shows it: `tests/fixtures/claude-envelope-2.1.289-sonnet-webfetch.json`
+> (real `claude 2.1.289` stdout).
+>
+> | source | input | cache read | cache write | output |
+> |---|---|---|---|---|
+> | `usage` | 6 | 43524 | 5982 | 172 |
+> | `modelUsage["claude-sonnet-5-5"]` | 6 | 43524 | 5982 | 172 |
+> | `modelUsage["claude-haiku-4-5-20251001"]` | 189 | 0 | 0 | 41 |
+> | **sum of `modelUsage`** | **195** | **43524** | **5982** | **213** |
+>
+> Haiku's 189 in / 41 out are missing from `usage`. The per-model `costUSD` values
+> (0.0333433 + 0.000394) add up to `total_cost_usd` 0.0337373, so the sum matches what was
+> billed. `usage` does not.
+>
+> DKDEVOPS-418 (spec 017) reads `modelUsage` summed when it is present, applying #526's disjoint
+> rule (`0 <= thinking <= output`) to each entry before summing. If any entry's thinking cannot be
+> split, the run's thinking is `null`. It falls back to `usage` otherwise and records which source
+> it used as `usage_source`. Pinned by `tests/test_claude_usage_accounting.py::test_secondary_model_calls_are_counted`.
+> If #526 adopts the sum first, 017 rebases onto it and keeps #526's rule as the only implementation.
+
+### Follow-up (3.0): dk-auto token rollup turns unknown into 0
+
+- **Where**: `src/dkify/pipeline/auto.py:1210` — the parent's `token_totals` sums
+  `(child.get("tokens") or {}).get(key) or 0` for each of the five keys.
+- **Defect**: a child whose count is `null` (unknown, e.g. `thinking` when an entry is
+  unsplittable, or a pre-v3 child with no `cache_read`/`cache_write`) adds 0. The parent then
+  reports a known total that is a lower bound. That is against `[LOUD]`.
+- **Fix shape**: a key is `null` on the parent if any child's is `null`, and the sum otherwise.
+  A parent with no tokenised children keeps `tokens = None`.
+- **Why not here**: the rule predates this feature. FR-006 extends it to five keys unchanged and
+  the spec lists changing it under "Out of scope". It is tracked as the remaining DKDEVOPS-418
+  Plane sub-item, which the operator quotes in the PR body.

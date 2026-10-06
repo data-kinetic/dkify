@@ -60,3 +60,4 @@
 - T040-B002 — git fetch origin release/3.0 had no remote access; used the local origin/release/3.0 ref d61991ae (the merge base) (Resolved)
 - T040-B001 — worktree has no .dk/.venv; ran checks (2)–(5) through the gates.yaml uv run invocation (Resolved)
 - T040-B002 — `git fetch origin release/3.0` had no remote access; the diff used the local `origin/release/3.0` ref (`d61991ae`, also the merge base) (Resolved)
+- T041-B001 — dispatch has no GitHub access; the #526 note is drafted in memory/changelog.md for the operator to post before the PR opens, as the task row allows (Resolved)
