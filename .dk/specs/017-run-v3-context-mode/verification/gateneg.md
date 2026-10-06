@@ -168,3 +168,46 @@ FAILED tests/test_compaction_capture.py::test_rereads_after_two_boundaries_each_
 
 Acceptance 8a gives 3, because a.py is read twice after the boundary. The two-boundary case fails
 as well. After each plant the module was restored from a copy, and `cmp` confirmed it matched.
+
+## T043 — `dk.run.v3` golden vectors (FR-042, FR-015, FR-017, FR-019)
+
+**Test**: `tests/test_dk_run_v3_vectors.py` against `fixtures/contracts/dk-run-v3/v1.json`. Four
+valid vectors (pre-v3, Claude with every field, non-Claude with null cache counts, observed
+none) and nine invalid documents. Each valid vector is built as a `Run`, projected with
+`project_sync_run(run, version=3)`, and compared by RFC 8785 bytes and `content_hash` in one
+assertion, so a drift reports both. No frozen file and no `PINNED` entry changed (`[FROZN]`).
+
+**With the vectors** (the uncommitted task diff, fixture regenerated):
+
+```
+$ uv run … python -m pytest -q -p no:cacheprovider tests/test_dk_run_v3_vectors.py
+18 passed in 0.08s
+```
+
+**Planted violation** (uncommitted): the v3 projection emits `tokens` without `cache_write`.
+
+```
+$ git diff src/dkify/run_sync.py | grep '^[-+] '
+-        result["tokens"] = {k: tokens.get(k) for k in _TOKEN_KEYS[version]}
++        result["tokens"] = {k: tokens.get(k) for k in _TOKEN_KEYS[version] if k != "cache_write"}
+$ uv run … python -m pytest -q -p no:cacheprovider tests/test_dk_run_v3_vectors.py -vv
+E       assert {'canonical':...3dff39c07195'} == {'canonical':...a6bbbe9ce54c'}
+E         Differing items:
+E         {'canonical': '{"agent":"claude","agent_profile":null,"agent_session_id":null,"attempt":1,"command":"dk-implement","co..._id":"T001","tokens":{"cache_read":null,"completion":420,"prompt":180
+E         {'sha256': 'sha256:7ef4e8074f6ffcc1b61914c6894901702be292ac18002d77e4d03dff3...
+E       assert {'canonical':...37f213b22591'} == {'canonical':...fee712585d6f'}
+E         {'canonical': '{"agent":"claude","agent_profile":"main","agent_session_id":null,"attempt":1,"command":"dk-implement","...":"T002","tokens":{"cache_read":184000,"completion":900,"prompt":2400
+E         {'sha256': 'sha256:c13080613a981d1f5844f523b95e30db346216a847d69475627e37f21...
+FAILED tests/test_dk_run_v3_vectors.py::test_the_file_is_what_the_projection_builds
+FAILED tests/test_dk_run_v3_vectors.py::test_each_valid_vector_matches_its_bytes_and_digest[0]
+FAILED tests/test_dk_run_v3_vectors.py::test_each_valid_vector_matches_its_bytes_and_digest[1]
+FAILED tests/test_dk_run_v3_vectors.py::test_each_valid_vector_matches_its_bytes_and_digest[2]
+FAILED tests/test_dk_run_v3_vectors.py::test_each_valid_vector_matches_its_bytes_and_digest[3]
+FAILED tests/test_dk_run_v3_vectors.py::test_a_pre_v3_record_without_the_keys_projects_to_the_same_bytes
+========================= 6 failed, 12 passed in 0.12s =========================
+```
+
+Every vector fails on bytes and digest together, and so do the whole-file drift check and the
+legacy-shape check. The schema checks stay green, as they should: a `tokens` without
+`cache_write` is still a valid v3 document, which is why bytes are pinned and not only the
+schema. Reverted with `git checkout src/dkify/run_sync.py`; the file then passed 18 of 18 again.
