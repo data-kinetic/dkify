@@ -626,6 +626,33 @@ def test_claude_config_dir_is_where_the_logs_are(tmp_path, monkeypatch):
     assert not (Path.home() / ".claude/projects" / home_log.parent.name).exists()
 
 
+@pytest.mark.parametrize("moved", [False, True], ids=["worktree-cwd", "claude-config-dir"])
+def test_session_logs_are_the_logs_tool_calls_reads(tmp_path, monkeypatch, moved):
+    """One lookup, two consumers: the compaction reader's transcript fallback (017) is
+    `session_logs`, and `tool_calls` reads exactly what it returns. [NODUP]"""
+    from dkify.agents.claude import ClaudeIntegration
+    from dkify.ledger import Ledger
+
+    _ledger_run(tmp_path)
+    log = _claude_log([_read("/w/a.py")], cwd=str(tmp_path / ".dk/runs/parent/worktrees/T001"))
+    if moved:
+        config = tmp_path / "claude-config"
+        (config / "projects").mkdir(parents=True)
+        log = log.parent.rename(config / "projects" / log.parent.name) / log.name
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+
+    integration, record = ClaudeIntegration(), Ledger(tmp_path).load("r1")
+    opened = []
+    real_open = type(log).open
+    monkeypatch.setattr(type(log), "open",
+                        lambda self, *a, **k: opened.append(self) or real_open(self, *a, **k))
+
+    assert integration.session_logs(SESSION) == [log]
+    calls = integration.tool_calls(record, tmp_path).calls
+    assert opened == [log]
+    assert [c.read for c in calls] == ["/w/a.py"]
+
+
 def test_a_dkd_run_is_scored_from_its_own_transcript(tmp_path):
     """The direct provider loop appends one `tool_call`/`tool_error` event per call to
     `.dk/telemetry/runs/<run_id>.transcript.jsonl`, with the raw arguments and the first

@@ -665,6 +665,31 @@ class ClaudeIntegration(AgentIntegration):
 
         return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
 
+    def session_logs(self, session) -> list[Path]:
+        """The session log(s) Claude Code wrote for `session`, in any project directory.
+
+        Found by name, because a task worktree's log sits under the worktree's encoded
+        path, not the project's. The one lookup both `tool_calls` and the compaction
+        reader use. [NODUP] Raises `Unmeasured` when there is no session id, when it is
+        not one Claude writes (it is globbed), or when no log by that name exists.
+        """
+        import re
+
+        from dkify.agents.runtime import Unmeasured
+
+        if not session:
+            raise Unmeasured(
+                "no Claude session id was recorded for this run: an interactive run, or "
+                "one that stopped before claude reported")
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", str(session)):
+            raise Unmeasured("the recorded session id is not a Claude session id")
+        logs = sorted(self._projects_dir().glob(f"*/{session}.jsonl"))
+        if not logs:
+            raise Unmeasured(
+                f"Claude's session log {session}.jsonl is gone (Claude Code deletes old "
+                f"sessions after cleanupPeriodDays) or is under another CLAUDE_CONFIG_DIR")
+        return logs
+
     def tool_calls(self, record: dict, project_root: Path):
         """This run's tool calls (a `ToolLog`), from Claude Code's own session log
         (DKOSPLAT-87).
@@ -695,24 +720,12 @@ class ClaudeIntegration(AgentIntegration):
         `sed` or `head` on files. A command the parser cannot account for leaves the
         score a lower bound, and the score says so.
         """
-        import re
         from datetime import UTC, datetime
 
-        from dkify.agents.runtime import ToolCall, ToolLog, Unmeasured, offset_span
+        from dkify.agents.runtime import ToolCall, ToolLog, offset_span
         from dkify.agents.shell_reads import shell_reads
 
-        session = record.get("session_token")
-        if not session:
-            raise Unmeasured(
-                "no Claude session id was recorded for this run: an interactive run, or "
-                "one that stopped before claude reported")
-        if not re.fullmatch(r"[A-Za-z0-9_-]+", str(session)):
-            raise Unmeasured("the recorded session id is not a Claude session id")
-        logs = sorted(self._projects_dir().glob(f"*/{session}.jsonl"))
-        if not logs:
-            raise Unmeasured(
-                f"Claude's session log {session}.jsonl is gone (Claude Code deletes old "
-                f"sessions after cleanupPeriodDays) or is under another CLAUDE_CONFIG_DIR")
+        logs = self.session_logs(record.get("session_token"))
 
         def stamp(value):
             try:
