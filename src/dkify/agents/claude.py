@@ -546,6 +546,7 @@ class ClaudeIntegration(AgentIntegration):
         budget_flag=True,           # --max-budget-usd — the ONLY agent with one
         hooks=True,
         mcp=True,
+        context_mode=True,          # the pinned context-mode MCP server + hooks (FR-023)
     )
 
     def headless_invoke(self, spec: InvocationSpec) -> ArgvSpec:

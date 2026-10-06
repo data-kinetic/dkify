@@ -367,6 +367,8 @@ class AgentIntegration(ABC):
             )
         if spec.resume_token and not caps.session_resume:
             raise UnsupportedInvocation(f"{self.key} cannot resume a session")
+        if spec.context_mode and not caps.context_mode:
+            raise UnsupportedInvocation(f"{self.key} cannot run with Context Mode")
         if spec.result_schema is not None and not caps.output_schema:
             # Not fatal — the schema goes in the prompt instead and the harness validates
             # what comes back. The caller is told so it can record which it got.
