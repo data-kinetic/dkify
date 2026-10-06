@@ -2,6 +2,11 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
+## 3.6.1 (2026-10-05)
+
+- feat(templates): intent.md brief template for /dk-auto and /dk-build (#568)
+- fix(release): dkify --version reports 3.6.0; bumps write __version__ too (#567)
+
 ## 3.6.0 (2026-10-05)
 
 - fix(release): the changelog skips only earlier bump commits
