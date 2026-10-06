@@ -37,7 +37,7 @@ Stage 1 ⏳  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⛔
 **Entry gate**: Stage 1 landed on the branch
 **Exit gate type**: code-only-safe
 **Exit gate**: the three accounting planted violations and the one-byte schema flip fail; export follows contracts/run-usage-export.md; the core-move issue is filed; live step 4 recorded under verification/ (the main-session half an unchecked box); PR merged
-**Task range**: T005-T016,T035
+**Task range**: T005-T016,T035-T036
 **Delegated via**: /dk-implement --spawn (one dk-worker at a time)
 **PR**: not opened
 **Merge sha**: —
@@ -55,6 +55,7 @@ Stage 1 ⏳  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⛔
 - ⏳ T015 — core-move issue, ledger rows
 - ⏳ T016 — live capture and export of this pipeline's attempts
 - ⏳ T035 — exclude `<synthetic>` lines; verify calls through Context Mode's shell tools
+- ⏳ T036 — strengthen the one-writer scan (review of T014)
 
 ## Stage 3 — The Context Mode opt-in (US4; R1 = A, R2 = C) ⏳
 
@@ -118,8 +119,10 @@ Stage 1 ⏳  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⛔
 
 ## Replan history
 
+- 2026-10-06: T036 added to Stage 2 as the review follow-up of T014 (its scan only catches a write on the same line as the log name); T015 now needs it.
+
 - 2026-10-06: T035 added to Stage 2 (T009's worker found two gaps the brief leaves open: `<synthetic>` lines, verify calls through Context Mode's shell tools); T012 now needs it.
 
 - 2026-10-06: Stage 1's four rows landed on the branch (T001 94d961ea, T002 5c1d5c71, T003 008cb432, T004 2cf2723a). It stays ⏳ until the feature PR merges and a person closes it (D010).
 
-**Next action**: Run `/dk-implement T010-T016,T035` (Stage 2, T005–T009 landed; Stage 1 landed on the branch and closes with `/dk-stage close` after the PR merges, D010).
+**Next action**: Run `/dk-implement T036,T015,T016` (Stage 2, T005–T014 and T035 landed; Stage 1 landed on the branch and closes with `/dk-stage close` after the PR merges, D010).
