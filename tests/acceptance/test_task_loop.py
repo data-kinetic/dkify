@@ -398,6 +398,22 @@ def test_a_declared_file_already_changed_at_begin_is_committed(tmp_path: Path) -
     assert "already changed before" in res.stdout + res.stderr
 
 
+def test_declared_new_files_written_before_begin_are_committed(tmp_path: Path) -> None:
+    """dk-harnesses 002 T023 (swarm lane): five new `plugins/plane/skills/stage-*/SKILL.md` existed at
+    `task begin`, so verify warned "declared output(s) not touched", went green, and committed only the
+    README. A declared new file is the task's; an undeclared one is not."""
+    tasks_md = "# Tasks\n\n- [ ] T001 Plane skills — `plugins/plane/skills/`, `plugins/plane/README.md`\n"
+    repo = make_repo(tmp_path, tasks_md, config='[gates]\npreset = "none"\nextra = [{ name = "ok", run = "true" }]\n')
+    repo.write("plugins/plane/skills/stage-a/SKILL.md", "a\n")
+    repo.write("scratch.txt", "someone else's\n")
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    repo.write("plugins/plane/README.md", "# plane\n")
+    res = repo.dk("task", "verify", "T001", expect=0)
+    committed = repo.git("show", "--name-only", "--format=", "HEAD")
+    assert "plugins/plane/skills/stage-a/SKILL.md" in committed and "scratch.txt" not in committed
+    assert "not touched" not in res.stdout + res.stderr and "already changed before" in res.stdout + res.stderr
+
+
 def test_verify_refuses_when_agent_committed(tmp_path: Path) -> None:
     repo = make_repo(tmp_path, GEN_TASKS, config='[gates]\npreset = "none"\n')
     repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
