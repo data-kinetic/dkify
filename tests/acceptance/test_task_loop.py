@@ -342,6 +342,20 @@ def test_pre_dirty_files_staged_adds_and_deletions(tmp_path: Path) -> None:
     assert "D\tb.txt" in committed and "user.txt" not in committed and ".dk/config.toml" not in committed
 
 
+def test_a_deletion_the_task_already_staged_is_committed(tmp_path: Path) -> None:
+    """`git rm` / `git apply --index` stage the deletion, so the path is in neither the working tree
+    nor the index and `git add -A -- path` refused it ("pathspec did not match"), after green gates."""
+    tasks_md = "# Tasks\n\n- [ ] T001 Drop the old core readme — `core/README.md`, `keep.py`\n"
+    repo = make_repo(tmp_path, tasks_md, config='[gates]\npreset = "none"\nextra = [{ name = "ok", run = "true" }]\n',
+                     files={"core/README.md": "old\n", "keep.py": "x = 1\n"})
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    repo.git("rm", "-q", "core/README.md")
+    repo.write("keep.py", "x = 2\n")
+    repo.dk("task", "verify", "T001", expect=0)
+    committed = repo.git("show", "--name-status", "--format=", "HEAD")
+    assert "D\tcore/README.md" in committed and "M\tkeep.py" in committed
+
+
 def test_verify_refuses_when_agent_committed(tmp_path: Path) -> None:
     repo = make_repo(tmp_path, GEN_TASKS, config='[gates]\npreset = "none"\n')
     repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)

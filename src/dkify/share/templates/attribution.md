@@ -13,7 +13,9 @@ The format is deliberately small:
 - one line `Author: Name <email>` — the commit's author (the committer stays you);
 - a line starting `Trailer`, then one fenced block — appended verbatim to the end of the
   commit message. If the block's last paragraph is `Key: value` lines, dkify puts its
-  `Run-Id:` line at the top of that paragraph so both stay git trailers.
+  `Run-Id:` line at the top of that paragraph so both stay git trailers. A task commit
+  therefore ends `…` / blank / `Run-Id: <run>` / `Co-Authored-By: …`: a checker of this
+  rule must allow that one `Run-Id:` line there (it links the commit to `.dk/runs/`).
 
 Author: Dkify by Data Kinetic <dkify@datakinetic.com>
 
