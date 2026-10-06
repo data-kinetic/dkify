@@ -185,10 +185,16 @@ def test_claude_run_reports_billed_output_tokens(execution_project, tmp_path):
     request = {**request, "agent": "claude", "sourceRevision": git(root, "rev-parse", "HEAD")}
     request["taskSequence"] = {**request["taskSequence"],
                                "source_revision": request["sourceRevision"]}
+    # A subprocess is outside conftest's in-process version fake, so the stub answers the
+    # headless floor's `claude --version` probe itself, at or above it (DKOSPLAT-83), before
+    # it touches anything: the probe runs in the worker's own cwd, not the checkout.
     claude = tmp_path / "bin" / "claude"
     claude.write_text(f"""#!{sys.executable}
 import json, re, sys
 from pathlib import Path
+if sys.argv[1:] == ['--version']:
+    print('2.1.290 (Claude Code)')
+    sys.exit(0)
 Path('greeting.txt').write_text('hello')
 prompt = sys.argv[sys.argv.index('-p') + 1]
 path = re.search(r"(/\\S+/result\\.json)", prompt).group(1)
@@ -197,10 +203,15 @@ Path(path).write_text(json.dumps({{"schema": "dk.result.v1", "ok": True, "outcom
 sys.stdout.write(open({str(envelope)!r}).read())
 """)
     claude.chmod(0o755)
+    # The worker runs from an empty directory of its own, so a stray relative write lands
+    # where this test can see it, never in the repository the suite runs from.
+    worker_cwd = tmp_path / "worker-cwd"
+    worker_cwd.mkdir()
+    stray = Path(__file__).resolve().parents[1] / "greeting.txt"
 
     proc = subprocess.run(
         [sys.executable, "-m", "dkify.execution", "run", "--request", "-", "--root", str(root)],
-        input=json.dumps(request), text=True, capture_output=True, timeout=30,
+        input=json.dumps(request), text=True, capture_output=True, timeout=30, cwd=worker_cwd,
     )
 
     assert proc.returncode == 0, proc.stderr + "\n" + proc.stdout
@@ -210,6 +221,9 @@ sys.stdout.write(open({str(envelope)!r}).read())
     assert Ledger(root).load("shared-1")["tokens"] == {
         "prompt": 10, "completion": 7, "thinking": 118,
     }
+    assert (root / "greeting.txt").read_text() == "hello"
+    assert list(worker_cwd.iterdir()) == []
+    assert not stray.exists(), f"{stray}: a test wrote outside its tmp_path"
 
 
 @pytest.mark.parametrize(
