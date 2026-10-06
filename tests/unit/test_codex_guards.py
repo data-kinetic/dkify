@@ -20,6 +20,9 @@ SHELL_CASES = [
     ("sed -i '' 's/a/b/' src/app.py", ["src/app.py"]), ("perl -pi -e 's/x/y/' lib.pl", ["lib.pl"]),
     ("cp template.py src/new.py && git add .", ["src/new.py"]), ("mv -f old.py new.py", ["new.py"]),
     ("dd if=/dev/zero of=disk.img bs=1", ["disk.img"]), ("ls -la; echo > /dev/null", []), ("grep foo src", []),
+    ("cd .dk/specs/003-x && cat > memory/context.md", [".dk/specs/003-x/memory/context.md"]),
+    ("(cd sub; cd deeper && echo x > out.txt)", ["sub/deeper/out.txt"]), ("cd /abs && echo > f.txt", ["/abs/f.txt"]),
+    ('cd "$DIR" && echo x > rel.txt; echo y > /tmp/abs.txt', ["/tmp/abs.txt"]), ("cd ~ && touch a > b", []),
 ]
 
 
@@ -39,6 +42,16 @@ def test_a_shell_write_to_code_is_gated_like_an_edit(project, capsys):
     assert hooks.plan_gate(project, bash(project, "echo 'x = 1' > src/x.py")) == hooks.BLOCK
     assert "no plan for this branch" in capsys.readouterr().err
     assert hooks.plan_gate(project, bash(project, "echo note > .dk/plans/2026-10-06-foo.md")) == 0  # planning is exempt
+
+
+def test_a_shell_write_after_cd_is_judged_where_it_lands(project):
+    """dk-harnesses 003: /dk-specify writes feature memory from inside the feature dir, before any plan."""
+    git(project, "add", "-A")
+    git(project, "commit", "-qm", "init")
+    git(project, "switch", "-qc", "003-x")
+    (project / ".dk" / "specs" / "003-x").mkdir(parents=True)
+    assert hooks.plan_gate(project, bash(project, "cd .dk/specs/003-x && cat > memory/context.md <<'E'\nx\nE")) == 0
+    assert hooks.plan_gate(project, bash(project, "cd .dk/specs/003-x && echo x > ../../../src/x.py")) == hooks.BLOCK
 
 
 def test_a_shell_call_that_writes_nothing_costs_nothing(project, monkeypatch):
