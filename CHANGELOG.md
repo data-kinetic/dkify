@@ -2,6 +2,12 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
+## 3.6.2 (2026-10-06)
+
+- feat(codex): gate shell writes, report Codex trust in doctor, re-approval notice, read-only allow rules (#572)
+- fix(codex): name dkify commands as Codex runs them ($dk-plan, not /dk-plan) (#571)
+- feat(plugins): plugin runtimes resolve sha-pinned private git deps (dk-core from dk-os) (#570)
+
 ## 3.6.1 (2026-10-05)
 
 - feat(templates): intent.md brief template for /dk-auto and /dk-build (#568)
