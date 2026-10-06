@@ -138,3 +138,7 @@ mode = "auto"
 capture = true
 # The dkify checkout fixes are made in: `dkify feedback fix <fp> --sha` checks the commit there, and doctor says when the installed dkify predates a fix.
 source = "~/Code/dkify"
+# `dkify feedback send`: ask (draft, then send only with --yes) or never (send is off).
+share = "ask"
+# Where `dkify feedback send --yes` files incidents.
+repo = "data-kinetic/dkify"

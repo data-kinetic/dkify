@@ -11,6 +11,11 @@ never raises: a broken record must not turn a dkify bug into a second one. Text 
 
     dkify feedback add "<what went wrong>" [--command X]
     dkify feedback list [--all] | show <fp> | fix <fp> --sha <sha> | wontfix <fp> | reopen <fp>
+    dkify feedback send [--yes]       draft (or, with --yes, file) them on [feedback] repo via gh
+
+Sending is the only network step: the draft holds kind, command, version, sha, exception type,
+dkify frame, summary and count; never project names, paths or occurrence details. Nothing leaves
+without --yes, and [feedback] share = "never" turns send off.
 """
 
 from __future__ import annotations
@@ -150,6 +155,8 @@ def cmd_feedback(args: argparse.Namespace) -> int:
             return 0
         emit.result({"fp": fp}, f"recorded {fp}; `dkify feedback list` shows it")
         return 0
+    if args.action == "send":
+        return send(project, args.yes)
     if args.action == "list":
         rows = [r for r in incidents() if args.all or r.get("status") == "open"]
         human = "\n".join(f"{r['fp']}  {r['kind']:10} ×{r.get('count', 1):<3} {r.get('status', 'open'):7} "
@@ -182,6 +189,67 @@ def cmd_feedback(args: argparse.Namespace) -> int:
     return 0
 
 
+def unsent() -> list[dict]:
+    """Not wontfix, and new since it was last filed (never filed, or counted again since)."""
+    return [r for r in incidents() if r.get("status") != "wontfix" and r.get("count", 0) > r.get("filed_count", 0)]
+
+
+def draft(rec: dict) -> tuple[str, str]:
+    title = f"dkify incident: {rec['kind']} in `{rec.get('command') or 'dkify'}`: {rec.get('summary', '')[:80]}"
+    rows = [("kind", rec["kind"]), ("command", rec.get("command")), ("version", rec.get("version")),
+            ("build", (rec.get("sha") or "")[:12]), ("exception", rec.get("exc_type")), ("where", rec.get("frame")),
+            ("seen", f"{rec.get('count', 1)}× from {rec.get('first', '')[:10]} to {rec.get('last', '')[:10]}"),
+            ("status", rec.get("status") + (f" in {rec['fixed_in'][:12]}" if rec.get("fixed_in") else ""))]
+    body = "\n".join([f"Reported by `dkify feedback send` (#552). Fingerprint `dkfp{rec['fp']}`.", "",
+                      f"> {rec.get('summary', '')}", "", "| | |", "|---|---|",
+                      *(f"| {k} | `{v}` |" for k, v in rows if v)])
+    return title, body
+
+
+def send(project: Path | None, yes: bool) -> int:
+    """`feedback send`: without --yes, write and show the draft; with it, file or comment via gh."""
+    import subprocess
+
+    from dkify import config
+
+    cfg = config.load(project)[0]
+    if config.get(cfg, "feedback.share", "ask") == "never":
+        emit.event("feedback.off", "not sent: [feedback] share = \"never\"")
+        return 0
+    recs, repo = unsent(), str(config.get(cfg, "feedback.repo", "data-kinetic/dkify"))
+    if not recs:
+        emit.result({"sent": 0}, "nothing new to send")
+        return 0
+    drafts = [(r, *draft(r)) for r in recs]
+    outbox = store() / "outbox.md"
+    outbox.write_text("\n\n---\n\n".join(f"## {t}\n\n{b}" for _, t, b in drafts) + "\n")
+    if not yes:
+        emit.result({"draft": str(outbox), "incidents": len(drafts), "repo": repo},
+                    f"{outbox.read_text()}\n{len(drafts)} incident(s) drafted in {outbox}. Nothing was sent: "
+                    f"review it, then `dkify feedback send --yes` files them on {repo}.")
+        return 0
+    filed = 0
+    for rec, title, body in drafts:
+        found = subprocess.run(["gh", "issue", "list", "--repo", repo, "--state", "all", "--search", f"dkfp{rec['fp']}",
+                                "--json", "url", "--jq", ".[0].url // empty"], capture_output=True, text=True)
+        if found.returncode:
+            emit.event("feedback.error", f"gh could not search {repo} (`gh auth login`?); stopped after {filed}")
+            return 1
+        url = found.stdout.strip()
+        cmd = ["gh", "issue", "comment", url, "--body", body] if url else \
+              ["gh", "issue", "create", "--repo", repo, "--title", title, "--body", body]
+        out = subprocess.run(cmd, capture_output=True, text=True)
+        if out.returncode:
+            emit.event("feedback.error", f"gh refused {rec['fp']}: {out.stderr.strip()[:200]}")
+            return 1
+        path = store() / f"{rec['fp']}.json"
+        _save(path, {**rec, "issue": url or out.stdout.strip().splitlines()[-1], "filed_count": rec.get("count", 0)})
+        emit.event("feedback.sent", f"{rec['fp']} → {url or 'new issue'}", fp=rec["fp"], repo=repo)
+        filed += 1
+    emit.result({"sent": filed, "repo": repo}, f"sent {filed} incident(s) to {repo}")
+    return 0
+
+
 def doctor_findings() -> list[tuple[str, str, str]]:
     """Open incidents, and fixes this install predates (needs the source checkout to tell)."""
     recs = incidents()
@@ -206,10 +274,11 @@ def doctor_findings() -> list[tuple[str, str, str]]:
 
 def register(sub: argparse._SubParsersAction) -> None:
     p = sub.add_parser("feedback", help="dkify's own incidents on this machine: record, list, mark fixed")
-    p.add_argument("action", choices=["add", "list", "show", "fix", "wontfix", "reopen"])
+    p.add_argument("action", choices=["add", "list", "show", "fix", "wontfix", "reopen", "send"])
     p.add_argument("fp", nargs="?", help="incident fingerprint (a unique prefix is enough)")
     p.add_argument("text", nargs="*", help="for add: what dkify did, and what you expected")
     p.add_argument("--command", dest="command_name", help="for add: the dkify command it concerns")
     p.add_argument("--sha", help="for fix: the dkify commit that fixes it")
     p.add_argument("--all", action="store_true", help="for list: include fixed and wontfix")
+    p.add_argument("--yes", action="store_true", help="for send: file them (without it, only the draft is written)")
     p.set_defaults(fn=cmd_feedback)
