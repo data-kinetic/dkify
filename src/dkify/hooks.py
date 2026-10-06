@@ -20,6 +20,12 @@ from pathlib import Path
 from dkify import paths
 
 BLOCK = 2
+AGENT = None  # set by run(): "codex" when Codex's hook entry says --agent codex
+
+
+def cmd(name: str) -> str:
+    """How the calling agent runs a dkify command: Codex `$dk-plan`, everyone else `/dk-plan` (#521)."""
+    return f"${name}" if AGENT == "codex" else f"/{name}"
 PRE_PLAN = {"spec.md", "plan.md", "research.md", "data-model.md", "quickstart.md", "clarify.md", "README.md"}
 PRE_PLAN_DIRS = {"checklists", "contracts", "memory"}
 _PATCH_FILE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$", re.M)
@@ -60,7 +66,7 @@ def plan_gate_reason(root: Path, rel: str, mode: str = "feature") -> str | None:
         if len(parts) == 3 or parts[3] in PRE_PLAN or parts[3] in PRE_PLAN_DIRS:
             return None
         if not (root / ".dk" / "specs" / feature / "plan.md").is_file():
-            return f"{rel}: feature {feature} has no plan.md yet. Run /dk-plan first (spec, research and contracts are exempt)."
+            return f"{rel}: feature {feature} has no plan.md yet. Run {cmd('dk-plan')} first (spec, research and contracts are exempt)."
         return None
     if parts and parts[0] in (".dk", ".claude", ".codex", ".agents", ".omp", ".github"):
         return None
@@ -69,7 +75,7 @@ def plan_gate_reason(root: Path, rel: str, mode: str = "feature") -> str | None:
     feature = active_feature(root)
     if feature and not (root / ".dk" / "specs" / feature / "plan.md").is_file():
         return (f"{rel}: branch {feature} is a dkify feature with no plan.md. Write the plan first "
-                f"(/dk-plan), or switch branch for an unrelated fix.")
+                f"({cmd('dk-plan')}), or switch branch for an unrelated fix.")
     return None if feature or mode != "branch" else branch_plan_reason(root, rel)
 
 
@@ -92,7 +98,7 @@ def branch_plan_reason(root: Path, rel: str) -> str | None:
     if any(re.fullmatch(r"\.dk/(plans/(?!README\.md$)[^/]+\.md|bugs/[^/]+/report\.md)", n) for n in names):
         return None
     return (f"{rel}: no plan for this branch ({branch}). Add .dk/plans/<date>-<slug>.md describing this change "
-            "(or start a feature with /dk-specify), then edit again.")
+            f"(or start a feature with {cmd('dk-specify')}), then edit again.")
 
 
 def plan_gate(root: Path, payload: dict) -> int:
@@ -148,7 +154,7 @@ def brief(root: Path, payload: dict) -> int:
             if nxt:
                 lines.append(nxt[-1])
     else:
-        lines.append("dkify: no active feature on this branch. /dk-specify starts one.")
+        lines.append(f"dkify: no active feature on this branch. {cmd('dk-specify')} starts one.")
     lines.append("Read .dk/memory/principles.md and lessons.md before non-trivial work.")
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "\n".join(lines)}}))
     return 0
@@ -165,7 +171,9 @@ def stop(root: Path, payload: dict) -> int:
 HANDLERS = {"plan-gate": plan_gate, "tag-gate": tag_gate, "brief": brief, "stop": stop}
 
 
-def run(name: str) -> int:
+def run(name: str, agent: str | None = None) -> int:
+    global AGENT
+    AGENT = agent
     payload = _payload()
     cwd = Path(payload.get("cwd") or ".")
     root = paths.find_project(cwd)

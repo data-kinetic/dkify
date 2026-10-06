@@ -33,6 +33,10 @@ def agents_block(project: Path, cfg: dict, stack: str, owners: dict | None = Non
     agents = [a for a in cfg.get("agents", []) if a in render.AGENTS]
     commands = render.load_sources("commands", project)
     command_lines = "\n".join(f"- `/{c.name}` — {c.meta.get('description', '').strip()}" for c in commands)
+    if "codex" in agents:
+        command_lines = ("In Codex, type `$dk-<name>` instead of `/dk-<name>` (Codex runs skills as `$name`): "
+                         "`$dk-plan`, `$dk-auto <brief>`. Read every `/dk-…` below and in dkify's output that way.\n\n"
+                         + command_lines)
     tags = cfg.get("tags") or {}
     if tags:
         tag_lines = "| Tag | Rule | Severity |\n|---|---|---|\n" + "\n".join(
@@ -109,8 +113,9 @@ def hook_bin() -> str:
 
 
 def hook_entries(agent: str) -> dict[str, list]:
-    def cmd(name: str) -> dict:
-        return {"type": "command", "command": f"{hook_bin()} hook {name}", "timeout": 30}
+    def cmd(name: str) -> dict:  # Codex's hooks say so, so their messages name `$dk-x` (#521)
+        flag = " --agent codex" if agent == "codex" else ""
+        return {"type": "command", "command": f"{hook_bin()} hook {name}{flag}", "timeout": 30}
 
     edit = EDIT_MATCHER[agent]
     return {

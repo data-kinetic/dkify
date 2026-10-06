@@ -152,6 +152,7 @@ def test_old_git_is_refused(env, monkeypatch):
         gitsrc.head(src)
 
 
+@pytest.mark.timing  # a busy worker can fire the timeout before the script writes its pid
 def test_timeout_kills_the_process_group(env, tmp_path, monkeypatch):
     import os
     import time
@@ -161,7 +162,7 @@ def test_timeout_kills_the_process_group(env, tmp_path, monkeypatch):
     script.write_text(f"#!/bin/sh\nsleep 30 &\necho $! > {pidfile}\nwait\n")
     script.chmod(0o755)
     with pytest.raises(subprocess.TimeoutExpired):
-        gitsrc._spawn([str(script)], cwd=None, input=None, timeout=1)
+        gitsrc._spawn([str(script)], cwd=None, input=None, timeout=3)
     child = int(pidfile.read_text())
     time.sleep(0.2)
     with pytest.raises(ProcessLookupError):

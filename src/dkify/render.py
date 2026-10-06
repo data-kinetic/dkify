@@ -62,8 +62,18 @@ def load_sources(subdir: str, project: Path | None) -> list[Source]:
     return sorted(found, key=lambda s: s.name)
 
 
+# A dkify command named in prose (`/dk-plan`, `/lessons-learned`), never a path such as
+# `.claude/skills/dk-plan/`. Codex runs skills as `$name` and has no slash command for them (#521).
+COMMAND_REF = re.compile(r"(?<![\w./$-])/(dk-[a-z][a-z0-9-]*|lessons-learned)(?![\w/.-])")
+
+
+def invocation(command: str, agent: str) -> str:
+    return f"${command}" if agent == "codex" else f"/{command}"
+
+
 def for_agent(body: str, agent: str) -> str:
-    return _ONLY.sub(lambda m: m.group(2) if agent in m.group(1).split(",") else "", body)
+    body = _ONLY.sub(lambda m: m.group(2) if agent in m.group(1).split(",") else "", body)
+    return COMMAND_REF.sub(lambda m: invocation(m.group(1), agent), body) if agent == "codex" else body
 
 
 def _frontmatter(fields: dict) -> str:

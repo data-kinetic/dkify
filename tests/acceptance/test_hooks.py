@@ -9,6 +9,7 @@ Exit 2 blocks; the reason goes to stderr.
 from __future__ import annotations
 
 import json
+import re
 import statistics
 from pathlib import Path
 
@@ -129,11 +130,11 @@ def test_brief_prints_session_context(dk, project, agent):
 def test_rendered_hook_settings_call_the_same_entry(dk, project):
     claude = json.loads((project / ".claude" / "settings.local.json").read_text())
     codex = json.loads((project / ".codex" / "hooks.json").read_text())
-    for settings in (claude, codex):
+    for settings, tail in ((claude, "hook plan-gate"), (codex, "hook plan-gate --agent codex")):
         commands = {h["command"] for g in settings["hooks"]["PreToolUse"] for h in g["hooks"]}
-        # hooks go through the stable shim `dkify setup` writes, never whatever dkify is on PATH
-        assert any(c.endswith("/bin/dkify hook plan-gate") or c.endswith('/bin/dkify" hook plan-gate')
-                   for c in commands), commands
+        # hooks go through the stable shim `dkify setup` writes, never whatever dkify is on PATH;
+        # Codex's say so, so their messages name `$dk-x` (#521)
+        assert any(c.endswith(f"/bin/dkify {tail}") or c.endswith(f'/bin/dkify" {tail}') for c in commands), commands
     assert "Bash(dkify:*)" in claude["permissions"]["allow"]
     assert "apply_patch" in codex["hooks"]["PreToolUse"][0]["matcher"]
 
@@ -181,3 +182,31 @@ def test_omp_extension_is_not_gitignored(dk, make_repo):
 
     ignored = subprocess.run(["git", "check-ignore", ".omp/extensions/dkify.ts"], cwd=repo, capture_output=True)
     assert ignored.returncode == 1, "OMP skips gitignored extensions (L0 spike 4)"
+
+
+def test_codex_hooks_name_dollar_commands_and_others_slash(dk, make_repo):
+    """#521: Codex rejects `/dk-specify` as an unknown slash command; it runs skills as `$dk-specify`."""
+    repo = make_repo("python")
+    dk.init(repo)  # no feature yet, so the brief points at /dk-specify
+    stdin = payload("claude", "session_start.json", cwd=repo)
+    assert "/dk-specify starts one" in dk("hook", "brief", cwd=repo, stdin=stdin).stdout
+    codex = dk("hook", "brief", "--agent", "codex", cwd=repo, stdin=stdin).stdout
+    assert "$dk-specify starts one" in codex and "/dk-specify" not in codex
+    assert dk("hook", "brief", "--agent", cwd=repo, stdin=stdin).returncode == 2  # malformed, not a silent allow
+
+
+def test_init_says_how_each_agent_starts(dk, make_repo):
+    both = dk.init(make_repo("python", "both")).stdout
+    assert "Next: /dk-constitution, then /dk-specify <brief>; in Codex: $dk-constitution, then $dk-specify <brief>." in both
+    dk.setup()
+    codex = dk.ok("init", "--agents", "codex", cwd=make_repo("python", "codex-only")).stdout
+    assert "Next: $dk-constitution, then $dk-specify <brief>." in codex and "Next: /dk-" not in codex
+
+
+def test_codex_skill_bodies_and_the_agents_block(dk, project):
+    codex_skill = (project / ".agents" / "skills" / "dk-auto" / "SKILL.md").read_text()
+    claude_skill = (project / ".claude" / "skills" / "dk-auto" / "SKILL.md").read_text()
+    assert "$dk-" in codex_skill and not re.search(r"(?<![\w./$-])/dk-[a-z]", codex_skill), codex_skill[:400]
+    assert "/dk-" in claude_skill and "$dk-" not in claude_skill
+    block = (project / "AGENTS.md").read_text()
+    assert "In Codex, type `$dk-<name>`" in block

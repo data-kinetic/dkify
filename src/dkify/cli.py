@@ -129,7 +129,7 @@ def cmd_path(args: argparse.Namespace) -> int:
 def cmd_hook(args: argparse.Namespace) -> int:
     from dkify import hooks
 
-    return hooks.run(args.name)
+    return hooks.run(args.name, args.agent)
 
 
 def extension(name: str):
@@ -224,6 +224,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("hook", help="agent hook entry point (reads the hook payload on stdin)")
     p.add_argument("name", choices=["plan-gate", "tag-gate", "brief", "stop"])
+    p.add_argument("--agent", choices=["claude", "codex", "omp"], help="the calling agent, so messages use its syntax")
     p.set_defaults(fn=cmd_hook)
     return parser
 
@@ -234,10 +235,12 @@ def main(argv: list[str] | None = None) -> int:
         sha = build_sha()
         print(f"dkify {__version__}" + (f" ({sha[:12]})" if sha else ""))
         return 0
-    if len(argv) == 2 and argv[0] == "hook":  # fast path: hooks run on every edit
+    if argv[:1] == ["hook"] and len(argv) in (2, 4):  # fast path: hooks run on every edit
         from dkify import hooks
 
-        return hooks.run(argv[1]) if argv[1] in hooks.HANDLERS else 2
+        agent = argv[3] if len(argv) == 4 and argv[2] == "--agent" else None
+        ok = argv[1] in hooks.HANDLERS and (len(argv) == 2 or agent is not None)
+        return hooks.run(argv[1], agent) if ok else 2
     # --json is accepted anywhere on the line; subcommands that also declare it would
     # otherwise reset the global flag through argparse's subparser defaults.
     json_mode = "--json" in argv
