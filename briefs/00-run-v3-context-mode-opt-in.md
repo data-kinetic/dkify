@@ -16,8 +16,84 @@
 | **Builds on** | DKOSPLAT-83, -84, -85 and -86 (in flight, not re-implemented here), spec 030 Stage 7 (T070–T074, the `dk.run.sync.v3` envelope and negotiation), and #505 (the 030 spec kit) |
 | **Stacked on** | #525 (DKOSPLAT-83), #527 (-84), #528 (-85) and #526 (-86), merged into this branch as merge commits on 2026-10-05 because none had reached `release/3.0`; then #492 (the local implement gate's test fixes; without it every gated task fails 5 unrelated tests) and #537 with #531 (DKOSPLAT-87, the tool-call reader `rereads_after` is computed from). The rows marked **(in flight)** below are therefore real symbols in this tree: read them from the code, not from this brief. The two conflicts between those PRs (`.dk/memory/lessons.md`, and `headless_invoke`'s `ArgvSpec(env=…, metadata=…)`) were resolved by keeping both sides. |
 | **Amended** | 2026-10-05, contract amendment **X-2** (agreed with the dk-os brief): `compactions[].rereads_after`. See "Contract amendment X-2" under the canonical contract. |
+| **Retargeted** | 2026-10-06, **Philipp's decision**: the dkify Context Mode pilot lane moves to dkify 3.6. This brief now delivers the run record and its contract only. See "Retarget (2026-10-06)" below, which overrides every conflicting line in this brief. |
 
 ---
+
+## Retarget (2026-10-06; decided by Philipp; binding, and overrides any conflicting line below)
+
+**What changed.** dk-os `main` adopted dkify 3.6 on 2026-10-05/06, so its gates now live in
+`.dk/config.toml`, which a 3.0 CLI cannot read. dkify 3.6 (`main`, 3.6.4) has no headless worker:
+its `dk-implement` dispatches `dk-worker` subagents inside the operator's own Claude session. It
+also has no `run_sync`, no `dk.run.*` schema, no headless Claude adapter, no `tool_calls` reader
+and no `compare_results`; its only run record is `runlog.py`'s `dk.task-attempt.v1` (verified
+against `origin/main` `dee5cb8c`). So the Context Mode **pilot lane is the 3.6 feature's**, and
+this brief keeps the half that DK-OS (dk-os #76, spec 012), the Rocksteady exporter
+(rocksteady#77; its T045 waits on R0), the hosted 3.0 runner and the 3.0 CLI depend on: the
+`dk.run.v3` record and contract.
+
+**Still in scope on `release/3.0`:**
+- US-1, US-2 and US-3 and their acceptance scenarios 1–11, 8a and 8b. That is honest input accounting,
+  compactions on the record (including `rereads_after`), and the versioned wire with v1/v2 byte-identity.
+- The `dk.run.v3` contract and its generated `schemas/dk.run.v3.json`, with the producer-mapping
+  table (Claude delivered here; codex specified for DKOSPLAT-90).
+- The #505 amendment, already landed: `f9dcd680` on `docs/030-spec-kit`.
+- **New: `dk.run.v3` golden vectors.** A recorded fixture set under `fixtures/contracts/`, following
+  `fixtures/contracts/dkos-run-sync/`. It holds:
+  - a pre-v3 record projected to v3;
+  - a Claude record carrying every new field, with `compactions[].rereads_after` both an int and
+    `null`;
+  - a non-Claude record with `null` cache counts;
+  - an observed-none record (`compactions: []`);
+  - invalid cases the v3 schema must reject.
+  Each vector stores its RFC 8785 bytes and digest, and a test fails when the projection's bytes
+  stop matching. It is recorded once in dkify; DK-OS and Rocksteady vendor it.
+- **New: remove the inert opt-in.** The `claude.context_mode` config key, its orphan-key exemption,
+  `InvocationSpec.context_mode`, `Capabilities.context_mode` (which Claude declares `True` with no
+  implementation behind it), the `supports()` check and the `docs/tech/agents.md` section were
+  landed ahead of a reader that will now never land on 3.0. A setting that is accepted and
+  ignored is worse than one that does not exist ("a budget quietly ignored is worse than one
+  refused"), so they are removed through a gated task, never by a hand revert.
+- SC-1, SC-2 (fixture and live-single-run half), SC-3 and SC-6, plus `[WHOLE]`/`[ROOTC]`/`[FROZN]`/
+  `[VERSN]`/`[ZVAL]`/`[LOUD]`/`[TYPED]`, unchanged.
+
+**Out of scope here, with where each went:**
+- US-4, Context Mode as a safe opt-in (reuse rows 15–23; P-1 to P-10; SC-4). **Moot on 3.0.** Its
+  argv, per-run settings, `mcp.json`, dispatched-off rule and `/tmp` serialization are properties of
+  the 3.0 headless `claude -p` worker, which no pilot now uses. The pin and integrity (P-1), the
+  no-scripts bootstrap (P-2, P-3) and the isolation findings (P-4 to P-6, P-8) **move to the 3.6
+  feature as design input**, along with the SC-4 differential `~/.claude` snapshot method.
+- US-5, the pilot proves or disproves value (rows 27–30; SC-5; SC-7). **Moves to the 3.6 feature.**
+  That covers the forced-compaction replay harness and the go / no-go evidence. Its decision rule
+  (`contracts/replay-report.md`) is carried over as text, because 3.6 has no `compare_results`.
+- US-6, the 3.5 blocker record (row 34). **Moves to the 3.6 feature**, whose spec starts from its
+  Workaround/Needs text: a 3.x capture point feeding a run seam, and `dk.run.sync.v3` there.
+- The Plane sub-items: "Hosted Context Mode: licence ruling + E2B template" moves to the 3.6
+  feature. "CTXBG/REREAD read `tool_call` events the ledger never writes" is resolved by
+  DKOSPLAT-87 (#531/#537), which this branch stacks. "`pipeline/auto.py` token rollup turns unknown
+  into 0" stays as a 3.0 follow-up.
+
+**Delivery is one PR**, from `feat/dkdevops-418-context-mode-pilot` to `release/3.0`, titled
+`[DKDEVOPS-418] feat(run): dk.run.v3 — cache, compaction and extension accounting on every
+headless Claude run`. It carries the PR-B scope plus the two new items above. PR-C, PR-D and PR-E do
+not exist. The top of its body states that it includes #525–#528, #492 and #531/#537 until they
+merge.
+
+**R0** (the schema pin DK-OS and Rocksteady wait on) has three parts:
+- `schemas/dk.run.v3.json`, from this feature;
+- the golden vectors, from this feature;
+- `schemas/dk.run.sync.v3.json`, an **external dependency** owned by spec 030 S7 (T070/T071, owner:
+  030's; it consumes this feature's `_WIRE[3]`).
+**DK-OS pins the `release/3.0` merge commit, never a branch SHA.** This branch is stacked on open
+PRs, and its commits change when it rebases onto them. `dk.run.v3.json` joins dkify's `PINNED` only
+after DK-OS pins it (FR-055), as before.
+
+**Verification is rescoped.**
+- Kept: steps 1–4 (step 4 is already live-green in T018), 7 for byte-identity only, and 10.
+- Dropped here: steps 5, 6 and 8, which move to the 3.6 feature.
+- Step 9's PR-E box moves to the 3.6 feature.
+- Full-suite runs on this machine use at most 3 xdist workers (`PYTEST_XDIST_AUTO_NUM_WORKERS=3`),
+  under Philipp's load rule.
 
 ## What & why
 
@@ -65,19 +141,19 @@ This brief does two things, in this order:
   destination keeps receiving v1 or v2, byte-identical to today.
   *Independent test:* the v1/v2 byte-identity test passes, and so does the existing DK-OS
   run-sync fixture.
-- **US-4 (P2) Context Mode as a safe opt-in.** As a developer on a dkify project, I set
+- ~~(out of scope 2026-10-06, see Retarget)~~ **US-4 (P2) Context Mode as a safe opt-in.** As a developer on a dkify project, I set
   `claude.context_mode: true` and my local headless Claude runs use the vendored, pinned Context
   Mode. They never write under `~/.claude` and never reach the npm registry. They run one at a
   time machine-wide, and every record is stamped with the extension cohort.
   *Independent test:* a live opt-in run leaves `~/.claude` unchanged and is stamped
   `context-mode@1.0.169`.
-- **US-5 (P2) The pilot proves or disproves value.** As Philipp, the decider for DKDEVOPS-418, I
+- ~~(out of scope 2026-10-06, see Retarget)~~ **US-5 (P2) The pilot proves or disproves value.** As Philipp, the decider for DKDEVOPS-418, I
   get a replay report over about 10 recent dk-os tasks. Each task is run with and without Context
   Mode under forced compaction, and the report gives quality, cost, context, compactions and wall
   time **side by side, each reported on its own, with no combined score**. I can decide to adopt
   it, reject it, or extend the pilot.
   *Independent test:* the harness produces the matrix and the `dk.routing-comparison.v1` report.
-- **US-6 (P3) The 3.5 line knows why it has none of this.** As the 3.5 port, dkify main records
+- ~~(out of scope 2026-10-06, see Retarget)~~ **US-6 (P3) The 3.5 line knows why it has none of this.** As the 3.5 port, dkify main records
   that the headless Claude worker does not exist on 3.5. It does so in the port spec's own blocker
   convention, so the gap is scheduled rather than forgotten.
   *Independent test:* the blocker entry exists in `.dk/specs/001-dkv3-port/memory/blockers.md`.
@@ -629,7 +705,7 @@ The brief **does change telemetry** (OTLP span attributes, row 24), so `[OBSTK]`
      has merged; the hunks do not overlap (`envelope()` in #506, `stage_evidence` and
      `dk.stage-status.v2` in #507).
   4. S7 (T070–T074) builds on PR-B.
-- **Delivery slicing** (one coherent concern per PR; each a complete vertical, never a scaffold):
+- **Delivery slicing** (superseded 2026-10-06 by Retarget: one PR, the record; PR-C/D/E do not exist). Original slicing, for the record:
   - **PR-A, the contract:** the #505 follow-up commit above, plus this feature's
     `contracts/dk.run.v3.md` in its spec directory (with the schema block above, verbatim).
   - **PR-B, the record:** reuse rows 1–8, 11–14, 24, 25 and 31–33. It holds the cherry-pick, the
@@ -800,6 +876,8 @@ The brief **does change telemetry** (OTLP span attributes, row 24), so `[OBSTK]`
 | **Guidelines (no CI check; verified by the PR checklist):** human merge; merge order; delivery slicing; #505 handling; the 3.5 record; the Plane trail | the PR body's checklist, each item ticked only with a link or quote |
 
 ## Out of scope
+
+- Since 2026-10-06 (Retarget): US-4, US-5 and US-6, SC-4, SC-5 and SC-7, and reuse rows 15–23, 27–30 and 34 are out of scope here. They are moot on 3.0 or moved to the 3.6 feature, as the Retarget section says.
 
 - The `dk.run.sync.v3` envelope, its feature section and capability negotiation (spec 030 S7,
   T070–T074). So is DK-OS's consumer half: vendoring v3, advertising it in `/v1/capabilities`,
