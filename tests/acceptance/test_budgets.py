@@ -13,8 +13,9 @@ from conftest import REPO, SLACK, agents_block
 
 SRC = REPO / "src" / "dkify"
 VERSION_MEDIAN_MS = 60
-CORE_LINES = 11500  # 8k core + plugins/harness/marketplace + adopt/connect (owner ruling 2026-09-28);
-# raised 500 for the 3.5 epic (owner ruling 2026-10-05), paid back by moving Jev and the gh code to connectors
+CORE_LINES = 11700  # 8k core + plugins/harness/marketplace + adopt/connect (owner ruling 2026-09-28);
+# raised to 11,500 (2026-10-05) and 11,700 (2026-10-06) for the 3.5 epic (owner rulings), paid back by
+# moving Jev (dkify#546, ~830 lines) and the gh code (#547) to connectors
 AGENTS_BLOCK_BYTES = 8 * 1024
 
 
