@@ -459,6 +459,7 @@ def _await_agent(spec, argv, run, tx, ledger, integration, *, command, writes, f
         run.result["usage_source"] = envelope.usage_source
     if spec.resume_token:
         run.result["usage_basis"] = "session-cumulative"
+    _capture_compactions(spec, run, tx, integration, ledger.project_root)
     run.files_touched = [a.path for a in result.artifacts]
     # G2: the agent's blockers reach the record only if we copy them — `run` was
     # built from argv/spec before the result existed, so its blockers are still [].
@@ -490,6 +491,55 @@ def _await_agent(spec, argv, run, tx, ledger, integration, *, command, writes, f
     ledger.save(run, export=finalize_export)
 
     return Completed(run=run, result=result, argv=argv.argv, stdout=stdout, stderr=stderr, exit_code=rc)
+
+
+def _capture_compactions(spec, run, tx, integration, project_root) -> None:
+    """Fill `run.compactions`, `result.compaction` and `extensions` at close (017 B10).
+
+    Claude only: `session_logs` is the transcript fallback and the recorder hooks ride in
+    Claude's per-run settings file, so another agent has nothing to read and its
+    `compactions` stays None (unknown) without an event. Needs `ended_at` and
+    `session_token` set: the re-read windows are cut from the record.
+
+    Blind (no valid hook event, no readable transcript) is `compactions = None` plus a
+    `compaction_capture_unavailable` event, never `[]` (FR-011). Each malformed line is
+    one `compaction_event_dropped` carrying its file kind and line number, nothing of its
+    content (FR-013, FR-014). A reader error is blindness too: it never fails the close.
+    Only integers, triggers and timestamps reach the record. [ZVAL] [LOUD] [PRIVY] [NOLOG]
+    """
+    from dkify.agents.runtime import Unmeasured
+    from dkify.runtime.compaction import count_rereads, events_path, read_compactions
+
+    run.extensions = []   # nothing loads an extension yet (FR-021); C11 stamps Context Mode
+    session_logs = getattr(integration, "session_logs", None)
+    if session_logs is None:
+        return
+    try:
+        try:
+            transcripts = session_logs(run.session_token)
+        except Unmeasured:
+            transcripts = []
+        capture = read_compactions(events_path(Path(spec.result_path).absolute().parent),
+                                   transcripts, run.started_at)
+        compactions = capture.compactions
+        if compactions and capture.summary["source"] == "transcript":
+            counts = count_rereads(integration, run.to_dict(), Path(project_root),
+                                   [entry["at"] for entry in compactions])
+            for entry, count in zip(compactions, counts):
+                entry["rereads_after"] = count
+    except Exception as exc:   # the close must not fail on a reader bug
+        run.compactions = None
+        run.result.pop("compaction", None)
+        tx.event("compaction_capture_unavailable", reason="reader_error",
+                 error=type(exc).__name__)
+        return
+    for dropped in capture.dropped:
+        tx.event("compaction_event_dropped", file=dropped.file, line=dropped.line)
+    run.compactions = compactions
+    if compactions is None:
+        tx.event("compaction_capture_unavailable", reason="no_hook_event_or_transcript")
+    else:
+        run.result["compaction"] = capture.summary
 
 
 def _idle_policy(spec, argv, integration, tx):

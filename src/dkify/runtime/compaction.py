@@ -84,6 +84,16 @@ HOOK_EVENTS: tuple[tuple[str, str], ...] = (
 )
 
 
+#: The events file's name in the run dir. The settings file (`build`) and the reader at
+#: close (`_await_agent`) both find it through `events_path`.
+EVENTS_NAME = "compaction-events.jsonl"
+
+
+def events_path(run_dir: Path) -> Path:
+    """Where a run's recorder appends, given the run dir (`spec.result_path.parent`)."""
+    return Path(run_dir) / EVENTS_NAME
+
+
 def recorder_command(events_path: Path | str) -> str:
     """The shell command for one recorder hook. Every part is quoted: paths contain spaces."""
     return " ".join((

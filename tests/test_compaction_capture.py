@@ -488,3 +488,228 @@ def test_the_reader_has_no_tool_use_parser_of_its_own():
 
     assert not {"tool_use", "assistant", "file_path"} & strings
     assert "_tool_paths" not in names
+
+
+# -- B10: the run close (`_await_agent`) ------------------------------------------------------
+
+
+class _Tx:
+    """A transcript that keeps its events in memory."""
+
+    def __init__(self):
+        self.events = []
+
+    def event(self, type_, **data):
+        self.events.append((type_, data))
+
+
+def _close(run_dir, *, session=SESSION, integration=None):
+    """`_capture_compactions` on a run whose window is [STARTED, ENDED]."""
+    from types import SimpleNamespace
+
+    from dkify.ledger import Run
+    from dkify.runtime.invoke import _capture_compactions
+
+    run = Run(run_id="r1", command="dk-implement", agent="claude",
+              started_at=datetime.fromisoformat(STARTED), ended_at=datetime.fromisoformat(ENDED),
+              session_token=session)
+    tx = _Tx()
+    _capture_compactions(SimpleNamespace(result_path=run_dir / "result.json"), run, tx,
+                         integration or _claude(), Path(CWD))
+    return run, tx
+
+
+def test_close_records_transcript_compactions_with_rereads_and_their_summary(run_dir):
+    """FR-010, FR-012: the session log found by the run's session token is the source; each
+    entry's `rereads_after` is the `count_rereads` integer over the record's window."""
+    calls = _before_after([_read(f"{CWD}/a.py"), _bash("cat b.py")],
+                          [_read(f"{CWD}/a.py"), _read(f"{CWD}/c.py")])
+    _claude_log(calls, extra=[compact_boundary(_at(12), "auto", 150_000, 21_000)])
+    _events_file(run_dir, _ev("PreCompact", "2026-10-05T10:11:00+00:00", trigger="auto"))
+
+    run, tx = _close(run_dir)
+
+    assert run.compactions == [{"at": "2026-10-05T10:12:00+00:00", "trigger": "auto",
+                                "tokens_before": 150_000, "tokens_after": 21_000,
+                                "rereads_after": 1}]
+    assert run.result["compaction"] == {"attempts": 1, "completed": 1, "source": "transcript"}
+    assert run.extensions == []
+    assert tx.events == []
+    assert CONTENT not in json.dumps(run.to_dict())   # only integers leave [PRIVY]
+
+
+def test_close_from_hooks_alone_leaves_rereads_null(run_dir):
+    """No session log (`session_logs` raises `Unmeasured`): the hook events stand in."""
+    _events_file(run_dir,
+                 _ev("PreCompact", "2026-10-05T10:05:00+00:00", trigger="manual"),
+                 _ev("SessionStart", "2026-10-05T10:06:00+00:00", source="compact"))
+
+    run, tx = _close(run_dir, session=None)
+
+    assert run.compactions == [{"at": "2026-10-05T10:06:00+00:00", "trigger": "manual",
+                                "tokens_before": None, "tokens_after": None,
+                                "rereads_after": None}]
+    assert run.result["compaction"] == {"attempts": 1, "completed": 1, "source": "hooks"}
+    assert tx.events == []
+
+
+def test_close_blind_is_null_with_an_unavailable_event(run_dir):
+    """FR-011: no hook event, no readable transcript -> null, never [], and said so."""
+    run, tx = _close(run_dir)
+
+    assert run.compactions is None
+    assert "compaction" not in run.result
+    assert run.extensions == []
+    assert [name for name, _ in tx.events] == ["compaction_capture_unavailable"]
+
+
+def test_close_reports_each_dropped_line_by_number_only(run_dir):
+    """FR-013, FR-014: one `compaction_event_dropped` per malformed line, no content."""
+    _events_file(run_dir,
+                 f'{{"hook_event_name": "PreCompact", "trigger": "{CONTENT}',
+                 _ev("PreCompact", "2026-10-05T10:05:00+00:00", trigger=CONTENT),
+                 _ev("PreCompact", "2026-10-05T10:09:00+00:00", trigger="auto"))
+
+    run, tx = _close(run_dir, session=None)
+
+    assert tx.events == [("compaction_event_dropped", {"file": "events", "line": 1}),
+                         ("compaction_event_dropped", {"file": "events", "line": 2})]
+    assert (run.compactions, run.result["compaction"]) == (
+        [], {"attempts": 1, "completed": 0, "source": "hooks"})
+    assert CONTENT not in json.dumps(tx.events)
+
+
+def test_close_never_crashes_on_a_reader_error(run_dir, monkeypatch):
+    """A bug in the reader is blindness, not a failed close: null + the unavailable event,
+    naming the error's type and never its message. [NOLOG]"""
+    import dkify.runtime.compaction as module
+
+    def boom(*args, **kwargs):
+        raise RuntimeError(CONTENT)
+
+    monkeypatch.setattr(module, "read_compactions", boom)
+
+    run, tx = _close(run_dir)
+
+    assert run.compactions is None and "compaction" not in run.result
+    assert tx.events == [("compaction_capture_unavailable",
+                          {"reason": "reader_error", "error": "RuntimeError"})]
+
+
+def test_close_never_crashes_when_the_reread_count_fails(run_dir, monkeypatch):
+    import dkify.runtime.compaction as module
+
+    _claude_log([], extra=[compact_boundary(_at(12), "auto", 1, 1)])
+    monkeypatch.setattr(module, "count_rereads",
+                        lambda *a, **k: (_ for _ in ()).throw(ValueError("x")))
+
+    run, tx = _close(run_dir)
+
+    assert run.compactions is None
+    assert [name for name, _ in tx.events] == ["compaction_capture_unavailable"]
+
+
+def test_close_of_an_agent_without_session_logs_stays_unknown_and_silent(run_dir):
+    """Another agent has no recorder and no session log: null (unknown), no event."""
+    class Codex:
+        pass
+
+    _events_file(run_dir, _ev("PreCompact", "2026-10-05T10:05:00+00:00", trigger="auto"))
+
+    run, tx = _close(run_dir, integration=Codex())
+
+    assert run.compactions is None and run.extensions == [] and tx.events == []
+
+
+# -- B10 end to end: a headless run's recorder hooks reach the stored record ------------------
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+
+    from dkify.cli import app
+
+    root = tmp_path / "my project"
+    root.mkdir()
+    subprocess.run(["git", "init", str(root)], capture_output=True)
+    monkeypatch.chdir(root)
+    result = CliRunner().invoke(app, ["init", "rt", "--ai", "claude", "--no-git"])
+    assert result.exit_code == 0, result.output
+    return root
+
+
+def _stub_claude(project: Path, monkeypatch, payloads: list[dict]) -> None:
+    """A `claude` that fires each payload through the recorder `--settings` registered for
+    its event, as Claude Code does, then writes a done result beside the settings file (the
+    run dir) and prints an envelope."""
+    import stat
+
+    from dkify.agents import INTEGRATIONS
+
+    stub = project / "stub-claude"
+    stub.write_text(f'''#!{sys.executable}
+import json, os, subprocess, sys
+argv = sys.argv[1:]
+settings = argv[argv.index("--settings") + 1]
+hooks = json.load(open(settings))["hooks"]
+for payload in {payloads!r}:
+    command = hooks[payload["hook_event_name"]][0]["hooks"][0]["command"]
+    subprocess.run(["/bin/sh", "-c", command], input=json.dumps(payload).encode())
+path = os.path.join(os.path.dirname(settings), "result.json")   # the run dir has a space
+json.dump({{"ok": True, "outcome": "done", "summary": "stub"}}, open(path, "w"))
+print(json.dumps({{"type": "result", "subtype": "success", "is_error": False,
+                  "num_turns": 1, "result": "ok", "session_id": "{SESSION}",
+                  "total_cost_usd": 0.0,
+                  "usage": {{"input_tokens": 1, "output_tokens": 1}}}}))
+''')
+    stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setattr(INTEGRATIONS["claude"], "cli_binary", property(lambda self: str(stub)))
+
+
+def _transcript_events(project: Path, run_id: str) -> list[dict]:
+    from dkify.ledger import Ledger
+
+    path = Ledger(project).transcript_path(run_id)
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+def test_a_headless_run_stores_the_compactions_its_hooks_recorded(project, monkeypatch):
+    """Acceptance: the per-run recorders fire, the close reads them, the ledger keeps them.
+    No session log exists, so the source is `hooks` and `rereads_after` is null."""
+    from dkify.ledger import Ledger
+    from dkify.runtime.invoke import run_headless
+
+    _stub_claude(project, monkeypatch, [
+        {"hook_event_name": "PreCompact", "trigger": "manual",
+         "custom_instructions": CONTENT, "session_id": SESSION},
+        {"hook_event_name": "SessionStart", "source": "compact", "session_id": SESSION}])
+
+    done = run_headless("claude", "dk-plan", project_root=project)
+
+    assert done.run.outcome == "done", done.run.error
+    stored = Ledger(project).load(done.run.run_id)
+    assert [(c["trigger"], c["tokens_before"], c["rereads_after"])
+            for c in stored["compactions"]] == [("manual", None, None)]
+    assert stored["result"]["compaction"] == {"attempts": 1, "completed": 1, "source": "hooks"}
+    assert stored["extensions"] == []
+    names = [e["type"] for e in _transcript_events(project, done.run.run_id)]
+    assert "compaction_capture_unavailable" not in names
+    assert CONTENT not in json.dumps(stored)
+
+
+def test_a_headless_run_with_nothing_observable_is_null_and_says_so(project, monkeypatch):
+    from dkify.ledger import Ledger
+    from dkify.runtime.invoke import run_headless
+
+    _stub_claude(project, monkeypatch, [])
+
+    done = run_headless("claude", "dk-plan", project_root=project)
+
+    assert done.run.outcome == "done", done.run.error
+    stored = Ledger(project).load(done.run.run_id)
+    assert stored["compactions"] is None
+    assert "compaction" not in stored["result"]
+    assert stored["extensions"] == []
+    names = [e["type"] for e in _transcript_events(project, done.run.run_id)]
+    assert names.index("compaction_capture_unavailable") < names.index("run_end")
