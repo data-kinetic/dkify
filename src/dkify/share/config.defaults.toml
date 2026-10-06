@@ -31,6 +31,8 @@ plan_gate = "branch"
 preset = "auto"
 # Extra gates appended after the preset: [{ name = "e2e", run = "pnpm e2e", timeout_s = 600 }].
 extra = []
+# Installed plugins that judge each task in `task verify` (dk.plugin-gate.v1), e.g. ["jev"]: each runs as `plugin exec <name> gate` and blocks on a non-zero exit; a listed plugin that is not installed fails the task. "jev" here replaces the in-core Jev step.
+plugins = []
 
 # Lanes, cheapest first; escalation climbs one rung and never goes down.
 # Only claude ships defaults (its aliases always resolve). For codex and omp set a real model id,
