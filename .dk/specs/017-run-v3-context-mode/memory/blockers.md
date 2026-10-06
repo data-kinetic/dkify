@@ -56,3 +56,5 @@
 - T024-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation (Resolved)
 - T043-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation (Resolved)
 - T044-B001 — worktree has no .dk/.venv; focused tests ran with a sibling worktree's venv and this worktree's src on PYTHONPATH (Resolved)
+- T040-B001 — worktree has no .dk/.venv; ran checks (2)–(5) through the gates.yaml uv run invocation (Resolved)
+- T040-B002 — `git fetch origin release/3.0` had no remote access; the diff used the local `origin/release/3.0` ref (`d61991ae`, also the merge base) (Resolved)
