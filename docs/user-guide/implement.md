@@ -232,6 +232,19 @@ A process that starts its own session (`setsid`, a daemon) leaves the group, and
 group kill does not reach it. dkd's `run_bash` tool, the shell of a direct-provider
 agent, runs its commands the same way.
 
+### An interrupted task can always be recovered
+
+A task's worktree and branch are on record before either exists and before anything is
+spawned: `implement run` and `swarm` write `.dk/runs/<run_id>/attempts/<task>.json`
+first. That file is removed once the task's own record is in the ledger.
+
+If the task never records itself, the registration becomes its ledger record instead:
+outcome `interrupted`, with the worktree and branch. This happens at once when the run is
+interrupted, and the next time you run `dkify implement recover <run_id>` if dkify was
+killed outright. Either way, `dkify implement recover <run_id> --discard <task>` finds
+the worktree and branch and removes them. `recover` leaves a registration alone while
+the dkify process that wrote it is still running.
+
 ### The reviewer pass
 
 When the distributor is enabled, `gates.yaml` also drives an optional **reviewer pass** —

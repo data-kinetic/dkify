@@ -668,6 +668,11 @@ def cmd_implement_recover(
             "dk-implement", "dk.implement", "dk-swarm", "dk.swarm"):
         console.print(f"[red]No implement or swarm run {run_id}.[/red]")
         raise typer.Exit(1)
+    # DKOSPLAT-102: a batch killed outright (SIGKILL, power) never ran its own interrupt
+    # path. What it had registered and not recorded becomes its children here.
+    from dkify.pipeline.implement import record_unrecorded
+    record_unrecorded(root, run_id, only_dead=True,
+                      reason="the run ended before the attempt was recorded")
     records = [ledger.load(row["run_id"]) or row for row in ledger.children(run_id)]
     if parent.get("kind") in ("task", "worker"):
         # A single task run (a `dkd run --parallel` worktree task, a swarm worker) is its

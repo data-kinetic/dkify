@@ -157,6 +157,11 @@ install does not strand a project with an older dkify.
   or dkd wave ends the task `interrupted` and keeps the work. dkd's `run_bash` tool runs
   its commands the same way. See
   [A gate's processes end with it](user-guide/implement.md#a-gates-processes-end-with-it).
+  An interrupt that arrived before a task's record was written used to leave a worktree
+  and a `dkify/task/…` branch that `dkify implement recover --discard` could not see.
+  `implement run` and `swarm` now put each task's worktree and branch on record before
+  anything is spawned, so `recover --discard` always finds them, after an interrupt and
+  after a kill.
 - **One CPU budget for every gate on the machine (DKOSPLAT-101).** Each test runner used
   to size itself to the whole machine. One `pytest -n auto` beside two Vitest gates from
   other sessions put a 14-core Mac at load 36. Gates now share `execution.gate_budget`

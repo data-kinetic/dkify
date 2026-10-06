@@ -911,6 +911,98 @@ def record_dependency_unmet(
     return run
 
 
+# ---------- attempts are on record before anything is spawned (DKOSPLAT-102) ----------
+#
+# A task's record used to reach the main ledger only once the task returned. An interrupt
+# before that (during `git worktree add`, the worktree setup or the agent) left a worktree
+# and a `dkify/task/…` branch the batch had no child for: `dkify implement recover
+# --discard` found nothing, `doctor` listed nothing, and they were removed by hand.
+#
+# So each attempt is REGISTERED first: `.dk/runs/<batch>/attempts/<task>.json` names its
+# worktree and branch before either exists. A file, not a ledger row: a row cannot be
+# taken back, and a second row per task beside the attempt's own would be read as the
+# task's record. The file goes when the attempt's own record lands. If it never does, the
+# file becomes the ledger child `recover` reads (`record_unrecorded`): at once when the
+# batch is interrupted, or the next time anyone looks if dkify was killed outright.
+
+def _attempts_dir(project_root: Path, parent_run_id: str) -> Path:
+    return Ledger(project_root).run_dir(parent_run_id) / "attempts"
+
+
+def register_attempt(project_root: Path, *, parent_run_id: str, agent: str, feature: str,
+                     task_id: str, worktree: Path, branch: str, kind: str = "task") -> Path:
+    """Put the attempt's worktree and branch on record BEFORE either exists. Returns the
+    registration; `settle_attempt` it once the attempt's own record is in the main ledger."""
+    import json
+    import socket
+
+    path = _attempts_dir(project_root, parent_run_id) / f"{task_id}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({
+        "task_id": task_id, "feature": feature, "agent": agent, "kind": kind,
+        "worktree": str(worktree), "branch": branch,
+        "pid": os.getpid(), "host": socket.gethostname(),
+    }))
+    os.replace(tmp, path)
+    return path
+
+
+def settle_attempt(registration: Path | None) -> None:
+    """The attempt's own record reached the main ledger (or it left nothing behind)."""
+    if registration is not None:
+        registration.unlink(missing_ok=True)
+
+
+def _owner_alive(entry: dict) -> bool:
+    """Whether the dkify process that registered the attempt is still running here."""
+    import socket
+
+    pid = entry.get("pid")
+    if entry.get("host") != socket.gethostname() or type(pid) is not int:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def record_unrecorded(project_root: Path, parent_run_id: str, *, reason: str,
+                      only_dead: bool = False) -> list[str]:
+    """Turn every registration of this batch that is still on disk into the ledger child
+    `dkify implement recover` reads: outcome `interrupted`, its worktree, its branch.
+    Returns the task ids. `only_dead` leaves an attempt whose dkify is still running
+    alone (someone inspecting a live run must not close its tasks)."""
+    import json
+    from datetime import UTC, datetime
+
+    recorded: list[str] = []
+    directory = _attempts_dir(project_root, parent_run_id)
+    for path in sorted(directory.glob("*.json")) if directory.is_dir() else []:
+        try:
+            entry = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if only_dead and _owner_alive(entry):
+            continue
+        now = datetime.now(UTC)  # its own time: the batch's start and end are the batch's
+        Ledger(project_root).save(Run(
+            run_id=make_run_id("dk-implement", entry.get("agent")), command="dk-implement",
+            kind=entry.get("kind") or "task", parent_run_id=parent_run_id,
+            agent=entry.get("agent"), feature=entry.get("feature"), task_id=entry["task_id"],
+            started_at=now, ended_at=now, outcome="interrupted", worktree=entry["worktree"],
+            error=f"{reason}; its worktree and branch are retained for "
+                  "`dkify implement recover`",
+            result={"recovery": {"branch": entry["branch"], "worktree": entry["worktree"]}},
+        ), export=False)
+        path.unlink(missing_ok=True)
+        recorded.append(str(entry["task_id"]))
+    return recorded
+
+
 def record_discard(
     project_root: Path,
     feature: str | None,
@@ -1945,9 +2037,14 @@ def implement_feature(
                 task_context = {**context, "attempt": reserve_attempt(root, context["repository_id"], feature, task_id)}
             branch = f"dkify/task/{parent_id}-{task_id}"
             wt_path = root / ".dk" / "runs" / parent_id / "worktrees" / task_id
+            # DKOSPLAT-102: on record BEFORE the worktree exists or anything is spawned.
+            registration = register_attempt(root, parent_run_id=parent_id, agent=agent,
+                                            feature=feature, task_id=task_id,
+                                            worktree=wt_path, branch=branch)
             try:
                 gitops.worktree_add(root, wt_path, branch, base=gitops.head_sha(root))
             except gitops.GitError as exc:
+                settle_attempt(registration)  # no worktree was made: nothing to recover
                 outcome = TaskOutcome(task_id, None, "failed", detail=str(exc))
                 outcomes.append(outcome)
                 batch[task_id] = outcome.cause or outcome.status
@@ -2004,6 +2101,10 @@ def implement_feature(
                     # them here. Recording them again would duplicate every id-less note.
                     if worker.get("blockers"):
                         _commit_blockers(root, feature, task_id, outcome.run_id)
+            if outcome.run_id and ledger.load(outcome.run_id) is not None:
+                settle_attempt(registration)  # the attempt's own record names the worktree
+            else:
+                record_unrecorded(root, parent_id, reason="the attempt returned no record")
             if outcome.status == "done" and outcome.commit_sha:
                 # #260: the merge commit is the project's, like every other commit
                 # the engine makes — attributed author, trailer — not the local user's.
@@ -2037,7 +2138,13 @@ def implement_feature(
                 on_task(task_id, outcome.status)
             if outcome.status != "done" and stop_on_failure:
                 break
-    except KeyboardInterrupt:
+    except BaseException as exc:
+        # DKOSPLAT-102: whatever stopped the batch, the task it stopped in gets a child
+        # that names its worktree and branch.
+        record_unrecorded(root, parent_id,
+                          reason=f"{type(exc).__name__} before the attempt was recorded")
+        if not isinstance(exc, KeyboardInterrupt):
+            raise
         # G5: an interrupted batch is a real outcome, not a silent no_result. Finalize
         # the parent so a later `dkify auto status` reads "interrupted — re-run to
         # resume" instead of a row that looks like the batch never ran. Re-raise; the

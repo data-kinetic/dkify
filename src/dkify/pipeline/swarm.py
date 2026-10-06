@@ -39,7 +39,14 @@ from dkify.pipeline.escalation import (
     escalation_warnings,
     implement_task_escalating,
 )
-from dkify.pipeline.implement import _commit_blockers, mark_done, pending_tasks
+from dkify.pipeline.implement import (
+    _commit_blockers,
+    mark_done,
+    pending_tasks,
+    record_unrecorded,
+    register_attempt,
+    settle_attempt,
+)
 
 #: Deliberately not 2. The old cap existed because the overlap check could not be
 #: trusted; with the graph deciding, the limit is machine capacity.
@@ -243,6 +250,7 @@ def run_swarm(
         on_event("stash", f"working tree set aside: {stash.message}")
 
     outcomes: list[WaveOutcome] = []
+    registered: dict[str, Path] = {}  # task -> its lane's registration, until its record lands
     try:
         for index, wave in enumerate(waves, 1):
             if on_event:
@@ -271,9 +279,14 @@ def run_swarm(
             for task_id in wave:
                 branch = f"dkify/wt/{parent_id}-{task_id}"
                 wt_path = root / ".dk" / "runs" / parent_id / "worktrees" / task_id
+                # DKOSPLAT-102: on record BEFORE the worktree exists or a lane starts.
+                registered[task_id] = register_attempt(
+                    root, parent_run_id=parent_id, agent=agent, feature=feature,
+                    task_id=task_id, worktree=wt_path, branch=branch, kind="worker")
                 try:
                     gitops.worktree_add(root, wt_path, branch)
                 except gitops.GitError as exc:
+                    settle_attempt(registered.pop(task_id))  # no worktree: nothing to recover
                     outcome.workers.append(
                         WorkerOutcome(task_id, None, "failed", detail=str(exc))
                     )
@@ -378,6 +391,8 @@ def run_swarm(
                         child_record = Ledger(wt_path).load(child["run_id"])
                         if child_record is not None:
                             upsert_payload(root, child_record, source="swarm-reviewer")
+                if result.run_id and ledger.load(result.run_id) is not None:
+                    settle_attempt(registered.pop(task_id))  # its own record names the worktree
                 if result.status == "done" and result.commit_sha is None:
                     # An approved `done` with nothing to commit — a row already satisfied
                     # (#310) or an `[intent:verify]` row. The lane ran with tick=False, so
@@ -424,11 +439,20 @@ def run_swarm(
                                       f"conflicts: {', '.join(conflicted)}")
                     )
 
+            # A lane that returned without a record (it raised) still holds its registration:
+            # its retained worktree gets the ledger child `recover` reads.
+            record_unrecorded(root, parent_id, reason="the lane returned no record")
             outcomes.append(outcome)
             if not outcome.ok:
                 if on_event:
                     on_event("halt", f"wave {index} did not complete cleanly")
                 break
+    except BaseException as exc:
+        # DKOSPLAT-102: whatever stopped the swarm, every lane it had prepared gets a
+        # child that names its worktree and branch.
+        record_unrecorded(root, parent_id,
+                          reason=f"{type(exc).__name__} before the lane was recorded")
+        raise
     finally:
         try:
             gitops.restore_stash(root, stash)
