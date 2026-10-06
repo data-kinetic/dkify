@@ -29,7 +29,7 @@ CLI = {
     "swarm": {"prepare", "report", "merge", "status", "abort"},
     "tag": {"check", "list"},
     "jev": {"gate", "coverage", "kinds"},
-    "hook": {"plan-gate", "tag-gate", "brief", "stop"},
+    "hook": {"plan-gate", "tag-gate", "brief", "stop", "session-end"},
     "report": {"review", "log", "issue", "prune"},
     "dashboard": None,
     "watch": {"pr", "feature", "ci", "session"},

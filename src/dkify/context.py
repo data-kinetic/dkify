@@ -13,7 +13,7 @@ from dkify import paths, render
 MD_START, MD_END = "<!-- dk:generated:start -->", "<!-- dk:generated:end -->"
 SH_START, SH_END = "# dk:generated:start", "# dk:generated:end"
 # Any dkify hook command, bare or through the shim: `dkify hook x`, `"$HOME/.dk/bin/dkify" hook x`.
-OWN_HOOK = re.compile(r"dkify\\?\"?'?\s+hook\s+(plan-gate|tag-gate|brief|stop)\b")  # also JSON-escaped: dkify\" hook
+OWN_HOOK = re.compile(r"dkify\\?\"?'?\s+hook\s+(plan-gate|tag-gate|brief|stop|session-end)\b")  # also JSON-escaped: dkify\" hook
 ALLOW = "Bash(dkify:*)"  # skills call `dkify …`; without this Claude asks per call (L0 spike 1)
 # Bash too (#548): shell writes (`> f`, `tee`, `sed -i`, `cp`) are gated like edits, best effort.
 EDIT_MATCHER = {"claude": "Edit|Write|MultiEdit|NotebookEdit|Bash", "codex": "apply_patch|Edit|Write|Bash"}
@@ -124,6 +124,8 @@ def hook_entries(agent: str) -> dict[str, list]:
         "PostToolUse": [{"matcher": edit, "hooks": [cmd("tag-gate")]}],
         "SessionStart": [{"matcher": "startup|resume|clear|compact", "hooks": [cmd("brief")]}],
         "Stop": [{"hooks": [cmd("stop")]}],
+        # Claude only: Codex's hooks stay as they are, so Codex needs no re-approval in /hooks (#582)
+        **({"SessionEnd": [{"hooks": [cmd("session-end")]}]} if agent == "claude" else {}),
     }
 
 
