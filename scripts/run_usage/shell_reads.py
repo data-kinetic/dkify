@@ -410,3 +410,22 @@ def files_read(calls: Iterable[ToolCall]) -> frozenset[str]:
     paths.update(path for call in calls for path, _span in call.shell_reads)
     paths.update(path for call in calls for path in call.shell_partial)
     return frozenset(paths)
+
+
+def line_span(first, last) -> Span:
+    """A read's range as 1-based inclusive lines, from integers only: a range is not
+    content. A missing `first` is line 1, and the whole file is None. (Port of
+    dkify 3.0 agents/runtime.py `line_span`.)"""
+    first = first if type(first) is int and first >= 1 else None
+    last = last if type(last) is int and last >= 1 else None
+    if first is None and last is None:
+        return None
+    span = (first or 1, last)
+    return None if span == (1, None) else span
+
+
+def offset_span(offset, limit) -> Span:
+    """Claude's `Read(offset, limit)` as lines: line `offset` and the `limit` after it."""
+    first = offset if type(offset) is int and offset >= 1 else 1
+    count = limit if type(limit) is int and limit >= 1 else None
+    return line_span(first, None if count is None else first + count - 1)

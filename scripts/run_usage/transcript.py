@@ -31,6 +31,8 @@ from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from .shell_reads import ToolCall, files_read, offset_span, shell_reads
+
 #: A session id that may name files. Anything else finds no file (`transcript-missing`).
 SESSION_ID = re.compile(r"[A-Za-z0-9_-]+")
 #: The closed list of reasons an attempt is not measured (FR-009).
@@ -238,3 +240,110 @@ def usage(lines: list[dict], window: Window, *, main: bool) -> dict:
         "models": models,
         "claude_version": version if isinstance(version, str) and version else None,
     }
+
+
+#: A compaction's two triggers (3.0 `compaction.py` TRIGGERS).
+_TRIGGERS = ("auto", "manual")
+
+
+def compactions(lines: list[dict], window: Window, *, main: bool) -> list[dict]:
+    """Completed compactions in ``window``: the ``compact_boundary`` system lines, validated.
+
+    A boundary needs a timezone-aware ``timestamp``, ``compactMetadata.trigger`` of auto|manual
+    and ``preTokens``/``postTokens`` counts; an invalid one is dropped, never raised. ``main``
+    skips ``isSidechain`` lines (a main file); a subagent file counts every line (scope is the
+    file, R-03). Entries are in time order with ``rereads_after`` None (see `measure_compactions`).
+    """
+    found: list[tuple[datetime, int, dict]] = []
+    for index, line in enumerate(lines):
+        if line.get("type") != "system" or line.get("subtype") != "compact_boundary":
+            continue
+        if main and line.get("isSidechain") is True:
+            continue
+        at = parse_ts(line.get("timestamp"))
+        raw = line.get("timestamp")
+        if at is None or not _in(window, at) or not isinstance(raw, str) or not _aware(raw):
+            continue
+        meta = line.get("compactMetadata")
+        meta = meta if isinstance(meta, dict) else {}
+        if meta.get("trigger") not in _TRIGGERS or not (_count(meta.get("preTokens"))
+                                                        and _count(meta.get("postTokens"))):
+            continue
+        found.append((at, index, {
+            "at": at.astimezone(timezone.utc).isoformat(),
+            "trigger": meta["trigger"],
+            "tokens_before": meta["preTokens"],
+            "tokens_after": meta["postTokens"],
+            "rereads_after": None,
+        }))
+    found.sort(key=lambda item: (item[0], item[1]))
+    return [entry for _, _, entry in found]
+
+
+def _aware(value: str) -> bool:
+    """True when the timestamp text carries a zone (``Z`` or an offset): a naive one is no instant here."""
+    m = _TS.fullmatch(value)
+    return m is not None and (m.group(8) is not None or m.group(9) is not None)
+
+
+def tool_calls(lines: list[dict], window: Window, *, main: bool) -> list[tuple[datetime, ToolCall]]:
+    """Each ``tool_use`` block of the assistant lines in ``window``, once by its id, with its line's time.
+
+    A tool whose lower-cased name holds ``read`` and whose input names a file is a read
+    (``ToolCall.read``/``span``); ``Bash`` goes through ``shell_reads`` against the line's ``cwd``;
+    anything else is a bare ``ToolCall(name)``. Port of dkify#537's Claude reader. Paths leave
+    only through `rereads`' counting, never into a record. [PRIVY] [NOLOG]
+    """
+    calls: list[tuple[datetime, ToolCall]] = []
+    seen: set[str] = set()
+    for line in lines:
+        if line.get("type") != "assistant" or (main and line.get("isSidechain") is True):
+            continue
+        ts = parse_ts(line.get("timestamp"))
+        if not _in(window, ts):
+            continue
+        message = line.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        for block in content if isinstance(content, list) else ():
+            if not isinstance(block, dict) or block.get("type") != "tool_use":
+                continue
+            block_id = block.get("id")
+            if block_id is not None:
+                if not isinstance(block_id, str) or block_id in seen:
+                    continue
+                seen.add(block_id)
+            name = block.get("name") if isinstance(block.get("name"), str) else ""
+            args = block.get("input") if isinstance(block.get("input"), dict) else {}
+            path = next((args[k] for k in ("file_path", "notebook_path", "path")
+                         if isinstance(args.get(k), str) and args[k]), None)
+            if "read" in name.lower() and path:
+                calls.append((ts, ToolCall(name, read=path, span=offset_span(args.get("offset"), args.get("limit")))))
+            elif name == "Bash":
+                command = args.get("command")
+                cwd = line.get("cwd") if isinstance(line.get("cwd"), str) else None
+                found = shell_reads(command if isinstance(command, str) else "", cwd=cwd)
+                calls.append((ts, ToolCall(name, shell=True, shell_reads=found.reads,
+                                           shell_partial=found.partial, classified=found.classified)))
+            else:
+                calls.append((ts, ToolCall(name)))
+    return calls
+
+
+def rereads(calls: list[tuple[datetime, ToolCall]], boundaries: list[datetime]) -> list[int]:
+    """Per boundary B: how many distinct files read at or before B are read again after B.
+
+    A file read twice after B counts once (per distinct path, as dkify#537 counts).
+    """
+    out = []
+    for boundary in boundaries:
+        before = files_read(c for t, c in calls if t <= boundary)
+        after = files_read(c for t, c in calls if t > boundary)
+        out.append(len(before & after))
+    return out
+
+
+def measure_compactions(lines: list[dict], window: Window, *, main: bool) -> list[dict]:
+    """`compactions` with ``rereads_after`` counted from the same window's tool calls."""
+    entries = compactions(lines, window, main=main)
+    counts = rereads(tool_calls(lines, window, main=main), [parse_ts(e["at"]) for e in entries])
+    return [{**entry, "rereads_after": count} for entry, count in zip(entries, counts)]
