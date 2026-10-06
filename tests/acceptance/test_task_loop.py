@@ -382,6 +382,22 @@ def test_a_declared_plans_file_is_committed_with_the_task(tmp_path: Path) -> Non
     assert ".dk/plans/not-declared.md" not in committed  # undeclared pipeline files stay out, as before
 
 
+def test_a_declared_file_already_changed_at_begin_is_committed(tmp_path: Path) -> None:
+    """Reported through `dkify feedback` (dec33171, dk-os 014 T023): the work was done before
+    `task begin`, so begin recorded it as pre-existing and verify left the declared files out
+    (empty_done, then a partial commit). A declared file is the task's; an undeclared one is not."""
+    tasks_md = "# Tasks\n\n- [ ] T001 Wire the CLI — `src/cli.py`\n"
+    repo = make_repo(tmp_path, tasks_md, config='[gates]\npreset = "none"\nextra = [{ name = "ok", run = "true" }]\n',
+                     files={"src/cli.py": "v1\n", "notes.txt": "n1\n"})
+    repo.write("src/cli.py", "v2, written before begin\n")
+    repo.write("notes.txt", "the user's own edit\n")
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    res = repo.dk("task", "verify", "T001", expect=0)
+    committed = repo.git("show", "--name-only", "--format=", "HEAD")
+    assert "src/cli.py" in committed and "notes.txt" not in committed
+    assert "already changed before" in res.stdout + res.stderr
+
+
 def test_verify_refuses_when_agent_committed(tmp_path: Path) -> None:
     repo = make_repo(tmp_path, GEN_TASKS, config='[gates]\npreset = "none"\n')
     repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)

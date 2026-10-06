@@ -312,10 +312,10 @@ def changes(project: Path, snap: dict, declared: list[str] | None = None) -> Cha
     dirty: dict[str, str | None] = snap.get("dirty", {})
     diff = set(_z(str(git(project, "diff", "--name-only", "-z", "--no-renames", pre))))
     tracked = set()
+    declared = declared or []
     for rel in diff | set(dirty):
-        if rel in dirty:
-            if _hash(project, rel) == dirty[rel]:
-                continue  # already dirty before begin, and the task left it alone
+        if rel in dirty and _hash(project, rel) == dirty[rel] and not declared_touched(declared, [rel])[0]:
+            continue  # already dirty before begin and left alone: someone else's, unless the row declares it
         tracked.add(rel)
     before = set(snap.get("untracked", []))
     new = {rel for rel in untracked(project) if rel not in before}
@@ -794,6 +794,10 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
     # Pipeline paths are protected from rollback, not from this commit: ch.files holds one only when
     # the row declares it (a .dk/plans/ work order), and then it lands with the task's code.
     kept = [r for r in ch.files if is_protected(r, protected) and not is_pipeline(r)]
+    early = [r for r in ch.files if r in snap.get("dirty", {}) and _hash(project, r) == snap["dirty"][r]]
+    if early:  # dkify feedback dec33171: work done before `task begin` is still the declared task's
+        emit.warn(f"{len(early)} declared file(s) already changed before `task begin` are committed as this "
+                  f"task's: {', '.join(early[:5])}")
     if kept:
         emit.warn(f"{len(kept)} changed file(s) under protected paths are left uncommitted: {', '.join(kept[:5])}")
     # The feature's own docs the task changed (a contract amended to match the code, the
