@@ -346,22 +346,8 @@ def test_a_misshapen_marketplace_block_is_a_named_config_error(tmp_path, body, n
         _config(tmp_path, body)
 
 
-# ---------- claude.context_mode (spec 017 T023, FR-022) ----------
+# ---------- claude.context_mode removed (spec 017 T044, FR-043) ----------
 
-def test_context_mode_is_a_declared_boolean_beside_context_file(tmp_path):
-    doc = _config(tmp_path, "claude: {context_file: AGENTS.md}\n")
-    assert doc.get("claude.context_mode") is False
-    assert _config(tmp_path, "claude: {context_mode: true}\n").get("claude.context_mode") is True
-
-
-def test_context_mode_documents_its_scope():
+def test_claude_declares_no_context_mode_key():
     from dkify.config.registry import CONFIG_SCHEMA
-    field = CONFIG_SCHEMA.fields["claude"].type.fields["context_mode"]
-    assert "local headless runs only; forced off for dispatched executions" in field.doc
-
-
-def test_a_non_boolean_context_mode_is_a_named_config_error(tmp_path):
-    from dkify.config.types import FieldError
-
-    with pytest.raises(FieldError, match="context_mode"):
-        _config(tmp_path, "claude: {context_mode: maybe}\n")
+    assert "context_mode" not in CONFIG_SCHEMA.fields["claude"].type.fields
