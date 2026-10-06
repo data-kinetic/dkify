@@ -522,3 +522,25 @@ def test_a_plugin_may_declare_role_connector(tmp_path, role, ok):
         assert entry.role == role
     else:
         assert any(p.where == "role" for p in problems)
+
+
+@pytest.mark.parametrize("connector", [False, True])
+def test_plugin_new_writes_a_plugin_that_validates(env, tmp_path, monkeypatch, connector):
+    """#555 (dk-harnesses K2): `dkify plugin new` scaffolds into an empty target, validated first."""
+    from dkify import cli, validate
+
+    monkeypatch.chdir(tmp_path)
+    argv = ["plugin", "new", "hubspot", "--verb", "sync", "--verb", "find"] + (["--connector"] if connector else [])
+    assert cli.main(argv) == 0
+    entry, problems = validate.load_plugin(tmp_path / "plugins" / "hubspot")
+    assert problems == [] and [s.verb for s in entry.skills] == ["find", "sync"]
+    assert entry.role == ("connector" if connector else None)
+    assert (tmp_path / "plugins/hubspot/runtime/pyproject.toml").is_file() is connector
+    assert cli.main(argv) == 1  # not empty now: nothing overwritten
+
+
+def test_plugin_new_refuses_a_core_command_name(env, tmp_path, monkeypatch):
+    from dkify import cli
+
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["plugin", "new", "dk-plan"]) == 2 and not (tmp_path / "plugins").exists()
