@@ -19,6 +19,9 @@ Layout (Claude Code's own): ``<root>/<encoded-cwd>/<session>.jsonl`` is the main
 * **Unknown is null** (FR-007, FR-009): a bucket is an int only when every counted message
   carries it as an int >= 0 (``bool`` is not one); never 0 for "unknown".
 
+* **Re-reads are a lower bound for the Context Mode cohort**: `tool_calls` does not count reads
+  made through Context Mode's tools, so ``rereads_after`` under-counts a ``with`` session.
+
 Nothing here logs or returns a command, a message text or a tool input. [PRIVY] [NOLOG]
 """
 
@@ -134,7 +137,12 @@ def _in(window: Window, ts: datetime | None) -> bool:
 
 
 def _shell_commands(line: dict) -> Iterable[str]:
-    """The ``command`` of every ``Bash`` tool_use block on an assistant line."""
+    """Shell command text of an assistant line: ``Bash`` ``command``, and Context Mode's shell tools.
+
+    The latter are ``ctx_execute`` with ``language == "shell"`` (its ``code``) and
+    ``ctx_batch_execute`` (each ``commands`` entry: a dict's ``command`` or a plain string; anything
+    else is ignored). ``ctx_execute_file`` runs code over a file and is not a shell call.
+    """
     if line.get("type") != "assistant":
         return
     message = line.get("message")
@@ -142,12 +150,26 @@ def _shell_commands(line: dict) -> Iterable[str]:
     if not isinstance(content, list):
         return
     for block in content:
-        if not isinstance(block, dict) or block.get("type") != "tool_use" or block.get("name") != "Bash":
+        if not isinstance(block, dict) or block.get("type") != "tool_use":
             continue
+        name = block.get("name")
         tool_input = block.get("input")
-        command = tool_input.get("command") if isinstance(tool_input, dict) else None
-        if isinstance(command, str):
-            yield command
+        if not isinstance(tool_input, dict):
+            continue
+        if name == "Bash":
+            command = tool_input.get("command")
+            if isinstance(command, str):
+                yield command
+        elif name == CONTEXT_MODE_PREFIX + "ctx_execute":
+            code = tool_input.get("code")
+            if tool_input.get("language") == "shell" and isinstance(code, str):
+                yield code
+        elif name == CONTEXT_MODE_PREFIX + "ctx_batch_execute":
+            commands = tool_input.get("commands")
+            for entry in commands if isinstance(commands, list) else ():
+                command = entry.get("command") if isinstance(entry, dict) else entry
+                if isinstance(command, str):
+                    yield command
 
 
 def find_verify_file(files: list[Path], task: str, window: Window,
@@ -197,6 +219,8 @@ def usage(lines: list[dict], window: Window, *, main: bool) -> dict:
     """Usage of the API messages in ``window``, once per ``message.id`` (its last line).
 
     ``main`` skips ``isSidechain`` lines (a main session file); a subagent file counts every line.
+    Claude Code's own ``<synthetic>`` messages (``message.model``) are not API messages and are
+    left out of everything.
     Returns ``{messages, tokens{prompt, completion, thinking, cache_read, cache_write}, model_id,
     models, claude_version}``. Zero counted messages gives ``messages: 0`` with every token null
     (the caller records ``window-empty``).
@@ -206,7 +230,7 @@ def usage(lines: list[dict], window: Window, *, main: bool) -> dict:
         if line.get("type") != "assistant" or (main and line.get("isSidechain") is True):
             continue
         message = line.get("message")
-        if not isinstance(message, dict):
+        if not isinstance(message, dict) or message.get("model") == "<synthetic>":
             continue
         message_id, message_usage = message.get("id"), message.get("usage")
         if not isinstance(message_id, str) or not message_id or not isinstance(message_usage, dict):
