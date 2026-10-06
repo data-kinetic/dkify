@@ -25,6 +25,24 @@ A maintenance candidate on top of rc3. There is nothing to migrate: `dkify upgra
   ID, and the `app_harness` model, validator and exported `dk.app-harness.v1` schemas are in
   place. Nothing user-visible changes yet; rendering app harnesses arrives with the rest of
   spec 015 in 3.1.
+- **Headless Claude runs record their whole cost and their compactions (DKDEVOPS-418).**
+  The run record used to keep three token counts, so none of the 418 headless Claude records
+  on hand showed what the prompt cache read or wrote. It also took them from the envelope's
+  `usage`, which omits the small side calls Claude Code makes. The record now sums
+  `modelUsage` over every model, falls back to `usage`, and stores `tokens.cache_read` and
+  `tokens.cache_write` beside the old three. It also records `result.usage_source`, and
+  `result.usage_basis: session-cumulative` on a resumed run. Every headless Claude run gets
+  a per-run `claude-settings.json` (`--settings`) whose hooks log compactions. On close, the
+  run records each completed compaction with its trigger, the tokens before and after, and
+  how many files were read again after it. Re-reads are counted with the same tool-call
+  reader and "files read" set as the efficiency score. When neither a transcript nor a hook
+  event can be read, `compactions` is null and a `compaction_capture_unavailable` event is
+  written, never an empty list. The OTLP run span reports cache-inclusive input tokens, and
+  the dk-auto parent rollup sums all five counts. On the wire nothing changes: `dk.run.v1`,
+  `dk.run.v2`, the telemetry whitelist and the hosted worker project byte-identically to
+  before. A new `dk.run.v3` run projection (`schemas/dk.run.v3.json`) carries the new
+  fields. The `dk.run.sync.v3` envelope that would send it is spec 030 S7 and is not part
+  of this release. Context Mode itself is not in this entry.
 - **Release pipeline.** The release run now builds once and tests the exact wheel across six
   shards, in about 13 minutes instead of 65 (#482, already in rc3's tagged commit).
 
