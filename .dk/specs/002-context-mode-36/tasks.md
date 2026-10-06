@@ -16,7 +16,7 @@ repository's object store: 058858bb (dk.run.v3.json), 2a80cc75 (dkify#537 shell 
 
 ## Phase 2 — Stage 2: usage capture and the `dk.run.v3` export (US2, US3)
 
-- [ ] T005 [US3] [kind:setup] [model:fast] Vendor `dk.run.v3.json` byte for byte from 058858bb and pin its sha256 in a test, with a planted one-byte flip that must fail (FR-015) — `schemas/dk.run.v3.json`, `tests/unit/test_run_v3_vendored.py`
+- [x] T005 [US3] [kind:setup] [model:fast] Vendor `dk.run.v3.json` byte for byte from 058858bb and pin its sha256 in a test, with a planted one-byte flip that must fail (FR-015) — `schemas/dk.run.v3.json`, `tests/unit/test_run_v3_vendored.py`
 - [ ] T006 [US3] [needs:T005] [kind:code] [model:mid] Add the stdlib subset JSON Schema validator that returns the first failing JSON pointer and raises on any keyword it does not implement (FR-013, FR-014) — `scripts/run_usage/__init__.py`, `scripts/run_usage/schema_check.py`, `tests/unit/test_run_usage_schema.py`
 - [ ] T007 [US2] [needs:T006] [kind:code] [model:mid] Port dkify#537's shell-read classifier and `files_read` at 2a80cc75 into one native copy, with #537's own test table vendored as parity vectors (FR-008) — `scripts/run_usage/shell_reads.py`, `tests/fixtures/shell-reads/pr537-vectors.json`, `tests/unit/test_run_usage_shell_reads.py`
 - [ ] T008 [US2] [needs:T007] [kind:test] [model:mid] Record structure-only transcript fixtures from real sessions on this machine (main, subagent, compaction, Context Mode announced, absent and failed) named per Claude Code version, plus a decoy session and a planted canary (FR-004, FR-011) — `tests/fixtures/transcripts/`
