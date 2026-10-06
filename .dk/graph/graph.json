@@ -12,7 +12,7 @@
     ".dk/specs/014-auto-adopt/tasks.md": "b53f157777759cca75d21d7a9cb17631e0640d43d2b9cca1d6b4553ab0a02406",
     ".dk/specs/015-app-harness/tasks.md": "b662c27bfd91ddcc0d9f3694ee60a42577b9e6650b98d10d19d9a144e2d28d82",
     ".dk/specs/016-marketplace-plugins/tasks.md": "2952eb7e8fb390fe78a98f47e6cb51a26efd5d0a04e1dcbb237d17cb811a9e41",
-    ".dk/specs/017-run-v3-context-mode/tasks.md": "054a8a2d4dadf9ef501f03b4dc9daf40356181e4c62b775aba792cc00a4ac0ad"
+    ".dk/specs/017-run-v3-context-mode/tasks.md": "48b5c29073c0d3c6f9effbabf517315f8c9e61f11906d147c5c1100ce4f05c64"
   },
   "nodes": [
     {
@@ -6130,7 +6130,7 @@
     {
       "id": "task:017-run-v3-context-mode/T040",
       "type": "task",
-      "label": "SC-006 green on the one PR's head, each command and its output quoted: (1) the `.dk/gates.yaml` `pytest` command verbatim, run with `PYTEST_XDIST_AUTO_NUM_WORKERS=3` in its environment (Philipp's load",
+      "label": "SC-006 green on the one PR's head, each command and its output quoted. The worker runs items (2)\u2013(5) and focused tests only (`.dk/.venv` does not exist in this worktree), and never the whole suite: on",
       "attrs": {
         "feature": "017-run-v3-context-mode",
         "task_id": "T040",
