@@ -1,10 +1,10 @@
-# Feature 017-run-v3-context-mode — Stage Status (as of 2026-10-05)
+# Feature 017-run-v3-context-mode — Stage Status (as of 2026-10-06)
 
 **Branch**: feat/dkdevops-418-context-mode-pilot
 **Feature dir**: .dk/specs/017-run-v3-context-mode/
-**Pipeline state**: init
+**Pipeline state**: in-progress
 **Current stage pointer**: Stage 1
-**Last updated by**: /dk-stage init at 2026-10-05T13:42:06Z
+**Last updated by**: /dk-stage close (refused — T021 sign-off open) at 2026-10-06T03:35:53Z
 
 **Delivery shape (operator constraint, this session)**: every stage ships in **one PR** from
 `feat/dkdevops-418-context-mode-pilot` to `release/3.0`. A stage boundary is a **commit
@@ -38,15 +38,17 @@ Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 **Delegated via**: /dk-implement
 **PR**: not opened (single PR for the feature, opened at Stage 7)
 
-- ⏳ T001 — B0: verify the `498e736736` secret-scan fix is on the branch (as `0c9e6ed3`)
-- ⏳ T002 — B14: `live` marker gains `DK_CLAUDE_LIVE=1`; conftest skip helper
-- ⏳ T003 — hermetic compaction fixtures (transcripts + hook-event JSONL); DKOSPLAT-87's session-log builder hoisted to `tests/claude_log_fixtures.py`
-- ⏳ T004 — B1: byte-identity test, **red first**: red run quoted in `verification/gateneg.md`; red cases committed `xfail(strict=True)` so the gate passes
-- ⏳ T005 — B2: `Envelope` gains cache counts + `usage_source`
-- ⏳ T007 — B4: per-version `tokens` rebuild in `project_sync_run`; T004's v1/v2 cases go green and lose their markers; planted revert (uncommitted, quoted) fails v2
-- ⏳ T006 — B3: `TokenUsage` cache fields + derived `context_size`; `Run` gains `compactions`/`extensions`/`agent_profile`; additive `dk.run.v1.json`; T004's worker case loses its marker
-- ⏳ T008 — B11: telemetry v1 whitelist regression on a record carrying every new field
-- ⏳ T021 — A2 / FR-020: verify `f9dcd680` on `docs/030-spec-kit-v3-run` touches only the four named spots, carries the Dkify trailer, rewrites no reviewed commit (verification half only)
+- ✅ T001 — B0: verify the `498e736736` secret-scan fix is on the branch (as `0c9e6ed3`)
+- ✅ T002 — B14: `live` marker gains `DK_CLAUDE_LIVE=1`; conftest skip helper
+- ✅ T003 — hermetic compaction fixtures (transcripts + hook-event JSONL); DKOSPLAT-87's session-log builder hoisted to `tests/claude_log_fixtures.py`
+- ✅ T004 — B1: byte-identity test, **red first**: red run quoted in `verification/gateneg.md`; red cases committed `xfail(strict=True)` so the gate passes
+- ✅ T005 — B2: `Envelope` gains cache counts + `usage_source`
+- ✅ T007 — B4: per-version `tokens` rebuild in `project_sync_run`; T004's v1/v2 cases go green and lose their markers; planted revert (uncommitted, quoted) fails v2
+- ✅ T006 — B3: `TokenUsage` cache fields + derived `context_size`; `Run` gains `compactions`/`extensions`/`agent_profile`; additive `dk.run.v1.json`; T004's worker case loses its marker
+- ✅ T008 — B11: telemetry v1 whitelist regression on a record carrying every new field
+- ⏸ T021 — A2 / FR-020: verify (verification half ✅ 2026-10-06, evidence in verification/T021.md; push + comment ⏸ below) `f9dcd680` on `docs/030-spec-kit-v3-run` touches only the four named spots, carries the Dkify trailer, rewrites no reviewed commit (verification half only)
+
+**Close attempt 2026-10-06T03:35:53Z** — refused. T001–T008 ✅; the exit gate's code checks are green on `6c8f8ad2`: the `.dk/gates.yaml` `pytest` command → `7178 passed, 61 skipped`; `dkify tag check` (via `uv run`) → `[NOLOG]` ✓ `[FROZN]` ✓ `[NOHRN]` ✓. Blocking the close: verification/T021.md has no `Signed-off-by:` (push of `docs/030-spec-kit-v3-run` and the #505 comment are the operator's; this run has no remote access). Stage 2's tasks are all done too (see below); it closes right after Stage 1.
 
 Ordering inside the stage: T004 → T007 → T006 (FR-016). Every task commits only through the whole-suite `pytest` gate, so T004 proves its red state and quotes it, and does not commit it red. T007 lands before T006: with the cache keys on `TokenUsage` and no rebuild, every `Run`-based v1/v2 projection raises `run.tokens.cache_read: not permitted`, and the gate would roll T006 back. T021 is [P] and independent; it sits here so the operator can push PR-A early — #505 reviewers need it.
 
@@ -64,20 +66,20 @@ Ordering inside the stage: T004 → T007 → T006 (FR-016). Every task commits o
 **Delegated via**: /dk-swarm (three lanes after T007/T006: accounting `claude.py`→`invoke.py`, compactions `runtime/compaction.py`, wire `run_sync.py`/`schemas/`; T019/T020 are the schema rows — keep them in their own wave)
 **PR**: not opened (single PR for the feature)
 
-- ⏳ T009 — B7: `parse_envelope` sums `modelUsage` across models, falls back to `usage`, sets `usage_source`
-- ⏳ T010 — B10 (accounting): `_await_agent` copies the five counts, `usage_source`, `usage_basis` for resumed runs
-- ⏳ T011 — B12: OTLP span cache-inclusive input tokens + cache/compaction/extension attributes
-- ⏳ T012 — B13: dk-auto parent rollup of all five counts; `extensions` ordered union
-- ⏳ T013 — `[NODUP]` refactor: `ClaudeIntegration.session_logs` factored out of DKOSPLAT-87's `tool_calls`
-- ⏳ T042 — `[NODUP]` X-2: one `files_read(log)` helper beside `ToolLog`; `score_run` refactored onto it; equality test + planted violation
-- ⏳ T014 — B8 (recorder): `runtime/compaction.py` `HOOK_SCRIPT` + `settings_fragment`
-- ⏳ T015 — B8 (reader): `read_compactions` + `count_rereads` (DKOSPLAT-87's `tool_calls`, no private reader); planted violations for Acceptance 5 and 8a
-- ⏳ T016 — B9: per-run `claude-settings.json` via `ArgvSpec.prewrite` + `--settings`; golden argv off
-- ⏳ T017 — B10 (compactions): `_await_agent` close records compactions, blind/dropped-line events, never crashes
-- ⏳ T018 — B16: live test, Context Mode off (skipped without `DK_CLAUDE_LIVE=1`)
-- ⏳ T019 — B5: `_WIRE[3]` + `run_projection_schema(3)` per `contracts/dk.run.v3.md`; invalid records raise
-- ⏳ T020 — B6: `EXPORTS["dk.run.v3"]`, generated `schemas/dk.run.v3.json`; `[FROZN]` untouched
-- ⏳ T022 — B15: PR-B release-ledger entry under `## 3.0.0rc4`; `git grep '"thinking"'` classification and the unchecked PR-E box go into the feature PR's body
+- ✅ T009 — B7: `parse_envelope` sums `modelUsage` across models, falls back to `usage`, sets `usage_source`
+- ✅ T010 — B10 (accounting): `_await_agent` copies the five counts, `usage_source`, `usage_basis` for resumed runs
+- ✅ T011 — B12: OTLP span cache-inclusive input tokens + cache/compaction/extension attributes
+- ✅ T012 — B13: dk-auto parent rollup of all five counts; `extensions` ordered union
+- ✅ T013 — `[NODUP]` refactor: `ClaudeIntegration.session_logs` factored out of DKOSPLAT-87's `tool_calls`
+- ✅ T042 — `[NODUP]` X-2: one `files_read(log)` helper beside `ToolLog`; `score_run` refactored onto it; equality test + planted violation
+- ✅ T014 — B8 (recorder): `runtime/compaction.py` `HOOK_SCRIPT` + `settings_fragment`
+- ✅ T015 — B8 (reader): `read_compactions` + `count_rereads` (DKOSPLAT-87's `tool_calls`, no private reader); planted violations for Acceptance 5 and 8a
+- ✅ T016 — B9: per-run `claude-settings.json` via `ArgvSpec.prewrite` + `--settings`; golden argv off
+- ✅ T017 — B10 (compactions): `_await_agent` close records compactions, blind/dropped-line events, never crashes
+- ✅ T018 — B16: live test, Context Mode off (skipped without `DK_CLAUDE_LIVE=1`)
+- ✅ T019 — B5: `_WIRE[3]` + `run_projection_schema(3)` per `contracts/dk.run.v3.md`; invalid records raise
+- ✅ T020 — B6: `EXPORTS["dk.run.v3"]`, generated `schemas/dk.run.v3.json`; `[FROZN]` untouched
+- ✅ T022 — B15: PR-B release-ledger entry under `## 3.0.0rc4`; `git grep '"thinking"'` classification and the unchecked PR-E box go into the feature PR's body
 
 **Deferred from Stage 2** (with explicit reason + natural reschedule):
 - (none yet)
@@ -207,4 +209,4 @@ These are human gates before the single PR is un-drafted. They are not stage exi
 
 ## Next action
 
-Run `/dk-stage exec` to start Stage 1 — Branch hygiene, record fields and byte identity (`/dk-implement T001-T008,T021`).
+Operator: push `docs/030-spec-kit-v3-run` (tip `f9dcd680`) from `_wt/dkify-505-contract`, post the one #505 comment, fill the Evidence and `Signed-off-by:` lines in `verification/T021.md`, then run `/dk-stage close` (Stage 1), then `/dk-stage close` again (Stage 2: every task done; needs the T018 live-green confirmation).
