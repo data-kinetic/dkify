@@ -183,6 +183,16 @@ def sync_registered() -> int:
 # --------------------------------------------------------------------------- init
 
 
+def _permission_hint(exc: BaseException) -> str:
+    """#520: an agent's sandbox often protects .agents/, .codex/, .omp/ or .claude/ even when the project
+    itself is writable; say which directory, and that the fix is outside dkify."""
+    if not isinstance(exc, PermissionError):
+        return ""
+    where = Path(exc.filename or "").name or "a directory"
+    return (f"\n  {where} is not writable from here (an agent sandbox often protects .agents/, .codex/, .omp/ "
+            "and .claude/). Re-run it from your own terminal, or approve that directory in the agent's sandbox.")
+
+
 def seed_ci(root: Path, tx: Transaction, ci: bool = False) -> None:
     """CI is the backstop for what hooks cannot see. Seeded once, then the project's own: sync
     never rewrites it. Written with --ci, `ci = true`, or when the repo already has .github/."""
@@ -229,7 +239,7 @@ def init(root: Path, agents: list[str] | None, force: bool = False, ci: bool = F
             raise RuntimeError("sync refused during init")
     except BaseException as exc:
         tx.rollback()
-        emit.event("init.failed", f"init failed, tree restored: {exc}", error=str(exc))
+        emit.event("init.failed", f"init failed, tree restored: {exc}{_permission_hint(exc)}", error=str(exc))
         return 1
     register(root)
     elapsed = time.monotonic() - started
@@ -299,7 +309,7 @@ def sync(root: Path, *, check: bool = False, force: bool = False, tx: Transactio
         return _sync(root, check=check, force=force, tx=own, quiet=quiet, lock_entries=lock_entries)
     except Exception as exc:
         own.rollback()
-        emit.event("sync.failed", f"sync failed, tree restored: {exc!r}", error=repr(exc))
+        emit.event("sync.failed", f"sync failed, tree restored: {exc!r}{_permission_hint(exc)}", error=repr(exc))
         return 1
 
 
