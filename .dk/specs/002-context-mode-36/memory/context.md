@@ -23,6 +23,9 @@ Short-lived context for this feature, read at the start of every session that wo
 
 - Plan 2026-10-06: decisions D006–D011 in `.dk/memory/decisions.md`; contracts `run-usage-export.md` (agreed), `task-usage.md`, `context-mode-session.md` (with the drafted upstream issue), `replay.md`. The harness imports `dkify.budget` (#607) and refuses without it. Pinned package facts verified from the 1.0.169 tarball (research R-08).
 
+- New facts (coordinator, 2026-10-06 evening): X-A is dkify #612 (release/3.0, head aba75c92, CI green, not merged) — the vendored schema stays from 058858bb until its merge sha arrives. X-B is dk-os #108 (ready, CI green, Nick reviewing), matching contracts/run-usage-export.md; it exits 2 until DK-OS advertises dk.run.sync.v3. X-D/X-E: dkify #607/#609/#610 CI-green on main; #610 keeps core at 12,000 exactly, `dkify clean` in `scripts/dk_clean.py`, Docker reaping opt-in via `[gates] teardown`.
+- The session hit a usage limit after T009's verify; on resume the T009 lane (done, green) was reported and merged through `swarm report`/`swarm merge`, not aborted.
+
 ## Open questions
 
 - [ ] X-A: the 017 contract PR's `release/3.0` merge commit (philipp).
