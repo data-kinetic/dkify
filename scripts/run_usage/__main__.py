@@ -7,7 +7,8 @@ Repo-only tooling, never shipped in the wheel. Run it from a dkify project with:
 ``export`` is the hand-off to dkify-ops run-sync (``contracts/run-usage-export.md``): record lines
 only on stdout (or ``--out``), every diagnostic on stderr.
 
-It is a stopgap until capture moves into core (issue filed in T015).
+It is a stopgap until capture moves into core: data-kinetic/dkify#615 (after dkify#546 frees the
+core line budget). That PR deletes this directory.
 """
 
 from __future__ import annotations
