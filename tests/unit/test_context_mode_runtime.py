@@ -6,6 +6,7 @@ Nothing here runs the real npm or node: every command goes to an injected runner
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -52,8 +53,17 @@ def write_package(
     server=True,
     server_text=None,
     version=runtime.VERSION,
+    ensure_deps=True,
+    nested=False,
 ):
     (pkg / "hooks" / "core").mkdir(parents=True)
+    (pkg / "hooks" / "ensure-deps.mjs").write_text(
+        'const pkgDir = resolve(root, "node_modules", pkg);\n'
+        if ensure_deps
+        else "const pkgDir = somewhereElse(pkg);\n"
+    )
+    if nested:
+        add_binary(pkg / "node_modules" / "better-sqlite3")
     (pkg / "package.json").write_text(
         json.dumps({"name": "context-mode", "version": version})
     )
@@ -69,10 +79,17 @@ def write_package(
         )
 
 
+def add_binary(dep: Path):
+    (dep / "build" / "Release").mkdir(parents=True)
+    (dep / "build" / "Release" / "better_sqlite3.node").write_text("elf")
+
+
 class Fake:
     """Records every call and simulates each command."""
 
-    def __init__(self, *, fail=None, probe_rc=3, **pkg_kwargs):
+    def __init__(self, *, fail=None, probe_rc=3, hoist=True, plant=None, **pkg_kwargs):
+        self.hoist = hoist
+        self.plant = plant
         self.calls: list[dict] = []
         self.fail = fail
         self.probe_rc = probe_rc
@@ -91,6 +108,10 @@ class Fake:
         rc = 0
         if argv[1:2] == ["ci"]:
             write_package(cwd / "node_modules" / "context-mode", **self.pkg_kwargs)
+            if self.hoist:  # npm ci hoists it beside context-mode
+                add_binary(cwd / "node_modules" / "better-sqlite3")
+            if self.plant:
+                self.plant(cwd / "node_modules" / "context-mode" / "node_modules")
             (cwd / ".npm-cache").mkdir()
             (cwd / ".npm-cache" / "blob").write_text("x")
         if argv == [NODE, "-e", runtime.PROBE]:
@@ -320,6 +341,7 @@ def test_missing_tools_exit_1(home, monkeypatch):
 
 def pkg_at(tmp_path, **kw):
     pkg = tmp_path / "pkg"
+    kw.setdefault("nested", True)
     write_package(pkg, **kw)
     return pkg
 
@@ -439,3 +461,55 @@ def test_nothing_written_outside_dkhome(tmp_path, monkeypatch):
     assert runtime.check(node=NODE, run=fake) == []
     assert sorted(p.name for p in tmp_path.iterdir()) == ["dkhome", "userhome"]
     assert list((tmp_path / "userhome").iterdir()) == []
+
+
+def test_bootstrap_links_native_dep_where_hooks_look(home):
+    fake = Fake()
+    assert boot(fake) == 0
+    pkg = runtime.package_dir(runtime.runtime_dir("137"))
+    link = pkg / "node_modules" / "better-sqlite3"
+    assert link.is_symlink()
+    assert os.readlink(link) == "../../better-sqlite3"
+    hoisted = runtime.runtime_dir("137") / "node_modules" / "better-sqlite3"
+    assert link.resolve() == hoisted.resolve()
+    assert (link / "build" / "Release" / "better_sqlite3.node").is_file()
+    assert len(fake.commands) == 4  # the link is layout, not a command
+    assert runtime.pinned_internals(pkg) == []
+
+
+def test_bootstrap_emits_link_step_between_probe_and_internals(home, monkeypatch):
+    steps = []
+    real = runtime.emit.event
+    monkeypatch.setattr(
+        runtime.emit, "event", lambda *a, **k: (steps.append(k.get("step")), real(*a, **k))[1]
+    )
+    assert boot(Fake()) == 0
+    i = steps.index("link-native-dep")
+    assert steps[i - 1] == "proxy-probe" and steps[i + 1] == "ready"
+
+
+def test_non_link_at_nested_path_fails_and_keeps_existing(home):
+    assert boot(Fake()) == 0
+    before = snapshot(home)
+    assert boot(Fake(plant=lambda d: (d / "better-sqlite3").mkdir(parents=True))) == 1
+    assert leftovers(home) == []
+    assert snapshot(home) == before
+
+
+def test_missing_hoisted_dep_fails_bootstrap(home):
+    assert boot(Fake(hoist=False)) == 1
+    assert leftovers(home) == [] and not runtime.runtime_dir("137").exists()
+
+
+def test_internals_ensure_deps_lookup_changed(tmp_path):
+    probs = runtime.pinned_internals(pkg_at(tmp_path, ensure_deps=False))
+    assert any("ensure-deps.mjs" in p for p in probs)
+    (tmp_path / "pkg" / "hooks" / "ensure-deps.mjs").unlink()
+    assert any(
+        "ensure-deps.mjs unreadable" in p for p in runtime.pinned_internals(tmp_path / "pkg")
+    )
+
+
+def test_internals_nested_binary_missing(tmp_path):
+    probs = runtime.pinned_internals(pkg_at(tmp_path, nested=False))
+    assert any("better_sqlite3.node is missing" in p for p in probs)
