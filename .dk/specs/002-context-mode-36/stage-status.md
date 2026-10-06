@@ -4,7 +4,7 @@
 **Feature dir**: .dk/specs/002-context-mode-36/
 **Pipeline state**: in-progress
 **Current stage pointer**: Stage 1
-**Last updated by**: /dk-stage init at 2026-10-06T15:30Z
+**Last updated by**: /dk-implement (Stage 1 landed) at 2026-10-06T17:16Z
 
 <!-- One PR for the whole feature (D010): each stage is a contiguous commit range inside it, implemented
 in order by explicit task range (`/dk-implement T001-T004`, …). No stage closes before that PR merges;
@@ -117,4 +117,6 @@ Stage 1 ⏳  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⛔
 
 ## Replan history
 
-**Next action**: Run `/dk-implement T001-T004` (Stage 1, one dk-worker at a time, gates only when the 1-minute load is below 7).
+- 2026-10-06: Stage 1's four rows landed on the branch (T001 94d961ea, T002 5c1d5c71, T003 008cb432, T004 2cf2723a). It stays ⏳ until the feature PR merges and a person closes it (D010).
+
+**Next action**: Run `/dk-implement T005-T016` (Stage 2; Stage 1 landed on the branch and closes with `/dk-stage close` after the PR merges, D010).
