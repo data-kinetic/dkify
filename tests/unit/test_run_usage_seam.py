@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -24,6 +25,9 @@ REPO = Path(__file__).resolve().parents[2]
 
 
 _LOG_NAMES = ("events.jsonl", "tasks.jsonl")
+#: A naming is the file name itself, at the start of the string or after a path separator: another file whose
+#: name merely ends the same way (the replay recorder's `compaction-events.jsonl`) is not a run log.
+_LOG_NAMING = re.compile(r"(?:^|[/\\])(?:" + "|".join(re.escape(n) for n in _LOG_NAMES) + ")")
 _FORBIDDEN = ("append_line", "_append_event", "record_attempt")
 _WRITE_MODE_CHARS = set("wax+")
 
@@ -143,7 +147,7 @@ def _check_scripts_seam(scripts_dir: Path) -> list[tuple[Path, list[int]]]:
             if isinstance(n, ast.Constant)
             and isinstance(n.value, str)
             and id(n) not in docs
-            and any(log in n.value for log in _LOG_NAMES)
+            and _LOG_NAMING.search(n.value)
             and not _is_read_jsonl_arg(n, parents)
         ]
         writes = _write_lines(tree)
@@ -218,6 +222,26 @@ def test_planted_os_open_append_is_caught() -> None:
         "fd = os.open(log, os.O_APPEND | os.O_WRONLY)\n"
     )
     assert [n for n, _ in found] == ["fake.py"]
+
+
+def test_planted_naming_inside_a_longer_string_is_caught() -> None:
+    found = _scan_fake(
+        "import shutil\n"
+        "TMP = '.dk/runs/events.jsonl.tmp'\n"
+        "shutil.move(TMP, 'x')\n"
+    )
+    assert found == [("fake.py", [2, 3])]
+
+
+def test_another_file_ending_in_events_jsonl_is_not_a_naming() -> None:
+    """The replay's recorder file `compaction-events.jsonl` is not the run log; its module writes other files."""
+    found = _scan_fake(
+        "from pathlib import Path\n"
+        "EVENTS_NAME = 'compaction-events.jsonl'\n"
+        "SUBTASKS = 'run/subtasks.jsonl'\n"
+        "Path('matrix.json').write_text('{}')\n"
+    )
+    assert found == []
 
 
 def test_planted_forbidden_import_is_caught() -> None:

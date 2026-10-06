@@ -215,15 +215,11 @@ def _message_tokens(usage: dict) -> dict:
     return tokens
 
 
-def usage(lines: list[dict], window: Window, *, main: bool) -> dict:
-    """Usage of the API messages in ``window``, once per ``message.id`` (its last line).
+def _counted(lines: list[dict], window: Window, *, main: bool) -> list[dict]:
+    """The lines ``usage`` counts, in file order: per ``message.id``, its last line in ``window``.
 
-    ``main`` skips ``isSidechain`` lines (a main session file); a subagent file counts every line.
-    Claude Code's own ``<synthetic>`` messages (``message.model``) are not API messages and are
-    left out of everything.
-    Returns ``{messages, tokens{prompt, completion, thinking, cache_read, cache_write}, model_id,
-    models, claude_version}``. Zero counted messages gives ``messages: 0`` with every token null
-    (the caller records ``window-empty``).
+    ``main`` skips ``isSidechain`` lines; ``<synthetic>`` messages and lines without an id or a
+    usage object are not API messages.
     """
     last: dict[str, tuple[int, dict]] = {}
     for index, line in enumerate(lines):
@@ -238,9 +234,30 @@ def usage(lines: list[dict], window: Window, *, main: bool) -> dict:
         if not _in(window, parse_ts(line.get("timestamp"))):
             continue
         last[message_id] = (index, line)
+    return [line for _, line in sorted(last.values(), key=lambda pair: pair[0])]
 
-    counted = sorted(last.values(), key=lambda pair: pair[0])
-    per_message = [_message_tokens(line["message"]["usage"]) for _, line in counted]
+
+def message_tokens(lines: list[dict], window: Window, *, main: bool) -> list[dict]:
+    """Each counted API message's five buckets, in file order: the very messages ``usage`` sums.
+
+    A value that is not a count stays as it is, for the caller to treat as unknown. The replay's
+    ``peak_context`` is the largest per-message ``prompt + cache_read + cache_write`` of this list.
+    """
+    return [_message_tokens(line["message"]["usage"]) for line in _counted(lines, window, main=main)]
+
+
+def usage(lines: list[dict], window: Window, *, main: bool) -> dict:
+    """Usage of the API messages in ``window``, once per ``message.id`` (its last line).
+
+    ``main`` skips ``isSidechain`` lines (a main session file); a subagent file counts every line.
+    Claude Code's own ``<synthetic>`` messages (``message.model``) are not API messages and are
+    left out of everything.
+    Returns ``{messages, tokens{prompt, completion, thinking, cache_read, cache_write}, model_id,
+    models, claude_version}``. Zero counted messages gives ``messages: 0`` with every token null
+    (the caller records ``window-empty``).
+    """
+    counted = _counted(lines, window, main=main)
+    per_message = [_message_tokens(line["message"]["usage"]) for line in counted]
     tokens = {
         bucket: sum(t[bucket] for t in per_message)
         if per_message and all(_count(t[bucket]) for t in per_message) else None
@@ -248,7 +265,7 @@ def usage(lines: list[dict], window: Window, *, main: bool) -> dict:
     }
 
     output_by_model: dict[str, int] = {}
-    for _, line in counted:
+    for line in counted:
         model = line["message"].get("model")
         if isinstance(model, str) and model:
             output = line["message"]["usage"].get("output_tokens")
@@ -256,7 +273,7 @@ def usage(lines: list[dict], window: Window, *, main: bool) -> dict:
     models = sorted(output_by_model)
     model_id = max(models, key=lambda m: output_by_model[m]) if models else None
 
-    version = counted[-1][1].get("version") if counted else None
+    version = counted[-1].get("version") if counted else None
     return {
         "messages": len(counted),
         "tokens": tokens,

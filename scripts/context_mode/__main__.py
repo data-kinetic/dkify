@@ -8,6 +8,9 @@ settings or dkify core's rendered surfaces. Run it with::
     uv run --project $DK python $DK/scripts/context_mode check       # no network, no install
     uv run --project $DK python $DK/scripts/context_mode run [--arm on|off] [--lanes <pilot/lanes.json>] \\
         [--no-capture] -- <claude args>
+    uv run --project $DK python $DK/scripts/context_mode replay --tasks <dk-os pilot/replay-tasks.json> \\
+        --repo <dk-os checkout> --root <replay root> --out <dir> [--max-runs N] [--wall-s 3600] \\
+        [--expect-workspace <uuid> --expect-api-base <url>]    # contracts/replay.md
 
 `run` exports DKIFY_VERSION=3.6 into Claude's environment so the session's `dkify` resolves to 3.6.
 
@@ -28,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from dkify import emit, paths  # noqa: E402
 
-from context_mode import launch, runtime  # noqa: E402
+from context_mode import launch, replay, runtime  # noqa: E402
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -46,12 +49,41 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--lanes", type=Path, metavar="PATH", help="a pilot/lanes.json whose flip.on_from picks the arm by today's date")
     run.add_argument("--no-capture", action="store_true", help="do not run run_usage capture after Claude exits")
     run.add_argument("claude_args", nargs=argparse.REMAINDER, metavar="-- CLAUDE_ARGS", help="passed to claude unchanged")
-    # replay: T026 adds its sub-parser and handler here
+    rp = sub.add_parser(
+        "replay",
+        help="replay dk-os tasks with and without Context Mode under forced compaction, one run at a time",
+        description="Replay each task of a dk.pilot.replay-tasks.v1 file once per arm (off, on) from its base_sha, "
+        "one agent process at a time, then write <out>/matrix.json and <out>/records.ndjson. "
+        + replay.NOTE,
+    )
+    rp.add_argument("--tasks", type=Path, required=True, metavar="PATH",
+                    help="dk-os's dk.pilot.replay-tasks.v1 file: the only source of cases")
+    rp.add_argument("--repo", type=Path, required=True, metavar="PATH",
+                    help="the dk-os checkout each run's detached worktree is added from (its own working tree is not touched)")
+    rp.add_argument("--root", type=Path, required=True, metavar="DIR",
+                    help="where each run's worktree and state directory go; both are removed after the run")
+    rp.add_argument("--out", type=Path, required=True, metavar="DIR",
+                    help="a fresh directory for matrix.json and records.ndjson (never the checkout's .dk/runs/)")
+    rp.add_argument("--max-runs", type=int, metavar="N",
+                    help="stop after N agent runs (default: 2 x tasks; no retries)")
+    rp.add_argument("--wall-s", type=float, default=3600.0, metavar="SECONDS",
+                    help="one run's wall limit; past it the run's whole process group is killed and its row says "
+                    "timeout (default: 3600)")
+    rp.add_argument("--expect-workspace", metavar="UUID",
+                    help="when the checkout is connected to DK-OS: the workspace `dkify --json ops status` must "
+                    "report, else the replay refuses to start")
+    rp.add_argument("--expect-api-base", metavar="URL",
+                    help="when the checkout is connected to DK-OS: the API base it must report, else the replay "
+                    "refuses to start")
+    rp.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="NDJSON output")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    if args.command == "replay":
+        emit.configure(json_mode=args.json, project=None)  # a replay's events belong to no project's log
+        return replay.main(args)
     project = paths.find_project()
     emit.configure(json_mode=args.json, project=project)
     if args.command == "bootstrap":
