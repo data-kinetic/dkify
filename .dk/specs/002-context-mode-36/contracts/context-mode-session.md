@@ -24,6 +24,8 @@ uv run --project $DK python $DK/scripts/context_mode run [--arm on|off] [--lanes
 neither → refused, naming both (clarification 2026-10-06). `--resume` and every other Claude
 argument pass through after `--`; a resumed session reuses its state directory.
 
+**Producer version** (dkify-ops T067): `dk.run.v3` carries no dkify version, so `dkify ops run-sync` stamps the version of the dkify it dispatches with. When the records come from a dkify that is not the installed one (this branch's checkout or a worktree venv), pass `--producer-version <semver>` to `run-sync`, set to the version of the dkify that ran `run_usage export`: `uv run --project <dkify checkout> python -c 'import dkify; print(dkify.__version__)'` (pyproject's version; `3.6.4` on this branch).
+
 ## Claude's environment (P-5, clarification 2026-10-06)
 
 `run` adds exactly `CONTEXT_MODE_DIR=<state>/cm`, `CTX_FETCH_STRICT=1` and `DKIFY_VERSION=3.6`
