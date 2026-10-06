@@ -55,3 +55,4 @@
 - T023-B002 — `claude.context_mode` has no reader until T029, so `test_no_orphan_config_keys` failed; added an ALLOWED entry naming T029. **T029 must delete that entry** once `build()` reads the key (Resolved)
 - T024-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation (Resolved)
 - T043-B001 — worktree has no .dk/.venv; ran tests through the gates.yaml uv run invocation (Resolved)
+- T044-B001 — worktree has no .dk/.venv; focused tests ran with a sibling worktree's venv and this worktree's src on PYTHONPATH (Resolved)
