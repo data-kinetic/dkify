@@ -505,3 +505,20 @@ def test_a_bad_plugin_range_is_a_validation_problem(tmp_path):
     write_tree(tmp_path / "ok", _ranged("ok", '{demo: ">=0.1,<1"}'))
     entry, problems = validate.load_harness(tmp_path / "ok")
     assert problems == [] and entry.requires_plugins == ("demo",) and entry.plugin_ranges == (("demo", ">=0.1,<1"),)
+
+
+@pytest.mark.parametrize("role, ok", [(None, True), ("connector", True), ("integration", False)])
+def test_a_plugin_may_declare_role_connector(tmp_path, role, ok):
+    """#545: `role: connector` marks a plugin that wraps one outside system; no role = skills only."""
+    from dkify import validate
+
+    files = plugin_files("plane")
+    if role:
+        files["plugin.yaml"] += f"role: {role}\n"
+    write_tree(tmp_path / "plane", files)
+    entry, problems = validate.load_plugin(tmp_path / "plane")
+    assert (entry is not None) is ok, problems
+    if ok:
+        assert entry.role == role
+    else:
+        assert any(p.where == "role" for p in problems)
