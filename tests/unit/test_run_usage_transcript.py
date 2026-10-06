@@ -640,3 +640,132 @@ def test_the_canary_never_reaches_a_compaction_record(case):
     lines, main = _case_lines(case)
     assert CANARY not in repr(transcript.measure_compactions(lines, _window(case), main=main))
     assert CANARY not in repr(transcript.compactions(lines, _window(case), main=main))
+
+
+# --- cohort (FR-012, contract rule 8) ---------------------------------------------------------
+
+COHORT_CASES = {
+    "2.1.289-context-mode": "loaded",
+    "2.1.289-context-mode-failed": "failed",
+    "2.1.290-plain": "absent",
+    "2.1.288-worker": "absent",
+}
+CM_EXT = {"name": "context-mode", "version": "1.0.169", "patch_sha": None}
+
+
+def _request(arm: str = "on") -> dict:
+    return {"schema": "dk.context-mode-request.v1", "arm": arm, "version": "1.0.169", "patch_sha": None}
+
+
+def _main(case: str) -> list[dict]:
+    sid = EXPECTED[case]["session_id"]
+    return transcript.read_lines(transcript.session_files(_root(case), sid)[0][0])
+
+
+def _delta(added=(), failed=None) -> dict:
+    attachment = {"type": "deferred_tools_delta", "addedNames": list(added)}
+    if failed is not None:
+        attachment["failedMcpServers"] = failed
+    return {"type": "attachment", "attachment": attachment}
+
+
+@pytest.mark.parametrize("case", sorted(COHORT_CASES))
+def test_load_state_of_fixture_cases(case):
+    assert transcript.load_state(_main(case)) == COHORT_CASES[case]
+
+
+def test_load_state_last_mention_wins_and_failure_beats_added_in_one_delta():
+    tool = transcript.CONTEXT_MODE_PREFIX + "ctx_search"
+    failed = [{"name": "plugin:context-mode:context-mode"}]
+    assert transcript.load_state([_delta([tool]), _delta([], failed)]) == "failed"
+    assert transcript.load_state([_delta([], failed), _delta([tool])]) == "loaded"
+    assert transcript.load_state([_delta([tool], failed)]) == "failed"
+    assert transcript.load_state([_delta([tool], [transcript.CONTEXT_MODE_SERVER])]) == "failed"
+    assert transcript.load_state([_delta([tool], [{"name": "fixture-server-1"}, 3, None])]) == "loaded"
+    assert transcript.load_state([_delta(["Read"])]) == "absent"
+    assert transcript.load_state([{"type": "assistant"}]) == "absent"
+
+
+@pytest.mark.parametrize("case", sorted(COHORT_CASES))
+@pytest.mark.parametrize("arm", [None, "on", "off"])
+def test_cohort_every_branch_on_fixtures(case, arm):
+    sid = EXPECTED[case]["session_id"]
+    request = None if arm is None else _request(arm)
+    extensions, context_mode, warning = transcript.cohort(sid, _root(case), request)
+    state = COHORT_CASES[case]
+    if state == "loaded" and request is None:
+        assert (extensions, context_mode, warning) == (
+            [{"name": "context-mode", "version": "unknown", "patch_sha": None}], None, None)
+    elif state == "loaded":
+        assert (extensions, context_mode, warning) == ([CM_EXT], {"requested": arm == "on", "loaded": True}, None)
+    elif request is None:
+        assert (extensions, context_mode, warning) == ([], None, None)
+    elif arm == "on":
+        assert extensions == [] and context_mode == {"requested": True, "loaded": False}
+        assert warning == f"Context Mode was requested for session {sid} but did not load"
+    else:
+        assert (extensions, context_mode, warning) == ([], {"requested": False, "loaded": False}, None)
+    assert CANARY not in json.dumps([extensions, context_mode, warning])
+
+
+@pytest.mark.parametrize("sid", [None, ""])
+def test_cohort_without_session_id(sid):
+    assert transcript.cohort(sid, FIXTURES, _request()) == ([], None, None)
+
+
+def test_cohort_unreadable_main_file(tmp_path):
+    sid = "sess-1"
+    (tmp_path / "-repo" / f"{sid}.jsonl").mkdir(parents=True)  # a directory: not a file, so not found
+    warning = "cohort unknown: the session's main transcript cannot be read"
+    assert transcript.cohort(sid, tmp_path, None) == (None, None, warning)
+    assert transcript.cohort(sid, tmp_path, _request("on")) == (None, {"requested": True, "loaded": False}, warning)
+    assert transcript.cohort(sid, tmp_path, _request("off")) == (None, {"requested": False, "loaded": False}, warning)
+    assert transcript.cohort("missing", tmp_path, None)[0] is None
+
+
+def test_cohort_opener_oserror():
+    case = "2.1.289-context-mode"
+
+    def boom(*args, **kwargs):
+        raise PermissionError("denied")
+
+    sid = EXPECTED[case]["session_id"]
+    extensions, context_mode, warning = transcript.cohort(sid, _root(case), _request(), opener=boom)
+    assert extensions is None and context_mode == {"requested": True, "loaded": False} and warning
+
+
+def test_cohort_never_globs_a_bad_session_id(tmp_path):
+    (tmp_path / "-repo").mkdir()
+    (tmp_path / "-repo" / "x.jsonl").write_text("{}\n")
+    for sid in ("../x", "a/b", "has space", "*"):
+        assert transcript.cohort(sid, tmp_path, None)[0] is None
+
+
+def test_cohort_reads_only_the_main_file():
+    case = "2.1.288-worker"
+    opened: list[str] = []
+
+    def recording(path, *args, **kwargs):
+        opened.append(str(path))
+        return open(path, *args, **kwargs)
+
+    sid = EXPECTED[case]["session_id"]
+    assert transcript.cohort(sid, _root(case), None, opener=recording) == ([], None, None)
+    assert opened and all("subagents" not in p and "-decoy" not in p for p in opened)
+
+
+def test_read_request(tmp_path):
+    sid = "00000000-0000-4000-8000-0000000000a3"
+    folder = tmp_path / ".dk" / "runs" / "context-mode" / sid
+    assert transcript.read_request(tmp_path, sid) is None
+    folder.mkdir(parents=True)
+    (folder / "request.json").write_text(json.dumps({**_request(), "session_id": sid}))
+    assert transcript.read_request(tmp_path, sid)["arm"] == "on"
+    (folder / "request.json").write_text(json.dumps({"schema": "other"}))
+    assert transcript.read_request(tmp_path, sid) is None
+    (folder / "request.json").write_text("[1]")
+    assert transcript.read_request(tmp_path, sid) is None
+    (folder / "request.json").write_text("{torn")
+    assert transcript.read_request(tmp_path, sid) is None
+    for bad in ("../x", "a b", ""):
+        assert transcript.read_request(tmp_path, bad) is None
