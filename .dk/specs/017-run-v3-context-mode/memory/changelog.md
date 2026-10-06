@@ -128,3 +128,4 @@ B002 — Jev coverage pre-pass skipped: OPENROUTER_API_KEY not set; full manual 
   Plane sub-item, which the operator quotes in the PR body.
 
 - 2026-10-06 — /dk-stage close: Stage 1 "Branch hygiene, record fields and byte identity (PR-B, Phases 1–2) + PR-A check" closed, gate code-only-safe passed (evidence: ledger gate record of T021 rerun `2026-10-06T15-06-46Z-dk-implement-c857d0cc2eb1`, exit 0, 7185 passed); nothing deferred; no runtime state changed.
+- 2026-10-06 — /dk-stage close: Stage 2 "Honest accounting, compactions on the record, versioned wire (PR-B, Phases 3–5)" closed, gate runtime-green passed (evidence: ledger gate record of T022 `2026-10-06T03-27-39Z-dk-implement-c857d0a444d1`, exit 0, 7178 passed; T018 live `1 passed in 118.25s` on Claude Code 2.1.290, run `2026-10-06T03-11-47Z-dk-implement-c857d061c00b`); nothing deferred; no runtime state changed.
