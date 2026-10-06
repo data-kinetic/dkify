@@ -93,6 +93,9 @@ def run(project: Path | None) -> int:
         check(paths.git_root(project) is not None, "warn",
               f"{project} is not a git repository: features get no branch, and task verify, swarm and "
               "rollback need git", "run `git init` (then commit), or accept feature-without-branch mode")
+        for key, layer, mine, theirs in config.rejected_overrides(project):  # DK-OS locks (#580)
+            findings.append(("warn", f"{key} is locked by DK-OS to {theirs!r}; your {layer} setting {mine!r} is ignored",
+                             f"remove it from the {layer} config, or ask your DK-OS admin to unlock {key}"))
         for problem in config.unknown_keys(project):
             findings.append(("warn", f"unknown config key {problem}", "remove it, or check `dkify config explain`"))
         for agent in cfg.get("agents", []):
