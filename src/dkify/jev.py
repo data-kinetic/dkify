@@ -49,7 +49,7 @@ ELISION_MARKER, ELIDED_NOTE, THRESHOLDS, COVERAGE_THRESHOLDS, KIND_MIN_CONFIDENC
     "elision_marker", "elided_note", "thresholds", "coverage_thresholds", "kind_min_confidence", "kind_criteria"))
 UNNAMED = "(unnamed diff)"
 EXCLUDED = re.compile(
-    r"^(\.dk/|\.claude/|\.goose/|\.codex/|\.omp/|\.agents/)"
+    r"^(\.dk/|\.claude/|\.codex/|\.omp/|\.agents/)"
     r"|^(AGENTS\.md|CLAUDE\.md|\.gitignore|\.env\.example)$"  # sync-managed; still reviewed when the row lists them
     r"|(^|/)(pnpm-lock\.yaml|yarn\.lock|go\.sum|[^/]*lock\.json|[^/]*\.lock)$"
     r"|\.min\.(js|css)$"

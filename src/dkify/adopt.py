@@ -214,12 +214,42 @@ def plan(root: Path) -> dict:
     out["deletes"] += [rel for rel in REMOVED if (root / rel).is_file()]
     if (root / ".dk" / ".venv").is_dir():
         out["trees"].append(".dk/.venv")
+    _goose_and_leftovers(root, out)
     for tag_id, tag in tomllib.loads(out["config"]).get("tags", {}).items():
         for rule in tag["enforce"]:
             gone = [rel for rel in out["deletes"] + out["trees"] if rel in rule.get("command", "")]
             if gone:
                 notes.append(f"tag {tag_id}: its command uses {gone[0]}, which adopt removes")
     return out
+
+
+# 3.x machinery under .dk/ that 3.5 never reads. Kept, not deleted: some hold run history.
+LEFTOVERS_3X = ("distributor", "distributor.yaml", "store", "models.yaml", "prices.yaml",
+                "gates.yaml", "pipelines", "supervisor-runs", "telemetry", "commands", "scripts",
+                "templates", "graph", ".upgrade-backup", "namespace.yaml")
+
+
+def _goose_and_leftovers(root: Path, out: dict) -> None:
+    """Goose left 3.5 (#551): say so; an emptied .goose/ goes, and with it the .goose/ lines in
+    .gitignore. Lines stay while files stay, so nothing a user still keeps becomes untracked."""
+    goose = root / ".goose"
+    if goose.is_dir() or (root / ".goosehints").is_file():
+        out["notes"].append("goose is not supported in 3.5: dkify no longer renders .goose/ recipes or .goosehints")
+        gone = set(out["deletes"])
+        left = [p for p in goose.rglob("*") if p.is_file() and p.relative_to(root).as_posix() not in gone] \
+            if goose.is_dir() else []
+        if goose.is_dir() and not left:
+            out["trees"].append(".goose")
+        gi = root / ".gitignore"
+        if not left and gi.is_file():
+            text = gi.read_text()
+            kept = [l for l in text.splitlines() if not l.strip().lstrip("/").startswith(".goose")]
+            if len(kept) < len(text.splitlines()):
+                out["writes"][".gitignore"] = ("\n".join(kept) + "\n").encode()
+    for name in LEFTOVERS_3X:
+        if (root / ".dk" / name).exists():
+            out["kept"].append((f".dk/{name}", "3.x machinery 3.5 does not read; delete it once you no longer "
+                                               "need its history"))
 
 
 # ----------------------------------------------------------------------------- apply
