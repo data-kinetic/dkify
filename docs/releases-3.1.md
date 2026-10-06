@@ -148,6 +148,15 @@ install does not strand a project with an older dkify.
 
 ## Fixes
 
+- **A gate's processes end with it (DKOSPLAT-102).** A gate used to share dkify's
+  process group, and a timeout killed only its shell. The test runner and its workers
+  kept running under init. That happened after a timeout, after a stop reached a swarm
+  lane, and after dkify itself was killed. Each gate command now leads its own session.
+  dkify ends the whole group on every path, waits until no live member is left, and
+  starts a watchdog that does the same if dkify is killed. A gate stopped in a swarm lane
+  or dkd wave ends the task `interrupted` and keeps the work. dkd's `run_bash` tool runs
+  its commands the same way. See
+  [A gate's processes end with it](user-guide/implement.md#a-gates-processes-end-with-it).
 - **One CPU budget for every gate on the machine (DKOSPLAT-101).** Each test runner used
   to size itself to the whole machine. One `pytest -n auto` beside two Vitest gates from
   other sessions put a 14-core Mac at load 36. Gates now share `execution.gate_budget`

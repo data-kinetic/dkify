@@ -97,6 +97,13 @@ TIMEOUT_TAIL = "TIMEOUT after {timeout_s}s"
 #: Matched against the LAST line of stderr_tail: the partial output before it is kept.
 _TIMEOUT_RE = re.compile(r"^TIMEOUT after (\S+?)s$")
 
+#: Exit code `run_gate` records when a stop (`agent_process.terminate_all`: an interrupt
+#: reaching a swarm lane or a dkd wave) took the gate's process group down while it ran.
+#: Not a verdict on the work, and not a timeout (DKOSPLAT-102).
+EXIT_CANCELLED = -2
+#: The LAST line of a cancelled gate's `stderr_tail`.
+CANCELLED_TAIL = "CANCELLED: the pipeline was stopped while this gate ran"
+
 
 def _field(result, name: str, default=None):
     """A GateResult's field, or a ledger dict's key (the ledger stores gates as dicts)."""
@@ -106,6 +113,13 @@ def _field(result, name: str, default=None):
 def timed_out(result) -> bool:
     """Whether `result` (a GateResult or its ledger dict) is `run_gate`'s timeout."""
     return _field(result, "exit_code") == EXIT_TIMEOUT and _timeout_limit(result) is not None
+
+
+def cancelled(result) -> bool:
+    """Whether `result` (a GateResult or its ledger dict) is a gate a stop cut short."""
+    lines = (_field(result, "stderr_tail", "") or "").strip().splitlines()
+    return (_field(result, "exit_code") == EXIT_CANCELLED
+            and bool(lines) and lines[-1].strip() == CANCELLED_TAIL)
 
 
 def _timeout_limit(result) -> str | None:
@@ -122,6 +136,8 @@ def failure_reason(result) -> str:
     """One line for a failed gate, as the implement table and the task record's error
     show it. A timeout says so, with the limit and how long it actually ran (#364)."""
     name = _field(result, "name", "?")
+    if cancelled(result):
+        return f"{name} was stopped: the pipeline was interrupted while it ran"
     if timed_out(result):
         limit = _timeout_limit(result)
         elapsed = int(_field(result, "elapsed_ms", 0) or 0)
@@ -322,21 +338,38 @@ def venv_findings(
 
 
 def run_gate(gate: GateSpec, root: Path, *, env: dict[str, str] | None = None) -> GateResult:
+    """Run one gate's command through the shell and judge it.
+
+    The command leads its own session (`agent_process.run`, DKOSPLAT-102), so everything
+    it starts is one process group, and dkify owns that group on every exit path: a
+    timeout, a stop or an interrupt sends it SIGTERM, a grace period, then SIGKILL, and
+    waits until it is confirmed empty; anything the gate leaves behind after a normal
+    exit goes the same way; and a watchdog does it if dkify itself is killed.
+    `subprocess.run(shell=True)` killed the shell alone, so a timed-out or interrupted
+    gate left its test runner and every worker running under init.
+    """
+    from dkify.runtime import agent_process
+
     start = time.monotonic()
     try:
-        proc = subprocess.run(  # the command comes from the project's own config
-            gate.command,
-            shell=True,
-            cwd=str(root),
-            capture_output=True,
-            text=True,
-            timeout=gate.timeout_s,
-            check=False,
-            env=env,
+        stdout, stderr, returncode, stopped = agent_process.run(
+            ["/bin/sh", "-c", gate.command],  # the project's own command, as shell=True ran it
+            cwd=str(root), timeout=gate.timeout_s, env=env,
         )
-        combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
+        if stopped:
+            from dkify.ledger.store import redact_text
+
+            err = (stderr or "").rstrip()
+            return GateResult(
+                name=gate.name, command=gate.command, exit_code=EXIT_CANCELLED,
+                elapsed_ms=int((time.monotonic() - start) * 1000),
+                stdout_tail=redact_text((stdout or "")[-4096:]),
+                stderr_tail=redact_text((err[-(4095 - len(CANCELLED_TAIL)):] + "\n" if err else "")
+                                        + CANCELLED_TAIL),
+            )
+        combined = (stdout or "") + "\n" + (stderr or "")
         policy_errors = []
-        if proc.returncode == gate.must_exit:
+        if returncode == gate.must_exit:
             # ANSI colour stripped first: under FORCE_COLOR, Vitest and pytest print
             # `\x1b[32m6 passed`, and `\b` finds no boundary between `m` and `6`.
             lowered = re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]", "", combined).lower()
@@ -349,8 +382,8 @@ def run_gate(gate: GateSpec, root: Path, *, env: dict[str, str] | None = None) -
                 policy_errors.append(f"only {sum(passed_counts)} test(s) passed; minimum is {gate.min_tests}")
             if gate.max_skips is not None and sum(skipped_counts) > gate.max_skips:
                 policy_errors.append(f"{sum(skipped_counts)} skipped test(s); maximum is {gate.max_skips}")
-        exit_code = proc.returncode if not policy_errors else 3
-        stderr = proc.stderr + (("\n" if proc.stderr else "") + "; ".join(policy_errors) if policy_errors else "")
+        exit_code = returncode if not policy_errors else 3
+        stderr = stderr + (("\n" if stderr else "") + "; ".join(policy_errors) if policy_errors else "")
         # The tails are stored (ledger, telemetry) and shown to the judge: free text, so
         # secret env values come out too. Verdicts above were taken on the raw output.
         from dkify.ledger.store import redact_text
@@ -360,7 +393,7 @@ def run_gate(gate: GateSpec, root: Path, *, env: dict[str, str] | None = None) -
             command=gate.command,
             exit_code=exit_code,
             elapsed_ms=int((time.monotonic() - start) * 1000),
-            stdout_tail=redact_text(proc.stdout[-4096:]),
+            stdout_tail=redact_text(stdout[-4096:]),
             stderr_tail=redact_text(stderr[-4096:]),
         )
     except subprocess.TimeoutExpired as exc:

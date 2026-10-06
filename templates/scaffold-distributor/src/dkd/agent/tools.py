@@ -533,20 +533,22 @@ class ToolContext:
                 if re.search(pat, cmd):
                     raise SandboxViolation(f"{WORKTREE_INSTALL_REFUSAL} (refused: {cmd!r})")
         timeout = timeout_s or 60
-        proc = subprocess.run(  # noqa: S602 — shell=True needed for user-provided cmd
-            cmd,
-            shell=True,
-            capture_output=True,
-            text=True,
-            cwd=self.repo_root,
+        # The engine's owned child (DKOSPLAT-102): the command leads its own session, and a
+        # timeout, a stop or this process dying takes its whole group down. `subprocess.run`
+        # killed only the shell, so a timed-out `pytest -n auto` kept every worker running
+        # beside the agent's next command. Raises `TimeoutExpired` as before.
+        from dkify.runtime import agent_process
+
+        stdout, stderr, returncode, _stopped = agent_process.run(
+            ["/bin/sh", "-c", cmd],  # shell needed for the model's command, as shell=True ran it
+            cwd=str(self.repo_root),
             timeout=timeout,
-            check=False,
             # The project's own toolchain (pytest, mypy, …): never the engine's import paths,
             # and never a global install (`agent_tool_env`).
             env=agent_tool_env(self.repo_root, gate_root=self.gate_root),
         )
-        combined = (proc.stdout + proc.stderr)[-8192:]
-        return f"EXIT {proc.returncode}\n{combined}"
+        combined = (stdout + stderr)[-8192:]
+        return f"EXIT {returncode}\n{combined}"
 
 
 def dispatch(ctx: ToolContext, name: str, args: dict[str, Any]) -> str:

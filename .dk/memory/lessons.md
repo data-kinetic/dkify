@@ -537,3 +537,20 @@ default (`PYTEST_XDIST_AUTO_NUM_WORKERS` affects only `-n auto`), and otherwise 
 the number (`DK_GATE_WORKERS`) for the command line to pass. `--maxWorkers` keeps
 `fileParallelism: false`. Node refuses `--test-concurrency` in `NODE_OPTIONS`.
 **Tags**: gates, budget, vitest, pytest-xdist, concurrency, verify-before-done, NOLOG
+
+## 2026-10-06 — `kill(-pgid, 0)` answers differently for a group of zombies [NOLOG]
+
+**Context**: DKOSPLAT-102 made every gate's process group confirmed empty after SIGKILL,
+rather than assumed empty.
+**What happened**: On macOS, a group whose only members are unreaped zombies answers
+`killpg(pgid, 0)` with EPERM, which `_signal_group` reads as "nothing left". On Linux the
+same probe succeeds. The ARC worker's `process_guard` is a subreaper that reaps only
+when the attempt ends, so a killed gate's orphans stay zombies there. A probe alone would
+have waited the whole limit and reported dead processes as survivors.
+**Root cause**: A zombie is dead but stays in the process table until it is collected,
+and each kernel answers the existence probe its own way.
+**Lesson**: "Is anything left in the group" means "is anything live left". Read process
+state (`/proc/<pid>/stat` field 3 on Linux), or rely on a platform's documented answer
+only where it is verified. Test the zombie case on both platforms with an unreaped
+`Popen` leader. A SIGKILL that was sent is not a process that is gone: confirm it.
+**Tags**: process-groups, signals, zombies, subreaper, macOS, linux, gates, NOLOG

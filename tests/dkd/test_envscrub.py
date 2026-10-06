@@ -10,12 +10,12 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 from pathlib import Path
 
 import pytest
 
 from dkd.agent.tools import ToolContext
+from dkify.runtime.agent_process import AgentExit
 from dkd.config import Sandbox
 from dkd.envscrub import project_env
 
@@ -70,11 +70,12 @@ def test_run_bash_runs_with_the_scrubbed_env(
     monkeypatch.setenv("PYTHONPATH", f"{tmp_path / 'engine'}{os.pathsep}/user")
     seen: dict = {}
 
-    def fake_run(*args, **kwargs):
+    def fake_run(argv, **kwargs):
         seen.update(kwargs)
-        return subprocess.CompletedProcess(args, 0, stdout="ok", stderr="")
+        return AgentExit("ok", "", 0)
 
-    monkeypatch.setattr("dkd.agent.tools.subprocess.run", fake_run)
+    # DKOSPLAT-102: run_bash runs the command through the engine's owned child.
+    monkeypatch.setattr("dkify.runtime.agent_process.run", fake_run)
     ctx = ToolContext(repo_root=tmp_path, sandbox=Sandbox(denylist_patterns=()))
     assert ctx.run_bash("pytest -q").startswith("EXIT 0")
     assert seen["env"] is not None
@@ -96,7 +97,8 @@ def test_run_bash_really_does_not_see_a_shadowing_engine_module(
 
 
 def test_every_dkd_subprocess_call_passes_an_env() -> None:
-    """No project-side child may silently inherit dkd's env: each `subprocess.run` names one."""
+    """No project-side child may silently inherit dkd's env: each `subprocess.run` names one,
+    and so does each command `run_bash` hands to the engine's `agent_process.run`."""
     import ast
 
     src = Path(__file__).resolve().parents[2] / "templates" / "scaffold-distributor" / "src" / "dkd"
@@ -105,7 +107,8 @@ def test_every_dkd_subprocess_call_passes_an_env() -> None:
         for node in ast.walk(ast.parse(path.read_text())):
             if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                     and node.func.attr in ("run", "Popen", "call", "check_call", "check_output")
-                    and isinstance(node.func.value, ast.Name) and node.func.value.id == "subprocess"
+                    and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id in ("subprocess", "agent_process")
                     and not any(k.arg == "env" for k in node.keywords)):
                 missing.append(f"{path.relative_to(src)}:{node.lineno}")
     assert not missing, missing

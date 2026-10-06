@@ -1541,6 +1541,17 @@ def implement_task(
         return TaskOutcome(task_id, run.run_id, "gate_unavailable", gates=exc.results,
                            detail=run.error)
     run.gates = results
+    if results and gates_mod.cancelled(results[-1]):
+        # DKOSPLAT-102: a stop took the gate's process group down mid-run. Not a verdict:
+        # nothing is rolled back or ticked, and the attempt reads as interrupted, which
+        # also ends any escalation.
+        mark_pending(root, feature, task_id)
+        run.outcome = "interrupted"
+        run.error = (f"{gates_mod.failure_reason(results[-1])}; its processes were stopped "
+                     "and the tree was left as-is")
+        ledger.save(run, export=finalize_export)
+        return TaskOutcome(task_id, run.run_id, "failed", gates=results, detail=run.error,
+                           cause="interrupted")
     conflict = conflict_outcome()
     if conflict:
         return conflict

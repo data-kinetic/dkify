@@ -39,6 +39,8 @@ from typing import NamedTuple
 
 #: Seconds between SIGTERM and SIGKILL for the agent's process group.
 GRACE_S = 5.0
+#: Seconds `terminate` waits, after SIGKILL, for the last member of the group to be gone.
+REAP_S = 5.0
 
 _HANDLED = (signal.SIGTERM, signal.SIGHUP)
 
@@ -123,11 +125,14 @@ def _signal_group(pgid: int, sig: int) -> bool:
     return True
 
 
-def terminate(proc: subprocess.Popen, grace: float | None = None) -> None:
+def terminate(proc: subprocess.Popen, grace: float | None = None) -> bool:
     """SIGTERM the agent's process group, wait up to `grace`, then SIGKILL it, and reap.
 
     An interrupt that lands while this waits (the second Ctrl-C) is the operator saying
     "now": it escalates to SIGKILL immediately instead of escaping half-way through.
+
+    Returns True once the group is confirmed empty (`confirm_empty`): SIGKILL sent is not
+    a process gone (DKOSPLAT-102).
     """
     grace = GRACE_S if grace is None else grace
     pgid = proc.pid
@@ -139,7 +144,7 @@ def terminate(proc: subprocess.Popen, grace: float | None = None) -> None:
             # server behind), wait on the group itself, or its other members would get
             # SIGKILL straight after SIGTERM (Bugbot on #363).
             while time.monotonic() < deadline:
-                if proc.poll() is not None and not _signal_group(pgid, 0):
+                if proc.poll() is not None and not _alive(pgid):
                     break
                 time.sleep(0.05)
         except (KeyboardInterrupt, Interrupted):
@@ -149,6 +154,62 @@ def terminate(proc: subprocess.Popen, grace: float | None = None) -> None:
         proc.wait(timeout=grace)
     except (subprocess.TimeoutExpired, KeyboardInterrupt, Interrupted):
         pass
+    return confirm_empty(pgid)
+
+
+def _alive(pgid: int) -> bool:
+    """Whether process group `pgid` has a member that is not a zombie.
+
+    A zombie is dead and uses no CPU, but stays listed until its parent collects it, and
+    an orphan's new parent may be a subreaper that collects only when it is done (the
+    ARC worker's `process_guard`). macOS answers a group of zombies with EPERM, which
+    `_signal_group` already reads as empty; Linux answers success, so /proc decides there.
+    """
+    if not _signal_group(pgid, 0):
+        return False
+    if not os.path.isdir("/proc/self"):
+        return True
+    for name in os.listdir("/proc"):
+        if not name.isdigit():
+            continue
+        try:
+            with open(f"/proc/{name}/stat", "rb") as fh:
+                fields = fh.read().rsplit(b")", 1)[1].split()
+        except OSError:
+            continue
+        if len(fields) > 2 and int(fields[2]) == pgid and fields[0] != b"Z":
+            return True
+    return False
+
+
+def confirm_empty(pgid: int, limit: float | None = None) -> bool:
+    """Wait, at most `limit` seconds, until process group `pgid` has no live member (a
+    zombie is not one, see `_alive`); True if so.
+
+    SIGKILL cannot be ignored, but it is delivered, not awaited, and a member forking at
+    the moment of the kill can leave a child the signal never reached. So the group is
+    probed, and sent SIGKILL again, until nothing live answers. A group that never
+    empties is reported on stderr with its members, never assumed gone (DKOSPLAT-102: a
+    rolled-back task's test worker was found running under init the next day). A second
+    interrupt stops the wait; the answer is then whatever the group looks like then.
+    """
+    limit = REAP_S if limit is None else limit
+    deadline = time.monotonic() + limit
+    try:
+        while _alive(pgid):
+            if time.monotonic() >= deadline:
+                break
+            _signal_group(pgid, signal.SIGKILL)
+            time.sleep(0.02)
+    except (KeyboardInterrupt, Interrupted):
+        pass
+    if not _alive(pgid):
+        return True
+    sample = group_sample(pgid)
+    members = sorted(sample[1]) if sample else []
+    sys.stderr.write(f"dkify: process group {pgid} still has members {members or '(unknown)'} "
+                     f"{limit:g}s after SIGKILL\n")
+    return False
 
 
 _WATCHDOG = r"""

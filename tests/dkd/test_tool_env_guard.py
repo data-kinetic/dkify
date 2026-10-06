@@ -9,12 +9,12 @@ PEP 668 interpreter — the one the dkify engine itself runs on. Seven packages 
 from __future__ import annotations
 
 import os
-import subprocess
 from pathlib import Path
 
 import pytest
 
 from dkd.agent.prompts import system_prompt
+from dkify.runtime.agent_process import AgentExit
 from dkd.agent.tools import (
     GLOBAL_INSTALL_REFUSAL,
     WORKTREE_INSTALL_REFUSAL,
@@ -70,11 +70,12 @@ def test_run_bash_runs_with_the_tool_env(tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.setenv("PIP_BREAK_SYSTEM_PACKAGES", "1")
     seen: dict = {}
 
-    def fake_run(*args, **kwargs):
+    def fake_run(argv, **kwargs):
         seen.update(kwargs)
-        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+        return AgentExit("", "", 0)
 
-    monkeypatch.setattr("dkd.agent.tools.subprocess.run", fake_run)
+    # DKOSPLAT-102: run_bash runs the command through the engine's owned child.
+    monkeypatch.setattr("dkify.runtime.agent_process.run", fake_run)
     _ctx(tmp_path).run_bash("pytest -q")
     assert seen["env"]["PIP_REQUIRE_VIRTUALENV"] == "1"
     assert "PIP_BREAK_SYSTEM_PACKAGES" not in seen["env"]
@@ -159,7 +160,7 @@ def test_global_installs_and_interpreter_changes_are_refused(
     def never(*a, **k):  # pragma: no cover — must not be reached
         raise AssertionError(f"{cmd!r} was executed")
 
-    monkeypatch.setattr("dkd.agent.tools.subprocess.run", never)
+    monkeypatch.setattr("dkify.runtime.agent_process.run", never)
     with pytest.raises(SandboxViolation) as info:
         _ctx(tmp_path).run_bash(cmd)
     assert GLOBAL_INSTALL_REFUSAL in str(info.value)
@@ -169,8 +170,7 @@ def test_global_installs_and_interpreter_changes_are_refused(
 def test_ordinary_commands_are_allowed(
     cmd: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("dkd.agent.tools.subprocess.run",
-                        lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout="", stderr=""))
+    monkeypatch.setattr("dkify.runtime.agent_process.run", lambda *a, **k: AgentExit("", "", 0))
     assert _ctx(tmp_path).run_bash(cmd).startswith("EXIT 0")
 
 
@@ -252,15 +252,12 @@ def test_a_worktree_task_run_bash_gets_the_main_venv_end_to_end(
     client = MockClient(streams)
     monkeypatch.setattr("dkd.agent.executor._client_for", lambda config, provider: client)
     seen: list[dict] = []
-    real_run = subprocess.run
 
-    def spy(*args, **kwargs):
-        if kwargs.get("shell"):
-            seen.append(kwargs["env"])
-            return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
-        return real_run(*args, **kwargs)
+    def spy(argv, **kwargs):  # run_bash's command, through the engine's owned child
+        seen.append(kwargs["env"])
+        return AgentExit("", "", 0)
 
-    monkeypatch.setattr("dkd.agent.tools.subprocess.run", spy)
+    monkeypatch.setattr("dkify.runtime.agent_process.run", spy)
 
     def fake_implement_task(repo_root, *, invoke, agent, gate_root, **_):
         assert gate_root == main
@@ -308,7 +305,7 @@ def test_a_borrowed_venv_refuses_every_install(
     def never(*a, **k):  # pragma: no cover — must not be reached
         raise AssertionError(f"{cmd!r} was executed")
 
-    monkeypatch.setattr("dkd.agent.tools.subprocess.run", never)
+    monkeypatch.setattr("dkify.runtime.agent_process.run", never)
     ctx = ToolContext(repo_root=wt, sandbox=Sandbox(denylist_patterns=()), gate_root=main)
     with pytest.raises(SandboxViolation) as info:
         ctx.run_bash(cmd)
@@ -320,8 +317,7 @@ def test_a_borrowed_venv_still_runs_ordinary_commands(
     cmd: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     main, wt = _main_and_worktree(tmp_path)
-    monkeypatch.setattr("dkd.agent.tools.subprocess.run",
-                        lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout="", stderr=""))
+    monkeypatch.setattr("dkify.runtime.agent_process.run", lambda *a, **k: AgentExit("", "", 0))
     ctx = ToolContext(repo_root=wt, sandbox=Sandbox(denylist_patterns=()), gate_root=main)
     assert ctx.run_bash(cmd).startswith("EXIT 0")
 
@@ -331,8 +327,7 @@ def test_an_own_venv_still_allows_installs(
     cmd: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (tmp_path / ".dk" / ".venv" / "bin").mkdir(parents=True)
-    monkeypatch.setattr("dkd.agent.tools.subprocess.run",
-                        lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout="", stderr=""))
+    monkeypatch.setattr("dkify.runtime.agent_process.run", lambda *a, **k: AgentExit("", "", 0))
     for gate_root in (None, tmp_path):
         ctx = ToolContext(repo_root=tmp_path, sandbox=Sandbox(denylist_patterns=()),
                           gate_root=gate_root)

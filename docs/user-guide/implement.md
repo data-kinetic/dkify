@@ -213,6 +213,25 @@ gates:
   - A held slot contains a JSON record (`format`, `pid`, `host`, `gate`, `since`). It is
     informational only, and the slot is emptied before release.
 
+### A gate's processes end with it
+
+Each gate command leads its own session, so everything it starts is in one process
+group, and dkify ends that whole group:
+
+| When | What happens |
+|---|---|
+| The gate exits | Anything it left running gets SIGTERM, 1s, then SIGKILL. |
+| `timeout_s` passes | The group gets SIGTERM, 5s, then SIGKILL. The gate is a timeout. |
+| The run is interrupted | Ctrl-C, or a stop reaching a swarm lane or a dkd wave: the same SIGTERM, 5s, SIGKILL. In a lane the task ends `interrupted`; the work stays in the tree and the row stays pending. |
+| dkify itself is killed | A watchdog process sees its owner go and ends the group, even after SIGKILL. |
+
+After the SIGKILL, dkify waits until no live process is left in the group. A zombie does
+not count. If the group does not empty within 5s, dkify prints its members on stderr.
+
+A process that starts its own session (`setsid`, a daemon) leaves the group, and the
+group kill does not reach it. dkd's `run_bash` tool, the shell of a direct-provider
+agent, runs its commands the same way.
+
 ### The reviewer pass
 
 When the distributor is enabled, `gates.yaml` also drives an optional **reviewer pass** —
