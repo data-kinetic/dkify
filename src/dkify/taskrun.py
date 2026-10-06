@@ -563,6 +563,8 @@ def _record(project: Path, snap: dict, row, outcome: str, **extra: object) -> di
         fields["wave"] = int(wave) if wave.isdigit() else wave
     if os.environ.get("DKIFY_SWARM_RUN"):
         fields["swarm_run"] = os.environ["DKIFY_SWARM_RUN"]
+    if detect_agent() == "claude" and os.environ.get("CLAUDE_CODE_SESSION_ID"):
+        fields["agent_session_id"] = os.environ["CLAUDE_CODE_SESSION_ID"]
     fields.update(extra)
     return runlog.record_attempt(project, **fields)
 
