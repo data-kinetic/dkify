@@ -1,0 +1,879 @@
+{
+  "schema": "dk.run-v3-vectors.v1",
+  "producer": {
+    "name": "dkify",
+    "implementation": "dkify.run_sync.project_sync_run(run, version=3)",
+    "canonicalization": "RFC 8785",
+    "digest": "sha256: of the canonical bytes"
+  },
+  "runSchema": "dk.run.v3",
+  "valid": [
+    {
+      "name": "pre-v3",
+      "run": {
+        "parent_run_id": null,
+        "repository_id": null,
+        "feature": "017-run-v3-context-mode",
+        "task_id": "T001",
+        "workspace_id": null,
+        "agent_session_id": null,
+        "source_revision": null,
+        "agent": "claude",
+        "model_alias": "sonnet",
+        "model_id": "claude-sonnet-5-5",
+        "result_channel": "none",
+        "commit_sha": null,
+        "schema": "dk.run.v3",
+        "run_id": "2026-10-06T12-00-00Z-dk-implement-c857d0000a01",
+        "command": "dk-implement",
+        "kind": "task",
+        "outcome": "done",
+        "dry_run": false,
+        "revision": 1,
+        "attempt": 1,
+        "started_at": "2026-10-06T12:00:00+00:00",
+        "ended_at": "2026-10-06T12:09:00+00:00",
+        "turns": 12,
+        "cost_estimate_usd": null,
+        "cost_actual_usd": 0.21,
+        "cost_is_stale": false,
+        "tokens": {
+          "prompt": 1800,
+          "completion": 420,
+          "thinking": 60,
+          "cache_read": null,
+          "cache_write": null
+        },
+        "gates": [
+          {
+            "name": "pytest",
+            "command": "pytest -q",
+            "exit_code": 0,
+            "elapsed_ms": 4200,
+            "passed": true
+          }
+        ],
+        "compactions": null,
+        "extensions": [],
+        "agent_profile": null,
+        "files_touched_count": 2
+      },
+      "canonical": "{\"agent\":\"claude\",\"agent_profile\":null,\"agent_session_id\":null,\"attempt\":1,\"command\":\"dk-implement\",\"commit_sha\":null,\"compactions\":null,\"cost_actual_usd\":0.21,\"cost_estimate_usd\":null,\"cost_is_stale\":false,\"dry_run\":false,\"ended_at\":\"2026-10-06T12:09:00+00:00\",\"extensions\":[],\"feature\":\"017-run-v3-context-mode\",\"files_touched_count\":2,\"gates\":[{\"command\":\"pytest -q\",\"elapsed_ms\":4200,\"exit_code\":0,\"name\":\"pytest\",\"passed\":true}],\"kind\":\"task\",\"model_alias\":\"sonnet\",\"model_id\":\"claude-sonnet-5-5\",\"outcome\":\"done\",\"parent_run_id\":null,\"repository_id\":null,\"result_channel\":\"none\",\"revision\":1,\"run_id\":\"2026-10-06T12-00-00Z-dk-implement-c857d0000a01\",\"schema\":\"dk.run.v3\",\"source_revision\":null,\"started_at\":\"2026-10-06T12:00:00+00:00\",\"task_id\":\"T001\",\"tokens\":{\"cache_read\":null,\"cache_write\":null,\"completion\":420,\"prompt\":1800,\"thinking\":60},\"turns\":12,\"workspace_id\":null}",
+      "sha256": "sha256:04f04f116380f8bd8aab34726f51a116e4ec848ae76645dba384a6bbbe9ce54c"
+    },
+    {
+      "name": "claude-every-field",
+      "run": {
+        "parent_run_id": null,
+        "repository_id": null,
+        "feature": "017-run-v3-context-mode",
+        "task_id": "T002",
+        "workspace_id": null,
+        "agent_session_id": null,
+        "source_revision": null,
+        "agent": "claude",
+        "model_alias": "sonnet",
+        "model_id": "claude-sonnet-5-5",
+        "result_channel": "none",
+        "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+        "schema": "dk.run.v3",
+        "run_id": "2026-10-06T12-00-00Z-dk-implement-c857d0000b02",
+        "command": "dk-implement",
+        "kind": "task",
+        "outcome": "done",
+        "dry_run": false,
+        "revision": 1,
+        "attempt": 1,
+        "started_at": "2026-10-06T12:00:00+00:00",
+        "ended_at": "2026-10-06T12:09:00+00:00",
+        "turns": 12,
+        "cost_estimate_usd": null,
+        "cost_actual_usd": 0.88,
+        "cost_is_stale": false,
+        "tokens": {
+          "prompt": 2400,
+          "completion": 900,
+          "thinking": 310,
+          "cache_read": 184000,
+          "cache_write": 12500
+        },
+        "gates": [
+          {
+            "name": "pytest",
+            "command": "pytest -q",
+            "exit_code": 0,
+            "elapsed_ms": 4200,
+            "passed": true
+          }
+        ],
+        "compactions": [
+          {
+            "at": "2026-10-06T12:03:00+00:00",
+            "trigger": "auto",
+            "tokens_before": 167000,
+            "tokens_after": 21000,
+            "rereads_after": 2
+          },
+          {
+            "at": "2026-10-06T12:07:30+00:00",
+            "trigger": "manual",
+            "tokens_before": 98000,
+            "tokens_after": 18500,
+            "rereads_after": null
+          }
+        ],
+        "extensions": [
+          {
+            "name": "context-mode",
+            "version": "1.0.169",
+            "patch_sha": "a1b2c3d"
+          }
+        ],
+        "agent_profile": "main",
+        "files_touched_count": 2
+      },
+      "canonical": "{\"agent\":\"claude\",\"agent_profile\":\"main\",\"agent_session_id\":null,\"attempt\":1,\"command\":\"dk-implement\",\"commit_sha\":\"0123456789abcdef0123456789abcdef01234567\",\"compactions\":[{\"at\":\"2026-10-06T12:03:00+00:00\",\"rereads_after\":2,\"tokens_after\":21000,\"tokens_before\":167000,\"trigger\":\"auto\"},{\"at\":\"2026-10-06T12:07:30+00:00\",\"rereads_after\":null,\"tokens_after\":18500,\"tokens_before\":98000,\"trigger\":\"manual\"}],\"cost_actual_usd\":0.88,\"cost_estimate_usd\":null,\"cost_is_stale\":false,\"dry_run\":false,\"ended_at\":\"2026-10-06T12:09:00+00:00\",\"extensions\":[{\"name\":\"context-mode\",\"patch_sha\":\"a1b2c3d\",\"version\":\"1.0.169\"}],\"feature\":\"017-run-v3-context-mode\",\"files_touched_count\":2,\"gates\":[{\"command\":\"pytest -q\",\"elapsed_ms\":4200,\"exit_code\":0,\"name\":\"pytest\",\"passed\":true}],\"kind\":\"task\",\"model_alias\":\"sonnet\",\"model_id\":\"claude-sonnet-5-5\",\"outcome\":\"done\",\"parent_run_id\":null,\"repository_id\":null,\"result_channel\":\"none\",\"revision\":1,\"run_id\":\"2026-10-06T12-00-00Z-dk-implement-c857d0000b02\",\"schema\":\"dk.run.v3\",\"source_revision\":null,\"started_at\":\"2026-10-06T12:00:00+00:00\",\"task_id\":\"T002\",\"tokens\":{\"cache_read\":184000,\"cache_write\":12500,\"completion\":900,\"prompt\":2400,\"thinking\":310},\"turns\":12,\"workspace_id\":null}",
+      "sha256": "sha256:d27afed18239a2c2f7c8cd6c7fbcf74e06bc1d7320dcd4c165d5fee712585d6f"
+    },
+    {
+      "name": "non-claude-null-cache",
+      "run": {
+        "parent_run_id": null,
+        "repository_id": null,
+        "feature": "017-run-v3-context-mode",
+        "task_id": "T003",
+        "workspace_id": null,
+        "agent_session_id": null,
+        "source_revision": null,
+        "agent": "codex",
+        "model_alias": "gpt",
+        "model_id": "gpt-5.4",
+        "result_channel": "none",
+        "commit_sha": null,
+        "schema": "dk.run.v3",
+        "run_id": "2026-10-06T12-00-00Z-dk-implement-c857d0000c03",
+        "command": "dk-implement",
+        "kind": "task",
+        "outcome": "done",
+        "dry_run": false,
+        "revision": 1,
+        "attempt": 1,
+        "started_at": "2026-10-06T12:00:00+00:00",
+        "ended_at": "2026-10-06T12:09:00+00:00",
+        "turns": 12,
+        "cost_estimate_usd": null,
+        "cost_actual_usd": null,
+        "cost_is_stale": false,
+        "tokens": {
+          "prompt": 5100,
+          "completion": 1300,
+          "thinking": null,
+          "cache_read": null,
+          "cache_write": null
+        },
+        "gates": [
+          {
+            "name": "pytest",
+            "command": "pytest -q",
+            "exit_code": 0,
+            "elapsed_ms": 4200,
+            "passed": true
+          }
+        ],
+        "compactions": null,
+        "extensions": [],
+        "agent_profile": null,
+        "files_touched_count": 2
+      },
+      "canonical": "{\"agent\":\"codex\",\"agent_profile\":null,\"agent_session_id\":null,\"attempt\":1,\"command\":\"dk-implement\",\"commit_sha\":null,\"compactions\":null,\"cost_actual_usd\":null,\"cost_estimate_usd\":null,\"cost_is_stale\":false,\"dry_run\":false,\"ended_at\":\"2026-10-06T12:09:00+00:00\",\"extensions\":[],\"feature\":\"017-run-v3-context-mode\",\"files_touched_count\":2,\"gates\":[{\"command\":\"pytest -q\",\"elapsed_ms\":4200,\"exit_code\":0,\"name\":\"pytest\",\"passed\":true}],\"kind\":\"task\",\"model_alias\":\"gpt\",\"model_id\":\"gpt-5.4\",\"outcome\":\"done\",\"parent_run_id\":null,\"repository_id\":null,\"result_channel\":\"none\",\"revision\":1,\"run_id\":\"2026-10-06T12-00-00Z-dk-implement-c857d0000c03\",\"schema\":\"dk.run.v3\",\"source_revision\":null,\"started_at\":\"2026-10-06T12:00:00+00:00\",\"task_id\":\"T003\",\"tokens\":{\"cache_read\":null,\"cache_write\":null,\"completion\":1300,\"prompt\":5100,\"thinking\":null},\"turns\":12,\"workspace_id\":null}",
+      "sha256": "sha256:69eadc9c4c78adfcc27177bc00683fe2b089391888218a1528e0ded3a5cbe763"
+    },
+    {
+      "name": "observed-none",
+      "run": {
+        "parent_run_id": null,
+        "repository_id": null,
+        "feature": "017-run-v3-context-mode",
+        "task_id": "T004",
+        "workspace_id": null,
+        "agent_session_id": null,
+        "source_revision": null,
+        "agent": "claude",
+        "model_alias": "haiku",
+        "model_id": "claude-haiku-4-5-20251001",
+        "result_channel": "none",
+        "commit_sha": null,
+        "schema": "dk.run.v3",
+        "run_id": "2026-10-06T12-00-00Z-dk-implement-c857d0000d04",
+        "command": "dk-implement",
+        "kind": "task",
+        "outcome": "done",
+        "dry_run": false,
+        "revision": 1,
+        "attempt": 1,
+        "started_at": "2026-10-06T12:00:00+00:00",
+        "ended_at": "2026-10-06T12:09:00+00:00",
+        "turns": 12,
+        "cost_estimate_usd": null,
+        "cost_actual_usd": null,
+        "cost_is_stale": false,
+        "tokens": {
+          "prompt": 700,
+          "completion": 150,
+          "thinking": 0,
+          "cache_read": 30000,
+          "cache_write": 0
+        },
+        "gates": [
+          {
+            "name": "pytest",
+            "command": "pytest -q",
+            "exit_code": 0,
+            "elapsed_ms": 4200,
+            "passed": true
+          }
+        ],
+        "compactions": [],
+        "extensions": [],
+        "agent_profile": null,
+        "files_touched_count": 2
+      },
+      "canonical": "{\"agent\":\"claude\",\"agent_profile\":null,\"agent_session_id\":null,\"attempt\":1,\"command\":\"dk-implement\",\"commit_sha\":null,\"compactions\":[],\"cost_actual_usd\":null,\"cost_estimate_usd\":null,\"cost_is_stale\":false,\"dry_run\":false,\"ended_at\":\"2026-10-06T12:09:00+00:00\",\"extensions\":[],\"feature\":\"017-run-v3-context-mode\",\"files_touched_count\":2,\"gates\":[{\"command\":\"pytest -q\",\"elapsed_ms\":4200,\"exit_code\":0,\"name\":\"pytest\",\"passed\":true}],\"kind\":\"task\",\"model_alias\":\"haiku\",\"model_id\":\"claude-haiku-4-5-20251001\",\"outcome\":\"done\",\"parent_run_id\":null,\"repository_id\":null,\"result_channel\":\"none\",\"revision\":1,\"run_id\":\"2026-10-06T12-00-00Z-dk-implement-c857d0000d04\",\"schema\":\"dk.run.v3\",\"source_revision\":null,\"started_at\":\"2026-10-06T12:00:00+00:00\",\"task_id\":\"T004\",\"tokens\":{\"cache_read\":30000,\"cache_write\":0,\"completion\":150,\"prompt\":700,\"thinking\":0},\"turns\":12,\"workspace_id\":null}",
+      "sha256": "sha256:08203294c9b1fa4af50565dc026f34952b6e0754d18d34dfb807f3d34ca869de"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "missing-compactions",
+      "reason": "compactions is required (null when unknown)",
+      "run": {
+        "parent_run_id": null,
+        "repository_id": null,
+        "feature": "017-run-v3-context-mode",
+        "task_id": "T002",
+        "workspace_id": null,
+        "agent_session_id": null,
+        "source_revision": null,
+        "agent": "claude",
+        "model_alias": "sonnet",
+        "model_id": "claude-sonnet-5-5",
+        "result_channel": "none",
+        "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+        "schema": "dk.run.v3",
+        "run_id": "2026-10-06T12-00-00Z-dk-implement-c857d0000b02",
+        "command": "dk-implement",
+        "kind": "task",
+        "outcome": "done",
+        "dry_run": false,
+        "revision": 1,
+        "attempt": 1,
+        "started_at": "2026-10-06T12:00:00+00:00",
+        "ended_at": "2026-10-06T12:09:00+00:00",
+        "turns": 12,
+        "cost_estimate_usd": null,
+        "cost_actual_usd": 0.88,
+        "cost_is_stale": false,
+        "tokens": {
+          "prompt": 2400,
+          "completion": 900,
+          "thinking": 310,
+          "cache_read": 184000,
+          "cache_write": 12500
+        },
+        "gates": [
+          {
+            "name": "pytest",
+            "command": "pytest -q",
+            "exit_code": 0,
+            "elapsed_ms": 4200,
+            "passed": true
+          }
+        ],
+        "extensions": [
+          {
+            "name": "context-mode",
+            "version": "1.0.169",
+            "patch_sha": "a1b2c3d"
+          }
+        ],
+        "agent_profile": "main",
+        "files_touched_count": 2
+      }
+    },
+    {
+      "name": "missing-extensions",
+      "reason": "extensions is required ([] when none loaded)",
+      "run": {
+        "parent_run_id": null,
+        "repository_id": null,
+        "feature": "017-run-v3-context-mode",
+        "task_id": "T002",
+        "workspace_id": null,
+        "agent_session_id": null,
+        "source_revision": null,
+        "agent": "claude",
+        "model_alias": "sonnet",
+        "model_id": "claude-sonnet-5-5",
+        "result_channel": "none",
+        "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+        "schema": "dk.run.v3",
+        "run_id": "2026-10-06T12-00-00Z-dk-implement-c857d0000b02",
+        "command": "dk-implement",
+        "kind": "task",
+        "outcome": "done",
+        "dry_run": false,
+        "revision": 1,
+        "attempt": 1,
+        "started_at": "2026-10-06T12:00:00+00:00",
+        "ended_at": "2026-10-06T12:09:00+00:00",
+        "turns": 12,
+        "cost_estimate_usd": null,
+        "cost_actual_usd": 0.88,
+        "cost_is_stale": false,
+        "tokens": {
+          "prompt": 2400,
+          "completion": 900,
+          "thinking": 310,
+          "cache_read": 184000,
+          "cache_write": 12500
+        },
+        "gates": [
+          {
+            "name": "pytest",
+            "command": "pytest -q",
+            "exit_code": 0,
+            "elapsed_ms": 4200,
+            "passed": true
+          }
+        ],
+        "compactions": [
+          {
+            "at": "2026-10-06T12:03:00+00:00",
+            "trigger": "auto",
+            "tokens_before": 167000,
+            "tokens_after": 21000,
+            "rereads_after": 2
+          },
+          {
+            "at": "2026-10-06T12:07:30+00:00",
+            "trigger": "manual",
+            "tokens_before": 98000,
+            "tokens_after": 18500,
+            "rereads_after": null
+          }
+        ],
+        "agent_profile": "main",
+        "files_touched_count": 2
+      }
+    },
+    {
+      "name": "missing-agent_profile",
+      "reason": "agent_profile is required (null when none)",
+      "run": {
+        "parent_run_id": null,
+        "repository_id": null,
+        "feature": "017-run-v3-context-mode",
+        "task_id": "T002",
+        "workspace_id": null,
+        "agent_session_id": null,
+        "source_revision": null,
+        "agent": "claude",
+        "model_alias": "sonnet",
+        "model_id": "claude-sonnet-5-5",
+        "result_channel": "none",
+        "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+        "schema": "dk.run.v3",
+        "run_id": "2026-10-06T12-00-00Z-dk-implement-c857d0000b02",
+        "command": "dk-implement",
+        "kind": "task",
+        "outcome": "done",
+        "dry_run": false,
+        "revision": 1,
+        "attempt": 1,
+        "started_at": "2026-10-06T12:00:00+00:00",
+        "ended_at": "2026-10-06T12:09:00+00:00",
+        "turns": 12,
+        "cost_estimate_usd": null,
+        "cost_actual_usd": 0.88,
+        "cost_is_stale": false,
+        "tokens": {
+          "prompt": 2400,
+          "completion": 900,
+          "thinking": 310,
+          "cache_read": 184000,
+          "cache_write": 12500
+        },
+        "gates": [
+          {
+            "name": "pytest",
+            "command": "pytest -q",
+            "exit_code": 0,
+            "elapsed_ms": 4200,
+            "passed": true
+          }
+        ],
+        "compactions": [
+          {
+            "at": "2026-10-06T12:03:00+00:00",
+            "trigger": "auto",
+            "tokens_before": 167000,
+            "tokens_after": 21000,
+            "rereads_after": 2
+          },
+          {
+            "at": "2026-10-06T12:07:30+00:00",
+            "trigger": "manual",
+            "tokens_before": 98000,
+            "tokens_after": 18500,
+            "rereads_after": null
+          }
+        ],
+        "extensions": [
+          {
+            "name": "context-mode",
+            "version": "1.0.169",
+            "patch_sha": "a1b2c3d"
+          }
+        ],
+        "files_touched_count": 2
+      }
+    },
+    {
+      "name": "sixth-tokens-key",
+      "reason": "tokens has exactly five keys",
+      "run": {
+        "parent_run_id": null,
+        "repository_id": null,
+        "feature": "017-run-v3-context-mode",
+        "task_id": "T002",
+        "workspace_id": null,
+        "agent_session_id": null,
+        "source_revision": null,
+        "agent": "claude",
+        "model_alias": "sonnet",
+        "model_id": "claude-sonnet-5-5",
+        "result_channel": "none",
+        "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+        "schema": "dk.run.v3",
+        "run_id": "2026-10-06T12-00-00Z-dk-implement-c857d0000b02",
+        "command": "dk-implement",
+        "kind": "task",
+        "outcome": "done",
+        "dry_run": false,
+        "revision": 1,
+        "attempt": 1,
+        "started_at": "2026-10-06T12:00:00+00:00",
+        "ended_at": "2026-10-06T12:09:00+00:00",
+        "turns": 12,
+        "cost_estimate_usd": null,
+        "cost_actual_usd": 0.88,
+        "cost_is_stale": false,
+        "tokens": {
+          "prompt": 2400,
+          "completion": 900,
+          "thinking": 310,
+          "cache_read": 184000,
+          "cache_write": 12500,
+          "reasoning": 7
+        },
+        "gates": [
+          {
+            "name": "pytest",
+            "command": "pytest -q",
+            "exit_code": 0,
+            "elapsed_ms": 4200,
+            "passed": true
+          }
+        ],
+        "compactions": [
+          {
+            "at": "2026-10-06T12:03:00+00:00",
+            "trigger": "auto",
+            "tokens_before": 167000,
+            "tokens_after": 21000,
+            "rereads_after": 2
+          },
+          {
+            "at": "2026-10-06T12:07:30+00:00",
+            "trigger": "manual",
+            "tokens_before": 98000,
+            "tokens_after": 18500,
+            "rereads_after": null
+          }
+        ],
+        "extensions": [
+          {
+            "name": "context-mode",
+            "version": "1.0.169",
+            "patch_sha": "a1b2c3d"
+          }
+        ],
+        "agent_profile": "main",
+        "files_touched_count": 2
+      }
+    },
+    {
+      "name": "bool-count",
+      "reason": "a count is an integer, never a boolean",
+      "run": {
+        "parent_run_id": null,
+        "repository_id": null,
+        "feature": "017-run-v3-context-mode",
+        "task_id": "T002",
+        "workspace_id": null,
+        "agent_session_id": null,
+        "source_revision": null,
+        "agent": "claude",
+        "model_alias": "sonnet",
+        "model_id": "claude-sonnet-5-5",
+        "result_channel": "none",
+        "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+        "schema": "dk.run.v3",
+        "run_id": "2026-10-06T12-00-00Z-dk-implement-c857d0000b02",
+        "command": "dk-implement",
+        "kind": "task",
+        "outcome": "done",
+        "dry_run": false,
+        "revision": 1,
+        "attempt": 1,
+        "started_at": "2026-10-06T12:00:00+00:00",
+        "ended_at": "2026-10-06T12:09:00+00:00",
+        "turns": 12,
+        "cost_estimate_usd": null,
+        "cost_actual_usd": 0.88,
+        "cost_is_stale": false,
+        "tokens": {
+          "prompt": 2400,
+          "completion": 900,
+          "thinking": 310,
+          "cache_read": true,
+          "cache_write": 12500
+        },
+        "gates": [
+          {
+            "name": "pytest",
+            "command": "pytest -q",
+            "exit_code": 0,
+            "elapsed_ms": 4200,
+            "passed": true
+          }
+        ],
+        "compactions": [
+          {
+            "at": "2026-10-06T12:03:00+00:00",
+            "trigger": "auto",
+            "tokens_before": 167000,
+            "tokens_after": 21000,
+            "rereads_after": 2
+          },
+          {
+            "at": "2026-10-06T12:07:30+00:00",
+            "trigger": "manual",
+            "tokens_before": 98000,
+            "tokens_after": 18500,
+            "rereads_after": null
+          }
+        ],
+        "extensions": [
+          {
+            "name": "context-mode",
+            "version": "1.0.169",
+            "patch_sha": "a1b2c3d"
+          }
+        ],
+        "agent_profile": "main",
+        "files_touched_count": 2
+      }
+    },
+    {
+      "name": "negative-count",
+      "reason": "a count is never negative",
+      "run": {
+        "parent_run_id": null,
+        "repository_id": null,
+        "feature": "017-run-v3-context-mode",
+        "task_id": "T002",
+        "workspace_id": null,
+        "agent_session_id": null,
+        "source_revision": null,
+        "agent": "claude",
+        "model_alias": "sonnet",
+        "model_id": "claude-sonnet-5-5",
+        "result_channel": "none",
+        "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+        "schema": "dk.run.v3",
+        "run_id": "2026-10-06T12-00-00Z-dk-implement-c857d0000b02",
+        "command": "dk-implement",
+        "kind": "task",
+        "outcome": "done",
+        "dry_run": false,
+        "revision": 1,
+        "attempt": 1,
+        "started_at": "2026-10-06T12:00:00+00:00",
+        "ended_at": "2026-10-06T12:09:00+00:00",
+        "turns": 12,
+        "cost_estimate_usd": null,
+        "cost_actual_usd": 0.88,
+        "cost_is_stale": false,
+        "tokens": {
+          "prompt": 2400,
+          "completion": 900,
+          "thinking": 310,
+          "cache_read": 184000,
+          "cache_write": 12500
+        },
+        "gates": [
+          {
+            "name": "pytest",
+            "command": "pytest -q",
+            "exit_code": 0,
+            "elapsed_ms": 4200,
+            "passed": true
+          }
+        ],
+        "compactions": [
+          {
+            "at": "2026-10-06T12:03:00+00:00",
+            "trigger": "auto",
+            "tokens_before": -1,
+            "tokens_after": 21000,
+            "rereads_after": 2
+          },
+          {
+            "at": "2026-10-06T12:07:30+00:00",
+            "trigger": "manual",
+            "tokens_before": 98000,
+            "tokens_after": 18500,
+            "rereads_after": null
+          }
+        ],
+        "extensions": [
+          {
+            "name": "context-mode",
+            "version": "1.0.169",
+            "patch_sha": "a1b2c3d"
+          }
+        ],
+        "agent_profile": "main",
+        "files_touched_count": 2
+      }
+    },
+    {
+      "name": "trigger-outside-enum",
+      "reason": "trigger is auto or manual",
+      "run": {
+        "parent_run_id": null,
+        "repository_id": null,
+        "feature": "017-run-v3-context-mode",
+        "task_id": "T002",
+        "workspace_id": null,
+        "agent_session_id": null,
+        "source_revision": null,
+        "agent": "claude",
+        "model_alias": "sonnet",
+        "model_id": "claude-sonnet-5-5",
+        "result_channel": "none",
+        "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+        "schema": "dk.run.v3",
+        "run_id": "2026-10-06T12-00-00Z-dk-implement-c857d0000b02",
+        "command": "dk-implement",
+        "kind": "task",
+        "outcome": "done",
+        "dry_run": false,
+        "revision": 1,
+        "attempt": 1,
+        "started_at": "2026-10-06T12:00:00+00:00",
+        "ended_at": "2026-10-06T12:09:00+00:00",
+        "turns": 12,
+        "cost_estimate_usd": null,
+        "cost_actual_usd": 0.88,
+        "cost_is_stale": false,
+        "tokens": {
+          "prompt": 2400,
+          "completion": 900,
+          "thinking": 310,
+          "cache_read": 184000,
+          "cache_write": 12500
+        },
+        "gates": [
+          {
+            "name": "pytest",
+            "command": "pytest -q",
+            "exit_code": 0,
+            "elapsed_ms": 4200,
+            "passed": true
+          }
+        ],
+        "compactions": [
+          {
+            "at": "2026-10-06T12:03:00+00:00",
+            "trigger": "scheduled",
+            "tokens_before": 167000,
+            "tokens_after": 21000,
+            "rereads_after": 2
+          },
+          {
+            "at": "2026-10-06T12:07:30+00:00",
+            "trigger": "manual",
+            "tokens_before": 98000,
+            "tokens_after": 18500,
+            "rereads_after": null
+          }
+        ],
+        "extensions": [
+          {
+            "name": "context-mode",
+            "version": "1.0.169",
+            "patch_sha": "a1b2c3d"
+          }
+        ],
+        "agent_profile": "main",
+        "files_touched_count": 2
+      }
+    },
+    {
+      "name": "compaction-without-tokens_before",
+      "reason": "a compaction entry requires tokens_before (null when unknown)",
+      "run": {
+        "parent_run_id": null,
+        "repository_id": null,
+        "feature": "017-run-v3-context-mode",
+        "task_id": "T002",
+        "workspace_id": null,
+        "agent_session_id": null,
+        "source_revision": null,
+        "agent": "claude",
+        "model_alias": "sonnet",
+        "model_id": "claude-sonnet-5-5",
+        "result_channel": "none",
+        "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+        "schema": "dk.run.v3",
+        "run_id": "2026-10-06T12-00-00Z-dk-implement-c857d0000b02",
+        "command": "dk-implement",
+        "kind": "task",
+        "outcome": "done",
+        "dry_run": false,
+        "revision": 1,
+        "attempt": 1,
+        "started_at": "2026-10-06T12:00:00+00:00",
+        "ended_at": "2026-10-06T12:09:00+00:00",
+        "turns": 12,
+        "cost_estimate_usd": null,
+        "cost_actual_usd": 0.88,
+        "cost_is_stale": false,
+        "tokens": {
+          "prompt": 2400,
+          "completion": 900,
+          "thinking": 310,
+          "cache_read": 184000,
+          "cache_write": 12500
+        },
+        "gates": [
+          {
+            "name": "pytest",
+            "command": "pytest -q",
+            "exit_code": 0,
+            "elapsed_ms": 4200,
+            "passed": true
+          }
+        ],
+        "compactions": [
+          {
+            "at": "2026-10-06T12:03:00+00:00",
+            "trigger": "auto",
+            "tokens_after": 21000,
+            "rereads_after": 2
+          },
+          {
+            "at": "2026-10-06T12:07:30+00:00",
+            "trigger": "manual",
+            "tokens_before": 98000,
+            "tokens_after": 18500,
+            "rereads_after": null
+          }
+        ],
+        "extensions": [
+          {
+            "name": "context-mode",
+            "version": "1.0.169",
+            "patch_sha": "a1b2c3d"
+          }
+        ],
+        "agent_profile": "main",
+        "files_touched_count": 2
+      }
+    },
+    {
+      "name": "extension-without-patch_sha",
+      "reason": "an extension requires patch_sha (null when unpatched)",
+      "run": {
+        "parent_run_id": null,
+        "repository_id": null,
+        "feature": "017-run-v3-context-mode",
+        "task_id": "T002",
+        "workspace_id": null,
+        "agent_session_id": null,
+        "source_revision": null,
+        "agent": "claude",
+        "model_alias": "sonnet",
+        "model_id": "claude-sonnet-5-5",
+        "result_channel": "none",
+        "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+        "schema": "dk.run.v3",
+        "run_id": "2026-10-06T12-00-00Z-dk-implement-c857d0000b02",
+        "command": "dk-implement",
+        "kind": "task",
+        "outcome": "done",
+        "dry_run": false,
+        "revision": 1,
+        "attempt": 1,
+        "started_at": "2026-10-06T12:00:00+00:00",
+        "ended_at": "2026-10-06T12:09:00+00:00",
+        "turns": 12,
+        "cost_estimate_usd": null,
+        "cost_actual_usd": 0.88,
+        "cost_is_stale": false,
+        "tokens": {
+          "prompt": 2400,
+          "completion": 900,
+          "thinking": 310,
+          "cache_read": 184000,
+          "cache_write": 12500
+        },
+        "gates": [
+          {
+            "name": "pytest",
+            "command": "pytest -q",
+            "exit_code": 0,
+            "elapsed_ms": 4200,
+            "passed": true
+          }
+        ],
+        "compactions": [
+          {
+            "at": "2026-10-06T12:03:00+00:00",
+            "trigger": "auto",
+            "tokens_before": 167000,
+            "tokens_after": 21000,
+            "rereads_after": 2
+          },
+          {
+            "at": "2026-10-06T12:07:30+00:00",
+            "trigger": "manual",
+            "tokens_before": 98000,
+            "tokens_after": 18500,
+            "rereads_after": null
+          }
+        ],
+        "extensions": [
+          {
+            "name": "context-mode",
+            "version": "1.0.169"
+          }
+        ],
+        "agent_profile": "main",
+        "files_touched_count": 2
+      }
+    }
+  ]
+}
