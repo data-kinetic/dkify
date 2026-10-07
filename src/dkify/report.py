@@ -862,14 +862,6 @@ def serve_dashboard(project: Path, feature: str | None, port: int, open_browser:
 # ----------------------------------------------------------------------------- CLI
 
 
-def _project() -> Path:
-    project = paths.find_project()
-    if project is None:
-        emit.event("error", "not inside a dkify project (no .dk/config.toml); run `dkify init`", log=False)
-        raise SystemExit(2)
-    return project
-
-
 def _feature_name(project: Path, name: str | None) -> str | None:
     """For reports, --feature narrows; without it, the current feature, else all features."""
     fdir = feature_dir(project, name)
@@ -877,7 +869,7 @@ def _feature_name(project: Path, name: str | None) -> str | None:
 
 
 def cmd_review(args: argparse.Namespace) -> int:
-    project = _project()
+    project = paths.require_project()
     try:
         data = review(project, _feature_name(project, args.feature), since_cutoff(args.since))
     except Exception as exc:  # FeatureError / bad --since
@@ -888,7 +880,7 @@ def cmd_review(args: argparse.Namespace) -> int:
 
 
 def cmd_log(args: argparse.Namespace) -> int:
-    project = _project()
+    project = paths.require_project()
     try:
         data = log_digest(project, _feature_name(project, args.feature), since_cutoff(args.since))
     except Exception as exc:
@@ -899,7 +891,7 @@ def cmd_log(args: argparse.Namespace) -> int:
 
 
 def cmd_issue(args: argparse.Namespace) -> int:
-    project = _project()
+    project = paths.require_project()
     try:
         draft = issue_draft(project, args.run_id)
     except FileNotFoundError as exc:
@@ -920,7 +912,7 @@ def cmd_issue(args: argparse.Namespace) -> int:
 def cmd_prune(args: argparse.Namespace) -> int:
     from dkify import config
 
-    project = _project()
+    project = paths.require_project()
     report = prune(project, config.load(project)[0], args.check)
     verb = "would remove" if args.check else "removed"
     for item in report["run_dirs"]:
@@ -937,7 +929,7 @@ def cmd_prune(args: argparse.Namespace) -> int:
 
 
 def cmd_dashboard(args: argparse.Namespace) -> int:
-    project = _project()
+    project = paths.require_project()
     try:
         page, data = write_dashboard(project, args.feature)
     except Exception as exc:

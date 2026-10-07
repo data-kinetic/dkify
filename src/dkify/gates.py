@@ -23,6 +23,7 @@ A gate is a shell command with a policy:
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import os
 import re
 import shlex
@@ -406,6 +407,29 @@ def _spawn(command: str, project: Path, env: dict, timeout_s: int) -> tuple[int,
     return proc.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace"), timed_out
 
 
+@contextlib.contextmanager
+def task_run(project: Path, cfg: dict, context: dict[str, str]):
+    """Hold `<dk home>/tasks/<run_id>.lock` (an flock dkify 3.0 holds too: a cleaner's sign the run is live) while
+    the gates work; then, whatever happened, run `[gates] teardown` (log `.dk/runs/<run_id>/teardown.log`)."""
+    from dkify import runlog
+
+    lock, section = paths.dk_home() / "tasks" / f"{context['DK_RUN_ID']}.lock", cfg.get("gates") or {}
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with lock.open("a+") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if command := section.get("teardown"):
+                code, out, err, late = _spawn(command, project, gate_env(project, context),
+                                              section.get("teardown_timeout_s") or 120)
+                log = runlog.run_dir(project, context["DK_RUN_ID"]) / "teardown.log"
+                log.write_text(redact(f"$ {command}\n# exit {code}\n{out}{err}"), encoding="utf-8")
+                emit.event("task.teardown", f"  teardown {'TIMEOUT' if late else f'exit {code}'} → "
+                           f"{log.relative_to(project)}", run_id=context["DK_RUN_ID"], exit=code, timed_out=late)
+            lock.unlink(missing_ok=True)  # while still held, so no prober can mistake it
+
+
 def gate_env(project: Path, context: dict[str, str], base: dict | None = None) -> dict:
     env = dict(base if base is not None else os.environ)
     for key in SCRUBBED_ENV:
@@ -536,12 +560,9 @@ def verdict(results: list[GateResult]) -> str:
 
 
 def cmd_list(args) -> int:
-    from dkify import config, paths
+    from dkify import config
 
-    project = paths.find_project()
-    if project is None:
-        emit.event("error", "not inside a dkify project (no .dk/config.toml); run `dkify init`", log=False)
-        return 2
+    project = paths.require_project()
     cfg, _ = config.load(project)
     try:
         chosen, gates = configured(project, cfg)
@@ -568,12 +589,9 @@ def cmd_list(args) -> int:
 
 
 def cmd_run(args) -> int:
-    from dkify import config, paths, runlog
+    from dkify import config, runlog
 
-    project = paths.find_project()
-    if project is None:
-        emit.event("error", "not inside a dkify project (no .dk/config.toml); run `dkify init`", log=False)
-        return 2
+    project = paths.require_project()
     cfg, _ = config.load(project)
     try:
         _, gates = configured(project, cfg)
@@ -597,8 +615,9 @@ def cmd_run(args) -> int:
         changed = None
     run_id = runlog.new_run_id()
     head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=project, capture_output=True, text=True).stdout.strip()
-    results = run_all(project, gates, run_id=run_id, changed=changed, cfg=cfg,
-                      context={"DK_RUN_ID": run_id, "DK_PRE_SHA": head, "DK_TASK_ID": "", "DK_FEATURE": ""})
+    context = {"DK_RUN_ID": run_id, "DK_PRE_SHA": head, "DK_TASK_ID": "", "DK_FEATURE": "", "DK_WORKTREE": str(project)}
+    with task_run(project, cfg, context):
+        results = run_all(project, gates, run_id=run_id, changed=changed, cfg=cfg, context=context)
     outcome = verdict(results)
     emit.result({"verdict": outcome, "run_id": run_id, "gates": [r.record() for r in results]},
                 f"gates: {outcome}" + ("" if outcome == "pass" else f" — logs in .dk/runs/{run_id}/gates/"))
