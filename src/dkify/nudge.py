@@ -236,7 +236,8 @@ def child_env(via: str, eg: dict | None) -> dict:
     if eg is None:
         return env
     env.pop("OPENROUTER_API_KEY", None)
-    if via == "claude":
+    if via == "claude":  # LiteLLM takes the virtual key as Bearer (AUTH_TOKEN); a real Anthropic key must not win
+        env.pop("ANTHROPIC_API_KEY", None)
         env.update(ANTHROPIC_BASE_URL=eg["base_url"], ANTHROPIC_AUTH_TOKEN=eg["api_key"])
         if eg["headers"]:
             env["ANTHROPIC_CUSTOM_HEADERS"] = "\n".join(f"{k}: {v}" for k, v in eg["headers"].items())

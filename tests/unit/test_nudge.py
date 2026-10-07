@@ -351,7 +351,7 @@ def _egress_shim(project: Path, reply: str, code: int = 0) -> None:
     (project / nudge.EGRESS).write_text("{}")
 
 
-EGRESS_REPLY = json.dumps({"base_url": "https://llm.dk-os.test/v1/", "api_key": "sk-egress-secret",
+EGRESS_REPLY = json.dumps({"ok": True, "base_url": "https://llm.dk-os.test/v1/", "api_key": "sk-egress-secret",
                            "headers": {"X-DK-Workspace": "w1"}})
 
 
@@ -389,10 +389,11 @@ def test_egress_routes_direct_calls_and_never_reaches_openrouter(project: Path, 
 
 def test_egress_reaches_the_agent_clis_through_their_env(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-real")
     _egress_shim(project, EGRESS_REPLY)
     eg = nudge.egress(project)
     claude, codex = nudge.child_env("claude", eg), nudge.child_env("codex", eg)
-    assert "OPENROUTER_API_KEY" not in claude and "OPENROUTER_API_KEY" not in codex
+    assert "OPENROUTER_API_KEY" not in claude and "OPENROUTER_API_KEY" not in codex and "ANTHROPIC_API_KEY" not in claude
     assert claude["ANTHROPIC_BASE_URL"] == "https://llm.dk-os.test/v1" and claude["ANTHROPIC_AUTH_TOKEN"] == "sk-egress-secret"
     assert claude["ANTHROPIC_CUSTOM_HEADERS"] == "X-DK-Workspace: w1"
     assert codex["OPENAI_BASE_URL"] == "https://llm.dk-os.test/v1" and codex["OPENAI_API_KEY"] == "sk-egress-secret"
