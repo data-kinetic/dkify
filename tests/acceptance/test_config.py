@@ -36,7 +36,7 @@ def test_layers_and_provenance(dk, make_repo):
     assert (cfg["swarm"]["max_workers"], origin["swarm.max_workers"]) == (8, "project")
     assert (cfg["nudge"]["max_per_hour"], origin["nudge.max_per_hour"]) == (2, "machine")
     assert (cfg["swarm"]["claude_teams"], origin["swarm.claude_teams"]) == (True, "local")
-    assert (cfg["jev"]["mode"], origin["jev.mode"]) == ("auto", "packaged")
+    assert (cfg["guards"]["plan_gate"], origin["guards.plan_gate"]) == ("branch", "packaged")
     assert origin["agents"] == "project"
 
     (repo / ".dk" / "config.local.toml").write_text("[swarm]\nmax_workers = 9\n")
@@ -88,13 +88,13 @@ def test_set_into_a_new_table_and_unset(dk, make_repo):
 def test_set_local_and_machine_layers(dk, make_repo):
     repo = make_repo("python")
     dk.init(repo)
-    dk.ok("config", "set", "--local", "jev.mode", "off", cwd=repo)
-    assert tomllib.loads((repo / ".dk" / "config.local.toml").read_text()) == {"jev": {"mode": "off"}}
+    dk.ok("config", "set", "--local", "guards.plan_gate", "off", cwd=repo)
+    assert tomllib.loads((repo / ".dk" / "config.local.toml").read_text()) == {"guards": {"plan_gate": "off"}}
     dk.ok("config", "set", "--machine", "nudge.mode", "off", cwd=repo)
     machine = tomllib.loads((dk.home / "config.toml").read_text())
     assert machine == {"nudge": {"mode": "off"}}
     _, origin = show(dk, repo)
-    assert origin["jev.mode"] == "local" and origin["nudge.mode"] == "machine"
+    assert origin["guards.plan_gate"] == "local" and origin["nudge.mode"] == "machine"
 
 
 def test_set_outside_a_project_needs_machine(dk, tmp_path):

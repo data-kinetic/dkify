@@ -203,10 +203,7 @@ def _context(args):
     """(project, feature_dir, stage_file, stage, view) or an exit code."""
     from dkify import features, paths, state
 
-    project = paths.find_project()
-    if project is None:
-        emit.event("error", "not inside a dkify project (no .dk/config.toml); run `dkify init`", log=False)
-        return 2
+    project = paths.require_project()
     try:
         feature_dir = features.resolve(project, args.feature)
     except features.FeatureError as exc:

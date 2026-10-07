@@ -259,3 +259,24 @@ def test_single_lane_prepares_exactly_the_named_task(repo: Repo) -> None:
     # T003 is in phase 2: not runnable until phase 1 lands, so it is refused, not queued
     refused = repo.dk("--json", "swarm", "prepare", "--task", "T003", expect=None)
     assert refused.returncode != 0 and "not runnable now: T003" in refused.stdout + refused.stderr
+
+
+def test_abort_finds_a_lane_cut_off_right_after_its_worktree_was_created(repo: Repo) -> None:
+    """DKOSPLAT-102. A `post-checkout` hook runs when `git worktree add` has made the worktree, and
+    kills `dkify swarm prepare` there: after the worktree exists, before the lane's board row. The
+    manifest named the lane before its worktree existed, so `abort` still finds and removes it."""
+    hook = repo.root / ".git" / "hooks" / "post-checkout"
+    hook.write_text("#!/bin/sh\nkill -9 $(ps -o ppid= -p $PPID)\n")  # $PPID is git; its parent is dkify
+    hook.chmod(0o755)
+    killed = repo.dk("swarm", "prepare", "--max-workers", "1")
+    assert killed.returncode == -9, killed.stdout + killed.stderr
+    hook.unlink()
+    (run_dir,) = [p for p in (repo.root / ".dk" / "runs").iterdir() if (p / "worktrees").is_dir()]
+    (worktree,) = list((run_dir / "worktrees").iterdir())
+    branch = f"dkify/wt/{run_dir.name}-{worktree.name}"
+    assert worktree.is_dir() and branch in repo.git("branch", "--list", "dkify/wt/*")
+    assert not (run_dir / "board.jsonl").exists()  # what an interrupt here leaves: no board row at all
+    repo.result("swarm", "abort", "--run", run_dir.name)
+    assert not worktree.exists()
+    assert branch not in repo.git("branch", "--list", "dkify/wt/*")
+

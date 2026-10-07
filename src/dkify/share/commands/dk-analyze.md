@@ -16,11 +16,11 @@ You are the **cross-artifact auditor**. You read `spec.md`, `plan.md` and `tasks
    dkify --json graph check
    ```
    A cycle, a `[needs:]` to a missing task, or a duplicate id is **critical**. Declaration warnings (a code row with no test, a new package with no manifest) are **low** unless they hide a real gap.
-3. **Jev coverage** — unless `dkify config get jev.mode` says `off`:
+3. **Jev coverage** — only when `dkify config get gates.plugins` lists `jev` (the jev connector):
    ```bash
-   dkify --json jev coverage
+   dkify plugin exec jev coverage --feature <NNN-name> --json
    ```
-   It maps each FR to the tasks that cover it. Verify only the FRs it marks weak, gap or uncited, by reading them against the task rows. If it prints a note instead of a mapping (no key, offline), do the full coverage pass yourself in step 4.
+   It maps each FR to the tasks that cover it (`data` of the JSON result). Verify only the FRs it marks weak, gap or uncited, by reading them against the task rows. If jev is not listed, or it returns a skip instead of a mapping (no key, offline), do the full coverage pass yourself in step 4.
 4. **Judged passes.** For each, record findings with the exact location:
    - **Coverage gaps** — an FR or SC with no task; a task that serves no requirement; a story without acceptance scenarios.
    - **Inconsistencies** — terminology drift between artifacts; task paths that do not match the plan's project structure; requirements that contradict each other or the plan.
@@ -44,7 +44,7 @@ Run by `/dk-build` before any code is written. Do steps 1–7 with `--fix` first
 ```bash
 dkify --json graph waves       # parallel waves
 dkify --json graph path        # critical path
-dkify --json jev kinds         # task kinds, when jev is not off
+dkify plugin exec jev kinds --feature <NNN-name> --json   # task kinds, when gates.plugins lists jev
 ```
 
 `build-plan.md` holds, per stage (use `stage-status.md`'s grouping when it exists; otherwise propose 4–7 stages as `/dk-stage init` would):

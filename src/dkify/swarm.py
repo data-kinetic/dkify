@@ -30,13 +30,12 @@ import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import time
 from pathlib import Path
 
 from dkify import graph as graph_mod
-from dkify import emit, paths, runlog
+from dkify import emit, gates, paths, runlog
 
 LANES = ("fast", "mid", "premium")
 OUTCOMES = ("done", "gate_failed", "blocked", "env_failed", "timeout", "abandoned")
@@ -269,10 +268,12 @@ def _shell(command: str, cwd: Path, env: dict, timeout: float, log) -> int | Non
     try:
         return proc.wait(timeout=max(timeout, 0.1))
     except subprocess.TimeoutExpired:
-        with contextlib.suppress(OSError):
-            os.killpg(proc.pid, signal.SIGKILL)
+        gates.end_group(proc.pid, 0)
         proc.wait()
         return None
+    except BaseException:  # Ctrl-C: the setup's whole group goes, not just this wait
+        gates.end_group(proc.pid)
+        raise
 
 
 def run_setup(wt: Path, commands: list[str], timeout: int, env: dict, log_path: Path) -> str | None:
@@ -759,9 +760,11 @@ def abort(project: Path, m: dict, force: bool) -> int:
         s = state[tid]
         if s.get("status") == "merged":
             continue
-        wt, br = Path(s.get("worktree") or ""), s.get("branch") or f"dkify/wt/{m['run']}-{tid}"
-        if s.get("worktree"):
-            remove_worktree(project, m, tid, wt)
+        # The manifest names the lane before its worktree exists; the board row comes after. A prepare cut
+        # off between the two leaves a worktree only its conventional path finds (DKOSPLAT-102).
+        wt = Path(s.get("worktree") or runlog.run_dir(project, m["run"]) / "worktrees" / tid)
+        br = s.get("branch") or f"dkify/wt/{m['run']}-{tid}"
+        remove_worktree(project, m, tid, wt)
         ahead = _ahead(project, m["base"], br)
         kept = bool(ahead) and not force
         if ahead is not None and not kept:
@@ -812,10 +815,7 @@ def report(project: Path, args: argparse.Namespace) -> int:
 
 def _handler(action: str):
     def run(args: argparse.Namespace) -> int:
-        project = paths.find_project()
-        if project is None:
-            emit.event("error", "not inside a dkify project (no .dk/config.toml); run `dkify init`", log=False)
-            return 2
+        project = paths.require_project()
         try:
             if action == "report":
                 return report(project, args)

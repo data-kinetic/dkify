@@ -120,7 +120,7 @@ def test_dry_run_lists_and_writes_nothing(dk, legacy):
 def test_adopt_migrates_in_place(dk, legacy):
     dk.ok("adopt", cwd=legacy)
     cfg = tomllib.loads((legacy / ".dk/config.toml").read_text())
-    assert cfg["agents"] == ["claude", "codex"] and cfg["attribution"] == "dkify" and cfg["jev"]["mode"] == "shadow"
+    assert cfg["agents"] == ["claude", "codex"] and cfg["attribution"] == "dkify" and cfg["gates"]["plugins"] == ["jev"]
     assert cfg["tags"]["NOLOG"]["enforce"] == [{"grep": "log\\(.*token", "must": "absent",
                                                 "message": "a token reaches a log call"}]
     assert cfg["tags"]["NOLOG"]["fix"] == "Redact before logging." and cfg["tags"]["TYPED"]["active"] is False

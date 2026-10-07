@@ -1,4 +1,4 @@
-"""The one tasks.md parser. Every consumer (graph, stage, task verify, swarm, jev, report)
+"""The one tasks.md parser. Every consumer (graph, stage, task verify, swarm, report)
 reads rows through here.
 
     - [ ] [⏸|⛔]? T012 [P] [US2] [needs:T004,T007] [kind:code] [model:mid] [fallback:premium] Desc — `a.py`, `tests/`
