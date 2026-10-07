@@ -2,6 +2,17 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
+## 3.7.0 (2026-10-07)
+
+- feat(nudge): DK-OS model egress for every nudge model call (seam S-B, #581) (#625)
+- feat(jev)!: Jev leaves core — the jev connector judges tasks (#546 step 3) (#624)
+- [DKOSPLAT-103] feat(gates): tasks clean up after themselves — teardown hook, run labels, dkify clean (main) (#610)
+- [DKOSPLAT-102] fix(runtime): a cancelled or timed-out task takes its whole process tree with it (main) (#609)
+- [DKOSPLAT-101] fix(gates): one machine-wide CPU budget — half the cores, shared by every gate and session (main) (#607)
+- fix(runners): back off on fast container failures; keep the token out of argv (#623)
+- test(budget): core line budget 12,000 → 12,100 for the #607/#609/#610 stack (#622)
+- [DKDEVOPS-418] feat(schemas): dk.run.v3 and dk.run.sync.v3 contracts on main (R0) (#617)
+
 ## 3.6.7 (2026-10-06)
 
 - fix(omp): hooks run with --agent omp; live OMP smoke test passes (#549) (#619)
