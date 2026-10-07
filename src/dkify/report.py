@@ -266,14 +266,16 @@ def _verdict(value: object) -> str | None:
 
 
 def jev_pairs(attempts: list[dict], jev_rows: list[dict]) -> list[dict]:
-    """(verdict, gates_green) per attempt. The attempt's own `jev` field wins; else the
-    `kind: gate` jev.jsonl row with the same run_id and task (a `dkify jev gate` run as a
-    configured gate gets DK_RUN_ID from the gate runner)."""
+    """(verdict, gates_green) per attempt. The attempt's own `jev` field wins, then its `plugin_gates.jev`
+    (the jev connector, #546), else the `kind: gate` jev.jsonl row with the same run_id and task (written
+    by the in-core Jev before #546: history)."""
     index = {(row.get("run_id"), row.get("task")): row for row in jev_rows
              if row.get("run_id") and row.get("kind", "gate") == "gate"}
     pairs = []
     for line in attempt_lines(attempts):
         jev = line.get("jev") if isinstance(line.get("jev"), dict) else None
+        if jev is None and isinstance(line.get("plugin_gates"), dict):
+            jev = line["plugin_gates"].get("jev") if isinstance(line["plugin_gates"].get("jev"), dict) else None
         if jev is None:
             jev = index.get((line.get("run_id"), line.get("task")))
         verdict = _verdict((jev or {}).get("verdict"))

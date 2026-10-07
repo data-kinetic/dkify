@@ -34,19 +34,19 @@ def test_an_unlocked_server_key_sits_between_machine_and_project(project):
 
 
 def test_a_locked_key_wins_and_doctor_names_the_ignored_override(project, capsys):
-    ops(project, '[jev]\nmode = "enforce"\n', locks=["jev.mode"])
-    (project / ".dk" / "config.local.toml").write_text('[jev]\nmode = "off"\n')
+    ops(project, '[guards]\nplan_gate = "feature"\n', locks=["guards.plan_gate"])
+    (project / ".dk" / "config.local.toml").write_text('[guards]\nplan_gate = "off"\n')
     cfg, origin = config.load(project)
-    assert config.get(cfg, "jev.mode") == "enforce" and origin["jev.mode"] == "server (locked)"
-    assert config.rejected_overrides(project) == [("jev.mode", "local", "off", "enforce")]
+    assert config.get(cfg, "guards.plan_gate") == "feature" and origin["guards.plan_gate"] == "server (locked)"
+    assert config.rejected_overrides(project) == [("guards.plan_gate", "local", "off", "feature")]
     capsys.readouterr()
     doctor.run(project)
     out = capsys.readouterr().out
-    assert "jev.mode is locked by DK-OS to 'enforce'; your local setting 'off' is ignored" in out
+    assert "guards.plan_gate is locked by DK-OS to 'feature'; your local setting 'off' is ignored" in out
 
 
 def test_a_lock_without_a_server_value_and_a_bad_locks_file_are_ignored(project):
-    ops(project, "", locks=["jev.mode"])
-    assert config.load(project)[1].get("jev.mode") != "server (locked)"
+    ops(project, "", locks=["guards.plan_gate"])
+    assert config.load(project)[1].get("guards.plan_gate") != "server (locked)"
     (project / config.OPS_DIR / "locks.json").write_text("{not json")
     assert config.locked_keys(project) == []

@@ -89,8 +89,10 @@ def convert_config(old: dict, tags_doc: dict, notes: list[str]) -> str:
     if old.get("attribution") == "dkify":
         lines.append('attribution = "dkify"')
     jev_mode = (old.get("jev") or {}).get("mode")
-    if jev_mode in MODES:
-        lines += ["", "[jev]", f"mode = {config.format_value(jev_mode)}"]
+    if jev_mode in MODES and jev_mode != "off":  # Jev is the jev connector now (#546): a gate plugin
+        lines += ["", "[gates]", 'plugins = ["jev"]']
+        notes.append(f"jev mode {jev_mode} -> [gates] plugins = [\"jev\"]: run `dkify plugin add jev`, and put "
+                     f"`mode: {jev_mode}` in .dk/plugins/jev/jev.yaml")
     for raw in tags_doc.get("tags") or []:
         if not isinstance(raw, dict) or not raw.get("id"):
             continue

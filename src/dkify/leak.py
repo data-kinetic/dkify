@@ -22,9 +22,6 @@ from pathlib import Path
 NETWORK_MODULES: dict[str, tuple[str, str, str]] = {
     "gitsrc": ("inbound", "git fetch/ls-remote against configured marketplace sources, and a "
                           "marketplace repo's origin", "n/a: reads only; sends no project content"),
-    "jev": ("outbound", "OpenRouter System One: the task row and its diff (capped at 40k chars)",
-            "project content leaves the machine: only when [jev] mode is shadow/enforce and "
-            "OPENROUTER_API_KEY is set; rendered private-source files are excluded from the diff"),
     "nudge": ("outbound", "the configured agent CLI or OpenRouter: the state packet (stage, next action, "
                           "failure excerpts, blockers)", "project content leaves the machine only in "
                           "[nudge] mode suggest/auto; via = claude|codex uses the user's own agent"),

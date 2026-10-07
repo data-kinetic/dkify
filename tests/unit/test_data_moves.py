@@ -1,4 +1,4 @@
-"""D005: Jev's thresholds and prompts, the environment-fault signatures and the credential
+"""D005: the environment-fault signatures and the credential
 patterns live in share/data/*.json, not in core. Same outputs before and after, measured on
 tests/fixtures/data-moves/corpus.json against before.json (captured from the code as it was,
 at #509's head). The one deliberate change is the secret-pattern merge: the two lists became
@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from dkify import gates, jev, paths, validate
+from dkify import gates, paths, validate
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "data-moves"
 CORPUS = json.loads((FIXTURES / "corpus.json").read_text(encoding="utf-8"))
@@ -24,15 +24,7 @@ GAINED = {"gates_redact": {"bearer abc12345", "ASIAABCDEFGHIJKLMNOP", "nvapi-abc
 
 
 def test_the_loader_reads_shared_data():
-    assert set(paths.data("jev")) >= {"thresholds", "gate_questions", "kind_criteria", "elided_note"}
-
-
-def test_jev_tables_and_prompts_are_unchanged():
-    now = {"thresholds": jev.THRESHOLDS, "coverage_thresholds": jev.COVERAGE_THRESHOLDS,
-           "kind_min_confidence": jev.KIND_MIN_CONFIDENCE, "kind_criteria": jev.KIND_CRITERIA,
-           "elision_marker": jev.ELISION_MARKER, "elided_note": jev.ELIDED_NOTE,
-           "gate_questions": jev.gate_questions({"f1": {"listed_in_task": False}, "f2": {"listed_in_task": True}})}
-    assert now == BEFORE["jev"]
+    assert paths.data("env-signatures") and paths.data("secret-patterns")
 
 
 def test_environment_signatures_are_unchanged():

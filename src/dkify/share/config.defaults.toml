@@ -31,7 +31,7 @@ plan_gate = "branch"
 preset = "auto"
 # Extra gates appended after the preset: [{ name = "e2e", run = "pnpm e2e", timeout_s = 600 }].
 extra = []
-# Installed plugins that judge each task in `task verify` (dk.plugin-gate.v1), e.g. ["jev"]: each runs as `plugin exec <name> gate` and blocks on a non-zero exit; a listed plugin that is not installed fails the task. "jev" here replaces the in-core Jev step.
+# Installed plugins that judge each task in `task verify` (dk.plugin-gate.v1), e.g. ["jev"] for the jev connector (System One over OpenRouter; its settings live in .dk/plugins/jev/jev.yaml): each runs as `plugin exec <name> gate` and blocks on a non-zero exit; a listed plugin that is not installed fails the task.
 plugins = []
 
 # Lanes, cheapest first; escalation climbs one rung and never goes down.
@@ -56,16 +56,6 @@ claude = "opus"
 # judge: review and verdicts only; never writes code.
 [lanes.judge]
 claude = "opus"
-
-[jev]
-# off | shadow | enforce | auto (auto = shadow when OPENROUTER_API_KEY is set, else off).
-mode = "auto"
-# System One model on OpenRouter (env DK_JEV_MODEL overrides).
-model = "~typesafe/jev-latest"
-# Tried once when the model is not found (404).
-fallback_model = "typesafe/jev-1.13"
-# enforce mode on an outage, a missing key or a too-large diff: open (exit 0) or block (exit 1).
-on_error = "open"
 
 [swarm]
 # Parallel workers per wave. Worktrees are always created one at a time.
