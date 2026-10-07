@@ -29,10 +29,14 @@ plan_gate = "branch"
 [gates]
 # Gate preset: auto (from the stack), python, uv-workspace, node, go, rust, or none.
 preset = "auto"
-# Extra gates appended after the preset: [{ name = "e2e", run = "pnpm e2e", timeout_s = 600 }].
+# Extra gates appended after the preset: [{ name = "e2e", run = "pnpm e2e", timeout_s = 600 }]. `workers = 1` asks for one slot of the gate budget below instead of all of it.
 extra = []
 # Installed plugins that judge each task in `task verify` (dk.plugin-gate.v1), e.g. ["jev"]: each runs as `plugin exec <name> gate` and blocks on a non-zero exit; a listed plugin that is not installed fails the task. "jev" here replaces the in-core Jev step.
 plugins = []
+# Worker slots every dkify gate on this machine shares, across projects, sessions and swarm lanes (dkify 3.0 gates too): 0 = half the CPU cores. A gate gets at least one and at most its `workers`, and its command reads the number from DK_GATE_WORKERS (`pytest -n auto` from PYTEST_XDIST_AUTO_NUM_WORKERS); pass it on where a runner reads no variable, e.g. `vitest run --maxWorkers=$DK_GATE_WORKERS`.
+budget = 0
+# Seconds a gate waits for a free slot before it is reported unavailable: an environment fault, so nothing is rolled back.
+budget_timeout_s = 3600
 
 # Lanes, cheapest first; escalation climbs one rung and never goes down.
 # Only claude ships defaults (its aliases always resolve). For codex and omp set a real model id,

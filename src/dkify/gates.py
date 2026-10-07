@@ -2,7 +2,7 @@
 
 A gate is a shell command with a policy:
 
-    {name, run, timeout_s, must_exit=0, min_tests?, max_skips?, forbid_output[]?, changed_only?}
+    {name, run, timeout_s, must_exit=0, min_tests?, max_skips?, forbid_output[]?, changed_only?, workers?}
 
 - The stack's preset comes first (`[gates] preset`, default auto from the stack), then
   `[gates] extra`. Gates run in order and STOP at the first one that is not green.
@@ -13,6 +13,9 @@ A gate is a shell command with a policy:
 - Four outcomes, never merged: pass, fail, unavailable (exit 127, a tool that cannot be
   resolved, or a named environment signature — an environment fault, not a code fault),
   timeout (exit -1, partial output kept).
+- Each gate runs inside the machine's gate budget (`dkify.budget`): it takes at least one worker
+  slot, at most its `workers`, and its command reads the number from DK_GATE_WORKERS. No slot
+  within `[gates] budget_timeout_s` is `unavailable`: the gate never ran.
 - Every run writes the FULL stdout/stderr, secrets redacted first, to
   `.dk/runs/<run_id>/gates/<name>.log`, capped at `[capture] max_mb` keeping head and tail.
 """
@@ -34,7 +37,8 @@ from pathlib import Path
 from dkify import emit, paths
 
 OUTCOMES = ("pass", "fail", "unavailable", "timeout")
-GATE_KEYS = {"name", "run", "timeout_s", "must_exit", "min_tests", "max_skips", "forbid_output", "changed_only"}
+GATE_KEYS = {"name", "run", "timeout_s", "must_exit", "min_tests", "max_skips", "forbid_output", "changed_only",
+             "workers"}
 ALWAYS_EXCLUDED = ("vendor/*", "third_party/*", "*/vendor/*", "*/third_party/*")
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 PASSED = re.compile(r"(\d+) passed")
@@ -57,6 +61,7 @@ class Gate:
     forbid_output: list[str] = field(default_factory=list)
     changed_only: list[str] | bool | None = None
     source: str = "preset"
+    workers: int | None = None  # slots asked of the machine's gate budget; None = all of it
 
     def as_dict(self) -> dict:
         return {k: getattr(self, k) for k in self.__dataclass_fields__}
@@ -162,11 +167,14 @@ def _extra(raw: object) -> list[Gate]:
         forbid = entry.get("forbid_output", [])
         if not isinstance(forbid, list):
             raise GateConfigError(f"[gates] extra[{i}] ({entry['name']}): forbid_output must be a list of strings")
+        workers = entry.get("workers")
+        if workers is not None and (type(workers) is not int or workers < 1):
+            raise GateConfigError(f"[gates] extra[{i}] ({entry['name']}): workers must be a whole number, 1 or more")
         gates.append(Gate(
             name=str(entry["name"]), run=str(entry["run"]), timeout_s=int(entry.get("timeout_s", 180)),
             must_exit=int(entry.get("must_exit", 0)), min_tests=entry.get("min_tests"),
             max_skips=entry.get("max_skips"), forbid_output=[str(s) for s in forbid],
-            changed_only=entry.get("changed_only"), source="extra",
+            changed_only=entry.get("changed_only"), source="extra", workers=workers,
         ))
     return gates
 
@@ -354,10 +362,20 @@ def gate_env(project: Path, context: dict[str, str], base: dict | None = None) -
     return env
 
 
+def budget_env(env: dict, workers: int) -> dict:
+    """`env` plus the gate's grant. `pytest -n auto` starts PYTEST_XDIST_AUTO_NUM_WORKERS workers (an explicit
+    `-n 8` is left alone, and a smaller inherited value is kept). Vitest's own variables are NOT set: they
+    override `fileParallelism: false` upwards, so pass `--maxWorkers=$DK_GATE_WORKERS` instead."""
+    inherited = env.get("PYTEST_XDIST_AUTO_NUM_WORKERS", "")
+    xdist = inherited if inherited.isdigit() and 0 < int(inherited) < workers else str(workers)
+    return {**env, "DK_GATE_WORKERS": str(workers), "PYTEST_XDIST_AUTO_NUM_WORKERS": xdist}
+
+
 def run_one(project: Path, gate: Gate, *, run_id: str, changed: list[str] | None, env: dict,
             cfg: dict) -> GateResult:
     """Run a single gate and write its full, redacted log. `changed=None` means git failed."""
-    started = time.monotonic()
+    from dkify import budget
+
     command = gate.run
     if gate.changed_only:
         if changed is None:
@@ -368,7 +386,13 @@ def run_one(project: Path, gate: Gate, *, run_id: str, changed: list[str] | None
             return GateResult(gate.name, "pass", 0, 0, None, command=command, reason="nothing to check")
         quoted = " ".join(shlex.quote(f) for f in files)
         command = command.replace("{files}", quoted) if "{files}" in command else f"{command} {quoted}"
-    code, out, err, timed_out = _spawn(command, project, env, gate.timeout_s)
+    try:
+        with budget.hold(cfg, gate.name, gate.workers, env) as workers:
+            started = time.monotonic()  # the wait for a slot is not the gate's time
+            code, out, err, timed_out = _spawn(command, project, budget_env(env, workers), gate.timeout_s)
+    except TimeoutError as exc:
+        return GateResult(gate.name, "unavailable", None, 0, None, command=command, reason=f"{gate.name}: {exc}",
+                          env_category="gate_budget", signature="no free slot in the machine's gate budget")
     ms = int((time.monotonic() - started) * 1000)
     combined = out + ("\n" if out and err else "") + err
     if timed_out:
