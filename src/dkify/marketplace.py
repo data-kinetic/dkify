@@ -174,7 +174,9 @@ def validate_dir(root: Path, *, customer_names: list[str] | None = None, private
             findings.append(_finding("MK004", f"entries[{i}].path does not exist", entry=name, file=rel))
             continue
         try:
-            files = gitsrc.dir_files(base, what=name)
+            # In a repo, what a tag would hold: tracked files only, so an ignored __pycache__ is no MK009 (#517)
+            tracked = gitsrc.tracked_files(root, rel, what=name) if is_repo else None
+            files = [(f.relpath, f.data) for f in tracked] if tracked is not None else gitsrc.dir_files(base, what=name)
         except gitsrc.IntegrityError:
             findings.append(_finding("MK015", "a symlink or submodule (or .git path) inside the entry", entry=name, file=rel))
             continue

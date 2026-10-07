@@ -750,21 +750,31 @@ def _dir_index(src: Source) -> dict:
         raise ResolveError(f"{src.label}: {INDEX_FILE} is invalid: {exc}") from None
 
 
+def tracked_files(root: Path, rel: str, *, what: str) -> list[TreeFile] | None:
+    """The git-tracked files under `root/rel` with their working-tree content: what a tag would hold, never an
+    ignored __pycache__ or .venv (#517). None when git fails. A tracked file deleted on disk is left out."""
+    rel = rel.strip("/")
+    proc = _spawn(["git", "-C", str(root), "ls-files", "-z", "--", rel], cwd=None, input=None, timeout=60)
+    if proc.returncode:
+        return None
+    files = []
+    for path in filter(None, proc.stdout.decode().split("\0")):
+        full = root / path
+        if full.is_symlink():
+            raise IntegrityError(f"{what} contains a symlink; refused")
+        if full.is_file():
+            files.append(TreeFile(path[len(rel) + 1:], full.read_bytes(), os.access(full, os.X_OK)))
+    return files
+
+
 def _dir_release(src: Source, name: str, entry: dict, index: dict, kind: str) -> Release:
     """A `dir:` source's entry, read from its working tree: only git-tracked paths (so a .venv or a
     stray file never ships; #517), with their current content. Pinned like a release, by the
     content's hash: the lock keeps <name>--v<version> as ref and `dir:…` as the source."""
     root, rel = Path(src.url[4:]), entry["path"].strip("/")
-    proc = _spawn(["git", "-C", str(root), "ls-files", "-z", "--", rel], cwd=None, input=None, timeout=60)
-    if proc.returncode:
+    files = tracked_files(root, rel, what=name)
+    if files is None:
         raise SourceAccessError(src.label, local=True)
-    files = []
-    for path in filter(None, proc.stdout.decode().split("\0")):
-        full = root / path
-        if full.is_symlink():
-            raise IntegrityError(f"{name} contains a symlink; refused")
-        if full.is_file():  # a tracked file deleted in the working tree is gone from the entry too
-            files.append(TreeFile(path[len(rel) + 1:], full.read_bytes(), os.access(full, os.X_OK)))
     if not files:
         raise ResolveError(f"{src.label} has no tracked files at {rel}")
     sha = hashlib.sha1(content_hash((f.relpath, f.data) for f in files).encode()).hexdigest()
