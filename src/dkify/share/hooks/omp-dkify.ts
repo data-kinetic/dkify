@@ -22,7 +22,9 @@ const DKIFY_BIN = existsSync(SHIM) ? SHIM : "dkify";
 
 // Resolved from the module file, not the cwd, so this is correct in worktrees and when OMP
 // starts in a subdirectory: the render always lives at <repo>/.omp/extensions/dkify.ts.
-const SKILLS_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..", ".claude", "skills");
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+// Where dkify renders skills: .claude/skills with Claude, else .agents/skills (render.skill_dirs_for).
+const SKILLS_DIRS = [join(ROOT, ".claude", "skills"), join(ROOT, ".agents", "skills")];
 
 type HookAnswer = { code: number; stdout: string; stderr: string };
 type Payload = Record<string, unknown>;
@@ -46,21 +48,36 @@ const COPIES = /^(?:cp|mv|install|ln)$/;
 
 // Shell writes this can see. Still best effort (a script can write anything): CI is the
 // backstop, and a missed write is a gap in the guard, never a false block.
+// A `cd`/`pushd` moves later targets; after one this cannot follow, relative targets are dropped.
 export function shellTargets(command: string): string[] {
   const found: string[] = [];
-  for (const re of [REDIRECT, TEE]) {
-    for (const m of command.matchAll(re)) found.push(m[1]);
+  const join = (dir: string, f: string) => (!dir || f.startsWith("/") ? f : `${dir.replace(/\/+$/, "")}/${f}`);
+  let here: string | null = ""; // where a `cd` went: "" the session's cwd, null somewhere unknown
+  for (const part of command.split(/&&|\|\||[;\n]/)) {
+    const first = part.replace(/\(/g, " ").trim().split(/\s+/).filter(Boolean);
+    if (first[0] === "cd" || first[0] === "pushd") {
+      const to = first.length === 2 && here !== null && !/["'`$~]/.test(first[1]) ? first[1] : "-";
+      here = to === "-" || here === null ? null : join(here, to);
+      continue;
+    }
+    const got: string[] = [];
+    for (const re of [REDIRECT, TEE]) {
+      for (const m of part.matchAll(re)) got.push(m[1]);
+    }
+    for (const segment of part.split("|")) {
+      const words = segment.trim().split(/\s+/).filter(Boolean);
+      if (words.length < 2) continue;
+      const [cmd, ...rest] = words;
+      const inPlace = IN_PLACE.test(cmd) && rest.some((w) => /^-[a-zA-Z]*i/.test(w) || w.startsWith("--in-place"));
+      if (inPlace || (COPIES.test(cmd) && rest.filter((w) => !w.startsWith("-")).length >= 2)) got.push(rest[rest.length - 1]);
+      const dd = cmd === "dd" ? rest.find((w) => w.startsWith("of=")) : undefined;
+      if (dd) got.push(dd.slice(3));
+    }
+    for (const f of got) {
+      if (f && f !== "/dev/null" && !/["'`$]/.test(f) && (here !== null || f.startsWith("/"))) found.push(join(here ?? "", f));
+    }
   }
-  for (const segment of command.split(/&&|\|\||[;|\n]/)) {
-    const words = segment.trim().split(/\s+/).filter(Boolean);
-    if (words.length < 2) continue;
-    const [cmd, ...rest] = words;
-    const inPlace = IN_PLACE.test(cmd) && rest.some((w) => /^-[a-zA-Z]*i/.test(w) || w.startsWith("--in-place"));
-    if (inPlace || (COPIES.test(cmd) && rest.filter((w) => !w.startsWith("-")).length >= 2)) found.push(rest[rest.length - 1]);
-    const dd = cmd === "dd" ? rest.find((w) => w.startsWith("of=")) : undefined;
-    if (dd) found.push(dd.slice(3));
-  }
-  return found.filter((f) => f && f !== "/dev/null" && !/["'`$]/.test(f));
+  return found;
 }
 
 let driftWarned = false;
@@ -84,7 +101,7 @@ function spawnHook(name: string, payload: Payload, cwd: string): Promise<HookAns
     };
     let child;
     try {
-      child = spawn(DKIFY_BIN, ["hook", name], { cwd, stdio: ["pipe", "pipe", "pipe"] });
+      child = spawn(DKIFY_BIN, ["hook", name, "--agent", "omp"], { cwd, stdio: ["pipe", "pipe", "pipe"] });
     } catch (err) {
       done({ code: -1, stdout: "", stderr: String(err) });
       return;
@@ -192,33 +209,35 @@ function stripFrontmatter(text: string): string {
   return end < 0 ? text : text.slice(end + 5);
 }
 
-// dkify renders its commands only as .claude/skills/<name>/SKILL.md — the only place they
-// live (AGENTS.md tells users to run /dk-specify, …). OMP's claude provider discovers them,
-// but only as /skill:<name>, with no $ARGUMENTS expansion: that only applies to
-// .claude/commands/*.md file commands, not skills. Register each skill as a real command so
-// /dk-specify works, one level deep, the same layout Claude and OMP use for skills.
+// dkify renders its commands only as skills: .claude/skills/<name>/SKILL.md, or .agents/skills in
+// a project without Claude (#549) — the only place they live (AGENTS.md tells users to run
+// /dk-specify, …). OMP discovers them, but only as /skill:<name>, with no $ARGUMENTS expansion:
+// that only applies to .claude/commands/*.md file commands, not skills. Register each skill as a
+// real command so /dk-specify works, one level deep; a name in both dirs registers once, Claude's.
 function claudeSkills(): SkillCommand[] {
-  let entries;
-  try {
-    entries = readdirSync(SKILLS_DIR, { withFileTypes: true });
-  } catch {
-    return []; // no .claude/skills: nothing to register
-  }
   const skills: SkillCommand[] = [];
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    const dir = join(SKILLS_DIR, entry.name);
-    let text: string;
+  for (const root of SKILLS_DIRS) {
+    let entries;
     try {
-      text = readFileSync(join(dir, "SKILL.md"), "utf8");
+      entries = readdirSync(root, { withFileTypes: true });
     } catch {
-      continue; // no SKILL.md, or unreadable: skip it
+      continue; // no skills dir here: nothing to register from it
     }
-    const fields = parseFrontmatter(text);
-    if (fields["user-invocable"] === "false") continue; // Claude hides these from the slash menu
-    const name = fields.name || entry.name;
-    if (!SKILL_NAME.test(name)) continue;
-    skills.push({ name, description: fields.description ?? "", dir });
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const dir = join(root, entry.name);
+      let text: string;
+      try {
+        text = readFileSync(join(dir, "SKILL.md"), "utf8");
+      } catch {
+        continue; // no SKILL.md, or unreadable: skip it
+      }
+      const fields = parseFrontmatter(text);
+      if (fields["user-invocable"] === "false") continue; // Claude hides these from the slash menu
+      const name = fields.name || entry.name;
+      if (!SKILL_NAME.test(name) || skills.some((s) => s.name === name)) continue;
+      skills.push({ name, description: fields.description ?? "", dir });
+    }
   }
   return skills;
 }
@@ -289,7 +308,8 @@ export default function dkify(pi: any) {
   });
 
   // SessionStart → brief. OMP has no additionalContext return here, so the brief is queued
-  // as a hidden message for the first turn. VERIFY: deliverAs "nextTurn" semantics.
+  // as a hidden message for the first turn (deliverAs "nextTurn": seen by the model on turn one,
+  // in a live OMP 18.6.1 run, #549).
   pi.on("session_start", async (_event: any, ctx: any) => {
     const answer = await runHook("brief", { cwd: ctx.cwd, hook_event_name: "SessionStart", source: "startup" }, ctx.cwd);
     if (answer.code !== 0 || !answer.stdout.trim()) return;

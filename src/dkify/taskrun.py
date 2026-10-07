@@ -318,9 +318,12 @@ def changes(project: Path, snap: dict, declared: list[str] | None = None) -> Cha
             continue  # already dirty before begin and left alone: someone else's, unless the row declares it
         tracked.add(rel)
     before = set(snap.get("untracked", []))
-    new = {rel for rel in untracked(project) if rel not in before}
-    touched = sorted(tracked | new)
-    declared = declared or []
+    now = untracked(project)
+    new = {rel for rel in now if rel not in before}
+    # Written before `task begin` (a swarm lane's agent often writes first) but declared by the row:
+    # the task's to commit, like a declared dirty file above. Not in new_untracked: never rolled back.
+    early = {rel for rel in now if rel in before and declared_touched(declared, [rel])[0]}
+    touched = sorted(tracked | new | early)
 
     def owned(r: str) -> bool:  # pipeline and sync-managed files are the task's only when its row declares them
         if is_pipeline(r):  # a declared .dk/plans/ edit commits too; machine-local paths never do
@@ -793,7 +796,8 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
     # Pipeline paths are protected from rollback, not from this commit: ch.files holds one only when
     # the row declares it (a .dk/plans/ work order), and then it lands with the task's code.
     kept = [r for r in ch.files if is_protected(r, protected) and not is_pipeline(r)]
-    early = [r for r in ch.files if r in snap.get("dirty", {}) and _hash(project, r) == snap["dirty"][r]]
+    early = [r for r in ch.files if r in snap.get("untracked", []) and r not in ch.new_untracked
+             or r in snap.get("dirty", {}) and _hash(project, r) == snap["dirty"][r]]
     if early:  # dkify feedback dec33171: work done before `task begin` is still the declared task's
         emit.warn(f"{len(early)} declared file(s) already changed before `task begin` are committed as this "
                   f"task's: {', '.join(early[:5])}")

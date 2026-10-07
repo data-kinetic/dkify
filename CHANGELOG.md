@@ -2,6 +2,25 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
+## 3.6.7 (2026-10-06)
+
+- fix(omp): hooks run with --agent omp; live OMP smoke test passes (#549) (#619)
+
+## 3.6.6 (2026-10-06)
+
+- fix(task): commit declared new files that existed before task begin (#616)
+- fix(omp): register / commands from .agents/skills too (#549) (#614)
+
+## 3.6.5 (2026-10-06)
+
+- fix(hooks): plan-gate follows cd in shell writes (#611)
+- feat(marketplace): a dir: source installs entries from a marketplace working tree (#600)
+- feat(doctor): name every unpinned lane, and a hook shim on another build (#599)
+- feat(render): a harness's or plugin's agents/ registry renders for every agent (#598)
+- feat(plugins): dkify plugin new scaffolds a plugin or connector that validates (#597)
+- feat(plugins): plugin.yaml may declare role: connector (#596)
+- feat(hooks): DK-OS messages in the brief, quoted; session start/end to dkify-ops (seam S-C) (#595)
+
 ## 3.6.4 (2026-10-06)
 
 - test(budgets): raise CORE_LINES to 12,000 (owner ruling 2026-10-06) (#593)
