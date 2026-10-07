@@ -2,6 +2,10 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
+## 3.7.2 (2026-10-07)
+
+- fix(tags): the tag-gate hook skips repo-wide commands, so an edit stays within budget (#631)
+
 ## 3.7.1 (2026-10-07)
 
 - fix(task): a red verify no longer crashes when its task pointer is gone (#629)
