@@ -542,9 +542,10 @@ def _rotate(project: Path, task_id: str, snap: dict) -> str:
     run_id = runlog.new_run_id()
     fresh = {**snap, "run_id": run_id, "attempt_started": time.time()}
     runlog.write_json(runlog.run_dir(project, run_id) / "snapshot.json", fresh)
-    pointer_path = current_dir(project) / f"{task_id}.json"
-    pointer = json.loads(pointer_path.read_text())
-    runlog.write_json(pointer_path, {**pointer, "run_id": run_id})
+    # Written from the snapshot, never read back: the pointer can be gone by now (a lane cleaned up, an
+    # abandon in another shell), and reading it crashed verify after the attempt was recorded (28d6fbed).
+    runlog.write_json(current_dir(project) / f"{task_id}.json", {"task": task_id, "feature": snap["feature"],
+                      "run_id": run_id, "pre_sha": snap["pre_sha"], "begun": snap.get("begun", time.time())})
     return run_id
 
 
