@@ -4,6 +4,8 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
 
 ## 3.7.0 (2026-10-07)
 
+**Upgrading (breaking):** Jev is no longer in dkify core. It is the jev connector from the dk-harnesses marketplace (`jev--v0.1.0`). To keep Jev judging tasks: `dkify plugin add jev`, then `dkify config set gates.plugins '["jev"]'`, and move any `[jev]` settings (mode, model, on_error) to `.dk/plugins/jev/jev.yaml`. `dkify doctor` flags a leftover `[jev]` table. Without the connector, `task verify` runs your gates as before, with no Jev.
+
 - feat(nudge): DK-OS model egress for every nudge model call (seam S-B, #581) (#625)
 - feat(jev)!: Jev leaves core — the jev connector judges tasks (#546 step 3) (#624)
 - [DKOSPLAT-103] feat(gates): tasks clean up after themselves — teardown hook, run labels, dkify clean (main) (#610)
