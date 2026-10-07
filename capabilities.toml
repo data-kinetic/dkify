@@ -196,12 +196,11 @@ tests = [
   "tests/acceptance/test_task_loop.py::test_verify_refuses_when_agent_committed",
   "tests/unit/test_gates.py::test_outcomes_are_distinct",
   "tests/unit/test_gates.py::test_python_preset_adds_ruff_and_mypy_only_when_configured",
-  "tests/unit/test_task_jev.py::test_shadow_verdict_is_recorded_on_the_attempt",
-  "tests/unit/test_task_jev.py::test_enforce_fail_turns_green_red",
-  "tests/unit/test_task_jev.py::test_off_never_calls_jev",
+  "tests/unit/test_plugin_gates.py::test_a_blocking_plugin_gate_names_its_reasons",
+  "tests/unit/test_plugin_gates.py::test_the_jev_connectors_result_is_the_attempts_jev_field",
   "tests/unit/test_state.py::test_folding_table",
 ]
-notes = "begin reads dkify.state; verify runs the gates, then Jev in-process. Lane escalation is the agent's (dk-worker per lane)."
+notes = "begin reads dkify.state; verify runs the gates, then each [gates] plugins judge (the jev connector, #546). Lane escalation is the agent's (dk-worker per lane)."
 
 [waves]
 status = "green"
@@ -274,7 +273,7 @@ tests = [
   "tests/unit/test_dashboard.py::test_dashboard_data_schema",
   "tests/unit/test_dashboard.py::test_dashboard_is_budgeted_with_lots_of_data",
   "tests/unit/test_dashboard.py::test_dashboard_serve_refreshes_data",
-  "tests/unit/test_task_jev.py::test_shadow_verdict_is_recorded_on_the_attempt",
+  "tests/unit/test_plugin_gates.py::test_report_reads_plugin_gates_jev_when_the_jev_field_is_absent",
 ]
 notes = "tasks.jsonl (frozen fixture), the capture bundle runlog defines, review / log / issue / prune, dashboard."
 

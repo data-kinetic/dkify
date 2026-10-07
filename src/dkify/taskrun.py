@@ -12,9 +12,9 @@
                      deleted an 8.6 GB evidence corpus and `.claude/` — SEV-1)
              ENV   → a missing tool, credentials, quota: outcome env_failed, a blocker, the
                      tree is left as it is. No model can fix the environment.
-             JEV   → after the gates (green or red) Jev reviews the diff in-process when
-                     `[jev] mode` is not off; its verdict is the attempt's `jev` field, and in
-                     enforce mode a `fail` turns green into red.
+             PLUGIN→ after the gates (green or red), each `[gates] plugins` judge (dk.plugin-gate.v1:
+                     the jev connector, #546) runs; a non-zero exit turns green into red. Results are the
+                     attempt's `plugin_gates`, and jev's is mirrored into its `jev` field.
     abandon  roll back as above and record `abandoned`.
 
 Every outcome is one `dk.task-attempt.v1` line in `.dk/runs/tasks.jsonl`; a non-green one
@@ -606,26 +606,6 @@ class Verify:
         return _record(self.project, self.snap, self.row, outcome, **extra)
 
 
-def _jev(v: Verify, results: list) -> str | None:
-    """In-process `jev gate` over the task's diff; sets v.jev. Returns why to fail (enforce only)."""
-    from dkify import jev
-
-    st = jev.settings(v.project, v.cfg)
-    if st["mode"] == "off" or "jev" in (v.cfg.get("gates") or {}).get("plugins", []):
-        return None  # off, or the jev connector judges the task instead (#546)
-    with v.spans("jev"):
-        found = jev.gate_task(v.project, st, task_id=v.snap["task"], feature=v.snap["feature"],
-                              description=v.row.description.strip(" —-,"), listed=v.row.files,
-                              base=v.snap["pre_sha"], run_id=v.snap["run_id"])
-    v.jev = found["summary"]
-    if not found["code"]:
-        return None
-    reasons = "; ".join(found["summary"].get("reasons") or []) or found["summary"].get("verdict")
-    results.append({"name": "jev", "exit": 1, "passed": False, "ms": v.spans.rows[-1]["ms"], "log": None,
-                    "reason": f"jev (enforce): {reasons}"})
-    return f"jev (enforce): {reasons}"
-
-
 def _env_failed(v: Verify, spec_dir: Path, results: list, category: str, reason: str, signature: str) -> int:
     project, snap = v.project, v.snap
     title = f"environment failure ({category}) — {reason}"
@@ -669,6 +649,8 @@ def _plugin_gates(v: Verify, results: list) -> str | None:
             result = {}
         result = result if isinstance(result, dict) else {}
         v.plugin_gates[name] = {"exit": code, **result}
+        if name == "jev":
+            v.jev = v.plugin_gates[name]  # dk.task-attempt.v1 keeps its `jev` field (fields are only added)
         if code:
             why = f"plugin gate {name}: " + ("; ".join(map(str, result.get("reasons") or [])) or
                                               str(result.get("verdict") or f"exit {code}, no result"))
@@ -780,13 +762,12 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
         bad = next(r for r in results if r.outcome == "unavailable")
         return _env_failed(v, spec_dir, results, bad.env_category or "tool_missing",
                            f"gate {bad.name}: {bad.reason}", bad.signature or bad.reason)
-    jev_block = _jev(v, results)  # on red too: Jev-vs-gates agreement needs both kinds of attempt
-    plugin_block = _plugin_gates(v, results)
+    plugin_block = _plugin_gates(v, results)  # on red too: Jev-vs-gates agreement needs both kinds of attempt
     if outcome in ("fail", "timeout"):
         bad = next(r for r in results if not getattr(r, "passed", True))
         return _red(v, bad.reason or f"{bad.name} failed", results, {**extra, "failure": outcome})
-    if jev_block or plugin_block:
-        return _red(v, jev_block or plugin_block, results, {**extra, "failure": "jev" if jev_block else "plugin"})
+    if plugin_block:
+        return _red(v, plugin_block, results, {**extra, "failure": "plugin"})
 
     # GREEN: commit only the task's paths plus the tick.
     original = tasks_md.read_bytes()

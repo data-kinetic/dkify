@@ -5,8 +5,8 @@
                              (pinned by tests/fixtures/task-attempt.v1.json — add fields, never
                              rename or remove them)
       events.jsonl           every state change `emit.event` reports
-      jev.jsonl              every Jev run, skips included: {ts, kind, feature, task, run_id,
-                             mode, verdict, reasons, notes, flags, scores, model, …}
+      jev.jsonl              in-core Jev runs from before #546 (history; report still reads them).
+                             The jev connector logs in its own plugin data dir.
       nudges.jsonl           every generated nudge and what became of it
       <run_id>/              one task attempt's bundle (`task verify` rotates the id per attempt)
         snapshot.json        `task begin`: pre_sha, untracked set, dirty blobs, lane, agent
