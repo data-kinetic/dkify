@@ -22,7 +22,8 @@ from pathlib import Path
 NETWORK_MODULES: dict[str, tuple[str, str, str]] = {
     "gitsrc": ("inbound", "git fetch/ls-remote against configured marketplace sources, and a "
                           "marketplace repo's origin", "n/a: reads only; sends no project content"),
-    "nudge": ("outbound", "the configured agent CLI or OpenRouter: the state packet (stage, next action, "
+    "nudge": ("outbound", "the configured agent CLI or OpenRouter (DK-OS's egress instead when "
+                          ".dk/runs/ops/egress.json exists, #581): the state packet (stage, next action, "
                           "failure excerpts, blockers)", "project content leaves the machine only in "
                           "[nudge] mode suggest/auto; via = claude|codex uses the user's own agent"),
     "feedback": ("outbound", "gh issue search/create/comment on [feedback] repo (dkify feedback send --yes)",
