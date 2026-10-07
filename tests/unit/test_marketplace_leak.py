@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -59,6 +60,19 @@ def test_new_public_requires_customer_names(env, tmp_path):
 
 # ----------------------------------------------------------------------------- validate codes
 
+def test_ignored_and_untracked_files_are_no_mk009(env, tmp_path):
+    """dk-harnesses on v3.7.0: an ignored __pycache__ under an entry made MK009 say it changed since its tag."""
+    m = Market(tmp_path / "m")
+    m.release("clean", "plugin", plugin_files("clean"), "1.0.0")
+    (m.root / ".gitignore").write_text("__pycache__/\n")
+    (m.root / "plugins/clean/__pycache__").mkdir()
+    (m.root / "plugins/clean/__pycache__/x.cpython-314.pyc").write_bytes(b"\x00junk")
+    (m.root / "plugins/clean/scratch.txt").write_text("untracked notes\n")
+    assert "MK009" not in _codes(marketplace.validate_dir(m.root, offline=True)[0])
+    (m.root / "plugins/clean/skills/setup/SKILL.md").write_text("---\ndescription: new\n---\nnew body\n")
+    assert "MK009" in _codes(marketplace.validate_dir(m.root, offline=True)[0])  # a tracked edit still is
+
+
 def test_validate_reports_every_code(env, tmp_path):
     token = "ghp_" + "C" * 36
     m = Market(tmp_path / "pub", visibility="public")
@@ -74,6 +88,10 @@ def test_validate_reports_every_code(env, tmp_path):
     m.release("broken", "plugin", {"plugin.yaml": "schema: dk.plugin.v1\n"}, "1.0.0", tag=False)
     m.release("linky", "plugin", plugin_files("linky"), "1.0.0", tag=False)
     (m.root / "plugins/linky/evil").symlink_to("/etc/hosts")
+    # committed: an untracked file is not what a tag publishes, so only a tracked symlink is MK015
+    subprocess.run(["git", "-C", str(m.root), "add", "plugins/linky/evil"], check=True)
+    subprocess.run(["git", "-C", str(m.root), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "link"],
+                   check=True)
     index = (m.root / "marketplace.yaml").read_text()
     index = index.replace("  - name: good\n", "  - name: good\n    visibility: public\n", 1)
     index += ("  - name: dk-core\n    kind: plugin\n    path: plugins/dk-core\n    version: 1.0.0\n"

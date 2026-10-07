@@ -38,11 +38,30 @@ def active(project: Path) -> str | None:
     branch = current_branch(project)
     if branch in features:
         return branch
+    if branch and branch.startswith("dkify/wt/") and (lane := lane_feature(project, branch)) in features:
+        return lane
     try:
         recorded = (project / ACTIVE).read_text().strip()
     except OSError:
         return None
     return recorded if recorded in features else None
+
+
+def lane_feature(worktree: Path, branch: str) -> str | None:
+    """A swarm lane's feature. Its branch is dkify/wt/<run>-<task> and its worktree sits at
+    <main>/.dk/runs/<run>/worktrees/<task>, so the run's manifest (gitignored, so only in the main
+    checkout) is two levels up. One small read: plan-gate runs this inside the 80 ms hook budget."""
+    import json
+
+    run = branch.removeprefix("dkify/wt/").rsplit("-", 1)[0]
+    here = worktree.resolve()
+    if here.parent.name != "worktrees" or here.parent.parent.name != run:
+        return None
+    try:
+        feature = json.loads((here.parent.parent / "swarm.json").read_text()).get("feature")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return feature if isinstance(feature, str) else None
 
 
 def set_active(project: Path, name: str) -> None:
