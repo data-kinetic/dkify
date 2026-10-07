@@ -2,6 +2,12 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
+## 3.7.1 (2026-10-07)
+
+- fix(task): a red verify no longer crashes when its task pointer is gone (#629)
+- fix(plan-gate): a swarm lane resolves its feature from its run, so planned lanes can edit (#628)
+- fix(marketplace): validate hashes tracked files, so ignored files are no MK009 (#627)
+
 ## 3.7.0 (2026-10-07)
 
 **Upgrading (breaking):** Jev is no longer in dkify core. It is the jev connector from the dk-harnesses marketplace (`jev--v0.1.0`). To keep Jev judging tasks: `dkify plugin add jev`, then `dkify config set gates.plugins '["jev"]'`, and move any `[jev]` settings (mode, model, on_error) to `.dk/plugins/jev/jev.yaml`. `dkify doctor` flags a leftover `[jev]` table. Without the connector, `task verify` runs your gates as before, with no Jev.
