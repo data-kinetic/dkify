@@ -27,7 +27,6 @@ import os
 import re
 import shlex
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -191,14 +190,10 @@ def describe(project: Path, command: tuple[str, ...]) -> tuple[list[list[str]] |
         try:
             proc.wait(timeout=DESCRIBE_TIMEOUT)
         except subprocess.TimeoutExpired:
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except OSError:
-                proc.kill()
-            try:
-                proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                pass
+            from dkify import gates
+
+            gates.end_group(proc.pid, 0)  # the whole group, confirmed gone (DKOSPLAT-102)
+            proc.wait()
             return None, f"--describe --json timed out after {DESCRIBE_TIMEOUT}s and was killed"
         out.seek(0)
         err.seek(0)
