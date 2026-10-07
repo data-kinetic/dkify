@@ -203,7 +203,49 @@ class GeneratorError(Exception):
     pass
 
 
-def choose_via(cfg: dict) -> str | None:
+EGRESS = Path(".dk") / "runs" / "ops" / "egress.json"  # dkify-ops writes it when DK-OS routes model calls (#581)
+
+
+def egress(project: Path) -> dict | None:
+    """DK-OS's model egress (seam S-B): {base_url, api_key, headers} from `dkify ops egress --json`, or None
+    when no egress.json. Fail closed: present but unresolved is an error, never OPENROUTER_API_KEY. The key
+    stays in memory: never logged, never in an error."""
+    if not (project / EGRESS).is_file():
+        return None
+    shim = paths.dk_home() / "bin" / "dkify"
+    hint = "egress is configured (.dk/runs/ops/egress.json) but no key resolves: run `dkify ops model-key`"
+    try:
+        out = subprocess.run([str(shim) if shim.is_file() else "dkify", "ops", "egress", "--json"], cwd=project,
+                             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise GeneratorError(f"{hint} (`dkify ops egress`: {type(exc).__name__})") from None
+    try:
+        got = json.loads((out.stdout.strip().splitlines() or ["{}"])[-1]) if out.returncode == 0 else {}
+    except ValueError:
+        got = {}
+    if not isinstance(got, dict) or not got.get("api_key") or not got.get("base_url"):
+        raise GeneratorError(f"{hint} (`dkify ops egress` exited {out.returncode})")
+    headers = got.get("headers") if isinstance(got.get("headers"), dict) else {}
+    return {"base_url": str(got["base_url"]).rstrip("/"), "api_key": str(got["api_key"]),
+            "headers": {str(k): str(v) for k, v in headers.items()}}
+
+
+def child_env(via: str, eg: dict | None) -> dict:
+    """The env for a claude/codex nudge launches: with egress, its base URL and key, and no OpenRouter key."""
+    env = {**os.environ, "DKIFY_NUDGE": "1"}
+    if eg is None:
+        return env
+    env.pop("OPENROUTER_API_KEY", None)
+    if via == "claude":
+        env.update(ANTHROPIC_BASE_URL=eg["base_url"], ANTHROPIC_AUTH_TOKEN=eg["api_key"])
+        if eg["headers"]:
+            env["ANTHROPIC_CUSTOM_HEADERS"] = "\n".join(f"{k}: {v}" for k, v in eg["headers"].items())
+    else:
+        env.update(OPENAI_BASE_URL=eg["base_url"], OPENAI_API_KEY=eg["api_key"])
+    return env
+
+
+def choose_via(cfg: dict, project: Path | None = None) -> str | None:
     from dkify import config
 
     via = str(config.get(cfg, "nudge.via", "auto"))
@@ -212,7 +254,8 @@ def choose_via(cfg: dict) -> str | None:
     for agent in cfg.get("agents") or []:
         if agent in ("claude", "codex") and shutil.which(agent):
             return agent
-    return "openrouter" if os.environ.get("OPENROUTER_API_KEY") else None
+    direct = os.environ.get("OPENROUTER_API_KEY") or (project and (project / EGRESS).is_file())
+    return "openrouter" if direct else None
 
 
 def render_prompt(project: Path, packet: dict) -> str:
@@ -228,28 +271,28 @@ def generate(via: str, prompt: str, cfg: dict, project: Path) -> str:
     from dkify import config
 
     timeout = float(config.get(cfg, "nudge.timeout_s", 90))
+    eg = egress(project)
     if via == "claude":
         model = str(config.get(cfg, "lanes.fast.claude", "haiku"))
         # not --bare: bare mode refuses subscription login (L0 spike 2). These flags keep it text-only.
         argv = ["claude", "-p", "--model", model, "--output-format", "text", "--tools", "",
                 "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence"]
-        return _run(argv, prompt, timeout, project)
+        return _run(argv, prompt, timeout, project, child_env(via, eg))
     if via == "codex":
         model = str(config.get(cfg, "lanes.fast.codex", "")) or None
         argv = ["codex", "exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check"]
         argv += ["-m", model] if model else []
-        return _codex_final(_run(argv + ["-"], prompt, timeout, project))
+        return _codex_final(_run(argv + ["-"], prompt, timeout, project, child_env(via, eg)))
     if via == "openrouter":
-        return _openrouter(prompt, cfg, timeout)
+        return _openrouter(prompt, cfg, timeout, eg)
     raise GeneratorError(f"unknown [nudge] via {via!r} (auto, claude, codex, openrouter)")
 
 
-def _run(argv: list[str], stdin: str, timeout: float, cwd: Path) -> str:
+def _run(argv: list[str], stdin: str, timeout: float, cwd: Path, env: dict) -> str:
     if not shutil.which(argv[0]):
         raise GeneratorError(f"`{argv[0]}` is not on PATH")
     try:
-        out = subprocess.run(argv, input=stdin, capture_output=True, text=True, timeout=timeout, cwd=cwd,
-                             env={**os.environ, "DKIFY_NUDGE": "1"})
+        out = subprocess.run(argv, input=stdin, capture_output=True, text=True, timeout=timeout, cwd=cwd, env=env)
     except subprocess.TimeoutExpired:
         raise GeneratorError(f"{argv[0]} timed out after {timeout:.0f}s") from None
     if out.returncode != 0:
@@ -277,24 +320,26 @@ def _codex_final(stdout: str) -> str:
     return final
 
 
-def _openrouter(prompt: str, cfg: dict, timeout: float) -> str:
+def _openrouter(prompt: str, cfg: dict, timeout: float, eg: dict | None = None) -> str:
+    """A direct chat-completions call: to DK-OS's egress when connected (#581), else to OpenRouter."""
     import urllib.request
 
     from dkify import config
 
-    key = os.environ.get("OPENROUTER_API_KEY")
+    key = eg["api_key"] if eg else os.environ.get("OPENROUTER_API_KEY")
     if not key:
         raise GeneratorError("OPENROUTER_API_KEY is not set")
+    url = f"{eg['base_url']}/chat/completions" if eg else "https://openrouter.ai/api/v1/chat/completions"
     body = json.dumps({"model": config.get(cfg, "nudge.openrouter_model"), "max_tokens": 300,
                        "messages": [{"role": "user", "content": prompt}]}).encode()
-    req = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions", data=body, headers={
+    req = urllib.request.Request(url, data=body, headers={**(eg["headers"] if eg else {}),
         "Authorization": f"Bearer {key}", "Content-Type": "application/json", "User-Agent": "dkify-nudge"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             data = json.loads(resp.read())
         return data["choices"][0]["message"]["content"] or ""
     except Exception as exc:  # network, HTTP, shape — never the key
-        raise GeneratorError(f"openrouter: {type(exc).__name__}") from None
+        raise GeneratorError(f"{'egress' if eg else 'openrouter'}: {type(exc).__name__}") from None
 
 
 def clean_answer(text: str) -> tuple[str | None, str | None]:
@@ -361,9 +406,15 @@ def resume_session(project: Path, text: str) -> str | None:
         return None
     log = runs(project) / f"nudge-resume-{time.strftime('%Y%m%dT%H%M%S')}.log"
     try:
+        env = child_env("claude", egress(project))
+    except GeneratorError as exc:
+        emit.warn(f"nudge: not resuming the session: {exc}")
+        return None
+    try:
         with log.open("w") as fh:
             proc = subprocess.Popen(["claude", "-p", "--resume", session["session_id"]], stdin=subprocess.PIPE,
-                                    stdout=fh, stderr=subprocess.STDOUT, cwd=project, start_new_session=True, text=True)
+                                    stdout=fh, stderr=subprocess.STDOUT, cwd=project, start_new_session=True, text=True,
+                                    env=env)
             proc.stdin.write(text)
             proc.stdin.close()
     except OSError:
@@ -398,7 +449,7 @@ def decide(project: Path, fdir: Path | None, cfg: dict, *, mode: str, source: st
         else:
             emit.event("nudge.hold", f"nudge held: {reason}", feature=packet["feature"], reason=reason)
         return {"status": kind, "reason": reason, "packet_hash": digest}
-    via = choose_via(cfg)
+    via = choose_via(cfg, project)
     if via is None:
         return {"status": "error", "reason": "no generator: install claude or codex, or set OPENROUTER_API_KEY "
                 "and [nudge] via = \"openrouter\"", "packet_hash": digest, "usage": True}

@@ -25,7 +25,8 @@ NETWORK_MODULES: dict[str, tuple[str, str, str]] = {
     "jev": ("outbound", "OpenRouter System One: the task row and its diff (capped at 40k chars)",
             "project content leaves the machine: only when [jev] mode is shadow/enforce and "
             "OPENROUTER_API_KEY is set; rendered private-source files are excluded from the diff"),
-    "nudge": ("outbound", "the configured agent CLI or OpenRouter: the state packet (stage, next action, "
+    "nudge": ("outbound", "the configured agent CLI or OpenRouter (DK-OS's egress instead when "
+                          ".dk/runs/ops/egress.json exists, #581): the state packet (stage, next action, "
                           "failure excerpts, blockers)", "project content leaves the machine only in "
                           "[nudge] mode suggest/auto; via = claude|codex uses the user's own agent"),
     "feedback": ("outbound", "gh issue search/create/comment on [feedback] repo (dkify feedback send --yes)",
