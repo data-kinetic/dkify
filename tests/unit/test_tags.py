@@ -154,3 +154,18 @@ def test_changed_files_vs_merge_base_and_worktree(root):
     (root / "src" / "b.py").write_text("edited\n")
     (root / "new.py").write_text("untracked\n")
     assert tags.changed_files(root) == ["new.py", "src/b.py", "src/c.py"]
+
+
+def test_per_edit_skips_repo_wide_commands_but_check_still_runs_them(root: Path) -> None:
+    """dk-harnesses: 15 unscoped command rules ran on every edit (4 s, budget 80 ms)."""
+    marker = root / "ran.txt"
+    cfg = _cfg(WIDE=_tag(enforce=[{"command": f"echo x >> {marker}; exit 1"}]),
+               NARROW=_tag(scope={"include": ["src/**/*.py"]}, enforce=[{"command": f"echo y >> {marker}"}]))
+    (root / "src").mkdir(exist_ok=True)
+    (root / "src" / "a.py").write_text("x = 1\n")
+    edited = [str(root / "src" / "a.py")]
+    assert tags.check(root, cfg, files=edited, per_edit=True) == []  # WIDE skipped, NARROW passed
+    assert marker.read_text() == "y\n"
+    marker.unlink()
+    assert [v["tag"] for v in tags.check(root, cfg)] == ["WIDE"]  # whole tree: every command still runs
+    assert marker.read_text().count("x") == 1

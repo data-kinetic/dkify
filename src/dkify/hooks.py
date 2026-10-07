@@ -175,7 +175,7 @@ def tag_gate(root: Path, payload: dict) -> int:
     except ImportError:
         return 0
     files = [p for p in edited_paths(payload)]
-    violations = tags.check(root, cfg, files=files or None, severity="error")
+    violations = tags.check(root, cfg, files=files or None, severity="error", per_edit=True)
     if violations:
         lines = "\n".join(f"- [{v['tag']}] {v['path']}:{v.get('line', '')} {v['message']}" for v in violations)
         print(f"dkify tag-gate: fix these, or change the tag rule — never switch it off:\n{lines}", file=sys.stderr)

@@ -18,7 +18,9 @@ guideline and belongs in principles.md. `# dk:allow <ID> <reason>` on a line exe
 line for that one tag; the reason is required.
 
 `dkify tag check` exits 0 pass, 1 violation, 3 no runnable checks. The tag-gate hook calls
-`check()` directly and maps a violation to 2.
+`check(per_edit=True)` directly and maps a violation to 2. Per edit (80 ms hook budget) a `command`
+runs only for a tag with `scope.include`; an unscoped command is repo-wide, so it runs in `dkify
+tag check` and `dkify check` (CI) instead (dk-harnesses: 15 of them made each edit take 4 s).
 """
 
 from __future__ import annotations
@@ -229,10 +231,13 @@ def _violation(tag: dict, path: str, line: int | None, message: str) -> dict:
             "fix": tag.get("fix") or tag.get("guidance") or DEFAULT_FIX}
 
 
-def run_rule(root: Path, tag: dict, n: int, rule: dict, scoped: list[str], narrowed: bool) -> dict:
+def run_rule(root: Path, tag: dict, n: int, rule: dict, scoped: list[str], narrowed: bool,
+             per_edit: bool = False) -> dict:
     kind = _kind(rule)
     if kind == "manual":
         return _result(tag, n, kind, "SKIP", f"manual: {rule['manual']}")
+    if kind == "command" and per_edit and not (tag.get("scope") or {}).get("include"):
+        return _result(tag, n, kind, "SKIP", "repo-wide command: runs in `dkify tag check` and CI, not per edit")
     if kind in ("grep", "command") and narrowed and not scoped:
         return _result(tag, n, kind, "SKIP", "no in-scope files in this change")
     if kind == "file_exists":
@@ -295,7 +300,7 @@ def _selected(tags: list[dict], severity: str | None, only: list[str] | None) ->
 
 
 def run(root: Path, cfg: dict, *, files: list[str] | None = None, severity: str | None = None,
-        only: list[str] | None = None) -> list[dict]:
+        only: list[str] | None = None, per_edit: bool = False) -> list[dict]:
     """Every selected check's result. files=None walks the whole tree."""
     tags, _ = load(cfg)
     selected = _selected(tags, severity, only)
@@ -307,13 +312,14 @@ def run(root: Path, cfg: dict, *, files: list[str] | None = None, severity: str 
     for tag in selected:
         scoped = [f for f in pool if in_scope(tag, f)]
         for n, rule in enumerate(tag["enforce"]):
-            results.append(run_rule(root, tag, n, rule, scoped, narrowed))
+            results.append(run_rule(root, tag, n, rule, scoped, narrowed, per_edit))
     return results
 
 
-def check(root: Path, cfg: dict, files: list[str] | None = None, severity: str | None = "error") -> list[dict]:
-    """Violations only: [{tag, path, line, message, severity}]. The tag-gate hook's API."""
-    return [v for r in run(root, cfg, files=files, severity=severity) for v in r["violations"]]
+def check(root: Path, cfg: dict, files: list[str] | None = None, severity: str | None = "error",
+          per_edit: bool = False) -> list[dict]:
+    """Violations only: [{tag, path, line, message, severity}]. The tag-gate hook's API (per_edit=True)."""
+    return [v for r in run(root, cfg, files=files, severity=severity, per_edit=per_edit) for v in r["violations"]]
 
 
 def exit_code(results: list[dict]) -> int:
