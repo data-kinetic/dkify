@@ -33,11 +33,14 @@ token() {
 }
 
 gh_api() {  # gh_api <method> <url> [json]: prints the body, fails on HTTP >= 400
-  curl -fsS -X "$1" "$2" -H "Authorization: Bearer $(token)" -H "Accept: application/vnd.github+json" \
-    -H "X-GitHub-Api-Version: 2022-11-28" ${3:+-d "$3"}
+  # The token reaches curl on stdin (-K -), never in argv, where any user on the host can read it with ps.
+  printf 'header = "Authorization: Bearer %s"\n' "$(token)" | curl -fsS -K - -X "$1" "$2" \
+    -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" ${3:+-d "$3"}
 }
 
 id=""
+fails=0  # containers in a row that died within FAST_FAIL_S: a broken host, not a finished job
+: "${FAST_FAIL_S:=30}"
 # A stop or restart (systemd TERM) removes this slot's registration, so none is left offline.
 trap '[ -z "$id" ] || gh_api DELETE "$api/$id" >/dev/null 2>&1; exit 0' TERM INT
 
@@ -56,6 +59,7 @@ while true; do
   # The config travels as an env var, so it is not on the host's process list. The job's workspace
   # and /tmp are RAM disks: this suite builds thousands of small files and git repos, and on the
   # overlay filesystem three concurrent jobs took 185 s each against 43 s on tmpfs (measured).
+  started=$(date +%s)
   JIT=$(jq -r '.encoded_jit_config' <<<"$reply") docker run --rm --name "dk-runner-$slot" \
     --network "$RUNNER_NETWORK" --cpuset-cpus "$cpus" --memory "$RUNNER_MEMORY" --pids-limit 4096 \
     --security-opt no-new-privileges -e JIT \
@@ -64,4 +68,16 @@ while true; do
     "$RUNNER_IMAGE" bash -c './run.sh --jitconfig "$JIT"' || echo "dk-runner[$slot]: container exited $?" >&2
   # A jit runner deletes itself after its job; this covers a container that died first.
   gh_api DELETE "$api/$id" >/dev/null 2>&1 || true
+  id=""
+  # Back off when the host cannot start a container (a full disk, a broken image): every retry costs two
+  # GitHub API calls, and at a 2 s pace four slots spent the org's shared rate limit (trinity, 2026-10-07).
+  if [ $(( $(date +%s) - started )) -lt "$FAST_FAIL_S" ]; then
+    fails=$(( fails + 1 ))
+    wait_s=$(( 5 << (fails < 7 ? fails - 1 : 7) ))
+    [ "$wait_s" -le 600 ] || wait_s=600
+    echo "dk-runner[$slot]: $fails fast failure(s) in a row; next try in ${wait_s} s (df -h /, docker info)" >&2
+    sleep "$wait_s"
+  else
+    fails=0
+  fi
 done
