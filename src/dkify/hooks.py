@@ -32,25 +32,35 @@ PRE_PLAN_DIRS = {"checklists", "contracts", "memory"}
 _PATCH_FILE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$", re.M)
 # Shell writes (#548), the same rules as the OMP extension's shellTargets (one test table holds
 # both): `> f`, `>> f`, `>| f`, `&> f` (not `2> f`), `tee [-a] f`, `sed|perl -i … f`,
-# `cp|mv|install|ln … f`, `dd of=f`. Best effort: a missed write is a gap, never a false block.
+# `cp|mv|install|ln … f`, `dd of=f`; a `cd`/`pushd` moves later targets, and one this cannot follow
+# drops relative ones. Best effort: a missed write is a gap, never a false block.
 _REDIRECT = re.compile(r"(?:^|[^0-9&>])(?:&>>?|>\||>>?)\s*([^\s;&|<>()]+)")
 _TEE = re.compile(r"\btee\s+(?:-a\s+)?([^\s;&|<>()]+)")
 
 
 def shell_targets(command: str) -> list[str]:
-    found = [m.group(1) for rx in (_REDIRECT, _TEE) for m in rx.finditer(command)]
-    for segment in re.split(r"&&|\|\||[;|\n]", command):
-        words = segment.split()
-        if len(words) < 2:
+    found, here = [], ""  # here: where a `cd` went ("" the session's cwd, None somewhere unknown)
+    for part in re.split(r"&&|\|\||[;\n]", command):
+        words = part.replace("(", " ").split()
+        if words[:1] in (["cd"], ["pushd"]):
+            to = words[1] if len(words) == 2 and here is not None and not re.search(r"[\"'`$~]", words[1]) else "-"
+            here = None if to == "-" else str(Path(here, to)) if here else to
             continue
-        head, rest = words[0], words[1:]
-        in_place = head in ("sed", "perl", "gsed") and any(re.match(r"^-[a-zA-Z]*i", w) or w.startswith("--in-place")
-                                                            for w in rest)
-        if in_place or (head in ("cp", "mv", "install", "ln") and len([w for w in rest if not w.startswith("-")]) >= 2):
-            found.append(rest[-1])
-        if head == "dd":
-            found += [w[3:] for w in rest if w.startswith("of=")][:1]
-    return [f for f in found if f and f != "/dev/null" and not re.search(r"[\"'`$]", f)]
+        got = [m.group(1) for rx in (_REDIRECT, _TEE) for m in rx.finditer(part)]
+        for segment in part.split("|"):
+            words = segment.split()
+            if len(words) < 2:
+                continue
+            head, rest = words[0], words[1:]
+            in_place = head in ("sed", "perl", "gsed") and any(re.match(r"^-[a-zA-Z]*i", w) or w.startswith("--in-place")
+                                                                for w in rest)
+            if in_place or (head in ("cp", "mv", "install", "ln") and len([w for w in rest if not w.startswith("-")]) >= 2):
+                got.append(rest[-1])
+            if head == "dd":
+                got += [w[3:] for w in rest if w.startswith("of=")][:1]
+        found += [str(Path(here, f)) if here else f for f in got if f and f != "/dev/null"
+                  and not re.search(r"[\"'`$]", f) and (here is not None or f.startswith("/"))]
+    return found
 
 
 def is_shell(payload: dict) -> bool:

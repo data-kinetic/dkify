@@ -325,3 +325,13 @@ def test_stop_hook_entry_point(project: Path, agents, monkeypatch: pytest.Monkey
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(dict(PAYLOAD, cwd=str(project)))))
     assert hooks.run("stop") == 2
     assert "Pick up T003." in capsys.readouterr().err
+
+
+def test_an_omp_session_is_recorded_as_omp(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Live OMP 18.6 smoke test (#549): the extension's stop hook recorded "agent": "claude", so
+    `nudge --send` would have run `claude --resume` on an OMP session id."""
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"cwd": str(project), "hook_event_name": "Stop",
+                                                              "session_id": "omp-1"})))
+    monkeypatch.setattr(hooks, "AGENT", None)  # run() sets it; monkeypatch puts it back
+    hooks.run("stop", "omp")
+    assert nudge.last_session(project)["agent"] == "omp" and nudge.resume_session(project, "x") is None
