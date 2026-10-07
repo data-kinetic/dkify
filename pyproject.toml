@@ -1,6 +1,6 @@
 [project]
 name = "dkify"
-version = "3.6.7"
+version = "3.7.0"
 description = "Spec-driven development harness for Claude Code, Codex and OMP: the agent does the work, dkify reports and verifies."
 readme = "README.md"
 requires-python = ">=3.12"
