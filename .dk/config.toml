@@ -2,4 +2,7 @@
 # `dkify config explain <key>` says what a key does. Local-only values go in
 # .dk/config.local.toml (gitignored).
 agents = ["claude"]
+# This repo has no principle tags: its rules are its tests (the budgets, the capability ledger, the
+# attribution check). `dkify check` fails a project whose tags leg would run nothing, unless it says so.
+check.require_tags = false
 attribution = "dkify"

@@ -38,6 +38,17 @@ def test_zero_tags_fails_unless_the_project_says_so(project):
     assert not [l for l in legs if l["status"] == "FAIL"]
 
 
+def test_dkifys_own_repo_is_not_the_first_project_the_rule_fails(monkeypatch, tmp_path):
+    """dkify's repository is a dkify project too, with no principle tag: its rules are its tests. Its config has to
+    say so on purpose, or `dkify check` fails in the very checkout the rule was written in."""
+    from dkify import config
+
+    monkeypatch.setenv("DKIFY_HOME", str(tmp_path / "home"))
+    repo = Path(__file__).resolve().parents[2]
+    leg = check.leg_tags(repo, {"cfg": config.load(repo)[0]})
+    assert "no tag ran" not in leg["detail"], leg
+
+
 def test_manual_only_active_tag_fails(project):
     (project / ".dk" / "config.toml").write_text('[tags.DEBT]\ntitle = "x"\nenforce = [{ manual = "later" }]\n')
     assert _status(check.run(project))["tags"] == "FAIL"
