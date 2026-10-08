@@ -604,9 +604,11 @@ def issue_draft(project: Path, run_id: str) -> dict:
             "gate": gate_name, "error": error, "body": "\n".join(body) + "\n"}
 
 
-def find_duplicate(sig: str) -> dict | None:
+def find_duplicate(sig: str, repo: str) -> dict | None:
+    """The first issue in `repo` (OWNER/NAME) carrying `sig`: always an explicit repo, never the cwd's (#547)."""
     try:
-        out = subprocess.run(["gh", "issue", "list", "--state", "all", "--search", sig, "--json", "number,title,url,state"],
+        out = subprocess.run(["gh", "issue", "list", "--repo", repo, "--state", "all", "--search", sig,
+                              "--json", "number,title,url,state"],
                              capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired):
         return None
@@ -894,13 +896,16 @@ def cmd_log(args: argparse.Namespace) -> int:
 
 def cmd_issue(args: argparse.Namespace) -> int:
     project = paths.require_project()
+    if args.dedupe and not args.repo:
+        emit.event("error", "--dedupe needs --repo OWNER/NAME: the repo whose issues to search", log=False)
+        return 2
     try:
         draft = issue_draft(project, args.run_id)
     except FileNotFoundError as exc:
         emit.event("error", str(exc), log=False)
         return 2
     if args.dedupe:
-        existing = find_duplicate(draft["signature"])
+        existing = find_duplicate(draft["signature"], args.repo)
         if existing:
             emit.event("issue.duplicate", f"already filed: #{existing.get('number')} {existing.get('title')} "
                        f"{existing.get('url', '')} ({draft['signature']})", log=False,
@@ -970,7 +975,8 @@ def register(sub: argparse._SubParsersAction) -> None:
 
     r = rs.add_parser("issue", help="render an issue DRAFT from a run bundle (.dk/runs/<run_id>/); never files it")
     r.add_argument("run_id", help="the run directory name under .dk/runs/")
-    r.add_argument("--dedupe", action="store_true", help="search GitHub issues for the signature; print the match instead")
+    r.add_argument("--dedupe", action="store_true", help="search --repo's issues for the signature; print the match instead")
+    r.add_argument("--repo", metavar="OWNER/NAME", help="the GitHub repo --dedupe searches (required with it)")
     r.set_defaults(fn=cmd_issue)
 
     r = rs.add_parser("prune", help="delete expired task lines, run bundles and attempt refs per [retention]")
