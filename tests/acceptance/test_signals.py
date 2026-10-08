@@ -142,20 +142,22 @@ def test_an_interrupted_gate_is_ended_reported_and_not_a_pass(tmp_path, trees, s
     assert marks.is_file()  # the teardown still ran
 
 
-def test_an_interrupted_teardown_is_said_and_the_gates_verdict_stands(tmp_path, trees) -> None:
+@SIGNALS
+def test_an_interrupted_teardown_is_said_and_the_gates_verdict_stands(tmp_path, trees, sig) -> None:
     tree = trees(tmp_path)
     repo = make_repo(tmp_path, GEN_TASKS, config=_gates("true", RUN_TREE))
     owner = Owner([*DK, "--json", "gates", "run"], repo.root, repo.env | tree.env, tmp_path)
     tree.up()
-    owner.signal(signal.SIGTERM)
-    assert owner.wait() == 143, owner.text()
+    owner.signal(sig)
+    assert owner.wait() == 128 + sig, owner.text()
     tree.gone()
     [teardown] = [e for e in owner.events() if e.get("event") == "task.teardown"]
-    assert teardown["interrupted"] == "SIGTERM"
+    assert teardown["interrupted"] == sig.name
     assert owner.result()["verdict"] == "pass"
 
 
-def test_task_verify_interrupted_commits_rolls_back_and_records_nothing(tmp_path, trees) -> None:
+@SIGNALS
+def test_task_verify_interrupted_commits_rolls_back_and_records_nothing(tmp_path, trees, sig) -> None:
     tree = trees(tmp_path)
     repo = make_repo(tmp_path, GEN_TASKS, config=_gates(RUN_TREE))
     repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
@@ -163,11 +165,11 @@ def test_task_verify_interrupted_commits_rolls_back_and_records_nothing(tmp_path
     head = repo.head()
     owner = Owner([*DK, "--json", "task", "verify", "T001"], repo.root, repo.env | tree.env, tmp_path)
     tree.up()
-    owner.signal(signal.SIGTERM)
-    assert owner.wait() == 143, owner.text()
+    owner.signal(sig)
+    assert owner.wait() == 128 + sig, owner.text()
     tree.gone()
     result = owner.result()
-    assert result["outcome"] == "interrupted" and result["reason"] == "g: interrupted by SIGTERM"
+    assert result["outcome"] == "interrupted" and result["reason"] == f"g: interrupted by {sig.name}"
     assert repo.head() == head and (repo.root / "gen/a.txt").read_text() == "work\n" and repo.attempts() == []
 
 
@@ -222,7 +224,7 @@ def _uv_of(tree: Tree, pids: dict[int, int]) -> int:
     return uv
 
 
-@SIGNALS
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT, signal.SIGHUP], ids=["SIGTERM", "SIGINT", "SIGHUP"])
 def test_plugin_exec_signalled_ends_uv_the_plugin_and_its_children(tmp_path, trees, sig) -> None:
     tree = trees(tmp_path)
     repo = _plugin_repo(tmp_path)
@@ -253,18 +255,19 @@ def test_uv_killed_under_plugin_exec_is_128_plus_the_signal_and_takes_the_plugin
     tree.gone()
 
 
-def test_task_verify_interrupted_in_a_plugin_gate_ends_it_and_says_so(tmp_path, trees) -> None:
+@SIGNALS
+def test_task_verify_interrupted_in_a_plugin_gate_ends_it_and_says_so(tmp_path, trees, sig) -> None:
     tree = trees(tmp_path)
     repo = _plugin_repo(tmp_path, config='[gates]\npreset = "none"\nplugins = ["demo"]\n')
     repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
     repo.write("gen/a.txt", "work\n")
     owner = Owner([*DK, "--json", "task", "verify", "T001"], repo.root, repo.env | tree.env, tmp_path)
     _uv_of(tree, tree.up())
-    owner.signal(signal.SIGTERM)
-    assert owner.wait() == 143, owner.text()
+    owner.signal(sig)
+    assert owner.wait() == 128 + sig, owner.text()
     tree.gone()
     result = owner.result()
-    assert (result["outcome"], result["reason"]) == ("interrupted", "plugin gate demo: interrupted by SIGTERM")
+    assert (result["outcome"], result["reason"]) == ("interrupted", f"plugin gate demo: interrupted by {sig.name}")
     assert repo.attempts() == [] and (repo.root / "gen/a.txt").read_text() == "work\n"
 
 
@@ -351,23 +354,25 @@ def test_task_verify_interrupted_in_a_commit_hook_unticks_and_says_so(tmp_path, 
     assert repo.attempts() == []
 
 
-def test_swarm_prepare_interrupted_in_a_post_checkout_hook_ends_it(tmp_path, trees) -> None:
+@SIGNALS
+def test_swarm_prepare_interrupted_in_a_post_checkout_hook_ends_it(tmp_path, trees, sig) -> None:
     tree = trees(tmp_path)
     repo = swarm_repo(tmp_path, TWO_WAVES, '[gates]\npreset = "none"\n')
     _hook(repo.root, "post-checkout")
     owner = Owner([*DK, "--json", "swarm", "prepare"], repo.root, repo.env | tree.env, tmp_path)
     tree.up()
-    owner.signal(signal.SIGTERM)
-    assert owner.wait() == 143, owner.text()
+    owner.signal(sig)
+    assert owner.wait() == 128 + sig, owner.text()
     tree.gone()
 
 
-def test_feature_new_interrupted_in_a_post_checkout_hook_ends_it(tmp_path, trees) -> None:
+@SIGNALS
+def test_feature_new_interrupted_in_a_post_checkout_hook_ends_it(tmp_path, trees, sig) -> None:
     tree = trees(tmp_path)
     repo = make_repo(tmp_path, GEN_TASKS)
     _hook(repo.root, "post-checkout")
     owner = Owner([*DK, "feature", "new", "signals"], repo.root, repo.env | tree.env, tmp_path)
     tree.up()
-    owner.signal(signal.SIGTERM)
-    assert owner.wait() == 143, owner.text()
+    owner.signal(sig)
+    assert owner.wait() == 128 + sig, owner.text()
     tree.gone()
