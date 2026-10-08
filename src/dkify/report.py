@@ -743,6 +743,7 @@ def build_dashboard_data(project: Path, feature: str | None = None) -> dict:
       "failures": [{"ts", "feature", "task", "attempt", "outcome", "run_id",
                     "gates": [{"name", "log", "href"}]}],   # href is relative to the dashboard dir
       "metrics": {"tasks", "attempts", "first_pass_rate", "jev_agreement", "jev_matrix",
+                  "not_judged": {"count", "latest": [last 5 `not_judged()` rows]},
                   "first_pass_by_day": [{"day", "rate", "tasks"}]},
       "nudges": [{"ts", "text", "via", "delivered", "mode", "progress"}],
       "blockers": [{"id", "title", "status", "needs_human"}],
@@ -797,7 +798,7 @@ def build_dashboard_data(project: Path, feature: str | None = None) -> dict:
         entry["passed"] += a.get("outcome") in SUCCESS
     series = [{"day": d["day"], "tasks": d["tasks"], "rate": _rate(d["passed"], d["tasks"])}
               for d in sorted(by_day.values(), key=lambda d: d["day"])][-14:]
-    events = read_jsonl(runs / "events.jsonl")[-20:]
+    events, skipped = read_jsonl(runs / "events.jsonl")[-20:], data["jev"]["not_judged"]
     return {
         "schema": "dk.dashboard.v1",
         "generated_at": now().isoformat(timespec="seconds"),
@@ -811,7 +812,7 @@ def build_dashboard_data(project: Path, feature: str | None = None) -> dict:
         "failures": failures,
         "metrics": {"tasks": data["tasks"], "attempts": data["attempts"], "first_pass_rate": data["first_pass_rate"],
                     "jev_agreement": data["jev"]["agreement"], "jev_matrix": data["jev"]["matrix"],
-                    "first_pass_by_day": series},
+                    "not_judged": {"count": len(skipped), "latest": skipped[-5:]}, "first_pass_by_day": series},
         "nudges": [{k: n.get(k) for k in ("ts", "text", "via", "delivered", "mode", "progress")}
                    for n in data["nudges"]["timeline"]][-30:],
         "blockers": [{k: b.get(k) for k in ("id", "title", "status", "needs_human")} for b in blockers(fdir)
