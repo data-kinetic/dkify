@@ -2,13 +2,13 @@
 
 **Branch**: 001-dkv3-port
 **Feature dir**: .dk/specs/001-dkv3-port/
-**Pipeline state**: in-progress
+**Pipeline state**: done
 **Current stage pointer**: Stage 5
 **Last updated by**: dkify stage close at 2026-10-08T16:31Z
 
 ## Dashboard
 
-Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ⏳
+Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ✅
 
 ---
 
@@ -75,20 +75,21 @@ CI attempt 1 on this merge commit failed on `test_plan_gate_p95_latency` alone (
 - ✅ T013 — attribution check command and CI leg
 - ✅ T014 — Doctor attribution finding
 
-## Stage 5 — DKOSPLAT-64: context and memory say only what is true ⏳
+## Stage 5 — DKOSPLAT-64: context and memory say only what is true ✅
 
 **Entry gate**: Stage 4 branch green
 **Exit gate type**: code-only-safe
 **Exit gate**: memory-merge, blocker, block-hash, symlink and claims planted violations red on main and green on the branch; T244 parser-equality green
 **Task range**: T015-T018
 **Delegated via**: /dk-implement
-**PR**: not opened
-**Merge sha**: —
+**PR**: #512
+**Merge sha**: 958b42fbd8f57b4ae842bd74a535db0978962a84
+**Closed by**: 958b42fbd8f57b4ae842bd74a535db0978962a84 · CI https://github.com/data-kinetic/dkify/actions/runs/37389275310 · success · recorded 2026-10-08T16:31:39Z · source: gh
 
-- ⏳ T015 — Swarm memory append merge
-- ⏳ T016 — Blocker renumbering at verify
-- ⏳ T017 — Block hash and symlink guard
-- ⏳ T018 — Doctor claims, symlink finding, T244 rationale
+- ✅ T015 — Swarm memory append merge
+- ✅ T016 — Blocker renumbering at verify
+- ✅ T017 — Block hash and symlink guard
+- ✅ T018 — Doctor claims, symlink finding, T244 rationale
 
 ## Cumulative production state
 
@@ -98,6 +99,7 @@ CI attempt 1 on this merge commit failed on `test_plan_gate_p95_latency` alone (
 | `stage status --json` pinned as the Plane plugin's stage view (consumer contract test) | main @ 364c96b8 (#511), in every install from main since 2026-10-05 | revert #511 |
 | the run seam never drops or tears a line (event log, attempt lines, lane mirror) | main @ 2e6fcf77 (#508), in every install from main since 2026-10-05 | revert #508 |
 | attribution: one finalizer, a commit-msg hook and the CI `attribution` job | main @ 24db3d79 (#509), in every install from main since 2026-10-05 | revert #509 |
+| memory merges, scoped blockers, and a context block that never lies | main @ 958b42fb (#512), in every install from main since 2026-10-05 | revert #512 |
 
 ## New decisions by stage
 
@@ -107,4 +109,4 @@ CI attempt 1 on this merge commit failed on `test_plan_gate_p95_latency` alone (
 
 - 2026-09-29 — B1 ruled: fit CORE_LINES = 11000 (D004). Merge order 508 (S3) → 509 (S4) → 510 (S1) → 511 (S2) → 512 (S5), stacked in that order so each PR's CI measures the cumulative core.
 
-**Next action**: Close Stage 5 with `/dk-stage close`: #512 merged on 2026-10-05 as 958b42fb.
+**Next action**: None in this feature: all five stages merged on 2026-10-05 and are closed. The halves outside core wait in their own repos: the Plane plugin (B2, T006-B001) and dkify-ops (B3, T008-B001), in `memory/blockers.md`.
