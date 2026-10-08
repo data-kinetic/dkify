@@ -19,7 +19,8 @@ FAKE_AGENT = """\
 import json, os, sys
 log = os.environ["FAKE_AGENT_LOG"]
 with open(log, "a") as fh:
-    fh.write(json.dumps({"bin": os.path.basename(sys.argv[0]), "argv": sys.argv[1:], "stdin": sys.stdin.read()}) + "\\n")
+    fh.write(json.dumps({"bin": os.path.basename(sys.argv[0]), "argv": sys.argv[1:], "stdin": sys.stdin.read(),
+                         "auto_memory_off": os.environ.get("CLAUDE_CODE_DISABLE_AUTO_MEMORY")}) + "\\n")
 if os.environ.get("FAKE_AGENT_EXIT"):
     sys.stderr.write("boom"); sys.exit(int(os.environ["FAKE_AGENT_EXIT"]))
 sys.stdout.write(os.environ.get("FAKE_AGENT_OUT", ""))
@@ -199,6 +200,29 @@ def test_nudge_with_fake_claude(project: Path, agents, monkeypatch: pytest.Monke
     assert "dkify task verify T002" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("inherited", [None, "0"])
+def test_the_claude_generator_never_reads_the_developers_auto_memory(project: Path, agents, monkeypatch: pytest.MonkeyPatch,
+                                                                     inherited: str | None) -> None:
+    """DKOSPLAT-83: auto-memory is not a setting source. With `--setting-sources ""` alone, Claude Code 2.1.293 still
+    put ~/.claude/projects/<project>/memory in the generator's context (and, with egress, on its way to DK-OS)."""
+    monkeypatch.delenv("CLAUDE_CODE_DISABLE_AUTO_MEMORY", raising=False)
+    if inherited is not None:
+        monkeypatch.setenv("CLAUDE_CODE_DISABLE_AUTO_MEMORY", inherited)  # an inherited opt-in must not win
+    say(monkeypatch, "Run /dk-swarm for wave 2.")
+    assert cli.main(["nudge"]) == 0
+    call = agents()[0]
+    assert call["bin"] == "claude" and call["auto_memory_off"] == "1"
+    assert call["argv"][call["argv"].index("--setting-sources") + 1] == "" and "--strict-mcp-config" in call["argv"]
+
+
+def test_the_claude_generator_is_isolated_under_egress_too(project: Path, agents, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("CLAUDE_CODE_DISABLE_AUTO_MEMORY", raising=False)
+    _egress_shim(project, EGRESS_REPLY)
+    say(monkeypatch, "Run /dk-swarm for wave 2.")
+    assert nudge.generate("claude", "p", {}, project) == "Run /dk-swarm for wave 2."
+    assert agents()[0]["auto_memory_off"] == "1"
+
+
 def test_nudge_codex_final_message(project: Path, agents, monkeypatch: pytest.MonkeyPatch) -> None:
     (project / ".dk" / "config.toml").write_text('agents = ["codex"]\n')
     say(monkeypatch, "\n".join(json.dumps(e) for e in [
@@ -253,6 +277,7 @@ def test_handoff_exit_1_and_event(project: Path, agents) -> None:
 
 
 def test_send_resumes_last_session(project: Path, agents, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("CLAUDE_CODE_DISABLE_AUTO_MEMORY", raising=False)
     say(monkeypatch, "Run /dk-swarm for wave 2.")
     runs = project / ".dk" / "runs"
     runs.mkdir(exist_ok=True)
@@ -264,6 +289,7 @@ def test_send_resumes_last_session(project: Path, agents, monkeypatch: pytest.Mo
         time.sleep(0.05)
     resume = agents()[1]
     assert resume["argv"] == ["-p", "--resume", "sess-123"] and resume["stdin"] == "Run /dk-swarm for wave 2."
+    assert resume["auto_memory_off"] is None  # the developer's own session, resumed on purpose: its memory stays theirs
     assert json.loads((runs / "nudges.jsonl").read_text())["delivered"] == "resume-unverified"
 
 

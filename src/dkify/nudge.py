@@ -278,7 +278,8 @@ def generate(via: str, prompt: str, cfg: dict, project: Path) -> str:
         # not --bare: bare mode refuses subscription login (L0 spike 2). These flags keep it text-only.
         argv = ["claude", "-p", "--model", model, "--output-format", "text", "--tools", "",
                 "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence"]
-        return _run(argv, prompt, timeout, project, child_env(via, eg))
+        # Auto-memory is not a setting source: without this the developer's ~/.claude memory is in the prompt.
+        return _run(argv, prompt, timeout, project, {**child_env(via, eg), "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"})
     if via == "codex":
         model = str(config.get(cfg, "lanes.fast.codex", "")) or None
         argv = ["codex", "exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check"]
