@@ -126,15 +126,67 @@ def test_default_bans_and_no_rule_means_untouched(repo, tmp_path):
 EVASIONS = json.loads((Path(__file__).parents[1] / "fixtures" / "attribution" / "evasions.json").read_text())["cases"]
 
 
+def ci_check(repo: Path, line: str, rule: Path) -> subprocess.CompletedProcess:
+    """The CI path (`--range … --body`) over one line, under `rule`."""
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "base"],
+                   cwd=repo, check=True)  # HEAD..HEAD: an empty range, so only the body is checked
+    body = repo / "body.md"
+    body.write_text(line + "\n")
+    return subprocess.run(["sh", str(HOOK), "--range", "HEAD..HEAD", "--body", str(body)], cwd=repo,
+                          capture_output=True, text=True, env={**os.environ, "DKIFY_ATTRIBUTION_RULE": str(rule)})
+
+
 @pytest.mark.parametrize("case", EVASIONS, ids=[c["name"] for c in EVASIONS])
 def test_ci_check_bans_ai_credit_however_it_is_spelled(repo, case):
     """#522: dk-os#57's evasion corpus, run through the CI path (`--range … --body`). Look-alike and
     invisible characters are folded first; "written by hand" and human co-authors pass."""
-    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "base"],
-                   cwd=repo, check=True)  # HEAD..HEAD: an empty range, so only the body is checked
-    body = repo / "body.md"
-    body.write_text(case["line"] + "\n")
-    rule = paths.PACKAGE_SHARE / "templates" / "attribution.md"
-    out = subprocess.run(["sh", str(HOOK), "--range", "HEAD..HEAD", "--body", str(body)], cwd=repo,
-                         capture_output=True, text=True, env={**os.environ, "DKIFY_ATTRIBUTION_RULE": str(rule)})
+    out = ci_check(repo, case["line"], TEMPLATE)
     assert out.returncode == (1 if case["banned"] else 0), (case, out.stdout, out.stderr)
+
+
+#: The ban list dk-alchemy and dk-web-v3 carry, as 3.x wrote it. Two of its phrases end in a <placeholder>.
+RULE_LISTED = RULE_3X + "".join(f"- `{phrase}`\n" for phrase in (
+    "Co-Authored-By: GPT ...", "Co-Authored-By: Gemini ...", "Co-Authored-By: Qwen ...", "Co-Authored-By: Codex ...",
+    "Co-Authored-By: Copilot ...", "Written by <any agent>"))
+#: (line, banned) under that list, beyond the corpus. The first two are sentences CI rejected on 2026-10-08.
+PLACEHOLDER = [
+    ("The fixture was written by hand.", False),
+    ("fix(sync): a file written by `dkify sync` never carries this machine's path", False),
+    ("The runbook was written by Aiden, then rewritten by the team.", False),
+    ("Written by Claude", True),
+    ("written by an AI agent", True),
+    ("Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>", True),
+    ("First written by hand, then written by Claude.", True),  # every occurrence is looked at, not only the first
+    ("Written by AI.", True),
+    ("Written by: Claude Code", True),
+    ("Written by GitHub Copilot", True),
+]
+LISTED = [(c["line"], c["banned"]) for c in EVASIONS] + PLACEHOLDER
+
+
+@pytest.mark.parametrize("line,banned", LISTED, ids=[c["name"] for c in EVASIONS] + [line for line, _ in PLACEHOLDER])
+def test_a_placeholder_phrase_bans_its_prefix_only_where_an_ai_name_follows(repo, line, banned):
+    """`Written by <any agent>` was read as the bare prefix "written by", anywhere in a line, so "written by hand"
+    and "a file written by `dkify sync`" failed CI in the projects that list it. It now means what it says: the
+    prefix, then an AI or agent name. Every verdict of the corpus is the same under this list as without one."""
+    (repo / ".dk" / "memory" / "attribution.md").write_text(RULE_LISTED)
+    out = ci_check(repo, line, repo / ".dk" / "memory" / "attribution.md")
+    assert out.returncode == (1 if banned else 0), (line, out.stdout, out.stderr)
+
+
+def test_the_hook_treats_a_placeholder_phrase_the_same_way(repo):
+    """git's own hook: no warning about prose the phrase never meant, and in the trailer block a key such as
+    `Reviewed-by: <any agent>` removes the agent's line and keeps the person's."""
+    (repo / ".dk" / "memory" / "attribution.md").write_text(RULE_LISTED + "- `Reviewed-by: <any agent>`\n")
+    msg = f"fix: x\n\nThe table was written by hand.\n\n{TRAILER}\n"
+    assert finalize(repo, msg) == (msg, "")
+    assert "the body quotes a banned phrase: Written by Claude" in finalize(repo, f"fix: x\n\nWritten by Claude\n\n{TRAILER}\n")[1]
+    out, err = finalize(repo, "fix: x\n\nReviewed-by: Jane Doe <jane@x.io>\nReviewed-by: Claude <c@a>\n")
+    assert "Reviewed-by: Jane Doe <jane@x.io>" in out and "Claude" not in out and "removed `Reviewed-by: Claude <c@a>`" in err
+
+
+def test_a_bracket_that_is_no_placeholder_still_ends_a_plain_prefix(repo):
+    """`<noreply@example.com>` is an address, not a placeholder: such a phrase stays the plain prefix it was."""
+    (repo / ".dk" / "memory" / "attribution.md").write_text(RULE_3X + "- `Reviewed-by: Bot <bot@example.com>`\n")
+    assert ci_check(repo, "Reviewed-by: Bot <bot@example.com>", repo / ".dk" / "memory" / "attribution.md").returncode == 1
+    assert ci_check(repo, "Reviewed-by: Jane Doe <jane@x.io>", repo / ".dk" / "memory" / "attribution.md").returncode == 0
