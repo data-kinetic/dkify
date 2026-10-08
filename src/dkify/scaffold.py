@@ -183,6 +183,16 @@ def sync_registered() -> int:
 # --------------------------------------------------------------------------- init
 
 
+def _permission_hint(exc: BaseException) -> str:
+    """#520: an agent's sandbox often protects .agents/, .codex/, .omp/ or .claude/ even when the project
+    itself is writable; say which directory, and that the fix is outside dkify."""
+    if not isinstance(exc, PermissionError):
+        return ""
+    where = Path(exc.filename or "").name or "a directory"
+    return (f"\n  {where} is not writable from here (an agent sandbox often protects .agents/, .codex/, .omp/ "
+            "and .claude/). Re-run it from your own terminal, or approve that directory in the agent's sandbox.")
+
+
 def seed_ci(root: Path, tx: Transaction, ci: bool = False) -> None:
     """CI is the backstop for what hooks cannot see. Seeded once, then the project's own: sync
     never rewrites it. Written with --ci, `ci = true`, or when the repo already has .github/."""
@@ -229,7 +239,7 @@ def init(root: Path, agents: list[str] | None, force: bool = False, ci: bool = F
             raise RuntimeError("sync refused during init")
     except BaseException as exc:
         tx.rollback()
-        emit.event("init.failed", f"init failed, tree restored: {exc}", error=str(exc))
+        emit.event("init.failed", f"init failed, tree restored: {exc}{_permission_hint(exc)}", error=str(exc))
         return 1
     register(root)
     elapsed = time.monotonic() - started
@@ -237,7 +247,9 @@ def init(root: Path, agents: list[str] | None, force: bool = False, ci: bool = F
     emit.result(
         {"project": str(root), "agents": chosen, "files_created": created, "elapsed_s": round(elapsed, 3)},
         f"dkify {__version__}: {root.name} ready for {', '.join(chosen)} — {created} files, {elapsed:.2f}s.\n"
-        "Next: /dk-constitution, then /dk-specify <brief>."
+        "Next: " + "; in Codex: ".join(f"{render.invocation('dk-constitution', a)}, then {render.invocation('dk-specify', a)} <brief>"
+                                       for a in (["claude"] if set(chosen) - {"codex"} else []) + (["codex"] if "codex" in chosen else []))
+        + "."
         + ("\nCodex: open this repo in codex once, trust the project and approve dkify's hooks in /hooks;"
            " until then only CI guards Codex edits." if "codex" in chosen else ""),
     )
@@ -260,6 +272,24 @@ def _unwire(root: Path, tx: Transaction, *rels: str) -> None:
             tx.delete(rel)
 
 
+def commit_msg_hook(root: Path) -> str | None:
+    """share/hooks/commit-msg.sh, the attribution finalizer, as git's commit-msg hook (outside the
+    tree, never tracked); never over a hook manager's or the user's own hook. Returns why it is not ours."""
+    hook = paths.git(root, "rev-parse", "--git-path", "hooks/commit-msg")
+    owner = (paths.git(root, "config", "--get", "core.hooksPath") or "").strip() or next(
+        (m for m in (".husky", "lefthook.yml", ".lefthook.yml") if (root / m).exists()), None)
+    path, body = hook and root / hook.strip(), (paths.PACKAGE_SHARE / "hooks/commit-msg.sh").read_text()
+    if path and not owner and (not path.exists() or "dkify commit-msg" in path.read_text(errors="replace")):
+        if not path.is_file() or path.read_text() != body:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(body)
+            path.chmod(0o755)
+        return None
+    why = f"{owner or 'another commit-msg hook'} owns it" if path else "not a git repository"
+    emit.warn(f"commit-msg hook not installed ({why}): have it run `sh \"$(dkify path hooks/commit-msg.sh)\" \"$1\"`")
+    return why
+
+
 def _load_record(root: Path) -> dict:
     try:
         return json.loads((root / SYNC_RECORD).read_text())
@@ -279,7 +309,7 @@ def sync(root: Path, *, check: bool = False, force: bool = False, tx: Transactio
         return _sync(root, check=check, force=force, tx=own, quiet=quiet, lock_entries=lock_entries)
     except Exception as exc:
         own.rollback()
-        emit.event("sync.failed", f"sync failed, tree restored: {exc!r}", error=repr(exc))
+        emit.event("sync.failed", f"sync failed, tree restored: {exc!r}{_permission_hint(exc)}", error=repr(exc))
         return 1
 
 
@@ -336,15 +366,37 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
             continue
         own.delete(rel)
 
+    if cfg.get("attribution") == "dkify" and not check:
+        commit_msg_hook(root)
     # merged files: dkify owns only its block or its own entries
+    def merged(rel: str, content: str) -> None:  # never replace a symlinked context file, never write through it (#430)
+        if (root / rel).is_symlink():
+            refused.append(rel)
+            emit.warn(f"{rel} is a symlink to {os.readlink(root / rel)}; dkify neither replaces nor writes through it", path=rel)
+        else:
+            own.write(rel, content)
+
     agents = cfg.get("agents", [])
     agents_md = root / "AGENTS.md"
-    own.write("AGENTS.md", context.replace_block(
-        agents_md.read_text() if agents_md.exists() else "", context.agents_block(root, cfg, project_stack, owners=owners),
-        context.MD_START, context.MD_END))
+    before = agents_md.read_text() if agents_md.is_file() else ""
+    wanted = context.replace_block(before, context.agents_block(root, cfg, project_stack, owners=owners),
+                                   context.MD_START, context.MD_END)
+    block = lambda t: t.split(context.MD_START, 1)[1].split(context.MD_END, 1)[0].encode() if context.MD_END in t else b""  # noqa: E731
+    blocks, recorded = {"AGENTS.md": sha256(block(wanted))}, record.get("blocks", {}).get("AGENTS.md")
+    if block(before) and sha256(block(before)) not in (recorded, blocks["AGENTS.md"]):
+        if recorded and not force:  # edited by hand inside the markers (#430's 3.5 twin: it was overwritten silently)
+            refused.append("AGENTS.md")
+            blocks["AGENTS.md"], wanted = recorded, before
+            emit.warn("AGENTS.md: the dkify block was edited by hand; kept. Put your version in "
+                      ".dk/overrides/templates/agents-block.md, or rerun with --force (backs it up first)", path="AGENTS.md")
+        elif not check:  # --force, or a record from before block hashes: nothing proves the block unedited
+            backup.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(agents_md, backup / "AGENTS.md")
+            emit.warn(f"AGENTS.md: the dkify block differs from the last render; backed up to {backup / 'AGENTS.md'}", path="AGENTS.md")
+    merged("AGENTS.md", wanted)
     if "claude" in agents:
         claude_md = root / "CLAUDE.md"
-        own.write("CLAUDE.md", context.claude_md(claude_md.read_text() if claude_md.exists() else ""))
+        merged("CLAUDE.md", context.claude_md(claude_md.read_text() if claude_md.exists() else ""))
         settings = ".claude/settings.json" if cfg.get("commit_renders") else ".claude/settings.local.json"
         other = ".claude/settings.local.json" if cfg.get("commit_renders") else ".claude/settings.json"
         existing = root / settings
@@ -354,7 +406,12 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
         _unwire(root, own, ".claude/settings.json", ".claude/settings.local.json")
     if "codex" in agents:
         hooks = root / ".codex" / "hooks.json"
-        own.write(".codex/hooks.json", context.merge_hooks(hooks.read_text() if hooks.exists() else "", "codex"))
+        before = hooks.read_text() if hooks.exists() else ""
+        after = context.merge_hooks(before, "codex")
+        own.write(".codex/hooks.json", after)
+        if before.strip() and after != before and not check:  # Codex trusts each hook by its exact hash
+            emit.warn("Codex: dkify's hooks changed, and Codex skips changed hooks until you approve them again: "
+                      "open this repo in Codex and run /hooks. Until then only CI guards Codex edits.")
     else:
         _unwire(root, own, ".codex/hooks.json")
     env = root / ".env.example"
@@ -373,7 +430,7 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
         changed.append(("rerender", "harness/plugin rendered-from record"))
     if not check:
         own.write(SYNC_RECORD, json.dumps({"version": __version__, "stack": project_stack, "files": new_record,
-                                           "owners": owners}, indent=2, sort_keys=True) + "\n")
+                                           "owners": owners, "blocks": blocks}, indent=2, sort_keys=True) + "\n")
     for action, rel in changed:
         emit.event(f"sync.{action}", f"  {action:<7} {rel}", path=rel, check=check)
     verb = "would change" if check else "changed"

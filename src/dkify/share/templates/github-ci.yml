@@ -49,3 +49,20 @@ jobs:
 
       - name: dkify check
         run: dkify check --format github
+
+      # DKOSPLAT-61: commits and the PR body against .dk/memory/attribution.md, for what the commit-msg
+      # hook never saw (--no-verify, other machines, hand-written PR bodies). The rule, the mode and the
+      # script come from the BASE commit and the installed dkify, never from the PR under test.
+      # Unresolvable range: exit 2.
+      - name: dkify attribution
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          on=$(git show "${BASE}:.dk/config.toml" 2>/dev/null | python3 -c 'import sys, tomllib; print(tomllib.loads(sys.stdin.read()).get("attribution", "none"))') || on=none
+          [ "$on" = dkify ] || { echo "attribution = \"$on\" on the base: nothing to check"; exit 0; }
+          git show "${BASE}:.dk/memory/attribution.md" > "${RUNNER_TEMP}/attribution.md"
+          printf '%s\n' "${PR_BODY:-}" > "${RUNNER_TEMP}/pr-body.md"
+          DKIFY_ATTRIBUTION_RULE="${RUNNER_TEMP}/attribution.md" \
+            sh "$(dkify path --packaged hooks/commit-msg.sh)" --range "${BASE}..${GITHUB_SHA}" --body "${RUNNER_TEMP}/pr-body.md"

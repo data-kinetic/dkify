@@ -38,11 +38,30 @@ def active(project: Path) -> str | None:
     branch = current_branch(project)
     if branch in features:
         return branch
+    if branch and branch.startswith("dkify/wt/") and (lane := lane_feature(project, branch)) in features:
+        return lane
     try:
         recorded = (project / ACTIVE).read_text().strip()
     except OSError:
         return None
     return recorded if recorded in features else None
+
+
+def lane_feature(worktree: Path, branch: str) -> str | None:
+    """A swarm lane's feature. Its branch is dkify/wt/<run>-<task> and its worktree sits at
+    <main>/.dk/runs/<run>/worktrees/<task>, so the run's manifest (gitignored, so only in the main
+    checkout) is two levels up. One small read: plan-gate runs this inside the 80 ms hook budget."""
+    import json
+
+    run = branch.removeprefix("dkify/wt/").rsplit("-", 1)[0]
+    here = worktree.resolve()
+    if here.parent.name != "worktrees" or here.parent.parent.name != run:
+        return None
+    try:
+        feature = json.loads((here.parent.parent / "swarm.json").read_text()).get("feature")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return feature if isinstance(feature, str) else None
 
 
 def set_active(project: Path, name: str) -> None:
@@ -76,11 +95,28 @@ def slugify(text: str) -> str:
     return re.sub(r"-{2,}", "-", slug)[:48].strip("-")
 
 
+FEATURE_REF = re.compile(r"(?:^|/)(\d{3})-[a-z0-9]")
+
+
+def taken_numbers(project: Path) -> list[int]:
+    """Feature numbers other clones already use (#523): every local and remote-tracking branch, the remote's
+    live branches (`git ls-remote`), and the specs on the remote's default branch. Offline, it says so."""
+    if paths.git_root(project) is None:
+        return []
+    names = (paths.git(project, "for-each-ref", "--format=%(refname:short)", "refs/heads", "refs/remotes") or "").split()
+    remote = paths.git(project, "ls-remote", "--heads", "origin", timeout=10)
+    if remote is None and (paths.git(project, "remote") or "").strip():
+        emit.warn("could not list origin's branches; the feature number was checked against this clone only")
+    names += [line.rsplit("refs/heads/", 1)[-1] for line in (remote or "").splitlines()]
+    names += (paths.git(project, "ls-tree", "--name-only", "refs/remotes/origin/HEAD:.dk/specs") or "").split()
+    return [int(m[1]) for n in names if (m := FEATURE_REF.search(n))]
+
+
 def create(project: Path, short_name: str, *, branch: bool = True) -> dict:
     slug = slugify(short_name)
     if not slug:
         raise FeatureError(f"{short_name!r} has no usable characters for a feature name")
-    numbers = [int(f.split("-", 1)[0]) for f in all_features(project)]
+    numbers = [int(f.split("-", 1)[0]) for f in all_features(project)] + taken_numbers(project)
     name = f"{(max(numbers) + 1) if numbers else 1:03d}-{slug}"
     directory = specs_dir(project) / name
     if branch and paths.git_root(project) is None:

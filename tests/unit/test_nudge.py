@@ -325,3 +325,100 @@ def test_stop_hook_entry_point(project: Path, agents, monkeypatch: pytest.Monkey
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(dict(PAYLOAD, cwd=str(project)))))
     assert hooks.run("stop") == 2
     assert "Pick up T003." in capsys.readouterr().err
+
+
+def test_an_omp_session_is_recorded_as_omp(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Live OMP 18.6 smoke test (#549): the extension's stop hook recorded "agent": "claude", so
+    `nudge --send` would have run `claude --resume` on an OMP session id."""
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"cwd": str(project), "hook_event_name": "Stop",
+                                                              "session_id": "omp-1"})))
+    monkeypatch.setattr(hooks, "AGENT", None)  # run() sets it; monkeypatch puts it back
+    hooks.run("stop", "omp")
+    assert nudge.last_session(project)["agent"] == "omp" and nudge.resume_session(project, "x") is None
+
+
+# --- S-B (#581): DK-OS's model egress. With .dk/runs/ops/egress.json, every model call nudge makes goes to its
+# base URL with its key — never OpenRouter's, even with OPENROUTER_API_KEY set — and fails closed without a key.
+
+def _egress_shim(project: Path, reply: str, code: int = 0) -> None:
+    from dkify import paths
+
+    shim = paths.dk_home() / "bin" / "dkify"
+    shim.parent.mkdir(parents=True, exist_ok=True)
+    shim.write_text(f"#!/bin/sh\n[ \"$1 $2\" = 'ops egress' ] || exit 9\necho '{reply}'\nexit {code}\n")
+    shim.chmod(0o755)
+    (project / nudge.EGRESS).parent.mkdir(parents=True, exist_ok=True)
+    (project / nudge.EGRESS).write_text("{}")
+
+
+EGRESS_REPLY = json.dumps({"ok": True, "base_url": "https://llm.dk-os.test/v1/", "api_key": "sk-egress-secret",
+                           "headers": {"X-DK-Workspace": "w1"}})
+
+
+def test_no_egress_file_changes_nothing(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or")
+    assert nudge.egress(project) is None
+    assert nudge.child_env("claude", None)["OPENROUTER_API_KEY"] == "sk-or"
+
+
+def test_egress_routes_direct_calls_and_never_reaches_openrouter(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import urllib.request
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or")
+    _egress_shim(project, EGRESS_REPLY)
+    sent = []
+
+    class Reply(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def urlopen(req, timeout):
+        sent.append((req.full_url, dict(req.header_items())))
+        return Reply(json.dumps({"choices": [{"message": {"content": "next: run the tests"}}]}).encode())
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    assert nudge.choose_via({"agents": ["omp"], "nudge": {"via": "auto"}}, project) == "openrouter"
+    assert nudge.generate("openrouter", "p", {"nudge": {"openrouter_model": "m"}}, project) == "next: run the tests"
+    [(url, headers)] = sent
+    assert url == "https://llm.dk-os.test/v1/chat/completions" and "openrouter.ai" not in url
+    assert headers["Authorization"] == "Bearer sk-egress-secret" and headers["X-dk-workspace"] == "w1"
+
+
+def test_egress_reaches_the_agent_clis_through_their_env(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-real")
+    _egress_shim(project, EGRESS_REPLY)
+    eg = nudge.egress(project)
+    claude, codex = nudge.child_env("claude", eg), nudge.child_env("codex", eg)
+    assert "OPENROUTER_API_KEY" not in claude and "OPENROUTER_API_KEY" not in codex and "ANTHROPIC_API_KEY" not in claude
+    assert claude["ANTHROPIC_BASE_URL"] == "https://llm.dk-os.test/v1" and claude["ANTHROPIC_AUTH_TOKEN"] == "sk-egress-secret"
+    assert claude["ANTHROPIC_CUSTOM_HEADERS"] == "X-DK-Workspace: w1"
+    assert codex["OPENAI_BASE_URL"] == "https://llm.dk-os.test/v1" and codex["OPENAI_API_KEY"] == "sk-egress-secret"
+
+
+@pytest.mark.parametrize("reply, code", [('{"base_url": "https://x"}', 0), ("", 2), ("not json", 0)])
+def test_egress_without_a_key_fails_closed_naming_model_key(project: Path, monkeypatch: pytest.MonkeyPatch,
+                                                            reply: str, code: int) -> None:
+    import urllib.request
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or")
+    _egress_shim(project, reply, code)
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: pytest.fail("fell back to a direct call"))
+    with pytest.raises(nudge.GeneratorError, match="dkify ops model-key"):
+        nudge.generate("openrouter", "p", {}, project)
+
+
+def test_a_stalled_handoff_notifies_once_until_progress(project: Path, agents, monkeypatch: pytest.MonkeyPatch) -> None:
+    """#432: every stop tick at the same stall re-sent "dkify needs you". Once per stalled state now."""
+    told = []
+    monkeypatch.setattr(nudge, "notify", lambda message, title="dkify": told.append(message) or True)
+    _stalled(project)
+    assert cli.main(["nudge"]) == 1 and cli.main(["nudge"]) == 1 and cli.main(["nudge"]) == 1
+    assert len(told) == 1
+    assert "already told; quiet until progress" in (project / ".dk" / "runs" / "events.jsonl").read_text()
+    git(project, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "progress")
+    _stalled(project)  # stalled again, at the new head
+    assert cli.main(["nudge"]) == 1 and len(told) == 2

@@ -9,12 +9,15 @@ Exit 2 blocks; the reason goes to stderr.
 from __future__ import annotations
 
 import json
+import re
 import statistics
 from pathlib import Path
 
 import pytest
 
 from conftest import REPO, SLACK
+
+from dkify import __version__
 
 FIXTURES = REPO / "tests" / "fixtures" / "hooks"
 EDIT_FIXTURE = {"claude": "pre_tool_use_edit.json", "codex": "pre_tool_use_apply_patch.json", "omp": "tool_call_edit.json"}
@@ -81,11 +84,15 @@ def test_outside_a_dkify_project_is_allowed(dk, make_repo, agent):
 
 
 @pytest.mark.parametrize("agent", AGENTS)
-def test_main_branch_is_not_gated(dk, make_repo, agent):
+def test_main_branch_needs_a_plan_in_progress(dk, make_repo, agent):
+    """guards.plan_gate = "branch" (DKOSPLAT-77): main is gated like any non-feature branch."""
     repo = make_repo("python")
     dk.init(repo)
     res = dk("hook", "plan-gate", cwd=repo, stdin=edit(agent, repo, "src/x.py"))
-    assert res.returncode == 0, res.stderr
+    assert res.returncode == 2 and "no plan for this branch (main)" in res.stderr
+    (repo / ".dk" / "plans").mkdir(parents=True)
+    (repo / ".dk" / "plans" / "2026-09-30-x.md").write_text("# x\n")
+    assert dk("hook", "plan-gate", cwd=repo, stdin=edit(agent, repo, "src/x.py")).returncode == 0
 
 
 def test_codex_relative_paths_resolve_against_cwd(dk, project):
@@ -123,15 +130,16 @@ def test_brief_prints_session_context(dk, project, agent):
 def test_rendered_hook_settings_call_the_same_entry(dk, project):
     claude = json.loads((project / ".claude" / "settings.local.json").read_text())
     codex = json.loads((project / ".codex" / "hooks.json").read_text())
-    for settings in (claude, codex):
+    for settings, tail in ((claude, "hook plan-gate"), (codex, "hook plan-gate --agent codex")):
         commands = {h["command"] for g in settings["hooks"]["PreToolUse"] for h in g["hooks"]}
-        # hooks go through the stable shim `dkify setup` writes, never whatever dkify is on PATH
-        assert any(c.endswith("/bin/dkify hook plan-gate") or c.endswith('/bin/dkify" hook plan-gate')
-                   for c in commands), commands
+        # hooks go through the stable shim `dkify setup` writes, never whatever dkify is on PATH;
+        # Codex's say so, so their messages name `$dk-x` (#521)
+        assert any(c.endswith(f"/bin/dkify {tail}") or c.endswith(f'/bin/dkify" {tail}') for c in commands), commands
     assert "Bash(dkify:*)" in claude["permissions"]["allow"]
     assert "apply_patch" in codex["hooks"]["PreToolUse"][0]["matcher"]
 
 
+@pytest.mark.timing
 def test_plan_gate_p95_latency(dk, project):
     stdin = edit("claude", project, "src/x.py")
     dk("hook", "plan-gate", cwd=project, stdin=stdin)  # warm the page cache
@@ -163,7 +171,7 @@ def test_setup_writes_a_working_shim(dk, project):
     shim = dk.home / "bin" / "dkify"
     assert shim.is_file(), "dkify setup wrote no hook shim"
     out = subprocess.run([str(shim), "--version"], capture_output=True, text=True)
-    assert out.returncode == 0 and "dkify 3.5" in out.stdout, out
+    assert out.returncode == 0 and f"dkify {__version__}" in out.stdout, out
 
 
 def test_omp_extension_is_not_gitignored(dk, make_repo):
@@ -174,3 +182,31 @@ def test_omp_extension_is_not_gitignored(dk, make_repo):
 
     ignored = subprocess.run(["git", "check-ignore", ".omp/extensions/dkify.ts"], cwd=repo, capture_output=True)
     assert ignored.returncode == 1, "OMP skips gitignored extensions (L0 spike 4)"
+
+
+def test_codex_hooks_name_dollar_commands_and_others_slash(dk, make_repo):
+    """#521: Codex rejects `/dk-specify` as an unknown slash command; it runs skills as `$dk-specify`."""
+    repo = make_repo("python")
+    dk.init(repo)  # no feature yet, so the brief points at /dk-specify
+    stdin = payload("claude", "session_start.json", cwd=repo)
+    assert "/dk-specify starts one" in dk("hook", "brief", cwd=repo, stdin=stdin).stdout
+    codex = dk("hook", "brief", "--agent", "codex", cwd=repo, stdin=stdin).stdout
+    assert "$dk-specify starts one" in codex and "/dk-specify" not in codex
+    assert dk("hook", "brief", "--agent", cwd=repo, stdin=stdin).returncode == 2  # malformed, not a silent allow
+
+
+def test_init_says_how_each_agent_starts(dk, make_repo):
+    both = dk.init(make_repo("python", "both")).stdout
+    assert "Next: /dk-constitution, then /dk-specify <brief>; in Codex: $dk-constitution, then $dk-specify <brief>." in both
+    dk.setup()
+    codex = dk.ok("init", "--agents", "codex", cwd=make_repo("python", "codex-only")).stdout
+    assert "Next: $dk-constitution, then $dk-specify <brief>." in codex and "Next: /dk-" not in codex
+
+
+def test_codex_skill_bodies_and_the_agents_block(dk, project):
+    codex_skill = (project / ".agents" / "skills" / "dk-auto" / "SKILL.md").read_text()
+    claude_skill = (project / ".claude" / "skills" / "dk-auto" / "SKILL.md").read_text()
+    assert "$dk-" in codex_skill and not re.search(r"(?<![\w./$-])/dk-[a-z]", codex_skill), codex_skill[:400]
+    assert "/dk-" in claude_skill and "$dk-" not in claude_skill
+    block = (project / "AGENTS.md").read_text()
+    assert "In Codex, type `$dk-<name>`" in block

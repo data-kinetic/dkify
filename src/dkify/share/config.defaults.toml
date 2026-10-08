@@ -21,14 +21,34 @@ ci = false
 attribution = "none"
 
 [guards]
-# plan-gate: feature (on a feature branch, code edits need that feature's plan.md), off.
-plan_gate = "feature"
+# plan-gate: branch (a feature branch needs that feature's plan.md; any other branch needs a plan
+# added on it: .dk/plans/*.md or .dk/bugs/*/report.md changed since the merge-base, or untracked),
+# feature (only feature branches are gated: the 3.5.0 behaviour), or off.
+plan_gate = "branch"
 
 [gates]
 # Gate preset: auto (from the stack), python, uv-workspace, node, go, rust, or none.
 preset = "auto"
-# Extra gates appended after the preset: [{ name = "e2e", run = "pnpm e2e", timeout_s = 600 }].
+# Extra gates appended after the preset: [{ name = "e2e", run = "pnpm e2e", timeout_s = 600 }]. `workers = 1` asks for one slot of the gate budget below instead of all of it.
 extra = []
+# Installed plugins that judge each task in `task verify` (dk.plugin-gate.v1), e.g. ["jev"] for the jev connector (System One over OpenRouter; its settings live in .dk/plugins/jev/jev.yaml): each runs as `plugin exec <name> gate` and blocks on a non-zero exit; a listed plugin that is not installed fails the task.
+plugins = []
+# Worker slots every dkify gate on this machine shares, across projects, sessions and swarm lanes (dkify 3.0 gates too): 0 = half the CPU cores. A gate gets at least one and at most its `workers`, and its command reads the number from DK_GATE_WORKERS (`pytest -n auto` from PYTEST_XDIST_AUTO_NUM_WORKERS); pass it on where a runner reads no variable, e.g. `vitest run --maxWorkers=$DK_GATE_WORKERS`.
+budget = 0
+# Seconds a gate waits for a free slot before it is reported unavailable: an environment fault, so nothing is rolled back.
+budget_timeout_s = 3600
+# Shell command run in the project after every `dkify task verify`, `task abandon` and `gates run`, whatever the outcome, with the gates' environment (DK_RUN_ID, DK_TASK_ID, DK_WORKTREE) and its own process group; log in .dk/runs/<run_id>/teardown.log. E.g. "bash scripts/test-db.sh --teardown". To also remove the Docker resources the run labelled dk.run=$DK_RUN_ID, append "; python3 <dkify checkout>/scripts/dk_clean.py reap-run" (a stopgap outside core). Empty = no teardown.
+teardown = ""
+# Seconds the teardown may take before its process group is stopped.
+teardown_timeout_s = 120
+
+[clean]
+# Read by `scripts/dk_clean.py clean` in a dkify checkout (a stopgap outside core). Docker label keys whose value is a worktree path, e.g. ["dkos.test-db"]: a container or volume carrying one is removed once that absolute path no longer exists. Without such a rule only resources labelled dk.run are removed, and one with any label valued "shared" never is.
+worktree_labels = []
+# The project's own reaper, run by `scripts/dk_clean.py clean` in the project root, e.g. "bash scripts/test-db.sh --reap --yes".
+command = ""
+# What `scripts/dk_clean.py clean --dry-run` runs instead, e.g. "bash scripts/test-db.sh --reap".
+dry_run_command = ""
 
 # Lanes, cheapest first; escalation climbs one rung and never goes down.
 # Only claude ships defaults (its aliases always resolve). For codex and omp set a real model id,
@@ -52,16 +72,6 @@ claude = "opus"
 # judge: review and verdicts only; never writes code.
 [lanes.judge]
 claude = "opus"
-
-[jev]
-# off | shadow | enforce | auto (auto = shadow when OPENROUTER_API_KEY is set, else off).
-mode = "auto"
-# System One model on OpenRouter (env DK_JEV_MODEL overrides).
-model = "~typesafe/jev-latest"
-# Tried once when the model is not found (404).
-fallback_model = "typesafe/jev-1.13"
-# enforce mode on an outage, a missing key or a too-large diff: open (exit 0) or block (exit 1).
-on_error = "open"
 
 [swarm]
 # Parallel workers per wave. Worktrees are always created one at a time.
@@ -116,6 +126,8 @@ success_days = 14
 [marketplace]
 # Plugin and harness sources, e.g. ["data-kinetic/dkify-plugins"]. Visibility belongs to the source.
 sources = []
+# Harness and plugin names starting `dk-` (DK's own: dk-o2c, dk-support): auto allows them in a data-kinetic repo or with a data-kinetic source; true or false forces it. A name equal to a core command (dk-plan) is always refused.
+dk_names = "auto"
 
 [ops]
 # Set by `dkify connect`. Enables the DK-OS connector (dkify-ops).
@@ -128,3 +140,13 @@ autoclose = "ask"
 pr = "none"
 # /dk-build coding strategy: auto (swarm for independent waves, a spawned single lane otherwise), self (the lead codes), lane (one spawned worker per task, serially), or swarm.
 mode = "auto"
+
+[feedback]
+# Record dkify's own failures (crashes, hook errors, slow hooks, friction from `dkify feedback add`) in ~/.dk/feedback. Local only, nothing is sent; false records nothing.
+capture = true
+# The dkify checkout fixes are made in: `dkify feedback fix <fp> --sha` checks the commit there, and doctor says when the installed dkify predates a fix.
+source = "~/Code/dkify"
+# `dkify feedback send`: ask (draft, then send only with --yes) or never (send is off).
+share = "ask"
+# Where `dkify feedback send --yes` files incidents.
+repo = "data-kinetic/dkify"

@@ -10,6 +10,8 @@ This repo uses dkify: spec-driven development where **the agent does the work an
 
 `dkify tasks`, `dkify graph waves`, `dkify stage status` and `dkify task verify` tell you what is true; add `--json` to read them as data. `dkify dashboard` shows progress.
 
+If dkify itself gets something wrong (a crash, a hook that blocks or allows wrongly, output that misleads you), record it: `dkify feedback add "<what it did, what you expected>"`. It stays on this machine.
+
 ### Commands
 
 @@COMMANDS@@

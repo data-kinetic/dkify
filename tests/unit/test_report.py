@@ -8,7 +8,7 @@ from pathlib import Path
 
 from obs_fixtures import FEATURE, attempt, bindir, fake_gh, git, project  # noqa: F401
 
-from dkify import cli, report
+from dkify import __version__, cli, report
 
 GREEN = [{"name": "pytest", "exit": 0, "passed": True, "ms": 100}]
 
@@ -127,7 +127,7 @@ def test_issue_draft_sections_and_signature(project: Path) -> None:
                     "### Diff at failure", "### Attempts"):
         assert section in body, section
     assert "dkify task verify T002" in body
-    assert "dkify 3.5.0" in body
+    assert f"dkify {__version__}" in body
     assert "`src/app/tokens.py` +2 −1" in body
     assert "| 1 | gate_failed | fast | pytest |" in body
     assert draft["gate"] == "pytest" and draft["outcome"] == "gate_failed" and draft["command"] == "task verify"
@@ -148,11 +148,15 @@ def test_issue_dedupe_prints_existing(project: Path, fake_gh, capsys) -> None:
     bundle(project, "20260928T100000-aaaaaa", "AssertionError: boom")
     calls = fake_gh({"issues": [[{"number": 77, "title": "task verify: T002 gate_failed", "url": "https://x/77", "state": "OPEN"}]]})
     capsys.readouterr()
-    assert cli.main(["report", "issue", "20260928T100000-aaaaaa", "--dedupe"]) == 0
+    assert cli.main(["report", "issue", "20260928T100000-aaaaaa", "--dedupe"]) == 2  # #547: never the cwd's repo
+    got = capsys.readouterr()
+    assert "--dedupe needs --repo" in got.out + got.err
+    assert not calls.exists() or not calls.read_text()
+    assert cli.main(["report", "issue", "20260928T100000-aaaaaa", "--dedupe", "--repo", "acme/app"]) == 0
     out = capsys.readouterr().out
     assert "already filed: #77" in out and "### Repro" not in out
     argv = json.loads(calls.read_text().splitlines()[0])
-    assert argv[:2] == ["issue", "list"] and any(a.startswith("dk-sig-") for a in argv)
+    assert argv[:4] == ["issue", "list", "--repo", "acme/app"] and any(a.startswith("dk-sig-") for a in argv)
     # never files anything
     assert not any(json.loads(l)[:2] == ["issue", "create"] for l in calls.read_text().splitlines())
 

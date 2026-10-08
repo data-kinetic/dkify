@@ -14,12 +14,17 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # A repo variable picks the runners: unset = GitHub's; `trinity` = our pool (.github/runners/).
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
+    continue-on-error: ${{ matrix.canary || false }}
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.11", "3.12", "3.13"]   # requires-python >=3.11; install.sh uses 3.12
+        python: ["3.12", "3.13", "3.14"]   # requires-python >=3.12; install.sh and .python-version use 3.14
+        include:
+          - python: "3.15"   # pre-release canary: reports, never blocks; promote it once 3.15.0 is final
+            canary: true
     env:
       UV_PYTHON: ${{ matrix.python }}
       DKIFY_BUDGET_SLACK: "2.0"   # shared runners are ~2x slower than a laptop; the step below keeps the real bar
@@ -35,7 +40,8 @@ jobs:
           version-file: .github/uv-version.toml
 
       # bun runs the OMP extension fixtures (tests/unit/test_omp_extension.py), which skip
-      # without it. ubuntu-latest ships no bun, so until DKOSPLAT-100 they never ran in CI.
+      # without it. Neither ubuntu-latest nor our runner image (.github/runners/Dockerfile)
+      # ships bun, so until DKOSPLAT-100 they never ran in CI.
       # Pinned at OMP's own minimum (Bun >= 1.3.14, _research/native/omp.md): the oldest bun
       # a user's OMP can load the extension with.
       - uses: oven-sh/setup-bun@v2
@@ -51,7 +57,10 @@ jobs:
       - name: Tests
         env:
           DKIFY_REQUIRE_BUN: "1"   # a missing bun fails the OMP fixtures instead of skipping them
-        run: uv run pytest
+        run: uv run pytest -n auto -m "not timing"
+
+      - name: Timing budgets (serial, so a busy worker cannot fail one)
+        run: uv run pytest -m timing
 
       - name: Budget — dkify --version < 60 ms
         run: |
@@ -65,3 +74,34 @@ jobs:
           done
           echo "dkify --version: best of 5 = ${best} ms (budget 60 ms)"
           [ "$best" -lt 60 ] || { echo "::error title=budget::dkify --version took ${best} ms (budget 60 ms)"; exit 1; }
+
+  # dkify dogfoods its own attribution check (DKOSPLAT-61): the same step the dk.yml template seeds
+  # (tests/acceptance/test_attribution_hook.py keeps the two `run:` blocks identical). Mode, rule and
+  # script come from the base commit and the checked-out dkify's packaged share, never the PR's overrides.
+  attribution:
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version-file: .github/uv-version.toml
+
+      - name: Sync
+        run: uv sync --locked && echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+
+      - name: dkify attribution
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          on=$(git show "${BASE}:.dk/config.toml" 2>/dev/null | python3 -c 'import sys, tomllib; print(tomllib.loads(sys.stdin.read()).get("attribution", "none"))') || on=none
+          [ "$on" = dkify ] || { echo "attribution = \"$on\" on the base: nothing to check"; exit 0; }
+          git show "${BASE}:.dk/memory/attribution.md" > "${RUNNER_TEMP}/attribution.md"
+          printf '%s\n' "${PR_BODY:-}" > "${RUNNER_TEMP}/pr-body.md"
+          DKIFY_ATTRIBUTION_RULE="${RUNNER_TEMP}/attribution.md" \
+            sh "$(dkify path --packaged hooks/commit-msg.sh)" --range "${BASE}..${GITHUB_SHA}" --body "${RUNNER_TEMP}/pr-body.md"

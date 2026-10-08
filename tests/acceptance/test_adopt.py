@@ -120,7 +120,7 @@ def test_dry_run_lists_and_writes_nothing(dk, legacy):
 def test_adopt_migrates_in_place(dk, legacy):
     dk.ok("adopt", cwd=legacy)
     cfg = tomllib.loads((legacy / ".dk/config.toml").read_text())
-    assert cfg["agents"] == ["claude", "codex"] and cfg["attribution"] == "dkify" and cfg["jev"]["mode"] == "shadow"
+    assert cfg["agents"] == ["claude", "codex"] and cfg["attribution"] == "dkify" and cfg["gates"]["plugins"] == ["jev"]
     assert cfg["tags"]["NOLOG"]["enforce"] == [{"grep": "log\\(.*token", "must": "absent",
                                                 "message": "a token reaches a log call"}]
     assert cfg["tags"]["NOLOG"]["fix"] == "Redact before logging." and cfg["tags"]["TYPED"]["active"] is False
@@ -194,3 +194,32 @@ def test_project_memory_survives_even_when_3x_called_it_generated(dk, legacy):
     (legacy / ".dk/manifest.json").write_text(json.dumps(manifest))
     dk.ok("adopt", cwd=legacy)
     assert (legacy / ".dk/memory/attribution.md").read_text() == rule
+
+
+def _with(root: Path, files: dict[str, str]) -> None:
+    for rel, text in files.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "more 3.x")
+
+
+def test_goose_leaves_cleanly_and_3x_leftovers_are_listed_not_deleted(dk, legacy):
+    """#551: say goose is gone; drop an emptied .goose/ and its .gitignore lines; list (never delete)
+    3.x machinery 3.5 does not read, since some of it is run history."""
+    _with(legacy, {".gitignore": ".goose/slash-commands.yaml\nnode_modules/\n",
+                   ".dk/distributor/state.json": "{}\n", ".dk/.upgrade-backup/000/AGENTS.md": "old\n"})
+    out = dk.ok("adopt", cwd=legacy)
+    text = out.stdout + out.stderr
+    assert "goose is not supported in 3.5" in text
+    assert not (legacy / ".goose").exists()
+    ignore = (legacy / ".gitignore").read_text()
+    assert ".goose" not in ignore and "node_modules/" in ignore
+    for rel in (".dk/distributor", ".dk/.upgrade-backup"):
+        assert (legacy / rel).exists() and f"kept    {rel}" in text, rel
+
+
+def test_a_goose_file_the_user_keeps_keeps_its_ignore_line(dk, legacy):
+    _with(legacy, {".gitignore": ".goose/\n", ".goose/mine.yaml": "title: mine\n"})
+    dk.ok("adopt", cwd=legacy)
+    assert (legacy / ".goose" / "mine.yaml").is_file() and ".goose/" in (legacy / ".gitignore").read_text()

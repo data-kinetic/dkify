@@ -23,6 +23,8 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
+from dkify import paths
+
 _END = r"$(?!\n)"  # `$` alone lets "x\n" through re.match
 NAME = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*" + _END)
 #: Strict semver, one grammar for every format (3.x's harness schema also admitted +build).
@@ -31,6 +33,7 @@ SCOPE = re.compile(r"^customer:[a-z][a-z0-9]*(-[a-z0-9]+)*" + _END)
 ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]*" + _END)
 MCP_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*" + _END)
 RUNTIME_ENTRY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*" + _END)
+GIT_SHA = re.compile(r"^[0-9a-f]{40}" + _END)
 SHA = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?" + _END)
 CONTENT_HASH = re.compile(r"^sha256:[0-9a-f]{64}" + _END)
 CLI_COMMAND_NAME = re.compile(r"^[a-z][a-z0-9-]*( [a-z][a-z0-9-]*)*" + _END)
@@ -66,19 +69,7 @@ class Invalid(ValueError):
 
 # ----------------------------------------------------------------------------- secrets [NOLOG]
 
-SECRET_PATTERNS = (
-    re.compile(r"(?i)\bbearer\s+[A-Za-z0-9_\-.+/=]{8,}"),
-    re.compile(r"\bnvapi-[A-Za-z0-9_\-]{16,}"),
-    re.compile(r"\bsk-[A-Za-z0-9_\-]{20,}"),
-    re.compile(r"\bsk_(?:live|test)_[A-Za-z0-9]{16,}"),
-    re.compile(r"\bdk_[A-Za-z0-9]{24,}"),
-    re.compile(r"(?i)authorization:\s*(?:bearer|basic)\s+[A-Za-z0-9_\-.=+/]{8,}"),
-    re.compile(r"\b(?:ghp|gho|ghs|ghu|ghr)_[A-Za-z0-9]{20,}"),
-    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}"),
-    re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"),
-    re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}"),
-    re.compile(r"\b[A-Za-z][A-Za-z0-9+.\-]*://[^\s:/@]*:[^\s@/]+@"),  # scheme://user:password@
-)
+SECRET_PATTERNS = tuple(re.compile(p) for p in paths.data("secret-patterns")["patterns"])  # the one list gates reads
 
 
 def is_secret(value: object) -> bool:
@@ -120,12 +111,44 @@ def secret_findings(doc: object, file: str, at: str = "") -> list[Problem]:
 # ----------------------------------------------------------------------------- small checks
 
 
+def runtime_dependency_problems(runtime: Path) -> list[tuple[str, str]]:
+    """`plugin exec` runs a COPY of the runtime on its own (dkify#556), so each dependency must
+    resolve from that copy: a git one pinned to a 40-hex commit (a branch or tag can move), and no
+    uv workspace member or path outside the runtime. dk-core comes from dk-os this way."""
+    import tomllib
+
+    try:
+        doc = tomllib.loads((runtime / "pyproject.toml").read_text())
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        return [("runtime.path", f"pyproject.toml does not parse: {exc}")]
+    out, pin = [], "pin a 40-hex commit (`…@<sha>`); a branch or tag can move"
+    deps = (doc.get("project") or {}).get("dependencies") or []
+    for i, dep in enumerate(deps if isinstance(deps, list) else []):
+        if isinstance(dep, str) and "git+" in dep:
+            url = re.split(r"[#;\s]", dep.split("git+", 1)[1], maxsplit=1)[0].split("://", 1)[-1]
+            if not GIT_SHA.match(url.rsplit("@", 1)[1] if "@" in url else ""):
+                out.append((f"runtime: dependencies[{i}]", f"a git dependency must {pin}"))
+    sources = ((doc.get("tool") or {}).get("uv") or {}).get("sources") or {}
+    for dep, specs in (sources.items() if isinstance(sources, dict) else ()):
+        for spec in specs if isinstance(specs, list) else [specs]:
+            where = f"runtime: tool.uv.sources.{dep}"
+            if not isinstance(spec, dict):
+                continue
+            if spec.get("workspace"):
+                out.append((where, "a workspace member is not in the copied runtime; depend on it by git at a commit"))
+            elif "git" in spec and (spec.get("branch") or spec.get("tag") or not GIT_SHA.match(str(spec.get("rev", "")))):
+                out.append((where, f"`rev` must {pin}"))
+            elif "path" in spec and (why := relative_path_problem(spec["path"])):
+                out.append((where, f"path {why} (it must stay inside the runtime)"))
+    return out
+
+
 def name_problem(name: object) -> str | None:
     if not isinstance(name, str) or not NAME.match(name) or is_secret(name):
         return "must be a lowercase slug: letters, digits and single dashes, starting with a letter"
-    if name == "dk" or name.startswith("dk-"):
-        return "is reserved for core (dk, dk-*)"
-    return None
+    if name == "dk":
+        return "is reserved for core"
+    return None  # `dk-*` is policy, not shape: reserved_reason decides it with the project's context (#554)
 
 
 def relative_path_problem(value: object) -> str | None:
@@ -303,6 +326,37 @@ def specifier_problem(value: object) -> str | None:
     return None
 
 
+def plugins_problems(requires: dict, file: str) -> list["Problem"]:
+    """`requires.plugins`, for a harness or a plugin: a list of names, or {name: range} (#557)."""
+    needs, out = requires.get("plugins"), []
+    if isinstance(needs, dict):  # a version range per plugin ("" = any)
+        for p, rng in needs.items():
+            if name_problem(p) is not None or not isinstance(rng, str) or (rng and specifier_problem(rng)):
+                out.append(Problem(file, f"requires.plugins.{p}", "must map a plugin name to a version range such "
+                                   "as '>=0.1,<1' (or '' for any)"))
+    elif "plugins" in requires and not (_string_list(needs) and all(name_problem(p) is None for p in needs)):
+        out.append(Problem(file, "requires.plugins", "must be a list of plugin names, or {name: range}"))
+    return out
+
+
+def _plugin_needs(requires: dict) -> dict:
+    needs = requires.get("plugins") or ()
+    return {"requires_plugins": tuple(needs),
+            "plugin_ranges": tuple((p, r) for p, r in needs.items() if r) if isinstance(needs, dict) else ()}
+
+
+def plugin_requirement_problems(entry: "Entry", installed: dict[str, str]) -> list[str]:
+    """`requires.plugins` against the lock (plugin -> locked version): missing, or out of range."""
+    ranges, out = dict(entry.plugin_ranges), []
+    for p in entry.requires_plugins:
+        if p not in installed:
+            out.append(f"requires plugin {p}, which is not installed; run `dkify plugin add {p}`")
+        elif p in ranges and not admits(ranges[p], installed[p]):
+            out.append(f"requires plugin {p} {ranges[p]}, but {installed[p]} is installed; "
+                       f"run `dkify plugin update {p}`")
+    return out
+
+
 def requires_problem(range_text: str, version: str | None = None) -> str | None:
     if version is None:
         from dkify import __version__ as version
@@ -336,6 +390,8 @@ class Entry:
     skills: tuple[Skill, ...]
     requires_dkify: str
     requires_plugins: tuple[str, ...] = ()
+    plugin_ranges: tuple[tuple[str, str], ...] = ()  # (plugin, version range) for {name: range} requires (#557)
+    role: str | None = None  # plugin `role:` ("connector" wraps one outside system; #545)
     requires_env: tuple[str, ...] = ()
     requires_mcp_servers: tuple[str, ...] = ()
     description: str = ""
@@ -413,18 +469,45 @@ CORE_COMMANDS = frozenset({
 })
 
 
-def core_names(project: Path | None) -> frozenset[str]:
+class CoreNames(frozenset):
+    """Core command names, and whether `dk-<category>` entry names are allowed here (#554)."""
+    allow_dk = False
+
+
+def dk_names_allowed(project: Path | None) -> bool:
+    """[marketplace] dk_names: true/false, or auto (default): a data-kinetic marketplace source, or a
+    data-kinetic repo. DK's own harnesses are named dk-<category>; everyone else keeps off dk-*."""
+    from dkify import config
+
+    if project is None:
+        return False
+    cfg = config.load(project)[0]
+    setting = config.get(cfg, "marketplace.dk_names", "auto")
+    if setting in (True, False):
+        return setting
+    sources = [str(s) for s in config.get(cfg, "marketplace.sources", []) or []]
+    origin = paths.git_file(project, "config") or ""  # remote URLs, read from disk: no git process
+    return any(s.startswith("data-kinetic/") or "github.com/data-kinetic/" in s for s in [*sources, origin])
+
+
+def core_names(project: Path | None) -> CoreNames:
     """Every core command name (`dk-specify`, `lessons-learned`, …) as resolved for
     `project`, plus the planned catalog."""
     from dkify.render import load_sources
 
-    return CORE_COMMANDS | frozenset(s.name for s in load_sources("commands", project))
+    names = CoreNames(CORE_COMMANDS | frozenset(s.name for s in load_sources("commands", project)))
+    names.allow_dk = dk_names_allowed(project)
+    return names
 
 
 def reserved_reason(name: str, core: frozenset[str], *, harness: bool) -> str | None:
     if why := name_problem(name):
         return why
-    if name in {n[3:] for n in core if n.startswith("dk-")} or name in core:
+    if name in core:
+        return "is a core command"
+    if name.startswith("dk-") and not getattr(core, "allow_dk", False):
+        return "is reserved for core and DK's own harnesses (dk-*); see `dkify config explain marketplace.dk_names`"
+    if name in {n[3:] for n in core if n.startswith("dk-")}:
         return f"is a core verb (the bare alias of dk-{name})"
     if harness and name in RESERVED_PLUGIN_NAMES:
         return "is reserved for a plugin"
@@ -491,9 +574,7 @@ def load_harness(root: Path, *, core: frozenset[str] = frozenset(), name: str | 
             out += _missing(requires, frozenset({"dkify"}), "requires.", file)
             if "dkify" in requires and (why := specifier_problem(requires["dkify"])):
                 out.append(Problem(file, "requires.dkify", why))
-            if "plugins" in requires and not (_string_list(requires["plugins"])
-                                               and all(name_problem(p) is None for p in requires["plugins"])):
-                out.append(Problem(file, "requires.plugins", "must be a list of plugin names"))
+            out += plugins_problems(requires, file)
     requires = requires if isinstance(requires, dict) else {}
 
     cli = doc.get("cli")
@@ -558,14 +639,16 @@ def load_harness(root: Path, *, core: frozenset[str] = frozenset(), name: str | 
         return None, out
     return Entry(
         kind="harness", name=name, version=doc["version"], root=root, skills=tuple(skills),
-        requires_dkify=requires["dkify"], requires_plugins=tuple(requires.get("plugins") or ()),
+        requires_dkify=requires["dkify"], **_plugin_needs(requires),
         cli=tuple(cli["command"]) if isinstance(cli, dict) else None, rules=rules,
         gates=tuple(doc.get("gates") or ()),
     ), []
 
 
 PLUGIN_KEYS = frozenset({"schema", "name", "version", "description", "requires", "commands", "config", "runtime",
-                         "extensions"})
+                         "extensions", "role"})
+#: `role: connector`: the plugin wraps one outside system (transport, credentials). No role = skills only (#545).
+PLUGIN_ROLES = ("connector",)
 
 
 def discover_skills(root: Path, name: str, file: str, core: frozenset[str]) -> tuple[list[Skill], list[Problem]]:
@@ -633,7 +716,8 @@ def load_plugin(root: Path, *, core: frozenset[str] = frozenset(), name: str | N
         if not isinstance(requires, dict):
             out.append(Problem(file, "requires", "must be a mapping with dkify"))
         else:
-            out += unknown_keys(requires, frozenset({"dkify", "env", "mcp_servers"}), "requires.", file)
+            out += unknown_keys(requires, frozenset({"dkify", "env", "mcp_servers", "plugins"}), "requires.", file)
+            out += plugins_problems(requires, file)  # a connector may need another plugin, as a harness does
             out += _missing(requires, frozenset({"dkify"}), "requires.", file)
             if "dkify" in requires and (why := specifier_problem(requires["dkify"])):
                 out.append(Problem(file, "requires.dkify", why))
@@ -656,6 +740,8 @@ def load_plugin(root: Path, *, core: frozenset[str] = frozenset(), name: str | N
             elif path is not None:
                 example, found = read_yaml(path, f"{file.rsplit('/', 1)[0]}/{rel}")
                 out += found or secret_findings(example, f"{file.rsplit('/', 1)[0]}/{rel}")
+    if "role" in doc and doc["role"] not in PLUGIN_ROLES:
+        out.append(Problem(file, "role", f"must be one of: {', '.join(PLUGIN_ROLES)} (or absent for a skills-only plugin)"))
     runtime = doc.get("runtime")
     if "runtime" in doc:
         if not isinstance(runtime, dict):
@@ -668,6 +754,8 @@ def load_plugin(root: Path, *, core: frozenset[str] = frozenset(), name: str | N
                     out.append(Problem(file, "runtime.path", why))
                 elif not (root / runtime["path"] / "pyproject.toml").is_file():
                     out.append(Problem(file, "runtime.path", "must be a directory holding pyproject.toml"))
+                else:
+                    out += [Problem(file, w, m) for w, m in runtime_dependency_problems(root / runtime["path"])]
             if "entry" in runtime and not (isinstance(runtime["entry"], str) and RUNTIME_ENTRY.match(runtime["entry"])):
                 out.append(Problem(file, "runtime.entry", "must be a console script name"))
     out += secret_findings(doc, file)
@@ -676,8 +764,8 @@ def load_plugin(root: Path, *, core: frozenset[str] = frozenset(), name: str | N
     if out:
         return None, out
     return Entry(
-        kind="plugin", name=name, version=doc["version"], root=root, skills=tuple(skills),
-        requires_dkify=requires["dkify"], requires_env=tuple(requires.get("env") or ()),
+        kind="plugin", name=name, version=doc["version"], root=root, skills=tuple(skills), role=doc.get("role"),
+        requires_dkify=requires["dkify"], requires_env=tuple(requires.get("env") or ()), **_plugin_needs(requires),
         requires_mcp_servers=tuple(requires.get("mcp_servers") or ()), description=doc["description"].strip(),
         config=tuple(config), runtime=runtime if isinstance(runtime, dict) else None,
     ), []

@@ -12,11 +12,11 @@ from dkify import paths, render
 
 MD_START, MD_END = "<!-- dk:generated:start -->", "<!-- dk:generated:end -->"
 SH_START, SH_END = "# dk:generated:start", "# dk:generated:end"
-HOOK_PREFIX = "dkify hook "  # kept for callers that test membership in a settings file
 # Any dkify hook command, bare or through the shim: `dkify hook x`, `"$HOME/.dk/bin/dkify" hook x`.
-OWN_HOOK = re.compile(r"dkify\\?\"?'?\s+hook\s+(plan-gate|tag-gate|brief|stop)\b")  # also JSON-escaped: dkify\" hook
+OWN_HOOK = re.compile(r"dkify\\?\"?'?\s+hook\s+(plan-gate|tag-gate|brief|stop|session-end)\b")  # also JSON-escaped: dkify\" hook
 ALLOW = "Bash(dkify:*)"  # skills call `dkify …`; without this Claude asks per call (L0 spike 1)
-EDIT_MATCHER = {"claude": "Edit|Write|MultiEdit|NotebookEdit", "codex": "apply_patch|Edit|Write"}
+# Bash too (#548): shell writes (`> f`, `tee`, `sed -i`, `cp`) are gated like edits, best effort.
+EDIT_MATCHER = {"claude": "Edit|Write|MultiEdit|NotebookEdit|Bash", "codex": "apply_patch|Edit|Write|Bash"}
 
 
 def replace_block(existing: str, block: str, start: str, end: str) -> str:
@@ -34,6 +34,10 @@ def agents_block(project: Path, cfg: dict, stack: str, owners: dict | None = Non
     agents = [a for a in cfg.get("agents", []) if a in render.AGENTS]
     commands = render.load_sources("commands", project)
     command_lines = "\n".join(f"- `/{c.name}` — {c.meta.get('description', '').strip()}" for c in commands)
+    if "codex" in agents:
+        command_lines = ("In Codex, type `$dk-<name>` instead of `/dk-<name>` (Codex runs skills as `$name`): "
+                         "`$dk-plan`, `$dk-auto <brief>`. Read every `/dk-…` below and in dkify's output that way.\n\n"
+                         + command_lines)
     tags = cfg.get("tags") or {}
     if tags:
         tag_lines = "| Tag | Rule | Severity |\n|---|---|---|\n" + "\n".join(
@@ -80,8 +84,8 @@ def gitignore(existing: str, patterns: list[str]) -> str:
 
 # Variables dkify itself reads. Names only: values live in .env.local (gitignored) or the shell.
 CORE_ENV = (
-    ("OPENROUTER_API_KEY", "Jev (task gate, coverage, kinds) and OpenRouter nudges. Optional: without "
-                           "it [jev] mode = \"auto\" stays off."),
+    ("OPENROUTER_API_KEY", "OpenRouter nudges, and the jev connector when it is installed (gates.plugins). "
+                           "Optional."),
 )
 
 
@@ -110,8 +114,9 @@ def hook_bin() -> str:
 
 
 def hook_entries(agent: str) -> dict[str, list]:
-    def cmd(name: str) -> dict:
-        return {"type": "command", "command": f"{hook_bin()} hook {name}", "timeout": 30}
+    def cmd(name: str) -> dict:  # Codex's hooks say so, so their messages name `$dk-x` (#521)
+        flag = " --agent codex" if agent == "codex" else ""
+        return {"type": "command", "command": f"{hook_bin()} hook {name}{flag}", "timeout": 30}
 
     edit = EDIT_MATCHER[agent]
     return {
@@ -119,6 +124,8 @@ def hook_entries(agent: str) -> dict[str, list]:
         "PostToolUse": [{"matcher": edit, "hooks": [cmd("tag-gate")]}],
         "SessionStart": [{"matcher": "startup|resume|clear|compact", "hooks": [cmd("brief")]}],
         "Stop": [{"hooks": [cmd("stop")]}],
+        # Claude only: Codex's hooks stay as they are, so Codex needs no re-approval in /hooks (#582)
+        **({"SessionEnd": [{"hooks": [cmd("session-end")]}]} if agent == "claude" else {}),
     }
 
 

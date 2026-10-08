@@ -158,7 +158,12 @@ def validate_dir(root: Path, *, customer_names: list[str] | None = None, private
     private = tuple(s.lower() for s in (*KNOWN_PRIVATE_SOURCES, *private_sources))
     names = [n.strip() for n in (customer_names or []) if n.strip()]
 
+    dk_ok = validate.dk_names_allowed(root)  # dk-<category> belongs to DK's own marketplaces (#554)
     for i, e in enumerate(doc["entries"]):
+        if isinstance(e, dict) and str(e.get("name", "")).startswith("dk-") and not dk_ok:
+            findings.append(_finding("MK006", f"entries[{i}].name {e['name']!r} is reserved for core and DK's own "
+                                     "marketplaces (dk-*; `dkify config explain marketplace.dk_names`)", entry=e["name"]))
+            continue
         if not (isinstance(e, dict) and isinstance(e.get("name"), str) and validate.name_problem(e["name"]) is None
                 and e.get("kind") in _KIND_DIR and isinstance(e.get("path"), str)
                 and validate.relative_path_problem(e["path"]) is None):
@@ -169,7 +174,9 @@ def validate_dir(root: Path, *, customer_names: list[str] | None = None, private
             findings.append(_finding("MK004", f"entries[{i}].path does not exist", entry=name, file=rel))
             continue
         try:
-            files = gitsrc.dir_files(base, what=name)
+            # In a repo, what a tag would hold: tracked files only, so an ignored __pycache__ is no MK009 (#517)
+            tracked = gitsrc.tracked_files(root, rel, what=name) if is_repo else None
+            files = [(f.relpath, f.data) for f in tracked] if tracked is not None else gitsrc.dir_files(base, what=name)
         except gitsrc.IntegrityError:
             findings.append(_finding("MK015", "a symlink or submodule (or .git path) inside the entry", entry=name, file=rel))
             continue
@@ -319,8 +326,6 @@ def cmd_new(args: argparse.Namespace) -> int:
 
 
 def build(root: Path, repo: str | None = None) -> tuple[int, list[str]]:
-    from dkify import validate
-
     doc, problems = _index(root)
     if problems or not isinstance(doc, dict):
         for p in problems:

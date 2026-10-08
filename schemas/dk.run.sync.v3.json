@@ -1,0 +1,1094 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.datakinetic.com/dkify/dk.run.sync.v3.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "mutation_id",
+    "content_hash",
+    "run"
+  ],
+  "properties": {
+    "schema": {
+      "const": "dk.run.sync.v3"
+    },
+    "mutation_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "content_hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "run": {
+      "title": "dk.run.v3",
+      "description": "A run record on the v3 wire: the scrubbed projection of a ledger run. It is dk.run.v2 plus five-key `tokens` (prompt = uncached input, cache_read, cache_write; context size = prompt + cache_read + cache_write, derived, never stored), `compactions` (null when not captured), `extensions` (the cohort stamp) and `agent_profile`. It is the `run` of dk.run.sync.v3 (spec 030 S7). See .dk/specs/017-run-v3-context-mode/contracts/dk.run.v3.md.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "parent_run_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "repository_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "feature": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "task_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "workspace_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "agent_session_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_revision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "agent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model_alias": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "result_channel": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "commit_sha": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "schema": {
+          "const": "dk.run.v3"
+        },
+        "run_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "command": {
+          "type": "string",
+          "pattern": "^dk-[a-z][a-z0-9-]*$"
+        },
+        "kind": {
+          "enum": [
+            "command",
+            "phase",
+            "task",
+            "wave",
+            "worker"
+          ]
+        },
+        "outcome": {
+          "enum": [
+            "done",
+            "failed",
+            "blocked",
+            "deferred",
+            "interrupted",
+            "rejected",
+            "gate_failed",
+            "gate_unavailable",
+            "reviewer_rejected",
+            "reviewer_unavailable",
+            "budget_halt",
+            "turn_halt",
+            "timeout",
+            "model_error",
+            "sandbox_violation",
+            "conflict",
+            "stuck_loop",
+            "no_result",
+            "cancelled"
+          ]
+        },
+        "dry_run": {
+          "type": "boolean"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "started_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "ended_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "remote_hash": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "turns": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "files_touched_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cost_estimate_usd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "cost_actual_usd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "cost_is_stale": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "tokens": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "prompt": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "completion": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "thinking": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "cache_read": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "cache_write": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
+        },
+        "gates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "command",
+              "exit_code",
+              "elapsed_ms",
+              "passed"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "command": {
+                "type": "string"
+              },
+              "exit_code": {
+                "type": "integer"
+              },
+              "elapsed_ms": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "passed": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "compactions": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "at",
+              "trigger",
+              "tokens_before",
+              "tokens_after"
+            ],
+            "properties": {
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "trigger": {
+                "enum": [
+                  "auto",
+                  "manual"
+                ]
+              },
+              "tokens_before": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "tokens_after": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "rereads_after": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "extensions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "version",
+              "patch_sha"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "version": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "patch_sha": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[0-9a-f]{7,64}$"
+              }
+            }
+          }
+        },
+        "agent_profile": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "schema",
+        "run_id",
+        "command",
+        "kind",
+        "outcome",
+        "dry_run",
+        "revision",
+        "attempt",
+        "files_touched_count",
+        "gates",
+        "compactions",
+        "extensions",
+        "agent_profile"
+      ]
+    },
+    "feature": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional (#400). The feature the run advanced, derived at enqueue time. Outside `run`, so `content_hash` and `mutation_id` do not cover it; `feature.content_hash` is the RFC 8785 digest of this object without that key. Sent only to a destination advertising `runSyncFeature`.",
+      "required": [
+        "slug",
+        "number",
+        "content_hash",
+        "hashes",
+        "graph",
+        "stage_status"
+      ],
+      "properties": {
+        "slug": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$"
+        },
+        "number": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "content_hash": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "hashes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "spec",
+            "plan",
+            "tasks"
+          ],
+          "description": "sha256 of each file's raw bytes; null when the file is absent.",
+          "properties": {
+            "spec": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "plan": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "tasks": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            }
+          }
+        },
+        "graph": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "title": "dkify dependency graph (.dk/graph/graph.json)",
+              "description": "The document dkify.graph writes to .dk/graph/graph.json. On the run-sync wire it is one feature's build with the optional computed fields (form, waves, critical_path, summary); above 500 nodes or 5000 edges it is sent as `form: summary` instead — counts and critical path only.",
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "schema",
+                    "scope",
+                    "built_from",
+                    "nodes",
+                    "edges",
+                    "diagnostics"
+                  ],
+                  "properties": {
+                    "schema": {
+                      "const": "dk.graph.v1"
+                    },
+                    "scope": {
+                      "type": "string"
+                    },
+                    "built_from": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "Input path -> digest; staleness is computed against these."
+                    },
+                    "critical_path": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "The longest `depends-on` chain, dependent first and its deepest prerequisite last."
+                    },
+                    "summary": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "tasks",
+                        "done",
+                        "pending",
+                        "deferred",
+                        "blocked",
+                        "edges",
+                        "files",
+                        "waves",
+                        "critical_path_length",
+                        "errors",
+                        "warnings"
+                      ],
+                      "properties": {
+                        "tasks": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "done": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "pending": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "deferred": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "blocked": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "edges": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "files": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "waves": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "critical_path_length": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "errors": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "warnings": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      }
+                    },
+                    "form": {
+                      "const": "full",
+                      "description": "Optional; absent in .dk/graph/graph.json."
+                    },
+                    "nodes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "id",
+                          "type",
+                          "label"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "type": {
+                            "enum": [
+                              "project",
+                              "feature",
+                              "stage",
+                              "task",
+                              "file",
+                              "decision",
+                              "tag",
+                              "run",
+                              "handoff",
+                              "issue",
+                              "intent",
+                              "batch"
+                            ]
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "attrs": {
+                            "type": "object",
+                            "additionalProperties": true,
+                            "properties": {
+                              "feature": {
+                                "type": "string"
+                              },
+                              "task_id": {
+                                "type": "string",
+                                "pattern": "^T\\d+$"
+                              },
+                              "done": {
+                                "type": "boolean"
+                              },
+                              "parallel": {
+                                "type": "boolean"
+                              },
+                              "phase": {
+                                "type": "string"
+                              },
+                              "intent": {
+                                "enum": [
+                                  "change",
+                                  "verify"
+                                ]
+                              },
+                              "story": {
+                                "type": "string"
+                              },
+                              "model": {
+                                "type": "string",
+                                "description": "The row's `[model:alias]` lane."
+                              },
+                              "status": {
+                                "enum": [
+                                  "deferred",
+                                  "blocked"
+                                ],
+                                "description": "Held rows only."
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "edges": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "from",
+                          "to",
+                          "type",
+                          "source"
+                        ],
+                        "properties": {
+                          "from": {
+                            "type": "string"
+                          },
+                          "to": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "enum": [
+                              "depends-on",
+                              "blocked-by",
+                              "touches-file",
+                              "conflicts-with",
+                              "activates-tag",
+                              "supersedes",
+                              "belongs-to",
+                              "handoff-to"
+                            ],
+                            "description": "`depends-on`: `from` cannot start until `to` is done."
+                          },
+                          "source": {
+                            "enum": [
+                              "declared",
+                              "inferred"
+                            ]
+                          },
+                          "why": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "diagnostics": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "level",
+                          "code",
+                          "message"
+                        ],
+                        "properties": {
+                          "level": {
+                            "enum": [
+                              "error",
+                              "warn",
+                              "info"
+                            ]
+                          },
+                          "code": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "nodes": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "waves": {
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "description": "Optional. Pending task ids in executable order; empty on a cycle."
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "schema",
+                    "form",
+                    "scope",
+                    "built_from",
+                    "critical_path",
+                    "summary",
+                    "max_nodes",
+                    "max_edges"
+                  ],
+                  "properties": {
+                    "schema": {
+                      "const": "dk.graph.v1"
+                    },
+                    "scope": {
+                      "type": "string"
+                    },
+                    "built_from": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "Input path -> digest; staleness is computed against these."
+                    },
+                    "critical_path": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "The longest `depends-on` chain, dependent first and its deepest prerequisite last."
+                    },
+                    "summary": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "tasks",
+                        "done",
+                        "pending",
+                        "deferred",
+                        "blocked",
+                        "edges",
+                        "files",
+                        "waves",
+                        "critical_path_length",
+                        "errors",
+                        "warnings"
+                      ],
+                      "properties": {
+                        "tasks": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "done": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "pending": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "deferred": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "blocked": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "edges": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "files": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "waves": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "critical_path_length": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "errors": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "warnings": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      }
+                    },
+                    "form": {
+                      "const": "summary"
+                    },
+                    "max_nodes": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "max_edges": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "description": "dk.graph.v1, or null before tasks.md exists."
+        },
+        "stage_status": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "title": "dkify stage status with closure (stage-status.md + git)",
+              "description": "dk.stage-status.v1 plus each stage's closure judged from its evidence: dkify.pipeline.stage.read_stage_status(...).to_dict_v2(feature).",
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "schema",
+                "feature",
+                "pipeline_state",
+                "pointer",
+                "next_action",
+                "updated_at",
+                "stages",
+                "default_branch"
+              ],
+              "properties": {
+                "schema": {
+                  "const": "dk.stage-status.v2"
+                },
+                "feature": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$"
+                },
+                "pipeline_state": {
+                  "enum": [
+                    "init",
+                    "in-progress",
+                    "closing",
+                    "done",
+                    "unknown"
+                  ]
+                },
+                "pointer": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "description": "The current stage's id, or null when unstated."
+                },
+                "next_action": {
+                  "type": "string"
+                },
+                "updated_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "**Last updated by** timestamp, else the title's `as of` date at 00:00Z; a zoneless time is UTC."
+                },
+                "stages": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "id",
+                      "title",
+                      "state",
+                      "task_ids",
+                      "deferred_task_ids",
+                      "entry_gates",
+                      "exit_gates",
+                      "closure",
+                      "closure_reason",
+                      "evidence"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "The stage number. Stage numbers never change."
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "state": {
+                        "enum": [
+                          "closed",
+                          "open",
+                          "deferred",
+                          "blocked",
+                          "unknown"
+                        ],
+                        "description": "✅ closed · ⏳ open (in progress or next up) · ⏸ deferred · ⛔ blocked · no mark: unknown."
+                      },
+                      "task_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "deferred_task_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "entry_gates": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "type",
+                            "condition",
+                            "state"
+                          ],
+                          "properties": {
+                            "type": {
+                              "enum": [
+                                "prerequisite",
+                                "runtime-green",
+                                "code-only-safe",
+                                "unspecified"
+                              ],
+                              "description": "Entry gates are `prerequisite`; an exit gate takes the stage's **Exit gate type**, else `unspecified`."
+                            },
+                            "condition": {
+                              "type": "string"
+                            },
+                            "state": {
+                              "enum": [
+                                "met",
+                                "pending",
+                                "unknown"
+                              ],
+                              "description": "Derived: a closed stage met both gates; a stage at or before the pointer met its entry gate."
+                            }
+                          }
+                        }
+                      },
+                      "exit_gates": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "type",
+                            "condition",
+                            "state"
+                          ],
+                          "properties": {
+                            "type": {
+                              "enum": [
+                                "prerequisite",
+                                "runtime-green",
+                                "code-only-safe",
+                                "unspecified"
+                              ],
+                              "description": "Entry gates are `prerequisite`; an exit gate takes the stage's **Exit gate type**, else `unspecified`."
+                            },
+                            "condition": {
+                              "type": "string"
+                            },
+                            "state": {
+                              "enum": [
+                                "met",
+                                "pending",
+                                "unknown"
+                              ],
+                              "description": "Derived: a closed stage met both gates; a stage at or before the pointer met its entry gate."
+                            }
+                          }
+                        }
+                      },
+                      "closure": {
+                        "enum": [
+                          "verified",
+                          "claimed",
+                          "unverifiable",
+                          "contradicted",
+                          "open"
+                        ],
+                        "description": "Derived from the ✅ claim and its evidence; `state` still follows the mark alone."
+                      },
+                      "closure_reason": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 200,
+                        "description": "Why the stage is not verified; null when it is, or when it is open without evidence."
+                      },
+                      "evidence": {
+                        "anyOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "sha",
+                              "ci_url",
+                              "ci_conclusion",
+                              "recorded_at",
+                              "source"
+                            ],
+                            "description": "The stage's `**Closed by**:` line, parsed. Never synthesized.",
+                            "properties": {
+                              "sha": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{40}$"
+                              },
+                              "ci_url": {
+                                "type": "string",
+                                "pattern": "^https://"
+                              },
+                              "ci_conclusion": {
+                                "type": "string",
+                                "pattern": "^[a-z_]+$",
+                                "description": "GitHub's run conclusion, passed through: success, failure, cancelled, timed_out, skipped, neutral, action_required, stale."
+                              },
+                              "recorded_at": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "source": {
+                                "enum": [
+                                  "gh",
+                                  "actions",
+                                  "manual"
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                },
+                "default_branch": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The ref ancestry was judged against: --branch, else stage_evidence.branch, else origin/HEAD, else main; null without git."
+                }
+              }
+            }
+          ],
+          "description": "dk.stage-status.v2, or null without stage-status.md."
+        }
+      }
+    }
+  },
+  "description": "The run-sync envelope at v3 (dkify spec 030 S7, contracts/dk.run.sync.v3.md as amended at f9dcd680): dk.run.sync.v2 with `schema` = dk.run.sync.v3, `run` = dk.run.v3, and `stage_status` in the optional `feature` section = dk.stage-status.v2. `mutation_id`, `content_hash` and `feature.graph` (dk.graph.v1) are unchanged. It is sent only to a binding whose recorded capabilities list dk.run.sync.v3. See schemas/contracts/dk.run.sync.v3.md."
+}

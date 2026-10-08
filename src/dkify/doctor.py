@@ -5,10 +5,53 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-from dkify import __version__, config, emit, paths
+from dkify import __version__, build_sha, config, emit, paths
 
 AGENT_BINARIES = {"claude": "claude", "codex": "codex", "omp": "omp"}
 AGENTS_BLOCK_BUDGET = 8 * 1024
+CODEX_EVENTS = ("pre_tool_use", "post_tool_use", "session_start", "stop")
+
+
+def codex_findings(project: Path) -> list[tuple[str, str, str]]:
+    """Codex runs a project's hooks only if it trusts the project and `/hooks` approved each hook's
+    exact hash, and it skips a changed hook silently (#548). Read-only: $CODEX_HOME/config.toml
+    (default ~/.codex) and the marker Codex's session-start hook writes (hooks.note_codex_hooks)."""
+    import hashlib
+    import json
+    import os
+    import tomllib
+
+    from dkify import hooks as hook_mod
+
+    hooks = project / ".codex" / "hooks.json"
+    if not hooks.is_file():
+        return []  # sync's drift check reports a missing render
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    try:
+        cfg = tomllib.loads((home / "config.toml").read_text())
+    except FileNotFoundError:
+        cfg = {}
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        return [("warn", f"cannot read {home / 'config.toml'} ({exc}), so Codex's trust in this project is unknown",
+                 "fix or check that file")]
+    fix = "open this repo in Codex, run /hooks and approve dkify's hooks, then start a session"
+    projects = cfg.get("projects") or {}
+    if not any((projects.get(str(r)) or {}).get("trust_level") == "trusted" for r in (project, paths.git_root(project)) if r):
+        return [("warn", "Codex does not trust this project, so it loads none of dkify's hooks; only CI guards Codex edits",
+                 "open this repo in Codex and trust it, then approve dkify's hooks in /hooks")]
+    state = (cfg.get("hooks") or {}).get("state") or {}
+    approved = {key[len(str(hooks)) + 1:].split(":", 1)[0] for key in state if key.startswith(f"{hooks}:")}
+    if missing := [e for e in CODEX_EVENTS if e not in approved]:
+        return [("warn", f"Codex never approved dkify's {', '.join(missing)} hook(s), so it skips them", fix)]
+    try:
+        seen = json.loads((project / hook_mod.CODEX_SEEN).read_text()).get("hooks_sha256")
+    except (OSError, ValueError, AttributeError):
+        seen = None
+    if seen != hashlib.sha256(hooks.read_bytes()).hexdigest():
+        return [("warn", "Codex has not run dkify's current hooks: .codex/hooks.json changed since a Codex session last "
+                 "ran them, and Codex skips changed hooks until you approve them again" if seen else
+                 "no Codex session has run dkify's hooks here yet, so their approval is unconfirmed", fix)]
+    return []
 
 
 def run(project: Path | None) -> int:
@@ -32,6 +75,21 @@ def run(project: Path | None) -> int:
         check(seen.startswith(f"dkify {__version__}"), "warn",
               f"`dkify` on PATH ({on_path}) is {seen or 'unreadable'}, not {__version__}: skills that run "
               "`dkify …` will use it", "re-run install.sh, or put the right bin directory first on PATH")
+    from dkify import feedback
+
+    findings += feedback.doctor_findings()
+    shim = paths.dk_home() / "bin" / "dkify"
+    if shim.is_file():  # hooks run the shim's dkify: it must be this build (#550)
+        import subprocess
+
+        try:
+            hooked = subprocess.run([str(shim), "--version"], capture_output=True, text=True, timeout=10).stdout.strip()
+        except (OSError, subprocess.TimeoutExpired):
+            hooked = ""
+        sha = build_sha()
+        mine = f"dkify {__version__}" + (f" ({sha[:12]})" if sha else "")
+        check(hooked.startswith(mine), "warn", f"agent hooks run {hooked or 'an unreadable dkify'} "
+              f"(~/.dk/bin/dkify), not {mine}", "run `dkify setup` (or re-run install.sh)")
     share_version = paths.central_share() / "VERSION"
     check(share_version.is_file(), "warn", "central share missing (~/.dk/share)", "run `dkify setup`")
     if share_version.is_file():
@@ -47,19 +105,28 @@ def run(project: Path | None) -> int:
         check(paths.git_root(project) is not None, "warn",
               f"{project} is not a git repository: features get no branch, and task verify, swarm and "
               "rollback need git", "run `git init` (then commit), or accept feature-without-branch mode")
+        for key, layer, mine, theirs in config.rejected_overrides(project):  # DK-OS locks (#580)
+            findings.append(("warn", f"{key} is locked by DK-OS to {theirs!r}; your {layer} setting {mine!r} is ignored",
+                             f"remove it from the {layer} config, or ask your DK-OS admin to unlock {key}"))
         for problem in config.unknown_keys(project):
-            findings.append(("warn", f"unknown config key {problem}", "remove it, or check `dkify config explain`"))
+            fix = ("Jev is the jev connector now (#546): with data-kinetic/dk-harnesses in marketplace.sources, "
+                   "`dkify plugin add jev`, set gates.plugins = [\"jev\"], move mode/model/on_error to "
+                   ".dk/plugins/jev/jev.yaml, then remove [jev]"
+                   if problem.startswith("jev.") else "remove it, or check `dkify config explain`")
+            findings.append(("warn", f"unknown config key {problem}", fix))
         for agent in cfg.get("agents", []):
             binary = AGENT_BINARIES.get(agent)
             check(binary is None or shutil.which(binary) is not None, "warn",
                   f"agent `{agent}` is configured but `{binary}` is not on PATH", f"install {agent} or remove it from agents")
+        if "codex" in cfg.get("agents", []):
+            findings += codex_findings(project)
         for agent in [a for a in cfg.get("agents", []) if a in ("codex", "omp")]:
-            pinned = [lane for lane in ("fast", "mid", "premium", "judge")
-                      if str((cfg.get("lanes", {}).get(lane) or {}).get(agent) or "").strip()]
-            check(bool(pinned), "warn",
-                  f"no lane pins a model for {agent}: dk-worker-fast/mid/premium and dk-judge all run the "
-                  "session's model, so escalation changes nothing",
-                  f"`dkify config set --machine lanes.<lane>.{agent} <model id>` for fast, mid, premium and judge")
+            lanes = ("fast", "docs", "mid", "premium", "judge")  # every lane a worker or the judge runs on (#550)
+            unpinned = [lane for lane in lanes if not str((cfg.get("lanes", {}).get(lane) or {}).get(agent) or "").strip()]
+            check(not unpinned, "warn",
+                  f"no model pinned for {agent} on lane(s) {', '.join(unpinned)}: those workers run the session's "
+                  "model" + (", so escalation changes nothing" if len(unpinned) == len(lanes) else ""),
+                  f"`dkify config set --machine lanes.<lane>.{agent} <model id>` for {', '.join(unpinned)}")
         agents_md = project / "AGENTS.md"
         if agents_md.is_file():
             text = agents_md.read_text()
@@ -79,6 +146,21 @@ def run(project: Path | None) -> int:
         finally:
             emit.JSON = emit_json
         check(drift == 0, "warn", "agent surfaces are out of date", "run `dkify sync`")
+        check(not any((project / r).is_symlink() for r in ("AGENTS.md", "CLAUDE.md")), "warn", "AGENTS.md or CLAUDE.md is a symlink: "
+              "sync never updates it, so its dkify block can be stale", "update the target by hand, or replace the link with a file")
+        if cfg.get("attribution") == "dkify":  # DKOSPLAT-61
+            from dkify import taskrun
+
+            try:
+                rule = taskrun.attribution(project, cfg)
+                check(bool(rule.author and rule.trailer), "error", ".dk/memory/attribution.md parses to no author or no "
+                      "trailer, so commits go out without them", "follow `dkify path templates/attribution.md`")
+            except taskrun.TaskError as exc:
+                findings.append(("error", str(exc), "edit .dk/memory/attribution.md"))
+            hook = (paths.git(project, "rev-parse", "--git-path", "hooks/commit-msg") or "").strip()
+            check(bool(hook) and "dkify commit-msg" in ((project / hook).read_text(errors="replace") if (project / hook).is_file() else ""),
+                  "warn", "the commit-msg hook is not installed: agent commits skip .dk/memory/attribution.md",
+                  "run `dkify sync`, or have your hook manager run hooks/commit-msg.sh (`dkify path hooks/commit-msg.sh`)")
         check((project / scaffold.CI_WORKFLOW).is_file(), "warn",
               f"no {scaffold.CI_WORKFLOW}: nothing checks work the hooks never saw (shell edits, untrusted sessions)",
               "run `dkify init --force --ci`, or add `dkify check` to your own CI")

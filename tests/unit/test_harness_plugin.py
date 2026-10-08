@@ -361,3 +361,243 @@ def test_plugin_exec_runs_uv_in_its_own_environment(project, market, monkeypatch
     assert seen["env"]["DK_PLUGIN_CONFIG"].endswith(".dk/plugins/demo")
     assert seen["env"]["UV_PROJECT_ENVIRONMENT"].startswith(str(runtime))
     assert "VIRTUAL_ENV" not in seen["env"]
+
+
+# ----------------------------------------------------------------------------- dkify#556: runtimes from git
+
+SHA = "21333fd8cadcd6dc098c996023c24cbae3ebbdbf"
+DK_CORE = f"dk-core[pg] @ git+https://github.com/data-kinetic/dk-os@{SHA}#subdirectory=python/dk-core"
+
+
+def runtime_problems(tmp_path, pyproject: str) -> list[tuple[str, str]]:
+    from dkify import validate
+
+    (tmp_path / "pyproject.toml").write_text(pyproject)
+    return validate.runtime_dependency_problems(tmp_path)
+
+
+def test_a_runtime_may_depend_on_dk_core_from_dk_os_at_a_commit(tmp_path):
+    ok = f'''[project]
+name = "dk-plugin-plane"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = ["{DK_CORE}", "httpx>=0.28"]
+
+[tool.uv.sources]
+dk-rules = {{ git = "https://github.com/data-kinetic/dk-os", rev = "{SHA}", subdirectory = "python/dk-rules" }}
+vendored = {{ path = "vendor/vendored" }}
+'''
+    assert runtime_problems(tmp_path, ok) == []
+
+
+@pytest.mark.parametrize("dependency, source", [
+    ("dk-core @ git+https://github.com/data-kinetic/dk-os@main#subdirectory=python/dk-core", None),
+    ("dk-core @ git+https://github.com/data-kinetic/dk-os#subdirectory=python/dk-core", None),
+    ("dk-core @ git+ssh://git@github.com/data-kinetic/dk-os#subdirectory=python/dk-core", None),
+    (None, 'dk-core = { workspace = true }'),
+    (None, 'dk-core = { git = "https://github.com/data-kinetic/dk-os", tag = "dk-core--v0.3.0" }'),
+    (None, 'dk-core = { git = "https://github.com/data-kinetic/dk-os", branch = "main" }'),
+    (None, 'dk-core = { path = "../../core" }'),
+])
+def test_a_runtime_that_cannot_resolve_from_its_copy_is_refused(tmp_path, dependency, source):
+    text = f'[project]\nname = "x"\nversion = "0.1.0"\ndependencies = [{repr(dependency) if dependency else ""}]\n'
+    if source:
+        text += f"\n[tool.uv.sources]\n{source}\n"
+    problems = runtime_problems(tmp_path, text)
+    assert len(problems) == 1, problems
+    assert "commit" in problems[0][1] or "inside the runtime" in problems[0][1], problems
+
+
+def test_plugin_add_refuses_a_runtime_pinned_to_a_branch(project, market):
+    bad = '[project]\nname = "dk-demo"\nversion = "0.1.0"\ndependencies = ["dk-core @ git+https://github.com/data-kinetic/dk-os@main"]\n'
+    market.release("demo", "plugin", plugin_files("demo", runtime=True, runtime_pyproject=bad), "1.0.0")
+    use_sources(project, str(market.root))
+    assert install.add(project, "plugin", "demo") == 1
+    assert not (project / ".dk" / "dkify.lock").exists() or "demo" not in (project / ".dk" / "dkify.lock").read_text()
+
+
+def test_plugin_exec_lets_uv_fetch_private_git_with_the_gh_helper(project, market, monkeypatch):
+    import shutil as _shutil
+    import subprocess
+
+    from dkify import gitsrc
+
+    market.release("demo", "plugin", plugin_files("demo", runtime=True), "1.0.0")
+    use_sources(project, str(market.root))
+    install.add(project, "plugin", "demo")
+    real_which = _shutil.which
+    monkeypatch.setattr(gitsrc.shutil, "which", lambda cmd: "/usr/bin/gh" if cmd == "gh" else real_which(cmd))
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "core.autocrlf")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "false")
+    monkeypatch.setenv("UV_PYTHON", "3.14")
+    seen = {}
+    monkeypatch.setattr(subprocess, "run", lambda argv, cwd=None, env=None: seen.update(env=env) or
+                        subprocess.CompletedProcess(argv, 0))
+    assert install.plugin_exec(project, "demo", []) == 0
+    env = seen["env"]
+    assert env["GIT_CONFIG_COUNT"] == "2" and env["GIT_CONFIG_KEY_0"] == "core.autocrlf"  # the user's pair kept
+    assert env["GIT_CONFIG_KEY_1"] == "credential.https://github.com.helper"
+    assert env["GIT_CONFIG_VALUE_1"] == "!gh auth git-credential" and env["GIT_TERMINAL_PROMPT"] == "0"
+    assert "UV_PYTHON" not in env  # the runtime's requires-python decides (dk-core needs <3.13)
+    assert env["DKIFY_BIN"]  # dkify#516: plugins call this dkify, not whatever is first on PATH
+    assert not any("ghp_" in v or "github_pat_" in v for v in env.values())
+
+
+def test_no_gh_means_no_helper_and_no_git_config_change(monkeypatch):
+    from dkify import gitsrc
+
+    monkeypatch.setattr(gitsrc.shutil, "which", lambda cmd: None)
+    assert gitsrc.credential_env({"GIT_CONFIG_COUNT": "3"}) == {}
+
+
+def test_dk_category_names_follow_marketplace_dk_names(project):
+    """#554: DK's own harnesses are named dk-<category>. Allowed with a data-kinetic source or in a
+    data-kinetic repo (auto), or when forced; a core command's own name and bare `dk` never are."""
+    from dkify import config, validate
+
+    assert validate.reserved_reason("dk-o2c", validate.core_names(project), harness=True)  # auto: no DK source
+    config.set_value(project / ".dk" / "config.toml", "marketplace.sources", ["data-kinetic/dk-harnesses"])
+    core = validate.core_names(project)
+    assert core.allow_dk and validate.reserved_reason("dk-o2c", core, harness=True) is None
+    assert validate.reserved_reason("dk-plan", core, harness=True) == "is a core command"
+    assert validate.reserved_reason("dk", core, harness=True)
+    config.set_value(project / ".dk" / "config.toml", "marketplace.dk_names", False)
+    assert not validate.core_names(project).allow_dk  # false wins over a DK source
+    assert _new(project, name="dk-o2c") == 2
+    config.set_value(project / ".dk" / "config.toml", "marketplace.dk_names", True)
+    assert _new(project, name="dk-o2c") == 0 and (project / "harness" / "dk-o2c" / "harness.yaml").is_file()
+
+
+def test_a_dk_category_entry_is_a_valid_lock_row():
+    from test_entry_formats import ROW
+
+    row = {**ROW, "ref": "dk-o2c--v" + ROW["ref"].split("--v", 1)[1]}
+    assert "dk-o2c" in lock.serialize({"dk-o2c": row})
+
+
+def _ranged(name: str, needs: str) -> dict[str, str]:
+    files = harness_files(name)
+    files["harness.yaml"] = files["harness.yaml"].replace('  dkify: ">=3.5.0,<4"\n', f'  dkify: ">=3.5.0,<4"\n  plugins: {needs}\n')
+    return files
+
+
+@pytest.mark.parametrize("needs, ok", [('{demo: ">=1,<2"}', True), ('{demo: ""}', True), ('{demo: ">=2"}', False)])
+def test_requires_plugins_with_a_version_range(project, market, capsys, needs, ok):
+    """#557: requires.plugins may be {plugin: range}; sync refuses an installed version out of range."""
+    market.release("demo", "plugin", plugin_files("demo"), "1.0.0")
+    use_sources(project, str(market.root))
+    assert install.add(project, "plugin", "demo") == 0
+    write_tree(project / "harness/ops", _ranged("ops", needs))
+    capsys.readouterr()
+    assert scaffold.sync(project) == (0 if ok else 1)
+    if not ok:
+        out = capsys.readouterr()
+        assert "requires plugin demo >=2, but 1.0.0 is installed" in out.out + out.err
+
+
+def test_a_bad_plugin_range_is_a_validation_problem(tmp_path):
+    from dkify import validate
+
+    write_tree(tmp_path / "ops", _ranged("ops", '{demo: "not a range"}'))
+    entry, problems = validate.load_harness(tmp_path / "ops")
+    assert entry is None and any("requires.plugins.demo" in str(p) for p in problems)
+    write_tree(tmp_path / "ok", _ranged("ok", '{demo: ">=0.1,<1"}'))
+    entry, problems = validate.load_harness(tmp_path / "ok")
+    assert problems == [] and entry.requires_plugins == ("demo",) and entry.plugin_ranges == (("demo", ">=0.1,<1"),)
+
+
+@pytest.mark.parametrize("role, ok", [(None, True), ("connector", True), ("integration", False)])
+def test_a_plugin_may_declare_role_connector(tmp_path, role, ok):
+    """#545: `role: connector` marks a plugin that wraps one outside system; no role = skills only."""
+    from dkify import validate
+
+    files = plugin_files("plane")
+    if role:
+        files["plugin.yaml"] += f"role: {role}\n"
+    write_tree(tmp_path / "plane", files)
+    entry, problems = validate.load_plugin(tmp_path / "plane")
+    assert (entry is not None) is ok, problems
+    if ok:
+        assert entry.role == role
+    else:
+        assert any(p.where == "role" for p in problems)
+
+
+@pytest.mark.parametrize("connector", [False, True])
+def test_plugin_new_writes_a_plugin_that_validates(env, tmp_path, monkeypatch, connector):
+    """#555 (dk-harnesses K2): `dkify plugin new` scaffolds into an empty target, validated first."""
+    from dkify import cli, validate
+
+    monkeypatch.chdir(tmp_path)
+    argv = ["plugin", "new", "hubspot", "--verb", "sync", "--verb", "find"] + (["--connector"] if connector else [])
+    assert cli.main(argv) == 0
+    entry, problems = validate.load_plugin(tmp_path / "plugins" / "hubspot")
+    assert problems == [] and [s.verb for s in entry.skills] == ["find", "sync"]
+    assert entry.role == ("connector" if connector else None)
+    assert (tmp_path / "plugins/hubspot/runtime/pyproject.toml").is_file() is connector
+    assert cli.main(argv) == 1  # not empty now: nothing overwritten
+
+
+def test_plugin_new_refuses_a_core_command_name(env, tmp_path, monkeypatch):
+    from dkify import cli
+
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["plugin", "new", "dk-plan"]) == 2 and not (tmp_path / "plugins").exists()
+
+
+def test_a_harness_agents_registry_renders_for_every_agent(project):
+    """#558 (dk-harnesses K10): harness/<name>/agents/<role>.md becomes a `<name>-<role>` agent
+    definition for each configured agent, verified like the skills, and removed with the harness."""
+    files = harness_files("ops")
+    files["agents/reviewer.md"] = "---\ndescription: Reviews an ops change against RULES.md\n---\n\nMission: review.\n"
+    write_tree(project / "harness/ops", files)
+    assert scaffold.sync(project) == 0
+    claude = project / ".claude/agents/ops-reviewer.md"
+    codex = project / ".codex/agents/ops-reviewer.toml"
+    assert claude.is_file() and "Reviews an ops change" in claude.read_text() and "Mission: review." in claude.read_text()
+    assert codex.is_file() and "developer_instructions" in codex.read_text()
+    assert scaffold.sync(project, check=True) == 0  # idempotent
+    import shutil
+
+    shutil.rmtree(project / "harness/ops")
+    assert scaffold.sync(project) == 0 and not claude.exists() and not codex.exists()
+
+
+def test_a_dir_source_installs_from_the_marketplace_working_tree(project, market):
+    """#545 (and #517): `dir:<path>` reads a marketplace's working tree, no tag needed; only git-tracked
+    files ship (an untracked .venv or stray file never does), and an edit lands on `plugin update`."""
+    market.release("plane", "plugin", plugin_files("plane"), "0.1.0", tag=False)
+    (market.root / "plugins/plane/.venv/bin").mkdir(parents=True)
+    (market.root / "plugins/plane/.venv/bin/python").write_text("not shipped\n")
+    (market.root / "plugins/plane/scratch.txt").write_text("untracked, not shipped\n")
+    use_sources(project, f"dir:{market.root}")
+    assert install.add(project, "plugin", "plane") == 0
+    row = lock.load(project)["plane"]
+    assert row["source"] == f"dir:{market.root}" and row["ref"] == "plane--v0.1.0" and len(row["sha"]) == 40
+    from dkify import gitsrc
+
+    cache = gitsrc.cached("plane", row["sha"], row["content_hash"])
+    shipped = {p.relative_to(cache).as_posix() for p in cache.rglob("*") if p.is_file()}
+    assert "plugin.yaml" in shipped and not any(".venv" in p or "scratch" in p for p in shipped)
+    skill = market.root / "plugins/plane/skills/setup/SKILL.md"
+    skill.write_text(skill.read_text().replace("Do the thing.", "Do the new thing."))  # tracked, edited
+    assert install.update(project, "plugin", ["plane"]) == 0
+    assert lock.load(project)["plane"]["sha"] != row["sha"]
+    assert "Do the new thing." in (project / ".claude/skills/plane-setup/SKILL.md").read_text()
+    assert install.add(project, "plugin", "plane@9.9.9") != 0  # a dir: source has the one version it lists
+
+
+@pytest.mark.parametrize("needs, ok", [("[]", True), ("[slack]", True), ('{slack: ">=0.1,<1"}', True), ("[Bad Name]", False)])
+def test_a_plugin_may_require_other_plugins(tmp_path, needs, ok):
+    """Found by #545's acceptance run: every dk-harnesses connector declares `requires.plugins`, which
+    only harnesses were allowed; a connector may depend on another plugin the same way."""
+    from dkify import validate
+
+    files = plugin_files("plane")
+    files["plugin.yaml"] = files["plugin.yaml"].replace("requires:\n", f"requires:\n  plugins: {needs}\n")
+    write_tree(tmp_path / "plane", files)
+    entry, problems = validate.load_plugin(tmp_path / "plane")
+    assert (entry is not None) is ok, problems
+    if ok and "slack" in needs:
+        assert entry.requires_plugins == ("slack",)

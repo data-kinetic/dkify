@@ -153,6 +153,27 @@ async function noSkillsDirRegistersNothing(): Promise<void> {
   }
 }
 
+// #549: an OMP-only project renders to .agents/skills; those register too, and a name in both
+// dirs registers once, from .claude/skills.
+async function agentsSkillsRegisterToo(): Promise<void> {
+  const root = makeWorkspace(true);
+  try {
+    for (const [name, desc] of [["e", "Skill E"], ["a", "Agents A"]]) {
+      mkdirSync(join(root, ".agents", "skills", name), { recursive: true });
+      writeFileSync(join(root, ".agents", "skills", name, "SKILL.md"), `---\nname: ${name}\ndescription: ${desc}\n---\nbody\n`);
+    }
+    const mod = await importWorkspace(root);
+    const pi = fakePi();
+    mod.default(pi);
+    JSON.stringify([...pi.commands.keys()].sort()) === JSON.stringify(["a", "b", "e"])
+      ? pass() : fail("expected a, b, e, got " + [...pi.commands.keys()]);
+    pi.commands.get("a")?.description === "Skill A" ? pass() : fail("a: .claude/skills should win over .agents/skills");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
 await registersOnlyValidUserInvocableSkills();
+await agentsSkillsRegisterToo();
 await noSkillsDirRegistersNothing();
 console.log(bad ? bad + " failing" : "all " + cases + " ok");

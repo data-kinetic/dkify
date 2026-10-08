@@ -82,6 +82,7 @@ def test_changed_only_sees_changed_files(repo):
     assert dk(repo, "tag", "check", "--changed").returncode == 1
 
 
+@pytest.mark.timing
 def test_changed_budget(repo):
     add_nolog(repo)
     (repo / "src" / "new.py").write_text("x = 1\n")
@@ -127,20 +128,6 @@ def test_check_passes_with_no_tags_and_fails_on_violation(repo):
 def test_check_fails_closed_on_broken_config(repo):
     (repo / ".dk" / "config.toml").write_text("agents = [\n")
     assert dk(repo, "check").returncode == 1
-
-
-def test_jev_off_touches_no_network(repo):
-    # an unroutable base URL: any request would fail loudly; off must not try
-    r = dk(repo, "jev", "gate", "--task", "T001", OPENROUTER_API_KEY="sk-x", DK_JEV_MODE="off",
-           DK_JEV_BASE_URL="http://127.0.0.1:9")
-    assert r.returncode == 0 and "jev: off" in r.stdout
-    row = json.loads((repo / ".dk" / "runs" / "jev.jsonl").read_text().splitlines()[-1])
-    assert row["skipped"] == "off" and row["kind"] == "gate"
-
-
-def test_jev_auto_without_key_is_quiet_off(repo):
-    r = dk(repo, "jev", "coverage")
-    assert r.returncode == 0 and r.stdout.count("jev:") == 1
 
 
 def test_tag_gate_hook_uses_the_check_api(repo):

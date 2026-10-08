@@ -9,6 +9,14 @@ import pytest
 from dkify import gates
 
 
+@pytest.fixture(autouse=True)
+def _own_dk_home(tmp_path_factory, monkeypatch):
+    """Gates take slots under `<dk home>/gate-budget/` (DKOSPLAT-101): never the real ~/.dk. The grant this
+    suite inherited, when it runs as a gate itself, must not count as a "smaller inherited value"."""
+    monkeypatch.setenv("DKIFY_HOME", str(tmp_path_factory.mktemp("dkhome")))
+    monkeypatch.delenv("PYTEST_XDIST_AUTO_NUM_WORKERS", raising=False)
+
+
 def names(gs: list[gates.Gate]) -> list[str]:
     return [g.name for g in gs]
 
@@ -21,16 +29,16 @@ def test_python_preset_adds_ruff_and_mypy_only_when_configured(tmp_path: Path) -
     assert names(gs) == ["ruff", "mypy", "pytest"]
     assert gs[0].changed_only == [".py"] and gs[1].changed_only == [".py"]
     pytest_gate = gs[2]
-    assert pytest_gate.run == "pytest -x -q"
+    assert pytest_gate.run == "pytest -x --verbosity=-1"
     assert pytest_gate.forbid_output == ["no tests ran", "collected 0 items"]
     (tmp_path / "uv.lock").write_text("")
-    assert gates.preset(tmp_path, "python")[-1].run == "uv run pytest -x -q"
+    assert gates.preset(tmp_path, "python")[-1].run == "uv run pytest -x --verbosity=-1"
 
 
 def test_uv_workspace_uses_the_projects_toolchain(tmp_path: Path) -> None:
     (tmp_path / "pyproject.toml").write_text('[tool.uv.workspace]\nmembers = ["a"]\n[tool.ruff]\n')
     runs = [g.run for g in gates.preset(tmp_path, "uv-workspace")]
-    assert runs == ["uv run --all-packages ruff check", "uv run --all-packages pytest -x -q"]
+    assert runs == ["uv run --all-packages ruff check", "uv run --all-packages pytest -x --verbosity=-1"]
 
 
 def test_node_preset_uses_detected_runner_and_tsconfig(tmp_path: Path) -> None:
@@ -153,3 +161,19 @@ def test_record_shape() -> None:
     rec = gates.GateResult("pytest", "fail", 1, 12, ".dk/runs/r/gates/pytest.log", reason="pytest: exit 1").record()
     assert {"name", "exit", "passed", "ms", "log"} <= set(rec) and rec["passed"] is False
     json.dumps(rec)
+
+
+@pytest.mark.parametrize("addopts", ["", "-q", "-qq"])
+def test_the_pytest_preset_counts_tests_whatever_the_repo_addopts(tmp_path: Path, addopts: str) -> None:
+    """#515: under a repo's own `addopts = -q`, the preset's `pytest -x -q` ran at -qq, printed no
+    "N passed" line, and failed min_tests on a green run. --verbosity=-1 sets the level outright."""
+    import shutil
+
+    (tmp_path / "pytest.ini").write_text(f"[pytest]\naddopts = {addopts}\n")
+    (tmp_path / "test_x.py").write_text("def test_a():\n    pass\n")
+    gate = gates.preset(tmp_path, "python")[-1]
+    assert not shutil.which("uv") or gate.run.startswith(("pytest", "uv run"))
+    gate = gates.Gate("pytest", gate.run.removeprefix("uv run "), 120, min_tests=1,
+                      forbid_output=gate.forbid_output)  # this test's own pytest, not a uv-managed one
+    result = gates.run_one(tmp_path, gate, run_id="t", changed=[], env=dict(__import__("os").environ), cfg={})
+    assert result.passed, (result.reasons if hasattr(result, "reasons") else result)

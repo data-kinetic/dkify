@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""Bump dkify's version, on request only: `uv run scripts/bump_version.py minor --pr`.
+
+The version is pyproject.toml's, mirrored in src/dkify/__init__.py so `dkify --version` answers
+without reading package metadata (its 60 ms budget); a test holds the two equal. This writes the
+new version to both, refreshes uv.lock, and adds a CHANGELOG.md section listing what landed on main
+since the last v* tag. With --pr it commits on chore/release-vX.Y.Z and opens the PR, so CI runs
+on it like any other PR. When it merges, .github/workflows/tag-version.yml tags main vX.Y.Z.
+
+No wheel and no GitHub release are built: releases are frozen until the PR and issue backlog is
+clear (owner, 2026-10-05). Install a tagged version with DKIFY_REF=vX.Y.Z.
+
+    scripts/bump_version.py patch|minor|major|X.Y.Z [--dry-run] [--pr]
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
+TABLE = re.compile(r"(?m)^\[([^\]]+)\]\s*$")
+VERSION_LINE = re.compile(r'(?m)^version = "([^"]+)"')
+DUNDER = re.compile(r'(?m)^(__version__ = ")([^"]+)(")')
+SKIP = re.compile(r"^(Merge |chore\(release\): v\d+\.\d+\.\d+$)")
+AUTHOR = {"GIT_AUTHOR_NAME": "Dkify by Data Kinetic", "GIT_AUTHOR_EMAIL": "dkify@datakinetic.com",
+          "GIT_COMMITTER_NAME": "Dkify by Data Kinetic", "GIT_COMMITTER_EMAIL": "dkify@datakinetic.com"}
+TRAILER = "Buy the ticket. Take the ride.\n\nCo-Authored-By: Dkify <dkify@datakinetic.com>"
+
+
+def next_version(current: str, part: str) -> str:
+    """`part` is patch, minor, major or an exact X.Y.Z, which must be newer than `current`."""
+    m = VERSION.match(current)
+    if not m:
+        raise ValueError(f"current version {current!r} is not X.Y.Z")
+    major, minor, patch = map(int, m.groups())
+    if part == "major":
+        return f"{major + 1}.0.0"
+    if part == "minor":
+        return f"{major}.{minor + 1}.0"
+    if part == "patch":
+        return f"{major}.{minor}.{patch + 1}"
+    exact = VERSION.match(part)
+    if not exact:
+        raise ValueError(f"{part!r} is not patch, minor, major or X.Y.Z")
+    if tuple(map(int, exact.groups())) <= (major, minor, patch):
+        raise ValueError(f"{part} is not newer than {current}")
+    return part
+
+
+def _project_table(pyproject: str) -> tuple[int, int]:
+    """Start and end offsets of the [project] table's body."""
+    tables = list(TABLE.finditer(pyproject))
+    for i, t in enumerate(tables):
+        if t.group(1).strip() == "project":
+            return t.end(), tables[i + 1].start() if i + 1 < len(tables) else len(pyproject)
+    raise ValueError("no [project] table in pyproject.toml")
+
+
+def read_version(pyproject: str) -> str:
+    start, end = _project_table(pyproject)
+    m = VERSION_LINE.search(pyproject, start, end)
+    if not m:
+        raise ValueError("no version under [project] in pyproject.toml")
+    return m.group(1)
+
+
+def write_version(pyproject: str, version: str) -> str:
+    start, end = _project_table(pyproject)
+    m = VERSION_LINE.search(pyproject, start, end)
+    if not m:
+        raise ValueError("no version under [project] in pyproject.toml")
+    return pyproject[:m.start(1)] + version + pyproject[m.end(1):]
+
+
+def write_dunder(init: str, version: str) -> str:
+    if not DUNDER.search(init):
+        raise ValueError("no __version__ in src/dkify/__init__.py")
+    return DUNDER.sub(lambda m: m.group(1) + version + m.group(3), init, count=1)
+
+
+def git(*args: str, cwd: Path = ROOT, env: dict | None = None) -> str:
+    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True,
+                          env={**os.environ, **(env or {})}).stdout
+
+
+def landed_since_last_tag(cwd: Path = ROOT) -> list[str]:
+    """First-parent subjects on HEAD since the newest reachable v* tag (all of them if none)."""
+    try:
+        since = git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", cwd=cwd).strip()
+        span = [f"{since}..HEAD"]
+    except subprocess.CalledProcessError:
+        span = ["HEAD"]
+    subjects = git("log", "--first-parent", "--format=%s", *span, cwd=cwd).splitlines()
+    return [s for s in subjects if s and not SKIP.match(s)]
+
+
+def changelog_section(version: str, entries: list[str], day: datetime.date) -> str:
+    lines = [f"## {version} ({day.isoformat()})", ""]
+    lines += [f"- {e}" for e in entries] or ["- No changes recorded."]
+    return "\n".join(lines) + "\n"
+
+
+def prepend_changelog(existing: str, section: str) -> str:
+    head = "# Changelog\n\nOne section per version tag (`scripts/bump_version.py`). Newest first.\n"
+    body = existing.split("\n", 1)[1].lstrip("\n") if existing.startswith("# Changelog") else existing
+    body = re.sub(r"^One section per version tag.*\n\n?", "", body)
+    return f"{head}\n{section}" + (f"\n{body}" if body.strip() else "")
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("part", help="patch, minor, major, or an exact X.Y.Z")
+    ap.add_argument("--dry-run", action="store_true", help="print the new version and changelog; write nothing")
+    ap.add_argument("--pr", action="store_true", help="commit on chore/release-vX.Y.Z, push, and open the PR")
+    args = ap.parse_args(argv)
+
+    pyproject_path, changelog_path = ROOT / "pyproject.toml", ROOT / "CHANGELOG.md"
+    init_path = ROOT / "src" / "dkify" / "__init__.py"
+    pyproject = pyproject_path.read_text()
+    current = read_version(pyproject)
+    try:
+        new = next_version(current, args.part)
+    except ValueError as exc:
+        print(f"bump_version: {exc}", file=sys.stderr)
+        return 2
+    section = changelog_section(new, landed_since_last_tag(), datetime.date.today())
+    print(f"dkify {current} -> {new}\n\n{section}")
+    if args.dry_run:
+        return 0
+    if args.pr and git("status", "--porcelain").strip():
+        print("bump_version: the working tree is not clean; commit or stash first", file=sys.stderr)
+        return 2
+
+    pyproject_path.write_text(write_version(pyproject, new))
+    init_path.write_text(write_dunder(init_path.read_text(), new))
+    existing = changelog_path.read_text() if changelog_path.exists() else ""
+    changelog_path.write_text(prepend_changelog(existing, section))
+    subprocess.run(["uv", "lock", "--quiet"], cwd=ROOT, check=True)
+    if not args.pr:
+        print("Wrote pyproject.toml, src/dkify/__init__.py, uv.lock and CHANGELOG.md. Review, then commit, or re-run with --pr.")
+        return 0
+
+    branch = f"chore/release-v{new}"
+    git("switch", "-c", branch)
+    git("add", "pyproject.toml", "uv.lock", "CHANGELOG.md", "src/dkify/__init__.py")
+    git("commit", "-q", "-m", f"chore(release): v{new}\n\n{section}\n{TRAILER}", env=AUTHOR)
+    git("push", "-q", "-u", "origin", branch)
+    subprocess.run(["gh", "pr", "create", "--base", "main", "--head", branch, "--title", f"chore(release): v{new}",
+                    "--body", f"Version bump requested: {current} → **{new}**. When this merges, "
+                    f"`tag-version.yml` tags `main` as `v{new}` (tag only; releases are frozen).\n\n{section}"],
+                   cwd=ROOT, check=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

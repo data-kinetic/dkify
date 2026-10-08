@@ -12,9 +12,9 @@
                      deleted an 8.6 GB evidence corpus and `.claude/` — SEV-1)
              ENV   → a missing tool, credentials, quota: outcome env_failed, a blocker, the
                      tree is left as it is. No model can fix the environment.
-             JEV   → after the gates (green or red) Jev reviews the diff in-process when
-                     `[jev] mode` is not off; its verdict is the attempt's `jev` field, and in
-                     enforce mode a `fail` turns green into red.
+             PLUGIN→ after the gates (green or red), each `[gates] plugins` judge (dk.plugin-gate.v1:
+                     the jev connector, #546) runs; a non-zero exit turns green into red. Results are the
+                     attempt's `plugin_gates`, and jev's is mirrored into its `jev` field.
     abandon  roll back as above and record `abandoned`.
 
 Every outcome is one `dk.task-attempt.v1` line in `.dk/runs/tasks.jsonl`; a non-green one
@@ -36,6 +36,7 @@ from pathlib import Path
 from dkify import emit, gates, paths, runlog
 
 # Never committed as task work, never saved to an attempt ref, never rolled back.
+LOCAL_ONLY = (".dk/runs/", ".dk/config.local.toml", ".dk/.sync.json")  # this machine's, never committed
 PIPELINE_PATHS = (".dk/runs/", ".dk/telemetry/", ".dk/specs/", ".dk/graph/", ".dk/memory/", ".dk/plans/",
                   ".dk/bugs/", ".dk/packs/", ".dk/overrides/", ".dk/config.local.toml", ".dk/.sync.json")
 # Files `dkify sync` also writes (its marked block, hook entries, ignore lines, renders). They
@@ -153,13 +154,13 @@ class Attribution:
 def parse_attribution(text: str) -> Attribution:
     """`Author: Name <email>` on one line; the first fenced block after a line starting
     `Trailer` is appended verbatim to the end of the commit message. See templates/attribution.md."""
-    found = Attribution()
+    found, authors = Attribution(), set()
     lines = text.splitlines()
     for i, line in enumerate(lines):
         bare = line.strip().lstrip("-* ").replace("**", "")
-        m = re.match(r"(?i)author\s*[:—-]\s*`?(?P<v>[^`<>]+<[^<>@\s]+@[^<>\s]+>)`?\s*$", bare)
-        if m and not found.author:
-            found.author = m.group("v").strip()
+        if re.match(r"(?i)author(\s+identity)?\s*[:—-]", bare):  # 3.5 `Author: …` and 3.x `**Author identity** — `…``
+            authors |= {a.strip() for a in re.findall(r"[^`<>:—-]+<[^<>@\s]+@[^<>\s]+>", bare.split(maxsplit=1)[-1])}
+            found.author = min(authors, default=None)
         if re.match(r"(?i)trailer\b", bare) and not found.trailer:
             block, inside = [], False
             for follow in lines[i + 1:]:
@@ -171,6 +172,8 @@ def parse_attribution(text: str) -> Attribution:
                 if inside:
                     block.append(follow.strip())
             found.trailer = "\n".join(block).strip()
+    if len(authors) > 1:  # a silent first pick once committed as the wrong author
+        raise TaskError(f".dk/memory/attribution.md names {len(authors)} author identities ({'; '.join(sorted(authors))}); keep one")
     return found
 
 
@@ -209,20 +212,42 @@ def blockers_file(spec_dir: Path) -> Path:
     return spec_dir / "memory" / "blockers.md"
 
 
+ANY_BLOCKER = re.compile(r"^(?P<lead>##\s+)(?P<id>(?:T\d+-)?B\d+)(?P<rest>\s+—.*)$")
+
+
+def next_blocker_id(text: str, task_id: str) -> str:  # the ONE allocator: after the task's highest id
+    ns = [int(m["n"]) for line in text.splitlines() if (m := BLOCKER_HEAD.match(line)) and m["id"].startswith(task_id + "-")]
+    return f"{task_id}-B{max(ns, default=0) + 1:03d}"
+
+
+def renumber_blockers(path: Path, task_id: str, base_text: str) -> list[tuple[str, str]]:
+    """Headings this task ADDED that are unscoped (`## B077 — …`) or reuse a defined id get `<task>-B<next>` (#461)."""
+    lines, base = path.read_text(encoding="utf-8").split("\n"), base_text.split("\n")
+    defined, changes = {m["id"] for line in base if (m := ANY_BLOCKER.match(line))}, []
+    for i, line in enumerate(lines):
+        if (m := ANY_BLOCKER.match(line)) and line in base:
+            base.remove(line)
+        elif m:
+            if not re.fullmatch(r"T\d+-B\d+", m["id"]) or m["id"] in defined:
+                changes.append((m["id"], new := next_blocker_id("\n".join(lines), task_id)))
+                lines[i] = m["lead"] + new + m["rest"]
+            defined.add(ANY_BLOCKER.match(lines[i])["id"])
+    if changes:
+        path.write_text("\n".join(lines), encoding="utf-8")
+    return changes
+
+
 def add_blocker(spec_dir: Path, task_id: str, title: str, *, workaround: str = "none yet", status: str = "Active",
                 affects: list[str] | None = None, detail: str = "") -> tuple[str, bool]:
     """Append `## T004-B001 — title (date)`. Idempotent: the same task + title returns the
     existing id. Ids are task-scoped so parallel lanes never collide (#358)."""
     path = blockers_file(spec_dir)
     text = path.read_text(encoding="utf-8") if path.is_file() else "# Blockers\n"
-    highest = 0
     for line in text.splitlines():
         m = BLOCKER_HEAD.match(line)
-        if m and m.group("id").startswith(task_id + "-"):
-            if m.group("title").strip() == title.strip():
-                return m.group("id"), False
-            highest = max(highest, int(m.group("n")))
-    bid = f"{task_id}-B{highest + 1:03d}"
+        if m and m.group("id").startswith(task_id + "-") and m.group("title").strip() == title.strip():
+            return m.group("id"), False
+    bid = next_blocker_id(text, task_id)
     entry = (f"\n## {bid} — {title.strip()} ({time.strftime('%Y-%m-%d')})\n"
              f"**Workaround**: {workaround}\n**Status**: {status}\n**Affects**: {', '.join(affects or [task_id])}\n")
     if detail:
@@ -239,13 +264,6 @@ def add_blocker(spec_dir: Path, task_id: str, title: str, *, workaround: str = "
 
 def current_dir(project: Path) -> Path:
     return runlog.runs_dir(project) / "current"
-
-
-def _write_json(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.tmp")
-    tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
 
 
 def open_tasks(project: Path) -> dict[str, dict]:
@@ -294,17 +312,25 @@ def changes(project: Path, snap: dict, declared: list[str] | None = None) -> Cha
     dirty: dict[str, str | None] = snap.get("dirty", {})
     diff = set(_z(str(git(project, "diff", "--name-only", "-z", "--no-renames", pre))))
     tracked = set()
+    declared = declared or []
     for rel in diff | set(dirty):
-        if rel in dirty:
-            if _hash(project, rel) == dirty[rel]:
-                continue  # already dirty before begin, and the task left it alone
+        if rel in dirty and _hash(project, rel) == dirty[rel] and not declared_touched(declared, [rel])[0]:
+            continue  # already dirty before begin and left alone: someone else's, unless the row declares it
         tracked.add(rel)
     before = set(snap.get("untracked", []))
-    new = {rel for rel in untracked(project) if rel not in before}
-    touched = sorted(tracked | new)
-    declared = declared or []
-    return Changes(files=[r for r in touched if not is_pipeline(r)
-                          and (not is_sync_managed(r) or declared_touched(declared, [r])[0])], touched=touched,
+    now = untracked(project)
+    new = {rel for rel in now if rel not in before}
+    # Written before `task begin` (a swarm lane's agent often writes first) but declared by the row:
+    # the task's to commit, like a declared dirty file above. Not in new_untracked: never rolled back.
+    early = {rel for rel in now if rel in before and declared_touched(declared, [rel])[0]}
+    touched = sorted(tracked | new | early)
+
+    def owned(r: str) -> bool:  # pipeline and sync-managed files are the task's only when its row declares them
+        if is_pipeline(r):  # a declared .dk/plans/ edit commits too; machine-local paths never do
+            return not r.startswith(LOCAL_ONLY) and bool(declared_touched(declared, [r])[0])
+        return not is_sync_managed(r) or bool(declared_touched(declared, [r])[0])
+
+    return Changes(files=[r for r in touched if owned(r)], touched=touched,
                    tracked=sorted(tracked), new_untracked=sorted(new))
 
 
@@ -383,6 +409,16 @@ def apply_rollback(project: Path, snap: dict, plan: RollbackPlan) -> None:
         target = project / rel
         if target.is_symlink() or target.is_file():
             target.unlink()
+
+
+def _addable(project: Path, rels: list[str]) -> list[str]:
+    """`git add -A -- p` refuses a path in neither the working tree nor the index: a deletion the
+    task already staged (git rm, git apply --index). That deletion is staged; `commit --` takes it."""
+    gone = [r for r in rels if not (project / r).exists() and not (project / r).is_symlink()]
+    if not gone:
+        return rels
+    indexed = set(filter(None, str(git(project, "ls-files", "-z", "--", *gone)).split("\0")))
+    return [r for r in rels if r not in gone or r in indexed]
 
 
 def _chunks(items: list[str], size: int = 200):
@@ -471,8 +507,8 @@ def begin(project: Path, task_id: str, feature: str | None) -> int:
     snap = {"schema": "dk.task-snapshot.v1", "run_id": run_id, "feature": feature_name, "task": task_id,
             "pre_sha": pre, "untracked": untracked(project), "dirty": dirty, "begun": now, "attempt_started": now,
             "lane": lane_for(row), "agent": detect_agent()}
-    _write_json(runlog.run_dir(project, run_id) / "snapshot.json", snap)
-    _write_json(current_dir(project) / f"{task_id}.json",
+    runlog.write_json(runlog.run_dir(project, run_id) / "snapshot.json", snap)
+    runlog.write_json(current_dir(project) / f"{task_id}.json",
                 {"task": task_id, "feature": feature_name, "run_id": run_id, "pre_sha": pre, "begun": now})
     emit.event("task.begin", f"{task_id} open: {row.description}", task=task_id, feature=feature_name, run_id=run_id,
                pre_sha=pre, lane=snap["lane"], declared=row.files, untracked=len(snap["untracked"]), dirty=len(dirty))
@@ -505,10 +541,11 @@ def _rotate(project: Path, task_id: str, snap: dict) -> str:
     gets its own logs and its own attempt ref."""
     run_id = runlog.new_run_id()
     fresh = {**snap, "run_id": run_id, "attempt_started": time.time()}
-    _write_json(runlog.run_dir(project, run_id) / "snapshot.json", fresh)
-    pointer_path = current_dir(project) / f"{task_id}.json"
-    pointer = json.loads(pointer_path.read_text())
-    _write_json(pointer_path, {**pointer, "run_id": run_id})
+    runlog.write_json(runlog.run_dir(project, run_id) / "snapshot.json", fresh)
+    # Written from the snapshot, never read back: the pointer can be gone by now (a lane cleaned up, an
+    # abandon in another shell), and reading it crashed verify after the attempt was recorded (28d6fbed).
+    runlog.write_json(current_dir(project) / f"{task_id}.json", {"task": task_id, "feature": snap["feature"],
+                      "run_id": run_id, "pre_sha": snap["pre_sha"], "begun": snap.get("begun", time.time())})
     return run_id
 
 
@@ -545,6 +582,7 @@ class Verify:
     ch: Changes | None = None
     spans: runlog.Spans = field(default_factory=runlog.Spans)
     jev: dict | None = None
+    plugin_gates: dict | None = None
 
     def capture(self, green: bool, diff: str | None) -> dict:
         """The capture bundle per `[capture] mode`; returns the attempt's `diff` field if any."""
@@ -564,27 +602,9 @@ class Verify:
         extra.update(self.capture(outcome == "done", diff))
         if self.jev is not None:
             extra.setdefault("jev", self.jev)
+        if self.plugin_gates:
+            extra.setdefault("plugin_gates", self.plugin_gates)
         return _record(self.project, self.snap, self.row, outcome, **extra)
-
-
-def _jev(v: Verify, results: list) -> str | None:
-    """In-process `jev gate` over the task's diff; sets v.jev. Returns why to fail (enforce only)."""
-    from dkify import jev
-
-    st = jev.settings(v.project, v.cfg)
-    if st["mode"] == "off":
-        return None
-    with v.spans("jev"):
-        found = jev.gate_task(v.project, st, task_id=v.snap["task"], feature=v.snap["feature"],
-                              description=v.row.description.strip(" —-,"), listed=v.row.files,
-                              base=v.snap["pre_sha"], run_id=v.snap["run_id"])
-    v.jev = found["summary"]
-    if not found["code"]:
-        return None
-    reasons = "; ".join(found["summary"].get("reasons") or []) or found["summary"].get("verdict")
-    results.append({"name": "jev", "exit": 1, "passed": False, "ms": v.spans.rows[-1]["ms"], "log": None,
-                    "reason": f"jev (enforce): {reasons}"})
-    return f"jev (enforce): {reasons}"
 
 
 def _env_failed(v: Verify, spec_dir: Path, results: list, category: str, reason: str, signature: str) -> int:
@@ -604,6 +624,41 @@ def _env_failed(v: Verify, spec_dir: Path, results: list, category: str, reason:
                 f"next: fix the environment ({signature}), then `dkify task verify {snap['task']}` again; "
                 f"blocker {bid} is in {blockers_file(spec_dir).relative_to(project)}")
     return 1
+
+
+def _plugin_gates(v: Verify, results: list) -> str | None:
+    """`[gates] plugins`: installed plugins that judge the task (dk.plugin-gate.v1, #546). Each runs as
+    `plugin exec <name> gate` with the request as JSON on stdin and prints a JSON result as its last
+    stdout line ({verdict, reasons, …}). Exit 0 passes; anything else blocks, a listed plugin that is
+    not installed included (fail closed). Results land in the attempt as `plugin_gates`."""
+    names = [n for n in (v.cfg.get("gates") or {}).get("plugins", []) if isinstance(n, str)]
+    if not names:
+        return None
+    from dkify import install
+
+    request = json.dumps({"schema": "dk.plugin-gate.v1", "project": str(v.project), "feature": v.snap["feature"],
+                          "task": v.snap["task"], "description": v.row.description.strip(" —-,"),
+                          "files": list(v.row.files), "base": v.snap["pre_sha"], "run_id": v.snap["run_id"]})
+    v.plugin_gates, blocks = {}, []
+    for name in names:
+        with v.spans(f"plugin:{name}"):
+            got = install.plugin_exec(v.project, name, ["gate"], stdin=request)
+        code, out = got if isinstance(got, tuple) else (got, "")  # an early refusal (not installed) is a bare code
+        try:
+            result = json.loads((out.strip().splitlines() or ["{}"])[-1])
+        except ValueError:
+            result = {}
+        result = result if isinstance(result, dict) else {}
+        v.plugin_gates[name] = {"exit": code, **result}
+        if name == "jev":
+            v.jev = v.plugin_gates[name]  # dk.task-attempt.v1 keeps its `jev` field (fields are only added)
+        if code:
+            why = f"plugin gate {name}: " + ("; ".join(map(str, result.get("reasons") or [])) or
+                                              str(result.get("verdict") or f"exit {code}, no result"))
+            results.append({"name": f"plugin:{name}", "exit": code, "passed": False, "ms": v.spans.rows[-1]["ms"],
+                            "log": None, "reason": why})
+            blocks.append(why)
+    return "; ".join(blocks) or None
 
 
 def _red(v: Verify, why: str, results: list, extra: dict | None = None) -> int:
@@ -699,9 +754,8 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
         _, gate_list = gates.configured(project, cfg)
     except gates.GateConfigError as exc:
         raise TaskError(str(exc)) from None
-    context = {"DK_TASK_ID": task_id, "DK_FEATURE": snap["feature"], "DK_PRE_SHA": snap["pre_sha"], "DK_RUN_ID": run_id}
     with v.spans("gates"):
-        results = gates.run_all(project, gate_list, run_id=run_id, changed=ch.files, context=context, cfg=cfg)
+        results = gates.run_all(project, gate_list, run_id=run_id, changed=ch.files, context=context(project, snap), cfg=cfg)
     outcome = gates.verdict(results)
     extra = {"untouched_declared": untouched} if untouched else {}
 
@@ -709,31 +763,41 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
         bad = next(r for r in results if r.outcome == "unavailable")
         return _env_failed(v, spec_dir, results, bad.env_category or "tool_missing",
                            f"gate {bad.name}: {bad.reason}", bad.signature or bad.reason)
-    jev_block = _jev(v, results)  # on red too: Jev-vs-gates agreement needs both kinds of attempt
+    plugin_block = _plugin_gates(v, results)  # on red too: Jev-vs-gates agreement needs both kinds of attempt
     if outcome in ("fail", "timeout"):
-        bad = next(r for r in results if not r.passed)
+        bad = next(r for r in results if not getattr(r, "passed", True))
         return _red(v, bad.reason or f"{bad.name} failed", results, {**extra, "failure": outcome})
-    if jev_block:
-        return _red(v, jev_block, results, {**extra, "failure": "jev"})
+    if plugin_block:
+        return _red(v, plugin_block, results, {**extra, "failure": "plugin"})
 
     # GREEN: commit only the task's paths plus the tick.
     original = tasks_md.read_bytes()
     ticked = tasks.tick(tasks_md, task_id)
     tasks_rel = str(tasks_md.relative_to(project))
     protected = settings(cfg)["protected"]
-    kept = [r for r in ch.files if is_protected(r, protected)]
+    # Pipeline paths are protected from rollback, not from this commit: ch.files holds one only when
+    # the row declares it (a .dk/plans/ work order), and then it lands with the task's code.
+    kept = [r for r in ch.files if is_protected(r, protected) and not is_pipeline(r)]
+    early = [r for r in ch.files if r in snap.get("untracked", []) and r not in ch.new_untracked
+             or r in snap.get("dirty", {}) and _hash(project, r) == snap["dirty"][r]]
+    if early:  # dkify feedback dec33171: work done before `task begin` is still the declared task's
+        emit.warn(f"{len(early)} declared file(s) already changed before `task begin` are committed as this "
+                  f"task's: {', '.join(early[:5])}")
     if kept:
         emit.warn(f"{len(kept)} changed file(s) under protected paths are left uncommitted: {', '.join(kept[:5])}")
     # The feature's own docs the task changed (a contract amended to match the code, the
     # changelog, blockers) land in the same commit as the code that follows them.
     feature_rel = f".dk/specs/{snap['feature']}/"
     spec_changes = {r for r in ch.touched if r.startswith(feature_rel)}
+    for rel in [r for r in spec_changes if r.endswith("/memory/blockers.md") and (project / r).is_file()]:
+        for old, new in renumber_blockers(project / rel, task_id, str(git(project, "show", f"{snap['pre_sha']}:{rel}", check=False))):
+            emit.warn(f"{rel}: blocker {old} renumbered to {new} (ids are task-scoped; never allocate them by hand)")
     commit_paths = sorted({r for r in ch.files if r not in kept} | spec_changes | ({tasks_rel} if ticked else set()))
     attrib = attribution(project, cfg)
     message = commit_message(task_id, row.description, run_id, attrib)
     try:
         with v.spans("commit"):
-            for chunk in _chunks(commit_paths):
+            for chunk in _chunks(_addable(project, commit_paths)):
                 git(project, "add", "-A", "--", *chunk)
             argv = ["commit", "-q", "-F", "-"]
             if attrib.author:
@@ -821,16 +885,25 @@ def _project() -> Path:
     return project
 
 
+def context(project: Path, snap: dict) -> dict[str, str]:
+    """What the gates and `[gates] teardown` are told: label what they start with these (DKOSPLAT-103)."""
+    return {"DK_TASK_ID": snap["task"], "DK_FEATURE": snap["feature"], "DK_PRE_SHA": snap["pre_sha"],
+            "DK_RUN_ID": snap["run_id"], "DK_WORKTREE": str(project)}
+
+
 def _handler(action: str):
     def run(args: argparse.Namespace) -> int:
+        from dkify import config
+
         task_id = args.task.upper()
         try:
             project = _project()
             if action == "begin":
                 return begin(project, task_id, args.feature)
-            if action == "verify":
-                return verify(project, task_id, args.feature)
-            return abandon(project, task_id, args.feature, forget=args.forget)
+            if action == "abandon" and args.forget:
+                return abandon(project, task_id, args.feature, forget=True)
+            with gates.task_run(project, config.load(project)[0], context(project, _open(project, task_id)[1])):
+                return (verify if action == "verify" else abandon)(project, task_id, args.feature)
         except TaskError as exc:
             emit.event("error", str(exc), log=False)
             return 2

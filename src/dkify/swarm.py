@@ -30,13 +30,12 @@ import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import time
 from pathlib import Path
 
 from dkify import graph as graph_mod
-from dkify import emit, paths, runlog
+from dkify import emit, gates, paths, runlog
 
 LANES = ("fast", "mid", "premium")
 OUTCOMES = ("done", "gate_failed", "blocked", "env_failed", "timeout", "abandoned")
@@ -63,13 +62,6 @@ def git(cwd: Path, *args: str, check: bool = True, input: str | None = None,
 
 def _now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S%z")
-
-
-def _write_json(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.tmp")
-    tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
 
 
 def _write_text(path: Path, text: str) -> None:
@@ -144,7 +136,7 @@ def pick_run(project: Path, run: str | None = None, wave: str | None = None) -> 
 
 
 def save_manifest(project: Path, m: dict) -> None:
-    _write_json(manifest_path(project, m["run"]), m)
+    runlog.write_json(manifest_path(project, m["run"]), m)
 
 
 def board_path(project: Path, run: str) -> Path:
@@ -276,10 +268,12 @@ def _shell(command: str, cwd: Path, env: dict, timeout: float, log) -> int | Non
     try:
         return proc.wait(timeout=max(timeout, 0.1))
     except subprocess.TimeoutExpired:
-        with contextlib.suppress(OSError):
-            os.killpg(proc.pid, signal.SIGKILL)
+        gates.end_group(proc.pid, 0)
         proc.wait()
         return None
+    except BaseException:  # Ctrl-C: the setup's whole group goes, not just this wait
+        gates.end_group(proc.pid)
+        raise
 
 
 def run_setup(wt: Path, commands: list[str], timeout: int, env: dict, log_path: Path) -> str | None:
@@ -573,7 +567,7 @@ def mirror(project: Path, m: dict, tid: str, wt: Path) -> None:
         path = src / name
         if not path.is_file():
             continue
-        lines = path.read_text(encoding="utf-8").splitlines()
+        lines = path.read_text(encoding="utf-8").split("\n")[:-1]  # complete lines only: a torn tail waits
         fresh = lines[offsets.get(name, 0):]
         if fresh:
             with (dst / name).open("a", encoding="utf-8") as fh:
@@ -582,7 +576,7 @@ def mirror(project: Path, m: dict, tid: str, wt: Path) -> None:
     for child in src.iterdir():
         if child.is_dir() and child.name != "current":
             shutil.copytree(child, dst / child.name, dirs_exist_ok=True)
-    _write_json(marker, offsets)
+    runlog.write_json(marker, offsets)
 
 
 def remove_worktree(project: Path, m: dict, tid: str, wt: Path) -> None:
@@ -600,6 +594,18 @@ def _ahead(project: Path, base: str, branch: str) -> int | None:
 # ----------------------------------------------------------------------------- merge
 
 
+def _append_merge(project: Path, rel: str) -> bool:
+    """A feature memory file both lanes only APPENDED to: base + ours' tail + theirs' tail (#462)."""
+    base, ours, theirs = (git(project, "show", f":{n}:{rel}", check=False) for n in (1, 2, 3))
+    b = base.stdout if base.returncode == 0 else ""
+    if not re.match(r"\.dk/specs/[^/]+/memory/[^/]+\.md$", rel) or ours.returncode or theirs.returncode \
+            or not (ours.stdout.startswith(b) and theirs.stdout.startswith(b)):
+        return False
+    (project / rel).write_text(ours.stdout + theirs.stdout[len(b):], encoding="utf-8")
+    emit.event("swarm.memory_merge", f"  merged both lanes' appends to {rel}", path=rel)
+    return git(project, "add", "--", rel).returncode == 0
+
+
 def merge_lane(project: Path, m: dict, tid: str, branch: str, tasks_rel: str, attrib, env: dict
                ) -> tuple[str, str | None, list[str]]:
     """(merged|conflict|merge_failed, merge sha, paths or reason). The target's tasks.md always
@@ -609,10 +615,18 @@ def merge_lane(project: Path, m: dict, tid: str, branch: str, tasks_rel: str, at
     if not in_merge:
         return "merge_failed", None, [(attempt.stderr or attempt.stdout).strip() or "git merge made no merge"]
     conflicted = [p for p in git(project, "diff", "--name-only", "--diff-filter=U").stdout.splitlines() if p]
-    other = [p for p in conflicted if p != tasks_rel]
+    other = [p for p in conflicted if p != tasks_rel and not _append_merge(project, p)]
+    base = git(project, "merge-base", "HEAD", "MERGE_HEAD", check=False).stdout.strip()
+    moved = git(project, "diff", "--name-status", "-M", base, "MERGE_HEAD", "--", tasks_rel, check=False).stdout
+    if any(line.startswith(("R", "D")) for line in moved.splitlines()):  # #390: a rename would land a stray copy
+        other.append(f"{tasks_rel} (the lane renamed or deleted it)")
     if other:
         git(project, "merge", "--abort", check=False)
         return "conflict", None, other
+    if dropped := _lane_task_edits(project, base, tasks_rel):
+        emit.warn(f"{tid}: the lane's edits to {tasks_rel} beyond ticks are not merged (the target's copy wins); "
+                  f"re-apply them on the target: {'; '.join(dropped[:3])}{' …' if len(dropped) > 3 else ''}",
+                  task=tid, dropped=dropped)
     git(project, "checkout", "HEAD", "--", tasks_rel, check=False)
     message = _message(f"Swarm: merge {tid} (wave {m['wave']})", m["run"], attrib)
     done = git(project, "commit", "-q", "-F", "-", check=False, input=message, env=env)
@@ -620,6 +634,16 @@ def merge_lane(project: Path, m: dict, tid: str, branch: str, tasks_rel: str, at
         git(project, "merge", "--abort", check=False)
         return "merge_failed", None, [done.stderr.strip() or done.stdout.strip()]
     return "merged", git(project, "rev-parse", "HEAD").stdout.strip(), []
+
+
+def _lane_task_edits(project: Path, base: str, tasks_rel: str) -> list[str]:
+    """Rows the lane added, removed or reworded in tasks.md since it branched: checkbox state ignored."""
+    def rows(ref: str) -> list[str]:
+        text = git(project, "show", f"{ref}:{tasks_rel}", check=False).stdout
+        return [re.sub(r"^(\s*- )\[[ xX]\]", r"\1[ ]", line) for line in text.splitlines() if line.strip()]
+
+    before, after = rows(base), rows("MERGE_HEAD")
+    return [f"+ {r.strip()}" for r in after if r not in before] + [f"- {r.strip()}" for r in before if r not in after]
 
 
 def merge(project: Path, m: dict) -> int:
@@ -754,9 +778,11 @@ def abort(project: Path, m: dict, force: bool) -> int:
         s = state[tid]
         if s.get("status") == "merged":
             continue
-        wt, br = Path(s.get("worktree") or ""), s.get("branch") or f"dkify/wt/{m['run']}-{tid}"
-        if s.get("worktree"):
-            remove_worktree(project, m, tid, wt)
+        # The manifest names the lane before its worktree exists; the board row comes after. A prepare cut
+        # off between the two leaves a worktree only its conventional path finds (DKOSPLAT-102).
+        wt = Path(s.get("worktree") or runlog.run_dir(project, m["run"]) / "worktrees" / tid)
+        br = s.get("branch") or f"dkify/wt/{m['run']}-{tid}"
+        remove_worktree(project, m, tid, wt)
         ahead = _ahead(project, m["base"], br)
         kept = bool(ahead) and not force
         if ahead is not None and not kept:
@@ -807,10 +833,7 @@ def report(project: Path, args: argparse.Namespace) -> int:
 
 def _handler(action: str):
     def run(args: argparse.Namespace) -> int:
-        project = paths.find_project()
-        if project is None:
-            emit.event("error", "not inside a dkify project (no .dk/config.toml); run `dkify init`", log=False)
-            return 2
+        project = paths.require_project()
         try:
             if action == "report":
                 return report(project, args)

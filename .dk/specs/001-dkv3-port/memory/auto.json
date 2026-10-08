@@ -1,0 +1,16 @@
+{
+  "brief": "briefs/00-dkv3-port-to-3.5.md",
+  "feature": "001-dkv3-port",
+  "phases": {
+    "specify": "done",
+    "clarify": "done",
+    "plan": "done",
+    "tasks": "done",
+    "graph": "done",
+    "analyze": "done"
+  },
+  "assumptions": 4,
+  "analyze_rounds": 1,
+  "stopped": null,
+  "updated": "2026-09-29T02:00:00Z"
+}

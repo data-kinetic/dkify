@@ -10,14 +10,6 @@ from pathlib import Path
 from dkify import __version__, build_sha, emit, paths
 
 
-def _project_or_die() -> Path:
-    project = paths.find_project()
-    if project is None:
-        emit.event("error", "not inside a dkify project (no .dk/config.toml); run `dkify init`", log=False)
-        raise SystemExit(2)
-    return project
-
-
 # ----------------------------------------------------------------------------- commands
 
 
@@ -39,7 +31,7 @@ def cmd_sync(args: argparse.Namespace) -> int:
 
     if args.all:
         return scaffold.sync_registered()
-    return scaffold.sync(_project_or_die(), check=args.check, force=args.force)
+    return scaffold.sync(paths.require_project(), check=args.check, force=args.force)
 
 
 def cmd_config(args: argparse.Namespace) -> int:
@@ -97,7 +89,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 def cmd_feature(args: argparse.Namespace) -> int:
     from dkify import features
 
-    project = _project_or_die()
+    project = paths.require_project()
     try:
         if args.action == "new":
             info = features.create(project, args.name, branch=not args.no_branch)
@@ -117,7 +109,8 @@ def cmd_feature(args: argparse.Namespace) -> int:
 
 
 def cmd_path(args: argparse.Namespace) -> int:
-    found = paths.resolve(args.rel, paths.find_project())
+    found = ("packaged", paths.PACKAGE_SHARE / args.rel) if args.packaged else paths.resolve(args.rel, paths.find_project())
+    found = found if found and found[1].is_file() else None
     if not found:
         emit.event("error", f"no layer provides {args.rel}", log=False)
         return 1
@@ -128,7 +121,7 @@ def cmd_path(args: argparse.Namespace) -> int:
 def cmd_hook(args: argparse.Namespace) -> int:
     from dkify import hooks
 
-    return hooks.run(args.name)
+    return hooks.run(args.name, args.agent)
 
 
 def extension(name: str):
@@ -150,7 +143,6 @@ COMMAND_MODULES = (
     "taskrun",         # task begin|verify|abandon
     "swarm",           # swarm prepare|merge|status
     "tags",            # tag check|list
-    "jev",             # jev gate|coverage|kinds
     "report",          # report review|log|issue|prune, dashboard
     "watch",           # watch pr|ci|feature|session
     "nudge",           # nudge
@@ -160,6 +152,7 @@ COMMAND_MODULES = (
     "check",           # check (CI)
     "adopt",           # adopt (3.x migration)
     "connect",         # connect|disconnect|ops (dkify-ops)
+    "feedback",        # feedback add|list|show|fix|wontfix|reopen (#552)
 )
 PASSTHROUGH = ("connect", "disconnect", "ops")  # argv goes to the dkify-ops extension untouched
 
@@ -212,6 +205,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("path", help="print the resolved path of a shared file (override > machine > central > packaged)")
     p.add_argument("rel", help="e.g. templates/spec.md")
+    p.add_argument("--packaged", action="store_true", help="only the copy this dkify ships (what CI trusts)")
     p.set_defaults(fn=cmd_path)
 
     for module in COMMAND_MODULES:
@@ -221,7 +215,8 @@ def build_parser() -> argparse.ArgumentParser:
             continue  # module not built yet
 
     p = sub.add_parser("hook", help="agent hook entry point (reads the hook payload on stdin)")
-    p.add_argument("name", choices=["plan-gate", "tag-gate", "brief", "stop"])
+    p.add_argument("name", choices=["plan-gate", "tag-gate", "brief", "stop", "session-end"])
+    p.add_argument("--agent", choices=["claude", "codex", "omp"], help="the calling agent, so messages use its syntax")
     p.set_defaults(fn=cmd_hook)
     return parser
 
@@ -232,10 +227,12 @@ def main(argv: list[str] | None = None) -> int:
         sha = build_sha()
         print(f"dkify {__version__}" + (f" ({sha[:12]})" if sha else ""))
         return 0
-    if len(argv) == 2 and argv[0] == "hook":  # fast path: hooks run on every edit
+    if argv[:1] == ["hook"] and len(argv) in (2, 4):  # fast path: hooks run on every edit
         from dkify import hooks
 
-        return hooks.run(argv[1]) if argv[1] in hooks.HANDLERS else 2
+        agent = argv[3] if len(argv) == 4 and argv[2] == "--agent" else None
+        ok = argv[1] in hooks.HANDLERS and (len(argv) == 2 or agent is not None)
+        return hooks.run(argv[1], agent) if ok else 2
     # --json is accepted anywhere on the line; subcommands that also declare it would
     # otherwise reset the global flag through argparse's subparser defaults.
     json_mode = "--json" in argv
@@ -266,6 +263,17 @@ def main(argv: list[str] | None = None) -> int:
         return args.fn(args) or 0
     except KeyboardInterrupt:
         return 130
+    except Exception as exc:  # a dkify bug: say so, keep the traceback, and record it (#552)
+        import traceback
+
+        from dkify import feedback
+
+        command = " ".join(a for a in (args.command, getattr(args, "action", None)) if isinstance(a, str))
+        fp = feedback.record("exception", command, exc=exc, project=paths.find_project())
+        traceback.print_exc()
+        print(f"dkify: this is a bug in dkify, not in your project"
+              + (f"; recorded as {fp} (`dkify feedback show {fp}`)" if fp else ""), file=sys.stderr)
+        return 70
 
 
 if __name__ == "__main__":

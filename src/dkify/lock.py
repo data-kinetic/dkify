@@ -43,7 +43,7 @@ def check(doc: object) -> list[str]:
     for i, (name, row) in enumerate(entries.items()):
         label = name if name_problem(name) is None else f"<entry #{i}>"
         if name_problem(name):
-            problems.append(f"entries: {label}: name must be a slug and not dk/dk-*")
+            problems.append(f"entries: {label}: name must be a slug and not dk")
         if not isinstance(row, dict):
             problems.append(f"entries.{label}: must be an object")
             continue

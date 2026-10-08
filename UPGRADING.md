@@ -11,7 +11,7 @@ gh api -H 'Accept: application/vnd.github.raw' repos/data-kinetic/dkify/contents
 The repo is internal, so the one-liner goes through `gh`'s auth; run `gh auth login` first if it asks. The installer:
 
 1. clones `main` (or `DKIFY_REF`) and stamps the build with its commit, so `dkify --version` shows `3.5.0 (<sha>)`;
-2. `uv tool install`s it, with Python 3.12 from uv, and fails without touching an existing install;
+2. `uv tool install`s it, with Python 3.14 from uv, and fails without touching an existing install;
 3. runs `dkify setup --sync-all`, which:
    - writes the central share (`~/.dk/share`) and the hook shim (`~/.dk/bin/dkify`);
    - re-renders every project registered on this machine. A project with a task open is skipped, and says so.
@@ -20,7 +20,7 @@ Needs `uv` and `git`; `gh` for the private repo. Re-run the same line to update.
 
 | Variable | Effect |
 |---|---|
-| `DKIFY_REF=<branch>` | install another branch (e.g. `release/3.0`, the 3.x line) |
+| `DKIFY_REF=<branch or tag>` | install a version tag (e.g. `v3.6.0`) or another branch (`release/3.0`, the frozen 3.x line) |
 | `DKIFY_SOURCE=~/Code/dkify` | install from a local checkout instead of GitHub |
 
 Check it: `dkify --version` and `dkify doctor`. Doctor flags a missing hook shim, or a different `dkify` earlier on your PATH.

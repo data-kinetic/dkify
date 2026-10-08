@@ -34,7 +34,7 @@ POINTER = re.compile(r"^\*\*Current stage pointer\*\*:\s*Stage\s*(?P<n>\d+)")
 LAST_UPDATED = re.compile(r"^\*\*Last updated by\*\*:")
 HEADING = re.compile(rf"^##\s+Stage\s+(?P<n>\d+)\s*[—\-–]\s*(?P<title>.+?)\s*(?P<glyph>{GLYPH})?️?\s*$")
 SECTION = re.compile(r"^##\s+")
-FIELD = re.compile(r"^\*\*(?P<k>Entry gate|Exit gate type|Exit gate|Task range|Delegated via|PR|Merge sha)\*\*:\s*(?P<v>.*)$")
+FIELD = re.compile(r"^\*\*(?P<k>Entry gate|Exit gate type|Exit gate|Task range|Delegated via|PR|Merge sha|Closed by)\*\*:\s*(?P<v>.*)$")
 STAGE_ROW = re.compile(rf"^-\s*(?P<glyph>{GLYPH})️?\s*(?P<id>T\d+)\b")
 DEFERRED_ROW = re.compile(r"^-\s*⏸️?\s*(?P<id>T\d+)\b\s*[—\-–:]*\s*(?P<tag>[a-z-]+):")
 NEXT_LINE = re.compile(r"^\*\*Next action\*\*:\s*(?P<v>.*)$")
@@ -44,7 +44,7 @@ RANGE_PART = re.compile(r"T(?P<lo>\d+)(?:\s*[-–—]\s*T?(?P<hi>\d+))?")
 DEFER_TAGS = ("hardware-block", "operator-sign-off", "dependent-task", "scope-split", "risk-defer")
 SENTINEL = "no runtime state changed"
 FIELD_KEYS = {"Entry gate": "entry_gate", "Exit gate type": "exit_gate_type", "Exit gate": "exit_gate",
-              "Task range": "task_range", "Delegated via": "delegated_via", "PR": "pr", "Merge sha": "merge_sha"}
+              "Task range": "task_range", "Delegated via": "delegated_via", "PR": "pr", "Merge sha": "merge_sha", "Closed by": "closed_by"}
 
 
 class StageError(Exception):
@@ -196,16 +196,14 @@ def register(sub) -> None:
                                 f"'{SENTINEL}'")
             q.add_argument("--pr", help="record the stage's PR (URL or #number)")
             q.add_argument("--merge-sha", help="record the stage's merge commit")
+            q.add_argument("--no-evidence", action="store_true", help="close without a **Closed by** line: a claim")
 
 
 def _context(args):
     """(project, feature_dir, stage_file, stage, view) or an exit code."""
     from dkify import features, paths, state
 
-    project = paths.find_project()
-    if project is None:
-        emit.event("error", "not inside a dkify project (no .dk/config.toml); run `dkify init`", log=False)
-        return 2
+    project = paths.require_project()
     try:
         feature_dir = features.resolve(project, args.feature)
     except features.FeatureError as exc:
@@ -335,6 +333,10 @@ def cmd_close(args) -> int:
                               + [f"  {i}: {r}" for i, r in problems]))
         return 1
 
+    if not (args.no_evidence or re.match(r"[0-9a-f]{40} · CI https://\S+ · success · recorded ", stage.fields.get("closed_by", ""))):
+        emit.event("error", f"Stage {stage.number} has no **Closed by** line with CI success (/dk-stage close records it); "
+                            "a ✅ without it is a claim: pass --no-evidence to close it as one", log=False)
+        return 2
     landed = {s.id for s in rows if s.state == "landed"}
     later = sorted(s.number for s in sf.stages if s.number > stage.number and not s.closed)
     new_pointer = later[0] if later else stage.number
@@ -347,6 +349,12 @@ def cmd_close(args) -> int:
     emit.event("stage.close", f"Stage {stage.number} — {stage.title} ✅; pointer → Stage {new_pointer}, "
                               f"pipeline {pipeline}", feature=feature_dir.name, stage=stage.number,
                pointer=new_pointer, pipeline_state=pipeline, deferred=deferred, next_action=next_action)
+    if pipeline == "done":  # the end of a feature: offer dkify's own incidents upstream (#552), never send
+        from dkify import feedback
+
+        if pending := feedback.unsent():
+            emit.warn(f"dkify recorded {len(pending)} problem(s) with itself on this machine: "
+                      "`dkify feedback send` shows the draft (nothing is sent without --yes)")
     emit.result({"feature": feature_dir.name, "stage": stage.number, "closed": True, "pointer": new_pointer,
                  "pipeline_state": pipeline, "deferred": deferred, "next_action": next_action},
                 f"Next action: {next_action}")

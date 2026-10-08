@@ -80,7 +80,6 @@ _FILE_MODES = {"100644": False, "100755": True}
 GH_HELPER = "!gh auth git-credential"
 _HELPER_KEY = "credential.https://github.com.helper"
 CONFIG_KEY = "marketplace.sources"
-LOCAL_HINT = "local paths start with ./"
 
 GITHUB = re.compile(r"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$(?!\n)")
 SCP = re.compile(r"^(?:([A-Za-z0-9._-]+)@)?([A-Za-z0-9][A-Za-z0-9.-]*):(?!//)([^\s?#]+)$(?!\n)")
@@ -153,6 +152,8 @@ def location_problem(location: object) -> str | None:
         return "must not start with '-'"
     if is_secret(location):
         return "must not embed a credential; git reads credentials from your own login"
+    if location.startswith("dir:"):  # a marketplace working tree, for developing entries (#545)
+        return None if location[4:].strip() else "dir: needs the marketplace's path"
     if location.startswith(("/", "./", "../")):
         return None
     if GITHUB.match(location):
@@ -169,6 +170,9 @@ def location_problem(location: object) -> str | None:
 
 
 def fetch_url(location: str, project: Path | None = None) -> str:
+    if location.startswith("dir:"):
+        path = Path(os.path.expanduser(location[4:]))
+        return "dir:" + str((path if path.is_absolute() else (project or Path.cwd()) / path).resolve())
     if location.startswith(("./", "../")):
         return str(((project or Path.cwd()) / location).resolve())
     if GITHUB.match(location):
@@ -180,6 +184,8 @@ def identity(url: str) -> str:
     """What two locations share when they name the same repository."""
     from urllib.parse import urlsplit
 
+    if url.startswith("dir:"):
+        return url
     if "://" in url:
         parts = urlsplit(url)
         if parts.scheme == "file":
@@ -266,6 +272,18 @@ def credential_args(url: str, *, reset: bool = False) -> list[str]:
     if url.startswith("https://github.com/") and shutil.which("gh"):
         return (["-c", f"{_HELPER_KEY}="] if reset else []) + ["-c", f"{_HELPER_KEY}={GH_HELPER}"]
     return []
+
+
+def credential_env(env: dict[str, str]) -> dict[str, str]:
+    """The same gh helper for a git dkify does not start itself (uv fetching a plugin runtime's
+    git dependencies, e.g. dk-core from private dk-os): set through GIT_CONFIG_*, after any pairs
+    the user set, so their own helpers still run first. Never a token in a URL or argv."""
+    if not shutil.which("gh"):
+        return {}
+    count = env.get("GIT_CONFIG_COUNT", "0")
+    n = int(count) if count.isdigit() else 0
+    return {"GIT_CONFIG_COUNT": str(n + 1), f"GIT_CONFIG_KEY_{n}": _HELPER_KEY,
+            f"GIT_CONFIG_VALUE_{n}": GH_HELPER, "GIT_TERMINAL_PROMPT": "0"}
 
 
 def _kill_group(proc: subprocess.Popen) -> None:
@@ -678,9 +696,13 @@ def resolve(request: str, srcs: list[Source], *, kind: str, choose: str | None =
                                + ", ".join(s.label for s in srcs) + ")")
     found = []
     for src in candidates:
-        index, _ = read_index(src, head(src))
         from dkify.validate import index_entry
 
+        if is_dir(src):  # the working tree's index; no tags, no network
+            if (entry := index_entry(_dir_index(src), name)) is not None:
+                found.append((src, entry, None))
+            continue
+        index, _ = read_index(src, head(src))
         entry = index_entry(index, name)
         tags = None
         if entry is None and version is not None:
@@ -699,6 +721,10 @@ def resolve(request: str, srcs: list[Source], *, kind: str, choose: str | None =
     src, head_entry, tags = found[0]
     if head_entry is not None and head_entry["kind"] != kind:
         raise ResolveError(_wrong_kind(name, head_entry["kind"]))
+    if is_dir(src):
+        if version is not None and version != head_entry["version"]:
+            raise ResolveError(f"{src.label} has {name} at {head_entry['version']}, not {version} (a dir: source has one)")
+        return _dir_release(src, name, head_entry, _dir_index(src), kind)
     wanted = version or head_entry["version"]  # type: ignore[index]
     ref = release_tag(name, wanted)
     tags = tags if tags is not None else ls_remote_tags(src, name)
@@ -706,6 +732,54 @@ def resolve(request: str, srcs: list[Source], *, kind: str, choose: str | None =
     if sha is None:
         raise ResolveError(f"no tag {ref} in {src.label}")
     return fetch_release(src, name, ref, sha, kind=kind)
+
+
+def is_dir(source: Source) -> bool:
+    return source.url.startswith("dir:")
+
+
+def _dir_index(src: Source) -> dict:
+    from dkify.validate import INDEX_FILE, Invalid, parse_index
+
+    root = Path(src.url[4:])
+    try:
+        return parse_index((root / INDEX_FILE).read_text(), f"{src.label}:{INDEX_FILE}")
+    except OSError:
+        raise ResolveError(f"{src.label} has no {INDEX_FILE}") from None
+    except (UnicodeDecodeError, Invalid) as exc:
+        raise ResolveError(f"{src.label}: {INDEX_FILE} is invalid: {exc}") from None
+
+
+def tracked_files(root: Path, rel: str, *, what: str) -> list[TreeFile] | None:
+    """The git-tracked files under `root/rel` with their working-tree content: what a tag would hold, never an
+    ignored __pycache__ or .venv (#517). None when git fails. A tracked file deleted on disk is left out."""
+    rel = rel.strip("/")
+    proc = _spawn(["git", "-C", str(root), "ls-files", "-z", "--", rel], cwd=None, input=None, timeout=60)
+    if proc.returncode:
+        return None
+    files = []
+    for path in filter(None, proc.stdout.decode().split("\0")):
+        full = root / path
+        if full.is_symlink():
+            raise IntegrityError(f"{what} contains a symlink; refused")
+        if full.is_file():
+            files.append(TreeFile(path[len(rel) + 1:], full.read_bytes(), os.access(full, os.X_OK)))
+    return files
+
+
+def _dir_release(src: Source, name: str, entry: dict, index: dict, kind: str) -> Release:
+    """A `dir:` source's entry, read from its working tree: only git-tracked paths (so a .venv or a
+    stray file never ships; #517), with their current content. Pinned like a release, by the
+    content's hash: the lock keeps <name>--v<version> as ref and `dir:…` as the source."""
+    root, rel = Path(src.url[4:]), entry["path"].strip("/")
+    files = tracked_files(root, rel, what=name)
+    if files is None:
+        raise SourceAccessError(src.label, local=True)
+    if not files:
+        raise ResolveError(f"{src.label} has no tracked files at {rel}")
+    sha = hashlib.sha1(content_hash((f.relpath, f.data) for f in files).encode()).hexdigest()
+    return Release(name, kind, entry["version"], src, release_tag(name, entry["version"]), sha, entry["path"],
+                   index["visibility"], index.get("scope"), tuple(files))
 
 
 def _wrong_kind(name: str, actual: str) -> str:

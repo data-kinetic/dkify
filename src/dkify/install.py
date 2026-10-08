@@ -14,6 +14,7 @@ import hashlib
 import json
 import os
 import shutil
+import sys
 import time
 from pathlib import Path
 
@@ -196,7 +197,8 @@ def _update_one(project: Path, kind: str, request: str, *, force: bool) -> int:
     problem = None
     try:
         release = gitsrc.resolve(request, gitsrc.configured(project), kind=kind, choose=row["source"], project=project)
-        if release.version == row["version"] and release.sha != row["sha"]:
+        if release.version == row["version"] and release.sha != row["sha"] and not gitsrc.is_dir(release.source):
+            # a release tag is immutable; a dir: source is a working tree, where edits are the point (#545)
             raise gitsrc.IntegrityError(f"tag moved: {release.ref} in {release.source.label} now points at "
                                         f"{release.sha[:12]}, the lock pins {row['sha'][:12]}; refused")
         entry, digest = _stage(project, release)
@@ -326,7 +328,7 @@ def list_rows(project: Path, kind: str) -> list[dict]:
             for n, r in sorted(locked.items()) if r["kind"] == kind]
 
 
-def plugin_exec(project: Path, name: str, args: list[str]) -> int:
+def plugin_exec(project: Path, name: str, args: list[str], *, stdin: str | None = None) -> int | tuple[int, str]:
     """Run the plugin's runtime entry with `uv run --project <copy>` in its own environment,
     as a child process; never inside dkify. The runtime is copied out of the (hashed) cache
     once per sha, so uv's venv and lockfile never alter the cached entry."""
@@ -365,9 +367,17 @@ def plugin_exec(project: Path, name: str, args: list[str]) -> int:
             os.replace(tmp, runtime)
         except OSError:
             shutil.rmtree(tmp, ignore_errors=True)  # a concurrent copy won; identical content
-    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
+    # The runtime's own requires-python picks its interpreter (dk-core: <3.13, dkify: 3.14).
+    env = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "UV_PYTHON")}
+    shim = paths.dk_home() / "bin" / "dkify"
     env.update({"DK_PROJECT_ROOT": str(project), "DK_PLUGIN_CONFIG": str(project / ".dk" / "plugins" / name),
-                "UV_PROJECT_ENVIRONMENT": str(runtime / ".venv")})
+                "UV_PROJECT_ENVIRONMENT": str(runtime / ".venv"),  # DKIFY_BIN: this dkify, not PATH's (#516)
+                "DKIFY_BIN": str(shim) if shim.is_file() else (shutil.which("dkify") or sys.argv[0])})
+    env.update(gitsrc.credential_env(env))
     argv = [uv, "run", "--quiet", "--project", str(runtime), entry.runtime["entry"], *args]
     emit.event("plugin.exec", "", name=name, entry=entry.runtime["entry"], log=True)
-    return subprocess.run(argv, cwd=project, env=env).returncode
+    if stdin is None:
+        return subprocess.run(argv, cwd=project, env=env).returncode
+    # A plugin gate (task verify): the request on stdin, stdout captured for the result line.
+    proc = subprocess.run(argv, cwd=project, env=env, input=stdin, stdout=subprocess.PIPE, text=True)
+    return proc.returncode, proc.stdout

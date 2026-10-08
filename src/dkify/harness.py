@@ -27,7 +27,6 @@ import os
 import re
 import shlex
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -191,14 +190,10 @@ def describe(project: Path, command: tuple[str, ...]) -> tuple[list[list[str]] |
         try:
             proc.wait(timeout=DESCRIBE_TIMEOUT)
         except subprocess.TimeoutExpired:
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except OSError:
-                proc.kill()
-            try:
-                proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                pass
+            from dkify import gates
+
+            gates.end_group(proc.pid, 0)  # the whole group, confirmed gone (DKOSPLAT-102)
+            proc.wait()
             return None, f"--describe --json timed out after {DESCRIBE_TIMEOUT}s and was killed"
         out.seek(0)
         err.seek(0)
@@ -352,7 +347,7 @@ def verify(project: Path, name: str | None = None) -> list[dict]:
                       if not cfg.get("commit_renders") else None)
     core = validate.core_names(project)
     dirs = render.skill_dirs_for(agents)
-    plugins = {n for n, r in locked.items() if r["kind"] == "plugin"}
+    plugins = {n: r["version"] for n, r in locked.items() if r["kind"] == "plugin"}
 
     loaded: dict[str, tuple[object, list]] = {}
     spaces: dict[str, tuple[str, set]] = {}
@@ -383,9 +378,7 @@ def verify(project: Path, name: str | None = None) -> list[dict]:
         errors = [str(p) for p in problems] + [p for p in overlaps if re.search(rf"\b{re.escape(owner)}\b", p)]
         schema = _check("a", errors)
         if entry is not None:
-            fails = [validate.requires_problem(entry.requires_dkify)] + [
-                f"requires plugin {p}, which is not installed; run `dkify plugin add {p}`"
-                for p in entry.requires_plugins if p not in plugins]
+            fails = [validate.requires_problem(entry.requires_dkify)] + validate.plugin_requirement_problems(entry, plugins)
             requires = _check("b", [f for f in fails if f])
         else:
             requires = _check("b", na="the harness did not load (see a)")
@@ -398,14 +391,14 @@ def verify(project: Path, name: str | None = None) -> list[dict]:
             renders = _check("c", na="the harness failed (a)" if owner.startswith("app:")
                              else "not in this machine's cache; `dkify harness update " + h + "` fetches it")
         else:
-            renders = _check("c", render_failures(project, owner, render.entry_files(owner, entry, dirs), record))
+            renders = _check("c", render_failures(project, owner, render.entry_files(owner, entry, dirs, agents=agents, cfg=cfg), record))
         if entry is None:
             cli = _check("d", na="the harness did not load (see a)")
         elif owner.startswith("harness:"):
             cli = _check("d", na="marketplace harness: its CLI is verified in its marketplace")
         else:
             cli = cli_check(project, entry.cli, [(s.verb, s.body) for s in sorted(entry.skills, key=lambda s: s.verb)])
-        expected = render.entry_files(owner, entry, dirs) if entry is not None else {}
+        expected = render.entry_files(owner, entry, dirs, agents=agents, cfg=cfg) if entry is not None else {}
         skip = _check("e", skip_failures(project, owner, expected, record))
         reports.append({"harness": h, "owner": owner, "vanished": False,
                         "checks": [schema, requires, renders, cli, skip]})

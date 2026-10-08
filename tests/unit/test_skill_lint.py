@@ -29,7 +29,7 @@ CLI = {
     "swarm": {"prepare", "report", "merge", "status", "abort"},
     "tag": {"check", "list"},
     "jev": {"gate", "coverage", "kinds"},
-    "hook": {"plan-gate", "tag-gate", "brief", "stop"},
+    "hook": {"plan-gate", "tag-gate", "brief", "stop", "session-end"},
     "report": {"review", "log", "issue", "prune"},
     "dashboard": None,
     "watch": {"pr", "feature", "ci", "session"},
@@ -37,6 +37,7 @@ CLI = {
     "harness": {"new", "verify", "add", "update", "eject", "list"},
     "plugin": {"add", "update", "remove", "list", "exec"},
     "marketplace": {"new", "validate", "build", "publish"},
+    "feedback": {"add", "list", "show", "fix", "wontfix", "reopen", "send"},
 }
 
 # What `dkify init` scaffolds (or dkify itself writes) — anything else under .dk/ is invented.
