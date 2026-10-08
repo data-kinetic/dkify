@@ -28,7 +28,6 @@ from __future__ import annotations
 import argparse
 import os
 import re
-import subprocess
 from functools import lru_cache
 from pathlib import Path
 
@@ -278,18 +277,18 @@ def run_rule(root: Path, tag: dict, n: int, rule: dict, scoped: list[str], narro
             return _result(tag, n, kind, "PASS")
         msg = rule.get("message") or f"/{rule['grep']}/ is required but found in no in-scope file"
         return _result(tag, n, kind, "FAIL", msg, [_violation(tag, "", None, msg)])
+    from dkify import proc  # its whole group, on a timeout or a signal to dkify
+
     command = rule["command"]
-    try:
-        proc = subprocess.run(command, shell=True, cwd=root, capture_output=True, text=True,
-                              timeout=int(rule.get("timeout_s", COMMAND_TIMEOUT_S)))
-    except subprocess.TimeoutExpired:
+    code, out, err, late = proc.run(command, cwd=root, timeout=int(rule.get("timeout_s", COMMAND_TIMEOUT_S)))
+    if late:
         msg = rule.get("message") or f"timed out: {command}"
         return _result(tag, n, kind, "FAIL", msg, [_violation(tag, "", None, msg)])
     want = int(rule.get("must_exit", 0))
-    if proc.returncode == want:
+    if code == want:
         return _result(tag, n, kind, "PASS")
-    tail = (proc.stdout + proc.stderr).strip().splitlines()
-    msg = rule.get("message") or f"`{command}` exited {proc.returncode} (want {want})" + (f": {tail[-1]}" if tail else "")
+    tail = (out + err).decode("utf-8", "replace").strip().splitlines()
+    msg = rule.get("message") or f"`{command}` exited {code} (want {want})" + (f": {tail[-1]}" if tail else "")
     return _result(tag, n, kind, "FAIL", msg, [_violation(tag, "", None, msg)])
 
 

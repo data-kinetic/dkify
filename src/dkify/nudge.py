@@ -290,15 +290,16 @@ def generate(via: str, prompt: str, cfg: dict, project: Path) -> str:
 
 
 def _run(argv: list[str], stdin: str, timeout: float, cwd: Path, env: dict) -> str:
+    from dkify import proc  # its whole group, on a timeout or a signal to dkify
+
     if not shutil.which(argv[0]):
         raise GeneratorError(f"`{argv[0]}` is not on PATH")
-    try:
-        out = subprocess.run(argv, input=stdin, capture_output=True, text=True, timeout=timeout, cwd=cwd, env=env)
-    except subprocess.TimeoutExpired:
-        raise GeneratorError(f"{argv[0]} timed out after {timeout:.0f}s") from None
-    if out.returncode != 0:
-        raise GeneratorError(f"{argv[0]} exited {out.returncode}: {out.stderr.strip()[:300]}")
-    return out.stdout
+    code, out, err, late = proc.run(argv, cwd=cwd, env=env, input=stdin.encode(), timeout=timeout)
+    if late:
+        raise GeneratorError(f"{argv[0]} timed out after {timeout:.0f}s")
+    if code != 0:
+        raise GeneratorError(f"{argv[0]} exited {code}: {err.decode('utf-8', 'replace').strip()[:300]}")
+    return out.decode("utf-8", "replace")
 
 
 def _codex_final(stdout: str) -> str:

@@ -1,0 +1,140 @@
+"""dkify.proc: what dkify waits on ends with it (DKOSPLAT-99), for the sites no cheap command reaches.
+
+An owner process calls the site in its main thread, exactly as its command does, and exits as `cli.main`
+does on an interrupt. The signal goes to the owner only. Each test waits on process state, never on time.
+The black-box cases (gates, teardown, task verify, plugin exec, swarm setup, tags, harness) are in
+tests/acceptance/test_signals.py.
+"""
+
+from __future__ import annotations
+
+import os
+import signal
+import subprocess
+import sys
+import textwrap
+import time
+from pathlib import Path
+
+import pytest
+
+TREE = Path(__file__).resolve().parents[1] / "fixtures" / "process_tree.py"
+SIGNALS = pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT], ids=["SIGTERM", "SIGINT"])
+
+
+def _wait_for(condition, what: str, limit: float = 30.0) -> None:
+    deadline = time.monotonic() + limit
+    while not condition():
+        assert time.monotonic() < deadline, f"timed out after {limit:.0f}s waiting for {what}"
+        time.sleep(0.02)
+
+
+class Tree:
+    """The pids the fixture tree recorded (`<depth> <pid>` lines), and which still run: never a zombie, and
+    never a pid reused by something else (its command must name the fixture)."""
+
+    def __init__(self, tmp: Path, stubborn: bool = False):
+        self.file = tmp / "tree.pids"
+        self.env = {"TREE_PIDS": str(self.file), "TREE_DEPTH": "3", "TREE_STUBBORN": "1" if stubborn else ""}
+
+    def pids(self) -> dict[int, int]:
+        lines = self.file.read_text().splitlines() if self.file.is_file() else []
+        return {int(pid): int(depth) for depth, pid in (line.split() for line in lines)}
+
+    def up(self) -> dict[int, int]:
+        _wait_for(lambda: len(self.pids()) >= 3, "the fixture tree to start", limit=60)
+        return self.pids()
+
+    def live(self) -> list[int]:
+        out = subprocess.run(["ps", "-A", "-o", "pid=,stat=,command="], capture_output=True, text=True).stdout
+        rows = {int(r[0]): r for r in (line.split(None, 2) for line in out.splitlines()) if len(r) == 3}
+        return sorted(p for p in self.pids() if p in rows and not rows[p][1].startswith("Z") and str(TREE) in rows[p][2])
+
+    def gone(self) -> None:
+        _wait_for(lambda: not self.live(), "the tree to be gone (it outlived the signalled owner)")
+
+
+@pytest.fixture
+def trees():
+    made: list[Tree] = []
+    yield lambda tmp, **kw: made.append(Tree(tmp, **kw)) or made[-1]
+    for tree in made:  # a red run leaks nothing: SIGKILL, by pid, only what this test's trees started
+        for pid in tree.live():
+            os.kill(pid, signal.SIGKILL)
+
+
+OWNER = textwrap.dedent(r"""
+    import os, sys
+    from pathlib import Path
+    site, limit = sys.argv[1], float(sys.argv[2])
+    tree = [sys.executable, sys.argv[3]]
+    try:
+        if site == "nudge":
+            from dkify import nudge
+            nudge._run(tree, "the prompt", limit, Path.cwd(), dict(os.environ))
+        elif site == "gitsrc":
+            from dkify import gitsrc
+            gitsrc._spawn(tree, cwd=None, input=None, timeout=limit)
+        else:
+            from dkify import gates
+            gates._spawn(" ".join(tree), Path.cwd(), dict(os.environ), int(limit))
+    except KeyboardInterrupt as exc:  # cli.main
+        sys.exit(getattr(exc, "status", 130))
+    except Exception as exc:
+        print(f"{type(exc).__name__}: {exc}")
+        sys.exit(1)
+""")
+
+
+def _owner(tmp: Path, tree: Tree, site: str, limit: float) -> subprocess.Popen:
+    """Its output goes to a file: an orphan still holding a pipe must not hang the test."""
+    with (tmp / "owner.out").open("w") as out:
+        return subprocess.Popen([sys.executable, "-c", OWNER, site, str(limit), str(TREE)], cwd=tmp,
+                                env={**os.environ, **tree.env}, stdin=subprocess.DEVNULL, stdout=out,
+                                stderr=subprocess.STDOUT)
+
+
+def _exit(owner: subprocess.Popen, tmp: Path) -> tuple[int, str]:
+    try:
+        owner.wait(timeout=60)
+    except subprocess.TimeoutExpired:
+        owner.kill()
+        owner.wait()
+        raise AssertionError(f"the owner was still running 60s later: {(tmp / 'owner.out').read_text()}") from None
+    return owner.returncode, (tmp / "owner.out").read_text()
+
+
+@pytest.mark.parametrize("site", ["nudge", "gitsrc"])
+@SIGNALS
+def test_a_signalled_owner_ends_the_tree_and_exits_128_plus_it(tmp_path, trees, site, sig) -> None:
+    tree = trees(tmp_path)
+    owner = _owner(tmp_path, tree, site, 300)
+    tree.up()
+    owner.send_signal(sig)
+    code, out = _exit(owner, tmp_path)
+    assert code == 128 + sig, out
+    tree.gone()
+
+
+@pytest.mark.timing  # the tree must be up before the 5 s run out; a starved worker can miss that
+def test_a_nudge_generator_that_times_out_takes_its_tree_with_it(tmp_path, trees) -> None:
+    tree = trees(tmp_path)
+    owner = _owner(tmp_path, tree, "nudge", 5)
+    tree.up()
+    code, out = _exit(owner, tmp_path)
+    assert code == 1 and "timed out after 5s" in out, out
+    tree.gone()
+
+
+def test_a_second_ctrl_c_during_the_grace_does_not_abort_the_teardown(tmp_path, trees) -> None:
+    """The grandchild ignores SIGINT and SIGTERM. The first Ctrl-C ends the gate and its child; a second one,
+    sent while the grandchild waits for its SIGKILL, used to abort that wait and leave the grandchild running."""
+    tree = trees(tmp_path, stubborn=True)
+    owner = _owner(tmp_path, tree, "gate", 300)
+    pids = tree.up()
+    owner.send_signal(signal.SIGINT)
+    _wait_for(lambda: tree.live() == [p for p, depth in pids.items() if depth == 1], "only the grandchild to be left")
+    owner.send_signal(signal.SIGINT)
+    code, out = _exit(owner, tmp_path)
+    assert code == 130, out
+    tree.gone()

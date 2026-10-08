@@ -261,8 +261,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     try:
         return args.fn(args) or 0
-    except KeyboardInterrupt:
-        return 130
+    except KeyboardInterrupt as exc:  # Ctrl-C; or SIGINT/SIGTERM/SIGHUP while a child ran (dkify.proc ended its group)
+        emit.warn(f"interrupted by {getattr(exc, 'name', 'SIGINT')}")
+        return getattr(exc, "status", 130)
     except Exception as exc:  # a dkify bug: say so, keep the traceback, and record it (#552)
         import traceback
 

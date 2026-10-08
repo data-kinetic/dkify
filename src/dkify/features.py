@@ -4,7 +4,6 @@ picked the newest directory on main, and work landed in the wrong feature."""
 from __future__ import annotations
 
 import re
-import subprocess
 from pathlib import Path
 
 from dkify import emit, paths
@@ -123,10 +122,13 @@ def create(project: Path, short_name: str, *, branch: bool = True) -> dict:
         emit.warn(f"{project} is not a git repository: creating {name} without a branch "
                   f"(it is recorded as the active feature instead)")
         branch = False
-    if branch:
-        out = subprocess.run(["git", "switch", "-c", name], cwd=project, capture_output=True, text=True)
-        if out.returncode != 0:
-            raise FeatureError(f"could not create branch {name}: {out.stderr.strip()}; nothing was written")
+    if branch:  # its own session (`dkify.proc`): a post-checkout hook ends with it on a signal
+        from dkify import proc
+
+        code, _, err, _ = proc.run(["git", "switch", "-c", name], cwd=project, watchdog=False)
+        if code != 0:
+            raise FeatureError(f"could not create branch {name}: {err.decode(errors='replace').strip()}; "
+                               "nothing was written")
     (directory / "memory").mkdir(parents=True, exist_ok=False)
     set_active(project, name)
     current = current_branch(project) if branch else None

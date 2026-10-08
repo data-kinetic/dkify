@@ -341,18 +341,18 @@ def test_harness_add_refuses_a_plugin_and_a_local_name(project, market):
 
 
 def test_plugin_exec_runs_uv_in_its_own_environment(project, market, monkeypatch):
-    import subprocess
+    from dkify import proc
 
     market.release("demo", "plugin", plugin_files("demo", runtime=True), "1.0.0")
     use_sources(project, str(market.root))
     install.add(project, "plugin", "demo")
     seen = {}
 
-    def fake_run(argv, cwd=None, env=None):
+    def fake_run(argv, cwd=None, env=None, **kw):
         seen.update(argv=argv, cwd=cwd, env=env)
-        return subprocess.CompletedProcess(argv, 7)
+        return 7, b"", b"", False
 
-    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(proc, "run", fake_run)
     assert install.plugin_exec(project, "demo", ["status", "--all"]) == 7
     argv = seen["argv"]
     assert argv[1:3] == ["run", "--quiet"] and argv[-3:] == ["dk-demo", "status", "--all"]
@@ -418,9 +418,8 @@ def test_plugin_add_refuses_a_runtime_pinned_to_a_branch(project, market):
 
 def test_plugin_exec_lets_uv_fetch_private_git_with_the_gh_helper(project, market, monkeypatch):
     import shutil as _shutil
-    import subprocess
 
-    from dkify import gitsrc
+    from dkify import gitsrc, proc
 
     market.release("demo", "plugin", plugin_files("demo", runtime=True), "1.0.0")
     use_sources(project, str(market.root))
@@ -432,8 +431,7 @@ def test_plugin_exec_lets_uv_fetch_private_git_with_the_gh_helper(project, marke
     monkeypatch.setenv("GIT_CONFIG_VALUE_0", "false")
     monkeypatch.setenv("UV_PYTHON", "3.14")
     seen = {}
-    monkeypatch.setattr(subprocess, "run", lambda argv, cwd=None, env=None: seen.update(env=env) or
-                        subprocess.CompletedProcess(argv, 0))
+    monkeypatch.setattr(proc, "run", lambda argv, cwd=None, env=None, **kw: seen.update(env=env) or (0, b"", b"", False))
     assert install.plugin_exec(project, "demo", []) == 0
     env = seen["env"]
     assert env["GIT_CONFIG_COUNT"] == "2" and env["GIT_CONFIG_KEY_0"] == "core.autocrlf"  # the user's pair kept

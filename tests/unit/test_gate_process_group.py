@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from dkify import gates
+from dkify import gates, proc
 
 
 def _wait_for(condition, what: str, limit: float = 60.0) -> None:
@@ -121,8 +121,8 @@ def test_a_group_of_zombies_is_not_alive() -> None:
     try:
         _wait_for(lambda: not _live_members(zombie.pid), "the leader to exit")
         started = time.monotonic()
-        assert gates._alive(zombie.pid) is False  # dead, only not yet reaped
-        gates.end_group(zombie.pid)
+        assert proc.alive(zombie.pid) is False  # dead, only not yet reaped
+        proc.end_groups([zombie.pid])
         assert time.monotonic() - started < 1
     finally:
         zombie.wait()
@@ -130,9 +130,9 @@ def test_a_group_of_zombies_is_not_alive() -> None:
 
 def test_a_group_that_will_not_empty_is_said_loudly(monkeypatch, capsys) -> None:
     clock = iter(range(0, 10_000, 3))
-    monkeypatch.setattr(gates, "_alive", lambda pgid: True)
-    monkeypatch.setattr(gates.time, "monotonic", lambda: next(clock))
-    monkeypatch.setattr(gates.time, "sleep", lambda s: None)
-    monkeypatch.setattr(gates.os, "killpg", lambda pgid, sig: None)
-    gates.end_group(424242, 1.0)
+    monkeypatch.setattr(proc, "alive", lambda pgid: True)
+    monkeypatch.setattr(proc.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(proc.time, "sleep", lambda s: None)
+    monkeypatch.setattr(proc.os, "killpg", lambda pgid, sig: None)
+    proc.end_groups([424242], grace=1.0)
     assert "process group 424242 still has live members after SIGKILL" in capsys.readouterr().err
