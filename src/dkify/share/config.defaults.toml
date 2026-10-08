@@ -73,6 +73,32 @@ claude = "opus"
 [lanes.judge]
 claude = "opus"
 
+[schedule]
+# Where harness schedules (harness.yaml `extensions.dk.schedule`) render on `dkify sync`: "systemd" (a .timer and .service per schedule, plus one .target) and/or "cronjob" (a Kubernetes CronJob per schedule). Empty renders none. Owned like other renders: removed with the harness.
+targets = []
+# Directory for the systemd units.
+systemd_dir = "deploy/systemd"
+# Directory for the CronJob manifests.
+cronjob_dir = "deploy/cronjobs"
+# Name of the .target that wants every timer (start it to run them all, stop it to suspend them).
+target = "dk-schedules"
+# Timezone for a schedule that names none (cron and OnCalendar both read it).
+timezone = "UTC"
+# Arguments after `<cli> <verb>`, e.g. ["--enqueue"] when a job queue does the work.
+verb_args = []
+# What the systemd service runs before `<cli> <verb>`, e.g. "doppler run -- docker compose run --rm dk-worker". Empty runs the CLI directly.
+exec_prefix = ""
+# The service's WorkingDirectory=; empty sets none.
+working_directory = ""
+# Extra Environment= lines for the service, as "NAME=value" (names of secrets, never their values).
+environment = []
+# Seconds the service (and the CronJob's activeDeadlineSeconds) may take to start or enqueue the run.
+start_timeout_s = 300
+# CronJob container image; empty uses the harness name (an image name for your overlay to pin).
+image = ""
+# Kubernetes Secret the CronJob reads its environment from (envFrom); empty reads none.
+secret = ""
+
 [swarm]
 # Parallel workers per wave. Worktrees are always created one at a time.
 max_workers = 4

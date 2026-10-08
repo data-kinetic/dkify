@@ -20,7 +20,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from dkify import paths
+from dkify import paths, schedules
 
 AGENTS = ("claude", "codex", "omp")
 _ONLY = re.compile(r"<!-- only:([a-z,]+) -->\n?(.*?)<!-- /only -->\n?", re.S)
@@ -163,6 +163,7 @@ def render_all(project: Path, cfg: dict, *, lock_entries: dict | None = None,
                 files[rel] = (content, src.label)
     entry_files, entry_owners = render_entries(project, skill_dirs, lock_entries, agents=agents, cfg=cfg)
     files.update(entry_files)
+    files.update(schedules.target_file(files, cfg))
     if owners is not None:
         owners.update(entry_owners)
     if "codex" in agents:  # Codex allows dkify's read-only reports without a prompt (#548)
@@ -309,6 +310,10 @@ def render_entries(project: Path, skill_dirs: list[tuple[str, str]], lock_entrie
             owners[owner] = record
             continue
         files.update(entry_files(owner, entry, skill_dirs, agents=agents, cfg=cfg))
+        try:
+            files.update(schedules.entry_files(owner, entry, cfg or {}))  # #560: owned, removed with the entry
+        except schedules.ScheduleError as exc:
+            raise BlockedError([f"{owner}: {exc}"]) from None
         commands = {s.command_id: s.description for s in entry.skills}
         rules = rules_path(owner, entry)
         owners[owner] = {**record, "commands": commands, **({"rules": rules} if rules else {})}
