@@ -96,6 +96,17 @@ def test_dkify_task_messages_pass_unchanged(repo):
     assert finalize(repo, msg) == (msg, "")
 
 
+def test_a_message_that_already_ends_with_the_trailer_stays_byte_for_byte(repo):
+    """dk-web-v3 (3.7.2 adoption, defect 2): dkify 3.0 wrote its Run-Id in a paragraph of its own above the
+    trailer. Such a message already ends with the rule's block and holds nothing banned, so it is final as it is."""
+    for msg in (f"T008: x\n\nRun-Id: r\n\n{TRAILER}\n", f"fix: y\n\nSigned-off-by: Me <me@x.io>\n\n{TRAILER}"):
+        assert finalize(repo, msg) == (msg, "")
+    out, err = finalize(repo, f"T008: x\n\nRun-Id: r\n\n{TRAILER}\n\n{TRAILER}\n")  # a duplicate still goes
+    assert out == f"T008: x\n\nBuy the ticket. Take the ride.\n\nRun-Id: r\nCo-Authored-By: Dkify <dkify@datakinetic.com>\n"
+    out, err = finalize(repo, f"T008: x\n\nRun-Id: r\nCo-authored-by: Claude <c@a>\n\n{TRAILER}\n")  # so does a ban
+    assert "Claude" not in out and "removed `Co-authored-by: Claude" in err
+
+
 def test_default_bans_and_no_rule_means_untouched(repo, tmp_path):
     (repo / ".dk" / "memory" / "attribution.md").write_text(TEMPLATE.read_text())  # no ban list: the defaults
     out, _ = finalize(repo, "x\n\nCo-authored-by: GPT-4 <g@x>\n")
