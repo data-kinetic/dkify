@@ -33,6 +33,8 @@ preset = "auto"
 extra = []
 # Installed plugins that judge each task in `task verify` (dk.plugin-gate.v1), e.g. ["jev"] for the jev connector (System One over OpenRouter; its settings live in .dk/plugins/jev/jev.yaml): each runs as `plugin exec <name> gate` and blocks on a non-zero exit; a listed plugin that is not installed fails the task.
 plugins = []
+# Seconds each plugin gate may run before uv, the plugin and all it started are stopped: a timeout, which fails the task.
+plugin_timeout_s = 300
 # Worker slots every dkify gate on this machine shares, across projects, sessions and swarm lanes (dkify 3.0 gates too): 0 = half the CPU cores. A gate gets at least one and at most its `workers`, and its command reads the number from DK_GATE_WORKERS (`pytest -n auto` from PYTEST_XDIST_AUTO_NUM_WORKERS); pass it on where a runner reads no variable, e.g. `vitest run --maxWorkers=$DK_GATE_WORKERS`.
 budget = 0
 # Seconds a gate waits for a free slot before it is reported unavailable: an environment fault, so nothing is rolled back.

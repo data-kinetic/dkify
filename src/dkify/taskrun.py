@@ -632,8 +632,10 @@ def _plugin_gates(v: Verify, results: list) -> str | None:
     """`[gates] plugins`: installed plugins that judge the task (dk.plugin-gate.v1, #546). Each runs as
     `plugin exec <name> gate` with the request as JSON on stdin and prints a JSON result as its last
     stdout line ({verdict, reasons, …}). Exit 0 passes; anything else blocks, a listed plugin that is
-    not installed included (fail closed). Results land in the attempt as `plugin_gates`."""
-    names = [n for n in (v.cfg.get("gates") or {}).get("plugins", []) if isinstance(n, str)]
+    not installed included (fail closed), and so does one still running after `[gates] plugin_timeout_s`
+    (verdict `timeout`; its whole group is ended). Results land in the attempt as `plugin_gates`."""
+    section = v.cfg.get("gates") or {}
+    names = [n for n in section.get("plugins", []) if isinstance(n, str)]
     if not names:
         return None
     from dkify import install
@@ -641,14 +643,17 @@ def _plugin_gates(v: Verify, results: list) -> str | None:
     request = json.dumps({"schema": "dk.plugin-gate.v1", "project": str(v.project), "feature": v.snap["feature"],
                           "task": v.snap["task"], "description": v.row.description.strip(" —-,"),
                           "files": list(v.row.files), "base": v.snap["pre_sha"], "run_id": v.snap["run_id"]})
-    v.plugin_gates, blocks = {}, []
+    v.plugin_gates, blocks, timeout = {}, [], section.get("plugin_timeout_s") or 300
     for name in names:
+        late = None
         try:
             with v.spans(f"plugin:{name}"):
-                got = install.plugin_exec(v.project, name, ["gate"], stdin=request)
+                got = install.plugin_exec(v.project, name, ["gate"], stdin=request, timeout=timeout)
         except proc.Signalled as exc:
             exc.why = f"plugin gate {name}: interrupted by {exc.name}"
             raise
+        except TimeoutError:
+            got, late = (-1, json.dumps({"verdict": "timeout"})), f"plugin gate {name}: timed out after {timeout}s"
         code, out = got if isinstance(got, tuple) else (got, "")  # an early refusal (not installed) is a bare code
         try:
             result = json.loads((out.strip().splitlines() or ["{}"])[-1])
@@ -659,10 +664,10 @@ def _plugin_gates(v: Verify, results: list) -> str | None:
         if name == "jev":
             v.jev = v.plugin_gates[name]  # dk.task-attempt.v1 keeps its `jev` field (fields are only added)
         if code:
-            why = f"plugin gate {name}: " + ("; ".join(map(str, result.get("reasons") or [])) or
-                                              str(result.get("verdict") or f"exit {code}, no result"))
+            why = late or f"plugin gate {name}: " + ("; ".join(map(str, result.get("reasons") or [])) or
+                                                      str(result.get("verdict") or f"exit {code}, no result"))
             results.append({"name": f"plugin:{name}", "exit": code, "passed": False, "ms": v.spans.rows[-1]["ms"],
-                            "log": None, "reason": why})
+                            "log": None, "reason": why, "outcome": "timeout" if late else "fail"})
             blocks.append(why)
     return "; ".join(blocks) or None
 

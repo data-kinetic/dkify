@@ -328,12 +328,14 @@ def list_rows(project: Path, kind: str) -> list[dict]:
             for n, r in sorted(locked.items()) if r["kind"] == kind]
 
 
-def plugin_exec(project: Path, name: str, args: list[str], *, stdin: str | None = None) -> int | tuple[int, str]:
+def plugin_exec(project: Path, name: str, args: list[str], *, stdin: str | None = None,
+                timeout: float | None = None) -> int | tuple[int, str]:
     """Run the plugin's runtime entry with `uv run --project <copy>` in its own environment,
     as a child process; never inside dkify. The runtime is copied out of the (hashed) cache
     once per sha, so uv's venv and lockfile never alter the cached entry. uv and all it starts
     lead their own session (`dkify.proc`): a signal to dkify ends them and exits 128 + it, and what
-    the plugin leaves running when uv exits goes a second later."""
+    the plugin leaves running when uv exits goes a second later. A gate (`stdin`) that outlives
+    `timeout` seconds loses its whole group the same way, and raises TimeoutError."""
     from dkify import proc
 
     locked = _locked(project)
@@ -382,5 +384,8 @@ def plugin_exec(project: Path, name: str, args: list[str], *, stdin: str | None 
         code = proc.run(argv, cwd=project, env=env, stdin=None, stdout=None, stderr=None, reap=1.0)[0]
         return code if code >= 0 else 128 - code  # uv killed by a signal: the shell's convention
     # A plugin gate (task verify): the request on stdin, stdout captured for the result line.
-    code, out, _, _ = proc.run(argv, cwd=project, env=env, input=stdin.encode(), stderr=None, reap=1.0)
+    code, out, _, late = proc.run(argv, cwd=project, env=env, input=stdin.encode(), stderr=None, timeout=timeout,
+                                  reap=1.0)
+    if late:
+        raise TimeoutError(f"plugin {name} timed out after {timeout}s")
     return code, out.decode("utf-8", "replace")
