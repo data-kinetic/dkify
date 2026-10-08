@@ -37,19 +37,19 @@ def find_project(start: Path | None = None) -> Path | None:
 def connection_root(project: Path) -> Path:
     """Where `project`'s DK-OS connection lives (its marker, `.dk/runs/ops/`, is read there and never copied):
     the project itself, or in a git worktree the same place in the main checkout, the parent of
-    `git rev-parse --path-format=absolute --git-common-dir` (the contract dkify-ops keeps too). A submodule or a
-    worktree of a bare repository has no main checkout and stays its own. Read from disk as git does (`.git` names
-    the worktree's git dir, its `commondir` the shared one): a git call costs ~5 ms of a hook's 80."""
+    `git rev-parse --path-format=absolute --git-common-dir` (the contract dkify-ops keeps too). Anything else is
+    its own: a submodule or a separate git dir (not a worktree: no `commondir`), a worktree of a bare repository
+    (no main checkout). Read from disk as git does (`.git` names the worktree's git dir, its `commondir` the
+    shared one): a git call costs ~5 ms of a hook's 80."""
     top = next((d for d in (project, *project.parents) if (d / ".git").exists()), None)
-    if top is None or (top / ".git").is_dir():
-        return project
     try:
+        if top is None or (top / ".git").is_dir():
+            return project
         gitdir = (top / (top / ".git").read_text().strip().removeprefix("gitdir: ")).resolve()
-        common: Path | None = (gitdir / (gitdir / "commondir").read_text().strip()).resolve()
-    except OSError:  # no commondir (a submodule), or a layout only git knows
-        out = git(top, "rev-parse", "--path-format=absolute", "--git-common-dir", timeout=10)
-        common = Path(out.strip()) if out else None
-    return common.parent / project.relative_to(top) if common and common.name == ".git" else project
+        common = (gitdir / (gitdir / "commondir").read_text().strip()).resolve()
+    except OSError:
+        return project
+    return common.parent / project.relative_to(top) if common.name == ".git" else project
 
 
 def require_project() -> Path:

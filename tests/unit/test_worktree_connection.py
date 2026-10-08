@@ -47,7 +47,13 @@ def test_the_connection_root_is_the_main_checkout_of_a_worktree(project, worktre
     git(tmp_path / "bare.git", "worktree", "add", "-q", str(tmp_path / "bare-wt"))
     assert paths.connection_root(tmp_path / "bare-wt") == tmp_path / "bare-wt"  # no main checkout to belong to
     git(worktree, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(tmp_path / "bare.git"), "mod")
-    assert paths.connection_root(worktree / "mod") == worktree / "mod"  # a submodule (no commondir: git answers)
+    assert paths.connection_root(worktree / "mod") == worktree / "mod"  # a submodule: no commondir, not a worktree
+    # A separate git dir is not a worktree either, whatever it is called: dkify-ops says so (git dir == common dir).
+    (tmp_path / "elsewhere").mkdir()
+    git(tmp_path, "init", "-q", f"--separate-git-dir={tmp_path / 'elsewhere' / '.git'}", "apart")
+    assert git(tmp_path / "apart", "rev-parse", "--path-format=absolute", "--git-common-dir").strip() \
+        == git(tmp_path / "apart", "rev-parse", "--path-format=absolute", "--git-dir").strip()
+    assert paths.connection_root(tmp_path / "apart") == tmp_path / "apart"
 
 
 def test_a_worktree_reads_the_server_config_and_locks_of_its_main_checkout(project, worktree):
