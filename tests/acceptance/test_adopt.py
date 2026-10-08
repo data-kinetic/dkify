@@ -225,6 +225,59 @@ def test_a_goose_file_the_user_keeps_keeps_its_ignore_line(dk, legacy):
     assert (legacy / ".goose" / "mine.yaml").is_file() and ".goose/" in (legacy / ".gitignore").read_text()
 
 
+def _listed(root: Path, kind: str, files: dict[str, str]) -> None:
+    """Files 3.x wrote and the project never changed: on disk, and in the manifest by hash."""
+    manifest = json.loads((root / ".dk/manifest.json").read_text())
+    manifest["entries"] |= {rel: {"class": kind, "owner": "core", "sha256": sha(text)} for rel, text in files.items()}
+    _with(root, {**files, ".dk/manifest.json": json.dumps(manifest)})
+
+
+def test_bugs_plans_specs_and_runs_are_never_touched(dk, legacy):
+    """The module's own contract. 3.x seeded a README into .dk/bugs/ and .dk/plans/ and listed both in its
+    manifest; pristine, adopt deleted them, and a .dk/bugs/ holding nothing else went with its README
+    (dk-web-v3, 2026-10-08)."""
+    seeds = {".dk/bugs/README.md": "# Bugs\n", ".dk/plans/README.md": "# Plans\n"}
+    other = {".dk/specs/001-auth/checklist.md": "# checklist\n", ".dk/runs/README.md": "# runs\n"}
+    _listed(legacy, "seeded", seeds)
+    _listed(legacy, "generated", other)  # whatever class the manifest gives them
+    dry = dk.ok("--json", "adopt", "--dry-run", cwd=legacy).result()
+    touched = [rel for _, rel in dry["changes"] if rel.startswith((".dk/bugs/", ".dk/plans/", ".dk/specs/", ".dk/runs/"))]
+    assert not touched, touched
+    dk.ok("adopt", cwd=legacy)
+    for rel, text in {**seeds, **other}.items():
+        assert (legacy / rel).read_text() == text, rel
+
+
+def test_kept_names_only_what_the_run_leaves_behind(dk, legacy):
+    """adopt listed .dk/scripts, .dk/commands, .dk/gates.yaml, … as "kept … delete it once you no longer need
+    its history" in the same run that deleted every file in them (dk-web-v3: five directories, all gone)."""
+    _listed(legacy, "generated", {".dk/commands/dk-plan.md": "plan\n", ".dk/pipelines/default.yaml": "steps: []\n",
+                                  ".dk/store/schema.sql": "-- 3.x\n"})
+    _with(legacy, {".dk/pipelines/ours.yaml": "steps: [ours]\n", ".dk/distributor/state.json": "{}\n"})
+    (legacy / ".dk/store/cache").mkdir()  # an empty directory: nothing deletes it, so .dk/store stays
+    (legacy / ".dk/telemetry").mkdir()
+    (legacy / ".dk/telemetry/up").symlink_to("..")  # a link is a leaf that stays, never a directory to walk
+    locked = legacy / ".dk/supervisor-runs/root-owned"  # e.g. a container's: it cannot be read, so it stays
+    locked.mkdir(parents=True)
+    locked.chmod(0)
+    try:
+        dry = dk.ok("--json", "adopt", "--dry-run", cwd=legacy).result()
+        real = dk.ok("--json", "adopt", cwd=legacy).result()
+    finally:
+        locked.chmod(0o755)
+    assert dry["kept"] == real["kept"]
+    kept = {rel for rel, _ in real["kept"]}
+    gone = sorted(rel for rel in kept if not (legacy / rel).exists())
+    assert not gone, f"reported as kept, removed by the same run: {gone}"
+    # every file in them was 3.x's and pristine: deleted, and the emptied directory with its last file
+    for rel in (".dk/scripts", ".dk/commands", ".dk/gates.yaml"):
+        assert rel not in kept and not (legacy / rel).exists(), rel
+    # an edited template, a file 3.x never listed, the empty directory, the link, the unreadable directory,
+    # a directory 3.x never listed
+    for rel in (".dk/templates", ".dk/pipelines", ".dk/store", ".dk/telemetry", ".dk/supervisor-runs", ".dk/distributor"):
+        assert rel in kept and (legacy / rel).exists(), rel
+
+
 # ----------------------------------------------------------------------------- the hybrid
 # dk-web-v3, 2026-10-08: its owner wrote .dk/config.toml by hand while the machine's dkify stayed 3.0,
 # and 3.0 kept rendering. `adopt` said "it is a 3.5 project (`dkify sync`)"; `sync` died on the 3.x block.
@@ -340,3 +393,32 @@ def test_doctor_names_a_3x_install_beside_config_toml(dk, hybrid):
     assert "agent surfaces are out of date" not in out  # its fix, `dkify sync`, is the command that refuses here
     dk.ok("adopt", cwd=hybrid)
     assert "dkify 3.x install" not in dk("doctor", cwd=hybrid).stdout
+
+
+def _sync_leg(res) -> dict:
+    return next(leg for leg in res.result()["legs"] if leg["leg"] == "sync")
+
+
+def test_checks_sync_leg_names_adopt_beside_a_3x_install(dk, hybrid):
+    """It said "renders drifted: run `dkify sync`", directly under sync's own refusal that names `dkify adopt`."""
+    dk.setup()
+    (hybrid / ".dk/config.toml").write_text("commit_renders = true\n" + HAND_TOML)
+    leg = _sync_leg(dk("--json", "check", cwd=hybrid))
+    assert leg["status"] == "FAIL" and "`dkify adopt`" in leg["detail"] and "dkify sync" not in leg["detail"], leg
+    out = dk("check", "--format", "github", cwd=hybrid).stdout  # the annotation and the table
+    assert "::error title=dkify check: sync::" in out and "`dkify adopt`" in out and "dkify sync" not in out, out
+    dk.ok("adopt", cwd=hybrid)
+    leg = _sync_leg(dk("--json", "check", cwd=hybrid))
+    assert (leg["status"], leg["detail"]) == ("PASS", ""), leg
+
+
+def test_a_skipped_sync_leg_names_adopt_beside_a_3x_install_too(dk, hybrid):
+    """commit_renders unset (dk-web-v3): the leg compares nothing, and `check` never said a 3.x install was there.
+    Still a SKIP: the note changes no exit code."""
+    dk.setup()
+    leg = _sync_leg(dk("--json", "check", cwd=hybrid))
+    assert leg["status"] == "SKIP" and "commit_renders = false" in leg["detail"], leg
+    assert "`dkify adopt`" in leg["detail"] and "dkify sync" not in leg["detail"], leg
+    dk.ok("adopt", cwd=hybrid)
+    leg = _sync_leg(dk("--json", "check", cwd=hybrid))
+    assert leg["status"] == "SKIP" and "adopt" not in leg["detail"], leg

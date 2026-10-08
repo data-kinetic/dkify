@@ -11,7 +11,8 @@
     .dk/.venv, .dk/dkify.sqlite*, .dk/manifest.json, config.yaml, tags.yaml   removed
 then `dkify sync` renders the 3.5 surfaces. One Transaction: any failure restores the tree
 (.dk/.venv is removed last, after everything else has succeeded). `--dry-run` writes nothing.
-.dk/specs/, .dk/plans/, .dk/bugs/ and .dk/runs/ are never touched. Review and commit it yourself.
+.dk/specs/, .dk/plans/, .dk/bugs/ and .dk/runs/ are never touched: no file in them is deleted or rewritten,
+whatever the manifest says of it (3.x seeded a README into bugs/ and plans/). Review and commit it yourself.
 
 The hybrid: a person wrote .dk/config.toml while the 3.x install stayed live (the manifest is still
 there). Everything above still runs, but that config.toml is kept byte for byte, never overwritten:
@@ -38,6 +39,7 @@ DROPPED_CORE = {"dk-conductor", "dk-graph", "dk-nudge", "dk-distribute", "dk-all
                 "dk-plane", "dk-bind", "dk-business", "dk-sweep"}
 REMOVED = (".dk/dkify.sqlite", ".dk/dkify.sqlite-wal", ".dk/dkify.sqlite-shm", ".dk/manifest.json",
            ".dk/config.yaml", ".dk/tags.yaml")
+UNTOUCHED = (".dk/specs/", ".dk/plans/", ".dk/bugs/", ".dk/runs/")  # the project's own work, not 3.x machinery
 OLD_HOOK = re.compile(r"\.claude/hooks/|\.dk/scripts/|\bdkify\b|\bdkd\b")
 MODES = ("off", "shadow", "enforce")
 
@@ -202,7 +204,7 @@ def plan(root: Path) -> dict:
     order = sorted(entries, key=lambda rel: (SKILL_ORDER.get(rel.split("/", 1)[0], 9), rel))
     for rel in order:
         entry, path = entries[rel], root / rel
-        if not path.is_file() or rel in REMOVED:
+        if not path.is_file() or rel in REMOVED or rel.startswith(UNTOUCHED):
             continue
         kind = entry.get("class")
         if kind == "merge":
@@ -269,19 +271,32 @@ def plan(root: Path) -> dict:
     return out
 
 
-# 3.x machinery under .dk/ that 3.5 never reads. Kept, not deleted: some hold run history.
+# 3.x machinery under .dk/ that 3.5 never reads. Kept, not deleted: some hold run history. A pristine file
+# the manifest lists in one is deleted like any other, so "kept" is only what the planned deletes leave.
 LEFTOVERS_3X = ("distributor", "distributor.yaml", "store", "models.yaml", "prices.yaml",
                 "gates.yaml", "pipelines", "supervisor-runs", "telemetry", "commands", "scripts",
                 "templates", "graph", ".upgrade-backup", "namespace.yaml")
 
 
+def _stays(path: Path, root: Path, gone: set[str]) -> bool:
+    """Whether `path` is still there after the planned deletes. Transaction.delete removes a directory
+    with its last file, so one stays only for something in it that stays, or when it was empty all along.
+    A link is a leaf, never followed; a directory that cannot be read stays."""
+    if path.is_symlink() or not path.is_dir():
+        return path.relative_to(root).as_posix() not in gone
+    try:
+        inside = list(path.iterdir())
+    except OSError:
+        return True
+    return not inside or any(_stays(p, root, gone) for p in inside)
+
+
 def _goose_and_leftovers(root: Path, out: dict) -> None:
     """Goose left 3.5 (#551): say so; an emptied .goose/ goes, and with it the .goose/ lines in
     .gitignore. Lines stay while files stay, so nothing a user still keeps becomes untracked."""
-    goose = root / ".goose"
+    goose, gone = root / ".goose", set(out["deletes"])
     if goose.is_dir() or (root / ".goosehints").is_file():
         out["notes"].append("goose is not supported in 3.5: dkify no longer renders .goose/ recipes or .goosehints")
-        gone = set(out["deletes"])
         left = [p for p in goose.rglob("*") if p.is_file() and p.relative_to(root).as_posix() not in gone] \
             if goose.is_dir() else []
         if goose.is_dir() and not left:
@@ -293,7 +308,7 @@ def _goose_and_leftovers(root: Path, out: dict) -> None:
             if len(kept) < len(text.splitlines()):
                 out["writes"][".gitignore"] = ("\n".join(kept) + "\n").encode()
     for name in LEFTOVERS_3X:
-        if (root / ".dk" / name).exists():
+        if (root / ".dk" / name).exists() and _stays(root / ".dk" / name, root, gone):
             out["kept"].append((f".dk/{name}", "3.x machinery 3.5 does not read; delete it once you no longer "
                                                "need its history"))
 
