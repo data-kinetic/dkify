@@ -3,12 +3,12 @@
 **Branch**: 001-dkv3-port
 **Feature dir**: .dk/specs/001-dkv3-port/
 **Pipeline state**: in-progress
-**Current stage pointer**: Stage 2
+**Current stage pointer**: Stage 3
 **Last updated by**: dkify stage close at 2026-10-08T16:31Z
 
 ## Dashboard
 
-Stage 1 ✅  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳
+Stage 1 ✅  Stage 2 ✅  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳
 
 ---
 
@@ -29,18 +29,19 @@ Stage 1 ✅  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳
 - ✅ T004 — Plan-gate branch mode
 - ✅ T005 — dk-stage docs and ledger rows
 
-## Stage 2 — DKOSPLAT-60: pinned stage view for the Plane plugin ⏳
+## Stage 2 — DKOSPLAT-60: pinned stage view for the Plane plugin ✅
 
 **Entry gate**: Stage 1 branch green
 **Exit gate type**: code-only-safe
 **Exit gate**: the consumer contract test is green and its planted field drop fails; the plugin half stays an unchecked box (B2)
 **Task range**: T006-T007
 **Delegated via**: /dk-implement
-**PR**: not opened
-**Merge sha**: —
+**PR**: #511
+**Merge sha**: 364c96b83253a018f1e0a9612318f9c3129a926d
+**Closed by**: 364c96b83253a018f1e0a9612318f9c3129a926d · CI https://github.com/data-kinetic/dkify/actions/runs/37389000684 · success · recorded 2026-10-08T16:31:33Z · source: gh
 
-- ⏳ T006 — Consumer contract fixture and test
-- ⏳ T007 — Plugin acceptance list and ledger row
+- ✅ T006 — Consumer contract fixture and test
+- ✅ T007 — Plugin acceptance list and ledger row
 
 ## Stage 3 — DKOSPLAT-75: the run seam never drops or tears a line ⏳
 
@@ -91,6 +92,7 @@ Stage 1 ✅  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳
 | Change | Where | Reversal |
 |---|---|---|
 | `stage close` needs CI-success evidence; the plan gate covers code off feature branches | main @ d01862df (#510), in every install from main since 2026-10-05 | revert #510 |
+| `stage status --json` pinned as the Plane plugin's stage view (consumer contract test) | main @ 364c96b8 (#511), in every install from main since 2026-10-05 | revert #511 |
 
 ## New decisions by stage
 
@@ -100,4 +102,4 @@ Stage 1 ✅  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳
 
 - 2026-09-29 — B1 ruled: fit CORE_LINES = 11000 (D004). Merge order 508 (S3) → 509 (S4) → 510 (S1) → 511 (S2) → 512 (S5), stacked in that order so each PR's CI measures the cumulative core.
 
-**Next action**: Close Stage 2 with `/dk-stage close`: #511 merged on 2026-10-05 as 364c96b8.
+**Next action**: Close Stage 3 with `/dk-stage close`: #508 merged on 2026-10-05 as 2e6fcf77.

@@ -15,3 +15,4 @@
 - 2026-09-29 — Stage 5 (DKOSPLAT-64) rebuilt at its smallest (+55 core; the claims check dropped as redundant with the drift check). Stacked total 10,990 of 11,000 after option (d) (D005).
 - 2026-09-29 — #512 review fixes: an AGENTS block under a record from before block hashes is backed up and warned, never overwritten silently; T244 moved to #509. Core at 11,000 of 11,000.
 - 2026-10-08 — Stage 1 (DKOSPLAT-77) closed: #510 merged 2026-10-05 as d01862df; CI run 37388731580 on the merge commit is green.
+- 2026-10-08 — Stage 2 (DKOSPLAT-60) closed: #511 merged 2026-10-05 as 364c96b8; CI run 37389000684 on the merge commit is green.
