@@ -1,32 +1,33 @@
-# Feature 001-dkv3-port — Stage Status (as of 2026-09-29)
+# Feature 001-dkv3-port — Stage Status (as of 2026-10-08)
 
 **Branch**: 001-dkv3-port
 **Feature dir**: .dk/specs/001-dkv3-port/
 **Pipeline state**: in-progress
-**Current stage pointer**: Stage 1
-**Last updated by**: /dk-stage init at 2026-09-29T02:00Z
+**Current stage pointer**: Stage 2
+**Last updated by**: dkify stage close at 2026-10-08T16:31Z
 
 ## Dashboard
 
-Stage 1 ⏳  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳
+Stage 1 ✅  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳
 
 ---
 
-## Stage 1 — DKOSPLAT-77: closure from evidence, plan gate for code ⏳
+## Stage 1 — DKOSPLAT-77: closure from evidence, plan gate for code ✅
 
 **Entry gate**: spec, plan and tasks analysed (/dk-analyze clean of critical and high)
 **Exit gate type**: code-only-safe
 **Exit gate**: planted violations red on main and green on the branch; v1 byte-identical, v2 drift-free; plan-gate p95 < 80 ms; draft PR open (merge is the owner's)
 **Task range**: T001-T005
 **Delegated via**: /dk-implement
-**PR**: not opened
-**Merge sha**: —
+**PR**: #510
+**Merge sha**: d01862df4cc5d931967d8b21d9765b2ce1f4a4b7
+**Closed by**: d01862df4cc5d931967d8b21d9765b2ce1f4a4b7 · CI https://github.com/data-kinetic/dkify/actions/runs/37388731580 · success · recorded 2026-10-08T16:31:19Z · source: gh
 
-- ⏳ T001 — Move default_branch into paths; changed_files pathspecs
-- ⏳ T002 — Stage evidence, closure, verify, close --no-evidence
-- ⏳ T003 — v1 schema copy, v2 schema generated
-- ⏳ T004 — Plan-gate branch mode
-- ⏳ T005 — dk-stage docs and ledger rows
+- ✅ T001 — Move default_branch into paths; changed_files pathspecs
+- ✅ T002 — Stage evidence, closure, verify, close --no-evidence
+- ✅ T003 — v1 schema copy, v2 schema generated
+- ✅ T004 — Plan-gate branch mode
+- ✅ T005 — dk-stage docs and ledger rows
 
 ## Stage 2 — DKOSPLAT-60: pinned stage view for the Plane plugin ⏳
 
@@ -89,6 +90,7 @@ Stage 1 ⏳  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳
 
 | Change | Where | Reversal |
 |---|---|---|
+| `stage close` needs CI-success evidence; the plan gate covers code off feature branches | main @ d01862df (#510), in every install from main since 2026-10-05 | revert #510 |
 
 ## New decisions by stage
 
@@ -98,4 +100,4 @@ Stage 1 ⏳  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳
 
 - 2026-09-29 — B1 ruled: fit CORE_LINES = 11000 (D004). Merge order 508 (S3) → 509 (S4) → 510 (S1) → 511 (S2) → 512 (S5), stacked in that order so each PR's CI measures the cumulative core.
 
-**Next action**: Run `/dk-implement` for Stage 1 on branch `001-dkv3-port/s1-dkosplat-77`.
+**Next action**: Close Stage 2 with `/dk-stage close`: #511 merged on 2026-10-05 as 364c96b8.
