@@ -158,6 +158,47 @@ def test_adopt_failure_restores_the_tree(dk, legacy):
     assert snapshot(legacy) == before
 
 
+ACTIONS = ("create", "write", "delete")  # what scaffold.Transaction records
+
+
+def _change_lines(stdout: str) -> list[str]:
+    return [line for line in stdout.splitlines() if line.startswith("  ") and line[2:].split(" ", 1)[0] in ACTIONS]
+
+
+def _change_events(res) -> list[tuple[str, str]]:
+    return [(e["event"].rsplit(".", 1)[1], e["path"]) for e in res.events()
+            if "path" in e and e["event"].rsplit(".", 1)[1] in ACTIONS]
+
+
+def test_a_real_adopt_reports_each_change_once(dk, legacy, tmp_path):
+    """A real adopt printed every change line twice (221 lines for 111 changes, 2026-10-08): `_sync` listed the
+    caller's whole transaction although adopt passed quiet=True, then adopt listed it again. --dry-run never syncs.
+    The transaction itself also held AGENTS.md twice (adopt's write, then sync's) and each replaced 3.x skill
+    as a delete AND a create: one entry per path now, its net effect."""
+    as_json = dk.ok("--json", "adopt", cwd=build_3x(tmp_path / "twin"))
+    changes = [tuple(c) for c in as_json.result()["changes"]]
+    assert len(changes) > 20 and len({rel for _, rel in changes}) == len(changes)
+    assert {("write", "AGENTS.md"), ("write", ".claude/skills/dk-plan/SKILL.md")} <= set(changes)
+    assert sorted(_change_events(as_json)) == sorted(changes)  # each event once, every one an adopt.* event
+    assert {e["event"].split(".")[0] for e in as_json.events() if "path" in e} == {"adopt"}
+    human = dk.ok("adopt", cwd=legacy).stdout
+    assert sorted(_change_lines(human)) == sorted(f"  {action:<7} {rel}" for action, rel in changes)
+    assert f"adopt: {len(changes)} path(s) changed" in human
+
+
+def test_init_and_sync_list_each_change_once(dk, tmp_path):
+    """Checked beside adopt's double print: init's and sync's listings were already single, and stay so."""
+    (root := tmp_path / "fresh").mkdir()
+    git(root, "init", "-q", "-b", "main")
+    init = dk.ok("--json", "init", "--agents", "claude", cwd=root)
+    listed = _change_events(init)
+    assert len(listed) > 20 and len({rel for _, rel in listed}) == len(listed)
+    (root / "AGENTS.md").unlink()
+    (root / ".claude/skills/dk-plan/SKILL.md").unlink()
+    synced = dk.ok("sync", cwd=root).stdout
+    assert sorted(_change_lines(synced)) == ["  create  .claude/skills/dk-plan/SKILL.md", "  create  AGENTS.md"]
+
+
 def test_not_a_3x_project_is_a_usage_error(dk, tmp_path):
     (tmp_path / "plain").mkdir()
     assert dk("adopt", cwd=tmp_path / "plain").returncode == 2
@@ -335,7 +376,10 @@ def test_the_hybrid_dry_run_lists_the_same_plan_and_writes_nothing(dk, hybrid):
     assert ("delete", ".dk/manifest.json") in planned and ("delete", ".claude/skills/dk-plan/SKILL.md") in planned
     assert ".dk/config.toml" not in {rel for _, rel in planned}
     real = dk.ok("--json", "adopt", cwd=hybrid).result()
-    assert planned <= {tuple(c) for c in real["changes"]}  # the real run adds only what sync then renders
+    done = {tuple(c) for c in real["changes"]}
+    # the real run adds only what sync then renders; a 3.x skill the plan deletes and sync renders again is a write
+    assert planned - {("delete", rel) for action, rel in done if action == "write"} <= done
+    assert {rel for _, rel in planned} <= {rel for _, rel in done}
     assert dry["notes"] == real["notes"] and dry["kept"] == real["kept"]
 
 

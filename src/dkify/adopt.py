@@ -334,7 +334,7 @@ def adopt(root: Path, dry_run: bool = False) -> int:
         for rel in found["deletes"]:
             tx.delete(rel)
         scaffold.seed_ci(root, tx)
-        if not dry_run and scaffold.sync(root, tx=tx, quiet=True):
+        if not dry_run and scaffold.sync(root, tx=tx, quiet=True, listed=False):  # adopt lists tx below
             raise RuntimeError("sync refused")
     except Exception as exc:
         tx.rollback()
