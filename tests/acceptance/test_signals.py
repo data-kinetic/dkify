@@ -89,13 +89,21 @@ def trees():
             os.kill(pid, signal.SIGKILL)
 
 
+def _as_from_a_terminal() -> None:
+    """A runner may start the tests with SIGINT ignored (a background job does): dkify keeps an ignored
+    signal ignored, so the owner starts with the dispositions a terminal or a supervisor gives it."""
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, signal.SIG_DFL)
+
+
 class Owner:
     """One dkify process. Its output goes to files: an orphan still holding a pipe must not hang the test."""
 
     def __init__(self, argv: list[str], cwd: Path, env: dict, tmp: Path):
         self.out, self.err = tmp / "dkify.out", tmp / "dkify.err"
         with self.out.open("w") as out, self.err.open("w") as err:
-            self.proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err)
+            self.proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
+                                         preexec_fn=_as_from_a_terminal)
 
     def signal(self, sig: int) -> None:
         self.proc.send_signal(sig)  # this pid only, not its group

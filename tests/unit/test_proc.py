@@ -86,12 +86,19 @@ OWNER = textwrap.dedent(r"""
 """)
 
 
+def _as_from_a_terminal() -> None:
+    """A runner may start the tests with SIGINT ignored (a background job does): dkify keeps an ignored
+    signal ignored, so the owner starts with the dispositions a terminal or a supervisor gives it."""
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, signal.SIG_DFL)
+
+
 def _owner(tmp: Path, tree: Tree, site: str, limit: float) -> subprocess.Popen:
     """Its output goes to a file: an orphan still holding a pipe must not hang the test."""
     with (tmp / "owner.out").open("w") as out:
         return subprocess.Popen([sys.executable, "-c", OWNER, site, str(limit), str(TREE)], cwd=tmp,
                                 env={**os.environ, **tree.env}, stdin=subprocess.DEVNULL, stdout=out,
-                                stderr=subprocess.STDOUT)
+                                stderr=subprocess.STDOUT, preexec_fn=_as_from_a_terminal)
 
 
 def _exit(owner: subprocess.Popen, tmp: Path) -> tuple[int, str]:
