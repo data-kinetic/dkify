@@ -18,6 +18,24 @@ from dkify import paths
 DEFAULTS = paths.PACKAGE_SHARE / "config.defaults.toml"
 # Tables whose keys are user-defined (not validated against the defaults).
 FREE_TABLES = ("tags", "gates.extra", "lanes", "harness", "plugins")
+# Keys that take one of a fixed set of values (`agents`: a list of them). A value outside the set is never
+# read as one of them: `config set` and `config get` refuse it, `check` and `doctor` name it, and whatever
+# reads the key stops (`choice`). Each word is in the key's comment in the defaults (a test holds that).
+CHOICES: dict[str, tuple] = {
+    "agents": ("claude", "codex", "omp"),
+    "stack": ("auto", "python", "uv-workspace", "node", "go", "rust", "none"),
+    "attribution": ("none", "dkify"),
+    "guards.plan_gate": ("branch", "feature", "off"),
+    "gates.preset": ("auto", "python", "uv-workspace", "node", "go", "rust", "none"),
+    "nudge.mode": ("off", "suggest", "auto"),
+    "nudge.via": ("auto", "claude", "codex", "openrouter"),
+    "capture.mode": ("failures", "all", "off"),
+    "marketplace.dk_names": ("auto", True, False),
+    "build.autoclose": ("ask", "local"),
+    "build.pr": ("none", "stage"),
+    "build.mode": ("auto", "self", "lane", "swarm"),
+    "feedback.share": ("ask", "never"),
+}
 
 
 class ConfigError(Exception):
@@ -128,6 +146,34 @@ def get(cfg: dict, dotted: str, default: object = None) -> object:
     return node
 
 
+def wrong(dotted: str, value: object) -> str | None:
+    """Why `value` is no value of the enumerated key `dotted`, naming both; None when it is one, or the key
+    takes any value. Types count: 1 is not `true`, and `agents` is a list."""
+    allowed = CHOICES.get(dotted, ())
+    members = value if dotted == "agents" else [value]
+    if not allowed or isinstance(members, list) and all(any(m == a and type(m) is type(a) for a in allowed)
+                                                         for m in members):
+        return None
+    return (f"{dotted} = {value!r} is {'not a list' if dotted == 'agents' else 'none'} of: "
+            + ", ".join(format_value(a).strip('"') for a in allowed))
+
+
+def choice(cfg: dict, dotted: str, default: object) -> object:
+    """An enumerated key's value (`default` when `cfg` leaves it out). One outside its set is a ConfigError
+    that names it: never a fallback to one of them."""
+    value = get(cfg, dotted, default)
+    if why := wrong(dotted, value):
+        raise ConfigError(why)
+    return value
+
+
+def wrong_values(project: Path | None, under: str = "") -> list[str]:
+    """`wrong` for each enumerated key in effect (only `under` and the keys below it, when given), with its layer."""
+    cfg, origin = load(project)
+    return [f"{why} (set in the {origin.get(key, 'packaged')} layer)" for key in CHOICES
+            if (not under or key == under or key.startswith(under + ".")) and (why := wrong(key, get(cfg, key)))]
+
+
 def unknown_keys(project: Path | None) -> list[str]:
     """Keys set in a user layer that the packaged defaults do not define."""
     _, known = load(None)
@@ -229,6 +275,8 @@ def edit_text(text: str, dotted: str, value: object | None) -> str:
             lines.insert(insert, f"{key} = {format_value(value)}")
     text = "\n".join(lines).rstrip("\n") + "\n"
     tomllib.loads(text)  # never write a file we cannot read back
+    if value is not None and (why := wrong(dotted, value)):
+        raise ConfigError(f"{why}; nothing was written")
     return text
 
 

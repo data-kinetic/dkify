@@ -1,6 +1,6 @@
 """`dkify check`: the CI entry. One table of legs, each PASS, FAIL or SKIP. Fails closed.
 
-  config   parses; unknown keys are warnings
+  config   parses, and every enumerated key holds one of its values; unknown keys are warnings
   sync     `sync --check`, only when commit_renders = true (otherwise renders are gitignored)
   tags     every active tag over the whole tree at severity error; "no runnable checks"
            is a FAIL once any tag is active; zero active tags is a SKIP
@@ -34,6 +34,8 @@ def leg_config(project: Path, state: dict) -> dict:
     unknown = config.unknown_keys(project)
     for key in unknown:
         emit.warn(f"unknown config key {key}")
+    if wrong := config.wrong_values(project):  # a misspelt mode is none of them: whatever reads it stops
+        return _leg("config", "FAIL", "; ".join(wrong), unknown=unknown, wrong=wrong)
     return _leg("config", "PASS", f"{len(unknown)} unknown key(s) (warning)" if unknown else "", unknown=unknown)
 
 

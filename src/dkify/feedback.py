@@ -213,7 +213,11 @@ def send(project: Path | None, yes: bool) -> int:
     from dkify import config
 
     cfg = config.load(project)[0]
-    if config.get(cfg, "feedback.share", "ask") == "never":
+    share = config.get(cfg, "feedback.share", "ask")
+    if why := config.wrong("feedback.share", share):  # a misspelt "never" is not "ask"
+        emit.event("error", f"not sent: {why}", log=False)
+        return 2
+    if share == "never":
         emit.event("feedback.off", "not sent: [feedback] share = \"never\"")
         return 0
     recs, repo = unsent(), str(config.get(cfg, "feedback.repo", "data-kinetic/dkify"))

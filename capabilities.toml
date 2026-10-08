@@ -122,6 +122,9 @@ tests = [
   "tests/acceptance/test_config.py::test_explain_returns_the_defaults_comment",
   "tests/acceptance/test_config.py::test_unknown_key_warns",
   "tests/acceptance/test_config.py::test_broken_toml_is_a_usage_error",
+  "tests/acceptance/test_config_choices.py::test_config_set_writes_nothing_for_a_value_the_key_does_not_have",
+  "tests/acceptance/test_config_choices.py::test_check_fails_doctor_names_it_and_config_get_refuses_it",
+  "tests/acceptance/test_config_choices.py::test_the_plan_gate_blocks_on_a_misspelt_mode_and_names_it",
 ]
 
 [context]

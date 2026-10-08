@@ -497,7 +497,11 @@ def run(project: Path, feature: str | None, *, send: bool = False, dry_run: bool
     from dkify import config, report
 
     cfg = config.load(project)[0]
-    mode = str(config.get(cfg, "nudge.mode", "suggest"))
+    try:
+        mode = config.choice(cfg, "nudge.mode", "suggest")
+    except config.ConfigError as exc:  # a misspelt mode is none of them, and never "suggest": no nudge
+        emit.event("error", str(exc), log=False)
+        return USAGE
     if mode == "off" and not dry_run:
         emit.event("nudge.hold", "nudge held: [nudge] mode = off", reason="mode off")
         return NOTHING
@@ -545,7 +549,11 @@ def on_stop(root: Path, payload: dict) -> int:
     from dkify import config, report
 
     cfg = config.load(root)[0]
-    mode = str(config.get(cfg, "nudge.mode", "suggest"))
+    try:
+        mode = config.choice(cfg, "nudge.mode", "suggest")
+    except config.ConfigError as exc:  # no nudge, and exit 1 so the agent host shows the person why
+        print(f"dkify nudge is off: {exc}", file=sys.stderr)
+        return 1
     if mode != "auto" and not (runs(root) / "nudge.auto").exists():
         return 0
     if mode == "off" or (runs(root) / "nudge.stop").exists():

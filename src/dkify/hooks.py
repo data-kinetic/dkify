@@ -96,6 +96,11 @@ def active_feature(root: Path) -> str | None:
 
 
 def plan_gate_reason(root: Path, rel: str, mode: str = "feature") -> str | None:
+    from dkify import config
+
+    if why := config.wrong("guards.plan_gate", mode):  # none of the modes, and never read as "feature" again
+        return (f"{why}. No edit passes until it is one: run `dkify config set guards.plan_gate branch` "
+                "(or feature, or off) in a shell, which this gate does not stop.")
     parts = Path(rel).parts
     if len(parts) >= 3 and parts[:2] == (".dk", "specs"):
         feature = parts[2]
