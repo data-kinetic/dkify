@@ -42,6 +42,16 @@ OUTCOMES = ("done", "gate_failed", "blocked", "env_failed", "timeout", "abandone
 SNAPSHOT, INVOCATION, DIFF, SPANS, BOARD = (
     "snapshot.json", "invocation.json", "diff-at-failure.patch", "spans.jsonl", "board.jsonl")
 CAPTURE_MODES = ("failures", "all", "off")
+JUDGED = ("pass", "fail", "uncertain")  # the plugin-gate verdicts that judge a task
+
+
+def unjudged(gates: object) -> dict[str, tuple[str, str | None]]:
+    """{gate: (verdict, why)} for each plugin gate result (an attempt's `plugin_gates`) that did not judge the
+    task: skipped, error, timeout or no verdict at all. Its exit may be 0, so whoever reads the result is told."""
+    return {name: (str(got.get("verdict") or f"no verdict (exit {got.get('exit')})"),
+                   got.get("skipped") or got.get("error"))
+            for name, got in (gates.items() if isinstance(gates, dict) else ())
+            if isinstance(got, dict) and got.get("verdict") not in JUDGED}
 
 
 def runs_dir(project: Path) -> Path:

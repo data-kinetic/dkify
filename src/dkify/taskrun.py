@@ -585,6 +585,7 @@ class Verify:
     spans: runlog.Spans = field(default_factory=runlog.Spans)
     jev: dict | None = None
     plugin_gates: dict | None = None
+    not_judged: dict = field(default_factory=dict)  # plugin gate -> why it did not judge the task
 
     def capture(self, green: bool, diff: str | None) -> dict:
         """The capture bundle per `[capture] mode`; returns the attempt's `diff` field if any."""
@@ -669,6 +670,10 @@ def _plugin_gates(v: Verify, results: list) -> str | None:
             results.append({"name": f"plugin:{name}", "exit": code, "passed": False, "ms": v.spans.rows[-1]["ms"],
                             "log": None, "reason": why, "outcome": "timeout" if late else "fail"})
             blocks.append(why)
+    v.not_judged = {n: verdict + (f" ({why})" if why else "")
+                    for n, (verdict, why) in runlog.unjudged(v.plugin_gates).items()}
+    for name, why in v.not_judged.items():  # an exit-0 skip used to show only in tasks.jsonl
+        emit.warn(f"plugin gate {name} did not judge {v.snap['task']}: {why}", task=v.snap["task"], gate=name)
     return "; ".join(blocks) or None
 
 
@@ -722,7 +727,7 @@ def _red(v: Verify, why: str, results: list, extra: dict | None = None) -> int:
                + f"`dkify task verify {task_id}` again, or `dkify task abandon {task_id}`")
     emit.result({"task": task_id, "outcome": "gate_failed", "run_id": run_id, "reason": why, "log": log,
                  "attempt_ref": attempt_ref, "rollback": "refused" if refused else "done", "diff": line.get("diff"),
-                 "jev": v.jev}, nxt)
+                 "jev": v.jev, "not_judged": v.not_judged}, nxt)
     return 1
 
 
@@ -848,9 +853,10 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
     _close(project, task_id)
     emit.event("task.done", f"{task_id} green: committed {sha[:12]} ({len(ch.files)} file(s)"
                + (", ticked" if ticked else "") + ")", task=task_id, commit=sha, files=ch.files, run_id=run_id)
+    unjudged = "".join(f"; plugin gate {n} did not judge it: {why}" for n, why in v.not_judged.items())
     emit.result({"task": task_id, "outcome": "done", "commit": sha, "run_id": run_id, "files": ch.files,
-                 "untouched_declared": untouched, "jev": v.jev},
-                f"done: {task_id} committed as {sha[:12]}. next: `dkify task begin <next task>`")
+                 "untouched_declared": untouched, "jev": v.jev, "not_judged": v.not_judged},
+                f"done: {task_id} committed as {sha[:12]}{unjudged}. next: `dkify task begin <next task>`")
     return 0
 
 

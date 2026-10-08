@@ -24,6 +24,30 @@ def _entry(tmp_path: Path, script: str) -> None:
     path.chmod(0o755)
 
 
+# The connector half of the contract, as the jev connector reads it: the marker lives in the connection's root.
+CONNECTOR = """#!/bin/sh
+cat >/dev/null
+echo "$DK_PROJECT_ROOT|$DK_CONNECTION_ROOT|${OPENROUTER_API_KEY:+an OpenRouter key}" >> "$DEMO_LOG"
+if [ -f "${DK_CONNECTION_ROOT:-$DK_PROJECT_ROOT}/.dk/runs/ops/egress.json" ]; then
+  echo '{"schema":"dk.plugin-gate.v1","verdict":"pass","via":"dk-os"}'
+else
+  echo '{"schema":"dk.plugin-gate.v1","verdict":"skipped","skipped":"no_api_key"}'
+fi
+"""
+
+
+def _connector_repo(tmp_path: Path) -> Repo:
+    repo = _plugin_repo(tmp_path, config=GATED)
+    _entry(tmp_path, CONNECTOR)
+    repo.env["DEMO_LOG"] = str(tmp_path / "demo.log")
+    repo.commit_all("install the demo connector")
+    return repo
+
+
+def _result(out: str) -> dict:
+    return [json.loads(line) for line in out.splitlines() if line.startswith('{"event": "result"')][-1]
+
+
 # ---------- 1. a plugin gate that hangs is stopped, with all it started, and is a timeout: never a pass
 
 def test_a_plugin_gate_that_hangs_times_out_with_its_tree_and_is_red(tmp_path, trees) -> None:
@@ -50,4 +74,23 @@ def test_a_plugin_gate_that_hangs_times_out_with_its_tree_and_is_red(tmp_path, t
     [attempt] = repo.attempts()
     assert attempt["plugin_gates"]["demo"]["verdict"] == "timeout"
     assert [(g["name"], g["outcome"], g["passed"]) for g in attempt["gates"]] == [("plugin:demo", "timeout", False)]
+
+
+# ---------- 3. a plugin gate that did not judge says so where the result is read
+
+def test_a_plugin_gate_that_did_not_judge_says_so_in_verify_and_review(tmp_path) -> None:
+    repo = _connector_repo(tmp_path)
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    repo.write("gen/a.txt", "work\n")
+    out = repo.dk("task", "verify", "T001", expect=0)
+    said = out.stdout + out.stderr
+    assert "plugin gate demo did not judge T001: skipped (no_api_key)" in said, said
+    assert "done: T001 committed" in out.stdout and "plugin gate demo did not judge it" in out.stdout, said
+    review = repo.dk("report", "review", expect=0).stdout
+    assert "Did not judge: T001 (#1, demo: skipped, no_api_key)" in review, review
+    data = _result(repo.dk("--json", "report", "review", expect=0).stdout)
+    assert data["jev"]["not_judged"] == [{"feature": FEATURE, "task": "T001", "attempt": 1, "gate": "demo",
+                                          "verdict": "skipped", "why": "no_api_key"}]
+    digest = repo.dk("report", "log", expect=0).stdout  # the PR digest
+    assert "**Not judged by a plugin gate**\n\n- T001 #1 demo: skipped (no_api_key)" in digest, digest
 
