@@ -107,6 +107,14 @@ def test_a_message_that_already_ends_with_the_trailer_stays_byte_for_byte(repo):
     assert "Claude" not in out and "removed `Co-authored-by: Claude" in err
 
 
+def test_a_trailer_glued_to_the_text_above_it_is_still_set_apart(repo):
+    """Final means the trailer is a paragraph of its own. Glued to the body, or to a Run-Id line, the message ends
+    with the same lines and is not final: the trailer gets its blank line, as it did before defect 2's fix."""
+    assert finalize(repo, f"fix: y\nbody line\n{TRAILER}\n")[0] == f"fix: y\nbody line\n\n{TRAILER}\n"
+    assert finalize(repo, f"T008: x\n\nRun-Id: r\n{TRAILER}\n")[0] == (
+        "T008: x\n\nBuy the ticket. Take the ride.\n\nRun-Id: r\nCo-Authored-By: Dkify <dkify@datakinetic.com>\n")
+
+
 def test_default_bans_and_no_rule_means_untouched(repo, tmp_path):
     (repo / ".dk" / "memory" / "attribution.md").write_text(TEMPLATE.read_text())  # no ban list: the defaults
     out, _ = finalize(repo, "x\n\nCo-authored-by: GPT-4 <g@x>\n")

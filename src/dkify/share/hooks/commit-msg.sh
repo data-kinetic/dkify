@@ -4,8 +4,9 @@
 #   commit-msg.sh MSGFILE                  git's commit-msg hook: banned lines leave the trailer block,
 #                                          every trailer line appears once, the rule's trailer ends the
 #                                          message, banned phrases in the body are only warned about.
-#                                          A message that already ends with the rule's trailer and has
-#                                          nothing to remove (a dkify 3.0 one) is left byte for byte.
+#                                          A message that already ends with the rule's trailer, in a
+#                                          paragraph of its own, and has nothing to remove (a dkify 3.0
+#                                          one) is left byte for byte.
 #                                          Never blocks a commit; CI is the backstop.
 #   commit-msg.sh --range A..B [--body F]  CI: exit 1 if any line of a commit message, or of the PR body F,
 #                                          carries a banned phrase; exit 2 if the range does not resolve.
@@ -50,7 +51,7 @@ apply() { # $1 = fix | body, $2 = file; fix prints the message, body prints ever
     END {
       if (mode == "body") { for (i = 1; i <= n; i++) if (hit(m[i], 1)) print m[i]; exit }
       while (n && m[n] ~ /^[ \t]*$/) n--
-      intact = nt && n > nt; for (i = 1; intact && i <= nt; i++) if (m[n - nt + i] != tr[i]) intact = 0
+      intact = nt && n > nt && m[n - nt] ~ /^[ \t]*$/; for (i = 1; intact && i <= nt; i++) if (m[n - nt + i] != tr[i]) intact = 0
       for (cut = n; cut > 1 && (m[cut] ~ /^[ \t]*$/ || trailer(m[cut])); cut--) ;
       for (i = cut + 1; i <= n; i++) {                 # the trailer block
         if (m[i] ~ /^[ \t]*$/) continue
