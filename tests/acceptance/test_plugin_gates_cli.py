@@ -1,5 +1,6 @@
 """Black-box: a plugin gate (`[gates] plugins`, dk.plugin-gate.v1) never hangs `task verify`, never passes
-unseen when it did not judge, and in a task worktree of a connected checkout it is told the connection.
+unseen when it did not judge, and in a task worktree of a connected checkout it is told the connection; and a
+Ctrl-C inside `plugin add|update|remove` is an interruption (130), not a failure (1).
 
 The plugin is `demo` from a local marketplace (test_signals' fixture: no network, the real uv). Its entry is a
 script first on PATH: the fixture process tree for the timeout, else a stand-in connector that answers as the
@@ -9,10 +10,16 @@ jev connector does, judged when the connection's marker exists and `skipped` (ex
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import signal
+import subprocess
 import time
 from pathlib import Path
 
-from test_signals import DK, RUN_TREE, Owner, _plugin_repo, _uv_of, trees  # noqa: F401
+import pytest
+
+from test_signals import DK, RUN_TREE, Owner, _plugin_repo, _ps, _uv_of, _wait_for, trees  # noqa: F401
 from test_task_loop import FEATURE, Repo
 
 GATED = '[gates]\npreset = "none"\nplugins = ["demo"]\n'
@@ -74,6 +81,59 @@ def test_a_plugin_gate_that_hangs_times_out_with_its_tree_and_is_red(tmp_path, t
     [attempt] = repo.attempts()
     assert attempt["plugin_gates"]["demo"]["verdict"] == "timeout"
     assert [(g["name"], g["outcome"], g["passed"]) for g in attempt["gates"]] == [("plugin:demo", "timeout", False)]
+
+
+# ---------- 2. Ctrl-C inside `plugin add|update|remove`: the tree is restored and the exit is 130, not 1
+
+# git, except the one call `sync` makes inside the install transaction once the renders are written (the
+# commit-msg hook's path, with `attribution = "dkify"`): held there, so the signal lands in the transaction.
+HELD_GIT = """#!/bin/sh
+case "$*" in *hooks/commit-msg*) echo $$ > "$HELD"; exec sleep 600;; esac
+exec {git} "$@"
+"""
+
+
+def _files(root: Path) -> dict[str, bytes]:
+    """Every file of the project except git's own and the run logs."""
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*"))
+            if p.is_file() and not p.relative_to(root).as_posix().startswith((".git/", ".dk/runs/"))}
+
+
+@pytest.mark.parametrize("action", ["add", "update", "remove"])
+def test_ctrl_c_inside_a_plugin_transaction_restores_the_tree_and_exits_130(tmp_path, action) -> None:
+    repo = _plugin_repo(tmp_path)
+    market = tmp_path / "market"
+    if action == "add":
+        repo.dk("plugin", "remove", "demo", expect=0)
+    if action == "update":  # a second release to move to
+        for rel, old, new in (("plugins/demo/plugin.yaml", "version: 1.0.0", "version: 1.1.0"),
+                              ("marketplace.yaml", "version: 1.0.0", "version: 1.1.0"),
+                              ("plugins/demo/skills/run/SKILL.md", "Run it.", "Run it again.")):
+            (market / rel).write_text((market / rel).read_text().replace(old, new))
+        for argv in (["add", "-A"], ["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-qm", "1.1"],
+                     ["tag", "demo--v1.1.0"]):
+            subprocess.run(["git", *argv], cwd=market, check=True, capture_output=True)
+    repo.dk("config", "set", "attribution", "dkify", expect=0)
+    held = tmp_path / "held.pid"
+    git = tmp_path / "fakebin" / "git"  # first on dkify's PATH only; the test's own git calls are the real one
+    git.write_text(HELD_GIT.format(git=shutil.which("git")))
+    git.chmod(0o755)
+    before = _files(repo.root)
+    owner = Owner([*DK, "plugin", action, "demo"], repo.root, repo.env | {"HELD": str(held)}, tmp_path)
+    try:
+        _wait_for(lambda: held.is_file() and held.read_text().strip() or owner.proc.poll() is not None,
+                  "sync to reach the hook path inside the transaction")
+        assert owner.proc.poll() is None, f"dkify ended before the transaction was held\n{owner.text()}"
+        assert _files(repo.root) != before  # the transaction has written: there is something to restore
+        owner.signal(signal.SIGINT)  # Ctrl-C
+        code = owner.wait()
+    finally:
+        pid = int(held.read_text()) if held.is_file() and held.read_text().strip() else None
+        if pid and "sleep 600" in _ps([pid]).get(pid, (0, "", ""))[2]:  # a red run leaks nothing
+            os.kill(pid, signal.SIGKILL)
+    assert code == 130, f"exit {code}\n{owner.text()}"
+    assert "interrupted by SIGINT" in owner.text() and "plugin demo: nothing changed" in owner.text()
+    assert _files(repo.root) == before
 
 
 # ---------- 3. a plugin gate that did not judge says so where the result is read
