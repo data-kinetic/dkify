@@ -339,7 +339,7 @@ def plugin_exec(project: Path, name: str, args: list[str], *, stdin: str | None 
     lead their own session (`dkify.proc`): a signal to dkify ends them and exits 128 + it, and what
     the plugin leaves running when uv exits goes a second later. A gate (`stdin`) that outlives
     `timeout` seconds loses its whole group the same way, and raises TimeoutError."""
-    from dkify import proc
+    from dkify import config, proc
 
     locked = _locked(project)
     if locked is None:
@@ -374,10 +374,15 @@ def plugin_exec(project: Path, name: str, args: list[str], *, stdin: str | None 
             os.replace(tmp, runtime)
         except OSError:
             shutil.rmtree(tmp, ignore_errors=True)  # a concurrent copy won; identical content
-    # The runtime's own requires-python picks its interpreter (dk-core: <3.13, dkify: 3.14).
-    env = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "UV_PYTHON")}
+    # The runtime's own requires-python picks its interpreter (dk-core: <3.13, dkify: 3.14). Connected to DK-OS
+    # (its egress marker, a worktree's in its main checkout), no plugin gets an OpenRouter key: D034, as nudges.
+    connected = (config.ops_dir(project) / "egress.json").is_file()
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("VIRTUAL_ENV", "UV_PYTHON") and not (connected and k == "OPENROUTER_API_KEY")}
     shim = paths.dk_home() / "bin" / "dkify"
-    env.update({"DK_PROJECT_ROOT": str(project), "DK_PLUGIN_CONFIG": str(project / ".dk" / "plugins" / name),
+    # DK_PROJECT_ROOT: the task's files. DK_CONNECTION_ROOT: where the DK-OS connection lives (paths.connection_root).
+    env.update({"DK_PROJECT_ROOT": str(project), "DK_CONNECTION_ROOT": str(paths.connection_root(project)),
+                "DK_PLUGIN_CONFIG": str(project / ".dk" / "plugins" / name),
                 "UV_PROJECT_ENVIRONMENT": str(runtime / ".venv"),  # DKIFY_BIN: this dkify, not PATH's (#516)
                 "DKIFY_BIN": str(shim) if shim.is_file() else (shutil.which("dkify") or sys.argv[0])})
     env.update(gitsrc.credential_env(env))

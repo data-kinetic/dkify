@@ -212,7 +212,7 @@ def ops_brief(root: Path) -> str:
     """DK-OS's messages for this session as a quoted block, or "" (#582). Untrusted text: redacted,
     capped, and fenced longer than any backtick run in it, so it cannot close the fence itself."""
     try:
-        doc = json.loads((root / OPS / "brief.json").read_text())
+        doc = json.loads((paths.connection_root(root) / OPS / "brief.json").read_text())
     except (OSError, ValueError):
         return ""
     items = doc.get("messages", [doc]) if isinstance(doc, dict) else []
@@ -230,8 +230,8 @@ def ops_brief(root: Path) -> str:
 
 def ops_session(root: Path, payload: dict, event: str) -> None:
     """Hand a session start or end to dkify-ops, detached: the hook never waits on it (#582)."""
-    if not (root / OPS).is_dir():
-        return  # not connected to DK-OS: nothing to start, and no process
+    if not (paths.connection_root(root) / OPS).is_dir():
+        return  # not connected to DK-OS (a worktree is if its main checkout is): nothing to start, and no process
     import subprocess
 
     shim = paths.dk_home() / "bin" / "dkify"

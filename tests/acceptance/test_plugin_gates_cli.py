@@ -94,3 +94,43 @@ def test_a_plugin_gate_that_did_not_judge_says_so_in_verify_and_review(tmp_path)
     digest = repo.dk("report", "log", expect=0).stdout  # the PR digest
     assert "**Not judged by a plugin gate**\n\n- T001 #1 demo: skipped (no_api_key)" in digest, digest
 
+
+# ---------- 4. a task worktree belongs to its main checkout's connection
+
+def _worktree(repo: Repo, name: str) -> Repo:
+    path = repo.root / ".dk" / "runs" / "r1" / "worktrees" / name  # where `dkify swarm prepare` puts a lane
+    repo.git("worktree", "add", "-q", "-b", f"dkify/wt/r1-{name}", str(path), "HEAD")
+    wt = Repo(path, Path(repo.env["DKIFY_HOME"]))
+    wt.env = repo.env
+    return wt
+
+
+def _verify_in(wt: Repo) -> dict:
+    wt.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    wt.write("gen/a.txt", "work\n")
+    out = wt.dk("--json", "task", "verify", "T001", expect=0)
+    return _result(out.stdout)
+
+
+def test_a_task_worktree_of_a_connected_checkout_is_judged_through_the_connection(tmp_path) -> None:
+    repo = _connector_repo(tmp_path)
+    marker = repo.write(".dk/runs/ops/egress.json", '{"base_url": "https://dk-os.example.invalid/v1/egress"}')
+    repo.env["OPENROUTER_API_KEY"] = "sk-or-test"  # D034: connected, it must never reach a plugin
+    wt = _worktree(repo, "T001")
+    result = _verify_in(wt)
+    [attempt] = wt.attempts()
+    assert attempt["plugin_gates"]["demo"] == {"exit": 0, "schema": "dk.plugin-gate.v1", "verdict": "pass",
+                                               "via": "dk-os"}
+    main, task_root = str(repo.root.resolve()), str(wt.root.resolve())
+    assert (tmp_path / "demo.log").read_text().splitlines() == [f"{task_root}|{main}|"]  # files here, connection there
+    assert not (wt.root / ".dk/runs/ops").exists() and marker.is_file()  # nothing is copied into the worktree
+    assert result["outcome"] == "done" and result["not_judged"] == {}
+
+
+def test_a_task_worktree_of_an_unconnected_checkout_stays_unconnected(tmp_path) -> None:
+    repo = _connector_repo(tmp_path)
+    wt = _worktree(repo, "T001")
+    result = _verify_in(wt)
+    assert result["outcome"] == "done" and result["not_judged"] == {"demo": "skipped (no_api_key)"}
+    [attempt] = wt.attempts()
+    assert attempt["plugin_gates"]["demo"]["verdict"] == "skipped"

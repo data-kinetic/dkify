@@ -20,6 +20,8 @@ per task; dkify does what must not be left to a model:
 
 Workers record attempts in their worktree's `.dk/runs/`; that content is mirrored into the
 lead's tree before a worktree is removed, so the review and the dashboard see every lane.
+A lane is connected to DK-OS through the lead's checkout (`paths.connection_root`): nothing
+of the connection is copied into a worktree, or back.
 """
 
 from __future__ import annotations
@@ -569,8 +571,8 @@ def mirror(project: Path, m: dict, tid: str, wt: Path) -> None:
             with (dst / name).open("a", encoding="utf-8") as fh:
                 fh.write("\n".join(fresh) + "\n")
         offsets[name] = len(lines)
-    for child in src.iterdir():
-        if child.is_dir() and child.name != "current":
+    for child in src.iterdir():  # never `ops/`: a lane has no connection of its own, the lead's is not replaced
+        if child.is_dir() and child.name not in ("current", "ops"):
             shutil.copytree(child, dst / child.name, dirs_exist_ok=True)
     runlog.write_json(marker, offsets)
 
