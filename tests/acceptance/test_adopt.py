@@ -49,6 +49,7 @@ budgets:
   - id: SPEND
     title: Spend ceilings
 """
+GATES_YAML = 'gates:\n  - name: jev\n    command: "python3 .dk/scripts/typesafe/jev_gate.py"\n'  # 3.x ran Jev as a gate row
 PRISTINE = {
     ".claude/skills/dk-plan/SKILL.md": '---\nname: "dk-plan"\ndescription: "Plan."\n---\n\nold plan body\n',
     ".codex/skills/dk-plan/SKILL.md": '---\nname: "dk-plan"\ndescription: "Plan."\n---\n\nold plan body\n',
@@ -64,7 +65,7 @@ EDITED = {  # rel -> (as 3.x wrote it, as the project edited it)
     ".dk/templates/plan-template.md": ("# Plan\n", "# Plan, our way\n"),
 }
 SEEDED = {".dk/memory/principles.md": ("# Principles\n", "# Principles\n\nOurs.\n"),
-          ".dk/gates.yaml": ("gates: []\n", "gates: []\n"), ".dk/tags.yaml": (TAGS_YAML, TAGS_YAML)}
+          ".dk/gates.yaml": (GATES_YAML, GATES_YAML), ".dk/tags.yaml": (TAGS_YAML, TAGS_YAML)}
 USER_HOOK = {"type": "command", "command": "./scripts/fmt.sh"}
 SETTINGS = {"permissions": {"allow": ["Bash(make:*)"]}, "hooks": {
     "PreToolUse": [{"matcher": "Edit", "hooks": [{"type": "command", "command": ".claude/hooks/plan-before-edit.sh"}]}],
@@ -75,7 +76,7 @@ def sha(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def build_3x(root: Path) -> Path:
+def build_3x(root: Path, more_entries: dict | None = None, more_files: dict | None = None) -> Path:
     files = {".dk/config.yaml": CONFIG_YAML, "AGENTS.md": "# Team rules\n\nOurs.\n\n" + OLD_BLOCK,
              "CLAUDE.md": "@AGENTS.md\n\n" + OLD_BLOCK, ".goosehints": OLD_BLOCK,
              ".claude/settings.json": json.dumps(SETTINGS, indent=2) + "\n",
@@ -91,6 +92,8 @@ def build_3x(root: Path) -> Path:
     for rel in ("AGENTS.md", "CLAUDE.md", ".goosehints", ".claude/settings.json"):
         entries[rel] = {"class": "merge", "owner": "core", "sha256": "contrib:x"}
     entries[".github/workflows/ci.yml"] = {"class": "generated", "owner": "core", "sha256": sha("name: ci\n")}
+    entries.update(more_entries or {})
+    files.update(more_files or {})
     files[".dk/manifest.json"] = json.dumps({"schema": 1, "dkify_version": "3.0.0rc4", "entries": entries})
     for rel, text in files.items():
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -317,6 +320,79 @@ def test_kept_names_only_what_the_run_leaves_behind(dk, legacy):
     # a directory 3.x never listed
     for rel in (".dk/templates", ".dk/pipelines", ".dk/store", ".dk/telemetry", ".dk/supervisor-runs", ".dk/distributor"):
         assert rel in kept and (legacy / rel).exists(), rel
+
+
+# ----------------------------------------------------------------------------- what 3.x really ran
+# dk-web-v3's move to 3.7.2 (2026-10-08), defects 4, 6 and 7: adopt converted the 3.x files word for word and
+# said nothing where 3.5 reads them differently, or where 3.x itself had not been running what they name.
+
+SPARSE = "_dk: {schema: dk.layered.v1, mode: sparse, inherit: defaults}\n"  # 3.x: packaged gate rows, then these
+JEV_OFF = [("gates:\n  - name: jev\n    enabled: false\n" + SPARSE, "switched off"),
+           ("gates:\n  - name: lint\n    command: make lint\n", "has no jev gate"), (None, "has no jev gate")]
+
+
+@pytest.mark.parametrize("gates_yaml, why", JEV_OFF, ids=["enabled: false", "no jev row", "no gates.yaml"])
+def test_jev_is_not_carried_when_3x_never_ran_its_gate(dk, legacy, gates_yaml, why):
+    """Defect 6. `jev.mode: shadow` is 3.x's default; Jev ran only as a row of .dk/gates.yaml. With the row off,
+    adopt still wrote [gates] plugins = ["jev"], a plugin the project never installed: every `task verify` fails."""
+    if gates_yaml is None:
+        git(legacy, "rm", "-q", ".dk/gates.yaml")
+    _with(legacy, {".dk/gates.yaml": gates_yaml} if gates_yaml else {})
+    out = dk.ok("--json", "adopt", cwd=legacy).result()
+    assert "gates" not in tomllib.loads((legacy / ".dk/config.toml").read_text())
+    note = next(n for n in out["notes"] if n.startswith("jev mode shadow"))
+    assert "not carried" in note and why in note and "dkify plugin add jev" in note
+
+
+def test_a_sparse_gates_yaml_inherits_the_packaged_jev_row(dk, legacy):
+    _with(legacy, {".dk/gates.yaml": "gates:\n  - name: ruff\n    enabled: false\n" + SPARSE})
+    dk.ok("adopt", cwd=legacy)
+    assert tomllib.loads((legacy / ".dk/config.toml").read_text())["gates"]["plugins"] == ["jev"]
+
+
+UNSCOPED = TAGS_YAML.replace("    active: false\n", "    active: true\n")  # TYPED: a command, no scope
+
+
+def test_an_unscoped_command_tag_leaving_the_edit_hook_is_a_note(dk, legacy):
+    """Defect 4. 3.x ran an unscoped `command` check on every edit; 3.5's tag-gate runs one only for a tag with
+    scope.include. adopt converted the tag unchanged and said nothing, so the check left the edit hook unseen."""
+    assert not [n for n in dk.ok("--json", "adopt", "--dry-run", cwd=legacy).result()["notes"] if "every edit" in n]  # TYPED is off
+    _with(legacy, {".dk/tags.yaml": UNSCOPED})
+    notes = [n for n in dk.ok("--json", "adopt", cwd=legacy).result()["notes"] if "every edit" in n]
+    assert len(notes) == 1 and notes[0].startswith("tag TYPED:") and 'scope = { include = ["**"] }' in notes[0]
+    assert "dkify tag check" in notes[0] and "NOLOG" not in notes[0]  # NOLOG is a grep with a scope: unchanged
+    assert "scope" not in tomllib.loads((legacy / ".dk/config.toml").read_text())["tags"]["TYPED"]  # said, not decided
+
+
+def test_the_hybrid_gets_the_note_unless_its_config_already_scopes_the_tag(dk, legacy):
+    typed = '[tags.TYPED]\ntitle = "Strict typing"\nenforce = [{ command = "mypy --strict src/", must_exit = 0 }]\n'
+    _with(legacy, {".dk/tags.yaml": UNSCOPED, ".dk/config.toml": HAND_TOML + "\n" + typed})
+    assert [n for n in dk.ok("--json", "adopt", "--dry-run", cwd=legacy).result()["notes"] if "every edit" in n]
+    _with(legacy, {".dk/config.toml": HAND_TOML + "\n" + typed + 'scope = { include = ["**"] }\n'})
+    assert not [n for n in dk.ok("--json", "adopt", cwd=legacy).result()["notes"] if "every edit" in n]
+
+
+OLDER = '---\nname: "lessons-learned"\ndescription: "Lessons."\n---\n\nthe 2.0.1 body\n'
+NEWER = OLDER.replace("2.0.1", "3.0")
+
+
+def test_an_older_dkify_render_is_not_a_project_edit(dk, tmp_path):
+    """Defect 7. dk-web-v3's lessons-learned skill was dkify 2.0.1's render: 3.0 recorded its own hash in the
+    manifest and never rewrote the file. adopt compared it with that hash alone, called it "edited", and set it
+    aside for review. The manifest's own history says who wrote it."""
+    rel = ".claude/skills/lessons-learned/SKILL.md"
+    legacy = build_3x(tmp_path / "legacy", {rel: {"class": "generated", "owner": "core", "sha256": sha(OLDER)}}, {rel: OLDER})
+    manifest = json.loads((legacy / ".dk/manifest.json").read_text())
+    manifest["entries"][rel]["sha256"] = sha(NEWER)  # the upgrade to 3.0: a new hash, the same file on disk
+    _with(legacy, {".dk/manifest.json": json.dumps(manifest)})
+    plan = dk.ok("--json", "adopt", "--dry-run", cwd=legacy).result()
+    assert ["delete", rel] in plan["changes"] and rel not in {kept for kept, _ in plan["kept"]}
+    assert not [c for c in plan["changes"] if "lessons-learned" in c[1] and c[0] != "delete"]  # nothing set aside
+    assert not [n for n in plan["notes"] if "lessons-learned" in n]
+    dk.ok("adopt", cwd=legacy)
+    assert "the 2.0.1 body" not in (legacy / rel).read_text()  # 3.5's render now
+    assert not (legacy / ".dk/adopt-review/commands/lessons-learned.md").exists()
+    assert (legacy / ".dk/adopt-review/commands/dk-specify.md").is_file()  # a file no manifest recorded is still an edit
 
 
 # ----------------------------------------------------------------------------- the hybrid

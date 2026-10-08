@@ -57,11 +57,14 @@ git status                  # review, then commit it on its own
 **`adopt` converts:**
 
 - `config.yaml` + `tags.yaml` → one `.dk/config.toml`. Tags keep their checks; manual legs keep their notes.
+- Jev → the jev gate plugin (`[gates] plugins = ["jev"]`), only if 3.x ran it. Jev ran as a row of `.dk/gates.yaml`; `jev.mode: shadow` in `config.yaml` is 3.x's default and does not mean it ran. With the row switched off or missing, `adopt` carries nothing and says so: a listed plugin that is not installed fails every `dkify task verify`.
 - Tag commands that ran tools from `.dk/.venv` → your project's `.venv`. Run `uv sync`.
+
+**`adopt` tells you** when a tag leaves the edit hook. 3.x ran a tag's `command` check on every edit. 3.5's edit hook runs one only for a tag with `scope.include`, to keep an edit fast; a command with no scope runs in `dkify tag check` and `dkify check` (CI) instead. `adopt` converts such a tag unchanged and prints a note for each one. To keep it on every edit, add `scope = { include = ["**"] }` to the tag; the edit then waits for the command.
 
 **If you already wrote a `.dk/config.toml`** while the 3.x install was still live, `adopt` runs the same sweep and keeps your file byte for byte. It prints one note for each tag or setting that `config.yaml` and `tags.yaml` carry and your `config.toml` lacks or states differently, with the TOML to add. Until then `dkify sync` writes nothing in that project, and `dkify doctor` and the sync row of `dkify check` name the 3.x install and `dkify adopt`: 3.5 rendered beside 3.x's hooks and skills is a half-migration.
 
-**`adopt` removes** 3.x machinery that dkify wrote and you never changed: the manifest, rendered skills, scripts, templates, make files, the sqlite ledger, `.dk/.venv`, goose files and the `dkify mcp` server entries. A directory that this empties is removed with its last file. The `kept` lines name only what is still there afterwards.
+**`adopt` removes** 3.x machinery that dkify wrote and you never changed: the manifest, rendered skills, scripts, templates, make files, the sqlite ledger, `.dk/.venv`, goose files and the `dkify mcp` server entries. A file counts as unchanged when its hash is the manifest's, or one an earlier `.dk/manifest.json` in your git history recorded: an older dkify wrote it and a later one never rewrote it. A directory that this empties is removed with its last file. The `kept` lines name only what is still there afterwards.
 
 **`adopt` sets aside** your *edited* copies of dkify's own commands in `.dk/adopt-review/commands/`. It does not make them live, because a 3.x body would replace the 3.5 one and call removed commands. Read them, and move anything you still want into `.dk/overrides/commands/<name>.md`.
 

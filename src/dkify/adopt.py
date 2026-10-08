@@ -1,8 +1,11 @@
 """`dkify adopt [--dry-run] [path]`: migrate a dkify 3.x project in place (plan §7).
 
     .dk/config.yaml + .dk/tags.yaml  ->  .dk/config.toml (agents, attribution, jev, tags)
+      jev becomes the jev gate plugin only if 3.x ran it: its row in .dk/gates.yaml, not jev.mode alone
+      an unscoped `command` tag gets a note: 3.x ran it on every edit, 3.5's edit hook does not
     .dk/manifest.json decides the rest, by hash:
-      generated, pristine   deleted (skills, hooks, scripts, templates, goose recipes, …)
+      generated, pristine   deleted (skills, hooks, scripts, templates, goose recipes, …); so is an older
+                            dkify's render, a hash an earlier manifest in this repository's history recorded
       generated, edited     a command body moves to .dk/overrides/commands/<name>.md (dotted
                             ids become dashed); any other edited file stays, with a note
       seeded                .dk/memory/ is kept; a pristine seed of a removed feature is deleted
@@ -83,8 +86,41 @@ def _rule(rule: dict) -> dict:
     return out
 
 
-def convert_config(old: dict, tags_doc: dict, notes: list[str]) -> str:
-    """The .dk/config.toml text for a 3.x config.yaml (+ tags.yaml)."""
+def _jev_off(gates: dict) -> str:
+    """Why 3.x never ran Jev, or "". Jev was a row of .dk/gates.yaml, and config.yaml's jev.mode (default: shadow)
+    only set how that row judged. A layered file (`_dk`) starts from the packaged rows, jev among them, and
+    switches one off with `enabled: false`; any other file is the whole list."""
+    rows = [g for g in gates.get("gates") or [] if isinstance(g, dict) and g.get("name") == "jev"]
+    if rows:
+        return "has it switched off" if rows[-1].get("enabled") is False else ""
+    return "" if "_dk" in gates else "has no jev gate"
+
+
+def _unscoped_command(tag: object) -> bool:
+    """An active error tag with a `command` check and no scope.include: 3.x ran it on every edit, and 3.5's
+    tag-gate leaves an unscoped command to `dkify tag check` and CI (tags.py)."""
+    if not isinstance(tag, dict) or not tag.get("active", True) or tag.get("severity", "error") != "error":
+        return False
+    scope = tag.get("scope")
+    return not (isinstance(scope, dict) and scope.get("include")) and any(
+        isinstance(r, dict) and "command" in r for r in tag.get("enforce") or [])
+
+
+def _older_render(root: Path, path: Path) -> bool:
+    """Whether an earlier .dk/manifest.json in this repository's history recorded this file's hash. It is then
+    what an older dkify rendered and a later one never rewrote, not something the project edited."""
+    import subprocess
+
+    try:
+        found = subprocess.run(["git", "log", "-1", "--format=%h", f"-S{_sha(path)}", "--", ".dk/manifest.json"],
+                               cwd=root, capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return found.returncode == 0 and bool(found.stdout.strip())
+
+
+def convert_config(old: dict, tags_doc: dict, notes: list[str], gates: dict | None = None) -> str:
+    """The .dk/config.toml text for a 3.x config.yaml (+ tags.yaml, and gates.yaml for whether Jev ran)."""
     chosen = [a for a in old.get("ai") or [] if a in render.AGENTS]
     dropped = [a for a in old.get("ai") or [] if a not in render.AGENTS]
     if dropped:
@@ -95,7 +131,10 @@ def convert_config(old: dict, tags_doc: dict, notes: list[str]) -> str:
     if old.get("attribution") == "dkify":
         lines.append('attribution = "dkify"')
     jev_mode = (old.get("jev") or {}).get("mode")
-    if jev_mode in MODES and jev_mode != "off":  # Jev is the jev connector now (#546): a gate plugin
+    if jev_mode in MODES and jev_mode != "off" and (why := _jev_off(gates or {})):
+        notes.append(f"jev mode {jev_mode} not carried: 3.x ran Jev only as a gate, and .dk/gates.yaml {why}. To use "
+                     "Jev in 3.5, run `dkify plugin add jev` and set [gates] plugins = [\"jev\"]")
+    elif jev_mode in MODES and jev_mode != "off":  # Jev is the jev connector now (#546): a gate plugin
         lines += ["", "[gates]", 'plugins = ["jev"]']
         notes.append(f"jev mode {jev_mode} -> [gates] plugins = [\"jev\"]: run `dkify plugin add jev`, and put "
                      f"`mode: {jev_mode}` in .dk/plugins/jev/jev.yaml")
@@ -181,7 +220,8 @@ def plan(root: Path) -> dict:
     notes: list[str] = []
     out = {"writes": {}, "deletes": [], "trees": [], "kept": [], "notes": notes}
     old = _yaml(root / ".dk" / "config.yaml")
-    out["config"] = convert_config(old, _yaml(root / ".dk" / "tags.yaml"), notes)
+    out["config"] = convert_config(old, _yaml(root / ".dk" / "tags.yaml"), notes, _yaml(root / ".dk" / "gates.yaml"))
+    was = tomllib.loads(out["config"]).get("tags") or {}  # 3.x's tags, as 3.5 reads them
     if hybrid:
         try:
             live = tomllib.loads(written.read_text(encoding="utf-8"))
@@ -235,7 +275,7 @@ def plan(root: Path) -> dict:
             # project memory is never deleted, whatever class 3.x gave it: attribution.md was
             # "generated" in 3.x, yet it is the rule 3.5's commit trailer and ATTRB check read
             continue
-        elif pristine:
+        elif pristine or (kind == "generated" and _older_render(root, path)):
             out["deletes"].append(rel)
         elif (m := SKILL.match(rel)):
             # An edited 3.x skill is NOT made a live override: 3.x bodies call commands 3.5
@@ -264,6 +304,10 @@ def plan(root: Path) -> dict:
         out["trees"].append(".dk/.venv")
     _goose_and_leftovers(root, out)
     for tag_id, tag in (live.get("tags") or {}).items():  # the config the project runs on from here
+        if _unscoped_command(was.get(tag_id)) and _unscoped_command(tag):
+            notes.append(f"tag {tag_id}: 3.x ran its command on every edit. 3.5's edit hook runs a command only for a "
+                         "tag with scope.include, so this one now runs in `dkify tag check` and `dkify check` (CI) "
+                         f"only. To keep it on every edit, add scope = {{ include = [\"**\"] }} to [tags.{tag_id}]")
         for rule in [r for r in (tag.get("enforce") or [] if isinstance(tag, dict) else []) if isinstance(r, dict)]:
             gone = [rel for rel in out["deletes"] + out["trees"] if rel in str(rule.get("command", ""))]
             if gone:
