@@ -115,11 +115,16 @@ def plan_gate_reason(root: Path, rel: str, mode: str = "feature") -> str | None:
     return None if feature or mode != "branch" else branch_plan_reason(root, rel)
 
 
+class Unjudged(str):
+    """Why the branch rule could not judge an edit. The edit passes, as #510 decided for a project with no git,
+    and `not_judged` says so where the person sees it."""
+
+
 def branch_plan_reason(root: Path, rel: str) -> str | None:
     """Off a feature branch, a code edit needs a plan for THIS work (DKOSPLAT-77): a .dk/plans/*.md (not
     README) or .dk/bugs/*/report.md uncommitted, or committed since the default branch (on the default
     branch itself: since its upstream, else in the last commit). Two git calls (hook budget): the branch
-    and default branch are read from .git."""
+    and default branch are read from .git. With no branch, or no default branch to compare it with: Unjudged."""
     from dkify import tags
 
     spec = ("--", ".dk/plans", ".dk/bugs")
@@ -127,14 +132,41 @@ def branch_plan_reason(root: Path, rel: str) -> str | None:
     branch, _, upstream = head[3:].partition("...")
     default = tags.default_branch(root) if head.startswith("## ") and " " not in branch else None
     if default is None:
-        print("dkify plan-gate: no branch or default branch here, so only feature branches are gated", file=sys.stderr)
-        return None
+        return Unjudged("this is not a git repository (`git init` and a commit give the gate a branch)" if not head
+                        else "HEAD is on no branch: detached, or no commit yet (`git switch -c <name>` gives the gate one)"
+                        if " " in branch else
+                        f"branch {branch} has no default branch to compare with: no origin/HEAD, main or master "
+                        "(a `main` branch, or `git remote set-head origin --auto`, gives the gate one)")
     since = default if default.split("/")[-1] != branch else upstream.split(" ")[0] if upstream else "HEAD~1"
     names = [e[3:] for e in entries] + (paths.git(root, "log", "--format=", "--name-only", f"{since}..HEAD", *spec) or "").split()
     if any(re.fullmatch(r"\.dk/(plans/(?!README\.md$)[^/]+\.md|bugs/[^/]+/report\.md)", n) for n in names):
         return None
     return (f"{rel}: no plan for this branch ({branch}). Add .dk/plans/<date>-<slug>.md describing this change "
             f"(or start a feature with {cmd('dk-specify')}), then edit again.")
+
+
+def not_judged(root: Path, payload: dict, why: str, rels: list[str]) -> None:
+    """An edit the plan gate let through without judging it. Each one is recorded (`hook.unjudged`). The person
+    and the agent are told once a session, in the hook output their host shows: at exit 0 stderr goes to a
+    debug log (Claude Code) or nowhere (Codex), so a note there was never read."""
+    from dkify import emit
+
+    emit._append_event({"ts": emit._now(), "event": "hook.unjudged", "hook": "plan-gate", "why": why, "paths": rels})
+    told, key = root / ".dk" / "runs" / "plan-gate.unjudged", f"{payload.get('session_id') or ''}\n{why}"
+    try:
+        if payload.get("session_id") and told.read_text() == key:
+            return  # this session has been told
+    except OSError:
+        pass
+    try:
+        told.parent.mkdir(parents=True, exist_ok=True)
+        told.write_text(key)
+    except OSError:
+        pass  # then it is said again next time: never a failed hook
+    text = (f"dkify plan-gate is not judging code edits here: {why}, so only feature branches are gated. "
+            "Said once a session; every such edit is recorded in .dk/runs/events.jsonl.")
+    print(text, file=sys.stderr)
+    print(json.dumps({"systemMessage": text, "hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": text}}))
 
 
 def plan_gate(root: Path, payload: dict) -> int:
@@ -145,7 +177,7 @@ def plan_gate(root: Path, payload: dict) -> int:
     mode = config.get(config.load(root)[0], "guards.plan_gate", "branch")
     if mode == "off":
         return 0
-    cwd = Path(payload.get("cwd") or ".")
+    cwd, why, unjudged = Path(payload.get("cwd") or "."), "", []
     for raw in edited_paths(payload):
         path = (cwd / raw).resolve()  # Codex patch paths are relative to the session's cwd
         # Judge the file against the project that owns it: a swarm worktree nested under
@@ -156,9 +188,13 @@ def plan_gate(root: Path, payload: dict) -> int:
         except ValueError:
             continue  # outside the project: not this gate's business
         reason = plan_gate_reason(owner, rel, mode)
-        if reason:
+        if isinstance(reason, Unjudged):
+            why, unjudged = why or str(reason), [*unjudged, rel]
+        elif reason:
             print(f"BLOCKED by dkify plan-gate: {reason}", file=sys.stderr)
             return BLOCK
+    if unjudged:
+        not_judged(root, payload, why, unjudged)
     return 0
 
 
