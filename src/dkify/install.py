@@ -90,6 +90,9 @@ def _apply(project: Path, kind: str, name: str, new_lock: dict[str, dict], *, en
         lock.write(project, new_lock, tx=tx)  # LAST
     except BaseException as exc:  # noqa: BLE001 - anything, including ^C, restores the tree
         tx.rollback()
+        if isinstance(exc, KeyboardInterrupt):  # and stays an interruption: the CLI exits 128 + the signal
+            emit.warn(f"{kind} {name}: nothing changed")
+            raise
         return _fail(f"{kind} {name}: nothing changed ({exc})"), [], []
     return 0, [rel for _, rel in tx.changes], seeded
 
