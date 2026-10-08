@@ -324,8 +324,16 @@ tests = [
   "tests/acceptance/test_adopt.py::test_adopt_migrates_in_place",
   "tests/acceptance/test_adopt.py::test_adopt_failure_restores_the_tree",
   "tests/acceptance/test_adopt.py::test_not_a_3x_project_is_a_usage_error",
+  "tests/acceptance/test_adopt.py::test_a_hand_written_config_toml_beside_a_3x_install_is_adopted_and_kept",
+  "tests/acceptance/test_adopt.py::test_the_hybrid_dry_run_lists_the_same_plan_and_writes_nothing",
+  "tests/acceptance/test_adopt.py::test_a_hybrid_adopt_that_fails_restores_the_tree",
+  "tests/acceptance/test_adopt.py::test_config_toml_without_a_3x_manifest_keeps_its_message",
+  "tests/acceptance/test_adopt.py::test_a_kept_config_that_does_not_parse_is_named",
+  "tests/acceptance/test_adopt.py::test_sync_refuses_beside_a_live_3x_install_and_names_adopt",
+  "tests/acceptance/test_adopt.py::test_init_on_a_3x_project_still_fails_restored_and_now_says_why",
+  "tests/acceptance/test_adopt.py::test_doctor_names_a_3x_install_beside_config_toml",
 ]
-notes = "synthetic 3.x fixture; the pilots on hydrogen, dk-data and the old dkify are L13 work."
+notes = "synthetic 3.x fixture; the pilots on hydrogen, dk-data and the old dkify are L13 work. The hybrid (a hand-written config.toml beside a live 3.x install, dk-web-v3) is swept with that config kept; until then sync refuses and doctor names it."
 
 [memory-hygiene]
 status = "planned"
@@ -414,5 +422,11 @@ tests = [
   "tests/acceptance/test_context_truth.py::test_an_unwired_hook_the_block_claims_is_reported",
   "tests/acceptance/test_context_truth.py::test_doctor_reports_a_symlinked_context_file",
   "tests/acceptance/test_context_truth.py::test_a_record_from_before_block_hashes_backs_up_a_hand_edit",
+  "tests/acceptance/test_context_truth.py::test_a_3x_block_is_replaced_in_place",
+  "tests/acceptance/test_context_truth.py::test_sync_check_on_a_3x_block_writes_nothing",
+  "tests/acceptance/test_context_truth.py::test_a_symlinked_context_file_with_a_3x_block_is_never_written_through",
+  "tests/acceptance/test_context_truth.py::test_a_3x_block_beside_a_3_5_block_just_leaves",
+  "tests/acceptance/test_context_truth.py::test_a_3x_block_in_claude_md_leaves_and_the_import_stays",
+  "tests/unit/test_context_3x_blocks.py::test_an_unterminated_3x_marker_takes_nothing_with_it",
 ]
-notes = "DKOSPLAT-64 (3.5 port): a hand-edited AGENTS block is kept (#430's twin), a symlinked context file is never replaced and doctor reports it, an unwired hook is reported by the existing drift check, an edit under a pre-hash record is backed up, never lost. (T244 moved to #509.)"
+notes = "DKOSPLAT-64 (3.5 port): a hand-edited AGENTS block is kept (#430's twin), a symlinked context file is never replaced and doctor reports it, an unwired hook is reported by the existing drift check, an edit under a pre-hash record is backed up, never lost. (T244 moved to #509.) A dkify 3.x block (`dk:generated:begin`) is dkify's render too: sync replaces it in place instead of dying on it."
