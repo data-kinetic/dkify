@@ -3,12 +3,12 @@
 **Branch**: 001-dkv3-port
 **Feature dir**: .dk/specs/001-dkv3-port/
 **Pipeline state**: in-progress
-**Current stage pointer**: Stage 4
+**Current stage pointer**: Stage 5
 **Last updated by**: dkify stage close at 2026-10-08T16:31Z
 
 ## Dashboard
 
-Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ⏳  Stage 5 ⏳
+Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ⏳
 
 ---
 
@@ -59,20 +59,21 @@ CI attempt 1 on this merge commit failed on `test_plan_gate_p95_latency` alone (
 - ✅ T009 — One O_APPEND write per attempt line
 - ✅ T010 — Mirror complete lines only
 
-## Stage 4 — DKOSPLAT-61: attribution enforced wherever a commit is made ⏳
+## Stage 4 — DKOSPLAT-61: attribution enforced wherever a commit is made ✅
 
 **Entry gate**: baseline suite green on main
 **Exit gate type**: code-only-safe
 **Exit gate**: parser, hook and CI-check planted violations red on main and green on the branch; every commit site uses the finalizer; attribution-commit-msg ledger row green
 **Task range**: T011-T014
 **Delegated via**: /dk-implement
-**PR**: not opened
-**Merge sha**: —
+**PR**: #509
+**Merge sha**: 24db3d79aebc97e00879d8e70c7106658e46df82
+**Closed by**: 24db3d79aebc97e00879d8e70c7106658e46df82 · CI https://github.com/data-kinetic/dkify/actions/runs/37388476809 · success · recorded 2026-10-08T16:31:37Z · source: gh
 
-- ⏳ T011 — Attribution module, bans, finalizer
-- ⏳ T012 — commit-msg hook and truthful context line
-- ⏳ T013 — attribution check command and CI leg
-- ⏳ T014 — Doctor attribution finding
+- ✅ T011 — Attribution module, bans, finalizer
+- ✅ T012 — commit-msg hook and truthful context line
+- ✅ T013 — attribution check command and CI leg
+- ✅ T014 — Doctor attribution finding
 
 ## Stage 5 — DKOSPLAT-64: context and memory say only what is true ⏳
 
@@ -96,6 +97,7 @@ CI attempt 1 on this merge commit failed on `test_plan_gate_p95_latency` alone (
 | `stage close` needs CI-success evidence; the plan gate covers code off feature branches | main @ d01862df (#510), in every install from main since 2026-10-05 | revert #510 |
 | `stage status --json` pinned as the Plane plugin's stage view (consumer contract test) | main @ 364c96b8 (#511), in every install from main since 2026-10-05 | revert #511 |
 | the run seam never drops or tears a line (event log, attempt lines, lane mirror) | main @ 2e6fcf77 (#508), in every install from main since 2026-10-05 | revert #508 |
+| attribution: one finalizer, a commit-msg hook and the CI `attribution` job | main @ 24db3d79 (#509), in every install from main since 2026-10-05 | revert #509 |
 
 ## New decisions by stage
 
@@ -105,4 +107,4 @@ CI attempt 1 on this merge commit failed on `test_plan_gate_p95_latency` alone (
 
 - 2026-09-29 — B1 ruled: fit CORE_LINES = 11000 (D004). Merge order 508 (S3) → 509 (S4) → 510 (S1) → 511 (S2) → 512 (S5), stacked in that order so each PR's CI measures the cumulative core.
 
-**Next action**: Close Stage 4 with `/dk-stage close`: #509 merged on 2026-10-05 as 24db3d79.
+**Next action**: Close Stage 5 with `/dk-stage close`: #512 merged on 2026-10-05 as 958b42fb.

@@ -17,3 +17,4 @@
 - 2026-10-08 — Stage 1 (DKOSPLAT-77) closed: #510 merged 2026-10-05 as d01862df; CI run 37388731580 on the merge commit is green.
 - 2026-10-08 — Stage 2 (DKOSPLAT-60) closed: #511 merged 2026-10-05 as 364c96b8; CI run 37389000684 on the merge commit is green.
 - 2026-10-08 — Stage 3 (DKOSPLAT-75) closed: #508 merged 2026-10-05 as 2e6fcf77. CI run 37386799837 on the merge commit failed attempt 1 on `test_plan_gate_p95_latency` alone (Python 3.11: p95 215 ms from one 223 ms sample among nineteen of 50–54 ms; budget 80 ms × 2.0). Attempt 2, the failed job re-run on 2026-10-08, passed (667 passed, 4 skipped).
+- 2026-10-08 — Stage 4 (DKOSPLAT-61) closed: #509 merged 2026-10-05 as 24db3d79; CI run 37388476809 on the merge commit is green.
