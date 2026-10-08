@@ -31,7 +31,7 @@ def _wait_for(condition, what: str, limit: float = 30.0) -> None:
 
 class Tree:
     """The pids the fixture tree recorded (`<depth> <pid>` lines), and which still run: never a zombie, and
-    never a pid reused by something else (its command must name the fixture)."""
+    never another test's process behind a reused pid (each command line names this tree's own pid file)."""
 
     def __init__(self, tmp: Path, stubborn: bool = False):
         self.file = tmp / "tree.pids"
@@ -46,9 +46,13 @@ class Tree:
         return self.pids()
 
     def live(self) -> list[int]:
-        out = subprocess.run(["ps", "-A", "-o", "pid=,stat=,command="], capture_output=True, text=True).stdout
-        rows = {int(r[0]): r for r in (line.split(None, 2) for line in out.splitlines()) if len(r) == 3}
-        return sorted(p for p in self.pids() if p in rows and not rows[p][1].startswith("Z") and str(TREE) in rows[p][2])
+        pids = self.pids()
+        if not pids:
+            return []
+        out = subprocess.run(["ps", "-o", "pid=,stat=,command=", "-p", ",".join(map(str, pids))],
+                             capture_output=True, text=True).stdout
+        rows = {int(r[0]): r for r in (line.split(None, 2) for line in out.splitlines()) if len(r) == 3 and r[0].isdigit()}
+        return sorted(p for p in pids if p in rows and not rows[p][1].startswith("Z") and str(self.file) in rows[p][2])
 
     def gone(self) -> None:
         _wait_for(lambda: not self.live(), "the tree to be gone (it outlived the signalled owner)")

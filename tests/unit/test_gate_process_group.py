@@ -48,15 +48,22 @@ def _live_members(pgid: int) -> list[int]:
 
 
 @pytest.fixture
-def cleanup():
-    """SIGKILL anything a failing test leaves behind, so a red run leaks nothing either."""
+def cleanup(tmp_path: Path):
+    """SIGKILL anything a failing test leaves behind, so a red run leaks nothing either: by pid, and only a live
+    member whose command names this test's tmp_path. By teardown a passing test's leader pid may lead someone
+    else's group (a busy CI container wraps its pids), and a killpg on it ended that group instead."""
     groups: list[int] = []
     yield groups
     for pgid in groups:
-        try:
-            os.killpg(pgid, signal.SIGKILL)
-        except OSError:
-            pass
+        members = _live_members(pgid)
+        out = subprocess.run(["ps", "-o", "pid=,command=", "-p", ",".join(map(str, members))], capture_output=True,
+                             text=True).stdout if members else ""
+        for pid, _, command in (line.strip().partition(" ") for line in out.splitlines()):
+            if pid.isdigit() and str(tmp_path) in command:
+                try:
+                    os.kill(int(pid), signal.SIGKILL)
+                except OSError:
+                    pass
 
 
 def test_a_timed_out_gate_takes_its_whole_group_with_it(tmp_path: Path, cleanup) -> None:

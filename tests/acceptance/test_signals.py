@@ -39,15 +39,20 @@ def _wait_for(condition, what: str, limit: float = 30.0) -> None:
         time.sleep(0.02)
 
 
-def _ps() -> dict[int, tuple[int, str, str]]:
-    out = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,stat=,command="], capture_output=True, text=True,
-                         check=True).stdout
+def _ps(pids: list[int]) -> dict[int, tuple[int, str, str]]:
+    """pid -> (ppid, state, command) for those of `pids` that exist. Only those: another process's command
+    can hold newlines, so the whole table is not parsed."""
+    if not pids:
+        return {}
+    out = subprocess.run(["ps", "-o", "pid=,ppid=,stat=,command=", "-p", ",".join(map(str, pids))],
+                         capture_output=True, text=True).stdout
     rows = (line.split(None, 3) for line in out.splitlines())
-    return {int(r[0]): (int(r[1]), r[2], r[3]) for r in rows if len(r) == 4}
+    return {int(r[0]): (int(r[1]), r[2], r[3]) for r in rows if len(r) == 4 and r[0].isdigit() and r[1].isdigit()}
 
 
 class Tree:
-    """The pids one fixture tree recorded, and which of them still run (never a zombie, never a reused pid)."""
+    """The pids one fixture tree recorded, and which of them still run: never a zombie, and never another
+    test's process behind a reused pid (each command line names this tree's own pid file)."""
 
     def __init__(self, tmp: Path, *, depth: int = 3, stubborn: bool = False):
         self.file, self.depth, self.extra = tmp / "tree.pids", depth, {}
@@ -62,12 +67,13 @@ class Tree:
         return self.pids()
 
     def watch(self, pid: int, marker: str) -> None:
-        """Also count `pid` (its command must contain `marker`): the uv between dkify and a plugin."""
+        """Also count `pid` (its command must contain `marker`, a path of this test's): the uv between dkify
+        and a plugin."""
         self.extra[pid] = marker
 
     def live(self) -> list[int]:
-        table = _ps()
-        wanted = {pid: str(TREE) for pid in self.pids()} | self.extra
+        wanted = {pid: str(self.file) for pid in self.pids()} | self.extra
+        table = _ps(list(wanted))
         return sorted(p for p, marker in wanted.items()
                       if p in table and not table[p][1].startswith("Z") and marker in table[p][2])
 
@@ -225,10 +231,11 @@ def _plugin_repo(tmp_path: Path, config: str = ""):
     return repo
 
 
-def _uv_of(tree: Tree, pids: dict[int, int]) -> int:
+def _uv_of(tree: Tree, pids: dict[int, int], home: str) -> int:
+    """uv, the plugin's parent; its command names the runtime under this test's DKIFY_HOME."""
     top = next(pid for pid, depth in pids.items() if depth == tree.depth)
-    uv = _ps()[top][0]
-    tree.watch(uv, "uv")
+    uv = _ps([top])[top][0]
+    tree.watch(uv, home)
     return uv
 
 
@@ -237,7 +244,7 @@ def test_plugin_exec_signalled_ends_uv_the_plugin_and_its_children(tmp_path, tre
     tree = trees(tmp_path)
     repo = _plugin_repo(tmp_path)
     owner = Owner([*DK, "plugin", "exec", "demo", "--", "run"], repo.root, repo.env | tree.env, tmp_path)
-    _uv_of(tree, tree.up())
+    _uv_of(tree, tree.up(), repo.env["DKIFY_HOME"])
     owner.signal(sig)
     assert owner.wait() == 128 + sig, owner.text()
     tree.gone()
@@ -248,7 +255,7 @@ def test_a_plugin_child_that_ignores_sigterm_is_killed_after_the_grace(tmp_path,
     tree = trees(tmp_path, stubborn=True)
     repo = _plugin_repo(tmp_path)
     owner = Owner([*DK, "plugin", "exec", "demo", "--", "run"], repo.root, repo.env | tree.env, tmp_path)
-    _uv_of(tree, tree.up())
+    _uv_of(tree, tree.up(), repo.env["DKIFY_HOME"])
     owner.signal(signal.SIGTERM)
     assert owner.wait() == 143, owner.text()
     tree.gone()
@@ -258,7 +265,7 @@ def test_uv_killed_under_plugin_exec_is_128_plus_the_signal_and_takes_the_plugin
     tree = trees(tmp_path)
     repo = _plugin_repo(tmp_path)
     owner = Owner([*DK, "plugin", "exec", "demo", "--", "run"], repo.root, repo.env | tree.env, tmp_path)
-    os.kill(_uv_of(tree, tree.up()), signal.SIGKILL)
+    os.kill(_uv_of(tree, tree.up(), repo.env["DKIFY_HOME"]), signal.SIGKILL)
     assert owner.wait() == 137, owner.text()  # was 247: -9 handed to sys.exit
     tree.gone()
 
@@ -270,7 +277,7 @@ def test_task_verify_interrupted_in_a_plugin_gate_ends_it_and_says_so(tmp_path, 
     repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
     repo.write("gen/a.txt", "work\n")
     owner = Owner([*DK, "--json", "task", "verify", "T001"], repo.root, repo.env | tree.env, tmp_path)
-    _uv_of(tree, tree.up())
+    _uv_of(tree, tree.up(), repo.env["DKIFY_HOME"])
     owner.signal(sig)
     assert owner.wait() == 128 + sig, owner.text()
     tree.gone()
