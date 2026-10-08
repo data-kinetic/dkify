@@ -61,6 +61,23 @@ def result(payload: dict, human: str | None = None) -> None:
         print(human, flush=True)
 
 
+def reader_left() -> bool:
+    """True when stdout or stderr is a pipe whose reader has gone (`dkify … | head -1`). The descriptor is
+    asked, not Python's buffers: a BrokenPipeError from a child's stdin or a socket leaves both streams
+    whole, and that one is still dkify's to explain."""
+    import select
+
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            poll = select.poll()
+            poll.register(stream.fileno(), select.POLLOUT)
+            if any(flags & (select.POLLERR | select.POLLHUP) for _, flags in poll.poll(0)):
+                return True  # Linux says POLLERR, macOS POLLHUP
+        except (AttributeError, OSError, ValueError):
+            continue  # no descriptor behind it (captured, closed)
+    return False
+
+
 def append_line(path: Path, text: str, sync: bool = False) -> None:
     """ONE write of `text` + newline on an O_APPEND fd: concurrent writers never tear a line."""
     fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
