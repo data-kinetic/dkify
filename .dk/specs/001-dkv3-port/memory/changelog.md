@@ -19,3 +19,4 @@
 - 2026-10-08 — Stage 3 (DKOSPLAT-75) closed: #508 merged 2026-10-05 as 2e6fcf77. CI run 37386799837 on the merge commit failed attempt 1 on `test_plan_gate_p95_latency` alone (Python 3.11: p95 215 ms from one 223 ms sample among nineteen of 50–54 ms; budget 80 ms × 2.0). Attempt 2, the failed job re-run on 2026-10-08, passed (667 passed, 4 skipped).
 - 2026-10-08 — Stage 4 (DKOSPLAT-61) closed: #509 merged 2026-10-05 as 24db3d79; CI run 37388476809 on the merge commit is green.
 - 2026-10-08 — Stage 5 (DKOSPLAT-64) closed: #512 merged 2026-10-05 as 958b42fb; CI run 37389275310 on the merge commit is green. Pipeline done: all 18 tasks landed, five stages closed.
+- 2026-10-08 — T001-B001 (B1, the CORE_LINES ruling) marked Resolved in `memory/blockers.md`. Decision D004 settled it on 2026-09-29; the record had said Active since.

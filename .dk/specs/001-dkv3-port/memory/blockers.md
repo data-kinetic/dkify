@@ -2,7 +2,7 @@
 
 ## T001-B001 — CORE_LINES budget needs an owner ruling (2026-09-29)
 **Workaround**: the local gate deselects `tests/acceptance/test_budgets.py::test_core_line_budget` (in `.dk/config.local.toml`, not committed); every PR quotes that test's real result and its line delta.
-**Status**: Active
+**Status**: Resolved (2026-09-29) by decision D004 (`.dk/memory/decisions.md`): Philipp ruled on B1 that the budget is not raised and the ports fit `CORE_LINES = 11000`. The five stacked stages came to 11,000 of 11,000 (`memory/changelog.md`, 2026-09-29) and merged on 2026-10-05 (#508 to #512).
 **Affects**: T001-T018
 **Needs**: Philipp: raise `CORE_LINES` (owner ruling 2026-09-28 set 11000; 10,956 used at 3eb8210), or name code to compact.
 
