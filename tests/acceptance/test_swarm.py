@@ -280,3 +280,39 @@ def test_abort_finds_a_lane_cut_off_right_after_its_worktree_was_created(repo: R
     assert not worktree.exists()
     assert branch not in repo.git("branch", "--list", "dkify/wt/*")
 
+
+
+def _lane_commit(lane: dict, *argv: str) -> None:
+    wt = Path(lane["worktree"])
+    sh(wt, *argv)
+    sh(wt, "git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "lane edits tasks.md")
+
+
+def test_a_lanes_non_tick_tasks_edit_is_reported_not_silently_dropped(repo: Repo) -> None:
+    """#390: the target's tasks.md wins, but a lane's added or reworded rows are named, not lost silently."""
+    prepared = repo.result("swarm", "prepare")
+    run = prepared["run"]
+    one, two = prepared["lanes"]
+    repo.work(one, run, 1, {"a.py": "a = 1\n"})
+    repo.work(two, run, 1, {"b.py": "b = 1\n"})
+    tasks = Path(one["worktree"]) / TASKS_REL
+    tasks.write_text(tasks.read_text() + "- [ ] T099 Follow-up the lane found — `z.py`\n")
+    _lane_commit(one, "true")
+    merged = repo.dk("swarm", "merge", "--run", run, expect=0)
+    out = merged.stdout + merged.stderr
+    assert "beyond ticks are not merged" in out and "T099 Follow-up the lane found" in out
+    text = (repo.root / TASKS_REL).read_text()
+    assert "T099" not in text and "- [x] T001" in text  # the tick still lands; the row does not
+
+
+def test_a_lane_that_renames_tasks_md_is_a_conflict(repo: Repo) -> None:
+    prepared = repo.result("swarm", "prepare")
+    run = prepared["run"]
+    one, two = prepared["lanes"]
+    repo.work(one, run, 1, {"a.py": "a = 1\n"})
+    repo.work(two, run, 1, {"b.py": "b = 1\n"})
+    _lane_commit(one, "git", "mv", TASKS_REL, TASKS_REL.replace("tasks.md", "tasks-renamed.md"))
+    merged = repo.result("swarm", "merge", "--run", run, expect=None)
+    lane = next(l for l in merged["lanes"] if l["task"] == one["task"])
+    assert lane["outcome"] == "conflict" and any("renamed or deleted" in p for p in lane["paths"])
+    assert not (repo.root / TASKS_REL.replace("tasks.md", "tasks-renamed.md")).exists()
