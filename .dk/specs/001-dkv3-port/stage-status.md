@@ -3,12 +3,12 @@
 **Branch**: 001-dkv3-port
 **Feature dir**: .dk/specs/001-dkv3-port/
 **Pipeline state**: in-progress
-**Current stage pointer**: Stage 3
+**Current stage pointer**: Stage 4
 **Last updated by**: dkify stage close at 2026-10-08T16:31Z
 
 ## Dashboard
 
-Stage 1 ✅  Stage 2 ✅  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳
+Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ⏳  Stage 5 ⏳
 
 ---
 
@@ -43,19 +43,21 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳
 - ✅ T006 — Consumer contract fixture and test
 - ✅ T007 — Plugin acceptance list and ledger row
 
-## Stage 3 — DKOSPLAT-75: the run seam never drops or tears a line ⏳
+## Stage 3 — DKOSPLAT-75: the run seam never drops or tears a line ✅
 
 **Entry gate**: baseline suite green on main
 **Exit gate type**: code-only-safe
 **Exit gate**: three fault injections red on main and green on the branch; dk.task-attempt.v1 fixture unchanged; dkify-ops half an unchecked box (B3)
 **Task range**: T008-T010
 **Delegated via**: /dk-implement
-**PR**: not opened
-**Merge sha**: —
+**PR**: #508
+**Merge sha**: 2e6fcf7778e3f1ebc1415ff68b73f07f55db0393
+**Closed by**: 2e6fcf7778e3f1ebc1415ff68b73f07f55db0393 · CI https://github.com/data-kinetic/dkify/actions/runs/37386799837 · success · recorded 2026-10-08T16:31:35Z · source: gh
+CI attempt 1 on this merge commit failed on `test_plan_gate_p95_latency` alone (Python 3.11, one 223 ms sample of twenty); attempt 2, the failed job re-run on 2026-10-08, passed. The line above records the run as GitHub reports it now.
 
-- ⏳ T008 — Warn once on an unwritable event log
-- ⏳ T009 — One O_APPEND write per attempt line
-- ⏳ T010 — Mirror complete lines only
+- ✅ T008 — Warn once on an unwritable event log
+- ✅ T009 — One O_APPEND write per attempt line
+- ✅ T010 — Mirror complete lines only
 
 ## Stage 4 — DKOSPLAT-61: attribution enforced wherever a commit is made ⏳
 
@@ -93,6 +95,7 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳
 |---|---|---|
 | `stage close` needs CI-success evidence; the plan gate covers code off feature branches | main @ d01862df (#510), in every install from main since 2026-10-05 | revert #510 |
 | `stage status --json` pinned as the Plane plugin's stage view (consumer contract test) | main @ 364c96b8 (#511), in every install from main since 2026-10-05 | revert #511 |
+| the run seam never drops or tears a line (event log, attempt lines, lane mirror) | main @ 2e6fcf77 (#508), in every install from main since 2026-10-05 | revert #508 |
 
 ## New decisions by stage
 
@@ -102,4 +105,4 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳
 
 - 2026-09-29 — B1 ruled: fit CORE_LINES = 11000 (D004). Merge order 508 (S3) → 509 (S4) → 510 (S1) → 511 (S2) → 512 (S5), stacked in that order so each PR's CI measures the cumulative core.
 
-**Next action**: Close Stage 3 with `/dk-stage close`: #508 merged on 2026-10-05 as 2e6fcf77.
+**Next action**: Close Stage 4 with `/dk-stage close`: #509 merged on 2026-10-05 as 24db3d79.
