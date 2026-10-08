@@ -24,10 +24,17 @@ def _status(legs):
     return {l["leg"]: l["status"] for l in legs}
 
 
-def test_zero_tags_skips_and_passes(project):
+def test_zero_tags_fails_unless_the_project_says_so(project):
+    """dk-os B3 (`tags-ci`): a tags leg that ran no tag is not a pass. 3.7.2 made it a SKIP and exited 0."""
     legs = check.run(project)
-    assert _status(legs)["tags"] == "SKIP"
+    assert _status(legs)["tags"] == "FAIL" and "check.require_tags = false" in legs[2]["detail"]
     assert _status(legs)["sync"] == "SKIP"
+    (project / ".dk" / "config.toml").write_text(
+        '[tags.LOUD]\ntitle = "x"\nseverity = "warn"\nenforce = [{ grep = "x", must = "absent" }]\n')
+    assert _status(check.run(project))["tags"] == "FAIL"  # a warn tag is not enforcement either
+    (project / ".dk" / "config.toml").write_text('[check]\nrequire_tags = false\n')
+    legs = check.run(project)
+    assert _status(legs)["tags"] == "SKIP" and "check.require_tags = false" in legs[2]["detail"]
     assert not [l for l in legs if l["status"] == "FAIL"]
 
 

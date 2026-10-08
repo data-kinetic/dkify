@@ -1,6 +1,7 @@
 # Installing and upgrading dkify
 
-dkify has no releases and no pins: **`main` is the release.** Installing and updating are the same command.
+dkify has no releases: **`main` is the release.** Installing and updating are the same command. A project's CI is
+the one pin: it runs the dkify commit in `.github/dkify.pin` (see [CI](#ci)).
 
 ## Install, or update
 
@@ -34,6 +35,23 @@ dkify init --agents claude,codex,omp    # or choose; add --ci for .github/workfl
 ```
 
 Then, in your agent: `/dk-constitution`, and `/dk-specify <brief>`, or `/dk-auto <brief>` then `/dk-build`.
+
+### CI
+
+`--ci` (or a repo that already has `.github/`) writes `.github/workflows/dk.yml` and `.github/dkify.pin`. Both are
+yours from then on; `sync` never rewrites them. The workflow never passes without having checked:
+
+- It installs the `data-kinetic/dkify` commit the pin names, the commit of the dkify that ran `init`. A branch would
+  change what checks your project without a change to it. Bump the pin (a 40-hex commit) to upgrade CI's dkify; a pin
+  that is not one fails the job. A dkify not installed by `install.sh` has no commit to write: `init` says so, and the
+  job fails until you write one.
+- `dkify check` fails when no error-severity tag is active: a run that enforced no tag is not a pass. Add or activate a
+  tag, or set `check.require_tags = false` in `.dk/config.toml` if the project has none on purpose. The workflow also
+  requires a `PASS` for the tags leg, so a pinned dkify older than this rule (3.7.2 and before reported no tag as
+  `SKIP` and passed) cannot pass it either.
+
+A `dk.yml` seeded before the pin installs `main`'s tip and passes with no tag. To take the new one, delete it and run
+`dkify init --force --ci`.
 
 ## A project already on dkify 3.x (`.dk/config.yaml`, `.dk/manifest.json`)
 

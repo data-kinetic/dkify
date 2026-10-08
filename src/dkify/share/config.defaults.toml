@@ -20,6 +20,10 @@ ci = false
 # (author line and trailer block from .dk/memory/attribution.md, else the packaged seed).
 attribution = "none"
 
+[check]
+# `dkify check` fails when its tags leg runs no tag (no active error-severity tag): a CI run that enforced nothing is not a pass. false = this project has no tags on purpose: the leg is a SKIP and the check can pass.
+require_tags = true
+
 [guards]
 # plan-gate: branch (a feature branch needs that feature's plan.md; any other branch needs a plan
 # added on it: .dk/plans/*.md or .dk/bugs/*/report.md changed since the merge-base, or untracked),
