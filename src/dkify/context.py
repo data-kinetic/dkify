@@ -103,20 +103,30 @@ def env_example(existing: str, owners: dict) -> str:
     return replace_block(existing, "\n".join(lines), SH_START, SH_END)
 
 
-def hook_bin() -> str:
+SHIM_DIR = "${DKIFY_HOME:-$HOME/.dk}/bin"  # the shim's directory on whatever machine reads the file
+
+
+def hook_bin(shared: bool = False, existing: str = "") -> str:
     """The stable shim `dkify setup` writes (~/.dk/bin/dkify), so an older dkify earlier on
     PATH never answers a hook (L0 spike 1). Spelled with $HOME when it lives in the default
-    place, so a committed hooks file works on every machine."""
+    place, so a committed hooks file works on every machine. With another DKIFY_HOME a file git
+    may track (`shared`) still gets no machine path: it puts the shim's directory first on PATH
+    through the session's DKIFY_HOME, else ~/.dk, and `dkify` on PATH answers when neither holds a
+    shim (what .omp/extensions/dkify.ts does). A default-home machine keeps that spelling where it
+    finds it, so two machines never rewrite each other's file. The $HOME spelling itself must not
+    change: Codex trusts a hook by its hash."""
     home = paths.dk_home()
-    if home == Path.home() / ".dk":
-        return '"$HOME/.dk/bin/dkify"'
-    return shlex.quote(str(home / "bin" / "dkify"))
+    if shared and (home != Path.home() / ".dk" or SHIM_DIR in existing):
+        return f'PATH="{SHIM_DIR}:$PATH" dkify'
+    return '"$HOME/.dk/bin/dkify"' if home == Path.home() / ".dk" else shlex.quote(str(home / "bin" / "dkify"))
 
 
-def hook_entries(agent: str) -> dict[str, list]:
+def hook_entries(agent: str, shim: str | None = None) -> dict[str, list]:
+    shim = shim or hook_bin()
+
     def cmd(name: str) -> dict:  # Codex's hooks say so, so their messages name `$dk-x` (#521)
         flag = " --agent codex" if agent == "codex" else ""
-        return {"type": "command", "command": f"{hook_bin()} hook {name}{flag}", "timeout": 30}
+        return {"type": "command", "command": f"{shim} hook {name}{flag}", "timeout": 30}
 
     edit = EDIT_MATCHER[agent]
     return {
@@ -129,8 +139,9 @@ def hook_entries(agent: str) -> dict[str, list]:
     }
 
 
-def merge_hooks(existing_text: str, agent: str) -> str:
-    """Replace dkify's own hook entries (command starts with `dkify hook `); keep everyone else's."""
+def merge_hooks(existing_text: str, agent: str, shared: bool = False) -> str:
+    """Replace dkify's own hook entries (command starts with `dkify hook `); keep everyone else's.
+    `shared`: git may track this file (hook_bin), unlike .claude/settings.local.json."""
     data = json.loads(existing_text) if existing_text.strip() else {}
     hooks = data.setdefault("hooks", {})
     for event in list(hooks):
@@ -147,7 +158,7 @@ def merge_hooks(existing_text: str, agent: str) -> str:
     if isinstance(allow, list) and ALLOW in allow and agent != "claude":
         allow.remove(ALLOW)
     if agent in EDIT_MATCHER:  # any other value only strips dkify's entries
-        for event, groups in hook_entries(agent).items():
+        for event, groups in hook_entries(agent, hook_bin(shared, existing_text)).items():
             hooks.setdefault(event, []).extend(groups)
     if agent == "claude":
         rules = data.setdefault("permissions", {}).setdefault("allow", [])

@@ -400,14 +400,15 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
         settings = ".claude/settings.json" if cfg.get("commit_renders") else ".claude/settings.local.json"
         other = ".claude/settings.local.json" if cfg.get("commit_renders") else ".claude/settings.json"
         existing = root / settings
-        own.write(settings, context.merge_hooks(existing.read_text() if existing.exists() else "", "claude"))
+        own.write(settings, context.merge_hooks(existing.read_text() if existing.exists() else "", "claude",
+                                                shared=bool(cfg.get("commit_renders"))))
         _unwire(root, own, other)
     else:  # claude dropped: unwire dkify's hooks, keep the user's
         _unwire(root, own, ".claude/settings.json", ".claude/settings.local.json")
     if "codex" in agents:
         hooks = root / ".codex" / "hooks.json"
         before = hooks.read_text() if hooks.exists() else ""
-        after = context.merge_hooks(before, "codex")
+        after = context.merge_hooks(before, "codex", shared=True)  # never gitignored: Codex has no local file
         own.write(".codex/hooks.json", after)
         if before.strip() and after != before and not check:  # Codex trusts each hook by its exact hash
             emit.warn("Codex: dkify's hooks changed, and Codex skips changed hooks until you approve them again: "
