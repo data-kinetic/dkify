@@ -56,7 +56,7 @@ def cleanup(tmp_path: Path):
     yield groups
     for pgid in groups:
         members = _live_members(pgid)
-        out = subprocess.run(["ps", "-o", "pid=,command=", "-p", ",".join(map(str, members))], capture_output=True,
+        out = subprocess.run(["ps", "-ww", "-o", "pid=,command=", "-p", ",".join(map(str, members))], capture_output=True,
                              text=True).stdout if members else ""
         for pid, _, command in (line.strip().partition(" ") for line in out.splitlines()):
             if pid.isdigit() and str(tmp_path) in command:

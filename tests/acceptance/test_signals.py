@@ -44,7 +44,7 @@ def _ps(pids: list[int]) -> dict[int, tuple[int, str, str]]:
     can hold newlines, so the whole table is not parsed."""
     if not pids:
         return {}
-    out = subprocess.run(["ps", "-o", "pid=,ppid=,stat=,command=", "-p", ",".join(map(str, pids))],
+    out = subprocess.run(["ps", "-ww", "-o", "pid=,ppid=,stat=,command=", "-p", ",".join(map(str, pids))],
                          capture_output=True, text=True).stdout
     rows = (line.split(None, 3) for line in out.splitlines())
     return {int(r[0]): (int(r[1]), r[2], r[3]) for r in rows if len(r) == 4 and r[0].isdigit() and r[1].isdigit()}

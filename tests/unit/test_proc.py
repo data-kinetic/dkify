@@ -49,7 +49,7 @@ class Tree:
         pids = self.pids()
         if not pids:
             return []
-        out = subprocess.run(["ps", "-o", "pid=,stat=,command=", "-p", ",".join(map(str, pids))],
+        out = subprocess.run(["ps", "-ww", "-o", "pid=,stat=,command=", "-p", ",".join(map(str, pids))],
                              capture_output=True, text=True).stdout
         rows = {int(r[0]): r for r in (line.split(None, 2) for line in out.splitlines()) if len(r) == 3 and r[0].isdigit()}
         return sorted(p for p in pids if p in rows and not rows[p][1].startswith("Z") and str(self.file) in rows[p][2])
