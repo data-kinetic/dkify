@@ -26,6 +26,7 @@ from dkify import emit
 GRACE = 5.0  # seconds from the forwarded signal to SIGKILL
 SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 _live: set[int] = set()  # the groups run() waits on, in any thread
+_released: list[subprocess.Popen] = []  # watchdogs told to exit, not yet reaped
 _unwinding = False  # the main thread is ending groups for a signal: a later one waits for that (it is bounded)
 
 
@@ -138,8 +139,11 @@ def run(argv: str | list[str], *, cwd: Path | str | None, env: dict | None = Non
         if group:
             proc.poll()  # reap the leader a signal ended
         if dog is not None:
+            # Released: it reads the byte and exits without touching the group. Not waited for: its interpreter's
+            # start cost 40 ms a child, and a hook has 80. It is reaped once it has exited.
             with contextlib.suppress(OSError):
-                dog.stdin.write(b"x")  # released: the watchdog exits without touching the group
+                dog.stdin.write(b"x")
                 dog.stdin.close()
-            dog.wait()
+            _released.append(dog)
+        _released[:] = [d for d in _released if d.poll() is None]
     return proc.returncode, out or b"", err or b"", timed_out
