@@ -109,3 +109,12 @@ def test_no_stdout_at_all_is_not_a_reader_that_left(dk, project):
                           text=True, stderr=subprocess.PIPE, timeout=60)
     assert (done.returncode, done.stderr) == (0, "")
     assert incidents(dk, project) == []
+
+
+def test_what_was_done_before_the_reader_left_is_on_record(dk, project):
+    """An event is logged before it is printed, so the change nobody waited to read is still in events.jsonl."""
+    done = unread(dk, "config", "set", "commit_renders", "true", cwd=project)
+    assert done.returncode == -signal.SIGPIPE and done.stderr == ""
+    assert "commit_renders = true" in (project / ".dk" / "config.toml").read_text()
+    events = [json.loads(line) for line in (project / ".dk" / "runs" / "events.jsonl").read_text().splitlines()]
+    assert [e["key"] for e in events if e["event"] == "config.set"] == ["commit_renders"]

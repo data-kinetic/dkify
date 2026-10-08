@@ -32,12 +32,12 @@ def event(kind: str, message: str = "", /, *, log: bool = True, **data: object) 
     record = {"ts": _now(), "event": kind, **data}
     if message:
         record["message"] = message
+    if log:
+        _append_event(record)  # before the print: a reader that left (`| head -1`) must not cost the record
     if JSON:
         print(json.dumps(record, default=str), flush=True)
     elif message:
         print(message, flush=True)
-    if log:
-        _append_event(record)
 
 
 def say(message: str) -> None:
