@@ -18,6 +18,11 @@ from dkify import cli, hooks, nudge, report
 FAKE_AGENT = """\
 import json, os, sys
 log = os.environ["FAKE_AGENT_LOG"]
+if sys.argv[1:] == ["--version"]:  # the floor's probe: answered and counted, never logged as a model call
+    with open(log + ".probes", "a") as fh:
+        fh.write(os.path.basename(sys.argv[0]) + "\\n")
+    sys.stdout.write(os.environ.get("FAKE_AGENT_VERSION", "2.1.101 (Claude Code)\\n"))
+    sys.exit(int(os.environ.get("FAKE_AGENT_VERSION_EXIT", "0")))
 with open(log, "a") as fh:
     fh.write(json.dumps({"bin": os.path.basename(sys.argv[0]), "argv": sys.argv[1:], "stdin": sys.stdin.read(),
                          "auto_memory_off": os.environ.get("CLAUDE_CODE_DISABLE_AUTO_MEMORY")}) + "\\n")
@@ -221,6 +226,71 @@ def test_the_claude_generator_is_isolated_under_egress_too(project: Path, agents
     say(monkeypatch, "Run /dk-swarm for wave 2.")
     assert nudge.generate("claude", "p", {}, project) == "Run /dk-swarm for wave 2."
     assert agents()[0]["auto_memory_off"] == "1"
+
+
+def probes(tmp_path: Path) -> list[str]:
+    log = tmp_path / "agent-calls.jsonl.probes"
+    return log.read_text().split() if log.is_file() else []
+
+
+def nudge_error(project: Path) -> str:
+    events = [json.loads(l) for l in (project / ".dk" / "runs" / "events.jsonl").read_text().splitlines()]
+    return next(e["reason"] for e in events if e["event"] == "nudge.error")
+
+
+@pytest.mark.parametrize("version", ["1.0.60 (Claude Code)", "2.0.76 (Claude Code)", "2.1.100 (Claude Code)"])
+def test_a_claude_code_below_the_floor_is_refused_before_the_prompt(project: Path, agents, monkeypatch: pytest.MonkeyPatch,
+                                                                    tmp_path: Path, version: str) -> None:
+    """DKOSPLAT-83: before 2.1.101, `--setting-sources` without `user` made Claude Code's cleanup ignore
+    cleanupPeriodDays and delete conversation history older than 30 days. Refused, never run without the flags."""
+    monkeypatch.setenv("FAKE_AGENT_VERSION", version)
+    assert cli.main(["nudge"]) == 1
+    assert agents() == [] and probes(tmp_path) == ["claude"]
+    said = nudge_error(project)
+    assert version.split()[0] in said and "2.1.101" in said and "history older than 30 days" in said and "`claude update`" in said
+    assert not (project / ".dk" / "runs" / "nudges.jsonl").exists()
+
+
+@pytest.mark.parametrize("version", ["2.1.101 (Claude Code)", " 2.1.293 (Claude Code)\n", "2.2.0-rc.1", "3.0.0"])
+def test_the_floor_and_anything_newer_run(project: Path, agents, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+                                          version: str) -> None:
+    monkeypatch.setenv("FAKE_AGENT_VERSION", version)
+    say(monkeypatch, "Run /dk-swarm for wave 2.")
+    assert cli.main(["nudge"]) == 0
+    assert [c["argv"][0] for c in agents()] == ["-p"] and probes(tmp_path) == ["claude"]  # asked once
+
+
+@pytest.mark.parametrize("version, code", [("", 0), ("Claude Code\n", 0), ("2.1 (Claude Code)", 0), ("v2.1.293", 0),
+                                           ("2.1.293 (Claude Code)", 1), ("", 127)])
+def test_a_version_that_cannot_be_told_is_refused(project: Path, agents, monkeypatch: pytest.MonkeyPatch, version: str,
+                                                  code: int) -> None:
+    monkeypatch.setenv("FAKE_AGENT_VERSION", version)
+    monkeypatch.setenv("FAKE_AGENT_VERSION_EXIT", str(code))
+    assert cli.main(["nudge"]) == 1
+    assert agents() == [] and "2.1.101" in nudge_error(project) and "`claude update`" in nudge_error(project)
+
+
+def test_only_the_claude_generator_asks_for_the_version(project: Path, agents, monkeypatch: pytest.MonkeyPatch,
+                                                        tmp_path: Path) -> None:
+    monkeypatch.setenv("FAKE_AGENT_VERSION", "2.1.100 (Claude Code)")
+    assert cli.main(["nudge", "--dry-run"]) == 0  # a preview starts nothing
+    (project / ".dk" / "config.toml").write_text('agents = ["claude"]\n[nudge]\nvia = "codex"\n')
+    say(monkeypatch, json.dumps({"type": "agent_message", "message": "Pick up T003 next."}))
+    (project / ".dk" / "runs").mkdir(exist_ok=True)
+    (project / ".dk" / "runs" / "last-session.json").write_text(json.dumps({"session_id": "sess-123", "agent": "claude"}))
+    assert cli.main(["nudge", "--send"]) == 0  # codex writes it; `claude -p --resume` keeps the user scope, so no hazard
+    for _ in range(50):
+        if len(agents()) >= 2:
+            break
+        time.sleep(0.05)
+    assert [c["bin"] for c in agents()] == ["codex", "claude"] and probes(tmp_path) == []
+
+
+def test_a_missing_claude_is_still_reported_as_missing(project: Path, bindir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}/usr/bin{os.pathsep}/bin")
+    (project / ".dk" / "config.toml").write_text('agents = ["claude"]\n[nudge]\nvia = "claude"\n')
+    assert cli.main(["nudge"]) == 1
+    assert nudge_error(project) == "`claude` is not on PATH"
 
 
 def test_nudge_codex_final_message(project: Path, agents, monkeypatch: pytest.MonkeyPatch) -> None:

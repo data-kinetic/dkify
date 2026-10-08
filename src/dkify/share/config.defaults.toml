@@ -90,7 +90,7 @@ worktree_setup_timeout_s = 600
 [nudge]
 # off | suggest (print and notify) | auto (deliver). /dk-swarm and /dk-auto run in auto.
 mode = "suggest"
-# Who writes the nudge: auto (the first configured agent CLI), claude, codex, or openrouter.
+# Who writes the nudge: auto (the first configured agent CLI), claude (Claude Code 2.1.101 or newer), codex, or openrouter.
 via = "auto"
 # Nudges in a row without progress before handing back to a human.
 max_consecutive = 3
