@@ -47,6 +47,9 @@ def test_the_3x_rule_hides_the_template(carried):  # the fixture is faithful: th
 def test_a_fresh_clone_passes_check_when_renders_are_committed(dk, carried, tmp_path):
     dk.init(carried, agents="claude")
     dk.ok("config", "set", "commit_renders", "true", cwd=carried)
+    config = carried / ".dk" / "config.toml"  # one real tag: `dkify check` fails a project that enforces none (#647)
+    config.write_text(config.read_text() + '\n[tags.NOTODO]\ntitle = "x"\nscope = { include = ["**/*.py"] }\n'
+                                           'enforce = [{ grep = "TODO-NEVER", must = "absent" }]\n')
     dk.ok("sync", cwd=carried)
     assert ".env.example" in committable(carried)
     git(carried, "add", "-A")
