@@ -1,13 +1,14 @@
 """`dkify check`: the CI entry. One table of legs, each PASS, FAIL or SKIP. Fails closed.
 
-  config   parses, and every enumerated key holds one of its values; unknown keys are warnings
+  config   parses; unknown keys are warnings
   sync     `sync --check`, only when commit_renders = true (otherwise renders are gitignored)
   tags     every active tag over the whole tree at severity error; "no runnable checks"
            is a FAIL once any tag is active; zero active tags is a SKIP
   graph    `graph check` for every feature, when the graph module is installed
   harness  `harness verify`, when the harness module is installed
 
-Any leg that raises is a FAIL. Exit 0 only when no leg failed.
+Any leg that raises is a FAIL. Exit 0 only when no leg failed. The config leg also fails when a key with a
+fixed set of values holds none of them (config.CHOICES): whatever reads that key stops, so CI must not pass.
 """
 
 from __future__ import annotations

@@ -41,6 +41,7 @@ SCHEMA = "dk.task-attempt.v1"
 OUTCOMES = ("done", "gate_failed", "blocked", "env_failed", "timeout", "abandoned", "awaiting_merge", "merged")
 SNAPSHOT, INVOCATION, DIFF, SPANS, BOARD = (
     "snapshot.json", "invocation.json", "diff-at-failure.patch", "spans.jsonl", "board.jsonl")
+CAPTURE_MODES = ("failures", "all", "off")
 
 
 def runs_dir(project: Path) -> Path:

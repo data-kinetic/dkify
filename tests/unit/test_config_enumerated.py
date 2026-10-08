@@ -29,7 +29,7 @@ def test_every_choice_is_a_key_of_the_defaults_and_named_in_its_comment() -> Non
 
 def test_the_sets_are_the_ones_the_code_branches_on() -> None:
     assert set(config.CHOICES["stack"]) == set(config.CHOICES["gates.preset"]) == {"auto", *stack.STACKS}
-    assert config.CHOICES["agents"] == render.AGENTS
+    assert config.CHOICES["agents"] == render.AGENTS and config.CHOICES["capture.mode"] == runlog.CAPTURE_MODES
 
 
 @pytest.mark.parametrize("key,value,named", [
