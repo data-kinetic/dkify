@@ -33,7 +33,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      # The one uv pin, shared byte for byte with release/3.0 (DKOSPLAT-96). Without it
+      # The one uv pin (DKOSPLAT-96); only main carries it, release/3.0 never did. Without it
       # setup-uv installs the newest uv on every run.
       - uses: astral-sh/setup-uv@v6
         with:

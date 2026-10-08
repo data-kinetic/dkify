@@ -10,7 +10,7 @@ input:
     uv    .github/uv-version.toml   `required-version = "==X.Y.Z"` (uv.toml's key)
     bun   .github/.bun-version      `X.Y.Z` and nothing else (setup-bun reads the whole file)
 
-release/3.0 and main carry this script and the uv pin byte for byte; keep them in step.
+Only main carries this script and the uv pin: release/3.0's twin (#539) was closed unmerged.
 
 This check fails when, for either tool:
   - a step sets no version-file input, so it installs the newest release on the day;

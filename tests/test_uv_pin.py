@@ -6,8 +6,8 @@ a uv release could change what `uv lock --check` or `uv sync --locked` decides.
 `.github/uv-version.toml` is now the one uv pin; DKOSPLAT-100 added `oven-sh/setup-bun`
 and its pin, `.github/.bun-version`. `.github/scripts/check-uv-pinned.py` (run in ci.yml)
 refuses a step that does not read its pin. These tests run that script on this repository
-and on planted trees, so it is shown to FAIL, not just to exist. release/3.0 and main
-carry this file, the script and the uv pin byte for byte. [NOLOG]
+and on planted trees, so it is shown to FAIL, not just to exist. Only main carries this
+file, the script and the uv pin; release/3.0's twin (#539) was closed unmerged. [NOLOG]
 """
 from __future__ import annotations
 
