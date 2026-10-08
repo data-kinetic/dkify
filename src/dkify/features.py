@@ -95,11 +95,28 @@ def slugify(text: str) -> str:
     return re.sub(r"-{2,}", "-", slug)[:48].strip("-")
 
 
+FEATURE_REF = re.compile(r"(?:^|/)(\d{3})-[a-z0-9]")
+
+
+def taken_numbers(project: Path) -> list[int]:
+    """Feature numbers other clones already use (#523): every local and remote-tracking branch, the remote's
+    live branches (`git ls-remote`), and the specs on the remote's default branch. Offline, it says so."""
+    if paths.git_root(project) is None:
+        return []
+    names = (paths.git(project, "for-each-ref", "--format=%(refname:short)", "refs/heads", "refs/remotes") or "").split()
+    remote = paths.git(project, "ls-remote", "--heads", "origin", timeout=10)
+    if remote is None and (paths.git(project, "remote") or "").strip():
+        emit.warn("could not list origin's branches; the feature number was checked against this clone only")
+    names += [line.rsplit("refs/heads/", 1)[-1] for line in (remote or "").splitlines()]
+    names += (paths.git(project, "ls-tree", "--name-only", "refs/remotes/origin/HEAD:.dk/specs") or "").split()
+    return [int(m[1]) for n in names if (m := FEATURE_REF.search(n))]
+
+
 def create(project: Path, short_name: str, *, branch: bool = True) -> dict:
     slug = slugify(short_name)
     if not slug:
         raise FeatureError(f"{short_name!r} has no usable characters for a feature name")
-    numbers = [int(f.split("-", 1)[0]) for f in all_features(project)]
+    numbers = [int(f.split("-", 1)[0]) for f in all_features(project)] + taken_numbers(project)
     name = f"{(max(numbers) + 1) if numbers else 1:03d}-{slug}"
     directory = specs_dir(project) / name
     if branch and paths.git_root(project) is None:
