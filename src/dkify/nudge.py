@@ -359,6 +359,24 @@ def clean_answer(text: str) -> tuple[str | None, str | None]:
 # ----------------------------------------------------------------------------- delivery
 
 
+def escalate_once(project: Path, feature: str | None, state: dict) -> bool:
+    """True the first time a feature stalls at this state (head + ticked rows), so a human is told once per
+    stall, not on every stop tick (#432); progress changes the state and re-arms it. Durable across sessions."""
+    from dkify import runlog
+
+    path = runs(project) / "nudge-escalations.json"
+    key = f"{state.get('head')}:{state.get('done_rows')}"
+    try:
+        seen = json.loads(path.read_text())
+    except (OSError, ValueError):
+        seen = {}
+    seen = seen if isinstance(seen, dict) else {}
+    if seen.get(feature or "") == key:
+        return False
+    runlog.write_json(path, {**seen, feature or "": key})
+    return True
+
+
 def notify(message: str, title: str = "dkify") -> bool:
     """Desktop notification (macOS osascript). Off with DKIFY_NO_NOTIFY."""
     if os.environ.get("DKIFY_NO_NOTIFY") or sys.platform != "darwin" or not shutil.which("osascript"):
@@ -444,9 +462,12 @@ def decide(project: Path, fdir: Path | None, cfg: dict, *, mode: str, source: st
     if blocked:
         kind, reason = blocked
         if kind == "handoff":
-            emit.event("nudge.handoff", f"nudge: handing back to a human — {reason}", feature=packet["feature"],
-                       reason=reason)
-            notify(f"dkify needs you: {reason}")
+            first = escalate_once(project, packet["feature"], state)
+            emit.event("nudge.handoff", f"nudge: handing back to a human — {reason}"
+                       + ("" if first else " (already told; quiet until progress)"),
+                       feature=packet["feature"], reason=reason, notified=first)
+            if first:
+                notify(f"dkify needs you: {reason}")
         else:
             emit.event("nudge.hold", f"nudge held: {reason}", feature=packet["feature"], reason=reason)
         return {"status": kind, "reason": reason, "packet_hash": digest}

@@ -409,3 +409,16 @@ def test_egress_without_a_key_fails_closed_naming_model_key(project: Path, monke
     monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: pytest.fail("fell back to a direct call"))
     with pytest.raises(nudge.GeneratorError, match="dkify ops model-key"):
         nudge.generate("openrouter", "p", {}, project)
+
+
+def test_a_stalled_handoff_notifies_once_until_progress(project: Path, agents, monkeypatch: pytest.MonkeyPatch) -> None:
+    """#432: every stop tick at the same stall re-sent "dkify needs you". Once per stalled state now."""
+    told = []
+    monkeypatch.setattr(nudge, "notify", lambda message, title="dkify": told.append(message) or True)
+    _stalled(project)
+    assert cli.main(["nudge"]) == 1 and cli.main(["nudge"]) == 1 and cli.main(["nudge"]) == 1
+    assert len(told) == 1
+    assert "already told; quiet until progress" in (project / ".dk" / "runs" / "events.jsonl").read_text()
+    git(project, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "progress")
+    _stalled(project)  # stalled again, at the new head
+    assert cli.main(["nudge"]) == 1 and len(told) == 2
