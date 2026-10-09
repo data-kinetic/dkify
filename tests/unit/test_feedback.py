@@ -31,10 +31,11 @@ def test_a_crash_exits_70_says_it_is_dkify_and_is_recorded(env, monkeypatch, cap
 def test_the_same_bug_is_one_incident_across_patch_versions(env, monkeypatch):
     monkeypatch.setattr(tasks_cli, "cmd_tasks", boom)
     cli.main(["tasks"])
-    monkeypatch.setattr(feedback, "__version__", "3.6.99")
+    later = ".".join(feedback.__version__.split(".")[:2]) + ".99"  # a later patch of this release, never hard-coded
+    monkeypatch.setattr(feedback, "__version__", later)
     cli.main(["tasks"])
     [rec] = feedback.incidents()
-    assert rec["count"] == 2 and rec["version"] == "3.6.99"
+    assert rec["count"] == 2 and rec["version"] == later
     assert len((feedback.store() / "occurrences.jsonl").read_text().splitlines()) == 2
 
 

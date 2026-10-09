@@ -2,6 +2,48 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
+## 3.7.2 (2026-10-07)
+
+- fix(tags): the tag-gate hook skips repo-wide commands, so an edit stays within budget (#631)
+
+## 3.7.1 (2026-10-07)
+
+- fix(task): a red verify no longer crashes when its task pointer is gone (#629)
+- fix(plan-gate): a swarm lane resolves its feature from its run, so planned lanes can edit (#628)
+- fix(marketplace): validate hashes tracked files, so ignored files are no MK009 (#627)
+
+## 3.7.0 (2026-10-07)
+
+**Upgrading (breaking):** Jev is no longer in dkify core. It is the jev connector from the dk-harnesses marketplace (`jev--v0.1.0`). To keep Jev judging tasks: point dkify at that marketplace if it isn't already (`dkify config set marketplace.sources '["data-kinetic/dk-harnesses"]'`, or add it to the list you have), run `dkify plugin add jev`, then `dkify config set gates.plugins '["jev"]'`, and move any `[jev]` settings (mode, model, on_error) to `.dk/plugins/jev/jev.yaml`. `dkify doctor` flags a leftover `[jev]` table. Without the connector, `task verify` runs your gates as before, with no Jev.
+
+- feat(nudge): DK-OS model egress for every nudge model call (seam S-B, #581) (#625)
+- feat(jev)!: Jev leaves core — the jev connector judges tasks (#546 step 3) (#624)
+- [DKOSPLAT-103] feat(gates): tasks clean up after themselves — teardown hook, run labels, dkify clean (main) (#610)
+- [DKOSPLAT-102] fix(runtime): a cancelled or timed-out task takes its whole process tree with it (main) (#609)
+- [DKOSPLAT-101] fix(gates): one machine-wide CPU budget — half the cores, shared by every gate and session (main) (#607)
+- fix(runners): back off on fast container failures; keep the token out of argv (#623)
+- test(budget): core line budget 12,000 → 12,100 for the #607/#609/#610 stack (#622)
+- [DKDEVOPS-418] feat(schemas): dk.run.v3 and dk.run.sync.v3 contracts on main (R0) (#617)
+
+## 3.6.7 (2026-10-06)
+
+- fix(omp): hooks run with --agent omp; live OMP smoke test passes (#549) (#619)
+
+## 3.6.6 (2026-10-06)
+
+- fix(task): commit declared new files that existed before task begin (#616)
+- fix(omp): register / commands from .agents/skills too (#549) (#614)
+
+## 3.6.5 (2026-10-06)
+
+- fix(hooks): plan-gate follows cd in shell writes (#611)
+- feat(marketplace): a dir: source installs entries from a marketplace working tree (#600)
+- feat(doctor): name every unpinned lane, and a hook shim on another build (#599)
+- feat(render): a harness's or plugin's agents/ registry renders for every agent (#598)
+- feat(plugins): dkify plugin new scaffolds a plugin or connector that validates (#597)
+- feat(plugins): plugin.yaml may declare role: connector (#596)
+- feat(hooks): DK-OS messages in the brief, quoted; session start/end to dkify-ops (seam S-C) (#595)
+
 ## 3.6.4 (2026-10-06)
 
 - test(budgets): raise CORE_LINES to 12,000 (owner ruling 2026-10-06) (#593)

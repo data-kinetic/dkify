@@ -109,7 +109,11 @@ def run(project: Path | None) -> int:
             findings.append(("warn", f"{key} is locked by DK-OS to {theirs!r}; your {layer} setting {mine!r} is ignored",
                              f"remove it from the {layer} config, or ask your DK-OS admin to unlock {key}"))
         for problem in config.unknown_keys(project):
-            findings.append(("warn", f"unknown config key {problem}", "remove it, or check `dkify config explain`"))
+            fix = ("Jev is the jev connector now (#546): with data-kinetic/dk-harnesses in marketplace.sources, "
+                   "`dkify plugin add jev`, set gates.plugins = [\"jev\"], move mode/model/on_error to "
+                   ".dk/plugins/jev/jev.yaml, then remove [jev]"
+                   if problem.startswith("jev.") else "remove it, or check `dkify config explain`")
+            findings.append(("warn", f"unknown config key {problem}", fix))
         for agent in cfg.get("agents", []):
             binary = AGENT_BINARIES.get(agent)
             check(binary is None or shutil.which(binary) is not None, "warn",

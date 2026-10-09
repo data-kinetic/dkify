@@ -12,9 +12,9 @@
                      deleted an 8.6 GB evidence corpus and `.claude/` — SEV-1)
              ENV   → a missing tool, credentials, quota: outcome env_failed, a blocker, the
                      tree is left as it is. No model can fix the environment.
-             JEV   → after the gates (green or red) Jev reviews the diff in-process when
-                     `[jev] mode` is not off; its verdict is the attempt's `jev` field, and in
-                     enforce mode a `fail` turns green into red.
+             PLUGIN→ after the gates (green or red), each `[gates] plugins` judge (dk.plugin-gate.v1:
+                     the jev connector, #546) runs; a non-zero exit turns green into red. Results are the
+                     attempt's `plugin_gates`, and jev's is mirrored into its `jev` field.
     abandon  roll back as above and record `abandoned`.
 
 Every outcome is one `dk.task-attempt.v1` line in `.dk/runs/tasks.jsonl`; a non-green one
@@ -318,9 +318,12 @@ def changes(project: Path, snap: dict, declared: list[str] | None = None) -> Cha
             continue  # already dirty before begin and left alone: someone else's, unless the row declares it
         tracked.add(rel)
     before = set(snap.get("untracked", []))
-    new = {rel for rel in untracked(project) if rel not in before}
-    touched = sorted(tracked | new)
-    declared = declared or []
+    now = untracked(project)
+    new = {rel for rel in now if rel not in before}
+    # Written before `task begin` (a swarm lane's agent often writes first) but declared by the row:
+    # the task's to commit, like a declared dirty file above. Not in new_untracked: never rolled back.
+    early = {rel for rel in now if rel in before and declared_touched(declared, [rel])[0]}
+    touched = sorted(tracked | new | early)
 
     def owned(r: str) -> bool:  # pipeline and sync-managed files are the task's only when its row declares them
         if is_pipeline(r):  # a declared .dk/plans/ edit commits too; machine-local paths never do
@@ -539,9 +542,10 @@ def _rotate(project: Path, task_id: str, snap: dict) -> str:
     run_id = runlog.new_run_id()
     fresh = {**snap, "run_id": run_id, "attempt_started": time.time()}
     runlog.write_json(runlog.run_dir(project, run_id) / "snapshot.json", fresh)
-    pointer_path = current_dir(project) / f"{task_id}.json"
-    pointer = json.loads(pointer_path.read_text())
-    runlog.write_json(pointer_path, {**pointer, "run_id": run_id})
+    # Written from the snapshot, never read back: the pointer can be gone by now (a lane cleaned up, an
+    # abandon in another shell), and reading it crashed verify after the attempt was recorded (28d6fbed).
+    runlog.write_json(current_dir(project) / f"{task_id}.json", {"task": task_id, "feature": snap["feature"],
+                      "run_id": run_id, "pre_sha": snap["pre_sha"], "begun": snap.get("begun", time.time())})
     return run_id
 
 
@@ -605,26 +609,6 @@ class Verify:
         return _record(self.project, self.snap, self.row, outcome, **extra)
 
 
-def _jev(v: Verify, results: list) -> str | None:
-    """In-process `jev gate` over the task's diff; sets v.jev. Returns why to fail (enforce only)."""
-    from dkify import jev
-
-    st = jev.settings(v.project, v.cfg)
-    if st["mode"] == "off" or "jev" in (v.cfg.get("gates") or {}).get("plugins", []):
-        return None  # off, or the jev connector judges the task instead (#546)
-    with v.spans("jev"):
-        found = jev.gate_task(v.project, st, task_id=v.snap["task"], feature=v.snap["feature"],
-                              description=v.row.description.strip(" —-,"), listed=v.row.files,
-                              base=v.snap["pre_sha"], run_id=v.snap["run_id"])
-    v.jev = found["summary"]
-    if not found["code"]:
-        return None
-    reasons = "; ".join(found["summary"].get("reasons") or []) or found["summary"].get("verdict")
-    results.append({"name": "jev", "exit": 1, "passed": False, "ms": v.spans.rows[-1]["ms"], "log": None,
-                    "reason": f"jev (enforce): {reasons}"})
-    return f"jev (enforce): {reasons}"
-
-
 def _env_failed(v: Verify, spec_dir: Path, results: list, category: str, reason: str, signature: str) -> int:
     project, snap = v.project, v.snap
     title = f"environment failure ({category}) — {reason}"
@@ -668,6 +652,8 @@ def _plugin_gates(v: Verify, results: list) -> str | None:
             result = {}
         result = result if isinstance(result, dict) else {}
         v.plugin_gates[name] = {"exit": code, **result}
+        if name == "jev":
+            v.jev = v.plugin_gates[name]  # dk.task-attempt.v1 keeps its `jev` field (fields are only added)
         if code:
             why = f"plugin gate {name}: " + ("; ".join(map(str, result.get("reasons") or [])) or
                                               str(result.get("verdict") or f"exit {code}, no result"))
@@ -770,9 +756,8 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
         _, gate_list = gates.configured(project, cfg)
     except gates.GateConfigError as exc:
         raise TaskError(str(exc)) from None
-    context = {"DK_TASK_ID": task_id, "DK_FEATURE": snap["feature"], "DK_PRE_SHA": snap["pre_sha"], "DK_RUN_ID": run_id}
     with v.spans("gates"):
-        results = gates.run_all(project, gate_list, run_id=run_id, changed=ch.files, context=context, cfg=cfg)
+        results = gates.run_all(project, gate_list, run_id=run_id, changed=ch.files, context=context(project, snap), cfg=cfg)
     outcome = gates.verdict(results)
     extra = {"untouched_declared": untouched} if untouched else {}
 
@@ -780,13 +765,12 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
         bad = next(r for r in results if r.outcome == "unavailable")
         return _env_failed(v, spec_dir, results, bad.env_category or "tool_missing",
                            f"gate {bad.name}: {bad.reason}", bad.signature or bad.reason)
-    jev_block = _jev(v, results)  # on red too: Jev-vs-gates agreement needs both kinds of attempt
-    plugin_block = _plugin_gates(v, results)
+    plugin_block = _plugin_gates(v, results)  # on red too: Jev-vs-gates agreement needs both kinds of attempt
     if outcome in ("fail", "timeout"):
         bad = next(r for r in results if not getattr(r, "passed", True))
         return _red(v, bad.reason or f"{bad.name} failed", results, {**extra, "failure": outcome})
-    if jev_block or plugin_block:
-        return _red(v, jev_block or plugin_block, results, {**extra, "failure": "jev" if jev_block else "plugin"})
+    if plugin_block:
+        return _red(v, plugin_block, results, {**extra, "failure": "plugin"})
 
     # GREEN: commit only the task's paths plus the tick.
     original = tasks_md.read_bytes()
@@ -796,7 +780,8 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
     # Pipeline paths are protected from rollback, not from this commit: ch.files holds one only when
     # the row declares it (a .dk/plans/ work order), and then it lands with the task's code.
     kept = [r for r in ch.files if is_protected(r, protected) and not is_pipeline(r)]
-    early = [r for r in ch.files if r in snap.get("dirty", {}) and _hash(project, r) == snap["dirty"][r]]
+    early = [r for r in ch.files if r in snap.get("untracked", []) and r not in ch.new_untracked
+             or r in snap.get("dirty", {}) and _hash(project, r) == snap["dirty"][r]]
     if early:  # dkify feedback dec33171: work done before `task begin` is still the declared task's
         emit.warn(f"{len(early)} declared file(s) already changed before `task begin` are committed as this "
                   f"task's: {', '.join(early[:5])}")
@@ -902,16 +887,25 @@ def _project() -> Path:
     return project
 
 
+def context(project: Path, snap: dict) -> dict[str, str]:
+    """What the gates and `[gates] teardown` are told: label what they start with these (DKOSPLAT-103)."""
+    return {"DK_TASK_ID": snap["task"], "DK_FEATURE": snap["feature"], "DK_PRE_SHA": snap["pre_sha"],
+            "DK_RUN_ID": snap["run_id"], "DK_WORKTREE": str(project)}
+
+
 def _handler(action: str):
     def run(args: argparse.Namespace) -> int:
+        from dkify import config
+
         task_id = args.task.upper()
         try:
             project = _project()
             if action == "begin":
                 return begin(project, task_id, args.feature)
-            if action == "verify":
-                return verify(project, task_id, args.feature)
-            return abandon(project, task_id, args.feature, forget=args.forget)
+            if action == "abandon" and args.forget:
+                return abandon(project, task_id, args.feature, forget=True)
+            with gates.task_run(project, config.load(project)[0], context(project, _open(project, task_id)[1])):
+                return (verify if action == "verify" else abandon)(project, task_id, args.feature)
         except TaskError as exc:
             emit.event("error", str(exc), log=False)
             return 2

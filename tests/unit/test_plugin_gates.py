@@ -1,6 +1,6 @@
 """dkify#546: installed plugins judge a task in `task verify` (dk.plugin-gate.v1): exit 0 passes,
-anything else blocks, a listed plugin that is not installed fails closed, and `jev` there replaces
-the in-core Jev step."""
+anything else blocks, a listed plugin that is not installed fails closed, and the jev connector's
+result is also the attempt's `jev` field (dk.task-attempt.v1 only gains fields)."""
 
 from __future__ import annotations
 
@@ -13,10 +13,10 @@ from dkify import install, runlog, taskrun
 
 
 def verify(tmp_path, plugins=("jev",)):
-    return SimpleNamespace(project=tmp_path, cfg={"gates": {"plugins": list(plugins)}, "jev": {"mode": "enforce"}},
+    return SimpleNamespace(project=tmp_path, cfg={"gates": {"plugins": list(plugins)}},
                            snap={"feature": "001-demo", "task": "T001", "pre_sha": "a" * 40, "run_id": "r1"},
                            row=SimpleNamespace(description="Add the thing —", files=["src/a.py"]),
-                           spans=runlog.Spans(), plugin_gates=None)
+                           spans=runlog.Spans(), plugin_gates=None, jev=None)
 
 
 @pytest.fixture
@@ -61,9 +61,21 @@ def test_no_plugin_gates_runs_nothing(tmp_path, fake_exec):
     assert taskrun._plugin_gates(verify(tmp_path, plugins=()), []) is None and calls == []
 
 
-def test_the_jev_connector_replaces_the_in_core_step(tmp_path, monkeypatch):
-    from dkify import jev
+def test_the_jev_connectors_result_is_the_attempts_jev_field(tmp_path, fake_exec):
+    """Step 3: the in-core Jev is gone; report and dashboards keep reading the attempt's `jev`."""
+    fake_exec((0, json.dumps({"verdict": "uncertain", "flags": ["thin-tests"]})))
+    v = verify(tmp_path, plugins=("jev", "other"))
+    taskrun._plugin_gates(v, [])
+    assert v.jev == {"exit": 0, "verdict": "uncertain", "flags": ["thin-tests"]} == v.plugin_gates["jev"]
+    v = verify(tmp_path, plugins=("other",))
+    taskrun._plugin_gates(v, [])
+    assert v.jev is None
 
-    monkeypatch.setattr(jev, "settings", lambda project, cfg: {"mode": "enforce"})
-    monkeypatch.setattr(jev, "gate_task", lambda *a, **k: pytest.fail("in-core Jev ran beside the jev connector"))
-    assert taskrun._jev(verify(tmp_path), []) is None
+
+def test_report_reads_plugin_gates_jev_when_the_jev_field_is_absent():
+    from dkify import report
+
+    line = {"schema": "dk.task-attempt.v1", "feature": "f", "task": "T001", "attempt": 1, "run_id": "r1",
+            "outcome": "done", "gates": [], "plugin_gates": {"jev": {"exit": 0, "verdict": "pass"}}}
+    [pair] = report.jev_pairs([line], [])
+    assert pair["verdict"] == "pass"

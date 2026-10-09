@@ -398,6 +398,22 @@ def test_a_declared_file_already_changed_at_begin_is_committed(tmp_path: Path) -
     assert "already changed before" in res.stdout + res.stderr
 
 
+def test_declared_new_files_written_before_begin_are_committed(tmp_path: Path) -> None:
+    """dk-harnesses 002 T023 (swarm lane): five new `plugins/plane/skills/stage-*/SKILL.md` existed at
+    `task begin`, so verify warned "declared output(s) not touched", went green, and committed only the
+    README. A declared new file is the task's; an undeclared one is not."""
+    tasks_md = "# Tasks\n\n- [ ] T001 Plane skills — `plugins/plane/skills/`, `plugins/plane/README.md`\n"
+    repo = make_repo(tmp_path, tasks_md, config='[gates]\npreset = "none"\nextra = [{ name = "ok", run = "true" }]\n')
+    repo.write("plugins/plane/skills/stage-a/SKILL.md", "a\n")
+    repo.write("scratch.txt", "someone else's\n")
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    repo.write("plugins/plane/README.md", "# plane\n")
+    res = repo.dk("task", "verify", "T001", expect=0)
+    committed = repo.git("show", "--name-only", "--format=", "HEAD")
+    assert "plugins/plane/skills/stage-a/SKILL.md" in committed and "scratch.txt" not in committed
+    assert "not touched" not in res.stdout + res.stderr and "already changed before" in res.stdout + res.stderr
+
+
 def test_verify_refuses_when_agent_committed(tmp_path: Path) -> None:
     repo = make_repo(tmp_path, GEN_TASKS, config='[gates]\npreset = "none"\n')
     repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
@@ -469,3 +485,16 @@ def test_spec_edits_made_during_a_task_land_with_its_code(tmp_path):
     shown = repo.git("show", "--stat", "--format=", "HEAD")
     assert "contracts/csv.md" in shown and "src/importer.py" in shown
     assert "analysis.json" not in shown  # dirty before the task began: not this task's
+
+
+def test_red_verify_survives_its_task_pointer_vanishing(tmp_path):
+    """dkify feedback 28d6fbed (×7, swarm lanes, 3.6.4): the pointer .dk/runs/current/<task>.json was gone by
+    the time a red verify rotated the run, and verify crashed (exit 70) after recording the attempt."""
+    gone = '[gates]\npreset = "none"\nextra = [{ name = "red", run = "rm -f .dk/runs/current/T001.json; exit 1" }]\n'
+    repo = make_repo(tmp_path, GEN_TASKS, config=gone)
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    first = json.loads((repo.root / ".dk/runs/current/T001.json").read_text())["run_id"]
+    repo.write("gen/a.txt", "x\n")
+    repo.dk("task", "verify", "T001", expect=1)  # red, not a crash
+    pointer = json.loads((repo.root / ".dk/runs/current/T001.json").read_text())
+    assert pointer["task"] == "T001" and pointer["run_id"] != first  # still open, on a fresh run

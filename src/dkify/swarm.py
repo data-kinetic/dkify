@@ -30,13 +30,12 @@ import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import time
 from pathlib import Path
 
 from dkify import graph as graph_mod
-from dkify import emit, paths, runlog
+from dkify import emit, gates, paths, runlog
 
 LANES = ("fast", "mid", "premium")
 OUTCOMES = ("done", "gate_failed", "blocked", "env_failed", "timeout", "abandoned")
@@ -269,10 +268,12 @@ def _shell(command: str, cwd: Path, env: dict, timeout: float, log) -> int | Non
     try:
         return proc.wait(timeout=max(timeout, 0.1))
     except subprocess.TimeoutExpired:
-        with contextlib.suppress(OSError):
-            os.killpg(proc.pid, signal.SIGKILL)
+        gates.end_group(proc.pid, 0)
         proc.wait()
         return None
+    except BaseException:  # Ctrl-C: the setup's whole group goes, not just this wait
+        gates.end_group(proc.pid)
+        raise
 
 
 def run_setup(wt: Path, commands: list[str], timeout: int, env: dict, log_path: Path) -> str | None:
@@ -615,9 +616,17 @@ def merge_lane(project: Path, m: dict, tid: str, branch: str, tasks_rel: str, at
         return "merge_failed", None, [(attempt.stderr or attempt.stdout).strip() or "git merge made no merge"]
     conflicted = [p for p in git(project, "diff", "--name-only", "--diff-filter=U").stdout.splitlines() if p]
     other = [p for p in conflicted if p != tasks_rel and not _append_merge(project, p)]
+    base = git(project, "merge-base", "HEAD", "MERGE_HEAD", check=False).stdout.strip()
+    moved = git(project, "diff", "--name-status", "-M", base, "MERGE_HEAD", "--", tasks_rel, check=False).stdout
+    if any(line.startswith(("R", "D")) for line in moved.splitlines()):  # #390: a rename would land a stray copy
+        other.append(f"{tasks_rel} (the lane renamed or deleted it)")
     if other:
         git(project, "merge", "--abort", check=False)
         return "conflict", None, other
+    if dropped := _lane_task_edits(project, base, tasks_rel):
+        emit.warn(f"{tid}: the lane's edits to {tasks_rel} beyond ticks are not merged (the target's copy wins); "
+                  f"re-apply them on the target: {'; '.join(dropped[:3])}{' …' if len(dropped) > 3 else ''}",
+                  task=tid, dropped=dropped)
     git(project, "checkout", "HEAD", "--", tasks_rel, check=False)
     message = _message(f"Swarm: merge {tid} (wave {m['wave']})", m["run"], attrib)
     done = git(project, "commit", "-q", "-F", "-", check=False, input=message, env=env)
@@ -625,6 +634,16 @@ def merge_lane(project: Path, m: dict, tid: str, branch: str, tasks_rel: str, at
         git(project, "merge", "--abort", check=False)
         return "merge_failed", None, [done.stderr.strip() or done.stdout.strip()]
     return "merged", git(project, "rev-parse", "HEAD").stdout.strip(), []
+
+
+def _lane_task_edits(project: Path, base: str, tasks_rel: str) -> list[str]:
+    """Rows the lane added, removed or reworded in tasks.md since it branched: checkbox state ignored."""
+    def rows(ref: str) -> list[str]:
+        text = git(project, "show", f"{ref}:{tasks_rel}", check=False).stdout
+        return [re.sub(r"^(\s*- )\[[ xX]\]", r"\1[ ]", line) for line in text.splitlines() if line.strip()]
+
+    before, after = rows(base), rows("MERGE_HEAD")
+    return [f"+ {r.strip()}" for r in after if r not in before] + [f"- {r.strip()}" for r in before if r not in after]
 
 
 def merge(project: Path, m: dict) -> int:
@@ -759,9 +778,11 @@ def abort(project: Path, m: dict, force: bool) -> int:
         s = state[tid]
         if s.get("status") == "merged":
             continue
-        wt, br = Path(s.get("worktree") or ""), s.get("branch") or f"dkify/wt/{m['run']}-{tid}"
-        if s.get("worktree"):
-            remove_worktree(project, m, tid, wt)
+        # The manifest names the lane before its worktree exists; the board row comes after. A prepare cut
+        # off between the two leaves a worktree only its conventional path finds (DKOSPLAT-102).
+        wt = Path(s.get("worktree") or runlog.run_dir(project, m["run"]) / "worktrees" / tid)
+        br = s.get("branch") or f"dkify/wt/{m['run']}-{tid}"
+        remove_worktree(project, m, tid, wt)
         ahead = _ahead(project, m["base"], br)
         kept = bool(ahead) and not force
         if ahead is not None and not kept:
@@ -812,10 +833,7 @@ def report(project: Path, args: argparse.Namespace) -> int:
 
 def _handler(action: str):
     def run(args: argparse.Namespace) -> int:
-        project = paths.find_project()
-        if project is None:
-            emit.event("error", "not inside a dkify project (no .dk/config.toml); run `dkify init`", log=False)
-            return 2
+        project = paths.require_project()
         try:
             if action == "report":
                 return report(project, args)

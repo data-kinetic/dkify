@@ -32,6 +32,16 @@ def find_project(start: Path | None = None) -> Path | None:
     return None
 
 
+def require_project() -> Path:
+    """The project this command runs in, or exit 2 after saying how to make one."""
+    if (project := find_project()) is None:
+        from dkify import emit
+
+        emit.event("error", "not inside a dkify project (no .dk/config.toml); run `dkify init`", log=False)
+        raise SystemExit(2)
+    return project
+
+
 def git(root: Path, *args: str, ok: tuple[int, ...] = (0,), timeout: float = 30) -> str | None:
     """`git <args>` stdout, or None when git is missing, times out or exits outside `ok`."""
     try:

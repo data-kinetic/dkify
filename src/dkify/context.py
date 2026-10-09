@@ -84,8 +84,8 @@ def gitignore(existing: str, patterns: list[str]) -> str:
 
 # Variables dkify itself reads. Names only: values live in .env.local (gitignored) or the shell.
 CORE_ENV = (
-    ("OPENROUTER_API_KEY", "Jev (task gate, coverage, kinds) and OpenRouter nudges. Optional: without "
-                           "it [jev] mode = \"auto\" stays off."),
+    ("OPENROUTER_API_KEY", "OpenRouter nudges, and the jev connector when it is installed (gates.plugins). "
+                           "Optional."),
 )
 
 

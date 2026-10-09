@@ -9,6 +9,14 @@ import pytest
 from dkify import gates
 
 
+@pytest.fixture(autouse=True)
+def _own_dk_home(tmp_path_factory, monkeypatch):
+    """Gates take slots under `<dk home>/gate-budget/` (DKOSPLAT-101): never the real ~/.dk. The grant this
+    suite inherited, when it runs as a gate itself, must not count as a "smaller inherited value"."""
+    monkeypatch.setenv("DKIFY_HOME", str(tmp_path_factory.mktemp("dkhome")))
+    monkeypatch.delenv("PYTEST_XDIST_AUTO_NUM_WORKERS", raising=False)
+
+
 def names(gs: list[gates.Gate]) -> list[str]:
     return [g.name for g in gs]
 

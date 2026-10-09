@@ -266,14 +266,16 @@ def _verdict(value: object) -> str | None:
 
 
 def jev_pairs(attempts: list[dict], jev_rows: list[dict]) -> list[dict]:
-    """(verdict, gates_green) per attempt. The attempt's own `jev` field wins; else the
-    `kind: gate` jev.jsonl row with the same run_id and task (a `dkify jev gate` run as a
-    configured gate gets DK_RUN_ID from the gate runner)."""
+    """(verdict, gates_green) per attempt. The attempt's own `jev` field wins, then its `plugin_gates.jev`
+    (the jev connector, #546), else the `kind: gate` jev.jsonl row with the same run_id and task (written
+    by the in-core Jev before #546: history)."""
     index = {(row.get("run_id"), row.get("task")): row for row in jev_rows
              if row.get("run_id") and row.get("kind", "gate") == "gate"}
     pairs = []
     for line in attempt_lines(attempts):
         jev = line.get("jev") if isinstance(line.get("jev"), dict) else None
+        if jev is None and isinstance(line.get("plugin_gates"), dict):
+            jev = line["plugin_gates"].get("jev") if isinstance(line["plugin_gates"].get("jev"), dict) else None
         if jev is None:
             jev = index.get((line.get("run_id"), line.get("task")))
         verdict = _verdict((jev or {}).get("verdict"))
@@ -602,9 +604,11 @@ def issue_draft(project: Path, run_id: str) -> dict:
             "gate": gate_name, "error": error, "body": "\n".join(body) + "\n"}
 
 
-def find_duplicate(sig: str) -> dict | None:
+def find_duplicate(sig: str, repo: str) -> dict | None:
+    """The first issue in `repo` (OWNER/NAME) carrying `sig`: always an explicit repo, never the cwd's (#547)."""
     try:
-        out = subprocess.run(["gh", "issue", "list", "--state", "all", "--search", sig, "--json", "number,title,url,state"],
+        out = subprocess.run(["gh", "issue", "list", "--repo", repo, "--state", "all", "--search", sig,
+                              "--json", "number,title,url,state"],
                              capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired):
         return None
@@ -862,14 +866,6 @@ def serve_dashboard(project: Path, feature: str | None, port: int, open_browser:
 # ----------------------------------------------------------------------------- CLI
 
 
-def _project() -> Path:
-    project = paths.find_project()
-    if project is None:
-        emit.event("error", "not inside a dkify project (no .dk/config.toml); run `dkify init`", log=False)
-        raise SystemExit(2)
-    return project
-
-
 def _feature_name(project: Path, name: str | None) -> str | None:
     """For reports, --feature narrows; without it, the current feature, else all features."""
     fdir = feature_dir(project, name)
@@ -877,7 +873,7 @@ def _feature_name(project: Path, name: str | None) -> str | None:
 
 
 def cmd_review(args: argparse.Namespace) -> int:
-    project = _project()
+    project = paths.require_project()
     try:
         data = review(project, _feature_name(project, args.feature), since_cutoff(args.since))
     except Exception as exc:  # FeatureError / bad --since
@@ -888,7 +884,7 @@ def cmd_review(args: argparse.Namespace) -> int:
 
 
 def cmd_log(args: argparse.Namespace) -> int:
-    project = _project()
+    project = paths.require_project()
     try:
         data = log_digest(project, _feature_name(project, args.feature), since_cutoff(args.since))
     except Exception as exc:
@@ -899,14 +895,17 @@ def cmd_log(args: argparse.Namespace) -> int:
 
 
 def cmd_issue(args: argparse.Namespace) -> int:
-    project = _project()
+    project = paths.require_project()
+    if args.dedupe and not args.repo:
+        emit.event("error", "--dedupe needs --repo OWNER/NAME: the repo whose issues to search", log=False)
+        return 2
     try:
         draft = issue_draft(project, args.run_id)
     except FileNotFoundError as exc:
         emit.event("error", str(exc), log=False)
         return 2
     if args.dedupe:
-        existing = find_duplicate(draft["signature"])
+        existing = find_duplicate(draft["signature"], args.repo)
         if existing:
             emit.event("issue.duplicate", f"already filed: #{existing.get('number')} {existing.get('title')} "
                        f"{existing.get('url', '')} ({draft['signature']})", log=False,
@@ -920,7 +919,7 @@ def cmd_issue(args: argparse.Namespace) -> int:
 def cmd_prune(args: argparse.Namespace) -> int:
     from dkify import config
 
-    project = _project()
+    project = paths.require_project()
     report = prune(project, config.load(project)[0], args.check)
     verb = "would remove" if args.check else "removed"
     for item in report["run_dirs"]:
@@ -937,7 +936,7 @@ def cmd_prune(args: argparse.Namespace) -> int:
 
 
 def cmd_dashboard(args: argparse.Namespace) -> int:
-    project = _project()
+    project = paths.require_project()
     try:
         page, data = write_dashboard(project, args.feature)
     except Exception as exc:
@@ -976,7 +975,8 @@ def register(sub: argparse._SubParsersAction) -> None:
 
     r = rs.add_parser("issue", help="render an issue DRAFT from a run bundle (.dk/runs/<run_id>/); never files it")
     r.add_argument("run_id", help="the run directory name under .dk/runs/")
-    r.add_argument("--dedupe", action="store_true", help="search GitHub issues for the signature; print the match instead")
+    r.add_argument("--dedupe", action="store_true", help="search --repo's issues for the signature; print the match instead")
+    r.add_argument("--repo", metavar="OWNER/NAME", help="the GitHub repo --dedupe searches (required with it)")
     r.set_defaults(fn=cmd_issue)
 
     r = rs.add_parser("prune", help="delete expired task lines, run bundles and attempt refs per [retention]")
