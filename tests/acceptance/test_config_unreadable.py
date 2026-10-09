@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from conftest import git, snapshot
+from test_adopt import build_3x
 from test_hooks import AGENTS, EDIT_FIXTURE, edit, payload
 from test_task_loop import FEATURE, GEN_TASKS, TASKS_REL
 from test_task_loop import make_repo as make_task_repo
@@ -94,6 +95,19 @@ def test_config_set_of_a_key_toml_cannot_hold_is_a_usage_error_too(dk, project) 
     assert res.returncode == 2 and "nothing was written" in res.stdout, f"exit {res.returncode}\n{res.stdout}\n{res.stderr}"
     quiet(res, dk.home)
     assert path.read_text() == before
+
+
+@pytest.mark.parametrize("argv", [("adopt",), ("adopt", "--dry-run")], ids=" ".join)
+def test_adopt_names_the_file_and_leaves_the_3x_project_as_it_was(dk, tmp_path: Path, argv) -> None:
+    """A 3.x project has no `.dk/config.toml` yet: the layer that can stop its adoption is the machine's."""
+    legacy = build_3x(tmp_path / "legacy")
+    dk.setup()
+    said = break_layer(dk.home, legacy, "machine")
+    before = snapshot(legacy)
+    res = dk(*argv, cwd=legacy)
+    assert res.returncode == 2 and f"adopt failed, tree restored: {said}" in res.stdout, f"exit {res.returncode}\n{res.stdout}\n{res.stderr}"
+    quiet(res, dk.home)
+    assert snapshot(legacy) == before
 
 
 @pytest.mark.parametrize("layer", LAYERS)

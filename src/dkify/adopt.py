@@ -278,8 +278,9 @@ def adopt(root: Path, dry_run: bool = False) -> int:
             raise RuntimeError("sync refused")
     except Exception as exc:
         tx.rollback()
-        emit.event("adopt.failed", f"adopt failed, tree restored: {exc!r}", error=repr(exc))
-        return 1
+        mine = isinstance(exc, config.ConfigError)  # the person's own file or value: said plainly, a usage error
+        emit.event("adopt.failed", f"adopt failed, tree restored: {exc if mine else repr(exc)}", error=repr(exc))
+        return 2 if mine else 1
     for rel in found["trees"]:
         tx.changes.append(("delete", rel + "/"))
         if not dry_run:
