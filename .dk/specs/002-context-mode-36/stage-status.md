@@ -24,7 +24,7 @@ Stage 1 ⏳  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⛔
 **Exit gate**: the "no key outside Claude Code" planted violation fails and the fixed code passes; frozen attempt fixture carries both fields with none renamed; test_core_line_budget quoted (≤ 12,000); PR merged
 **Task range**: T001-T004
 **Delegated via**: /dk-implement --spawn (one dk-worker at a time)
-**PR**: not opened
+**PR**: #662 (the feature PR, D010; opened 2026-10-09)
 **Merge sha**: —
 
 - ⏳ T001 — agent_session_id inside Claude Code only
@@ -39,7 +39,7 @@ Stage 1 ⏳  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⛔
 **Exit gate**: the three accounting planted violations and the one-byte schema flip fail; export follows contracts/run-usage-export.md; the core-move issue is filed; live step 4 recorded under verification/ (the main-session half an unchecked box); PR merged
 **Task range**: T005-T016,T035-T036
 **Delegated via**: /dk-implement --spawn (one dk-worker at a time)
-**PR**: not opened
+**PR**: #662 (the feature PR, D010; opened 2026-10-09)
 **Merge sha**: —
 
 - ⏳ T005 — vendor dk.run.v3.json from 058858bb, digest test
@@ -64,7 +64,7 @@ Stage 1 ⏳  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⛔
 **Exit gate**: P-1…P-12 tests with their planted violations; the guard-parity planted write is blocked; SC-4's differential and scenarios 16–19 recorded under verification/ (or failed with evidence); PR merged
 **Task range**: T017-T024,T037
 **Delegated via**: /dk-implement --spawn (one dk-worker at a time)
-**PR**: not opened
+**PR**: #662 (the feature PR, D010; opened 2026-10-09)
 **Merge sha**: —
 
 - ⏳ T017 — the pin and lock from the T025 patch
@@ -84,7 +84,7 @@ Stage 1 ⏳  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⛔
 **Exit gate**: harness unit tests with planted leftovers of each kind; the dry run's four rows and empty leftover check recorded under verification/; the readiness checklist has no blank row; PR merged
 **Task range**: T025-T029
 **Delegated via**: /dk-implement --spawn (one dk-worker at a time)
-**PR**: not opened
+**PR**: #662 (the feature PR, D010; opened 2026-10-09)
 **Merge sha**: —
 
 - ⏳ T025 — 3.0's compaction recorder, ported
@@ -100,7 +100,7 @@ Stage 1 ⏳  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⛔
 **Exit gate**: the schema re-pinned to the merge commit with the CI comparison; golden vectors pass; the 20-run replay committed; one record stored in DK-OS staging quoted; the verdict recorded
 **Task range**: T030-T034
 **Delegated via**: /dk-implement once each blocker clears
-**PR**: not opened
+**PR**: T030 and T031 are in #662; T032–T034 not opened
 **Merge sha**: —
 
 - ⏳ T030 — pin dk.run.v3.json where it lives: main's file from #617 (cleared by the port; landed 1b409fc0)
