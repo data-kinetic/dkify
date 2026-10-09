@@ -2,7 +2,7 @@
 
 <!-- One phase per delivery stage (plan.md "Project structure"), then one phase of rows held on other
 repositories or people, last, so no runnable row ever waits behind a hold. Stage ranges: S1 T001–T004,
-S2 T005–T016 + T035 (added 2026-10-06 from T009's findings), S3 T017–T024, S4 T025–T029, held T030–T034. Every code row carries its test file and
+S2 T005–T016 + T035 (added 2026-10-06 from T009's findings), S3 T017–T024, S4 T025–T029, held T030–T034 (T030–T031 cleared on 2026-10-09: the port to 3.7.2 brought R0 from main, #617). Every code row carries its test file and
 its planted violation (brief Verification). Sources read with `git show <sha>:<path>` from this
 repository's object store: 058858bb (dk.run.v3.json), 2a80cc75 (dkify#537 shell reads), 9bbda300 /
 058858bb (3.0 compaction recorder). Never edit another worktree. -->
@@ -53,8 +53,8 @@ repository's object store: 058858bb (dk.run.v3.json), 2a80cc75 (dkify#537 shell 
 
 ## Phase 5 — Held on other repositories and people
 
-- [ ] ⛔ T030 (blocked — dependent-task: X-A, 017's contract PR merging to release/3.0, owner philipp) [US3] Re-pin `dk.run.v3.json` to the release/3.0 merge commit and add the CI step that compares it with that commit's file, failing closed (FR-015) — `schemas/dk.run.v3.json`, `tests/unit/test_run_v3_vendored.py`, `.github/workflows/ci.yml`
-- [ ] ⛔ T031 (blocked — dependent-task: X-A, 017's golden vectors T043, owner philipp) [US3] Vendor the `dk.run.v3` golden vectors and prove export's documents against them (FR-013) — `tests/fixtures/run-v3/golden/`, `tests/unit/test_run_usage_export.py`
+- [x] T030 [US3] [kind:test] [model:fast] Pin `dk.run.v3.json` where it lives (FR-015). X-A will never merge (3.x frozen 2026-10-05; Philipp put R0 on main, #617, D012), and the port to 3.7.2 brought main's file in with the same 27421396… bytes, so the vendored copy's test gives way to `test_run_v3_contract.py`'s pin and the ledger names it (was: re-pin to the release/3.0 merge commit + CI comparison) — `tests/unit/test_run_v3_vendored.py`, `capabilities.toml`, `.dk/specs/002-context-mode-36/contracts/run-usage-export.md`, `.dk/memory/decisions.md`
+- [x] T031 [US3] [needs:T030] [kind:test] [model:mid] Prove export's documents against #617's golden vectors (`tests/fixtures/dk-run-v3/v1.json`, on main, nothing to vendor) (FR-013): each valid vector, recorded as a 3.7 attempt and `task.usage`, projects back to itself on every field an attempt records (the six by-design nulls named); the validator rejects each invalid vector at its defect's pointer; a planted projection break fails — `tests/unit/test_run_usage_export.py`, `capabilities.toml`
 - [ ] ⛔ T032 (blocked — dependent-task: X-C dk-os 012 3.6-era replay tasks and X-D dkify#607 on main) [US5] Run the 20-run replay on dk-os and commit the matrix, records and per-arm table (brief Verification 8) — `.dk/specs/002-context-mode-36/verification/replay/`
 - [ ] ⛔ T033 (blocked — dependent-task: X-B dkify-ops run sync, dk-os spec 014 S5) [US3] Verify one 3.6 record stored in DK-OS staging through `GET /v1/run-records` (brief Verification 8, X-B) — `.dk/specs/002-context-mode-36/verification/x-b-stored-record.md`
 - [ ] ⛔ T034 (blocked — operator-sign-off: 012's verdict and Philipp's decision on DKDEVOPS-418) [US6] Fill the readiness checklist at the verdict and record the decision (brief Verification 9) — `.dk/specs/002-context-mode-36/verification/verdict.md`

@@ -96,12 +96,15 @@ dkify-ops sends only when DK-OS `GET /v1/capabilities` lists `dk.run.sync.v3`; u
 
 ## 8. The schema both sides validate against
 
-- `schemas/dk.run.v3.json`, vendored **byte for byte from the 017 branch commit `058858bb`**,
-  sha256 `27421396688d0a532d1b7a00ed3d7cc8f0b9b22e7624846a8b673dfa8383467d`. dkify-ops vendors
-  the same bytes, so the two copies match.
-- Provisional until 017's contract-only PR merges to `release/3.0` (X-A). Then both sides re-pin
-  to that **merge commit** (never a branch sha) in one change each; dkify's equality test compares
-  the digest, and a CI step compares the file with the merge commit's.
+- `schemas/dk.run.v3.json` on dkify `main`, landed by #617 (R0 on main, 2026-10-07), byte for byte
+  the 017 branch's file at `058858bb`: sha256
+  `27421396688d0a532d1b7a00ed3d7cc8f0b9b22e7624846a8b673dfa8383467d`. dkify-ops vendors the same
+  bytes, so the two copies match and neither side re-pins.
+- X-A (017's contract PR merging to `release/3.0`) will not happen: 3.x is frozen (2026-10-05) and
+  Philipp put R0 on `main` instead (2026-10-06, #617; decision D012). `tests/unit/test_run_v3_contract.py`
+  pins the file on `main`, so a changed byte fails CI where the file lives; no second copy and no
+  merge-commit comparison exist. The golden vectors are `tests/fixtures/dk-run-v3/v1.json` (#617), and
+  `tests/unit/test_run_usage_export.py` proves the export against them (T031).
 
 ## 9. Acceptance (the brief's X-B, line 923 of the amended brief)
 

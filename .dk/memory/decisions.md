@@ -61,3 +61,8 @@ Numbered, dated, never rewritten — supersede an old decision with a new one.
 **Decision**: the harness imports `dkify.budget` (dkify#607, DKOSPLAT-101 on main) and waits while the 1-minute load exceeds `budget.size(cfg)`; without the module it refuses to run.
 **Why**: one machine-wide budget (`[NODUP]`); no load number of the harness's own.
 **Consequences**: the replay cannot run until #607 merges; this PR does not stack on it.
+
+## D012 — `dk.run.v3.json` is main's own file; D008's re-pin is moot (2026-10-09)
+**Decision**: the branch's vendored copy and its digest test (`tests/unit/test_run_v3_vendored.py`) go; the schema is `main`'s `schemas/dk.run.v3.json` from #617, pinned by `tests/unit/test_run_v3_contract.py`, the same 27421396… bytes. T030 is done by that, and T031 proves the export against #617's golden vectors.
+**Why**: X-A, the `release/3.0` merge commit D008 waited for, will never exist: 3.x is frozen (2026-10-05) and Philipp decided on 2026-10-06 that R0 lives on `main` (#617, merged 2026-10-07). Merging `origin/main` into this branch (port to 3.7.2) brought the file in with identical bytes.
+**Consequences**: supersedes D008. dkify-ops (dk-os #108) keeps its vendored copy; the bytes are equal, so it does not re-pin.

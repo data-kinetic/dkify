@@ -562,11 +562,13 @@ tests = [
   "tests/unit/test_run_usage_schema.py::test_unknown_keyword_raises_even_on_unreached_branch",
   "tests/unit/test_run_usage_schema.py::test_unsupported_format_and_forms_raise",
   "tests/unit/test_run_usage_schema.py::test_property_named_like_a_keyword_is_fine",
-  "tests/unit/test_run_v3_vendored.py::test_vendored_schema_is_byte_equal_to_the_pinned_source",
-  "tests/unit/test_run_v3_vendored.py::test_one_flipped_byte_fails_the_digest",
-  "tests/unit/test_run_v3_vendored.py::test_the_vendored_schema_is_the_v3_run_contract",
+  "tests/unit/test_run_usage_export.py::test_a_37_attempt_projects_to_the_golden_vector_on_every_field_it_records",
+  "tests/unit/test_run_usage_export.py::test_the_exports_validator_reaches_the_consumers_verdict_on_every_golden_vector",
+  "tests/unit/test_run_v3_contract.py::test_each_contract_file_is_its_pinned_bytes",
+  "tests/unit/test_run_v3_contract.py::test_one_flipped_byte_fails_the_pin",
+  "tests/unit/test_run_v3_contract.py::test_dk_run_v3_is_the_017_run_record",
 ]
-notes = "DKDEVOPS-418 (feature 002, Stage 2): scripts/run_usage export projects each attempt x task.usage revision to dk.run.v3 (vendored from 058858bb, digest-pinned), validates it with a stdlib subset validator that refuses unknown keywords, prints NDJSON on stdout for dkify-ops run-sync (dk-os #108, contracts/run-usage-export.md); invalid and cohort-unknown attempts are withheld with exit 1. Golden vectors and the release/3.0 merge-commit pin wait on X-A (#612)."
+notes = "DKDEVOPS-418 (feature 002, Stage 2): scripts/run_usage export projects each attempt x task.usage revision to dk.run.v3 (main's schemas/dk.run.v3.json from #617, the same bytes as 058858bb, digest-pinned), validates it with a stdlib subset validator that refuses unknown keywords, prints NDJSON on stdout for dkify-ops run-sync (dk-os #108, contracts/run-usage-export.md); invalid and cohort-unknown attempts are withheld with exit 1. Proved against R0's golden vectors on main (#617): the 3.7 projection reproduces each valid vector on every field an attempt records, and the validator rejects each invalid one where the defect is (T031). X-A (a release/3.0 merge commit) was replaced by #617, so the schema is pinned where it lives (T030)."
 
 [context-mode-opt-in]
 status = "green"
