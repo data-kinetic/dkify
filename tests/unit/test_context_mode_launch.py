@@ -216,7 +216,7 @@ def test_golden_argv_and_env(world, polluted, arm):
     ]  # fmt: skip
     env = got["env"]
     assert env["CONTEXT_MODE_DIR"] == str(state / "cm")
-    assert env["CTX_FETCH_STRICT"] == "1" and env["DKIFY_VERSION"] == "3.6"
+    assert env["CTX_FETCH_STRICT"] == "1" and env["DKIFY_VERSION"] == "3.7"
     for gone_key in ("CLAUDE_CONFIG_DIR", "NODE_USE_ENV_PROXY", "HTTPS_PROXY", "CONTEXT_MODE_MCP_SENTINEL_DIR"):
         assert env[gone_key] is None
     assert env["TMPDIR"] == os.environ.get("TMPDIR")

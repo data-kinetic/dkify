@@ -12,7 +12,7 @@ settings or dkify core's rendered surfaces. Run it with::
         --repo <dk-os checkout> --root <replay root> --out <dir> [--max-runs N] [--wall-s 3600] \\
         [--expect-workspace <uuid> --expect-api-base <url>]    # contracts/replay.md
 
-`run` exports DKIFY_VERSION=3.6 into Claude's environment so the session's `dkify` resolves to 3.6.
+`run` exports DKIFY_VERSION=<major.minor of this dkify> into Claude's environment, so the session's `dkify` is this line.
 
 Producer version (dkify-ops T067): `dk.run.v3` carries no dkify version, so `dkify ops run-sync` stamps the
 version of the dkify it dispatches with. When the records come from a dkify that is not the installed one

@@ -1065,7 +1065,7 @@ def test_unit_env_strips_config_proxy_and_swarm_and_forces_compaction():
 
     env = replay.unit_env(base, Path("/state"))
 
-    assert env == {"PATH": "/bin", "CONTEXT_MODE_DIR": "/state/cm", "CTX_FETCH_STRICT": "1", "DKIFY_VERSION": "3.6",
+    assert env == {"PATH": "/bin", "CONTEXT_MODE_DIR": "/state/cm", "CTX_FETCH_STRICT": "1", "DKIFY_VERSION": "3.7",
                    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "100000", "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "38",
                    "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
 

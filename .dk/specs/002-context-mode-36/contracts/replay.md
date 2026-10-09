@@ -71,7 +71,7 @@ uv run --project <dkify checkout> python <dkify checkout>/scripts/context_mode r
 Key set pinned by a test; no path in any value (the canary test covers it). `stop_reason` ∈
 `cases-reached`, `max-runs`, `interrupted`, `leftover`.
 
-**Producer version** (dkify-ops T067): `dk.run.v3` carries no dkify version, so `dkify ops run-sync` stamps the version of the dkify it dispatches with. When the records come from a dkify that is not the installed one (this branch's checkout or a worktree venv), pass `--producer-version <semver>` to `run-sync`, set to the version of the dkify that ran `run_usage export`: `uv run --project <dkify checkout> python -c 'import dkify; print(dkify.__version__)'` (pyproject's version; `3.6.4` on this branch).
+**Producer version** (dkify-ops T067): `dk.run.v3` carries no dkify version, so `dkify ops run-sync` stamps the version of the dkify it dispatches with. When the records come from a dkify that is not the installed one (this branch's checkout or a worktree venv), pass `--producer-version <semver>` to `run-sync`, set to the version of the dkify that ran `run_usage export`: `uv run --project <dkify checkout> python -c 'import dkify; print(dkify.__version__)'` (pyproject's version; `3.7.2` on this branch since its port to 3.7.2).
 
 ## What the report says it does not say
 

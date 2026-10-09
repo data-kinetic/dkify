@@ -203,9 +203,17 @@ def test_claude_env(env):
         "TMPDIR": "/t",
         "CONTEXT_MODE_DIR": str(state / "cm"),
         "CTX_FETCH_STRICT": "1",
-        "DKIFY_VERSION": "3.6",
+        "DKIFY_VERSION": "3.7",  # the line of the dkify running the launcher (router: 3.7 -> 3.7.2)
     }
     assert "CLAUDE_CONFIG_DIR" in base
+
+
+def test_the_session_runs_the_launchers_dkify_line(env, monkeypatch):
+    """The session's `dkify` is the launcher's own line, never a pin that outlives a port (3.6 -> 3.7.2)."""
+    import dkify
+
+    monkeypatch.setattr(dkify, "__version__", "3.9.4")
+    assert wiring.claude_env({}, env[2])["DKIFY_VERSION"] == "3.9"
 
 
 def test_bad_session_id_refused(tmp_path):

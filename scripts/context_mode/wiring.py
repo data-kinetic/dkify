@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 
+import dkify
 from dkify import context
 
 from .runtime import HOOK_EVENTS, PROXY, SENTINEL_VAR, VERSION, package_dir
@@ -188,7 +189,8 @@ def claude_env(base: Mapping, state: Path) -> dict:
         {
             "CONTEXT_MODE_DIR": str(state / "cm"),
             "CTX_FETCH_STRICT": "1",
-            "DKIFY_VERSION": "3.6",  # X-G: the session's dkify resolves to 3.6 without the router
+            # X-G: the session's `dkify` is the launcher's own line (the router's override), whatever the project
+            "DKIFY_VERSION": ".".join(dkify.__version__.split(".")[:2]),
         }
     )
     return env
