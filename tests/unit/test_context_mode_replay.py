@@ -974,10 +974,14 @@ def test_a_runtime_that_is_not_ready_makes_every_case_unrunnable(world):
 # ---- the wall limit, interrupts and leftovers -----------------------------------------------------------------
 
 
-def test_a_run_past_its_wall_limit_loses_its_whole_group_and_the_next_case_waits_for_cleanup(world, monkeypatch):
+def test_a_run_past_its_wall_limit_loses_its_whole_group_and_the_next_case_waits_for_cleanup(world, monkeypatch,
+                                                                                                  capsys):
     monkeypatch.setenv("FAKE_PLAN", json.dumps({"hang": ["T001/off"]}))
 
     assert _replay(world, wall_s=2.5) == 0
+
+    said = capsys.readouterr().out
+    assert f"{SPEC}/T001 off: timeout, input unknown, unknown compaction(s)" in said and "None" not in said
 
     matrix = _matrix(world)
     hung = matrix["rows"][0]

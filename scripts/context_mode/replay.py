@@ -487,6 +487,11 @@ def _write_json(path: Path, data: dict, *, sort_keys: bool = True) -> None:
     os.replace(tmp, path)
 
 
+def _show(value: object) -> str:
+    """A metric for a human line: unknown is said, never printed as Python's None."""
+    return "unknown" if value is None else str(value)
+
+
 def _slug(case_id: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "-", case_id)
 
@@ -712,8 +717,8 @@ class Replay:
             "extensions": _extensions(usage.get("extensions")) if usage else None,
             "load_at_start": round(run.load, 2),
         }
-        emit.event("replay.row", f"{cid} {run.arm}: {row['outcome']}, input {row['input_total']}, "
-                   f"{row['compactions']} compaction(s), {row['wall_s']}s", log=False, **row)
+        emit.event("replay.row", f"{cid} {run.arm}: {row['outcome']}, input {_show(row['input_total'])}, "
+                   f"{_show(row['compactions'])} compaction(s), {_show(row['wall_s'])}s", log=False, **row)
         return row
 
     def _record(self, attempt: dict, usage: dict) -> None:
@@ -793,14 +798,11 @@ class Replay:
         }
 
     def summary(self, matrix: dict) -> str:
-        def show(value: object) -> str:
-            return "unknown" if value is None else str(value)
-
         lines = [f"replay: {len(matrix['rows'])} row(s), {len(matrix['unrunnable'])} unrunnable case(s), "
                  f"stopped: {matrix['stop_reason']}"]
-        lines += [f"  {r['case_id']} {r['arm']} (order {r['order']}): {r['outcome']}; input {show(r['input_total'])}, "
-                  f"envelope input {show(r['envelope_input_total'])}, peak context {show(r['peak_context'])}, "
-                  f"compactions {show(r['compactions'])}, bailed {r['bailed_attempts']}, wall {show(r['wall_s'])}s, "
+        lines += [f"  {r['case_id']} {r['arm']} (order {r['order']}): {r['outcome']}; input {_show(r['input_total'])}, "
+                  f"envelope input {_show(r['envelope_input_total'])}, peak context {_show(r['peak_context'])}, "
+                  f"compactions {_show(r['compactions'])}, bailed {r['bailed_attempts']}, wall {_show(r['wall_s'])}s, "
                   f"load at start {r['load_at_start']}" for r in matrix["rows"]]
         lines += [f"  unrunnable {u['case_id']}: {u['reason']}" for u in matrix["unrunnable"]]
         removed = matrix["removed"]
