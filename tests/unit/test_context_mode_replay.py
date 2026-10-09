@@ -492,6 +492,8 @@ def _group_gone(pgid: int, tries: int = 100) -> bool:
             os.killpg(pgid, 0)
         except ProcessLookupError:
             return True
+        except PermissionError:  # macOS: a member not reaped yet, as replay._group_alive reads it
+            pass
         time.sleep(0.05)
     return False
 
@@ -504,6 +506,22 @@ def _pid_gone(pid: int, tries: int = 100) -> bool:
             return True
         time.sleep(0.05)
     return False
+
+
+def test_a_group_left_as_an_unreaped_zombie_is_waited_for_not_an_error():
+    """macOS answers killpg(pgid, 0) with EPERM while a killed group's last member waits to be reaped (Linux
+    succeeds); a planted leftover's reparented child sits there until launchd reaps it, so EPERM means not yet."""
+    import threading
+
+    child = subprocess.Popen(["sleep", "60"], start_new_session=True)
+    os.killpg(child.pid, signal.SIGKILL)
+    time.sleep(0.2)  # dead and unreaped: the group holds only a zombie
+    reaper = threading.Timer(0.3, child.wait)
+    reaper.start()
+    try:
+        assert _group_gone(child.pid)
+    finally:
+        reaper.join()
 
 
 def _kill_everything(entries: list[dict]) -> None:
