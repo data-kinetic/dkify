@@ -47,7 +47,7 @@ repository's object store: 058858bb (dk.run.v3.json), 2a80cc75 (dkify#537 shell 
 
 - [x] T025 [US5] [kind:code] [model:mid] Port 3.0's compaction recorder for the replay's per-run settings, parity-tested on 3.0's own recorder payloads — `scripts/context_mode/replay.py`, `tests/unit/test_context_mode_replay.py`
 - [x] T026 [US5] [needs:T025] [kind:code] [model:premium] Run the serial forced-compaction replay: preconditions, alternating arms, load wait on `dkify.budget`, one process group per run, records and matrix, cleanup and leftover check, with planted leftovers of each kind (FR-025–FR-029) — `scripts/context_mode/replay.py`, `scripts/context_mode/__main__.py`, `tests/unit/test_context_mode_replay.py`
-- [ ] T027 [US5] [needs:T026] [kind:docs] [model:fast] Add the `context-mode-replay` ledger row (FR-032) — `capabilities.toml`
+- [x] T027 [US5] [needs:T026] [kind:docs] [model:fast] Add the `context-mode-replay` ledger row (FR-032) — `capabilities.toml`
 - [ ] T028 [US5] [needs:T027] [intent:verify] [kind:docs] [model:mid] Dry-run the harness on a two-task list in a scratch 3.6 repository with a fake `claude` and dkify#607's `dkify.budget` supplied read-only from its branch in a scratch overlay (it is not on main), killing one run with `kill -9`, and quote the four rows and the empty leftover check (brief Verification 7) — `.dk/specs/002-context-mode-36/verification/step-7-replay-dry.md`
 - [ ] T029 [US6] [needs:T028] [kind:docs] [model:fast] Write the default-readiness checklist with every row's state and evidence today, none blank (FR-030) — `.dk/specs/002-context-mode-36/verification/default-readiness.md`
 

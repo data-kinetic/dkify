@@ -665,3 +665,30 @@ tests = [
   "tests/unit/test_context_mode_guards.py::test_a_planted_ctx_shell_write_is_blocked_like_a_bash_write",
 ]
 notes = "DKDEVOPS-418 (feature 002, P-11): plan-gate and tag-gate read Context Mode's ctx_execute shell code and ctx_batch_execute commands as they read a Bash command, and never treat ctx_execute_file's read path as an edit; +4 core lines in hooks.is_shell/edited_paths; the shell_targets rule table (and so the OMP parity table) is unchanged."
+
+[context-mode-replay]
+status = "green"
+stage = "C3"
+tests = [
+  "tests/unit/test_context_mode_replay.py::test_fragment_hooks_pre_post_compact_and_session_start_compact",
+  "tests/unit/test_context_mode_replay.py::test_recorder_keeps_only_the_contract_fields",
+  "tests/unit/test_context_mode_replay.py::test_recorder_exits_zero_silently_on_garbage_stdin",
+  "tests/unit/test_context_mode_replay.py::test_recorder_is_stdlib_only",
+  "tests/unit/test_context_mode_replay.py::test_read_events_reads_what_the_recorder_wrote",
+  "tests/unit/test_context_mode_replay.py::test_matrix_key_set_and_note_are_pinned",
+  "tests/unit/test_context_mode_replay.py::test_no_combined_score_anywhere",
+  "tests/unit/test_context_mode_replay.py::test_cases_run_serially_with_alternating_arm_order",
+  "tests/unit/test_context_mode_replay.py::test_argv_and_environment_per_arm",
+  "tests/unit/test_context_mode_replay.py::test_load_wait_uses_the_budget_says_so_once_and_never_sleeps_for_real",
+  "tests/unit/test_context_mode_replay.py::test_records_are_valid_run_v3_and_stay_out_of_the_live_checkout",
+  "tests/unit/test_context_mode_replay.py::test_canary_and_paths_never_reach_the_matrix_or_the_records",
+  "tests/unit/test_context_mode_replay.py::test_everything_the_replay_created_is_removed_and_reported",
+  "tests/unit/test_context_mode_replay.py::test_refuses_without_the_gate_cpu_budget_and_names_it",
+  "tests/unit/test_context_mode_replay.py::test_refuses_when_connected_without_the_expected_binding",
+  "tests/unit/test_context_mode_replay.py::test_an_off_arm_that_is_not_done_makes_the_case_unrunnable_and_skips_its_on_arm",
+  "tests/unit/test_context_mode_replay.py::test_permission_ask_rules_refuse_the_case_before_any_run",
+  "tests/unit/test_context_mode_replay.py::test_a_run_past_its_wall_limit_loses_its_whole_group_and_the_next_case_waits_for_cleanup",
+  "tests/unit/test_context_mode_replay.py::test_an_interrupt_cleans_up_the_current_case_and_says_interrupted",
+  "tests/unit/test_context_mode_replay.py::test_a_planted_leftover_fails_the_check_and_stops_the_replay",
+]
+notes = "DKDEVOPS-418 (feature 002, Stage 4, FR-025-FR-029): scripts/context_mode replay runs dk-os 012's forced-compaction replay serially, one agent process at a time, arms alternating per case (off/on, then on/off), waiting while the 1-minute load exceeds dkify.budget.size (#607, on main since 3.7.0; refuses without it); each run in its own worktree and process group, the off arm with only 3.0's ported compaction recorder, the on arm with the opt-in's wiring plus the recorder; dk.run.v3 records and dk.context-mode-replay.v1 matrix.json with no combined score; every worktree, state dir and process group removed and proved gone before the next case (a planted leftover of each kind stops it). Dry run with a fake claude: verification/step-7-replay-dry.md. The 20-run replay on dk-os waits on 012's 3.x-era task list (X-C)."
