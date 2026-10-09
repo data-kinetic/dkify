@@ -116,7 +116,7 @@ def test_sync_renders_nothing_from_a_misspelt_value(dk, project, key, toml) -> N
     named = plant(project, key, toml)
     before = snapshot(project)
     res = dk("sync", cwd=project)
-    assert res.returncode == 1 and named in res.stdout, res.stdout + res.stderr
+    assert res.returncode == 2 and named in res.stdout, res.stdout + res.stderr  # a usage error, as everywhere else
     assert snapshot(project) == before
 
 

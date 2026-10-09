@@ -98,8 +98,8 @@ def read_toml(path: Path) -> dict:
             return tomllib.load(fh)
     except FileNotFoundError:
         return {}
-    except tomllib.TOMLDecodeError as exc:
-        raise ConfigError(f"{path}: {exc}") from None
+    except (OSError, ValueError) as exc:  # no TOML (the error has line and column), not UTF-8, or not ours to read
+        raise ConfigError(f"{path}: {getattr(exc, 'strerror', None) or exc}") from None
 
 
 def _merge(base: dict, over: dict, origin: dict, label: str, prefix: str = "") -> None:
@@ -241,6 +241,7 @@ def parse_value(raw: str) -> object:
 
 def set_value(path: Path, dotted: str, value: object | None) -> None:
     """Write (or with value=None remove) one key in a TOML file, editing only its line."""
+    read_toml(path)  # a file that does not parse is named with its line (ConfigError): never edited blind
     text = edit_text(path.read_text() if path.exists() else "", dotted, value)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
@@ -274,7 +275,10 @@ def edit_text(text: str, dotted: str, value: object | None) -> str:
                 insert -= 1
             lines.insert(insert, f"{key} = {format_value(value)}")
     text = "\n".join(lines).rstrip("\n") + "\n"
-    tomllib.loads(text)  # never write a file we cannot read back
+    try:
+        tomllib.loads(text)  # never write a file we cannot read back
+    except tomllib.TOMLDecodeError as exc:
+        raise ConfigError(f"{dotted}: {exc}; nothing was written") from None
     if value is not None and (why := wrong(dotted, value)):
         raise ConfigError(f"{why}; nothing was written")
     return text

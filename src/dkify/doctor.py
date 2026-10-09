@@ -96,12 +96,8 @@ def run(project: Path | None) -> int:
         found = share_version.read_text().strip()
         check(found == __version__, "warn", f"central share is {found}, dkify is {__version__}", "run `dkify setup`")
 
+    cfg, _ = config.load(project)  # a layer nobody can read (the machine's too) is main()'s to name: exit 2, no finding
     if project is not None:
-        try:
-            cfg, _ = config.load(project)
-        except config.ConfigError as exc:
-            findings.append(("error", f"config does not parse: {exc}", "fix the TOML syntax"))
-            cfg = {}
         check(paths.git_root(project) is not None, "warn",
               f"{project} is not a git repository: features get no branch, and task verify, swarm and "
               "rollback need git", "run `git init` (then commit), or accept feature-without-branch mode")

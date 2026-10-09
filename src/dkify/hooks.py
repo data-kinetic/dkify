@@ -287,6 +287,25 @@ def stop(root: Path, payload: dict) -> int:
 HANDLERS = {"plan-gate": plan_gate, "tag-gate": tag_gate, "brief": brief, "stop": stop, "session-end": session_end}
 
 
+def config_stop(name: str, root: Path, payload: dict, exc: Exception) -> int:
+    """A config nobody can read (a ConfigError; any other error is raised again) is the person's file, not a
+    dkify incident, and no guard reads it as "nothing is configured": plan-gate and tag-gate stop (2), the
+    others say it (1). The way out is never blocked: plan-gate passes an edit that touches only config layers,
+    as it always passed a path outside the project and a shell call that writes none."""
+    from dkify import config
+
+    if not isinstance(exc, config.ConfigError):
+        raise exc
+    layers, cwd = [path.resolve() for _, path in config.layer_files(root)], Path(payload.get("cwd") or ".")
+    judged = [t for t in ((cwd / p).resolve() for p in edited_paths(payload)) if t.is_relative_to(root) and t not in layers]
+    if name == "plan-gate" and not judged:
+        return 0
+    print(f"{'BLOCKED by ' if name == 'plan-gate' else ''}dkify {name}: {exc}. Until that is fixed dkify reads "
+          "nothing from the config, and no guard passes on a guess. plan-gate lets through an edit to a config file, "
+          "and a shell command that writes nothing else.", file=sys.stderr)
+    return BLOCK if name in ("plan-gate", "tag-gate") else 1
+
+
 HOOK_BUDGET_MS = 80
 
 
@@ -305,7 +324,10 @@ def run(name: str, agent: str | None = None) -> int:
         from dkify import emit
 
         emit.configure(json_mode=False, project=root)
-        code = HANDLERS[name](root, payload)
+        try:
+            code = HANDLERS[name](root, payload)
+        except Exception as inner:  # a config that cannot be read fails closed; anything else is raised again
+            code = config_stop(name, root, payload, inner)
     except Exception as exc:  # a broken hook must say so, not silently allow or block
         from dkify import emit, feedback
 
