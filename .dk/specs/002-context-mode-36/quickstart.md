@@ -1,6 +1,6 @@
 # Quickstart: checking 002-context-mode-36 by hand
 
-All commands run from a dkify checkout `DK` on this branch, against a dkify 3.6 project `P`.
+All commands run from a dkify checkout `DK` on this branch, against a dkify 3.7 project `P` (`.dk/config.toml`; the feature was built on 3.6 and ported to 3.7.2 on 2026-10-09).
 
 ```bash
 DK=~/Code/dkify    # this checkout
@@ -34,7 +34,7 @@ find ~/.claude ~/.npm -path '*/projects/*' -prune -o -type f -print0 | xargs -0 
 diff before.txt after.txt   # the `with` change set must be a subset of the `without` one
 ```
 
-The replay (needs dk-os 012's 3.6-era `replay-tasks.json` and dkify#607 on main):
+The replay (needs dk-os 012's 3.x-era `replay-tasks.json`, X-C; dkify#607's `dkify.budget` is on main since 3.7.0):
 
 ```bash
 uv run --project $DK python $DK/scripts/context_mode replay --tasks pilot/replay-tasks.json \

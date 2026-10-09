@@ -177,6 +177,10 @@ waiting to be reaped (Linux succeeds), and the test helper took that as an error
 harness's own `_group_alive` already reads EPERM as alive. Fixed in the test helper with a deterministic regression
 test (`fb27e2f6`).
 
+The killed run's progress line above reads `input None, None compaction(s)` while the summary says `unknown`
+for the same values: the line printed Python's `None`. Fixed after this run (`ae9009de`): both lines share one
+formatter, and the wall-limit test reads the line.
+
 ## Reproduce
 
 `<dkify checkout>/.venv/bin/python drive.py <dkify checkout> <fresh dir> [--plant-skip-worktree-removal]`, with the

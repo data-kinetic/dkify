@@ -169,9 +169,11 @@ locally (CI keeps 1.0). Before the PR: `uv run pytest -n 3 -m "not timing"`, the
 ## Rollout
 
 - Stage 1 ships to every machine at its next install from `main`; the field is optional and
-  additive. dk-os CI stays pinned at v3.6.4 and does not see it (preflight nit).
+  additive. dk-os pins a released dkify (3.7.2 since dk-os #117) and sees it only in a release that carries it.
 - `scripts/` is not in the wheel (`packages = ["src/dkify"]`); it is run from a checkout.
-- Philipp's machine: after merge, update the `dkify36` environment (owner ask; X-G).
+- Philipp's machine: after merge, update the 3.7.2 install the version router sends `config.toml` projects to
+  (owner ask; X-G). Until then a launched session's `dkify` is the v3.7.2 tag, without the guard parity (T021)
+  or the session seam (T001, T002). (Was the `dkify36` environment; the port to 3.7.2 on 2026-10-09 moved it.)
 - Reversal: revert the commits; the attempt and gate fields are additive, so no reader breaks.
   The runtime directory is removed with `rm -rf <dk_home()>/runtimes/context-mode-1.0.169-*`.
 - After the verdict (the brief's schedule): capture moves into core when dkify#546 frees the
