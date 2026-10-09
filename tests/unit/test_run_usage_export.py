@@ -140,6 +140,61 @@ def test_invalid_documents_are_rejected_at_their_pointer(name):
     assert found is not None and found[0] == v["pointer"], found
 
 
+# ----------------------------------------------------------------------------- the golden vectors (T031)
+# R0's golden vectors are main's own file (#617, tests/fixtures/dk-run-v3/v1.json, pinned by
+# test_run_v3_contract.py), recorded by the 3.0 line's projection. DK-OS and Rocksteady vendor them.
+
+GOLDEN = json.loads((REPO / "tests/fixtures/dk-run-v3/v1.json").read_text())
+#: Where the export's validator must point for each golden defect.
+GOLDEN_POINTERS = {
+    "missing-compactions": "", "missing-extensions": "", "missing-agent_profile": "",
+    "sixth-tokens-key": "/tokens/reasoning", "bool-count": "/tokens/cache_read",
+    "negative-count": "/compactions/0/tokens_before", "trigger-outside-enum": "/compactions/0/trigger",
+    "compaction-without-tokens_before": "/compactions/0", "extension-without-patch_sha": "/extensions/0",
+}
+#: Fields a 3.7 attempt cannot carry, each by the contract (run-usage-export.md): a subscription session
+#: reports no turns, cost or result channel; dkify adapters send agent_profile null (012's dk-os lane
+#: filters on it); remote_hash is a key the 3.0 vectors omit and the export always sends as null.
+BY_DESIGN = {"turns": None, "cost_actual_usd": None, "cost_is_stale": None, "result_channel": None,
+             "agent_profile": None, "remote_hash": None}
+
+
+def _as_37_records(run: dict) -> tuple[dict, dict]:
+    """The dk.task-attempt.v1 line and the task.usage revision a 3.7 session records for `run`."""
+    ended, started = (datetime.fromisoformat(run[k]) for k in ("ended_at", "started_at"))
+    attempt = {"schema": "dk.task-attempt.v1", "ts": ended.strftime("%Y-%m-%dT%H:%M:%S%z"), "feature": run["feature"],
+               "task": run["task_id"], "attempt": run["attempt"], "run_id": run["run_id"], "agent": run["agent"],
+               "model": run["model_alias"], "outcome": run["outcome"], "commit": run["commit_sha"],
+               "duration_ms": int((ended - started).total_seconds() * 1000),
+               "files": [f"f{i}" for i in range(run["files_touched_count"])],
+               "gates": [{"name": g["name"], "exit": g["exit_code"], "passed": g["passed"], "ms": g["elapsed_ms"],
+                          "log": None, "outcome": "pass" if g["passed"] else "fail", "command": g["command"]}
+                         for g in run["gates"]]}
+    if run["agent_session_id"] is not None:
+        attempt["agent_session_id"] = run["agent_session_id"]
+    usage = {"revision": run["revision"], "model_id": run["model_id"], "tokens": run["tokens"],
+             "compactions": run["compactions"], "extensions": run["extensions"]}
+    return attempt, usage
+
+
+@pytest.mark.parametrize("index", range(len(GOLDEN["valid"])), ids=[v["name"] for v in GOLDEN["valid"]])
+def test_a_37_attempt_projects_to_the_golden_vector_on_every_field_it_records(index):
+    """FR-013: what the 3.0 projection sent, the 3.7 export sends, field for field; only BY_DESIGN differs."""
+    golden = GOLDEN["valid"][index]["run"]
+    doc = run_v3.project_run(*_as_37_records(golden))
+    assert schema_check.first_problem(doc, SCHEMA) is None
+    shared = set(golden) - set(BY_DESIGN)
+    assert len(shared) >= 27  # never a vacuous comparison
+    assert {k: doc[k] for k in shared} == {k: golden[k] for k in shared}
+    assert {k: doc[k] for k in BY_DESIGN} == BY_DESIGN
+
+
+def test_the_exports_validator_reaches_the_consumers_verdict_on_every_golden_vector():
+    assert [schema_check.first_problem(v["run"], SCHEMA) for v in GOLDEN["valid"]] == [None] * len(GOLDEN["valid"])
+    found = {v["name"]: (schema_check.first_problem(v["run"], SCHEMA) or ("accepted",))[0] for v in GOLDEN["invalid"]}
+    assert found == GOLDEN_POINTERS
+
+
 def test_projection_copies_no_sub_object_whole():
     """L039: an attempt's gate detail and a usage record's extra keys never reach the document."""
     v = _vector("cohort-loaded")
