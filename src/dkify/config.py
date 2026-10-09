@@ -289,8 +289,11 @@ def parse_value(raw: str) -> object:
 
 def set_value(path: Path, dotted: str, value: object | None) -> None:
     """Write (or with value=None remove) one key in a TOML file, editing only its line."""
-    read_toml(path)  # a file that does not parse is named with its line (ConfigError): never edited blind
-    text = edit_text(path.read_text() if path.exists() else "", dotted, value)
+    try:
+        text = edit_text(path.read_text() if path.exists() else "", dotted, value)
+    except (ConfigError, OSError, ValueError):
+        read_toml(path)  # when the file as it is cannot be read, say that with its own line; an edit that mends it is written
+        raise
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
 

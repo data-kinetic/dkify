@@ -76,15 +76,28 @@ def test_a_command_names_the_file_the_line_and_the_error_and_exits_2(dk, project
     assert snapshot(project) == before
 
 
+FLAG = {"project": (), "local": ("--local",), "machine": ("--machine",)}
+
+
 @pytest.mark.parametrize("layer", LAYERS)
-@pytest.mark.parametrize("action", [("set", "stack", "python"), ("unset", "stack")], ids=" ".join)
-def test_config_set_and_unset_do_not_edit_a_file_they_cannot_read(dk, project, layer, action) -> None:
+@pytest.mark.parametrize("action", [("set", "attribution", "none"), ("unset", "attribution")], ids=" ".join)
+def test_config_set_and_unset_of_another_key_name_the_file_and_write_nothing(dk, project, layer, action) -> None:
     said = break_layer(dk.home, project, layer)
-    flag = {"project": (), "local": ("--local",), "machine": ("--machine",)}[layer]
-    res = dk("config", *flag, *action, cwd=project)
+    res = dk("config", *FLAG[layer], *action, cwd=project)
     assert res.returncode == 2 and said in res.stdout, f"exit {res.returncode}\n{res.stdout}\n{res.stderr}"
     quiet(res, dk.home)
     assert layer_file(dk.home, project, layer).read_text() == BROKEN
+
+
+@pytest.mark.parametrize("layer", LAYERS)
+@pytest.mark.parametrize("action", [("set", "stack", "python"), ("unset", "stack")], ids=" ".join)
+def test_config_set_and_unset_of_the_broken_line_s_key_repair_it(dk, project, layer, action) -> None:
+    """Control, green before this change too: the edit rewrites or removes that one line, and the result parses.
+    dkify's own way out, beside an editor."""
+    break_layer(dk.home, project, layer)
+    dk.ok("config", *FLAG[layer], *action, cwd=project)
+    assert "stack = =" not in layer_file(dk.home, project, layer).read_text()
+    dk.ok("config", "get", "stack", cwd=project)
 
 
 def test_config_set_of_a_key_toml_cannot_hold_is_a_usage_error_too(dk, project) -> None:

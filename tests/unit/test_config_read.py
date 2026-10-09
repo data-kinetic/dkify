@@ -26,11 +26,17 @@ def test_a_file_nothing_can_read_is_a_config_error_naming_it(tmp_path: Path, dat
 def test_no_writer_edits_a_file_it_cannot_read_or_leaves_one_behind(tmp_path: Path) -> None:
     path = tmp_path / "config.toml"
     path.write_text('agents = ["claude"]\nstack = = "auto"\n')
-    for value in ("python", None):
+    for value in ("dkify", None):  # another key: the file would still not parse, so its own line is what is said
         with pytest.raises(config.ConfigError) as err:
-            config.set_value(path, "stack", value)
+            config.set_value(path, "attribution", value)
         assert str(err.value) == f"{path}: Invalid value (at line 2, column 9)"
     assert path.read_text() == 'agents = ["claude"]\nstack = = "auto"\n'
+    path.write_bytes(b'stack = "\xff"\n')
+    with pytest.raises(config.ConfigError, match="codec can't decode"):
+        config.set_value(path, "attribution", "dkify")
+    path.write_text('agents = ["claude"]\nstack = = "auto"\n')
+    config.set_value(path, "stack", None)  # the broken line's own key: removing (or rewriting) it is the repair
+    assert path.read_text() == 'agents = ["claude"]\n'
     path.write_text('agents = ["claude"]\n')
     with pytest.raises(config.ConfigError, match=r"agents.claude: .*\(at line \d+, column \d+\); nothing was written"):
         config.set_value(path, "agents.claude", "x")  # `agents` is an array: the edit would not parse
