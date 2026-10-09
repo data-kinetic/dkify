@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import tomllib
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -155,16 +156,24 @@ def test_nudge_stops_on_a_value_of_the_wrong_type(dk, project, key, toml) -> Non
 
 @pytest.mark.parametrize("key", ["retention.tasks_days", "retention.failures_days", "retention.success_days"])
 def test_prune_does_not_read_true_as_one_day(dk, project, key) -> None:
-    """`true` is 1 to Python: every record older than a day was "expired"."""
+    """`true` is 1 to Python: a task line, a passed run and a failed run, two days old, which every default
+    keeps, were "expired"."""
     named = plant(project, key, "true")
     runs = project / ".dk" / "runs"
-    runs.mkdir(parents=True, exist_ok=True)
-    old = '{"ts": "2026-01-01T00:00:00+0000", "task": "T001", "feature": "001-demo", "outcome": "done"}\n'
-    (runs / "tasks.jsonl").write_text(old)
+    stamp = (datetime.now() - timedelta(days=2)).strftime("%Y%m%dT%H%M%S")
+    passed, failed = runs / f"{stamp}-a1", runs / f"{stamp}-b2"
+    for run in (passed, failed):
+        run.mkdir(parents=True)
+    ts = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+    lines = "".join(json.dumps({"ts": ts, "task": "T001", "feature": "001-demo", "run_id": run.name, "outcome": outcome})
+                    + "\n" for run, outcome in ((passed, "done"), (failed, "gate_failed")))
+    (runs / "tasks.jsonl").write_text(lines)
     for argv in (("report", "prune", "--check"), ("report", "prune")):
         res = dk(*argv, cwd=project)
         assert res.returncode == 2 and named + "a number" in res.stdout, res.stdout + res.stderr
-    assert (runs / "tasks.jsonl").read_text() == old
+    assert (runs / "tasks.jsonl").read_text() == lines and passed.is_dir() and failed.is_dir()
+    (project / ".dk" / "config.local.toml").unlink()
+    assert "nothing to prune" in dk.ok("report", "prune", "--check", cwd=project).stdout  # the defaults keep all three
 
 
 def test_feedback_is_not_sent_to_a_repo_that_is_no_string(dk, project) -> None:
