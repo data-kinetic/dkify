@@ -122,8 +122,10 @@ def validate(tag_id: str, raw: object) -> tuple[dict | None, list[str]]:
         elif kind == "command":
             if not isinstance(rule["command"], str) or not rule["command"].strip():
                 problems.append(f"{where} command must be a non-empty string")
-            if not isinstance(rule.get("must_exit", 0), int):
+            if type(rule.get("must_exit", 0)) is not int:  # true is 1 to int(): it would want exit 1
                 problems.append(f"{where} must_exit must be an integer")
+            if type(rule.get("timeout_s", 0)) is not int:
+                problems.append(f"{where} timeout_s must be a whole number of seconds")
         elif kind == "file_exists":
             if not isinstance(rule.get("must", True), bool):
                 problems.append(f"{where} must is true or false for file_exists")

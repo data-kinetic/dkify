@@ -8,6 +8,7 @@ value came from, so `dkify config` can show it.
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 import tomllib
@@ -36,6 +37,11 @@ CHOICES: dict[str, tuple] = {
     "build.mode": ("auto", "self", "lane", "swarm"),
     "feedback.share": ("ask", "never"),
 }
+# Every other key of the defaults takes a value of its default's type (`types`) and gets the same refusals; what
+# reads one calls `refuse` first. true is no number, "false" is not false, and a whole number is no fraction:
+# only seconds, megabytes and days (`_s`, `_mb`, `_days`) take one.
+_KIND = {bool: "true or false", int: "a whole number", float: "a number", str: "a string", list: "a list of strings",
+         dict: "a table"}
 
 
 class ConfigError(Exception):
@@ -105,6 +111,9 @@ def read_toml(path: Path) -> dict:
 def _merge(base: dict, over: dict, origin: dict, label: str, prefix: str = "") -> None:
     for key, value in over.items():
         dotted = f"{prefix}{key}"
+        if key in base and isinstance(value, dict) != isinstance(base[key], dict):  # never echoed: it may be a secret
+            raise ConfigError(f"{dotted} is {'a value, not a table' if isinstance(value, dict) else 'a table: it takes keys, not a value'}"
+                              f" (set in the {label} layer)")
         if isinstance(value, dict) and isinstance(base.get(key), dict):
             _merge(base[key], value, origin, label, dotted + ".")
         else:
@@ -146,9 +155,38 @@ def get(cfg: dict, dotted: str, default: object = None) -> object:
     return node
 
 
+def _leaves(node: dict, prefix: str = ""):
+    for key, value in node.items():
+        yield prefix + key, value
+        if isinstance(value, dict):
+            yield from _leaves(value, f"{prefix}{key}.")
+
+
+@functools.cache
+def types() -> dict[str, tuple]:
+    """{key: the types its value may have}, read off the packaged defaults: every key and table that is neither
+    enumerated (CHOICES) nor user-defined (FREE_TABLES)."""
+    return {key: (str, list) if key == "execution.worktree_setup" else
+            (float,) if type(value) is int and key.endswith(("_s", "_mb", "_days")) else (type(value),)
+            for key, value in _leaves(read_toml(DEFAULTS))
+            if key not in CHOICES and not any(key == t or key.startswith(t + ".") for t in FREE_TABLES)}
+
+
+def _fits(value: object, kind: type) -> bool:
+    if kind is list:
+        return type(value) is list and all(type(v) is str for v in value)
+    return type(value) is kind or kind is float and type(value) is int
+
+
 def wrong(dotted: str, value: object) -> str | None:
-    """Why `value` is no value of the enumerated key `dotted`, naming both; None when it is one, or the key
-    takes any value. Types count: 1 is not `true`, and `agents` is a list."""
+    """Why `value` is no value of the key `dotted`, naming both; None when it is one, or the key takes any
+    value (a user-defined one). Types count: 1 is not `true`, and `agents` is a list."""
+    if dotted not in CHOICES:
+        kinds = types().get(dotted, ())
+        if not kinds or any(_fits(value, kind) for kind in kinds):
+            return None
+        shown = "…" if dotted == "marketplace.sources" else repr(value)  # may be a pasted credential (gitsrc)
+        return f"{dotted} = {shown} is not {' or '.join(_KIND[kind] for kind in kinds)}"
     allowed = CHOICES.get(dotted, ())
     members = value if dotted == "agents" else [value]
     if not allowed or isinstance(members, list) and all(any(m == a and type(m) is type(a) for a in allowed)
@@ -159,18 +197,26 @@ def wrong(dotted: str, value: object) -> str | None:
 
 
 def choice(cfg: dict, dotted: str, default: object) -> object:
-    """An enumerated key's value (`default` when `cfg` leaves it out). One outside its set is a ConfigError
-    that names it: never a fallback to one of them."""
+    """An enumerated or typed key's value (`default` when `cfg` leaves it out). One outside its set, or of
+    another type, is a ConfigError that names it: never a fallback to one of them."""
     value = get(cfg, dotted, default)
     if why := wrong(dotted, value):
         raise ConfigError(why)
     return value
 
 
+def refuse(cfg: dict, *under: str) -> None:
+    """ConfigError naming each typed key at or below `under` that `cfg` sets to a value of another type: what
+    reads those keys calls this first, and stops instead of guessing."""
+    if bad := [why for key in types() if any(key == u or key.startswith(u + ".") for u in under)
+               and (value := get(cfg, key, _MISSING)) is not _MISSING and (why := wrong(key, value))]:
+        raise ConfigError("; ".join(bad))
+
+
 def wrong_values(project: Path | None, under: str = "") -> list[str]:
-    """`wrong` for each enumerated key in effect (only `under` and the keys below it, when given), with its layer."""
+    """`wrong` for each enumerated or typed key in effect (only `under` and the keys below it, when given), with its layer."""
     cfg, origin = load(project)
-    return [f"{why} (set in the {origin.get(key, 'packaged')} layer)" for key in CHOICES
+    return [f"{why} (set in the {origin.get(key, 'packaged')} layer)" for key in (*CHOICES, *types())
             if (not under or key == under or key.startswith(under + ".")) and (why := wrong(key, get(cfg, key)))]
 
 
@@ -279,8 +325,9 @@ def edit_text(text: str, dotted: str, value: object | None) -> str:
         tomllib.loads(text)  # never write a file we cannot read back
     except tomllib.TOMLDecodeError as exc:
         raise ConfigError(f"{dotted}: {exc}; nothing was written") from None
-    if value is not None and (why := wrong(dotted, value)):
-        raise ConfigError(f"{why}; nothing was written")
+    for key, part in () if value is None else _leaves({dotted: value}):  # an inline table: each key in it too
+        if why := wrong(key, part):
+            raise ConfigError(f"{why}; nothing was written")
     return text
 
 

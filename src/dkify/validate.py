@@ -488,7 +488,10 @@ def dk_names_allowed(project: Path | None) -> bool:
         return False
     if setting in (True, False):
         return setting
-    sources = [str(s) for s in config.get(cfg, "marketplace.sources", []) or []]
+    sources = config.get(cfg, "marketplace.sources", [])
+    if why := config.wrong("marketplace.sources", sources):  # a string here was read letter by letter
+        emit.warn(f"{why}: dk-* names are refused until it is one")
+        return False
     origin = paths.git_file(project, "config") or ""  # remote URLs, read from disk: no git process
     return any(s.startswith("data-kinetic/") or "github.com/data-kinetic/" in s for s in [*sources, origin])
 

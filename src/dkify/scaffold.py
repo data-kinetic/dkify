@@ -320,6 +320,7 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
     cfg, _ = config.load(root)
     for key in ("agents", "stack", "attribution"):  # a misspelt one is a ConfigError: nothing is rendered from a guess
         config.choice(cfg, key, None)
+    config.refuse(cfg, "commit_renders", "ci")  # "false" is not false: nothing is un-ignored or seeded on a guess
     project_stack = stack.effective(root, cfg.get("stack"))
     own = tx
     record = _load_record(root)

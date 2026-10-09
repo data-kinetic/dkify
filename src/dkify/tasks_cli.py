@@ -140,8 +140,8 @@ def _waves(args, project, feature_dir, view) -> int:
     from dkify import config
 
     size = args.max
-    if size is None:  # a config nobody can read stops here: never a wave of any width
-        size = int(config.get(config.load(project)[0], "swarm.max_workers") or 0) or None
+    if size is None:  # a config nobody can read, or a width that is no number, stops here: never a wave of any width
+        size = config.choice(config.load(project)[0], "swarm.max_workers", 0) or None
     cycles = view.graph.cycles()
     if cycles:
         text = ["cannot plan waves: dependency cycle"] + ["  " + " → ".join(c) for c in cycles]

@@ -45,7 +45,7 @@ def test_a_value_outside_the_set_is_named_with_the_set(key, value, named) -> Non
 
 
 @pytest.mark.parametrize("key,value", [("guards.plan_gate", "off"), ("marketplace.dk_names", False), ("agents", []),
-                                       ("agents", ["omp", "claude"]), ("swarm.max_workers", "many"), ("lanes.mid.claude", "x")])
+                                       ("agents", ["omp", "claude"]), ("tags.NOLOG.active", "many"), ("lanes.mid.claude", "x")])
 def test_a_value_of_the_set_and_any_value_of_a_free_key_pass(key, value) -> None:
     assert config.wrong(key, value) is None
 

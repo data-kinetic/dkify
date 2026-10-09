@@ -1,7 +1,8 @@
 # dkify packaged defaults. Layers, lowest to highest:
 #   this file < ~/.dk/config.toml < .dk/config.toml < .dk/config.local.toml
 # Tables merge key by key; arrays and scalars replace. `dkify config explain <key>`
-# prints the comment above a key.
+# prints the comment above a key. A key takes a value of its default's type (seconds,
+# megabytes and days also take a fraction): `dkify config set`, `check` and `doctor` refuse any other.
 
 # Agents dkify renders skills, workers and hooks for: claude, codex, omp.
 agents = ["claude", "codex"]

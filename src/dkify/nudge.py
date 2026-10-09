@@ -498,6 +498,7 @@ def run(project: Path, feature: str | None, *, send: bool = False, dry_run: bool
 
     cfg = config.load(project)[0]
     try:
+        config.refuse(cfg, "nudge")  # the rails and the timeout: a wrong type is no number
         mode = config.choice(cfg, "nudge.mode", "suggest")
     except config.ConfigError as exc:  # a misspelt mode is none of them, and never "suggest": no nudge
         emit.event("error", str(exc), log=False)
@@ -550,6 +551,7 @@ def on_stop(root: Path, payload: dict) -> int:
 
     cfg = config.load(root)[0]
     try:
+        config.refuse(cfg, "nudge")
         mode = config.choice(cfg, "nudge.mode", "suggest")
     except config.ConfigError as exc:  # no nudge, and exit 1 so the agent host shows the person why
         print(f"dkify nudge is off: {exc}", file=sys.stderr)

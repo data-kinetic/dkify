@@ -111,7 +111,7 @@ def run(project: Path | None) -> int:
                    if problem.startswith("jev.") else "remove it, or check `dkify config explain`")
             findings.append(("warn", f"unknown config key {problem}", fix))
         for problem in config.wrong_values(project):
-            findings.append(("error", problem, "`dkify config set <key> <one of them>` (--local or --machine for "
+            findings.append(("error", problem, "`dkify config set <key> <a value it takes>` (--local or --machine for "
                              "those layers), or `dkify config unset <key>` for the default"))
         for agent in cfg.get("agents", []):
             binary = AGENT_BINARIES.get(agent)
