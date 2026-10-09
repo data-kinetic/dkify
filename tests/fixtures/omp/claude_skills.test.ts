@@ -2,7 +2,7 @@
 // discovers them but only as /skill:<name>, with no $ARGUMENTS expansion. This exercises the
 // extension's own registration: each skill becomes /<name>, expanded the way Claude Code
 // expands a file command. Run under bun by tests/unit/test_omp_extension.py.
-import { cpSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -46,8 +46,13 @@ function fakePi() {
 // A copy of the rendered template at <root>/.omp/extensions/dkify.ts, so SKILLS_DIR (resolved
 // from the module file, not the cwd) lands on <root>/.claude/skills — exactly like a real
 // project or worktree.
+//
+// realpath: the extension finds SKILLS_DIR from import.meta.url, which bun reports with
+// symlinks resolved. macOS's default TMPDIR lives under /var -> /private/var (and /tmp ->
+// /private/tmp), so an unresolved root never matched the "Base directory" the extension
+// printed, and this test failed on every Mac (DKOSPLAT-100). Compare against the same path.
 function makeWorkspace(withSkills: boolean): string {
-  const root = mkdtempSync(join(tmpdir(), "dkify-skills-"));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "dkify-skills-")));
   mkdirSync(join(root, ".omp", "extensions"), { recursive: true });
   cpSync(SOURCE, join(root, ".omp", "extensions", "dkify.ts"));
   if (withSkills) {
@@ -93,13 +98,17 @@ async function registersOnlyValidUserInvocableSkills(): Promise<void> {
     pi.commands.get("b")?.description === "Skill B" ? pass() : fail("b: description mismatch");
 
     // a, with "  x $& y  ": $& is user text, never a replacement pattern; no $ARGUMENTS or
-    // frontmatter left; the base-directory prefix names this skill's own directory.
+    // frontmatter left; the base-directory prefix names this skill's own directory. Four
+    // checks, four messages: one combined check used to report any of them as "$& expansion".
     pi.commands.get("a")!.handler("  x $& y  ", { ui: { notify() {} } });
     const bodyA = pi.sent.at(-1)!;
-    bodyA.includes("x $& y") && !bodyA.includes("$ARGUMENTS") && !bodyA.includes("---\n") &&
-      bodyA.startsWith(`Base directory for this skill: ${join(root, ".claude", "skills", "a")}`)
+    bodyA.includes("x $& y") ? pass() : fail("a: $& was read as a replacement pattern: " + JSON.stringify(bodyA));
+    !bodyA.includes("$ARGUMENTS") ? pass() : fail("a: $ARGUMENTS left in the body: " + JSON.stringify(bodyA));
+    !bodyA.includes("---\n") ? pass() : fail("a: frontmatter left in the body: " + JSON.stringify(bodyA));
+    const baseA = `Base directory for this skill: ${join(root, ".claude", "skills", "a")}`;
+    bodyA.startsWith(baseA)
       ? pass()
-      : fail("a: $& expansion mismatch: " + bodyA);
+      : fail(`a: base-directory prefix mismatch: expected ${JSON.stringify(baseA)}, got ${JSON.stringify(bodyA.split("\n")[0])}`);
 
     // a, with "": the placeholder becomes an empty string, not "undefined" or left in place.
     pi.commands.get("a")!.handler("", { ui: { notify() {} } });
