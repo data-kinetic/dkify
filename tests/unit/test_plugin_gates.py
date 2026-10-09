@@ -50,6 +50,13 @@ def test_a_blocking_plugin_gate_names_its_reasons(tmp_path, fake_exec):
     assert results[0]["name"] == "plugin:jev" and results[0]["passed"] is False
 
 
+def test_a_blocking_plugin_gates_entry_names_the_command_that_ran(tmp_path, fake_exec):
+    fake_exec((1, json.dumps({"verdict": "fail"})))  # DKDEVOPS-418 FR-002: every gate entry carries its command
+    results = []
+    taskrun._plugin_gates(verify(tmp_path), results)
+    assert results[0]["command"] == "dkify plugin exec jev gate"
+
+
 @pytest.mark.parametrize("reply, why", [(2, "exit 2, no result"), ((3, "Traceback …"), "exit 3, no result")])
 def test_a_missing_or_broken_plugin_fails_closed(tmp_path, fake_exec, reply, why):
     fake_exec(reply)  # a bare 2 is plugin_exec's early refusal: not installed / not cached / no runtime

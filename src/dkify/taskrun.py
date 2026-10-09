@@ -658,7 +658,7 @@ def _plugin_gates(v: Verify, results: list) -> str | None:
             why = f"plugin gate {name}: " + ("; ".join(map(str, result.get("reasons") or [])) or
                                               str(result.get("verdict") or f"exit {code}, no result"))
             results.append({"name": f"plugin:{name}", "exit": code, "passed": False, "ms": v.spans.rows[-1]["ms"],
-                            "log": None, "reason": why})
+                            "log": None, "reason": why, "command": f"dkify plugin exec {name} gate"})
             blocks.append(why)
     return "; ".join(blocks) or None
 
