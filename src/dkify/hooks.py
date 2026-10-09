@@ -288,21 +288,23 @@ HANDLERS = {"plan-gate": plan_gate, "tag-gate": tag_gate, "brief": brief, "stop"
 
 
 def config_stop(name: str, root: Path, payload: dict, exc: Exception) -> int:
-    """A config nobody can read (a ConfigError; any other error is raised again) is the person's file, not a
-    dkify incident, and no guard reads it as "nothing is configured": plan-gate and tag-gate stop (2), the
-    others say it (1). The way out is never blocked: plan-gate passes an edit that touches only config layers,
-    as it always passed a path outside the project and a shell call that writes none."""
-    from dkify import config
+    """A config nobody can read, or a tag it defines wrongly (ConfigError, TagError; any other error is raised
+    again), is the person's file, not a dkify incident, and no guard reads it as "nothing is configured":
+    plan-gate and tag-gate stop (2), the others say it (1). The way out is never blocked: plan-gate passes an
+    edit that touches only config layers, as it always passed a path outside the project that owns it and a
+    shell call that writes none."""
+    from dkify import config, tags
 
-    if not isinstance(exc, config.ConfigError):
+    if not isinstance(exc, (config.ConfigError, tags.TagError)):
         raise exc
     layers, cwd = [path.resolve() for _, path in config.layer_files(root)], Path(payload.get("cwd") or ".")
-    judged = [t for t in ((cwd / p).resolve() for p in edited_paths(payload)) if t.is_relative_to(root) and t not in layers]
+    judged = [t for t in ((cwd / p).resolve() for p in edited_paths(payload))
+              if t not in layers and t.is_relative_to(paths.find_project(t.parent) or root)]  # the owner, as plan_gate finds it
     if name == "plan-gate" and not judged:
         return 0
-    print(f"{'BLOCKED by ' if name == 'plan-gate' else ''}dkify {name}: {exc}. Until that is fixed dkify reads "
-          "nothing from the config, and no guard passes on a guess. plan-gate lets through an edit to a config file, "
-          "and a shell command that writes nothing else.", file=sys.stderr)
+    print(f"{'BLOCKED by ' if name == 'plan-gate' else ''}dkify {name}: {exc}. Until that is fixed this guard "
+          "passes nothing on a guess. plan-gate lets through an edit to a config file, and a shell command that "
+          "writes nothing else.", file=sys.stderr)
     return BLOCK if name in ("plan-gate", "tag-gate") else 1
 
 

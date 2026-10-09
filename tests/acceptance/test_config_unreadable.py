@@ -200,6 +200,34 @@ def test_a_shell_can_always_repair_the_file(dk, project, layer) -> None:
     assert shell(f"printf '' > {path} && echo x > src/x.py") == 2
 
 
+def test_the_plan_gate_judges_a_path_as_it_always_did_not_by_its_spelling(dk, project) -> None:
+    """On a file system that ignores case, the same file under another spelling is still this project's."""
+    other = Path(str(project).upper())
+    if not (other / ".dk" / "config.toml").is_file():
+        pytest.skip("this file system tells upper case from lower")
+    break_layer(dk.home, project, "local")
+    res = dk("hook", "plan-gate", cwd=project, stdin=payload("claude", EDIT_FIXTURE["claude"], cwd=project, file=str(other / "src" / "x.py")))
+    assert res.returncode == 2 and "BLOCKED by dkify plan-gate" in res.stderr, f"exit {res.returncode}\n{res.stderr}"
+
+
+@pytest.mark.parametrize("rule", ['{ command = "true", timeout_s = "60" }', '{ grep = "(", must = "absent" }'],
+                         ids=["a timeout that is no number", "a pattern that does not compile"])
+def test_the_tag_gate_stops_on_a_tag_it_cannot_read_and_records_no_incident(dk, project, rule) -> None:
+    """A tag the config defines wrongly is the person's, too: the hook exited 1 ("hook failed: TagError"), which
+    every host reads as "allow", so no tag was enforced, and each edit recorded a dkify incident."""
+    (project / ".dk" / "config.local.toml").write_text(
+        f'[tags.NOSECRET]\ntitle = "t"\nseverity = "error"\nenforce = [{{ grep = "SECRET", must = "absent" }}]\n'
+        f'[tags.ODD]\ntitle = "t"\nseverity = "error"\nenforce = [{rule}]\n')
+    (project / "src" / "x.py").write_text("ok = 1\n")
+    res = dk("hook", "tag-gate", cwd=project, stdin=edit("claude", project, "src/x.py"))
+    assert res.returncode == 2 and "dkify tag-gate: [ODD]" in res.stderr, f"exit {res.returncode}\n{res.stderr}"
+    quiet(res, dk.home)
+    (project / ".dk" / "config.local.toml").write_text(
+        '[tags.NOSECRET]\ntitle = "t"\nseverity = "error"\nenforce = [{ grep = "SECRET", must = "absent" }]\n'
+        '[tags.SLOW]\ntitle = "t"\nseverity = "error"\nenforce = [{ command = "true", timeout_s = 2.5 }]\n')
+    assert dk("hook", "tag-gate", cwd=project, stdin=edit("claude", project, "src/x.py")).returncode == 0
+
+
 def test_task_verify_runs_no_gate_and_ticks_nothing(tmp_path: Path) -> None:  # control: green before this change too
     repo = make_task_repo(tmp_path, GEN_TASKS, config='[gates]\npreset = "none"\n')
     repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)

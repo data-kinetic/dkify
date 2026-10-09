@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from dkify import config, feedback, gates, nudge, report, swarm, tags, validate
+from dkify import config, feedback, gates, install, nudge, report, swarm, tags, validate
 
 
 @pytest.fixture(autouse=True)
@@ -57,6 +57,12 @@ def test_a_value_of_another_type_is_named_with_the_type_the_key_takes(key, value
                                        ("gates.plugins", []), ("gates.extra", "anything"), ("tags.X.title", 5)])
 def test_a_value_of_the_type_and_any_value_of_a_user_defined_key_pass(key, value) -> None:
     assert config.wrong(key, value) is None
+
+
+@pytest.mark.parametrize("value", [float("inf"), float("-inf"), float("nan")])
+def test_infinity_is_no_number_of_days(value) -> None:
+    """TOML has `inf` and `nan`; `timedelta(days=inf)` was "a bug in dkify"."""
+    assert config.wrong("retention.tasks_days", value) == f"retention.tasks_days = {value!r} is not a number"
 
 
 def test_a_source_is_never_echoed() -> None:
@@ -119,6 +125,22 @@ def test_no_writer_puts_a_value_of_another_type_in_a_file(tmp_path: Path) -> Non
     assert config.read_toml(path)["swarm"] == {"max_workers": 2}
 
 
+@pytest.mark.parametrize("key,value,named", [
+    ("agents.claude", "x", "agents takes a value, not keys"),
+    ("swarm.max_workers.fast", 2, "swarm.max_workers takes a value, not keys"),
+    ("lanes.fast", "haiku", "lanes.fast = 'haiku' is not a table")])
+def test_no_writer_makes_a_table_of_a_value_or_a_value_of_a_table(tmp_path: Path, key, value, named) -> None:
+    """In a layer that does not hold the key itself TOML allows it, and `load` then refused the whole config:
+    `config set --local agents.claude x` locked every command out, and `config unset` left the header behind."""
+    path = tmp_path / "config.local.toml"
+    with pytest.raises(config.ConfigError, match=f"^{named}; nothing was written$"):
+        config.set_value(path, key, value)
+    assert not path.exists()
+    config.set_value(path, "lanes.fast.codex", "o3")  # a key of a table, and of the person's own tables: as before
+    config.set_value(path, "tags.NOLOG.active", False)
+    assert config.read_toml(path) == {"lanes": {"fast": {"codex": "o3"}}, "tags": {"NOLOG": {"active": False}}}
+
+
 # ----------------------------------------------------------------------------- the readers
 
 
@@ -150,15 +172,25 @@ def test_an_extra_gate_keeps_a_fraction_of_a_second(tmp_path: Path) -> None:
     assert gate.timeout_s == 0.5 and gate.min_tests == 3 and gate.must_exit == 0
 
 
-@pytest.mark.parametrize("rule,named", [({"timeout_s": "5"}, "timeout_s must be a whole number of seconds"),
-                                        ({"timeout_s": True}, "timeout_s must be a whole number of seconds"),
+@pytest.mark.parametrize("rule,named", [({"timeout_s": "5"}, "timeout_s must be a number of seconds"),
+                                        ({"timeout_s": True}, "timeout_s must be a number of seconds"),
                                         ({"must_exit": True}, "must_exit must be an integer")])
 def test_a_tag_command_takes_no_timeout_or_exit_code_of_another_type(rule, named) -> None:
     """`must_exit = true` passed `isinstance(…, int)` and then wanted exit 1."""
     tag = {"title": "t", "severity": "error", "enforce": [{"command": "true", **rule}]}
     assert any(named in problem for problem in tags.validate("SLOW", tag)[1]), tags.validate("SLOW", tag)[1]
-    tag["enforce"] = [{"command": "true", "timeout_s": 5, "must_exit": 1}]
-    assert tags.validate("SLOW", tag)[1] == []
+    for good in ({"timeout_s": 5, "must_exit": 1}, {"timeout_s": 2.5}):  # a fraction of a second was always taken
+        tag["enforce"] = [{"command": "true", **good}]
+        assert tags.validate("SLOW", tag)[1] == []
+
+
+def test_an_install_does_not_open_its_transaction_on_a_config_nobody_can_read(tmp_path: Path) -> None:
+    """`plugin remove` and `harness eject` reach the config only inside the transaction: it was restored and the
+    file named, but as exit 1."""
+    (tmp_path / ".dk").mkdir()
+    (tmp_path / ".dk" / "config.toml").write_text('stack = = "auto"\n')
+    with pytest.raises(config.ConfigError, match=r"config.toml: Invalid value \(at line 1, column 9\)"):
+        install._apply(tmp_path, "plugin", "x", {})
 
 
 def test_no_incident_is_recorded_on_a_capture_that_is_neither_true_nor_false(tmp_path: Path, monkeypatch) -> None:

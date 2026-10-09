@@ -164,18 +164,20 @@ def _leaves(node: dict, prefix: str = ""):
 
 @functools.cache
 def types() -> dict[str, tuple]:
-    """{key: the types its value may have}, read off the packaged defaults: every key and table that is neither
-    enumerated (CHOICES) nor user-defined (FREE_TABLES)."""
+    """{key: the types its value may have}, read off the packaged defaults: every table, and every key that is
+    neither enumerated (CHOICES) nor user-defined (FREE_TABLES)."""
     return {key: (str, list) if key == "execution.worktree_setup" else
             (float,) if type(value) is int and key.endswith(("_s", "_mb", "_days")) else (type(value),)
-            for key, value in _leaves(read_toml(DEFAULTS))
-            if key not in CHOICES and not any(key == t or key.startswith(t + ".") for t in FREE_TABLES)}
+            for key, value in _leaves(read_toml(DEFAULTS)) if key not in CHOICES
+            and (type(value) is dict or not any(key == t or key.startswith(t + ".") for t in FREE_TABLES))}
 
 
 def _fits(value: object, kind: type) -> bool:
     if kind is list:
         return type(value) is list and all(type(v) is str for v in value)
-    return type(value) is kind or kind is float and type(value) is int
+    if kind is float:  # a whole number is a number; `inf` and `nan` (TOML has both) are none
+        return type(value) in (int, float) and abs(value) < float("inf")
+    return type(value) is kind
 
 
 def wrong(dotted: str, value: object) -> str | None:
@@ -325,6 +327,9 @@ def edit_text(text: str, dotted: str, value: object | None) -> str:
         tomllib.loads(text)  # never write a file we cannot read back
     except tomllib.TOMLDecodeError as exc:
         raise ConfigError(f"{dotted}: {exc}; nothing was written") from None
+    above = [] if value is None else [dotted.rsplit(".", n)[0] for n in range(1, dotted.count(".") + 1)]
+    if above := [k for k in above if k in CHOICES or types().get(k, (dict,)) != (dict,)]:  # `[agents]` beside `agents = […]`
+        raise ConfigError(f"{above[0]} takes a value, not keys; nothing was written")
     for key, part in () if value is None else _leaves({dotted: value}):  # an inline table: each key in it too
         if why := wrong(key, part):
             raise ConfigError(f"{why}; nothing was written")

@@ -230,6 +230,18 @@ def test_a_value_where_a_table_belongs_stops_every_reader(dk, project, toml, nam
     assert hook.returncode == 2 and f"BLOCKED by dkify plan-gate: {named}" in hook.stderr, hook.stderr
 
 
+@pytest.mark.parametrize("key,value,named", [("agents.claude", "x", "agents takes a value, not keys"),
+                                             ("swarm.max_workers.fast", "2", "swarm.max_workers takes a value, not keys"),
+                                             ("lanes.fast", "haiku", "lanes.fast = 'haiku' is not a table")])
+def test_config_set_cannot_lock_the_project_out(dk, project, key, value, named) -> None:
+    """Into a layer that does not hold the key, TOML takes `[agents]` beside `agents = […]` elsewhere: every
+    command then stopped, and `config unset` left the header behind."""
+    res = dk("config", "set", "--local", key, value, cwd=project)
+    assert res.returncode == 2 and f"{named}; nothing was written" in res.stdout, res.stdout + res.stderr
+    assert not (project / ".dk" / "config.local.toml").exists()
+    dk.ok("config", "get", "agents", cwd=project)
+
+
 def test_config_set_writes_no_value_over_a_table_and_unset_is_the_way_out(dk, project) -> None:
     before = (project / ".dk" / "config.toml").read_text()
     for value, named in (("5", "swarm = 5 is not a table"), ('{ max_workers = "many" }', "swarm.max_workers = 'many' is not a whole number")):
