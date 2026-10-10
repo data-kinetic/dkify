@@ -5,7 +5,7 @@
     "title": "FR-007 (dated inputs stay as written) has no test: it is checked by reviewing the diff",
     "location": {
       "path": ".dk/specs/002-plane-plugin-home/spec.md",
-      "line": 106
+      "line": 107
     },
     "source": "dk-analyze",
     "fix": "None needed: plan.md's testing strategy names the PR diff as the check, and T002 cites FR-007 for the one record it edits (D005 unchanged, tested)"
