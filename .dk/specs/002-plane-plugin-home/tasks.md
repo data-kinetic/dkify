@@ -11,7 +11,7 @@ Phase 3 = US3. Each task's test is in its own row and fails on origin/main (d7a6
 
 ## Phase 2 — US2: feature 001's records
 
-- [ ] T002 [US2] [kind:docs] [model:fast] Record feature 001's blocker T006-B001 as resolved (delivered 2026-10-07 as dk-harnesses `plugins/plane`, PR #14, `plane--v0.1.0`), point 001's context at it, and add decision D006, which supersedes what D005 says about the plugin's home; D005 stays as written. Test the blocker through `report.blockers` and the decision log by reading it (FR-004, FR-005, FR-007) — `.dk/specs/001-dkv3-port/memory/blockers.md`, `.dk/specs/001-dkv3-port/memory/context.md`, `.dk/memory/decisions.md`, `tests/unit/test_plane_plugin_home.py`
+- [x] T002 [US2] [kind:docs] [model:fast] Record feature 001's blocker T006-B001 as resolved (delivered 2026-10-07 as dk-harnesses `plugins/plane`, PR #14, `plane--v0.1.0`), point 001's context at it, and add decision D006, which supersedes what D005 says about the plugin's home; D005 stays as written. Test the blocker through `report.blockers` and the decision log by reading it (FR-004, FR-005, FR-007) — `.dk/specs/001-dkv3-port/memory/blockers.md`, `.dk/specs/001-dkv3-port/memory/context.md`, `.dk/memory/decisions.md`, `tests/unit/test_plane_plugin_home.py`
 
 ## Phase 3 — US3: the leak rule knows both private marketplaces
 
