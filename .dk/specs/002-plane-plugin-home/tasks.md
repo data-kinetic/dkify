@@ -15,4 +15,4 @@ Phase 3 = US3. Each task's test is in its own row and fails on origin/main (d7a6
 
 ## Phase 3 — US3: the leak rule knows both private marketplaces
 
-- [ ] T003 [US3] [kind:code] [model:mid] Add `data-kinetic/dk-harnesses` to the leak rule's known private sources, keeping `data-kinetic/dkify-marketplace-private`, on the constant's one line (the core line budget is not raised). Test MK013 for a public entry naming each, with a public name as the control, and name the test in the ledger (FR-006, SC-003) — `src/dkify/marketplace.py`, `tests/unit/test_marketplace_leak.py`, `capabilities.toml`
+- [x] T003 [US3] [kind:code] [model:mid] Add `data-kinetic/dk-harnesses` to the leak rule's known private sources, keeping `data-kinetic/dkify-marketplace-private`, on the constant's one line (the core line budget is not raised). Test MK013 for a public entry naming each, with a public name as the control, and name the test in the ledger (FR-006, SC-003) — `src/dkify/marketplace.py`, `tests/unit/test_marketplace_leak.py`, `capabilities.toml`
