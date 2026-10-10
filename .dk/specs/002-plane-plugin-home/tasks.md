@@ -7,7 +7,7 @@ Phase 3 = US3. Each task's test is in its own row and fails on origin/main (d7a6
 
 ## Phase 1 — US1: the living pointers name dk-harnesses
 
-- [ ] T001 [US1] [kind:docs] [model:mid] Name `data-kinetic/dk-harnesses` (`plugins/plane`) as the plane plugin's home in the living pointers: the README beside the captured documents (their path there, and where they were first captured), the notes of the ledger's stage-evidence and plane-stage-view rows (link-only exits 3 there), the stage contract test's description (the module is `dk_plugin_plane/stage/view.py`) and feature 001's CLI contract. Add the test that holds them and name it in the ledger (FR-001, FR-002, FR-003, SC-001) — `tests/fixtures/stage-status/plane-plugin/README.md`, `capabilities.toml`, `tests/unit/test_stage_contract.py`, `.dk/specs/001-dkv3-port/contracts/cli.md`, `tests/unit/test_plane_plugin_home.py`
+- [x] T001 [US1] [kind:docs] [model:mid] Name `data-kinetic/dk-harnesses` (`plugins/plane`) as the plane plugin's home in the living pointers: the README beside the captured documents (their path there, and where they were first captured), the notes of the ledger's stage-evidence and plane-stage-view rows (link-only exits 3 there), the stage contract test's description (the module is `dk_plugin_plane/stage/view.py`) and feature 001's CLI contract. Add the test that holds them and name it in the ledger (FR-001, FR-002, FR-003, SC-001) — `tests/fixtures/stage-status/plane-plugin/README.md`, `capabilities.toml`, `tests/unit/test_stage_contract.py`, `.dk/specs/001-dkv3-port/contracts/cli.md`, `tests/unit/test_plane_plugin_home.py`
 
 ## Phase 2 — US2: feature 001's records
 
