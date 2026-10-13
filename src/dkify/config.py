@@ -58,10 +58,15 @@ _MISSING = object()
 OPS_DIR = Path(".dk") / "runs" / "ops"  # written by dkify-ops (DK-OS); core only reads it (#580)
 
 
+def ops_dir(project: Path) -> Path:
+    """`.dk/runs/ops/` of the connection `project` belongs to: a git worktree's is its main checkout's."""
+    return paths.connection_root(project) / OPS_DIR
+
+
 def layer_files(project: Path | None) -> list[tuple[str, Path]]:
     files = [("packaged", DEFAULTS), ("machine", paths.dk_home() / "config.toml")]
     if project is not None:
-        files += [("server", project / OPS_DIR / "config.toml"), ("project", project / ".dk" / "config.toml"),
+        files += [("server", ops_dir(project) / "config.toml"), ("project", project / ".dk" / "config.toml"),
                   ("local", project / ".dk" / "config.local.toml")]
     return files
 
@@ -71,7 +76,7 @@ def locked_keys(project: Path | None) -> list[str]:
     if project is None:
         return []
     try:
-        doc = json.loads((project / OPS_DIR / "locks.json").read_text())
+        doc = json.loads((ops_dir(project) / "locks.json").read_text())
     except (OSError, ValueError):
         return []
     keys = doc.get("keys", []) if isinstance(doc, dict) else doc
@@ -92,7 +97,7 @@ def rejected_overrides(project: Path | None) -> list[tuple[str, str, object, obj
     keys = locked_keys(project)
     if not keys:
         return []
-    server = read_toml(project / OPS_DIR / "config.toml")
+    server = read_toml(ops_dir(project) / "config.toml")
     out = []
     for label, path in layer_files(project):
         if label in ("project", "local"):
@@ -146,7 +151,7 @@ def load(project: Path | None) -> tuple[dict, dict[str, str]]:
     for label, path in layer_files(project):
         _merge(merged, read_toml(path), origin, label, path=path)
     if keys := locked_keys(project):  # a DK-OS lock wins over project and local, whatever they say
-        server = read_toml(project / OPS_DIR / "config.toml")
+        server = read_toml(ops_dir(project) / "config.toml")
         for key in keys:
             if (value := get(server, key, _MISSING)) is not _MISSING:
                 _set(merged, key, value)

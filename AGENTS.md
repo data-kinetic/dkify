@@ -13,6 +13,7 @@ This repo is **the dkify tool**, rebuilt from scratch per `_research/plan-lazaru
 - **tasks.md** is parsed only by `dkify/tasks.py`.
 - **Task attempts** are recorded only through `runlog.record_attempt()` (`dk.task-attempt.v1`; add fields, never rename).
 - **Config** through `config.load(project)`; new keys go in `share/config.defaults.toml` with a comment above them (that comment is `dkify config explain`).
+- **The DK-OS connection** (`.dk/runs/ops/`, dkify-ops writes it) is read only at `config.ops_dir(project)` (`paths.connection_root`): a git worktree's is its main checkout's, and nothing of it is copied into a worktree or back.
 - **Exit codes:** 0 ok, 1 finding/failure, 2 usage or precondition, 3 "nothing to check" where a command defines it, 128 + n when signal n stopped it.
 - **Children:** a project's or a plugin's command, or a git call that runs hooks, starts through `proc.run()` (`dkify/proc.py`), never `subprocess.run`: it leads its own session, a signal to dkify or a timeout ends its whole group, and a watchdog does it if dkify is killed (`watchdog=False` only for git, which is short).
 - **Tests:** `uv run pytest`. Unit tests in `tests/unit/`, black-box tests (run the `dkify` binary in a temp repo with `DKIFY_HOME` set to a temp dir) in `tests/acceptance/`. Every behaviour you port gets the test that proves it. Never touch the real `~/.dk`.

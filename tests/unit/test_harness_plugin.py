@@ -309,6 +309,32 @@ def test_setup_keeps_the_entry_cache(project, market):
     assert gitsrc.cached("demo", row["sha"], row["content_hash"]) is not None
 
 
+@pytest.mark.parametrize("sig, status", [("SIGINT", 130), ("SIGTERM", 143)])
+@pytest.mark.parametrize("action", ["add", "update", "remove"])
+def test_an_interrupted_plugin_command_restores_the_tree_and_exits_128_plus_the_signal(
+        project, market, monkeypatch, capsys, action, sig, status):
+    """A Ctrl-C (or a SIGTERM while a child ran) inside the transaction restores the tree, as before, and is
+    the interruption it was: 128 + the signal. It used to be swallowed into exit 1."""
+    import signal
+
+    from dkify import cli, proc
+
+    market.release("demo", "plugin", plugin_files("demo"), "1.0.0")
+    use_sources(project, str(market.root))
+    if action != "add":
+        assert install.add(project, "plugin", "demo") == 0
+        market.release("demo", "plugin", plugin_files("demo", "1.1.0"), "1.1.0")
+    before = tree(project)
+
+    def interrupted(*args, **kwargs):
+        raise KeyboardInterrupt if sig == "SIGINT" else proc.Signalled(signal.SIGTERM)
+
+    monkeypatch.setattr(scaffold, "sync", interrupted)
+    assert cli.main(["plugin", action, "demo"]) == status
+    assert tree(project) == before
+    assert f"warning: interrupted by {sig}" in capsys.readouterr().err
+
+
 # ----------------------------------------------------------------------------- marketplace harnesses
 
 def test_harness_add_then_eject(project, market):

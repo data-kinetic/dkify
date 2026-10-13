@@ -213,12 +213,13 @@ def egress(project: Path) -> dict | None:
     """DK-OS's model egress (seam S-B): {base_url, api_key, headers} from `dkify ops egress --json`, or None
     when no egress.json. Fail closed: present but unresolved is an error, never OPENROUTER_API_KEY. The key
     stays in memory: never logged, never in an error."""
-    if not (project / EGRESS).is_file():
+    connection = paths.connection_root(project)  # a task worktree's is its main checkout's
+    if not (connection / EGRESS).is_file():
         return None
     shim = paths.dk_home() / "bin" / "dkify"
     hint = "egress is configured (.dk/runs/ops/egress.json) but no key resolves: run `dkify ops model-key`"
     try:
-        out = subprocess.run([str(shim) if shim.is_file() else "dkify", "ops", "egress", "--json"], cwd=project,
+        out = subprocess.run([str(shim) if shim.is_file() else "dkify", "ops", "egress", "--json"], cwd=connection,
                              stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise GeneratorError(f"{hint} (`dkify ops egress`: {type(exc).__name__})") from None
@@ -258,7 +259,7 @@ def choose_via(cfg: dict, project: Path | None = None) -> str | None:
     for agent in cfg.get("agents") or []:
         if agent in ("claude", "codex") and shutil.which(agent):
             return agent
-    direct = os.environ.get("OPENROUTER_API_KEY") or (project and (project / EGRESS).is_file())
+    direct = os.environ.get("OPENROUTER_API_KEY") or (project and (paths.connection_root(project) / EGRESS).is_file())
     return "openrouter" if direct else None
 
 
