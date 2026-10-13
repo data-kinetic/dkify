@@ -21,6 +21,8 @@ line for that one tag; the reason is required.
 `check(per_edit=True)` directly and maps a violation to 2. Per edit (80 ms hook budget) a `command`
 runs only for a tag with `scope.include`; an unscoped command is repo-wide, so it runs in `dkify
 tag check` and `dkify check` (CI) instead (dk-harnesses: 15 of them made each edit take 4 s).
+A scoped command still runs on the edit, and the edit waits for it. That time is the project's:
+`command_seconds` holds it, and the hook takes it out of what it measures against its own budget.
 """
 
 from __future__ import annotations
@@ -28,7 +30,6 @@ from __future__ import annotations
 import argparse
 import os
 import re
-import subprocess
 from functools import lru_cache
 from pathlib import Path
 
@@ -38,6 +39,7 @@ SEVERITIES = ("error", "warn", "info")
 _ORDER = {s: i for i, s in enumerate(SEVERITIES)}
 TAG_ID = re.compile(r"^[A-Z][A-Z0-9_]{1,15}$")
 COMMAND_TIMEOUT_S = 300
+command_seconds = 0.0  # spent in tags' own `command` checks by this process: the project's time, not dkify's
 NEVER_WALK = {".git", ".venv", "venv", "node_modules", "__pycache__", ".mypy_cache", ".pytest_cache",
               ".ruff_cache", "dist", "build"}
 NEVER_WALK_PREFIX = (".dk/runs/", ".dk/telemetry/")
@@ -122,8 +124,10 @@ def validate(tag_id: str, raw: object) -> tuple[dict | None, list[str]]:
         elif kind == "command":
             if not isinstance(rule["command"], str) or not rule["command"].strip():
                 problems.append(f"{where} command must be a non-empty string")
-            if not isinstance(rule.get("must_exit", 0), int):
+            if type(rule.get("must_exit", 0)) is not int:  # true is 1 to int(): it would want exit 1
                 problems.append(f"{where} must_exit must be an integer")
+            if type(rule.get("timeout_s", 0)) not in (int, float):
+                problems.append(f"{where} timeout_s must be a number of seconds")
         elif kind == "file_exists":
             if not isinstance(rule.get("must", True), bool):
                 problems.append(f"{where} must is true or false for file_exists")
@@ -278,18 +282,18 @@ def run_rule(root: Path, tag: dict, n: int, rule: dict, scoped: list[str], narro
             return _result(tag, n, kind, "PASS")
         msg = rule.get("message") or f"/{rule['grep']}/ is required but found in no in-scope file"
         return _result(tag, n, kind, "FAIL", msg, [_violation(tag, "", None, msg)])
+    from dkify import proc  # its whole group, on a timeout or a signal to dkify
+
     command = rule["command"]
-    try:
-        proc = subprocess.run(command, shell=True, cwd=root, capture_output=True, text=True,
-                              timeout=int(rule.get("timeout_s", COMMAND_TIMEOUT_S)))
-    except subprocess.TimeoutExpired:
+    code, out, err, late = proc.run(command, cwd=root, timeout=int(rule.get("timeout_s", COMMAND_TIMEOUT_S)))
+    if late:
         msg = rule.get("message") or f"timed out: {command}"
         return _result(tag, n, kind, "FAIL", msg, [_violation(tag, "", None, msg)])
     want = int(rule.get("must_exit", 0))
-    if proc.returncode == want:
+    if code == want:
         return _result(tag, n, kind, "PASS")
-    tail = (proc.stdout + proc.stderr).strip().splitlines()
-    msg = rule.get("message") or f"`{command}` exited {proc.returncode} (want {want})" + (f": {tail[-1]}" if tail else "")
+    tail = (out + err).decode("utf-8", "replace").strip().splitlines()
+    msg = rule.get("message") or f"`{command}` exited {code} (want {want})" + (f": {tail[-1]}" if tail else "")
     return _result(tag, n, kind, "FAIL", msg, [_violation(tag, "", None, msg)])
 
 
@@ -302,6 +306,9 @@ def _selected(tags: list[dict], severity: str | None, only: list[str] | None) ->
 def run(root: Path, cfg: dict, *, files: list[str] | None = None, severity: str | None = None,
         only: list[str] | None = None, per_edit: bool = False) -> list[dict]:
     """Every selected check's result. files=None walks the whole tree."""
+    import time
+
+    global command_seconds
     tags, _ = load(cfg)
     selected = _selected(tags, severity, only)
     if not selected:
@@ -312,7 +319,10 @@ def run(root: Path, cfg: dict, *, files: list[str] | None = None, severity: str 
     for tag in selected:
         scoped = [f for f in pool if in_scope(tag, f)]
         for n, rule in enumerate(tag["enforce"]):
+            started = time.perf_counter()
             results.append(run_rule(root, tag, n, rule, scoped, narrowed, per_edit))
+            if _kind(rule) == "command":
+                command_seconds += time.perf_counter() - started
     return results
 
 
@@ -361,7 +371,7 @@ def cmd_check(args: argparse.Namespace) -> int:
         cfg = config.load(project)[0]
         results = run(project, cfg, files=changed_files(project) if args.changed else None,
                       severity=args.severity, only=args.tag)
-    except (TagError, config.ConfigError) as exc:
+    except TagError as exc:  # a config nobody can read is a ConfigError: main() names it, exit 2
         emit.event("error", f"tags refused: {exc}", log=False)
         return 1
     code = exit_code(results)
@@ -388,11 +398,7 @@ def cmd_list(args: argparse.Namespace) -> int:
     project = _project()
     if project is None:
         return 2
-    try:
-        cfg = config.load(project)[0]
-    except config.ConfigError as exc:
-        emit.event("error", str(exc), log=False)
-        return 1
+    cfg = config.load(project)[0]
     tags, problems = load(cfg, strict=False)
     rows = [{"id": t["id"], "title": t.get("title", ""), "severity": t["severity"], "active": t["active"],
              "checks": [_kind(r) for r in t["enforce"]]} for t in tags]

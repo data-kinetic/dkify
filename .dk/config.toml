@@ -2,4 +2,21 @@
 # `dkify config explain <key>` says what a key does. Local-only values go in
 # .dk/config.local.toml (gitignored).
 agents = ["claude"]
+# This repo has no principle tags: its rules are its tests (the budgets, the capability ledger, the
+# attribution check). `dkify check` fails a project whose tags leg would run nothing, unless it says so.
+check.require_tags = false
 attribution = "dkify"
+
+# This repo's gate is ci.yml's Tests step (tests/acceptance/test_dogfood_gate.py holds the two equal),
+# not the python preset. The preset runs the whole suite serially with the wall-clock budgets in it:
+# on a busy machine a `timing` test fails first, and the serial run no longer fits the preset's 180 s.
+# CI runs the budgets on their own, with slack; a task's gate leaves them to CI.
+[gates]
+preset = "none"
+
+[[gates.extra]]
+name = "pytest"
+run = "uv run pytest -n auto -m \"not timing\" -x --verbosity=-1"
+timeout_s = 600
+min_tests = 1
+forbid_output = ["no tests ran", "collected 0 items"]

@@ -49,6 +49,7 @@ budgets:
   - id: SPEND
     title: Spend ceilings
 """
+GATES_YAML = 'gates:\n  - name: jev\n    command: "python3 .dk/scripts/typesafe/jev_gate.py"\n'  # 3.x ran Jev as a gate row
 PRISTINE = {
     ".claude/skills/dk-plan/SKILL.md": '---\nname: "dk-plan"\ndescription: "Plan."\n---\n\nold plan body\n',
     ".codex/skills/dk-plan/SKILL.md": '---\nname: "dk-plan"\ndescription: "Plan."\n---\n\nold plan body\n',
@@ -64,7 +65,7 @@ EDITED = {  # rel -> (as 3.x wrote it, as the project edited it)
     ".dk/templates/plan-template.md": ("# Plan\n", "# Plan, our way\n"),
 }
 SEEDED = {".dk/memory/principles.md": ("# Principles\n", "# Principles\n\nOurs.\n"),
-          ".dk/gates.yaml": ("gates: []\n", "gates: []\n"), ".dk/tags.yaml": (TAGS_YAML, TAGS_YAML)}
+          ".dk/gates.yaml": (GATES_YAML, GATES_YAML), ".dk/tags.yaml": (TAGS_YAML, TAGS_YAML)}
 USER_HOOK = {"type": "command", "command": "./scripts/fmt.sh"}
 SETTINGS = {"permissions": {"allow": ["Bash(make:*)"]}, "hooks": {
     "PreToolUse": [{"matcher": "Edit", "hooks": [{"type": "command", "command": ".claude/hooks/plan-before-edit.sh"}]}],
@@ -75,7 +76,7 @@ def sha(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def build_3x(root: Path) -> Path:
+def build_3x(root: Path, more_entries: dict | None = None, more_files: dict | None = None) -> Path:
     files = {".dk/config.yaml": CONFIG_YAML, "AGENTS.md": "# Team rules\n\nOurs.\n\n" + OLD_BLOCK,
              "CLAUDE.md": "@AGENTS.md\n\n" + OLD_BLOCK, ".goosehints": OLD_BLOCK,
              ".claude/settings.json": json.dumps(SETTINGS, indent=2) + "\n",
@@ -91,6 +92,8 @@ def build_3x(root: Path) -> Path:
     for rel in ("AGENTS.md", "CLAUDE.md", ".goosehints", ".claude/settings.json"):
         entries[rel] = {"class": "merge", "owner": "core", "sha256": "contrib:x"}
     entries[".github/workflows/ci.yml"] = {"class": "generated", "owner": "core", "sha256": sha("name: ci\n")}
+    entries.update(more_entries or {})
+    files.update(more_files or {})
     files[".dk/manifest.json"] = json.dumps({"schema": 1, "dkify_version": "3.0.0rc4", "entries": entries})
     for rel, text in files.items():
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -158,6 +161,47 @@ def test_adopt_failure_restores_the_tree(dk, legacy):
     assert snapshot(legacy) == before
 
 
+ACTIONS = ("create", "write", "delete")  # what scaffold.Transaction records
+
+
+def _change_lines(stdout: str) -> list[str]:
+    return [line for line in stdout.splitlines() if line.startswith("  ") and line[2:].split(" ", 1)[0] in ACTIONS]
+
+
+def _change_events(res) -> list[tuple[str, str]]:
+    return [(e["event"].rsplit(".", 1)[1], e["path"]) for e in res.events()
+            if "path" in e and e["event"].rsplit(".", 1)[1] in ACTIONS]
+
+
+def test_a_real_adopt_reports_each_change_once(dk, legacy, tmp_path):
+    """A real adopt printed every change line twice (221 lines for 111 changes, 2026-10-08): `_sync` listed the
+    caller's whole transaction although adopt passed quiet=True, then adopt listed it again. --dry-run never syncs.
+    The transaction itself also held AGENTS.md twice (adopt's write, then sync's) and each replaced 3.x skill
+    as a delete AND a create: one entry per path now, its net effect."""
+    as_json = dk.ok("--json", "adopt", cwd=build_3x(tmp_path / "twin"))
+    changes = [tuple(c) for c in as_json.result()["changes"]]
+    assert len(changes) > 20 and len({rel for _, rel in changes}) == len(changes)
+    assert {("write", "AGENTS.md"), ("write", ".claude/skills/dk-plan/SKILL.md")} <= set(changes)
+    assert sorted(_change_events(as_json)) == sorted(changes)  # each event once, every one an adopt.* event
+    assert {e["event"].split(".")[0] for e in as_json.events() if "path" in e} == {"adopt"}
+    human = dk.ok("adopt", cwd=legacy).stdout
+    assert sorted(_change_lines(human)) == sorted(f"  {action:<7} {rel}" for action, rel in changes)
+    assert f"adopt: {len(changes)} path(s) changed" in human
+
+
+def test_init_and_sync_list_each_change_once(dk, tmp_path):
+    """Checked beside adopt's double print: init's and sync's listings were already single, and stay so."""
+    (root := tmp_path / "fresh").mkdir()
+    git(root, "init", "-q", "-b", "main")
+    init = dk.ok("--json", "init", "--agents", "claude", cwd=root)
+    listed = _change_events(init)
+    assert len(listed) > 20 and len({rel for _, rel in listed}) == len(listed)
+    (root / "AGENTS.md").unlink()
+    (root / ".claude/skills/dk-plan/SKILL.md").unlink()
+    synced = dk.ok("sync", cwd=root).stdout
+    assert sorted(_change_lines(synced)) == ["  create  .claude/skills/dk-plan/SKILL.md", "  create  AGENTS.md"]
+
+
 def test_not_a_3x_project_is_a_usage_error(dk, tmp_path):
     (tmp_path / "plain").mkdir()
     assert dk("adopt", cwd=tmp_path / "plain").returncode == 2
@@ -223,3 +267,308 @@ def test_a_goose_file_the_user_keeps_keeps_its_ignore_line(dk, legacy):
     _with(legacy, {".gitignore": ".goose/\n", ".goose/mine.yaml": "title: mine\n"})
     dk.ok("adopt", cwd=legacy)
     assert (legacy / ".goose" / "mine.yaml").is_file() and ".goose/" in (legacy / ".gitignore").read_text()
+
+
+def _listed(root: Path, kind: str, files: dict[str, str]) -> None:
+    """Files 3.x wrote and the project never changed: on disk, and in the manifest by hash."""
+    manifest = json.loads((root / ".dk/manifest.json").read_text())
+    manifest["entries"] |= {rel: {"class": kind, "owner": "core", "sha256": sha(text)} for rel, text in files.items()}
+    _with(root, {**files, ".dk/manifest.json": json.dumps(manifest)})
+
+
+def test_bugs_plans_specs_and_runs_are_never_touched(dk, legacy):
+    """The module's own contract. 3.x seeded a README into .dk/bugs/ and .dk/plans/ and listed both in its
+    manifest; pristine, adopt deleted them, and a .dk/bugs/ holding nothing else went with its README
+    (dk-web-v3, 2026-10-08)."""
+    seeds = {".dk/bugs/README.md": "# Bugs\n", ".dk/plans/README.md": "# Plans\n"}
+    other = {".dk/specs/001-auth/checklist.md": "# checklist\n", ".dk/runs/README.md": "# runs\n"}
+    _listed(legacy, "seeded", seeds)
+    _listed(legacy, "generated", other)  # whatever class the manifest gives them
+    dry = dk.ok("--json", "adopt", "--dry-run", cwd=legacy).result()
+    touched = [rel for _, rel in dry["changes"] if rel.startswith((".dk/bugs/", ".dk/plans/", ".dk/specs/", ".dk/runs/"))]
+    assert not touched, touched
+    dk.ok("adopt", cwd=legacy)
+    for rel, text in {**seeds, **other}.items():
+        assert (legacy / rel).read_text() == text, rel
+
+
+def test_kept_names_only_what_the_run_leaves_behind(dk, legacy):
+    """adopt listed .dk/scripts, .dk/commands, .dk/gates.yaml, … as "kept … delete it once you no longer need
+    its history" in the same run that deleted every file in them (dk-web-v3: five directories, all gone)."""
+    _listed(legacy, "generated", {".dk/commands/dk-plan.md": "plan\n", ".dk/pipelines/default.yaml": "steps: []\n",
+                                  ".dk/store/schema.sql": "-- 3.x\n"})
+    _with(legacy, {".dk/pipelines/ours.yaml": "steps: [ours]\n", ".dk/distributor/state.json": "{}\n"})
+    (legacy / ".dk/store/cache").mkdir()  # an empty directory: nothing deletes it, so .dk/store stays
+    (legacy / ".dk/telemetry").mkdir()
+    (legacy / ".dk/telemetry/up").symlink_to("..")  # a link is a leaf that stays, never a directory to walk
+    locked = legacy / ".dk/supervisor-runs/root-owned"  # e.g. a container's: it cannot be read, so it stays
+    locked.mkdir(parents=True)
+    locked.chmod(0)
+    try:
+        dry = dk.ok("--json", "adopt", "--dry-run", cwd=legacy).result()
+        real = dk.ok("--json", "adopt", cwd=legacy).result()
+    finally:
+        locked.chmod(0o755)
+    assert dry["kept"] == real["kept"]
+    kept = {rel for rel, _ in real["kept"]}
+    gone = sorted(rel for rel in kept if not (legacy / rel).exists())
+    assert not gone, f"reported as kept, removed by the same run: {gone}"
+    # every file in them was 3.x's and pristine: deleted, and the emptied directory with its last file
+    for rel in (".dk/scripts", ".dk/commands", ".dk/gates.yaml"):
+        assert rel not in kept and not (legacy / rel).exists(), rel
+    # an edited template, a file 3.x never listed, the empty directory, the link, the unreadable directory,
+    # a directory 3.x never listed
+    for rel in (".dk/templates", ".dk/pipelines", ".dk/store", ".dk/telemetry", ".dk/supervisor-runs", ".dk/distributor"):
+        assert rel in kept and (legacy / rel).exists(), rel
+
+
+# ----------------------------------------------------------------------------- what 3.x really ran
+# dk-web-v3's move to 3.7.2 (2026-10-08), defects 4, 6 and 7: adopt converted the 3.x files word for word and
+# said nothing where 3.5 reads them differently, or where 3.x itself had not been running what they name.
+
+SPARSE = "_dk: {schema: dk.layered.v1, mode: sparse, inherit: defaults}\n"  # 3.x: packaged gate rows, then these
+JEV_OFF = [("gates:\n  - name: jev\n    enabled: false\n" + SPARSE, "switched off"),
+           ("gates:\n  - name: lint\n    command: make lint\n", ".dk/gates.yaml has no jev gate"),
+           (None, "there is no .dk/gates.yaml")]
+
+
+@pytest.mark.parametrize("gates_yaml, why", JEV_OFF, ids=["enabled: false", "no jev row", "no gates.yaml"])
+def test_jev_is_not_carried_when_3x_never_ran_its_gate(dk, legacy, gates_yaml, why):
+    """Defect 6. `jev.mode: shadow` is 3.x's default; Jev ran only as a row of .dk/gates.yaml. With the row off,
+    adopt still wrote [gates] plugins = ["jev"], a plugin the project never installed: every `task verify` fails."""
+    if gates_yaml is None:
+        git(legacy, "rm", "-q", ".dk/gates.yaml")
+    _with(legacy, {".dk/gates.yaml": gates_yaml} if gates_yaml else {})
+    out = dk.ok("--json", "adopt", cwd=legacy).result()
+    assert "gates" not in tomllib.loads((legacy / ".dk/config.toml").read_text())
+    note = next(n for n in out["notes"] if n.startswith("jev mode shadow"))
+    assert "not carried" in note and why in note and "dkify plugin add jev" in note
+    assert gates_yaml is not None or "gates.yaml has" not in note  # a missing file is not one without the row
+
+
+def test_a_sparse_gates_yaml_inherits_the_packaged_jev_row(dk, legacy):
+    _with(legacy, {".dk/gates.yaml": "gates:\n  - name: ruff\n    enabled: false\n" + SPARSE})
+    dk.ok("adopt", cwd=legacy)
+    assert tomllib.loads((legacy / ".dk/config.toml").read_text())["gates"]["plugins"] == ["jev"]
+
+
+UNSCOPED = TAGS_YAML.replace("    active: false\n", "    active: true\n")  # TYPED: a command, no scope
+
+
+def test_an_unscoped_command_tag_leaving_the_edit_hook_is_a_note(dk, legacy):
+    """Defect 4. 3.x ran an unscoped `command` check on every edit; 3.5's tag-gate runs one only for a tag with
+    scope.include. adopt converted the tag unchanged and said nothing, so the check left the edit hook unseen."""
+    assert not [n for n in dk.ok("--json", "adopt", "--dry-run", cwd=legacy).result()["notes"] if "every edit" in n]  # TYPED is off
+    _with(legacy, {".dk/tags.yaml": UNSCOPED})
+    notes = [n for n in dk.ok("--json", "adopt", cwd=legacy).result()["notes"] if "every edit" in n]
+    assert len(notes) == 1 and notes[0].startswith("tag TYPED:") and 'scope = { include = ["**"] }' in notes[0]
+    assert "dkify tag check" in notes[0] and "NOLOG" not in notes[0]  # NOLOG is a grep with a scope: unchanged
+    assert "scope" not in tomllib.loads((legacy / ".dk/config.toml").read_text())["tags"]["TYPED"]  # said, not decided
+
+
+def test_the_hybrid_gets_the_note_unless_its_config_already_scopes_the_tag(dk, legacy):
+    typed = '[tags.TYPED]\ntitle = "Strict typing"\nenforce = [{ command = "mypy --strict src/", must_exit = 0 }]\n'
+    _with(legacy, {".dk/tags.yaml": UNSCOPED, ".dk/config.toml": HAND_TOML + "\n" + typed})
+    assert [n for n in dk.ok("--json", "adopt", "--dry-run", cwd=legacy).result()["notes"] if "every edit" in n]
+    _with(legacy, {".dk/config.toml": HAND_TOML + "\n" + typed + 'scope = { include = ["**"] }\n'})
+    assert not [n for n in dk.ok("--json", "adopt", cwd=legacy).result()["notes"] if "every edit" in n]
+
+
+OLDER = '---\nname: "lessons-learned"\ndescription: "Lessons."\n---\n\nthe 2.0.1 body\n'
+NEWER = OLDER.replace("2.0.1", "3.0")
+
+
+def _older(tmp_path: Path, rel: str, older_rel: str | None = None, key: str = "sha256") -> Path:
+    """A 3.x project whose `rel` holds OLDER, which an earlier manifest recorded (for `older_rel`, under `key`)
+    and the last one, after an upgrade that never rewrote the file, does not."""
+    legacy = build_3x(tmp_path / "legacy", {(older_rel or rel): {"class": "generated", "owner": "core", key: sha(OLDER)}},
+                      {rel: OLDER})
+    manifest = json.loads((legacy / ".dk/manifest.json").read_text())
+    manifest["entries"][older_rel or rel] = {"class": "generated", "owner": "core", "sha256": sha(NEWER)}
+    manifest["entries"][rel] = {"class": "generated", "owner": "core", "sha256": sha(NEWER)}
+    _with(legacy, {".dk/manifest.json": json.dumps(manifest)})
+    return legacy
+
+
+def test_an_older_dkify_render_is_set_aside_and_named_never_quietly_deleted(dk, tmp_path):
+    """Defect 7. dk-web-v3's lessons-learned skill was dkify 2.0.1's render: 3.0 recorded its own hash in the
+    manifest and never rewrote the file. adopt compared it with that hash alone and called it "edited". The
+    manifest's history says dkify wrote it, but up to 3.0.0rc1 init and `pack add` recorded what they found on
+    disk, an edit included: so it is set aside, never deleted, and adopt says which render it matched."""
+    rel = ".claude/skills/lessons-learned/SKILL.md"
+    legacy = _older(tmp_path, rel)
+    commit = git(legacy, "log", "--format=%h", "-1", "HEAD~1").strip()  # the manifest that recorded OLDER
+    target = f".dk/adopt-review/{rel}"
+    plan = dk.ok("--json", "adopt", "--dry-run", cwd=legacy).result()
+    assert ["delete", rel] in plan["changes"] and ["create", target] in plan["changes"]
+    assert plan["older_renders"] == [{"path": rel, "to": target, "commit": commit}]
+    assert rel not in {kept for kept, _ in plan["kept"]} and not (legacy / target).exists()  # dry run
+    assert any("set aside in .dk/adopt-review/" in n for n in plan["notes"])
+    human = dk.ok("adopt", "--dry-run", cwd=legacy)
+    assert f"set aside {rel} -> {target}: matched dkify's render from {commit}" in human.stdout + human.stderr
+    dk.ok("adopt", cwd=legacy)
+    assert (legacy / target).read_text() == OLDER  # the bytes, kept for a person
+    assert "the 2.0.1 body" not in (legacy / rel).read_text()  # 3.5's render now
+    assert (legacy / ".dk/adopt-review/commands/dk-specify.md").is_file()  # a file no manifest recorded is still an edit
+
+
+@pytest.mark.parametrize("older_rel, key", [(".claude/skills/other/SKILL.md", "sha256"), (None, "source_sha256")],
+                         ids=["another path", "another key"])
+def test_an_older_hash_counts_only_as_this_paths_render(dk, tmp_path, older_rel, key):
+    """The hash string anywhere in an old manifest is no proof: only the entry for this same path, its sha256."""
+    rel = ".dk/templates/spec-template.md"
+    legacy = _older(tmp_path, rel, older_rel, key)
+    plan = dk.ok("--json", "adopt", "--dry-run", cwd=legacy).result()
+    assert plan["older_renders"] == [] and not [c for c in plan["changes"] if c[1] == rel]
+    assert rel in {kept for kept, _ in plan["kept"]}
+    dk.ok("adopt", cwd=legacy)
+    assert (legacy / rel).read_text() == OLDER
+
+
+# ----------------------------------------------------------------------------- the hybrid
+# dk-web-v3, 2026-10-08: its owner wrote .dk/config.toml by hand while the machine's dkify stayed 3.0,
+# and 3.0 kept rendering. `adopt` said "it is a 3.5 project (`dkify sync`)"; `sync` died on the 3.x block.
+
+HAND_TOML = """\
+# Written by a person on 2026-09-29, beside a live 3.x install.
+agents = ["claude"]
+
+[tags.NOLOG]
+title = "No secrets in logs"
+severity = "warn"
+active = true
+enforce = [{ grep = 'log\\(.*token', must = "absent", message = "a token reaches a log call" }]
+"""
+ALREADY_3_5 = "already has .dk/config.toml: it is a 3.5 project (`dkify sync`)"
+
+
+@pytest.fixture
+def hybrid(legacy: Path) -> Path:
+    _with(legacy, {".dk/config.toml": HAND_TOML})
+    return legacy
+
+
+def test_a_hand_written_config_toml_beside_a_3x_install_is_adopted_and_kept(dk, hybrid):
+    """Planted violation: on 5f46d03d this exits 2 with ALREADY_3_5, and everything adopt removes stays."""
+    out = dk.ok("--json", "adopt", cwd=hybrid).result()
+    assert (hybrid / ".dk/config.toml").read_text() == HAND_TOML  # a config a person wrote is never overwritten
+    assert ".dk/config.toml" not in {rel for _, rel in out["changes"]}
+    for rel in (".dk/manifest.json", ".dk/config.yaml", ".dk/tags.yaml", ".dk/dkify.sqlite", ".dk/.venv", ".goosehints",
+                ".claude/hooks/plan-before-edit.sh", ".dk/scripts/bash/common.sh", ".codex/skills"):
+        assert not (hybrid / rel).exists(), rel
+    agents = (hybrid / "AGENTS.md").read_text()
+    assert agents.startswith("# Team rules\n\nOurs.\n") and "old 3.x block" not in agents
+    assert "<!-- dk:generated:start -->" in agents and "old 3.x block" not in (hybrid / "CLAUDE.md").read_text()
+    assert "OUR SPECIFY RULES" in (hybrid / ".dk/adopt-review/commands/dk-specify.md").read_text()
+    # every tag or setting 3.x's files carry that the kept config lacks or states differently, as TOML to carry over
+    notes = "\n".join(out["notes"])
+    for carried in ('agents: 3.x has ["claude", "codex"], .dk/config.toml has ["claude"]', 'attribution = "dkify"',
+                    '[gates]\nplugins = ["jev"]', 'tags.NOLOG.severity: 3.x has "error", .dk/config.toml has "warn"',
+                    '[tags.NOLOG.scope]\ninclude = ["src/**/*.py"]', 'tags.NOLOG.fix = "Redact before logging."',
+                    '[tags.TYPED]\ntitle = "Strict typing"', 'enforce = [{ command = "mypy --strict src/", must_exit = 0 }]'):
+        assert carried in notes, carried
+    assert "tags.NOLOG.title" not in notes and "tags.NOLOG.enforce" not in notes  # what already agrees is not a note
+    dk.ok("sync", "--check", cwd=hybrid)
+    dk.ok("tag", "list", cwd=hybrid)
+    again = dk("adopt", cwd=hybrid)  # the 3.x install is gone: now it is the 3.5 project the message says
+    assert again.returncode == 2 and ALREADY_3_5 in again.stdout
+
+
+def test_the_hybrid_dry_run_lists_the_same_plan_and_writes_nothing(dk, hybrid):
+    before = snapshot(hybrid, skip=(".git/",))
+    dry = dk.ok("--json", "adopt", "--dry-run", cwd=hybrid).result()
+    assert snapshot(hybrid, skip=(".git/",)) == before
+    planned = {tuple(c) for c in dry["changes"]}
+    assert ("delete", ".dk/manifest.json") in planned and ("delete", ".claude/skills/dk-plan/SKILL.md") in planned
+    assert ".dk/config.toml" not in {rel for _, rel in planned}
+    real = dk.ok("--json", "adopt", cwd=hybrid).result()
+    done = {tuple(c) for c in real["changes"]}
+    # the real run adds only what sync then renders; a 3.x skill the plan deletes and sync renders again is a write
+    assert planned - {("delete", rel) for action, rel in done if action == "write"} <= done
+    assert {rel for _, rel in planned} <= {rel for _, rel in done}
+    assert dry["notes"] == real["notes"] and dry["kept"] == real["kept"]
+
+
+def test_a_hybrid_adopt_that_fails_restores_the_tree(dk, hybrid):
+    before = snapshot(hybrid)
+    res = dk("adopt", cwd=hybrid, env={"DKIFY_FAULT": "sync"})
+    assert res.returncode == 1 and "tree restored" in res.stdout
+    assert snapshot(hybrid) == before and (hybrid / ".dk/config.toml").read_text() == HAND_TOML
+
+
+def test_config_toml_without_a_3x_manifest_keeps_its_message(dk, tmp_path):
+    """Not a hybrid: no manifest means no 3.x install to sweep, with or without a stray config.yaml."""
+    root = tmp_path / "plain"
+    (root / ".dk").mkdir(parents=True)
+    (root / ".dk/config.toml").write_text('agents = ["claude"]\n')
+    for extra in (None, CONFIG_YAML):
+        if extra:
+            (root / ".dk/config.yaml").write_text(extra)
+        res = dk("adopt", cwd=root)
+        assert res.returncode == 2 and ALREADY_3_5 in res.stdout, res.stdout
+
+
+def test_a_kept_config_that_does_not_parse_is_named(dk, hybrid):
+    (hybrid / ".dk/config.toml").write_text("agents = [\n")
+    before = snapshot(hybrid)
+    res = dk("adopt", cwd=hybrid)
+    assert res.returncode == 2 and ".dk/config.toml does not parse" in res.stdout and snapshot(hybrid) == before
+
+
+def test_sync_refuses_beside_a_live_3x_install_and_names_adopt(dk, hybrid):
+    """Planted violation: on 5f46d03d `sync` here is IndexError('list index out of range'). Rendering 3.5
+    beside 3.x's hooks and skills is the half-migration only `adopt` finishes, so sync names it instead."""
+    dk.setup()
+    before = snapshot(hybrid)
+    for args in (("sync",), ("sync", "--check")):
+        res = dk(*args, cwd=hybrid)
+        assert res.returncode == 1 and "IndexError" not in res.stdout, res.stdout
+        assert ".dk/manifest.json" in res.stdout and "`dkify adopt`" in res.stdout
+    assert snapshot(hybrid) == before
+
+
+def test_init_on_a_3x_project_still_fails_restored_and_now_says_why(dk, legacy):
+    """A pure 3.x project: `init` failed before too, by the same crash. It still writes nothing."""
+    dk.setup()
+    before = snapshot(legacy)
+    res = dk("init", cwd=legacy)
+    assert res.returncode == 1 and "tree restored" in res.stdout and snapshot(legacy) == before
+    assert "`dkify adopt`" in res.stdout and "list index out of range" not in res.stdout
+
+
+def test_doctor_names_a_3x_install_beside_config_toml(dk, hybrid):
+    dk.setup()
+    out = dk("doctor", cwd=hybrid).stdout
+    assert "dkify 3.x install" in out and "fix: run `dkify adopt" in out
+    assert "agent surfaces are out of date" not in out  # its fix, `dkify sync`, is the command that refuses here
+    dk.ok("adopt", cwd=hybrid)
+    assert "dkify 3.x install" not in dk("doctor", cwd=hybrid).stdout
+
+
+def _sync_leg(res) -> dict:
+    return next(leg for leg in res.result()["legs"] if leg["leg"] == "sync")
+
+
+def test_checks_sync_leg_names_adopt_beside_a_3x_install(dk, hybrid):
+    """It said "renders drifted: run `dkify sync`", directly under sync's own refusal that names `dkify adopt`."""
+    dk.setup()
+    (hybrid / ".dk/config.toml").write_text("commit_renders = true\n" + HAND_TOML)
+    leg = _sync_leg(dk("--json", "check", cwd=hybrid))
+    assert leg["status"] == "FAIL" and "`dkify adopt`" in leg["detail"] and "dkify sync" not in leg["detail"], leg
+    out = dk("check", "--format", "github", cwd=hybrid).stdout  # the annotation and the table
+    assert "::error title=dkify check: sync::" in out and "`dkify adopt`" in out and "dkify sync" not in out, out
+    dk.ok("adopt", cwd=hybrid)
+    leg = _sync_leg(dk("--json", "check", cwd=hybrid))
+    assert (leg["status"], leg["detail"]) == ("PASS", ""), leg
+
+
+def test_a_skipped_sync_leg_names_adopt_beside_a_3x_install_too(dk, hybrid):
+    """commit_renders unset (dk-web-v3): the leg compares nothing, and `check` never said a 3.x install was there.
+    Still a SKIP: the note changes no exit code."""
+    dk.setup()
+    leg = _sync_leg(dk("--json", "check", cwd=hybrid))
+    assert leg["status"] == "SKIP" and "commit_renders = false" in leg["detail"], leg
+    assert "`dkify adopt`" in leg["detail"] and "dkify sync" not in leg["detail"], leg
+    dk.ok("adopt", cwd=hybrid)
+    leg = _sync_leg(dk("--json", "check", cwd=hybrid))
+    assert leg["status"] == "SKIP" and "adopt" not in leg["detail"], leg

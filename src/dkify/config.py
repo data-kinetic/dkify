@@ -8,8 +8,10 @@ value came from, so `dkify config` can show it.
 
 from __future__ import annotations
 
+import functools
 import json
 import re
+import shlex
 import tomllib
 from pathlib import Path
 
@@ -18,20 +20,53 @@ from dkify import paths
 DEFAULTS = paths.PACKAGE_SHARE / "config.defaults.toml"
 # Tables whose keys are user-defined (not validated against the defaults).
 FREE_TABLES = ("tags", "gates.extra", "lanes", "harness", "plugins")
+# Keys that take one of a fixed set of values (`agents`: a list of them). A value outside the set is never
+# read as one of them: `config set` and `config get` refuse it, `check` and `doctor` name it, and whatever
+# reads the key stops (`choice`). Each word is in the key's comment in the defaults (a test holds that).
+CHOICES: dict[str, tuple] = {
+    "agents": ("claude", "codex", "omp"),
+    "stack": ("auto", "python", "uv-workspace", "node", "go", "rust", "none"),
+    "attribution": ("none", "dkify"),
+    "guards.plan_gate": ("branch", "feature", "off"),
+    "gates.preset": ("auto", "python", "uv-workspace", "node", "go", "rust", "none"),
+    "nudge.mode": ("off", "suggest", "auto"),
+    "nudge.via": ("auto", "claude", "codex", "openrouter"),
+    "capture.mode": ("failures", "all", "off"),
+    "marketplace.dk_names": ("auto", True, False),
+    "build.autoclose": ("ask", "local"),
+    "build.pr": ("none", "stage"),
+    "build.mode": ("auto", "self", "lane", "swarm"),
+    "feedback.share": ("ask", "never"),
+}
+# Every other key of the defaults takes a value of its default's type (`types`) and gets the same refusals; what
+# reads one calls `refuse` first. true is no number, "false" is not false, and a whole number is no fraction:
+# only seconds, megabytes and days (`_s`, `_mb`, `_days`) take one. A key that takes more than one type says so here.
+TYPES: dict[str, tuple] = {"execution.worktree_setup": (str, list)}
+_KIND = {bool: "true or false", int: "a whole number", float: "a number", str: "a string", list: "a list of strings",
+         dict: "a table"}
 
 
 class ConfigError(Exception):
     pass
 
 
+class Layered(dict):
+    """`load`'s merged config, with its `origin` and `project`: a refusal names the file and the fix."""
+
+
 _MISSING = object()
 OPS_DIR = Path(".dk") / "runs" / "ops"  # written by dkify-ops (DK-OS); core only reads it (#580)
+
+
+def ops_dir(project: Path) -> Path:
+    """`.dk/runs/ops/` of the connection `project` belongs to: a git worktree's is its main checkout's."""
+    return paths.connection_root(project) / OPS_DIR
 
 
 def layer_files(project: Path | None) -> list[tuple[str, Path]]:
     files = [("packaged", DEFAULTS), ("machine", paths.dk_home() / "config.toml")]
     if project is not None:
-        files += [("server", project / OPS_DIR / "config.toml"), ("project", project / ".dk" / "config.toml"),
+        files += [("server", ops_dir(project) / "config.toml"), ("project", project / ".dk" / "config.toml"),
                   ("local", project / ".dk" / "config.local.toml")]
     return files
 
@@ -41,7 +76,7 @@ def locked_keys(project: Path | None) -> list[str]:
     if project is None:
         return []
     try:
-        doc = json.loads((project / OPS_DIR / "locks.json").read_text())
+        doc = json.loads((ops_dir(project) / "locks.json").read_text())
     except (OSError, ValueError):
         return []
     keys = doc.get("keys", []) if isinstance(doc, dict) else doc
@@ -62,7 +97,7 @@ def rejected_overrides(project: Path | None) -> list[tuple[str, str, object, obj
     keys = locked_keys(project)
     if not keys:
         return []
-    server = read_toml(project / OPS_DIR / "config.toml")
+    server = read_toml(ops_dir(project) / "config.toml")
     out = []
     for label, path in layer_files(project):
         if label in ("project", "local"):
@@ -80,15 +115,20 @@ def read_toml(path: Path) -> dict:
             return tomllib.load(fh)
     except FileNotFoundError:
         return {}
-    except tomllib.TOMLDecodeError as exc:
-        raise ConfigError(f"{path}: {exc}") from None
+    except (OSError, ValueError) as exc:  # no TOML (file:line:col), not UTF-8, or not ours to read
+        at = re.search(r"^(.*) \(at line (\d+), column (\d+)\)$", str(exc))  # tomllib before 3.14 has no lineno/colno
+        where = f":{at[2]}:{at[3]}: {at[1]}" if at else f": {getattr(exc, 'strerror', None) or exc}"
+        raise ConfigError(f"{path}{where}") from None
 
 
-def _merge(base: dict, over: dict, origin: dict, label: str, prefix: str = "") -> None:
+def _merge(base: dict, over: dict, origin: dict, label: str, prefix: str = "", path: Path | None = None) -> None:
     for key, value in over.items():
         dotted = f"{prefix}{key}"
+        if key in base and isinstance(value, dict) != isinstance(base[key], dict):  # never echoed: it may be a secret
+            raise ConfigError(f"{dotted} is {'a value, not a table' if isinstance(value, dict) else 'a table: it takes keys, not a value'}"
+                              f" (set in the {label} layer, {path})")
         if isinstance(value, dict) and isinstance(base.get(key), dict):
-            _merge(base[key], value, origin, label, dotted + ".")
+            _merge(base[key], value, origin, label, dotted + ".", path)
         else:
             base[key] = json.loads(json.dumps(value, default=str)) if isinstance(value, (dict, list)) else value
             for stale in [k for k in origin if k == dotted or k.startswith(dotted + ".")]:
@@ -109,13 +149,15 @@ def load(project: Path | None) -> tuple[dict, dict[str, str]]:
     merged: dict = {}
     origin: dict[str, str] = {}
     for label, path in layer_files(project):
-        _merge(merged, read_toml(path), origin, label)
+        _merge(merged, read_toml(path), origin, label, path=path)
     if keys := locked_keys(project):  # a DK-OS lock wins over project and local, whatever they say
-        server = read_toml(project / OPS_DIR / "config.toml")
+        server = read_toml(ops_dir(project) / "config.toml")
         for key in keys:
             if (value := get(server, key, _MISSING)) is not _MISSING:
                 _set(merged, key, value)
                 origin[key] = "server (locked)"
+    merged = Layered(merged)
+    merged.origin, merged.project = origin, project
     return merged, origin
 
 
@@ -126,6 +168,81 @@ def get(cfg: dict, dotted: str, default: object = None) -> object:
             return default
         node = node[part]
     return node
+
+
+def _leaves(node: dict, prefix: str = ""):
+    for key, value in node.items():
+        yield prefix + key, value
+        if isinstance(value, dict):
+            yield from _leaves(value, f"{prefix}{key}.")
+
+
+@functools.cache
+def types() -> dict[str, tuple]:
+    """{key: the types its value may have}: TYPES, else read off the packaged defaults: every table, and every
+    key that is neither enumerated (CHOICES) nor user-defined (FREE_TABLES)."""
+    return {key: TYPES.get(key) or ((float,) if type(value) is int and key.endswith(("_s", "_mb", "_days")) else (type(value),))
+            for key, value in _leaves(read_toml(DEFAULTS)) if key not in CHOICES
+            and (type(value) is dict or not any(key == t or key.startswith(t + ".") for t in FREE_TABLES))}
+
+
+def _fits(value: object, kind: type) -> bool:
+    if kind is list:
+        return type(value) is list and all(type(v) is str for v in value)
+    if kind is float:  # a whole number is a number; `inf` and `nan` (TOML has both) are none
+        return type(value) in (int, float) and abs(value) < float("inf")
+    return type(value) is kind
+
+
+def wrong(dotted: str, value: object) -> str | None:
+    """Why `value` is no value of the key `dotted`, naming both; None when it is one, or the key takes any
+    value (a user-defined one). Types count: 1 is not `true`, and `agents` is a list."""
+    if dotted not in CHOICES:
+        kinds = types().get(dotted, ())
+        if not kinds or any(_fits(value, kind) for kind in kinds):
+            return None
+        shown = "…" if dotted == "marketplace.sources" else repr(value)  # may be a pasted credential (gitsrc)
+        return f"{dotted} = {shown} is not {' or '.join(_KIND[kind] for kind in kinds)}"
+    allowed = CHOICES.get(dotted, ())
+    members = value if dotted == "agents" else [value]
+    if not allowed or isinstance(members, list) and all(any(m == a and type(m) is type(a) for a in allowed)
+                                                         for m in members):
+        return None
+    return (f"{dotted} = {value!r} is {'not a list' if dotted == 'agents' else 'none'} of: "
+            + ", ".join(format_value(a).strip('"') for a in allowed))
+
+
+def choice(cfg: dict, dotted: str, default: object) -> object:
+    """An enumerated or typed key's value (`default` when `cfg` leaves it out). One outside its set, or of
+    another type, is a ConfigError that names it: never a fallback to one of them."""
+    value = get(cfg, dotted, default)
+    if why := wrong(dotted, value):
+        raise ConfigError(refusal(cfg, dotted, why))
+    return value
+
+
+def refuse(cfg: dict, *under: str) -> None:
+    """ConfigError naming each typed key at or below `under` that `cfg` sets to a value of another type: what
+    reads those keys calls this first, and stops instead of guessing."""
+    if bad := [refusal(cfg, key, why) for key in types() if any(key == u or key.startswith(u + ".") for u in under)
+               and (value := get(cfg, key, _MISSING)) is not _MISSING and (why := wrong(key, value))]:
+        raise ConfigError("; ".join(bad))
+
+
+def refusal(cfg: dict, dotted: str, why: str) -> str:
+    """`why`, then the layer file that sets `dotted` and the command that mends it (when `cfg` is `load`'s)."""
+    if (label := getattr(cfg, "origin", {}).get(dotted, "packaged")) == "packaged":
+        return why
+    flag, good = {"machine": " --machine", "local": " --local"}.get(label, ""), shlex.quote(format_value(get(read_toml(DEFAULTS), dotted)).strip('"'))
+    return (f"{why} (set in the {label} layer, {dict(layer_files(cfg.project)).get(label.split()[0])}{': every project on this machine reads it' if label == 'machine' else ''}); "
+            f"fix: `dkify config set {dotted} {good}{flag}` or `dkify config unset {dotted}{flag}`")
+
+
+def wrong_values(project: Path | None, under: str = "") -> list[str]:
+    """`refusal` for each enumerated or typed key in effect (only `under` and the keys below it, when given)."""
+    cfg = load(project)[0]
+    return [refusal(cfg, key, why) for key in (*CHOICES, *types())
+            if (not under or key == under or key.startswith(under + ".")) and (why := wrong(key, get(cfg, key)))]
 
 
 def unknown_keys(project: Path | None) -> list[str]:
@@ -195,7 +312,11 @@ def parse_value(raw: str) -> object:
 
 def set_value(path: Path, dotted: str, value: object | None) -> None:
     """Write (or with value=None remove) one key in a TOML file, editing only its line."""
-    text = edit_text(path.read_text() if path.exists() else "", dotted, value)
+    try:
+        text = edit_text(path.read_text() if path.exists() else "", dotted, value)
+    except (ConfigError, OSError, ValueError):
+        read_toml(path)  # when the file as it is cannot be read, say that with its own line; an edit that mends it is written
+        raise
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
 
@@ -228,7 +349,16 @@ def edit_text(text: str, dotted: str, value: object | None) -> str:
                 insert -= 1
             lines.insert(insert, f"{key} = {format_value(value)}")
     text = "\n".join(lines).rstrip("\n") + "\n"
-    tomllib.loads(text)  # never write a file we cannot read back
+    try:
+        tomllib.loads(text)  # never write a file we cannot read back
+    except tomllib.TOMLDecodeError as exc:
+        raise ConfigError(f"{dotted}: {exc}; nothing was written") from None
+    above = [] if value is None else [dotted.rsplit(".", n)[0] for n in range(1, dotted.count(".") + 1)]
+    if above := [k for k in above if k in CHOICES or types().get(k, (dict,)) != (dict,)]:  # `[agents]` beside `agents = […]`
+        raise ConfigError(f"{above[0]} takes a value, not keys; nothing was written")
+    for key, part in () if value is None else _leaves({dotted: value}):  # an inline table: each key in it too
+        if why := wrong(key, part):
+            raise ConfigError(f"{why}; nothing was written")
     return text
 
 

@@ -49,9 +49,13 @@ def cmd_config(args: argparse.Namespace) -> int:
                     emit.say(f"{key:<{width}}  {config.get(cfg, key)!r:<32}  [{origin[key]}]")
                 for problem in config.unknown_keys(project):
                     emit.warn(f"unknown key {problem}")
+                for problem in config.wrong_values(project):
+                    emit.warn(problem)
             return 0
         if args.action == "get":
             cfg, origin = config.load(project)
+            if bad := config.wrong_values(project, args.key):  # a script or skill reading it must not act on it
+                raise config.ConfigError("; ".join(bad))
             value = config.get(cfg, args.key)
             import json as _json
 
@@ -222,7 +226,30 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    argv = sys.argv[1:] if argv is None else argv
+    """Run one command. When the reader of stdout or stderr has left (`dkify … | head -1`) it ends as `cat`
+    and `git` end: nothing more is said, nothing is recorded, and the process dies of SIGPIPE (141 in a shell)."""
+    try:
+        try:
+            return _run(sys.argv[1:] if argv is None else argv)
+        finally:
+            try:
+                sys.stdout.flush()  # a reader that left is found here, not at interpreter exit (status 120)
+            except BrokenPipeError:
+                raise
+            except (AttributeError, OSError, ValueError):
+                pass  # no stdout, or another write error (a full disk): Python's own exit reports that, as before
+    except BrokenPipeError:
+        if not emit.reader_left():
+            raise
+        import os
+        import signal
+
+        signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+        os.kill(os.getpid(), signal.SIGPIPE)
+        os._exit(128 + signal.SIGPIPE)  # only when SIGPIPE is blocked: the same status, and no exit flush to fail again
+
+
+def _run(argv: list[str]) -> int:
     if argv in (["--version"], ["-V"]):  # fast path: no command module is imported
         sha = build_sha()
         print(f"dkify {__version__}" + (f" ({sha[:12]})" if sha else ""))
@@ -235,8 +262,9 @@ def main(argv: list[str] | None = None) -> int:
         return hooks.run(argv[1], agent) if ok else 2
     # --json is accepted anywhere on the line; subcommands that also declare it would
     # otherwise reset the global flag through argparse's subparser defaults.
-    json_mode = "--json" in argv
-    argv = [a for a in argv if a != "--json"]
+    cut = argv.index("--") if "--" in argv else len(argv)  # what follows `--` is the plugin's, as written
+    json_mode = "--json" in argv[:cut]
+    argv = [a for a in argv[:cut] if a != "--json"] + argv[cut:]
     if argv[:1] == ["config"]:
         # Python < 3.13 argparse cannot place an option between optional positionals
         # (`config set --local key value` → "unrecognized arguments"); options go first.
@@ -261,13 +289,21 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     try:
         return args.fn(args) or 0
-    except KeyboardInterrupt:
-        return 130
+    except KeyboardInterrupt as exc:  # Ctrl-C; or SIGINT/SIGTERM/SIGHUP while a child ran (dkify.proc ended its group)
+        emit.warn(f"interrupted by {getattr(exc, 'name', 'SIGINT')}")
+        return getattr(exc, "status", 130)
     except Exception as exc:  # a dkify bug: say so, keep the traceback, and record it (#552)
+        from dkify import config
+
+        if isinstance(exc, config.ConfigError):  # the person's file or value, not a dkify bug: named, and no record
+            emit.event("error", str(exc), log=False)
+            return 2
         import traceback
 
         from dkify import feedback
 
+        if isinstance(exc, BrokenPipeError) and emit.reader_left():
+            raise  # nobody is reading: main() ends quietly, and this is no bug
         command = " ".join(a for a in (args.command, getattr(args, "action", None)) if isinstance(a, str))
         fp = feedback.record("exception", command, exc=exc, project=paths.find_project())
         traceback.print_exc()

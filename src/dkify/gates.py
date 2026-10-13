@@ -4,15 +4,20 @@ A gate is a shell command with a policy:
 
     {name, run, timeout_s, must_exit=0, min_tests?, max_skips?, forbid_output[]?, changed_only?, workers?}
 
+  The policy reads the output without ANSI codes and ignores case, as 3.x did: forbid_output
+  "No tests found" also forbids "no tests found", and "2 PASSED" counts for min_tests.
+
 - The stack's preset comes first (`[gates] preset`, default auto from the stack), then
   `[gates] extra`. Gates run in order and STOP at the first one that is not green.
 - `changed_only` gates get the task's changed files (appended, or substituted for
   `{files}`): a list of suffixes such as [".py"], or true for every changed file. Nothing
   relevant changed -> green, "nothing to check". If git cannot say what changed the gate
   is NOT green: a gate that cannot see the diff must not pass it (#57.3).
-- Four outcomes, never merged: pass, fail, unavailable (exit 127, a tool that cannot be
+- Five outcomes, never merged: pass, fail, unavailable (exit 127, a tool that cannot be
   resolved, or a named environment signature — an environment fault, not a code fault),
-  timeout (exit -1, partial output kept).
+  timeout (exit -1, partial output kept), interrupted (exit -<signal>: SIGINT, SIGTERM or
+  SIGHUP reached dkify while the gate ran; its whole group was ended, and the command exits
+  128 + the signal).
 - Each gate runs inside the machine's gate budget (`dkify.budget`): it takes at least one worker
   slot, at most its `workers`, and its command reads the number from DK_GATE_WORKERS. No slot
   within `[gates] budget_timeout_s` is `unavailable`: the gate never ran.
@@ -28,18 +33,16 @@ import os
 import re
 import shlex
 import shutil
-import signal
 import subprocess
-import sys
 import time
 import tomllib
 from dataclasses import dataclass, field
 from fnmatch import fnmatch
 from pathlib import Path
 
-from dkify import emit, paths
+from dkify import emit, paths, proc
 
-OUTCOMES = ("pass", "fail", "unavailable", "timeout")
+OUTCOMES = ("pass", "fail", "unavailable", "timeout", "interrupted")
 GATE_KEYS = {"name", "run", "timeout_s", "must_exit", "min_tests", "max_skips", "forbid_output", "changed_only",
              "workers"}
 ALWAYS_EXCLUDED = ("vendor/*", "third_party/*", "*/vendor/*", "*/third_party/*")
@@ -73,7 +76,7 @@ class Gate:
 @dataclass
 class GateResult:
     name: str
-    outcome: str  # pass | fail | unavailable | timeout
+    outcome: str  # pass | fail | unavailable | timeout | interrupted
     exit: int | None
     ms: int
     log: str | None
@@ -173,8 +176,11 @@ def _extra(raw: object) -> list[Gate]:
         workers = entry.get("workers")
         if workers is not None and (type(workers) is not int or workers < 1):
             raise GateConfigError(f"[gates] extra[{i}] ({entry['name']}): workers must be a whole number, 1 or more")
+        for key in ("timeout_s", "must_exit", "min_tests", "max_skips"):  # "600" is no number, and true is 1 to int()
+            if type(entry.get(key, 0)) not in ((int, float) if key == "timeout_s" else (int,)):
+                raise GateConfigError(f"[gates] extra[{i}] ({entry['name']}): {key} must be a {'' if key == 'timeout_s' else 'whole '}number")
         gates.append(Gate(
-            name=str(entry["name"]), run=str(entry["run"]), timeout_s=int(entry.get("timeout_s", 180)),
+            name=str(entry["name"]), run=str(entry["run"]), timeout_s=entry.get("timeout_s", 180),
             must_exit=int(entry.get("must_exit", 0)), min_tests=entry.get("min_tests"),
             max_skips=entry.get("max_skips"), forbid_output=[str(s) for s in forbid],
             changed_only=entry.get("changed_only"), source="extra", workers=workers,
@@ -184,12 +190,15 @@ def _extra(raw: object) -> list[Gate]:
 
 def configured(project: Path, cfg: dict) -> tuple[str, list[Gate]]:
     """(preset name actually used, gates in run order). Names must be unique."""
-    from dkify import stack
+    from dkify import config, stack
 
     section = cfg.get("gates", {}) if isinstance(cfg.get("gates"), dict) else {}
     chosen = section.get("preset", "auto")
+    own_stack = config.choice(cfg, "stack", "auto")  # a misspelt stack is not "auto", and a misspelt capture mode
+    config.choice(cfg, "capture.mode", "failures")  # is not "failures": a ConfigError (main() says it), no gate runs
+    config.refuse(cfg, "gates", "capture")  # a budget, timeout or log cap of another type is no number
     if chosen == "auto":
-        chosen = stack.effective(project, cfg.get("stack"))
+        chosen = stack.effective(project, own_stack)
     gates = preset(project, chosen) + _extra(section.get("extra", []))
     names = [g.name for g in gates]
     dupes = sorted({n for n in names if names.count(n) > 1})
@@ -325,10 +334,10 @@ def relevant(project: Path, gate: Gate, changed: list[str]) -> list[str]:
 
 
 def _policy(gate: Gate, output: str) -> str:
-    clean = ANSI.sub("", output)
+    clean = ANSI.sub("", output).lower()  # case-blind as in 3.x: "No tests found" catches "no tests found"
     reasons = []
     for needle in gate.forbid_output:
-        if needle in clean:
+        if needle.lower() in clean:
             reasons.append(f"output contains forbidden {needle!r}")
     if gate.min_tests is not None:
         passed = sum(int(n) for n in PASSED.findall(clean))
@@ -341,78 +350,20 @@ def _policy(gate: Gate, output: str) -> str:
     return "; ".join(reasons)
 
 
-def _alive(pgid: int) -> bool:
-    """Whether process group `pgid` has a live member. A zombie is not one: Linux answers killpg for it
-    (macOS says EPERM), and an orphan's zombie outlasts us under a PID 1 that does not reap."""
-    try:
-        os.killpg(pgid, 0)
-    except OSError:
-        return False
-    if not os.path.isdir("/proc/self"):
-        return True
-    for name in filter(str.isdigit, os.listdir("/proc")):
-        try:
-            state, _ppid, pgrp = Path(f"/proc/{name}/stat").read_text().rsplit(")", 1)[1].split()[:3]
-        except (OSError, ValueError):
-            continue
-        if int(pgrp) == pgid and state != "Z":
-            return True
-    return False
-
-
-def end_group(pgid: int, grace: float = 5.0) -> None:
-    """End a command's whole process group: SIGTERM, up to `grace` seconds, SIGKILL, then wait until no
-    live member is left, and say so if one is. Killing the shell alone left a gate's test runner and its
-    workers running after a Ctrl-C, after the gate exited, and after dkify itself was killed."""
-    for sig, limit in ((signal.SIGTERM, grace), (signal.SIGKILL, 5.0)):
-        with contextlib.suppress(OSError):
-            os.killpg(pgid, sig)
-        deadline = time.monotonic() + limit
-        while _alive(pgid) and time.monotonic() < deadline:
-            time.sleep(0.05)
-    if _alive(pgid):
-        emit.warn(f"process group {pgid} still has live members after SIGKILL")
-
-
-# Its own session, reading a pipe only dkify writes: EOF with nothing read means dkify died without
-# releasing it (SIGTERM, SIGKILL, a crash), and the watchdog ends the gate's group itself.
-_WATCHDOG = ("import os,signal,sys,time\npgid=int(sys.argv[1])\nif not os.read(0,1):\n"
-             " for s,w in((signal.SIGTERM,5),(signal.SIGKILL,0)):\n  try:os.killpg(pgid,s)\n"
-             "  except OSError:break\n  time.sleep(w)\n")
-
-
 def _spawn(command: str, project: Path, env: dict, timeout_s: int) -> tuple[int, str, str, bool]:
-    """Run one shell command as the leader of its own session, and own its whole group on every way out."""
-    proc = subprocess.Popen(command, shell=True, cwd=project, env=env, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, start_new_session=True)
-    watchdog = subprocess.Popen([sys.executable, "-I", "-c", _WATCHDOG, str(proc.pid)], stdin=subprocess.PIPE,
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-    timed_out = False
-    try:
-        try:
-            out, err = proc.communicate(timeout=timeout_s)
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            end_group(proc.pid, 0)
-            out, err = proc.communicate()
-        end_group(proc.pid, 1.0)  # whatever the gate left running goes with it
-    except BaseException:  # Ctrl-C, or anything else on the way out
-        end_group(proc.pid)
-        raise
-    finally:
-        with contextlib.suppress(OSError):
-            watchdog.stdin.write(b"x")  # released: the watchdog exits without touching the group
-            watchdog.stdin.close()
-        watchdog.wait()
-    return proc.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace"), timed_out
+    """Run one shell command as the leader of its own session, and own its whole group on every way out
+    (`dkify.proc`): whatever the gate left running goes with it a second after it exits."""
+    code, out, err, timed_out = proc.run(command, cwd=project, env=env, timeout=timeout_s, reap=1.0)
+    return code, out.decode("utf-8", "replace"), err.decode("utf-8", "replace"), timed_out
 
 
 @contextlib.contextmanager
 def task_run(project: Path, cfg: dict, context: dict[str, str]):
     """Hold `<dk home>/tasks/<run_id>.lock` (an flock dkify 3.0 holds too: a cleaner's sign the run is live) while
     the gates work; then, whatever happened, run `[gates] teardown` (log `.dk/runs/<run_id>/teardown.log`)."""
-    from dkify import runlog
+    from dkify import config, runlog
 
+    config.refuse(cfg, "gates", "capture", "rollback")  # what verify, abandon and the teardown read: stop before any of it
     lock, section = paths.dk_home() / "tasks" / f"{context['DK_RUN_ID']}.lock", cfg.get("gates") or {}
     lock.parent.mkdir(parents=True, exist_ok=True)
     with lock.open("a+") as fh:
@@ -420,14 +371,20 @@ def task_run(project: Path, cfg: dict, context: dict[str, str]):
         try:
             yield
         finally:
-            if command := section.get("teardown"):
-                code, out, err, late = _spawn(command, project, gate_env(project, context),
-                                              section.get("teardown_timeout_s") or 120)
-                log = runlog.run_dir(project, context["DK_RUN_ID"]) / "teardown.log"
-                log.write_text(redact(f"$ {command}\n# exit {code}\n{out}{err}"), encoding="utf-8")
-                emit.event("task.teardown", f"  teardown {'TIMEOUT' if late else f'exit {code}'} → "
-                           f"{log.relative_to(project)}", run_id=context["DK_RUN_ID"], exit=code, timed_out=late)
-            lock.unlink(missing_ok=True)  # while still held, so no prober can mistake it
+            try:
+                if command := section.get("teardown"):
+                    code, out, err, late = _spawn(command, project, gate_env(project, context),
+                                                  section.get("teardown_timeout_s") or 120)
+                    log = runlog.run_dir(project, context["DK_RUN_ID"]) / "teardown.log"
+                    log.write_text(redact(f"$ {command}\n# exit {code}\n{out}{err}"), encoding="utf-8")
+                    emit.event("task.teardown", f"  teardown {'TIMEOUT' if late else f'exit {code}'} → "
+                               f"{log.relative_to(project)}", run_id=context["DK_RUN_ID"], exit=code, timed_out=late)
+            except proc.Signalled as exc:
+                emit.event("task.teardown", f"  teardown INTERRUPTED by {exc.name}", run_id=context["DK_RUN_ID"],
+                           exit=-exc.signum, interrupted=exc.name)
+                raise
+            finally:
+                lock.unlink(missing_ok=True)  # while still held, so no prober can mistake it
 
 
 def gate_env(project: Path, context: dict[str, str], base: dict | None = None) -> dict:
@@ -469,6 +426,9 @@ def run_one(project: Path, gate: Gate, *, run_id: str, changed: list[str] | None
     except TimeoutError as exc:
         return GateResult(gate.name, "unavailable", None, 0, None, command=command, reason=f"{gate.name}: {exc}",
                           env_category="gate_budget", signature="no free slot in the machine's gate budget")
+    except proc.Signalled as exc:  # its group is gone; not a pass, and never a silent nothing
+        return GateResult(gate.name, "interrupted", -exc.signum, int((time.monotonic() - started) * 1000), None,
+                          command=command, reason=f"{gate.name}: interrupted by {exc.name}")
     ms = int((time.monotonic() - started) * 1000)
     combined = out + ("\n" if out and err else "") + err
     if timed_out:
@@ -515,7 +475,8 @@ def _write_log(project: Path, run_id: str, gate: Gate, command: str, code: int, 
 
 
 def _describe(result: GateResult) -> str:
-    label = {"pass": "pass", "fail": "FAIL", "unavailable": "UNAVAILABLE", "timeout": "TIMEOUT"}[result.outcome]
+    label = {"pass": "pass", "fail": "FAIL", "unavailable": "UNAVAILABLE", "timeout": "TIMEOUT",
+             "interrupted": "INTERRUPTED"}[result.outcome]
     line = f"  gate {result.name:<12} {label:<11} {result.ms / 1000:6.1f}s"
     if result.reason and result.outcome != "pass":
         line += f"  {result.reason}"
@@ -549,7 +510,7 @@ def run_all(project: Path, gates: list[Gate], *, run_id: str, changed: list[str]
 
 
 def verdict(results: list[GateResult]) -> str:
-    """pass | fail | unavailable | timeout — the first non-green outcome decides."""
+    """pass | fail | unavailable | timeout | interrupted — the first non-green outcome decides."""
     for result in results:
         if not result.passed:
             return result.outcome
@@ -616,11 +577,19 @@ def cmd_run(args) -> int:
     run_id = runlog.new_run_id()
     head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=project, capture_output=True, text=True).stdout.strip()
     context = {"DK_RUN_ID": run_id, "DK_PRE_SHA": head, "DK_TASK_ID": "", "DK_FEATURE": "", "DK_WORKTREE": str(project)}
-    with task_run(project, cfg, context):
-        results = run_all(project, gates, run_id=run_id, changed=changed, cfg=cfg, context=context)
+    results, stopped = None, None
+    try:
+        with task_run(project, cfg, context):
+            results = run_all(project, gates, run_id=run_id, changed=changed, cfg=cfg, context=context)
+    except proc.Signalled as exc:  # in the teardown: the gates' verdict stands, the exit says what stopped it
+        if results is None:
+            raise
+        stopped = exc
     outcome = verdict(results)
     emit.result({"verdict": outcome, "run_id": run_id, "gates": [r.record() for r in results]},
                 f"gates: {outcome}" + ("" if outcome == "pass" else f" — logs in .dk/runs/{run_id}/gates/"))
+    if outcome == "interrupted" or stopped:
+        return stopped.status if stopped else 128 - results[-1].exit
     return 0 if outcome == "pass" else 1
 
 

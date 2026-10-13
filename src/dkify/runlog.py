@@ -42,6 +42,16 @@ OUTCOMES = ("done", "gate_failed", "blocked", "env_failed", "timeout", "abandone
 SNAPSHOT, INVOCATION, DIFF, SPANS, BOARD = (
     "snapshot.json", "invocation.json", "diff-at-failure.patch", "spans.jsonl", "board.jsonl")
 CAPTURE_MODES = ("failures", "all", "off")
+JUDGED = ("pass", "fail", "uncertain")  # the plugin-gate verdicts that judge a task
+
+
+def unjudged(gates: object) -> dict[str, tuple[str, str | None]]:
+    """{gate: (verdict, why)} for each plugin gate result (an attempt's `plugin_gates`) that did not judge the
+    task: skipped, error, timeout or no verdict at all. Its exit may be 0, so whoever reads the result is told."""
+    return {name: (str(got.get("verdict") or f"no verdict (exit {got.get('exit')})"),
+                   got.get("skipped") or got.get("error"))
+            for name, got in (gates.items() if isinstance(gates, dict) else ())
+            if isinstance(got, dict) and got.get("verdict") not in JUDGED}
 
 
 def runs_dir(project: Path) -> Path:
@@ -114,9 +124,10 @@ def latest_by_task(project: Path, feature: str) -> dict[str, dict]:
 
 def capture_settings(cfg: dict) -> tuple[str, int]:
     """(mode, max bytes per captured file)."""
+    from dkify import config
+
     capture = cfg.get("capture", {}) if isinstance(cfg.get("capture"), dict) else {}
-    mode = capture.get("mode", "failures")
-    return (mode if mode in CAPTURE_MODES else "failures"), int(float(capture.get("max_mb", 20)) * 1024 * 1024)
+    return config.choice(cfg, "capture.mode", "failures"), int(float(capture.get("max_mb", 20)) * 1024 * 1024)
 
 
 class Spans:

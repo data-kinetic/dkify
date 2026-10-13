@@ -1,8 +1,13 @@
 """`dkify adopt [--dry-run] [path]`: migrate a dkify 3.x project in place (plan §7).
 
     .dk/config.yaml + .dk/tags.yaml  ->  .dk/config.toml (agents, attribution, jev, tags)
+      jev becomes the jev gate plugin only if 3.x ran it: its row in .dk/gates.yaml, not jev.mode alone
+      an unscoped `command` tag gets a note: 3.x ran it on every edit, 3.5's edit hook does not
     .dk/manifest.json decides the rest, by hash:
       generated, pristine   deleted (skills, hooks, scripts, templates, goose recipes, …)
+      generated, older      a hash an earlier manifest in this repository's history recorded for this path:
+                            moved to .dk/adopt-review/<path> and listed with that commit, never deleted (up to
+                            3.0.0rc1, init and `pack add` recorded what was on disk, an edit included)
       generated, edited     a command body moves to .dk/overrides/commands/<name>.md (dotted
                             ids become dashed); any other edited file stays, with a note
       seeded                .dk/memory/ is kept; a pristine seed of a removed feature is deleted
@@ -11,7 +16,12 @@
     .dk/.venv, .dk/dkify.sqlite*, .dk/manifest.json, config.yaml, tags.yaml   removed
 then `dkify sync` renders the 3.5 surfaces. One Transaction: any failure restores the tree
 (.dk/.venv is removed last, after everything else has succeeded). `--dry-run` writes nothing.
-.dk/specs/, .dk/plans/, .dk/bugs/ and .dk/runs/ are never touched. Review and commit it yourself.
+.dk/specs/, .dk/plans/, .dk/bugs/ and .dk/runs/ are never touched: no file in them is deleted or rewritten,
+whatever the manifest says of it (3.x seeded a README into bugs/ and plans/). Review and commit it yourself.
+
+The hybrid: a person wrote .dk/config.toml while the 3.x install stayed live (the manifest is still
+there). Everything above still runs, but that config.toml is kept byte for byte, never overwritten:
+each tag or setting config.yaml/tags.yaml carry that it lacks or states differently becomes a note.
 """
 
 from __future__ import annotations
@@ -34,6 +44,7 @@ DROPPED_CORE = {"dk-conductor", "dk-graph", "dk-nudge", "dk-distribute", "dk-all
                 "dk-plane", "dk-bind", "dk-business", "dk-sweep"}
 REMOVED = (".dk/dkify.sqlite", ".dk/dkify.sqlite-wal", ".dk/dkify.sqlite-shm", ".dk/manifest.json",
            ".dk/config.yaml", ".dk/tags.yaml")
+UNTOUCHED = (".dk/specs/", ".dk/plans/", ".dk/bugs/", ".dk/runs/")  # the project's own work, not 3.x machinery
 OLD_HOOK = re.compile(r"\.claude/hooks/|\.dk/scripts/|\bdkify\b|\bdkd\b")
 MODES = ("off", "shadow", "enforce")
 
@@ -77,8 +88,57 @@ def _rule(rule: dict) -> dict:
     return out
 
 
-def convert_config(old: dict, tags_doc: dict, notes: list[str]) -> str:
-    """The .dk/config.toml text for a 3.x config.yaml (+ tags.yaml)."""
+def _unscoped_command(tag: object) -> bool:
+    """An active error tag with a `command` check and no scope.include: 3.x ran it on every edit, and 3.5's
+    tag-gate leaves an unscoped command to `dkify tag check` and CI (tags.py)."""
+    if not isinstance(tag, dict) or not tag.get("active", True) or tag.get("severity", "error") != "error":
+        return False
+    scope = tag.get("scope")
+    return not (isinstance(scope, dict) and scope.get("include")) and any(
+        isinstance(r, dict) and "command" in r for r in tag.get("enforce") or [])
+
+
+def _older_render(root: Path, rel: str, path: Path) -> str | None:
+    """The short id of the newest commit whose .dk/manifest.json recorded this file's hash as the generated
+    entry for this same path, or None. The file is then what an older dkify rendered (or, up to 3.0.0rc1,
+    what its init and `pack add` found on disk and recorded as theirs: an edit, possibly) and a later
+    manifest stopped listing. A hash recorded for any other path, or in any other key, is no match."""
+    import subprocess
+
+    digest = _sha(path)
+
+    def git(*args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, timeout=60)
+
+    try:
+        found = git("log", "--format=%H %h", f"-S{digest}", "--", ".dk/manifest.json")
+        for full, short in (line.split() for line in (found.stdout if found.returncode == 0 else "").splitlines()):
+            shown = git("show", f"{full}:.dk/manifest.json")  # -S names the commit that added it, and removed it
+            try:
+                entry = (json.loads(shown.stdout).get("entries") or {}).get(rel) if shown.returncode == 0 else None
+            except (ValueError, AttributeError):
+                continue
+            if isinstance(entry, dict) and entry.get("class") == "generated" and entry.get("sha256") == digest:
+                return short
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return None
+
+
+def _jev_off(gates: dict | None) -> str:
+    """Why 3.x never ran Jev (None: no .dk/gates.yaml), or "". Jev was a row of .dk/gates.yaml, and config.yaml's jev.mode (default: shadow)
+    only set how that row judged. A layered file (`_dk`) starts from the packaged rows, jev among them, and
+    switches one off with `enabled: false`; any other file is the whole list."""
+    if gates is None:
+        return "there is no .dk/gates.yaml"
+    rows = [g for g in gates.get("gates") or [] if isinstance(g, dict) and g.get("name") == "jev"]
+    if rows:
+        return ".dk/gates.yaml has it switched off" if rows[-1].get("enabled") is False else ""
+    return "" if "_dk" in gates else ".dk/gates.yaml has no jev gate"
+
+
+def convert_config(old: dict, tags_doc: dict, notes: list[str], gates: dict | None = None) -> str:
+    """The .dk/config.toml text for a 3.x config.yaml (+ tags.yaml, and gates.yaml for whether Jev ran)."""
     chosen = [a for a in old.get("ai") or [] if a in render.AGENTS]
     dropped = [a for a in old.get("ai") or [] if a not in render.AGENTS]
     if dropped:
@@ -89,7 +149,10 @@ def convert_config(old: dict, tags_doc: dict, notes: list[str]) -> str:
     if old.get("attribution") == "dkify":
         lines.append('attribution = "dkify"')
     jev_mode = (old.get("jev") or {}).get("mode")
-    if jev_mode in MODES and jev_mode != "off":  # Jev is the jev connector now (#546): a gate plugin
+    if jev_mode in MODES and jev_mode != "off" and (why := _jev_off(gates)):
+        notes.append(f"jev mode {jev_mode} not carried: 3.x ran Jev only as a gate, and {why}. To use "
+                     "Jev in 3.5, run `dkify plugin add jev` and set [gates] plugins = [\"jev\"]")
+    elif jev_mode in MODES and jev_mode != "off":  # Jev is the jev connector now (#546): a gate plugin
         lines += ["", "[gates]", 'plugins = ["jev"]']
         notes.append(f"jev mode {jev_mode} -> [gates] plugins = [\"jev\"]: run `dkify plugin add jev`, and put "
                      f"`mode: {jev_mode}` in .dk/plugins/jev/jev.yaml")
@@ -117,6 +180,29 @@ def convert_config(old: dict, tags_doc: dict, notes: list[str]) -> str:
     return text
 
 
+def _toml(value: object) -> str:
+    try:
+        return config.format_value(value)
+    except config.ConfigError:  # a date or time in the hand-written config: shown, never written
+        return str(value)
+
+
+def _carry_over(theirs: dict, mine: dict, notes: list[str], at: str = "") -> None:
+    """One note per tag or setting 3.x's files carry (`theirs`, already in 3.5 form) that the kept
+    config.toml (`mine`) lacks, with the TOML to add, or states differently."""
+    for key, value in theirs.items():
+        name = at + key
+        if isinstance(value, dict) and isinstance(mine.get(key), dict):
+            _carry_over(value, mine[key], notes, name + ".")
+        elif key not in mine:
+            toml = "\n".join([f"[{name}]"] + [f"{k} = {_toml(v)}" for k, v in value.items()]) \
+                if isinstance(value, dict) else f"{name} = {_toml(value)}"
+            notes.append(f".dk/config.toml (kept as you wrote it) has no {name}, which 3.x's config carried. "
+                         f"To carry it over, add:\n{toml}")
+        elif value != mine[key]:
+            notes.append(f"{name}: 3.x has {_toml(value)}, .dk/config.toml has {_toml(mine[key])} (kept as you wrote it)")
+
+
 # ----------------------------------------------------------------------------- the plan
 
 
@@ -141,24 +227,43 @@ def _strip_hooks(text: str) -> str | None:
 
 
 def plan(root: Path) -> dict:
-    """{config, writes: {rel: bytes}, deletes: [rel], trees: [rel], kept: [(rel, why)], notes}."""
-    manifest_path = root / ".dk" / "manifest.json"
-    if (root / ".dk" / "config.toml").is_file():
+    """{config (None: the existing one is kept), writes: {rel: bytes}, deletes: [rel], trees: [rel],
+    kept: [(rel, why)], older: [(rel, set aside as, commit whose manifest recorded it)], notes}."""
+    manifest_path, written = root / ".dk" / "manifest.json", root / ".dk" / "config.toml"
+    hybrid = written.is_file()  # a person's config.toml beside a live 3.x install: swept like any 3.x project
+    if hybrid and not manifest_path.is_file():
         raise AdoptError(f"{root} already has .dk/config.toml: it is a 3.5 project (`dkify sync`)")
-    if not manifest_path.is_file() or not (root / ".dk" / "config.yaml").is_file():
+    if not manifest_path.is_file() or not (hybrid or (root / ".dk" / "config.yaml").is_file()):
         raise AdoptError(f"{root} is not a dkify 3.x project (no .dk/manifest.json and .dk/config.yaml)")
     notes: list[str] = []
-    out = {"writes": {}, "deletes": [], "trees": [], "kept": [], "notes": notes}
-    out["config"] = convert_config(_yaml(root / ".dk" / "config.yaml"), _yaml(root / ".dk" / "tags.yaml"), notes)
-    if ".dk/.venv" in out["config"] and (root / "pyproject.toml").is_file():
-        # 3.5 has no per-project venv: checks run the project's own environment (uv's .venv)
-        out["config"] = out["config"].replace("${DK_VENV:-.dk/.venv}", "${DK_VENV:-.venv}").replace(".dk/.venv/", ".venv/")
-        notes.append("tag checks that ran tools from .dk/.venv now use the project's .venv (run `uv sync` first)")
+    out = {"writes": {}, "deletes": [], "trees": [], "kept": [], "older": [], "notes": notes}
+    old = _yaml(root / ".dk" / "config.yaml")
+    gates = root / ".dk" / "gates.yaml"
+    out["config"] = convert_config(old, _yaml(root / ".dk" / "tags.yaml"), notes, _yaml(gates) if gates.is_file() else None)
+    was = tomllib.loads(out["config"]).get("tags") or {}  # 3.x's tags, as 3.5 reads them
+    if hybrid:
+        try:
+            live = tomllib.loads(written.read_text(encoding="utf-8"))
+        except ValueError as exc:
+            raise AdoptError(f"{root}: .dk/config.toml does not parse ({exc}); fix it, then run adopt again") from None
+        theirs = tomllib.loads(out["config"])
+        if not any(a in render.AGENTS for a in old.get("ai") or []):
+            del theirs["agents"]  # convert_config's default, not something 3.x carried
+        _carry_over(theirs, live, notes)
+        out["kept"].append((".dk/config.toml", "you wrote it: adopt never overwrites it (the notes list what "
+                                               "3.x's config.yaml and tags.yaml carried beyond it)"))
+        out["config"] = None
+    else:
+        if ".dk/.venv" in out["config"] and (root / "pyproject.toml").is_file():
+            # 3.5 has no per-project venv: checks run the project's own environment (uv's .venv)
+            out["config"] = out["config"].replace("${DK_VENV:-.dk/.venv}", "${DK_VENV:-.venv}").replace(".dk/.venv/", ".venv/")
+            notes.append("tag checks that ran tools from .dk/.venv now use the project's .venv (run `uv sync` first)")
+        live = tomllib.loads(out["config"])
     entries = json.loads(manifest_path.read_text()).get("entries") or {}
     order = sorted(entries, key=lambda rel: (SKILL_ORDER.get(rel.split("/", 1)[0], 9), rel))
     for rel in order:
         entry, path = entries[rel], root / rel
-        if not path.is_file() or rel in REMOVED:
+        if not path.is_file() or rel in REMOVED or rel.startswith(UNTOUCHED):
             continue
         kind = entry.get("class")
         if kind == "merge":
@@ -191,6 +296,16 @@ def plan(root: Path) -> dict:
             continue
         elif pristine:
             out["deletes"].append(rel)
+        elif kind == "generated" and (commit := _older_render(root, rel, path)):
+            # An older manifest's hash for this path is no proof nobody edited it: up to 3.0.0rc1, init and
+            # `pack add` recorded what they found on disk. So it is set aside, never deleted, and said.
+            target = f".dk/adopt-review/{rel}"
+            if (root / target).exists():
+                out["kept"].append((rel, f"matched dkify's render from {commit}, and {target} is already there"))
+                continue
+            out["writes"][target] = path.read_bytes()
+            out["deletes"].append(rel)
+            out["older"].append((rel, target, commit))
         elif (m := SKILL.match(rel)):
             # An edited 3.x skill is NOT made a live override: 3.x bodies call commands 3.5
             # removed (`dkify implement run`, `conductor`, `distributor`), and an override
@@ -216,28 +331,49 @@ def plan(root: Path) -> dict:
     out["deletes"] += [rel for rel in REMOVED if (root / rel).is_file()]
     if (root / ".dk" / ".venv").is_dir():
         out["trees"].append(".dk/.venv")
+    if out["older"]:
+        notes.append(f"{len(out['older'])} file(s) matched dkify's render from an earlier .dk/manifest.json, not the "
+                     "last one, and were set aside in .dk/adopt-review/: dkify up to 3.0.0rc1 could record a "
+                     "project's edit as its own render. Review them; delete what holds nothing of yours")
     _goose_and_leftovers(root, out)
-    for tag_id, tag in tomllib.loads(out["config"]).get("tags", {}).items():
-        for rule in tag["enforce"]:
-            gone = [rel for rel in out["deletes"] + out["trees"] if rel in rule.get("command", "")]
+    for tag_id, tag in (live.get("tags") or {}).items():  # the config the project runs on from here
+        if _unscoped_command(was.get(tag_id)) and _unscoped_command(tag):
+            notes.append(f"tag {tag_id}: 3.x ran its command on every edit. 3.5's edit hook runs a command only for a "
+                         "tag with scope.include, so this one now runs in `dkify tag check` and `dkify check` (CI) "
+                         f"only. To keep it on every edit, add scope = {{ include = [\"**\"] }} to [tags.{tag_id}]")
+        for rule in [r for r in (tag.get("enforce") or [] if isinstance(tag, dict) else []) if isinstance(r, dict)]:
+            gone = [rel for rel in out["deletes"] + out["trees"] if rel in str(rule.get("command", ""))]
             if gone:
                 notes.append(f"tag {tag_id}: its command uses {gone[0]}, which adopt removes")
     return out
 
 
-# 3.x machinery under .dk/ that 3.5 never reads. Kept, not deleted: some hold run history.
+# 3.x machinery under .dk/ that 3.5 never reads. Kept, not deleted: some hold run history. A pristine file
+# the manifest lists in one is deleted like any other, so "kept" is only what the planned deletes leave.
 LEFTOVERS_3X = ("distributor", "distributor.yaml", "store", "models.yaml", "prices.yaml",
                 "gates.yaml", "pipelines", "supervisor-runs", "telemetry", "commands", "scripts",
                 "templates", "graph", ".upgrade-backup", "namespace.yaml")
 
 
+def _stays(path: Path, root: Path, gone: set[str]) -> bool:
+    """Whether `path` is still there after the planned deletes. Transaction.delete removes a directory
+    with its last file, so one stays only for something in it that stays, or when it was empty all along.
+    A link is a leaf, never followed; a directory that cannot be read stays."""
+    if path.is_symlink() or not path.is_dir():
+        return path.relative_to(root).as_posix() not in gone
+    try:
+        inside = list(path.iterdir())
+    except OSError:
+        return True
+    return not inside or any(_stays(p, root, gone) for p in inside)
+
+
 def _goose_and_leftovers(root: Path, out: dict) -> None:
     """Goose left 3.5 (#551): say so; an emptied .goose/ goes, and with it the .goose/ lines in
     .gitignore. Lines stay while files stay, so nothing a user still keeps becomes untracked."""
-    goose = root / ".goose"
+    goose, gone = root / ".goose", set(out["deletes"])
     if goose.is_dir() or (root / ".goosehints").is_file():
         out["notes"].append("goose is not supported in 3.5: dkify no longer renders .goose/ recipes or .goosehints")
-        gone = set(out["deletes"])
         left = [p for p in goose.rglob("*") if p.is_file() and p.relative_to(root).as_posix() not in gone] \
             if goose.is_dir() else []
         if goose.is_dir() and not left:
@@ -249,7 +385,7 @@ def _goose_and_leftovers(root: Path, out: dict) -> None:
             if len(kept) < len(text.splitlines()):
                 out["writes"][".gitignore"] = ("\n".join(kept) + "\n").encode()
     for name in LEFTOVERS_3X:
-        if (root / ".dk" / name).exists():
+        if (root / ".dk" / name).exists() and _stays(root / ".dk" / name, root, gone):
             out["kept"].append((f".dk/{name}", "3.x machinery 3.5 does not read; delete it once you no longer "
                                                "need its history"))
 
@@ -268,18 +404,20 @@ def adopt(root: Path, dry_run: bool = False) -> int:
         return 2
     tx = scaffold.Transaction(root, dry_run=dry_run)
     try:
-        tx.write(".dk/config.toml", found["config"])
+        if found["config"] is not None:
+            tx.write(".dk/config.toml", found["config"])
         for rel, data in sorted(found["writes"].items()):
             tx.write(rel, data)
         for rel in found["deletes"]:
             tx.delete(rel)
         scaffold.seed_ci(root, tx)
-        if not dry_run and scaffold.sync(root, tx=tx, quiet=True):
+        if not dry_run and scaffold.sync(root, tx=tx, quiet=True, listed=False):  # adopt lists tx below
             raise RuntimeError("sync refused")
     except Exception as exc:
         tx.rollback()
-        emit.event("adopt.failed", f"adopt failed, tree restored: {exc!r}", error=repr(exc))
-        return 1
+        mine = isinstance(exc, config.ConfigError)  # the person's own file or value: said plainly, a usage error
+        emit.event("adopt.failed", f"adopt failed, tree restored: {exc if mine else repr(exc)}", error=repr(exc))
+        return 2 if mine else 1
     for rel in found["trees"]:
         tx.changes.append(("delete", rel + "/"))
         if not dry_run:
@@ -288,13 +426,18 @@ def adopt(root: Path, dry_run: bool = False) -> int:
         scaffold.register(root)
     for action, rel in tx.changes:
         emit.event(f"adopt.{action}", f"  {action:<7} {rel}", path=rel, log=not dry_run)
+    for rel, target, commit in found["older"]:
+        emit.event("adopt.older-render", f"  set aside {rel} -> {target}: matched dkify's render from {commit}",
+                   path=rel, to=target, commit=commit, log=not dry_run)
     for rel, why in found["kept"]:
         emit.event("adopt.kept", f"  kept    {rel} — {why}", path=rel, why=why, log=not dry_run)
     for note in found["notes"]:
         emit.warn(note)
     verb = "would change" if dry_run else "changed"
     emit.result({"project": str(root), "dry_run": dry_run, "changes": [list(c) for c in tx.changes],
-                 "kept": [list(k) for k in found["kept"]], "notes": found["notes"]},
+                 "kept": [list(k) for k in found["kept"]],
+                 "older_renders": [{"path": rel, "to": target, "commit": commit} for rel, target, commit in found["older"]],
+                 "notes": found["notes"]},
                 f"adopt: {len(tx.changes)} path(s) {verb}, {len(found['kept'])} kept"
                 + ("; nothing written (--dry-run; `dkify sync` then renders the 3.5 surfaces)" if dry_run
                    else "; review `git status`, then commit"))

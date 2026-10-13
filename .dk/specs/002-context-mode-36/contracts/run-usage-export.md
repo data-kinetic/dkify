@@ -101,7 +101,7 @@ dkify-ops sends only when DK-OS `GET /v1/capabilities` lists `dk.run.sync.v3`; u
   `27421396688d0a532d1b7a00ed3d7cc8f0b9b22e7624846a8b673dfa8383467d`. dkify-ops vendors the same
   bytes, so the two copies match and neither side re-pins.
 - X-A (017's contract PR merging to `release/3.0`) will not happen: 3.x is frozen (2026-10-05) and
-  Philipp put R0 on `main` instead (2026-10-06, #617; decision D012). `tests/unit/test_run_v3_contract.py`
+  Philipp put R0 on `main` instead (2026-10-06, #617; decision D014). `tests/unit/test_run_v3_contract.py`
   pins the file on `main`, so a changed byte fails CI where the file lives; no second copy and no
   merge-commit comparison exist. The golden vectors are `tests/fixtures/dk-run-v3/v1.json` (#617), and
   `tests/unit/test_run_usage_export.py` proves the export against them (T031).

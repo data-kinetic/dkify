@@ -1,5 +1,7 @@
 """dkify's own incidents (#552): crashes, hook errors, slow hooks and friction an agent reports,
 kept on this machine so they can be fixed in the dkify checkout and later offered upstream.
+A slow hook is dkify's own time over its 80 ms budget: what a tag's `command` check takes on an
+edit is the project's, and is never an incident here.
 
     ~/.dk/feedback/<fp>.json          one dk.dkify-incident.v1 record per fingerprint
     ~/.dk/feedback/occurrences.jsonl  every occurrence, appended
@@ -65,7 +67,7 @@ def capture_on(project: Path | None) -> bool:
     try:
         from dkify import config
 
-        return config.get(config.load(project)[0], "feedback.capture", True) is not False
+        return config.get(config.load(project)[0], "feedback.capture", True) is True  # "true" is not true: no record
     except Exception:  # an unreadable config must not stop a crash being recorded
         return True
 
@@ -139,7 +141,7 @@ def _save(path: Path, rec: dict) -> None:
 def source_checkout(project: Path | None) -> Path:
     from dkify import config
 
-    return Path(os.path.expanduser(str(config.get(config.load(project)[0], "feedback.source", "~/Code/dkify"))))
+    return Path(os.path.expanduser(config.choice(config.load(project)[0], "feedback.source", "~/Code/dkify")))
 
 
 def cmd_feedback(args: argparse.Namespace) -> int:
@@ -213,10 +215,11 @@ def send(project: Path | None, yes: bool) -> int:
     from dkify import config
 
     cfg = config.load(project)[0]
-    if config.get(cfg, "feedback.share", "ask") == "never":
+    share = config.choice(cfg, "feedback.share", "ask")  # a misspelt "never" is not "ask": main() says it, exit 2
+    if share == "never":
         emit.event("feedback.off", "not sent: [feedback] share = \"never\"")
         return 0
-    recs, repo = unsent(), str(config.get(cfg, "feedback.repo", "data-kinetic/dkify"))
+    recs, repo = unsent(), config.choice(cfg, "feedback.repo", "data-kinetic/dkify")
     if not recs:
         emit.result({"sent": 0}, "nothing new to send")
         return 0

@@ -8,7 +8,8 @@ Shell writes are caught best effort (`> f`, `tee`, `sed -i`, `cp`; shell_targets
 hooks cannot catch: a script that writes files itself, sessions where hooks are not trusted
 (Codex before /hooks approval, or after any change to its hooks), and agents with no hook
 surface. CI runs `dkify check` on every PR for exactly that reason.
-Budget: < 80 ms. Nothing here imports yaml or touches the network.
+Budget: < 80 ms of dkify's own work (a tag's `command` check is the project's time, and is not
+counted). Nothing here imports yaml or touches the network.
 """
 
 from __future__ import annotations
@@ -119,11 +120,16 @@ def plan_gate_reason(root: Path, rel: str, mode: str = "feature") -> str | None:
     return None if feature or mode != "branch" else branch_plan_reason(root, rel)
 
 
+class Unjudged(str):
+    """Why the branch rule could not judge an edit. The edit passes, as #510 decided for a project with no git,
+    and `not_judged` says so where the person sees it."""
+
+
 def branch_plan_reason(root: Path, rel: str) -> str | None:
     """Off a feature branch, a code edit needs a plan for THIS work (DKOSPLAT-77): a .dk/plans/*.md (not
     README) or .dk/bugs/*/report.md uncommitted, or committed since the default branch (on the default
     branch itself: since its upstream, else in the last commit). Two git calls (hook budget): the branch
-    and default branch are read from .git."""
+    and default branch are read from .git. With no branch, or no default branch to compare it with: Unjudged."""
     from dkify import tags
 
     spec = ("--", ".dk/plans", ".dk/bugs")
@@ -131,8 +137,11 @@ def branch_plan_reason(root: Path, rel: str) -> str | None:
     branch, _, upstream = head[3:].partition("...")
     default = tags.default_branch(root) if head.startswith("## ") and " " not in branch else None
     if default is None:
-        print("dkify plan-gate: no branch or default branch here, so only feature branches are gated", file=sys.stderr)
-        return None
+        return Unjudged("this is not a git repository (`git init` and a commit give the gate a branch)" if not head
+                        else "HEAD is on no branch: detached, or no commit yet (`git switch -c <name>` gives the gate one)"
+                        if " " in branch else
+                        f"branch {branch} has no default branch to compare with: no origin/HEAD, main or master "
+                        "(a `main` branch, or `git remote set-head origin --auto`, gives the gate one)")
     since = default if default.split("/")[-1] != branch else upstream.split(" ")[0] if upstream else "HEAD~1"
     names = [e[3:] for e in entries] + (paths.git(root, "log", "--format=", "--name-only", f"{since}..HEAD", *spec) or "").split()
     if any(re.fullmatch(r"\.dk/(plans/(?!README\.md$)[^/]+\.md|bugs/[^/]+/report\.md)", n) for n in names):
@@ -141,15 +150,39 @@ def branch_plan_reason(root: Path, rel: str) -> str | None:
             f"(or start a feature with {cmd('dk-specify')}), then edit again.")
 
 
+def not_judged(root: Path, payload: dict, why: str, rels: list[str]) -> None:
+    """An edit the plan gate let through without judging it. Each one is recorded (`hook.unjudged`). The person
+    and the agent are told once a session, in the hook output their host shows: at exit 0 stderr goes to a
+    debug log (Claude Code) or nowhere (Codex), so a note there was never read."""
+    from dkify import emit
+
+    emit._append_event({"ts": emit._now(), "event": "hook.unjudged", "hook": "plan-gate", "why": why, "paths": rels})
+    told, key = root / ".dk" / "runs" / "plan-gate.unjudged", f"{payload.get('session_id') or ''}\n{why}"
+    try:
+        if payload.get("session_id") and told.read_text() == key:
+            return  # this session has been told
+    except OSError:
+        pass
+    try:
+        told.parent.mkdir(parents=True, exist_ok=True)
+        told.write_text(key)
+    except OSError:
+        pass  # then it is said again next time: never a failed hook
+    text = (f"dkify plan-gate is not judging code edits here: {why}, so only feature branches are gated. "
+            "Said once a session; every such edit is recorded in .dk/runs/events.jsonl.")
+    print(text, file=sys.stderr)
+    print(json.dumps({"systemMessage": text, "hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": text}}))
+
+
 def plan_gate(root: Path, payload: dict) -> int:
     if not edited_paths(payload):
         return 0  # nothing written (most shell calls): no config, no git, within the hook budget
     from dkify import config  # tomllib only
 
-    mode = config.get(config.load(root)[0], "guards.plan_gate", "branch")
+    mode = config.choice(config.load(root)[0], "guards.plan_gate", "branch")  # a misspelt one: config_stop blocks
     if mode == "off":
         return 0
-    cwd = Path(payload.get("cwd") or ".")
+    cwd, why, unjudged = Path(payload.get("cwd") or "."), "", []
     for raw in edited_paths(payload):
         path = (cwd / raw).resolve()  # Codex patch paths are relative to the session's cwd
         # Judge the file against the project that owns it: a swarm worktree nested under
@@ -160,10 +193,27 @@ def plan_gate(root: Path, payload: dict) -> int:
         except ValueError:
             continue  # outside the project: not this gate's business
         reason = plan_gate_reason(owner, rel, mode)
-        if reason:
+        if isinstance(reason, Unjudged):
+            why, unjudged = why or str(reason), [*unjudged, rel]
+        elif reason:
             print(f"BLOCKED by dkify plan-gate: {reason}", file=sys.stderr)
             return BLOCK
+    if unjudged:
+        not_judged(root, payload, why, unjudged)
     return 0
+
+
+def config_block(name: str, root: Path, payload: dict, exc: Exception) -> int:
+    """A config error fails a guard closed, but an edit to config layer files only (.dk/config.toml, an existing
+    .dk/config.local.toml, ~/.dk/config.toml) passes: the agent can mend the file itself."""
+    from dkify import config
+
+    layers = [p.resolve() for label, p in config.layer_files(root) if label in ("machine", "project") or label == "local" and p.exists()]
+    edits, cwd = edited_paths(payload), Path(payload.get("cwd") or ".")
+    if edits and all((cwd / e).resolve() in layers for e in edits):
+        return 0
+    print(f"BLOCKED by dkify {name}: {exc}. Nothing else passes until that is mended: you may edit the config file named here (an edit to a config file always passes), or run the fix in a shell.", file=sys.stderr)
+    return BLOCK
 
 
 def tag_gate(root: Path, payload: dict) -> int:
@@ -216,7 +266,7 @@ def ops_brief(root: Path) -> str:
     """DK-OS's messages for this session as a quoted block, or "" (#582). Untrusted text: redacted,
     capped, and fenced longer than any backtick run in it, so it cannot close the fence itself."""
     try:
-        doc = json.loads((root / OPS / "brief.json").read_text())
+        doc = json.loads((paths.connection_root(root) / OPS / "brief.json").read_text())
     except (OSError, ValueError):
         return ""
     items = doc.get("messages", [doc]) if isinstance(doc, dict) else []
@@ -234,8 +284,8 @@ def ops_brief(root: Path) -> str:
 
 def ops_session(root: Path, payload: dict, event: str) -> None:
     """Hand a session start or end to dkify-ops, detached: the hook never waits on it (#582)."""
-    if not (root / OPS).is_dir():
-        return  # not connected to DK-OS: nothing to start, and no process
+    if not (paths.connection_root(root) / OPS).is_dir():
+        return  # not connected to DK-OS (a worktree is if its main checkout is): nothing to start, and no process
     import subprocess
 
     shim = paths.dk_home() / "bin" / "dkify"
@@ -286,7 +336,25 @@ def stop(root: Path, payload: dict) -> int:
 HANDLERS = {"plan-gate": plan_gate, "tag-gate": tag_gate, "brief": brief, "stop": stop, "session-end": session_end}
 
 
+def config_stop(name: str, root: Path, payload: dict, exc: Exception) -> int:
+    """A config nobody can read, or a tag it defines wrongly (ConfigError, TagError; any other error is raised
+    again), is the person's file, not a dkify incident: the guards fail closed (config_block), the others say it."""
+    from dkify import config, tags
+
+    if not isinstance(exc, (config.ConfigError, tags.TagError)):
+        raise exc
+    if name in ("plan-gate", "tag-gate"):
+        return config_block(name, root, payload, exc)
+    print(f"dkify {name}: {exc}", file=sys.stderr)
+    return 1
+
+
 HOOK_BUDGET_MS = 80
+
+
+def _tag_command_s() -> float:
+    """Seconds this process has spent in tags' own `command` checks, once tags is loaded (tags.command_seconds)."""
+    return getattr(sys.modules.get("dkify.tags"), "command_seconds", 0.0)
 
 
 def run(name: str, agent: str | None = None) -> int:
@@ -294,7 +362,7 @@ def run(name: str, agent: str | None = None) -> int:
 
     global AGENT
     AGENT = agent
-    started = time.perf_counter()
+    started, theirs = time.perf_counter(), _tag_command_s()
     root = None
     try:
         payload = _payload()
@@ -304,7 +372,10 @@ def run(name: str, agent: str | None = None) -> int:
         from dkify import emit
 
         emit.configure(json_mode=False, project=root)
-        code = HANDLERS[name](root, payload)
+        try:
+            code = HANDLERS[name](root, payload)
+        except Exception as inner:  # a config that cannot be read fails closed; anything else is raised again
+            code = config_stop(name, root, payload, inner)
     except Exception as exc:  # a broken hook must say so, not silently allow or block
         from dkify import emit, feedback
 
@@ -312,12 +383,14 @@ def run(name: str, agent: str | None = None) -> int:
         emit._append_event({"ts": emit._now(), "event": "hook.error", "hook": name, "error": repr(exc)})
         feedback.record("hook_error", f"hook {name}", exc=exc, project=root, agent=agent)
         return 1
-    elapsed = (time.perf_counter() - started) * 1000
+    # A tag's own `command` (a typecheck, seconds) runs inside tag-gate: the project's time, never a dkify incident.
+    theirs = (_tag_command_s() - theirs) * 1000
+    elapsed = (time.perf_counter() - started) * 1000 - theirs
     if elapsed > HOOK_BUDGET_MS:  # over budget in the handler alone (startup comes on top): record it
         from dkify import feedback
 
         feedback.record("hook_slow", f"hook {name}", message=f"hook {name} took over {HOOK_BUDGET_MS} ms",
-                        project=root, ms=round(elapsed), agent=agent)
+                        project=root, ms=round(elapsed), tag_commands_ms=round(theirs), agent=agent)
     if code:
         emit._append_event({"ts": emit._now(), "event": "hook.block" if code == BLOCK else "hook.fail",
                             "hook": name, "code": code, "paths": edited_paths(payload)})

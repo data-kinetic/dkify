@@ -3,10 +3,16 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
-from conftest import agents_block
+from conftest import agents_block, snapshot
 
 EDIT = "\nHAND EDIT inside the block\n"
+# dkify 3.x opened its block with another start marker and closed it with the same end marker.
+OLD_3X = ("<!-- dk:generated:begin — edited by dkify; your notes outside this block are preserved -->\n"
+          "# dkify\n\nold 3.x block\n<!-- dk:generated:end -->")
+HEAD, TAIL = "# Team rules\n\nOurs.\n\n", "\n\n## Deploy\n\nAlso ours.\n"
+START, END = "<!-- dk:generated:start -->", "<!-- dk:generated:end -->"
 
 
 def _edit_block(repo) -> None:
@@ -88,3 +94,66 @@ def test_a_record_from_before_block_hashes_backs_up_a_hand_edit(dk, make_repo):
     backups = list((repo / ".dk" / "runs" / "backup").rglob("AGENTS.md"))
     assert backups and "HAND EDIT" in backups[0].read_text(), res.stderr
     assert "backed up to" in res.stderr
+
+
+def _hand_made(dk, make_repo, files: dict[str, str]) -> Path:
+    """A 3.5 project nobody ran `init` in: someone wrote .dk/config.toml by hand, and 3.x's leftovers stayed."""
+    repo = make_repo("python")
+    dk.setup()
+    for rel, body in {".dk/config.toml": 'agents = ["claude"]\n', **files}.items():
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text(body)
+    return repo
+
+
+def test_a_3x_block_is_replaced_in_place(dk, make_repo):
+    """Planted violation: on 5f46d03d `sync` died here with IndexError('list index out of range')."""
+    repo = _hand_made(dk, make_repo, {"AGENTS.md": HEAD + OLD_3X + TAIL})
+    res = dk.ok("sync", cwd=repo)
+    text = (repo / "AGENTS.md").read_text()
+    assert text.startswith(HEAD + START + "\n") and text.endswith(END + TAIL)  # outside the block: byte for byte
+    assert "dk:generated:begin" not in text and "old 3.x block" not in text and text.count(START) == 1
+    backups = list((repo / ".dk" / "runs" / "backup").rglob("AGENTS.md"))
+    assert backups and backups[0].read_text() == HEAD + OLD_3X + TAIL, res.stderr
+    assert "AGENTS.md: its dkify 3.x block" in res.stderr and "backed up to" in res.stderr
+    assert dk.ok("sync", cwd=repo).stderr == ""  # the next sync has nothing to say
+    dk.ok("sync", "--check", cwd=repo)
+
+
+def test_sync_check_on_a_3x_block_writes_nothing(dk, make_repo):
+    repo = _hand_made(dk, make_repo, {"AGENTS.md": HEAD + OLD_3X + TAIL})
+    before = snapshot(repo)
+    res = dk("--json", "sync", "--check", cwd=repo)
+    assert res.returncode == 1 and res.result()["changed"] > 0, res.stdout  # drift, reported as drift
+    assert snapshot(repo) == before and not (repo / ".dk" / "runs" / "backup").exists()
+
+
+def test_a_symlinked_context_file_with_a_3x_block_is_never_written_through(dk, make_repo):
+    """#430 still holds when the link's target carries a 3.x block."""
+    repo = _hand_made(dk, make_repo, {"docs/AGENTS.shared.md": HEAD + OLD_3X + TAIL})
+    (repo / "AGENTS.md").symlink_to("docs/AGENTS.shared.md")
+    res = dk.ok("sync", cwd=repo)
+    assert (repo / "AGENTS.md").is_symlink() and (repo / "docs" / "AGENTS.shared.md").read_text() == HEAD + OLD_3X + TAIL
+    assert "AGENTS.md is a symlink to docs/AGENTS.shared.md" in res.stderr
+    assert not (repo / ".dk" / "runs" / "backup").exists()  # nothing was replaced, so nothing claims a backup
+
+
+def test_a_3x_block_beside_a_3_5_block_just_leaves(dk, make_repo):
+    """A machine whose global dkify stayed 3.0 re-adds its block after a 3.5 sync: the file then has both."""
+    repo = make_repo("python")
+    dk.init(repo)
+    rendered = (repo / "AGENTS.md").read_text()
+    (repo / "AGENTS.md").write_text(rendered + "\n" + OLD_3X + TAIL)
+    res = dk.ok("sync", cwd=repo)
+    assert (repo / "AGENTS.md").read_text() == rendered + "\n" + TAIL
+    assert "edited by hand" not in res.stderr and "AGENTS.md: its dkify 3.x block" in res.stderr
+
+
+def test_a_3x_block_in_claude_md_leaves_and_the_import_stays(dk, make_repo):
+    """3.5 renders no block in CLAUDE.md, only the `@AGENTS.md` import: 3.x's pointer block goes, the notes stay."""
+    pointer = OLD_3X.replace("# dkify\n\nold 3.x block", "@AGENTS.md\n\nold 3.x pointer")
+    repo = _hand_made(dk, make_repo, {"CLAUDE.md": "# Claude notes\n\n" + pointer + "\n\nPrefer small diffs.\n"})
+    dk.ok("sync", cwd=repo)
+    assert (repo / "CLAUDE.md").read_text() == "@AGENTS.md\n\n# Claude notes\n\n\n\nPrefer small diffs.\n"
+    backups = list((repo / ".dk" / "runs" / "backup").rglob("CLAUDE.md"))
+    assert backups and "old 3.x pointer" in backups[0].read_text()

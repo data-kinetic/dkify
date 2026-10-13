@@ -27,13 +27,12 @@ import argparse
 import json
 import os
 import re
-import subprocess
 import time
 from dataclasses import dataclass, field
 from fnmatch import fnmatch
 from pathlib import Path
 
-from dkify import emit, gates, paths, runlog
+from dkify import emit, gates, paths, proc, runlog
 
 # Never committed as task work, never saved to an attempt ref, never rolled back.
 LOCAL_ONLY = (".dk/runs/", ".dk/config.local.toml", ".dk/.sync.json")  # this machine's, never committed
@@ -60,14 +59,17 @@ class TaskError(Exception):
 
 def git(project: Path, *args: str, env: dict | None = None, check: bool = True, binary: bool = False,
         input: bytes | None = None) -> str | bytes:
+    """git in its own session (`dkify.proc`): the hooks `git commit` runs end with it on a signal or the timeout."""
     full_env = {**os.environ, **(env or {})}
     try:
-        out = subprocess.run(["git", *args], cwd=project, capture_output=True, env=full_env, input=input, timeout=300)
-    except (OSError, subprocess.TimeoutExpired) as exc:
+        code, out, err, late = proc.run(["git", *args], cwd=project, env=full_env, input=input, timeout=300,
+                                        watchdog=False)
+    except OSError as exc:
         raise gates.GitError(f"git {' '.join(args)}: {exc}") from None
-    if check and out.returncode != 0:
-        raise gates.GitError(f"git {' '.join(args[:3])}: {out.stderr.decode(errors='replace').strip()}")
-    return out.stdout if binary else out.stdout.decode(errors="replace")
+    if late or (check and code != 0):
+        raise gates.GitError(f"git {' '.join(args[:3])}: " + ("timed out after 300s" if late else
+                                                              err.decode(errors="replace").strip()))
+    return out if binary else out.decode(errors="replace")
 
 
 def _z(text: str) -> list[str]:
@@ -178,7 +180,9 @@ def parse_attribution(text: str) -> Attribution:
 
 
 def attribution(project: Path, cfg: dict) -> Attribution:
-    if settings(cfg)["attribution"] != "dkify":
+    from dkify import config
+
+    if config.choice(cfg, "attribution", "none") != "dkify":  # a misspelt value is a ConfigError, never "none"
         return Attribution()
     own = project / ".dk" / "memory" / "attribution.md"
     source = own if own.is_file() else (paths.resolve("templates/attribution.md", project) or (None, None))[1]
@@ -585,6 +589,7 @@ class Verify:
     spans: runlog.Spans = field(default_factory=runlog.Spans)
     jev: dict | None = None
     plugin_gates: dict | None = None
+    not_judged: dict = field(default_factory=dict)  # plugin gate -> why it did not judge the task
 
     def capture(self, green: bool, diff: str | None) -> dict:
         """The capture bundle per `[capture] mode`; returns the attempt's `diff` field if any."""
@@ -632,8 +637,10 @@ def _plugin_gates(v: Verify, results: list) -> str | None:
     """`[gates] plugins`: installed plugins that judge the task (dk.plugin-gate.v1, #546). Each runs as
     `plugin exec <name> gate` with the request as JSON on stdin and prints a JSON result as its last
     stdout line ({verdict, reasons, …}). Exit 0 passes; anything else blocks, a listed plugin that is
-    not installed included (fail closed). Results land in the attempt as `plugin_gates`."""
-    names = [n for n in (v.cfg.get("gates") or {}).get("plugins", []) if isinstance(n, str)]
+    not installed included (fail closed), and so does one still running after `[gates] plugin_timeout_s`
+    (verdict `timeout`; its whole group is ended). Results land in the attempt as `plugin_gates`."""
+    section = v.cfg.get("gates") or {}
+    names = [n for n in section.get("plugins", []) if isinstance(n, str)]
     if not names:
         return None
     from dkify import install
@@ -641,10 +648,17 @@ def _plugin_gates(v: Verify, results: list) -> str | None:
     request = json.dumps({"schema": "dk.plugin-gate.v1", "project": str(v.project), "feature": v.snap["feature"],
                           "task": v.snap["task"], "description": v.row.description.strip(" —-,"),
                           "files": list(v.row.files), "base": v.snap["pre_sha"], "run_id": v.snap["run_id"]})
-    v.plugin_gates, blocks = {}, []
+    v.plugin_gates, blocks, timeout = {}, [], section.get("plugin_timeout_s") or 300
     for name in names:
-        with v.spans(f"plugin:{name}"):
-            got = install.plugin_exec(v.project, name, ["gate"], stdin=request)
+        late = None
+        try:
+            with v.spans(f"plugin:{name}"):
+                got = install.plugin_exec(v.project, name, ["gate"], stdin=request, timeout=timeout)
+        except proc.Signalled as exc:
+            exc.why = f"plugin gate {name}: interrupted by {exc.name}"
+            raise
+        except TimeoutError:
+            got, late = (-1, json.dumps({"verdict": "timeout"})), f"plugin gate {name}: timed out after {timeout}s"
         code, out = got if isinstance(got, tuple) else (got, "")  # an early refusal (not installed) is a bare code
         try:
             result = json.loads((out.strip().splitlines() or ["{}"])[-1])
@@ -655,12 +669,27 @@ def _plugin_gates(v: Verify, results: list) -> str | None:
         if name == "jev":
             v.jev = v.plugin_gates[name]  # dk.task-attempt.v1 keeps its `jev` field (fields are only added)
         if code:
-            why = f"plugin gate {name}: " + ("; ".join(map(str, result.get("reasons") or [])) or
-                                              str(result.get("verdict") or f"exit {code}, no result"))
+            why = late or f"plugin gate {name}: " + ("; ".join(map(str, result.get("reasons") or [])) or
+                                                      str(result.get("verdict") or f"exit {code}, no result"))
             results.append({"name": f"plugin:{name}", "exit": code, "passed": False, "ms": v.spans.rows[-1]["ms"],
-                            "log": None, "reason": why, "command": f"dkify plugin exec {name} gate"})
+                            "log": None, "reason": why, "outcome": "timeout" if late else "fail",
+                            "command": f"dkify plugin exec {name} gate"})
             blocks.append(why)
+    v.not_judged = {n: verdict + (f" ({why})" if why else "")
+                    for n, (verdict, why) in runlog.unjudged(v.plugin_gates).items()}
+    for name, why in v.not_judged.items():  # an exit-0 skip used to show only in tasks.jsonl
+        emit.warn(f"plugin gate {name} did not judge {v.snap['task']}: {why}", task=v.snap["task"], gate=name)
     return "; ".join(blocks) or None
+
+
+def _interrupted(v: Verify, why: str, status: int) -> int:
+    """A signal while a gate, a plugin gate or the commit ran: not green, not red. Their processes are gone;
+    nothing is committed, rolled back or recorded, and the task stays open with the tree as the agent left it."""
+    task_id = v.snap["task"]
+    emit.result({"task": task_id, "outcome": "interrupted", "run_id": v.snap["run_id"], "reason": why},
+                f"interrupted: {why}. Nothing was committed or rolled back; your changes are still in the tree.\n"
+                f"next: `dkify task verify {task_id}` again")
+    return status
 
 
 def _red(v: Verify, why: str, results: list, extra: dict | None = None) -> int:
@@ -703,7 +732,7 @@ def _red(v: Verify, why: str, results: list, extra: dict | None = None) -> int:
                + f"`dkify task verify {task_id}` again, or `dkify task abandon {task_id}`")
     emit.result({"task": task_id, "outcome": "gate_failed", "run_id": run_id, "reason": why, "log": log,
                  "attempt_ref": attempt_ref, "rollback": "refused" if refused else "done", "diff": line.get("diff"),
-                 "jev": v.jev}, nxt)
+                 "jev": v.jev, "not_judged": v.not_judged}, nxt)
     return 1
 
 
@@ -715,6 +744,8 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
         raise TaskError(f"{task_id} was opened in {snap['feature']}, not {feature}")
     spec_dir, tasks_md, parsed, row = load_row(project, snap["feature"], task_id)
     cfg, origin = config.load(project)
+    for key, default in (("attribution", "none"), ("capture.mode", "failures")):
+        config.choice(cfg, key, default)  # a misspelt one stops verify here: before a gate, a record or the tick
     v = Verify(project, snap, row, cfg, origin)
     v.spans.add("work", snap.get("attempt_started", snap.get("begun", time.time())))
     run_id = snap["run_id"]
@@ -761,11 +792,16 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
     outcome = gates.verdict(results)
     extra = {"untouched_declared": untouched} if untouched else {}
 
+    if outcome == "interrupted":
+        return _interrupted(v, results[-1].reason, 128 - results[-1].exit)
     if outcome == "unavailable":
         bad = next(r for r in results if r.outcome == "unavailable")
         return _env_failed(v, spec_dir, results, bad.env_category or "tool_missing",
                            f"gate {bad.name}: {bad.reason}", bad.signature or bad.reason)
-    plugin_block = _plugin_gates(v, results)  # on red too: Jev-vs-gates agreement needs both kinds of attempt
+    try:
+        plugin_block = _plugin_gates(v, results)  # on red too: Jev-vs-gates agreement needs both kinds of attempt
+    except proc.Signalled as exc:
+        return _interrupted(v, getattr(exc, "why", f"a plugin gate: interrupted by {exc.name}"), exc.status)
     if outcome in ("fail", "timeout"):
         bad = next(r for r in results if not getattr(r, "passed", True))
         return _red(v, bad.reason or f"{bad.name} failed", results, {**extra, "failure": outcome})
@@ -806,6 +842,11 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
                 argv.append(f"--author={attrib.author}")
             git(project, *argv, "--", *commit_paths, input=message.encode())
             sha = head(project)
+    except proc.Signalled as exc:  # git and its hooks are gone; untick unless the commit landed first
+        if (sha := head(project)) == snap["pre_sha"]:
+            tasks_md.write_bytes(original)
+            return _interrupted(v, f"the commit: interrupted by {exc.name}", exc.status)
+        stopped = exc  # it landed (a post-commit hook was running): the task is done, and the exit says what stopped
     except gates.GitError as exc:
         tasks_md.write_bytes(original)
         v.record("gate_failed", diff=diff_text(project, snap, ch), gates=[r.record() for r in results]
@@ -816,14 +857,20 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
                     f"gates passed but the commit failed: {exc}\nnext: fix the commit hook or repo state, then "
                     f"`dkify task verify {task_id}` again (nothing was rolled back)")
         return 1
-    v.record("done", gates=[r.record() for r in results], files=ch.files, commit=sha, **extra)
+    else:
+        stopped = None
+    late = {"interrupted": stopped.name} if stopped else {}
+    v.record("done", gates=[r.record() for r in results], files=ch.files, commit=sha, **extra, **late)
     _close(project, task_id)
     emit.event("task.done", f"{task_id} green: committed {sha[:12]} ({len(ch.files)} file(s)"
                + (", ticked" if ticked else "") + ")", task=task_id, commit=sha, files=ch.files, run_id=run_id)
+    unjudged = "".join(f"; plugin gate {n} did not judge it: {why}" for n, why in v.not_judged.items())
     emit.result({"task": task_id, "outcome": "done", "commit": sha, "run_id": run_id, "files": ch.files,
-                 "untouched_declared": untouched, "jev": v.jev},
-                f"done: {task_id} committed as {sha[:12]}. next: `dkify task begin <next task>`")
-    return 0
+                 "untouched_declared": untouched, "jev": v.jev, "not_judged": v.not_judged, **late},
+                f"done: {task_id} committed as {sha[:12]}{unjudged}"
+                + (f"; {stopped.name} arrived after the commit landed (its post-commit hook was ended)" if stopped else "")
+                + ". next: `dkify task begin <next task>`")
+    return stopped.status if stopped else 0
 
 
 def features_name(project: Path, feature: str) -> str:
@@ -906,7 +953,7 @@ def _handler(action: str):
                 return abandon(project, task_id, args.feature, forget=True)
             with gates.task_run(project, config.load(project)[0], context(project, _open(project, task_id)[1])):
                 return (verify if action == "verify" else abandon)(project, task_id, args.feature)
-        except TaskError as exc:
+        except (TaskError, config.ConfigError) as exc:
             emit.event("error", str(exc), log=False)
             return 2
         except gates.GitError as exc:

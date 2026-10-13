@@ -3,6 +3,7 @@ THIS branch. On 3.5.0 such an edit was never gated (the planted violation below 
 
 from __future__ import annotations
 
+import json
 import statistics
 
 import pytest
@@ -111,3 +112,73 @@ def test_on_main_with_an_upstream_unpushed_plans_count_and_pushed_ones_do_not(dk
     git(repo, "push", "-q")
     res = dk("hook", "plan-gate", cwd=repo, stdin=edit("claude", repo, "src/x.py"))
     assert res.returncode == 2 and "no plan for this branch (main)" in res.stderr  # shipped: a new change needs a new plan
+
+
+UNJUDGEABLE = {"detached": "HEAD is on no branch: detached, or no commit yet",
+               "no-default-branch": "branch trunk has no default branch to compare with: no origin/HEAD, main or master",
+               "no-git": "this is not a git repository"}
+
+
+@pytest.fixture(params=UNJUDGEABLE)
+def unjudgeable(request, dk, make_repo, tmp_path):
+    """A project in `branch` mode where the branch rule has nothing to judge with; (root, why)."""
+    if request.param == "no-git":
+        repo = tmp_path / "nogit"
+        (repo / "src").mkdir(parents=True)
+        dk.init(repo)
+    else:
+        repo = make_repo("python")
+        dk.init(repo)
+        git(repo, "add", "-A")
+        git(repo, "commit", "-qm", "dkify init")
+        git(repo, *(("checkout", "-q", "--detach") if request.param == "detached" else ("branch", "-m", "trunk")))
+    return repo, UNJUDGEABLE[request.param]
+
+
+def _events(repo) -> list[dict]:
+    """The log's events but `incident`: a busy worker makes the hook slow, and that is recorded too (hook_slow)."""
+    log = repo / ".dk" / "runs" / "events.jsonl"
+    lines = [json.loads(line) for line in log.read_text().splitlines()] if log.is_file() else []
+    return [e for e in lines if e.get("event") != "incident"]
+
+
+@pytest.mark.parametrize("agent", AGENTS)
+def test_an_edit_the_gate_cannot_judge_passes_and_is_said_where_the_host_shows_it(dk, unjudgeable, agent):
+    """#510: such an edit passes ("the gate says so once and does not block"). It said so on stderr, which at
+    exit 0 goes to a debug log (Claude Code) or nowhere (Codex): now it is the hook's own warning field, for
+    the person, and context for the agent. No `permissionDecision`: the gate approves nothing."""
+    repo, why = unjudgeable
+    res = dk("hook", "plan-gate", cwd=repo, stdin=edit(agent, repo, "src/x.py"))
+    assert res.returncode == 0, res.stdout + res.stderr
+    out = json.loads(res.stdout)
+    assert out["systemMessage"].startswith(f"dkify plan-gate is not judging code edits here: {why}")
+    assert "only feature branches are gated" in out["systemMessage"] and out["systemMessage"] in res.stderr
+    assert out["hookSpecificOutput"] == {"hookEventName": "PreToolUse", "additionalContext": out["systemMessage"]}
+    assert [(e["event"], e["hook"], e["paths"]) for e in _events(repo)] == [("hook.unjudged", "plan-gate", ["src/x.py"])]
+    assert _events(repo)[0]["why"].startswith(why)
+
+
+def test_it_is_said_once_a_session_and_recorded_every_time(dk, unjudgeable):
+    repo, _ = unjudgeable
+    first, second = (dk("hook", "plan-gate", cwd=repo, stdin=edit("claude", repo, f"src/{name}.py")) for name in "xy")
+    assert (first.returncode, second.returncode) == (0, 0) and "systemMessage" in first.stdout
+    assert second.stdout == "" and second.stderr == ""  # the same session has been told
+    assert [e["paths"] for e in _events(repo)] == [["src/x.py"], ["src/y.py"]]  # each edit is on record
+    other = edit("claude", repo, "src/z.py").replace("5f0c2a8e-8d1b", "another-session")
+    assert "systemMessage" in dk("hook", "plan-gate", cwd=repo, stdin=other).stdout
+    nameless = edit("omp", repo, "src/z.py")  # no session id (OMP): said each time; its extension shows it once
+    assert all("systemMessage" in dk("hook", "plan-gate", cwd=repo, stdin=nameless).stdout for _ in range(2))
+
+
+def test_what_the_gate_can_judge_it_still_judges_there(dk, unjudgeable):
+    """Only the branch rule has nothing to go on: planning files stay exempt without a word, a feature
+    without plan.md still blocks, and `feature` mode says nothing because it never asks the question."""
+    repo, _ = unjudgeable
+    res = dk("hook", "plan-gate", cwd=repo, stdin=edit("claude", repo, ".dk/plans/2026-10-09-x.md"))
+    assert (res.returncode, res.stdout) == (0, "")
+    spec = dk("hook", "plan-gate", cwd=repo, stdin=edit("claude", repo, ".dk/specs/001-demo/tasks.md"))
+    assert spec.returncode == 2 and "has no plan.md" in spec.stderr
+    dk.ok("config", "set", "--local", "guards.plan_gate", "feature", cwd=repo)
+    res = dk("hook", "plan-gate", cwd=repo, stdin=edit("claude", repo, "src/x.py"))
+    assert (res.returncode, res.stdout, res.stderr) == (0, "", "")
+    assert "hook.unjudged" not in [e["event"] for e in _events(repo)]

@@ -18,6 +18,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
 from context_mode import launch, runtime as rt, wiring  # noqa: E402
 
+from dkify import emit  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _human_mode(monkeypatch):
+    """The launcher's warnings are read from stderr: a `cli.main(["--json", ...])` earlier in the same worker
+    leaves `emit.JSON` on for the rest of the process."""
+    monkeypatch.setattr(emit, "JSON", False)
+
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "context-mode" / "hooks-structure.json"
 ABI = "999"
 FACTS = {"node_version": "v99.0.0", "abi": ABI, "platform": "test-x"}
@@ -323,6 +332,7 @@ def test_probe_server_that_exits_immediately_is_refused(world, monkeypatch):
     assert gone(pids["child"])
 
 
+@pytest.mark.timing  # a busy worker can end the 0.5 s probe before the fake server writes its pids
 def test_probe_escalates_to_sigkill(world, monkeypatch):
     entry, state = entry_for(world)
     monkeypatch.setenv("FAKE_MODE", "stubborn")  # ignores SIGTERM, never answers

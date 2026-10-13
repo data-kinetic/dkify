@@ -183,12 +183,12 @@ locally (CI keeps 1.0). Before the PR: `uv run pytest -n 3 -m "not timing"`, the
 
 | # | Decision | Why | Alternatives rejected |
 |---|---|---|---|
-| 1 (D006) | Capture, export, opt-in and harness live in `scripts/`; core gets only the seam and the guard change | 144 lines free; the reader is an estimated 450–600 lines; D004 | raising `CORE_LINES` (the owner's call); a connector plugin before a verdict whose default is drop |
-| 2 (D007) | dkify projects `dk.run.v3`; dkify-ops transports, per `contracts/run-usage-export.md` | one projection, dkify-side (AD-8); one transport (AD-9); agreed with dk-os 014 S5 | a dkify spool (dropped); projecting inside dkify-ops |
-| 3 (D008) | `dk.run.v3.json` vendored from `058858bb`, re-pinned at X-A's merge commit | the same bytes dkify-ops vendored; nothing is on `release/3.0` yet | waiting for X-A (blocks Stage 2 entirely) |
-| 4 (D009) | R1 = A, R2 = C, R3 = B (Philipp, 2026-10-06) | recorded in the brief by Step 0 | — |
-| 5 (D010) | One PR for the feature; stages are commit ranges; no stage closes in this run | the operator's instruction | one PR per stage (the brief's Delivery) |
-| 6 (D011) | The harness's load budget is `dkify.budget.size(cfg)`, imported; absent → refuse | no second budget (`[NODUP]`); works unchanged when #607 merges | stacking on #607; a local half-the-cores constant |
+| 1 (D008) | Capture, export, opt-in and harness live in `scripts/`; core gets only the seam and the guard change | 144 lines free; the reader is an estimated 450–600 lines; D004 | raising `CORE_LINES` (the owner's call); a connector plugin before a verdict whose default is drop |
+| 2 (D009) | dkify projects `dk.run.v3`; dkify-ops transports, per `contracts/run-usage-export.md` | one projection, dkify-side (AD-8); one transport (AD-9); agreed with dk-os 014 S5 | a dkify spool (dropped); projecting inside dkify-ops |
+| 3 (D010) | `dk.run.v3.json` vendored from `058858bb`, re-pinned at X-A's merge commit | the same bytes dkify-ops vendored; nothing is on `release/3.0` yet | waiting for X-A (blocks Stage 2 entirely) |
+| 4 (D011) | R1 = A, R2 = C, R3 = B (Philipp, 2026-10-06) | recorded in the brief by Step 0 | — |
+| 5 (D012) | One PR for the feature; stages are commit ranges; no stage closes in this run | the operator's instruction | one PR per stage (the brief's Delivery) |
+| 6 (D013) | The harness's load budget is `dkify.budget.size(cfg)`, imported; absent → refuse | no second budget (`[NODUP]`); works unchanged when #607 merges | stacking on #607; a local half-the-cores constant |
 | 7 | Ledger stages: `session-seam` L9, `context-mode-guards` L4, `run-usage`, `run-v3-export`, `context-mode-opt-in` and `context-mode-replay` C3 | C3 is run sync, which these records feed; R stages are the hosted runtime | inventing a stage label (the ledger test rejects it) |
 
 ## Risks

@@ -22,14 +22,14 @@ Short-lived context for this feature, read at the start of every session that wo
 
 - Clarified 2026-10-06: one PR for the whole feature (stages as commit ranges; no stage closed here); launcher arm from `lanes.json` `flip.on_from`; Claude env = `CONTEXT_MODE_DIR`, `CTX_FETCH_STRICT=1`, `DKIFY_VERSION=3.6`; live checks minimal, on Haiku, using this operator session's own worker attempts.
 
-- Plan 2026-10-06: decisions D006–D011 in `.dk/memory/decisions.md`; contracts `run-usage-export.md` (agreed), `task-usage.md`, `context-mode-session.md` (with the drafted upstream issue), `replay.md`. The harness imports `dkify.budget` (#607) and refuses without it. Pinned package facts verified from the 1.0.169 tarball (research R-08).
+- Plan 2026-10-06: decisions D008–D013 in `.dk/memory/decisions.md`; contracts `run-usage-export.md` (agreed), `task-usage.md`, `context-mode-session.md` (with the drafted upstream issue), `replay.md`. The harness imports `dkify.budget` (#607) and refuses without it. Pinned package facts verified from the 1.0.169 tarball (research R-08).
 
 - New facts (coordinator, 2026-10-06 evening): X-A is dkify #612 (release/3.0, head aba75c92, CI green, not merged) — the vendored schema stays from 058858bb until its merge sha arrives. X-B is dk-os #108 (ready, CI green, Nick reviewing), matching contracts/run-usage-export.md; it exits 2 until DK-OS advertises dk.run.sync.v3. X-D/X-E: dkify #607/#609/#610 CI-green on main; #610 keeps core at 12,000 exactly, `dkify clean` in `scripts/dk_clean.py`, Docker reaping opt-in via `[gates] teardown`.
 - The session hit a usage limit after T009's verify; on resume the T009 lane (done, green) was reported and merged through `swarm report`/`swarm merge`, not aborted.
 
 ## Open questions
 
-- [x] X-A: replaced by #617 (R0 on main, merged 2026-10-07); D012.
+- [x] X-A: replaced by #617 (R0 on main, merged 2026-10-07); D014.
 - [ ] X-C: dk-os 012's 3.x-era replay selection (T059, then T021 on 10-13) — not built on 2026-10-09 (philipp).
 - [x] X-D: dkify#607 merged 2026-10-07 (3.7.0).
 - [ ] X-B: DK-OS staging accepts and serves dk.run.v3 (dk-os 012 S1-deploy, S2) and a read key exists (O-2); dk-os #108 (run-sync) merged 2026-10-07.

@@ -222,8 +222,9 @@ def load_tasks(path: Path) -> list[dict]:
 
 
 def connected(repo: Path, cfg: dict) -> bool:
-    """dkify-ops has written its state into the checkout, or `[ops] enabled` is on."""
-    return (Path(repo) / config.OPS_DIR).is_dir() or config.get(cfg, "ops.enabled") is True
+    """dkify-ops has written its state for the checkout (read at `config.ops_dir`, a worktree's is its main
+    checkout's), or `[ops] enabled` is on."""
+    return config.ops_dir(Path(repo)).is_dir() or config.get(cfg, "ops.enabled") is True
 
 
 def ops_status(repo: Path) -> str:

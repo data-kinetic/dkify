@@ -72,8 +72,9 @@ def entry_state(project: Path, name: str, row: dict) -> str:
 def _apply(project: Path, kind: str, name: str, new_lock: dict[str, dict], *, entry=None,
            force: bool = False, extra=None) -> tuple[int, list[str], list[str]]:
     """The transaction. Returns (code, written rels, seeded rels)."""
-    from dkify import scaffold
+    from dkify import config, scaffold
 
+    config.load(project)  # a config nobody can read stops here, before the transaction: main() names it, exit 2
     tx = scaffold.Transaction(project)
     seeded: list[str] = []
     try:
@@ -90,6 +91,9 @@ def _apply(project: Path, kind: str, name: str, new_lock: dict[str, dict], *, en
         lock.write(project, new_lock, tx=tx)  # LAST
     except BaseException as exc:  # noqa: BLE001 - anything, including ^C, restores the tree
         tx.rollback()
+        if isinstance(exc, KeyboardInterrupt):  # and stays an interruption: the CLI exits 128 + the signal
+            emit.warn(f"{kind} {name}: nothing changed")
+            raise
         return _fail(f"{kind} {name}: nothing changed ({exc})"), [], []
     return 0, [rel for _, rel in tx.changes], seeded
 
@@ -328,11 +332,15 @@ def list_rows(project: Path, kind: str) -> list[dict]:
             for n, r in sorted(locked.items()) if r["kind"] == kind]
 
 
-def plugin_exec(project: Path, name: str, args: list[str], *, stdin: str | None = None) -> int | tuple[int, str]:
+def plugin_exec(project: Path, name: str, args: list[str], *, stdin: str | None = None,
+                timeout: float | None = None) -> int | tuple[int, str]:
     """Run the plugin's runtime entry with `uv run --project <copy>` in its own environment,
     as a child process; never inside dkify. The runtime is copied out of the (hashed) cache
-    once per sha, so uv's venv and lockfile never alter the cached entry."""
-    import subprocess
+    once per sha, so uv's venv and lockfile never alter the cached entry. uv and all it starts
+    lead their own session (`dkify.proc`): a signal to dkify ends them and exits 128 + it, and what
+    the plugin leaves running when uv exits goes a second later. A gate (`stdin`) that outlives
+    `timeout` seconds loses its whole group the same way, and raises TimeoutError."""
+    from dkify import config, proc
 
     locked = _locked(project)
     if locked is None:
@@ -367,17 +375,26 @@ def plugin_exec(project: Path, name: str, args: list[str], *, stdin: str | None 
             os.replace(tmp, runtime)
         except OSError:
             shutil.rmtree(tmp, ignore_errors=True)  # a concurrent copy won; identical content
-    # The runtime's own requires-python picks its interpreter (dk-core: <3.13, dkify: 3.14).
-    env = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "UV_PYTHON")}
+    # The runtime's own requires-python picks its interpreter (dk-core: <3.13, dkify: 3.14). Connected to DK-OS
+    # (its egress marker, a worktree's in its main checkout), no plugin gets an OpenRouter key: D034, as nudges.
+    connected = (config.ops_dir(project) / "egress.json").is_file()
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("VIRTUAL_ENV", "UV_PYTHON") and not (connected and k == "OPENROUTER_API_KEY")}
     shim = paths.dk_home() / "bin" / "dkify"
-    env.update({"DK_PROJECT_ROOT": str(project), "DK_PLUGIN_CONFIG": str(project / ".dk" / "plugins" / name),
+    # DK_PROJECT_ROOT: the task's files. DK_CONNECTION_ROOT: where the DK-OS connection lives (paths.connection_root).
+    env.update({"DK_PROJECT_ROOT": str(project), "DK_CONNECTION_ROOT": str(paths.connection_root(project)),
+                "DK_PLUGIN_CONFIG": str(project / ".dk" / "plugins" / name),
                 "UV_PROJECT_ENVIRONMENT": str(runtime / ".venv"),  # DKIFY_BIN: this dkify, not PATH's (#516)
                 "DKIFY_BIN": str(shim) if shim.is_file() else (shutil.which("dkify") or sys.argv[0])})
     env.update(gitsrc.credential_env(env))
     argv = [uv, "run", "--quiet", "--project", str(runtime), entry.runtime["entry"], *args]
     emit.event("plugin.exec", "", name=name, entry=entry.runtime["entry"], log=True)
     if stdin is None:
-        return subprocess.run(argv, cwd=project, env=env).returncode
+        code = proc.run(argv, cwd=project, env=env, stdin=None, stdout=None, stderr=None, reap=1.0)[0]
+        return code if code >= 0 else 128 - code  # uv killed by a signal: the shell's convention
     # A plugin gate (task verify): the request on stdin, stdout captured for the result line.
-    proc = subprocess.run(argv, cwd=project, env=env, input=stdin, stdout=subprocess.PIPE, text=True)
-    return proc.returncode, proc.stdout
+    code, out, _, late = proc.run(argv, cwd=project, env=env, input=stdin.encode(), stderr=None, timeout=timeout,
+                                  reap=1.0)
+    if late:
+        raise TimeoutError(f"plugin {name} timed out after {timeout}s")
+    return code, out.decode("utf-8", "replace")

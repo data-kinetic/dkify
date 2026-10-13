@@ -24,8 +24,10 @@ def fake_exec(monkeypatch):
     calls = []
 
     def install_fake(reply):
-        def fake(project, name, args, *, stdin=None):
-            calls.append({"name": name, "args": args, "request": json.loads(stdin)})
+        def fake(project, name, args, *, stdin=None, timeout=None):
+            calls.append({"name": name, "args": args, "request": json.loads(stdin), "timeout": timeout})
+            if isinstance(reply, BaseException):
+                raise reply
             return reply
         monkeypatch.setattr(install, "plugin_exec", fake)
         return calls
@@ -38,6 +40,7 @@ def test_a_passing_plugin_gate_records_its_verdict(tmp_path, fake_exec):
     assert taskrun._plugin_gates(v, results) is None and results == []
     assert v.plugin_gates == {"jev": {"exit": 0, "verdict": "pass", "score": 0.9}}
     [call] = calls
+    assert call["timeout"] == 300  # [gates] plugin_timeout_s's default
     assert call["args"] == ["gate"] and call["request"] == {
         "schema": "dk.plugin-gate.v1", "project": str(tmp_path), "feature": "001-demo", "task": "T001",
         "description": "Add the thing", "files": ["src/a.py"], "base": "a" * 40, "run_id": "r1"}
@@ -86,3 +89,40 @@ def test_report_reads_plugin_gates_jev_when_the_jev_field_is_absent():
             "outcome": "done", "gates": [], "plugin_gates": {"jev": {"exit": 0, "verdict": "pass"}}}
     [pair] = report.jev_pairs([line], [])
     assert pair["verdict"] == "pass"
+
+
+def test_a_plugin_gate_that_times_out_blocks_as_a_timeout(tmp_path, fake_exec):
+    """A hung plugin gate is stopped at `[gates] plugin_timeout_s` (its whole group: `dkify.proc`) and is a
+    timeout, never a pass."""
+    calls = fake_exec(TimeoutError())
+    v, results = verify(tmp_path), []
+    v.cfg["gates"]["plugin_timeout_s"] = 7
+    assert taskrun._plugin_gates(v, results) == "plugin gate jev: timed out after 7s"
+    assert calls[0]["timeout"] == 7
+    assert v.plugin_gates["jev"] == {"exit": -1, "verdict": "timeout"} == v.jev
+    assert [(r["name"], r["outcome"], r["passed"], r["exit"]) for r in results] == [("plugin:jev", "timeout", False, -1)]
+
+
+def test_a_plugin_gate_that_did_not_judge_is_named_with_its_reason():
+    """Only pass, fail and uncertain judge the task; a skip, an error, a timeout or no verdict at all did not."""
+    gates = {"jev": {"exit": 0, "verdict": "skipped", "skipped": "no_api_key"}, "ok": {"exit": 0, "verdict": "pass"},
+             "err": {"exit": 0, "verdict": "error", "error": "unreachable"}, "mute": {"exit": 0},
+             "hung": {"exit": -1, "verdict": "timeout"}, "no": {"exit": 1, "verdict": "fail"},
+             "maybe": {"exit": 0, "verdict": "uncertain"}}
+    assert runlog.unjudged(gates) == {"jev": ("skipped", "no_api_key"), "err": ("error", "unreachable"),
+                                      "mute": ("no verdict (exit 0)", None), "hung": ("timeout", None)}
+    assert runlog.unjudged(None) == {} == runlog.unjudged({"x": "not a result"})
+
+
+def test_report_review_lists_the_attempts_a_plugin_gate_did_not_judge():
+    from dkify import report
+
+    lines = [{"schema": "dk.task-attempt.v1", "feature": "f", "task": "T001", "attempt": 1, "run_id": "r1",
+              "outcome": "done", "gates": [], "jev": {"exit": 0, "verdict": "skipped", "skipped": "no_api_key"},
+              "plugin_gates": {"jev": {"exit": 0, "verdict": "skipped", "skipped": "no_api_key"}}},
+             {"schema": "dk.task-attempt.v1", "feature": "f", "task": "T002", "attempt": 2, "run_id": "r2",
+              "outcome": "done", "gates": [], "plugin_gates": {"jev": {"exit": 0, "verdict": "pass"}}}]
+    rows = report.not_judged(lines)
+    assert rows == [{"feature": "f", "task": "T001", "attempt": 1, "gate": "jev", "verdict": "skipped",
+                     "why": "no_api_key"}]
+    assert [p["task"] for p in report.jev_pairs(lines, [])] == ["T002"]  # a skip is still not a judgement
