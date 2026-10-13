@@ -260,7 +260,7 @@ notes = "task verify writes the author and trailer. Commits the agent makes itse
 [plugins-harness]
 status = "green"
 stage = "L11"
-tests = ["tests/acceptance/test_plugins_harness_cli.py::test_author_publish_install_verify","tests/unit/test_gitsrc.py::test_malicious_source_strings_are_refused","tests/unit/test_gitsrc.py::test_good_source_strings","tests/unit/test_harness_plugin.py::test_harness_new_then_verify_is_green","tests/unit/test_harness_plugin.py::test_harness_new_refuses_reserved_names","tests/unit/test_marketplace_leak.py::test_new_private_then_validate_clean","tests/unit/test_marketplace_leak.py::test_new_customer_scope_has_no_catalog"]
+tests = ["tests/acceptance/test_plugins_harness_cli.py::test_author_publish_install_verify","tests/unit/test_gitsrc.py::test_malicious_source_strings_are_refused","tests/unit/test_gitsrc.py::test_good_source_strings","tests/unit/test_harness_plugin.py::test_harness_new_then_verify_is_green","tests/unit/test_harness_plugin.py::test_harness_new_refuses_reserved_names","tests/unit/test_marketplace_leak.py::test_new_private_then_validate_clean","tests/unit/test_marketplace_leak.py::test_new_customer_scope_has_no_catalog","tests/unit/test_marketplace_leak.py::test_a_public_entry_cannot_name_a_dk_private_marketplace"]
 
 [task-log-review-dashboard]
 status = "green"
@@ -378,7 +378,7 @@ tests = [
   "tests/unit/test_stage_evidence.py::test_no_evidence_is_never_evidence",
   "tests/unit/test_stage_evidence.py::test_close_refuses_without_a_success_line",
 ]
-notes = "DKOSPLAT-77 part B, core half (D005): **Closed by** is a stage field `stage status --json` reports. /dk-stage writes it at close; closure and the stage view live in the plane plugin (dkify-marketplace-private); the dk-os validator proves the item from main."
+notes = "DKOSPLAT-77 part B, core half (D005): **Closed by** is a stage field `stage status --json` reports. /dk-stage writes it at close; closure and the stage view live in the plane plugin (data-kinetic/dk-harnesses `plugins/plane`, D006); the dk-os validator proves the item from main."
 
 [plan-gate-branch]
 status = "green"
@@ -399,8 +399,11 @@ status = "green"
 stage = "L11"
 tests = [
   "tests/unit/test_stage_contract.py::test_core_answers_what_the_plugin_captured",
+  "tests/unit/test_plane_plugin_home.py::test_living_pointers_name_dk_harnesses",
+  "tests/unit/test_plane_plugin_home.py::test_the_readme_gives_the_path_the_plugin_keeps_the_documents_at",
+  "tests/unit/test_plane_plugin_home.py::test_the_ledger_states_the_plugins_exit_code",
 ]
-notes = "DKOSPLAT-60 core half (3.5 port of dkify #501): the pinned `stage status --json` fields the plane plugin builds its stage view from (D005). The plugin itself (stage = work item, Verifying never Done, link-only exit 7) is dkify-marketplace-private work; its acceptance list is plugins-harness.md §6.1."
+notes = "DKOSPLAT-60 core half (3.5 port of dkify #501): the pinned `stage status --json` fields the plane plugin builds its stage view from (D005). The plugin itself (stage = work item, Verifying never Done, link-only exit 3) lives in data-kinetic/dk-harnesses `plugins/plane` (D006); its acceptance list is plugins-harness.md §6.1, with that repository's exit codes."
 
 [memory-merge]
 status = "green"

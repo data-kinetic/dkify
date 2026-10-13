@@ -8,7 +8,7 @@
 
 ## T006-B001 — The Plane plugin has no home yet (2026-09-29)
 **Workaround**: core ships the pinned stage view and the plugin's acceptance list (brief §DKOSPLAT-60, B2).
-**Status**: Active
+**Status**: Resolved 2026-10-07: the plugin lives in data-kinetic/dk-harnesses `plugins/plane` (PR #14, merge `9060143d`, tag `plane--v0.1.0`; D006). The "Needs" line below is the blocker as it was raised.
 **Affects**: DKOSPLAT-60 client half
 **Needs**: `dkify-marketplace-private/plugins/plane/` authored from the acceptance list (est. 2–3 days).
 
