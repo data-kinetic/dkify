@@ -391,6 +391,9 @@ tests = [
   "tests/acceptance/test_plan_gate_branch.py::test_branch_rule_p95_latency",
   "tests/acceptance/test_plan_gate_branch.py::test_on_main_a_committed_plan_keeps_counting",
   "tests/acceptance/test_plan_gate_branch.py::test_on_main_with_an_upstream_unpushed_plans_count_and_pushed_ones_do_not",
+  "tests/acceptance/test_plan_gate_branch.py::test_an_edit_the_gate_cannot_judge_passes_and_is_said_where_the_host_shows_it",
+  "tests/acceptance/test_plan_gate_branch.py::test_it_is_said_once_a_session_and_recorded_every_time",
+  "tests/acceptance/test_plan_gate_branch.py::test_what_the_gate_can_judge_it_still_judges_there",
 ]
 notes = "DKOSPLAT-77 part A (3.5 port of feature 030 S3): off a feature branch, a code edit needs a plan added on this branch; guards.plan_gate = \"feature\" is the 3.5.0 behaviour."
 
