@@ -1,7 +1,6 @@
 # Installing and upgrading dkify
 
-dkify has no releases: **`main` is the release.** Installing and updating are the same command. A project's CI is
-the one pin: it runs the dkify commit in `.github/dkify.pin` (see [CI](#ci)).
+There are no wheels. **Versions are git tags** (`vX.Y.Z`, listed in [CHANGELOG.md](CHANGELOG.md)), and `main` is always installable. Installing and updating are the same command; `DKIFY_REF=vX.Y.Z` pins a machine to a version. A project's CI has its own pin: it runs the dkify commit in `.github/dkify.pin` (see [CI](#ci)).
 
 ## Install, or update
 
@@ -11,7 +10,7 @@ gh api -H 'Accept: application/vnd.github.raw' repos/data-kinetic/dkify/contents
 
 The repo is internal, so the one-liner goes through `gh`'s auth; run `gh auth login` first if it asks. The installer:
 
-1. clones `main` (or `DKIFY_REF`) and stamps the build with its commit, so `dkify --version` shows `3.5.0 (<sha>)`;
+1. clones `main` (or `DKIFY_REF`) and stamps the build with its commit, so `dkify --version` shows `<version> (<sha>)`, e.g. `3.8.0 (8cd2f750abcd)`;
 2. `uv tool install`s it, with Python 3.14 from uv, and fails without touching an existing install;
 3. runs `dkify setup --sync-all`, which:
    - writes the central share (`~/.dk/share`) and the hook shim (`~/.dk/bin/dkify`);
@@ -21,7 +20,7 @@ Needs `uv` and `git`; `gh` for the private repo. Re-run the same line to update.
 
 | Variable | Effect |
 |---|---|
-| `DKIFY_REF=<branch or tag>` | install a version tag (e.g. `v3.6.0`) or another branch (`release/3.0`, the frozen 3.x line) |
+| `DKIFY_REF=<branch or tag>` | install a version tag (e.g. `v3.8.0`) or another branch (`release/3.0`, the frozen 3.x line) |
 | `DKIFY_SOURCE=~/Code/dkify` | install from a local checkout instead of GitHub |
 
 `init`, `adopt` and `sync` never register a project under the temp directory (`$TMPDIR`) or a `pytest-of-*` directory, and say so: they are throwaways. Set `DKIFY_REGISTER_TEMP=1` in the environment to register one anyway.
@@ -112,6 +111,26 @@ gh api -H 'Accept: application/vnd.github.raw' 'repos/data-kinetic/dkify/content
 ```
 
 A project you have already adopted stays on 3.5's layout. Revert its adopt commit to go back.
+
+## Upgrading to 3.8.0
+
+Re-run the installer, then do this once in each project:
+
+1. **`dkify doctor`.** 3.8.0 refuses config values that 3.7 read silently: a misspelt choice (`plan_gate = "brnch"`), the wrong type (`commit_renders = "false"`, `max_workers = "4"`) or a file that won't parse. Each refusal names the file and the `dkify config set`/`unset` that fixes it. Until it is fixed, the plan and tag gates block every edit except one to the config file itself.
+2. **`dkify check` fails when no error-severity tag is active.** Run `/dk-constitution` to add tags, or set `check.require_tags = false` if the project has none on purpose. A seeded `dk.yml` now installs the dkify commit in `.github/dkify.pin`, not `main`'s tip.
+3. **Plugin gates time out.** A `[gates] plugins` judge that runs past `plugin_timeout_s` (300 s) fails the task. Raise the value if a judge needs longer.
+4. **Children have no controlling terminal.** A plugin or hook that opens `/dev/tty` now gets an error.
+5. **3.x trees:** `dkify init` refuses a tree holding a 3.x install and names `dkify adopt`. A lone stray `.dk/manifest.json` is named, along with how to remove it. `adopt` sets aside, and never deletes, any file that a 3.0.0rc1-or-older manifest (or an earlier render in git) recorded, because those versions recorded edited bytes as dkify's own. Review `.dk/adopt-review/` after adopting.
+
+### 3.7.0: Jev is a connector
+
+Jev left dkify core. To keep it judging tasks:
+
+1. Point dkify at the marketplace that holds it: `dkify config set marketplace.sources '["data-kinetic/dk-harnesses"]'` (or add it to your list).
+2. Run `dkify plugin add jev`, then `dkify config set gates.plugins '["jev"]'`.
+3. Move any `[jev]` settings (mode, model, on_error) to `.dk/plugins/jev/jev.yaml`. `dkify doctor` flags a leftover `[jev]` table.
+
+Without the connector, `task verify` runs your gates as before, with no Jev.
 
 ## What changed in 3.5, in one screen
 
