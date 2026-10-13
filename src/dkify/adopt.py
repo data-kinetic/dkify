@@ -1,8 +1,13 @@
 """`dkify adopt [--dry-run] [path]`: migrate a dkify 3.x project in place (plan §7).
 
     .dk/config.yaml + .dk/tags.yaml  ->  .dk/config.toml (agents, attribution, jev, tags)
+      jev becomes the jev gate plugin only if 3.x ran it: its row in .dk/gates.yaml, not jev.mode alone
+      an unscoped `command` tag gets a note: 3.x ran it on every edit, 3.5's edit hook does not
     .dk/manifest.json decides the rest, by hash:
       generated, pristine   deleted (skills, hooks, scripts, templates, goose recipes, …)
+      generated, older      a hash an earlier manifest in this repository's history recorded for this path:
+                            moved to .dk/adopt-review/<path> and listed with that commit, never deleted (up to
+                            3.0.0rc1, init and `pack add` recorded what was on disk, an edit included)
       generated, edited     a command body moves to .dk/overrides/commands/<name>.md (dotted
                             ids become dashed); any other edited file stays, with a note
       seeded                .dk/memory/ is kept; a pristine seed of a removed feature is deleted
@@ -83,8 +88,57 @@ def _rule(rule: dict) -> dict:
     return out
 
 
-def convert_config(old: dict, tags_doc: dict, notes: list[str]) -> str:
-    """The .dk/config.toml text for a 3.x config.yaml (+ tags.yaml)."""
+def _unscoped_command(tag: object) -> bool:
+    """An active error tag with a `command` check and no scope.include: 3.x ran it on every edit, and 3.5's
+    tag-gate leaves an unscoped command to `dkify tag check` and CI (tags.py)."""
+    if not isinstance(tag, dict) or not tag.get("active", True) or tag.get("severity", "error") != "error":
+        return False
+    scope = tag.get("scope")
+    return not (isinstance(scope, dict) and scope.get("include")) and any(
+        isinstance(r, dict) and "command" in r for r in tag.get("enforce") or [])
+
+
+def _older_render(root: Path, rel: str, path: Path) -> str | None:
+    """The short id of the newest commit whose .dk/manifest.json recorded this file's hash as the generated
+    entry for this same path, or None. The file is then what an older dkify rendered (or, up to 3.0.0rc1,
+    what its init and `pack add` found on disk and recorded as theirs: an edit, possibly) and a later
+    manifest stopped listing. A hash recorded for any other path, or in any other key, is no match."""
+    import subprocess
+
+    digest = _sha(path)
+
+    def git(*args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, timeout=60)
+
+    try:
+        found = git("log", "--format=%H %h", f"-S{digest}", "--", ".dk/manifest.json")
+        for full, short in (line.split() for line in (found.stdout if found.returncode == 0 else "").splitlines()):
+            shown = git("show", f"{full}:.dk/manifest.json")  # -S names the commit that added it, and removed it
+            try:
+                entry = (json.loads(shown.stdout).get("entries") or {}).get(rel) if shown.returncode == 0 else None
+            except (ValueError, AttributeError):
+                continue
+            if isinstance(entry, dict) and entry.get("class") == "generated" and entry.get("sha256") == digest:
+                return short
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return None
+
+
+def _jev_off(gates: dict | None) -> str:
+    """Why 3.x never ran Jev (None: no .dk/gates.yaml), or "". Jev was a row of .dk/gates.yaml, and config.yaml's jev.mode (default: shadow)
+    only set how that row judged. A layered file (`_dk`) starts from the packaged rows, jev among them, and
+    switches one off with `enabled: false`; any other file is the whole list."""
+    if gates is None:
+        return "there is no .dk/gates.yaml"
+    rows = [g for g in gates.get("gates") or [] if isinstance(g, dict) and g.get("name") == "jev"]
+    if rows:
+        return ".dk/gates.yaml has it switched off" if rows[-1].get("enabled") is False else ""
+    return "" if "_dk" in gates else ".dk/gates.yaml has no jev gate"
+
+
+def convert_config(old: dict, tags_doc: dict, notes: list[str], gates: dict | None = None) -> str:
+    """The .dk/config.toml text for a 3.x config.yaml (+ tags.yaml, and gates.yaml for whether Jev ran)."""
     chosen = [a for a in old.get("ai") or [] if a in render.AGENTS]
     dropped = [a for a in old.get("ai") or [] if a not in render.AGENTS]
     if dropped:
@@ -95,7 +149,10 @@ def convert_config(old: dict, tags_doc: dict, notes: list[str]) -> str:
     if old.get("attribution") == "dkify":
         lines.append('attribution = "dkify"')
     jev_mode = (old.get("jev") or {}).get("mode")
-    if jev_mode in MODES and jev_mode != "off":  # Jev is the jev connector now (#546): a gate plugin
+    if jev_mode in MODES and jev_mode != "off" and (why := _jev_off(gates)):
+        notes.append(f"jev mode {jev_mode} not carried: 3.x ran Jev only as a gate, and {why}. To use "
+                     "Jev in 3.5, run `dkify plugin add jev` and set [gates] plugins = [\"jev\"]")
+    elif jev_mode in MODES and jev_mode != "off":  # Jev is the jev connector now (#546): a gate plugin
         lines += ["", "[gates]", 'plugins = ["jev"]']
         notes.append(f"jev mode {jev_mode} -> [gates] plugins = [\"jev\"]: run `dkify plugin add jev`, and put "
                      f"`mode: {jev_mode}` in .dk/plugins/jev/jev.yaml")
@@ -171,7 +228,7 @@ def _strip_hooks(text: str) -> str | None:
 
 def plan(root: Path) -> dict:
     """{config (None: the existing one is kept), writes: {rel: bytes}, deletes: [rel], trees: [rel],
-    kept: [(rel, why)], notes}."""
+    kept: [(rel, why)], older: [(rel, set aside as, commit whose manifest recorded it)], notes}."""
     manifest_path, written = root / ".dk" / "manifest.json", root / ".dk" / "config.toml"
     hybrid = written.is_file()  # a person's config.toml beside a live 3.x install: swept like any 3.x project
     if hybrid and not manifest_path.is_file():
@@ -179,9 +236,11 @@ def plan(root: Path) -> dict:
     if not manifest_path.is_file() or not (hybrid or (root / ".dk" / "config.yaml").is_file()):
         raise AdoptError(f"{root} is not a dkify 3.x project (no .dk/manifest.json and .dk/config.yaml)")
     notes: list[str] = []
-    out = {"writes": {}, "deletes": [], "trees": [], "kept": [], "notes": notes}
+    out = {"writes": {}, "deletes": [], "trees": [], "kept": [], "older": [], "notes": notes}
     old = _yaml(root / ".dk" / "config.yaml")
-    out["config"] = convert_config(old, _yaml(root / ".dk" / "tags.yaml"), notes)
+    gates = root / ".dk" / "gates.yaml"
+    out["config"] = convert_config(old, _yaml(root / ".dk" / "tags.yaml"), notes, _yaml(gates) if gates.is_file() else None)
+    was = tomllib.loads(out["config"]).get("tags") or {}  # 3.x's tags, as 3.5 reads them
     if hybrid:
         try:
             live = tomllib.loads(written.read_text(encoding="utf-8"))
@@ -237,6 +296,16 @@ def plan(root: Path) -> dict:
             continue
         elif pristine:
             out["deletes"].append(rel)
+        elif kind == "generated" and (commit := _older_render(root, rel, path)):
+            # An older manifest's hash for this path is no proof nobody edited it: up to 3.0.0rc1, init and
+            # `pack add` recorded what they found on disk. So it is set aside, never deleted, and said.
+            target = f".dk/adopt-review/{rel}"
+            if (root / target).exists():
+                out["kept"].append((rel, f"matched dkify's render from {commit}, and {target} is already there"))
+                continue
+            out["writes"][target] = path.read_bytes()
+            out["deletes"].append(rel)
+            out["older"].append((rel, target, commit))
         elif (m := SKILL.match(rel)):
             # An edited 3.x skill is NOT made a live override: 3.x bodies call commands 3.5
             # removed (`dkify implement run`, `conductor`, `distributor`), and an override
@@ -262,8 +331,16 @@ def plan(root: Path) -> dict:
     out["deletes"] += [rel for rel in REMOVED if (root / rel).is_file()]
     if (root / ".dk" / ".venv").is_dir():
         out["trees"].append(".dk/.venv")
+    if out["older"]:
+        notes.append(f"{len(out['older'])} file(s) matched dkify's render from an earlier .dk/manifest.json, not the "
+                     "last one, and were set aside in .dk/adopt-review/: dkify up to 3.0.0rc1 could record a "
+                     "project's edit as its own render. Review them; delete what holds nothing of yours")
     _goose_and_leftovers(root, out)
     for tag_id, tag in (live.get("tags") or {}).items():  # the config the project runs on from here
+        if _unscoped_command(was.get(tag_id)) and _unscoped_command(tag):
+            notes.append(f"tag {tag_id}: 3.x ran its command on every edit. 3.5's edit hook runs a command only for a "
+                         "tag with scope.include, so this one now runs in `dkify tag check` and `dkify check` (CI) "
+                         f"only. To keep it on every edit, add scope = {{ include = [\"**\"] }} to [tags.{tag_id}]")
         for rule in [r for r in (tag.get("enforce") or [] if isinstance(tag, dict) else []) if isinstance(r, dict)]:
             gone = [rel for rel in out["deletes"] + out["trees"] if rel in str(rule.get("command", ""))]
             if gone:
@@ -348,13 +425,18 @@ def adopt(root: Path, dry_run: bool = False) -> int:
         scaffold.register(root)
     for action, rel in tx.changes:
         emit.event(f"adopt.{action}", f"  {action:<7} {rel}", path=rel, log=not dry_run)
+    for rel, target, commit in found["older"]:
+        emit.event("adopt.older-render", f"  set aside {rel} -> {target}: matched dkify's render from {commit}",
+                   path=rel, to=target, commit=commit, log=not dry_run)
     for rel, why in found["kept"]:
         emit.event("adopt.kept", f"  kept    {rel} — {why}", path=rel, why=why, log=not dry_run)
     for note in found["notes"]:
         emit.warn(note)
     verb = "would change" if dry_run else "changed"
     emit.result({"project": str(root), "dry_run": dry_run, "changes": [list(c) for c in tx.changes],
-                 "kept": [list(k) for k in found["kept"]], "notes": found["notes"]},
+                 "kept": [list(k) for k in found["kept"]],
+                 "older_renders": [{"path": rel, "to": target, "commit": commit} for rel, target, commit in found["older"]],
+                 "notes": found["notes"]},
                 f"adopt: {len(tx.changes)} path(s) {verb}, {len(found['kept'])} kept"
                 + ("; nothing written (--dry-run; `dkify sync` then renders the 3.5 surfaces)" if dry_run
                    else "; review `git status`, then commit"))
