@@ -136,10 +136,10 @@ def unjudgeable(request, dk, make_repo, tmp_path):
 
 
 def _events(repo) -> list[dict]:
-    """The log's events but `incident`: a busy worker makes the hook slow, and that is recorded too (hook_slow)."""
+    """The plan gate's hook.unjudged events: a loaded machine also logs hook_slow incidents here."""
     log = repo / ".dk" / "runs" / "events.jsonl"
-    lines = [json.loads(line) for line in log.read_text().splitlines()] if log.is_file() else []
-    return [e for e in lines if e.get("event") != "incident"]
+    events = [json.loads(line) for line in log.read_text().splitlines()] if log.is_file() else []
+    return [e for e in events if e.get("event") == "hook.unjudged"]
 
 
 @pytest.mark.parametrize("agent", AGENTS)

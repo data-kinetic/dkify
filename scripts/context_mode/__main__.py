@@ -1,4 +1,4 @@
-"""context_mode: bootstrap, check and launch the Context Mode opt-in (feature 002-context-mode-36, FR-017 ... FR-023).
+"""context_mode: bootstrap, check and launch the Context Mode opt-in (feature 004-context-mode-36, FR-017 ... FR-023).
 
 Repo-only tooling, never shipped in the wheel, and per session (R2 = C): nothing here changes the project's
 settings or dkify core's rendered surfaces. Run it with::
@@ -29,7 +29,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from dkify import emit, paths  # noqa: E402
+from dkify import emit, paths, proc  # noqa: E402
 
 from context_mode import launch, replay, runtime  # noqa: E402
 
@@ -87,7 +87,10 @@ def main(argv: list[str] | None = None) -> int:
     project = paths.find_project()
     emit.configure(json_mode=args.json, project=project)
     if args.command == "bootstrap":
-        return runtime.bootstrap()
+        try:
+            return runtime.bootstrap()
+        except proc.Signalled as exc:  # its step's group is ended and the generation removed
+            return exc.status
     if args.command == "check":
         problems = runtime.check()
         for problem in problems:

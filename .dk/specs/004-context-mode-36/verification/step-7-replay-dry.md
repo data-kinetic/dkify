@@ -189,7 +189,7 @@ driver below (it lived outside the repository, in a scratch directory; it import
 <details><summary>drive.py</summary>
 
 ```python
-"""T028 dry run of `scripts/context_mode replay` (feature 002-context-mode-36, brief Verification 7).
+"""T028 dry run of `scripts/context_mode replay` (feature 004-context-mode-36, brief Verification 7).
 
 usage: <dkify checkout>/.venv/bin/python drive.py <dkify checkout> <fresh scratch dir> [--plant-skip-worktree-removal]
 

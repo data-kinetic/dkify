@@ -1,4 +1,4 @@
-"""The Context Mode replay harness (T026) and its compaction recorder (T025) — 002-context-mode-36, US5.
+"""The Context Mode replay harness (T026) and its compaction recorder (T025) — 004-context-mode-36, US5.
 
 **The harness** (`contracts/replay.md`, FR-025 ... FR-029) replays dk-os tasks, read only from dk-os's
 `dk.pilot.replay-tasks.v1` file, once with Context Mode (`on`) and once without (`off`), under forced
@@ -49,7 +49,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from dkify import config, emit, features, report, runlog, swarm, taskrun
+from dkify import config, emit, features, proc, report, runlog, swarm, taskrun
 from dkify import tasks as task_file
 from run_usage import capture, schema_check, transcript
 from run_usage import project as run_record
@@ -230,13 +230,14 @@ def connected(repo: Path, cfg: dict) -> bool:
 def ops_status(repo: Path) -> str:
     """`dkify --json ops status` in the checkout: its stdout. Any failure refuses."""
     try:
-        proc = subprocess.run(["dkify", "--json", "ops", "status"], cwd=repo, capture_output=True, text=True,
-                              stdin=subprocess.DEVNULL, timeout=60)
-    except (OSError, subprocess.SubprocessError) as exc:
+        code, out, _, late = proc.run(["dkify", "--json", "ops", "status"], cwd=repo, timeout=60)
+    except OSError as exc:
         raise ReplayError(f"`dkify --json ops status` could not run: {exc}") from exc
-    if proc.returncode != 0:
-        raise ReplayError(f"`dkify --json ops status` exited {proc.returncode}")
-    return proc.stdout
+    if late:
+        raise ReplayError("`dkify --json ops status` timed out after 60s")
+    if code != 0:
+        raise ReplayError(f"`dkify --json ops status` exited {code}")
+    return out.decode(errors="replace")
 
 
 def reported_binding(text: str) -> dict:

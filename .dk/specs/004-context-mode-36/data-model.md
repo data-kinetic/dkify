@@ -1,4 +1,4 @@
-# Data model: 002-context-mode-36
+# Data model: 004-context-mode-36
 
 Every record here is local JSON or JSONL under the project's gitignored `.dk/runs/`, under
 `<dk_home()>/runtimes/`, or under the replay's `--out`. Nothing is a database table. "Added"

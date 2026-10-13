@@ -1,4 +1,4 @@
-"""The Context Mode launcher (002-context-mode-36 T022; FR-018, FR-020, FR-023; P-5, P-7, P-8, P-10).
+"""The Context Mode launcher (004-context-mode-36 T022; FR-018, FR-020, FR-023; P-5, P-7, P-8, P-10).
 
 Never starts the real claude, node, npm or Context Mode: a fake `node` (which is also the fake MCP server) and a
 fake `claude` are small Python scripts on PATH, with DKIFY_HOME and CLAUDE_CONFIG_DIR in tmp_path.

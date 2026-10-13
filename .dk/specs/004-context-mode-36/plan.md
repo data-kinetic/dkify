@@ -1,6 +1,6 @@
 # Implementation plan: a measured Context Mode lane for dkify 3.6 sessions and their workers
 
-**Feature**: `002-context-mode-36`   **Spec**: `spec.md`   **Date**: 2026-10-06
+**Feature**: `004-context-mode-36`   **Spec**: `spec.md`   **Date**: 2026-10-06
 
 ## Summary
 
@@ -86,7 +86,7 @@ tests/unit/
   test_context_mode_replay.py                                                      Stage 4
 capabilities.toml       session-seam, run-usage, run-v3-export, context-mode-opt-in,
                         context-mode-replay rows
-.dk/specs/002-context-mode-36/verification/   live evidence (steps 4, 6, 7; the replay)
+.dk/specs/004-context-mode-36/verification/   live evidence (steps 4, 6, 7; the replay)
 ```
 
 ## Design

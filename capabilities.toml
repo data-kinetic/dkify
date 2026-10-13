@@ -482,7 +482,7 @@ tests = [
   "tests/unit/test_runlog.py::test_fixture_pins_the_field_names",
   "tests/unit/test_runlog.py::test_fixture_round_trips_through_the_writer_and_the_readers",
 ]
-notes = "DKDEVOPS-418 (feature 002, Stage 1): an attempt recorded inside Claude Code carries agent_session_id (the parent session's id from a subagent's shell), never outside it; every gates[] entry and gate.result event carries the redacted command. dk.task-attempt.v1 gains both fields, none renamed. Capture reads the transcript through this id (scripts/run_usage)."
+notes = "DKDEVOPS-418 (feature 004, Stage 1): an attempt recorded inside Claude Code carries agent_session_id (the parent session's id from a subagent's shell), never outside it; every gates[] entry and gate.result event carries the redacted command. dk.task-attempt.v1 gains both fields, none renamed. Capture reads the transcript through this id (scripts/run_usage)."
 
 [run-usage]
 status = "green"
@@ -573,7 +573,7 @@ tests = [
   "tests/unit/test_run_usage_seam.py::test_readers_ignore_task_usage_events",
   "tests/unit/test_run_usage_seam.py::test_dashboard_works_with_task_usage_subprocess",
 ]
-notes = "DKDEVOPS-418 (feature 002, Stage 2): scripts/run_usage capture reads the attempt's own Claude Code transcript (main or subagent file) through agent_session_id, counts each API message once, scope is the file, five disjoint nullable buckets, compactions with rereads_after (dkify#537's rules, one 3.6 copy), the extension cohort from the main transcript; one task.usage per attempt through dkify.emit; unknown is null with a reason. Repo-only stopgap until dkify#615 moves it into core."
+notes = "DKDEVOPS-418 (feature 004, Stage 2): scripts/run_usage capture reads the attempt's own Claude Code transcript (main or subagent file) through agent_session_id, counts each API message once, scope is the file, five disjoint nullable buckets, compactions with rereads_after (dkify#537's rules, one 3.6 copy), the extension cohort from the main transcript; one task.usage per attempt through dkify.emit; unknown is null with a reason. Repo-only stopgap until dkify#615 moves it into core."
 
 [run-v3-export]
 status = "green"
@@ -620,7 +620,7 @@ tests = [
   "tests/unit/test_run_v3_contract.py::test_one_flipped_byte_fails_the_pin",
   "tests/unit/test_run_v3_contract.py::test_dk_run_v3_is_the_017_run_record",
 ]
-notes = "DKDEVOPS-418 (feature 002, Stage 2): scripts/run_usage export projects each attempt x task.usage revision to dk.run.v3 (main's schemas/dk.run.v3.json from #617, the same bytes as 058858bb, digest-pinned), validates it with a stdlib subset validator that refuses unknown keywords, prints NDJSON on stdout for dkify-ops run-sync (dk-os #108, contracts/run-usage-export.md); invalid and cohort-unknown attempts are withheld with exit 1. Proved against R0's golden vectors on main (#617): the 3.7 projection reproduces each valid vector on every field an attempt records, and the validator rejects each invalid one where the defect is (T031). X-A (a release/3.0 merge commit) was replaced by #617, so the schema is pinned where it lives (T030)."
+notes = "DKDEVOPS-418 (feature 004, Stage 2): scripts/run_usage export projects each attempt x task.usage revision to dk.run.v3 (main's schemas/dk.run.v3.json from #617, the same bytes as 058858bb, digest-pinned), validates it with a stdlib subset validator that refuses unknown keywords, prints NDJSON on stdout for dkify-ops run-sync (dk-os #108, contracts/run-usage-export.md); invalid and cohort-unknown attempts are withheld with exit 1. Proved against R0's golden vectors on main (#617): the 3.7 projection reproduces each valid vector on every field an attempt records, and the validator rejects each invalid one where the defect is (T031). X-A (a release/3.0 merge commit) was replaced by #617, so the schema is pinned where it lives (T030)."
 
 [context-mode-opt-in]
 status = "green"
@@ -704,7 +704,7 @@ tests = [
   "tests/unit/test_context_mode_launch.py::test_cli_run_help_and_check",
   "tests/unit/test_context_mode_launch.py::test_cli_passes_claude_args_after_double_dash",
 ]
-notes = "DKDEVOPS-418 (feature 002, Stage 3; R1 = A, R2 = C): scripts/context_mode bootstrap installs exactly context-mode 1.0.169 from the committed lock with npm ci --ignore-scripts into dkify's home (never ~/.claude, ~/.npm or the repo); run launches one session through claude --session-id --mcp-config --settings with the server named plugin_context-mode_context-mode behind a per-session marker directory, 14 prefixed hooks, ctx_upgrade denied, the npm update check and the network neutralised, and an MCP initialize probe before launch. The ELv2 package never enters the repo or the wheel (a test). Live SC-4 differential and scenarios 16-19: verification/step-6-live-opt-in.md."
+notes = "DKDEVOPS-418 (feature 004, Stage 3; R1 = A, R2 = C): scripts/context_mode bootstrap installs exactly context-mode 1.0.169 from the committed lock with npm ci --ignore-scripts into dkify's home (never ~/.claude, ~/.npm or the repo); run launches one session through claude --session-id --mcp-config --settings with the server named plugin_context-mode_context-mode behind a per-session marker directory, 14 prefixed hooks, ctx_upgrade denied, the npm update check and the network neutralised, and an MCP initialize probe before launch. The ELv2 package never enters the repo or the wheel (a test). Live SC-4 differential and scenarios 16-19: verification/step-6-live-opt-in.md."
 
 [context-mode-guards]
 status = "green"
@@ -716,7 +716,7 @@ tests = [
   "tests/unit/test_context_mode_guards.py::test_bash_edits_and_patches_read_as_before",
   "tests/unit/test_context_mode_guards.py::test_a_planted_ctx_shell_write_is_blocked_like_a_bash_write",
 ]
-notes = "DKDEVOPS-418 (feature 002, P-11): plan-gate and tag-gate read Context Mode's ctx_execute shell code and ctx_batch_execute commands as they read a Bash command, and never treat ctx_execute_file's read path as an edit; +4 core lines in hooks.is_shell/edited_paths; the shell_targets rule table (and so the OMP parity table) is unchanged."
+notes = "DKDEVOPS-418 (feature 004, P-11): plan-gate and tag-gate read Context Mode's ctx_execute shell code and ctx_batch_execute commands as they read a Bash command, and never treat ctx_execute_file's read path as an edit; +4 core lines in hooks.is_shell/edited_paths; the shell_targets rule table (and so the OMP parity table) is unchanged."
 
 [context-mode-replay]
 status = "green"
@@ -743,4 +743,4 @@ tests = [
   "tests/unit/test_context_mode_replay.py::test_an_interrupt_cleans_up_the_current_case_and_says_interrupted",
   "tests/unit/test_context_mode_replay.py::test_a_planted_leftover_fails_the_check_and_stops_the_replay",
 ]
-notes = "DKDEVOPS-418 (feature 002, Stage 4, FR-025-FR-029): scripts/context_mode replay runs dk-os 012's forced-compaction replay serially, one agent process at a time, arms alternating per case (off/on, then on/off), waiting while the 1-minute load exceeds dkify.budget.size (#607, on main since 3.7.0; refuses without it); each run in its own worktree and process group, the off arm with only 3.0's ported compaction recorder, the on arm with the opt-in's wiring plus the recorder; dk.run.v3 records and dk.context-mode-replay.v1 matrix.json with no combined score; every worktree, state dir and process group removed and proved gone before the next case (a planted leftover of each kind stops it). Dry run with a fake claude: verification/step-7-replay-dry.md. The 20-run replay on dk-os waits on 012's 3.x-era task list (X-C)."
+notes = "DKDEVOPS-418 (feature 004, Stage 4, FR-025-FR-029): scripts/context_mode replay runs dk-os 012's forced-compaction replay serially, one agent process at a time, arms alternating per case (off/on, then on/off), waiting while the 1-minute load exceeds dkify.budget.size (#607, on main since 3.7.0; refuses without it); each run in its own worktree and process group, the off arm with only 3.0's ported compaction recorder, the on arm with the opt-in's wiring plus the recorder; dk.run.v3 records and dk.context-mode-replay.v1 matrix.json with no combined score; every worktree, state dir and process group removed and proved gone before the next case (a planted leftover of each kind stops it). Dry run with a fake claude: verification/step-7-replay-dry.md. The 20-run replay on dk-os waits on 012's 3.x-era task list (X-C)."

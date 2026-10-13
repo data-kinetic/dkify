@@ -1,4 +1,4 @@
-# Quickstart: checking 002-context-mode-36 by hand
+# Quickstart: checking 004-context-mode-36 by hand
 
 All commands run from a dkify checkout `DK` on this branch, against a dkify 3.7 project `P` (`.dk/config.toml`; the feature was built on 3.6 and ported to 3.7.2 on 2026-10-09).
 
@@ -38,5 +38,5 @@ The replay (needs dk-os 012's 3.x-era `replay-tasks.json`, X-C; dkify#607's `dki
 
 ```bash
 uv run --project $DK python $DK/scripts/context_mode replay --tasks pilot/replay-tasks.json \
-    --repo ~/Code/dk-os --root /tmp/dk-replay --out .dk/specs/002-context-mode-36/verification/replay
+    --repo ~/Code/dk-os --root /tmp/dk-replay --out .dk/specs/004-context-mode-36/verification/replay
 ```

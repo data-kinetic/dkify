@@ -1,4 +1,4 @@
-"""Guard parity for Context Mode's shell tools (feature 002, scenario 17, P-11, FR-022).
+"""Guard parity for Context Mode's shell tools (feature 004, scenario 17, P-11, FR-022).
 
 An opted-in session's per-session settings route `mcp__plugin_context-mode_context-mode__ctx_execute`,
 `ctx_execute_file` and `ctx_batch_execute` to `dkify hook plan-gate` / `tag-gate` (scripts/context_mode/wiring.py).

@@ -1,7 +1,7 @@
 """Claude Code transcripts on a developer machine, verified 2.1.278–2.1.291 (fixtures recorded on 2.1.288–2.1.290).
 
 Pure functions over a session's JSONL transcript lines; the record they feed is
-``contracts/task-usage.md`` (feature 002-context-mode-36, FR-004–FR-007, FR-009).
+``contracts/task-usage.md`` (feature 004-context-mode-36, FR-004–FR-007, FR-009).
 
 Layout (Claude Code's own): ``<root>/<encoded-cwd>/<session>.jsonl`` is the main file and
 ``<root>/<encoded-cwd>/<session>/subagents/agent-<id>.jsonl`` holds one subagent each, where

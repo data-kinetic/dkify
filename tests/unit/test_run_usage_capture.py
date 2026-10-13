@@ -66,7 +66,7 @@ def _attempt(project: Path, case: str, *, run_id: str | None = None, **over) -> 
     exp = EXPECTED[case]
     start, end = _utc(exp["window"]["started_at"]), _utc(exp["window"]["ended_at"])
     fields = {
-        "feature": "002-context-mode-36", "task": TASKS[case], "outcome": "done",
+        "feature": "004-context-mode-36", "task": TASKS[case], "outcome": "done",
         "run_id": run_id or f"run-{case}", "attempt": 1, "agent": "claude",
         "agent_session_id": exp["session_id"],
         "duration_ms": int((end - start).total_seconds() * 1000),
@@ -195,7 +195,7 @@ def test_session_matching_nothing_exits_1(project):
 
 def test_scope_filters(project):
     _attempt(project, "2.1.290-plain", feature="other")
-    assert capture.capture(project, feature="002-context-mode-36", env=_env("2.1.290-plain")) == 0
+    assert capture.capture(project, feature="004-context-mode-36", env=_env("2.1.290-plain")) == 0
     assert _events(project) == []
     assert capture.capture(project, since="2026-10-07", env=_env("2.1.290-plain")) == 0
     assert _events(project) == []

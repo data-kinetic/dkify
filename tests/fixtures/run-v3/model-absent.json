@@ -3,7 +3,7 @@
  "attempt": {
   "schema": "dk.task-attempt.v1",
   "ts": "2026-10-06T05:12:44+0000",
-  "feature": "002-context-mode-36",
+  "feature": "004-context-mode-36",
   "task": "T013",
   "attempt": 1,
   "run_id": "20261006T050044-0a0a01",
@@ -38,7 +38,7 @@
   "revision": 1,
   "message": "T013 usage: 5.76M input (92 uncached), 38k output, 0 compactions",
   "run_id": "20261006T050044-0a0a01",
-  "feature": "002-context-mode-36",
+  "feature": "004-context-mode-36",
   "task": "T013",
   "attempt": 1,
   "agent": "claude",
@@ -71,7 +71,7 @@
  "expected": {
   "schema": "dk.run.v3",
   "run_id": "20261006T050044-0a0a01",
-  "feature": "002-context-mode-36",
+  "feature": "004-context-mode-36",
   "task_id": "T013",
   "attempt": 1,
   "command": "dk-implement",

@@ -4,7 +4,7 @@
     "severity": "medium",
     "title": "plan.md's project structure names test files the tasks do not use (test_run_usage_schema.py for the digest; no test_context_mode_lock.py, test_run_v3_vendored.py)",
     "location": {
-      "path": ".dk/specs/002-context-mode-36/plan.md",
+      "path": ".dk/specs/004-context-mode-36/plan.md",
       "line": 82
     },
     "source": "dk-analyze",
@@ -15,7 +15,7 @@
     "severity": "low",
     "title": "FR-031 (core budget and latency) has no task of its own",
     "location": {
-      "path": ".dk/specs/002-context-mode-36/spec.md",
+      "path": ".dk/specs/004-context-mode-36/spec.md",
       "line": 142
     },
     "source": "dk-analyze",
@@ -26,7 +26,7 @@
     "severity": "info",
     "title": "SC-007 (input tokens per verified task by cohort) is computed by DK-OS, not by this repository",
     "location": {
-      "path": ".dk/specs/002-context-mode-36/spec.md",
+      "path": ".dk/specs/004-context-mode-36/spec.md",
       "line": 159
     },
     "source": "dk-analyze",
@@ -37,7 +37,7 @@
     "severity": "info",
     "title": "Jev coverage not run: jev.mode auto and no OPENROUTER_API_KEY (jev.skip auto_no_key)",
     "location": {
-      "path": ".dk/specs/002-context-mode-36/tasks.md",
+      "path": ".dk/specs/004-context-mode-36/tasks.md",
       "line": 1
     },
     "source": "jev",
@@ -48,7 +48,7 @@
     "severity": "info",
     "title": "graph check: 34 rows, 0 errors, 0 warnings; waves mostly one task wide by design (one worker at a time; same-file rows)",
     "location": {
-      "path": ".dk/specs/002-context-mode-36/tasks.md",
+      "path": ".dk/specs/004-context-mode-36/tasks.md",
       "line": 1
     },
     "source": "graph",

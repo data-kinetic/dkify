@@ -1,4 +1,4 @@
-"""The replay (002-context-mode-36): its compaction recorder (T025) and the serial harness (T026).
+"""The replay (004-context-mode-36): its compaction recorder (T025) and the serial harness (T026).
 
 The recorder is exercised the way Claude Code runs it: the fragment's command through `sh -c`, the hook
 payload on stdin, from a cwd that is not this repo. The payloads and expected lines are 3.0's own.

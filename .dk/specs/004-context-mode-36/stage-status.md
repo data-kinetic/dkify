@@ -1,7 +1,7 @@
-# Feature 002-context-mode-36 — Stage Status (as of 2026-10-09)
+# Feature 004-context-mode-36 — Stage Status (as of 2026-10-09)
 
 **Branch**: feat/dkdevops-418-context-mode-36
-**Feature dir**: .dk/specs/002-context-mode-36/
+**Feature dir**: .dk/specs/004-context-mode-36/
 **Pipeline state**: in-progress
 **Current stage pointer**: Stage 4 landed on the branch; Stages 1–4 close after the feature PR merges (D012)
 **Last updated by**: the port to 3.7.2 and Stage 4 (`dkify task verify` T027–T029) at 2026-10-09T17:35+02:00

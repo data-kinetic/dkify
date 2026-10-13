@@ -1,4 +1,4 @@
-# Feature memory: 002-context-mode-36
+# Feature memory: 004-context-mode-36
 
 Short-lived context for this feature, read at the start of every session that works on it. The changelog (`changelog.md`) is the diary.
 

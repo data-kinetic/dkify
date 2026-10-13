@@ -1,4 +1,4 @@
-"""The Context Mode pin and lock (feature 002, P-1 and the lock half of P-2; FR-017).
+"""The Context Mode pin and lock (feature 004, P-1 and the lock half of P-2; FR-017).
 
 Reused from 017's T025 attempt (the saved lock patch, byte for byte): `scripts/context_mode/package.json` pins
 exactly `context-mode` 1.0.169 and `package-lock.json` fixes every package's integrity, so `npm ci` installs

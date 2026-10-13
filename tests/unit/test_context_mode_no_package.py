@@ -1,4 +1,4 @@
-"""The Elastic-2.0 package is never in this repository or the wheel (feature 002, P-12, FR-024; R3 = B).
+"""The Elastic-2.0 package is never in this repository or the wheel (feature 004, P-12, FR-024; R3 = B).
 
 Only the pin and the lock are committed (`scripts/context_mode/package.json`, `package-lock.json`). The
 runtime is installed into dkify's home by `scripts/context_mode bootstrap`, never into the checkout. The

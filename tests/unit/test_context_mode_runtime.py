@@ -1,4 +1,4 @@
-"""Context Mode runtime bootstrap and check, with fake npm and node (feature 002, FR-017, FR-018; P-2, P-3).
+"""Context Mode runtime bootstrap and check, with fake npm and node (feature 004, FR-017, FR-018; P-2, P-3).
 
 Nothing here runs the real npm or node: every command goes to an injected runner, DKIFY_HOME is in tmp_path.
 """
@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -99,9 +99,7 @@ class Fake:
     def __call__(self, argv, **kw):
         self.calls.append({"argv": list(argv), **kw})
         if argv[:2] == [NODE, "-p"]:
-            return subprocess.CompletedProcess(
-                argv, 0, stdout=json.dumps(FACTS), stderr=""
-            )
+            return 0, json.dumps(FACTS).encode(), b"", False
         cwd = Path(kw["cwd"])
         if cwd not in self.gens:
             self.gens.append(cwd)
@@ -118,7 +116,7 @@ class Fake:
             rc = self.probe_rc
         if self.fail and self.fail(argv):
             rc = 1
-        return subprocess.CompletedProcess(argv, rc, stdout="", stderr="")
+        return rc, b"", b"", False  # dkify.proc.run's shape
 
     @property
     def commands(self):
@@ -214,7 +212,7 @@ def test_bootstrap_runs_four_commands_in_gen(home):
     assert gen.parent == home / "runtimes" and gen.name.startswith(".gen-")
     for c in cmds:
         assert Path(c["cwd"]) == gen
-        assert c["stdin"] == subprocess.DEVNULL
+        assert "stdin" not in c and "input" not in c  # proc.run's default: stdin is /dev/null
         assert c["timeout"]
         assert c["env"]["HOME"] == "/home/x"
         assert c["env"]["npm_config_cache"] == f"{gen}/.npm-cache"
@@ -308,12 +306,59 @@ def test_probe_failure_on_empty_home_leaves_nothing(home):
 
 
 def test_timeout_is_a_failed_step(home):
-    def boom(argv, **kw):
+    def late(argv, **kw):
         if argv[:2] == [NODE, "-p"]:
-            return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(FACTS))
-        raise subprocess.TimeoutExpired(argv, 1)
+            return 0, json.dumps(FACTS).encode(), b"", False
+        return -15, b"", b"", True  # proc.run: timed out, its group ended
 
-    assert runtime.bootstrap(node=NODE, npm=NPM, run=boom, env={"HOME": "/h"}) == 1
+    assert runtime.bootstrap(node=NODE, npm=NPM, run=late, env={"HOME": "/h"}) == 1
+    assert leftovers(home) == []
+
+
+def test_a_node_facts_timeout_refuses(home):
+    assert runtime.check(node=NODE, run=lambda argv, **kw: (-15, b"", b"", True)) == [
+        f"cannot read node facts: `{NODE} -p` timed out after {runtime.NODE_TIMEOUT}s"]
+
+
+FAKE_NODE = f"""#!{sys.executable}
+import json, sys
+print(json.dumps({FACTS!r}))
+"""
+
+#: An `npm ci` whose install script leaves a child behind and never finishes.
+FAKE_NPM = f"""#!{sys.executable}
+import os, subprocess, sys, time
+child = subprocess.Popen(["sleep", "300"])
+with open(os.environ["FAKE_PIDS"], "w") as f:
+    f.write(f"{{os.getpid()}} {{child.pid}}")
+time.sleep(300)
+"""
+
+
+def _gone(pid: int) -> bool:
+    for _ in range(100):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_a_step_past_its_timeout_ends_its_whole_group(home, tmp_path, monkeypatch):
+    """The real runner (dkify.proc.run): npm ci times out, and the child its install script started goes too."""
+    node, npm, pids = tmp_path / "node", tmp_path / "npm", tmp_path / "pids"
+    for path, text in ((node, FAKE_NODE), (npm, FAKE_NPM)):
+        path.write_text(text)
+        path.chmod(0o755)
+    monkeypatch.setattr(runtime, "NPM_TIMEOUT", 5)
+    started = time.monotonic()
+    assert runtime.bootstrap(node=str(node), npm=str(npm), env={**os.environ, "FAKE_PIDS": str(pids)}) == 1
+    assert time.monotonic() - started < 60
+    leader, child = map(int, pids.read_text().split())
+    assert _gone(leader) and _gone(child)
+    with pytest.raises(ProcessLookupError):
+        os.killpg(leader, 0)
     assert leftovers(home) == []
 
 

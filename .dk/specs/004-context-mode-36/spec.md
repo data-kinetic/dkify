@@ -1,6 +1,6 @@
 # Feature specification: a measured Context Mode lane for dkify 3.6 sessions and their workers
 
-**Feature**: `002-context-mode-36`   **Branch**: `feat/dkdevops-418-context-mode-36` (feature recorded as active; the PR branch is fixed by the brief)   **Created**: 2026-10-06
+**Feature**: `004-context-mode-36`   **Branch**: `feat/dkdevops-418-context-mode-36` (feature recorded as active; the PR branch is fixed by the brief)   **Created**: 2026-10-06
 **Input**: `briefs/01-context-mode-36-lane.md` (DKDEVOPS-418, binding, with Philipp's decisions of 2026-10-06: R1 = A, R2 = C, R3 = B). dk-os moved to dkify 3.6, where the work is done in the operator's own Claude Code session and its `dk-worker` subagents, and 3.6 records nothing about what those sessions cost. Give 3.6 a record of which session did each task attempt, an honest per-attempt measurement of tokens and compactions read from that session's transcript, a projection of each attempt to the shared `dk.run.v3` contract for DK-OS, a pinned and reversible per-session opt-in to Context Mode (`context-mode` 1.0.169, Elastic-2.0), and a serial forced-compaction replay of recent dk-os tasks with and without it, so DK-OS spec 012 can rule keep / drop / dkify default on DK-OS records rather than on a vendor's percentage.
 
 ## User scenarios

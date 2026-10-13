@@ -1,6 +1,6 @@
 """project: one task attempt x one ``task.usage`` revision -> one validated ``dk.run.v3`` line.
 
-Contract: ``contracts/run-usage-export.md`` (feature 002-context-mode-36, FR-013, FR-014, FR-016),
+Contract: ``contracts/run-usage-export.md`` (feature 004-context-mode-36, FR-013, FR-014, FR-016),
 agreed with dkify-ops run-sync (dk-os #108). The mapping is the brief's table, summarised in the
 contract's section 10; every field is selected one by one and no sub-object is copied whole, because
 ``dk.run.v3`` is ``additionalProperties: false`` (L039).

@@ -1,4 +1,4 @@
-"""Per-session wiring for the Context Mode opt-in (feature 002-context-mode-36, FR-019-FR-023; P-3 ... P-6, P-10, P-11).
+"""Per-session wiring for the Context Mode opt-in (feature 004-context-mode-36, FR-019-FR-023; P-3 ... P-6, P-10, P-11).
 
 The only place Context Mode hook commands are rewritten: the launcher and the replay both call it.
 Writes only under `<project>/.dk/runs/context-mode/<session>/`; never under the home directory.

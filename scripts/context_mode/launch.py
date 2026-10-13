@@ -1,4 +1,4 @@
-"""Launch one Claude session with or without Context Mode (feature 002-context-mode-36, FR-018, FR-020, FR-023; P-5, P-7, P-8).
+"""Launch one Claude session with or without Context Mode (feature 004-context-mode-36, FR-018, FR-020, FR-023; P-5, P-7, P-8).
 
 Per session and repo-only (R2 = C): everything is written under `<project>/.dk/runs/context-mode/<session>/`;
 the project's own settings and dkify core's rendered surfaces are never touched.

@@ -1,4 +1,4 @@
-"""Bootstrap and check the Context Mode runtime (feature 002-context-mode-36, FR-017, FR-018; P-2, P-3).
+"""Bootstrap and check the Context Mode runtime (feature 004-context-mode-36, FR-017, FR-018; P-2, P-3).
 
 The runtime lives under `<dk_home()>/runtimes/context-mode-<VERSION>-<ABI>/`, built in a generation directory and
 swapped in with `os.replace`. Exactly four commands run (P-2); the marker is written last. Nothing here installs
@@ -13,12 +13,11 @@ import os
 import re
 import secrets
 import shutil
-import subprocess
 import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from dkify import emit
+from dkify import emit, proc
 from dkify.paths import dk_home
 
 VERSION = "1.0.169"  # spec FR-017 and package.json: the one pinned version
@@ -57,7 +56,9 @@ ENSURE_DEPS_LOOKUP = 'resolve(root, "node_modules", pkg)'  # the exact call the 
 NPM_TIMEOUT = 900
 NODE_TIMEOUT = 60
 
-Run = Callable[..., "subprocess.CompletedProcess"]
+#: `dkify.proc.run`'s shape: (exit code, stdout, stderr, timed out). Each command leads its own session, and a
+#: timeout (or a signal to this process) ends its whole group, so no install-script child outlives a step.
+Run = Callable[..., tuple[int, bytes, bytes, bool]]
 
 
 def runtimes_dir() -> Path:
@@ -76,18 +77,14 @@ def lock_sha256() -> str:
     return hashlib.sha256((PIN_DIR / "package-lock.json").read_bytes()).hexdigest()
 
 
-def node_facts(node: str, run: Run = subprocess.run) -> dict:
+def node_facts(node: str, run: Run = proc.run) -> dict:
     """The node path, version, ABI and platform, from one `node -p` call."""
-    proc = run(
-        [node, "-p", FACTS_JS],
-        capture_output=True,
-        text=True,
-        stdin=subprocess.DEVNULL,
-        timeout=NODE_TIMEOUT,
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(f"`{node} -p` exited {proc.returncode}")
-    facts = json.loads(proc.stdout)
+    code, out, _, late = run([node, "-p", FACTS_JS], cwd=None, timeout=NODE_TIMEOUT)
+    if late:
+        raise RuntimeError(f"`{node} -p` timed out after {NODE_TIMEOUT}s")
+    if code != 0:
+        raise RuntimeError(f"`{node} -p` exited {code}")
+    facts = json.loads(out)
     return {
         "node_path": node,
         "node_version": facts["node_version"],
@@ -215,7 +212,7 @@ def bootstrap(
     *,
     node: str | None = None,
     npm: str | None = None,
-    run: Run = subprocess.run,
+    run: Run = proc.run,
     env: Mapping[str, str] = os.environ,
 ) -> int:
     node = node or shutil.which("node")
@@ -233,7 +230,6 @@ def bootstrap(
         OSError,
         ValueError,
         KeyError,
-        subprocess.SubprocessError,
     ) as exc:
         emit.event(
             "error", f"bootstrap: cannot read node facts: {exc}", step="node-facts"
@@ -262,23 +258,21 @@ def bootstrap(
             emit.event(
                 "context_mode.bootstrap", f"bootstrap: {step}", step=step, argv=argv
             )
-            proc = run(
+            limit = NODE_TIMEOUT if step in ("sqlite-smoke", "proxy-probe") else NPM_TIMEOUT
+            code, _, _, late = run(
                 argv,
                 cwd=gen,
                 env=probe_env if step == "proxy-probe" else base_env,
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
-                timeout=NODE_TIMEOUT
-                if step in ("sqlite-smoke", "proxy-probe")
-                else NPM_TIMEOUT,
+                timeout=limit,
             )
+            if late:
+                raise _Step(f"timed out after {limit}s; its process group was ended")
             want = 3 if step == "proxy-probe" else 0
-            if proc.returncode != want:
+            if code != want:
                 why = (
                     "the fetch reached the network: the proxy neutraliser did not hold"
-                    if step == "proxy-probe" and proc.returncode == 0
-                    else f"exited {proc.returncode}"
+                    if step == "proxy-probe" and code == 0
+                    else f"exited {code}"
                 )
                 raise _Step(why)
 
@@ -324,10 +318,14 @@ def bootstrap(
                 os.replace(old, target)
                 old = None
             raise
-    except (_Step, OSError, subprocess.SubprocessError) as exc:
+    except (_Step, OSError) as exc:
         shutil.rmtree(gen, ignore_errors=True)
         emit.event("error", f"bootstrap failed at {step}: {exc}", step=step)
         return 1
+    except proc.Signalled as exc:  # the step's group is already ended; the generation goes with it
+        shutil.rmtree(gen, ignore_errors=True)
+        emit.event("error", f"bootstrap interrupted at {step} by {exc.name}", step=step)
+        raise
     if old is not None:
         shutil.rmtree(old, ignore_errors=True)
     emit.event(
@@ -339,7 +337,7 @@ def bootstrap(
     return 0
 
 
-def check(*, node: str | None = None, run: Run = subprocess.run) -> list[str]:
+def check(*, node: str | None = None, run: Run = proc.run) -> list[str]:
     """Problems that stop a launch (empty = ready)."""
     node = node or shutil.which("node")
     if not node:
@@ -351,7 +349,6 @@ def check(*, node: str | None = None, run: Run = subprocess.run) -> list[str]:
         OSError,
         ValueError,
         KeyError,
-        subprocess.SubprocessError,
     ) as exc:
         return [f"cannot read node facts: {exc}"]
     found = marker(facts["abi"])

@@ -1,4 +1,4 @@
-# Changelog: 002-context-mode-36
+# Changelog: 004-context-mode-36
 
 - 2026-10-06 — Feature created by `/dk-auto` from `briefs/01-context-mode-36-lane.md` (after Step 0 recorded R1 = A, R2 = C, R3 = B). `spec.md` written: 6 stories, 32 requirements, 8 success criteria. The coordinator's updates folded in: X-G partly resolved by Philipp's version router; X-B owned by dk-os 014 S5. `contracts/run-usage-export.md` written first, as the agreed hand-off to dkify-ops.
 - 2026-10-06 — `/dk-clarify --auto`: 5 answered (2 from the coordinator's relayed instructions, 3 assumptions), 0 pending. Sections updated: Clarifications.
@@ -12,3 +12,4 @@
 - 2026-10-06 — Stage 3 landed: T037 90ea8204 (stop the hooks' npm), T024 67b49a2c (live opt-in, 7 Haiku sessions; SC-4 pass after T037; R1 = A held, no fallback to B).
 - 2026-10-09 — Ported to dkify 3.7.2: ordinary merge of `origin/main` `5f46d03d` (b0210367), no textual conflict; semantic fixes f6e9c0d5 (plugin-gate entries carry their command, FR-002) and 9dddf82e (`DKIFY_VERSION` follows the launcher's line). T030 1b409fc0 and T031 47aee780 cleared by #617 (D014). Core 11,433 / 12,100.
 - 2026-10-09 — Stage 4 landed through `dkify task verify`: T027 0b27203b, T028 c06241aa (live dry run), T029 27a30ddf (readiness). Fixes fb27e2f6 (EPERM on a zombie group in the replay test helper) and ae9009de (`None` in a progress line).
+- 2026-10-13 — Merged `origin/main` (`8cd2f750`, b6da12df): this feature's decisions are D008–D014 (main took D006 and D007). Renumbered 002 → 004 (`002-plane-plugin-home` took 002 on main; 003 is `003-plugin-exec-json`); the branch name keeps 002. The runtime's npm and node steps run through `dkify.proc.run`, so a timeout ends the step's whole process group.

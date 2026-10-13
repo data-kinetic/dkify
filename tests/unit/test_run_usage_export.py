@@ -395,7 +395,7 @@ def test_scope_filters(project):
     _usage(project, _attempt(project, "r-1", ts="2026-10-05T23:00:00+0000"))
     _usage(project, _attempt(project, "r-2", ts="2026-10-06T01:00:00+0000", feature="other"))
     assert [d["run_id"] for d in _docs(_export(project, since="2026-10-06")[1])] == ["r-2"]
-    assert [d["run_id"] for d in _docs(_export(project, feature="002-context-mode-36")[1])] == ["r-1"]
+    assert [d["run_id"] for d in _docs(_export(project, feature="004-context-mode-36")[1])] == ["r-1"]
     assert _export(project, since="2026-10-06T02:30:00+02:00")[1].count("\n") == 1  # 00:30 UTC
     code, out, err = _export(project, since="garbage")
     assert (code, out) == (2, "") and "--since" in err
@@ -424,7 +424,7 @@ def test_end_to_end_from_captured_fixture_transcripts(project):
     for case, exp in EXPECTED.items():
         start, end = _utc(exp["window"]["started_at"]), _utc(exp["window"]["ended_at"])
         runlog.record_attempt(
-            project, feature="002-context-mode-36", task=TRANSCRIPT_TASKS[case], outcome="done",
+            project, feature="004-context-mode-36", task=TRANSCRIPT_TASKS[case], outcome="done",
             run_id=f"run-{case}", attempt=1, agent="claude", agent_session_id=exp["session_id"],
             duration_ms=int((end - start).total_seconds() * 1000), gates=[], files=[], commit=None,
             ts=end.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+0000"))
@@ -467,7 +467,7 @@ def test_cli_subprocess(tmp_path):
     assert "cohort-unknown" in done.stderr and "r-2" in done.stderr
     assert done.stderr.strip().splitlines()[-1].startswith("exported 1, withheld 1")
 
-    to_file = run("export", "--out", "records.ndjson", "--feature", "002-context-mode-36", "--since", "2026-10-06")
+    to_file = run("export", "--out", "records.ndjson", "--feature", "004-context-mode-36", "--since", "2026-10-06")
     assert (to_file.returncode, to_file.stdout) == (1, "")
     assert (proj / "records.ndjson").read_text() == done.stdout
 

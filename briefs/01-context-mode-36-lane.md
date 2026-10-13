@@ -7,7 +7,7 @@
 > |---|---|
 > | **Plane** | DKDEVOPS-418 "[IG Stack] Pilot Context Mode MCP on one DK-OS agent lane" (owner philipp, reviewer nick) |
 > | **Target** | `data-kinetic/dkify`, branch `feat/dkdevops-418-context-mode-36`, written 2026-10-06 against `origin/main` **`dee5cb8c`** (`v3.6.4-6`). Every dkify path and line below was read at that commit. |
-> | **Feature** | `002-context-mode-36` (`.dk/specs/002-context-mode-36/`; `001-dkv3-port` is the only spec on main) |
+> | **Feature** | `004-context-mode-36` (`.dk/specs/004-context-mode-36/`; `001-dkv3-port` is the only spec on main) |
 > | **Decision implemented** | Philipp, 2026-10-06: the DKDEVOPS-418 dkify pilot lane is re-targeted to dkify 3.6 — Context Mode (`mksglu/context-mode` 1.0.169, Elastic-2.0) for the operator's own Claude session and its `dk-worker` subagents in dk-os. |
 > | **Single home for** | US-4, US-5 and US-6 of feature 017 on `release/3.0` (the Context Mode runtime, the replay harness, the dkify-default evidence), which 017's retarget commit `9bbda300` marks "moved to 3.6". Source designs: 017 `contracts/dk.run.v3.md`, `contracts/replay-report.md`, `contracts/context-mode-runtime.md`, `contracts/compaction-events.md`. |
 > | **Sibling lanes** | Rocksteady (OpenClaw `main`, rocksteady#77, draft PR, emits `dk.run.v3`); DK-OS spec 012 (`briefs/02-run-records-and-pilot-lane.md` on dk-os `feat/dkdevops-418-run-records`): stores run records and **owns replay selection, the pilot report and its pre-registered decision rule**. |
@@ -1066,7 +1066,7 @@ run one at a time.
    mid-flight leaves nothing after the harness's cleanup. **Planted violation:** skip worktree
    removal; the leftover check must fail.
 8. **Stage 4, the replay.** Serial, on dk-os, from 012's amended task list. Commit
-   `matrix.json` and the per-arm table under `.dk/specs/002-context-mode-36/verification/`.
+   `matrix.json` and the per-arm table under `.dk/specs/004-context-mode-36/verification/`.
    Quote the exercised and unrunnable counts, each metric per arm, the load at each case start,
    and the leftover report. Post on DKDEVOPS-418 with a mention of Philipp.
    - [ ] X-C merged (3.6-era tasks selected, before any data).

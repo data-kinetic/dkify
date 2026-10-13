@@ -1,6 +1,6 @@
 """capture: one ``task.usage`` record (``dk.task-usage.v1``) per attempt, appended through ``dkify.emit``.
 
-Contract: ``contracts/task-usage.md`` (feature 002-context-mode-36, FR-009–FR-012, SC-001).
+Contract: ``contracts/task-usage.md`` (feature 004-context-mode-36, FR-009–FR-012, SC-001).
 This module composes ``transcript``; it never opens ``events.jsonl`` itself (rule 11: the one
 writer is ``dkify.emit.event``) and no path, command or text from a transcript enters a record
 (rule 10). [PRIVY] [NOLOG]

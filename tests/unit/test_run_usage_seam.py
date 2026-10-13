@@ -276,7 +276,7 @@ def test_readers_ignore_task_usage_events() -> None:
 
         # Record one attempt in both projects
         attempt_fields = {
-            "feature": "002-context-mode-36",
+            "feature": "004-context-mode-36",
             "task": "T014",
             "outcome": "done",
             "run_id": "20261006T050044-5ebba2",
@@ -352,7 +352,7 @@ def test_dashboard_works_with_task_usage_subprocess() -> None:
 
         # Record one attempt
         attempt_fields = {
-            "feature": "002-context-mode-36",
+            "feature": "004-context-mode-36",
             "task": "T014",
             "outcome": "done",
             "run_id": "20261006T050044-5ebba2",

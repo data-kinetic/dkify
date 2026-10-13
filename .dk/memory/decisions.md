@@ -43,12 +43,12 @@ Numbered, dated, never rewritten — supersede an old decision with a new one.
 **Consequences**: `plugin exec <name> <verb> --json` written without a `--` is unchanged: dkify takes the flag (`/dk-analyze` writes it so for jev). A consumer sees the fix when its dkify pin moves.
 
 ## D008 — The Context Mode lane's tooling lives in `scripts/`; core gets only the seam and the guard change (2026-10-06)
-**Decision**: feature 002 adds about 9 core lines (`agent_session_id` on attempts, `gates[].command`, Context Mode's shell tools in `hooks.is_shell`/`edited_paths`). Usage capture, the `dk.run.v3` export, the Context Mode opt-in and the replay harness are repository-only tooling under `scripts/run_usage/` and `scripts/context_mode/`, run from a dkify checkout (brief AD-1).
+**Decision**: feature 004 adds about 9 core lines (`agent_session_id` on attempts, `gates[].command`, Context Mode's shell tools in `hooks.is_shell`/`edited_paths`). Usage capture, the `dk.run.v3` export, the Context Mode opt-in and the replay harness are repository-only tooling under `scripts/run_usage/` and `scripts/context_mode/`, run from a dkify checkout (brief AD-1).
 **Why**: `CORE_LINES = 12000` has 144 lines free; the reader with its shell-read parser is an estimated 450–600 lines; D004 refused a raise.
 **Consequences**: a developer without a dkify checkout has no capture until it moves into core, scheduled for when dkify#546 frees the budget (the issue is filed with Stage 2).
 
 ## D009 — dkify projects to `dk.run.v3`; dkify-ops transports (2026-10-06)
-**Decision**: `scripts/run_usage export` is the one projection of a 3.6 attempt to `dk.run.v3`. It writes NDJSON to stdout (or `--out`), leaves `workspace_id`/`repository_id` null, and marks replay records by location and binding (`.dk/specs/002-context-mode-36/contracts/run-usage-export.md`, agreed with dk-os spec 014 S5). dkify builds no transport.
+**Decision**: `scripts/run_usage export` is the one projection of a 3.6 attempt to `dk.run.v3`. It writes NDJSON to stdout (or `--out`), leaves `workspace_id`/`repository_id` null, and marks replay records by location and binding (`.dk/specs/004-context-mode-36/contracts/run-usage-export.md`, agreed with dk-os spec 014 S5). dkify builds no transport.
 **Why**: brief AD-8/AD-9; the attempt's semantics are dkify's, and dkify-ops imports nothing from dkify.
 **Consequences**: if dk-os later projects inside dkify-ops, the golden vectors are the contract and `project.py` is deleted in that change.
 
@@ -62,7 +62,7 @@ Numbered, dated, never rewritten — supersede an old decision with a new one.
 **Why**: Philipp's ruling, 2026-10-06 (recorded in the brief by commit `17bdea4a`).
 **Consequences**: no core lines for delivery; the four licence questions are an owner ask in the PR; the package never enters the repo or the wheel (a test).
 
-## D012 — Feature 002 ships as one PR; its stages are commit ranges (2026-10-06)
+## D012 — Feature 004 ships as one PR; its stages are commit ranges (2026-10-06)
 **Decision**: one PR to `main` for the four stages; `stage-status.md` keeps the stage boundaries, and no stage closes before the PR merges.
 **Why**: the operator's instruction for this run; it supersedes the brief's one-PR-per-stage Delivery line for this feature only.
 **Consequences**: reviewers review by stage commit range; every stage close happens after the merge, by a person.

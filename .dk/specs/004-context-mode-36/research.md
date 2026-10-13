@@ -1,4 +1,4 @@
-# Research: 002-context-mode-36
+# Research: 004-context-mode-36
 
 Each entry: the question, the decision, the rationale and the alternatives. Everything marked
 "verified" was read or run on 2026-10-06, read-only, on Philipp's Mac (Claude Code 2.1.288 to

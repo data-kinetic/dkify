@@ -1,4 +1,4 @@
-"""Context Mode per-session wiring (002-context-mode-36 T020; FR-019, FR-022; P-3 ... P-6, P-10, P-11)."""
+"""Context Mode per-session wiring (004-context-mode-36 T020; FR-019, FR-022; P-3 ... P-6, P-10, P-11)."""
 
 import json
 import shlex
