@@ -77,6 +77,32 @@ def test_code_edit_allowed_once_plan_exists(dk, project, agent):
     assert res.returncode == 0, res.stderr
 
 
+def test_heredoc_and_quoted_text_is_not_a_write_but_its_target_is(dk, project):
+    """#673: `Python >=3.11` in a heredoc read as a write to `=3.11`; the heredoc's own target still counts."""
+    def gate(command: str):
+        bash = {"cwd": str(project), "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command}}
+        return dk("hook", "plan-gate", cwd=project, stdin=json.dumps(bash))
+    doc = "<<'EOF'\nRequires Python >=3.11 (see \"a > b\")\nEOF"
+    for allowed in (f"python3 - {doc}", f"cat > .dk/specs/{FEATURE}/plan.md {doc}", 'echo "Python >=3.11"',
+                    f'gh pr create --body "$(cat {doc}\n)"', "# it's <<EOF\necho ok", f"python3 {doc}"):
+        res = gate(allowed)
+        assert res.returncode == 0, (allowed, res.stderr)
+    for blocked in (f"cat > src/x.py {doc}", f"cat {doc}\necho x > src/x.py", 'echo x > "src/x.py"', "[[ a > b ]] && tee src/x.py",
+                    "# don't\necho > src/x.py", "bash -c 'echo > src/x.py; true'", 'echo "$(echo "a" > src/x.py)"',
+                    "cat <<E\"OF\" >/dev/null\nEOF\necho > src/x.py\nE", "exec 3>src/x.py",
+                    "cat <<EOF > src/x.py\n$(date)\nEOF", "bash -c 'echo '\"'\"'hi'\"'\"' > src/x.py'", "{ sh -c 'cp a src/x.py'; }",
+                    "cat <<'EOF' | bash\necho > src/x.py\nEOF", "env A=1 bash -ec 'echo > src/x.py'", "echo | tee /dev/null src/x.py",
+                    "find . -exec cp {} src/x.py \\;", "( cp a src/x.py )",
+                    "sudo -u postgres bash -c 'echo hi > src/x.py; echo done'", "echo x | sudo -u root tee src/x.py",
+                    "cat <<EOF |\necho > src/x.py\nEOF\nsh", "cp a src/x.py & true", "case x in x) tee src/x.py < a;; esac",
+                    "mysql <<'EOF' > /dev/null\nselect 1 > src/x.py\nEOF", 'echo "$((echo hi) > src/x.py)"',
+                    'echo "$(case x in x) echo hi > src/x.py;; esac)"', "cat <<EOF\n EOF\necho it's\nEOF\necho 'a' > src/x.py; echo 'b'",
+                    "cat <<EOF\nEOF \necho it's\nEOF\necho 'a' > src/x.py; echo 'b'", "cat <<EOF\nsee a > src/x.py\nEOF",
+                    "echo \"$(cat <<'EOF'\n$(echo hi > src/x.py)\nEOF\n)\" | sh"):
+        res = gate(blocked)
+        assert res.returncode == 2 and "BLOCKED" in res.stderr, (blocked, res.stderr)
+
+
 @pytest.mark.parametrize("agent", AGENTS)
 def test_outside_a_dkify_project_is_allowed(dk, make_repo, agent):
     plain = make_repo("python", name="plain")
