@@ -25,6 +25,10 @@ sys.path.insert(0, str(REPO / "scripts"))
 from context_mode import replay, wiring  # noqa: E402
 from context_mode.replay import HOOK_SCRIPT, read_events, recorder_command, settings_fragment  # noqa: E402
 
+import dkify  # noqa: E402
+
+LINE = ".".join(dkify.__version__.split(".")[:2])  # the running dkify's major.minor, as the launcher exports it
+
 SESSION = "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0"
 CONTENT = "SECRET-CUSTOM-INSTRUCTIONS-do-not-persist"
 TRANSCRIPT = f"/Users/dev/My Projects/work tree/.claude/projects/-wt/{SESSION}.jsonl"
@@ -1087,7 +1091,7 @@ def test_unit_env_strips_config_proxy_and_swarm_and_forces_compaction():
 
     env = replay.unit_env(base, Path("/state"))
 
-    assert env == {"PATH": "/bin", "CONTEXT_MODE_DIR": "/state/cm", "CTX_FETCH_STRICT": "1", "DKIFY_VERSION": "3.7",
+    assert env == {"PATH": "/bin", "CONTEXT_MODE_DIR": "/state/cm", "CTX_FETCH_STRICT": "1", "DKIFY_VERSION": LINE,
                    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "100000", "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "38",
                    "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
 

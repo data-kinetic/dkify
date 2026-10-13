@@ -14,6 +14,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from context_mode import runtime as rt  # noqa: E402
 from context_mode import wiring  # noqa: E402
 
+import dkify  # noqa: E402
+
+LINE = ".".join(dkify.__version__.split(".")[:2])  # the running dkify's major.minor, as the launcher exports it
+
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "context-mode" / "hooks-structure.json"
 NODE = "/opt/my node/bin/node"
 HOOK_CMD = '"$HOME/.dk/bin/dkify"'
@@ -203,7 +207,7 @@ def test_claude_env(env):
         "TMPDIR": "/t",
         "CONTEXT_MODE_DIR": str(state / "cm"),
         "CTX_FETCH_STRICT": "1",
-        "DKIFY_VERSION": "3.7",  # the line of the dkify running the launcher (router: 3.7 -> 3.7.2)
+        "DKIFY_VERSION": LINE,  # the line of the dkify running the launcher
     }
     assert "CLAUDE_CONFIG_DIR" in base
 
