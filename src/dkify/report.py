@@ -700,8 +700,12 @@ def prune(project: Path, cfg: dict, check: bool, landed: bool = False) -> dict:
         shutil.rmtree(project / item["path"], ignore_errors=True)
     from dkify import proc
 
+    report["failed"] = {}
     for ref in refs:  # update-ref runs the reference-transaction hook
-        proc.run(["git", "update-ref", "-d", ref], cwd=project, timeout=30, watchdog=False)
+        code, _, err, late = proc.run(["git", "update-ref", "-d", ref], cwd=project, timeout=30, watchdog=False)
+        if code or late:
+            report["failed"][ref] = err.decode(errors="replace").strip() or ("timed out" if late else f"exit {code}")
+    report["refs"] = [r for r in refs if r not in report["failed"]]
     return report
 
 
@@ -730,14 +734,23 @@ def _old_attempt_refs(project: Path, cutoff: datetime) -> list[str]:
 
 
 def _landed_attempt_refs(project: Path) -> list[str]:
-    """Attempt refs whose task's latest dk.task-attempt.v1 record is done or merged. A ref no record names
-    (its run's lines pruned, a hand-made ref) cannot be tied to a task, so it is never listed."""
+    """Attempt refs whose task `state.view` calls landed: its row ticked, or its done commit in HEAD (a lane's
+    mirrored `done` whose merge conflicted is awaiting_merge, and keeps its refs). A ref no record names (its
+    run's lines pruned, a hand-made ref) or whose feature cannot be read cannot be verified, so it is kept."""
+    from dkify import features, state
+
     rows = runlog.attempts(project)
     owner = {r.get("attempt_ref") or f"refs/dkify/attempts/{r.get('run_id')}/{r.get('task')}": (r.get("feature"), r.get("task"))
              for r in rows if r.get("run_id") or r.get("attempt_ref")}
-    latest = {(r.get("feature"), r.get("task")): r.get("outcome") for r in rows}
-    out = paths.git(project, "for-each-ref", "refs/dkify/attempts", "--format=%(refname)") or ""
-    return [ref for ref in out.split() if ref in owner and latest.get(owner[ref]) in ("done", "merged")]
+    refs = [ref for ref in (paths.git(project, "for-each-ref", "refs/dkify/attempts", "--format=%(refname)") or "").split()
+            if ref in owner]
+    known, landed = set(features.all_features(project)), {}
+    for feature in {owner[ref][0] for ref in refs} & known:
+        try:
+            landed[feature] = state.view(project, features.specs_dir(project) / feature).landed
+        except (OSError, UnicodeDecodeError, ValueError):
+            pass
+    return [ref for ref in refs if owner[ref][1] in landed.get(owner[ref][0], ())]
 
 
 # ----------------------------------------------------------------------------- dashboard
@@ -965,12 +978,15 @@ def cmd_prune(args: argparse.Namespace) -> int:
                    log=not args.check, **item)
     for ref in report["refs"]:
         emit.event("prune.ref", f"{verb} {ref}", log=not args.check, ref=ref)
+    for ref, why in report.get("failed", {}).items():
+        emit.event("prune.ref_failed", f"could not remove {ref}: {why}", ref=ref, error=why)
     if report["tasks_lines"]:
         emit.event("prune.tasks", f"{verb} {report['tasks_lines']} expired lines from tasks.jsonl",
                    log=not args.check, lines=report["tasks_lines"])
     total = len(report["run_dirs"]) + len(report["refs"]) + report["tasks_lines"]
-    emit.result(report, f"{'nothing to prune' if not total else f'{total} item(s) ' + verb}")
-    return 1 if args.check and total else 0
+    failed = f"; {len(report['failed'])} ref(s) could not be removed" if report.get("failed") else ""
+    emit.result(report, f"{'nothing to prune' if not total else f'{total} item(s) ' + verb}{failed}")
+    return 1 if (args.check and total) or report.get("failed") else 0
 
 
 def cmd_dashboard(args: argparse.Namespace) -> int:

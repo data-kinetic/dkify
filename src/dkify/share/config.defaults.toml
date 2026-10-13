@@ -88,7 +88,7 @@ claude_teams = false
 
 [execution]
 # Run in every fresh swarm worktree before its worker starts: a command string, or a list run in
-# order (e.g. "pnpm install --frozen-lockfile --offline"). Outputs must be gitignored: a failure, a timeout or
+# order (e.g. "pnpm install --frozen-lockfile --prefer-offline"). Outputs must be gitignored: a failure, a timeout or
 # ANY change to tracked files makes that task an environment blocker, and it gets no worker.
 worktree_setup = ""
 # Seconds `worktree_setup` may take in one worktree before it is stopped and counted as a failure.

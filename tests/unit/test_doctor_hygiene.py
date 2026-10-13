@@ -33,16 +33,36 @@ def test_doctor_counts_attempt_refs_and_warns_past_the_threshold(project: Path, 
     assert "more than retention.attempt_refs_warn (2)" in out and "fix: `dkify report prune --landed`" in out
 
 
+def _config(project: Path, extra: str = "") -> None:
+    (project / ".dk" / "config.toml").write_text('agents = ["claude"]\n' + extra)
+
+
 def test_doctor_names_a_lockfile_without_worktree_setup(project: Path, capsys) -> None:
     assert "worktree_setup" not in _doctor(capsys)
     (project / "pnpm-lock.yaml").write_text("lockfileVersion: '9.0'\n")
-    out = _doctor(capsys)
-    assert "pnpm-lock.yaml but no [execution] worktree_setup" in out
-    assert 'dkify config set execution.worktree_setup "pnpm install --frozen-lockfile --offline"' in out
-    (project / ".dk" / "config.toml").write_text(
-        'agents = ["claude"]\n[execution]\nworktree_setup = "pnpm install --frozen-lockfile --offline"\n')
+    out = _doctor(capsys)  # no worktree used here yet: an info line, not a finding
+    assert "info   pnpm-lock.yaml but no [execution] worktree_setup" in out and "--offline" not in out
+    assert 'dkify config set execution.worktree_setup "pnpm install --frozen-lockfile --prefer-offline"' in out
+    assert "warn   pnpm-lock.yaml" not in out
+    (project / ".dk" / "runs" / "20260101T000000-abcdef").mkdir(parents=True)
+    (project / ".dk" / "runs" / "20260101T000000-abcdef" / "swarm.json").write_text("{}")
+    assert "warn   pnpm-lock.yaml but no [execution] worktree_setup" in _doctor(capsys)  # a swarm ran here
+    _config(project, '[execution]\nworktree_setup = "pnpm install --frozen-lockfile --prefer-offline"\n')
     assert "no [execution] worktree_setup" not in _doctor(capsys)
     (project / "pnpm-lock.yaml").unlink()
     (project / "package-lock.json").write_text("{}\n")
-    (project / ".dk" / "config.toml").write_text('agents = ["claude"]\n')
-    assert 'worktree_setup "npm ci --offline"' in _doctor(capsys)
+    _config(project)
+    assert 'worktree_setup "npm ci --prefer-offline"' in _doctor(capsys)
+
+
+def test_doctor_tells_yarn_berry_from_classic(project: Path, capsys) -> None:
+    _config(project, '[build]\nmode = "lane"\n')  # lanes run in worktrees: a warning
+    (project / "yarn.lock").write_text("# yarn lockfile v1\n")
+    out = _doctor(capsys)
+    assert "warn   yarn.lock" in out and 'worktree_setup "yarn install --frozen-lockfile"' in out
+    (project / "package.json").write_text('{"packageManager": "yarn@4.5.0"}')
+    assert 'worktree_setup "yarn install --immutable"' in _doctor(capsys)
+    (project / "package.json").write_text('{"packageManager": "yarn@1.22.22"}')
+    assert 'worktree_setup "yarn install --frozen-lockfile"' in _doctor(capsys)
+    (project / ".yarnrc.yml").write_text("nodeLinker: node-modules\n")
+    assert 'worktree_setup "yarn install --immutable"' in _doctor(capsys)
