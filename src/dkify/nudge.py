@@ -16,9 +16,10 @@
      commit, a tick, or a passing gate) -> `nudge.handoff` + a notification instead;
    - more than `max_per_hour` nudges in the last hour.
 3. Generate with `[nudge] via` (auto = the first configured agent CLI on PATH):
-   claude -p, text only (fast lane), codex exec --json, or OpenRouter. Text only; the prompt
-   is `templates/nudge-prompt.md` (versioned, overridable via paths.resolve). The model
-   answers with one instruction (<= 80 words) or `NO_NUDGE: <reason>`.
+   claude -p, text only (fast lane; Claude Code 2.1.101 or newer, else refused), codex exec
+   --json, or OpenRouter. Text only; the prompt is `templates/nudge-prompt.md` (versioned,
+   overridable via paths.resolve). The model answers with one instruction (<= 80 words) or
+   `NO_NUDGE: <reason>`.
 4. Deliver per mode and log to `.dk/runs/nudges.jsonl`:
    {ts, feature, packet_hash, text, via, delivered, mode, head, done_rows, source}.
 
@@ -30,9 +31,11 @@ held, or the model said NO_NUDGE).
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -267,6 +270,32 @@ def render_prompt(project: Path, packet: dict) -> str:
     return found[1].read_text(encoding="utf-8").replace("{{packet}}", json.dumps(public, indent=1, default=str))
 
 
+#: The oldest Claude Code the generator starts. Before it, `--setting-sources` without `user` made Claude Code's
+#: cleanup ignore cleanupPeriodDays and delete conversation history older than 30 days (its changelog, 2.1.101).
+CLAUDE_FLOOR = (2, 1, 101)
+
+
+def claude_floor() -> None:
+    """Refuse a Claude Code below CLAUDE_FLOOR, or one whose version cannot be told: the isolation flags are never
+    dropped instead. A missing `claude` is `_run`'s to report."""
+    floor, fix = ".".join(map(str, CLAUDE_FLOOR)), "Run `claude update`, or set [nudge] via to codex or openrouter"
+    if not shutil.which("claude"):
+        return
+    try:
+        out = subprocess.run(["claude", "--version"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise GeneratorError(f"`claude --version` did not run ({type(exc).__name__}), so it cannot be checked "
+                             f"against {floor}, the oldest Claude Code a nudge starts. {fix}") from None
+    found = re.match(r"\s*(\d+)\.(\d+)\.(\d+)", out.stdout) if out.returncode == 0 else None
+    if found is None:
+        raise GeneratorError(f"`claude --version` (exit {out.returncode}) printed no version to compare with {floor}, "
+                             f"the oldest Claude Code a nudge starts. {fix}")
+    if tuple(map(int, found.groups())) < CLAUDE_FLOOR:
+        raise GeneratorError(f"Claude Code {found.group().strip()} is older than {floor}: with the isolation flags a "
+                             "nudge passes, it deletes conversation history older than 30 days whatever your "
+                             f"cleanupPeriodDays. {fix}")
+
+
 def generate(via: str, prompt: str, cfg: dict, project: Path) -> str:
     """Text only: never tools. Returns the model's raw answer."""
     from dkify import config
@@ -274,11 +303,13 @@ def generate(via: str, prompt: str, cfg: dict, project: Path) -> str:
     timeout = float(config.get(cfg, "nudge.timeout_s", 90))
     eg = egress(project)
     if via == "claude":
+        claude_floor()
         model = str(config.get(cfg, "lanes.fast.claude", "haiku"))
         # not --bare: bare mode refuses subscription login (L0 spike 2). These flags keep it text-only.
         argv = ["claude", "-p", "--model", model, "--output-format", "text", "--tools", "",
                 "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence"]
-        return _run(argv, prompt, timeout, project, child_env(via, eg))
+        # Auto-memory is not a setting source: without this the developer's ~/.claude memory is in the prompt.
+        return _run(argv, prompt, timeout, project, {**child_env(via, eg), "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"})
     if via == "codex":
         model = str(config.get(cfg, "lanes.fast.codex", "")) or None
         argv = ["codex", "exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check"]
@@ -290,15 +321,16 @@ def generate(via: str, prompt: str, cfg: dict, project: Path) -> str:
 
 
 def _run(argv: list[str], stdin: str, timeout: float, cwd: Path, env: dict) -> str:
+    from dkify import proc  # its whole group, on a timeout or a signal to dkify
+
     if not shutil.which(argv[0]):
         raise GeneratorError(f"`{argv[0]}` is not on PATH")
-    try:
-        out = subprocess.run(argv, input=stdin, capture_output=True, text=True, timeout=timeout, cwd=cwd, env=env)
-    except subprocess.TimeoutExpired:
-        raise GeneratorError(f"{argv[0]} timed out after {timeout:.0f}s") from None
-    if out.returncode != 0:
-        raise GeneratorError(f"{argv[0]} exited {out.returncode}: {out.stderr.strip()[:300]}")
-    return out.stdout
+    code, out, err, late = proc.run(argv, cwd=cwd, env=env, input=stdin.encode(), timeout=timeout)
+    if late:
+        raise GeneratorError(f"{argv[0]} timed out after {timeout:.0f}s")
+    if code != 0:
+        raise GeneratorError(f"{argv[0]} exited {code}: {err.decode('utf-8', 'replace').strip()[:300]}")
+    return out.decode("utf-8", "replace")
 
 
 def _codex_final(stdout: str) -> str:
@@ -497,7 +529,11 @@ def run(project: Path, feature: str | None, *, send: bool = False, dry_run: bool
     from dkify import config, report
 
     cfg = config.load(project)[0]
-    mode = str(config.get(cfg, "nudge.mode", "suggest"))
+    try:
+        mode = config.choice(cfg, "nudge.mode", "suggest")
+    except config.ConfigError as exc:  # a misspelt mode is none of them, and never "suggest": no nudge
+        emit.event("error", str(exc), log=False)
+        return USAGE
     if mode == "off" and not dry_run:
         emit.event("nudge.hold", "nudge held: [nudge] mode = off", reason="mode off")
         return NOTHING
@@ -544,8 +580,11 @@ def on_stop(root: Path, payload: dict) -> int:
         return 0  # the generator's own claude/codex session stopping: never recurse
     from dkify import config, report
 
-    cfg = config.load(root)[0]
-    mode = str(config.get(cfg, "nudge.mode", "suggest"))
+    try:
+        cfg = config.load(root)[0]
+        mode = config.choice(cfg, "nudge.mode", "suggest")
+    except config.ConfigError as exc:  # no nudge, never an error on every stop: said once, and kept
+        return config_warned(root, exc)
     if mode != "auto" and not (runs(root) / "nudge.auto").exists():
         return 0
     if mode == "off" or (runs(root) / "nudge.stop").exists():
@@ -573,6 +612,23 @@ def on_stop(root: Path, payload: dict) -> int:
                text=result["text"], packet_hash=result["packet_hash"], feature=record["feature"])
     print(f"dkify nudge: {result['text']}", file=sys.stderr)
     return 2
+
+
+def config_warned(root: Path, exc: Exception) -> int:
+    """No nudge on a config error, and no error on every stop: the error and its fix are said once per state
+    of the layer files, and kept as a `dkify feedback` incident."""
+    from dkify import config, feedback, runlog
+
+    seen = runs(root) / "nudge.config-error.json"
+    key = {"error": str(exc), "mtimes": [p.stat().st_mtime_ns for _, p in config.layer_files(root) if p.is_file()]}
+    with contextlib.suppress(OSError, ValueError):
+        if json.loads(seen.read_text()) == key:
+            return 0
+    print(f"dkify nudge is off until the config is mended (said once): {exc}", file=sys.stderr)
+    feedback.record("friction", "hook stop (nudge)", message=str(exc), project=root)
+    with contextlib.suppress(OSError):
+        runlog.write_json(seen, key)
+    return 0
 
 
 # ----------------------------------------------------------------------------- CLI

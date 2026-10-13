@@ -4,11 +4,13 @@
   sync     `sync --check`, only when commit_renders = true (otherwise renders are gitignored);
            beside a dkify 3.x install nothing is compared and the row names `dkify adopt`
   tags     every active tag over the whole tree at severity error; "no runnable checks"
-           is a FAIL once any tag is active; zero active tags is a SKIP
+           is a FAIL once any tag is active, and so is no active tag, unless
+           check.require_tags = false (then a SKIP): a CI run that enforced nothing never passes
   graph    `graph check` for every feature, when the graph module is installed
   harness  `harness verify`, when the harness module is installed
 
-Any leg that raises is a FAIL. Exit 0 only when no leg failed.
+Any leg that raises is a FAIL. Exit 0 only when no leg failed. The config leg also fails when a key with a
+fixed set of values holds none of them (config.CHOICES): whatever reads that key stops, so CI must not pass.
 """
 
 from __future__ import annotations
@@ -35,6 +37,8 @@ def leg_config(project: Path, state: dict) -> dict:
     unknown = config.unknown_keys(project)
     for key in unknown:
         emit.warn(f"unknown config key {key}")
+    if wrong := config.wrong_values(project):  # a misspelt mode is none of them: whatever reads it stops
+        return _leg("config", "FAIL", "; ".join(wrong), unknown=unknown, wrong=wrong)
     return _leg("config", "PASS", f"{len(unknown)} unknown key(s) (warning)" if unknown else "", unknown=unknown)
 
 
@@ -51,14 +55,17 @@ def leg_sync(project: Path, state: dict) -> dict:
 
 
 def leg_tags(project: Path, state: dict) -> dict:
-    from dkify import tags
+    from dkify import config, tags
 
     loaded, problems = tags.load(state["cfg"], strict=False)
     if problems:
         return _leg("tags", "FAIL", "; ".join(problems))
     active = [t for t in loaded if t["active"] and t["severity"] == "error"]
+    if not active and config.get(state["cfg"], "check.require_tags") is False:
+        return _leg("tags", "SKIP", "no active error-severity tags (check.require_tags = false)")
     if not active:
-        return _leg("tags", "SKIP", "no active error-severity tags")
+        return _leg("tags", "FAIL", "no active error-severity tag, so no tag ran: add or activate one (`dkify tag "
+                    "list`), or set check.require_tags = false if this project has none on purpose")
     results = tags.run(project, state["cfg"], severity="error")
     code = tags.exit_code(results)
     violations = [v for r in results for v in r["violations"]]

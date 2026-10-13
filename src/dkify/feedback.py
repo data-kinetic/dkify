@@ -1,5 +1,7 @@
 """dkify's own incidents (#552): crashes, hook errors, slow hooks and friction an agent reports,
 kept on this machine so they can be fixed in the dkify checkout and later offered upstream.
+A slow hook is dkify's own time over its 80 ms budget: what a tag's `command` check takes on an
+edit is the project's, and is never an incident here.
 
     ~/.dk/feedback/<fp>.json          one dk.dkify-incident.v1 record per fingerprint
     ~/.dk/feedback/occurrences.jsonl  every occurrence, appended
@@ -213,7 +215,12 @@ def send(project: Path | None, yes: bool) -> int:
     from dkify import config
 
     cfg = config.load(project)[0]
-    if config.get(cfg, "feedback.share", "ask") == "never":
+    try:
+        share = config.choice(cfg, "feedback.share", "ask")  # a misspelt "never" is not "ask"
+    except config.ConfigError as exc:
+        emit.event("error", f"not sent: {exc}", log=False)
+        return 2
+    if share == "never":
         emit.event("feedback.off", "not sent: [feedback] share = \"never\"")
         return 0
     recs, repo = unsent(), str(config.get(cfg, "feedback.repo", "data-kinetic/dkify"))

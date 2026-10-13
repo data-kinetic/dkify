@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from dkify import gates
+from dkify import gates, proc
 
 
 def _wait_for(condition, what: str, limit: float = 60.0) -> None:
@@ -48,15 +48,22 @@ def _live_members(pgid: int) -> list[int]:
 
 
 @pytest.fixture
-def cleanup():
-    """SIGKILL anything a failing test leaves behind, so a red run leaks nothing either."""
+def cleanup(tmp_path: Path):
+    """SIGKILL anything a failing test leaves behind, so a red run leaks nothing either: by pid, and only a live
+    member whose command names this test's tmp_path. By teardown a passing test's leader pid may lead someone
+    else's group (a busy CI container wraps its pids), and a killpg on it ended that group instead."""
     groups: list[int] = []
     yield groups
     for pgid in groups:
-        try:
-            os.killpg(pgid, signal.SIGKILL)
-        except OSError:
-            pass
+        members = _live_members(pgid)
+        out = subprocess.run(["ps", "-ww", "-o", "pid=,command=", "-p", ",".join(map(str, members))], capture_output=True,
+                             text=True).stdout if members else ""
+        for pid, _, command in (line.strip().partition(" ") for line in out.splitlines()):
+            if pid.isdigit() and str(tmp_path) in command:
+                try:
+                    os.kill(int(pid), signal.SIGKILL)
+                except OSError:
+                    pass
 
 
 def test_a_timed_out_gate_takes_its_whole_group_with_it(tmp_path: Path, cleanup) -> None:
@@ -121,8 +128,8 @@ def test_a_group_of_zombies_is_not_alive() -> None:
     try:
         _wait_for(lambda: not _live_members(zombie.pid), "the leader to exit")
         started = time.monotonic()
-        assert gates._alive(zombie.pid) is False  # dead, only not yet reaped
-        gates.end_group(zombie.pid)
+        assert proc.alive(zombie.pid) is False  # dead, only not yet reaped
+        proc.end_groups([zombie.pid])
         assert time.monotonic() - started < 1
     finally:
         zombie.wait()
@@ -130,9 +137,9 @@ def test_a_group_of_zombies_is_not_alive() -> None:
 
 def test_a_group_that_will_not_empty_is_said_loudly(monkeypatch, capsys) -> None:
     clock = iter(range(0, 10_000, 3))
-    monkeypatch.setattr(gates, "_alive", lambda pgid: True)
-    monkeypatch.setattr(gates.time, "monotonic", lambda: next(clock))
-    monkeypatch.setattr(gates.time, "sleep", lambda s: None)
-    monkeypatch.setattr(gates.os, "killpg", lambda pgid, sig: None)
-    gates.end_group(424242, 1.0)
+    monkeypatch.setattr(proc, "alive", lambda pgid: True)
+    monkeypatch.setattr(proc.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(proc.time, "sleep", lambda s: None)
+    monkeypatch.setattr(proc.os, "killpg", lambda pgid, sig: None)
+    proc.end_groups([424242], grace=1.0)
     assert "process group 424242 still has live members after SIGKILL" in capsys.readouterr().err

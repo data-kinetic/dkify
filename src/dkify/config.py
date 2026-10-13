@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 import tomllib
 from pathlib import Path
 
@@ -18,10 +19,32 @@ from dkify import paths
 DEFAULTS = paths.PACKAGE_SHARE / "config.defaults.toml"
 # Tables whose keys are user-defined (not validated against the defaults).
 FREE_TABLES = ("tags", "gates.extra", "lanes", "harness", "plugins")
+# Keys that take one of a fixed set of values (`agents`: a list of them). A value outside the set is never
+# read as one of them: `config set` and `config get` refuse it, `check` and `doctor` name it, and whatever
+# reads the key stops (`choice`). Each word is in the key's comment in the defaults (a test holds that).
+CHOICES: dict[str, tuple] = {
+    "agents": ("claude", "codex", "omp"),
+    "stack": ("auto", "python", "uv-workspace", "node", "go", "rust", "none"),
+    "attribution": ("none", "dkify"),
+    "guards.plan_gate": ("branch", "feature", "off"),
+    "gates.preset": ("auto", "python", "uv-workspace", "node", "go", "rust", "none"),
+    "nudge.mode": ("off", "suggest", "auto"),
+    "nudge.via": ("auto", "claude", "codex", "openrouter"),
+    "capture.mode": ("failures", "all", "off"),
+    "marketplace.dk_names": ("auto", True, False),
+    "build.autoclose": ("ask", "local"),
+    "build.pr": ("none", "stage"),
+    "build.mode": ("auto", "self", "lane", "swarm"),
+    "feedback.share": ("ask", "never"),
+}
 
 
 class ConfigError(Exception):
     pass
+
+
+class Layered(dict):
+    """`load`'s merged config, with its `origin` and `project`: a refusal names the file and the fix."""
 
 
 _MISSING = object()
@@ -116,6 +139,8 @@ def load(project: Path | None) -> tuple[dict, dict[str, str]]:
             if (value := get(server, key, _MISSING)) is not _MISSING:
                 _set(merged, key, value)
                 origin[key] = "server (locked)"
+    merged = Layered(merged)
+    merged.origin, merged.project = origin, project
     return merged, origin
 
 
@@ -126,6 +151,45 @@ def get(cfg: dict, dotted: str, default: object = None) -> object:
             return default
         node = node[part]
     return node
+
+
+def wrong(dotted: str, value: object) -> str | None:
+    """Why `value` is no value of the enumerated key `dotted`, naming both; None when it is one, or the key
+    takes any value. Types count: 1 is not `true`, and `agents` is a list."""
+    allowed = CHOICES.get(dotted, ())
+    members = value if dotted == "agents" else [value]
+    if not allowed or isinstance(members, list) and all(any(m == a and type(m) is type(a) for a in allowed)
+                                                         for m in members):
+        return None
+    return (f"{dotted} = {value!r} is {'not a list' if dotted == 'agents' else 'none'} of: "
+            + ", ".join(format_value(a).strip('"') for a in allowed))
+
+
+def choice(cfg: dict, dotted: str, default: object) -> object:
+    """An enumerated key's value (`default` when `cfg` leaves it out). One outside its set is a ConfigError
+    that names it: never a fallback to one of them."""
+    value = get(cfg, dotted, default)
+    if why := wrong(dotted, value):
+        raise ConfigError(refusal(cfg, dotted, why))
+    return value
+
+
+def refusal(cfg: dict, dotted: str, why: str) -> str:
+    """`why`, then the layer file that sets `dotted` and the command that mends it (when `cfg` is `load`'s)."""
+    if (label := getattr(cfg, "origin", {}).get(dotted, "packaged")) == "packaged":
+        return why
+    flag = {"machine": " --machine", "local": " --local"}.get(label, "")
+    good = shlex.quote(format_value(get(read_toml(DEFAULTS), dotted)).strip('"'))
+    return (f"{why} (set in the {label} layer, {dict(layer_files(cfg.project)).get(label.split()[0])}"
+            f"{': every project on this machine reads it' if label == 'machine' else ''}); fix: "
+            f"`dkify config set {dotted} {good}{flag}` or `dkify config unset {dotted}{flag}`")
+
+
+def wrong_values(project: Path | None, under: str = "") -> list[str]:
+    """`refusal` for each enumerated key in effect (only `under` and the keys below it, when given)."""
+    cfg = load(project)[0]
+    return [refusal(cfg, key, why) for key in CHOICES
+            if (not under or key == under or key.startswith(under + ".")) and (why := wrong(key, get(cfg, key)))]
 
 
 def unknown_keys(project: Path | None) -> list[str]:
@@ -229,6 +293,8 @@ def edit_text(text: str, dotted: str, value: object | None) -> str:
             lines.insert(insert, f"{key} = {format_value(value)}")
     text = "\n".join(lines).rstrip("\n") + "\n"
     tomllib.loads(text)  # never write a file we cannot read back
+    if value is not None and (why := wrong(dotted, value)):
+        raise ConfigError(f"{why}; nothing was written")
     return text
 
 

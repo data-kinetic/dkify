@@ -28,9 +28,10 @@ PROTOCOL_ONLY_HOLDER = textwrap.dedent(r"""
     import fcntl, json, os, sys, time
     from pathlib import Path
     want, ready = int(sys.argv[1]), Path(sys.argv[2])
+    stuck = Path(sys.argv[3]) if len(sys.argv) > 3 else None  # keep the turnstile until this file exists
     directory = Path(os.environ["DKIFY_HOME"]) / "gate-budget"
     directory.mkdir(parents=True, exist_ok=True)
-    held = []
+    held, end = [], time.monotonic() + 60
     with (directory / "turnstile.lock").open("a") as turnstile:
         fcntl.flock(turnstile, fcntl.LOCK_EX)
         for i in range(want):
@@ -41,9 +42,13 @@ PROTOCOL_ONLY_HOLDER = textwrap.dedent(r"""
                                    "gate": "vitest", "task": "T9", "since": "now"}))
             slot.flush()
             held.append(slot)
+        if stuck:
+            ready.write_text("held")
+            while not stuck.exists() and time.monotonic() < end:
+                time.sleep(0.02)
         fcntl.flock(turnstile, fcntl.LOCK_UN)
     ready.write_text("held")
-    time.sleep(60)
+    time.sleep(max(0, end - time.monotonic()))
 """)
 
 
@@ -67,9 +72,9 @@ def holder(tmp_path):
     """Start a protocol-only process holding the first N slots; killed at teardown."""
     started: list[subprocess.Popen] = []
 
-    def start(slots: int) -> subprocess.Popen:
+    def start(slots: int, stuck: Path | None = None) -> subprocess.Popen:
         ready = tmp_path / f"holder-{len(started)}.ready"
-        proc = subprocess.Popen([sys.executable, "-c", PROTOCOL_ONLY_HOLDER, str(slots), str(ready)])
+        proc = subprocess.Popen([sys.executable, "-c", PROTOCOL_ONLY_HOLDER, str(slots), str(ready), *([str(stuck)] if stuck else [])])
         started.append(proc)
         _wait_for(ready.exists, "the holder to take its slots")
         return proc
@@ -109,6 +114,58 @@ def test_a_full_budget_waits_says_so_once_and_then_fails_loudly(holder, capsys) 
     assert f"no slot in the machine's gate budget (2) within 1s; held by pid {other.pid} (T9 vitest)" in str(raised.value)
     out = capsys.readouterr().out
     assert out.count("waiting for gate budget: pytest needs a slot, and all 2 are held by") == 1
+
+
+AT_TURNSTILE = "waiting for gate budget: pytest is at the turnstile, which another process has held for over a second"
+
+
+class Said(list):
+    """The lines a waiting gate printed. `turnstile` is a file that exists once one of them is about the
+    turnstile: a stuck holder lets go when it sees it, so the second it waited is the waiter's own clock.
+    `on_slots` is called once a line names who holds the slots."""
+
+    def __init__(self, turnstile: Path) -> None:
+        super().__init__()
+        self.turnstile, self.on_slots = turnstile, lambda: None
+
+
+@pytest.fixture
+def said(tmp_path, monkeypatch) -> Said:
+    lines, event = Said(tmp_path / "said-turnstile"), budget.emit.event
+
+    def record(kind: str, message: str = "", /, **data) -> None:
+        event(kind, message, **data)
+        lines.append(message.strip())
+        lines.turnstile.touch() if "turnstile" in message else lines.on_slots()
+
+    monkeypatch.setattr(budget.emit, "event", record)
+    return lines
+
+
+def test_a_first_try_held_over_a_second_at_the_turnstile_still_says_what_it_waits_for(holder, said) -> None:
+    """#654: the line was printed only while `waited < 1`, so a first try that itself spent over a second at
+    the turnstile found no slot and then waited without a word."""
+    other = holder(2, stuck=said.turnstile)  # both slots, and the turnstile until the waiter says it is there
+    said.on_slots = other.kill  # it has said who holds them: now they come free
+    with budget.hold(cfg(2, timeout=60), "pytest", None, {}) as got:
+        assert got == 2
+    assert said == [AT_TURNSTILE, f"waiting for gate budget: pytest needs a slot, and all 2 are held by pid {other.pid} (T9 vitest)"]
+
+
+def test_a_turnstile_that_is_never_given_back_fails_the_wait_at_the_limit(tmp_path: Path, holder, said) -> None:
+    """Under a blocking flock this wait had no line and no end: `budget_timeout_s` did not cover it."""
+    holder(0, stuck=tmp_path / "never")  # no slot, only the turnstile, for as long as it lives
+    result = _run(tmp_path, gates.Gate("pytest", f"touch {tmp_path}/ran"), cfg(1, timeout=2))
+    assert (result.outcome, result.env_category, result.exit) == ("unavailable", "gate_budget", None)
+    assert "no slot in the machine's gate budget (1) within 2s; another process holds its turnstile" in result.reason
+    assert said == [AT_TURNSTILE] and not (tmp_path / "ran").exists()
+
+
+def test_giving_the_budget_back_at_a_held_turnstile_says_so_too(holder, said) -> None:
+    with budget.hold(cfg(1), "pytest", None, {}) as got:
+        holder(0, stuck=said.turnstile)  # takes the turnstile while this gate runs
+    assert got == 1 and said == [AT_TURNSTILE]
+    assert (paths.dk_home() / "gate-budget" / "slot-000.lock").read_text() == "{}"
 
 
 def test_a_protocol_only_holder_shares_the_budget(holder) -> None:

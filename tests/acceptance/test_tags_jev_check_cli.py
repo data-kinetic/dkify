@@ -115,7 +115,12 @@ def test_manual_only_reports_skip_and_exit_3(repo):
     assert r.returncode == 1                                         # CI: 3 is a FAIL once a tag is active
 
 
-def test_check_passes_with_no_tags_and_fails_on_violation(repo):
+def test_check_fails_with_no_tags_unless_opted_out_and_fails_on_violation(repo):
+    r = dk(repo, "check", "--format", "github")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "FAIL  tags" in r.stdout and "::error title=dkify check: tags::" in r.stdout
+    with (repo / ".dk" / "config.toml").open("a") as fh:
+        fh.write("\n[check]\nrequire_tags = false\n")
     r = dk(repo, "check")
     assert r.returncode == 0, r.stdout + r.stderr
     assert "SKIP  tags" in r.stdout

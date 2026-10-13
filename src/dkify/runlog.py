@@ -114,9 +114,10 @@ def latest_by_task(project: Path, feature: str) -> dict[str, dict]:
 
 def capture_settings(cfg: dict) -> tuple[str, int]:
     """(mode, max bytes per captured file)."""
+    from dkify import config
+
     capture = cfg.get("capture", {}) if isinstance(cfg.get("capture"), dict) else {}
-    mode = capture.get("mode", "failures")
-    return (mode if mode in CAPTURE_MODES else "failures"), int(float(capture.get("max_mb", 20)) * 1024 * 1024)
+    return config.choice(cfg, "capture.mode", "failures"), int(float(capture.get("max_mb", 20)) * 1024 * 1024)
 
 
 class Spans:
