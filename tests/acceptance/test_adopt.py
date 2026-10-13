@@ -655,3 +655,102 @@ def test_a_skipped_sync_leg_names_adopt_beside_a_3x_install_too(dk, hybrid):
     dk.ok("adopt", cwd=hybrid)
     leg = _sync_leg(dk("--json", "check", cwd=hybrid))
     assert leg["status"] == "SKIP" and "adopt" not in leg["detail"], leg
+
+
+LEGACY_PLAN = '---\ndescription: Plan.\n---\n\nthe 2.0 dk.plan body\n'  # dkify 2.x named skills dk.<name>
+LEGACY_SPEC = '---\ndescription: Spec.\n---\n\nthe 2.0 dk.specify body\n'
+LEGACY_UNKNOWN = {".codex/skills/dk.custom/SKILL.md": "---\ndescription: ours\n---\n\nours\n",
+                  ".claude/commands/dk.old.md": "an old command, recorded by no manifest\n"}
+
+
+def _legacy_dirs(tmp_path: Path) -> Path:
+    """#445. A 3.x project whose pre-2.5.1 history rendered dk.plan and dk.specify (an earlier manifest lists them,
+    the last does not), whose dk.specify someone edited since, plus dk.* files no manifest ever listed, and
+    dk.acme.deploy, which the last manifest lists."""
+    plan_rel, spec_rel = ".claude/skills/dk.plan/SKILL.md", ".claude/skills/dk.specify/SKILL.md"
+    legacy = build_3x(tmp_path / "legacy", {rel: {"class": "generated", "owner": "core", "sha256": sha(text)}
+                                            for rel, text in ((plan_rel, LEGACY_PLAN), (spec_rel, LEGACY_SPEC))},
+                      {plan_rel: LEGACY_PLAN, spec_rel: LEGACY_SPEC})
+    manifest = json.loads((legacy / ".dk/manifest.json").read_text())
+    del manifest["entries"][plan_rel], manifest["entries"][spec_rel]  # 2.5.1 renamed them dk-*, and left them
+    _with(legacy, {".dk/manifest.json": json.dumps(manifest), spec_rel: LEGACY_SPEC + "OUR EDIT\n", **LEGACY_UNKNOWN})
+    return legacy
+
+
+def test_legacy_dk_renders_no_manifest_lists_are_set_aside_when_proven_and_named_otherwise(dk, tmp_path):
+    """#445: pre-2.5.1 dkify rendered .claude/skills/dk.*/ (and .codex/, .agents/, .claude/commands/dk.*.md), and no
+    later manifest lists them, so adopt never saw them. A file whose bytes an earlier manifest recorded for that path
+    is set aside, like any older render (#650/#687), never deleted; anything else is kept and named; --dry-run and
+    the JSON list both."""
+    legacy = _legacy_dirs(tmp_path)
+    commit = git(legacy, "log", "--format=%h", "-1", "HEAD~1").strip()
+    plan_rel, spec_rel = ".claude/skills/dk.plan/SKILL.md", ".claude/skills/dk.specify/SKILL.md"
+    before = snapshot(legacy)
+    res = dk.ok("--json", "adopt", "--dry-run", cwd=legacy).result()
+    assert snapshot(legacy) == before
+    found = {row["path"]: row for row in res["legacy_renders"]}
+    assert found.pop(plan_rel) == {"path": plan_rel, "to": f".dk/adopt-review/{plan_rel}", "matched": commit}
+    assert found == {rel: {"path": rel, "to": None, "matched": None} for rel in [spec_rel, *LEGACY_UNKNOWN]}
+    assert ".claude/skills/dk.acme.deploy/SKILL.md" not in found  # listed: the manifest decides it, as before
+    kept = dict(map(tuple, res["kept"]))
+    assert all(kept[rel] == "legacy dk.* render, not dkify's to remove: review and delete by hand" for rel in found)
+    assert {"path": plan_rel, "to": f".dk/adopt-review/{plan_rel}", "commit": commit} in res["older_renders"]
+    human = dk.ok("adopt", "--dry-run", cwd=legacy)
+    assert f"kept    .claude/commands/dk.old.md — legacy dk.* render, not dkify's to remove" in human.stdout
+    dk.ok("adopt", cwd=legacy)
+    assert (legacy / f".dk/adopt-review/{plan_rel}").read_text() == LEGACY_PLAN
+    assert not (legacy / ".claude/skills/dk.plan").exists()  # emptied with its last file
+    assert (legacy / spec_rel).read_text() == LEGACY_SPEC + "OUR EDIT\n"
+    assert all((legacy / rel).read_text() == text for rel, text in LEGACY_UNKNOWN.items())
+
+
+def test_doctor_names_legacy_dk_renders_left_in_an_adopted_project(dk, tmp_path):
+    legacy = _legacy_dirs(tmp_path)
+    dk.setup()
+    dk.ok("adopt", cwd=legacy)
+    out = dk("doctor", cwd=legacy).stdout
+    assert ("3 legacy dk.* render(s) from dkify before 2.5.1, which 3.5 neither renders nor reads: "
+            ".claude/commands/dk.old.md, .claude/skills/dk.specify, .codex/skills/dk.custom") in out
+    assert "fix: review each and delete it by hand" in out
+    for rel in (".claude/commands/dk.old.md", ".claude/skills/dk.specify", ".codex/skills/dk.custom"):
+        shutil.rmtree(legacy / rel) if (legacy / rel).is_dir() else (legacy / rel).unlink()
+    assert "legacy dk.*" not in dk("doctor", cwd=legacy).stdout
+
+
+def test_packaged_legacy_render_hashes_are_dkifys_own_committed_renders():
+    """share/data/legacy-renders.json holds only hashes proven from dkify's history: each one's blob at its commit."""
+    import re
+    import subprocess
+
+    from conftest import REPO
+
+    known = json.loads((REPO / "src/dkify/share/data/legacy-renders.json").read_text())
+    known.pop("_about")
+    assert known and all(re.fullmatch(r"\.(claude|codex|agents)/(skills/dk\.[^/]+/.+|commands/dk\.[^/]+\.md)", r) for r in known)
+    for rel, hashes in known.items():
+        for digest, why in hashes.items():
+            commit = re.search(r"dkify@([0-9a-f]+)\)$", why).group(1)
+            blob = subprocess.run(["git", "show", f"{commit}:{rel}"], cwd=REPO, capture_output=True)
+            if blob.returncode:
+                pytest.skip(f"{commit} is not in this clone (shallow?)")
+            assert hashlib.sha256(blob.stdout).hexdigest() == digest, (rel, commit)
+
+
+def test_a_legacy_render_only_dkifys_own_history_recorded_is_set_aside_with_that_provenance(dk, legacy):
+    """A project whose history never committed a manifest listing it: the bytes match dkify 2.0.0's own render."""
+    import subprocess
+
+    from conftest import REPO
+
+    rel = ".codex/skills/dk.graph/SKILL.md"
+    blob = subprocess.run(["git", "show", f"c6db4383:{rel}"], cwd=REPO, capture_output=True)
+    if blob.returncode:
+        pytest.skip("dkify's 2.0.0 history is not in this clone (shallow?)")
+    (legacy / rel).parent.mkdir(parents=True)
+    (legacy / rel).write_bytes(blob.stdout)
+    git(legacy, "add", "-A")
+    git(legacy, "commit", "-qm", "a 2.0 render")
+    row = {"path": rel, "to": f".dk/adopt-review/{rel}", "matched": "dkify 2.0.0's own render (data-kinetic/dkify@c6db4383)"}
+    assert dk.ok("--json", "adopt", "--dry-run", cwd=legacy).result()["legacy_renders"] == [row]
+    dk.ok("adopt", cwd=legacy)
+    assert (legacy / row["to"]).read_bytes() == blob.stdout and not (legacy / rel).exists()

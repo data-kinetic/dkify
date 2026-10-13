@@ -362,6 +362,10 @@ status = "green"
 stage = "L13"
 tests = [
   "tests/acceptance/test_adopt.py::test_dry_run_lists_and_writes_nothing",
+  "tests/acceptance/test_adopt.py::test_legacy_dk_renders_no_manifest_lists_are_set_aside_when_proven_and_named_otherwise",
+  "tests/acceptance/test_adopt.py::test_doctor_names_legacy_dk_renders_left_in_an_adopted_project",
+  "tests/acceptance/test_adopt.py::test_packaged_legacy_render_hashes_are_dkifys_own_committed_renders",
+  "tests/acceptance/test_adopt.py::test_a_legacy_render_only_dkifys_own_history_recorded_is_set_aside_with_that_provenance",
   "tests/acceptance/test_adopt.py::test_adopt_migrates_in_place",
   "tests/acceptance/test_adopt.py::test_adopt_failure_restores_the_tree",
   "tests/acceptance/test_adopt.py::test_not_a_3x_project_is_a_usage_error",
@@ -388,7 +392,7 @@ tests = [
   "tests/acceptance/test_adopt.py::test_init_tasks_and_adopt_agree_on_every_3x_shape",
   "tests/unit/test_adopt_rules.py::test_a_carried_pnpm_silent_binary_command_is_a_note",
 ]
-notes = "synthetic 3.x fixture; the pilots on hydrogen, dk-data and the old dkify are L13 work. The hybrid (a hand-written config.toml beside a live 3.x install, dk-web-v3) is swept with that config kept; until then sync refuses, and doctor and check's sync row name it and `dkify adopt`. Nothing under .dk/specs, plans, bugs or runs is deleted, whatever the manifest lists there; `kept` names only what the run leaves. Jev becomes the gate plugin only when .dk/gates.yaml ran it; an unscoped command tag, which leaves the edit hook, is a note; a file an earlier manifest in git recorded for that same path is an older render, not an edit, and is set aside in .dk/adopt-review/ and named with that commit, never deleted (up to 3.0.0rc1 dkify recorded what it found on disk); a manifest written by <= 3.0.0rc1, or with no version, proves nothing pristine, so every file it lists (any class but memory and merged files) is set aside the same way. Where adopt would take the tree (manifest beside config.yaml or config.toml), commands name `dkify adopt` and `init` refuses it (exit 2); a lone manifest is named a stray, with `rm .dk/manifest.json` then `dkify init`."
+notes = "synthetic 3.x fixture; the pilots on hydrogen, dk-data and the old dkify are L13 work. The hybrid (a hand-written config.toml beside a live 3.x install, dk-web-v3) is swept with that config kept; until then sync refuses, and doctor and check's sync row name it and `dkify adopt`. Nothing under .dk/specs, plans, bugs or runs is deleted, whatever the manifest lists there; `kept` names only what the run leaves. Jev becomes the gate plugin only when .dk/gates.yaml ran it; an unscoped command tag, which leaves the edit hook, is a note; a file an earlier manifest in git recorded for that same path is an older render, not an edit, and is set aside in .dk/adopt-review/ and named with that commit, never deleted (up to 3.0.0rc1 dkify recorded what it found on disk); a manifest written by <= 3.0.0rc1, or with no version, proves nothing pristine, so every file it lists (any class but memory and merged files) is set aside the same way. Where adopt would take the tree (manifest beside config.yaml or config.toml), commands name `dkify adopt` and `init` refuses it (exit 2); a lone manifest is named a stray, with `rm .dk/manifest.json` then `dkify init`. Legacy dk.* renders no manifest lists (pre-2.5.1 .claude/.codex/.agents skills/dk.*/ and .claude/commands/dk.*.md, #445) are set aside the same way when an earlier manifest in git or dkify's own history (share/data/legacy-renders.json) recorded their bytes, else kept and named; the JSON carries legacy_renders, and doctor names any left in an adopted project."
 
 [memory-hygiene]
 status = "planned"

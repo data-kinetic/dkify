@@ -186,6 +186,12 @@ def run(project: Path | None) -> int:
         check(not live_3x, "warn", f"a dkify 3.x install is still here ({scaffold.MANIFEST_3X}) beside .dk/config.toml: its "
               "hooks, skills and context block stay live, and `dkify sync` renders nothing next to them",
               "run `dkify adopt` (`--dry-run` lists every change first); it keeps your config.toml")
+        from dkify import adopt
+
+        legacy = [p.relative_to(project).as_posix() for p in adopt.legacy_renders(project)]  # #445
+        check(live_3x or not legacy, "warn", f"{len(legacy)} legacy dk.* render(s) from dkify before 2.5.1, which 3.5 "
+              f"neither renders nor reads: {', '.join(legacy)}", "review each and delete it by hand (`git rm -r "
+              "<path>`); no manifest lists them, so dkify cannot prove they hold nothing of yours")
         emit_json, emit.JSON = emit.JSON, True  # silence the dry run's own lines
         try:
             import contextlib, io
