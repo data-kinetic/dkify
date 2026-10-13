@@ -72,8 +72,9 @@ def entry_state(project: Path, name: str, row: dict) -> str:
 def _apply(project: Path, kind: str, name: str, new_lock: dict[str, dict], *, entry=None,
            force: bool = False, extra=None) -> tuple[int, list[str], list[str]]:
     """The transaction. Returns (code, written rels, seeded rels)."""
-    from dkify import scaffold
+    from dkify import config, scaffold
 
+    config.load(project)  # a config nobody can read stops here, before the transaction: main() names it, exit 2
     tx = scaffold.Transaction(project)
     seeded: list[str] = []
     try:

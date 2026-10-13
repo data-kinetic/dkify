@@ -9,8 +9,8 @@
   graph    `graph check` for every feature, when the graph module is installed
   harness  `harness verify`, when the harness module is installed
 
-Any leg that raises is a FAIL. Exit 0 only when no leg failed. The config leg also fails when a key with a
-fixed set of values holds none of them (config.CHOICES): whatever reads that key stops, so CI must not pass.
+Any leg that raises is a FAIL. Exit 0 only when no leg failed. The config leg also fails when a key holds a
+value it cannot take (config.CHOICES, config.types): whatever reads that key stops, so CI must not pass.
 """
 
 from __future__ import annotations

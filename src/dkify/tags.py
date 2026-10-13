@@ -124,8 +124,10 @@ def validate(tag_id: str, raw: object) -> tuple[dict | None, list[str]]:
         elif kind == "command":
             if not isinstance(rule["command"], str) or not rule["command"].strip():
                 problems.append(f"{where} command must be a non-empty string")
-            if not isinstance(rule.get("must_exit", 0), int):
+            if type(rule.get("must_exit", 0)) is not int:  # true is 1 to int(): it would want exit 1
                 problems.append(f"{where} must_exit must be an integer")
+            if type(rule.get("timeout_s", 0)) not in (int, float):
+                problems.append(f"{where} timeout_s must be a number of seconds")
         elif kind == "file_exists":
             if not isinstance(rule.get("must", True), bool):
                 problems.append(f"{where} must is true or false for file_exists")
@@ -369,7 +371,7 @@ def cmd_check(args: argparse.Namespace) -> int:
         cfg = config.load(project)[0]
         results = run(project, cfg, files=changed_files(project) if args.changed else None,
                       severity=args.severity, only=args.tag)
-    except (TagError, config.ConfigError) as exc:
+    except TagError as exc:  # a config nobody can read is a ConfigError: main() names it, exit 2
         emit.event("error", f"tags refused: {exc}", log=False)
         return 1
     code = exit_code(results)
@@ -396,11 +398,7 @@ def cmd_list(args: argparse.Namespace) -> int:
     project = _project()
     if project is None:
         return 2
-    try:
-        cfg = config.load(project)[0]
-    except config.ConfigError as exc:
-        emit.event("error", str(exc), log=False)
-        return 1
+    cfg = config.load(project)[0]
     tags, problems = load(cfg, strict=False)
     rows = [{"id": t["id"], "title": t.get("title", ""), "severity": t["severity"], "active": t["active"],
              "checks": [_kind(r) for r in t["enforce"]]} for t in tags]

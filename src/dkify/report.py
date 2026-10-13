@@ -652,6 +652,7 @@ def prune(project: Path, cfg: dict, check: bool) -> dict:
     def days(key: str, default: int) -> float:
         return float(config.get(cfg, f"retention.{key}", default))
 
+    config.refuse(cfg, "retention")  # `true` is 1 to Python: one day, and everything older would go
     current = now()
     cut_tasks = current - timedelta(days=days("tasks_days", 90))
     cut_fail = current - timedelta(days=days("failures_days", 60))

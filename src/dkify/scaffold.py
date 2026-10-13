@@ -237,6 +237,7 @@ def init(root: Path, agents: list[str] | None, force: bool = False, ci: bool = F
         return 2
     if paths.git_root(root) is None:
         emit.warn(f"{root} is not a git repository; task verify and swarm need git")
+    config.load(root)  # `--force` on a project whose config cannot be read: a ConfigError naming it, before any write
     started = time.monotonic()
     tx = Transaction(root)
     try:
@@ -261,7 +262,7 @@ def init(root: Path, agents: list[str] | None, force: bool = False, ci: bool = F
     except BaseException as exc:
         tx.rollback()
         emit.event("init.failed", f"init failed, tree restored: {exc}{_permission_hint(exc)}", error=str(exc))
-        return 1
+        return 2 if isinstance(exc, config.ConfigError) else 1
     register(root)
     elapsed = time.monotonic() - started
     created = sum(1 for action, _ in tx.changes if action == "create")
@@ -331,9 +332,9 @@ def sync(root: Path, *, check: bool = False, force: bool = False, tx: Transactio
         return _sync(root, check=check, force=force, tx=own, quiet=quiet, lock_entries=lock_entries, listed=listed)
     except Exception as exc:
         own.rollback()
-        said = exc if isinstance(exc, config.ConfigError) else repr(exc)  # the file and the fix, said plainly
-        emit.event("sync.failed", f"sync failed, tree restored: {said}{_permission_hint(exc)}", error=repr(exc))
-        return 1
+        mine = isinstance(exc, config.ConfigError)  # the project's own file or value: said plainly, a usage error
+        emit.event("sync.failed", f"sync failed, tree restored: {exc if mine else repr(exc)}{_permission_hint(exc)}", error=repr(exc))
+        return 2 if mine else 1
 
 
 def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
@@ -345,6 +346,7 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
     cfg, _ = config.load(root)
     for key in ("agents", "stack", "attribution"):  # a misspelt one is a ConfigError: nothing is rendered from a guess
         config.choice(cfg, key, None)
+    config.refuse(cfg, "commit_renders", "ci")  # "false" is not false: nothing is un-ignored or seeded on a guess
     project_stack = stack.effective(root, cfg.get("stack"))
     own = tx
     record = _load_record(root)

@@ -293,6 +293,11 @@ def _run(argv: list[str]) -> int:
         emit.warn(f"interrupted by {getattr(exc, 'name', 'SIGINT')}")
         return getattr(exc, "status", 130)
     except Exception as exc:  # a dkify bug: say so, keep the traceback, and record it (#552)
+        from dkify import config
+
+        if isinstance(exc, config.ConfigError):  # the person's file or value, not a dkify bug: named, and no record
+            emit.event("error", str(exc), log=False)
+            return 2
         import traceback
 
         from dkify import feedback

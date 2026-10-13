@@ -308,6 +308,7 @@ def verify(project: Path, name: str | None = None) -> list[dict]:
     from dkify import config, gitsrc, lock, render, validate
 
     cfg, _ = config.load(project)
+    config.refuse(cfg, "commit_renders")
     agents = [a for a in cfg.get("agents", []) if a in render.AGENTS]
     try:
         locked = lock.load(project)

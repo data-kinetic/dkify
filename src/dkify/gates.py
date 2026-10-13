@@ -176,8 +176,11 @@ def _extra(raw: object) -> list[Gate]:
         workers = entry.get("workers")
         if workers is not None and (type(workers) is not int or workers < 1):
             raise GateConfigError(f"[gates] extra[{i}] ({entry['name']}): workers must be a whole number, 1 or more")
+        for key in ("timeout_s", "must_exit", "min_tests", "max_skips"):  # "600" is no number, and true is 1 to int()
+            if type(entry.get(key, 0)) not in ((int, float) if key == "timeout_s" else (int,)):
+                raise GateConfigError(f"[gates] extra[{i}] ({entry['name']}): {key} must be a {'' if key == 'timeout_s' else 'whole '}number")
         gates.append(Gate(
-            name=str(entry["name"]), run=str(entry["run"]), timeout_s=int(entry.get("timeout_s", 180)),
+            name=str(entry["name"]), run=str(entry["run"]), timeout_s=entry.get("timeout_s", 180),
             must_exit=int(entry.get("must_exit", 0)), min_tests=entry.get("min_tests"),
             max_skips=entry.get("max_skips"), forbid_output=[str(s) for s in forbid],
             changed_only=entry.get("changed_only"), source="extra", workers=workers,
@@ -191,11 +194,9 @@ def configured(project: Path, cfg: dict) -> tuple[str, list[Gate]]:
 
     section = cfg.get("gates", {}) if isinstance(cfg.get("gates"), dict) else {}
     chosen = section.get("preset", "auto")
-    try:  # a misspelt stack is not "auto", and a misspelt capture mode is not "failures": no gate runs
-        own_stack = config.choice(cfg, "stack", "auto")
-        config.choice(cfg, "capture.mode", "failures")
-    except config.ConfigError as exc:
-        raise GateConfigError(str(exc)) from None
+    own_stack = config.choice(cfg, "stack", "auto")  # a misspelt stack is not "auto", and a misspelt capture mode
+    config.choice(cfg, "capture.mode", "failures")  # is not "failures": a ConfigError (main() says it), no gate runs
+    config.refuse(cfg, "gates", "capture")  # a budget, timeout or log cap of another type is no number
     if chosen == "auto":
         chosen = stack.effective(project, own_stack)
     gates = preset(project, chosen) + _extra(section.get("extra", []))
@@ -360,8 +361,9 @@ def _spawn(command: str, project: Path, env: dict, timeout_s: int) -> tuple[int,
 def task_run(project: Path, cfg: dict, context: dict[str, str]):
     """Hold `<dk home>/tasks/<run_id>.lock` (an flock dkify 3.0 holds too: a cleaner's sign the run is live) while
     the gates work; then, whatever happened, run `[gates] teardown` (log `.dk/runs/<run_id>/teardown.log`)."""
-    from dkify import runlog
+    from dkify import config, runlog
 
+    config.refuse(cfg, "gates", "capture", "rollback")  # what verify, abandon and the teardown read: stop before any of it
     lock, section = paths.dk_home() / "tasks" / f"{context['DK_RUN_ID']}.lock", cfg.get("gates") or {}
     lock.parent.mkdir(parents=True, exist_ok=True)
     with lock.open("a+") as fh:

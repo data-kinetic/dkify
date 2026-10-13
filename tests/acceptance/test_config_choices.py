@@ -179,7 +179,7 @@ def test_sync_renders_nothing_from_a_misspelt_value(dk, project, key, toml) -> N
     named = plant(project, key, toml)
     before = snapshot(project)
     res = dk("sync", cwd=project)
-    assert res.returncode == 1 and named in res.stdout, res.stdout + res.stderr
+    assert res.returncode == 2 and named in res.stdout, res.stdout + res.stderr  # a usage error, as everywhere else
     assert snapshot(project) == before
 
 
@@ -200,7 +200,7 @@ def test_task_verify_stops_before_the_gates_and_the_tick(tmp_path: Path, key, to
 def test_feedback_is_not_sent_on_a_misspelt_share(dk, project) -> None:
     named = plant(project, "feedback.share", '"nevr"')  # meant: never
     res = dk("feedback", "send", cwd=project)
-    assert res.returncode == 2 and f"not sent: {named}none of: ask, never" in res.stdout, res.stdout + res.stderr
+    assert res.returncode == 2 and f"{named}none of: ask, never" in res.stdout, res.stdout + res.stderr
 
 
 def test_the_table_dk_build_reads_is_refused_whole(dk, project) -> None:

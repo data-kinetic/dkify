@@ -96,25 +96,25 @@ def run(project: Path | None) -> int:
         found = share_version.read_text().strip()
         check(found == __version__, "warn", f"central share is {found}, dkify is {__version__}", "run `dkify setup`")
 
+    try:
+        cfg = config.load(project)[0]
+    except config.ConfigError as exc:  # doctor still runs, so it can say which file, line and column
+        cfg = {}  # and skips what reads the config
+        findings.append(("error", f"config cannot be read: {exc}", "mend that line in an editor (an agent may: an edit to a config file always passes the guards), or `dkify config unset <the key on it>`"))
     if project is not None:
-        try:
-            cfg, _ = config.load(project)
-        except config.ConfigError as exc:
-            findings.append(("error", f"config does not parse: {exc}", "fix the TOML syntax"))
-            cfg = {}
         check(paths.git_root(project) is not None, "warn",
               f"{project} is not a git repository: features get no branch, and task verify, swarm and "
               "rollback need git", "run `git init` (then commit), or accept feature-without-branch mode")
-        for key, layer, mine, theirs in config.rejected_overrides(project):  # DK-OS locks (#580)
+        for key, layer, mine, theirs in (config.rejected_overrides(project) if cfg else []):  # DK-OS locks (#580)
             findings.append(("warn", f"{key} is locked by DK-OS to {theirs!r}; your {layer} setting {mine!r} is ignored",
                              f"remove it from the {layer} config, or ask your DK-OS admin to unlock {key}"))
-        for problem in config.unknown_keys(project):
+        for problem in (config.unknown_keys(project) if cfg else []):
             fix = ("Jev is the jev connector now (#546): with data-kinetic/dk-harnesses in marketplace.sources, "
                    "`dkify plugin add jev`, set gates.plugins = [\"jev\"], move mode/model/on_error to "
                    ".dk/plugins/jev/jev.yaml, then remove [jev]"
                    if problem.startswith("jev.") else "remove it, or check `dkify config explain`")
             findings.append(("warn", f"unknown config key {problem}", fix))
-        for problem, _, fix in (p.partition("; fix: ") for p in config.wrong_values(project)):
+        for problem, _, fix in (p.partition("; fix: ") for p in (config.wrong_values(project) if cfg else [])):
             findings.append(("error", problem, fix))
         for agent in cfg.get("agents", []):
             binary = AGENT_BINARIES.get(agent)
@@ -148,7 +148,7 @@ def run(project: Path | None) -> int:
             import contextlib, io
 
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                drift = scaffold.sync(project, check=True)
+                drift = scaffold.sync(project, check=True) if cfg else 0
         finally:
             emit.JSON = emit_json
         check(drift == 0 or live_3x, "warn", "agent surfaces are out of date", "run `dkify sync`")

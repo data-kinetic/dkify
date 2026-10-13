@@ -175,10 +175,7 @@ def plan_gate(root: Path, payload: dict) -> int:
         return 0  # nothing written (most shell calls): no config, no git, within the hook budget
     from dkify import config  # tomllib only
 
-    try:  # a misspelt mode is none of them, and never read as "feature" again
-        mode = config.choice(config.load(root)[0], "guards.plan_gate", "branch")
-    except config.ConfigError as exc:
-        return config_block("plan-gate", root, payload, exc)
+    mode = config.choice(config.load(root)[0], "guards.plan_gate", "branch")  # a misspelt one: config_stop blocks
     if mode == "off":
         return 0
     cwd, why, unjudged = Path(payload.get("cwd") or "."), "", []
@@ -207,13 +204,11 @@ def config_block(name: str, root: Path, payload: dict, exc: Exception) -> int:
     .dk/config.local.toml, ~/.dk/config.toml) passes: the agent can mend the file itself."""
     from dkify import config
 
-    layers = [p.resolve() for label, p in config.layer_files(root)
-              if label in ("machine", "project") or label == "local" and p.exists()]
+    layers = [p.resolve() for label, p in config.layer_files(root) if label in ("machine", "project") or label == "local" and p.exists()]
     edits, cwd = edited_paths(payload), Path(payload.get("cwd") or ".")
     if edits and all((cwd / e).resolve() in layers for e in edits):
         return 0
-    print(f"BLOCKED by dkify {name}: {exc}. Nothing else passes until that is mended: you may edit the config "
-          "file named here (an edit to a config file always passes), or run the fix in a shell.", file=sys.stderr)
+    print(f"BLOCKED by dkify {name}: {exc}. Nothing else passes until that is mended: you may edit the config file named here (an edit to a config file always passes), or run the fix in a shell.", file=sys.stderr)
     return BLOCK
 
 
@@ -337,6 +332,19 @@ def stop(root: Path, payload: dict) -> int:
 HANDLERS = {"plan-gate": plan_gate, "tag-gate": tag_gate, "brief": brief, "stop": stop, "session-end": session_end}
 
 
+def config_stop(name: str, root: Path, payload: dict, exc: Exception) -> int:
+    """A config nobody can read, or a tag it defines wrongly (ConfigError, TagError; any other error is raised
+    again), is the person's file, not a dkify incident: the guards fail closed (config_block), the others say it."""
+    from dkify import config, tags
+
+    if not isinstance(exc, (config.ConfigError, tags.TagError)):
+        raise exc
+    if name in ("plan-gate", "tag-gate"):
+        return config_block(name, root, payload, exc)
+    print(f"dkify {name}: {exc}", file=sys.stderr)
+    return 1
+
+
 HOOK_BUDGET_MS = 80
 
 
@@ -360,7 +368,10 @@ def run(name: str, agent: str | None = None) -> int:
         from dkify import emit
 
         emit.configure(json_mode=False, project=root)
-        code = HANDLERS[name](root, payload)
+        try:
+            code = HANDLERS[name](root, payload)
+        except Exception as inner:  # a config that cannot be read fails closed; anything else is raised again
+            code = config_stop(name, root, payload, inner)
     except Exception as exc:  # a broken hook must say so, not silently allow or block
         from dkify import emit, feedback
 

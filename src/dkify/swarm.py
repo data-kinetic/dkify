@@ -244,8 +244,9 @@ def stash_restore(project: Path, m: dict) -> bool:
 def setup_commands(cfg: dict) -> tuple[list[str], int]:
     from dkify import config
 
+    config.refuse(cfg, "execution.worktree_setup_timeout_s")
     raw = config.get(cfg, "execution.worktree_setup")
-    timeout = int(config.get(cfg, "execution.worktree_setup_timeout_s") or 600)
+    timeout = config.get(cfg, "execution.worktree_setup_timeout_s") or 600
     if raw in (None, "", []):
         return [], timeout
     if isinstance(raw, str):
@@ -383,12 +384,9 @@ def brief_text(m: dict, feature_dir: Path, row, lane: str, wt: Path) -> str:
 
 
 def _attribution(project: Path, cfg: dict):
-    from dkify import config, taskrun
+    from dkify import taskrun
 
-    try:
-        attrib = taskrun.attribution(project, cfg)
-    except config.ConfigError as exc:
-        raise SwarmError(str(exc)) from None
+    attrib = taskrun.attribution(project, cfg)  # a misspelt `attribution` is a ConfigError: main() says it, exit 2
     env = {}
     if attrib.author:
         name, _, email = attrib.author.rpartition("<")
@@ -444,7 +442,7 @@ def prepare(project: Path, args: argparse.Namespace) -> int:
         raise SwarmError(".dk/runs/ is not gitignored, so the stash would sweep up the worktrees; "
                          "add `.dk/runs/` to .gitignore (`dkify sync` does)")
     cfg, _ = config.load(project)
-    cap = int(config.get(cfg, "swarm.max_workers") or 4)
+    cap = config.choice(cfg, "swarm.max_workers", 4) or 4  # "many" and true are no width: a ConfigError
     if args.max_workers:
         cap = min(cap, args.max_workers)
     if cap < 1:

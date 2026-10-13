@@ -530,11 +530,8 @@ def run(project: Path, feature: str | None, *, send: bool = False, dry_run: bool
     from dkify import config, report
 
     cfg = config.load(project)[0]
-    try:
-        mode = config.choice(cfg, "nudge.mode", "suggest")
-    except config.ConfigError as exc:  # a misspelt mode is none of them, and never "suggest": no nudge
-        emit.event("error", str(exc), log=False)
-        return USAGE
+    config.refuse(cfg, "nudge")  # the rails and the timeout: a wrong type is no number (main() says it, exit 2)
+    mode = config.choice(cfg, "nudge.mode", "suggest")  # a misspelt mode is none of them, and never "suggest"
     if mode == "off" and not dry_run:
         emit.event("nudge.hold", "nudge held: [nudge] mode = off", reason="mode off")
         return NOTHING
@@ -583,6 +580,7 @@ def on_stop(root: Path, payload: dict) -> int:
 
     try:
         cfg = config.load(root)[0]
+        config.refuse(cfg, "nudge")
         mode = config.choice(cfg, "nudge.mode", "suggest")
     except config.ConfigError as exc:  # no nudge, never an error on every stop: said once, and kept
         return config_warned(root, exc)
@@ -616,12 +614,10 @@ def on_stop(root: Path, payload: dict) -> int:
 
 
 def config_warned(root: Path, exc: Exception) -> int:
-    """No nudge on a config error, and no error on every stop: the error and its fix are said once per state
-    of the layer files, and kept as a `dkify feedback` incident."""
+    """No nudge and no failed stop: the error and its fix said once per state of the files, and a feedback record."""
     from dkify import config, feedback, runlog
 
-    seen = runs(root) / "nudge.config-error.json"
-    key = {"error": str(exc), "mtimes": [p.stat().st_mtime_ns for _, p in config.layer_files(root) if p.is_file()]}
+    seen, key = runs(root) / "nudge.config-error.json", {"error": str(exc), "mtimes": [p.stat().st_mtime_ns for _, p in config.layer_files(root) if p.is_file()]}
     with contextlib.suppress(OSError, ValueError):
         if json.loads(seen.read_text()) == key:
             return 0
