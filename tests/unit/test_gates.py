@@ -239,3 +239,5 @@ def test_verify_timeout_sums_the_gates_and_is_capped_at_the_tool_limit() -> None
                      "teardown_timeout_s": 10}}
     assert gates.verify_timeout_ms(cfg, two) == (100 + 200 + 30 + 50 + 10 + 60) * 1000
     assert gates.verify_timeout_ms({"gates": {"budget_timeout_s": 30}}, two) == 390_000
+    assert gates.verify_timeout_ms({}, two, wait=False) == 360_000  # the run alone: under the cap, no warning
+    assert gates.verify_timeout_ms({}, two * 3, wait=False) == 960_000  # over it: the brief and doctor say so

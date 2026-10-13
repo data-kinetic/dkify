@@ -4,6 +4,7 @@ when there is none; verify leaves `<T>.reported` for a worker woken after its fi
 from __future__ import annotations
 
 import json
+import os
 import signal
 import subprocess
 import sys
@@ -61,20 +62,57 @@ def test_wait_reports_gate_failed_with_exit_1(tmp_path: Path) -> None:
     verify.wait(30)
 
 
-def test_wait_times_out_with_exit_4_and_names_a_verify_that_is_gone(tmp_path: Path) -> None:
+def test_wait_times_out_with_exit_4_and_never_says_start_a_second_verify(tmp_path: Path) -> None:
     repo = _repo(tmp_path, "sleep 60")
     verify = _background_verify(repo)
     started = time.monotonic()
     got = _wait(repo, "--timeout", "1", expect=4)
-    assert got["waiting"] is True and got["outcome"] is None
-    assert time.monotonic() - started < 15
+    assert got["waiting"] is True and got["outcome"] is None and time.monotonic() - started < 15
     verify.send_signal(signal.SIGTERM)  # interrupted: nothing recorded
     assert verify.wait(30) == 128 + signal.SIGTERM
+    assert not (repo.root / ".dk/runs/current/T001.verifying").exists()  # removed after the teardown
+    out = repo.dk("task", "wait", "T001", expect=2)  # after the grace for a marker to appear
+    said = out.stdout + out.stderr
+    assert "no `task verify T001` is running here" in said and "do not start a second verify" in said
+
+
+def test_wait_sees_through_a_reused_pid_and_a_stale_or_corrupt_report(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, "true")
+    current = repo.root / ".dk/runs/current"
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    repo.write("gen/a.txt", "work\n")
+    repo.dk("task", "verify", "T001", expect=0)
+    # a live pid that is not the verify that wrote the marker (its start time differs): the verify is gone
+    (current / "T001.verifying").write_text(json.dumps({"pid": os.getpid(), "lstart": "Thu Jan  1 00:00:00 1970"}))
     out = repo.dk("task", "wait", "T001", expect=2)
-    assert "no `task verify T001` is running or recorded" in out.stdout + out.stderr
-    dead = subprocess.Popen(["true"])
-    dead.wait()
-    (repo.root / ".dk/runs/current/T001.verifying").write_text(json.dumps({"pid": dead.pid}))
+    assert f"(pid {os.getpid()}) died before recording an attempt" in out.stdout + out.stderr
+    (current / "T001.reported").write_text("{not json")
     out = repo.dk("task", "wait", "T001", expect=2)
-    assert f"(pid {dead.pid}) died before recording an attempt" in out.stdout + out.stderr
-    assert not (repo.root / ".dk/runs/current/T001.verifying").exists()
+    assert "T001.reported is unreadable; delete it and run `dkify task verify T001` again" in out.stdout + out.stderr
+    assert "Traceback" not in out.stderr
+    # a report older than the task's begin is the last attempt's, never this one's
+    (current / "T001.reported").write_text(json.dumps({"task": "T001", "outcome": "done", "at": 1.0}))
+    (current / "T001.json").write_text(json.dumps({"task": "T001", "begun": time.time()}))
+    assert _wait(repo, "--timeout", "1", expect=4)["waiting"] is True  # not that stale "done": still waiting
+
+
+def test_wait_in_the_lead_checkout_names_the_lanes_worktree(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, "true")
+    lane = repo.root / ".dk/runs/20260101T000000-abcdef/worktrees/T001"
+    (lane / ".dk/runs/current").mkdir(parents=True)
+    (lane / ".dk/runs/current/T001.json").write_text("{}")
+    out = repo.dk("task", "wait", "T001", expect=2)
+    assert f"run this in the task's worktree {lane}" in out.stdout + out.stderr
+
+
+def test_wait_waits_for_a_verify_that_has_not_marked_itself_yet(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, "true")
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    repo.write("gen/a.txt", "work\n")
+    # wait first: the task is open, so it gives verify its grace instead of saying "nothing running"
+    waiter = subprocess.Popen([sys.executable, "-m", "dkify", "--json", "task", "wait", "T001"], cwd=repo.root,
+                              env=repo.env, stdout=subprocess.PIPE, text=True)
+    time.sleep(1)
+    repo.dk("task", "verify", "T001", expect=0)
+    out, _ = waiter.communicate(timeout=60)
+    assert waiter.returncode == 0 and json.loads(out.splitlines()[-1])["outcome"] == "done"

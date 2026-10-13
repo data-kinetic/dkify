@@ -57,19 +57,35 @@ def attempt_ref_findings(project: Path, cfg: dict) -> list[tuple[str, str, str]]
 
 
 def verify_time_findings(project: Path, cfg: dict) -> list[tuple[str, str, str]]:
-    """A median `task verify` past the agent's shell-tool timeout is backgrounded, and workers improvise waits (#666)."""
+    """A median `task verify` past the agent's shell-tool timeout is backgrounded, and workers improvise waits; gates
+    whose timeouts add up past the longest shell call can be cut off even in the foreground (#666)."""
     import statistics
 
+    from dkify import gates
+
     limit = min((TOOL_TIMEOUT_S[a] for a in cfg.get("agents", []) if a in TOOL_TIMEOUT_S), default=None)
+    if limit is None:
+        return []
+    found = []
+    try:
+        run_s = gates.verify_timeout_ms(cfg, gates.configured(project, cfg)[1], wait=False) / 1000
+    except (gates.GateConfigError, config.ConfigError):
+        run_s = 0
+    if run_s > gates.TOOL_TIMEOUT_MS / 1000:
+        found.append(("warn", f"the gates' timeouts add up to {run_s:.0f}s, past the {gates.TOOL_TIMEOUT_MS // 1000}s "
+                      "a shell call can wait: even a foreground `task verify` can be cut off",
+                      "lower their timeout_s or set `[gates] lane`; after a verify that was cut off or backgrounded, "
+                      "`dkify task wait <T>`"))
     times = [a.get("verify_ms") or sum(g.get("ms") or 0 for g in a.get("gates") or [] if isinstance(g, dict))
              for a in runlog.attempts(project)]
     times = [t / 1000 for t in times if isinstance(t, (int, float)) and t > 0]
-    if limit is None or len(times) < 3 or statistics.median(times) <= limit:
-        return []
-    return [("warn", f"the median `task verify` here takes {statistics.median(times):.0f}s ({len(times)} attempts), over "
-             f"the agent's {limit}s shell-tool timeout: the call is moved to the background",
-             "run verify in the foreground with `verify_timeout_ms` from `dkify --json gates list` (`swarm prepare` puts "
-             "it in each brief), and set `[gates] lane` (e.g. [\"typecheck\", \"test:changed\"]) for cheaper lane gates")]
+    if len(times) >= 3 and statistics.median(times) > limit:
+        found.append(("warn", f"the median `task verify` here takes {statistics.median(times):.0f}s ({len(times)} "
+                      f"attempts), over the agent's {limit}s shell-tool timeout: the call is moved to the background",
+                      "run verify in the foreground with `verify_timeout_ms` from `dkify --json gates list` (`swarm "
+                      "prepare` puts it in each brief), and set `[gates] lane` (e.g. [\"typecheck\", \"test:changed\"]) "
+                      "for cheaper lane gates"))
+    return found
 
 
 def codex_findings(project: Path) -> list[tuple[str, str, str]]:

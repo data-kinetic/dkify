@@ -582,7 +582,7 @@ def _record(project: Path, snap: dict, row, outcome: str, **extra: object) -> di
         fields["agent_session_id"] = os.environ["CLAUDE_CODE_SESSION_ID"]
     fields.update(extra)
     line = runlog.record_attempt(project, **fields)
-    runlog.write_json(marker(project, snap["task"], "reported"), line)
+    runlog.write_json(marker(project, snap["task"], "reported"), {**line, "at": time.time()})
     return line
 
 
@@ -746,6 +746,17 @@ def _red(v: Verify, why: str, results: list, extra: dict | None = None) -> int:
     return 1
 
 
+def in_lane(project: Path, task_id: str) -> bool:
+    """`project` is <task_id>'s worktree in a swarm run that its swarm.json still lists as prepared ($DKIFY_SWARM_RUN)."""
+    run, lead = os.environ.get("DKIFY_SWARM_RUN") or "", paths.connection_root(project)
+    try:
+        m = json.loads((runlog.runs_dir(lead) / run / "swarm.json").read_text()) if run and lead != project else {}
+    except (OSError, ValueError):
+        return False
+    return (m.get("status") == "prepared" and task_id in m.get("tasks", [])
+            and project.resolve() == (runlog.runs_dir(lead) / run / "worktrees" / task_id).resolve())
+
+
 def verify(project: Path, task_id: str, feature: str | None) -> int:
     from dkify import config, tasks
 
@@ -795,7 +806,7 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
 
     try:
         full = gate_list = gates.configured(project, cfg)[1]
-        if os.environ.get("DKIFY_SWARM_RUN") and paths.connection_root(project) != project:
+        if in_lane(project, task_id):
             gate_list = gates.lane_gates(cfg, full)  # a lane: `swarm merge` runs the full set on the merged head
     except gates.GateConfigError as exc:
         raise TaskError(str(exc)) from None
@@ -957,42 +968,77 @@ def context(project: Path, snap: dict) -> dict[str, str]:
             "DK_RUN_ID": snap["run_id"], "DK_WORKTREE": str(project)}
 
 
-def _verify_marked(project: Path, task_id: str, feature: str | None) -> int:
-    mark = marker(project, task_id, "verifying")
-    runlog.write_json(mark, {"pid": os.getpid(), "started": time.time()})
-    marker(project, task_id, "reported").unlink(missing_ok=True)
+def lstart(pid: int) -> str | None:
+    """The process's start time as `ps` reports it: with the pid it names one process, never a reused pid."""
+    import subprocess
+
     try:
-        return verify(project, task_id, feature)
-    finally:
-        mark.unlink(missing_ok=True)
+        return subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
+                              timeout=10).stdout.strip() or None
+    except (OSError, subprocess.SubprocessError):
+        return None
 
 
-WAIT_POLL_S, WAIT_TIMEOUT = 2.0, 4  # exit 4 on timeout, as `dkify watch`
+def _verifying(project: Path, task_id: str) -> bool:
+    """A `dkify … task verify <T>` process running in this checkout (`task wait`'s first moments, before its marker)."""
+    import subprocess
+
+    def run(*argv: str) -> str:
+        try:
+            return subprocess.run(argv, capture_output=True, text=True, timeout=10).stdout
+        except (OSError, subprocess.SubprocessError):
+            return ""
+
+    pids = [line.split()[0] for line in run("ps", "-axo", "pid=,command=").splitlines()
+            if re.search(rf"\bdkify\b.*\btask\s+verify\s+{task_id}\b", line, re.I)]
+    for pid in pids:
+        try:
+            cwd = os.readlink(f"/proc/{pid}/cwd")
+        except OSError:
+            cwd = next((line[1:] for line in run("lsof", "-a", "-p", pid, "-d", "cwd", "-Fn").splitlines()
+                        if line.startswith("n")), "")
+        here = Path(cwd).resolve() if cwd else None
+        if here and here.is_relative_to(project.resolve()) and not here.is_relative_to(runlog.runs_dir(project).resolve()):
+            return True
+    return False
+
+
+WAIT_POLL_S, WAIT_GRACE_S, WAIT_TIMEOUT = 2.0, 10.0, 4  # exit 4 on timeout, as `dkify watch`
 
 
 def wait(project: Path, task_id: str, timeout: float) -> int:
-    """Block until `task verify <T>` has recorded its attempt; print it. Two stats a poll, never a busy loop."""
-    deadline, mark, reported = time.monotonic() + timeout, marker(project, task_id, "verifying"), marker(project, task_id, "reported")
+    """Block until `task verify <T>` has recorded its attempt; print it. A stat or two and a `ps` a poll, no busy loop."""
+    started, mark, reported = time.monotonic(), marker(project, task_id, "verifying"), marker(project, task_id, "reported")
+    pointer = current_dir(project) / f"{task_id}.json"
     while True:
         try:
-            pid = int(json.loads(mark.read_text())["pid"])
-        except (OSError, ValueError, KeyError, TypeError):
-            pid = None
-        if pid is not None:
+            held = json.loads(mark.read_text())
+        except FileNotFoundError:
+            held = None
+        except (OSError, ValueError):
+            held = {}  # being written
+        if held and held.get("pid") and lstart(int(held["pid"])) != held.get("lstart"):
+            mark.unlink(missing_ok=True)
+            raise TaskError(f"`task verify {task_id}` (pid {held['pid']}) died before recording an attempt; "
+                            "read its output, then run it again")
+        if held is None and not _verifying(project, task_id) and reported.is_file():
             try:
-                os.kill(pid, 0)
-            except ProcessLookupError:
-                mark.unlink(missing_ok=True)
-                raise TaskError(f"`task verify {task_id}` (pid {pid}) died before recording an attempt; run it again") from None
-            except PermissionError:
-                pass
-        elif reported.is_file():
-            line = json.loads(reported.read_text())
-            emit.result(line, json.dumps({k: line.get(k) for k in ("task", "outcome", "commit", "run_id", "attempt")}))
-            return 0 if line.get("outcome") == "done" else 1
-        else:
-            raise TaskError(f"no `task verify {task_id}` is running or recorded here; run it (in the foreground)")
-        if time.monotonic() >= deadline:
+                line = json.loads(reported.read_text())
+                fresh = float(line.get("at") or 0) >= float(json.loads(pointer.read_text()).get("begun") or 0) \
+                    if pointer.is_file() else True
+            except (OSError, ValueError, TypeError, AttributeError):
+                raise TaskError(f"{reported} is unreadable; delete it and run `dkify task verify {task_id}` "
+                                "again") from None
+            if fresh:
+                emit.result(line, json.dumps({k: line.get(k) for k in ("task", "outcome", "commit", "run_id", "attempt")}))
+                return 0 if line.get("outcome") == "done" else 1
+        if held is None and not _verifying(project, task_id) and not (pointer.is_file() and time.monotonic() - started < WAIT_GRACE_S):
+            elsewhere = [str(wt) for wt in runlog.runs_dir(project).glob(f"*/worktrees/{task_id}")
+                         if (current_dir(wt) / f"{task_id}.json").is_file() or marker(wt, task_id, "reported").is_file()]
+            raise TaskError(f"run this in the task's worktree {elsewhere[-1]}" if elsewhere else
+                            f"no `task verify {task_id}` is running here and none has recorded since `task begin`: "
+                            "read your backgrounded verify's output first; do not start a second verify while one may run")
+        if time.monotonic() - started >= timeout:
             emit.result({"task": task_id, "outcome": None, "waiting": True},
                         f"{task_id}: verify still running after {timeout:g}s; run `dkify task wait {task_id}` again")
             return WAIT_TIMEOUT
@@ -1003,9 +1049,13 @@ def _handler(action: str):
     def run(args: argparse.Namespace) -> int:
         from dkify import config
 
-        task_id = args.task.upper()
+        task_id, mark = args.task.upper(), None
         try:
             project = _project()
+            if action == "verify":  # first, before config or a lock: `task wait` must never see the last attempt as this one
+                mark = marker(project, task_id, "verifying")
+                runlog.write_json(mark, {"pid": os.getpid(), "lstart": lstart(os.getpid()), "started": time.time()})
+                marker(project, task_id, "reported").unlink(missing_ok=True)
             if action == "begin":
                 return begin(project, task_id, args.feature)
             if action == "wait":
@@ -1013,13 +1063,16 @@ def _handler(action: str):
             if action == "abandon" and args.forget:
                 return abandon(project, task_id, args.feature, forget=True)
             with gates.task_run(project, config.load(project)[0], context(project, _open(project, task_id)[1])):
-                return (_verify_marked if action == "verify" else abandon)(project, task_id, args.feature)
+                return (verify if action == "verify" else abandon)(project, task_id, args.feature)
         except (TaskError, config.ConfigError) as exc:
             emit.event("error", str(exc), log=False)
             return 2
         except gates.GitError as exc:
             emit.event("error", f"git failed: {exc}", log=False)
             return 2
+        finally:
+            if mark is not None:  # after the teardown: verify is over only once its `[gates] teardown` is
+                mark.unlink(missing_ok=True)
     return run
 
 

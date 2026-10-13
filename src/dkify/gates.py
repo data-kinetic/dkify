@@ -223,19 +223,18 @@ def lane_gates(cfg: dict, gates: list[Gate]) -> list[Gate]:
     return picked or gates
 
 
-def verify_timeout_ms(cfg: dict, gates: list[Gate]) -> int:
+def verify_timeout_ms(cfg: dict, gates: list[Gate], wait: bool = True) -> int:
     """The shell-tool timeout for `task verify` (#666): every gate's timeout_s, one wait for the gate budget, each plugin
-    gate, the teardown and a minute for dkify itself, capped at TOOL_TIMEOUT_MS."""
+    gate, the teardown and a minute for dkify itself, capped at TOOL_TIMEOUT_MS. `wait=False`: the run alone, uncapped."""
     from dkify import config
 
     def num(key: str, default: float) -> float:
         value = config.get(cfg, f"gates.{key}", default)
         return float(value) if isinstance(value, (int, float)) else default
 
-    total = (sum(g.timeout_s for g in gates) + num("budget_timeout_s", 3600) + 60
-             + num("plugin_timeout_s", 300) * len(config.get(cfg, "gates.plugins") or [])
-             + (num("teardown_timeout_s", 120) if config.get(cfg, "gates.teardown") else 0))
-    return int(min(total * 1000, TOOL_TIMEOUT_MS))
+    run = (sum(g.timeout_s for g in gates) + 60 + num("plugin_timeout_s", 300) * len(config.get(cfg, "gates.plugins") or [])
+           + (num("teardown_timeout_s", 120) if config.get(cfg, "gates.teardown") else 0))
+    return int(min((run + num("budget_timeout_s", 3600)) * 1000, TOOL_TIMEOUT_MS)) if wait else int(run * 1000)
 
 
 # ----------------------------------------------------------------------------- redaction and capture

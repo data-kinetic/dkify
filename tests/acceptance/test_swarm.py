@@ -9,6 +9,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -332,6 +333,7 @@ def test_lane_gates_in_the_lane_then_the_full_set_on_the_merged_head(tmp_path: P
     assert "dkify task verify T001   # foreground, shell-tool timeout 90000 ms" in brief
     assert "never background it; never write your own wait loop" in brief and "`dkify task wait T001`" in brief
     assert "ONCE, after verify returns" in brief and "reply `already reported T001` and stop" in brief
+    assert "gates can run longer" not in brief  # 90 s of gates: no warning
     verified = repo.work(lane, prepared["run"], 1, {"a.py": "a = 1\n"})
     assert verified["outcome"] == "done"  # `full` (red) is not a lane gate
     lane_log = (Path(lane["worktree"]) / ".dk/runs/tasks.jsonl").read_text().splitlines()
@@ -342,10 +344,78 @@ def test_lane_gates_in_the_lane_then_the_full_set_on_the_merged_head(tmp_path: P
     assert merged["full_gates"]["verdict"] == "fail" and merged["full_gates"]["failed"] == "full"
     assert [g["name"] for g in merged["full_gates"]["gates"]] == ["ok", "full"]
     out = repo.dk("swarm", "status", "--run", prepared["run"]).stdout
-    assert "NOT VERIFIED: full failed on the merged head" in out
+    assert "(unverified)" in out and "NOT VERIFIED: the full gates on the merged head: full" in out
     manifest = json.loads((repo.root / ".dk/runs" / prepared["run"] / "swarm.json").read_text())
     assert manifest["full_gates"]["verdict"] == "fail"  # recorded, not only printed
+
+
+def _lane_wave(tmp_path: Path, config: str = LANE_GATES) -> tuple[Repo, str]:
+    repo = make_repo(tmp_path, TWO_WAVES, config=config)
+    prepared = repo.result("swarm", "prepare", "--task", "T001", "--max-workers", "1")
+    assert repo.work(prepared["lanes"][0], prepared["run"], 1, {"a.py": "a = 1\n"})["outcome"] == "done"
+    return repo, prepared["run"]
+
+
+def _fix_full_gate(repo: Repo, run: str = "true") -> None:
+    cfg = repo.root / ".dk/config.toml"
+    cfg.write_text(cfg.read_text().replace('{ name = "full", run = "false" }', f'{{ name = "full", run = "{run}" }}'))
+
+
+def test_an_unverified_wave_blocks_the_next_until_merge_passes_again(tmp_path: Path) -> None:  # #666
+    repo, run = _lane_wave(tmp_path)
+    assert repo.result("swarm", "merge", "--run", run, expect=1)["full_gates"]["failed"] == "full"
+    assert "- [x] T001" in (repo.root / TASKS_REL).read_text()  # merged and ticked, but visibly unverified
+    for argv in (("swarm", "prepare"), ("swarm", "prepare", "--next")):
+        refused = repo.dk(*argv, expect=2)
+        assert f"NOT VERIFIED" in refused.stdout + refused.stderr and f"dkify swarm merge --run {run}" in refused.stdout + refused.stderr
+    again = repo.result("swarm", "merge", "--run", run, expect=1)  # still red: the verdict, never "already merged"
+    assert again["status"] == "unverified" and again["full_gates"]["verdict"] == "fail"
+    _fix_full_gate(repo)
+    passed = repo.result("swarm", "merge", "--run", run, expect=0)
+    assert passed["status"] == "merged" and passed["full_gates"]["verdict"] == "pass"
+    manifest = json.loads((repo.root / ".dk/runs" / run / "swarm.json").read_text())
+    assert manifest["status"] == "merged" and manifest["full_gates"]["verdict"] == "pass"
     cfg = repo.root / ".dk/config.toml"
     cfg.write_text(cfg.read_text().replace('lane = ["ok"]', 'lane = ["lint"]'))
-    refused = repo.dk("swarm", "prepare", "--task", "T002", expect=2)
+    refused = repo.dk("swarm", "prepare", expect=2)
     assert "[gates] lane: no gate 'lint'" in refused.stdout + refused.stderr
+    cfg.write_text(cfg.read_text().replace('lane = ["lint"]', 'lane = ["ok"]'))
+    assert repo.result("swarm", "prepare")["lanes"]  # the next wave goes
+
+
+def test_a_merge_killed_in_its_full_gates_recovers_on_a_re_run(tmp_path: Path) -> None:  # #666
+    repo, run = _lane_wave(tmp_path)
+    _fix_full_gate(repo, "sleep 60")
+    merge = subprocess.Popen([sys.executable, "-m", "dkify", "swarm", "merge", "--run", run], cwd=repo.root,
+                             env=repo.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    manifest = repo.root / ".dk/runs" / run / "swarm.json"
+    for _ in range(300):
+        if "full_gates" in json.loads(manifest.read_text()):
+            break
+        time.sleep(0.1)
+    time.sleep(0.5)
+    merge.kill()  # SIGKILL: no finally, no tick, the manifest still says prepared
+    merge.wait(30)
+    assert json.loads(manifest.read_text())["full_gates"]["verdict"] == "error"  # never green
+    cfg = repo.root / ".dk/config.toml"
+    cfg.write_text(cfg.read_text().replace('run = "sleep 60"', 'run = "true"'))
+    merged = repo.result("swarm", "merge", "--run", run, expect=0)
+    assert [(l["task"], l["outcome"]) for l in merged["lanes"]] == [("T001", "merged")]  # not "not merged"
+    assert merged["full_gates"]["verdict"] == "pass" and "- [x] T001" in (repo.root / TASKS_REL).read_text()
+
+
+def test_lane_gates_only_in_a_lane_of_a_prepared_run(tmp_path: Path) -> None:  # #666
+    repo = make_repo(tmp_path, TWO_WAVES, config=LANE_GATES)
+    prepared = repo.result("swarm", "prepare", "--task", "T001", "--max-workers", "1")
+    wt = Path(prepared["lanes"][0]["worktree"])
+    env = {"DKIFY_SWARM_RUN": "20260101T000000-abcdef"}  # a run that does not exist: not a lane
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, cwd=wt, env=env, expect=0)
+    repo.write("a.py", "a = 1\n", root=wt)
+    assert repo.result("task", "verify", "T001", cwd=wt, env=env, expect=1)["outcome"] == "gate_failed"  # `full` ran
+
+
+def test_the_brief_warns_when_the_gates_can_outlast_the_longest_shell_call(tmp_path: Path) -> None:  # #666
+    repo = make_repo(tmp_path, TWO_WAVES, config='[gates]\npreset = "none"\nextra = [{ name = "slow", run = "true", timeout_s = 900 }]\n')
+    prepared = repo.result("swarm", "prepare", "--task", "T001", "--max-workers", "1")
+    assert prepared["lanes"][0]["verify_timeout_ms"] == 600_000 and prepared["merge_timeout_ms"] == 600_000
+    assert "gates can run longer than that timeout" in Path(prepared["lanes"][0]["brief"]).read_text()
