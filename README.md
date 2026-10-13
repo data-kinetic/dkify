@@ -1,19 +1,53 @@
-# dkify 3.5
+# dkify
 
 Spec-driven development for **Claude Code, Codex and OMP**. The agent does the work, natively, in its own session. `dkify` **reports and verifies**: what is true about your tasks, which can run in parallel, whether the gates pass, and what happened.
+
+**Version 3.8.0.** See [CHANGELOG.md](CHANGELOG.md). Versions are git tags (`vX.Y.Z`). There are no wheels, and `main` is always installable.
+
+## Install, update, pin
 
 ```bash
 gh api -H 'Accept: application/vnd.github.raw' repos/data-kinetic/dkify/contents/install.sh | bash
 cd your-repo && dkify init            # < 1 s, offline, ~10 files
 ```
 
-Re-run the same line to update: `main` is the release. On dkify 3.x? Run `dkify adopt` in each project — see [UPGRADING.md](UPGRADING.md).
+- **Update:** re-run the same line.
+- **Pin a version:** add `DKIFY_REF=v3.8.0`.
+- **Install from a checkout:** add `DKIFY_SOURCE=~/Code/dkify`.
+- **Needs:** `uv`, `git` and `gh` (the repo is internal). uv supplies Python 3.14; 3.12 is the minimum.
+- **Check it:** `dkify --version` prints the version and commit, and `dkify doctor` checks the install.
 
-Then, in your agent: `/dk-specify <brief>` → `/dk-clarify` → `/dk-plan` → `/dk-tasks` → `/dk-analyze` → `/dk-implement` or `/dk-swarm` — or `/dk-auto <brief>` to plan and `/dk-build` to build every stage to completion.
+On dkify 3.x (`.dk/config.yaml`)? Run `dkify adopt` in each project. See [UPGRADING.md](UPGRADING.md).
+
+## Workflow
+
+Run these in your agent:
+
+1. `/dk-constitution`, once per project.
+2. `/dk-specify <brief>` → `/dk-clarify` → `/dk-plan` → `/dk-tasks` → `/dk-analyze`.
+3. `/dk-implement` or `/dk-swarm`.
+
+Shortcuts and helpers:
+
+- `/dk-auto <brief>` runs all of the planning steps, and `/dk-build` builds every stage to completion.
+- `/dk-stage` shows where a feature stands.
+- `/dk-debug` works a failure through.
+- `/dk-harness` authors a harness.
+
+## What you get
 
 - **Installed once, overridable per repo.** Commands, templates and agent definitions live in `~/.dk/share`. Put your own version at the same path under `.dk/overrides/` and it wins.
-- **One config file.** `.dk/config.toml`, layered over `~/.dk/config.toml`. `dkify config` shows every value and where it came from; `dkify config explain <key>` says what it does.
-- **Emits, never hides.** Every command prints what it did (`--json` for NDJSON); every change lands in `.dk/runs/events.jsonl`.
+- **One config file.** `.dk/config.toml` is layered over `~/.dk/config.toml`. `dkify config` shows every value and where it came from, and `dkify config explain <key>` says what it does.
+  - A value with the wrong type, a misspelled choice, or a file that won't parse is refused. The refusal names the file and the fix.
+- **Gates and tags.** `dkify task verify` runs your gates, then commits or rolls back. Principle tags (`dkify tag check`) and the agent hooks keep edits inside the plan. `dkify check` runs the same checks in CI, and it fails closed.
+- **Emits, never hides.** Every command prints what it did (`--json` for NDJSON), and every change is logged in `.dk/runs/events.jsonl`.
+  - `dkify report review`, `dkify dashboard --serve` and `dkify watch` read that log.
+  - A stop-hook nudge keeps stalled work moving.
+- **Plugins, connectors and harnesses.**
+  - **Plugins:** external integrations, installed from a marketplace with `dkify plugin add <name>`. A connector is a plugin with `role: connector`. Jev and Plane are connectors.
+  - **Harnesses:** app tooling. A harness is either repo-local in `harness/<name>/` or pinned from a marketplace with `dkify harness add`.
+  - **Pins** live in `.dk/dkify.lock`.
+  - `dkify marketplace` creates, validates and publishes marketplace repos.
 - **Offline by default.** Connecting to DK-OS (`dkify connect`) is opt-in.
 
-The rebuild plan is [`_research/plan-lazarus.md`](_research/plan-lazarus.md); the DK-OS runtime plan is [`_research/plan-runtime.md`](_research/plan-runtime.md).
+The rebuild plan is [`_research/plan-lazarus.md`](_research/plan-lazarus.md), and the DK-OS runtime plan is [`_research/plan-runtime.md`](_research/plan-runtime.md).
