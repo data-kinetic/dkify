@@ -144,10 +144,10 @@ def test_ci_check_bans_ai_credit_however_it_is_spelled(repo, case):
     assert out.returncode == (1 if case["banned"] else 0), (case, out.stdout, out.stderr)
 
 
-#: The ban list dk-alchemy and dk-web-v3 carry, as 3.x wrote it. Two of its phrases end in a <placeholder>.
+#: The ban list dk-alchemy and dk-web-v3 carry, as 3.x wrote it, with phrases that end in a <placeholder>.
 RULE_LISTED = RULE_3X + "".join(f"- `{phrase}`\n" for phrase in (
     "Co-Authored-By: GPT ...", "Co-Authored-By: Gemini ...", "Co-Authored-By: Qwen ...", "Co-Authored-By: Codex ...",
-    "Co-Authored-By: Copilot ...", "Written by <any agent>"))
+    "Co-Authored-By: Copilot ...", "Written by <any agent>", "Generated with <any tool>"))
 #: (line, banned) under that list, beyond the corpus. The first two are sentences CI rejected on 2026-10-08.
 PLACEHOLDER = [
     ("The fixture was written by hand.", False),
@@ -160,6 +160,17 @@ PLACEHOLDER = [
     ("Written by AI.", True),
     ("Written by: Claude Code", True),
     ("Written by GitHub Copilot", True),
+    # #656 review: markup or "the" between the prefix and the name still bans; the same shape around a human doesn't.
+    ("Generated with [Claude Code](https://claude.com/claude-code)", True),
+    ("Generated with `claude`", True),
+    ("written by **Claude**", True),
+    ("Written by the Claude agent", True),
+    ("Written by \"Claude\"", True),
+    ("Generated with [make](https://www.gnu.org/software/make/)", False),
+    ("Generated with `make`", False),
+    ("written by **hand**", False),
+    ("Written by the release team", False),
+    ("generated with the help of `sed`", False),
 ]
 LISTED = [(c["line"], c["banned"]) for c in EVASIONS] + PLACEHOLDER
 
