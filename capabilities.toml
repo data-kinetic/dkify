@@ -341,6 +341,14 @@ tests = [
   "tests/unit/test_nudge.py::test_more_than_commits_and_ticks_is_progress",
   "tests/unit/test_nudge.py::test_whether_a_nudges_named_target_was_acted_on",
   "tests/unit/test_nudge.py::test_excerpts_and_blockers_are_redacted_before_they_leave",
+  "tests/unit/test_nudge.py::test_a_stop_that_ends_the_agents_own_turn_is_never_paced",
+  "tests/unit/test_nudge.py::test_no_change_on_the_agents_own_stop_hands_off",
+  "tests/unit/test_nudge.py::test_a_via_outside_allowed_via_is_refused_at_load",
+  "tests/unit/test_nudge.py::test_every_string_of_the_prompt_is_redacted",
+  "tests/unit/test_nudge.py::test_bytes_alone_are_not_progress",
+  "tests/unit/test_nudge.py::test_a_lanes_excerpt_is_read_in_its_worktree",
+  "tests/unit/test_nudge.py::test_dk_build_claims_nudge_auto_for_its_session",
+  "tests/unit/test_nudge.py::test_the_stop_hooks_own_work_fits_the_hook_budget",
   "tests/unit/test_dashboard.py::test_dashboard_data_schema",
 ]
 notes = "Recorded gh and generator fixtures. #665: no stale or self-referential packets, worker runs during a wave, no call when nothing changed, back-off pacing, generator capped under the hook timeout and outside the hook budget, allowed_via, a session-bound nudge.auto, a wider progress signal and named-target follow-through, redacted excerpts, the review and dashboard funnel. The ~20-packet nudge eval (§9.6) and headless session resume (L0 spike 5) are not done."

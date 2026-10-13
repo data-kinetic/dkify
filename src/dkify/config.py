@@ -31,7 +31,7 @@ CHOICES: dict[str, tuple] = {
     "gates.preset": ("auto", "python", "uv-workspace", "node", "go", "rust", "none"),
     "nudge.mode": ("off", "suggest", "auto"),
     "nudge.via": ("auto", "claude", "codex", "openrouter"),
-    "nudge.allowed_via": ("claude", "codex", "openrouter"),
+    "nudge.allowed_via": ("claude", "codex", "openrouter", "dkos"),
     "capture.mode": ("failures", "all", "off"),
     "marketplace.dk_names": ("auto", True, False),
     "build.autoclose": ("ask", "local"),

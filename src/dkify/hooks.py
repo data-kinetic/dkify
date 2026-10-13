@@ -333,7 +333,14 @@ def stop(root: Path, payload: dict) -> int:
     return nudge.on_stop(root, payload)
 
 
-HANDLERS = {"plan-gate": plan_gate, "tag-gate": tag_gate, "brief": brief, "stop": stop, "session-end": session_end}
+def prompt(root: Path, payload: dict) -> int:
+    from dkify import nudge
+
+    return nudge.on_prompt(root, payload)
+
+
+HANDLERS = {"plan-gate": plan_gate, "tag-gate": tag_gate, "brief": brief, "stop": stop, "session-end": session_end,
+            "prompt": prompt}
 
 
 def config_stop(name: str, root: Path, payload: dict, exc: Exception) -> int:

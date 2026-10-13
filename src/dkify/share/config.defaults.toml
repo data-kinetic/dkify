@@ -99,8 +99,9 @@ worktree_setup_timeout_s = 600
 mode = "suggest"
 # Who writes the nudge: auto (the first configured agent CLI), claude (Claude Code 2.1.101 or newer), codex, or openrouter.
 via = "auto"
-# Where the state packet (task text, blockers, gate-log tails) may be sent: a list of claude, codex, openrouter.
-# Empty: the configured agents, plus via when it is not auto. A set OPENROUTER_API_KEY alone never adds openrouter.
+# Where the state packet (task text, blockers, gate-log tails) may be sent: a list of claude, codex, openrouter,
+# dkos (DK-OS's model egress, .dk/runs/ops/egress.json). Empty: the configured agents, plus via when it is not
+# auto. A set OPENROUTER_API_KEY or a DK-OS connection alone never adds openrouter or dkos; a via not listed is refused.
 allowed_via = []
 # Nudges in a row without progress before handing back to a human.
 max_consecutive = 3

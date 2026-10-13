@@ -477,7 +477,8 @@ def test_egress_routes_direct_calls_and_never_reaches_openrouter(project: Path, 
         return Reply(json.dumps({"choices": [{"message": {"content": "next: run the tests"}}]}).encode())
 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
-    assert nudge.choose_via({"agents": ["omp"], "nudge": {"via": "auto"}}, project) == "openrouter"
+    assert nudge.choose_via({"agents": ["omp"], "nudge": {"via": "auto"}}, project) is None  # a connection alone: no
+    assert nudge.choose_via({"agents": ["omp"], "nudge": {"via": "auto", "allowed_via": ["dkos"]}}, project) == "openrouter"
     assert nudge.generate("openrouter", "p", {"nudge": {"openrouter_model": "m"}}, project) == "next: run the tests"
     [(url, headers)] = sent
     assert url == "https://llm.dk-os.test/v1/chat/completions" and "openrouter.ai" not in url
@@ -620,7 +621,7 @@ def test_no_change_holds_still_reach_the_handoff_once(project: Path, agents, mon
 
 
 @pytest.mark.parametrize("stalled, minutes_ago, held", [(1, 1, True), (1, 3, False), (2, 3, True), (2, 5, False),
-                                                        (0, 1, True), (0, 3, False)])
+                                                        (0, 1, False), (0, 3, False)])  # after progress: no wait
 def test_the_interval_backs_off_without_progress(project: Path, stalled: int, minutes_ago: float, held: bool) -> None:
     head = git(project, "rev-parse", "HEAD")
     rows = [{"ts": ts(40), "head": "older", "done_rows": 1}] + [
@@ -672,7 +673,8 @@ def test_an_openrouter_key_is_never_used_unless_allowed(project: Path, monkeypat
     assert nudge.choose_via({"agents": ["claude"], "nudge": {"via": "auto"}}, project) is None
     assert nudge.choose_via({"agents": ["claude"], "nudge": {"via": "auto", "allowed_via": ["openrouter"]}}) == "openrouter"
     assert nudge.choose_via({"agents": ["claude"], "nudge": {"via": "openrouter"}}) == "openrouter"  # asked for by name
-    assert nudge.choose_via({"agents": ["claude"], "nudge": {"via": "codex", "allowed_via": ["claude"]}}) is None
+    with pytest.raises(config.ConfigError, match="not in nudge.allowed_via"):  # refused at load, never a quiet 0
+        nudge.choose_via({"agents": ["claude"], "nudge": {"via": "codex", "allowed_via": ["claude"]}})
     assert config.wrong("nudge.allowed_via", ["claude", "openruter"]) and config.wrong("nudge.allowed_via", "claude")
     assert config.wrong("nudge.allowed_via", ["codex", "openrouter"]) is None
     (project / ".dk" / "config.toml").write_text('agents = ["claude"]\n[nudge]\nallowed_via = ["gpt"]\n')
@@ -687,16 +689,33 @@ def _marker(root: Path, owner: str = "", hours_ago: float = 0) -> Path:
     return path
 
 
-@pytest.mark.parametrize("owner, hours_ago, live", [("", 0, True), ("s-1", 1, True), ("", 13, False), ("s-dead", 0, False)])
+@pytest.mark.parametrize("owner, hours_ago, live", [("", 0, True), ("s-1", 1, True), ("", 13, False), ("s-1", 13, False),
+                                                    ("s-dead", 0, False)])
 def test_a_stale_or_foreign_nudge_auto_is_ignored(project: Path, agents, monkeypatch: pytest.MonkeyPatch,
                                                   owner: str, hours_ago: float, live: bool) -> None:
     path = _marker(project, owner, hours_ago)
     say(monkeypatch, "Pick up T003.")
     assert nudge.on_stop(project, PAYLOAD) == (2 if live else 0)
-    if live:
-        assert path.read_text() == "s-1"  # the first stop claims an empty marker
+    assert path.read_text() == owner  # a stop never claims it
+    if hours_ago:
+        assert (time.time() - path.stat().st_mtime < 60) is live  # a live one's TTL restarts at each stop
     findings = nudge.doctor_findings(project, {"nudge": {"timeout_s": 90}})
-    assert bool(findings) is not live and all("nudge.auto" in f[1] for f in findings)
+    assert [f[1] for f in findings if "nudge.auto" in f[1]] == ([] if live or owner == "s-dead" else [findings[0][1]])
+
+
+def test_dk_build_claims_nudge_auto_for_its_session(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = project / ".dk" / "runs" / "nudge.auto"
+    assert nudge.on_prompt(project, {"session_id": "s-1", "prompt": "fix the tests"}) == 0 and not path.exists()
+    assert nudge.on_prompt(project, {"session_id": "s-1", "prompt": "/dk-build 001-auth"}) == 0
+    assert path.read_text() == "s-1"
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"cwd": str(project), "session_id": "s-2",
+                                                              "prompt": "/dk-build --resume"})))
+    assert hooks.run("prompt") == 0 and path.read_text() == "s-2"  # a new session's /dk-build takes it over
+    assert not list(path.parent.glob(".nudge.auto*"))
+    from dkify import context
+
+    assert "hook prompt" in json.dumps(context.hook_entries("claude")["UserPromptSubmit"])
+    assert "UserPromptSubmit" not in context.hook_entries("codex")
 
 
 def test_a_hook_slow_record_keeps_tag_time_and_generator_time_apart(project: Path, agents,
@@ -728,7 +747,7 @@ def _blocker_opened(root):
 
 def _stage_status(root):
     status = fdir(root) / "stage-status.md"
-    status.write_text(status.read_text().replace("2026-09-28", "2026-09-29"))
+    status.write_text(status.read_text().replace("**Current stage pointer**: Stage 1", "**Current stage pointer**: Stage 2"))
 
 
 def _build_json(root):
@@ -737,12 +756,13 @@ def _build_json(root):
 
 def _verdict(root):
     attempt(root, task="T002", attempt=1, outcome="gate_failed", ts=ts(1), gates=[{"name": "pytest", "passed": False}],
-            plugin_gates={"jev": {"verdict": "fail"}})
+            plugin_gates={"jev": {"verdict": "uncertain"}})  # changes T002's earlier "fail"
 
 
 @pytest.mark.parametrize("change", [_row_blocked, _blocker_opened, _stage_status, _build_json, _verdict],
                          ids=["row blocked", "blocker opened", "stage-status", "build.json", "judge verdict"])
 def test_more_than_commits_and_ticks_is_progress(project: Path, change) -> None:
+    attempt(project, task="T002", attempt=0, outcome="gate_failed", ts=ts(60), plugin_gates={"jev": {"verdict": "fail"}})
     state = nudge.current_state(project, fdir(project))
     history(project, [dict(state, ts=ts(30 - i)) for i in range(3)])
     assert check(project)[0] == "handoff"
@@ -785,3 +805,110 @@ def test_excerpts_and_blockers_are_redacted_before_they_leave(project: Path) -> 
     assert "sk-live-abcdef123456" not in prompt and "ACME-4242" not in prompt and "[redacted by a tag]" in prompt
     assert "fixture" in prompt  # a warn tag does not redact
     assert "ACME-4242" in packet["failures"][0]["excerpt"]  # the local packet (and its hash) is untouched
+
+
+# ----------------------------------------------------------------------------- #665 review: no stranding, egress, digest, cost
+
+
+def _auto(root: Path) -> None:
+    _marker(root)
+
+
+def test_a_stop_that_ends_the_agents_own_turn_is_never_paced(project: Path, agents, monkeypatch: pytest.MonkeyPatch,
+                                                              capsys) -> None:
+    """A hold returns 0, which ends the turn, and nothing re-runs the hook: pacing holds only continuations."""
+    told = []
+    monkeypatch.setattr(nudge, "notify", lambda message, title="dkify": told.append(message) or True)
+    _auto(project)
+    head = git(project, "rev-parse", "HEAD")
+    history(project, [{"ts": ts(0.5), "head": head, "done_rows": 1, "packet_hash": "other"}])  # 30 s ago, no progress
+    say(monkeypatch, "Pick up T003.")
+    assert nudge.on_stop(project, dict(PAYLOAD, stop_hook_active=False)) == 2  # its own stop: nudged
+    assert nudge.on_stop(project, dict(PAYLOAD, stop_hook_active=True)) == 0  # a continuation within the interval
+    assert nudge.on_stop(project, dict(PAYLOAD, stop_hook_active=True)) == 0
+    assert len(told) == 1 and "min_interval_s" in told[0]  # held, so a human is told, once per stall
+
+
+def test_no_change_on_the_agents_own_stop_hands_off(project: Path, agents, monkeypatch: pytest.MonkeyPatch) -> None:
+    told = []
+    monkeypatch.setattr(nudge, "notify", lambda message, title="dkify": told.append(message) or True)
+    _auto(project)
+    say(monkeypatch, "Pick up T003.")
+    assert nudge.on_stop(project, PAYLOAD) == 2
+    path = project / ".dk" / "runs" / "nudges.jsonl"
+    _age(path, 30)
+    assert nudge.on_stop(project, PAYLOAD) == 0 and nudge.on_stop(project, PAYLOAD) == 0
+    assert len(agents()) == 1 and len(told) == 1 and "no change" in told[0]
+    assert '"event": "nudge.handoff"' in (project / ".dk" / "runs" / "events.jsonl").read_text()
+
+
+def test_a_via_outside_allowed_via_is_refused_at_load(project: Path, agents, capsys) -> None:
+    (project / ".dk" / "config.toml").write_text('agents = ["claude"]\n[nudge]\nvia = "openrouter"\nallowed_via = ["claude"]\n')
+    _auto(project)
+    assert nudge.on_stop(project, PAYLOAD) == 0 and "not in nudge.allowed_via" in capsys.readouterr().err  # said once
+    assert nudge.on_stop(project, PAYLOAD) == 0 and capsys.readouterr().err == ""
+    assert cli.main(["nudge"]) == 2
+    from dkify import config
+
+    assert any(f[0] == "error" for f in nudge.doctor_findings(project, config.load(project)[0]))
+
+
+def test_every_string_of_the_prompt_is_redacted(project: Path) -> None:
+    from dkify import config
+
+    tasks = fdir(project) / "tasks.md"
+    tasks.write_text(tasks.read_text().replace("Add the token table", "Add the ACME-77 token table"))
+    status = fdir(project) / "stage-status.md"
+    status.write_text(status.read_text().replace("Run `/dk-swarm`", "ACME-77: run `/dk-swarm`"))
+    _hook_event(project, event="task.verify", message="token=sk-abcdef1234567890 for ACME-77")
+    history(project, [{"ts": ts(60), "head": "h", "done_rows": 1, "text": "look at ACME-77"}])
+    (project / ".dk" / "config.toml").write_text(
+        'agents = ["claude"]\n[tags.NOCUST]\ntitle = "No customer ids"\n'
+        'enforce = [{ grep = \'ACME-\\d+\', must = "absent" }, { grep = \'^ACME-\\d+:\', must = "absent" }]\n')
+    prompt = nudge.render_prompt(project, nudge.build_packet(project, fdir(project)), config.load(project)[0])
+    assert "ACME-77" not in prompt and "sk-abcdef1234567890" not in prompt
+    assert nudge.scrub({"tags": {"LINE": {"title": "l", "enforce": [{"grep": "^secret$", "must": "absent"}]}}})(
+        {"a": ["ok\nsecret\nok"]}) == {"a": ["ok\n[redacted by a tag]\nok"]}  # re.M: line anchors work
+
+
+def test_bytes_alone_are_not_progress(project: Path) -> None:
+    (fdir(project) / "memory" / "build.json").write_text('{"phase": "stage-1", "updated_at": "1", "ts": "a"}')
+    attempt(project, task="T002", attempt=1, outcome="gate_failed", ts=ts(60), plugin_gates={"jev": {"verdict": "fail"}})
+    history(project, [dict(nudge.current_state(project, fdir(project)), ts=ts(30 - i)) for i in range(3)])
+    status = fdir(project) / "stage-status.md"
+    status.write_text(status.read_text().replace("2026-09-28", "2026-09-29") + "\n")  # a date, not the pointer
+    (fdir(project) / "memory" / "build.json").write_text('{"ts": "b", "phase": "stage-1", "updated_at": "2"}')
+    attempt(project, task="T002", attempt=2, outcome="gate_failed", ts=ts(1), plugin_gates={"jev": {"verdict": "fail"}})
+    assert check(project)[0] == "handoff"  # the same verdict again, and timestamps only
+
+
+def test_a_lanes_excerpt_is_read_in_its_worktree(project: Path) -> None:
+    lane = _swarm(project)
+    (lane / "tasks.jsonl").write_text(json.dumps({"ts": ts(1), "feature": FEATURE, "task": "T003", "attempt": 1,
+        "outcome": "gate_failed", "gates": [{"name": "pytest", "passed": False, "log": ".dk/runs/w/pytest.log"}]}) + "\n")
+    (lane / "w").mkdir()
+    (lane / "w" / "pytest.log").write_text("E   assert lane-only failure\n")
+    [failure] = nudge.build_packet(project, fdir(project))["failures"]
+    assert failure["task"] == "T003" and "lane-only failure" in failure["excerpt"]
+
+
+@pytest.mark.timing
+def test_the_stop_hooks_own_work_fits_the_hook_budget(project: Path, agents, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The probe shape: 12 nudges without progress in the history and 20k events."""
+    slack = float(os.environ.get("DKIFY_BUDGET_SLACK") or 1.0)
+    _auto(project)
+    head = git(project, "rev-parse", "HEAD")
+    history(project, [{"ts": ts(300 - 20 * i), "head": head, "done_rows": i, "packet_hash": f"p{i}"} for i in range(12)])
+    path = project / ".dk" / "runs" / "events.jsonl"
+    path.write_text("".join(json.dumps({"ts": ts(400), "event": "task.verify", "task": "T002", "message": "x" * 120})
+                            + "\n" for _ in range(20_000)))
+    monkeypatch.setattr(nudge, "generate", lambda *a, **k: "Pick up T003.")
+    times = []
+    for _ in range(5):
+        log = project / ".dk" / "runs" / "nudges.jsonl"
+        lines = log.read_text().splitlines()[:12]
+        log.write_text("\n".join(lines) + "\n")  # the same history each time
+        started, model = time.perf_counter(), nudge.generator_seconds
+        assert nudge.on_stop(project, PAYLOAD) == 2
+        times.append((time.perf_counter() - started - (nudge.generator_seconds - model)) * 1000)
+    assert min(times[1:]) < hooks.HOOK_BUDGET_MS * slack, f"stop hook {sorted(times)} ms"

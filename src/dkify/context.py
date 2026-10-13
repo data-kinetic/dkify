@@ -16,7 +16,7 @@ SH_START, SH_END = "# dk:generated:start", "# dk:generated:end"
 # no other marker between them, so a start marker that lost its end never takes a 3.5 block with it.
 MD_3X = re.compile(r"<!-- dk:generated:begin[^\n]*-->(?:(?!<!-- dk:generated:).)*" + re.escape(MD_END), re.S)
 # Any dkify hook command, bare or through the shim: `dkify hook x`, `"$HOME/.dk/bin/dkify" hook x`.
-OWN_HOOK = re.compile(r"dkify\\?\"?'?\s+hook\s+(plan-gate|tag-gate|brief|stop|session-end)\b")  # also JSON-escaped: dkify\" hook
+OWN_HOOK = re.compile(r"dkify\\?\"?'?\s+hook\s+(plan-gate|tag-gate|brief|stop|session-end|prompt)\b")  # also JSON-escaped: dkify\" hook
 ALLOW = "Bash(dkify:*)"  # skills call `dkify …`; without this Claude asks per call (L0 spike 1)
 # Bash too (#548): shell writes (`> f`, `tee`, `sed -i`, `cp`) are gated like edits, best effort.
 EDIT_MATCHER = {"claude": "Edit|Write|MultiEdit|NotebookEdit|Bash", "codex": "apply_patch|Edit|Write|Bash"}
@@ -167,7 +167,8 @@ def hook_entries(agent: str, shim: str | None = None) -> dict[str, list]:
         "SessionStart": [{"matcher": "startup|resume|clear|compact", "hooks": [cmd("brief")]}],
         "Stop": [{"hooks": [cmd("stop")]}],
         # Claude only: Codex's hooks stay as they are, so Codex needs no re-approval in /hooks (#582)
-        **({"SessionEnd": [{"hooks": [cmd("session-end")]}]} if agent == "claude" else {}),
+        **({"SessionEnd": [{"hooks": [cmd("session-end")]}], "UserPromptSubmit": [{"hooks": [cmd("prompt")]}]}
+           if agent == "claude" else {}),
     }
 
 

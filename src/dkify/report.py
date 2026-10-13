@@ -399,7 +399,7 @@ def review(project: Path, feature: str | None = None, since: datetime | None = N
         "nudges": {"sent": len(nudges), "delivered": sum(1 for n in nudges if n.get("delivered")),
                    "progress_followed": sum(1 for p in progress if p), "held": held,
                    "handed_off": sum(1 for e in rails if e["event"] == "nudge.handoff"),
-                   "calls_avoided": held.get("no_change", 0), "median_generator_ms": _median(timed) if timed else None,
+                   "calls_avoided": sum(1 for e in rails if e.get("rail") == "no_change"), "median_generator_ms": _median(timed) if timed else None,
                    "named_target": sum(1 for a in acted if a is not None), "target_acted": sum(1 for a in acted if a),
                    "timeline": [dict(n, progress=p, acted=a) for n, p, a in zip(nudges, progress, acted)]},
         "blockers": open_blockers,
