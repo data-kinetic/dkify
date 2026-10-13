@@ -35,9 +35,11 @@ You are establishing the **project constitution**: the principles every later co
    title = "No secrets, tokens or credentials in logs"
    severity = "error"
    active = true
-   enforce = [{ kind = "grep", pattern = "…", must = "absent", include = ["src/**"] }]
+   scope = { include = ["src/**"], exclude = ["**/tests/**"] }
+   enforce = [{ grep = '(?i)log.*(token|secret|password)', must = "absent", message = "a secret reaches a log call" }]
+   fix = "Redact before logging."
    ```
-   Enforcement kinds: `grep`, `command`, `file_exists`, `manual`. A `manual` tag always reports SKIP — say so rather than pretending it is enforced. Prefer an existing tag from `dkify tag list` over a new one.
+   Each `enforce` rule has exactly one check key: `grep = "<regex>"` (`must = "absent"` or `"present"`), `command = "<shell>"` (`must_exit = 0`, `timeout_s`), `file_exists = "<path>"` (`must = true` or `false`) or `manual = "<why>"`; `message` is optional, and paths go in the tag's `scope`, never in a rule. `dkify tag add` writes one for you. A `manual` rule always reports SKIP — say so rather than pretending it is enforced. Prefer an existing tag from `dkify tag list` over a new one.
 6. Prove the tags work: `dkify --json tag check`. Exit 0 = pass, 1 = a violation (fix the rule or report the existing violation to the user — never weaken the rule silently), 3 = no checks ran.
 7. Record each significant choice in `.dk/memory/decisions.md` (next D-number, dated: Decision / Why / Consequences).
 8. Run `dkify sync` so the agent context (the AGENTS block and rules) picks up the new principles and tags.

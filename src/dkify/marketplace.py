@@ -268,7 +268,21 @@ def _check_origin(root: Path, tags: dict[str, str], findings: list[dict], notice
 # ----------------------------------------------------------------------------- new
 
 
-def _workflow(public: bool) -> str:
+# Claude Code the seeded workflow validates with, pinned. To bump: `npm view @anthropic-ai/claude-code time`, pick a
+# release at least two weeks old, check `npx -y @anthropic-ai/claude-code@<v> plugin validate --strict` on a catalog.
+CLAUDE_CODE_VERSION = "2.1.284"
+
+
+def _workflow(public: bool, catalog: bool = True) -> str:
+    claude = (f"""\
+      # Claude Code's own check of the Claude catalog; --strict fails on warnings, and an empty catalog is one,
+      # so it waits for the first published entry. Node ships with ubuntu-latest; no API key is needed.
+      - run: |
+          n=$(jq -e '.plugins | arrays | length' .claude-plugin/marketplace.json) || exit 1  # unreadable: fail
+          if [ "$n" -gt 0 ]; then
+            npx -y @anthropic-ai/claude-code@{CLAUDE_CODE_VERSION} plugin validate --strict .claude-plugin/marketplace.json
+          else echo "the catalog lists no entry yet: claude plugin validate skipped"; fi
+""" if catalog else "")
     names = ('\n      - run: printf \'%s\\n\' "$CUSTOMER_NAMES" > "$RUNNER_TEMP/customers.txt"\n'
              "        env:\n          CUSTOMER_NAMES: ${{ secrets.CUSTOMER_NAMES }}") if public else ""
     flag = ' --customer-names "$RUNNER_TEMP/customers.txt"' if public else ""
@@ -284,7 +298,7 @@ jobs:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v6{names}
       - run: uvx --from git+https://github.com/data-kinetic/dkify dkify marketplace validate .{flag}
-"""
+{claude}"""
 
 
 def cmd_new(args: argparse.Namespace) -> int:
@@ -295,7 +309,8 @@ def cmd_new(args: argparse.Namespace) -> int:
         return _error(f"{root / validate.INDEX_FILE} already exists; nothing written", 1)
     if args.scope and args.visibility != "private":
         return _error("--scope is allowed only with --visibility private", 2)
-    lines = ["schema: dk.marketplace.v1", f"name: {args.name}", f"visibility: {args.visibility}"]
+    lines = ["schema: dk.marketplace.v1", f"name: {args.name}", f"description: Plugins and harnesses from {args.name}.",
+             f"visibility: {args.visibility}"]
     if args.scope:
         lines.append(f"scope: {args.scope}")
     lines.append("entries: []")
@@ -305,7 +320,7 @@ def cmd_new(args: argparse.Namespace) -> int:
     except validate.Invalid as exc:
         return _error(str(exc), 2)
     files = {validate.INDEX_FILE: text, "plugins/.gitkeep": "", "harnesses/.gitkeep": "",
-             ".github/workflows/marketplace.yml": _workflow(args.visibility == "public")}
+             ".github/workflows/marketplace.yml": _workflow(args.visibility == "public", not args.scope)}
     if not args.scope:
         files.update(catalogs(root, doc, None))
     for rel, content in files.items():

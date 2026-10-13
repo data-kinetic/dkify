@@ -157,3 +157,6 @@ source = "~/Code/dkify"
 share = "ask"
 # Where `dkify feedback send --yes` files incidents.
 repo = "data-kinetic/dkify"
+
+# Principle tags, one [tags.<ID>] table each: title, severity (error|warn|info), active, scope = { include = [globs], exclude = [globs] }, fix, and enforce = a list of rules, each with exactly one of grep = "<regex>" (must = "absent"|"present"), command = "<shell>" (must_exit, timeout_s), file_exists = "<path>" (must = true|false) or manual = "<why>" (always SKIP), plus an optional message. `dkify tag add` writes one; `dkify tag list` shows what is refused.
+[tags]

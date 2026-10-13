@@ -27,7 +27,7 @@ CLI = {
     "stage": {"status", "next", "close"},
     "task": {"begin", "verify", "abandon"},
     "swarm": {"prepare", "report", "merge", "status", "abort"},
-    "tag": {"check", "list"},
+    "tag": {"check", "list", "add"},
     "jev": {"gate", "coverage", "kinds"},
     "hook": {"plan-gate", "tag-gate", "brief", "stop", "session-end"},
     "report": {"review", "log", "issue", "prune"},

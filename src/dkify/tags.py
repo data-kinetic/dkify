@@ -90,6 +90,44 @@ def _kind(rule: dict) -> str | None:
     return found[0] if len(found) == 1 else None
 
 
+PNPM_SILENT = re.compile(r"\bpnpm\s+(?:-s|--silent)\s+([^\s-]\S*)")
+# pnpm's commands and their aliases (pnpm.io/cli, and the npm commands pnpm passes through): `pnpm -s <one>` is fine.
+PNPM_VERBS = frozenset("""
+    add i install it install-test up update upgrade remove rm uninstall un link ln unlink import rebuild rb prune
+    fetch dedupe patch patch-commit patch-remove approve-builds ignored-builds audit list ls outdated why licenses
+    sbom run run-script r test t exec dlx x create start stop restart publish pack recursive multi m server store
+    root bin setup init deploy doctor config c get set env cache self-update help version login logout whoami
+    search view info owner dist-tag access team token profile unpublish deprecate star catalog""".split())
+
+
+def package_scripts(root: Path) -> frozenset[str] | None:
+    """The project's package.json script names, or None when there is no readable package.json."""
+    import json
+
+    try:
+        scripts = json.loads((root / "package.json").read_text(encoding="utf-8")).get("scripts")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return frozenset(scripts) if isinstance(scripts, dict) else frozenset()
+
+
+def pnpm_hint(command: object, scripts: frozenset[str] | None = None) -> str | None:
+    """#386: `pnpm -s <word>` (no subcommand) hands -s to the binary under pnpm 12. A word that is a
+    package.json script gets `run`; any other gets both forms (it may be a script elsewhere)."""
+    for m in PNPM_SILENT.finditer(command if isinstance(command, str) else ""):
+        if (word := m.group(1)) in PNPM_VERBS:
+            continue
+        if scripts is not None and word in scripts:
+            return f"`pnpm -s {word}`: pnpm 12 forwards -s to the binary; {word} is a package.json script: use `pnpm -s run {word}`"
+        return f"`pnpm -s {word}`: pnpm 12 forwards -s to the binary; use `pnpm -s exec {word}` or `pnpm -s run {word}`"
+    return None
+
+
+def hints(tag: dict, scripts: frozenset[str] | None = None) -> list[str]:
+    return [f"[{tag['id']}] enforce[{n}] {h}" for n, r in enumerate(tag["enforce"])
+            if (h := pnpm_hint(r.get("command"), scripts))]
+
+
 def validate(tag_id: str, raw: object) -> tuple[dict | None, list[str]]:
     """(normalised tag, problems). A tag with any problem is refused."""
     problems: list[str] = []
@@ -138,6 +176,7 @@ def validate(tag_id: str, raw: object) -> tuple[dict | None, list[str]]:
         return None, problems
     tag = dict(raw)
     tag.update(id=tag_id, severity=severity, active=bool(raw.get("active", True)), enforce=enforce)
+    tag["hints"] = hints(tag)
     return tag, []
 
 
@@ -369,6 +408,8 @@ def cmd_check(args: argparse.Namespace) -> int:
         return 2
     try:
         cfg = config.load(project)[0]
+        for hint in (h for t in load(cfg, strict=False)[0] for h in hints(t, package_scripts(project))):
+            emit.warn(hint)
         results = run(project, cfg, files=changed_files(project) if args.changed else None,
                       severity=args.severity, only=args.tag)
     except TagError as exc:  # a config nobody can read is a ConfigError: main() names it, exit 2
@@ -405,7 +446,7 @@ def cmd_list(args: argparse.Namespace) -> int:
     for r in rows:
         emit.say(f"[{r['id']}] {r['severity']:<5} {'active' if r['active'] else 'inactive':<8} "
                  f"{','.join(r['checks'])}  {r['title']}")
-    for problem in problems:
+    for problem in problems + [h for t in tags for h in hints(t, package_scripts(project))]:
         emit.warn(problem)
     emit.result({"tags": rows, "problems": problems}, f"{len(rows)} tag(s)" + (f", {len(problems)} refused" if problems else ""))
     return 1 if problems else 0
@@ -440,6 +481,8 @@ def cmd_add(args: argparse.Namespace) -> int:
         for problem in problems:
             emit.event("error", problem, log=False)
         return 2
+    for hint in hints(tag, package_scripts(project)):
+        emit.warn(hint)
     target = project / ".dk" / "config.toml"
     try:
         cfg = config.read_toml(target)
