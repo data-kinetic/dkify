@@ -13,7 +13,7 @@ wheels = [
 
 [[package]]
 name = "dkify"
-version = "3.7.2"
+version = "3.8.0"
 source = { editable = "." }
 dependencies = [
     { name = "pyyaml" },
