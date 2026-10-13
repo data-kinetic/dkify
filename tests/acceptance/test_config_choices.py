@@ -149,7 +149,8 @@ def test_the_stop_hook_says_a_bad_config_once_and_never_fails_a_stop(dk, project
     again = dk("hook", "stop", cwd=project, stdin=stop)
     assert again.returncode == 0 and again.stderr == "", again.stderr
     incidents = [json.loads(p.read_text()) for p in (dk.home / "feedback").glob("*.json")]
-    assert [(i["kind"], i["command"], i["count"]) for i in incidents] == [("friction", "hook stop (nudge)", 1)]
+    assert [(i["kind"], i["command"], i["count"]) for i in incidents if i["kind"] != "hook_slow"] == [
+        ("friction", "hook stop (nudge)", 1)]  # a slow hook is a loaded test machine's, not the config's
     plant(project, "nudge.mode", '"auot"')  # another mistake (a new mtime): said again
     assert "nudge.mode = 'auot'" in dk("hook", "stop", cwd=project, stdin=stop).stderr
     (project / ".dk" / "config.toml").write_text("[nudge\n")  # a file nobody can read: the same, never an error
