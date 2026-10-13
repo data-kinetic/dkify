@@ -21,7 +21,8 @@ PROTOCOL_ONLY_HOLDER = textwrap.dedent(r"""
     from pathlib import Path
     directory = Path(os.environ["DKIFY_HOME"]) / "gate-budget"
     directory.mkdir(parents=True, exist_ok=True)
-    held = []
+    stuck = Path(sys.argv[3]) if len(sys.argv) > 3 else None  # keep the turnstile until this file exists
+    held, end = [], time.monotonic() + 60
     with (directory / "turnstile.lock").open("a") as turnstile:
         fcntl.flock(turnstile, fcntl.LOCK_EX)
         for i in range(int(sys.argv[1])):
@@ -30,8 +31,12 @@ PROTOCOL_ONLY_HOLDER = textwrap.dedent(r"""
             slot.write(json.dumps({"format": "dk.gate-budget.v1", "pid": os.getpid(), "gate": "vitest"}))
             slot.flush()
             held.append(slot)
+        if stuck:
+            Path(sys.argv[2]).write_text("held")
+            while not stuck.exists() and time.monotonic() < end:
+                time.sleep(0.02)
     Path(sys.argv[2]).write_text("held")
-    time.sleep(60)
+    time.sleep(max(0, end - time.monotonic()))
 """)
 
 XDIST_CONFTEST = textwrap.dedent(r"""
@@ -156,3 +161,25 @@ def test_a_task_with_no_slot_is_env_failed_and_keeps_its_work(tmp_path: Path) ->
     assert (repo.root / "gen/a.txt").read_text() == "unjudged\n"
     line = repo.attempts()[-1]
     assert line["outcome"] == "env_failed" and line["env_category"] == "gate_budget"
+
+
+def test_a_session_held_at_the_turnstile_says_so_and_then_who_holds_the_slot(tmp_path: Path) -> None:
+    """#654: a first try that itself spent over a second at the turnstile found no slot and then waited
+    without a word. The holder lets the turnstile go once dkify's first line is read, and dies once the
+    second is: no step here depends on how long another took."""
+    repo = make_repo(tmp_path, GEN_TASKS, config=_gates("true", 1))
+    ready, let_go, gate = tmp_path / "ready", tmp_path / "let-go", None
+    holder = subprocess.Popen([sys.executable, "-c", PROTOCOL_ONLY_HOLDER, "1", str(ready), str(let_go)], env=repo.env)
+    try:
+        _wait_for(ready.exists, "the holder to take the turnstile and the slot")
+        gate = _start(repo, "gates", "run")
+        first = gate.stdout.readline()  # blocks until dkify says it waits, a second into the wait
+        let_go.touch()
+        second = gate.stdout.readline()
+    finally:
+        holder.kill()
+        holder.wait()
+        rest, err = gate.communicate(timeout=60) if gate else ("", "")
+    assert "waiting for gate budget: g is at the turnstile, which another process has held for over a second" in first
+    assert f"waiting for gate budget: g needs a slot, and all 1 are held by pid {holder.pid} (vitest)" in second
+    assert gate.returncode == 0 and "gates: pass" in rest, rest + err
