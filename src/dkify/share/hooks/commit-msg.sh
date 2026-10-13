@@ -47,15 +47,18 @@ apply() { # $1 = fix | body, $2 = file; fix prints the message, body prints ever
       # A human co-author or "written by hand" is not AI credit and passes.
       ai = "(claude|anthropic|chatgpt|gpt-?[0-9o]|openai|gemini|bard|qwen|codex|copilot|cursor|devin|aider|" \
            "codeium|windsurf|tabnine|deepseek|grok|llm|an? ai([^a-z]|$)|ai (assistant|agent|model|tool))"
+      # What may stand between the verb of a credit and the name: markup ([link], `code`, **bold**, quotes), "the",
+      # "the help of", the vendor. Both the always-on rule and a placeholder phrase use it, so "written by hand"
+      # and "generated with `make`" pass either way.
+      mk = "[`*_\"\047([]*"
+      name = mk "(the[ \t]+)?(help of[ \t]+)?" mk "((github|google|microsoft)[ \t]+)?"
       rx[++nr] = "^[^a-z]*co[-_ ]?authored[-_ ]?by[ \t]*:.*" ai
       rx[++nr] = "(signed[-_ ]?off[-_ ]?by|assisted[-_ ]?by|generated[-_ ]?by)[ \t]*:.*" ai
       rx[++nr] = "(generated|made|written|created|produced|authored|coded|built|drafted)[- \t]+(with|by|using|via)[ \t]+" \
-                 "(the help of[ \t]+)?" ai
+                 name ai
       rx[++nr] = "\360\237\244\226"  # the robot emoji of tool footers
-      # What may follow a placeholder phrase: the name as above, also after a colon, "the", "the help of" or its
-      # vendor, inside markup ([link], `code`, **bold**, quotes), and a bare "AI". "written by hand" passes.
-      mk = "[`*_\"\047([]*"
-      who = "^([ \t]*:[ \t]*|[ \t]+)" mk "(the[ \t]+)?(help of[ \t]+)?" mk "((github|google|microsoft)[ \t]+)?(" ai "|ai([^a-z]|$))"
+      # What may follow a placeholder phrase: the name as above, also after a colon, and a bare "AI".
+      who = "^([ \t]*:[ \t]*|[ \t]+)" name "(" ai "|ai([^a-z]|$))"
     }
     { m[++n] = $0 }
     END {

@@ -144,6 +144,35 @@ def test_ci_check_bans_ai_credit_however_it_is_spelled(repo, case):
     assert out.returncode == (1 if case["banned"] else 0), (case, out.stdout, out.stderr)
 
 
+#: (line, banned) with markup, "the" or "the help of" between a credit's verb and the name (#656 review). Both the
+#: always-on rule and a placeholder phrase see through it; the same shape around a human or a tool still passes.
+MARKUP = [
+    ("Generated with [Claude Code](https://claude.com/claude-code)", True),
+    ("Generated with `claude`", True),
+    ("written by **Claude**", True),
+    ("Written by the Claude agent", True),
+    ("Written by \"Claude\"", True),
+    ("Co-authored with \"Claude\"", True),
+    ("Drafted with _ChatGPT_", True),
+    ("made with the help of 'Copilot'", True),
+    ("Generated with [make](https://www.gnu.org/software/make/)", False),
+    ("Generated with `make`", False),
+    ("written by **hand**", False),
+    ("Written by the release team", False),
+    ("generated with the help of `sed`", False),
+    ("Co-authored with \"Jane Doe\"", False),
+    ("Built with [openapi-ts](https://openapi-ts.dev)", False),
+]
+
+
+@pytest.mark.parametrize("line,banned", MARKUP, ids=[line for line, _ in MARKUP])
+def test_the_always_on_rule_sees_through_markup_and_the(repo, line, banned):
+    """No ban list (the packaged template): "Generated with [Claude Code](…)", "written by **Claude**" and
+    "Written by the Claude agent" are AI credit as much as "Written by Claude"; "written by **hand**" is not."""
+    out = ci_check(repo, line, TEMPLATE)
+    assert out.returncode == (1 if banned else 0), (line, out.stdout, out.stderr)
+
+
 #: The ban list dk-alchemy and dk-web-v3 carry, as 3.x wrote it, with phrases that end in a <placeholder>.
 RULE_LISTED = RULE_3X + "".join(f"- `{phrase}`\n" for phrase in (
     "Co-Authored-By: GPT ...", "Co-Authored-By: Gemini ...", "Co-Authored-By: Qwen ...", "Co-Authored-By: Codex ...",
@@ -160,17 +189,7 @@ PLACEHOLDER = [
     ("Written by AI.", True),
     ("Written by: Claude Code", True),
     ("Written by GitHub Copilot", True),
-    # #656 review: markup or "the" between the prefix and the name still bans; the same shape around a human doesn't.
-    ("Generated with [Claude Code](https://claude.com/claude-code)", True),
-    ("Generated with `claude`", True),
-    ("written by **Claude**", True),
-    ("Written by the Claude agent", True),
-    ("Written by \"Claude\"", True),
-    ("Generated with [make](https://www.gnu.org/software/make/)", False),
-    ("Generated with `make`", False),
-    ("written by **hand**", False),
-    ("Written by the release team", False),
-    ("generated with the help of `sed`", False),
+    *MARKUP,
 ]
 LISTED = [(c["line"], c["banned"]) for c in EVASIONS] + PLACEHOLDER
 
