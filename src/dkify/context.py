@@ -82,6 +82,23 @@ def gitignore(existing: str, patterns: list[str]) -> str:
     return replace_block(existing, "\n".join(patterns), SH_START, SH_END)
 
 
+# dkify 3.x's credentials rule. It also hides .env.example, the names-only template 3.5 commits, and
+# `adopt` keeps a project's .gitignore: sync un-ignores the file from its own block (DKOSPLAT-98).
+ENV_3X, ENV_KEEP = ".env.*", "!.env.example"
+ASSIGN = re.compile(r"^\s*(?:export\s+)?([A-Za-z_]\w*)\s*=(.*)$")
+
+
+def env_values(text: str) -> list[str]:
+    """`NAME (line N)` for each variable a dotenv text sets to a value; never the value itself.
+    `NAME=`, `NAME=""` and `NAME= # note` set none; as in dotenv, `NAME=#x` is the value `#x`."""
+    found = []
+    for n, line in enumerate(text.splitlines(), 1):
+        m = ASSIGN.match(line)
+        if m and re.sub(r"\s#.*$", "", m.group(2)).strip() not in ("", '""', "''"):
+            found.append(f"{m.group(1)} (line {n})")
+    return found
+
+
 # Variables dkify itself reads. Names only: values live in .env.local (gitignored) or the shell.
 CORE_ENV = (
     ("OPENROUTER_API_KEY", "OpenRouter nudges, and the jev connector when it is installed (gates.plugins). "

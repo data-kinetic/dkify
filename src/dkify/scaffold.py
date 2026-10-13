@@ -415,13 +415,24 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
     else:
         _unwire(root, own, ".codex/hooks.json")
     env = root / ".env.example"
-    own.write(".env.example", context.env_example(env.read_text() if env.exists() else "", owners))
+    env_text = env.read_text() if env.exists() else ""
+    own.write(".env.example", context.env_example(env_text, owners))
     # personal and secret files, always ignored
     ignore = [".dk/runs/", ".dk/config.local.toml", ".claude/settings.local.json", ".env", ".env.local"]
     if not cfg.get("commit_renders"):
         ignore = [p for p in render.owned_globs(cfg) + render.entry_globs(desired) if p not in ignore] + ignore
     gi = root / ".gitignore"
-    own.write(".gitignore", context.gitignore(gi.read_text() if gi.exists() else "", sorted(set(ignore))))
+    rules = gi.read_text() if gi.exists() else ""
+    lines = {line.strip() for line in rules.splitlines()}
+    if context.ENV_3X in lines:  # 3.x's rule hides the template 3.5 commits: un-ignore it, unless that exposes values
+        held = [] if context.ENV_KEEP in lines else context.env_values(env_text)  # already un-ignored: nothing to refuse
+        if held:
+            emit.warn(f".env.example holds values ({', '.join(held)}), so dkify left it gitignored: un-ignored, "
+                      "`git add -A` would commit them. Move each value to .env.local, leave `NAME=` here, and run "
+                      "`dkify sync` again; it then adds `!.env.example` to .gitignore.", path=".env.example")
+        else:
+            ignore.append(context.ENV_KEEP)
+    own.write(".gitignore", context.gitignore(rules, sorted(set(ignore))))
 
     if os.environ.get("DKIFY_FAULT") == "sync":  # test seam: prove a failure mid-sync restores the tree
         raise RuntimeError("injected fault (DKIFY_FAULT=sync)")

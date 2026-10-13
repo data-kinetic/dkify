@@ -52,7 +52,7 @@ git status                  # review, then commit it on its own
 - `.dk/specs/`, `.dk/plans/`, `.dk/bugs/` and all of `.dk/memory/`, including `attribution.md`;
 - your content outside the generated markers in `AGENTS.md` and `CLAUDE.md`;
 - your own hooks and settings;
-- `.env.example`.
+- `.env.example` and `.gitignore`. 3.x's `.env.*` rule also hid `.env.example`, so `dkify sync` adds `!.env.example` to its block and the template can be committed. While the file holds values it stays ignored, and sync names each variable to move to `.env.local`.
 
 **`adopt` converts:**
 
