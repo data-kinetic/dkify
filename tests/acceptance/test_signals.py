@@ -300,6 +300,20 @@ def test_swarm_prepare_signalled_ends_every_lanes_setup(tmp_path, trees, sig) ->
     tree.gone()
 
 
+def test_a_stopped_swarm_starts_no_further_setup_command(tmp_path) -> None:
+    """Each lane's first command survives the SIGTERM to its group (it exits 0): its pool thread must not then
+    start the second, nor the git that checks tracked state, once the interrupted dkify ended the groups."""
+    first = "sh -c 'trap \\\"exit 0\\\" TERM; touch $DK_WORKTREE.up; while :; do sleep 0.1; done'"
+    repo = swarm_repo(tmp_path, TWO_WAVES, '[gates]\npreset = "none"\n'
+                      f'[execution]\nworktree_setup = ["{first}", "touch $DK_WORKTREE.second"]\n')
+    owner = Owner([*DK, "--json", "swarm", "prepare"], repo.root, repo.env, tmp_path)
+    worktrees = lambda suffix: list(repo.root.glob(f".dk/runs/*/worktrees/*.{suffix}"))
+    _wait_for(lambda: len(worktrees("up")) == 2, "both lanes' first setup command to start", limit=60)
+    owner.signal(signal.SIGTERM)
+    assert owner.wait() == 128 + signal.SIGTERM, owner.text()
+    assert worktrees("second") == [], "a pool thread started a setup command after the interrupt"
+
+
 # ---------- tag checks (`dkify tag check`, and `dkify check`'s tags leg)
 
 def _tag(timeout_s: int = 300) -> str:
@@ -367,6 +381,25 @@ def test_task_verify_interrupted_in_a_commit_hook_unticks_and_says_so(tmp_path, 
     assert owner.result()["reason"] == f"the commit: interrupted by {sig.name}"
     assert repo.head() == head and (repo.root / f".dk/specs/{FEATURE}/tasks.md").read_text() == tasks
     assert repo.attempts() == []
+
+
+@SIGNALS
+def test_task_verify_interrupted_after_the_commit_landed_reports_and_records_it(tmp_path, trees, sig) -> None:
+    tree = trees(tmp_path)
+    repo = make_repo(tmp_path, GEN_TASKS, config='[gates]\npreset = "none"\n')
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    repo.write("gen/a.txt", "work\n")
+    head = repo.head()
+    _hook(repo.root, "post-commit")
+    owner = Owner([*DK, "--json", "task", "verify", "T001"], repo.root, repo.env | tree.env, tmp_path)
+    tree.up()
+    owner.signal(sig)
+    assert owner.wait() == 128 + sig, owner.text()
+    tree.gone()
+    result, sha = owner.result(), repo.head()
+    assert sha != head and (result["outcome"], result["commit"], result["interrupted"]) == ("done", sha, sig.name)
+    assert "Nothing was committed" not in owner.text()
+    assert [(a["outcome"], a["commit"], a["interrupted"]) for a in repo.attempts()] == [("done", sha, sig.name)]
 
 
 @SIGNALS

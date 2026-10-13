@@ -836,9 +836,10 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
             git(project, *argv, "--", *commit_paths, input=message.encode())
             sha = head(project)
     except proc.Signalled as exc:  # git and its hooks are gone; untick unless the commit landed first
-        if head(project) == snap["pre_sha"]:
+        if (sha := head(project)) == snap["pre_sha"]:
             tasks_md.write_bytes(original)
-        return _interrupted(v, f"the commit: interrupted by {exc.name}", exc.status)
+            return _interrupted(v, f"the commit: interrupted by {exc.name}", exc.status)
+        stopped = exc  # it landed (a post-commit hook was running): the task is done, and the exit says what stopped
     except gates.GitError as exc:
         tasks_md.write_bytes(original)
         v.record("gate_failed", diff=diff_text(project, snap, ch), gates=[r.record() for r in results]
@@ -849,15 +850,20 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
                     f"gates passed but the commit failed: {exc}\nnext: fix the commit hook or repo state, then "
                     f"`dkify task verify {task_id}` again (nothing was rolled back)")
         return 1
-    v.record("done", gates=[r.record() for r in results], files=ch.files, commit=sha, **extra)
+    else:
+        stopped = None
+    late = {"interrupted": stopped.name} if stopped else {}
+    v.record("done", gates=[r.record() for r in results], files=ch.files, commit=sha, **extra, **late)
     _close(project, task_id)
     emit.event("task.done", f"{task_id} green: committed {sha[:12]} ({len(ch.files)} file(s)"
                + (", ticked" if ticked else "") + ")", task=task_id, commit=sha, files=ch.files, run_id=run_id)
     unjudged = "".join(f"; plugin gate {n} did not judge it: {why}" for n, why in v.not_judged.items())
     emit.result({"task": task_id, "outcome": "done", "commit": sha, "run_id": run_id, "files": ch.files,
-                 "untouched_declared": untouched, "jev": v.jev, "not_judged": v.not_judged},
-                f"done: {task_id} committed as {sha[:12]}{unjudged}. next: `dkify task begin <next task>`")
-    return 0
+                 "untouched_declared": untouched, "jev": v.jev, "not_judged": v.not_judged, **late},
+                f"done: {task_id} committed as {sha[:12]}{unjudged}"
+                + (f"; {stopped.name} arrived after the commit landed (its post-commit hook was ended)" if stopped else "")
+                + ". next: `dkify task begin <next task>`")
+    return stopped.status if stopped else 0
 
 
 def features_name(project: Path, feature: str) -> str:

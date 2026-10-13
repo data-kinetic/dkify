@@ -16,9 +16,10 @@
      commit, a tick, or a passing gate) -> `nudge.handoff` + a notification instead;
    - more than `max_per_hour` nudges in the last hour.
 3. Generate with `[nudge] via` (auto = the first configured agent CLI on PATH):
-   claude -p, text only (fast lane), codex exec --json, or OpenRouter. Text only; the prompt
-   is `templates/nudge-prompt.md` (versioned, overridable via paths.resolve). The model
-   answers with one instruction (<= 80 words) or `NO_NUDGE: <reason>`.
+   claude -p, text only (fast lane; Claude Code 2.1.101 or newer, else refused), codex exec
+   --json, or OpenRouter. Text only; the prompt is `templates/nudge-prompt.md` (versioned,
+   overridable via paths.resolve). The model answers with one instruction (<= 80 words) or
+   `NO_NUDGE: <reason>`.
 4. Deliver per mode and log to `.dk/runs/nudges.jsonl`:
    {ts, feature, packet_hash, text, via, delivered, mode, head, done_rows, source}.
 
@@ -33,6 +34,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -268,6 +270,32 @@ def render_prompt(project: Path, packet: dict) -> str:
     return found[1].read_text(encoding="utf-8").replace("{{packet}}", json.dumps(public, indent=1, default=str))
 
 
+#: The oldest Claude Code the generator starts. Before it, `--setting-sources` without `user` made Claude Code's
+#: cleanup ignore cleanupPeriodDays and delete conversation history older than 30 days (its changelog, 2.1.101).
+CLAUDE_FLOOR = (2, 1, 101)
+
+
+def claude_floor() -> None:
+    """Refuse a Claude Code below CLAUDE_FLOOR, or one whose version cannot be told: the isolation flags are never
+    dropped instead. A missing `claude` is `_run`'s to report."""
+    floor, fix = ".".join(map(str, CLAUDE_FLOOR)), "Run `claude update`, or set [nudge] via to codex or openrouter"
+    if not shutil.which("claude"):
+        return
+    try:
+        out = subprocess.run(["claude", "--version"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise GeneratorError(f"`claude --version` did not run ({type(exc).__name__}), so it cannot be checked "
+                             f"against {floor}, the oldest Claude Code a nudge starts. {fix}") from None
+    found = re.match(r"\s*(\d+)\.(\d+)\.(\d+)", out.stdout) if out.returncode == 0 else None
+    if found is None:
+        raise GeneratorError(f"`claude --version` (exit {out.returncode}) printed no version to compare with {floor}, "
+                             f"the oldest Claude Code a nudge starts. {fix}")
+    if tuple(map(int, found.groups())) < CLAUDE_FLOOR:
+        raise GeneratorError(f"Claude Code {found.group().strip()} is older than {floor}: with the isolation flags a "
+                             "nudge passes, it deletes conversation history older than 30 days whatever your "
+                             f"cleanupPeriodDays. {fix}")
+
+
 def generate(via: str, prompt: str, cfg: dict, project: Path) -> str:
     """Text only: never tools. Returns the model's raw answer."""
     from dkify import config
@@ -275,11 +303,13 @@ def generate(via: str, prompt: str, cfg: dict, project: Path) -> str:
     timeout = float(config.get(cfg, "nudge.timeout_s", 90))
     eg = egress(project)
     if via == "claude":
+        claude_floor()
         model = str(config.get(cfg, "lanes.fast.claude", "haiku"))
         # not --bare: bare mode refuses subscription login (L0 spike 2). These flags keep it text-only.
         argv = ["claude", "-p", "--model", model, "--output-format", "text", "--tools", "",
                 "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence"]
-        return _run(argv, prompt, timeout, project, child_env(via, eg))
+        # Auto-memory is not a setting source: without this the developer's ~/.claude memory is in the prompt.
+        return _run(argv, prompt, timeout, project, {**child_env(via, eg), "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"})
     if via == "codex":
         model = str(config.get(cfg, "lanes.fast.codex", "")) or None
         argv = ["codex", "exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check"]

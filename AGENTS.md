@@ -36,3 +36,55 @@ Co-Authored-By: Dkify <dkify@datakinetic.com>
 ```
 
 No `Co-Authored-By: Claude/GPT/Codex…` or "Generated with" lines.
+
+<!-- dk:generated:start -->
+## dkify
+
+This repo uses dkify: spec-driven development where **the agent does the work and `dkify` reports and verifies**. Agents configured: claude. Stack: python.
+
+**Before non-trivial work** read `.dk/memory/principles.md` and `.dk/memory/lessons.md`. Plan before code when a change takes three or more steps.
+
+### Workflow
+
+`/dk-specify` → `/dk-clarify` → `/dk-plan` → `/dk-tasks` → `/dk-analyze` → `/dk-stage` → `/dk-implement` (one task at a time) or `/dk-swarm` (parallel waves) → `/dk-checklist`. `/dk-auto` runs the planning half from a brief; `/dk-build` runs the rest — every stage implemented, reviewed and closed. Each feature lives in `.dk/specs/NNN-name/`.
+
+`dkify tasks`, `dkify graph waves`, `dkify stage status` and `dkify task verify` tell you what is true; add `--json` to read them as data. `dkify dashboard` shows progress.
+
+If dkify itself gets something wrong (a crash, a hook that blocks or allows wrongly, output that misleads you), record it: `dkify feedback add "<what it did, what you expected>"`. It stays on this machine.
+
+### Commands
+
+- `/dk-analyze` — Audit a feature's spec, plan and tasks for consistency — deterministic checks first, then Jev coverage, then judged passes — with concrete fixes for anything critical or high.
+- `/dk-auto` — Run the whole planning pipeline in this session from a brief — specify, clarify (answered with recorded assumptions), plan, tasks, graph check, analyze — checkpointing each phase so a dead session resumes where it stopped.
+- `/dk-build` — Build a planned feature to completion in this session — optimise the execution plan with /dk-analyze, then drive every stage through implement or swarm, review and close, checkpointing so a dead session resumes where it stopped.
+- `/dk-checklist` — Generate the pre-merge checklist for a feature — every requirement, story and quality bar tied to the evidence that proves it — and fill in what can be checked now.
+- `/dk-clarify` — Find the ambiguities in a feature spec that would cause rework, ask about them one at a time, and record the answers in the spec.
+- `/dk-constitution` — Establish the project's principles, conventions and quality bar, and turn its non-negotiables into enforced tags.
+- `/dk-debug` — Find and fix problems — a reported bug, a failed dkify run, or a whole-app audit — by reproducing first, fixing the cause, proving the fix, and drafting issues for what is left.
+- `/dk-harness` — Author or extend this app's harness — the repo-local skills (and optional CLI) that teach every agent how to operate this app — then verify it renders and its CLI contract holds.
+- `/dk-implement` — Implement a feature's pending tasks in this session, one at a time — begin, do exactly that task, verify. Green commits; red is rolled back and fixed or escalated.
+- `/dk-plan` — Turn a feature spec into a technical implementation plan — stack, structure, design, tests and decisions, with research where the answer is not known.
+- `/dk-specify` — Write a feature specification (what and why, not how) from a brief or a description.
+- `/dk-stage` — Group a large tasks.md into PR-sized stages with entry and exit gates, and keep stage-status.md as the checkpoint a cold session resumes from. Modes init, status, next, defer, close, replan, resume.
+- `/dk-swarm` — Lead a coordinated swarm — run a feature's tasks in parallel waves, one dk-worker subagent per task in its own git worktree, then merge each wave back in order. Conflicts are never auto-resolved.
+- `/dk-tasks` — Break a feature's plan into a dependency-ordered tasks.md that declares every file each task touches, then check it with the graph.
+- `/dk-taskstoissues` — Turn a feature's open tasks into GitHub issues with their files, dependencies and acceptance criteria, linked in dependency order. Idempotent.
+- `/lessons-learned` — Record a lesson after something went wrong or a tricky task finished, or consult past lessons before work that resembles something already attempted.
+
+### What is enforced, and where
+
+- Claude Code: hooks block (exit 2) edits without a plan and feed tag violations back.
+- CI (`dkify check`) runs the same gates on every PR, whoever wrote it; it fails closed.
+
+### Principle tags
+
+No principle tags are active. `dkify tag list` shows what can be added.
+
+### Attribution
+
+Follow `.dk/memory/attribution.md` for commit and PR authorship; `dkify task verify` writes it into every commit it makes.
+
+### Files
+
+Content between the dk:generated markers is rewritten by `dkify sync`; everything else in this file is yours. To change a dkify command or template for this repo only, put your version at the same path under `.dk/overrides/` — it wins over the central copy. `dkify config explain <key>` documents every setting.
+<!-- dk:generated:end -->

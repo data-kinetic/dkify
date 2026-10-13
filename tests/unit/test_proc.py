@@ -8,6 +8,7 @@ tests/acceptance/test_signals.py.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import signal
 import subprocess
@@ -149,3 +150,38 @@ def test_a_second_ctrl_c_during_the_grace_does_not_abort_the_teardown(tmp_path, 
     code, out = _exit(owner, tmp_path)
     assert code == 130, out
     tree.gone()
+
+
+SPAWN_WINDOW = textwrap.dedent(r"""
+    import os, signal, subprocess, sys
+    from dkify import proc
+    real = subprocess.Popen
+
+    class Late(real):  # the signal lands after the fork, before run() has registered the pid
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            print(self.pid, flush=True)
+            os.kill(os.getpid(), signal.SIGTERM)
+            sum(range(10000))  # the handler runs here, inside Popen, if it is not held
+
+    subprocess.Popen = Late
+    try:
+        proc.run(["sleep", "300"], cwd=None, watchdog=False)
+    except KeyboardInterrupt as exc:  # cli.main
+        sys.exit(getattr(exc, "status", 130))
+""")
+
+
+def test_a_signal_in_the_spawn_window_still_ends_the_child(tmp_path) -> None:
+    with (tmp_path / "owner.out").open("w") as out:
+        owner = subprocess.Popen([sys.executable, "-c", SPAWN_WINDOW], cwd=tmp_path, stdin=subprocess.DEVNULL,
+                                 stdout=out, stderr=subprocess.STDOUT, preexec_fn=_as_from_a_terminal)
+    code, text = _exit(owner, tmp_path)
+    child = int(text.split()[0])
+    try:
+        assert code == 128 + signal.SIGTERM, text
+        state = lambda: subprocess.run(["ps", "-o", "stat=", "-p", str(child)], capture_output=True, text=True).stdout
+        _wait_for(lambda: not state().strip() or state().startswith("Z"), "the child to be gone (it was orphaned)")
+    finally:
+        with contextlib.suppress(OSError):
+            os.kill(child, signal.SIGKILL)
