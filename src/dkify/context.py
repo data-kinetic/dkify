@@ -156,9 +156,10 @@ HOOK_TIMEOUT_S = 30  # seconds an agent gives each rendered hook; the Stop hook'
 def hook_entries(agent: str, shim: str | None = None) -> dict[str, list]:
     shim = shim or hook_bin()
 
-    def cmd(name: str) -> dict:  # Codex's hooks say so, so their messages name `$dk-x` (#521)
-        flag = " --agent codex" if agent == "codex" else ""
-        return {"type": "command", "command": f"{shim} hook {name}{flag}", "timeout": HOOK_TIMEOUT_S}
+    def cmd(name: str, never_blocks: bool = False) -> dict:  # Codex's hooks say so, so their messages name `$dk-x` (#521)
+        flag = " --agent codex" if agent == "codex" else ""  # `|| true`: a dkify that predates the hook never blocks
+        return {"type": "command", "command": f"{shim} hook {name}{flag}" + (" || true" if never_blocks else ""),
+                "timeout": HOOK_TIMEOUT_S}
 
     edit = EDIT_MATCHER[agent]
     return {
@@ -167,7 +168,7 @@ def hook_entries(agent: str, shim: str | None = None) -> dict[str, list]:
         "SessionStart": [{"matcher": "startup|resume|clear|compact", "hooks": [cmd("brief")]}],
         "Stop": [{"hooks": [cmd("stop")]}],
         # Claude only: Codex's hooks stay as they are, so Codex needs no re-approval in /hooks (#582)
-        **({"SessionEnd": [{"hooks": [cmd("session-end")]}], "UserPromptSubmit": [{"hooks": [cmd("prompt")]}]}
+        **({"SessionEnd": [{"hooks": [cmd("session-end")]}], "UserPromptSubmit": [{"hooks": [cmd("prompt", True)]}]}
            if agent == "claude" else {}),
     }
 

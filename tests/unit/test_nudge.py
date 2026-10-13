@@ -225,7 +225,7 @@ def test_the_claude_generator_is_isolated_under_egress_too(project: Path, agents
     monkeypatch.delenv("CLAUDE_CODE_DISABLE_AUTO_MEMORY", raising=False)
     _egress_shim(project, EGRESS_REPLY)
     say(monkeypatch, "Run /dk-swarm for wave 2.")
-    assert nudge.generate("claude", "p", {}, project) == "Run /dk-swarm for wave 2."
+    assert nudge.generate("claude", "p", {"nudge": {"allowed_via": ["claude", "dkos"]}}, project) == "Run /dk-swarm for wave 2."
     assert agents()[0]["auto_memory_off"] == "1"
 
 
@@ -479,7 +479,10 @@ def test_egress_routes_direct_calls_and_never_reaches_openrouter(project: Path, 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
     assert nudge.choose_via({"agents": ["omp"], "nudge": {"via": "auto"}}, project) is None  # a connection alone: no
     assert nudge.choose_via({"agents": ["omp"], "nudge": {"via": "auto", "allowed_via": ["dkos"]}}, project) == "openrouter"
-    assert nudge.generate("openrouter", "p", {"nudge": {"openrouter_model": "m"}}, project) == "next: run the tests"
+    with pytest.raises(nudge.GeneratorError, match="does not list"):  # connected, dkos not allowed: no direct call
+        nudge.generate("openrouter", "p", {"nudge": {"openrouter_model": "m", "allowed_via": ["openrouter"]}}, project)
+    assert nudge.generate("openrouter", "p", {"nudge": {"openrouter_model": "m", "allowed_via": ["dkos", "openrouter"]}},
+                          project) == "next: run the tests"
     [(url, headers)] = sent
     assert url == "https://llm.dk-os.test/v1/chat/completions" and "openrouter.ai" not in url
     assert headers["Authorization"] == "Bearer sk-egress-secret" and headers["X-dk-workspace"] == "w1"
@@ -506,7 +509,7 @@ def test_egress_without_a_key_fails_closed_naming_model_key(project: Path, monke
     _egress_shim(project, reply, code)
     monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: pytest.fail("fell back to a direct call"))
     with pytest.raises(nudge.GeneratorError, match="dkify ops model-key"):
-        nudge.generate("openrouter", "p", {}, project)
+        nudge.generate("openrouter", "p", {"nudge": {"allowed_via": ["dkos", "openrouter"]}}, project)
 
 
 def test_a_stalled_handoff_notifies_once_until_progress(project: Path, agents, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -700,7 +703,9 @@ def test_a_stale_or_foreign_nudge_auto_is_ignored(project: Path, agents, monkeyp
     if hours_ago:
         assert (time.time() - path.stat().st_mtime < 60) is live  # a live one's TTL restarts at each stop
     findings = nudge.doctor_findings(project, {"nudge": {"timeout_s": 90}})
-    assert [f[1] for f in findings if "nudge.auto" in f[1]] == ([] if live or owner == "s-dead" else [findings[0][1]])
+    assert bool([f for f in findings if "nudge.auto" in f[1]]) is not live
+    if owner == "s-dead":
+        assert "claimed by Claude Code session s-dead" in findings[0][1] and "s-1 (claude)" in findings[0][1]
 
 
 def test_dk_build_claims_nudge_auto_for_its_session(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -890,6 +895,83 @@ def test_a_lanes_excerpt_is_read_in_its_worktree(project: Path) -> None:
     (lane / "w" / "pytest.log").write_text("E   assert lane-only failure\n")
     [failure] = nudge.build_packet(project, fdir(project))["failures"]
     assert failure["task"] == "T003" and "lane-only failure" in failure["excerpt"]
+
+
+def test_an_older_dkify_never_blocks_a_prompt(project: Path, tmp_path: Path) -> None:
+    """A downgrade, or a teammate on an older dkify with .claude/settings.json committed: `hook prompt` is unknown
+    there. The rendered command ends `|| true`, and an unknown hook exits 1, never 2 (which would erase the prompt)."""
+    import subprocess
+
+    from dkify import context
+
+    old = tmp_path / "old-dkify"
+    old.write_text('#!/bin/sh\necho "unknown hook $2" >&2\nexit 2\n')  # 3.8.0's fast path
+    old.chmod(0o755)
+    [command] = [h["command"] for g in context.hook_entries("claude", str(old))["UserPromptSubmit"] for h in g["hooks"]]
+    assert subprocess.run(["sh", "-c", command], input="{}", text=True, capture_output=True).returncode == 0
+    assert cli.main(["hook", "some-future-hook"]) == 1
+
+
+def test_a_gate_green_all_along_is_no_progress(project: Path) -> None:
+    red = [{"name": "lint", "passed": True}, {"name": "pytest", "passed": False}]
+    attempt(project, task="T002", attempt=1, outcome="gate_failed", ts=ts(40), gates=red)
+    _stalled(project)
+    for n in (2, 3):  # lint green, tests red, again and again
+        attempt(project, task="T002", attempt=n, outcome="gate_failed", ts=ts(20 - n), gates=red)
+    assert check(project)[0] == "handoff"
+    attempt(project, task="T002", attempt=4, outcome="gate_failed", ts=ts(1),
+            gates=[{"name": "pytest", "passed": True}, {"name": "mypy", "passed": False}])  # pytest failed before
+    assert check(project) is None
+
+
+def test_the_gateway_is_used_only_when_dkos_is_allowed(project: Path, agents, monkeypatch: pytest.MonkeyPatch) -> None:
+    _egress_shim(project, EGRESS_REPLY)
+    seen = []
+    monkeypatch.setattr(nudge, "_run", lambda argv, stdin, timeout, cwd, env: seen.append(env) or "ok")
+    nudge.generate("claude", "p", {"nudge": {"allowed_via": ["claude"]}}, project)
+    nudge.generate("claude", "p", {"nudge": {"allowed_via": ["claude", "dkos"]}}, project)
+    assert "ANTHROPIC_BASE_URL" not in seen[0] and seen[1]["ANTHROPIC_BASE_URL"] == "https://llm.dk-os.test/v1"
+    (project / ".dk" / "runs" / "last-session.json").write_text(json.dumps({"session_id": "s", "agent": "claude"}))
+    assert nudge.resume_session(project, "x", {"agents": ["codex"], "nudge": {"allowed_via": ["codex"]}}) is None
+
+
+def test_a_stall_after_marks_only_progress_is_told_again(project: Path) -> None:
+    state = nudge.current_state(project, fdir(project))
+    assert nudge.escalate_once(project, FEATURE, state) and not nudge.escalate_once(project, FEATURE, state)
+    _blocker_opened(project)  # same HEAD, same ticks
+    assert nudge.escalate_once(project, FEATURE, nudge.current_state(project, fdir(project)))
+
+
+def test_no_generator_in_the_stop_hook_is_said_once(project: Path, bindir: Path, monkeypatch: pytest.MonkeyPatch,
+                                                    capsys) -> None:
+    told = []
+    monkeypatch.setattr(nudge, "notify", lambda message, title="dkify": told.append(message) or True)
+    monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}/usr/bin{os.pathsep}/bin")  # no claude
+    _auto(project)
+    assert nudge.on_stop(project, PAYLOAD) == 0 and "no nudge generator" in capsys.readouterr().err
+    assert nudge.on_stop(project, PAYLOAD) == 0 and capsys.readouterr().err == ""
+    assert len(told) == 1 and (project / ".dk" / "runs" / "events.jsonl").read_text().count('"nudge.error"') == 2
+
+
+def test_max_per_hour_holds_every_stop(project: Path, agents, monkeypatch: pytest.MonkeyPatch) -> None:
+    told = []
+    monkeypatch.setattr(nudge, "notify", lambda message, title="dkify": told.append(message) or True)
+    _per_hour(project)
+    _auto(project)
+    say(monkeypatch, "Pick up T003.")
+    assert nudge.on_stop(project, dict(PAYLOAD, stop_hook_active=False)) == 0 and agents() == []
+    assert told and told[0].startswith("dkify paused nudges: 6 nudges in the last hour") and "next allowed in" in told[0]
+
+
+def test_scrub_redacts_keys_and_pacing_reads_plainly(project: Path) -> None:
+    clean = nudge.scrub({"tags": {"NOCUST": {"title": "c", "enforce": [{"grep": "ACME-\\d+", "must": "absent"}]}}})
+    assert clean({"ACME-1": "ACME-2"}) == {"[redacted by a tag]": "[redacted by a tag]"}
+    head = git(project, "rev-parse", "HEAD")
+    history(project, [{"ts": ts(0.5), "head": head, "done_rows": 1}])
+    kind, reason, rail = check(project)
+    import re
+
+    assert rail == "interval" and re.match(r"last one (29|30|31) s ago; next allowed in (89|90|91) s \(", reason), reason
 
 
 @pytest.mark.timing

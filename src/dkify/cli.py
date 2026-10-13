@@ -223,7 +223,7 @@ def build_parser() -> argparse.ArgumentParser:
             continue  # module not built yet
 
     p = sub.add_parser("hook", help="agent hook entry point (reads the hook payload on stdin)")
-    p.add_argument("name", choices=["plan-gate", "tag-gate", "brief", "stop", "session-end"])
+    p.add_argument("name", choices=["plan-gate", "tag-gate", "brief", "stop", "session-end", "prompt"])
     p.add_argument("--agent", choices=["claude", "codex", "omp"], help="the calling agent, so messages use its syntax")
     p.set_defaults(fn=cmd_hook)
     return parser
@@ -263,7 +263,9 @@ def _run(argv: list[str]) -> int:
 
         agent = argv[3] if len(argv) == 4 and argv[2] == "--agent" else None
         ok = argv[1] in hooks.HANDLERS and (len(argv) == 2 or agent is not None)
-        return hooks.run(argv[1], agent) if ok else 2
+        if not ok:  # an unknown hook (a newer render, an older dkify) fails without blocking: 1, never 2
+            print(f"dkify {__version__}: no hook {argv[1]!r} (or a bad --agent); `dkify sync` renders this version's", file=sys.stderr)
+        return hooks.run(argv[1], agent) if ok else 1
     # --json is accepted anywhere on the line; subcommands that also declare it would
     # otherwise reset the global flag through argparse's subparser defaults.
     cut = argv.index("--") if "--" in argv else len(argv)  # what follows `--` is the plugin's, as written

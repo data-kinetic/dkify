@@ -211,10 +211,12 @@ def current_state(project: Path, fdir: Path | None) -> dict:
 
 
 def _passing_between(attempts: list[dict], start: str | None, end: str | None) -> bool:
-    """A passing gate or attempt in (start, end], or a judge verdict there that is a pass or changes the task's."""
+    """In (start, end]: a successful attempt, a gate that failed in the task's previous attempt and passes now
+    (never a gate that was green all along: a lint-green, test-red retry loop is no progress), or a judge
+    verdict that is a pass or changes the task's."""
     from dkify import report, runlog
 
-    lo, hi, verdicts = report.parse_ts(start), report.parse_ts(end), {}
+    lo, hi, verdicts, failed = report.parse_ts(start), report.parse_ts(end), {}, {}
     for a in attempts:
         ts = report.parse_ts(a.get("ts"))
         inside = ts is not None and not (lo and ts <= lo) and not (hi and ts > hi)
@@ -224,8 +226,11 @@ def _passing_between(attempts: list[dict], start: str | None, end: str | None) -
                 if inside and (v == "pass" or verdicts.get((a.get("task"), key), v) != v):
                     return True
                 verdicts[(a.get("task"), key)] = v
-        if inside and (a.get("outcome") in report.SUCCESS or any(g.get("passed") for g in a.get("gates") or [])):
+        gates = a.get("gates") or []
+        if inside and (a.get("outcome") in report.SUCCESS or any(
+                g.get("passed") and g.get("name") in failed.get(a.get("task"), ()) for g in gates)):
             return True
+        failed[a.get("task")] = {g.get("name") for g in gates if not g.get("passed", g.get("exit") == 0)}
     return False
 
 
@@ -289,8 +294,8 @@ def stalled_run(project: Path, history: list[dict], state: dict, cap: int = 10) 
 def rails(project: Path, packet: dict, cfg: dict, history: list[dict], state: dict,
           continuation: bool = True) -> tuple[str, str, str] | None:
     """(kind, reason, rail) when the nudge must not fire; kind is `hold` or `handoff`. `packet` needs only
-    gate_state's keys. Pacing (max_per_hour, min_interval_s) holds only a continuation (`stop_hook_active`, or
-    the CLI): a stop that ends the agent's own turn always gets its nudge."""
+    gate_state's keys. max_per_hour holds every stop; min_interval_s only a continuation (`stop_hook_active`,
+    or the CLI): a stop that ends the agent's own turn otherwise gets its nudge."""
     from dkify import config, report
 
     if (runs(project) / "nudge.stop").exists():
@@ -308,15 +313,18 @@ def rails(project: Path, packet: dict, cfg: dict, history: list[dict], state: di
     per_hour, cap = int(config.get(cfg, "nudge.max_per_hour", 6)), int(config.get(cfg, "nudge.max_consecutive", 3))
     hour_ago = report.now() - timedelta(hours=1)
     recent = [n for n in history if n.get("delivered") and (report.parse_ts(n.get("ts")) or hour_ago) > hour_ago]
-    if continuation and len(recent) >= per_hour:  # the cheapest rail first: no attempt log, no git
-        return "hold", f"{len(recent)} nudges in the last hour (max_per_hour={per_hour})", "per_hour"
+    if len(recent) >= per_hour:  # a ceiling on every agent, continuation or not; the cheapest rail, so first
+        left = min(report.parse_ts(n.get("ts")) or hour_ago for n in recent) - hour_ago
+        return "hold", (f"{len(recent)} nudges in the last hour (max_per_hour={per_hour}); next allowed in "
+                        f"{left.total_seconds() / 60:.0f} min"), "per_hour"
     stalled = stalled_run(project, history, state, cap)
     if stalled >= cap:
         return "handoff", f"{stalled} nudges or no-change holds in a row without progress (max_consecutive={cap})", "stalled"
     base, last = float(config.get(cfg, "nudge.min_interval_s", 120)), history[-1] if history else {}
     wait, since = base * 2 ** (stalled - 1), (report.now() - (report.parse_ts(last.get("ts")) or hour_ago)).total_seconds()
     if continuation and stalled and since < wait:
-        return "hold", f"{since:.0f} s since the last nudge (min_interval_s={base:g}, {wait:g} s after {stalled} without progress)", "interval"
+        return "hold", (f"last one {since:.0f} s ago; next allowed in {wait - since:.0f} s (min_interval_s={base:g}, "
+                        f"doubled for each of {stalled} without progress)"), "interval"
     return None
 
 
@@ -353,6 +361,11 @@ def egress(project: Path, timeout: float = 10) -> dict | None:
     headers = got.get("headers") if isinstance(got.get("headers"), dict) else {}
     return {"base_url": str(got["base_url"]).rstrip("/"), "api_key": str(got["api_key"]),
             "headers": {str(k): str(v) for k, v in headers.items()}}
+
+
+def gateway(project: Path, cfg: dict, timeout: float = 10) -> dict | None:
+    """DK-OS's egress, only when nudge.allowed_via lists `dkos`: without it no call goes through the gateway."""
+    return egress(project, timeout) if "dkos" in allowed_via(cfg) else None
 
 
 def child_env(via: str, eg: dict | None) -> dict:
@@ -408,7 +421,7 @@ def scrub(cfg: dict) -> Callable[[object], object]:
 
     def clean(value: object) -> object:
         if isinstance(value, dict):
-            return {k: clean(v) for k, v in value.items()}
+            return {clean(k): clean(v) for k, v in value.items()}
         if isinstance(value, list):
             return [clean(v) for v in value]
         if not isinstance(value, str):
@@ -461,7 +474,10 @@ def generate(via: str, prompt: str, cfg: dict, project: Path, timeout: float | N
 
     deadline = time.monotonic() + (timeout or float(config.get(cfg, "nudge.timeout_s", 90)))
     left = lambda cap=None: max(1.0, min(deadline - time.monotonic(), cap or 1e9))  # noqa: E731
-    eg = egress(project, left(10))
+    eg = gateway(project, cfg, left(10))
+    if via == "openrouter" and eg is None and (paths.connection_root(project) / EGRESS).is_file():
+        raise GeneratorError("connected to DK-OS: a direct call goes only through its egress, and nudge.allowed_via "
+                             "does not list \"dkos\"")
     if via == "claude":
         claude_floor(left(30))
         model = str(config.get(cfg, "lanes.fast.claude", "haiku"))
@@ -552,12 +568,12 @@ def clean_answer(text: str) -> tuple[str | None, str | None]:
 
 
 def escalate_once(project: Path, feature: str | None, state: dict) -> bool:
-    """True the first time a feature stalls at this state (head + ticked rows), so a human is told once per
+    """True the first time a feature stalls at this state (head + ticked rows + marks), so a human is told once per
     stall, not on every stop tick (#432); progress changes the state and re-arms it. Durable across sessions."""
     from dkify import runlog
 
     path = runs(project) / "nudge-escalations.json"
-    key = f"{state.get('head')}:{state.get('done_rows')}"
+    key = f"{state.get('head')}:{state.get('done_rows')}:{state.get('marks')}"
     try:
         seen = json.loads(path.read_text())
     except (OSError, ValueError):
@@ -608,16 +624,16 @@ def remember_session(project: Path, payload: dict) -> None:
         pass
 
 
-def resume_session(project: Path, text: str) -> str | None:
+def resume_session(project: Path, text: str, cfg: dict | None = None) -> str | None:
     """Deliver to an idle session headlessly. UNVERIFIED until the L0 spike: `claude -p --resume`
     appending a turn to a session that another interactive client may still hold is not yet
     proven, so the delivery is recorded as `resume-unverified`, and the caller also notifies."""
     session = last_session(project)
-    if not session.get("session_id") or session.get("agent", "claude") != "claude" or not shutil.which("claude"):
+    if "claude" not in allowed_via(cfg or {}) or not session.get("session_id") or session.get("agent", "claude") != "claude" or not shutil.which("claude"):
         return None
     log = runs(project) / f"nudge-resume-{time.strftime('%Y%m%dT%H%M%S')}.log"
     try:
-        env = child_env("claude", egress(project))
+        env = child_env("claude", gateway(project, cfg or {}))
     except GeneratorError as exc:
         emit.warn(f"nudge: not resuming the session: {exc}")
         return None
@@ -666,12 +682,20 @@ def decide(project: Path, fdir: Path | None, cfg: dict, *, mode: str, source: st
                    f"nudge held: {reason}") + (" (already told; quiet until progress)" if tell and not first else ""),
                    feature=feature, reason=reason, notified=first, rail=rail)
         if first:
-            notify(f"dkify needs you: {reason}")
+            notify(f"dkify needs you: {reason}" if kind == "handoff" or rail not in ("interval", "per_hour")
+                   else f"dkify paused nudges: {reason}")
         if rail == "no_change":  # counts toward max_consecutive: a stall held this way still reaches the handoff
             _log(project, {"ts": emit._now(), "feature": feature, "packet_hash": digest, "text": None,
                            "held": rail, "delivered": None, "mode": mode, "source": source, **state})
         return {"status": kind, "reason": reason, "packet_hash": digest}
     via = choose_via(cfg, project)
+    if via is None and source == "stop-hook":  # the agent waits on a nudge that cannot come: said once per stall
+        reason = f"no nudge generator is allowed or installed (nudge.allowed_via: {', '.join(allowed_via(cfg)) or 'none'})"
+        first = escalate_once(project, feature, state)
+        emit.event("nudge.error", f"nudge: {reason}", feature=feature, reason=reason, rail="no_generator", notified=first)
+        if first:
+            print(f"dkify nudge: {reason}", file=sys.stderr)
+            notify(f"dkify needs you: {reason}")
     if via is None:
         return {"status": "error", "reason": f"no generator allowed (nudge.allowed_via: {', '.join(allowed_via(cfg)) or 'none'}): "
                 "install claude or codex, or set OPENROUTER_API_KEY and [nudge] via = \"openrouter\"", "packet_hash": digest, "usage": True}
@@ -754,7 +778,11 @@ def doctor_findings(project: Path, cfg: dict) -> list[tuple[str, str, str]]:
     with contextlib.suppress(TypeError, ValueError):
         emit.event("doctor.note", f"info   nudge: the Stop hook gives the generator {timeout_s(cfg, 'stop-hook'):g} s "
                    f"(nudge.timeout_s = {timeout_s(cfg, 'cli'):g}, capped at the hook's timeout less {HOOK_MARGIN_S} s)", log=False)
-        why = auto_marker(project, cfg)  # its own claim and age: no session to compare with here
+        why, last = auto_marker(project, cfg), last_session(project)  # its own claim and age first
+        owner = "" if why == "absent" else (runs(project) / "nudge.auto").read_text().strip()
+        if not why and owner and last.get("session_id") not in (None, owner):
+            why = (f".dk/runs/nudge.auto is claimed by Claude Code session {owner}, but the latest session here is "
+                   f"{last['session_id']} ({last.get('agent', 'claude')}), whose stops ignore it")
         if why and why != "absent":
             found.append(("warn", why, "remove .dk/runs/nudge.auto; /dk-build writes a fresh one"))
     return found
@@ -794,7 +822,7 @@ def run(project: Path, feature: str | None, *, send: bool = False, dry_run: bool
     record, text = result["record"], result["text"]
     delivered = "printed"
     if send:
-        delivered = resume_session(project, text) or delivered
+        delivered = resume_session(project, text, cfg) or delivered
     if notify(text, "dkify nudge"):
         delivered += "+notified"
     record["delivered"] = delivered

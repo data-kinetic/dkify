@@ -349,6 +349,13 @@ tests = [
   "tests/unit/test_nudge.py::test_a_lanes_excerpt_is_read_in_its_worktree",
   "tests/unit/test_nudge.py::test_dk_build_claims_nudge_auto_for_its_session",
   "tests/unit/test_nudge.py::test_the_stop_hooks_own_work_fits_the_hook_budget",
+  "tests/unit/test_nudge.py::test_an_older_dkify_never_blocks_a_prompt",
+  "tests/unit/test_nudge.py::test_a_gate_green_all_along_is_no_progress",
+  "tests/unit/test_nudge.py::test_the_gateway_is_used_only_when_dkos_is_allowed",
+  "tests/unit/test_nudge.py::test_a_stall_after_marks_only_progress_is_told_again",
+  "tests/unit/test_nudge.py::test_no_generator_in_the_stop_hook_is_said_once",
+  "tests/unit/test_nudge.py::test_max_per_hour_holds_every_stop",
+  "tests/unit/test_nudge.py::test_scrub_redacts_keys_and_pacing_reads_plainly",
   "tests/unit/test_dashboard.py::test_dashboard_data_schema",
 ]
 notes = "Recorded gh and generator fixtures. #665: no stale or self-referential packets, worker runs during a wave, no call when nothing changed, back-off pacing, generator capped under the hook timeout and outside the hook budget, allowed_via, a session-bound nudge.auto, a wider progress signal and named-target follow-through, redacted excerpts, the review and dashboard funnel. The ~20-packet nudge eval (§9.6) and headless session resume (L0 spike 5) are not done."
