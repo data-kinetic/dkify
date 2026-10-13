@@ -8,7 +8,8 @@ Shell writes are caught best effort (`> f`, `tee`, `sed -i`, `cp`; shell_targets
 hooks cannot catch: a script that writes files itself, sessions where hooks are not trusted
 (Codex before /hooks approval, or after any change to its hooks), and agents with no hook
 surface. CI runs `dkify check` on every PR for exactly that reason.
-Budget: < 80 ms. Nothing here imports yaml or touches the network.
+Budget: < 80 ms of dkify's own work (a tag's `command` check is the project's time, and is not
+counted). Nothing here imports yaml or touches the network.
 """
 
 from __future__ import annotations
@@ -321,12 +322,17 @@ HANDLERS = {"plan-gate": plan_gate, "tag-gate": tag_gate, "brief": brief, "stop"
 HOOK_BUDGET_MS = 80
 
 
+def _tag_command_s() -> float:
+    """Seconds this process has spent in tags' own `command` checks, once tags is loaded (tags.command_seconds)."""
+    return getattr(sys.modules.get("dkify.tags"), "command_seconds", 0.0)
+
+
 def run(name: str, agent: str | None = None) -> int:
     import time
 
     global AGENT
     AGENT = agent
-    started = time.perf_counter()
+    started, theirs = time.perf_counter(), _tag_command_s()
     root = None
     try:
         payload = _payload()
@@ -344,12 +350,14 @@ def run(name: str, agent: str | None = None) -> int:
         emit._append_event({"ts": emit._now(), "event": "hook.error", "hook": name, "error": repr(exc)})
         feedback.record("hook_error", f"hook {name}", exc=exc, project=root, agent=agent)
         return 1
-    elapsed = (time.perf_counter() - started) * 1000
+    # A tag's own `command` (a typecheck, seconds) runs inside tag-gate: the project's time, never a dkify incident.
+    theirs = (_tag_command_s() - theirs) * 1000
+    elapsed = (time.perf_counter() - started) * 1000 - theirs
     if elapsed > HOOK_BUDGET_MS:  # over budget in the handler alone (startup comes on top): record it
         from dkify import feedback
 
         feedback.record("hook_slow", f"hook {name}", message=f"hook {name} took over {HOOK_BUDGET_MS} ms",
-                        project=root, ms=round(elapsed), agent=agent)
+                        project=root, ms=round(elapsed), tag_commands_ms=round(theirs), agent=agent)
     if code:
         emit._append_event({"ts": emit._now(), "event": "hook.block" if code == BLOCK else "hook.fail",
                             "hook": name, "code": code, "paths": edited_paths(payload)})

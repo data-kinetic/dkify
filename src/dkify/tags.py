@@ -21,6 +21,8 @@ line for that one tag; the reason is required.
 `check(per_edit=True)` directly and maps a violation to 2. Per edit (80 ms hook budget) a `command`
 runs only for a tag with `scope.include`; an unscoped command is repo-wide, so it runs in `dkify
 tag check` and `dkify check` (CI) instead (dk-harnesses: 15 of them made each edit take 4 s).
+A scoped command still runs on the edit, and the edit waits for it. That time is the project's:
+`command_seconds` holds it, and the hook takes it out of what it measures against its own budget.
 """
 
 from __future__ import annotations
@@ -38,6 +40,7 @@ SEVERITIES = ("error", "warn", "info")
 _ORDER = {s: i for i, s in enumerate(SEVERITIES)}
 TAG_ID = re.compile(r"^[A-Z][A-Z0-9_]{1,15}$")
 COMMAND_TIMEOUT_S = 300
+command_seconds = 0.0  # spent in tags' own `command` checks by this process: the project's time, not dkify's
 NEVER_WALK = {".git", ".venv", "venv", "node_modules", "__pycache__", ".mypy_cache", ".pytest_cache",
               ".ruff_cache", "dist", "build"}
 NEVER_WALK_PREFIX = (".dk/runs/", ".dk/telemetry/")
@@ -302,6 +305,9 @@ def _selected(tags: list[dict], severity: str | None, only: list[str] | None) ->
 def run(root: Path, cfg: dict, *, files: list[str] | None = None, severity: str | None = None,
         only: list[str] | None = None, per_edit: bool = False) -> list[dict]:
     """Every selected check's result. files=None walks the whole tree."""
+    import time
+
+    global command_seconds
     tags, _ = load(cfg)
     selected = _selected(tags, severity, only)
     if not selected:
@@ -312,7 +318,10 @@ def run(root: Path, cfg: dict, *, files: list[str] | None = None, severity: str 
     for tag in selected:
         scoped = [f for f in pool if in_scope(tag, f)]
         for n, rule in enumerate(tag["enforce"]):
+            started = time.perf_counter()
             results.append(run_rule(root, tag, n, rule, scoped, narrowed, per_edit))
+            if _kind(rule) == "command":
+                command_seconds += time.perf_counter() - started
     return results
 
 
