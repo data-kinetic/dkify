@@ -58,7 +58,7 @@ def load(args: argparse.Namespace):
 
     project = paths.find_project()
     if project is None:
-        emit.event("error", "not inside a dkify project (no .dk/config.toml); run `dkify init`", log=False)
+        emit.event("error", paths.no_project(), log=False)
         raise _Stop(2)
     try:
         feature_dir = features.resolve(project, args.feature)

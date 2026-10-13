@@ -174,6 +174,7 @@ def test_share_never_turns_send_off(env, project, monkeypatch):
     import subprocess
 
     home = Path(__import__("os").environ["DKIFY_HOME"])
+    home.mkdir(parents=True, exist_ok=True)  # a temp project is never registered, so nothing else made it
     (home / "config.toml").write_text('[feedback]\nshare = "never"\n')
     feedback.record("friction", "", message="x", project=project)
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("share = never still sent"))

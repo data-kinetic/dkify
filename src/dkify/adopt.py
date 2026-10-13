@@ -8,6 +8,7 @@
       generated, older      a hash an earlier manifest in this repository's history recorded for this path:
                             moved to .dk/adopt-review/<path> and listed with that commit, never deleted (up to
                             3.0.0rc1, init and `pack add` recorded what was on disk, an edit included)
+      any class, pristine by a manifest dkify <= 3.0.0rc1 (or no known version) wrote: set aside the same way
       generated, edited     a command body moves to .dk/overrides/commands/<name>.md (dotted
                             ids become dashed); any other edited file stays, with a note
       seeded                .dk/memory/ is kept; a pristine seed of a removed feature is deleted
@@ -34,7 +35,7 @@ import shutil
 import tomllib
 from pathlib import Path
 
-from dkify import config, emit, paths, render
+from dkify import config, emit, paths, render, tags
 
 OLD_BLOCK = re.compile(r"\n?<!-- dk:generated:begin[^\n]*-->.*?<!-- dk:generated:end -->\n?", re.S)
 SKILL = re.compile(r"^\.(?:claude|codex|agents)/skills/(?P<name>[^/]+)/SKILL\.md$")
@@ -125,6 +126,17 @@ def _older_render(root: Path, rel: str, path: Path) -> str | None:
     return None
 
 
+def _unproven(manifest: dict) -> str | None:
+    """The manifest's writer when its hashes prove nothing: dkify up to 3.0.0rc1 recorded what init and `pack add`
+    found on disk, an edit included (fixed in rc2, 3.x 4037f0ee). A missing or unreadable version is no proof either."""
+    version = str(manifest.get("dkify_version") or "")
+    m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:(a|b|rc)(\d+))?", version)
+    if m is None:
+        return f"an unknown dkify ({version or 'no dkify_version'})"
+    key = (*map(int, m.group(1, 2, 3)), {"a": 0, "b": 1, "rc": 2, None: 3}[m.group(4)], int(m.group(5) or 0))
+    return f"dkify {version}" if key <= (3, 0, 0, 2, 1) else None
+
+
 def _jev_off(gates: dict | None) -> str:
     """Why 3.x never ran Jev (None: no .dk/gates.yaml), or "". Jev was a row of .dk/gates.yaml, and config.yaml's jev.mode (default: shadow)
     only set how that row judged. A layered file (`_dk`) starts from the packaged rows, jev among them, and
@@ -137,7 +149,8 @@ def _jev_off(gates: dict | None) -> str:
     return "" if "_dk" in gates else ".dk/gates.yaml has no jev gate"
 
 
-def convert_config(old: dict, tags_doc: dict, notes: list[str], gates: dict | None = None) -> str:
+def convert_config(old: dict, tags_doc: dict, notes: list[str], gates: dict | None = None,
+                   scripts: frozenset[str] | None = None) -> str:
     """The .dk/config.toml text for a 3.x config.yaml (+ tags.yaml, and gates.yaml for whether Jev ran)."""
     chosen = [a for a in old.get("ai") or [] if a in render.AGENTS]
     dropped = [a for a in old.get("ai") or [] if a not in render.AGENTS]
@@ -170,6 +183,7 @@ def convert_config(old: dict, tags_doc: dict, notes: list[str], gates: dict | No
             tag["fix"] = " ".join(str(raw["guidance"]).split())
         lines += ["", f"[tags.{raw['id']}]"] + [f"{k} = {config.format_value(v)}" for k, v in tag.items()]
         notes += [f"tag {raw['id']}: {r['manual']}" for r in rules if "manual" in r]
+        notes += [f"tag {raw['id']}: {h}" for r in rules if (h := tags.pnpm_hint(r.get("command"), scripts))]
     if tags_doc.get("budgets"):
         notes.append("tags.yaml budgets are not carried over (3.5 has no spend or routing budgets)")
     gone = sorted(set(old) - {"ai", "attribution", "jev", "name", "version"})
@@ -233,13 +247,16 @@ def plan(root: Path) -> dict:
     hybrid = written.is_file()  # a person's config.toml beside a live 3.x install: swept like any 3.x project
     if hybrid and not manifest_path.is_file():
         raise AdoptError(f"{root} already has .dk/config.toml: it is a 3.5 project (`dkify sync`)")
-    if not manifest_path.is_file() or not (hybrid or (root / ".dk" / "config.yaml").is_file()):
+    if manifest_path.is_file() and not (hybrid or (root / ".dk" / "config.yaml").is_file()):
+        raise AdoptError(paths.legacy_3x(root))  # a stray manifest: named, with its fix
+    if not manifest_path.is_file():
         raise AdoptError(f"{root} is not a dkify 3.x project (no .dk/manifest.json and .dk/config.yaml)")
     notes: list[str] = []
     out = {"writes": {}, "deletes": [], "trees": [], "kept": [], "older": [], "notes": notes}
     old = _yaml(root / ".dk" / "config.yaml")
     gates = root / ".dk" / "gates.yaml"
-    out["config"] = convert_config(old, _yaml(root / ".dk" / "tags.yaml"), notes, _yaml(gates) if gates.is_file() else None)
+    out["config"] = convert_config(old, _yaml(root / ".dk" / "tags.yaml"), notes, _yaml(gates) if gates.is_file() else None,
+                                   tags.package_scripts(root))
     was = tomllib.loads(out["config"]).get("tags") or {}  # 3.x's tags, as 3.5 reads them
     if hybrid:
         try:
@@ -259,7 +276,8 @@ def plan(root: Path) -> dict:
             out["config"] = out["config"].replace("${DK_VENV:-.dk/.venv}", "${DK_VENV:-.venv}").replace(".dk/.venv/", ".venv/")
             notes.append("tag checks that ran tools from .dk/.venv now use the project's .venv (run `uv sync` first)")
         live = tomllib.loads(out["config"])
-    entries = json.loads(manifest_path.read_text()).get("entries") or {}
+    manifest = json.loads(manifest_path.read_text())
+    entries, unproven = manifest.get("entries") or {}, _unproven(manifest)
     order = sorted(entries, key=lambda rel: (SKILL_ORDER.get(rel.split("/", 1)[0], 9), rel))
     for rel in order:
         entry, path = entries[rel], root / rel
@@ -294,14 +312,15 @@ def plan(root: Path) -> dict:
             # project memory is never deleted, whatever class 3.x gave it: attribution.md was
             # "generated" in 3.x, yet it is the rule 3.5's commit trailer and ATTRB check read
             continue
-        elif pristine:
+        elif pristine and not unproven:
             out["deletes"].append(rel)
-        elif kind == "generated" and (commit := _older_render(root, rel, path)):
+        elif pristine or (kind == "generated" and (commit := _older_render(root, rel, path))):
+            commit = None if pristine else commit  # pristine here: by a manifest that could record an edit, any class
             # An older manifest's hash for this path is no proof nobody edited it: up to 3.0.0rc1, init and
             # `pack add` recorded what they found on disk. So it is set aside, never deleted, and said.
             target = f".dk/adopt-review/{rel}"
             if (root / target).exists():
-                out["kept"].append((rel, f"matched dkify's render from {commit}, and {target} is already there"))
+                out["kept"].append((rel, f"{_why(commit, unproven)}, and {target} is already there"))
                 continue
             out["writes"][target] = path.read_bytes()
             out["deletes"].append(rel)
@@ -331,10 +350,15 @@ def plan(root: Path) -> dict:
     out["deletes"] += [rel for rel in REMOVED if (root / rel).is_file()]
     if (root / ".dk" / ".venv").is_dir():
         out["trees"].append(".dk/.venv")
-    if out["older"]:
-        notes.append(f"{len(out['older'])} file(s) matched dkify's render from an earlier .dk/manifest.json, not the "
+    if older := [o for o in out["older"] if o[2]]:
+        notes.append(f"{len(older)} file(s) matched dkify's render from an earlier .dk/manifest.json, not the "
                      "last one, and were set aside in .dk/adopt-review/: dkify up to 3.0.0rc1 could record a "
                      "project's edit as its own render. Review them; delete what holds nothing of yours")
+    if unsure := len(out["older"]) - len(older):
+        notes.append(f"{unsure} file(s) match .dk/manifest.json, but {unproven} wrote it, and up to 3.0.0rc1 dkify "
+                     "recorded what it found on disk (an edit included) as its own render: they were set aside in "
+                     ".dk/adopt-review/, not deleted. Review them; delete what holds nothing of yours")
+    out["manifest_by"] = unproven
     _goose_and_leftovers(root, out)
     for tag_id, tag in (live.get("tags") or {}).items():  # the config the project runs on from here
         if _unscoped_command(was.get(tag_id)) and _unscoped_command(tag):
@@ -393,6 +417,10 @@ def _goose_and_leftovers(root: Path, out: dict) -> None:
 # ----------------------------------------------------------------------------- apply
 
 
+def _why(commit: str | None, unproven: str | None) -> str:
+    return f"matched dkify's render from {commit}" if commit else f"matched a manifest {unproven} wrote, which can hold an edit"
+
+
 def adopt(root: Path, dry_run: bool = False) -> int:
     from dkify import scaffold
 
@@ -427,7 +455,7 @@ def adopt(root: Path, dry_run: bool = False) -> int:
     for action, rel in tx.changes:
         emit.event(f"adopt.{action}", f"  {action:<7} {rel}", path=rel, log=not dry_run)
     for rel, target, commit in found["older"]:
-        emit.event("adopt.older-render", f"  set aside {rel} -> {target}: matched dkify's render from {commit}",
+        emit.event("adopt.older-render", f"  set aside {rel} -> {target}: {_why(commit, found['manifest_by'])}",
                    path=rel, to=target, commit=commit, log=not dry_run)
     for rel, why in found["kept"]:
         emit.event("adopt.kept", f"  kept    {rel} — {why}", path=rel, why=why, log=not dry_run)

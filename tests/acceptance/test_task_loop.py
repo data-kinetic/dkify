@@ -239,6 +239,7 @@ def test_missing_tool_is_env_failed_not_rolled_back(tmp_path: Path) -> None:
     repo.write("gen/a.txt", "work\n")
     out = repo.dk("task", "verify", "T001", expect=1)
     assert "env_failed" in out.stdout and "Nothing was rolled back" in out.stdout
+    assert "worktree_setup" not in out.stdout  # the main checkout: no dependency hint
     assert (repo.root / "gen/a.txt").exists()
     line = repo.attempts()[-1]
     assert line["outcome"] == "env_failed" and line["blockers"] == ["T001-B001"]
@@ -248,6 +249,19 @@ def test_missing_tool_is_env_failed_not_rolled_back(tmp_path: Path) -> None:
     # a second identical failure does not duplicate the blocker
     repo.dk("task", "verify", "T001", expect=1)
     assert (repo.root / f".dk/specs/{FEATURE}/memory/blockers.md").read_text().count("T001-B001") == 1
+
+
+def test_missing_tool_in_a_worktree_names_worktree_setup(tmp_path: Path) -> None:
+    """#605: a swarm worktree without [execution] worktree_setup has no node_modules, .venv…: say so."""
+    repo = make_repo(tmp_path, GEN_TASKS,
+                     config='[gates]\npreset = "none"\nextra = [{ name = "lint", run = "dkify-no-such-tool-xyz --check" }]\n')
+    repo.git("worktree", "add", "-q", "-b", "lane", str(tmp_path / "wt"))
+    lane = Repo(tmp_path / "wt", tmp_path / "home")
+    lane.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    lane.write("gen/a.txt", "work\n")
+    out = lane.dk("task", "verify", "T001", expect=1)
+    assert "env_failed" in out.stdout
+    assert "this worktree may be missing its dependencies: set [execution] worktree_setup" in out.stdout
 
 
 def test_exit_127_at_runtime_is_env_failed(tmp_path: Path) -> None:

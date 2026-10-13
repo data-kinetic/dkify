@@ -356,7 +356,7 @@ def cmd_watch(args: argparse.Namespace) -> int:
                 code = watch_ci(project, str(args.run_id), interval, timeout, args.repo)
             return _then_nudge(project, None, code, args.nudge)
         if project is None:
-            emit.event("error", "not inside a dkify project (no .dk/config.toml)", log=False)
+            emit.event("error", paths.no_project(), log=False)
             return USAGE
         if args.watch_command == "feature":
             fdir = report.feature_dir(project, args.feature)

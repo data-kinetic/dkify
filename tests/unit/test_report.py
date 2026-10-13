@@ -201,3 +201,44 @@ def test_prune_check_then_prune(project: Path, capsys) -> None:
     refs = git(project, "for-each-ref", "refs/dkify/attempts", "--format=%(refname)")
     assert refs == f"refs/dkify/attempts/{fresh}/T004"
     assert cli.main(["report", "prune", "--check"]) == 0
+
+
+def test_prune_landed_drops_only_refs_of_tasks_state_calls_landed(project: Path, capsys) -> None:
+    """#333: --landed deletes the attempt refs of tasks `state.view` calls landed (row ticked, or the done commit
+    in HEAD), whatever their age. A lane's mirrored `done` whose merge conflicted (commit not in HEAD), a task
+    still red, and a ref no record names keep their refs."""
+    head = git(project, "rev-parse", "HEAD")
+    elsewhere = git(project, "commit-tree", git(project, "write-tree"), "-p", head, "-m", "lane work, never merged")
+    now = report.now().strftime("%Y-%m-%dT%H:%M:%S+0000")
+    for task, later in (("T001", None), ("T002", {"outcome": "done", "commit": head}),
+                        ("T003", {"outcome": "done", "commit": elsewhere}), ("T004", {"outcome": "merged", "commit": head}),
+                        ("T006", None)):
+        attempt(project, task=task, outcome="gate_failed", run_id=f"r-{task}", ts=now)
+        if later:
+            attempt(project, task=task, run_id=f"r-{task}b", ts=now, **later)
+        git(project, "update-ref", f"refs/dkify/attempts/r-{task}/{task}", head)
+    git(project, "update-ref", "refs/dkify/attempts/r-x/T009", head)  # no record names it
+    capsys.readouterr()
+    assert cli.main(["report", "prune", "--check"]) == 0  # every ref is fresh: age alone drops none
+    assert cli.main(["report", "prune", "--landed", "--check"]) == 1
+    out = capsys.readouterr().out
+    assert all(f"would remove refs/dkify/attempts/r-{t}/{t}" in out for t in ("T001", "T002", "T004"))
+    assert "r-T003" not in out and "r-T006" not in out and "r-x" not in out
+    assert cli.main(["report", "prune", "--landed"]) == 0
+    assert "removed refs/dkify/attempts/r-T002/T002" in capsys.readouterr().out
+    refs = git(project, "for-each-ref", "refs/dkify/attempts", "--format=%(refname)").split()
+    assert refs == ["refs/dkify/attempts/r-T003/T003", "refs/dkify/attempts/r-T006/T006", "refs/dkify/attempts/r-x/T009"]
+
+
+def test_prune_reports_a_ref_it_could_not_delete_as_a_failure(project: Path, capsys) -> None:
+    attempt(project, task="T001", outcome="gate_failed", run_id="r-a", ts=report.now().strftime("%Y-%m-%dT%H:%M:%S+0000"))
+    git(project, "update-ref", "refs/dkify/attempts/r-a/T001", git(project, "rev-parse", "HEAD"))
+    lock = project / ".git" / "refs" / "dkify" / "attempts" / "r-a" / "T001.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    lock.write_text("")  # another git holds the ref: update-ref -d fails
+    capsys.readouterr()
+    assert cli.main(["report", "prune", "--landed"]) == 1
+    out = capsys.readouterr().out
+    assert "could not remove refs/dkify/attempts/r-a/T001" in out and "removed refs/dkify/attempts/r-a/T001" not in out
+    assert "1 ref(s) could not be removed" in out
+    assert git(project, "for-each-ref", "refs/dkify/attempts", "--format=%(refname)") == "refs/dkify/attempts/r-a/T001"

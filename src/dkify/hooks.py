@@ -64,8 +64,9 @@ def shell_targets(command: str) -> list[str]:
     return found
 
 
-def is_shell(payload: dict) -> bool:
-    return str(payload.get("tool_name", "")).lower() == "bash"
+def is_shell(payload: dict) -> bool:  # Bash, or Context Mode's ctx_execute shell code and ctx_batch_execute commands
+    t = payload.get("tool_input") or {}
+    return str(payload.get("tool_name", "")).lower() == "bash" or t.get("language") == "shell" or isinstance(t.get("commands"), list)
 
 
 def _payload() -> dict:
@@ -78,10 +79,13 @@ def _payload() -> dict:
 
 def edited_paths(payload: dict) -> list[str]:
     tool_input = payload.get("tool_input") or {}
-    found = [tool_input.get(k) for k in ("file_path", "notebook_path", "path")]
+    found = [] if "language" in tool_input else [tool_input.get(k) for k in ("file_path", "notebook_path", "path")]
     if isinstance(tool_input.get("paths"), list):  # one call for every file an edit touches (OMP)
         found += tool_input["paths"]
     patch = tool_input.get("patch") or tool_input.get("input") or tool_input.get("command") or ""
+    if "language" in tool_input or isinstance(tool_input.get("commands"), list):  # Context Mode: a code tool's `path` is read
+        patch = tool_input.get("code") or "" if tool_input.get("language") == "shell" else [
+            c.get("command", "") if isinstance(c, dict) else c for c in tool_input.get("commands") or []]
     if isinstance(patch, list):
         patch = "\n".join(map(str, patch))
     if isinstance(patch, str):

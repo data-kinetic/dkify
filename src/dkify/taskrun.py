@@ -571,6 +571,8 @@ def _record(project: Path, snap: dict, row, outcome: str, **extra: object) -> di
         fields["wave"] = int(wave) if wave.isdigit() else wave
     if os.environ.get("DKIFY_SWARM_RUN"):
         fields["swarm_run"] = os.environ["DKIFY_SWARM_RUN"]
+    if detect_agent() == "claude" and os.environ.get("CLAUDE_CODE_SESSION_ID"):
+        fields["agent_session_id"] = os.environ["CLAUDE_CODE_SESSION_ID"]
     fields.update(extra)
     return runlog.record_attempt(project, **fields)
 
@@ -670,7 +672,8 @@ def _plugin_gates(v: Verify, results: list) -> str | None:
             why = late or f"plugin gate {name}: " + ("; ".join(map(str, result.get("reasons") or [])) or
                                                       str(result.get("verdict") or f"exit {code}, no result"))
             results.append({"name": f"plugin:{name}", "exit": code, "passed": False, "ms": v.spans.rows[-1]["ms"],
-                            "log": None, "reason": why, "outcome": "timeout" if late else "fail"})
+                            "log": None, "reason": why, "outcome": "timeout" if late else "fail",
+                            "command": f"dkify plugin exec {name} gate"})
             blocks.append(why)
     v.not_judged = {n: verdict + (f" ({why})" if why else "")
                     for n, (verdict, why) in runlog.unjudged(v.plugin_gates).items()}
@@ -793,8 +796,11 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
         return _interrupted(v, results[-1].reason, 128 - results[-1].exit)
     if outcome == "unavailable":
         bad = next(r for r in results if r.outcome == "unavailable")
+        hint = ("; this worktree may be missing its dependencies: set [execution] worktree_setup"
+                if (bad.env_category or "tool_missing") == "tool_missing" and paths.connection_root(project) != project
+                and cfg.get("execution", {}).get("worktree_setup") in (None, "", []) else "")  # #605
         return _env_failed(v, spec_dir, results, bad.env_category or "tool_missing",
-                           f"gate {bad.name}: {bad.reason}", bad.signature or bad.reason)
+                           f"gate {bad.name}: {bad.reason}{hint}", bad.signature or bad.reason)
     try:
         plugin_block = _plugin_gates(v, results)  # on red too: Jev-vs-gates agreement needs both kinds of attempt
     except proc.Signalled as exc:
@@ -927,7 +933,7 @@ def abandon(project: Path, task_id: str, feature: str | None, forget: bool = Fal
 def _project() -> Path:
     project = paths.find_project()
     if project is None:
-        raise TaskError("not inside a dkify project (no .dk/config.toml); run `dkify init`")
+        raise TaskError(paths.no_project())
     return project
 
 

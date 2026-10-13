@@ -6,6 +6,8 @@ project .dk/overrides > machine ~/.dk/overrides > central ~/.dk/share > packaged
 from __future__ import annotations
 
 import json
+import shutil
+from pathlib import Path
 
 SKILL = "commands/dk-specify.md"
 SURFACES = (".claude/skills/dk-specify/SKILL.md", ".agents/skills/dk-specify/SKILL.md")
@@ -131,6 +133,7 @@ def test_hand_made_file_at_render_path_is_never_adopted(dk, make_repo):
 
 
 def test_setup_sync_all_reaches_every_registered_project(dk, make_repo):
+    dk.env["DKIFY_REGISTER_TEMP"] = "1"  # a temp repo is never registered otherwise (#608)
     first, second = make_repo("python"), make_repo("go")
     dk.init(first)
     dk.init(second)
@@ -138,7 +141,43 @@ def test_setup_sync_all_reaches_every_registered_project(dk, make_repo):
     dk.ok("setup", "--sync-all", cwd=dk.user_home)
     for repo in (first, second):
         assert all("MACHINE BODY" in t for t in surfaces(repo).values()), repo
-    # a project that stopped being one is skipped, not an error
+    # a project whose config.toml is missing for now (mid-replace, or being re-made) is kept, said and skipped
     (second / ".dk" / "config.toml").unlink()
+    res = dk.ok("--json", "sync", "--all", cwd=dk.user_home)
+    [held] = [e for e in res.events() if e["event"] == "registry.unreachable"]
+    assert held["kept"] == [str(second.resolve())] and not [e for e in res.events() if e["event"] == "registry.pruned"]
+    # one whose directory is there without a .dk/ is no project: dropped, and named
+    shutil.rmtree(second / ".dk")
     res = dk.ok("sync", "--all", cwd=dk.user_home)
-    assert "skip" in res.stdout
+    assert "dropped 1 registered project(s)" in res.stdout and f"\n  {second.resolve()}" in res.stdout
+    assert (dk.home / "projects.txt").read_text() == f"{first.resolve()}\n"
+    assert "dropped" not in dk.ok("sync", "--all", cwd=dk.user_home).stdout
+    # `dkify sync` in a project registers it again
+    (dk.home / "projects.txt").write_text("")
+    dk.ok("sync", cwd=first)
+    assert (dk.home / "projects.txt").read_text() == f"{first.resolve()}\n"
+
+
+def test_an_unreachable_project_is_kept_never_dropped(dk, tmp_path):
+    """An unmounted volume or a network share that is down is no proof the project is gone."""
+    dk.env["DKIFY_REGISTER_TEMP"] = "1"
+    dk.setup()
+    away = Path("/Volumes/dkify-test-never-mounted/app")
+    (dk.home / "projects.txt").write_text(f"{away}\n")
+    res = dk.ok("--json", "sync", "--all", cwd=dk.user_home)
+    assert [e["kept"] for e in res.events() if e["event"] == "registry.unreachable"] == [[str(away)]]
+    assert (dk.home / "projects.txt").read_text() == f"{away}\n"
+
+
+def test_a_temp_project_is_never_registered_and_old_ones_are_pruned(dk, make_repo):
+    """#608: every test's throwaway repo was registered in the real ~/.dk, and `setup --sync-all` walked them all."""
+    repo = make_repo("python")
+    res = dk.init(repo)
+    assert "not registered" in res.stdout and "DKIFY_REGISTER_TEMP=1" in res.stdout
+    assert not (dk.home / "projects.txt").exists()
+    (dk.home / "projects.txt").write_text(f"{repo}\n{repo.parent / 'gone'}\n")  # registered by an older dkify
+    res = dk.ok("--json", "sync", "--all", cwd=dk.user_home)
+    assert [e["dropped"] for e in res.events() if e["event"] == "registry.pruned"] == [[str(repo), str(repo.parent / "gone")]]
+    assert (dk.home / "projects.txt").read_text() == ""
+    dk.ok("sync", cwd=repo)
+    assert (dk.home / "projects.txt").read_text() == ""  # sync re-registers, but never a temp project

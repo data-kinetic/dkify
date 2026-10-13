@@ -75,6 +75,33 @@ def test_lane_and_agent(monkeypatch) -> None:
     assert taskrun.detect_agent() == "omp"
 
 
+def _recorded(monkeypatch, tmp_path: Path, env: dict[str, str]) -> dict:
+    for key in ("DKIFY_AGENT", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "OMP", "OMP_SESSION_ID",
+                *[k for k in __import__("os").environ if k.startswith("CODEX_")]):
+        monkeypatch.delenv(key, raising=False)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    snap = {"feature": "f", "task": "T001", "run_id": "r1"}
+    taskrun._record(tmp_path, snap, None, "done")
+    return taskrun.runlog.attempts(tmp_path, "f")[-1]
+
+
+def test_attempt_carries_claude_session_id_inside_claude(monkeypatch, tmp_path: Path) -> None:
+    line = _recorded(monkeypatch, tmp_path, {"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "sess-123"})
+    assert line["agent_session_id"] == "sess-123"
+
+
+def test_attempt_has_no_session_key_inside_claude_without_the_variable(monkeypatch, tmp_path: Path) -> None:
+    assert "agent_session_id" not in _recorded(monkeypatch, tmp_path, {"CLAUDECODE": "1"})
+    assert "agent_session_id" not in _recorded(monkeypatch, tmp_path, {"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": ""})
+
+
+def test_attempt_has_no_session_key_outside_claude(monkeypatch, tmp_path: Path) -> None:
+    assert "agent_session_id" not in _recorded(
+        monkeypatch, tmp_path, {"DKIFY_AGENT": "codex", "CLAUDE_CODE_SESSION_ID": "sess-123"})
+    assert "agent_session_id" not in _recorded(monkeypatch, tmp_path, {"CLAUDE_CODE_SESSION_ID": "sess-123"})
+
+
 def test_settings_defaults() -> None:
     s = taskrun.settings({})
     assert s == {"protected": [], "max_files": 100, "max_bytes": 100 * 1024 * 1024, "attribution": "none"}

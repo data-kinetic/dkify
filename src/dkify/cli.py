@@ -31,7 +31,11 @@ def cmd_sync(args: argparse.Namespace) -> int:
 
     if args.all:
         return scaffold.sync_registered()
-    return scaffold.sync(paths.require_project(), check=args.check, force=args.force)
+    project = paths.require_project()
+    code = scaffold.sync(project, check=args.check, force=args.force)
+    if code == 0 and not args.check:  # a project the registry dropped, or never had, comes back
+        scaffold.register(project, quiet=True)
+    return code
 
 
 def cmd_config(args: argparse.Namespace) -> int:

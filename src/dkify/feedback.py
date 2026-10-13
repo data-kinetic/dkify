@@ -97,13 +97,18 @@ def record(kind: str, command: str, *, exc: BaseException | None = None, message
         rec.update(count=int(rec.get("count", 0)) + 1, last=now, version=__version__, sha=build_sha())
         if rec.get("status") == "fixed":
             rec["seen_after_fix"] = now  # doctor says whether this install even has the fix
+        detail = _scrub(str(data))[:500] if data else None
+        if exc is not None:  # the last occurrence's traceback, for `feedback show` (never in a send draft)
+            rec["traceback"] = _scrub("".join(traceback.format_exception(exc)))[-4000:]
+        if detail:
+            rec["detail"] = detail
         if project is not None and project.name not in rec["projects"]:
             rec["projects"] = [*rec["projects"], project.name][-20:]
         tmp = root / f".{fp}.{os.getpid()}.tmp"
         tmp.write_text(json.dumps(rec, indent=2) + "\n")
         os.replace(tmp, path)
         occurrence = {"ts": now, "fp": fp, "kind": kind, "command": command, "version": __version__,
-                      "project": project.name if project else None, "detail": _scrub(str(data))[:500] if data else None}
+                      "project": project.name if project else None, "detail": detail}
         with (root / "occurrences.jsonl").open("a") as fh:
             fh.write(json.dumps(occurrence) + "\n")
         if project is not None:

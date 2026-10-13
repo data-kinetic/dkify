@@ -41,3 +41,38 @@ Numbered, dated, never rewritten — supersede an old decision with a new one.
 **Decision**: `cli.main` reads and strips `--json` only before the first literal `--`. `dkify plugin exec <name> -- <args>` starts the entry with `<args>` as written, `--json` included, and a `--json` there does not switch dkify's own output to NDJSON. Before the `--`, or on a line without one, `--json` is dkify's as before.
 **Why**: `plugin exec --help` says the arguments after `--` are "passed to the entry", but dkify took `--json` from anywhere on the line. A plugin run as its own skills say (`dkify plugin exec plane -- <verb> --json`) never saw the flag and answered in its human form, so its JSON envelope could not be had through dkify. dk-harnesses' end-to-end test of the plane plugin found it with dkify 3.7.2.
 **Consequences**: `plugin exec <name> <verb> --json` written without a `--` is unchanged: dkify takes the flag (`/dk-analyze` writes it so for jev). A consumer sees the fix when its dkify pin moves.
+
+## D008 — The Context Mode lane's tooling lives in `scripts/`; core gets only the seam and the guard change (2026-10-06)
+**Decision**: feature 004 adds about 9 core lines (`agent_session_id` on attempts, `gates[].command`, Context Mode's shell tools in `hooks.is_shell`/`edited_paths`). Usage capture, the `dk.run.v3` export, the Context Mode opt-in and the replay harness are repository-only tooling under `scripts/run_usage/` and `scripts/context_mode/`, run from a dkify checkout (brief AD-1).
+**Why**: `CORE_LINES = 12000` has 144 lines free; the reader with its shell-read parser is an estimated 450–600 lines; D004 refused a raise.
+**Consequences**: a developer without a dkify checkout has no capture until it moves into core, scheduled for when dkify#546 frees the budget (the issue is filed with Stage 2).
+
+## D009 — dkify projects to `dk.run.v3`; dkify-ops transports (2026-10-06)
+**Decision**: `scripts/run_usage export` is the one projection of a 3.6 attempt to `dk.run.v3`. It writes NDJSON to stdout (or `--out`), leaves `workspace_id`/`repository_id` null, and marks replay records by location and binding (`.dk/specs/004-context-mode-36/contracts/run-usage-export.md`, agreed with dk-os spec 014 S5). dkify builds no transport.
+**Why**: brief AD-8/AD-9; the attempt's semantics are dkify's, and dkify-ops imports nothing from dkify.
+**Consequences**: if dk-os later projects inside dkify-ops, the golden vectors are the contract and `project.py` is deleted in that change.
+
+## D010 — `dk.run.v3.json` is vendored from `058858bb` until 017's release/3.0 merge commit exists (2026-10-06)
+**Decision**: byte-for-byte copy of the 017 branch's file at `058858bb` (sha256 `27421396…383467d`), the same bytes dkify-ops vendored; a digest test holds it. Both sides re-pin to the merge commit when X-A lands.
+**Why**: nothing is on `release/3.0` yet; waiting would block Stage 2 entirely.
+**Consequences**: the CI comparison against the merge commit is a held task until X-A.
+
+## D011 — Philipp's decisions on the Context Mode pilot: R1 = A, R2 = C, R3 = B (2026-10-06)
+**Decision**: R1 = A, a per-session server marker directory with no package change (fallback B, reported, never silent). R2 = C, a per-session launcher now and a project-wide surface only on a "dkify default" verdict. R3 = B, the Elastic-2.0 ruling is sought now, in parallel; internal pilot use proceeds.
+**Why**: Philipp's ruling, 2026-10-06 (recorded in the brief by commit `17bdea4a`).
+**Consequences**: no core lines for delivery; the four licence questions are an owner ask in the PR; the package never enters the repo or the wheel (a test).
+
+## D012 — Feature 004 ships as one PR; its stages are commit ranges (2026-10-06)
+**Decision**: one PR to `main` for the four stages; `stage-status.md` keeps the stage boundaries, and no stage closes before the PR merges.
+**Why**: the operator's instruction for this run; it supersedes the brief's one-PR-per-stage Delivery line for this feature only.
+**Consequences**: reviewers review by stage commit range; every stage close happens after the merge, by a person.
+
+## D013 — The replay harness's load budget is `dkify.budget.size(cfg)` (2026-10-06)
+**Decision**: the harness imports `dkify.budget` (dkify#607, DKOSPLAT-101 on main) and waits while the 1-minute load exceeds `budget.size(cfg)`; without the module it refuses to run.
+**Why**: one machine-wide budget (`[NODUP]`); no load number of the harness's own.
+**Consequences**: the replay cannot run until #607 merges; this PR does not stack on it.
+
+## D014 — `dk.run.v3.json` is main's own file; D010's re-pin is moot (2026-10-09)
+**Decision**: the branch's vendored copy and its digest test (`tests/unit/test_run_v3_vendored.py`) go; the schema is `main`'s `schemas/dk.run.v3.json` from #617, pinned by `tests/unit/test_run_v3_contract.py`, the same 27421396… bytes. T030 is done by that, and T031 proves the export against #617's golden vectors.
+**Why**: X-A, the `release/3.0` merge commit D010 waited for, will never exist: 3.x is frozen (2026-10-05) and Philipp decided on 2026-10-06 that R0 lives on `main` (#617, merged 2026-10-07). Merging `origin/main` into this branch (port to 3.7.2) brought the file in with identical bytes.
+**Consequences**: supersedes D010. dkify-ops (dk-os #108) keeps its vendored copy; the bytes are equal, so it does not re-pin.

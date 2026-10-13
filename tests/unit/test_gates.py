@@ -172,6 +172,38 @@ def test_record_shape() -> None:
     json.dumps(rec)
 
 
+def test_record_carries_the_redacted_command(tmp_path: Path) -> None:
+    assert _run(tmp_path, gates.Gate("ok", "echo 3 passed")).record()["command"] == "echo 3 passed"
+    assert _run(tmp_path, gates.Gate("red", "sh -c 'exit 1'")).record()["command"] == "sh -c 'exit 1'"
+    gate = gates.Gate("lint", "echo checking", changed_only=[".py"])
+    nothing = _run(tmp_path, gate, ["b.md"])
+    assert nothing.reason == "nothing to check" and nothing.record()["command"] == "echo checking"
+    gone = gates.run_all(tmp_path, [gates.Gate("y", "no-such-tool-dkify-xyz")], run_id="r", changed=[], context={}, cfg={})
+    assert gone[0].outcome == "unavailable" and gone[0].record()["command"] == "no-such-tool-dkify-xyz"
+
+
+def test_record_command_is_redacted(tmp_path: Path) -> None:
+    rec = _run(tmp_path, gates.Gate("sec", "API_TOKEN=abcdef123456 true")).record()
+    assert "abcdef123456" not in rec["command"] and "[REDACTED]" in rec["command"]
+    key = "sk-ant-" + "a" * 40
+    rec = gates.GateResult("k", "pass", 0, 1, None, command=f"curl -H 'x: {key}'").record()
+    assert key not in rec["command"] and "[REDACTED]" in rec["command"]
+
+
+def test_gate_result_event_carries_the_redacted_command(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from dkify import emit
+
+    emit.configure(json_mode=True, project=None)
+    try:
+        gates.run_all(tmp_path, [gates.Gate("sec", "API_TOKEN=abcdef123456 true")], run_id="r", changed=[], context={}, cfg={})
+    finally:
+        emit.configure(json_mode=False, project=None)
+    out = capsys.readouterr().out
+    events = [json.loads(line) for line in out.splitlines() if line.startswith("{")]
+    ev = next(e for e in events if e.get("event") == "gate.result")
+    assert "abcdef123456" not in out and "[REDACTED]" in ev["command"]
+
+
 @pytest.mark.parametrize("addopts", ["", "-q", "-qq"])
 def test_the_pytest_preset_counts_tests_whatever_the_repo_addopts(tmp_path: Path, addopts: str) -> None:
     """#515: under a repo's own `addopts = -q`, the preset's `pytest -x -q` ran at -qq, printed no
