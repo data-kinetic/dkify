@@ -1,8 +1,13 @@
 # dkify check — written by `dkify init`. Runs on every pull request (no branch or path
 # filter: a filtered required check never reports, and the PR waits forever) and on push
 # to main. It catches what agent hooks cannot: shell edits, untrusted sessions, agents
-# with no hook surface. If dkify cannot be installed the job fails; it never passes
-# without having checked.
+# with no hook surface. It never passes without having checked:
+# - dkify is installed from the data-kinetic/dkify commit in .github/dkify.pin, never from a
+#   branch, which would change what checks this project without a change to it. Bump that
+#   file to upgrade; a pin that is not a 40-hex commit, or an install that fails, fails the job.
+# - "dkify check" passes only on a PASS for its tags leg: a run that enforced no tag is not a
+#   pass, even from a pinned dkify that reports it as SKIP. A project with no tags on purpose
+#   sets check.require_tags = false in .dk/config.toml.
 name: dkify
 
 on:
@@ -21,24 +26,39 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      DKIFY_REPO: ${{ vars.DKIFY_REPO || 'data-kinetic/dkify' }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - uses: astral-sh/setup-uv@v6
-
-      - name: Install dkify (main)
-        env:
-          GH_TOKEN: ${{ secrets.DKIFY_TOKEN || github.token }}
+      - name: dkify pin
+        id: pin
         run: |
           set -euo pipefail
-          curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" \
-            -H "Accept: application/vnd.github.raw" \
-            "https://api.github.com/repos/${DKIFY_REPO}/contents/install.sh" -o "${RUNNER_TEMP}/dkify-install.sh"
-          bash "${RUNNER_TEMP}/dkify-install.sh"
+          sha=$(grep -Ex '[0-9a-f]{40}' .github/dkify.pin 2>/dev/null | head -n 1 || true)
+          [ -n "$sha" ] || { echo "::error title=dkify::.github/dkify.pin names no 40-hex dkify commit; refusing to install a moving ref"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Check out dkify at the pinned commit
+        uses: actions/checkout@v4
+        with:
+          repository: data-kinetic/dkify
+          ref: ${{ steps.pin.outputs.sha }}
+          path: .dkify-src
+          token: ${{ secrets.DKIFY_TOKEN || github.token }}
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Install dkify (pinned)
+        env:
+          SHA: ${{ steps.pin.outputs.sha }}
+        run: |
+          set -euo pipefail
+          [ "$(git -C .dkify-src rev-parse HEAD)" = "$SHA" ] || { echo "::error title=dkify::the dkify checkout is not the pinned commit $SHA"; exit 1; }
+          printf '{"sha": "%s", "ref": "%s"}\n' "$SHA" "$SHA" > .dkify-src/src/dkify/_build.json
+          uv tool install --quiet --python 3.14 ./.dkify-src
+          mv .dkify-src "${RUNNER_TEMP}/dkify-src"
           echo "$(uv tool dir --bin)" >> "$GITHUB_PATH"
 
       - name: dkify is installed
@@ -48,7 +68,11 @@ jobs:
           dkify --version
 
       - name: dkify check
-        run: dkify check --format github
+        run: |
+          set -euo pipefail
+          dkify check --format github | tee "${RUNNER_TEMP}/dkify-check.txt"
+          grep -Eq '^PASS +tags( |$)|^SKIP +tags .*check\.require_tags = false' "${RUNNER_TEMP}/dkify-check.txt" \
+            || { echo "::error title=dkify check::no tag ran, so nothing was enforced; add or activate a tag, or set check.require_tags = false"; exit 1; }
 
       # DKOSPLAT-61: commits and the PR body against .dk/memory/attribution.md, for what the commit-msg
       # hook never saw (--no-verify, other machines, hand-written PR bodies). The rule, the mode and the

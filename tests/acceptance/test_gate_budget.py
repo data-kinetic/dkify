@@ -2,7 +2,9 @@
 
 Real worker processes are counted with `ps` while every one of them is alive, and two dkify
 processes (two sessions) share one budget through DKIFY_HOME. Nothing depends on timing luck:
-each test waits for a file a process wrote, or a line it printed.
+each test waits for a file a process wrote, or a line it printed. Where a test reads what a file
+holds, it waits for that content and not for the file: a shell creates `> file` before the command
+writes it.
 """
 
 from __future__ import annotations
@@ -21,7 +23,8 @@ PROTOCOL_ONLY_HOLDER = textwrap.dedent(r"""
     from pathlib import Path
     directory = Path(os.environ["DKIFY_HOME"]) / "gate-budget"
     directory.mkdir(parents=True, exist_ok=True)
-    held = []
+    stuck = Path(sys.argv[3]) if len(sys.argv) > 3 else None  # keep the turnstile until this file exists
+    held, end = [], time.monotonic() + 60
     with (directory / "turnstile.lock").open("a") as turnstile:
         fcntl.flock(turnstile, fcntl.LOCK_EX)
         for i in range(int(sys.argv[1])):
@@ -30,8 +33,12 @@ PROTOCOL_ONLY_HOLDER = textwrap.dedent(r"""
             slot.write(json.dumps({"format": "dk.gate-budget.v1", "pid": os.getpid(), "gate": "vitest"}))
             slot.flush()
             held.append(slot)
+        if stuck:
+            Path(sys.argv[2]).write_text("held")
+            while not stuck.exists() and time.monotonic() < end:
+                time.sleep(0.02)
     Path(sys.argv[2]).write_text("held")
-    time.sleep(60)
+    time.sleep(max(0, end - time.monotonic()))
 """)
 
 XDIST_CONFTEST = textwrap.dedent(r"""
@@ -105,6 +112,14 @@ def _session(tmp_path: Path, name: str, workers: str) -> tuple[Repo, Path]:
     return repo, mark
 
 
+def _grant(mark: Path, what: str) -> str:
+    """The grant a session's gate wrote, once the whole line is there. `echo … > file` creates the file and
+    then writes it, so a reader that waits for the file alone can find it empty."""
+    path = mark.with_suffix(".workers")
+    _wait_for(lambda: path.is_file() and path.read_text().endswith("\n"), what)
+    return path.read_text().strip()
+
+
 def _finish(proc: subprocess.Popen, mark: Path) -> str:
     mark.with_suffix(".release").touch()
     out, err = proc.communicate(timeout=60)
@@ -115,11 +130,10 @@ def _finish(proc: subprocess.Popen, mark: Path) -> str:
 def test_two_sessions_share_the_budget(tmp_path: Path) -> None:
     (repo_a, mark_a), (repo_b, mark_b) = _session(tmp_path, "a", ", workers = 3"), _session(tmp_path, "b", ", workers = 3")
     a = _start(repo_a, "gates", "run")
-    _wait_for(mark_a.with_suffix(".workers").exists, "gate a to start")
+    got_a = _grant(mark_a, "gate a to write its grant")
     b = _start(repo_b, "gates", "run")
-    _wait_for(mark_b.with_suffix(".workers").exists, "gate b to start")
-    assert mark_a.with_suffix(".workers").read_text().strip() == "3"
-    assert mark_b.with_suffix(".workers").read_text().strip() == "1"  # 3 + 1: the machine's 4, not 3 + 3
+    got_b = _grant(mark_b, "gate b to write its grant")
+    assert (got_a, got_b) == ("3", "1")  # 3 + 1: the machine's 4, not 3 + 3
     _finish(a, mark_a)
     _finish(b, mark_b)
 
@@ -133,8 +147,7 @@ def test_a_second_session_waits_visibly_until_the_first_gives_the_budget_back(tm
     assert "waiting for gate budget: g needs a slot, and all 4 are held by pid" in line
     assert not mark_b.with_suffix(".workers").exists()  # b's command has not started
     _finish(a, mark_a)
-    _wait_for(mark_b.with_suffix(".workers").exists, "gate b to start")
-    assert mark_b.with_suffix(".workers").read_text().strip() == "4"
+    assert _grant(mark_b, "gate b to write its grant") == "4"
     _finish(b, mark_b)
 
 
@@ -156,3 +169,25 @@ def test_a_task_with_no_slot_is_env_failed_and_keeps_its_work(tmp_path: Path) ->
     assert (repo.root / "gen/a.txt").read_text() == "unjudged\n"
     line = repo.attempts()[-1]
     assert line["outcome"] == "env_failed" and line["env_category"] == "gate_budget"
+
+
+def test_a_session_held_at_the_turnstile_says_so_and_then_who_holds_the_slot(tmp_path: Path) -> None:
+    """#654: a first try that itself spent over a second at the turnstile found no slot and then waited
+    without a word. The holder lets the turnstile go once dkify's first line is read, and dies once the
+    second is: no step here depends on how long another took."""
+    repo = make_repo(tmp_path, GEN_TASKS, config=_gates("true", 1))
+    ready, let_go, gate = tmp_path / "ready", tmp_path / "let-go", None
+    holder = subprocess.Popen([sys.executable, "-c", PROTOCOL_ONLY_HOLDER, "1", str(ready), str(let_go)], env=repo.env)
+    try:
+        _wait_for(ready.exists, "the holder to take the turnstile and the slot")
+        gate = _start(repo, "gates", "run")
+        first = gate.stdout.readline()  # blocks until dkify says it waits, a second into the wait
+        let_go.touch()
+        second = gate.stdout.readline()
+    finally:
+        holder.kill()
+        holder.wait()
+        rest, err = gate.communicate(timeout=60) if gate else ("", "")
+    assert "waiting for gate budget: g is at the turnstile, which another process has held for over a second" in first
+    assert f"waiting for gate budget: g needs a slot, and all 1 are held by pid {holder.pid} (vitest)" in second
+    assert gate.returncode == 0 and "gates: pass" in rest, rest + err

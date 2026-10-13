@@ -112,6 +112,38 @@ async function realBlockStillBlocks(): Promise<void> {
   }
 }
 
+async function unjudgedEditIsAllowedAndThePersonIsTold(): Promise<void> {
+  // Exit 0 with a `systemMessage` on stdout: the plan gate could not judge the edit. It is not a
+  // block, and the message reaches the person through ctx.ui.notify as a warning.
+  const said = "dkify plan-gate is not judging code edits here: HEAD is on no branch";
+  const home = shimHome(
+    "#!/bin/sh\n" +
+      'if [ "$1" = "hook" ] && [ "$2" = "plan-gate" ]; then\n' +
+      `  echo '${JSON.stringify({ systemMessage: said })}'\n` +
+      "fi\n" +
+      "exit 0\n",
+  );
+  process.env.DKIFY_HOME = home;
+  try {
+    const mod = await freshModule();
+    const pi = fakePi();
+    mod.default(pi);
+    const toolCall = pi.handlers.get("tool_call")!;
+    const notified: [string, string][] = [];
+    const ui = { notify: (message: string, level: string) => notified.push([message, level]) };
+    const r = await toolCall({ toolName: "edit", input: { path: "x" } }, { cwd: home, ui });
+    const again = await toolCall({ toolName: "edit", input: { path: "y" } }, { cwd: home, ui });
+    r === undefined && again === undefined ? pass() : fail("unjudged: blocked: " + JSON.stringify([r, again]));
+    notified.length === 1 && notified[0][0] === said && notified[0][1] === "warning"
+      ? pass()
+      : fail("unjudged: expected one warning with the gate's message for two edits, got " + JSON.stringify(notified));
+    const headless = await toolCall({ toolName: "edit", input: { path: "x" } }, { cwd: home });
+    headless === undefined ? pass() : fail("unjudged, no ui: blocked: " + JSON.stringify(headless));
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
 async function noDkifyIsSilent(): Promise<void> {
   const home = mkdtempSync(join(tmpdir(), "dkify-hook-empty-"));
   process.env.DKIFY_HOME = home; // no bin/dkify shim
@@ -157,6 +189,7 @@ async function realDkifyAllowsWithNoWarning(): Promise<void> {
 
 await oldDkifyNeverBlocks();
 await realBlockStillBlocks();
+await unjudgedEditIsAllowedAndThePersonIsTold();
 await noDkifyIsSilent();
 await realDkifyAllowsWithNoWarning();
 console.log(bad ? bad + " failing" : "all " + cases + " ok");

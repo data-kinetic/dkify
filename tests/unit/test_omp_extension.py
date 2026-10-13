@@ -2,6 +2,7 @@
 `dkify hook` support probe (an old dkify must never read as "block"), and Claude skills
 registered as slash commands."""
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -12,7 +13,10 @@ FIXTURE_DIR = Path(__file__).parents[1] / "fixtures" / "omp"
 FIXTURES = ["shell_targets.test.ts", "hook_support.test.ts", "claude_skills.test.ts"]
 
 
-@pytest.mark.skipif(shutil.which("bun") is None, reason="bun is not installed")
+# CI sets DKIFY_REQUIRE_BUN=1 and installs a pinned bun: there, a missing bun is a failure,
+# never a silent skip (DKOSPLAT-100: these fixtures had never run in CI).
+@pytest.mark.skipif(shutil.which("bun") is None and os.environ.get("DKIFY_REQUIRE_BUN") != "1",
+                    reason="bun is not installed")
 @pytest.mark.parametrize("fixture", FIXTURES)
 def test_omp_extension_fixture(fixture):
     out = subprocess.run(["bun", str(FIXTURE_DIR / fixture)], capture_output=True, text=True, timeout=60, cwd=FIXTURE_DIR)

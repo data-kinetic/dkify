@@ -223,3 +223,120 @@ def test_a_goose_file_the_user_keeps_keeps_its_ignore_line(dk, legacy):
     _with(legacy, {".gitignore": ".goose/\n", ".goose/mine.yaml": "title: mine\n"})
     dk.ok("adopt", cwd=legacy)
     assert (legacy / ".goose" / "mine.yaml").is_file() and ".goose/" in (legacy / ".gitignore").read_text()
+
+
+# ----------------------------------------------------------------------------- the hybrid
+# dk-web-v3, 2026-10-08: its owner wrote .dk/config.toml by hand while the machine's dkify stayed 3.0,
+# and 3.0 kept rendering. `adopt` said "it is a 3.5 project (`dkify sync`)"; `sync` died on the 3.x block.
+
+HAND_TOML = """\
+# Written by a person on 2026-09-29, beside a live 3.x install.
+agents = ["claude"]
+
+[tags.NOLOG]
+title = "No secrets in logs"
+severity = "warn"
+active = true
+enforce = [{ grep = 'log\\(.*token', must = "absent", message = "a token reaches a log call" }]
+"""
+ALREADY_3_5 = "already has .dk/config.toml: it is a 3.5 project (`dkify sync`)"
+
+
+@pytest.fixture
+def hybrid(legacy: Path) -> Path:
+    _with(legacy, {".dk/config.toml": HAND_TOML})
+    return legacy
+
+
+def test_a_hand_written_config_toml_beside_a_3x_install_is_adopted_and_kept(dk, hybrid):
+    """Planted violation: on 5f46d03d this exits 2 with ALREADY_3_5, and everything adopt removes stays."""
+    out = dk.ok("--json", "adopt", cwd=hybrid).result()
+    assert (hybrid / ".dk/config.toml").read_text() == HAND_TOML  # a config a person wrote is never overwritten
+    assert ".dk/config.toml" not in {rel for _, rel in out["changes"]}
+    for rel in (".dk/manifest.json", ".dk/config.yaml", ".dk/tags.yaml", ".dk/dkify.sqlite", ".dk/.venv", ".goosehints",
+                ".claude/hooks/plan-before-edit.sh", ".dk/scripts/bash/common.sh", ".codex/skills"):
+        assert not (hybrid / rel).exists(), rel
+    agents = (hybrid / "AGENTS.md").read_text()
+    assert agents.startswith("# Team rules\n\nOurs.\n") and "old 3.x block" not in agents
+    assert "<!-- dk:generated:start -->" in agents and "old 3.x block" not in (hybrid / "CLAUDE.md").read_text()
+    assert "OUR SPECIFY RULES" in (hybrid / ".dk/adopt-review/commands/dk-specify.md").read_text()
+    # every tag or setting 3.x's files carry that the kept config lacks or states differently, as TOML to carry over
+    notes = "\n".join(out["notes"])
+    for carried in ('agents: 3.x has ["claude", "codex"], .dk/config.toml has ["claude"]', 'attribution = "dkify"',
+                    '[gates]\nplugins = ["jev"]', 'tags.NOLOG.severity: 3.x has "error", .dk/config.toml has "warn"',
+                    '[tags.NOLOG.scope]\ninclude = ["src/**/*.py"]', 'tags.NOLOG.fix = "Redact before logging."',
+                    '[tags.TYPED]\ntitle = "Strict typing"', 'enforce = [{ command = "mypy --strict src/", must_exit = 0 }]'):
+        assert carried in notes, carried
+    assert "tags.NOLOG.title" not in notes and "tags.NOLOG.enforce" not in notes  # what already agrees is not a note
+    dk.ok("sync", "--check", cwd=hybrid)
+    dk.ok("tag", "list", cwd=hybrid)
+    again = dk("adopt", cwd=hybrid)  # the 3.x install is gone: now it is the 3.5 project the message says
+    assert again.returncode == 2 and ALREADY_3_5 in again.stdout
+
+
+def test_the_hybrid_dry_run_lists_the_same_plan_and_writes_nothing(dk, hybrid):
+    before = snapshot(hybrid, skip=(".git/",))
+    dry = dk.ok("--json", "adopt", "--dry-run", cwd=hybrid).result()
+    assert snapshot(hybrid, skip=(".git/",)) == before
+    planned = {tuple(c) for c in dry["changes"]}
+    assert ("delete", ".dk/manifest.json") in planned and ("delete", ".claude/skills/dk-plan/SKILL.md") in planned
+    assert ".dk/config.toml" not in {rel for _, rel in planned}
+    real = dk.ok("--json", "adopt", cwd=hybrid).result()
+    assert planned <= {tuple(c) for c in real["changes"]}  # the real run adds only what sync then renders
+    assert dry["notes"] == real["notes"] and dry["kept"] == real["kept"]
+
+
+def test_a_hybrid_adopt_that_fails_restores_the_tree(dk, hybrid):
+    before = snapshot(hybrid)
+    res = dk("adopt", cwd=hybrid, env={"DKIFY_FAULT": "sync"})
+    assert res.returncode == 1 and "tree restored" in res.stdout
+    assert snapshot(hybrid) == before and (hybrid / ".dk/config.toml").read_text() == HAND_TOML
+
+
+def test_config_toml_without_a_3x_manifest_keeps_its_message(dk, tmp_path):
+    """Not a hybrid: no manifest means no 3.x install to sweep, with or without a stray config.yaml."""
+    root = tmp_path / "plain"
+    (root / ".dk").mkdir(parents=True)
+    (root / ".dk/config.toml").write_text('agents = ["claude"]\n')
+    for extra in (None, CONFIG_YAML):
+        if extra:
+            (root / ".dk/config.yaml").write_text(extra)
+        res = dk("adopt", cwd=root)
+        assert res.returncode == 2 and ALREADY_3_5 in res.stdout, res.stdout
+
+
+def test_a_kept_config_that_does_not_parse_is_named(dk, hybrid):
+    (hybrid / ".dk/config.toml").write_text("agents = [\n")
+    before = snapshot(hybrid)
+    res = dk("adopt", cwd=hybrid)
+    assert res.returncode == 2 and ".dk/config.toml does not parse" in res.stdout and snapshot(hybrid) == before
+
+
+def test_sync_refuses_beside_a_live_3x_install_and_names_adopt(dk, hybrid):
+    """Planted violation: on 5f46d03d `sync` here is IndexError('list index out of range'). Rendering 3.5
+    beside 3.x's hooks and skills is the half-migration only `adopt` finishes, so sync names it instead."""
+    dk.setup()
+    before = snapshot(hybrid)
+    for args in (("sync",), ("sync", "--check")):
+        res = dk(*args, cwd=hybrid)
+        assert res.returncode == 1 and "IndexError" not in res.stdout, res.stdout
+        assert ".dk/manifest.json" in res.stdout and "`dkify adopt`" in res.stdout
+    assert snapshot(hybrid) == before
+
+
+def test_init_on_a_3x_project_still_fails_restored_and_now_says_why(dk, legacy):
+    """A pure 3.x project: `init` failed before too, by the same crash. It still writes nothing."""
+    dk.setup()
+    before = snapshot(legacy)
+    res = dk("init", cwd=legacy)
+    assert res.returncode == 1 and "tree restored" in res.stdout and snapshot(legacy) == before
+    assert "`dkify adopt`" in res.stdout and "list index out of range" not in res.stdout
+
+
+def test_doctor_names_a_3x_install_beside_config_toml(dk, hybrid):
+    dk.setup()
+    out = dk("doctor", cwd=hybrid).stdout
+    assert "dkify 3.x install" in out and "fix: run `dkify adopt" in out
+    assert "agent surfaces are out of date" not in out  # its fix, `dkify sync`, is the command that refuses here
+    dk.ok("adopt", cwd=hybrid)
+    assert "dkify 3.x install" not in dk("doctor", cwd=hybrid).stdout

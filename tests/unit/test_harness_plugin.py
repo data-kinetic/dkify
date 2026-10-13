@@ -416,6 +416,31 @@ def test_plugin_add_refuses_a_runtime_pinned_to_a_branch(project, market):
     assert not (project / ".dk" / "dkify.lock").exists() or "demo" not in (project / ".dk" / "dkify.lock").read_text()
 
 
+@pytest.mark.parametrize("line,passed_on,json_mode", [
+    (["plugin", "exec", "demo", "--", "status", "--json"], ["status", "--json"], False),   # the plugin's flag
+    (["--json", "plugin", "exec", "demo", "--", "status"], ["status"], True),              # dkify's flag
+    (["--json", "plugin", "exec", "demo", "--", "status", "--json", "--", "x"], ["status", "--json", "--", "x"], True),
+    (["plugin", "exec", "demo", "--"], [], False),                                         # nothing after it
+    (["plugin", "exec", "demo", "status", "--json"], ["status"], True),                    # no separator: as before
+])
+def test_plugin_exec_leaves_what_follows_the_separator_to_the_plugin(project, monkeypatch, line, passed_on, json_mode):
+    """`plugin exec --help` says "arguments after --, passed to the entry". The planted violation is
+    dkify taking a `--json` written after the `--` for itself: the plugin then never sees the flag and
+    cannot print its envelope (found by dk-harnesses' end-to-end test of the plane plugin)."""
+    from dkify import cli, emit
+
+    monkeypatch.setattr(emit, "JSON", False)  # restored after the test
+    seen = {}
+
+    def fake_exec(_project, name, args, **_kw):
+        seen.update(name=name, args=list(args), json=emit.JSON)
+        return 0
+
+    monkeypatch.setattr(install, "plugin_exec", fake_exec)
+    assert cli.main(line) == 0
+    assert seen == {"name": "demo", "args": passed_on, "json": json_mode}
+
+
 def test_plugin_exec_lets_uv_fetch_private_git_with_the_gh_helper(project, market, monkeypatch):
     import shutil as _shutil
     import subprocess

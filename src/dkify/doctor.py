@@ -139,6 +139,10 @@ def run(project: Path | None) -> int:
                       "trim share/templates/agents-block.md or its override")
         from dkify import scaffold
 
+        live_3x = (project / scaffold.MANIFEST_3X).is_file()  # config.toml beside a 3.x install: only adopt moves it
+        check(not live_3x, "warn", f"a dkify 3.x install is still here ({scaffold.MANIFEST_3X}) beside .dk/config.toml: its "
+              "hooks, skills and context block stay live, and `dkify sync` renders nothing next to them",
+              "run `dkify adopt` (`--dry-run` lists every change first); it keeps your config.toml")
         emit_json, emit.JSON = emit.JSON, True  # silence the dry run's own lines
         try:
             import contextlib, io
@@ -147,7 +151,7 @@ def run(project: Path | None) -> int:
                 drift = scaffold.sync(project, check=True)
         finally:
             emit.JSON = emit_json
-        check(drift == 0, "warn", "agent surfaces are out of date", "run `dkify sync`")
+        check(drift == 0 or live_3x, "warn", "agent surfaces are out of date", "run `dkify sync`")
         check(not any((project / r).is_symlink() for r in ("AGENTS.md", "CLAUDE.md")), "warn", "AGENTS.md or CLAUDE.md is a symlink: "
               "sync never updates it, so its dkify block can be stale", "update the target by hand, or replace the link with a file")
         if cfg.get("attribution") == "dkify":  # DKOSPLAT-61

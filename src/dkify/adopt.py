@@ -12,6 +12,10 @@
 then `dkify sync` renders the 3.5 surfaces. One Transaction: any failure restores the tree
 (.dk/.venv is removed last, after everything else has succeeded). `--dry-run` writes nothing.
 .dk/specs/, .dk/plans/, .dk/bugs/ and .dk/runs/ are never touched. Review and commit it yourself.
+
+The hybrid: a person wrote .dk/config.toml while the 3.x install stayed live (the manifest is still
+there). Everything above still runs, but that config.toml is kept byte for byte, never overwritten:
+each tag or setting config.yaml/tags.yaml carry that it lacks or states differently becomes a note.
 """
 
 from __future__ import annotations
@@ -117,6 +121,29 @@ def convert_config(old: dict, tags_doc: dict, notes: list[str]) -> str:
     return text
 
 
+def _toml(value: object) -> str:
+    try:
+        return config.format_value(value)
+    except config.ConfigError:  # a date or time in the hand-written config: shown, never written
+        return str(value)
+
+
+def _carry_over(theirs: dict, mine: dict, notes: list[str], at: str = "") -> None:
+    """One note per tag or setting 3.x's files carry (`theirs`, already in 3.5 form) that the kept
+    config.toml (`mine`) lacks, with the TOML to add, or states differently."""
+    for key, value in theirs.items():
+        name = at + key
+        if isinstance(value, dict) and isinstance(mine.get(key), dict):
+            _carry_over(value, mine[key], notes, name + ".")
+        elif key not in mine:
+            toml = "\n".join([f"[{name}]"] + [f"{k} = {_toml(v)}" for k, v in value.items()]) \
+                if isinstance(value, dict) else f"{name} = {_toml(value)}"
+            notes.append(f".dk/config.toml (kept as you wrote it) has no {name}, which 3.x's config carried. "
+                         f"To carry it over, add:\n{toml}")
+        elif value != mine[key]:
+            notes.append(f"{name}: 3.x has {_toml(value)}, .dk/config.toml has {_toml(mine[key])} (kept as you wrote it)")
+
+
 # ----------------------------------------------------------------------------- the plan
 
 
@@ -141,19 +168,36 @@ def _strip_hooks(text: str) -> str | None:
 
 
 def plan(root: Path) -> dict:
-    """{config, writes: {rel: bytes}, deletes: [rel], trees: [rel], kept: [(rel, why)], notes}."""
-    manifest_path = root / ".dk" / "manifest.json"
-    if (root / ".dk" / "config.toml").is_file():
+    """{config (None: the existing one is kept), writes: {rel: bytes}, deletes: [rel], trees: [rel],
+    kept: [(rel, why)], notes}."""
+    manifest_path, written = root / ".dk" / "manifest.json", root / ".dk" / "config.toml"
+    hybrid = written.is_file()  # a person's config.toml beside a live 3.x install: swept like any 3.x project
+    if hybrid and not manifest_path.is_file():
         raise AdoptError(f"{root} already has .dk/config.toml: it is a 3.5 project (`dkify sync`)")
-    if not manifest_path.is_file() or not (root / ".dk" / "config.yaml").is_file():
+    if not manifest_path.is_file() or not (hybrid or (root / ".dk" / "config.yaml").is_file()):
         raise AdoptError(f"{root} is not a dkify 3.x project (no .dk/manifest.json and .dk/config.yaml)")
     notes: list[str] = []
     out = {"writes": {}, "deletes": [], "trees": [], "kept": [], "notes": notes}
-    out["config"] = convert_config(_yaml(root / ".dk" / "config.yaml"), _yaml(root / ".dk" / "tags.yaml"), notes)
-    if ".dk/.venv" in out["config"] and (root / "pyproject.toml").is_file():
-        # 3.5 has no per-project venv: checks run the project's own environment (uv's .venv)
-        out["config"] = out["config"].replace("${DK_VENV:-.dk/.venv}", "${DK_VENV:-.venv}").replace(".dk/.venv/", ".venv/")
-        notes.append("tag checks that ran tools from .dk/.venv now use the project's .venv (run `uv sync` first)")
+    old = _yaml(root / ".dk" / "config.yaml")
+    out["config"] = convert_config(old, _yaml(root / ".dk" / "tags.yaml"), notes)
+    if hybrid:
+        try:
+            live = tomllib.loads(written.read_text(encoding="utf-8"))
+        except ValueError as exc:
+            raise AdoptError(f"{root}: .dk/config.toml does not parse ({exc}); fix it, then run adopt again") from None
+        theirs = tomllib.loads(out["config"])
+        if not any(a in render.AGENTS for a in old.get("ai") or []):
+            del theirs["agents"]  # convert_config's default, not something 3.x carried
+        _carry_over(theirs, live, notes)
+        out["kept"].append((".dk/config.toml", "you wrote it: adopt never overwrites it (the notes list what "
+                                               "3.x's config.yaml and tags.yaml carried beyond it)"))
+        out["config"] = None
+    else:
+        if ".dk/.venv" in out["config"] and (root / "pyproject.toml").is_file():
+            # 3.5 has no per-project venv: checks run the project's own environment (uv's .venv)
+            out["config"] = out["config"].replace("${DK_VENV:-.dk/.venv}", "${DK_VENV:-.venv}").replace(".dk/.venv/", ".venv/")
+            notes.append("tag checks that ran tools from .dk/.venv now use the project's .venv (run `uv sync` first)")
+        live = tomllib.loads(out["config"])
     entries = json.loads(manifest_path.read_text()).get("entries") or {}
     order = sorted(entries, key=lambda rel: (SKILL_ORDER.get(rel.split("/", 1)[0], 9), rel))
     for rel in order:
@@ -217,9 +261,9 @@ def plan(root: Path) -> dict:
     if (root / ".dk" / ".venv").is_dir():
         out["trees"].append(".dk/.venv")
     _goose_and_leftovers(root, out)
-    for tag_id, tag in tomllib.loads(out["config"]).get("tags", {}).items():
-        for rule in tag["enforce"]:
-            gone = [rel for rel in out["deletes"] + out["trees"] if rel in rule.get("command", "")]
+    for tag_id, tag in (live.get("tags") or {}).items():  # the config the project runs on from here
+        for rule in [r for r in (tag.get("enforce") or [] if isinstance(tag, dict) else []) if isinstance(r, dict)]:
+            gone = [rel for rel in out["deletes"] + out["trees"] if rel in str(rule.get("command", ""))]
             if gone:
                 notes.append(f"tag {tag_id}: its command uses {gone[0]}, which adopt removes")
     return out
@@ -268,7 +312,8 @@ def adopt(root: Path, dry_run: bool = False) -> int:
         return 2
     tx = scaffold.Transaction(root, dry_run=dry_run)
     try:
-        tx.write(".dk/config.toml", found["config"])
+        if found["config"] is not None:
+            tx.write(".dk/config.toml", found["config"])
         for rel, data in sorted(found["writes"].items()):
             tx.write(rel, data)
         for rel in found["deletes"]:

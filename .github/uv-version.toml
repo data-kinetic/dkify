@@ -11,7 +11,8 @@
 # which floats again. `.github/scripts/check-uv-pinned.py` refuses a range here and any
 # setup-uv step that does not read this file.
 #
-# release/3.0 (3.x) and main (3.5) each carry this file, byte for byte, and the same check.
-# Keep them in step: move the version on both, each in its own PR, and let CI going green
-# on the new version be the evidence.
+# Only main carries this pin and its check. release/3.0 never did: its twin, #539, was closed
+# unmerged on 2026-10-08, when release/3.0 (3.x, security fixes only) stopped being a target,
+# and its setup-uv steps still install the newest uv. Move the version in its own PR, and let
+# CI going green on the new version be the evidence.
 required-version = "==0.12.23"

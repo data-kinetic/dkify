@@ -4,6 +4,9 @@ A gate is a shell command with a policy:
 
     {name, run, timeout_s, must_exit=0, min_tests?, max_skips?, forbid_output[]?, changed_only?, workers?}
 
+  The policy reads the output without ANSI codes and ignores case, as 3.x did: forbid_output
+  "No tests found" also forbids "no tests found", and "2 PASSED" counts for min_tests.
+
 - The stack's preset comes first (`[gates] preset`, default auto from the stack), then
   `[gates] extra`. Gates run in order and STOP at the first one that is not green.
 - `changed_only` gates get the task's changed files (appended, or substituted for
@@ -330,10 +333,10 @@ def relevant(project: Path, gate: Gate, changed: list[str]) -> list[str]:
 
 
 def _policy(gate: Gate, output: str) -> str:
-    clean = ANSI.sub("", output)
+    clean = ANSI.sub("", output).lower()  # case-blind as in 3.x: "No tests found" catches "no tests found"
     reasons = []
     for needle in gate.forbid_output:
-        if needle in clean:
+        if needle.lower() in clean:
             reasons.append(f"output contains forbidden {needle!r}")
     if gate.min_tests is not None:
         passed = sum(int(n) for n in PASSED.findall(clean))

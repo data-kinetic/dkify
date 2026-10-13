@@ -20,6 +20,10 @@ ci = false
 # (author line and trailer block from .dk/memory/attribution.md, else the packaged seed).
 attribution = "none"
 
+[check]
+# `dkify check` fails when its tags leg runs no tag (no active error-severity tag): a CI run that enforced nothing is not a pass. false = this project has no tags on purpose: the leg is a SKIP and the check can pass.
+require_tags = true
+
 [guards]
 # plan-gate: branch (a feature branch needs that feature's plan.md; any other branch needs a plan
 # added on it: .dk/plans/*.md or .dk/bugs/*/report.md changed since the merge-base, or untracked),
@@ -29,7 +33,7 @@ plan_gate = "branch"
 [gates]
 # Gate preset: auto (from the stack), python, uv-workspace, node, go, rust, or none.
 preset = "auto"
-# Extra gates appended after the preset: [{ name = "e2e", run = "pnpm e2e", timeout_s = 600 }]. `workers = 1` asks for one slot of the gate budget below instead of all of it.
+# Extra gates appended after the preset: [{ name = "e2e", run = "pnpm e2e", timeout_s = 600 }]. `workers = 1` asks for one slot of the gate budget below instead of all of it. forbid_output substrings, and the min_tests/max_skips counts, match the output ignoring case, as in 3.x.
 extra = []
 # Installed plugins that judge each task in `task verify` (dk.plugin-gate.v1), e.g. ["jev"] for the jev connector (System One over OpenRouter; its settings live in .dk/plugins/jev/jev.yaml): each runs as `plugin exec <name> gate` and blocks on a non-zero exit; a listed plugin that is not installed fails the task.
 plugins = []
@@ -90,7 +94,7 @@ worktree_setup_timeout_s = 600
 [nudge]
 # off | suggest (print and notify) | auto (deliver). /dk-swarm and /dk-auto run in auto.
 mode = "suggest"
-# Who writes the nudge: auto (the first configured agent CLI), claude, codex, or openrouter.
+# Who writes the nudge: auto (the first configured agent CLI), claude (Claude Code 2.1.101 or newer), codex, or openrouter.
 via = "auto"
 # Nudges in a row without progress before handing back to a human.
 max_consecutive = 3
