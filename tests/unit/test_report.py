@@ -201,3 +201,26 @@ def test_prune_check_then_prune(project: Path, capsys) -> None:
     refs = git(project, "for-each-ref", "refs/dkify/attempts", "--format=%(refname)")
     assert refs == f"refs/dkify/attempts/{fresh}/T004"
     assert cli.main(["report", "prune", "--check"]) == 0
+
+
+def test_prune_landed_drops_only_refs_whose_task_landed(project: Path, capsys) -> None:
+    """#333: --landed deletes the attempt refs of tasks whose latest record is done or merged, whatever their age;
+    a ref of a task still red, and a ref no record names, are kept."""
+    head = git(project, "rev-parse", "HEAD")
+    for rid, task, outcomes in (("r-a", "T002", ("gate_failed", "done")), ("r-b", "T003", ("gate_failed",)),
+                                ("r-c", "T004", ("gate_failed", "awaiting_merge", "merged"))):
+        for n, outcome in enumerate(outcomes):
+            attempt(project, task=task, outcome=outcome, run_id=rid if n == 0 else f"{rid}{n}",
+                    ts=report.now().strftime("%Y-%m-%dT%H:%M:%S+0000"))
+        git(project, "update-ref", f"refs/dkify/attempts/{rid}/{task}", head)
+    git(project, "update-ref", "refs/dkify/attempts/r-x/T009", head)  # no record names it
+    capsys.readouterr()
+    assert cli.main(["report", "prune", "--check"]) == 0  # every ref is fresh: age alone drops none
+    assert cli.main(["report", "prune", "--landed", "--check"]) == 1
+    out = capsys.readouterr().out
+    assert "would remove refs/dkify/attempts/r-a/T002" in out and "would remove refs/dkify/attempts/r-c/T004" in out
+    assert "r-b" not in out and "r-x" not in out
+    assert cli.main(["report", "prune", "--landed"]) == 0
+    assert "removed refs/dkify/attempts/r-a/T002" in capsys.readouterr().out
+    refs = git(project, "for-each-ref", "refs/dkify/attempts", "--format=%(refname)").split()
+    assert refs == ["refs/dkify/attempts/r-b/T003", "refs/dkify/attempts/r-x/T009"]

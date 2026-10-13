@@ -3,14 +3,14 @@
     dkify report review [--feature F] [--since 24h] [--md|--json]
     dkify report log    [--feature F] [--since 24h] [--md|--json]
     dkify report issue  <run_id> [--dedupe]
-    dkify report prune  [--check]
+    dkify report prune  [--check] [--landed]
     dkify dashboard     [--feature F] [--serve [--port 8765]] [--open]
 
 Readers only: every number comes from the run record `dkify.runlog` defines
 (tasks.jsonl, jev.jsonl, nudges.jsonl, events.jsonl, run bundles, swarm boards), the
 task states `dkify.state` folds, and the feature's stage-status.md (`dkify.stage`) and
 memory/blockers.md. `report prune` is the one writer, and only deletes what the
-`[retention]` config says has expired.
+`[retention]` config says has expired (and, with --landed, attempt refs of landed tasks).
 
 The small readers here (durations, stage-status, blockers, task states) are shared
 with `watch` and `nudge`.
@@ -646,7 +646,7 @@ def find_duplicate(sig: str, repo: str) -> dict | None:
 # ----------------------------------------------------------------------------- prune
 
 
-def prune(project: Path, cfg: dict, check: bool) -> dict:
+def prune(project: Path, cfg: dict, check: bool, landed: bool = False) -> dict:
     from dkify import config
 
     def days(key: str, default: int) -> float:
@@ -686,6 +686,7 @@ def prune(project: Path, cfg: dict, check: bool) -> dict:
                 doomed.append({"path": str(path.relative_to(project)), "kind": "failure" if failed else "success",
                                "age_days": round((current - stamp).total_seconds() / 86400, 1)})
     refs = _old_attempt_refs(project, cut_fail)
+    refs += [r for r in _landed_attempt_refs(project) if r not in refs] if landed else []
     report = {"tasks_lines": dropped, "run_dirs": doomed, "refs": refs, "check": check}
     if check:
         return report
@@ -697,8 +698,10 @@ def prune(project: Path, cfg: dict, check: bool) -> dict:
 
     for item in doomed:
         shutil.rmtree(project / item["path"], ignore_errors=True)
-    for ref in refs:
-        subprocess.run(["git", "update-ref", "-d", ref], cwd=project, capture_output=True, timeout=30)
+    from dkify import proc
+
+    for ref in refs:  # update-ref runs the reference-transaction hook
+        proc.run(["git", "update-ref", "-d", ref], cwd=project, timeout=30, watchdog=False)
     return report
 
 
@@ -724,6 +727,17 @@ def _old_attempt_refs(project: Path, cutoff: datetime) -> list[str]:
         if stamp.isdigit() and datetime.fromtimestamp(int(stamp), timezone.utc) < cutoff:
             found.append(ref)
     return found
+
+
+def _landed_attempt_refs(project: Path) -> list[str]:
+    """Attempt refs whose task's latest dk.task-attempt.v1 record is done or merged. A ref no record names
+    (its run's lines pruned, a hand-made ref) cannot be tied to a task, so it is never listed."""
+    rows = runlog.attempts(project)
+    owner = {r.get("attempt_ref") or f"refs/dkify/attempts/{r.get('run_id')}/{r.get('task')}": (r.get("feature"), r.get("task"))
+             for r in rows if r.get("run_id") or r.get("attempt_ref")}
+    latest = {(r.get("feature"), r.get("task")): r.get("outcome") for r in rows}
+    out = paths.git(project, "for-each-ref", "refs/dkify/attempts", "--format=%(refname)") or ""
+    return [ref for ref in out.split() if ref in owner and latest.get(owner[ref]) in ("done", "merged")]
 
 
 # ----------------------------------------------------------------------------- dashboard
@@ -944,7 +958,7 @@ def cmd_prune(args: argparse.Namespace) -> int:
     from dkify import config
 
     project = paths.require_project()
-    report = prune(project, config.load(project)[0], args.check)
+    report = prune(project, config.load(project)[0], args.check, args.landed)
     verb = "would remove" if args.check else "removed"
     for item in report["run_dirs"]:
         emit.event("prune.run", f"{verb} {item['path']} ({item['kind']}, {item['age_days']} days)",
@@ -1005,6 +1019,8 @@ def register(sub: argparse._SubParsersAction) -> None:
 
     r = rs.add_parser("prune", help="delete expired task lines, run bundles and attempt refs per [retention]")
     r.add_argument("--check", action="store_true", help="delete nothing; list what would go; exit 1 if anything would")
+    r.add_argument("--landed", action="store_true", help="also delete attempt refs whose task's latest attempt record "
+                   "is done or merged, whatever their age (a ref no record names is kept)")
     r.set_defaults(fn=cmd_prune)
 
     d = sub.add_parser("dashboard", help="write .dk/runs/dashboard/index.html + data.json (self-contained, offline)")

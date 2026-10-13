@@ -10,6 +10,32 @@ from dkify import __version__, build_sha, config, emit, paths
 AGENT_BINARIES = {"claude": "claude", "codex": "codex", "omp": "omp"}
 AGENTS_BLOCK_BUDGET = 8 * 1024
 CODEX_EVENTS = ("pre_tool_use", "post_tool_use", "session_start", "stop")
+LOCKFILES = (("pnpm-lock.yaml", "pnpm install --frozen-lockfile --offline"), ("package-lock.json", "npm ci --offline"),
+             ("yarn.lock", "yarn install --immutable"), ("bun.lock", "bun install --frozen-lockfile"),
+             ("bun.lockb", "bun install --frozen-lockfile"))
+
+
+def attempt_ref_findings(project: Path, cfg: dict) -> list[tuple[str, str, str]]:
+    """Report refs/dkify/attempts/*: their count, the oldest's age, and their size: `git rev-list --disk-usage`
+    over the objects those refs reach and no branch, tag or remote does (what deleting them all would free once
+    git gc runs). Past `retention.attempt_refs_warn` refs it is a finding (#333)."""
+    import time
+
+    stamps = sorted(int(s) for s in (paths.git(project, "for-each-ref", "refs/dkify/attempts",
+                                               "--format=%(committerdate:unix)") or "").split() if s.isdigit())
+    if not stamps:
+        return []
+    used = (paths.git(project, "rev-list", "--disk-usage", "--objects", "--glob=refs/dkify/attempts",
+                      "--not", "--branches", "--tags", "--remotes") or "").strip()
+    size, days = int(used) if used.isdigit() else None, int((time.time() - stamps[0]) // 86400)
+    shown = "size unknown" if size is None else f"{size / 1048576:.1f} MB" if size >= 1048576 else f"{size / 1024:.1f} KB"
+    what = f"{len(stamps)} attempt ref(s) under refs/dkify/attempts ({shown}), the oldest {days} day(s) old"
+    emit.event("doctor.attempt_refs", f"info   {what}", count=len(stamps), bytes=size, oldest_days=days, log=False)
+    limit = config.get(cfg, "retention.attempt_refs_warn", 200)
+    if not isinstance(limit, int) or isinstance(limit, bool) or len(stamps) <= limit:
+        return []
+    return [("warn", f"{what}: more than retention.attempt_refs_warn ({limit})", "`dkify report prune --landed` "
+             "deletes the refs of tasks that landed; `dkify report prune`, those older than retention.failures_days")]
 
 
 def codex_findings(project: Path) -> list[tuple[str, str, str]]:
@@ -167,6 +193,12 @@ def run(project: Path | None) -> int:
             check(bool(hook) and "dkify commit-msg" in ((project / hook).read_text(errors="replace") if (project / hook).is_file() else ""),
                   "warn", "the commit-msg hook is not installed: agent commits skip .dk/memory/attribution.md",
                   "run `dkify sync`, or have your hook manager run hooks/commit-msg.sh (`dkify path hooks/commit-msg.sh`)")
+        findings += attempt_ref_findings(project, cfg) if cfg else []
+        lock = next(((name, cmd) for name, cmd in LOCKFILES if (project / name).is_file()), None)
+        if cfg and lock and config.get(cfg, "execution.worktree_setup") in (None, "", []):  # #605
+            findings.append(("warn", f"{lock[0]} but no [execution] worktree_setup: a swarm worktree starts without "
+                             "its dependencies, so its gates fail as tool_missing",
+                             f"`dkify config set execution.worktree_setup \"{lock[1]}\"`"))
         check((project / scaffold.CI_WORKFLOW).is_file(), "warn",
               f"no {scaffold.CI_WORKFLOW}: nothing checks work the hooks never saw (shell edits, untrusted sessions)",
               "run `dkify init --force --ci`, or add `dkify check` to your own CI")

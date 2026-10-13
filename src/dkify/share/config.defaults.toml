@@ -88,7 +88,7 @@ claude_teams = false
 
 [execution]
 # Run in every fresh swarm worktree before its worker starts: a command string, or a list run in
-# order (e.g. "pnpm install --prefer-offline"). Outputs must be gitignored: a failure, a timeout or
+# order (e.g. "pnpm install --frozen-lockfile --offline"). Outputs must be gitignored: a failure, a timeout or
 # ANY change to tracked files makes that task an environment blocker, and it gets no worker.
 worktree_setup = ""
 # Seconds `worktree_setup` may take in one worktree before it is stopped and counted as a failure.
@@ -129,6 +129,9 @@ max_mb = 20
 tasks_days = 90
 failures_days = 60
 success_days = 14
+# `dkify doctor` warns when more attempt refs (refs/dkify/attempts/*, a red attempt's saved work) than this
+# exist; `dkify report prune --landed` drops those of landed tasks.
+attempt_refs_warn = 200
 
 [marketplace]
 # Plugin and harness sources, e.g. ["data-kinetic/dkify-plugins"]. Visibility belongs to the source.
