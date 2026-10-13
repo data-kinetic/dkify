@@ -7,7 +7,7 @@ Exit codes: 0 ok, 1 finding or failure, 2 usage or precondition, 3 nothing to ch
 
 - `**Closed by**: <sha> · CI <url> · <conclusion> · recorded <ts> · source: gh|actions|manual` is a stage field (3.0's line). /dk-stage writes it at close from `gh pr view` / `gh run list`; `dkify --json stage status --stage N` reports it as `stage.closed_by`.
 - `dkify stage close` is unchanged from 3.5.0 (`--pr`, `--merge-sha`).
-- Closure (`verified | claimed | unverifiable | contradicted | open`) and the dk.stage-status.v2 view are the plane plugin's (dkify-marketplace-private); proof from main before Done is the dk-os validator's. There is no `dkify stage verify`.
+- Closure (`verified | claimed | unverifiable | contradicted | open`) and the dk.stage-status.v2 view are the plane plugin's (data-kinetic/dk-harnesses `plugins/plane`); proof from main before Done is the dk-os validator's. There is no `dkify stage verify`.
 
 ## `guards.plan_gate` (config)
 

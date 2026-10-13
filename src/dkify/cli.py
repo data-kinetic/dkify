@@ -258,8 +258,9 @@ def _run(argv: list[str]) -> int:
         return hooks.run(argv[1], agent) if ok else 2
     # --json is accepted anywhere on the line; subcommands that also declare it would
     # otherwise reset the global flag through argparse's subparser defaults.
-    json_mode = "--json" in argv
-    argv = [a for a in argv if a != "--json"]
+    cut = argv.index("--") if "--" in argv else len(argv)  # what follows `--` is the plugin's, as written
+    json_mode = "--json" in argv[:cut]
+    argv = [a for a in argv[:cut] if a != "--json"] + argv[cut:]
     if argv[:1] == ["config"]:
         # Python < 3.13 argparse cannot place an option between optional positionals
         # (`config set --local key value` → "unrecognized arguments"); options go first.
