@@ -33,7 +33,7 @@ from dkify import emit
 
 VALIDATE_SCHEMA = "dk.marketplace.validate.v1"
 CATALOGS = (".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json")
-KNOWN_PRIVATE_SOURCES = ("data-kinetic/dkify-marketplace-private",)
+KNOWN_PRIVATE_SOURCES = ("data-kinetic/dk-harnesses", "data-kinetic/dkify-marketplace-private")
 _KIND_DIR = {"plugin": "plugins", "harness": "harnesses"}
 
 
