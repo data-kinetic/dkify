@@ -34,7 +34,7 @@ import shutil
 import tomllib
 from pathlib import Path
 
-from dkify import config, emit, paths, render
+from dkify import config, emit, paths, render, tags
 
 OLD_BLOCK = re.compile(r"\n?<!-- dk:generated:begin[^\n]*-->.*?<!-- dk:generated:end -->\n?", re.S)
 SKILL = re.compile(r"^\.(?:claude|codex|agents)/skills/(?P<name>[^/]+)/SKILL\.md$")
@@ -170,6 +170,7 @@ def convert_config(old: dict, tags_doc: dict, notes: list[str], gates: dict | No
             tag["fix"] = " ".join(str(raw["guidance"]).split())
         lines += ["", f"[tags.{raw['id']}]"] + [f"{k} = {config.format_value(v)}" for k, v in tag.items()]
         notes += [f"tag {raw['id']}: {r['manual']}" for r in rules if "manual" in r]
+        notes += [f"tag {raw['id']}: {h}" for r in rules if (h := tags.pnpm_hint(r.get("command")))]
     if tags_doc.get("budgets"):
         notes.append("tags.yaml budgets are not carried over (3.5 has no spend or routing budgets)")
     gone = sorted(set(old) - {"ai", "attribution", "jev", "name", "version"})

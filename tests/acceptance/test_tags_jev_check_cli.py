@@ -147,3 +147,12 @@ def test_tag_gate_hook_uses_the_check_api(repo):
     r = subprocess.run([sys.executable, "-m", "dkify", "hook", "tag-gate"], input=payload, cwd=repo,
                        capture_output=True, text=True, env=full)
     assert r.returncode == 0, r.stderr
+
+
+def test_a_pnpm_silent_binary_command_warns_in_add_list_and_check(repo):
+    """#386: the tag is valid and written; add, list and check each say pnpm 12 hands -s to the binary."""
+    r = dk(repo, "tag", "add", "LINT", "--title", "Lint", "--command", "true || pnpm -s eslint .")
+    assert r.returncode == 0 and "warning: [LINT] enforce[0] `pnpm -s eslint`" in r.stderr and "pnpm -s exec eslint" in r.stderr
+    assert dk(repo, "tag", "list").returncode == 0 and "pnpm -s exec eslint" in dk(repo, "tag", "list").stderr
+    r = dk(repo, "tag", "check")
+    assert r.returncode == 0 and "pnpm -s exec eslint" in r.stderr

@@ -15,3 +15,15 @@ def test_dropped_core_commands_are_not_project_commands():
     from dkify.adopt import DROPPED_CORE
 
     assert {"dk-conductor", "dk-graph", "dk-distribute"} <= DROPPED_CORE
+
+
+def test_a_carried_pnpm_silent_binary_command_is_a_note():
+    """#386: a 3.x `pnpm -s <bin>` check is carried over as written, with the pnpm 12 hint."""
+    from dkify.adopt import convert_config
+
+    notes: list[str] = []
+    doc = {"tags": [{"id": "LINT", "enforce": [{"kind": "command", "run": "pnpm -s eslint ."}]},
+                    {"id": "TYPES", "enforce": [{"kind": "command", "run": "pnpm -s exec tsc"}]}]}
+    assert 'command = "pnpm -s eslint ."' in convert_config({}, doc, notes)
+    assert [n for n in notes if "pnpm" in n] == [n for n in notes if n.startswith("tag LINT: `pnpm -s eslint`")]
+    assert len([n for n in notes if "pnpm -s exec eslint" in n]) == 1

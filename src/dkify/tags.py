@@ -90,6 +90,21 @@ def _kind(rule: dict) -> str | None:
     return found[0] if len(found) == 1 else None
 
 
+PNPM_SILENT = re.compile(r"\bpnpm\s+(?:-s|--silent)\s+([^\s-]\S*)")
+PNPM_VERBS = frozenset("add audit bin config create dlx exec fetch i import init install link list ls outdated pack "
+                       "patch prune publish rebuild recursive remove rm root run setup start store t test un uninstall "
+                       "unlink up update why".split())
+
+
+def pnpm_hint(command: object) -> str | None:
+    """#386: `pnpm -s <bin>` (no subcommand) hands -s to the binary under pnpm 12."""
+    for m in PNPM_SILENT.finditer(command if isinstance(command, str) else ""):
+        if m.group(1) not in PNPM_VERBS:
+            return (f"`pnpm -s {m.group(1)}`: pnpm 12 forwards -s to the binary; use `pnpm -s exec {m.group(1)}` "
+                    "or `pnpm -s run <script>`")
+    return None
+
+
 def validate(tag_id: str, raw: object) -> tuple[dict | None, list[str]]:
     """(normalised tag, problems). A tag with any problem is refused."""
     problems: list[str] = []
@@ -137,7 +152,8 @@ def validate(tag_id: str, raw: object) -> tuple[dict | None, list[str]]:
     if problems:
         return None, problems
     tag = dict(raw)
-    tag.update(id=tag_id, severity=severity, active=bool(raw.get("active", True)), enforce=enforce)
+    tag.update(id=tag_id, severity=severity, active=bool(raw.get("active", True)), enforce=enforce,
+               hints=[f"[{tag_id}] enforce[{n}] {h}" for n, r in enumerate(enforce) if (h := pnpm_hint(r.get("command")))])
     return tag, []
 
 
@@ -369,6 +385,8 @@ def cmd_check(args: argparse.Namespace) -> int:
         return 2
     try:
         cfg = config.load(project)[0]
+        for hint in (h for t in load(cfg, strict=False)[0] for h in t["hints"]):
+            emit.warn(hint)
         results = run(project, cfg, files=changed_files(project) if args.changed else None,
                       severity=args.severity, only=args.tag)
     except TagError as exc:  # a config nobody can read is a ConfigError: main() names it, exit 2
@@ -405,7 +423,7 @@ def cmd_list(args: argparse.Namespace) -> int:
     for r in rows:
         emit.say(f"[{r['id']}] {r['severity']:<5} {'active' if r['active'] else 'inactive':<8} "
                  f"{','.join(r['checks'])}  {r['title']}")
-    for problem in problems:
+    for problem in problems + [h for t in tags for h in t["hints"]]:
         emit.warn(problem)
     emit.result({"tags": rows, "problems": problems}, f"{len(rows)} tag(s)" + (f", {len(problems)} refused" if problems else ""))
     return 1 if problems else 0
@@ -440,6 +458,8 @@ def cmd_add(args: argparse.Namespace) -> int:
         for problem in problems:
             emit.event("error", problem, log=False)
         return 2
+    for hint in tag["hints"]:
+        emit.warn(hint)
     target = project / ".dk" / "config.toml"
     try:
         cfg = config.read_toml(target)

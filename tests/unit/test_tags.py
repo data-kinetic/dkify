@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -169,3 +170,43 @@ def test_per_edit_skips_repo_wide_commands_but_check_still_runs_them(root: Path)
     marker.unlink()
     assert [v["tag"] for v in tags.check(root, cfg)] == ["WIDE"]  # whole tree: every command still runs
     assert marker.read_text().count("x") == 1
+
+
+SHARE = Path(tags.__file__).parent / "share"
+
+
+def test_the_constitution_example_tag_validates():
+    """/dk-constitution showed 3.x's `{ kind = "grep", pattern = … }`, which validate refuses."""
+    import tomllib
+
+    body = (SHARE / "commands" / "dk-constitution.md").read_text()
+    blocks = re.findall(r"```toml\n(.*?)```", body, re.S)
+    assert blocks
+    for block in blocks:
+        doc = tomllib.loads("\n".join(line.removeprefix("   ") for line in block.splitlines()))
+        for tag_id, raw in doc["tags"].items():
+            assert tags.validate(tag_id, raw)[1] == []
+
+
+def test_no_shipped_text_shows_the_3x_rule_shape():
+    from dkify import config
+
+    shipped = [p for p in SHARE.rglob("*") if p.is_file() and p.suffix in (".md", ".toml", ".j2", ".yml", ".txt")]
+    root = SHARE.parents[2]
+    shipped += [p for p in (root / "README.md", root / "UPGRADING.md") if p.is_file()]
+    assert [str(p) for p in shipped if re.search(r"\{\s*kind\s*=", p.read_text())] == []
+    doc = config.explanations()["tags"]
+    assert all(f"{k} =" in doc for k in ("grep", "command", "file_exists", "manual")) and "kind" not in doc
+
+
+@pytest.mark.parametrize("command, hinted", [
+    ("pnpm -s eslint .", "eslint"), ("pnpm --silent tsc --noEmit", "tsc"), ("cd web && pnpm -s vitest run", "vitest"),
+    ("pnpm -s exec eslint .", None), ("pnpm -s run lint", None), ("pnpm -s test", None), ("pnpm -s -r lint", None),
+    ("pnpm exec eslint -s", None), ("npm -s eslint", None),
+])
+def test_pnpm_silent_before_a_binary_gets_a_hint(command, hinted):
+    """#386: pnpm 12 forwards `-s` to the binary in `pnpm -s <bin>`."""
+    hint = tags.pnpm_hint(command)
+    assert (hint is None) if hinted is None else (f"pnpm -s exec {hinted}" in hint and "pnpm -s run <script>" in hint)
+    tag, problems = tags.validate("LINT", _tag(enforce=[{"grep": "x"}, {"command": command}]))
+    assert problems == [] and tag["hints"] == ([] if hinted is None else [f"[LINT] enforce[1] {hint}"])
