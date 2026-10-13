@@ -16,7 +16,7 @@ Doctor discovers direct, blocking PR check steps in any YAML workflow. It exclud
 |---|---|---|
 | f94a7425777dc609 (#668) | fdb35c00633922fdf0e6a1c9d003f2caf16f7658 | Constitution example validates in the full suite. |
 | cd8405743958c59c (#669) | 5a5de40197631902a4497a72fbc07ef3e174a273 | Dirty task-row refusal preserves edits. |
-| a4485182892732d0 (#670) | 3936ae2a0b67ed445d58c7cf5710e30c7da2ce31 | Closed-reader tests preserve internal pipe error reporting. |
+| a4485182892732d0 (#670) | 7e62775c6ebc4ec1fa1a8fe18cead9f58c8b53e9 | Closed-reader tests preserve internal pipe error reporting. |
 | 3217c7b5d7fbff0a (#671) | 6bf814df38ef49d088ba7c55b1a15506a299cf19 | Later landed attempts supersede old failures. |
 | c4c14f4a4763d096 (#672) | d1b010ac65347bb350c1f8b102e4dd34ae3f8444 | Preflight refuses an uncommitted project marker before stashing; regression red before, green after. |
 | 34a85b38040d4bf1 (#673) | e39a6f5e4fcd81ac38e2b69a364507a12b95a466 | Exact seven-file upstream port from d7705aa374572bfb228275a783e180eaaa778152; Python heredoc `Python >=3.11` yields no false write target, with guard and OMP parity regressions retained. |
