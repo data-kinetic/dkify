@@ -250,6 +250,10 @@ tests = [
   "tests/unit/test_check.py::test_zero_tags_fails_unless_the_project_says_so",
   "tests/acceptance/test_tags_jev_check_cli.py::test_tag_gate_hook_uses_the_check_api",
   "tests/unit/test_check.py::test_manual_only_active_tag_fails",
+  "tests/unit/test_tags.py::test_the_constitution_example_tag_validates",
+  "tests/unit/test_tags.py::test_no_shipped_text_shows_the_3x_rule_shape",
+  "tests/unit/test_tags.py::test_pnpm_silent_before_a_binary_gets_a_hint",
+  "tests/acceptance/test_tags_jev_check_cli.py::test_a_pnpm_silent_binary_command_warns_in_add_list_and_check",
 ]
 
 [memory]
@@ -275,7 +279,7 @@ notes = "task verify writes the author and trailer. Commits the agent makes itse
 [plugins-harness]
 status = "green"
 stage = "L11"
-tests = ["tests/acceptance/test_plugins_harness_cli.py::test_author_publish_install_verify","tests/unit/test_gitsrc.py::test_malicious_source_strings_are_refused","tests/unit/test_gitsrc.py::test_good_source_strings","tests/unit/test_harness_plugin.py::test_harness_new_then_verify_is_green","tests/unit/test_harness_plugin.py::test_harness_new_refuses_reserved_names","tests/unit/test_marketplace_leak.py::test_new_private_then_validate_clean","tests/unit/test_marketplace_leak.py::test_new_customer_scope_has_no_catalog","tests/unit/test_marketplace_leak.py::test_a_public_entry_cannot_name_a_dk_private_marketplace","tests/unit/test_harness_plugin.py::test_plugin_exec_leaves_what_follows_the_separator_to_the_plugin"]
+tests = ["tests/acceptance/test_plugins_harness_cli.py::test_author_publish_install_verify","tests/unit/test_gitsrc.py::test_malicious_source_strings_are_refused","tests/unit/test_gitsrc.py::test_good_source_strings","tests/unit/test_harness_plugin.py::test_harness_new_then_verify_is_green","tests/unit/test_harness_plugin.py::test_harness_new_refuses_reserved_names","tests/unit/test_marketplace_leak.py::test_new_private_then_validate_clean","tests/unit/test_marketplace_leak.py::test_new_customer_scope_has_no_catalog","tests/unit/test_marketplace_leak.py::test_the_seeded_workflow_runs_claudes_strict_validate_once_an_entry_is_published","tests/unit/test_marketplace_leak.py::test_a_public_entry_cannot_name_a_dk_private_marketplace","tests/unit/test_harness_plugin.py::test_plugin_exec_leaves_what_follows_the_separator_to_the_plugin"]
 
 [task-log-review-dashboard]
 status = "green"
@@ -364,6 +368,7 @@ tests = [
   "tests/acceptance/test_adopt.py::test_the_hybrid_gets_the_note_unless_its_config_already_scopes_the_tag",
   "tests/acceptance/test_adopt.py::test_an_older_dkify_render_is_set_aside_and_named_never_quietly_deleted",
   "tests/acceptance/test_adopt.py::test_an_older_hash_counts_only_as_this_paths_render",
+  "tests/unit/test_adopt_rules.py::test_a_carried_pnpm_silent_binary_command_is_a_note",
 ]
 notes = "synthetic 3.x fixture; the pilots on hydrogen, dk-data and the old dkify are L13 work. The hybrid (a hand-written config.toml beside a live 3.x install, dk-web-v3) is swept with that config kept; until then sync refuses, and doctor and check's sync row name it and `dkify adopt`. Nothing under .dk/specs, plans, bugs or runs is deleted, whatever the manifest lists there; `kept` names only what the run leaves. Jev becomes the gate plugin only when .dk/gates.yaml ran it; an unscoped command tag, which leaves the edit hook, is a note; a file an earlier manifest in git recorded for that same path is an older render, not an edit, and is set aside in .dk/adopt-review/ and named with that commit, never deleted (up to 3.0.0rc1 dkify recorded what it found on disk)."
 

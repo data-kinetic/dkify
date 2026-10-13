@@ -46,7 +46,24 @@ def test_new_customer_scope_has_no_catalog(env, tmp_path):
     root = tmp_path / "c"
     assert _new(root, scope="customer:acme") == 0
     assert not (root / ".claude-plugin").exists() and not (root / ".agents").exists()
+    assert "claude-code" not in (root / ".github/workflows/marketplace.yml").read_text()  # no catalog to check
     assert _new(tmp_path / "bad", visibility="public", scope="customer:acme") == 2
+
+
+@pytest.mark.parametrize("visibility", ["private", "public"])
+def test_the_seeded_workflow_runs_claudes_strict_validate_once_an_entry_is_published(env, tmp_path, visibility):
+    """#441: the workflow also runs `claude plugin validate --strict` on the Claude catalog. An empty catalog is a
+    strict warning, so the step waits for an entry; the seeded description keeps the other warning away."""
+    import yaml
+
+    root = tmp_path / "m"
+    assert _new(root, visibility=visibility) == 0
+    steps = yaml.safe_load((root / ".github/workflows/marketplace.yml").read_text())["jobs"]["validate"]["steps"]
+    run = steps[-1]["run"]
+    assert "npx -y @anthropic-ai/claude-code plugin validate --strict .claude-plugin/marketplace.json" in run
+    assert run.startswith("if [ \"$(jq '.plugins | length' .claude-plugin/marketplace.json)\" -gt 0 ]")
+    assert "dkify marketplace validate" in steps[-2]["run"]
+    assert json.loads((root / ".claude-plugin/marketplace.json").read_text())["metadata"]["description"]
 
 
 def test_new_public_requires_customer_names(env, tmp_path):
