@@ -116,3 +116,14 @@ def test_wait_waits_for_a_verify_that_has_not_marked_itself_yet(tmp_path: Path) 
     repo.dk("task", "verify", "T001", expect=0)
     out, _ = waiter.communicate(timeout=60)
     assert waiter.returncode == 0 and json.loads(out.splitlines()[-1])["outcome"] == "done"
+
+
+def test_wait_in_the_same_shell_as_the_verify_it_follows_is_not_stranded(tmp_path: Path) -> None:  # #666
+    repo = _repo(tmp_path, "true")
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    repo.write("gen/a.txt", "work\n")
+    script = (f"{sys.executable} -m dkify task verify T001 >/dev/null 2>&1; "
+              f"{sys.executable} -m dkify --json task wait T001 --timeout 20")
+    out = subprocess.run(["sh", "-c", script], cwd=repo.root, env=repo.env, capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert json.loads(out.stdout.splitlines()[-1])["outcome"] == "done"

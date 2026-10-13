@@ -111,8 +111,12 @@ def cmd_tasks(args) -> int:
 
 def _tasks(args, project: Path, feature_dir: Path, view) -> int:
     counts = view.counts()
-    human = "\n".join([f"{view.feature}", *_table(view), "", summary(counts)])
-    emit.result(view.as_dict(), human)
+    from dkify import swarm
+
+    held = [(m["run"], m["tasks"], swarm.not_verified(m)[0]) for m in swarm.unverified(project, view.feature)]
+    human = "\n".join([f"{view.feature}", *_table(view), "", summary(counts)]
+                      + [f"{', '.join(t)} ticked, but swarm {r} is {line}" for r, t, line in held])
+    emit.result({**view.as_dict(), "unverified": [{"run": r, "tasks": t} for r, t, _ in held]}, human)
     return 0
 
 

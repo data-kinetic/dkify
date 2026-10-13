@@ -968,39 +968,65 @@ def context(project: Path, snap: dict) -> dict[str, str]:
             "DK_RUN_ID": snap["run_id"], "DK_WORKTREE": str(project)}
 
 
-def lstart(pid: int) -> str | None:
-    """The process's start time as `ps` reports it: with the pid it names one process, never a reused pid."""
+def _out(*argv: str) -> str | None:
     import subprocess
 
     try:
-        return subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
-                              timeout=10).stdout.strip() or None
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
         return None
+    return done.stdout if done.returncode == 0 else None
 
 
-def _verifying(project: Path, task_id: str) -> bool:
-    """A `dkify … task verify <T>` process running in this checkout (`task wait`'s first moments, before its marker)."""
-    import subprocess
+def lstart(pid: int) -> str | None:
+    """When the process started (Linux /proc, else `ps`): with the pid it names one process, never a reused pid.
+    None: this machine cannot say."""
+    try:
+        return "proc:" + Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
+    except (OSError, IndexError):
+        return (_out("ps", "-o", "lstart=", "-p", str(pid)) or "").strip() or None
 
-    def run(*argv: str) -> str:
-        try:
-            return subprocess.run(argv, capture_output=True, text=True, timeout=10).stdout
-        except (OSError, subprocess.SubprocessError):
-            return ""
 
-    pids = [line.split()[0] for line in run("ps", "-axo", "pid=,command=").splitlines()
-            if re.search(rf"\bdkify\b.*\btask\s+verify\s+{task_id}\b", line, re.I)]
-    for pid in pids:
+def _verifying(project: Path, task_id: str) -> bool | None:
+    """A dkify process running `task verify <T>` in this checkout (`task wait`'s first moments, before its marker); never
+    the wait itself or a shell that started it. None: no `ps` here to tell."""
+    listing = _out("ps", "-axo", "pid=,ppid=,command=")
+    if listing is None:
+        return None
+    rows = [r for r in (line.split(None, 2) for line in listing.splitlines()) if len(r) == 3]
+    parent, mine, pid = {r[0]: r[1] for r in rows}, set(), str(os.getpid())
+    while pid in parent and pid not in mine:  # the wait's own ancestors
+        mine.add(pid)
+        pid = parent[pid]
+    for pid, _, command in rows:
+        argv = command.split()
+        head = [Path(a).name for a in argv[:3]]
+        if pid in mine or not (head[:1] == ["dkify"] or head[1:2] == ["dkify"] or head[1:3] == ["-m", "dkify"]):
+            continue
+        if not re.search(rf"\stask\s+verify\s+{task_id}(\s|$)", " ".join(a for a in argv if a != "--json"), re.I):
+            continue
+        cwd = None
         try:
             cwd = os.readlink(f"/proc/{pid}/cwd")
         except OSError:
-            cwd = next((line[1:] for line in run("lsof", "-a", "-p", pid, "-d", "cwd", "-Fn").splitlines()
-                        if line.startswith("n")), "")
+            cwd = next((line[1:] for line in (_out("lsof", "-a", "-p", pid, "-d", "cwd", "-Fn") or "").splitlines()
+                        if line.startswith("n")), None)
         here = Path(cwd).resolve() if cwd else None
         if here and here.is_relative_to(project.resolve()) and not here.is_relative_to(runlog.runs_dir(project).resolve()):
             return True
     return False
+
+
+def _gone(held: dict) -> bool:
+    """The verify that wrote the marker has ended: its pid is free, or names a process that started since."""
+    try:
+        os.kill(int(held["pid"]), 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        pass
+    now = lstart(int(held["pid"]))
+    return bool(now and held.get("lstart") and now != held["lstart"])
 
 
 WAIT_POLL_S, WAIT_GRACE_S, WAIT_TIMEOUT = 2.0, 10.0, 4  # exit 4 on timeout, as `dkify watch`
@@ -1016,12 +1042,15 @@ def wait(project: Path, task_id: str, timeout: float) -> int:
         except FileNotFoundError:
             held = None
         except (OSError, ValueError):
-            held = {}  # being written
-        if held and held.get("pid") and lstart(int(held["pid"])) != held.get("lstart"):
+            held = {}
+        if held is not None and (not isinstance(held, dict) or type(held.get("pid")) is not int):
+            raise TaskError(f"{mark} is unreadable; if no `task verify {task_id}` runs, delete it") from None
+        if held and _gone(held):
             mark.unlink(missing_ok=True)
             raise TaskError(f"`task verify {task_id}` (pid {held['pid']}) died before recording an attempt; "
                             "read its output, then run it again")
-        if held is None and not _verifying(project, task_id) and reported.is_file():
+        running = held is not None or _verifying(project, task_id)
+        if not running and reported.is_file():
             try:
                 line = json.loads(reported.read_text())
                 fresh = float(line.get("at") or 0) >= float(json.loads(pointer.read_text()).get("begun") or 0) \
@@ -1032,15 +1061,18 @@ def wait(project: Path, task_id: str, timeout: float) -> int:
             if fresh:
                 emit.result(line, json.dumps({k: line.get(k) for k in ("task", "outcome", "commit", "run_id", "attempt")}))
                 return 0 if line.get("outcome") == "done" else 1
-        if held is None and not _verifying(project, task_id) and not (pointer.is_file() and time.monotonic() - started < WAIT_GRACE_S):
+        if not running and not (pointer.is_file() and time.monotonic() - started < WAIT_GRACE_S):
             elsewhere = [str(wt) for wt in runlog.runs_dir(project).glob(f"*/worktrees/{task_id}")
                          if (current_dir(wt) / f"{task_id}.json").is_file() or marker(wt, task_id, "reported").is_file()]
             raise TaskError(f"run this in the task's worktree {elsewhere[-1]}" if elsewhere else
                             f"no `task verify {task_id}` is running here and none has recorded since `task begin`: "
-                            "read your backgrounded verify's output first; do not start a second verify while one may run")
+                            "read your backgrounded verify's output first; do not start a second verify while one may run"
+                            + (" (no `ps` here, so a verify that has not marked itself yet is invisible)" if running is None else ""))
         if time.monotonic() - started >= timeout:
             emit.result({"task": task_id, "outcome": None, "waiting": True},
-                        f"{task_id}: verify still running after {timeout:g}s; run `dkify task wait {task_id}` again")
+                        f"{task_id}: verify still running after {timeout:g}s; run `dkify task wait {task_id}` again"
+                        + ("" if not held or held.get("lstart") else f" (this machine cannot tell when pid {held['pid']} "
+                           f"started: if that verify was killed and the pid reused, delete {mark})"))
             return WAIT_TIMEOUT
         time.sleep(WAIT_POLL_S)
 

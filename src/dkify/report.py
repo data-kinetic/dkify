@@ -796,7 +796,12 @@ def build_dashboard_data(project: Path, feature: str | None = None) -> dict:
         for row in read_jsonl(path):
             latest[str(row.get("task") or row.get("worker") or len(latest))] = row
         if latest:
-            board.append({"run": path.parent.name, "mtime": path.stat().st_mtime, "rows": list(latest.values())})
+            try:  # #666: a merged wave that is not green on the full gates says so
+                manifest = json.loads((path.parent / "swarm.json").read_text())
+            except (OSError, ValueError):
+                manifest = {}
+            board.append({"run": path.parent.name, "mtime": path.stat().st_mtime, "rows": list(latest.values()),
+                          "unverified": manifest.get("status") == "unverified", "full_gates": manifest.get("full_gates")})
     board.sort(key=lambda b: -b.pop("mtime"))
     dash = runs / "dashboard"
     failures = []
