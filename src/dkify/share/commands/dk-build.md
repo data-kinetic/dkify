@@ -15,7 +15,7 @@ Four lines you never cross: **the gates decide done** (only `dkify task verify` 
 1. **Resume or begin.** If `memory/build.json` exists in the feature dir (or `--resume`), read it and continue from its `phase`. Otherwise:
    - no feature yet, or no `tasks.md`: the input is a brief — run `/dk-auto` first and continue when it reports no critical or high finding;
    - `dkify --json tasks` must parse and `dkify --json graph check` must exit 0.
-2. **Switch nudges on**: create `.dk/runs/nudge.auto` (an empty file). If you stall, the Stop hook hands you the next instruction — follow it, or say why it is wrong. Remove the file when the build ends or stops.
+2. **Switch nudges on**: write `.dk/runs/nudge.auto` as an empty file, replacing any that is there (`: > .dk/runs/nudge.auto`): the first stop claims it for this session, and it lapses 12 hours after the last stop (`nudge.auto_ttl_hours`). If you stall, the Stop hook hands you the next instruction — follow it, or say why it is wrong. Remove the file when the build ends or stops.
 3. **Read the settings**: `dkify --json config get build`, `dkify config get swarm.max_workers`, and the gates with `dkify --json gates list`.
 
 ## Phase 1 — Execution plan (optimise before you code)

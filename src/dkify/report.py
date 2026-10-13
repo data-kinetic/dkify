@@ -350,6 +350,14 @@ def review(project: Path, feature: str | None = None, since: datetime | None = N
         progress = nudge_mod.progress_flags(project, nudges)
     except ImportError:
         progress = [None] * len(nudges)
+    rails = [e for e in read_jsonl(runs_dir(project) / "events.jsonl") if e.get("event") in ("nudge.hold", "nudge.handoff")
+             and (feature is None or e.get("feature") in (None, feature))
+             and (since is None or (parse_ts(e.get("ts")) or now()) >= since)]
+    held: dict[str, int] = {}
+    for e in rails:
+        if e["event"] == "nudge.hold":
+            held[e.get("rail") or "other"] = held.get(e.get("rail") or "other", 0) + 1
+    timed = [n["generator_ms"] for n in nudges if isinstance(n.get("generator_ms"), (int, float))]
 
     open_blockers = []
     features = {feature} if feature else {a.get("feature") for a in attempts if a.get("feature")}
@@ -392,7 +400,9 @@ def review(project: Path, feature: str | None = None, since: datetime | None = N
         "lanes": lane_rows,
         "median_task_ms": _median(task_ms) if task_ms else None,
         "nudges": {"sent": len(nudges), "delivered": sum(1 for n in nudges if n.get("delivered")),
-                   "progress_followed": sum(1 for p in progress if p),
+                   "progress_followed": sum(1 for p in progress if p), "held": held,
+                   "handed_off": sum(1 for e in rails if e["event"] == "nudge.handoff"),
+                   "calls_avoided": held.get("no_change", 0), "median_generator_ms": _median(timed) if timed else None,
                    "timeline": [dict(n, progress=p) for n, p in zip(nudges, progress)]},
         "blockers": open_blockers,
         "per_task": per_task,
@@ -450,7 +460,9 @@ def review_markdown(data: dict) -> str:
             for l in data["lanes"]] or ["| — | 0 | 0 | — | — |"]
     n = data["nudges"]
     out += ["", "### Nudges", "", f"Sent {n['sent']}, delivered {n['delivered']}, "
-            f"followed by progress {n['progress_followed']}."]
+            f"followed by progress {n['progress_followed']}; handed off {n.get('handed_off', 0)}; "
+            f"held {sum(n.get('held', {}).values())}" + "".join(f", {k} {v}" for k, v in sorted(n.get("held", {}).items()))
+            + f"; model calls avoided (no change) {n.get('calls_avoided', 0)}; median generator {_ms(n.get('median_generator_ms'))}."]
     out += ["", "### Open blockers", ""]
     out += [f"- {b.get('feature')}: **{b['id']}** {b.get('title')} ({b.get('status')})" for b in data["blockers"]] or ["- none"]
     return "\n".join(out) + "\n"

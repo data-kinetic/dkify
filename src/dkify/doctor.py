@@ -211,6 +211,10 @@ def run(project: Path | None) -> int:
                   "warn", "the commit-msg hook is not installed: agent commits skip .dk/memory/attribution.md",
                   "run `dkify sync`, or have your hook manager run hooks/commit-msg.sh (`dkify path hooks/commit-msg.sh`)")
         findings += attempt_ref_findings(project, cfg) if cfg else []
+        if cfg:
+            from dkify import nudge
+
+            findings += nudge.doctor_findings(project, cfg)
         lock = lockfile_install(project) if cfg else None
         if lock and config.get(cfg, "execution.worktree_setup") in (None, "", []):  # #605
             what = (f"{lock[0]} but no [execution] worktree_setup: a swarm or spawned worktree starts without its "

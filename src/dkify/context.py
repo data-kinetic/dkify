@@ -150,12 +150,15 @@ def hook_bin(shared: bool = False, existing: str = "") -> str:
     return '"$HOME/.dk/bin/dkify"' if home == Path.home() / ".dk" else shlex.quote(str(home / "bin" / "dkify"))
 
 
+HOOK_TIMEOUT_S = 30  # seconds an agent gives each rendered hook; the Stop hook's nudge stays under it
+
+
 def hook_entries(agent: str, shim: str | None = None) -> dict[str, list]:
     shim = shim or hook_bin()
 
     def cmd(name: str) -> dict:  # Codex's hooks say so, so their messages name `$dk-x` (#521)
         flag = " --agent codex" if agent == "codex" else ""
-        return {"type": "command", "command": f"{shim} hook {name}{flag}", "timeout": 30}
+        return {"type": "command", "command": f"{shim} hook {name}{flag}", "timeout": HOOK_TIMEOUT_S}
 
     edit = EDIT_MATCHER[agent]
     return {
