@@ -59,12 +59,24 @@ class Transaction:
             d.mkdir()
             self.made_dirs.append(d)
 
+    def _note(self, action: str, rel: str) -> None:
+        """One entry per path, its net effect: written twice is one write, deleted and written again is a
+        write, created and deleted again is nothing (adopt reported AGENTS.md twice, a replaced skill as
+        both deleted and created)."""
+        done = next((i for i, (_, r) in enumerate(self.changes) if r == rel), None)
+        if done is None:
+            self.changes.append((action, rel))
+        elif self.changes[done][0] != "create":
+            self.changes[done] = ("delete" if action == "delete" else "write", rel)
+        elif action == "delete":
+            del self.changes[done]
+
     def write(self, rel: str, content: str | bytes, action: str = "write") -> None:
         data = content.encode() if isinstance(content, str) else content
         path = self.root / rel
         if path.is_file() and path.read_bytes() == data:
             return
-        self.changes.append((action if path.exists() else "create", rel))
+        self._note(action if path.exists() else "create", rel)
         if self.dry_run:
             return
         self._remember(path)
@@ -77,7 +89,7 @@ class Transaction:
         path = self.root / rel
         if not path.exists():
             return
-        self.changes.append(("delete", rel))
+        self._note("delete", rel)
         if self.dry_run:
             return
         self._remember(path)
@@ -307,15 +319,16 @@ def _load_record(root: Path) -> dict:
 
 
 def sync(root: Path, *, check: bool = False, force: bool = False, tx: Transaction | None = None,
-         quiet: bool = False, lock_entries: dict | None = None) -> int:
+         quiet: bool = False, lock_entries: dict | None = None, listed: bool = True) -> int:
     """Re-render. With check=True nothing is written; the exit code says whether anything would change.
     A standalone sync is atomic like init: any failure restores every file it touched.
-    `lock_entries` renders a pending lock (plugin/harness install writes the lock last)."""
+    `lock_entries` renders a pending lock (plugin/harness install writes the lock last). `quiet` drops the
+    result line; `listed=False` drops the line per change too, for a caller that lists the transaction itself."""
     if tx is not None:  # inside init or an install: the caller owns the rollback
-        return _sync(root, check=check, force=force, tx=tx, quiet=quiet, lock_entries=lock_entries)
+        return _sync(root, check=check, force=force, tx=tx, quiet=quiet, lock_entries=lock_entries, listed=listed)
     own = Transaction(root, dry_run=check)
     try:
-        return _sync(root, check=check, force=force, tx=own, quiet=quiet, lock_entries=lock_entries)
+        return _sync(root, check=check, force=force, tx=own, quiet=quiet, lock_entries=lock_entries, listed=listed)
     except Exception as exc:
         own.rollback()
         emit.event("sync.failed", f"sync failed, tree restored: {exc!r}{_permission_hint(exc)}", error=repr(exc))
@@ -323,7 +336,7 @@ def sync(root: Path, *, check: bool = False, force: bool = False, tx: Transactio
 
 
 def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
-          lock_entries: dict | None = None) -> int:
+          lock_entries: dict | None = None, listed: bool = True) -> int:
     if (root / MANIFEST_3X).is_file():  # 3.5 rendered beside 3.x's hooks and skills is a half-migration only adopt finishes
         emit.event("sync.refused", f"nothing written: {root} still has a dkify 3.x install ({MANIFEST_3X}). Run `dkify adopt` "
                    "(`--dry-run` lists every change first; a .dk/config.toml you wrote is kept)", log=False)
@@ -468,7 +481,7 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
     if not check:
         own.write(SYNC_RECORD, json.dumps({"version": __version__, "stack": project_stack, "files": new_record,
                                            "owners": owners, "blocks": blocks}, indent=2, sort_keys=True) + "\n")
-    for action, rel in changed:
+    for action, rel in changed if listed else ():
         emit.event(f"sync.{action}", f"  {action:<7} {rel}", path=rel, check=check)
     verb = "would change" if check else "changed"
     (emit.result if not quiet else (lambda payload, human=None: None))(

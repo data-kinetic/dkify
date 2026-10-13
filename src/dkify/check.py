@@ -1,7 +1,8 @@
 """`dkify check`: the CI entry. One table of legs, each PASS, FAIL or SKIP. Fails closed.
 
   config   parses; unknown keys are warnings
-  sync     `sync --check`, only when commit_renders = true (otherwise renders are gitignored)
+  sync     `sync --check`, only when commit_renders = true (otherwise renders are gitignored);
+           beside a dkify 3.x install nothing is compared and the row names `dkify adopt`
   tags     every active tag over the whole tree at severity error; "no runnable checks"
            is a FAIL once any tag is active, and so is no active tag, unless
            check.require_tags = false (then a SKIP): a CI run that enforced nothing never passes
@@ -41,10 +42,13 @@ def leg_config(project: Path, state: dict) -> dict:
 def leg_sync(project: Path, state: dict) -> dict:
     from dkify import scaffold
 
+    # beside a 3.x install `sync` writes nothing and only `adopt` moves it: the row names that command, no other
+    live_3x = f"a dkify 3.x install is still here ({scaffold.MANIFEST_3X}): run `dkify adopt` (`--dry-run` lists " \
+              "every change first)" if (project / scaffold.MANIFEST_3X).is_file() else ""
     if not state["cfg"].get("commit_renders"):
-        return _leg("sync", "SKIP", "commit_renders = false: renders are not committed")
-    code = scaffold.sync(project, check=True, quiet=True)
-    return _leg("sync", "PASS" if code == 0 else "FAIL", "" if code == 0 else "renders drifted: run `dkify sync`")
+        return _leg("sync", "SKIP", "commit_renders = false: renders are not committed" + (live_3x and f"; {live_3x}"))
+    code = 1 if live_3x else scaffold.sync(project, check=True, quiet=True)
+    return _leg("sync", "PASS" if code == 0 else "FAIL", "" if code == 0 else live_3x or "renders drifted: run `dkify sync`")
 
 
 def leg_tags(project: Path, state: dict) -> dict:

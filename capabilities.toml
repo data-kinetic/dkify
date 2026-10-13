@@ -339,8 +339,12 @@ tests = [
   "tests/acceptance/test_adopt.py::test_sync_refuses_beside_a_live_3x_install_and_names_adopt",
   "tests/acceptance/test_adopt.py::test_init_on_a_3x_project_still_fails_restored_and_now_says_why",
   "tests/acceptance/test_adopt.py::test_doctor_names_a_3x_install_beside_config_toml",
+  "tests/acceptance/test_adopt.py::test_bugs_plans_specs_and_runs_are_never_touched",
+  "tests/acceptance/test_adopt.py::test_kept_names_only_what_the_run_leaves_behind",
+  "tests/acceptance/test_adopt.py::test_checks_sync_leg_names_adopt_beside_a_3x_install",
+  "tests/acceptance/test_adopt.py::test_a_skipped_sync_leg_names_adopt_beside_a_3x_install_too",
 ]
-notes = "synthetic 3.x fixture; the pilots on hydrogen, dk-data and the old dkify are L13 work. The hybrid (a hand-written config.toml beside a live 3.x install, dk-web-v3) is swept with that config kept; until then sync refuses and doctor names it."
+notes = "synthetic 3.x fixture; the pilots on hydrogen, dk-data and the old dkify are L13 work. The hybrid (a hand-written config.toml beside a live 3.x install, dk-web-v3) is swept with that config kept; until then sync refuses, and doctor and check's sync row name it and `dkify adopt`. Nothing under .dk/specs, plans, bugs or runs is deleted, whatever the manifest lists there; `kept` names only what the run leaves."
 
 [memory-hygiene]
 status = "planned"
