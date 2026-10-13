@@ -333,7 +333,14 @@ def stop(root: Path, payload: dict) -> int:
     return nudge.on_stop(root, payload)
 
 
-HANDLERS = {"plan-gate": plan_gate, "tag-gate": tag_gate, "brief": brief, "stop": stop, "session-end": session_end}
+def prompt(root: Path, payload: dict) -> int:
+    from dkify import nudge
+
+    return nudge.on_prompt(root, payload)
+
+
+HANDLERS = {"plan-gate": plan_gate, "tag-gate": tag_gate, "brief": brief, "stop": stop, "session-end": session_end,
+            "prompt": prompt}
 
 
 def config_stop(name: str, root: Path, payload: dict, exc: Exception) -> int:
@@ -357,12 +364,17 @@ def _tag_command_s() -> float:
     return getattr(sys.modules.get("dkify.tags"), "command_seconds", 0.0)
 
 
+def _generator_s() -> float:
+    """Seconds in the Stop hook's nudge model call, once nudge is loaded (nudge.generator_seconds)."""
+    return getattr(sys.modules.get("dkify.nudge"), "generator_seconds", 0.0)
+
+
 def run(name: str, agent: str | None = None) -> int:
     import time
 
     global AGENT
     AGENT = agent
-    started, theirs = time.perf_counter(), _tag_command_s()
+    started, theirs, model = time.perf_counter(), _tag_command_s(), _generator_s()
     root = None
     try:
         payload = _payload()
@@ -383,14 +395,16 @@ def run(name: str, agent: str | None = None) -> int:
         emit._append_event({"ts": emit._now(), "event": "hook.error", "hook": name, "error": repr(exc)})
         feedback.record("hook_error", f"hook {name}", exc=exc, project=root, agent=agent)
         return 1
-    # A tag's own `command` (a typecheck, seconds) runs inside tag-gate: the project's time, never a dkify incident.
-    theirs = (_tag_command_s() - theirs) * 1000
-    elapsed = (time.perf_counter() - started) * 1000 - theirs
+    # A tag's own `command` (a typecheck, seconds) runs inside tag-gate, and a nudge's model call inside stop: the
+    # project's or the model's time, never a dkify incident.
+    theirs, model = (_tag_command_s() - theirs) * 1000, (_generator_s() - model) * 1000
+    elapsed = (time.perf_counter() - started) * 1000 - theirs - model
     if elapsed > HOOK_BUDGET_MS:  # over budget in the handler alone (startup comes on top): record it
         from dkify import feedback
 
         feedback.record("hook_slow", f"hook {name}", message=f"hook {name} took over {HOOK_BUDGET_MS} ms",
-                        project=root, ms=round(elapsed), tag_commands_ms=round(theirs), agent=agent)
+                        project=root, ms=round(elapsed), tag_commands_ms=round(theirs), generator_ms=round(model),
+                        agent=agent)
     if code:
         emit._append_event({"ts": emit._now(), "event": "hook.block" if code == BLOCK else "hook.fail",
                             "hook": name, "code": code, "paths": edited_paths(payload)})

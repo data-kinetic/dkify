@@ -342,14 +342,19 @@ def review(project: Path, feature: str | None = None, since: datetime | None = N
     decisive = sum(matrix[v]["green"] + matrix[v]["red"] for v in ("pass", "fail"))
 
     nudges = [n for n in read_jsonl(runs_dir(project) / "nudges.jsonl")
-              if (feature is None or n.get("feature") in (None, feature))
+              if (feature is None or n.get("feature") in (None, feature)) and not n.get("held")
               and (since is None or (parse_ts(n.get("ts")) or now()) >= since)]
-    try:
-        from dkify import nudge as nudge_mod
+    from dkify import nudge as nudge_mod
 
-        progress = nudge_mod.progress_flags(project, nudges)
-    except ImportError:
-        progress = [None] * len(nudges)
+    progress, acted = nudge_mod.progress_flags(project, nudges), nudge_mod.acted_flags(project, nudges)
+    rails = [e for e in read_jsonl(runs_dir(project) / "events.jsonl") if e.get("event") in ("nudge.hold", "nudge.handoff")
+             and (feature is None or e.get("feature") in (None, feature))
+             and (since is None or (parse_ts(e.get("ts")) or now()) >= since)]
+    held: dict[str, int] = {}
+    for e in rails:
+        if e["event"] == "nudge.hold":
+            held[e.get("rail") or "other"] = held.get(e.get("rail") or "other", 0) + 1
+    timed = [n["generator_ms"] for n in nudges if isinstance(n.get("generator_ms"), (int, float))]
 
     open_blockers = []
     features = {feature} if feature else {a.get("feature") for a in attempts if a.get("feature")}
@@ -392,8 +397,11 @@ def review(project: Path, feature: str | None = None, since: datetime | None = N
         "lanes": lane_rows,
         "median_task_ms": _median(task_ms) if task_ms else None,
         "nudges": {"sent": len(nudges), "delivered": sum(1 for n in nudges if n.get("delivered")),
-                   "progress_followed": sum(1 for p in progress if p),
-                   "timeline": [dict(n, progress=p) for n, p in zip(nudges, progress)]},
+                   "progress_followed": sum(1 for p in progress if p), "held": held,
+                   "handed_off": sum(1 for e in rails if e["event"] == "nudge.handoff"),
+                   "calls_avoided": sum(1 for e in rails if e.get("rail") == "no_change"), "median_generator_ms": _median(timed) if timed else None,
+                   "named_target": sum(1 for a in acted if a is not None), "target_acted": sum(1 for a in acted if a),
+                   "timeline": [dict(n, progress=p, acted=a) for n, p, a in zip(nudges, progress, acted)]},
         "blockers": open_blockers,
         "per_task": per_task,
     }
@@ -450,7 +458,10 @@ def review_markdown(data: dict) -> str:
             for l in data["lanes"]] or ["| — | 0 | 0 | — | — |"]
     n = data["nudges"]
     out += ["", "### Nudges", "", f"Sent {n['sent']}, delivered {n['delivered']}, "
-            f"followed by progress {n['progress_followed']}."]
+            f"followed by progress {n['progress_followed']}; named target acted on {n['target_acted']} of "
+            f"{n['named_target']}; handed off {n.get('handed_off', 0)}; "
+            f"held {sum(n.get('held', {}).values())}" + "".join(f", {k} {v}" for k, v in sorted(n.get("held", {}).items()))
+            + f"; model calls avoided (no change) {n.get('calls_avoided', 0)}; median generator {_ms(n.get('median_generator_ms'))}."]
     out += ["", "### Open blockers", ""]
     out += [f"- {b.get('feature')}: **{b['id']}** {b.get('title')} ({b.get('status')})" for b in data["blockers"]] or ["- none"]
     return "\n".join(out) + "\n"
@@ -773,7 +784,9 @@ def build_dashboard_data(project: Path, feature: str | None = None) -> dict:
       "metrics": {"tasks", "attempts", "first_pass_rate", "jev_agreement", "jev_matrix",
                   "not_judged": {"count", "latest": [last 5 `not_judged()` rows]},
                   "first_pass_by_day": [{"day", "rate", "tasks"}]},
-      "nudges": [{"ts", "text", "via", "delivered", "mode", "progress"}],
+      "nudges": [{"ts", "text", "via", "delivered", "mode", "progress", "acted"}],
+      "nudge_funnel": {"sent", "delivered", "progress_followed", "held", "handed_off", "calls_avoided",
+                       "median_generator_ms", "named_target", "target_acted"},
       "blockers": [{"id", "title", "status", "needs_human"}],
       "events": [last 20 events.jsonl rows]
     }
@@ -846,8 +859,9 @@ def build_dashboard_data(project: Path, feature: str | None = None) -> dict:
         "metrics": {"tasks": data["tasks"], "attempts": data["attempts"], "first_pass_rate": data["first_pass_rate"],
                     "jev_agreement": data["jev"]["agreement"], "jev_matrix": data["jev"]["matrix"],
                     "not_judged": {"count": len(skipped), "latest": skipped[-5:]}, "first_pass_by_day": series},
-        "nudges": [{k: n.get(k) for k in ("ts", "text", "via", "delivered", "mode", "progress")}
+        "nudges": [{k: n.get(k) for k in ("ts", "text", "via", "delivered", "mode", "progress", "acted")}
                    for n in data["nudges"]["timeline"]][-30:],
+        "nudge_funnel": {k: v for k, v in data["nudges"].items() if k != "timeline"},
         "blockers": [{k: b.get(k) for k in ("id", "title", "status", "needs_human")} for b in blockers(fdir)
                      if b["active"]],
         "events": events,

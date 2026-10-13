@@ -31,6 +31,7 @@ CHOICES: dict[str, tuple] = {
     "gates.preset": ("auto", "python", "uv-workspace", "node", "go", "rust", "none"),
     "nudge.mode": ("off", "suggest", "auto"),
     "nudge.via": ("auto", "claude", "codex", "openrouter"),
+    "nudge.allowed_via": ("claude", "codex", "openrouter", "dkos"),
     "capture.mode": ("failures", "all", "off"),
     "marketplace.dk_names": ("auto", True, False),
     "build.autoclose": ("ask", "local"),
@@ -41,6 +42,7 @@ CHOICES: dict[str, tuple] = {
 # Every other key of the defaults takes a value of its default's type (`types`) and gets the same refusals; what
 # reads one calls `refuse` first. true is no number, "false" is not false, and a whole number is no fraction:
 # only seconds, megabytes and days (`_s`, `_mb`, `_days`) take one. A key that takes more than one type says so here.
+LISTED = ("agents", "nudge.allowed_via")  # enumerated keys that take a list of their values
 TYPES: dict[str, tuple] = {"execution.worktree_setup": (str, list)}
 _KIND = {bool: "true or false", int: "a whole number", float: "a number", str: "a string", list: "a list of strings",
          dict: "a table"}
@@ -204,11 +206,12 @@ def wrong(dotted: str, value: object) -> str | None:
         shown = "…" if dotted == "marketplace.sources" else repr(value)  # may be a pasted credential (gitsrc)
         return f"{dotted} = {shown} is not {' or '.join(_KIND[kind] for kind in kinds)}"
     allowed = CHOICES.get(dotted, ())
-    members = value if dotted == "agents" else [value]
+    listed = dotted in LISTED
+    members = value if listed else [value]
     if not allowed or isinstance(members, list) and all(any(m == a and type(m) is type(a) for a in allowed)
                                                          for m in members):
         return None
-    return (f"{dotted} = {value!r} is {'not a list' if dotted == 'agents' else 'none'} of: "
+    return (f"{dotted} = {value!r} is {'not a list' if listed else 'none'} of: "
             + ", ".join(format_value(a).strip('"') for a in allowed))
 
 

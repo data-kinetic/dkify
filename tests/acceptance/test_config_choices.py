@@ -22,7 +22,7 @@ from dkify import config
 
 MISSPELT = [("agents", '["cluade", "codex"]'), ("stack", '"pyton"'), ("attribution", '"Dkify"'),
             ("guards.plan_gate", '"brnch"'), ("gates.preset", '"pyton"'), ("nudge.mode", '"of"'),
-            ("nudge.via", '"claud"'), ("capture.mode", '"al"'), ("marketplace.dk_names", '"yes"'),
+            ("nudge.via", '"claud"'), ("nudge.allowed_via", '["claude", "openruter"]'), ("capture.mode", '"al"'), ("marketplace.dk_names", '"yes"'),
             ("build.autoclose", '"locl"'), ("build.pr", '"stge"'), ("build.mode", '"swam"'),
             ("feedback.share", '"nevr"')]
 

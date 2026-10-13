@@ -215,11 +215,19 @@ footer { max-width: 1200px; margin: 0 auto; padding: 0 16px 24px; color: var(--m
 
   function nudges(d) {
     if (!d.nudges || !d.nudges.length) return empty("No nudges sent.");
-    return '<ul class="tl">' + d.nudges.slice().reverse().slice(0, 12).map(function (n) {
+    var f = d.nudge_funnel || {}, held = f.held || {};
+    var funnel = '<p class="meta">' + esc(f.sent) + " generated · " + esc(f.handed_off || 0) + " handed off · " +
+      Object.keys(held).reduce(function (n, k) { return n + held[k]; }, 0) + " held" +
+      Object.keys(held).sort().map(function (k) { return " (" + esc(k) + " " + esc(held[k]) + ")"; }).join("") +
+      " · " + esc(f.progress_followed || 0) + " followed by progress · target acted on " + esc(f.target_acted || 0) + "/" +
+      esc(f.named_target || 0) + " · " + esc(f.calls_avoided || 0) + " model calls avoided · median generator " +
+      (f.median_generator_ms == null ? "—" : esc(Math.round(f.median_generator_ms)) + " ms") + "</p>";
+    return funnel + '<ul class="tl">' + d.nudges.slice().reverse().slice(0, 12).map(function (n) {
       var prog = n.progress === true ? '<span class="tag good">progress</span>' :
         n.progress === false ? '<span class="tag bad">no progress</span>' : '<span class="tag">pending</span>';
       return '<li><div class="meta">' + esc((n.ts || "").replace("T", " ").slice(0, 16)) + " · " + esc(n.via || "") + " · " +
-        esc(n.mode || "") + (n.delivered ? " · delivered " + esc(n.delivered) : "") + " " + prog + "</div>" + esc(n.text) + "</li>";
+        esc(n.mode || "") + (n.delivered ? " · delivered " + esc(n.delivered) : "") + " " + prog +
+        (n.acted === true ? ' <span class="tag good">target acted on</span>' : n.acted === false ? ' <span class="tag bad">target not acted on</span>' : "") + "</div>" + esc(n.text) + "</li>";
     }).join("") + "</ul>";
   }
 
