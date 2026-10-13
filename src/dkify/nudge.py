@@ -12,9 +12,10 @@
    - an exit gate needs sign-off (an operator-sign-off deferral with no signed
      verification/<T>.md) or a stage close is pending (pipeline state `closing`, or every
      row of the current stage is ✅/⏸);
-   - `max_consecutive` nudges in a row were followed by no progress (progress = a commit
-     that is not only `docs(...)` checkpoints, a tick, or a passing gate) -> `nudge.handoff`
-     + one notification per stall instead;
+   - `max_consecutive` nudges (or no-change holds) in a row were followed by no progress
+     (progress = a commit that is not only `docs(...)` checkpoints, a change to tasks.md,
+     blockers.md, stage-status.md or memory/build.json, or a passing gate or judge verdict)
+     -> `nudge.handoff` + one notification per stall instead;
    - more than `max_per_hour` nudges in the last hour;
    - less than `min_interval_s` since the last nudge, doubled for each nudge in a row
      without progress (120, 240, 480 s ...);
@@ -27,7 +28,8 @@
    `NO_NUDGE: <reason>`.
    `nudge.allowed_via` bounds where the packet may go (default: the configured agents, and an
    explicit via): a set OPENROUTER_API_KEY alone never sends it to OpenRouter. In the Stop hook
-   the generator gets at most the hook's timeout less 5 s.
+   the generator gets at most the hook's timeout less 5 s. Gate-log tails and blocker text are
+   redacted (secrets, and the project's error-severity tag greps) before they leave.
 4. Deliver per mode and log to `.dk/runs/nudges.jsonl`:
    {ts, feature, packet_hash, text, via, delivered, mode, head, done_rows, source, generator_ms}.
 
@@ -50,6 +52,7 @@ import sys
 import time
 from datetime import timedelta
 from pathlib import Path
+from typing import Callable
 
 from dkify import emit, paths
 from dkify.runlog import runs_dir as runs
@@ -59,6 +62,8 @@ MAX_WORDS = 80
 EXCERPT = 2048
 HOOK_MARGIN_S = 5
 DOCS_ONLY = re.compile(r"docs(\(.*\))?!?:")
+TASK_ID, VERB = re.compile(r"\bT\d{3,}\b"), re.compile(r"(?:dkify |/dk-)([a-z]+)")
+MARKED = ("tasks.md", "memory/blockers.md", "stage-status.md", "memory/build.json")
 generator_seconds = 0.0  # time in the model call, which the hook budget leaves out (hooks.run)
 
 
@@ -156,7 +161,14 @@ def _done_rows(fdir: Path | None) -> int:
 
 
 def current_state(project: Path, fdir: Path | None) -> dict:
-    return {"head": (paths.git(project, "rev-parse", "HEAD") or "").strip() or None, "done_rows": _done_rows(fdir)}
+    """HEAD, ticked rows, and `marks`: a digest of the files whose change is progress (a row going to blocked,
+    a blocker opened or resolved, a stage-status or build.json update)."""
+    digest = hashlib.sha256()
+    for rel in MARKED if fdir else ():
+        with contextlib.suppress(OSError):
+            digest.update(rel.encode() + (fdir / rel).read_bytes())
+    return {"head": (paths.git(project, "rev-parse", "HEAD") or "").strip() or None, "done_rows": _done_rows(fdir),
+            "marks": digest.hexdigest()[:12] if fdir else None}
 
 
 def _passing_between(attempts: list[dict], start: str | None, end: str | None) -> bool:
@@ -167,7 +179,9 @@ def _passing_between(attempts: list[dict], start: str | None, end: str | None) -
         ts = report.parse_ts(a.get("ts"))
         if ts is None or (lo and ts <= lo) or (hi and ts > hi):
             continue
-        if a.get("outcome") in report.SUCCESS or any(g.get("passed") for g in a.get("gates") or []):
+        judged = [a.get("jev"), *((a.get("plugin_gates") or {}).values() if isinstance(a.get("plugin_gates"), dict) else ())]
+        if a.get("outcome") in report.SUCCESS or any(g.get("passed") for g in a.get("gates") or []) or any(
+                isinstance(j, dict) and j.get("verdict") in ("pass", "fail", "uncertain") for j in judged):
             return True
     return False
 
@@ -191,10 +205,28 @@ def progress_flags(project: Path, nudges: list[dict], state: dict | None = None)
         if nxt is None:
             flags.append(_passing_between(attempts, n.get("ts"), None) or None)
             continue
-        ticked = (nxt.get("done_rows") or 0) > (n.get("done_rows") or 0)
+        ticked = (nxt.get("done_rows") or 0) > (n.get("done_rows") or 0) or (
+            n.get("marks") and nxt.get("marks") and n["marks"] != nxt["marks"])
         flags.append(bool(ticked or _passing_between(attempts, n.get("ts"), nxt.get("ts"))
                           or _moved(project, n.get("head"), nxt.get("head"))))
     return flags
+
+
+def acted_flags(project: Path, nudges: list[dict]) -> list[bool | None]:
+    """For each nudge: was its named target acted on before the next one (a task id it names got an attempt or
+    an event; a `dkify <x>` or `/dk-<x>` it names, an `<x>.` event)? None when it names neither."""
+    from dkify import report
+
+    attempts, events = read_runs(project, "tasks.jsonl"), read_runs(project, "events.jsonl")
+    out: list[bool | None] = []
+    for i, n in enumerate(nudges):
+        ids, verbs = set(TASK_ID.findall(n.get("text") or "")), set(VERB.findall(n.get("text") or ""))
+        verbs = {{"implement": "task", "build": "task"}.get(v, v) + "." for v in verbs}
+        lo, hi = report.parse_ts(n.get("ts")), report.parse_ts((nudges[i + 1] if i + 1 < len(nudges) else {}).get("ts"))
+        inside = lambda r: (t := report.parse_ts(r.get("ts"))) and (not lo or t > lo) and (not hi or t <= hi)  # noqa: E731
+        out.append(None if not (ids or verbs) else any(inside(r) and (r.get("task") in ids or str(
+            r.get("event", "")).startswith(tuple(verbs) or ("\0",))) for r in attempts + events))
+    return out
 
 
 def stalled_run(project: Path, history: list[dict], state: dict) -> int:
@@ -230,7 +262,7 @@ def rails(project: Path, packet: dict, cfg: dict, history: list[dict], state: di
     cap = int(config.get(cfg, "nudge.max_consecutive", 3))
     stalled = stalled_run(project, history, state)
     if stalled >= cap:
-        return "handoff", f"{stalled} nudges in a row without progress (max_consecutive={cap})", "stalled"
+        return "handoff", f"{stalled} nudges or no-change holds in a row without progress (max_consecutive={cap})", "stalled"
     per_hour = int(config.get(cfg, "nudge.max_per_hour", 6))
     hour_ago = report.now() - timedelta(hours=1)
     recent = [n for n in history if n.get("delivered") and (report.parse_ts(n.get("ts")) or hour_ago) > hour_ago]
@@ -322,11 +354,29 @@ def choose_via(cfg: dict, project: Path | None = None) -> str | None:
     return "openrouter" if "openrouter" in allowed and os.environ.get("OPENROUTER_API_KEY") else None
 
 
-def render_prompt(project: Path, packet: dict) -> str:
+def scrub(cfg: dict) -> Callable[[str], str]:
+    """Redact for egress: secrets (gates.redact), then every `must = "absent"` grep of an active error-severity tag."""
+    from dkify import gates, tags
+
+    found = [re.compile(r["grep"]) for t in tags.load(cfg, strict=False)[0] if t["active"] and t["severity"] == "error"
+             for r in t["enforce"] if "grep" in r and r.get("must", "absent") == "absent"]
+
+    def clean(text: object) -> str:
+        text = gates.redact(str(text or ""))
+        for pattern in found:
+            text = pattern.sub("[redacted by a tag]", text)
+        return text
+    return clean
+
+
+def render_prompt(project: Path, packet: dict, cfg: dict | None = None) -> str:
     found = paths.resolve("templates/nudge-prompt.md", project)
     if not found:
         raise GeneratorError("templates/nudge-prompt.md is missing from every share layer")
+    clean = scrub(cfg or {})
     public = {k: v for k, v in packet.items() if not k.startswith("_")}
+    public["failures"] = [dict(f, excerpt=clean(f.get("excerpt"))) for f in public.get("failures") or []]
+    public["blockers"] = [dict(b, title=clean(b.get("title"))) for b in public.get("blockers") or []]
     return found[1].read_text(encoding="utf-8").replace("{{packet}}", json.dumps(public, indent=1, default=str))
 
 
@@ -361,7 +411,7 @@ def generate(via: str, prompt: str, cfg: dict, project: Path, timeout: float | N
     version probe and model)."""
     from dkify import config
 
-    deadline = time.monotonic() + (timeout or float(config.get(cfg, "nudge.timeout_s", 25)))
+    deadline = time.monotonic() + (timeout or float(config.get(cfg, "nudge.timeout_s", 90)))
     left = lambda cap=None: max(1.0, min(deadline - time.monotonic(), cap or 1e9))  # noqa: E731
     eg = egress(project, left(10))
     if via == "claude":
@@ -550,7 +600,7 @@ def decide(project: Path, fdir: Path | None, cfg: dict, *, mode: str, source: st
     and logs every generated nudge. Delivery is the caller's job."""
     packet = build_packet(project, fdir)
     digest = packet_hash(packet)
-    history = [n for n in load_history(project, packet["feature"]) if n.get("text")]
+    history = [n for n in load_history(project, packet["feature"]) if n.get("text") or n.get("held")]
     state = current_state(project, fdir)
     blocked = rails(project, packet, cfg, history, state, digest)
     if blocked:
@@ -564,12 +614,15 @@ def decide(project: Path, fdir: Path | None, cfg: dict, *, mode: str, source: st
                 notify(f"dkify needs you: {reason}")
         else:
             emit.event("nudge.hold", f"nudge held: {reason}", feature=packet["feature"], reason=reason, rail=rail)
+        if rail == "no_change":  # counts toward max_consecutive: a stall held this way still reaches the handoff
+            _log(project, {"ts": emit._now(), "feature": packet["feature"], "packet_hash": digest, "text": None,
+                           "held": rail, "delivered": None, "mode": mode, "source": source, **state})
         return {"status": kind, "reason": reason, "packet_hash": digest}
     via = choose_via(cfg, project)
     if via is None:
         return {"status": "error", "reason": f"no generator allowed (nudge.allowed_via: {', '.join(allowed_via(cfg)) or 'none'}): "
                 "install claude or codex, or set OPENROUTER_API_KEY and [nudge] via = \"openrouter\"", "packet_hash": digest, "usage": True}
-    prompt = render_prompt(project, packet)
+    prompt = render_prompt(project, packet, cfg)
     if dry_run:
         return {"status": "dry-run", "via": via, "prompt": prompt, "packet": packet, "packet_hash": digest}
     global generator_seconds
@@ -599,7 +652,7 @@ def timeout_s(cfg: dict, source: str) -> float:
     kills a hook at its timeout and nothing is logged."""
     from dkify import config, context
 
-    wanted = float(config.get(cfg, "nudge.timeout_s", 25))
+    wanted = float(config.get(cfg, "nudge.timeout_s", 90))
     return min(wanted, context.HOOK_TIMEOUT_S - HOOK_MARGIN_S) if source == "stop-hook" else wanted
 
 
@@ -634,14 +687,11 @@ def claim_auto(project: Path, session: str | None) -> None:
 
 
 def doctor_findings(project: Path, cfg: dict) -> list[tuple[str, str, str]]:
-    """A generator timeout the Stop hook cannot honour, and a stale nudge.auto (#665)."""
-    from dkify import config, context
-
-    found, cap = [], context.HOOK_TIMEOUT_S - HOOK_MARGIN_S
+    """A stale nudge.auto (#665), and (info) the generator time the Stop hook allows."""
+    found = []
     with contextlib.suppress(TypeError, ValueError):
-        if float(config.get(cfg, "nudge.timeout_s", 25)) > cap:
-            found.append(("warn", f"nudge.timeout_s is over the Stop hook's {context.HOOK_TIMEOUT_S} s timeout less "
-                          f"{HOOK_MARGIN_S} s: a nudge from the hook gets {cap} s", f"`dkify config set nudge.timeout_s {cap}`"))
+        emit.event("doctor.note", f"info   nudge: the Stop hook gives the generator {timeout_s(cfg, 'stop-hook'):g} s "
+                   f"(nudge.timeout_s = {timeout_s(cfg, 'cli'):g}, capped at the hook's timeout less {HOOK_MARGIN_S} s)", log=False)
         why = auto_marker(project, cfg)
         if why and why != "absent":
             found.append(("warn", why, "remove .dk/runs/nudge.auto; /dk-build writes a fresh one"))

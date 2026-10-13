@@ -113,8 +113,8 @@ auto_ttl_hours = 12
 # Model for via = "openrouter" (key from OPENROUTER_API_KEY). claude and codex use the fast lane.
 openrouter_model = "google/gemini-2.5-flash"
 # Seconds to wait for the generator before giving up (the nudge is then skipped, never guessed). In the Stop
-# hook it gets at most the hook's 30 s timeout less 5 s; `dkify doctor` warns above that.
-timeout_s = 25
+# hook it gets at most the hook's 30 s timeout less 5 s (`dkify doctor` says what it gets).
+timeout_s = 90
 
 [rollback]
 # Paths a red `task verify` or `task abandon` never touches, besides .dk/{runs,specs,memory,plans,…}:

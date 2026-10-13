@@ -130,6 +130,11 @@ def test_dashboard_data_schema(project: Path) -> None:
     assert data["metrics"]["not_judged"] == {"count": 1, "latest": [  # a gate that did not judge is not left out
         {"feature": FEATURE, "task": "T001", "attempt": 1, "gate": "jev", "verdict": "skipped", "why": "no_api_key"}]}
     assert data["nudges"][0]["text"] == "Fix pytest in T002"
+    assert "acted" in data["nudges"][0]  # the nudge names T002: was T002 acted on before the next one (#665)
+    assert set(data["nudge_funnel"]) >= {"sent", "held", "handed_off", "calls_avoided", "median_generator_ms",
+                                         "progress_followed", "target_acted", "named_target"}
+    html = (project / ".dk" / "runs" / "dashboard" / "index.html").read_text()
+    assert "model calls avoided" in html and "nudge_funnel" in html
     assert data["blockers"][0]["id"] == "T006-B001"
 
 

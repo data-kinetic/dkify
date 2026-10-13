@@ -336,8 +336,14 @@ tests = [
   "tests/unit/test_nudge.py::test_the_model_call_is_not_charged_to_the_hook_budget",
   "tests/unit/test_nudge.py::test_an_openrouter_key_is_never_used_unless_allowed",
   "tests/unit/test_nudge.py::test_a_stale_or_foreign_nudge_auto_is_ignored",
+  "tests/unit/test_nudge.py::test_no_change_holds_still_reach_the_handoff_once",
+  "tests/unit/test_nudge.py::test_a_hook_slow_record_keeps_tag_time_and_generator_time_apart",
+  "tests/unit/test_nudge.py::test_more_than_commits_and_ticks_is_progress",
+  "tests/unit/test_nudge.py::test_whether_a_nudges_named_target_was_acted_on",
+  "tests/unit/test_nudge.py::test_excerpts_and_blockers_are_redacted_before_they_leave",
+  "tests/unit/test_dashboard.py::test_dashboard_data_schema",
 ]
-notes = "Recorded gh and generator fixtures. #665: no stale or self-referential packets, worker runs during a wave, no call when nothing changed, back-off pacing, generator capped under the hook timeout and outside the hook budget, allowed_via, a session-bound nudge.auto, the review funnel. The ~20-packet nudge eval (§9.6) and headless session resume (L0 spike 5) are not done."
+notes = "Recorded gh and generator fixtures. #665: no stale or self-referential packets, worker runs during a wave, no call when nothing changed, back-off pacing, generator capped under the hook timeout and outside the hook budget, allowed_via, a session-bound nudge.auto, a wider progress signal and named-target follow-through, redacted excerpts, the review and dashboard funnel. The ~20-packet nudge eval (§9.6) and headless session resume (L0 spike 5) are not done."
 
 [dkos-connector]
 status = "planned"
