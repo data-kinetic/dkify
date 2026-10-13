@@ -1,5 +1,7 @@
 """dkify's own incidents (#552): crashes, hook errors, slow hooks and friction an agent reports,
 kept on this machine so they can be fixed in the dkify checkout and later offered upstream.
+A slow hook is dkify's own time over its 80 ms budget: what a tag's `command` check takes on an
+edit is the project's, and is never an incident here.
 
     ~/.dk/feedback/<fp>.json          one dk.dkify-incident.v1 record per fingerprint
     ~/.dk/feedback/occurrences.jsonl  every occurrence, appended

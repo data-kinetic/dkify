@@ -17,11 +17,12 @@ import tempfile
 import time
 from pathlib import Path
 
-from dkify import __version__, config, context, emit, paths, render, stack
+from dkify import __version__, build_sha, config, context, emit, paths, render, stack
 
 SYNC_RECORD = ".dk/.sync.json"
 MANIFEST_3X = ".dk/manifest.json"  # dkify 3.x's install record: while it is here, the project is `dkify adopt`'s
 CI_WORKFLOW = ".github/workflows/dk.yml"
+CI_PIN = ".github/dkify.pin"  # the data-kinetic/dkify commit CI_WORKFLOW installs
 PROJECT_CONFIG = """\
 # dkify project config. `dkify config` shows every value and which layer set it;
 # `dkify config explain <key>` says what a key does. Local-only values go in
@@ -208,10 +209,17 @@ def _permission_hint(exc: BaseException) -> str:
 
 def seed_ci(root: Path, tx: Transaction, ci: bool = False) -> None:
     """CI is the backstop for what hooks cannot see. Seeded once, then the project's own: sync
-    never rewrites it. Written with --ci, `ci = true`, or when the repo already has .github/."""
+    never rewrites it. Written with --ci, `ci = true`, or when the repo already has .github/.
+    It installs the commit CI_PIN names, this dkify's own: a branch would change CI under the project."""
     wants = ci or config.get(config.load(root)[0], "ci") is True or (root / ".github").is_dir()
     if wants and not (root / CI_WORKFLOW).exists():
         tx.write(CI_WORKFLOW, paths.resolve("templates/github-ci.yml", root)[1].read_bytes())
+        sha = build_sha()
+        if sha and not (root / CI_PIN).exists():
+            tx.write(CI_PIN, f"# The data-kinetic/dkify commit {CI_WORKFLOW} installs; bump it to upgrade.\n{sha}\n")
+        elif not sha:
+            emit.warn(f"this dkify has no build commit (install.sh stamps one), so {CI_PIN} is not written and "
+                      f"{CI_WORKFLOW} fails until that file names the data-kinetic/dkify commit CI should run")
 
 
 def init(root: Path, agents: list[str] | None, force: bool = False, ci: bool = False) -> int:
@@ -430,14 +438,15 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
         settings = ".claude/settings.json" if cfg.get("commit_renders") else ".claude/settings.local.json"
         other = ".claude/settings.local.json" if cfg.get("commit_renders") else ".claude/settings.json"
         existing = root / settings
-        own.write(settings, context.merge_hooks(existing.read_text() if existing.exists() else "", "claude"))
+        own.write(settings, context.merge_hooks(existing.read_text() if existing.exists() else "", "claude",
+                                                shared=bool(cfg.get("commit_renders"))))
         _unwire(root, own, other)
     else:  # claude dropped: unwire dkify's hooks, keep the user's
         _unwire(root, own, ".claude/settings.json", ".claude/settings.local.json")
     if "codex" in agents:
         hooks = root / ".codex" / "hooks.json"
         before = hooks.read_text() if hooks.exists() else ""
-        after = context.merge_hooks(before, "codex")
+        after = context.merge_hooks(before, "codex", shared=True)  # never gitignored: Codex has no local file
         own.write(".codex/hooks.json", after)
         if before.strip() and after != before and not check:  # Codex trusts each hook by its exact hash
             emit.warn("Codex: dkify's hooks changed, and Codex skips changed hooks until you approve them again: "
@@ -445,13 +454,24 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
     else:
         _unwire(root, own, ".codex/hooks.json")
     env = root / ".env.example"
-    own.write(".env.example", context.env_example(env.read_text() if env.exists() else "", owners))
+    env_text = env.read_text() if env.exists() else ""
+    own.write(".env.example", context.env_example(env_text, owners))
     # personal and secret files, always ignored
     ignore = [".dk/runs/", ".dk/config.local.toml", ".claude/settings.local.json", ".env", ".env.local"]
     if not cfg.get("commit_renders"):
         ignore = [p for p in render.owned_globs(cfg) + render.entry_globs(desired) if p not in ignore] + ignore
     gi = root / ".gitignore"
-    own.write(".gitignore", context.gitignore(gi.read_text() if gi.exists() else "", sorted(set(ignore))))
+    rules = gi.read_text() if gi.exists() else ""
+    lines = {line.strip() for line in rules.splitlines()}
+    if context.ENV_3X in lines:  # 3.x's rule hides the template 3.5 commits: un-ignore it, unless that exposes values
+        held = [] if context.ENV_KEEP in lines else context.env_values(env_text)  # already un-ignored: nothing to refuse
+        if held:
+            emit.warn(f".env.example holds values ({', '.join(held)}), so dkify left it gitignored: un-ignored, "
+                      "`git add -A` would commit them. Move each value to .env.local, leave `NAME=` here, and run "
+                      "`dkify sync` again; it then adds `!.env.example` to .gitignore.", path=".env.example")
+        else:
+            ignore.append(context.ENV_KEEP)
+    own.write(".gitignore", context.gitignore(rules, sorted(set(ignore))))
 
     if os.environ.get("DKIFY_FAULT") == "sync":  # test seam: prove a failure mid-sync restores the tree
         raise RuntimeError("injected fault (DKIFY_FAULT=sync)")
