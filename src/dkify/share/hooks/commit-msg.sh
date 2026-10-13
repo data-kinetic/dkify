@@ -4,6 +4,9 @@
 #   commit-msg.sh MSGFILE                  git's commit-msg hook: banned lines leave the trailer block,
 #                                          every trailer line appears once, the rule's trailer ends the
 #                                          message, banned phrases in the body are only warned about.
+#                                          A message that already ends with the rule's trailer, in a
+#                                          paragraph of its own, and has nothing to remove (a dkify 3.0
+#                                          one) is left byte for byte.
 #                                          Never blocks a commit; CI is the backstop.
 #   commit-msg.sh --range A..B [--body F]  CI: exit 1 if any line of a commit message, or of the PR body F,
 #                                          carries a banned phrase; exit 2 if the range does not resolve.
@@ -48,18 +51,22 @@ apply() { # $1 = fix | body, $2 = file; fix prints the message, body prints ever
     END {
       if (mode == "body") { for (i = 1; i <= n; i++) if (hit(m[i], 1)) print m[i]; exit }
       while (n && m[n] ~ /^[ \t]*$/) n--
+      intact = nt && n > nt && m[n - nt] ~ /^[ \t]*$/; for (i = 1; intact && i <= nt; i++) if (m[n - nt + i] != tr[i]) intact = 0
       for (cut = n; cut > 1 && (m[cut] ~ /^[ \t]*$/ || trailer(m[cut])); cut--) ;
       for (i = cut + 1; i <= n; i++) {                 # the trailer block
-        if (m[i] ~ /^[ \t]*$/ || (m[i] in own) || seen[m[i]]++) continue
-        if (hit(m[i], 0)) { print "dkify commit-msg: removed `" m[i] "` (banned by .dk/memory/attribution.md)" > "/dev/stderr"; continue }
+        if (m[i] ~ /^[ \t]*$/) continue
+        if (seen[m[i]]++) { changed = 1; continue }
+        if (m[i] in own) continue
+        if (hit(m[i], 0)) { print "dkify commit-msg: removed `" m[i] "` (banned by .dk/memory/attribution.md)" > "/dev/stderr"; changed = 1; continue }
         kept[++nk] = m[i]
       }
       for (i = 1; i <= cut; i++) {                     # the body: own trailer copies go (a squash), the rest stays
-        if (m[i] in own) continue
+        if (m[i] in own) { changed = 1; continue }
         if (i > 1 && hit(m[i], 1)) print "dkify commit-msg: the body quotes a banned phrase: " m[i] > "/dev/stderr"
         if (m[i] ~ /^[ \t]*$/ && (!o || out[o] ~ /^[ \t]*$/)) continue
         out[++o] = m[i]
       }
+      if (intact && !changed) exit 3                   # already final: it ends with the trailer and nothing goes
       while (o && out[o] ~ /^[ \t]*$/) o--
       for (i = 1; i <= o; i++) print out[i]
       last = nt; while (last > 1 && tr[last - 1] != "") last--   # loose trailers (Run-Id:) open its last paragraph
@@ -82,5 +89,5 @@ if [ "$1" = "--range" ]; then
   cat "$tmp.out"; test ! -s "$tmp.out"; status=$?; rm -f "$tmp.out"; exit $status
 fi
 [ -f "$RULE" ] && [ -f "$1" ] || exit 0
-apply fix "$1" > "$1.dkify" && mv "$1.dkify" "$1"
+if apply fix "$1" > "$1.dkify"; then mv "$1.dkify" "$1"; else rm -f "$1.dkify"; fi  # 3: already final
 exit 0
