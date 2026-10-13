@@ -9,6 +9,7 @@ from dkify import __version__, build_sha, config, emit, paths, runlog
 
 AGENT_BINARIES = {"claude": "claude", "codex": "codex", "omp": "omp"}
 AGENTS_BLOCK_BUDGET = 8 * 1024
+TOOL_TIMEOUT_S = {"claude": 120}  # an agent's default shell-tool timeout: a longer call is moved to the background
 CODEX_EVENTS = ("pre_tool_use", "post_tool_use", "session_start", "stop")
 LOCKFILES = (("pnpm-lock.yaml", "pnpm install --frozen-lockfile --prefer-offline"),
              ("package-lock.json", "npm ci --prefer-offline"), ("yarn.lock", "yarn install --frozen-lockfile"),
@@ -53,6 +54,38 @@ def attempt_ref_findings(project: Path, cfg: dict) -> list[tuple[str, str, str]]
         return []
     return [("warn", f"{what}: more than retention.attempt_refs_warn ({limit})", "`dkify report prune --landed` "
              "deletes the refs of tasks that landed; `dkify report prune`, those older than retention.failures_days")]
+
+
+def verify_time_findings(project: Path, cfg: dict) -> list[tuple[str, str, str]]:
+    """A median `task verify` past the agent's shell-tool timeout is backgrounded, and workers improvise waits; gates
+    whose timeouts add up past the longest shell call can be cut off even in the foreground (#666)."""
+    import statistics
+
+    from dkify import gates
+
+    limit = min((TOOL_TIMEOUT_S[a] for a in cfg.get("agents", []) if a in TOOL_TIMEOUT_S), default=None)
+    if limit is None:
+        return []
+    found = []
+    try:
+        run_s = gates.verify_timeout_ms(cfg, gates.configured(project, cfg)[1], wait=False) / 1000
+    except (gates.GateConfigError, config.ConfigError):
+        run_s = 0
+    if run_s > gates.TOOL_TIMEOUT_MS / 1000:
+        found.append(("warn", f"the gates' timeouts add up to {run_s:.0f}s, past the {gates.TOOL_TIMEOUT_MS // 1000}s "
+                      "a shell call can wait: even a foreground `task verify` can be cut off",
+                      "lower their timeout_s or set `[gates] lane`; after a verify that was cut off or backgrounded, "
+                      "`dkify task wait <T>`"))
+    times = [a.get("verify_ms") or sum(g.get("ms") or 0 for g in a.get("gates") or [] if isinstance(g, dict))
+             for a in runlog.attempts(project)]
+    times = [t / 1000 for t in times if isinstance(t, (int, float)) and t > 0]
+    if len(times) >= 3 and statistics.median(times) > limit:
+        found.append(("warn", f"the median `task verify` here takes {statistics.median(times):.0f}s ({len(times)} "
+                      f"attempts), over the agent's {limit}s shell-tool timeout: the call is moved to the background",
+                      "run verify in the foreground with `verify_timeout_ms` from `dkify --json gates list` (`swarm "
+                      "prepare` puts it in each brief), and set `[gates] lane` (e.g. [\"typecheck\", \"test:changed\"]) "
+                      "for cheaper lane gates"))
+    return found
 
 
 def codex_findings(project: Path) -> list[tuple[str, str, str]]:
@@ -216,7 +249,7 @@ def run(project: Path | None) -> int:
             check(bool(hook) and "dkify commit-msg" in ((project / hook).read_text(errors="replace") if (project / hook).is_file() else ""),
                   "warn", "the commit-msg hook is not installed: agent commits skip .dk/memory/attribution.md",
                   "run `dkify sync`, or have your hook manager run hooks/commit-msg.sh (`dkify path hooks/commit-msg.sh`)")
-        findings += attempt_ref_findings(project, cfg) if cfg else []
+        findings += attempt_ref_findings(project, cfg) + verify_time_findings(project, cfg) if cfg else []
         lock = lockfile_install(project) if cfg else None
         if lock and config.get(cfg, "execution.worktree_setup") in (None, "", []):  # #605
             what = (f"{lock[0]} but no [execution] worktree_setup: a swarm or spawned worktree starts without its "

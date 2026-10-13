@@ -66,3 +66,23 @@ def test_doctor_tells_yarn_berry_from_classic(project: Path, capsys) -> None:
     assert 'worktree_setup "yarn install --frozen-lockfile"' in _doctor(capsys)
     (project / ".yarnrc.yml").write_text("nodeLinker: node-modules\n")
     assert 'worktree_setup "yarn install --immutable"' in _doctor(capsys)
+
+
+def test_doctor_warns_when_the_median_verify_outlasts_the_agents_tool_timeout(project: Path, capsys) -> None:  # #666
+    from dkify import runlog
+
+    for ms in (300_000, 50_000, 200_000):
+        runlog.record_attempt(project, feature="001-demo", task="T001", outcome="done", verify_ms=ms, gates=[])
+    out = _doctor(capsys)
+    assert "the median `task verify` here takes 200s (3 attempts), over the agent's 120s shell-tool timeout" in out
+    assert "verify_timeout_ms" in out and "[gates] lane" in out
+    for _ in range(2):  # older attempts carry no verify_ms: their gates' time counts
+        runlog.record_attempt(project, feature="001-demo", task="T001", outcome="done", gates=[{"name": "t", "ms": 5_000}])
+    assert "median `task verify`" not in _doctor(capsys)  # median 50 s
+
+
+def test_doctor_warns_when_the_gates_can_outlast_the_longest_shell_call(project: Path, capsys) -> None:  # #666
+    assert "a shell call can wait" not in _doctor(capsys)
+    _config(project, '[gates]\npreset = "none"\nextra = [{ name = "slow", run = "true", timeout_s = 900 }]\n')
+    out = _doctor(capsys)
+    assert "the gates' timeouts add up to 960s, past the 600s a shell call can wait" in out and "dkify task wait <T>" in out

@@ -243,8 +243,27 @@ tests = [
   "tests/unit/test_doctor_hygiene.py::test_doctor_names_a_lockfile_without_worktree_setup",
   "tests/unit/test_doctor_hygiene.py::test_doctor_tells_yarn_berry_from_classic",
   "tests/acceptance/test_task_loop.py::test_missing_tool_in_a_worktree_names_worktree_setup",
+  "tests/acceptance/test_swarm.py::test_lane_gates_in_the_lane_then_the_full_set_on_the_merged_head",
+  "tests/acceptance/test_task_wait.py::test_wait_blocks_until_verify_records_done",
+  "tests/acceptance/test_task_wait.py::test_wait_reports_gate_failed_with_exit_1",
+  "tests/acceptance/test_task_wait.py::test_wait_times_out_with_exit_4_and_never_says_start_a_second_verify",
+  "tests/acceptance/test_task_wait.py::test_wait_sees_through_a_reused_pid_and_a_stale_or_corrupt_report",
+  "tests/acceptance/test_task_wait.py::test_wait_in_the_lead_checkout_names_the_lanes_worktree",
+  "tests/acceptance/test_task_wait.py::test_wait_waits_for_a_verify_that_has_not_marked_itself_yet",
+  "tests/acceptance/test_task_wait.py::test_wait_in_the_same_shell_as_the_verify_it_follows_is_not_stranded",
+  "tests/unit/test_taskrun_units.py::test_wait_without_ps_says_what_it_cannot_tell",
+  "tests/unit/test_taskrun_units.py::test_wait_names_a_corrupt_verifying_marker",
+  "tests/unit/test_taskrun_units.py::test_verifying_counts_only_a_dkify_process_never_the_shell_around_the_wait",
+  "tests/acceptance/test_swarm.py::test_an_unverified_wave_blocks_the_next_until_merge_passes_again",
+  "tests/acceptance/test_swarm.py::test_a_merge_killed_in_its_full_gates_recovers_on_a_re_run",
+  "tests/acceptance/test_swarm.py::test_lane_gates_only_in_a_lane_of_a_prepared_run",
+  "tests/acceptance/test_swarm.py::test_the_brief_warns_when_the_gates_can_outlast_the_longest_shell_call",
+  "tests/unit/test_doctor_hygiene.py::test_doctor_warns_when_the_gates_can_outlast_the_longest_shell_call",
+  "tests/unit/test_gates.py::test_lane_gates_pick_named_gates_and_scope_them_to_changed_files",
+  "tests/unit/test_gates.py::test_verify_timeout_sums_the_gates_and_is_capped_at_the_tool_limit",
+  "tests/unit/test_doctor_hygiene.py::test_doctor_warns_when_the_median_verify_outlasts_the_agents_tool_timeout",
 ]
-notes = "graph waves (L5) and the coordinated swarm (L8): swarm prepare|report|merge|status|abort. Doctor names a JS lockfile without worktree_setup, and a tool_missing gate in a worktree points at it (#605)."
+notes = "graph waves (L5) and the coordinated swarm (L8): swarm prepare|report|merge|status|abort. Doctor names a JS lockfile without worktree_setup, and a tool_missing gate in a worktree points at it (#605). Verify waits are deterministic (#666): the brief gives verify's shell-tool timeout from [gates] and forbids backgrounding and wait loops; `task wait` blocks on the recorded attempt (0 done, 1 not done, 2 none, 4 timeout); verify leaves <T>.reported; [gates] lane runs cheaper gates in a lane, and swarm merge then runs the full set on the merged head (red: exit 1, the gate named, full_gates in the manifest); doctor warns when the median verify outlasts the agent's tool timeout."
 
 [tags]
 status = "green"
