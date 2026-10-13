@@ -4,8 +4,10 @@ reports without a prompt."""
 
 from __future__ import annotations
 
+import os
 import hashlib
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -14,21 +16,80 @@ from _entries import env, git, project  # noqa: F401
 from dkify import doctor, hooks, render, scaffold
 
 # The same table as tests/fixtures/omp/shell_targets.test.ts: Python and the OMP extension agree.
+# shell_targets.json (#673's adversarial review) holds what bash itself did with each command.
+SHELL_JSON = json.loads((Path(__file__).parents[1] / "fixtures" / "omp" / "shell_targets.json").read_text())
 SHELL_CASES = [
     ("echo hi > out.txt", ["out.txt"]), ("cat a >> b.log", ["b.log"]), ("make &> build.log", ["build.log"]),
-    ("x >| f.txt", ["f.txt"]), ("cmd 2> err.txt", []), ("cmd 2>&1 | tee -a run.log", ["run.log"]),
+    ("x >| f.txt", ["f.txt"]), ("cmd 2> err.txt", ["err.txt"]), ("cmd 2>&1 | tee -a run.log", ["run.log"]),
     ("sed -i '' 's/a/b/' src/app.py", ["src/app.py"]), ("perl -pi -e 's/x/y/' lib.pl", ["lib.pl"]),
     ("cp template.py src/new.py && git add .", ["src/new.py"]), ("mv -f old.py new.py", ["new.py"]),
     ("dd if=/dev/zero of=disk.img bs=1", ["disk.img"]), ("ls -la; echo > /dev/null", []), ("grep foo src", []),
     ("cd .dk/specs/003-x && cat > memory/context.md", [".dk/specs/003-x/memory/context.md"]),
     ("(cd sub; cd deeper && echo x > out.txt)", ["sub/deeper/out.txt"]), ("cd /abs && echo > f.txt", ["/abs/f.txt"]),
     ('cd "$DIR" && echo x > rel.txt; echo y > /tmp/abs.txt', ["/tmp/abs.txt"]), ("cd ~ && touch a > b", []),
-]
+    # #673: text inside a quote, a heredoc body or a test is not a target; the heredoc command's is
+    ("python3 - <<'EOF'\nPython >=3.11\nEOF", []),
+    ("cat > src/x.py <<'EOF'\nPython >=3.11\nEOF", ["src/x.py"]),
+    ('cat <<EOF > src/y.py\na > b\nEOF\necho hi > after.txt', ["src/y.py", "after.txt", "b"]),  # unquoted: not inert
+    ('cat > a.md <<A; cat > b.md <<-"B"\nx > no1\nA\n\tx > no2\n\tB\necho > c.txt', ["a.md", "b.md", "c.txt", "no1"]),
+    ('echo "Python >=3.11"', []),
+    ("echo 'a > b | tee no' > real.txt", ["real.txt"]),
+    ('echo "x" > "src/q.py"', ["src/q.py"]),
+    ('cd "sub" && echo > f.txt', ["sub/f.txt"]),
+    ('[[ a > b ]] && echo x > w.txt', ["w.txt", "b"]),
+    ('(( a > 3 )) && echo > v.txt', ["v.txt", "3"]),
+    ('x=$((1<<2)); echo > u.txt', ["u.txt"]),
+    ("cat <<< 'x > y' > h.txt", ["h.txt"]),
+    ('cat <<EOF\n$(echo x > src/sub.py)\nEOF', ["src/sub.py"]),
+    ("cat <<'EOF'\n$(echo x > no.py)\nEOF", []),
+    ('echo "$(date > d.txt)"', ["d.txt"]),
+    ('cat <<EOF\nnever ends > x\n', ["x"]),
+    ("echo 'unterminated > z", ["z"]),
+    ('echo \\" > esc.txt', ["esc.txt"]),
+    ("git commit -m \"$(cat <<'EOF'\nfix: a > b, it's done\nEOF\n)\"", []),
+    ("bash -c 'cd sub && echo > f.txt'; echo > g.txt", ["sub/f.txt", "g.txt"]),
+    ('echo "$(cd /tmp)" > f.txt', ["f.txt"]),
+] + [(row["command"], row["targets"]) for row in SHELL_JSON]
 
 
 @pytest.mark.parametrize("command, targets", SHELL_CASES)
 def test_shell_targets_match_the_omp_extension(command, targets):
     assert hooks.shell_targets(command) == targets
+
+
+@pytest.mark.parametrize("row", SHELL_JSON, ids=lambda row: row["command"][:40])
+def test_every_write_bash_made_is_a_target(row):
+    """#673: every file `bash -c` (3.2) or `zsh -c` wrote is a target, but for the documented gaps (CI is their backstop)."""
+    targets = hooks.shell_targets(row["command"])
+    wrote = row["bash_wrote"] + row.get("zsh_wrote", [])  # zsh_wrote: only where zsh differs (`case` inside `$(…)`)
+    missed = [f for f in wrote if not any(t == f or t.endswith("/" + f) for t in targets)]
+    assert not missed or row.get("gap"), missed
+
+
+ADVERSARIAL = {"digits": "echo " + "1" * 240_000, "cd chain": "cd a && " * 30_000, "[[ $(( \"$(<<E '": "[[ $(( \"$(<<E '" * 16_000,
+               "`\"$(": "`\"$(" * 60_000, "[[ ": "[[ " * 80_000, "$((": "$((" * 80_000, "[[ a;": "[[ a;" * 48_000,
+               "unterminated": "cat <<A\n" * 30_000, "docs": "".join(f"cat <<D{k}\nx\nD{k}\n" for k in range(20_000)),
+               "plain": "echo hello && ls; " * 13_000, "find": "find . -exec " * 18_000, "| sh": "echo 'x' | sh;" * 17_000,
+               "quoted": "\"${" * 80_000, "-c pieces": "bash -c " + "'a'\\''" * 34_000, "body": "cat <<'EOF' > f\n" + "l > x\n" * 40_000 + "EOF\n",
+               "nested -c": "".join(f"echo \"$(bash -c 'x{k} > \"$(cat <<E\n)\"')\" | sh; " for k in range(6000)),
+               "nested `": "".join(f"echo \"`bash -c 'x{k} > \"`cat <<E\n`\"'`\" | sh; " for k in range(6000)),
+               "pipe on": "cat <<E |\nx\nE\nsh\n" * 20_000, "sudo": "sudo -u x bash -c 'a > b'; " * 10_000, "functions": "f() { cp a b; }; " * 16_000,
+               "doc in $(": "echo \"$(cat <<'E'\nit's (x\nE\n)\"; " * 8_000, "nested doc": "echo \"$(" * 30_000 + "cat <<'E'\n(\nE\n",
+               "\"$((": "\"$((" * 80_000, "case in $(": "x=$(case a in a) :;; esac); " * 9_000, "<<- docs": "cat <<-'E'\n\tE \n" * 20_000}
+
+
+@pytest.mark.timing
+@pytest.mark.parametrize("name", ADVERSARIAL)
+def test_shell_targets_stay_linear(name):
+    """#673: one pass, whatever the input: no rescan per `[[`, newline, nested `$((` or digit, at up to 240 KB."""
+    slack = float(os.environ.get("DKIFY_BUDGET_SLACK") or 1.0)  # CI's shared runners: 2.0
+    took = []
+    for size in (30_000, 60_000, 120_000, 240_000):
+        started = time.perf_counter()
+        hooks.shell_targets(ADVERSARIAL[name][:size])
+        took.append((time.perf_counter() - started) * 1000)
+        assert took[-1] < 1000 * slack, (name, size, round(took[-1]))  # a 240 KB pathological command, far under the 30 s hook timeout
+    assert took[-1] <= 16 * max(took[0], 5), (name, [round(t) for t in took])  # 8x the input, at most 16x the time
 
 
 def bash(cwd: Path, command: str) -> dict:
