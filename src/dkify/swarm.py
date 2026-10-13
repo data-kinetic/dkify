@@ -4,8 +4,8 @@ The lead (the `dk-swarm` skill, in the user's own agent session) dispatches one 
 per task; dkify does what must not be left to a model:
 
     prepare  the next runnable wave (graph + state, `--stage` scopes it), capped at
-             min(swarm.max_workers, --max-workers). Stash the user's tree — never commit
-             it. Worktrees are created ONE AT A TIME (`git worktree add` races on .git
+             min(swarm.max_workers, --max-workers). Refuse a dirty tasks.md or declared file
+             (#669); stash the rest of the tree — never commit it. Worktrees are created ONE AT A TIME (`git worktree add` races on .git
              metadata) at .dk/runs/<run>/worktrees/<task> on dkify/wt/<run>-<task>, then
              `[execution] worktree_setup` runs in each: a failure, a timeout or ANY change
              to tracked state is an environment blocker and that lane gets no worker.
@@ -31,6 +31,7 @@ import contextlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import time
@@ -503,6 +504,15 @@ def prepare(project: Path, args: argparse.Namespace) -> int:
                     f"{view.feature}: nothing runnable" + (" in the current stage" if args.stage else "")
                     + " — `dkify tasks` says why")
         return 3
+    # #669: lanes start from HEAD and the stash would hide the rows they run, so refuse rather than stash those
+    declared = [_rel(project, state.tasks_path(feature_dir))] + [f for t in wave for f in view.tasks[t].row.files]
+    dirty = sorted({p for p in git(project, "diff", "HEAD", "--name-only", "--no-renames", "-z").stdout.split("\0")
+                    + git(project, "ls-files", "--others", "--exclude-standard", "-z").stdout.split("\0")
+                    if p and any(graph_mod.overlaps(p, d) for d in declared)})
+    if dirty:
+        raise SwarmError(f"{', '.join(dirty)} has uncommitted changes that wave {', '.join(wave)} needs; its lanes "
+                         f"start from HEAD without them. Nothing was stashed or created. Commit first: "
+                         f"{shlex.join(['git', 'add', '--', *dirty])} && git commit -m 'Ready the wave'")
     done_runs = [m for m in manifests(project) if m["feature"] == view.feature]
     label = args.wave if args.wave is not None else (int(done_runs[-1].get("wave") or 0) + 1 if done_runs else 1)
     branch = git(project, "branch", "--show-current").stdout.strip()

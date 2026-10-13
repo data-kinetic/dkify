@@ -101,13 +101,22 @@ worktree_setup_timeout_s = 600
 mode = "suggest"
 # Who writes the nudge: auto (the first configured agent CLI), claude (Claude Code 2.1.101 or newer), codex, or openrouter.
 via = "auto"
+# Where the state packet (task text, blockers, gate-log tails) may be sent: a list of claude, codex, openrouter,
+# dkos (DK-OS's model egress, .dk/runs/ops/egress.json). Empty: the configured agents, plus via when it is not
+# auto. A set OPENROUTER_API_KEY or a DK-OS connection alone never adds openrouter or dkos; a via not listed is refused.
+allowed_via = []
 # Nudges in a row without progress before handing back to a human.
 max_consecutive = 3
 # Hard ceiling per hour.
 max_per_hour = 6
+# Seconds between nudges, doubled for each nudge in a row without progress (120, 240, 480 ...).
+min_interval_s = 120
+# Hours after its last stop that a .dk/runs/nudge.auto marker (from /dk-build) stays in force.
+auto_ttl_hours = 12
 # Model for via = "openrouter" (key from OPENROUTER_API_KEY). claude and codex use the fast lane.
 openrouter_model = "google/gemini-2.5-flash"
-# Seconds to wait for the generator before giving up (the nudge is then skipped, never guessed).
+# Seconds to wait for the generator before giving up (the nudge is then skipped, never guessed). In the Stop
+# hook it gets at most the hook's 30 s timeout less 5 s (`dkify doctor` says what it gets).
 timeout_s = 90
 
 [rollback]
