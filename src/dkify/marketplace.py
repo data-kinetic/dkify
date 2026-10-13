@@ -278,9 +278,10 @@ def _workflow(public: bool, catalog: bool = True) -> str:
       # Claude Code's own check of the Claude catalog; --strict fails on warnings, and an empty catalog is one,
       # so it waits for the first published entry. Node ships with ubuntu-latest; no API key is needed.
       - run: |
-          if [ "$(jq '.plugins | length' .claude-plugin/marketplace.json)" -gt 0 ]; then
+          n=$(jq -e '.plugins | arrays | length' .claude-plugin/marketplace.json) || exit 1  # unreadable: fail
+          if [ "$n" -gt 0 ]; then
             npx -y @anthropic-ai/claude-code@{CLAUDE_CODE_VERSION} plugin validate --strict .claude-plugin/marketplace.json
-          else echo "no entry published yet: claude plugin validate skipped"; fi
+          else echo "the catalog lists no entry yet: claude plugin validate skipped"; fi
 """ if catalog else "")
     names = ('\n      - run: printf \'%s\\n\' "$CUSTOMER_NAMES" > "$RUNNER_TEMP/customers.txt"\n'
              "        env:\n          CUSTOMER_NAMES: ${{ secrets.CUSTOMER_NAMES }}") if public else ""

@@ -27,3 +27,8 @@ def test_a_carried_pnpm_silent_binary_command_is_a_note():
     assert 'command = "pnpm -s eslint ."' in convert_config({}, doc, notes)
     assert [n for n in notes if "pnpm" in n] == [n for n in notes if n.startswith("tag LINT: `pnpm -s eslint`")]
     assert len([n for n in notes if "pnpm -s exec eslint" in n]) == 1
+    notes = []
+    convert_config({}, {"tags": [{"id": "LINT", "enforce": [{"kind": "command", "run": "pnpm -s lint"}]}]}, notes,
+                   scripts=frozenset({"lint"}))
+    assert [n for n in notes if "pnpm" in n] == ["tag LINT: `pnpm -s lint`: pnpm 12 forwards -s to the binary; lint "
+                                                 "is a package.json script: use `pnpm -s run lint`"]

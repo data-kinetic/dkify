@@ -202,11 +202,24 @@ def test_no_shipped_text_shows_the_3x_rule_shape():
 @pytest.mark.parametrize("command, hinted", [
     ("pnpm -s eslint .", "eslint"), ("pnpm --silent tsc --noEmit", "tsc"), ("cd web && pnpm -s vitest run", "vitest"),
     ("pnpm -s exec eslint .", None), ("pnpm -s run lint", None), ("pnpm -s test", None), ("pnpm -s -r lint", None),
-    ("pnpm exec eslint -s", None), ("npm -s eslint", None),
+    ("pnpm exec eslint -s", None), ("npm -s eslint", None), ("pnpm -s r lint", None), ("pnpm -s x cowsay", None),
+    ("pnpm -s ln ../lib", None), ("pnpm -s rb", None), ("pnpm -s dedupe --check", None), ("pnpm -s licenses ls", None),
+    ("pnpm -s self-update", None), ("pnpm -s upgrade", None), ("pnpm -s doctor", None), ("pnpm -s cache list", None),
 ])
 def test_pnpm_silent_before_a_binary_gets_a_hint(command, hinted):
-    """#386: pnpm 12 forwards `-s` to the binary in `pnpm -s <bin>`."""
+    """#386: pnpm 12 forwards `-s` to the binary in `pnpm -s <bin>`; a pnpm command or alias is no binary."""
     hint = tags.pnpm_hint(command)
-    assert (hint is None) if hinted is None else (f"pnpm -s exec {hinted}" in hint and "pnpm -s run <script>" in hint)
+    assert (hint is None) if hinted is None else (f"`pnpm -s exec {hinted}` or `pnpm -s run {hinted}`" in hint)
     tag, problems = tags.validate("LINT", _tag(enforce=[{"grep": "x"}, {"command": command}]))
     assert problems == [] and tag["hints"] == ([] if hinted is None else [f"[LINT] enforce[1] {hint}"])
+
+
+def test_a_package_json_script_after_pnpm_silent_is_told_to_use_run(tmp_path):
+    assert tags.package_scripts(tmp_path) is None
+    (tmp_path / "package.json").write_text('{"scripts": {"lint": "eslint ."}}')
+    scripts = tags.package_scripts(tmp_path)
+    assert scripts == {"lint"}
+    assert tags.pnpm_hint("pnpm -s lint", scripts).endswith("lint is a package.json script: use `pnpm -s run lint`")
+    assert "`pnpm -s exec eslint` or `pnpm -s run eslint`" in tags.pnpm_hint("pnpm -s eslint .", scripts)
+    (tmp_path / "package.json").write_text("not json")
+    assert tags.package_scripts(tmp_path) is None

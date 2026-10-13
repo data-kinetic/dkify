@@ -253,6 +253,7 @@ tests = [
   "tests/unit/test_tags.py::test_the_constitution_example_tag_validates",
   "tests/unit/test_tags.py::test_no_shipped_text_shows_the_3x_rule_shape",
   "tests/unit/test_tags.py::test_pnpm_silent_before_a_binary_gets_a_hint",
+  "tests/unit/test_tags.py::test_a_package_json_script_after_pnpm_silent_is_told_to_use_run",
   "tests/acceptance/test_tags_jev_check_cli.py::test_a_pnpm_silent_binary_command_warns_in_add_list_and_check",
 ]
 
@@ -279,7 +280,7 @@ notes = "task verify writes the author and trailer. Commits the agent makes itse
 [plugins-harness]
 status = "green"
 stage = "L11"
-tests = ["tests/acceptance/test_plugins_harness_cli.py::test_author_publish_install_verify","tests/unit/test_gitsrc.py::test_malicious_source_strings_are_refused","tests/unit/test_gitsrc.py::test_good_source_strings","tests/unit/test_harness_plugin.py::test_harness_new_then_verify_is_green","tests/unit/test_harness_plugin.py::test_harness_new_refuses_reserved_names","tests/unit/test_marketplace_leak.py::test_new_private_then_validate_clean","tests/unit/test_marketplace_leak.py::test_new_customer_scope_has_no_catalog","tests/unit/test_marketplace_leak.py::test_the_seeded_workflow_runs_claudes_strict_validate_once_an_entry_is_published","tests/unit/test_marketplace_leak.py::test_a_public_entry_cannot_name_a_dk_private_marketplace","tests/unit/test_harness_plugin.py::test_plugin_exec_leaves_what_follows_the_separator_to_the_plugin"]
+tests = ["tests/acceptance/test_plugins_harness_cli.py::test_author_publish_install_verify","tests/unit/test_gitsrc.py::test_malicious_source_strings_are_refused","tests/unit/test_gitsrc.py::test_good_source_strings","tests/unit/test_harness_plugin.py::test_harness_new_then_verify_is_green","tests/unit/test_harness_plugin.py::test_harness_new_refuses_reserved_names","tests/unit/test_marketplace_leak.py::test_new_private_then_validate_clean","tests/unit/test_marketplace_leak.py::test_new_customer_scope_has_no_catalog","tests/unit/test_marketplace_leak.py::test_the_seeded_workflow_runs_claudes_strict_validate_once_an_entry_is_published","tests/unit/test_marketplace_leak.py::test_the_catalog_step_skips_only_a_valid_empty_catalog","tests/unit/test_marketplace_leak.py::test_a_public_entry_cannot_name_a_dk_private_marketplace","tests/unit/test_harness_plugin.py::test_plugin_exec_leaves_what_follows_the_separator_to_the_plugin"]
 
 [task-log-review-dashboard]
 status = "green"

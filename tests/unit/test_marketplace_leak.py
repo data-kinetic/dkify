@@ -6,6 +6,7 @@ import argparse
 import ast
 import json
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -64,9 +65,36 @@ def test_the_seeded_workflow_runs_claudes_strict_validate_once_an_entry_is_publi
     pinned = re.search(r"npx -y @anthropic-ai/claude-code@(\d+\.\d+\.\d+) plugin validate --strict "
                        r"\.claude-plugin/marketplace\.json", run)
     assert pinned and pinned.group(1) == marketplace.CLAUDE_CODE_VERSION  # an exact version, never latest
-    assert run.startswith("if [ \"$(jq '.plugins | length' .claude-plugin/marketplace.json)\" -gt 0 ]")
     assert "dkify marketplace validate" in steps[-2]["run"]
     assert json.loads((root / ".claude-plugin/marketplace.json").read_text())["metadata"]["description"]
+
+
+@pytest.mark.skipif(not shutil.which("jq") or not shutil.which("bash"), reason="needs jq and bash")
+@pytest.mark.parametrize("catalog, code, said", [
+    ('{"plugins": []}', 0, "skipped"), ('{"plugins": [{"name": "p"}]}', 0, "NPX plugin validate --strict"),
+    ("not json", None, ""), ('{"name": "m"}', None, ""), ('{"plugins": {}}', None, ""), (None, None, ""),
+])
+def test_the_catalog_step_skips_only_a_valid_empty_catalog(env, tmp_path, catalog, code, said):
+    """A catalog jq cannot read, or one without a plugins list, fails the step: never a quiet skip."""
+    import yaml
+
+    root = tmp_path / "m"
+    assert _new(root) == 0
+    run = yaml.safe_load((root / ".github/workflows/marketplace.yml").read_text())["jobs"]["validate"]["steps"][-1]["run"]
+    target = root / ".claude-plugin/marketplace.json"
+    target.unlink()
+    if catalog is not None:
+        target.write_text(catalog)
+    stub = tmp_path / "bin"
+    stub.mkdir()
+    (stub / "npx").write_text('#!/bin/sh\nshift 2\necho NPX "$@"\n')
+    (stub / "npx").chmod(0o755)
+    import os
+
+    done = subprocess.run(["bash", "-c", run], cwd=root, capture_output=True, text=True,
+                          env={**os.environ, "PATH": f"{stub}:{os.environ['PATH']}"})
+    assert (done.returncode == 0) if code == 0 else (done.returncode != 0), done
+    assert said in done.stdout
 
 
 def test_new_public_requires_customer_names(env, tmp_path):
