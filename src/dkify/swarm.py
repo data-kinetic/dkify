@@ -657,6 +657,33 @@ def _lane_task_edits(project: Path, base: str, tasks_rel: str) -> list[str]:
     return [f"+ {r.strip()}" for r in after if r not in before] + [f"- {r.strip()}" for r in before if r not in after]
 
 
+def full_gates(project: Path, m: dict, cfg: dict, merged: list[dict]) -> dict | None:
+    """A wave whose lanes ran only `[gates] lane` gets every configured gate on the merged head (#666), before the
+    stash returns; its verdict is the manifest's `full_gates`, and red is exit 1, never silent."""
+    from dkify import gates
+
+    if not any(lane.get("lane_gates") for lane in merged):
+        return None
+    try:
+        full = gates.configured(project, cfg)[1]
+        changed: list[str] | None = gates.working_changes(project, m["base"])
+    except gates.GateConfigError as exc:
+        raise SwarmError(str(exc)) from None
+    except gates.GitError:
+        changed = None
+    context = {"DK_RUN_ID": m["run"], "DK_PRE_SHA": m["base"], "DK_TASK_ID": "", "DK_FEATURE": m["feature"],
+               "DK_WORKTREE": str(project)}
+    with gates.task_run(project, cfg, context):
+        results = gates.run_all(project, full, run_id=m["run"], changed=changed, context=context, cfg=cfg)
+    failed = next((r for r in results if not r.passed), None)
+    m["full_gates"] = {"verdict": gates.verdict(results), "head": git(project, "rev-parse", "HEAD").stdout.strip(),
+                       "failed": failed and failed.name, "reason": failed and failed.reason,
+                       "exit": failed and failed.exit, "gates": [r.record() for r in results]}
+    emit.event("swarm.full_gates", f"full gates on the merged head: {m['full_gates']['verdict']}"
+               + (f" — {failed.name} failed ({failed.log})" if failed else ""), run=m["run"], **m["full_gates"])
+    return m["full_gates"]
+
+
 def merge(project: Path, m: dict) -> int:
     from dkify import config, tasks
 
@@ -717,6 +744,7 @@ def merge(project: Path, m: dict) -> int:
                        run=m["run"], task=tid, commit=sha)
             remove_worktree(project, m, tid, wt)
             git(project, "branch", "-d", br, check=False)
+        verified = full_gates(project, m, cfg, [state[r["task"]]["attempt"] or {} for r in rows if r["outcome"] == "merged"])
     finally:
         tick_sha = None
         ticked = [t for t in ticks if tasks.tick(tasks_md, t)]
@@ -736,12 +764,19 @@ def merge(project: Path, m: dict) -> int:
     for r in rows:
         lines.append(f"{r['task']:<6} {r['lane'] or '':<8} {r['outcome']:<22} {(r['sha'] or '')[:12]}"
                      + (f"  {', '.join(r['paths'])}" if r["paths"] else ""))
-    lines.append("next: " + ("`dkify swarm prepare --next` for the next wave" if not kept else
+    red = verified is not None and verified["verdict"] != "pass"
+    if red:
+        lines.append(f"NOT VERIFIED: the full gates failed on the merged head at {verified['failed']} "
+                     f"({verified['reason']}); fix it on {m['lead_branch']} before the next wave")
+    lines.append("next: " + ("`dkify swarm prepare --next` for the next wave" if not kept and not red else
+                             "fix the merged head, then `dkify gates run`" if not kept else
                              "stop and report the kept lanes; the user re-runs them with /dk-implement or merges by "
                              f"hand, then `dkify swarm abort --run {m['run']}` cleans up"))
     emit.result({"run": m["run"], "wave": m["wave"], "lanes": rows, "tick_commit": tick_sha,
-                 "stash_restored": m.get("stash_restored")}, "\n".join(lines))
-    return 1 if kept else 0
+                 "stash_restored": m.get("stash_restored"), "full_gates": verified}, "\n".join(lines))
+    if red and verified["verdict"] == "interrupted":
+        return 128 - verified["exit"]
+    return 1 if kept or red else 0
 
 
 # ----------------------------------------------------------------------------- status, abort, report
@@ -767,6 +802,8 @@ def status(project: Path, m: dict | None) -> int:
         kept = [o["task"] for o in out if o["worktree_exists"]]
         nxt = (f"kept lanes {', '.join(kept)}: re-run with /dk-implement or merge by hand, then "
                f"`dkify swarm abort --run {m['run']}`" if kept else "dkify swarm prepare --next")
+        if (m.get("full_gates") or {}).get("verdict") not in (None, "pass"):  # #666: never silently passing
+            nxt = f"NOT VERIFIED: {m['full_gates']['failed']} failed on the merged head; fix it, then `dkify gates run`"
     lines = [f"swarm {m['run']} — {m['feature']} wave {m['wave']} ({m.get('status')})",
              f"{'TASK':<6} {'LANE':<8} {'STATUS':<12} {'OUTCOME':<12} {'COMMIT':<12} NOTE"]
     for o in out:

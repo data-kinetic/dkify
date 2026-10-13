@@ -794,15 +794,17 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
             emit.warn(f"declared output(s) not touched: {', '.join(untouched)}", task=task_id, untouched=untouched)
 
     try:
-        _, gate_list = gates.configured(project, cfg)
+        full = gate_list = gates.configured(project, cfg)[1]
         if os.environ.get("DKIFY_SWARM_RUN") and paths.connection_root(project) != project:
-            gate_list = gates.lane_gates(cfg, gate_list)  # a lane: the merged head runs the full set
+            gate_list = gates.lane_gates(cfg, full)  # a lane: `swarm merge` runs the full set on the merged head
     except gates.GateConfigError as exc:
         raise TaskError(str(exc)) from None
     with v.spans("gates"):
         results = gates.run_all(project, gate_list, run_id=run_id, changed=ch.files, context=context(project, snap), cfg=cfg)
     outcome = gates.verdict(results)
     extra = {"untouched_declared": untouched} if untouched else {}
+    if gate_list is not full:
+        extra["lane_gates"] = [g.name for g in gate_list]
 
     if outcome == "interrupted":
         return _interrupted(v, results[-1].reason, 128 - results[-1].exit)
