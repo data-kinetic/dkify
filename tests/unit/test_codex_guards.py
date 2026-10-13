@@ -4,6 +4,7 @@ reports without a prompt."""
 
 from __future__ import annotations
 
+import os
 import hashlib
 import json
 import time
@@ -81,10 +82,14 @@ ADVERSARIAL = {"digits": "echo " + "1" * 240_000, "cd chain": "cd a && " * 30_00
 @pytest.mark.parametrize("name", ADVERSARIAL)
 def test_shell_targets_stay_linear(name):
     """#673: one pass, whatever the input: no rescan per `[[`, newline, nested `$((` or digit, at up to 240 KB."""
+    slack = float(os.environ.get("DKIFY_BUDGET_SLACK") or 1.0)  # CI's shared runners: 2.0
+    took = []
     for size in (30_000, 60_000, 120_000, 240_000):
         started = time.perf_counter()
         hooks.shell_targets(ADVERSARIAL[name][:size])
-        assert (time.perf_counter() - started) * 1000 < 250, (name, size)
+        took.append((time.perf_counter() - started) * 1000)
+        assert took[-1] < 250 * slack, (name, size, round(took[-1]))
+    assert took[-1] <= 16 * max(took[0], 5), (name, [round(t) for t in took])  # 8x the input, at most 16x the time
 
 
 def bash(cwd: Path, command: str) -> dict:

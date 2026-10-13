@@ -47,9 +47,10 @@ const ADVERSARIAL = ["echo 1111", "cd a && ", "[[ $(( \"$(<<E '", "`\"$(", "[[ "
 // timing check in this repo does: a loaded parallel worker cannot fail a budget.
 for (const unit of process.env.DKIFY_TIMING === "1" ? ADVERSARIAL : []) {
   const text = unit.repeat(Math.ceil(240_000 / unit.length)).slice(0, 240_000);
-  const started = performance.now();
-  shellTargets(text);
-  const ms = performance.now() - started;
-  if (ms >= 250) { bad++; console.log("FAIL slow", JSON.stringify(unit), ms.toFixed(0), "ms"); }
+  const slack = Number(process.env.DKIFY_BUDGET_SLACK || "1");  // CI's shared runners: 2.0
+  const time = (t: string) => { const s = performance.now(); shellTargets(t); return performance.now() - s; };
+  const small = time(text.slice(0, 30_000)), ms = time(text);
+  if (ms >= 250 * slack) { bad++; console.log("FAIL slow", JSON.stringify(unit), ms.toFixed(0), "ms"); }
+  if (ms > 16 * Math.max(small, 5)) { bad++; console.log("FAIL super-linear", JSON.stringify(unit), small.toFixed(0), "->", ms.toFixed(0), "ms"); }
 }
 console.log(bad ? bad + " failing" : "all " + cases.length + " ok");
