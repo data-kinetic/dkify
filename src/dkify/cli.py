@@ -49,9 +49,13 @@ def cmd_config(args: argparse.Namespace) -> int:
                     emit.say(f"{key:<{width}}  {config.get(cfg, key)!r:<32}  [{origin[key]}]")
                 for problem in config.unknown_keys(project):
                     emit.warn(f"unknown key {problem}")
+                for problem in config.wrong_values(project):
+                    emit.warn(problem)
             return 0
         if args.action == "get":
             cfg, origin = config.load(project)
+            if bad := config.wrong_values(project, args.key):  # a script or skill reading it must not act on it
+                raise config.ConfigError("; ".join(bad))
             value = config.get(cfg, args.key)
             import json as _json
 

@@ -331,7 +331,8 @@ def sync(root: Path, *, check: bool = False, force: bool = False, tx: Transactio
         return _sync(root, check=check, force=force, tx=own, quiet=quiet, lock_entries=lock_entries, listed=listed)
     except Exception as exc:
         own.rollback()
-        emit.event("sync.failed", f"sync failed, tree restored: {exc!r}{_permission_hint(exc)}", error=repr(exc))
+        said = exc if isinstance(exc, config.ConfigError) else repr(exc)  # the file and the fix, said plainly
+        emit.event("sync.failed", f"sync failed, tree restored: {said}{_permission_hint(exc)}", error=repr(exc))
         return 1
 
 
@@ -342,6 +343,8 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
                    "(`--dry-run` lists every change first; a .dk/config.toml you wrote is kept)", log=False)
         return 1
     cfg, _ = config.load(root)
+    for key in ("agents", "stack", "attribution"):  # a misspelt one is a ConfigError: nothing is rendered from a guess
+        config.choice(cfg, key, None)
     project_stack = stack.effective(root, cfg.get("stack"))
     own = tx
     record = _load_record(root)

@@ -9,7 +9,8 @@
   graph    `graph check` for every feature, when the graph module is installed
   harness  `harness verify`, when the harness module is installed
 
-Any leg that raises is a FAIL. Exit 0 only when no leg failed.
+Any leg that raises is a FAIL. Exit 0 only when no leg failed. The config leg also fails when a key with a
+fixed set of values holds none of them (config.CHOICES): whatever reads that key stops, so CI must not pass.
 """
 
 from __future__ import annotations
@@ -36,6 +37,8 @@ def leg_config(project: Path, state: dict) -> dict:
     unknown = config.unknown_keys(project)
     for key in unknown:
         emit.warn(f"unknown config key {key}")
+    if wrong := config.wrong_values(project):  # a misspelt mode is none of them: whatever reads it stops
+        return _leg("config", "FAIL", "; ".join(wrong), unknown=unknown, wrong=wrong)
     return _leg("config", "PASS", f"{len(unknown)} unknown key(s) (warning)" if unknown else "", unknown=unknown)
 
 

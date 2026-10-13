@@ -180,7 +180,9 @@ def parse_attribution(text: str) -> Attribution:
 
 
 def attribution(project: Path, cfg: dict) -> Attribution:
-    if settings(cfg)["attribution"] != "dkify":
+    from dkify import config
+
+    if config.choice(cfg, "attribution", "none") != "dkify":  # a misspelt value is a ConfigError, never "none"
         return Attribution()
     own = project / ".dk" / "memory" / "attribution.md"
     source = own if own.is_file() else (paths.resolve("templates/attribution.md", project) or (None, None))[1]
@@ -729,6 +731,8 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
         raise TaskError(f"{task_id} was opened in {snap['feature']}, not {feature}")
     spec_dir, tasks_md, parsed, row = load_row(project, snap["feature"], task_id)
     cfg, origin = config.load(project)
+    for key, default in (("attribution", "none"), ("capture.mode", "failures")):
+        config.choice(cfg, key, default)  # a misspelt one stops verify here: before a gate, a record or the tick
     v = Verify(project, snap, row, cfg, origin)
     v.spans.add("work", snap.get("attempt_started", snap.get("begun", time.time())))
     run_id = snap["run_id"]
@@ -935,7 +939,7 @@ def _handler(action: str):
                 return abandon(project, task_id, args.feature, forget=True)
             with gates.task_run(project, config.load(project)[0], context(project, _open(project, task_id)[1])):
                 return (verify if action == "verify" else abandon)(project, task_id, args.feature)
-        except TaskError as exc:
+        except (TaskError, config.ConfigError) as exc:
             emit.event("error", str(exc), log=False)
             return 2
         except gates.GitError as exc:

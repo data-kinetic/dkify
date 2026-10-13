@@ -175,7 +175,10 @@ def plan_gate(root: Path, payload: dict) -> int:
         return 0  # nothing written (most shell calls): no config, no git, within the hook budget
     from dkify import config  # tomllib only
 
-    mode = config.get(config.load(root)[0], "guards.plan_gate", "branch")
+    try:  # a misspelt mode is none of them, and never read as "feature" again
+        mode = config.choice(config.load(root)[0], "guards.plan_gate", "branch")
+    except config.ConfigError as exc:
+        return config_block("plan-gate", root, payload, exc)
     if mode == "off":
         return 0
     cwd, why, unjudged = Path(payload.get("cwd") or "."), "", []
@@ -197,6 +200,21 @@ def plan_gate(root: Path, payload: dict) -> int:
     if unjudged:
         not_judged(root, payload, why, unjudged)
     return 0
+
+
+def config_block(name: str, root: Path, payload: dict, exc: Exception) -> int:
+    """A config error fails a guard closed, but an edit to config layer files only (.dk/config.toml, an existing
+    .dk/config.local.toml, ~/.dk/config.toml) passes: the agent can mend the file itself."""
+    from dkify import config
+
+    layers = [p.resolve() for label, p in config.layer_files(root)
+              if label in ("machine", "project") or label == "local" and p.exists()]
+    edits, cwd = edited_paths(payload), Path(payload.get("cwd") or ".")
+    if edits and all((cwd / e).resolve() in layers for e in edits):
+        return 0
+    print(f"BLOCKED by dkify {name}: {exc}. Nothing else passes until that is mended: you may edit the config "
+          "file named here (an edit to a config file always passes), or run the fix in a shell.", file=sys.stderr)
+    return BLOCK
 
 
 def tag_gate(root: Path, payload: dict) -> int:
