@@ -4,6 +4,7 @@ friction), and they can be listed, marked fixed against the dkify checkout, and 
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -65,6 +66,29 @@ def test_a_hook_over_budget_is_recorded(project, monkeypatch):
     hooks.run("brief")
     [rec] = feedback.incidents()
     assert rec["kind"] == "hook_slow" and rec["command"] == "hook brief"
+
+
+def test_a_tags_own_command_is_not_dkifys_slow_hook(project, monkeypatch):
+    """dk-web-v3 (3.7.2 adoption, defect 5): a scoped tag's `command` (typecheck and lint, seconds) runs inside
+    tag-gate, and the hook counted all of it against its own 80 ms: one edit left an open hook_slow incident for
+    `dkify doctor` to report, about time dkify never spent. What a project's own command takes is the project's."""
+    config = project / ".dk" / "config.toml"
+    config.write_text(config.read_text() + '\n[tags.TYPED]\ntitle = "Typecheck"\nscope = { include = ["**"] }\n'
+                                           'enforce = [{ command = "sleep 1" }]\n')
+    (project / "a.py").write_text("x = 1\n")
+    edit = json.dumps({"cwd": str(project), "tool_name": "Edit", "tool_input": {"file_path": str(project / "a.py")}})
+    monkeypatch.setattr(hooks, "HOOK_BUDGET_MS", 600)  # room for a loaded machine; the command alone is 1000
+    monkeypatch.setattr("sys.stdin", __import__("io").StringIO(edit))
+    assert hooks.run("tag-gate") == 0
+    assert feedback.incidents() == []
+    monkeypatch.setattr(hooks, "HOOK_BUDGET_MS", -1)  # dkify's own share over budget is still recorded, as dkify's
+    monkeypatch.setattr("sys.stdin", __import__("io").StringIO(edit))
+    assert hooks.run("tag-gate") == 0
+    [rec] = feedback.incidents()
+    assert rec["kind"] == "hook_slow" and rec["command"] == "hook tag-gate"
+    detail = json.loads((feedback.store() / "occurrences.jsonl").read_text().splitlines()[-1])["detail"]
+    own, theirs = (int(re.search(rf"'{key}': (\d+)", detail).group(1)) for key in ("ms", "tag_commands_ms"))
+    assert own < 600 and theirs >= 1000  # its own time, and the project's beside it
 
 
 def test_add_list_show_wontfix(env, capsys):

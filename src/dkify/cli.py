@@ -49,9 +49,13 @@ def cmd_config(args: argparse.Namespace) -> int:
                     emit.say(f"{key:<{width}}  {config.get(cfg, key)!r:<32}  [{origin[key]}]")
                 for problem in config.unknown_keys(project):
                     emit.warn(f"unknown key {problem}")
+                for problem in config.wrong_values(project):
+                    emit.warn(problem)
             return 0
         if args.action == "get":
             cfg, origin = config.load(project)
+            if bad := config.wrong_values(project, args.key):  # a script or skill reading it must not act on it
+                raise config.ConfigError("; ".join(bad))
             value = config.get(cfg, args.key)
             import json as _json
 
@@ -222,7 +226,30 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    argv = sys.argv[1:] if argv is None else argv
+    """Run one command. When the reader of stdout or stderr has left (`dkify … | head -1`) it ends as `cat`
+    and `git` end: nothing more is said, nothing is recorded, and the process dies of SIGPIPE (141 in a shell)."""
+    try:
+        try:
+            return _run(sys.argv[1:] if argv is None else argv)
+        finally:
+            try:
+                sys.stdout.flush()  # a reader that left is found here, not at interpreter exit (status 120)
+            except BrokenPipeError:
+                raise
+            except (AttributeError, OSError, ValueError):
+                pass  # no stdout, or another write error (a full disk): Python's own exit reports that, as before
+    except BrokenPipeError:
+        if not emit.reader_left():
+            raise
+        import os
+        import signal
+
+        signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+        os.kill(os.getpid(), signal.SIGPIPE)
+        os._exit(128 + signal.SIGPIPE)  # only when SIGPIPE is blocked: the same status, and no exit flush to fail again
+
+
+def _run(argv: list[str]) -> int:
     if argv in (["--version"], ["-V"]):  # fast path: no command module is imported
         sha = build_sha()
         print(f"dkify {__version__}" + (f" ({sha[:12]})" if sha else ""))
@@ -270,6 +297,8 @@ def main(argv: list[str] | None = None) -> int:
 
         from dkify import feedback
 
+        if isinstance(exc, BrokenPipeError) and emit.reader_left():
+            raise  # nobody is reading: main() ends quietly, and this is no bug
         command = " ".join(a for a in (args.command, getattr(args, "action", None)) if isinstance(a, str))
         fp = feedback.record("exception", command, exc=exc, project=paths.find_project())
         traceback.print_exc()

@@ -20,6 +20,7 @@ from pathlib import Path
 from dkify import __version__, build_sha, config, context, emit, paths, render, stack
 
 SYNC_RECORD = ".dk/.sync.json"
+MANIFEST_3X = ".dk/manifest.json"  # dkify 3.x's install record: while it is here, the project is `dkify adopt`'s
 CI_WORKFLOW = ".github/workflows/dk.yml"
 CI_PIN = ".github/dkify.pin"  # the data-kinetic/dkify commit CI_WORKFLOW installs
 PROJECT_CONFIG = """\
@@ -58,12 +59,24 @@ class Transaction:
             d.mkdir()
             self.made_dirs.append(d)
 
+    def _note(self, action: str, rel: str) -> None:
+        """One entry per path, its net effect: written twice is one write, deleted and written again is a
+        write, created and deleted again is nothing (adopt reported AGENTS.md twice, a replaced skill as
+        both deleted and created)."""
+        done = next((i for i, (_, r) in enumerate(self.changes) if r == rel), None)
+        if done is None:
+            self.changes.append((action, rel))
+        elif self.changes[done][0] != "create":
+            self.changes[done] = ("delete" if action == "delete" else "write", rel)
+        elif action == "delete":
+            del self.changes[done]
+
     def write(self, rel: str, content: str | bytes, action: str = "write") -> None:
         data = content.encode() if isinstance(content, str) else content
         path = self.root / rel
         if path.is_file() and path.read_bytes() == data:
             return
-        self.changes.append((action if path.exists() else "create", rel))
+        self._note(action if path.exists() else "create", rel)
         if self.dry_run:
             return
         self._remember(path)
@@ -76,7 +89,7 @@ class Transaction:
         path = self.root / rel
         if not path.exists():
             return
-        self.changes.append(("delete", rel))
+        self._note("delete", rel)
         if self.dry_run:
             return
         self._remember(path)
@@ -306,24 +319,32 @@ def _load_record(root: Path) -> dict:
 
 
 def sync(root: Path, *, check: bool = False, force: bool = False, tx: Transaction | None = None,
-         quiet: bool = False, lock_entries: dict | None = None) -> int:
+         quiet: bool = False, lock_entries: dict | None = None, listed: bool = True) -> int:
     """Re-render. With check=True nothing is written; the exit code says whether anything would change.
     A standalone sync is atomic like init: any failure restores every file it touched.
-    `lock_entries` renders a pending lock (plugin/harness install writes the lock last)."""
+    `lock_entries` renders a pending lock (plugin/harness install writes the lock last). `quiet` drops the
+    result line; `listed=False` drops the line per change too, for a caller that lists the transaction itself."""
     if tx is not None:  # inside init or an install: the caller owns the rollback
-        return _sync(root, check=check, force=force, tx=tx, quiet=quiet, lock_entries=lock_entries)
+        return _sync(root, check=check, force=force, tx=tx, quiet=quiet, lock_entries=lock_entries, listed=listed)
     own = Transaction(root, dry_run=check)
     try:
-        return _sync(root, check=check, force=force, tx=own, quiet=quiet, lock_entries=lock_entries)
+        return _sync(root, check=check, force=force, tx=own, quiet=quiet, lock_entries=lock_entries, listed=listed)
     except Exception as exc:
         own.rollback()
-        emit.event("sync.failed", f"sync failed, tree restored: {exc!r}{_permission_hint(exc)}", error=repr(exc))
+        said = exc if isinstance(exc, config.ConfigError) else repr(exc)  # the file and the fix, said plainly
+        emit.event("sync.failed", f"sync failed, tree restored: {said}{_permission_hint(exc)}", error=repr(exc))
         return 1
 
 
 def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
-          lock_entries: dict | None = None) -> int:
+          lock_entries: dict | None = None, listed: bool = True) -> int:
+    if (root / MANIFEST_3X).is_file():  # 3.5 rendered beside 3.x's hooks and skills is a half-migration only adopt finishes
+        emit.event("sync.refused", f"nothing written: {root} still has a dkify 3.x install ({MANIFEST_3X}). Run `dkify adopt` "
+                   "(`--dry-run` lists every change first; a .dk/config.toml you wrote is kept)", log=False)
+        return 1
     cfg, _ = config.load(root)
+    for key in ("agents", "stack", "attribution"):  # a misspelt one is a ConfigError: nothing is rendered from a guess
+        config.choice(cfg, key, None)
     project_stack = stack.effective(root, cfg.get("stack"))
     own = tx
     record = _load_record(root)
@@ -384,12 +405,27 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
         else:
             own.write(rel, content)
 
+    def set_aside(rel: str, why: str) -> None:  # nothing proves the block about to be replaced was never edited
+        backup.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(root / rel, backup / rel)
+        emit.warn(f"{rel}: {why}; backed up to {backup / rel}", path=rel)
+
+    def context_file(rel: str, place: bool = False) -> str:
+        """Its text without dkify 3.x blocks (context.without_3x), the file as it was backed up first.
+        A symlink is read as it is: sync never writes through one, so nothing is replaced there."""
+        path = root / rel
+        before = path.read_text() if path.is_file() else ""
+        text = before if path.is_symlink() else context.without_3x(before, place)
+        if text != before and not check:
+            set_aside(rel, "its dkify 3.x block (`<!-- dk:generated:begin …`) gives way to 3.5's render")
+        return text
+
     agents = cfg.get("agents", [])
-    agents_md = root / "AGENTS.md"
-    before = agents_md.read_text() if agents_md.is_file() else ""
+    before = context_file("AGENTS.md", place=True)
     wanted = context.replace_block(before, context.agents_block(root, cfg, project_stack, owners=owners),
                                    context.MD_START, context.MD_END)
-    block = lambda t: t.split(context.MD_START, 1)[1].split(context.MD_END, 1)[0].encode() if context.MD_END in t else b""  # noqa: E731
+    block = lambda t: (t.split(context.MD_START, 1)[1].split(context.MD_END, 1)[0].encode()  # noqa: E731
+                       if context.MD_START in t and context.MD_END in t else b"")
     blocks, recorded = {"AGENTS.md": sha256(block(wanted))}, record.get("blocks", {}).get("AGENTS.md")
     if block(before) and sha256(block(before)) not in (recorded, blocks["AGENTS.md"]):
         if recorded and not force:  # edited by hand inside the markers (#430's 3.5 twin: it was overwritten silently)
@@ -398,13 +434,10 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
             emit.warn("AGENTS.md: the dkify block was edited by hand; kept. Put your version in "
                       ".dk/overrides/templates/agents-block.md, or rerun with --force (backs it up first)", path="AGENTS.md")
         elif not check:  # --force, or a record from before block hashes: nothing proves the block unedited
-            backup.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(agents_md, backup / "AGENTS.md")
-            emit.warn(f"AGENTS.md: the dkify block differs from the last render; backed up to {backup / 'AGENTS.md'}", path="AGENTS.md")
+            set_aside("AGENTS.md", "the dkify block differs from the last render")
     merged("AGENTS.md", wanted)
     if "claude" in agents:
-        claude_md = root / "CLAUDE.md"
-        merged("CLAUDE.md", context.claude_md(claude_md.read_text() if claude_md.exists() else ""))
+        merged("CLAUDE.md", context.claude_md(context_file("CLAUDE.md")))
         settings = ".claude/settings.json" if cfg.get("commit_renders") else ".claude/settings.local.json"
         other = ".claude/settings.local.json" if cfg.get("commit_renders") else ".claude/settings.json"
         existing = root / settings
@@ -451,7 +484,7 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
     if not check:
         own.write(SYNC_RECORD, json.dumps({"version": __version__, "stack": project_stack, "files": new_record,
                                            "owners": owners, "blocks": blocks}, indent=2, sort_keys=True) + "\n")
-    for action, rel in changed:
+    for action, rel in changed if listed else ():
         emit.event(f"sync.{action}", f"  {action:<7} {rel}", path=rel, check=check)
     verb = "would change" if check else "changed"
     (emit.result if not quiet else (lambda payload, human=None: None))(

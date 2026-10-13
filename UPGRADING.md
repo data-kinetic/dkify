@@ -69,7 +69,7 @@ git status                  # review, then commit it on its own
 
 **`adopt` keeps:**
 
-- `.dk/specs/`, `.dk/plans/`, `.dk/bugs/` and all of `.dk/memory/`, including `attribution.md`;
+- `.dk/specs/`, `.dk/plans/`, `.dk/bugs/` and all of `.dk/memory/`, including `attribution.md` and the `README.md` 3.x seeded into `bugs/` and `plans/`;
 - your content outside the generated markers in `AGENTS.md` and `CLAUDE.md`;
 - your own hooks and settings;
 - `.env.example` and `.gitignore`. 3.x's `.env.*` rule also hid `.env.example`, so `dkify sync` adds `!.env.example` to its block and the template can be committed. While the file holds values it stays ignored, and sync names each variable to move to `.env.local`.
@@ -79,9 +79,13 @@ git status                  # review, then commit it on its own
 - `config.yaml` + `tags.yaml` → one `.dk/config.toml`. Tags keep their checks; manual legs keep their notes.
 - Tag commands that ran tools from `.dk/.venv` → your project's `.venv`. Run `uv sync`.
 
-**`adopt` removes** 3.x machinery that dkify wrote and you never changed: the manifest, rendered skills, scripts, templates, make files, the sqlite ledger, `.dk/.venv`, goose files and the `dkify mcp` server entries.
+**If you already wrote a `.dk/config.toml`** while the 3.x install was still live, `adopt` runs the same sweep and keeps your file byte for byte. It prints one note for each tag or setting that `config.yaml` and `tags.yaml` carry and your `config.toml` lacks or states differently, with the TOML to add. Until then `dkify sync` writes nothing in that project, and `dkify doctor` and the sync row of `dkify check` name the 3.x install and `dkify adopt`: 3.5 rendered beside 3.x's hooks and skills is a half-migration.
+
+**`adopt` removes** 3.x machinery that dkify wrote and you never changed: the manifest, rendered skills, scripts, templates, make files, the sqlite ledger, `.dk/.venv`, goose files and the `dkify mcp` server entries. A directory that this empties is removed with its last file. The `kept` lines name only what is still there afterwards.
 
 **`adopt` sets aside** your *edited* copies of dkify's own commands in `.dk/adopt-review/commands/`. It does not make them live, because a 3.x body would replace the 3.5 one and call removed commands. Read them, and move anything you still want into `.dk/overrides/commands/<name>.md`.
+
+**A 3.x block with no 3.x install behind it** (`<!-- dk:generated:begin … -->` left in `AGENTS.md` or `CLAUDE.md` after `.dk/manifest.json` was deleted by hand) needs no `adopt`: `dkify sync` puts the 3.5 block in its place in `AGENTS.md`, removes it from `CLAUDE.md`, keeps everything outside it, and copies the file as it was to `.dk/runs/backup/` first.
 
 **After adopting:**
 
@@ -105,9 +109,9 @@ A project you have already adopted stays on 3.5's layout. Revert its adopt commi
 ## What changed in 3.5, in one screen
 
 - **The agent does the work; dkify reports and verifies.** There is no headless implement, swarm or auto runner: `/dk-implement`, `/dk-swarm` and `/dk-build` run in your agent's own session, and spawn its own subagents.
-- **One config file**, `.dk/config.toml`, layered over `~/.dk/config.toml`. `dkify config explain <key>` documents every key.
+- **One config file**, `.dk/config.toml`, layered over `~/.dk/config.toml`. `dkify config explain <key>` documents every key. A key with a fixed set of values (`guards.plan_gate`, `nudge.mode`, `capture.mode`, `agents`, …) takes no other: `dkify config set` writes nothing, `dkify check` fails, `dkify doctor` names the value and its layer, and what reads the key stops instead of reading a misspelt value as a default (`plan_gate = "brnch"` used to mean `feature`; it now blocks every edit but one to a config file, and says why). Every refusal names the file that holds the value and the `dkify config set`/`unset` that mends it. Run `dkify doctor` once after updating.
 - **Installed once, overridable per repo.** Shared commands and templates live in `~/.dk/share`; a file at the same path under `.dk/overrides/` wins.
-- **Hooks block** (exit 2) edits without a plan, and feed tag violations back, on Claude Code, Codex (after trust) and OMP.
+- **Hooks block** (exit 2) edits without a plan, and feed tag violations back, on Claude Code, Codex (after trust) and OMP. Where the plan gate has no branch to judge by (no git, a detached HEAD, no default branch) a code edit passes: the gate says so once a session in the agent's own interface, and records each such edit as `hook.unjudged` in `.dk/runs/events.jsonl`.
 - **Every task attempt is logged** to `.dk/runs/tasks.jsonl`: `dkify report review`, `dkify dashboard --serve`, `dkify watch`, and nudges to keep work moving.
 - **A signal to dkify ends what it started.** Gates, `[gates] teardown`, `worktree_setup`, tag commands, `plugin exec` (uv and the plugin), the harness CLI probe, nudge generators and dkify's own git calls (with their hooks) each lead their own session. SIGINT, SIGTERM or SIGHUP sent to dkify alone reaches all of it: the same signal, 5 s, then SIGKILL, and the command exits 128 + the signal. `gates run` and `task verify` report the gate as `interrupted`; nothing is committed or rolled back. Such a child has no controlling terminal, so a plugin or hook that opens `/dev/tty` gets an error.
 - **Plugin gates (`[gates] plugins`) are bounded and never silent.** Each may run `[gates] plugin_timeout_s` (300 s); then it and all it started are stopped, and the gate is a `timeout` that fails the task. One that exits 0 without judging (a `skipped`, `error` or no verdict) is named in `task verify`'s result, under "Did not judge" in `dkify report review`, in `dkify report log` and on the dashboard. A Ctrl-C during `plugin add`, `update` or `remove` restores the tree, as before, and now exits 130 instead of 1.
