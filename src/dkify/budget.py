@@ -2,7 +2,7 @@
 
 The files are the `dk.gate-budget.v1` protocol dkify 3.0 also speaks, so both lines share ONE budget:
 slot i is `<dk home>/gate-budget/slot-{i:03d}.lock`, held with flock(LOCK_EX | LOCK_NB) while the gate
-runs; slots are taken and given back under a blocking flock on `turnstile.lock`; a held slot contains
+runs; slots are taken and given back under an exclusive flock on `turnstile.lock`; a held slot contains
 one JSON record naming its holder, and `{}` once given back. The kernel frees a dead holder's slots.
 """
 
@@ -32,23 +32,45 @@ def _put(slots: list, text: str) -> None:
         fh.flush()
 
 
+def _lock(fh) -> bool:
+    try:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    return True
+
+
+@contextmanager
+def _turnstile(directory: Path, gate: str, until: float = float("inf"), late: str = ""):
+    """Hold `turnstile.lock`; closing the file gives it back. Its holders keep it for microseconds, so a
+    second of waiting here means one is stuck: say so once, and TimeoutError at `until` (a time.monotonic())."""
+    say_at = time.monotonic() + 1
+    with (directory / "turnstile.lock").open("a") as fh:
+        while not _lock(fh):
+            if (now := time.monotonic()) >= until:
+                raise TimeoutError(f"{late}another process holds its turnstile")
+            if now >= say_at:
+                say_at = float("inf")
+                emit.event("gate.wait", f"  waiting for gate budget: {gate} is at the turnstile, which another "
+                           "process has held for over a second", gate=gate)
+            time.sleep(0.05)
+        yield
+
+
 def _take(directory: Path, total: int, want: int, record: str) -> tuple[list, list[str]]:
-    """Lock up to `want` free slots of `0 … total-1`; also return the busy slots' records."""
+    """Under the turnstile: lock up to `want` free slots of `0 … total-1`; also return the busy slots' records."""
     taken, busy = [], []
-    with (directory / "turnstile.lock").open("a") as turnstile:
-        fcntl.flock(turnstile, fcntl.LOCK_EX)  # dropped when the `with` closes it
-        for i in range(total):
-            if len(taken) == want:
-                break
-            fh = (directory / f"slot-{i:03d}.lock").open("a+")
-            try:
-                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                taken.append(fh)
-            except BlockingIOError:
-                fh.seek(0)
-                busy.append(fh.read())
-                fh.close()
-        _put(taken, record)
+    for i in range(total):
+        if len(taken) == want:
+            break
+        fh = (directory / f"slot-{i:03d}.lock").open("a+")
+        if _lock(fh):
+            taken.append(fh)
+        else:
+            fh.seek(0)
+            busy.append(fh.read())
+            fh.close()
+    _put(taken, record)
     return taken, busy
 
 
@@ -67,7 +89,8 @@ def _who(busy: list[str]) -> str:
 @contextmanager
 def hold(cfg: dict, gate: str, want: int | None, context: dict):
     """Yield how many workers `gate` got: at least 1, at most `want` (the whole budget when unset). While
-    none is free it waits, saying so once; TimeoutError after `[gates] budget_timeout_s`."""
+    none is free it waits, saying so once; TimeoutError after `[gates] budget_timeout_s`. A turnstile
+    another process keeps is the same wait: said once it has cost a second, and inside the same limit."""
     total = size(cfg)
     want = max(1, min(want or total, total))
     limit = (cfg.get("gates") or {}).get("budget_timeout_s") or 3600
@@ -76,20 +99,25 @@ def hold(cfg: dict, gate: str, want: int | None, context: dict):
     record = json.dumps({"format": FORMAT, "pid": os.getpid(), "host": os.uname().nodename, "gate": gate,
                          "task": context.get("DK_TASK_ID", ""), "run": context.get("DK_RUN_ID", ""),
                          "since": time.strftime("%Y-%m-%dT%H:%M:%S%z")})
-    started = time.monotonic()
-    while not (found := _take(directory, total, want, record))[0]:
-        held, waited = _who(found[1]), time.monotonic() - started
-        if waited >= limit:
-            raise TimeoutError(f"no slot in the machine's gate budget ({total}) within {limit}s; held by {held}")
-        if waited < 1:
+    late = f"no slot in the machine's gate budget ({total}) within {limit}s; "
+    started, said = time.monotonic(), False
+    while True:
+        with _turnstile(directory, gate, started + limit, late):
+            taken, busy = _take(directory, total, want, record)
+        if taken:
+            break
+        held = _who(busy)
+        if time.monotonic() - started >= limit:
+            raise TimeoutError(f"{late}held by {held}")
+        if not said:  # on the first try that found none, however long that try itself took (#654)
+            said = True
             emit.event("gate.wait", f"  waiting for gate budget: {gate} needs a slot, and all {total} are held by "
                        f"{held}", gate=gate, budget=total)
         time.sleep(1)
     try:
-        yield len(found[0])
+        yield len(taken)
     finally:
-        with (directory / "turnstile.lock").open("a") as turnstile:
-            fcntl.flock(turnstile, fcntl.LOCK_EX)
-            _put(found[0], "{}")
-            for fh in found[0]:
+        with _turnstile(directory, gate):
+            _put(taken, "{}")
+            for fh in taken:
                 fh.close()  # closing the descriptor drops its lock

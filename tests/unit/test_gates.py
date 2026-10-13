@@ -114,6 +114,15 @@ def test_policies(tmp_path: Path) -> None:
     assert _run(tmp_path, gates.Gate("t", "printf '\\033[32m2 passed\\033[0m'", min_tests=2)).passed
 
 
+def test_policies_ignore_case_as_3x_did(tmp_path: Path) -> None:
+    """dk-web-v3 (3.7.2 adoption, defect 8): 3.0 lower-cased the output and each pattern before matching. A gate
+    ported unchanged from gates.yaml must still catch the other spelling."""
+    found = _run(tmp_path, gates.Gate("t", "printf 'error: no tests found\\n'", forbid_output=["No tests found"]))
+    assert found.outcome == "fail" and "forbidden 'No tests found'" in found.reason
+    assert _run(tmp_path, gates.Gate("t", "echo '2 PASSED, 1 Skipped'", min_tests=2, max_skips=0)).outcome == "fail"
+    assert _run(tmp_path, gates.Gate("t", "echo '2 PASSED'", min_tests=2)).passed
+
+
 def test_changed_only_scoping(tmp_path: Path) -> None:
     (tmp_path / "a.py").write_text("")
     (tmp_path / "b.md").write_text("")

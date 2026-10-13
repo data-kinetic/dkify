@@ -12,6 +12,9 @@ from dkify import paths, render
 
 MD_START, MD_END = "<!-- dk:generated:start -->", "<!-- dk:generated:end -->"
 SH_START, SH_END = "# dk:generated:start", "# dk:generated:end"
+# A dkify 3.x block: its own start marker (`…:begin — edited by dkify; …`), the same end marker, and
+# no other marker between them, so a start marker that lost its end never takes a 3.5 block with it.
+MD_3X = re.compile(r"<!-- dk:generated:begin[^\n]*-->(?:(?!<!-- dk:generated:).)*" + re.escape(MD_END), re.S)
 # Any dkify hook command, bare or through the shim: `dkify hook x`, `"$HOME/.dk/bin/dkify" hook x`.
 OWN_HOOK = re.compile(r"dkify\\?\"?'?\s+hook\s+(plan-gate|tag-gate|brief|stop|session-end)\b")  # also JSON-escaped: dkify\" hook
 ALLOW = "Bash(dkify:*)"  # skills call `dkify …`; without this Claude asks per call (L0 spike 1)
@@ -27,6 +30,15 @@ def replace_block(existing: str, block: str, start: str, end: str) -> str:
         return f"{head}{wrapped}{tail}"
     sep = "" if not existing else ("\n" if existing.endswith("\n") else "\n\n")
     return f"{existing}{sep}{wrapped}\n"
+
+
+def without_3x(text: str, place: bool = False) -> str:
+    """`text` without dkify 3.x blocks: they are dkify's own render, so sync replaces them like its own.
+    With `place`, the first leaves an empty 3.5 block where it stood (unless the file already has one),
+    for `replace_block` to fill. Every byte outside a block is kept."""
+    if place and MD_START not in text:
+        text = MD_3X.sub(MD_START + MD_END, text, count=1)
+    return MD_3X.sub("", text)
 
 
 def agents_block(project: Path, cfg: dict, stack: str, owners: dict | None = None) -> str:
