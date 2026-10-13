@@ -7,7 +7,7 @@ everything it starts and a terminal's Ctrl-C reaches only dkify. While dkify wai
 SIGTERM and SIGHUP raise `Signalled`, a KeyboardInterrupt, so every `finally` runs as for a Ctrl-C; on the way
 out each group gets that same signal, GRACE seconds, then SIGKILL, and a second signal waits for that. A
 watchdog in its own session ends the group if dkify dies without unwinding (SIGKILL, a crash). The command
-then reports the interruption and exits 128 + the signal.
+then reports the interruption and exits 128 + the signal. Threads that start children run under `fan_out`.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from pathlib import Path
 from dkify import emit
 
 GRACE = 5.0  # seconds from the forwarded signal to SIGKILL
+POLL = 0.05  # the longest the main thread sleeps while fan_out's threads run
 SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 _live: set[int] = set()  # the groups run() waits on, in any thread
 _released: list[subprocess.Popen] = []  # watchdogs told to exit, not yet reaped
@@ -105,6 +106,39 @@ def interruptible(pgids: list[int] | None = None):
     finally:
         for s, handler in saved.items():
             signal.signal(s, handler)
+
+
+def fan_out(fn, items: list) -> list:
+    """`[fn(item) for item in items]`, one thread each, inside `interruptible()`; the first exception is raised.
+    Linux hands a process-directed signal to any thread, and CPython runs its Python handler only in the main
+    thread, at its next bytecode: a main thread parked in an untimed wait (`Future.result()`, a pool's join)
+    never got there, so the groups were never ended and dkify hung. Here it never sleeps longer than POLL. Once
+    interrupted it gives the threads GRACE to finish (they start no child): they are daemons, none blocks exit."""
+    results, errors = [None] * len(items), [None] * len(items)
+
+    def work(i: int, item) -> None:
+        try:
+            results[i] = fn(item)
+        except BaseException as exc:  # noqa: BLE001 - raised by the main thread below
+            errors[i] = exc
+
+    threads = [threading.Thread(target=work, args=(i, item), daemon=True) for i, item in enumerate(items)]
+    try:
+        with interruptible():
+            for t in threads:
+                t.start()
+            for t in threads:
+                while t.is_alive():
+                    t.join(POLL)
+    finally:
+        deadline = time.monotonic() + GRACE
+        for t in (t for t in threads if t.ident is not None):
+            while t.is_alive() and time.monotonic() < deadline:
+                t.join(POLL)
+    for exc in errors:
+        if exc is not None:
+            raise exc
+    return results
 
 
 # Its own session, reading a pipe only dkify writes: EOF with nothing read means dkify died without
