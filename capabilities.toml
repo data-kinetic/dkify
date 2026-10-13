@@ -79,7 +79,9 @@ tests = [
   "tests/acceptance/test_init_sync.py::test_fresh_clone_renders_on_first_sync",
   "tests/unit/test_transaction.py::test_rollback_and_writes_keep_each_file_mode",
   "tests/unit/test_transaction.py::test_a_temp_or_pytest_tree_is_never_registered",
-  "tests/test_dk_home_guard.py::test_a_run_pointed_at_the_real_dk_home_fails_loudly",
+  "tests/unit/test_transaction.py::test_register_waits_for_the_registry_lock",
+  "tests/test_dk_home_guard.py::test_a_run_pointed_at_a_real_dk_home_fails_loudly",
+  "tests/test_dk_home_guard.py::test_a_home_outside_temp_runs_only_when_said_to_and_the_real_one_never",
   "tests/test_dk_home_guard.py::test_this_run_is_not_at_the_real_dk_home",
 ]
 
@@ -91,6 +93,7 @@ tests = [
   "tests/acceptance/test_override.py::test_removing_overrides_restores_central",
   "tests/acceptance/test_override.py::test_setup_sync_all_reaches_every_registered_project",
   "tests/acceptance/test_override.py::test_a_temp_project_is_never_registered_and_old_ones_are_pruned",
+  "tests/acceptance/test_override.py::test_an_unreachable_project_is_kept_never_dropped",
 ]
 
 [local-override]
@@ -371,9 +374,9 @@ tests = [
   "tests/acceptance/test_adopt.py::test_an_older_hash_counts_only_as_this_paths_render",
   "tests/acceptance/test_adopt.py::test_a_manifest_up_to_rc1_proves_no_file_pristine_so_adopt_sets_it_aside",
   "tests/acceptance/test_adopt.py::test_a_manifest_from_rc2_on_still_deletes_what_it_proves_pristine",
-  "tests/acceptance/test_adopt.py::test_a_command_inside_a_3x_tree_names_adopt_not_init",
+  "tests/acceptance/test_adopt.py::test_init_tasks_and_adopt_agree_on_every_3x_shape",
 ]
-notes = "synthetic 3.x fixture; the pilots on hydrogen, dk-data and the old dkify are L13 work. The hybrid (a hand-written config.toml beside a live 3.x install, dk-web-v3) is swept with that config kept; until then sync refuses, and doctor and check's sync row name it and `dkify adopt`. Nothing under .dk/specs, plans, bugs or runs is deleted, whatever the manifest lists there; `kept` names only what the run leaves. Jev becomes the gate plugin only when .dk/gates.yaml ran it; an unscoped command tag, which leaves the edit hook, is a note; a file an earlier manifest in git recorded for that same path is an older render, not an edit, and is set aside in .dk/adopt-review/ and named with that commit, never deleted (up to 3.0.0rc1 dkify recorded what it found on disk); a manifest written by <= 3.0.0rc1, or with no version, proves nothing pristine, so its generated files are set aside the same way. Inside a 3.x tree, commands name `dkify adopt`, and `init` refuses it (exit 2)."
+notes = "synthetic 3.x fixture; the pilots on hydrogen, dk-data and the old dkify are L13 work. The hybrid (a hand-written config.toml beside a live 3.x install, dk-web-v3) is swept with that config kept; until then sync refuses, and doctor and check's sync row name it and `dkify adopt`. Nothing under .dk/specs, plans, bugs or runs is deleted, whatever the manifest lists there; `kept` names only what the run leaves. Jev becomes the gate plugin only when .dk/gates.yaml ran it; an unscoped command tag, which leaves the edit hook, is a note; a file an earlier manifest in git recorded for that same path is an older render, not an edit, and is set aside in .dk/adopt-review/ and named with that commit, never deleted (up to 3.0.0rc1 dkify recorded what it found on disk); a manifest written by <= 3.0.0rc1, or with no version, proves nothing pristine, so every file it lists (any class but memory and merged files) is set aside the same way. Where adopt would take the tree (manifest beside config.yaml or config.toml), commands name `dkify adopt` and `init` refuses it (exit 2); a lone manifest is named a stray, with `rm .dk/manifest.json` then `dkify init`."
 
 [memory-hygiene]
 status = "planned"

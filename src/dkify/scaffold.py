@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -175,35 +176,62 @@ def registered_projects() -> list[Path]:
 
 def _scratch(project: Path) -> bool:
     """A test's or a throwaway's tree (under the temp dir, or pytest's): never a project to re-render (#608).
-    DKIFY_REGISTER_TEMP=1 lets a test that needs the registry register one."""
+    DKIFY_REGISTER_TEMP=1 registers one anyway (UPGRADING.md)."""
     if os.environ.get("DKIFY_REGISTER_TEMP") == "1":
         return False
     return "pytest-of-" in "/".join(project.parts) or project.resolve().is_relative_to(Path(tempfile.gettempdir()).resolve())
 
 
-def register(project: Path) -> None:
-    if _scratch(project):
-        emit.event("register.skipped", f"not registered for `dkify setup --sync-all`: {project} is a temp "
-                   "directory", project=str(project), log=False)
-        return
+@contextlib.contextmanager
+def _registry():
+    """~/.dk/projects.txt, held under an exclusive lock on its sibling projects.txt.lock: two inits, or an init
+    and a prune, never lose each other's entry."""
+    import fcntl
+
     registry = paths.dk_home() / "projects.txt"
     registry.parent.mkdir(parents=True, exist_ok=True)
-    known = registered_projects()
-    if project not in known:
-        with registry.open("a") as fh:
-            fh.write(f"{project}\n")
+    with open(registry.with_name("projects.txt.lock"), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield registry
+
+
+def register(project: Path, quiet: bool = False) -> None:
+    if _scratch(project):
+        if not quiet:
+            emit.event("register.skipped", f"not registered for `dkify setup --sync-all`: {project} is a temp "
+                       "directory (DKIFY_REGISTER_TEMP=1 registers it)", project=str(project), log=False)
+        return
+    with _registry() as registry:
+        if project not in registered_projects():
+            with registry.open("a") as fh:
+                fh.write(f"{project}\n")
 
 
 def sync_registered() -> int:
-    worst, known = 0, registered_projects()
-    live = [p for p in known if (p / ".dk" / "config.toml").is_file() and not _scratch(p)]
-    if len(live) < len(known):  # a deleted, de-initialised or temp project: dropped, the registry rewritten whole
-        registry = paths.dk_home() / "projects.txt"
-        tmp = registry.with_name(f".projects.{os.getpid()}.tmp")
-        tmp.write_text("".join(f"{p}\n" for p in live))
-        os.replace(tmp, registry)
-        emit.event("registry.pruned", f"dropped {len(known) - len(live)} registered project(s) that are no longer "
-                   f"dkify projects ({registry})", dropped=len(known) - len(live), kept=len(live))
+    """Re-render every registered project. An entry is dropped only when it is certainly no project: its directory
+    is there without a .dk/, or it is a temp directory. One that cannot be reached (an unmounted volume, a share)
+    or whose config.toml is missing for now is kept, said, and skipped. `dkify sync` there registers it again."""
+    worst, live, dropped, held = 0, [], [], []
+    with _registry() as registry:
+        known = registered_projects()
+        for p in known:
+            if _scratch(p) or (p.is_dir() and not (p / ".dk").exists()):
+                dropped.append(p)
+            elif (p / ".dk" / "config.toml").is_file():
+                live.append(p)
+            else:
+                held.append(p)
+        if dropped:
+            tmp = registry.with_name(f".projects.{os.getpid()}.tmp")
+            tmp.write_text("".join(f"{p}\n" for p in known if p not in dropped))
+            os.replace(tmp, registry)
+    if dropped:
+        emit.event("registry.pruned", f"dropped {len(dropped)} registered project(s) that are no longer dkify projects "
+                   f"(no .dk/, or a temp directory):" + "".join(f"\n  {p}" for p in dropped),
+                   dropped=[str(p) for p in dropped])
+    if held:
+        emit.event("registry.unreachable", f"{len(held)} registered project(s) unreachable or without .dk/config.toml "
+                   "right now, kept:" + "".join(f"\n  {p}" for p in held), kept=[str(p) for p in held])
     for project in live:
         open_tasks = sorted(p.stem for p in (project / ".dk" / "runs" / "current").glob("*.json"))
         if open_tasks:  # never re-render under an agent mid-task: its verify would see the change
@@ -248,9 +276,8 @@ def init(root: Path, agents: list[str] | None, force: bool = False, ci: bool = F
     if not root.is_dir():
         emit.event("init.error", f"not a directory: {root}", path=str(root))
         return 2
-    if (root / MANIFEST_3X).is_file():  # init beside 3.x's hooks and skills makes the hybrid that crashed in #608
-        emit.event("init.refused", f"{root} has a dkify 3.x install ({MANIFEST_3X}): run `dkify adopt` instead "
-                   "(`--dry-run` lists every change first; see UPGRADING.md)", path=str(root))
+    if why := paths.legacy_3x(root):  # init beside 3.x's hooks and skills makes the hybrid that crashed in #608
+        emit.event("init.refused", why, path=str(root))
         return 2
     if (root / ".dk" / "config.toml").exists() and not force:
         emit.event("init.exists", f"{root} is already a dkify project; run `dkify sync`", path=str(root))

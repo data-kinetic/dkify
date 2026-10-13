@@ -58,3 +58,21 @@ def test_a_temp_or_pytest_tree_is_never_registered(tmp_path: Path, monkeypatch, 
     assert scaffold._scratch(project) is scratch
     monkeypatch.setenv("DKIFY_REGISTER_TEMP", "1")
     assert scaffold._scratch(project) is False
+
+
+def test_register_waits_for_the_registry_lock(tmp_path: Path, monkeypatch) -> None:
+    """A prune rewriting projects.txt while an init appends lost the init's entry: both hold projects.txt.lock."""
+    import threading
+    import time
+
+    monkeypatch.setenv("DKIFY_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("DKIFY_REGISTER_TEMP", "1")
+    with scaffold._registry() as registry:
+        registry.write_text("/srv/a\n")
+        late = threading.Thread(target=scaffold.register, args=(Path("/srv/b"),))
+        late.start()
+        time.sleep(0.3)
+        assert late.is_alive() and registry.read_text() == "/srv/a\n"  # blocked until the rewrite is done
+        registry.write_text("/srv/a\n/srv/c\n")
+    late.join(5)
+    assert registry.read_text() == "/srv/a\n/srv/c\n/srv/b\n"

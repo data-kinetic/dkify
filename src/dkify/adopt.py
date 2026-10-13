@@ -8,7 +8,7 @@
       generated, older      a hash an earlier manifest in this repository's history recorded for this path:
                             moved to .dk/adopt-review/<path> and listed with that commit, never deleted (up to
                             3.0.0rc1, init and `pack add` recorded what was on disk, an edit included)
-      generated, pristine by a manifest dkify <= 3.0.0rc1 (or no known version) wrote: set aside the same way
+      any class, pristine by a manifest dkify <= 3.0.0rc1 (or no known version) wrote: set aside the same way
       generated, edited     a command body moves to .dk/overrides/commands/<name>.md (dotted
                             ids become dashed); any other edited file stays, with a note
       seeded                .dk/memory/ is kept; a pristine seed of a removed feature is deleted
@@ -245,7 +245,9 @@ def plan(root: Path) -> dict:
     hybrid = written.is_file()  # a person's config.toml beside a live 3.x install: swept like any 3.x project
     if hybrid and not manifest_path.is_file():
         raise AdoptError(f"{root} already has .dk/config.toml: it is a 3.5 project (`dkify sync`)")
-    if not manifest_path.is_file() or not (hybrid or (root / ".dk" / "config.yaml").is_file()):
+    if manifest_path.is_file() and not (hybrid or (root / ".dk" / "config.yaml").is_file()):
+        raise AdoptError(paths.legacy_3x(root))  # a stray manifest: named, with its fix
+    if not manifest_path.is_file():
         raise AdoptError(f"{root} is not a dkify 3.x project (no .dk/manifest.json and .dk/config.yaml)")
     notes: list[str] = []
     out = {"writes": {}, "deletes": [], "trees": [], "kept": [], "older": [], "notes": notes}
@@ -307,10 +309,10 @@ def plan(root: Path) -> dict:
             # project memory is never deleted, whatever class 3.x gave it: attribution.md was
             # "generated" in 3.x, yet it is the rule 3.5's commit trailer and ATTRB check read
             continue
-        elif pristine and not (unproven and kind == "generated"):
+        elif pristine and not unproven:
             out["deletes"].append(rel)
-        elif kind == "generated" and (pristine or (commit := _older_render(root, rel, path))):
-            commit = None if pristine else commit  # pristine here: by a manifest that could record an edit
+        elif pristine or (kind == "generated" and (commit := _older_render(root, rel, path))):
+            commit = None if pristine else commit  # pristine here: by a manifest that could record an edit, any class
             # An older manifest's hash for this path is no proof nobody edited it: up to 3.0.0rc1, init and
             # `pack add` recorded what they found on disk. So it is set aside, never deleted, and said.
             target = f".dk/adopt-review/{rel}"
