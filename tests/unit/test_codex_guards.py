@@ -58,20 +58,27 @@ def test_shell_targets_match_the_omp_extension(command, targets):
 
 @pytest.mark.parametrize("row", SHELL_JSON, ids=lambda row: row["command"][:40])
 def test_every_write_bash_made_is_a_target(row):
-    """#673: whatever `bash -c` wrote to src/x.py, the gate sees (a program's own writes excepted)."""
-    hit = any(t.endswith("src/x.py") for t in hooks.shell_targets(row["command"]))
-    assert hit or not row["bash_writes"] or "gap" in row
+    """#673: every file `bash -c` wrote is a target, but for the documented gaps (CI is their backstop)."""
+    targets = hooks.shell_targets(row["command"])
+    missed = [f for f in row["bash_wrote"] if not any(t == f or t.endswith("/" + f) for t in targets)]
+    assert not missed or row.get("gap"), missed
+
+
+ADVERSARIAL = {"digits": "echo " + "1" * 240_000, "cd chain": "cd a && " * 30_000, "[[ $(( \"$(<<E '": "[[ $(( \"$(<<E '" * 16_000,
+               "`\"$(": "`\"$(" * 60_000, "[[ ": "[[ " * 80_000, "$((": "$((" * 80_000, "[[ a;": "[[ a;" * 48_000,
+               "unterminated": "cat <<A\n" * 30_000, "docs": "".join(f"cat <<D{k}\nx\nD{k}\n" for k in range(20_000)),
+               "plain": "echo hello && ls; " * 13_000, "find": "find . -exec " * 18_000, "| sh": "echo 'x' | sh;" * 17_000,
+               "quoted": "\"${" * 80_000, "-c pieces": "bash -c " + "'a'\\''" * 34_000, "body": "cat <<'EOF' > f\n" + "l > x\n" * 40_000 + "EOF\n"}
 
 
 @pytest.mark.timing
-@pytest.mark.parametrize("command", ["[[ " * 50000, "cat <<A\n" * 10000, "$((" * 20000, "[[ a;" * 20000,
-                                     "".join(f"cat <<D{k}\nx\nD{k}\n" for k in range(10000)), "echo hello && ls; " * 6000,
-                                     "cat <<'EOF' > /tmp/f\n" + "line > x\n" * 110000 + "EOF\n"])
-def test_shell_targets_stay_linear(command):
-    """#673: one pass, whatever the input: no rescan per `[[`, per newline or per nested `$((`."""
-    started = time.perf_counter()
-    hooks.shell_targets(command)
-    assert (time.perf_counter() - started) * 1000 < 250
+@pytest.mark.parametrize("name", ADVERSARIAL)
+def test_shell_targets_stay_linear(name):
+    """#673: one pass, whatever the input: no rescan per `[[`, newline, nested `$((` or digit, at up to 240 KB."""
+    for size in (30_000, 60_000, 120_000, 240_000):
+        started = time.perf_counter()
+        hooks.shell_targets(ADVERSARIAL[name][:size])
+        assert (time.perf_counter() - started) * 1000 < 250, (name, size)
 
 
 def bash(cwd: Path, command: str) -> dict:

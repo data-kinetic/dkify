@@ -89,7 +89,10 @@ def test_heredoc_and_quoted_text_is_not_a_write_but_its_target_is(dk, project):
         assert res.returncode == 0, (allowed, res.stderr)
     for blocked in (f"cat > src/x.py {doc}", f"cat {doc}\necho x > src/x.py", 'echo x > "src/x.py"', "[[ a > b ]] && tee src/x.py",
                     "# don't\necho > src/x.py", "bash -c 'echo > src/x.py; true'", 'echo "$(echo "a" > src/x.py)"',
-                    "cat <<E\"OF\" >/dev/null\nEOF\necho > src/x.py\nE", "exec 3>src/x.py"):
+                    "cat <<E\"OF\" >/dev/null\nEOF\necho > src/x.py\nE", "exec 3>src/x.py",
+                    "cat <<EOF > src/x.py\n$(date)\nEOF", "bash -c 'echo '\"'\"'hi'\"'\"' > src/x.py'", "{ sh -c 'cp a src/x.py'; }",
+                    "cat <<'EOF' | bash\necho > src/x.py\nEOF", "env A=1 bash -ec 'echo > src/x.py'", "echo | tee /dev/null src/x.py",
+                    "find . -exec cp {} src/x.py \\;", "( cp a src/x.py )"):
         res = gate(blocked)
         assert res.returncode == 2 and "BLOCKED" in res.stderr, (blocked, res.stderr)
 
