@@ -15,15 +15,21 @@
 # `dkify sync` installs this file as .git/hooks/commit-msg when `attribution = "dkify"` and no hook
 # manager (core.hooksPath, husky, lefthook) owns the hooks. CI runs it via `dkify path --packaged hooks/commit-msg.sh`.
 # Banned phrases come from the rule's "Banned phrases" list (`…` in backticks), else the defaults below;
-# each matches case-insensitively as a prefix that `...`, `…` or a `<placeholder>` ends.
+# each matches case-insensitively as a prefix that `...` or `…` ends. A phrase a `<placeholder>` ends means
+# what it says: its prefix, then an AI or agent name. `Written by <any agent>` bans "Written by Claude" and
+# never "written by hand".
 
 RULE="${DKIFY_ATTRIBUTION_RULE:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)/.dk/memory/attribution.md}"
 
 apply() { # $1 = fix | body, $2 = file; fix prints the message, body prints every line with a banned phrase
   awk -v mode="$1" -v rulefile="$RULE" '
     function prefix(p) { p = tolower(p); sub(/(\.\.\.|…|<).*/, "", p); sub(/[ \t]+$/, "", p); return p }
+    function placeholder(p) { return p ~ /<[^<>@]*>[ \t]*$/ && !index(p, "...") && !index(p, "…") }  # not <an@address>
+    function named(t, p, anywhere,  i) {  # is p, at the start or (anywhere) wherever it occurs, followed by a name?
+      while (p != "" && (i = index(t, p)) && (anywhere || i == 1)) { t = substr(t, i + length(p)); if (t ~ who) return 1; if (!anywhere) return 0 }
+      return 0 }
     function hit(l, anywhere,  i, t) { t = tolower(l); sub(/^[ \t]+/, "", t)
-      for (i = 1; i <= nb; i++) if (anywhere ? index(t, bans[i]) : index(t, bans[i]) == 1) return 1
+      for (i = 1; i <= nb; i++) if (ph[i] ? named(t, bans[i], anywhere) : (anywhere ? index(t, bans[i]) : index(t, bans[i]) == 1)) return 1
       for (i = 1; i <= nr; i++) if (t ~ rx[i]) return 1
       return 0 }
     function trailer(l) { return l ~ /^[A-Za-z][A-Za-z0-9-]*: / || l ~ /^\(cherry picked from / || (l in own) }
@@ -34,18 +40,25 @@ apply() { # $1 = fix | body, $2 = file; fix prints the message, body prints ever
         b = r; gsub(/\*\*/, "", b); sub(/^[ \t*-]+/, "", b)
         if (!want && tolower(b) ~ /^trailer/) want = 1
         if (r ~ /^[ \t]*#/) inbans = tolower(r) ~ /banned/
-        else if (inbans && r ~ /^[ \t]*[-*]/ && split(r, q, "`") >= 3) bans[++nb] = prefix(q[2])
+        else if (inbans && r ~ /^[ \t]*[-*]/ && split(r, q, "`") >= 3) { bans[++nb] = prefix(q[2]); ph[nb] = placeholder(q[2]) }
       }
       # Always on (#522), beside the rule list: AI credit in a co-author key of any spelling,
       # in Signed-off-by/Assisted-by, or as "generated|made|written… with|by|using <AI>" anywhere.
       # A human co-author or "written by hand" is not AI credit and passes.
       ai = "(claude|anthropic|chatgpt|gpt-?[0-9o]|openai|gemini|bard|qwen|codex|copilot|cursor|devin|aider|" \
            "codeium|windsurf|tabnine|deepseek|grok|llm|an? ai([^a-z]|$)|ai (assistant|agent|model|tool))"
+      # What may stand between the verb of a credit and the name: markup ([link], `code`, **bold**, quotes), "the",
+      # "the help of", the vendor. Both the always-on rule and a placeholder phrase use it, so "written by hand"
+      # and "generated with `make`" pass either way.
+      mk = "[`*_\"\047([]*"
+      name = mk "(the[ \t]+)?(help of[ \t]+)?" mk "((github|google|microsoft)[ \t]+)?"
       rx[++nr] = "^[^a-z]*co[-_ ]?authored[-_ ]?by[ \t]*:.*" ai
       rx[++nr] = "(signed[-_ ]?off[-_ ]?by|assisted[-_ ]?by|generated[-_ ]?by)[ \t]*:.*" ai
       rx[++nr] = "(generated|made|written|created|produced|authored|coded|built|drafted)[- \t]+(with|by|using|via)[ \t]+" \
-                 "(the help of[ \t]+)?" ai
+                 name ai
       rx[++nr] = "\360\237\244\226"  # the robot emoji of tool footers
+      # What may follow a placeholder phrase: the name as above, also after a colon, and a bare "AI".
+      who = "^([ \t]*:[ \t]*|[ \t]+)" name "(" ai "|ai([^a-z]|$))"
     }
     { m[++n] = $0 }
     END {
