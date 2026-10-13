@@ -24,11 +24,29 @@ def _status(legs):
     return {l["leg"]: l["status"] for l in legs}
 
 
-def test_zero_tags_skips_and_passes(project):
+def test_zero_tags_fails_unless_the_project_says_so(project):
+    """dk-os B3 (`tags-ci`): a tags leg that ran no tag is not a pass. 3.7.2 made it a SKIP and exited 0."""
     legs = check.run(project)
-    assert _status(legs)["tags"] == "SKIP"
+    assert _status(legs)["tags"] == "FAIL" and "check.require_tags = false" in legs[2]["detail"]
     assert _status(legs)["sync"] == "SKIP"
+    (project / ".dk" / "config.toml").write_text(
+        '[tags.LOUD]\ntitle = "x"\nseverity = "warn"\nenforce = [{ grep = "x", must = "absent" }]\n')
+    assert _status(check.run(project))["tags"] == "FAIL"  # a warn tag is not enforcement either
+    (project / ".dk" / "config.toml").write_text('[check]\nrequire_tags = false\n')
+    legs = check.run(project)
+    assert _status(legs)["tags"] == "SKIP" and "check.require_tags = false" in legs[2]["detail"]
     assert not [l for l in legs if l["status"] == "FAIL"]
+
+
+def test_dkifys_own_repo_is_not_the_first_project_the_rule_fails(monkeypatch, tmp_path):
+    """dkify's repository is a dkify project too, with no principle tag: its rules are its tests. Its config has to
+    say so on purpose, or `dkify check` fails in the very checkout the rule was written in."""
+    from dkify import config
+
+    monkeypatch.setenv("DKIFY_HOME", str(tmp_path / "home"))
+    repo = Path(__file__).resolve().parents[2]
+    leg = check.leg_tags(repo, {"cfg": config.load(repo)[0]})
+    assert "no tag ran" not in leg["detail"], leg
 
 
 def test_manual_only_active_tag_fails(project):
