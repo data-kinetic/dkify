@@ -1,7 +1,7 @@
 """DKOSPLAT-60 (3.5 port), core half: core's `dkify --json stage status` must keep answering the
-plane plugin with what the plugin captured (tests/fixtures/stage-status/plane-plugin/, copied from
-dkify-marketplace-private#3). The plugin builds its stage view from these fields; nothing of the
-plugin's loader is repeated here, only the fields and values it reads."""
+plane plugin with what the plugin captured (tests/fixtures/stage-status/plane-plugin/, the same bytes
+the plugin keeps in data-kinetic/dk-harnesses `plugins/plane`). The plugin builds its stage view from
+these fields; nothing of the plugin's loader is repeated here, only the fields and values it reads."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ READ_STAGE = ("number", "title", "glyph", "closed", "closed_by", "entry_gate", "
 
 
 def consumed(doc: dict) -> dict:
-    """The plugin's reads (local/stageview.py): the top fields, the dashboard numbers, each stage's fields, the task ids."""
+    """The plugin's reads (dk_plugin_plane/stage/view.py): the top fields, the dashboard numbers, each stage's fields, the task ids."""
     return {**{k: doc.get(k) for k in READ_TOP}, "dashboard": [d.get("number") for d in doc.get("dashboard", [])],
             "stage": {k: doc["stage"].get(k) for k in READ_STAGE}, "tasks": [t.get("id") for t in doc.get("tasks", [])]}
 

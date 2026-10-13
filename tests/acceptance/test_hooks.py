@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 import statistics
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -134,9 +135,66 @@ def test_rendered_hook_settings_call_the_same_entry(dk, project):
         commands = {h["command"] for g in settings["hooks"]["PreToolUse"] for h in g["hooks"]}
         # hooks go through the stable shim `dkify setup` writes, never whatever dkify is on PATH;
         # Codex's say so, so their messages name `$dk-x` (#521)
-        assert any(c.endswith(f"/bin/dkify {tail}") or c.endswith(f'/bin/dkify" {tail}') for c in commands), commands
+        assert any(c.endswith(f"/bin/dkify {tail}") or c.endswith(f'/bin/dkify" {tail}')
+                   or c == f'{SHIM_FIRST} dkify {tail}' for c in commands), commands
     assert "Bash(dkify:*)" in claude["permissions"]["allow"]
     assert "apply_patch" in codex["hooks"]["PreToolUse"][0]["matcher"]
+
+
+SHIM_FIRST = 'PATH="${DKIFY_HOME:-$HOME/.dk}/bin:$PATH"'  # the shim's directory, through the session's DKIFY_HOME
+
+
+def _commands(path: Path) -> set[str]:
+    return {h["command"] for groups in json.loads(path.read_text())["hooks"].values() for g in groups for h in g["hooks"]}
+
+
+def test_a_hooks_file_git_may_track_never_carries_a_machine_path(dk, make_repo, tmp_path):
+    """dk-web-v3 (3.7.2 adoption, defect 3): with DKIFY_HOME anywhere but ~/.dk, sync wrote that home's absolute
+    path into .codex/hooks.json (and into .claude/settings.json under commit_renders). A committed file then
+    worked on one machine, and every other machine's sync rewrote it. Such a file now finds the shim through the
+    session's DKIFY_HOME, else ~/.dk, else `dkify` on PATH, as .omp/extensions/dkify.ts does."""
+    repo = make_repo("python")
+    dk.init(repo, agents="claude,codex")
+    dk.setup()
+    assert str(dk.home) not in (repo / ".codex/hooks.json").read_text()
+    assert all(c.startswith(f"{SHIM_FIRST} dkify hook ") for c in _commands(repo / ".codex/hooks.json"))
+    # settings.local.json is this machine's own, always gitignored: it keeps the plain path of its shim
+    assert all(c.startswith(f"{dk.home}/bin/dkify hook ") for c in _commands(repo / ".claude/settings.local.json"))
+    dk.ok("config", "set", "commit_renders", "true", cwd=repo)
+    dk.ok("sync", cwd=repo)
+    assert str(dk.home) not in (repo / ".claude/settings.json").read_text()
+    assert all(c.startswith(f"{SHIM_FIRST} dkify hook ") for c in _commands(repo / ".claude/settings.json"))
+
+    # the command as an agent runs it: the shim of the session's DKIFY_HOME answers; without one, PATH's dkify
+    brief = next(c for c in _commands(repo / ".codex/hooks.json") if " hook brief" in c)
+    path = tmp_path / "onpath"
+    path.mkdir()
+    (path / "dkify").write_text("#!/bin/sh\necho from-PATH\n")
+    (path / "dkify").chmod(0o755)
+    env = {**dk.env, "PATH": f"{path}:/usr/bin:/bin"}
+    ran = subprocess.run(["sh", "-c", brief], cwd=repo, env=env, input=json.dumps({"cwd": str(repo)}),
+                         capture_output=True, text=True)
+    assert ran.returncode == 0 and "hookSpecificOutput" in ran.stdout, ran.stdout + ran.stderr
+    del env["DKIFY_HOME"]  # HOME is the test's empty one: no ~/.dk/bin there
+    ran = subprocess.run(["sh", "-c", brief], cwd=repo, env=env, input="{}", capture_output=True, text=True)
+    assert ran.stdout == "from-PATH\n", ran.stdout + ran.stderr
+
+
+def test_the_default_home_spelling_is_unchanged_and_machines_do_not_rewrite_each_other(dk, make_repo):
+    """In ~/.dk the hooks stay `"$HOME/.dk/bin/dkify" hook x` to the byte: Codex trusts a hook by its hash, and a
+    new spelling would switch every project's Codex hooks off until /hooks approves them again. A default-home
+    machine that meets the DKIFY_HOME spelling in a tracked file keeps it: it resolves to the same shim there."""
+    default = {"DKIFY_HOME": str(dk.user_home / ".dk")}
+    repo = make_repo("python")
+    dk.ok("init", "--agents", "claude,codex", cwd=repo, env=default)
+    classic = _commands(repo / ".codex/hooks.json")
+    assert all(c.startswith('"$HOME/.dk/bin/dkify" hook ') for c in classic) and len(classic) == 4
+    assert all(c.startswith('"$HOME/.dk/bin/dkify" hook ') for c in _commands(repo / ".claude/settings.local.json"))
+    dk.ok("sync", cwd=repo)  # a machine with another DKIFY_HOME takes the file over, without its own path
+    theirs = (repo / ".codex/hooks.json").read_text()
+    assert str(dk.home) not in theirs and SHIM_FIRST in json.loads(theirs)["hooks"]["Stop"][0]["hooks"][0]["command"]
+    res = dk.ok("sync", cwd=repo, env=default)  # back on the default-home machine: nothing to rewrite
+    assert (repo / ".codex/hooks.json").read_text() == theirs and "hooks.json" not in res.stdout
 
 
 @pytest.mark.timing

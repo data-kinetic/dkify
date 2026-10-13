@@ -1,7 +1,8 @@
 # Run-record contracts (R0, DKDEVOPS-418)
 
 These are the prose contracts behind `schemas/dk.run.v3.json` and `schemas/dk.run.sync.v3.json`.
-They are copied byte for byte, for provenance, and are not edited here. They were written on the
+They are copied byte for byte, for provenance, and are not edited here, except to correct a
+sentence that stopped being true; the Sources table names each correction. They were written on the
 3.0 line, so they name 3.0 code that main does not have: `run_projection_schema`, `_WIRE[3]`,
 `EXPORTS`, `check-frozen-schemas.py` `PINNED`, `fixtures/contracts/` and `release/3.0`. On main:
 
@@ -9,7 +10,8 @@ They are copied byte for byte, for provenance, and are not edited here. They wer
 - `tests/unit/test_run_v3_contract.py` pins every file listed below by sha256;
 - the golden vectors are `tests/fixtures/dk-run-v3/v1.json`.
 
-A changed byte in any of them is a new contract version, never an edit.
+Any other changed byte in any of them is a new contract version, never an edit. A correction moves
+no field, type or semantics.
 
 ## Sources
 
@@ -17,7 +19,7 @@ A changed byte in any of them is a new contract version, never an edit.
 |---|---|---|
 | `schemas/dk.run.v3.json` | `058858bbefdeaf179373f56e6a39f2f8c94810f9:schemas/dk.run.v3.json` (017 T020, #612) | `27421396688d0a532d1b7a00ed3d7cc8f0b9b22e7624846a8b673dfa8383467d` |
 | `tests/fixtures/dk-run-v3/v1.json` | `feat/dkdevops-418-context-mode-pilot` @ `aba75c9292ca4ef5b84ea755d9550f5977999955`, `fixtures/contracts/dk-run-v3/v1.json`, unchanged since `5fa730dc378b5dfa987647f9fbf4703b473c2d28` (017 T043, #612) | `655ddb1a35558f6c548c6eb33b5f68c55a6032c47952b18d4791dbc66fc46565` |
-| `schemas/contracts/dk.run.v3.md` | the same branch and commit, `.dk/specs/017-run-v3-context-mode/contracts/dk.run.v3.md`, last changed in `624d28eea7bad88d8530e2e09c59b557647ad510` | `83540ab4763269f5c1a5914a5f7b2c9191ad996e629241a137bd94eb2fdf087e` |
+| `schemas/contracts/dk.run.v3.md` | the same branch and commit, `.dk/specs/017-run-v3-context-mode/contracts/dk.run.v3.md`, last changed in `624d28eea7bad88d8530e2e09c59b557647ad510` (sha256 `83540ab4763269f5c1a5914a5f7b2c9191ad996e629241a137bd94eb2fdf087e`). Corrected on main on 2026-10-08: the source said dkify#530 "delivers the `completion`/`thinking` split"; #530 was closed unported that day, so the sentence now says no producer of the Codex mapping exists | `8483031f67e6552e3cfaed8ed054e0e653c3b5b26c8474604ab25cd88d1a2747` |
 | `schemas/contracts/dk.run.sync.v3.md` | `docs/030-spec-kit` @ `f9dcd680f48bfe9f25fc741e47abe9735a8c2980`, `.dk/specs/030-dkv3-fortnight/contracts/dk.run.sync.v3.md` (#505, Stage 7) | `f60b681709216ab881b6dd9495a7c639bc28becc5fde048b43fd42a9cc5f4719` |
 | `schemas/dk.run.sync.v3.json` | composed; see below | `40e8cf2c36b5c57f14315fba70fa47cb91538e36c82b01a9e0a95b077f4d94b0` |
 
