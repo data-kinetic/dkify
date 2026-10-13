@@ -328,7 +328,8 @@ def test_kept_names_only_what_the_run_leaves_behind(dk, legacy):
 
 SPARSE = "_dk: {schema: dk.layered.v1, mode: sparse, inherit: defaults}\n"  # 3.x: packaged gate rows, then these
 JEV_OFF = [("gates:\n  - name: jev\n    enabled: false\n" + SPARSE, "switched off"),
-           ("gates:\n  - name: lint\n    command: make lint\n", "has no jev gate"), (None, "has no jev gate")]
+           ("gates:\n  - name: lint\n    command: make lint\n", ".dk/gates.yaml has no jev gate"),
+           (None, "there is no .dk/gates.yaml")]
 
 
 @pytest.mark.parametrize("gates_yaml, why", JEV_OFF, ids=["enabled: false", "no jev row", "no gates.yaml"])
@@ -342,6 +343,7 @@ def test_jev_is_not_carried_when_3x_never_ran_its_gate(dk, legacy, gates_yaml, w
     assert "gates" not in tomllib.loads((legacy / ".dk/config.toml").read_text())
     note = next(n for n in out["notes"] if n.startswith("jev mode shadow"))
     assert "not carried" in note and why in note and "dkify plugin add jev" in note
+    assert gates_yaml is not None or "gates.yaml has" not in note  # a missing file is not one without the row
 
 
 def test_a_sparse_gates_yaml_inherits_the_packaged_jev_row(dk, legacy):
@@ -376,23 +378,51 @@ OLDER = '---\nname: "lessons-learned"\ndescription: "Lessons."\n---\n\nthe 2.0.1
 NEWER = OLDER.replace("2.0.1", "3.0")
 
 
-def test_an_older_dkify_render_is_not_a_project_edit(dk, tmp_path):
-    """Defect 7. dk-web-v3's lessons-learned skill was dkify 2.0.1's render: 3.0 recorded its own hash in the
-    manifest and never rewrote the file. adopt compared it with that hash alone, called it "edited", and set it
-    aside for review. The manifest's own history says who wrote it."""
-    rel = ".claude/skills/lessons-learned/SKILL.md"
-    legacy = build_3x(tmp_path / "legacy", {rel: {"class": "generated", "owner": "core", "sha256": sha(OLDER)}}, {rel: OLDER})
+def _older(tmp_path: Path, rel: str, older_rel: str | None = None, key: str = "sha256") -> Path:
+    """A 3.x project whose `rel` holds OLDER, which an earlier manifest recorded (for `older_rel`, under `key`)
+    and the last one, after an upgrade that never rewrote the file, does not."""
+    legacy = build_3x(tmp_path / "legacy", {(older_rel or rel): {"class": "generated", "owner": "core", key: sha(OLDER)}},
+                      {rel: OLDER})
     manifest = json.loads((legacy / ".dk/manifest.json").read_text())
-    manifest["entries"][rel]["sha256"] = sha(NEWER)  # the upgrade to 3.0: a new hash, the same file on disk
+    manifest["entries"][older_rel or rel] = {"class": "generated", "owner": "core", "sha256": sha(NEWER)}
+    manifest["entries"][rel] = {"class": "generated", "owner": "core", "sha256": sha(NEWER)}
     _with(legacy, {".dk/manifest.json": json.dumps(manifest)})
+    return legacy
+
+
+def test_an_older_dkify_render_is_set_aside_and_named_never_quietly_deleted(dk, tmp_path):
+    """Defect 7. dk-web-v3's lessons-learned skill was dkify 2.0.1's render: 3.0 recorded its own hash in the
+    manifest and never rewrote the file. adopt compared it with that hash alone and called it "edited". The
+    manifest's history says dkify wrote it, but up to 3.0.0rc1 init and `pack add` recorded what they found on
+    disk, an edit included: so it is set aside, never deleted, and adopt says which render it matched."""
+    rel = ".claude/skills/lessons-learned/SKILL.md"
+    legacy = _older(tmp_path, rel)
+    commit = git(legacy, "log", "--format=%h", "-1", "HEAD~1").strip()  # the manifest that recorded OLDER
+    target = f".dk/adopt-review/{rel}"
     plan = dk.ok("--json", "adopt", "--dry-run", cwd=legacy).result()
-    assert ["delete", rel] in plan["changes"] and rel not in {kept for kept, _ in plan["kept"]}
-    assert not [c for c in plan["changes"] if "lessons-learned" in c[1] and c[0] != "delete"]  # nothing set aside
-    assert not [n for n in plan["notes"] if "lessons-learned" in n]
+    assert ["delete", rel] in plan["changes"] and ["create", target] in plan["changes"]
+    assert plan["older_renders"] == [{"path": rel, "to": target, "commit": commit}]
+    assert rel not in {kept for kept, _ in plan["kept"]} and not (legacy / target).exists()  # dry run
+    assert any("set aside in .dk/adopt-review/" in n for n in plan["notes"])
+    human = dk.ok("adopt", "--dry-run", cwd=legacy)
+    assert f"set aside {rel} -> {target}: matched dkify's render from {commit}" in human.stdout + human.stderr
     dk.ok("adopt", cwd=legacy)
+    assert (legacy / target).read_text() == OLDER  # the bytes, kept for a person
     assert "the 2.0.1 body" not in (legacy / rel).read_text()  # 3.5's render now
-    assert not (legacy / ".dk/adopt-review/commands/lessons-learned.md").exists()
     assert (legacy / ".dk/adopt-review/commands/dk-specify.md").is_file()  # a file no manifest recorded is still an edit
+
+
+@pytest.mark.parametrize("older_rel, key", [(".claude/skills/other/SKILL.md", "sha256"), (None, "source_sha256")],
+                         ids=["another path", "another key"])
+def test_an_older_hash_counts_only_as_this_paths_render(dk, tmp_path, older_rel, key):
+    """The hash string anywhere in an old manifest is no proof: only the entry for this same path, its sha256."""
+    rel = ".dk/templates/spec-template.md"
+    legacy = _older(tmp_path, rel, older_rel, key)
+    plan = dk.ok("--json", "adopt", "--dry-run", cwd=legacy).result()
+    assert plan["older_renders"] == [] and not [c for c in plan["changes"] if c[1] == rel]
+    assert rel in {kept for kept, _ in plan["kept"]}
+    dk.ok("adopt", cwd=legacy)
+    assert (legacy / rel).read_text() == OLDER
 
 
 # ----------------------------------------------------------------------------- the hybrid
