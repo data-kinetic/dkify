@@ -1,0 +1,1146 @@
+{
+ "source": "data-kinetic/dkify#537 @ 2a80cc75 tests/test_shell_reads.py",
+ "cwd": "/repo/wt/T001",
+ "vectors": [
+  {
+   "table": "ACCEPTED",
+   "command": "cat src/app/page.tsx",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/wt/T001/src/app/page.tsx",
+      null
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "cat -n package.json",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/wt/T001/package.json",
+      null
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "cat /etc/hosts.example",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/etc/hosts.example",
+      null
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "cat \"docs/a b.md\"",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/wt/T001/docs/a b.md",
+      null
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "nl -ba src/lib/x.ts",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/wt/T001/src/lib/x.ts",
+      null
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "cat src/a.ts 2>/dev/null",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/wt/T001/src/a.ts",
+      null
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "cat a.md b.md",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/wt/T001/a.md",
+      null
+     ],
+     [
+      "/repo/wt/T001/b.md",
+      null
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "sed -n '1,$p' a.ts",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/wt/T001/a.ts",
+      null
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "sed -n '1,120p' src/components/Header.tsx",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/wt/T001/src/components/Header.tsx",
+      [
+       1,
+       120
+      ]
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "sed -n 30,200p src/a.ts",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/wt/T001/src/a.ts",
+      [
+       30,
+       200
+      ]
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "sed -n '42p' src/a.ts",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/wt/T001/src/a.ts",
+      [
+       42,
+       42
+      ]
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "sed -n '100,$p' src/a.ts",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/wt/T001/src/a.ts",
+      [
+       100,
+       null
+      ]
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "sed -n -e '5,9p' src/a.ts",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/wt/T001/src/a.ts",
+      [
+       5,
+       9
+      ]
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "head -n 50 src/a.ts",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/wt/T001/src/a.ts",
+      [
+       1,
+       50
+      ]
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "head -50 src/a.ts",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/wt/T001/src/a.ts",
+      [
+       1,
+       50
+      ]
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "head src/a.ts",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/wt/T001/src/a.ts",
+      [
+       1,
+       10
+      ]
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "tail -n 20 server.log",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/wt/T001/server.log",
+      [
+       -20,
+       null
+      ]
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "tail -n +30 src/a.ts",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/wt/T001/src/a.ts",
+      [
+       30,
+       null
+      ]
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "cat src/app/page.tsx | head -100",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/wt/T001/src/app/page.tsx",
+      [
+       1,
+       100
+      ]
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "cat -n src/a.ts | sed -n '10,20p'",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/wt/T001/src/a.ts",
+      [
+       10,
+       20
+      ]
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "nl -ba tests/e2e/a.spec.ts | sed -n '30,80p'",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/wt/T001/tests/e2e/a.spec.ts",
+      [
+       30,
+       80
+      ]
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "sed -n '1,100p' src/a.ts | tail -20",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/wt/T001/src/a.ts",
+      [
+       81,
+       100
+      ]
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "cat src/a.ts | head -n 20 | tail -n 5",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/wt/T001/src/a.ts",
+      [
+       16,
+       20
+      ]
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "tail -n 50 server.log | tail -n 10",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/wt/T001/server.log",
+      [
+       -10,
+       null
+      ]
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "cat src/a.ts | grep -n useState",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [
+     "/repo/wt/T001/src/a.ts"
+    ],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "tail -n 20 server.log | head -5",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [
+     "/repo/wt/T001/server.log"
+    ],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "cat a.md b.md | head -40",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [
+     "/repo/wt/T001/a.md",
+     "/repo/wt/T001/b.md"
+    ],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "cd /repo/other && cat package.json",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/other/package.json",
+      null
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "cd src; cat a.ts; cd ..; cat README.md",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/wt/T001/src/a.ts",
+      null
+     ],
+     [
+      "/repo/wt/T001/README.md",
+      null
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "cd src\ncat a.ts\ncat a.ts",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/wt/T001/src/a.ts",
+      null
+     ],
+     [
+      "/repo/wt/T001/src/a.ts",
+      null
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "echo ----; cat a.md; echo ======; cat b.md",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/wt/T001/a.md",
+      null
+     ],
+     [
+      "/repo/wt/T001/b.md",
+      null
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "cat src/x.ts 2>/dev/null || echo \"missing\"",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/wt/T001/src/x.ts",
+      null
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "grep -n \"a\\|b\" src/a.ts | head; cat src/b.ts",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/wt/T001/src/b.ts",
+      null
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "cat src/a.ts # look at the $props here",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/wt/T001/src/a.ts",
+      null
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "ACCEPTED",
+   "command": "LC_ALL=C sed -n '3,4p' a.ts",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/wt/T001/a.ts",
+      [
+       3,
+       4
+      ]
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "QUIET",
+   "command": "grep -rn useState src | head -20",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "QUIET",
+   "command": "rg -n 'export default' src",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "QUIET",
+   "command": "ls -la src/app",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "QUIET",
+   "command": "find src -name page.tsx",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "QUIET",
+   "command": "wc -l src/a.ts",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "QUIET",
+   "command": "cat src/a.ts | wc -l",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "QUIET",
+   "command": "pwd",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "QUIET",
+   "command": "cd /repo/other && ls",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "QUIET",
+   "command": "echo done",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "cat > src/a.ts <<'EOF'\nexport const a = 1\nEOF",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "cat >> notes.md <<'EOF'\ncat secret.md\nEOF",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "cat src/a.ts > /tmp/copy.ts",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "cat < src/a.ts",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "cat src/a.ts | tee b.ts",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "cat src/a.ts | xargs echo",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "cat src/a.ts | python3 -c 'import sys'",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "sed -i '' 's/a/b/' src/a.ts",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "sed -i.bak 's/a/b/' src/a.ts",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "sed 's/a/b/' src/a.ts",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "sed -n '/start/,/end/p' src/a.ts",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "sed -n '1,20p;40,60p' src/a.ts",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "sed -n '1,20p' a.ts b.ts",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "sed -n -f script.sed src/a.ts",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "cat $FILE",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "cat \"$FILE\"",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "cat $(git ls-files | head -1)",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "head -3 `ls`",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "cat src/*.ts",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "cat src/{a,b}.ts",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "cat ~/.zshrc",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "(cd src && cat a.ts)",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "cat src/a.ts &",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "cat src/a.ts |& head",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "cat \"unterminated",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "head -c 200 a.bin",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "head -n -5 src/a.ts",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "tail -f server.log",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "cat /dev/null",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "cat -",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "source .env && cat a.ts",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "for f in a b; do cat $f; done",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "ls src/*.ts; cat a.ts",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "REFUSED",
+   "command": "cd - && cat a.ts",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "UNCLASSIFIED_WITH_READS",
+   "command": "cat package.json && npm test",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/wt/T001/package.json",
+      null
+     ]
+    ],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "UNCLASSIFIED_WITH_READS",
+   "command": "npm run build 2>&1 | tail -30; cat out.md",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [
+     [
+      "/repo/wt/T001/out.md",
+      null
+     ]
+    ],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "UNKNOWN_COMMAND",
+   "command": "npm test",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "UNKNOWN_COMMAND",
+   "command": "git diff",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "UNKNOWN_COMMAND",
+   "command": "npx playwright test",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "UNKNOWN_COMMAND",
+   "command": "python3 scripts/check.py",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "UNKNOWN_COMMAND",
+   "command": "node -e 1",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [],
+    "classified": false
+   }
+  },
+  {
+   "table": "NO_CWD",
+   "command": "cat src/a.py | head -5",
+   "cwd": null,
+   "expected": {
+    "reads": [
+     [
+      "src/a.py",
+      [
+       1,
+       5
+      ]
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "NO_CWD",
+   "command": "cd src && cat ../b.py",
+   "cwd": null,
+   "expected": {
+    "reads": [
+     [
+      "b.py",
+      null
+     ]
+    ],
+    "partial": [],
+    "classified": true
+   }
+  },
+  {
+   "table": "ONLY_NAMES_PATHS_AND_INTEGERS",
+   "command": "cat src/a.ts | grep -n 'FILE-CONTENT-NEVER-LEAVES' # FILE-CONTENT-NEVER-LEAVES\nsed -n '1,9p' src/b.ts | grep FILE-CONTENT-NEVER-LEAVES",
+   "cwd": "/repo/wt/T001",
+   "expected": {
+    "reads": [],
+    "partial": [
+     "/repo/wt/T001/src/a.ts",
+     "/repo/wt/T001/src/b.ts"
+    ],
+    "classified": true
+   }
+  }
+ ]
+}

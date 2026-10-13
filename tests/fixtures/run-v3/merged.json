@@ -1,0 +1,59 @@
+{
+ "about": "a swarm `merged` line is not an attempt: report.attempt_lines drops it; nothing is exported",
+ "attempt": {
+  "schema": "dk.task-attempt.v1",
+  "ts": "2026-10-06T05:12:44+0000",
+  "feature": "004-context-mode-36",
+  "task": "T013",
+  "attempt": 1,
+  "run_id": "20261006T050044-0a0a01",
+  "agent": "dkify",
+  "lane": "premium",
+  "outcome": "merged",
+  "gates": [],
+  "files": [],
+  "commit": "0123456789abcdef0123456789abcdef01234567",
+  "blockers": [],
+  "merge_commit": "0123456789abcdef0123456789abcdef01234567",
+  "swarm_run": "20261006T202306-000000",
+  "wave": 12
+ },
+ "usage": {
+  "ts": "2026-10-06T05:20:00+0000",
+  "event": "task.usage",
+  "schema": "dk.task-usage.v1",
+  "revision": 1,
+  "message": "T013 usage: 5.76M input (92 uncached), 38k output, 0 compactions",
+  "run_id": "20261006T050044-0a0a01",
+  "feature": "004-context-mode-36",
+  "task": "T013",
+  "attempt": 1,
+  "agent": "claude",
+  "agent_session_id": "00000000-0000-4000-8000-000000000001",
+  "context": "subagent",
+  "claude_version": "2.1.291",
+  "window": {
+   "started_at": "2026-10-06T05:00:44+00:00",
+   "ended_at": "2026-10-06T05:12:44+00:00"
+  },
+  "model_id": "model-placeholder",
+  "models": [
+   "model-placeholder"
+  ],
+  "messages": 46,
+  "tokens": {
+   "prompt": 92,
+   "completion": 38173,
+   "thinking": 23,
+   "cache_read": 5555400,
+   "cache_write": 200048
+  },
+  "usage_source": "transcript",
+  "usage_basis": "api-messages; compaction calls not included",
+  "compactions": [],
+  "extensions": [],
+  "context_mode": null,
+  "unmeasured": null
+ },
+ "expected": null
+}

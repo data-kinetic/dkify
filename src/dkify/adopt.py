@@ -35,7 +35,7 @@ import shutil
 import tomllib
 from pathlib import Path
 
-from dkify import config, emit, paths, render
+from dkify import config, emit, paths, render, tags
 
 OLD_BLOCK = re.compile(r"\n?<!-- dk:generated:begin[^\n]*-->.*?<!-- dk:generated:end -->\n?", re.S)
 SKILL = re.compile(r"^\.(?:claude|codex|agents)/skills/(?P<name>[^/]+)/SKILL\.md$")
@@ -149,7 +149,8 @@ def _jev_off(gates: dict | None) -> str:
     return "" if "_dk" in gates else ".dk/gates.yaml has no jev gate"
 
 
-def convert_config(old: dict, tags_doc: dict, notes: list[str], gates: dict | None = None) -> str:
+def convert_config(old: dict, tags_doc: dict, notes: list[str], gates: dict | None = None,
+                   scripts: frozenset[str] | None = None) -> str:
     """The .dk/config.toml text for a 3.x config.yaml (+ tags.yaml, and gates.yaml for whether Jev ran)."""
     chosen = [a for a in old.get("ai") or [] if a in render.AGENTS]
     dropped = [a for a in old.get("ai") or [] if a not in render.AGENTS]
@@ -182,6 +183,7 @@ def convert_config(old: dict, tags_doc: dict, notes: list[str], gates: dict | No
             tag["fix"] = " ".join(str(raw["guidance"]).split())
         lines += ["", f"[tags.{raw['id']}]"] + [f"{k} = {config.format_value(v)}" for k, v in tag.items()]
         notes += [f"tag {raw['id']}: {r['manual']}" for r in rules if "manual" in r]
+        notes += [f"tag {raw['id']}: {h}" for r in rules if (h := tags.pnpm_hint(r.get("command"), scripts))]
     if tags_doc.get("budgets"):
         notes.append("tags.yaml budgets are not carried over (3.5 has no spend or routing budgets)")
     gone = sorted(set(old) - {"ai", "attribution", "jev", "name", "version"})
@@ -253,7 +255,8 @@ def plan(root: Path) -> dict:
     out = {"writes": {}, "deletes": [], "trees": [], "kept": [], "older": [], "notes": notes}
     old = _yaml(root / ".dk" / "config.yaml")
     gates = root / ".dk" / "gates.yaml"
-    out["config"] = convert_config(old, _yaml(root / ".dk" / "tags.yaml"), notes, _yaml(gates) if gates.is_file() else None)
+    out["config"] = convert_config(old, _yaml(root / ".dk" / "tags.yaml"), notes, _yaml(gates) if gates.is_file() else None,
+                                   tags.package_scripts(root))
     was = tomllib.loads(out["config"]).get("tags") or {}  # 3.x's tags, as 3.5 reads them
     if hybrid:
         try:

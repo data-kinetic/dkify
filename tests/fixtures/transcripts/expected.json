@@ -1,0 +1,196 @@
+{
+ "2.1.288-worker": {
+  "session_id": "00000000-0000-4000-8000-0000000000a1",
+  "claude_version": "2.1.288",
+  "files": [
+   "projects/-repo/00000000-0000-4000-8000-0000000000a1.jsonl",
+   "projects/-repo/00000000-0000-4000-8000-0000000000a1/subagents/agent-afixture0000000a.jsonl",
+   "projects/-repo/00000000-0000-4000-8000-0000000000a1/subagents/agent-afixture0000000a.meta.json"
+  ],
+  "window": {
+   "started_at": "2026-10-06T17:03:50Z",
+   "ended_at": "2026-10-06T17:06:33Z"
+  },
+  "verify_file": "projects/-repo/00000000-0000-4000-8000-0000000000a1/subagents/agent-afixture0000000a.jsonl",
+  "verify_calls": [
+   {
+    "at": "2026-10-06T17:04:20.575Z"
+   }
+  ],
+  "context": "subagent",
+  "messages": 8,
+  "tokens": {
+   "prompt": 16,
+   "completion": 3231,
+   "thinking": 38,
+   "cache_read": 394194,
+   "cache_write": 41076
+  },
+  "per_line_cache_read": 603810,
+  "compactions": [],
+  "cohort": "not-loaded",
+  "model_id": "claude-sonnet-5-5",
+  "decoy": {
+   "session_id": "00000000-0000-4000-8000-0000000000a2",
+   "must_never_be_opened": [
+    "projects/-decoy/00000000-0000-4000-8000-0000000000a2.jsonl",
+    "projects/-decoy/00000000-0000-4000-8000-0000000000a2/subagents/agent-afixture0000000b.jsonl",
+    "projects/-decoy/00000000-0000-4000-8000-0000000000a2/subagents/agent-afixture0000000b.meta.json"
+   ]
+  }
+ },
+ "2.1.289-context-mode": {
+  "session_id": "00000000-0000-4000-8000-0000000000a3",
+  "claude_version": "2.1.289",
+  "files": [
+   "projects/-repo/00000000-0000-4000-8000-0000000000a3.jsonl"
+  ],
+  "window": {
+   "started_at": "2026-10-05T11:44:50Z",
+   "ended_at": "2026-10-05T11:49:41Z"
+  },
+  "verify_file": "projects/-repo/00000000-0000-4000-8000-0000000000a3.jsonl",
+  "verify_calls": [
+   {
+    "at": "2026-10-05T11:49:40.100Z"
+   }
+  ],
+  "context": "session",
+  "messages": 11,
+  "tokens": {
+   "prompt": 47,
+   "completion": 1458,
+   "thinking": 470,
+   "cache_read": 94970,
+   "cache_write": 14097
+  },
+  "per_line_cache_read": 161240,
+  "compactions": [
+   {
+    "at": "2026-10-05T11:48:44.085Z",
+    "trigger": "manual",
+    "tokens_before": 29393,
+    "tokens_after": 4383,
+    "rereads_after": 2
+   }
+  ],
+  "cohort": "loaded",
+  "model_id": "claude-haiku-4-5-20251001"
+ },
+ "2.1.290-plain": {
+  "session_id": "00000000-0000-4000-8000-0000000000a4",
+  "claude_version": "2.1.290",
+  "files": [
+   "projects/-repo/00000000-0000-4000-8000-0000000000a4.jsonl"
+  ],
+  "window": {
+   "started_at": "2026-10-06T03:15:00Z",
+   "ended_at": "2026-10-06T03:16:31Z"
+  },
+  "verify_file": "projects/-repo/00000000-0000-4000-8000-0000000000a4.jsonl",
+  "verify_calls": [
+   {
+    "at": "2026-10-06T03:16:30.100Z"
+   }
+  ],
+  "context": "session",
+  "messages": 9,
+  "tokens": {
+   "prompt": 33,
+   "completion": 758,
+   "thinking": 333,
+   "cache_read": 63273,
+   "cache_write": 9060
+  },
+  "per_line_cache_read": 102746,
+  "compactions": [
+   {
+    "at": "2026-10-06T03:15:37.941Z",
+    "trigger": "manual",
+    "tokens_before": 22743,
+    "tokens_after": 2753,
+    "rereads_after": 2
+   }
+  ],
+  "cohort": "not-loaded",
+  "model_id": "claude-haiku-4-5-20251001"
+ },
+ "2.1.290-subagent-compaction": {
+  "session_id": "00000000-0000-4000-8000-0000000000a5",
+  "claude_version": "2.1.290",
+  "files": [
+   "projects/-repo/00000000-0000-4000-8000-0000000000a5.jsonl",
+   "projects/-repo/00000000-0000-4000-8000-0000000000a5/subagents/agent-afixture0000000c.jsonl",
+   "projects/-repo/00000000-0000-4000-8000-0000000000a5/subagents/agent-afixture0000000c.meta.json"
+  ],
+  "window": {
+   "started_at": "2026-10-06T17:03:00Z",
+   "ended_at": "2026-10-06T17:22:15Z"
+  },
+  "verify_file": "projects/-repo/00000000-0000-4000-8000-0000000000a5/subagents/agent-afixture0000000c.jsonl",
+  "verify_calls": [
+   {
+    "at": "2026-10-06T17:22:13.170Z"
+   }
+  ],
+  "context": "subagent",
+  "messages": 57,
+  "tokens": {
+   "prompt": 116,
+   "completion": 26434,
+   "thinking": null,
+   "cache_read": 41445320,
+   "cache_write": 188530
+  },
+  "per_line_cache_read": 75488954,
+  "compactions": [
+   {
+    "at": "2026-10-06T17:20:34.947Z",
+    "trigger": "auto",
+    "tokens_before": 968347,
+    "tokens_after": 13887,
+    "rereads_after": 2
+   }
+  ],
+  "cohort": "not-loaded",
+  "model_id": "claude-opus-5-5"
+ },
+ "2.1.289-context-mode-failed": {
+  "session_id": "00000000-0000-4000-8000-0000000000a6",
+  "claude_version": "2.1.289",
+  "files": [
+   "projects/-repo/00000000-0000-4000-8000-0000000000a6.jsonl"
+  ],
+  "window": {
+   "started_at": "2026-10-05T11:44:50Z",
+   "ended_at": "2026-10-05T11:49:41Z"
+  },
+  "verify_file": "projects/-repo/00000000-0000-4000-8000-0000000000a6.jsonl",
+  "verify_calls": [
+   {
+    "at": "2026-10-05T11:49:40.100Z"
+   }
+  ],
+  "context": "session",
+  "messages": 11,
+  "tokens": {
+   "prompt": 47,
+   "completion": 1458,
+   "thinking": 470,
+   "cache_read": 94970,
+   "cache_write": 14097
+  },
+  "per_line_cache_read": 161240,
+  "compactions": [
+   {
+    "at": "2026-10-05T11:48:44.085Z",
+    "trigger": "manual",
+    "tokens_before": 29393,
+    "tokens_after": 4383,
+    "rereads_after": 2
+   }
+  ],
+  "cohort": "failed",
+  "model_id": "claude-haiku-4-5-20251001"
+ }
+}
