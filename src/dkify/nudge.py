@@ -30,6 +30,7 @@ held, or the model said NO_NUDGE).
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -497,12 +498,8 @@ def run(project: Path, feature: str | None, *, send: bool = False, dry_run: bool
     from dkify import config, report
 
     cfg = config.load(project)[0]
-    try:
-        config.refuse(cfg, "nudge")  # the rails and the timeout: a wrong type is no number
-        mode = config.choice(cfg, "nudge.mode", "suggest")
-    except config.ConfigError as exc:  # a misspelt mode is none of them, and never "suggest": no nudge
-        emit.event("error", str(exc), log=False)
-        return USAGE
+    config.refuse(cfg, "nudge")  # the rails and the timeout: a wrong type is no number (main() says it, exit 2)
+    mode = config.choice(cfg, "nudge.mode", "suggest")  # a misspelt mode is none of them, and never "suggest"
     if mode == "off" and not dry_run:
         emit.event("nudge.hold", "nudge held: [nudge] mode = off", reason="mode off")
         return NOTHING
@@ -549,13 +546,12 @@ def on_stop(root: Path, payload: dict) -> int:
         return 0  # the generator's own claude/codex session stopping: never recurse
     from dkify import config, report
 
-    cfg = config.load(root)[0]
     try:
+        cfg = config.load(root)[0]
         config.refuse(cfg, "nudge")
         mode = config.choice(cfg, "nudge.mode", "suggest")
-    except config.ConfigError as exc:  # no nudge, and exit 1 so the agent host shows the person why
-        print(f"dkify nudge is off: {exc}", file=sys.stderr)
-        return 1
+    except config.ConfigError as exc:  # no nudge, never an error on every stop: said once, and kept
+        return config_warned(root, exc)
     if mode != "auto" and not (runs(root) / "nudge.auto").exists():
         return 0
     if mode == "off" or (runs(root) / "nudge.stop").exists():
@@ -583,6 +579,22 @@ def on_stop(root: Path, payload: dict) -> int:
                text=result["text"], packet_hash=result["packet_hash"], feature=record["feature"])
     print(f"dkify nudge: {result['text']}", file=sys.stderr)
     return 2
+
+
+def config_warned(root: Path, exc: Exception) -> int:
+    """No nudge and no failed stop: the error and its fix said once per state of the files, and a feedback record."""
+    from dkify import config, feedback, runlog
+
+    seen = runs(root) / "nudge.config-error.json"
+    key = {"error": str(exc), "mtimes": [p.stat().st_mtime_ns for _, p in config.layer_files(root) if p.is_file()]}
+    with contextlib.suppress(OSError, ValueError):
+        if json.loads(seen.read_text()) == key:
+            return 0
+    print(f"dkify nudge is off until the config is mended (said once): {exc}", file=sys.stderr)
+    feedback.record("friction", "hook stop (nudge)", message=str(exc), project=root)
+    with contextlib.suppress(OSError):
+        runlog.write_json(seen, key)
+    return 0
 
 
 # ----------------------------------------------------------------------------- CLI

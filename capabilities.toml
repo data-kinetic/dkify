@@ -132,6 +132,11 @@ tests = [
   "tests/acceptance/test_config_unreadable.py::test_the_plan_gate_blocks_and_names_the_file",
   "tests/acceptance/test_config_unreadable.py::test_the_tag_gate_stops_and_names_the_file",
   "tests/acceptance/test_config_unreadable.py::test_the_way_out_is_an_edit_to_the_file_itself_which_the_gate_lets_through",
+  "tests/acceptance/test_config_unreadable.py::test_doctor_still_runs_and_reports_the_file_line_and_column_as_a_finding",
+  "tests/acceptance/test_config_unreadable.py::test_the_stop_hook_skips_its_nudge_and_says_it_once",
+  "tests/acceptance/test_config_choices.py::test_a_misspelt_mode_still_lets_the_agent_edit_the_config_files",
+  "tests/acceptance/test_config_choices.py::test_the_stop_hook_says_a_bad_config_once_and_never_fails_a_stop",
+  "tests/acceptance/test_config_choices.py::test_a_bad_value_in_the_machine_layer_names_that_file_and_its_flag",
 ]
 
 [context]

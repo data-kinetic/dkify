@@ -81,7 +81,9 @@ def test_config_set_writes_nothing_for_a_value_of_the_wrong_type(dk, project, ke
 def test_check_fails_doctor_names_it_and_config_get_refuses_it(dk, project, key, toml) -> None:
     named = plant(project, key, toml)
     check = dk("check", cwd=project)
-    assert check.returncode == 1 and named in check.stdout and "(set in the local layer)" in check.stdout, check.stdout
+    where = f"(set in the local layer, {project / '.dk' / 'config.local.toml'}); fix: `dkify config set {key} "
+    assert check.returncode == 1 and named in check.stdout and where in check.stdout, check.stdout
+    assert f"or `dkify config unset {key} --local`" in check.stdout
     assert any(line.startswith("FAIL  config") for line in check.stdout.splitlines())
     assert f"error  {named}" in dk("doctor", cwd=project).stdout
     got = dk("config", "get", key, cwd=project)
@@ -151,7 +153,7 @@ def test_nudge_stops_on_a_value_of_the_wrong_type(dk, project, key, toml) -> Non
     assert res.returncode == 2 and named in res.stdout, res.stdout + res.stderr
     stop = {"cwd": str(project), "hook_event_name": "Stop", "session_id": "s1"}
     res = dk("hook", "stop", cwd=project, stdin=json.dumps(stop))
-    assert res.returncode == 1 and f"dkify nudge is off: {named}" in res.stderr, res.stdout + res.stderr
+    assert res.returncode == 0 and f"(said once): {named}" in res.stderr, res.stdout + res.stderr
 
 
 @pytest.mark.parametrize("key", ["retention.tasks_days", "retention.failures_days", "retention.success_days"])
@@ -223,14 +225,14 @@ def test_no_wave_is_planned_from_a_width_that_is_no_number(tmp_path: Path, argv,
 
 
 @pytest.mark.parametrize("toml,named", [
-    ("swarm = 5\n", "swarm is a table: it takes keys, not a value (set in the local layer)"),
-    ("[swarm.max_workers]\nfast = 2\n", "swarm.max_workers is a value, not a table (set in the local layer)")])
+    ("swarm = 5\n", "swarm is a table: it takes keys, not a value (set in the local layer, "),
+    ("[swarm.max_workers]\nfast = 2\n", "swarm.max_workers is a value, not a table (set in the local layer, ")])
 def test_a_value_where_a_table_belongs_stops_every_reader(dk, project, toml, named) -> None:
     """`capture = "all"` used to be read as "nothing set": every key of the table silently took its default."""
     (project / ".dk" / "config.local.toml").write_text(toml)
     for argv in (("config", "get", "swarm.max_workers"), ("gates", "list"), ("doctor",), ("sync", "--check")):
-        res = dk(*argv, cwd=project)
-        assert res.returncode == 2 and named in res.stdout, f"{argv}: exit {res.returncode}\n{res.stdout}\n{res.stderr}"
+        res = dk(*argv, cwd=project)  # doctor reports it as a finding: exit 1
+        assert res.returncode == (1 if argv == ("doctor",) else 2) and named in res.stdout, f"{argv}: exit {res.returncode}\n{res.stdout}\n{res.stderr}"
         assert "Traceback" not in res.stderr
     check = dk("check", cwd=project)
     assert check.returncode == 1 and f"FAIL  config   {named}" in check.stdout, check.stdout

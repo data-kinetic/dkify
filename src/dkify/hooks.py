@@ -96,11 +96,6 @@ def active_feature(root: Path) -> str | None:
 
 
 def plan_gate_reason(root: Path, rel: str, mode: str = "feature") -> str | None:
-    from dkify import config
-
-    if why := config.wrong("guards.plan_gate", mode):  # none of the modes, and never read as "feature" again
-        return (f"{why}. No edit passes until it is one: run `dkify config set guards.plan_gate branch` "
-                "(or feature, or off) in a shell, which this gate does not stop.")
     parts = Path(rel).parts
     if len(parts) >= 3 and parts[:2] == (".dk", "specs"):
         feature = parts[2]
@@ -147,7 +142,10 @@ def plan_gate(root: Path, payload: dict) -> int:
         return 0  # nothing written (most shell calls): no config, no git, within the hook budget
     from dkify import config  # tomllib only
 
-    mode = config.get(config.load(root)[0], "guards.plan_gate", "branch")
+    try:  # a misspelt mode is none of them, and never read as "feature" again
+        mode = config.choice(config.load(root)[0], "guards.plan_gate", "branch")
+    except config.ConfigError as exc:
+        return config_block("plan-gate", root, payload, exc)
     if mode == "off":
         return 0
     cwd = Path(payload.get("cwd") or ".")
@@ -165,6 +163,20 @@ def plan_gate(root: Path, payload: dict) -> int:
             print(f"BLOCKED by dkify plan-gate: {reason}", file=sys.stderr)
             return BLOCK
     return 0
+
+
+def config_block(name: str, root: Path, payload: dict, exc: Exception) -> int:
+    """A config error fails a guard closed, but an edit to config layer files only (.dk/config.toml, an existing
+    .dk/config.local.toml, ~/.dk/config.toml) passes: the agent can mend the file itself."""
+    from dkify import config
+
+    layers = [p.resolve() for label, p in config.layer_files(root) if label in ("machine", "project") or label == "local" and p.exists()]
+    edits, cwd = edited_paths(payload), Path(payload.get("cwd") or ".")
+    if edits and all((cwd / e).resolve() in layers for e in edits):
+        return 0
+    print(f"BLOCKED by dkify {name}: {exc}. Nothing else passes until that is mended: you may edit the config "
+          "file named here (an edit to a config file always passes), or run the fix in a shell.", file=sys.stderr)
+    return BLOCK
 
 
 def tag_gate(root: Path, payload: dict) -> int:
@@ -289,23 +301,15 @@ HANDLERS = {"plan-gate": plan_gate, "tag-gate": tag_gate, "brief": brief, "stop"
 
 def config_stop(name: str, root: Path, payload: dict, exc: Exception) -> int:
     """A config nobody can read, or a tag it defines wrongly (ConfigError, TagError; any other error is raised
-    again), is the person's file, not a dkify incident, and no guard reads it as "nothing is configured":
-    plan-gate and tag-gate stop (2), the others say it (1). The way out is never blocked: plan-gate passes an
-    edit that touches only config layers, as it always passed a path outside the project that owns it and a
-    shell call that writes none."""
+    again), is the person's file, not a dkify incident: the guards fail closed (config_block), the others say it."""
     from dkify import config, tags
 
     if not isinstance(exc, (config.ConfigError, tags.TagError)):
         raise exc
-    layers, cwd = [path.resolve() for _, path in config.layer_files(root)], Path(payload.get("cwd") or ".")
-    judged = [t for t in ((cwd / p).resolve() for p in edited_paths(payload))
-              if t not in layers and t.is_relative_to(paths.find_project(t.parent) or root)]  # the owner, as plan_gate finds it
-    if name == "plan-gate" and not judged:
-        return 0
-    print(f"{'BLOCKED by ' if name == 'plan-gate' else ''}dkify {name}: {exc}. Until that is fixed this guard "
-          "passes nothing on a guess. plan-gate lets through an edit to a config file, and a shell command that "
-          "writes nothing else.", file=sys.stderr)
-    return BLOCK if name in ("plan-gate", "tag-gate") else 1
+    if name in ("plan-gate", "tag-gate"):
+        return config_block(name, root, payload, exc)
+    print(f"dkify {name}: {exc}", file=sys.stderr)
+    return 1
 
 
 HOOK_BUDGET_MS = 80

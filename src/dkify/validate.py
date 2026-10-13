@@ -484,13 +484,13 @@ def dk_names_allowed(project: Path | None) -> bool:
     cfg = config.load(project)[0]
     setting = config.get(cfg, "marketplace.dk_names", "auto")
     if why := config.wrong("marketplace.dk_names", setting):
-        emit.warn(f"{why}: dk-* names are refused until it is one")
+        emit.warn(f"{config.refusal(cfg, 'marketplace.dk_names', why)}. dk-* names are refused until it is one")
         return False
     if setting in (True, False):
         return setting
     sources = config.get(cfg, "marketplace.sources", [])
     if why := config.wrong("marketplace.sources", sources):  # a string here was read letter by letter
-        emit.warn(f"{why}: dk-* names are refused until it is one")
+        emit.warn(f"{config.refusal(cfg, 'marketplace.sources', why)}. dk-* names are refused until it is one")
         return False
     origin = paths.git_file(project, "config") or ""  # remote URLs, read from disk: no git process
     return any(s.startswith("data-kinetic/") or "github.com/data-kinetic/" in s for s in [*sources, origin])

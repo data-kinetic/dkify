@@ -22,10 +22,10 @@ from test_task_loop import FEATURE, GEN_TASKS, TASKS_REL
 from test_task_loop import make_repo as make_task_repo
 
 BROKEN = '# written by hand\nstack = = "auto"\n'
-WHERE = "Invalid value (at line 2, column 9)"
+WHERE = ":2:9: Invalid value"  # file:line:col
 LAYERS = ("project", "local", "machine")
 # Every one of these reads the config before it does anything.
-COMMANDS = [("gates", "run"), ("gates", "list"), ("nudge",), ("doctor",), ("config",), ("config", "get", "stack"),
+COMMANDS = [("gates", "run"), ("gates", "list"), ("nudge",), ("config",), ("config", "get", "stack"),
             ("sync",), ("sync", "--check"), ("tag", "check"), ("tag", "list"), ("report", "prune", "--check"),
             ("feedback", "send"), ("harness", "list"), ("harness", "verify"), ("init", "--force")]
 
@@ -40,12 +40,14 @@ def break_layer(home: Path, repo: Path, layer: str, text: str | bytes = BROKEN) 
     path = layer_file(home, repo, layer)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(text.encode() if isinstance(text, str) else text)
-    return f"{path}: {WHERE}"
+    return f"{path}{WHERE}"
 
 
 def incidents(home: Path) -> list[str]:
-    """dkify's own incident records (`~/.dk/feedback`): a broken config file must never add one."""
-    return sorted(p.name for p in (home / "feedback").glob("*")) if (home / "feedback").is_dir() else []
+    """dkify's own incident records (`~/.dk/feedback`): a broken config file must never add one. A slow hook is
+    a loaded test machine's (every hook records one past 80 ms), not the config's."""
+    found = [json.loads(p.read_text()) for p in (home / "feedback").glob("*.json")]
+    return sorted(f"{r['kind']} {r['command']}" for r in found if r["kind"] != "hook_slow")
 
 
 def quiet(res, home: Path) -> None:
@@ -124,6 +126,18 @@ def test_adopt_names_the_file_and_leaves_the_3x_project_as_it_was(dk, tmp_path: 
 
 
 @pytest.mark.parametrize("layer", LAYERS)
+def test_doctor_still_runs_and_reports_the_file_line_and_column_as_a_finding(dk, project, layer) -> None:
+    """doctor is how the person diagnoses it: never exit 2 through main(), but a finding with a fix, among its others."""
+    said = break_layer(dk.home, project, layer)
+    res = dk("doctor", cwd=project)
+    assert res.returncode == 1 and f"error  config cannot be read: {said}\n       fix: mend that line" in res.stdout, res.stdout + res.stderr
+    assert "warn   no .github/workflows/dk.yml" in res.stdout  # the checks that need no config still run
+    quiet(res, dk.home)
+    finding = [e for e in dk("--json", "doctor", cwd=project).events() if e.get("event") == "doctor.finding"][0]
+    assert finding["level"] == "error" and finding["what"].endswith(said) and "an edit to a config file" in finding["fix"]
+
+
+@pytest.mark.parametrize("layer", LAYERS)
 def test_check_fails_and_names_the_file_and_line(dk, project, layer) -> None:  # control: green before this change too
     said = break_layer(dk.home, project, layer)
     res = dk("check", cwd=project)
@@ -140,9 +154,9 @@ def test_a_file_that_cannot_be_read_at_all_is_named_the_same_way(dk, project, te
         if os.access(path, os.R_OK):
             pytest.skip("this user reads any file (root)")
     try:
-        for argv in (("gates", "list"), ("doctor",)):
+        for argv, code in ((("gates", "list"), 2), (("doctor",), 1)):  # doctor reports it as a finding
             res = dk(*argv, cwd=project)
-            assert res.returncode == 2 and f"{path}: " in res.stdout, f"exit {res.returncode}\n{res.stdout}\n{res.stderr}"
+            assert res.returncode == code and f"{path}: " in res.stdout, f"exit {res.returncode}\n{res.stdout}\n{res.stderr}"
             quiet(res, dk.home)
     finally:
         path.chmod(0o644)
@@ -176,12 +190,15 @@ def test_the_tag_gate_stops_and_names_the_file(dk, project, layer) -> None:
 
 
 @pytest.mark.parametrize("layer", LAYERS)
-def test_the_stop_hook_says_it_and_records_no_incident(dk, project, layer) -> None:
+def test_the_stop_hook_skips_its_nudge_and_says_it_once(dk, project, layer) -> None:
+    """Never an error on every stop: exit 0, the file and line once, and one `dkify feedback` friction record."""
     said = break_layer(dk.home, project, layer)
-    stop = {"cwd": str(project), "hook_event_name": "Stop", "session_id": "s1"}
-    res = dk("hook", "stop", cwd=project, stdin=json.dumps(stop))
-    assert res.returncode == 1 and f"dkify stop: {said}" in res.stderr, f"exit {res.returncode}\n{res.stderr}"
-    quiet(res, dk.home)
+    stop = json.dumps({"cwd": str(project), "hook_event_name": "Stop", "session_id": "s1"})
+    res = dk("hook", "stop", cwd=project, stdin=stop)
+    assert res.returncode == 0 and f"dkify nudge is off until the config is mended (said once): {said}" in res.stderr, res.stderr
+    assert "Traceback" not in res.stderr and incidents(dk.home) == ["friction hook stop (nudge)"]
+    again = dk("hook", "stop", cwd=project, stdin=stop)
+    assert again.returncode == 0 and again.stderr == ""
 
 
 @pytest.mark.parametrize("layer", LAYERS)

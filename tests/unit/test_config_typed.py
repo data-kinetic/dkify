@@ -90,16 +90,16 @@ def test_choice_reads_a_typed_key_too() -> None:
 
 
 @pytest.mark.parametrize("text,named", [
-    ("swarm = 5\n", "swarm is a table: it takes keys, not a value (set in the local layer)"),
-    ("[swarm.max_workers]\nfast = 2\n", "swarm.max_workers is a value, not a table (set in the local layer)"),
-    ("lanes.fast = \"haiku\"\n", "lanes.fast is a table: it takes keys, not a value (set in the local layer)")])
+    ("swarm = 5\n", "swarm is a table: it takes keys, not a value (set in the local layer, "),
+    ("[swarm.max_workers]\nfast = 2\n", "swarm.max_workers is a value, not a table (set in the local layer, "),
+    ("lanes.fast = \"haiku\"\n", "lanes.fast is a table: it takes keys, not a value (set in the local layer, ")])
 def test_a_table_in_one_layer_is_no_value_in_another(tmp_path: Path, text, named) -> None:
     (tmp_path / ".dk").mkdir()
     (tmp_path / ".dk" / "config.toml").write_text("")
     (tmp_path / ".dk" / "config.local.toml").write_text(text)
     with pytest.raises(config.ConfigError) as err:
         config.load(tmp_path)
-    assert str(err.value) == named
+    assert str(err.value) == f"{named}{tmp_path / '.dk' / 'config.local.toml'})"
 
 
 def test_a_user_defined_table_and_a_list_still_replace_or_merge(tmp_path: Path) -> None:
@@ -189,7 +189,7 @@ def test_an_install_does_not_open_its_transaction_on_a_config_nobody_can_read(tm
     file named, but as exit 1."""
     (tmp_path / ".dk").mkdir()
     (tmp_path / ".dk" / "config.toml").write_text('stack = = "auto"\n')
-    with pytest.raises(config.ConfigError, match=r"config.toml: Invalid value \(at line 1, column 9\)"):
+    with pytest.raises(config.ConfigError, match=r"config.toml:1:9: Invalid value"):
         install._apply(tmp_path, "plugin", "x", {})
 
 
@@ -229,8 +229,8 @@ def test_prune_refuses_a_retention_that_is_no_number(tmp_path: Path) -> None:
 def test_nudge_does_not_read_its_rails_from_another_type(tmp_path: Path, capsys) -> None:
     (tmp_path / ".dk").mkdir()
     (tmp_path / ".dk" / "config.toml").write_text('[nudge]\nmax_consecutive = "3"\n')
-    assert nudge.run(tmp_path, None) == nudge.USAGE
-    assert "nudge.max_consecutive = '3' is not a whole number" in capsys.readouterr().out
+    with pytest.raises(config.ConfigError, match="nudge.max_consecutive = '3' is not a whole number"):
+        nudge.run(tmp_path, None)  # main() says it, exit 2
 
 
 def test_dk_names_are_not_judged_from_sources_that_are_no_list(tmp_path: Path, capsys) -> None:
@@ -239,6 +239,20 @@ def test_dk_names_are_not_judged_from_sources_that_are_no_list(tmp_path: Path, c
     (tmp_path / ".dk").mkdir()
     (tmp_path / ".dk" / "config.toml").write_text('[marketplace]\nsources = "data-kinetic/dk-harnesses"\n')
     assert validate.dk_names_allowed(tmp_path) is False
-    assert "marketplace.sources = … is not a list of strings: dk-* names are refused" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "marketplace.sources = … is not a list of strings (set in the project layer, " in err and "data-kinetic" not in err
+    assert "`dkify config unset marketplace.sources`. dk-* names are refused" in err
     (tmp_path / ".dk" / "config.local.toml").write_text("[marketplace]\ndk_names = true\n")
     assert validate.dk_names_allowed(tmp_path) is True and not capsys.readouterr().err
+
+
+def test_a_key_of_more_than_one_type_is_one_line_in_TYPES(monkeypatch) -> None:
+    """No key is special-cased by name in `types`: one that takes several types is a row of config.TYPES."""
+    assert config.types()["execution.worktree_setup"] == config.TYPES["execution.worktree_setup"] == (str, list)
+    with monkeypatch.context() as m:
+        m.setitem(config.TYPES, "swarm.max_workers", (int, str))
+        config.types.cache_clear()
+        assert config.wrong("swarm.max_workers", "many") is None
+        assert config.wrong("swarm.max_workers", 1.5) == "swarm.max_workers = 1.5 is not a whole number or a string"
+    config.types.cache_clear()
+    assert config.wrong("swarm.max_workers", "many") == "swarm.max_workers = 'many' is not a whole number"

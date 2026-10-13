@@ -11,6 +11,7 @@ from __future__ import annotations
 import functools
 import json
 import re
+import shlex
 import tomllib
 from pathlib import Path
 
@@ -39,13 +40,18 @@ CHOICES: dict[str, tuple] = {
 }
 # Every other key of the defaults takes a value of its default's type (`types`) and gets the same refusals; what
 # reads one calls `refuse` first. true is no number, "false" is not false, and a whole number is no fraction:
-# only seconds, megabytes and days (`_s`, `_mb`, `_days`) take one.
+# only seconds, megabytes and days (`_s`, `_mb`, `_days`) take one. A key that takes more than one type says so here.
+TYPES: dict[str, tuple] = {"execution.worktree_setup": (str, list)}
 _KIND = {bool: "true or false", int: "a whole number", float: "a number", str: "a string", list: "a list of strings",
          dict: "a table"}
 
 
 class ConfigError(Exception):
     pass
+
+
+class Layered(dict):
+    """`load`'s merged config, with its `origin` and `project`: a refusal names the file and the fix."""
 
 
 _MISSING = object()
@@ -104,18 +110,19 @@ def read_toml(path: Path) -> dict:
             return tomllib.load(fh)
     except FileNotFoundError:
         return {}
-    except (OSError, ValueError) as exc:  # no TOML (the error has line and column), not UTF-8, or not ours to read
-        raise ConfigError(f"{path}: {getattr(exc, 'strerror', None) or exc}") from None
+    except (OSError, ValueError) as exc:  # no TOML (file:line:col), not UTF-8, or not ours to read
+        where = f":{exc.lineno}:{exc.colno}: {exc.msg}" if getattr(exc, "colno", None) else f": {getattr(exc, 'strerror', None) or exc}"
+        raise ConfigError(f"{path}{where}") from None
 
 
-def _merge(base: dict, over: dict, origin: dict, label: str, prefix: str = "") -> None:
+def _merge(base: dict, over: dict, origin: dict, label: str, prefix: str = "", path: Path | None = None) -> None:
     for key, value in over.items():
         dotted = f"{prefix}{key}"
         if key in base and isinstance(value, dict) != isinstance(base[key], dict):  # never echoed: it may be a secret
             raise ConfigError(f"{dotted} is {'a value, not a table' if isinstance(value, dict) else 'a table: it takes keys, not a value'}"
-                              f" (set in the {label} layer)")
+                              f" (set in the {label} layer, {path})")
         if isinstance(value, dict) and isinstance(base.get(key), dict):
-            _merge(base[key], value, origin, label, dotted + ".")
+            _merge(base[key], value, origin, label, dotted + ".", path)
         else:
             base[key] = json.loads(json.dumps(value, default=str)) if isinstance(value, (dict, list)) else value
             for stale in [k for k in origin if k == dotted or k.startswith(dotted + ".")]:
@@ -136,13 +143,15 @@ def load(project: Path | None) -> tuple[dict, dict[str, str]]:
     merged: dict = {}
     origin: dict[str, str] = {}
     for label, path in layer_files(project):
-        _merge(merged, read_toml(path), origin, label)
+        _merge(merged, read_toml(path), origin, label, path=path)
     if keys := locked_keys(project):  # a DK-OS lock wins over project and local, whatever they say
         server = read_toml(project / OPS_DIR / "config.toml")
         for key in keys:
             if (value := get(server, key, _MISSING)) is not _MISSING:
                 _set(merged, key, value)
                 origin[key] = "server (locked)"
+    merged = Layered(merged)
+    merged.origin, merged.project = origin, project
     return merged, origin
 
 
@@ -164,10 +173,9 @@ def _leaves(node: dict, prefix: str = ""):
 
 @functools.cache
 def types() -> dict[str, tuple]:
-    """{key: the types its value may have}, read off the packaged defaults: every table, and every key that is
-    neither enumerated (CHOICES) nor user-defined (FREE_TABLES)."""
-    return {key: (str, list) if key == "execution.worktree_setup" else
-            (float,) if type(value) is int and key.endswith(("_s", "_mb", "_days")) else (type(value),)
+    """{key: the types its value may have}: TYPES, else read off the packaged defaults: every table, and every
+    key that is neither enumerated (CHOICES) nor user-defined (FREE_TABLES)."""
+    return {key: TYPES.get(key) or ((float,) if type(value) is int and key.endswith(("_s", "_mb", "_days")) else (type(value),))
             for key, value in _leaves(read_toml(DEFAULTS)) if key not in CHOICES
             and (type(value) is dict or not any(key == t or key.startswith(t + ".") for t in FREE_TABLES))}
 
@@ -203,22 +211,32 @@ def choice(cfg: dict, dotted: str, default: object) -> object:
     another type, is a ConfigError that names it: never a fallback to one of them."""
     value = get(cfg, dotted, default)
     if why := wrong(dotted, value):
-        raise ConfigError(why)
+        raise ConfigError(refusal(cfg, dotted, why))
     return value
 
 
 def refuse(cfg: dict, *under: str) -> None:
     """ConfigError naming each typed key at or below `under` that `cfg` sets to a value of another type: what
     reads those keys calls this first, and stops instead of guessing."""
-    if bad := [why for key in types() if any(key == u or key.startswith(u + ".") for u in under)
+    if bad := [refusal(cfg, key, why) for key in types() if any(key == u or key.startswith(u + ".") for u in under)
                and (value := get(cfg, key, _MISSING)) is not _MISSING and (why := wrong(key, value))]:
         raise ConfigError("; ".join(bad))
 
 
+def refusal(cfg: dict, dotted: str, why: str) -> str:
+    """`why`, then the layer file that sets `dotted` and the command that mends it (when `cfg` is `load`'s)."""
+    if (label := getattr(cfg, "origin", {}).get(dotted, "packaged")) == "packaged":
+        return why
+    flag, good = {"machine": " --machine", "local": " --local"}.get(label, ""), shlex.quote(format_value(get(read_toml(DEFAULTS), dotted)).strip('"'))
+    return (f"{why} (set in the {label} layer, {dict(layer_files(cfg.project)).get(label.split()[0])}"
+            f"{': every project on this machine reads it' if label == 'machine' else ''}); fix: "
+            f"`dkify config set {dotted} {good}{flag}` or `dkify config unset {dotted}{flag}`")
+
+
 def wrong_values(project: Path | None, under: str = "") -> list[str]:
-    """`wrong` for each enumerated or typed key in effect (only `under` and the keys below it, when given), with its layer."""
-    cfg, origin = load(project)
-    return [f"{why} (set in the {origin.get(key, 'packaged')} layer)" for key in (*CHOICES, *types())
+    """`refusal` for each enumerated or typed key in effect (only `under` and the keys below it, when given)."""
+    cfg = load(project)[0]
+    return [refusal(cfg, key, why) for key in (*CHOICES, *types())
             if (not under or key == under or key.startswith(under + ".")) and (why := wrong(key, get(cfg, key)))]
 
 

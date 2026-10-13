@@ -80,7 +80,22 @@ def test_a_misspelt_dk_names_is_not_auto(tmp_path: Path, capsys) -> None:
     assert validate.dk_names_allowed(tmp_path) is True
     (tmp_path / ".dk" / "config.local.toml").write_text('[marketplace]\ndk_names = "yes"\n')
     assert validate.dk_names_allowed(tmp_path) is False
-    assert "marketplace.dk_names = 'yes' is none of: auto, true, false: dk-* names are refused" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "marketplace.dk_names = 'yes' is none of: auto, true, false (set in the local layer" in err
+    assert "`dkify config unset marketplace.dk_names --local`. dk-* names are refused" in err
+
+
+def test_a_refusal_names_the_layer_file_and_the_command_that_mends_it(tmp_path: Path) -> None:
+    (tmp_path / ".dk").mkdir()
+    (tmp_path / ".dk" / "config.toml").write_text('agents = ["cluade"]\n')
+    cfg = config.load(tmp_path)[0]
+    with pytest.raises(config.ConfigError) as caught:
+        config.choice(cfg, "agents", [])
+    assert str(caught.value) == (
+        f"agents = ['cluade'] is not a list of: claude, codex, omp (set in the project layer, {tmp_path}/.dk/config.toml); "
+        """fix: `dkify config set agents '["claude", "codex"]'` or `dkify config unset agents`""")
+    assert config.parse_value('["claude", "codex"]') == ["claude", "codex"]  # what the shell hands `config set`
+    assert config.refusal({"agents": ["cluade"]}, "agents", "why") == "why"  # no layers known: no file to name
 
 
 def test_swarm_refuses_a_misspelt_attribution_as_its_own_error(tmp_path: Path) -> None:

@@ -213,10 +213,7 @@ def send(project: Path | None, yes: bool) -> int:
     from dkify import config
 
     cfg = config.load(project)[0]
-    share = config.get(cfg, "feedback.share", "ask")
-    if why := config.wrong("feedback.share", share):  # a misspelt "never" is not "ask"
-        emit.event("error", f"not sent: {why}", log=False)
-        return 2
+    share = config.choice(cfg, "feedback.share", "ask")  # a misspelt "never" is not "ask": main() says it, exit 2
     if share == "never":
         emit.event("feedback.off", "not sent: [feedback] share = \"never\"")
         return 0
