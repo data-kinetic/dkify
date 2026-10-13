@@ -232,8 +232,11 @@ tests = [
   "tests/unit/test_swarm_units.py::test_board_fold_prefers_the_verified_log",
   "tests/unit/test_swarm_units.py::test_setup_ignored_output_passes_tracked_change_fails",
   "tests/unit/test_swarm_units.py::test_setup_failure_and_timeout_are_reported",
+  "tests/unit/test_doctor_hygiene.py::test_doctor_names_a_lockfile_without_worktree_setup",
+  "tests/unit/test_doctor_hygiene.py::test_doctor_tells_yarn_berry_from_classic",
+  "tests/acceptance/test_task_loop.py::test_missing_tool_in_a_worktree_names_worktree_setup",
 ]
-notes = "graph waves (L5) and the coordinated swarm (L8): swarm prepare|report|merge|status|abort."
+notes = "graph waves (L5) and the coordinated swarm (L8): swarm prepare|report|merge|status|abort. Doctor names a JS lockfile without worktree_setup, and a tool_missing gate in a worktree points at it (#605)."
 
 [tags]
 status = "green"
@@ -292,13 +295,16 @@ tests = [
   "tests/unit/test_report.py::test_review_metrics_on_fixture",
   "tests/unit/test_report.py::test_issue_draft_sections_and_signature",
   "tests/unit/test_report.py::test_prune_check_then_prune",
+  "tests/unit/test_report.py::test_prune_landed_drops_only_refs_of_tasks_state_calls_landed",
+  "tests/unit/test_report.py::test_prune_reports_a_ref_it_could_not_delete_as_a_failure",
+  "tests/unit/test_doctor_hygiene.py::test_doctor_counts_attempt_refs_and_warns_past_the_threshold",
   "tests/unit/test_dashboard.py::test_dashboard_writes_valid_self_contained_html",
   "tests/unit/test_dashboard.py::test_dashboard_data_schema",
   "tests/unit/test_dashboard.py::test_dashboard_is_budgeted_with_lots_of_data",
   "tests/unit/test_dashboard.py::test_dashboard_serve_refreshes_data",
   "tests/unit/test_plugin_gates.py::test_report_reads_plugin_gates_jev_when_the_jev_field_is_absent",
 ]
-notes = "tasks.jsonl (frozen fixture), the capture bundle runlog defines, review / log / issue / prune, dashboard."
+notes = "tasks.jsonl (frozen fixture), the capture bundle runlog defines, review / log / issue / prune (age, and --landed for attempt refs), dashboard; doctor counts and sizes attempt refs (#333)."
 
 [watch-nudge]
 status = "green"
