@@ -32,3 +32,29 @@ def test_a_file_made_and_removed_in_one_transaction_is_no_change(tmp_path: Path)
     assert tx.changes == [] and not (tmp_path / "tmp.md").exists()
     tx.rollback()
     assert list(tmp_path.iterdir()) == []
+
+
+def test_rollback_and_writes_keep_each_file_mode(tmp_path: Path) -> None:
+    """A rolled-back delete came back without its exec bit, and a write over a script dropped it (os.replace)."""
+    for rel, mode in (("gone.sh", 0o755), ("kept.sh", 0o750), ("plain.md", 0o640)):
+        (tmp_path / rel).write_text("old\n")
+        (tmp_path / rel).chmod(mode)
+    tx = scaffold.Transaction(tmp_path)
+    tx.delete("gone.sh")
+    tx.write("kept.sh", "new\n")
+    assert (tmp_path / "kept.sh").stat().st_mode & 0o7777 == 0o750  # a write keeps the file's mode
+    (tmp_path / "plain.md").chmod(0o644)
+    tx.write("plain.md", "new\n")
+    tx.rollback()
+    assert {p.name: (p.read_text(), p.stat().st_mode & 0o7777) for p in tmp_path.iterdir()} == {
+        "gone.sh": ("old\n", 0o755), "kept.sh": ("old\n", 0o750), "plain.md": ("old\n", 0o644)}
+
+
+@pytest.mark.parametrize("path, scratch", [("{tmp}/repo", True), ("/home/x/pytest-of-x/pytest-1/repo", True),
+                                           ("/srv/code/app", False)])
+def test_a_temp_or_pytest_tree_is_never_registered(tmp_path: Path, monkeypatch, path: str, scratch: bool) -> None:
+    monkeypatch.delenv("DKIFY_REGISTER_TEMP", raising=False)
+    project = Path(path.format(tmp=__import__("tempfile").gettempdir()))
+    assert scaffold._scratch(project) is scratch
+    monkeypatch.setenv("DKIFY_REGISTER_TEMP", "1")
+    assert scaffold._scratch(project) is False

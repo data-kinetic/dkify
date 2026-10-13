@@ -927,7 +927,7 @@ def abandon(project: Path, task_id: str, feature: str | None, forget: bool = Fal
 def _project() -> Path:
     project = paths.find_project()
     if project is None:
-        raise TaskError("not inside a dkify project (no .dk/config.toml); run `dkify init`")
+        raise TaskError(paths.no_project())
     return project
 
 

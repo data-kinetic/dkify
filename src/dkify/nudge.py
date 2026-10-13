@@ -634,7 +634,7 @@ def config_warned(root: Path, exc: Exception) -> int:
 def cmd_nudge(args: argparse.Namespace) -> int:
     project = paths.find_project()
     if project is None:
-        emit.event("error", "not inside a dkify project (no .dk/config.toml)", log=False)
+        emit.event("error", paths.no_project(), log=False)
         return USAGE
     return run(project, args.feature, send=args.send, dry_run=args.dry_run)
 

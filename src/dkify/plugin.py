@@ -15,7 +15,7 @@ from dkify import emit, paths
 def _project():
     project = paths.find_project()
     if project is None:
-        emit.event("error", "not inside a dkify project (no .dk/config.toml); run `dkify init`", log=False)
+        emit.event("error", paths.no_project(), log=False)
     return project
 
 

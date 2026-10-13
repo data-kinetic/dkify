@@ -15,7 +15,7 @@ The repo is internal, so the one-liner goes through `gh`'s auth; run `gh auth lo
 2. `uv tool install`s it, with Python 3.14 from uv, and fails without touching an existing install;
 3. runs `dkify setup --sync-all`, which:
    - writes the central share (`~/.dk/share`) and the hook shim (`~/.dk/bin/dkify`);
-   - re-renders every project registered on this machine. A project with a task open is skipped, and says so.
+   - re-renders every project registered on this machine (`~/.dk/projects.txt`; `init` and `adopt` register one). A project with a task open is skipped, and says so. An entry that is no longer a dkify project (no `.dk/config.toml`) is dropped from the registry, and a project under the temp directory is never registered.
 
 Needs `uv` and `git`; `gh` for the private repo. Re-run the same line to update.
 
@@ -25,6 +25,8 @@ Needs `uv` and `git`; `gh` for the private repo. Re-run the same line to update.
 | `DKIFY_SOURCE=~/Code/dkify` | install from a local checkout instead of GitHub |
 
 Check it: `dkify --version` and `dkify doctor`. Doctor flags a missing hook shim, or a different `dkify` earlier on your PATH.
+
+A `sync` that fails on a dkify bug restores the tree and records an incident with its traceback and the step it was on: `dkify feedback show <fp>` (it names the fingerprint).
 
 **A second dkify beside the default one.** `DKIFY_HOME` moves dkify's home (share, shim, project registry) away from `~/.dk`. A hooks file that git may track (`.codex/hooks.json`, and `.claude/settings.json` when `commit_renders = true`) then still holds no path of your machine. Its commands read `PATH="${DKIFY_HOME:-$HOME/.dk}/bin:$PATH" dkify hook …`, so the file works for everyone who has it: the shim of the session's `DKIFY_HOME` answers, else the one in `~/.dk`, else the `dkify` on `PATH`. Start your agent with the same `DKIFY_HOME`, or keep a `dkify` on `PATH` that reaches that install; if neither is true, a hook reaches another dkify or none. `.claude/settings.local.json` is yours alone and keeps the shim's full path. With dkify in `~/.dk` nothing changes: the hooks stay `"$HOME/.dk/bin/dkify" hook …`.
 
@@ -57,7 +59,7 @@ A `dk.yml` seeded before the pin installs `main`'s tip and passes with no tag. T
 
 ## A project already on dkify 3.x (`.dk/config.yaml`, `.dk/manifest.json`)
 
-After installing 3.5, 3.x projects still carry the old skills and hooks. The hooks fail harmlessly and never block edits, but the old `/dk-*` skills call commands 3.5 removed (`dkify implement run`, `conductor`, `distributor`, `mesh`, `namespace`). Migrate each project once:
+After installing 3.5, 3.x projects still carry the old skills and hooks. Inside one, dkify's commands say to run `dkify adopt` (not `dkify init`), and `dkify init` refuses a tree with `.dk/manifest.json` (exit 2, even with `--force`): 3.5 rendered beside a live 3.x install is a half-migration. The hooks fail harmlessly and never block edits, but the old `/dk-*` skills call commands 3.5 removed (`dkify implement run`, `conductor`, `distributor`, `mesh`, `namespace`). Migrate each project once:
 
 ```bash
 cd your-repo
@@ -84,7 +86,7 @@ git status                  # review, then commit it on its own
 
 **If you already wrote a `.dk/config.toml`** while the 3.x install was still live, `adopt` runs the same sweep and keeps your file byte for byte. It prints one note for each tag or setting that `config.yaml` and `tags.yaml` carry and your `config.toml` lacks or states differently, with the TOML to add. Until then `dkify sync` writes nothing in that project, and `dkify doctor` and the sync row of `dkify check` name the 3.x install and `dkify adopt`: 3.5 rendered beside 3.x's hooks and skills is a half-migration.
 
-**`adopt` removes** 3.x machinery that dkify wrote and you never changed: the manifest, rendered skills, scripts, templates, make files, the sqlite ledger, `.dk/.venv`, goose files and the `dkify mcp` server entries. A file counts as unchanged when its hash is the manifest's. A file whose hash an earlier `.dk/manifest.json` in your git history recorded for that same path (an older dkify's render a later one never rewrote) is not deleted: up to 3.0.0rc1, dkify could record a file you had edited as its own, so `adopt` moves it to `.dk/adopt-review/<path>` and lists it with the commit whose render it matched. Review those, and delete what holds nothing of yours. A directory that this empties is removed with its last file. The `kept` lines name only what is still there afterwards.
+**`adopt` removes** 3.x machinery that dkify wrote and you never changed: the manifest, rendered skills, scripts, templates, make files, the sqlite ledger, `.dk/.venv`, goose files and the `dkify mcp` server entries. A file counts as unchanged when its hash is the manifest's. A file whose hash an earlier `.dk/manifest.json` in your git history recorded for that same path (an older dkify's render a later one never rewrote) is not deleted: up to 3.0.0rc1, dkify could record a file you had edited as its own, so `adopt` moves it to `.dk/adopt-review/<path>` and lists it with the commit whose render it matched. The same goes for every generated file when `.dk/manifest.json` itself was written by dkify 3.0.0rc1 or earlier, or names no version (`dkify_version`): its hashes may be your edits, so nothing it calls unchanged is deleted; each is set aside and listed, `--dry-run` included. Review those, and delete what holds nothing of yours. A directory that this empties is removed with its last file. The `kept` lines name only what is still there afterwards.
 
 **`adopt` sets aside** your *edited* copies of dkify's own commands in `.dk/adopt-review/commands/`. It does not make them live, because a 3.x body would replace the 3.5 one and call removed commands. Read them, and move anything you still want into `.dk/overrides/commands/<name>.md`.
 

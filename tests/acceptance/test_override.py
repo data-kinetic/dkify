@@ -131,6 +131,7 @@ def test_hand_made_file_at_render_path_is_never_adopted(dk, make_repo):
 
 
 def test_setup_sync_all_reaches_every_registered_project(dk, make_repo):
+    dk.env["DKIFY_REGISTER_TEMP"] = "1"  # a temp repo is never registered otherwise (#608)
     first, second = make_repo("python"), make_repo("go")
     dk.init(first)
     dk.init(second)
@@ -138,7 +139,20 @@ def test_setup_sync_all_reaches_every_registered_project(dk, make_repo):
     dk.ok("setup", "--sync-all", cwd=dk.user_home)
     for repo in (first, second):
         assert all("MACHINE BODY" in t for t in surfaces(repo).values()), repo
-    # a project that stopped being one is skipped, not an error
+    # a project that stopped being one is dropped from the registry, not an error
     (second / ".dk" / "config.toml").unlink()
-    res = dk.ok("sync", "--all", cwd=dk.user_home)
-    assert "skip" in res.stdout
+    res = dk.ok("--json", "sync", "--all", cwd=dk.user_home)
+    [pruned] = [e for e in res.events() if e["event"] == "registry.pruned"]
+    assert pruned["dropped"] == 1 and pruned["kept"] == 1
+    assert (dk.home / "projects.txt").read_text() == f"{first.resolve()}\n"
+    assert not [e for e in dk.ok("--json", "sync", "--all", cwd=dk.user_home).events() if e["event"] == "registry.pruned"]
+
+
+def test_a_temp_project_is_never_registered_and_old_ones_are_pruned(dk, make_repo):
+    """#608: every test's throwaway repo was registered in the real ~/.dk, and `setup --sync-all` walked them all."""
+    repo = make_repo("python")
+    res = dk.init(repo)
+    assert "not registered" in res.stdout and not (dk.home / "projects.txt").exists()
+    (dk.home / "projects.txt").write_text(f"{repo}\n{repo.parent / 'gone'}\n")  # registered by an older dkify
+    dk.ok("sync", "--all", cwd=dk.user_home)
+    assert (dk.home / "projects.txt").read_text() == ""

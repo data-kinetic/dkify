@@ -163,12 +163,18 @@ def test_sync_fault_restores_tree(dk, make_repo):
     override = repo / ".dk" / "overrides" / "commands" / "dk-specify.md"
     override.parent.mkdir(parents=True)
     override.write_text("---\nname: dk-specify\ndescription: overridden\n---\n\nLocal body.\n")
+    (repo / ".claude/skills/dk-specify/SKILL.md").chmod(0o700)  # rewritten, then restored: with its mode (snapshot)
     before = snapshot(repo)
     res = dk("sync", cwd=repo, env={"DKIFY_FAULT": "sync"})
     assert res.returncode == 1, res.stdout + res.stderr
     assert snapshot(repo) == before
     events = (repo / ".dk" / "runs" / "events.jsonl").read_text()
     assert "sync.failed" in events
+    # #608: an unexpected failure is a dkify incident with its traceback and the step, not only repr(exc)
+    [rec] = [json.loads(p.read_text()) for p in (dk.home / "feedback").glob("*.json")]
+    assert rec["command"] == "sync" and rec["exc_type"] == "RuntimeError" and "injected fault" in rec["traceback"]
+    assert "Traceback (most recent call last)" in rec["traceback"] and "'step': '.env.example and .gitignore'" in rec["detail"]
+    assert f"recorded as {rec['fp']}" in res.stdout and "sync failed (.env.example and .gitignore)" in res.stdout
 
 
 def test_sync_with_directory_at_render_path_restores_tree(dk, make_repo):
@@ -339,6 +345,7 @@ def test_init_writes_env_example_and_ignores_secrets(dk, make_repo):
 
 def test_sync_all_defers_a_project_with_an_open_task(dk, make_repo):
     repo = make_repo("node")
+    dk.env["DKIFY_REGISTER_TEMP"] = "1"  # a temp repo is never registered otherwise (#608)
     dk.init(repo)
     (repo / ".dk/runs/current").mkdir(parents=True, exist_ok=True)
     (repo / ".dk/runs/current/T011.json").write_text("{}")

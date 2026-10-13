@@ -41,13 +41,14 @@ class Transaction:
     def __init__(self, root: Path, dry_run: bool = False):
         self.root = root
         self.dry_run = dry_run
-        self.originals: dict[Path, bytes | None] = {}
+        self.originals: dict[Path, tuple[bytes, int] | None] = {}  # bytes and mode: rollback keeps an exec bit
         self.made_dirs: list[Path] = []
         self.changes: list[tuple[str, str]] = []  # (action, rel)
+        self.step = ""  # what the writer is doing: a failure (and its feedback record) names it
 
     def _remember(self, path: Path) -> None:
         if path not in self.originals:
-            self.originals[path] = path.read_bytes() if path.exists() else None
+            self.originals[path] = (path.read_bytes(), path.stat().st_mode & 0o7777) if path.exists() else None
 
     def _mkdirs(self, path: Path) -> None:
         missing = []
@@ -83,6 +84,8 @@ class Transaction:
         self._mkdirs(path)
         tmp = path.with_name(f".{path.name}.dkify-tmp")
         tmp.write_bytes(data)
+        if path.exists():
+            tmp.chmod(path.stat().st_mode & 0o7777)
         os.replace(tmp, path)
 
     def delete(self, rel: str) -> None:
@@ -106,12 +109,13 @@ class Transaction:
         self._mkdirs(path / "x")
 
     def rollback(self) -> None:
-        for path, data in self.originals.items():
-            if data is None:
+        for path, kept in self.originals.items():
+            if kept is None:
                 path.unlink(missing_ok=True)
             else:
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(data)
+                path.write_bytes(kept[0])
+                path.chmod(kept[1])
         for d in reversed(self.made_dirs):
             try:
                 d.rmdir()
@@ -169,7 +173,19 @@ def registered_projects() -> list[Path]:
     return [Path(line) for line in dict.fromkeys(registry.read_text().split("\n")) if line.strip()]
 
 
+def _scratch(project: Path) -> bool:
+    """A test's or a throwaway's tree (under the temp dir, or pytest's): never a project to re-render (#608).
+    DKIFY_REGISTER_TEMP=1 lets a test that needs the registry register one."""
+    if os.environ.get("DKIFY_REGISTER_TEMP") == "1":
+        return False
+    return "pytest-of-" in "/".join(project.parts) or project.resolve().is_relative_to(Path(tempfile.gettempdir()).resolve())
+
+
 def register(project: Path) -> None:
+    if _scratch(project):
+        emit.event("register.skipped", f"not registered for `dkify setup --sync-all`: {project} is a temp "
+                   "directory", project=str(project), log=False)
+        return
     registry = paths.dk_home() / "projects.txt"
     registry.parent.mkdir(parents=True, exist_ok=True)
     known = registered_projects()
@@ -179,11 +195,16 @@ def register(project: Path) -> None:
 
 
 def sync_registered() -> int:
-    worst = 0
-    for project in registered_projects():
-        if not (project / ".dk" / "config.toml").is_file():
-            emit.event("sync.skip", f"skip {project}: no longer a dkify project", project=str(project))
-            continue
+    worst, known = 0, registered_projects()
+    live = [p for p in known if (p / ".dk" / "config.toml").is_file() and not _scratch(p)]
+    if len(live) < len(known):  # a deleted, de-initialised or temp project: dropped, the registry rewritten whole
+        registry = paths.dk_home() / "projects.txt"
+        tmp = registry.with_name(f".projects.{os.getpid()}.tmp")
+        tmp.write_text("".join(f"{p}\n" for p in live))
+        os.replace(tmp, registry)
+        emit.event("registry.pruned", f"dropped {len(known) - len(live)} registered project(s) that are no longer "
+                   f"dkify projects ({registry})", dropped=len(known) - len(live), kept=len(live))
+    for project in live:
         open_tasks = sorted(p.stem for p in (project / ".dk" / "runs" / "current").glob("*.json"))
         if open_tasks:  # never re-render under an agent mid-task: its verify would see the change
             emit.event("sync.deferred", f"skip {project}: task {', '.join(open_tasks)} is open; "
@@ -226,6 +247,10 @@ def init(root: Path, agents: list[str] | None, force: bool = False, ci: bool = F
     root = root.resolve()
     if not root.is_dir():
         emit.event("init.error", f"not a directory: {root}", path=str(root))
+        return 2
+    if (root / MANIFEST_3X).is_file():  # init beside 3.x's hooks and skills makes the hybrid that crashed in #608
+        emit.event("init.refused", f"{root} has a dkify 3.x install ({MANIFEST_3X}): run `dkify adopt` instead "
+                   "(`--dry-run` lists every change first; see UPGRADING.md)", path=str(root))
         return 2
     if (root / ".dk" / "config.toml").exists() and not force:
         emit.event("init.exists", f"{root} is already a dkify project; run `dkify sync`", path=str(root))
@@ -333,7 +358,15 @@ def sync(root: Path, *, check: bool = False, force: bool = False, tx: Transactio
     except Exception as exc:
         own.rollback()
         mine = isinstance(exc, config.ConfigError)  # the project's own file or value: said plainly, a usage error
-        emit.event("sync.failed", f"sync failed, tree restored: {exc if mine else repr(exc)}{_permission_hint(exc)}", error=repr(exc))
+        fp = None
+        if not mine and not isinstance(exc, (PermissionError, BrokenPipeError)):  # a dkify bug: traceback and step kept (#608)
+            from dkify import feedback
+
+            fp = feedback.record("exception", "sync", exc=exc, project=root, step=own.step)
+        emit.event("sync.failed", f"sync failed{f' ({own.step})' if own.step else ''}, tree restored: "
+                   f"{exc if mine else repr(exc)}{_permission_hint(exc)}"
+                   + (f"\n  recorded as {fp} (`dkify feedback show {fp}`)" if fp else ""),
+                   error=repr(exc), step=own.step, incident=fp)
         return 2 if mine else 1
 
 
@@ -349,6 +382,7 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
     config.refuse(cfg, "commit_renders", "ci")  # "false" is not false: nothing is un-ignored or seeded on a guess
     project_stack = stack.effective(root, cfg.get("stack"))
     own = tx
+    own.step = "rendering"
     record = _load_record(root)
     known: dict[str, dict] = record.get("files", {})
     owners: dict[str, dict] = {}  # per-owner rendered-from record (harnesses, plugins)
@@ -363,6 +397,7 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
     refused: list[str] = []
     backup = root / ".dk" / "runs" / "backup" / time.strftime("%Y%m%d-%H%M%S")
 
+    own.step = "writing rendered files"
     for rel, (content, label) in sorted(desired.items()):
         path = root / rel
         data = content.encode()
@@ -422,7 +457,7 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
             set_aside(rel, "its dkify 3.x block (`<!-- dk:generated:begin …`) gives way to 3.5's render")
         return text
 
-    agents = cfg.get("agents", [])
+    agents, own.step = cfg.get("agents", []), "context files and agent hooks"
     before = context_file("AGENTS.md", place=True)
     wanted = context.replace_block(before, context.agents_block(root, cfg, project_stack, owners=owners),
                                    context.MD_START, context.MD_END)
@@ -458,7 +493,7 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
                       "open this repo in Codex and run /hooks. Until then only CI guards Codex edits.")
     else:
         _unwire(root, own, ".codex/hooks.json")
-    env = root / ".env.example"
+    env, own.step = root / ".env.example", ".env.example and .gitignore"
     env_text = env.read_text() if env.exists() else ""
     own.write(".env.example", context.env_example(env_text, owners))
     # personal and secret files, always ignored
@@ -484,6 +519,7 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
     if check and owners != record.get("owners", {}):
         changed.append(("rerender", "harness/plugin rendered-from record"))
     if not check:
+        own.step = "the sync record"
         own.write(SYNC_RECORD, json.dumps({"version": __version__, "stack": project_stack, "files": new_record,
                                            "owners": owners, "blocks": blocks}, indent=2, sort_keys=True) + "\n")
     for action, rel in changed if listed else ():

@@ -8,6 +8,7 @@
       generated, older      a hash an earlier manifest in this repository's history recorded for this path:
                             moved to .dk/adopt-review/<path> and listed with that commit, never deleted (up to
                             3.0.0rc1, init and `pack add` recorded what was on disk, an edit included)
+      generated, pristine by a manifest dkify <= 3.0.0rc1 (or no known version) wrote: set aside the same way
       generated, edited     a command body moves to .dk/overrides/commands/<name>.md (dotted
                             ids become dashed); any other edited file stays, with a note
       seeded                .dk/memory/ is kept; a pristine seed of a removed feature is deleted
@@ -123,6 +124,17 @@ def _older_render(root: Path, rel: str, path: Path) -> str | None:
     except (OSError, subprocess.TimeoutExpired):
         return None
     return None
+
+
+def _unproven(manifest: dict) -> str | None:
+    """The manifest's writer when its hashes prove nothing: dkify up to 3.0.0rc1 recorded what init and `pack add`
+    found on disk, an edit included (fixed in rc2, 3.x 4037f0ee). A missing or unreadable version is no proof either."""
+    version = str(manifest.get("dkify_version") or "")
+    m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:(a|b|rc)(\d+))?", version)
+    if m is None:
+        return f"an unknown dkify ({version or 'no dkify_version'})"
+    key = (*map(int, m.group(1, 2, 3)), {"a": 0, "b": 1, "rc": 2, None: 3}[m.group(4)], int(m.group(5) or 0))
+    return f"dkify {version}" if key <= (3, 0, 0, 2, 1) else None
 
 
 def _jev_off(gates: dict | None) -> str:
@@ -259,7 +271,8 @@ def plan(root: Path) -> dict:
             out["config"] = out["config"].replace("${DK_VENV:-.dk/.venv}", "${DK_VENV:-.venv}").replace(".dk/.venv/", ".venv/")
             notes.append("tag checks that ran tools from .dk/.venv now use the project's .venv (run `uv sync` first)")
         live = tomllib.loads(out["config"])
-    entries = json.loads(manifest_path.read_text()).get("entries") or {}
+    manifest = json.loads(manifest_path.read_text())
+    entries, unproven = manifest.get("entries") or {}, _unproven(manifest)
     order = sorted(entries, key=lambda rel: (SKILL_ORDER.get(rel.split("/", 1)[0], 9), rel))
     for rel in order:
         entry, path = entries[rel], root / rel
@@ -294,14 +307,15 @@ def plan(root: Path) -> dict:
             # project memory is never deleted, whatever class 3.x gave it: attribution.md was
             # "generated" in 3.x, yet it is the rule 3.5's commit trailer and ATTRB check read
             continue
-        elif pristine:
+        elif pristine and not (unproven and kind == "generated"):
             out["deletes"].append(rel)
-        elif kind == "generated" and (commit := _older_render(root, rel, path)):
+        elif kind == "generated" and (pristine or (commit := _older_render(root, rel, path))):
+            commit = None if pristine else commit  # pristine here: by a manifest that could record an edit
             # An older manifest's hash for this path is no proof nobody edited it: up to 3.0.0rc1, init and
             # `pack add` recorded what they found on disk. So it is set aside, never deleted, and said.
             target = f".dk/adopt-review/{rel}"
             if (root / target).exists():
-                out["kept"].append((rel, f"matched dkify's render from {commit}, and {target} is already there"))
+                out["kept"].append((rel, f"{_why(commit, unproven)}, and {target} is already there"))
                 continue
             out["writes"][target] = path.read_bytes()
             out["deletes"].append(rel)
@@ -331,10 +345,15 @@ def plan(root: Path) -> dict:
     out["deletes"] += [rel for rel in REMOVED if (root / rel).is_file()]
     if (root / ".dk" / ".venv").is_dir():
         out["trees"].append(".dk/.venv")
-    if out["older"]:
-        notes.append(f"{len(out['older'])} file(s) matched dkify's render from an earlier .dk/manifest.json, not the "
+    if older := [o for o in out["older"] if o[2]]:
+        notes.append(f"{len(older)} file(s) matched dkify's render from an earlier .dk/manifest.json, not the "
                      "last one, and were set aside in .dk/adopt-review/: dkify up to 3.0.0rc1 could record a "
                      "project's edit as its own render. Review them; delete what holds nothing of yours")
+    if unsure := len(out["older"]) - len(older):
+        notes.append(f"{unsure} file(s) match .dk/manifest.json, but {unproven} wrote it, and up to 3.0.0rc1 dkify "
+                     "recorded what it found on disk (an edit included) as its own render: they were set aside in "
+                     ".dk/adopt-review/, not deleted. Review them; delete what holds nothing of yours")
+    out["manifest_by"] = unproven
     _goose_and_leftovers(root, out)
     for tag_id, tag in (live.get("tags") or {}).items():  # the config the project runs on from here
         if _unscoped_command(was.get(tag_id)) and _unscoped_command(tag):
@@ -393,6 +412,10 @@ def _goose_and_leftovers(root: Path, out: dict) -> None:
 # ----------------------------------------------------------------------------- apply
 
 
+def _why(commit: str | None, unproven: str | None) -> str:
+    return f"matched dkify's render from {commit}" if commit else f"matched a manifest {unproven} wrote, which can hold an edit"
+
+
 def adopt(root: Path, dry_run: bool = False) -> int:
     from dkify import scaffold
 
@@ -427,7 +450,7 @@ def adopt(root: Path, dry_run: bool = False) -> int:
     for action, rel in tx.changes:
         emit.event(f"adopt.{action}", f"  {action:<7} {rel}", path=rel, log=not dry_run)
     for rel, target, commit in found["older"]:
-        emit.event("adopt.older-render", f"  set aside {rel} -> {target}: matched dkify's render from {commit}",
+        emit.event("adopt.older-render", f"  set aside {rel} -> {target}: {_why(commit, found['manifest_by'])}",
                    path=rel, to=target, commit=commit, log=not dry_run)
     for rel, why in found["kept"]:
         emit.event("adopt.kept", f"  kept    {rel} — {why}", path=rel, why=why, log=not dry_run)

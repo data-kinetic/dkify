@@ -425,6 +425,44 @@ def test_an_older_hash_counts_only_as_this_paths_render(dk, tmp_path, older_rel,
     assert (legacy / rel).read_text() == OLDER
 
 
+def _manifest_by(legacy: Path, version: str | None) -> Path:
+    manifest = json.loads((legacy / ".dk/manifest.json").read_text())
+    if version is None:
+        del manifest["dkify_version"]
+    else:
+        manifest["dkify_version"] = version
+    _with(legacy, {".dk/manifest.json": json.dumps(manifest)})
+    return legacy
+
+
+@pytest.mark.parametrize("version", ["3.0.0rc1", "2.6.0", None, "3.0.0-dev"])
+def test_a_manifest_up_to_rc1_proves_no_file_pristine_so_adopt_sets_it_aside(dk, legacy, version):
+    """dkify <= 3.0.0rc1 recorded the hash of what init and `pack add` found on disk (fixed in rc2, 3.x 4037f0ee): a
+    file a person edited first can match the CURRENT manifest. With such a manifest (or no version to tell), a
+    "pristine" generated file is set aside in .dk/adopt-review/ and named, never deleted."""
+    _manifest_by(legacy, version)
+    script, skill = ".claude/hooks/plan-before-edit.sh", ".claude/skills/dk-plan/SKILL.md"
+    plan = dk.ok("--json", "adopt", "--dry-run", cwd=legacy).result()
+    aside = {o["path"]: o for o in plan["older_renders"]}
+    assert aside[script] == {"path": script, "to": f".dk/adopt-review/{script}", "commit": None}
+    assert set(aside) == set(PRISTINE)  # skills, hooks, scripts, goose recipes: whatever the manifest called generated
+    assert ["create", f".dk/adopt-review/{script}"] in plan["changes"] and not (legacy / ".dk/adopt-review").exists()
+    assert any("set aside in .dk/adopt-review/, not deleted" in n for n in plan["notes"])
+    human = dk.ok("adopt", "--dry-run", cwd=legacy)
+    assert f"set aside {script} -> .dk/adopt-review/{script}: matched a manifest" in human.stdout
+    dk.ok("adopt", cwd=legacy)
+    assert (legacy / f".dk/adopt-review/{script}").read_text() == PRISTINE[script] and not (legacy / script).exists()
+    assert (legacy / f".dk/adopt-review/{skill}").read_text() == PRISTINE[skill]
+    assert "old plan body" not in (legacy / skill).read_text()  # 3.5's render took its place
+    assert not (legacy / ".dk/manifest.json").exists() and (legacy / ".dk/specs/001-auth/spec.md").is_file()
+
+
+def test_a_manifest_from_rc2_on_still_deletes_what_it_proves_pristine(dk, legacy):
+    _manifest_by(legacy, "3.0.0rc2")
+    plan = dk.ok("--json", "adopt", "--dry-run", cwd=legacy).result()
+    assert plan["older_renders"] == [] and ["delete", ".claude/hooks/plan-before-edit.sh"] in plan["changes"]
+
+
 # ----------------------------------------------------------------------------- the hybrid
 # dk-web-v3, 2026-10-08: its owner wrote .dk/config.toml by hand while the machine's dkify stayed 3.0,
 # and 3.0 kept rendering. `adopt` said "it is a 3.5 project (`dkify sync`)"; `sync` died on the 3.x block.
@@ -528,12 +566,28 @@ def test_sync_refuses_beside_a_live_3x_install_and_names_adopt(dk, hybrid):
 
 
 def test_init_on_a_3x_project_still_fails_restored_and_now_says_why(dk, legacy):
-    """A pure 3.x project: `init` failed before too, by the same crash. It still writes nothing."""
+    """A pure 3.x project: `init` failed before too, by the same crash. It still writes nothing, and now refuses
+    up front (a usage error, even with --force): the hybrid it would start is what crashed in #608."""
     dk.setup()
     before = snapshot(legacy)
-    res = dk("init", cwd=legacy)
-    assert res.returncode == 1 and "tree restored" in res.stdout and snapshot(legacy) == before
-    assert "`dkify adopt`" in res.stdout and "list index out of range" not in res.stdout
+    for args in (("init",), ("init", "--force")):
+        res = dk(*args, cwd=legacy)
+        assert res.returncode == 2 and snapshot(legacy) == before, res.stdout
+        assert "`dkify adopt`" in res.stdout and "list index out of range" not in res.stdout
+
+
+@pytest.mark.parametrize("marker", [".dk/config.yaml", ".dk/manifest.json"])
+def test_a_command_inside_a_3x_tree_names_adopt_not_init(dk, tmp_path, marker):
+    root = tmp_path / "old"
+    (root / "src").mkdir(parents=True)
+    (root / marker).parent.mkdir(exist_ok=True)
+    (root / marker).write_text("{}\n")
+    res = dk("tasks", cwd=root / "src")
+    assert res.returncode == 2 and "`dkify adopt`" in res.stdout and "UPGRADING.md" in res.stdout, res.stdout
+    assert "`dkify init`" not in res.stdout
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    assert "`dkify init`" in dk("tasks", cwd=plain).stdout
 
 
 def test_doctor_names_a_3x_install_beside_config_toml(dk, hybrid):

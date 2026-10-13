@@ -52,12 +52,21 @@ def connection_root(project: Path) -> Path:
     return common.parent / project.relative_to(top) if common.name == ".git" else project
 
 
+def no_project() -> str:
+    """Why this is no dkify project, and what to run: `dkify adopt` inside a dkify 3.x tree (init over one makes
+    #608's hybrid), else `dkify init`."""
+    here = Path.cwd().resolve()
+    old = next((d for d in (here, *here.parents) if any((d / ".dk" / f).is_file() for f in ("config.yaml", "manifest.json"))), None)
+    return "not inside a dkify project (no .dk/config.toml); " + (
+        f"{old} is a dkify 3.x project: run `dkify adopt` there (see UPGRADING.md)" if old else "run `dkify init`")
+
+
 def require_project() -> Path:
     """The project this command runs in, or exit 2 after saying how to make one."""
     if (project := find_project()) is None:
         from dkify import emit
 
-        emit.event("error", "not inside a dkify project (no .dk/config.toml); run `dkify init`", log=False)
+        emit.event("error", no_project(), log=False)
         raise SystemExit(2)
     return project
 

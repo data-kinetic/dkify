@@ -150,7 +150,7 @@ def run(project: Path) -> list[dict]:
 def cmd_check(args: argparse.Namespace) -> int:
     project = paths.find_project()
     if project is None:
-        emit.event("error", "not inside a dkify project (no .dk/config.toml)", log=False)
+        emit.event("error", paths.no_project(), log=False)
         return 2
     legs = run(project)
     failed = [l for l in legs if l["status"] == "FAIL"]
