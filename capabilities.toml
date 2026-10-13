@@ -260,7 +260,7 @@ notes = "task verify writes the author and trailer. Commits the agent makes itse
 [plugins-harness]
 status = "green"
 stage = "L11"
-tests = ["tests/acceptance/test_plugins_harness_cli.py::test_author_publish_install_verify","tests/unit/test_gitsrc.py::test_malicious_source_strings_are_refused","tests/unit/test_gitsrc.py::test_good_source_strings","tests/unit/test_harness_plugin.py::test_harness_new_then_verify_is_green","tests/unit/test_harness_plugin.py::test_harness_new_refuses_reserved_names","tests/unit/test_marketplace_leak.py::test_new_private_then_validate_clean","tests/unit/test_marketplace_leak.py::test_new_customer_scope_has_no_catalog","tests/unit/test_marketplace_leak.py::test_a_public_entry_cannot_name_a_dk_private_marketplace"]
+tests = ["tests/acceptance/test_plugins_harness_cli.py::test_author_publish_install_verify","tests/unit/test_gitsrc.py::test_malicious_source_strings_are_refused","tests/unit/test_gitsrc.py::test_good_source_strings","tests/unit/test_harness_plugin.py::test_harness_new_then_verify_is_green","tests/unit/test_harness_plugin.py::test_harness_new_refuses_reserved_names","tests/unit/test_marketplace_leak.py::test_new_private_then_validate_clean","tests/unit/test_marketplace_leak.py::test_new_customer_scope_has_no_catalog","tests/unit/test_marketplace_leak.py::test_a_public_entry_cannot_name_a_dk_private_marketplace","tests/unit/test_harness_plugin.py::test_plugin_exec_leaves_what_follows_the_separator_to_the_plugin"]
 
 [task-log-review-dashboard]
 status = "green"
