@@ -36,7 +36,7 @@ import shutil
 import subprocess
 import time
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fnmatch import fnmatch
 from pathlib import Path
 
@@ -50,6 +50,7 @@ ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 PASSED = re.compile(r"(\d+) passed")
 SKIPPED = re.compile(r"(\d+) skipped")
 SCRUBBED_ENV = ("PYTHONPATH", "PYTHONHOME")  # dkify's own interpreter must not leak into the project's
+TOOL_TIMEOUT_MS = 600_000  # the longest call an agent's shell tool allows (Claude Code's Bash)
 
 
 class GateConfigError(Exception):
@@ -205,6 +206,35 @@ def configured(project: Path, cfg: dict) -> tuple[str, list[Gate]]:
     if dupes:
         raise GateConfigError(f"gate names must be unique: {', '.join(dupes)}")
     return chosen, gates
+
+
+def lane_gates(cfg: dict, gates: list[Gate]) -> list[Gate]:
+    """`[gates] lane` (#666): the gates `task verify` runs in a swarm lane's worktree, in their listed order. `test:changed`
+    runs that gate on the changed files only, `test:.py,.pyi` on those with these suffixes. Empty: every gate."""
+    from dkify import config
+
+    by_name, picked = {g.name: g for g in gates}, []
+    for entry in config.get(cfg, "gates.lane") or []:
+        name, colon, scope = str(entry).partition(":")
+        if name not in by_name or colon and not scope:
+            raise GateConfigError(f"[gates] lane: no gate {entry!r}; name one from `dkify gates list` (e.g. \"test:changed\")")
+        picked.append(replace(by_name[name], changed_only=True if scope == "changed" else scope.split(",")) if scope
+                      else by_name[name])
+    return picked or gates
+
+
+def verify_timeout_ms(cfg: dict, gates: list[Gate], wait: bool = True) -> int:
+    """The shell-tool timeout for `task verify` (#666): every gate's timeout_s, one wait for the gate budget, each plugin
+    gate, the teardown and a minute for dkify itself, capped at TOOL_TIMEOUT_MS. `wait=False`: the run alone, uncapped."""
+    from dkify import config
+
+    def num(key: str, default: float) -> float:
+        value = config.get(cfg, f"gates.{key}", default)
+        return float(value) if isinstance(value, (int, float)) else default
+
+    run = (sum(g.timeout_s for g in gates) + 60 + num("plugin_timeout_s", 300) * len(config.get(cfg, "gates.plugins") or [])
+           + (num("teardown_timeout_s", 120) if config.get(cfg, "gates.teardown") else 0))
+    return int(min((run + num("budget_timeout_s", 3600)) * 1000, TOOL_TIMEOUT_MS)) if wait else int(run * 1000)
 
 
 # ----------------------------------------------------------------------------- redaction and capture
@@ -545,7 +575,7 @@ def cmd_list(args) -> int:
                 policy.append(f"forbid={gate.forbid_output}")
             emit.say(f"  {gate.name:<12} {gate.run}  (timeout {gate.timeout_s}s){scope}"
                      + (f"  {' '.join(policy)}" if policy else "") + f"  [{gate.source}]")
-    emit.result({"preset": chosen, "gates": [g.as_dict() for g in gates]})
+    emit.result({"preset": chosen, "gates": [g.as_dict() for g in gates], "verify_timeout_ms": verify_timeout_ms(cfg, gates)})
     return 0
 
 

@@ -106,3 +106,45 @@ def test_settings_defaults() -> None:
     s = taskrun.settings({})
     assert s == {"protected": [], "max_files": 100, "max_bytes": 100 * 1024 * 1024, "attribution": "none"}
     assert Changes(files=[], touched=[]).tracked == []
+
+
+def test_wait_without_ps_says_what_it_cannot_tell(tmp_path: Path, monkeypatch) -> None:  # #666
+    import os
+    import subprocess
+
+    import pytest
+
+    monkeypatch.setattr(taskrun, "_out", lambda *argv: None)  # BusyBox / slim images: no procps `ps`
+    assert taskrun._verifying(tmp_path, "T001") is None
+    with pytest.raises(taskrun.TaskError, match="no `ps` here, so a verify that has not marked itself yet is invisible"):
+        taskrun.wait(tmp_path, "T001", 1)
+    dead = subprocess.Popen(["true"])
+    dead.wait()
+    assert taskrun._gone({"pid": dead.pid, "lstart": None})  # the pid is free: gone, start time or not
+    assert not taskrun._gone({"pid": os.getpid(), "lstart": None})  # alive, and no start time to compare
+    assert taskrun._gone({"pid": os.getpid(), "lstart": "then"}) is (taskrun.lstart(os.getpid()) is not None)
+
+
+def test_wait_names_a_corrupt_verifying_marker(tmp_path: Path) -> None:  # #666
+    import pytest
+
+    mark = taskrun.marker(tmp_path, "T001", "verifying")
+    mark.parent.mkdir(parents=True)
+    for text in ("{}", "{not json", '{"pid": "12"}'):
+        mark.write_text(text)
+        with pytest.raises(taskrun.TaskError, match="T001.verifying is unreadable; if no `task verify T001` runs, delete it"):
+            taskrun.wait(tmp_path, "T001", 30)
+
+
+def test_verifying_counts_only_a_dkify_process_never_the_shell_around_the_wait(tmp_path: Path, monkeypatch) -> None:
+    import os
+
+    me, shell = str(os.getpid()), "4242"
+    listing = (f"{shell} 1 sh -c dkify task verify T001; dkify task wait T001\n"
+               f"{me} {shell} /usr/bin/python3 -m dkify task wait T001\n"
+               "5150 1 vim notes-about-task verify T001\n"
+               "999999999 1 /home/u/.venv/bin/python /home/u/.local/bin/dkify --json task verify T001\n")
+    monkeypatch.setattr(taskrun, "_out", lambda *argv: listing if argv[0] == "ps" else f"p999999999\nn{tmp_path}\n")
+    assert taskrun._verifying(tmp_path, "T001") is True  # a dkify entry point (no /proc entry: lsof says its cwd), in this checkout
+    monkeypatch.setattr(taskrun, "_out", lambda *argv: "\n".join(listing.splitlines()[:3]) if argv[0] == "ps" else "")
+    assert taskrun._verifying(tmp_path, "T001") is False  # the shell, the wait itself and an editor are not verifies

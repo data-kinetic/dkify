@@ -192,7 +192,9 @@ footer { max-width: 1200px; margin: 0 auto; padding: 0 16px 24px; color: var(--m
       var cols = ["task", "worker", "lane", "status", "outcome", "ts"].filter(function (k) {
         return rows.some(function (r) { return r[k] != null; });
       });
-      return '<div class="wave-label">run ' + esc(b.run) + "</div><table><tr>" + cols.map(function (k) { return "<th>" + k + "</th>"; }).join("") +
+      var red = b.unverified ? ' — <strong>NOT VERIFIED</strong>: full gates ' + esc((b.full_gates || {}).reason || "not green") +
+        " (`dkify swarm merge --run " + esc(b.run) + "`)" : "";
+      return '<div class="wave-label">run ' + esc(b.run) + red + "</div><table><tr>" + cols.map(function (k) { return "<th>" + k + "</th>"; }).join("") +
         "</tr>" + rows.map(function (r) {
           return "<tr>" + cols.map(function (k) { return "<td>" + esc(r[k]) + "</td>"; }).join("") + "</tr>";
         }).join("") + "</table>";

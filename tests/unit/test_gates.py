@@ -218,3 +218,26 @@ def test_the_pytest_preset_counts_tests_whatever_the_repo_addopts(tmp_path: Path
                       forbid_output=gate.forbid_output)  # this test's own pytest, not a uv-managed one
     result = gates.run_one(tmp_path, gate, run_id="t", changed=[], env=dict(__import__("os").environ), cfg={})
     assert result.passed, (result.reasons if hasattr(result, "reasons") else result)
+
+
+def test_lane_gates_pick_named_gates_and_scope_them_to_changed_files() -> None:  # #666
+    full = [gates.Gate("typecheck", "tsc"), gates.Gate("test", "pytest"), gates.Gate("build", "make")]
+    assert gates.lane_gates({}, full) == full  # no [gates] lane: every gate
+    picked = gates.lane_gates({"gates": {"lane": ["test:changed", "typecheck", "build:.py,.pyi"]}}, full)
+    assert names(picked) == ["test", "typecheck", "build"]
+    assert picked[0].changed_only is True and picked[1].changed_only is None and picked[2].changed_only == [".py", ".pyi"]
+    assert full[1].changed_only is None  # the full set is untouched
+    for bad in (["lint"], ["test:"]):
+        with pytest.raises(gates.GateConfigError, match="no gate"):
+            gates.lane_gates({"gates": {"lane": bad}}, full)
+
+
+def test_verify_timeout_sums_the_gates_and_is_capped_at_the_tool_limit() -> None:  # #666
+    two = [gates.Gate("a", "true", timeout_s=100), gates.Gate("b", "true", timeout_s=200)]
+    assert gates.verify_timeout_ms({}, two) == 600_000  # the default budget wait (3600 s) alone passes the cap
+    cfg = {"gates": {"budget_timeout_s": 30, "plugins": ["jev"], "plugin_timeout_s": 50, "teardown": "x",
+                     "teardown_timeout_s": 10}}
+    assert gates.verify_timeout_ms(cfg, two) == (100 + 200 + 30 + 50 + 10 + 60) * 1000
+    assert gates.verify_timeout_ms({"gates": {"budget_timeout_s": 30}}, two) == 390_000
+    assert gates.verify_timeout_ms({}, two, wait=False) == 360_000  # the run alone: under the cap, no warning
+    assert gates.verify_timeout_ms({}, two * 3, wait=False) == 960_000  # over it: the brief and doctor say so

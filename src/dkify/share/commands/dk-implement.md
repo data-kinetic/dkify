@@ -22,7 +22,7 @@ You implement tasks **yourself, in this session**. dkify does not write code; it
 1. **Pick.** `dkify --json tasks` lists every task with its state: landed, runnable, or waiting (with the reason). Take the first **runnable** task in scope, in order. Held rows (⏸ deferred, ⛔ blocked) and rows waiting on them never run. Nothing runnable: go to Finish.
 2. **Begin.** `dkify --json task begin <T>`. It refuses if a dependency has not landed or the row is held — report its reason; do not work around it.
 3. **Implement exactly that task.** Read its row (description, `[needs:]`, declared files after the last ` — `), the spec lines it cites, and the plan section it belongs to. Change the declared files; touch another file only when unavoidable, and say why in your report. Write the tests the row declares. No drive-by refactors, no next task, no placeholder or stubbed code. A `[intent:verify]` row may change nothing but must show its evidence.
-4. **Verify.** `dkify --json task verify <T>`. Read the result:
+4. **Verify.** `dkify --json task verify <T>`, in the foreground, with the shell-tool timeout set to `verify_timeout_ms` from `dkify --json gates list` (derived from `[gates]`, at most 600000 ms). Never background it and never write your own wait loop; if it was backgrounded anyway, `dkify task wait <T>` is the only way to wait (exit 4: still running, run it again). Read the result:
    - `done` → committed and ticked. Next task.
    - `gate_failed` → your attempt is saved and the task's files are rolled back. Read the failing gate's log (the path is in the output), fix the cause, and run `task verify` again. At most **two more** verifies for this task.
    - a rejection before the gates (nothing changed, or none of the declared files touched) → you did not do the task, or it declares the wrong files. Fix and verify again (counts as one of the two).
@@ -38,10 +38,10 @@ Instead of coding each task yourself, hand it to a fresh agent and stay the revi
 dkify --json swarm prepare --task T012 --max-workers 1   # a worktree + brief for exactly that task
 ```
 
-<!-- only:claude -->Dispatch the `dk-worker-<lane>` subagent it names (Agent tool) with the brief path.<!-- /only -->
+<!-- only:claude -->Dispatch the `dk-worker-<lane>` subagent it names (Agent tool) with the brief path. The brief gives it the verify timeout (`verify_timeout_ms` in the result) and the rule: foreground verify, no wait loops, `dkify task wait` if backgrounded, one final line.<!-- /only -->
 <!-- only:codex -->Spawn the `dk-worker-<lane>` custom agent it names, with the brief path.<!-- /only -->
 <!-- only:omp -->Run the `dk-worker-<lane>` agent through the task tool, with the brief path.<!-- /only -->
-When it returns, `dkify swarm report --from-json '<its final line>'`, then `dkify swarm merge`. Red after two of its own fixes: re-dispatch one lane up. Then the next task, in critical-path order.
+When it returns, `dkify swarm report --from-json '<its final line>'` (once; a repeat is harmless), then `dkify swarm merge`, in the foreground with the shell-tool timeout set to `merge_timeout_ms` from the prepare result (with `[gates] lane` set it runs the full gates on the merged head; exit 1 says `NOT VERIFIED` and names the gate: fix it, then `dkify swarm merge --run <run>` again re-runs them, before the next task). Red after two of its own fixes: re-dispatch one lane up. Then the next task, in critical-path order.
 
 ## Blockers
 

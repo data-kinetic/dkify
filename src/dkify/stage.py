@@ -306,6 +306,12 @@ def cmd_close(args) -> int:
     if stage.closed:
         emit.event("error", f"Stage {stage.number} is already closed (✅); closed stages are immutable", log=False)
         return 2
+    from dkify import swarm
+
+    if red := [m for m in swarm.unverified(project, feature_dir.name) if any(stage.contains(t) for t in m["tasks"])]:
+        emit.event("error", f"Stage {stage.number} cannot close: swarm {red[-1]['run']} is {swarm.not_verified(red[-1])[0]}",
+                   log=False)
+        return 2
     rows = _stage_tasks(stage, view)
     if not rows:
         emit.event("error", f"Stage {stage.number} task range {stage.fields.get('task_range', '(none)')!r} "

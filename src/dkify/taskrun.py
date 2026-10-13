@@ -16,6 +16,7 @@
                      the jev connector, #546) runs; a non-zero exit turns green into red. Results are the
                      attempt's `plugin_gates`, and jev's is mirrored into its `jev` field.
     abandon  roll back as above and record `abandoned`.
+    wait     block until a running verify records its attempt (`<T>.verifying`, then `<T>.reported`), and print it.
 
 Every outcome is one `dk.task-attempt.v1` line in `.dk/runs/tasks.jsonl`; a non-green one
 also writes the capture bundle (`dkify.runlog` defines its layout).
@@ -270,6 +271,11 @@ def current_dir(project: Path) -> Path:
     return runlog.runs_dir(project) / "current"
 
 
+def marker(project: Path, task_id: str, kind: str) -> Path:
+    """`<T>.verifying` ({pid}) while `task verify` runs; `<T>.reported`, the attempt it recorded last (#666)."""
+    return current_dir(project) / f"{task_id}.{kind}"
+
+
 def open_tasks(project: Path) -> dict[str, dict]:
     found = {}
     base = current_dir(project)
@@ -514,6 +520,7 @@ def begin(project: Path, task_id: str, feature: str | None) -> int:
     runlog.write_json(runlog.run_dir(project, run_id) / "snapshot.json", snap)
     runlog.write_json(current_dir(project) / f"{task_id}.json",
                 {"task": task_id, "feature": feature_name, "run_id": run_id, "pre_sha": pre, "begun": now})
+    marker(project, task_id, "reported").unlink(missing_ok=True)  # a fresh begin has reported nothing yet
     emit.event("task.begin", f"{task_id} open: {row.description}", task=task_id, feature=feature_name, run_id=run_id,
                pre_sha=pre, lane=snap["lane"], declared=row.files, untracked=len(snap["untracked"]), dirty=len(dirty))
     if dirty:
@@ -574,7 +581,9 @@ def _record(project: Path, snap: dict, row, outcome: str, **extra: object) -> di
     if detect_agent() == "claude" and os.environ.get("CLAUDE_CODE_SESSION_ID"):
         fields["agent_session_id"] = os.environ["CLAUDE_CODE_SESSION_ID"]
     fields.update(extra)
-    return runlog.record_attempt(project, **fields)
+    line = runlog.record_attempt(project, **fields)
+    runlog.write_json(marker(project, snap["task"], "reported"), {**line, "at": time.time()})
+    return line
 
 
 @dataclass
@@ -590,6 +599,7 @@ class Verify:
     jev: dict | None = None
     plugin_gates: dict | None = None
     not_judged: dict = field(default_factory=dict)  # plugin gate -> why it did not judge the task
+    started: float = field(default_factory=time.time)
 
     def capture(self, green: bool, diff: str | None) -> dict:
         """The capture bundle per `[capture] mode`; returns the attempt's `diff` field if any."""
@@ -606,7 +616,7 @@ class Verify:
         return {"diff": written[runlog.DIFF]} if runlog.DIFF in written else {}
 
     def record(self, outcome: str, diff: str | None = None, **extra: object) -> dict:
-        extra.update(self.capture(outcome == "done", diff))
+        extra.update(self.capture(outcome == "done", diff), verify_ms=int((time.time() - self.started) * 1000))
         if self.jev is not None:
             extra.setdefault("jev", self.jev)
         if self.plugin_gates:
@@ -736,6 +746,17 @@ def _red(v: Verify, why: str, results: list, extra: dict | None = None) -> int:
     return 1
 
 
+def in_lane(project: Path, task_id: str) -> bool:
+    """`project` is <task_id>'s worktree in a swarm run that its swarm.json still lists as prepared ($DKIFY_SWARM_RUN)."""
+    run, lead = os.environ.get("DKIFY_SWARM_RUN") or "", paths.connection_root(project)
+    try:
+        m = json.loads((runlog.runs_dir(lead) / run / "swarm.json").read_text()) if run and lead != project else {}
+    except (OSError, ValueError):
+        return False
+    return (m.get("status") == "prepared" and task_id in m.get("tasks", [])
+            and project.resolve() == (runlog.runs_dir(lead) / run / "worktrees" / task_id).resolve())
+
+
 def verify(project: Path, task_id: str, feature: str | None) -> int:
     from dkify import config, tasks
 
@@ -784,13 +805,17 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
             emit.warn(f"declared output(s) not touched: {', '.join(untouched)}", task=task_id, untouched=untouched)
 
     try:
-        _, gate_list = gates.configured(project, cfg)
+        full = gate_list = gates.configured(project, cfg)[1]
+        if in_lane(project, task_id):
+            gate_list = gates.lane_gates(cfg, full)  # a lane: `swarm merge` runs the full set on the merged head
     except gates.GateConfigError as exc:
         raise TaskError(str(exc)) from None
     with v.spans("gates"):
         results = gates.run_all(project, gate_list, run_id=run_id, changed=ch.files, context=context(project, snap), cfg=cfg)
     outcome = gates.verdict(results)
     extra = {"untouched_declared": untouched} if untouched else {}
+    if gate_list is not full:
+        extra["lane_gates"] = [g.name for g in gate_list]
 
     if outcome == "interrupted":
         return _interrupted(v, results[-1].reason, 128 - results[-1].exit)
@@ -943,15 +968,130 @@ def context(project: Path, snap: dict) -> dict[str, str]:
             "DK_RUN_ID": snap["run_id"], "DK_WORKTREE": str(project)}
 
 
+def _out(*argv: str) -> str | None:
+    import subprocess
+
+    try:
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def lstart(pid: int) -> str | None:
+    """When the process started (Linux /proc, else `ps`): with the pid it names one process, never a reused pid.
+    None: this machine cannot say."""
+    try:
+        return "proc:" + Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
+    except (OSError, IndexError):
+        return (_out("ps", "-o", "lstart=", "-p", str(pid)) or "").strip() or None
+
+
+def _verifying(project: Path, task_id: str) -> bool | None:
+    """A dkify process running `task verify <T>` in this checkout (`task wait`'s first moments, before its marker); never
+    the wait itself or a shell that started it. None: no `ps` here to tell."""
+    listing = _out("ps", "-axo", "pid=,ppid=,command=")
+    if listing is None:
+        return None
+    rows = [r for r in (line.split(None, 2) for line in listing.splitlines()) if len(r) == 3]
+    parent, mine, pid = {r[0]: r[1] for r in rows}, set(), str(os.getpid())
+    while pid in parent and pid not in mine:  # the wait's own ancestors
+        mine.add(pid)
+        pid = parent[pid]
+    for pid, _, command in rows:
+        argv = command.split()
+        head = [Path(a).name for a in argv[:3]]
+        if pid in mine or not (head[:1] == ["dkify"] or head[1:2] == ["dkify"] or head[1:3] == ["-m", "dkify"]):
+            continue
+        if not re.search(rf"\stask\s+verify\s+{task_id}(\s|$)", " ".join(a for a in argv if a != "--json"), re.I):
+            continue
+        cwd = None
+        try:
+            cwd = os.readlink(f"/proc/{pid}/cwd")
+        except OSError:
+            cwd = next((line[1:] for line in (_out("lsof", "-a", "-p", pid, "-d", "cwd", "-Fn") or "").splitlines()
+                        if line.startswith("n")), None)
+        here = Path(cwd).resolve() if cwd else None
+        if here and here.is_relative_to(project.resolve()) and not here.is_relative_to(runlog.runs_dir(project).resolve()):
+            return True
+    return False
+
+
+def _gone(held: dict) -> bool:
+    """The verify that wrote the marker has ended: its pid is free, or names a process that started since."""
+    try:
+        os.kill(int(held["pid"]), 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        pass
+    now = lstart(int(held["pid"]))
+    return bool(now and held.get("lstart") and now != held["lstart"])
+
+
+WAIT_POLL_S, WAIT_GRACE_S, WAIT_TIMEOUT = 2.0, 10.0, 4  # exit 4 on timeout, as `dkify watch`
+
+
+def wait(project: Path, task_id: str, timeout: float) -> int:
+    """Block until `task verify <T>` has recorded its attempt; print it. A stat or two and a `ps` a poll, no busy loop."""
+    started, mark, reported = time.monotonic(), marker(project, task_id, "verifying"), marker(project, task_id, "reported")
+    pointer = current_dir(project) / f"{task_id}.json"
+    while True:
+        try:
+            held = json.loads(mark.read_text())
+        except FileNotFoundError:
+            held = None
+        except (OSError, ValueError):
+            held = {}
+        if held is not None and (not isinstance(held, dict) or type(held.get("pid")) is not int):
+            raise TaskError(f"{mark} is unreadable; if no `task verify {task_id}` runs, delete it") from None
+        if held and _gone(held):
+            mark.unlink(missing_ok=True)
+            raise TaskError(f"`task verify {task_id}` (pid {held['pid']}) died before recording an attempt; "
+                            "read its output, then run it again")
+        running = held is not None or _verifying(project, task_id)
+        if not running and reported.is_file():
+            try:
+                line = json.loads(reported.read_text())
+                fresh = float(line.get("at") or 0) >= float(json.loads(pointer.read_text()).get("begun") or 0) \
+                    if pointer.is_file() else True
+            except (OSError, ValueError, TypeError, AttributeError):
+                raise TaskError(f"{reported} is unreadable; delete it and run `dkify task verify {task_id}` "
+                                "again") from None
+            if fresh:
+                emit.result(line, json.dumps({k: line.get(k) for k in ("task", "outcome", "commit", "run_id", "attempt")}))
+                return 0 if line.get("outcome") == "done" else 1
+        if not running and not (pointer.is_file() and time.monotonic() - started < WAIT_GRACE_S):
+            elsewhere = [str(wt) for wt in runlog.runs_dir(project).glob(f"*/worktrees/{task_id}")
+                         if (current_dir(wt) / f"{task_id}.json").is_file() or marker(wt, task_id, "reported").is_file()]
+            raise TaskError(f"run this in the task's worktree {elsewhere[-1]}" if elsewhere else
+                            f"no `task verify {task_id}` is running here and none has recorded since `task begin`: "
+                            "read your backgrounded verify's output first; do not start a second verify while one may run"
+                            + (" (no `ps` here, so a verify that has not marked itself yet is invisible)" if running is None else ""))
+        if time.monotonic() - started >= timeout:
+            emit.result({"task": task_id, "outcome": None, "waiting": True},
+                        f"{task_id}: verify still running after {timeout:g}s; run `dkify task wait {task_id}` again"
+                        + ("" if not held or held.get("lstart") else f" (this machine cannot tell when pid {held['pid']} "
+                           f"started: if that verify was killed and the pid reused, delete {mark})"))
+            return WAIT_TIMEOUT
+        time.sleep(WAIT_POLL_S)
+
+
 def _handler(action: str):
     def run(args: argparse.Namespace) -> int:
         from dkify import config
 
-        task_id = args.task.upper()
+        task_id, mark = args.task.upper(), None
         try:
             project = _project()
+            if action == "verify":  # first, before config or a lock: `task wait` must never see the last attempt as this one
+                mark = marker(project, task_id, "verifying")
+                runlog.write_json(mark, {"pid": os.getpid(), "lstart": lstart(os.getpid()), "started": time.time()})
+                marker(project, task_id, "reported").unlink(missing_ok=True)
             if action == "begin":
                 return begin(project, task_id, args.feature)
+            if action == "wait":
+                return wait(project, task_id, args.timeout)
             if action == "abandon" and args.forget:
                 return abandon(project, task_id, args.feature, forget=True)
             with gates.task_run(project, config.load(project)[0], context(project, _open(project, task_id)[1])):
@@ -962,6 +1102,9 @@ def _handler(action: str):
         except gates.GitError as exc:
             emit.event("error", f"git failed: {exc}", log=False)
             return 2
+        finally:
+            if mark is not None:  # after the teardown: verify is over only once its `[gates] teardown` is
+                mark.unlink(missing_ok=True)
     return run
 
 
@@ -972,11 +1115,17 @@ def register(sub) -> None:
         "begin": "snapshot the tree and open a task (refuses held rows and unmet [needs:])",
         "verify": "check the change, run the gates; green commits + ticks, red saves the attempt and rolls back",
         "abandon": "roll back what the task changed (the attempt is kept under refs/dkify/attempts/)",
+        "wait": "block until a running `task verify` records its attempt, then print it: exit 0 done, 1 not done, "
+                "2 no verify running or recorded (or it died), 4 timed out (run it again)",
     }
     for action, text in helps.items():
-        q = tsub.add_parser(action, help=text)
+        q = tsub.add_parser(action, help=text, description=text)
         q.add_argument("task", help="task id, e.g. T012")
-        q.add_argument("--feature", help="feature name, number or slug (default: the current branch's feature)")
+        if action == "wait":
+            q.add_argument("--timeout", type=float, default=590, help="seconds to wait before exit 4 (default 590, "
+                           "under a 600000 ms shell-tool timeout)")
+        else:
+            q.add_argument("--feature", help="feature name, number or slug (default: the current branch's feature)")
         if action == "abandon":
             q.add_argument("--forget", action="store_true",
                            help="close the open task without touching the tree or recording an attempt")
