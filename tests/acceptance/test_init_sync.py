@@ -282,7 +282,7 @@ def test_ci_workflow_is_seeded_only_when_asked_or_github_exists(dk, make_repo):
     plain = make_repo("python")
     dk.init(plain)
     assert not (plain / CI).exists()
-    assert "no .github/workflows/dk.yml" in dk("doctor", cwd=plain).stdout
+    assert "no GitHub Actions workflow running `dkify check`" in dk("doctor", cwd=plain).stdout
     existing = make_repo("existing")  # has .github/
     dk.init(existing)
     assert (existing / CI).read_text() == template
@@ -290,7 +290,7 @@ def test_ci_workflow_is_seeded_only_when_asked_or_github_exists(dk, make_repo):
     asked = make_repo("empty")
     dk.ok("init", "--ci", "--agents", "claude", cwd=asked)
     assert (asked / CI).read_text() == template
-    assert "no .github/workflows/dk.yml" not in dk("doctor", cwd=asked).stdout
+    assert "no GitHub Actions workflow running `dkify check`" not in dk("doctor", cwd=asked).stdout
 
 
 def test_ci_workflow_belongs_to_the_project_after_seeding(dk, make_repo):

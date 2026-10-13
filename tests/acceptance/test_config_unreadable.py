@@ -131,9 +131,10 @@ def test_doctor_still_runs_and_reports_the_file_line_and_column_as_a_finding(dk,
     said = break_layer(dk.home, project, layer)
     res = dk("doctor", cwd=project)
     assert res.returncode == 1 and f"error  config cannot be read: {said}\n       fix: mend that line" in res.stdout, res.stdout + res.stderr
-    assert "warn   no .github/workflows/dk.yml" in res.stdout  # the checks that need no config still run
+    assert "warn   no GitHub Actions workflow running `dkify check`" in res.stdout  # the checks that need no config still run
     quiet(res, dk.home)
-    finding = [e for e in dk("--json", "doctor", cwd=project).events() if e.get("event") == "doctor.finding"][0]
+    finding = next(e for e in dk("--json", "doctor", cwd=project).events()
+                   if e.get("event") == "doctor.finding" and e.get("what", "").startswith("config cannot be read:"))
     assert finding["level"] == "error" and finding["what"].endswith(said) and "an edit to a config file" in finding["fix"]
 
 

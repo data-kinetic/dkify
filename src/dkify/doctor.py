@@ -16,6 +16,48 @@ LOCKFILES = (("pnpm-lock.yaml", "pnpm install --frozen-lockfile --prefer-offline
              ("bun.lock", "bun install --frozen-lockfile"), ("bun.lockb", "bun install --frozen-lockfile"))
 
 
+def ci_check_workflows(project: Path) -> list[str]:
+    """Recognize direct check steps in PR workflows, whatever the filename. This is discovery,
+    not proof of branch protection or shell failure propagation; indirect/reusable checks need review."""
+    import re
+
+    import yaml
+
+    from dkify.hooks import shell_code
+
+    def blocking(row: dict) -> bool:
+        condition = str(row.get("if", "")).strip().removeprefix("${{").removesuffix("}}").strip().lower()
+        return condition not in ("false", "0") and str(row.get("continue-on-error", "false")).lower() == "false"
+
+    found = []
+    directory = project / ".github/workflows"
+    for path in sorted(directory.glob("*")):
+        if path.suffix not in (".yml", ".yaml") or not path.is_file():
+            continue
+        try:
+            # BaseLoader preserves `on` and scalar strings; YAML 1.1 otherwise treats `on` as True.
+            workflow = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+        except (OSError, UnicodeError, yaml.YAMLError):
+            continue
+        if not isinstance(workflow, dict):
+            continue
+        events = workflow.get("on", [])
+        if isinstance(events, str):
+            events = [events]
+        jobs = workflow.get("jobs", {})
+        if not isinstance(events, (list, dict)) or "pull_request" not in events or not isinstance(jobs, dict):
+            continue
+        for job in jobs.values():
+            if not isinstance(job, dict) or not blocking(job) or not isinstance(job.get("steps"), list):
+                continue
+            if any(isinstance(step, dict) and blocking(step) and isinstance(step.get("run"), str)
+                   and re.search(r"(?m)^[ \t]*dkify[ \t]+(?:--json[ \t]+)?check(?:[ \t;&|]|$)", shell_code(step["run"])[0])
+                   for step in job["steps"]):
+                found.append(str(path.relative_to(project)))
+                break
+    return found
+
+
 def lockfile_install(project: Path) -> tuple[str, str] | None:
     """(lockfile, the frozen install a worktree needs) for a JS project. Never `--offline`: a cold cache fails.
     Yarn Berry (`.yarnrc.yml`, or `packageManager: yarn@2+`) takes `--immutable`; classic, `--frozen-lockfile`."""
@@ -265,9 +307,11 @@ def run(project: Path | None) -> int:
             else:
                 emit.event("doctor.note", f"info   {what} (no worktree used here yet)\n       fix: {fix}",
                            what=what, fix=fix, log=False)
-        check((project / scaffold.CI_WORKFLOW).is_file(), "warn",
-              f"no {scaffold.CI_WORKFLOW}: nothing checks work the hooks never saw (shell edits, untrusted sessions)",
-              "run `dkify init --force --ci`, or add `dkify check` to your own CI")
+        check(bool(ci_check_workflows(project)), "warn",
+              "no GitHub Actions workflow running `dkify check` on pull requests was detected: "
+              "work the hooks never saw needs CI coverage",
+              "add a blocking `dkify check` run step to your PR CI (or `dkify init --force --ci`); "
+              "if a script or reusable workflow runs it, review that coverage manually")
 
     for level, what, fix in findings:
         emit.event("doctor.finding", f"{level:5}  {what}\n       fix: {fix}", level=level, what=what, fix=fix, log=False)
