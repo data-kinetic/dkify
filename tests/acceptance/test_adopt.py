@@ -704,17 +704,52 @@ def test_legacy_dk_renders_no_manifest_lists_are_set_aside_when_proven_and_named
     assert all((legacy / rel).read_text() == text for rel, text in LEGACY_UNKNOWN.items())
 
 
-def test_doctor_names_legacy_dk_renders_left_in_an_adopted_project(dk, tmp_path):
+def test_doctor_names_only_legacy_dk_renders_proven_dkifys_left_in_an_adopted_project(dk, tmp_path):
+    """Doctor reports a leftover dk.* only when its bytes are dkify's render (a past manifest in git, or the packaged
+    list): a project's own `.claude/skills/dk.mine/` is no finding."""
     legacy = _legacy_dirs(tmp_path)
     dk.setup()
     dk.ok("adopt", cwd=legacy)
+    (legacy / ".claude/skills/dk.mine").mkdir()
+    (legacy / ".claude/skills/dk.mine/SKILL.md").write_text("---\ndescription: mine\n---\n\nmine\n")
+    assert "legacy dk.*" not in dk("doctor", cwd=legacy).stdout  # dk.specify (edited), dk.custom, dk.old, dk.mine
+    plan_rel = ".claude/skills/dk.plan/SKILL.md"
+    (legacy / plan_rel).parent.mkdir()
+    (legacy / plan_rel).write_text(LEGACY_PLAN)  # restored by hand: the bytes an earlier manifest recorded
     out = dk("doctor", cwd=legacy).stdout
-    assert ("3 legacy dk.* render(s) from dkify before 2.5.1, which 3.5 neither renders nor reads: "
-            ".claude/commands/dk.old.md, .claude/skills/dk.specify, .codex/skills/dk.custom") in out
+    assert ("1 legacy dk.* render(s) dkify before 2.5.1 wrote (their bytes match its render), which 3.5 neither "
+            "renders nor reads: .claude/skills/dk.plan") in out
     assert "fix: review each and delete it by hand" in out
-    for rel in (".claude/commands/dk.old.md", ".claude/skills/dk.specify", ".codex/skills/dk.custom"):
-        shutil.rmtree(legacy / rel) if (legacy / rel).is_dir() else (legacy / rel).unlink()
-    assert "legacy dk.*" not in dk("doctor", cwd=legacy).stdout
+
+
+def test_a_symlinked_legacy_dk_entry_is_kept_and_named_never_walked(dk, legacy, tmp_path):
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / "skill").mkdir(parents=True)
+    (elsewhere / "skill/SKILL.md").write_text("not this tree's\n")
+    links = {".codex/skills/dk.graph": elsewhere / "skill", ".claude/skills/dk.file": elsewhere / "skill/SKILL.md",
+             ".claude/skills/dk.gone": tmp_path / "nowhere", ".claude/skills/dk.inner/SKILL.md": elsewhere / "skill"}
+    for rel, target in links.items():
+        (legacy / rel).parent.mkdir(parents=True, exist_ok=True)
+        (legacy / rel).symlink_to(target)
+    git(legacy, "add", "-A")
+    git(legacy, "commit", "-qm", "links")
+    res = dk.ok("--json", "adopt", "--dry-run", cwd=legacy).result()
+    kept = dict(map(tuple, res["kept"]))
+    assert all(kept[rel] == "a symlink, not dkify's to move: review it by hand" for rel in links), kept
+    dk.ok("adopt", cwd=legacy)
+    assert all((legacy / rel).is_symlink() for rel in links) and (elsewhere / "skill/SKILL.md").is_file()
+
+
+def test_an_adopt_that_cannot_read_a_file_names_it(dk, legacy):
+    rel = ".claude/skills/dk.locked/SKILL.md"
+    (legacy / rel).parent.mkdir(parents=True)
+    (legacy / rel).write_text("locked\n")
+    (legacy / rel).chmod(0)
+    try:
+        res = dk("adopt", "--dry-run", cwd=legacy)
+    finally:
+        (legacy / rel).chmod(0o644)
+    assert res.returncode == 2 and str(legacy / rel) in res.stdout + res.stderr, res.stdout + res.stderr
 
 
 def test_packaged_legacy_render_hashes_are_dkifys_own_committed_renders():
@@ -730,9 +765,10 @@ def test_packaged_legacy_render_hashes_are_dkifys_own_committed_renders():
     for rel, hashes in known.items():
         for digest, why in hashes.items():
             commit = re.search(r"dkify@([0-9a-f]+)\)$", why).group(1)
-            blob = subprocess.run(["git", "show", f"{commit}:{rel}"], cwd=REPO, capture_output=True)
-            if blob.returncode:
+            if subprocess.run(["git", "cat-file", "-e", f"{commit}^{{commit}}"], cwd=REPO).returncode:
                 pytest.skip(f"{commit} is not in this clone (shallow?)")
+            blob = subprocess.run(["git", "show", f"{commit}:{rel}"], cwd=REPO, capture_output=True)
+            assert blob.returncode == 0, f"{rel} is not at {commit}"
             assert hashlib.sha256(blob.stdout).hexdigest() == digest, (rel, commit)
 
 
@@ -743,9 +779,9 @@ def test_a_legacy_render_only_dkifys_own_history_recorded_is_set_aside_with_that
     from conftest import REPO
 
     rel = ".codex/skills/dk.graph/SKILL.md"
-    blob = subprocess.run(["git", "show", f"c6db4383:{rel}"], cwd=REPO, capture_output=True)
-    if blob.returncode:
+    if subprocess.run(["git", "cat-file", "-e", "c6db4383^{commit}"], cwd=REPO).returncode:
         pytest.skip("dkify's 2.0.0 history is not in this clone (shallow?)")
+    blob = subprocess.run(["git", "show", f"c6db4383:{rel}"], cwd=REPO, capture_output=True, check=True)
     (legacy / rel).parent.mkdir(parents=True)
     (legacy / rel).write_bytes(blob.stdout)
     git(legacy, "add", "-A")

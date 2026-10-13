@@ -345,13 +345,10 @@ def plan(root: Path) -> dict:
             out["deletes"].append(rel)
         else:
             out["kept"].append((rel, f"edited since 3.x wrote it ({kind}); 3.5 does not use it"))
-    known = paths.data("legacy-renders")  # dkify 2.x's own renders, from its history (share/data)
-    for path in [f for top in legacy_renders(root) for f in ([top] if top.is_file() else sorted(top.rglob("*")))]:
-        rel = path.relative_to(root).as_posix()
-        if rel in entries or path.is_dir():
-            continue
-        commit = None if path.is_symlink() else _older_render(root, rel, path) or known.get(rel, {}).get(_sha(path))
-        if not commit:
+    for rel, path, commit in legacy_files(root, entries):
+        if path.is_symlink():  # never walked or moved: its target is not this tree's
+            out["kept"].append((rel, "a symlink, not dkify's to move: review it by hand"))
+        elif not commit:
             out["kept"].append((rel, LEGACY_KEPT))
         out["legacy"].append((rel, f".dk/adopt-review/{rel}" if commit and _set_aside(root, out, rel, path, commit)
                               else None, commit))
@@ -437,9 +434,29 @@ def _set_aside(root: Path, out: dict, rel: str, path: Path, commit: str | None, 
     return True
 
 
-def legacy_renders(root: Path) -> list[Path]:
-    """The `dk.*` skill dirs and command files dkify before 2.5.1 rendered (3.x and 3.5 render `dk-*`)."""
-    return sorted(p for top in LEGACY_DIRS if (root / top).is_dir() for p in (root / top).glob("dk.*"))
+def _leaves(path: Path) -> list[Path]:
+    """Every file under `path`; a symlink is a leaf, never followed."""
+    return [path] if path.is_symlink() or not path.is_dir() else [f for p in sorted(path.iterdir()) for f in _leaves(p)]
+
+
+def legacy_files(root: Path, listed: dict | None = None) -> list[tuple[str, Path, str | None]]:
+    """(rel, path, what proves it dkify's or None) for each file under the `dk.*` skill dirs and command files dkify
+    before 2.5.1 rendered (3.x and 3.5 render `dk-*`) that `listed` does not name. Proof: an earlier manifest in git
+    recorded these bytes for this path, or dkify's own history did (share/data/legacy-renders.json)."""
+    known, out = paths.data("legacy-renders"), []
+    for top in [root / t for t in LEGACY_DIRS if not (root / t).is_symlink() and (root / t).is_dir()]:
+        for path in [f for p in sorted(top.glob("dk.*")) for f in _leaves(p)]:
+            if (rel := path.relative_to(root).as_posix()) not in (listed or {}):
+                proof = None if path.is_symlink() else _older_render(root, rel, path) or known.get(rel, {}).get(_sha(path))
+                out.append((rel, path, proof))
+    return out
+
+
+def _failed(exc: Exception) -> str:
+    """The error, with the path it failed on when the OS names one."""
+    if isinstance(exc, OSError) and exc.filename:
+        return f"{exc.strerror or type(exc).__name__}: {exc.filename}"
+    return str(exc) if isinstance(exc, (AdoptError, ValueError)) else repr(exc)
 
 
 def _why(commit: str | None, unproven: str | None) -> str:
@@ -452,8 +469,8 @@ def adopt(root: Path, dry_run: bool = False) -> int:
     root = root.resolve()
     try:
         found = plan(root)
-    except (AdoptError, ValueError) as exc:  # ValueError: unreadable YAML, JSON or TOML
-        emit.event("error", str(exc), log=False)
+    except (AdoptError, ValueError, OSError) as exc:  # ValueError: unreadable YAML, JSON or TOML
+        emit.event("error", _failed(exc), log=False)
         return 2
     tx = scaffold.Transaction(root, dry_run=dry_run)
     try:
@@ -469,7 +486,7 @@ def adopt(root: Path, dry_run: bool = False) -> int:
     except Exception as exc:
         tx.rollback()
         mine = isinstance(exc, config.ConfigError)  # the person's own file or value: said plainly, a usage error
-        emit.event("adopt.failed", f"adopt failed, tree restored: {exc if mine else repr(exc)}", error=repr(exc))
+        emit.event("adopt.failed", f"adopt failed, tree restored: {exc if mine else _failed(exc)}", error=repr(exc))
         return 2 if mine else 1
     for rel in found["trees"]:
         tx.changes.append(("delete", rel + "/"))
