@@ -122,7 +122,7 @@ def test_user_hook_preserved_when_dkify_writes_settings_json(dk, make_repo):
     assert settings["permissions"] == {"allow": ["Bash(make:*)", "Bash(dkify:*)"]}  # user's rule kept first
     post = [h for group in settings["hooks"]["PostToolUse"] for h in group["hooks"]]
     assert USER_HOOK in post
-    assert any(h["command"].endswith("/bin/dkify hook tag-gate") for h in post)  # through the shim
+    assert any(h["command"].endswith('/bin:$PATH" dkify hook tag-gate') for h in post)  # the shim's directory first
     local = repo / ".claude/settings.local.json"
     assert not local.exists() or " hook plan-gate" not in local.read_text()
     # and a second sync does not duplicate dkify's entries

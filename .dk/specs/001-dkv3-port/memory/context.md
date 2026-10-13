@@ -12,7 +12,7 @@ Short-lived context for this feature, read at the start of every session that wo
 ## Important context
 
 - Source of truth: `briefs/00-dkv3-port-to-3.5.md` (one section per Plane item, reuse map, exit gates, staging, blockers).
-- Plane client → `dkify-marketplace-private` plugin (B2); run sync → dkify-ops C3 (B3). Neither is built here.
+- Plane client → the plane plugin in data-kinetic/dk-harnesses `plugins/plane` (B2, delivered 2026-10-07; D006); run sync → dkify-ops C3 (B3). Neither is built here.
 - One stage = one draft PR against `main`, titled `[DKOSPLAT-n] … (3.5 port)`.
 
 ## Open questions

@@ -164,6 +164,8 @@ tests = [
   "tests/acceptance/test_hooks.py::test_garbage_payload_never_blocks",
   "tests/acceptance/test_hooks.py::test_brief_prints_session_context",
   "tests/acceptance/test_hooks.py::test_rendered_hook_settings_call_the_same_entry",
+  "tests/acceptance/test_hooks.py::test_a_hooks_file_git_may_track_never_carries_a_machine_path",
+  "tests/acceptance/test_hooks.py::test_the_default_home_spelling_is_unchanged_and_machines_do_not_rewrite_each_other",
   "tests/acceptance/test_hooks.py::test_plan_gate_p95_latency",
 ]
 notes = "plan-gate and brief, on Claude, Codex and OMP payloads. tag-gate, stop and commit-msg are L4/L12 work."
@@ -229,7 +231,8 @@ tests = [
   "tests/unit/test_tags.py::test_changed_files_vs_merge_base_and_worktree",
   "tests/acceptance/test_tags_jev_check_cli.py::test_exit_codes_3_then_0_then_1",
   "tests/acceptance/test_tags_jev_check_cli.py::test_manual_only_reports_skip_and_exit_3",
-  "tests/acceptance/test_tags_jev_check_cli.py::test_check_passes_with_no_tags_and_fails_on_violation",
+  "tests/acceptance/test_tags_jev_check_cli.py::test_check_fails_with_no_tags_unless_opted_out_and_fails_on_violation",
+  "tests/unit/test_check.py::test_zero_tags_fails_unless_the_project_says_so",
   "tests/acceptance/test_tags_jev_check_cli.py::test_tag_gate_hook_uses_the_check_api",
   "tests/unit/test_check.py::test_manual_only_active_tag_fails",
 ]
@@ -257,7 +260,7 @@ notes = "task verify writes the author and trailer. Commits the agent makes itse
 [plugins-harness]
 status = "green"
 stage = "L11"
-tests = ["tests/acceptance/test_plugins_harness_cli.py::test_author_publish_install_verify","tests/unit/test_gitsrc.py::test_malicious_source_strings_are_refused","tests/unit/test_gitsrc.py::test_good_source_strings","tests/unit/test_harness_plugin.py::test_harness_new_then_verify_is_green","tests/unit/test_harness_plugin.py::test_harness_new_refuses_reserved_names","tests/unit/test_marketplace_leak.py::test_new_private_then_validate_clean","tests/unit/test_marketplace_leak.py::test_new_customer_scope_has_no_catalog","tests/unit/test_harness_plugin.py::test_plugin_exec_leaves_what_follows_the_separator_to_the_plugin"]
+tests = ["tests/acceptance/test_plugins_harness_cli.py::test_author_publish_install_verify","tests/unit/test_gitsrc.py::test_malicious_source_strings_are_refused","tests/unit/test_gitsrc.py::test_good_source_strings","tests/unit/test_harness_plugin.py::test_harness_new_then_verify_is_green","tests/unit/test_harness_plugin.py::test_harness_new_refuses_reserved_names","tests/unit/test_marketplace_leak.py::test_new_private_then_validate_clean","tests/unit/test_marketplace_leak.py::test_new_customer_scope_has_no_catalog","tests/unit/test_marketplace_leak.py::test_a_public_entry_cannot_name_a_dk_private_marketplace","tests/unit/test_harness_plugin.py::test_plugin_exec_leaves_what_follows_the_separator_to_the_plugin"]
 
 [task-log-review-dashboard]
 status = "green"
@@ -313,8 +316,12 @@ tests = [
   "tests/acceptance/test_init_sync.py::test_ci_workflow_is_seeded_only_when_asked_or_github_exists",
   "tests/acceptance/test_init_sync.py::test_ci_workflow_belongs_to_the_project_after_seeding",
   "tests/unit/test_check.py::test_leg_exception_fails_closed",
+  "tests/acceptance/test_ci_template.py::test_dkify_comes_from_the_pinned_commit",
+  "tests/acceptance/test_ci_template.py::test_the_check_step_fails_closed",
+  "tests/acceptance/test_ci_template.py::test_the_check_step_runs_the_real_check",
+  "tests/acceptance/test_ci_template.py::test_init_pins_ci_to_its_own_commit",
 ]
-notes = "init --ci (or ci = true, or an existing .github/) seeds the fail-closed dk.yml; doctor warns when it is missing."
+notes = "init --ci (or ci = true, or an existing .github/) seeds the fail-closed dk.yml and .github/dkify.pin, the dkify commit it installs; its check step needs a PASS for the tags leg; doctor warns when it is missing."
 
 [adopt]
 status = "green"
@@ -371,7 +378,7 @@ tests = [
   "tests/unit/test_stage_evidence.py::test_no_evidence_is_never_evidence",
   "tests/unit/test_stage_evidence.py::test_close_refuses_without_a_success_line",
 ]
-notes = "DKOSPLAT-77 part B, core half (D005): **Closed by** is a stage field `stage status --json` reports. /dk-stage writes it at close; closure and the stage view live in the plane plugin (dkify-marketplace-private); the dk-os validator proves the item from main."
+notes = "DKOSPLAT-77 part B, core half (D005): **Closed by** is a stage field `stage status --json` reports. /dk-stage writes it at close; closure and the stage view live in the plane plugin (data-kinetic/dk-harnesses `plugins/plane`, D006); the dk-os validator proves the item from main."
 
 [plan-gate-branch]
 status = "green"
@@ -392,8 +399,11 @@ status = "green"
 stage = "L11"
 tests = [
   "tests/unit/test_stage_contract.py::test_core_answers_what_the_plugin_captured",
+  "tests/unit/test_plane_plugin_home.py::test_living_pointers_name_dk_harnesses",
+  "tests/unit/test_plane_plugin_home.py::test_the_readme_gives_the_path_the_plugin_keeps_the_documents_at",
+  "tests/unit/test_plane_plugin_home.py::test_the_ledger_states_the_plugins_exit_code",
 ]
-notes = "DKOSPLAT-60 core half (3.5 port of dkify #501): the pinned `stage status --json` fields the plane plugin builds its stage view from (D005). The plugin itself (stage = work item, Verifying never Done, link-only exit 7) is dkify-marketplace-private work; its acceptance list is plugins-harness.md §6.1."
+notes = "DKOSPLAT-60 core half (3.5 port of dkify #501): the pinned `stage status --json` fields the plane plugin builds its stage view from (D005). The plugin itself (stage = work item, Verifying never Done, link-only exit 3) lives in data-kinetic/dk-harnesses `plugins/plane` (D006); its acceptance list is plugins-harness.md §6.1, with that repository's exit codes."
 
 [memory-merge]
 status = "green"
