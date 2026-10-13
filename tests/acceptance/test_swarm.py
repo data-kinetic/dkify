@@ -464,3 +464,27 @@ def test_the_brief_warns_when_the_gates_can_outlast_the_longest_shell_call(tmp_p
     repo.git("commit", "-qam", "lane gates")
     out = repo.dk("swarm", "prepare", "--task", "T001", "--max-workers", "1", expect=0)
     assert "the full gates `swarm merge` runs can outlast a 600000 ms shell call" in out.stdout + out.stderr
+
+
+def test_prepare_refuses_an_uncommitted_tasks_row_and_stashes_nothing(repo: Repo) -> None:  # #669
+    _user_change(repo)
+    repo.write(TASKS_REL, TWO_WAVES.replace("- [ ] T002 Add b — `b.py`\n",
+                                            "- [ ] T002 Add b — `b.py`\n- [ ] T005 Follow-up e — `e.py`\n"))
+    out = repo.dk("swarm", "prepare", "--task", "T005", expect=2)
+    said = out.stdout + out.stderr
+    assert TASKS_REL in said and f"git add -- {TASKS_REL} && git commit" in said and "Nothing was stashed" in said
+    assert repo.git("stash", "list").strip() == "" and repo.git("worktree", "list").count("\n") == 1
+    assert not list((repo.root / ".dk/runs").glob("*/swarm.json"))
+    assert "T005" in (repo.root / TASKS_REL).read_text()
+    # a declared file of the wave counts too; unrelated dirty files are still stashed as before
+    repo.git("add", TASKS_REL)
+    repo.git("commit", "-q", "-m", "add T005")
+    repo.write("e.py", "draft\n")
+    refused = repo.dk("swarm", "prepare", "--task", "T005", expect=2)
+    assert "e.py has uncommitted" in refused.stdout + refused.stderr
+    (repo.root / "e.py").unlink()
+    prepared = repo.result("swarm", "prepare", "--task", "T005")
+    assert "T005 Follow-up e" in (Path(prepared["lanes"][0]["worktree"]) / TASKS_REL).read_text()
+    assert "my uncommitted edit" not in (repo.root / "README.md").read_text()
+    repo.result("swarm", "abort", "--run", prepared["run"])
+    _assert_user_change(repo)
