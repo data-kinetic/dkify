@@ -14,6 +14,8 @@
       seeded                .dk/memory/ is kept; a pristine seed of a removed feature is deleted
       merge                 the old `dk:generated` block leaves AGENTS.md, CLAUDE.md and
                             .goosehints; dkify's old hook and MCP entries leave their settings
+    legacy dk.* renders no manifest lists (.claude/skills/dk.*/, .codex/, .agents/, .claude/commands/dk.*.md): set
+      aside like an older render when an older manifest or dkify's own (share/data) recorded them, else kept, said
     .dk/.venv, .dk/dkify.sqlite*, .dk/manifest.json, config.yaml, tags.yaml   removed
 then `dkify sync` renders the 3.5 surfaces. One Transaction: any failure restores the tree
 (.dk/.venv is removed last, after everything else has succeeded). `--dry-run` writes nothing.
@@ -48,6 +50,8 @@ REMOVED = (".dk/dkify.sqlite", ".dk/dkify.sqlite-wal", ".dk/dkify.sqlite-shm", "
 UNTOUCHED = (".dk/specs/", ".dk/plans/", ".dk/bugs/", ".dk/runs/")  # the project's own work, not 3.x machinery
 OLD_HOOK = re.compile(r"\.claude/hooks/|\.dk/scripts/|\bdkify\b|\bdkd\b")
 MODES = ("off", "shadow", "enforce")
+LEGACY_DIRS = (".claude/skills", ".codex/skills", ".agents/skills", ".claude/commands")
+LEGACY_KEPT = "legacy dk.* render, not dkify's to remove: review and delete by hand"
 
 
 class AdoptError(Exception):
@@ -252,7 +256,7 @@ def plan(root: Path) -> dict:
     if not manifest_path.is_file():
         raise AdoptError(f"{root} is not a dkify 3.x project (no .dk/manifest.json and .dk/config.yaml)")
     notes: list[str] = []
-    out = {"writes": {}, "deletes": [], "trees": [], "kept": [], "older": [], "notes": notes}
+    out = {"writes": {}, "deletes": [], "trees": [], "kept": [], "older": [], "legacy": [], "notes": notes}
     old = _yaml(root / ".dk" / "config.yaml")
     gates = root / ".dk" / "gates.yaml"
     out["config"] = convert_config(old, _yaml(root / ".dk" / "tags.yaml"), notes, _yaml(gates) if gates.is_file() else None,
@@ -318,13 +322,7 @@ def plan(root: Path) -> dict:
             commit = None if pristine else commit  # pristine here: by a manifest that could record an edit, any class
             # An older manifest's hash for this path is no proof nobody edited it: up to 3.0.0rc1, init and
             # `pack add` recorded what they found on disk. So it is set aside, never deleted, and said.
-            target = f".dk/adopt-review/{rel}"
-            if (root / target).exists():
-                out["kept"].append((rel, f"{_why(commit, unproven)}, and {target} is already there"))
-                continue
-            out["writes"][target] = path.read_bytes()
-            out["deletes"].append(rel)
-            out["older"].append((rel, target, commit))
+            _set_aside(root, out, rel, path, commit, unproven)
         elif (m := SKILL.match(rel)):
             # An edited 3.x skill is NOT made a live override: 3.x bodies call commands 3.5
             # removed (`dkify implement run`, `conductor`, `distributor`), and an override
@@ -347,6 +345,13 @@ def plan(root: Path) -> dict:
             out["deletes"].append(rel)
         else:
             out["kept"].append((rel, f"edited since 3.x wrote it ({kind}); 3.5 does not use it"))
+    for rel, path, commit in legacy_files(root, entries):
+        if path.is_symlink():  # never walked or moved: its target is not this tree's
+            out["kept"].append((rel, "a symlink, not dkify's to move: review it by hand"))
+        elif not commit:
+            out["kept"].append((rel, LEGACY_KEPT))
+        out["legacy"].append((rel, f".dk/adopt-review/{rel}" if commit and _set_aside(root, out, rel, path, commit)
+                              else None, commit))
     out["deletes"] += [rel for rel in REMOVED if (root / rel).is_file()]
     if (root / ".dk" / ".venv").is_dir():
         out["trees"].append(".dk/.venv")
@@ -417,6 +422,43 @@ def _goose_and_leftovers(root: Path, out: dict) -> None:
 # ----------------------------------------------------------------------------- apply
 
 
+def _set_aside(root: Path, out: dict, rel: str, path: Path, commit: str | None, unproven: str | None = None) -> bool:
+    """Move `rel` to .dk/adopt-review/<rel> and list it with what it matched; kept, and said, if that is taken."""
+    target = f".dk/adopt-review/{rel}"
+    if (root / target).exists():
+        out["kept"].append((rel, f"{_why(commit, unproven)}, and {target} is already there"))
+        return False
+    out["writes"][target] = path.read_bytes()
+    out["deletes"].append(rel)
+    out["older"].append((rel, target, commit))
+    return True
+
+
+def _leaves(path: Path) -> list[Path]:
+    """Every file under `path`; a symlink is a leaf, never followed."""
+    return [path] if path.is_symlink() or not path.is_dir() else [f for p in sorted(path.iterdir()) for f in _leaves(p)]
+
+
+def legacy_files(root: Path, listed: dict | None = None) -> list[tuple[str, Path, str | None]]:
+    """(rel, path, what proves it dkify's or None) for each file under the `dk.*` skill dirs and command files dkify
+    before 2.5.1 rendered (3.x and 3.5 render `dk-*`) that `listed` does not name. Proof: an earlier manifest in git
+    recorded these bytes for this path, or dkify's own history did (share/data/legacy-renders.json)."""
+    known, out = paths.data("legacy-renders"), []
+    for top in [root / t for t in LEGACY_DIRS if not (root / t).is_symlink() and (root / t).is_dir()]:
+        for path in [f for p in sorted(top.glob("dk.*")) for f in _leaves(p)]:
+            if (rel := path.relative_to(root).as_posix()) not in (listed or {}):
+                proof = None if path.is_symlink() else _older_render(root, rel, path) or known.get(rel, {}).get(_sha(path))
+                out.append((rel, path, proof))
+    return out
+
+
+def _failed(exc: Exception) -> str:
+    """The error, with the path it failed on when the OS names one."""
+    if isinstance(exc, OSError) and exc.filename:
+        return f"{exc.strerror or type(exc).__name__}: {exc.filename}"
+    return str(exc) if isinstance(exc, (AdoptError, ValueError)) else repr(exc)
+
+
 def _why(commit: str | None, unproven: str | None) -> str:
     return f"matched dkify's render from {commit}" if commit else f"matched a manifest {unproven} wrote, which can hold an edit"
 
@@ -427,8 +469,8 @@ def adopt(root: Path, dry_run: bool = False) -> int:
     root = root.resolve()
     try:
         found = plan(root)
-    except (AdoptError, ValueError) as exc:  # ValueError: unreadable YAML, JSON or TOML
-        emit.event("error", str(exc), log=False)
+    except (AdoptError, ValueError, OSError) as exc:  # ValueError: unreadable YAML, JSON or TOML
+        emit.event("error", _failed(exc), log=False)
         return 2
     tx = scaffold.Transaction(root, dry_run=dry_run)
     try:
@@ -444,7 +486,7 @@ def adopt(root: Path, dry_run: bool = False) -> int:
     except Exception as exc:
         tx.rollback()
         mine = isinstance(exc, config.ConfigError)  # the person's own file or value: said plainly, a usage error
-        emit.event("adopt.failed", f"adopt failed, tree restored: {exc if mine else repr(exc)}", error=repr(exc))
+        emit.event("adopt.failed", f"adopt failed, tree restored: {exc if mine else _failed(exc)}", error=repr(exc))
         return 2 if mine else 1
     for rel in found["trees"]:
         tx.changes.append(("delete", rel + "/"))
@@ -465,6 +507,7 @@ def adopt(root: Path, dry_run: bool = False) -> int:
     emit.result({"project": str(root), "dry_run": dry_run, "changes": [list(c) for c in tx.changes],
                  "kept": [list(k) for k in found["kept"]],
                  "older_renders": [{"path": rel, "to": target, "commit": commit} for rel, target, commit in found["older"]],
+                 "legacy_renders": [{"path": rel, "to": target, "matched": commit} for rel, target, commit in found["legacy"]],
                  "notes": found["notes"]},
                 f"adopt: {len(tx.changes)} path(s) {verb}, {len(found['kept'])} kept"
                 + ("; nothing written (--dry-run; `dkify sync` then renders the 3.5 surfaces)" if dry_run
