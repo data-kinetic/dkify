@@ -470,7 +470,7 @@ def cmd_harness(args: argparse.Namespace) -> int:
 
     project = paths.find_project()
     if project is None:
-        return _error("not inside a dkify project (no .dk/config.toml); run `dkify init`", 2)
+        return _error(paths.no_project(), 2)
     action = args.harness_action
     if action == "new":
         return cmd_new(args, project)

@@ -52,12 +52,33 @@ def connection_root(project: Path) -> Path:
     return common.parent / project.relative_to(top) if common.name == ".git" else project
 
 
+def legacy_3x(root: Path) -> str | None:
+    """What to do with `root`'s dkify 3.x remains, or None. `dkify adopt` takes a .dk/manifest.json beside a 3.x
+    .dk/config.yaml (or a hand-written .dk/config.toml): init over one makes #608's hybrid. A manifest alone has
+    nothing for adopt to read, so it is named as the stray it is."""
+    dk = root / ".dk"
+    if not (dk / "manifest.json").is_file():
+        return None
+    if (dk / "config.yaml").is_file() or (dk / "config.toml").is_file():
+        return (f"{root} has a dkify 3.x install (.dk/manifest.json): run `dkify adopt` there "
+                "(`--dry-run` lists every change first; see UPGRADING.md)")
+    return (f"{root}/.dk/manifest.json is a stray dkify 3.x manifest, with no .dk/config.yaml for `dkify adopt` to "
+            "read: remove it (`rm .dk/manifest.json`), then run `dkify init`")
+
+
+def no_project() -> str:
+    """Why this is no dkify project, and what to run: what legacy_3x says inside dkify 3.x remains, else `dkify init`."""
+    here = Path.cwd().resolve()
+    why = next((w for d in (here, *here.parents) if (w := legacy_3x(d))), None)
+    return "not inside a dkify project (no .dk/config.toml); " + (why or "run `dkify init`")
+
+
 def require_project() -> Path:
     """The project this command runs in, or exit 2 after saying how to make one."""
     if (project := find_project()) is None:
         from dkify import emit
 
-        emit.event("error", "not inside a dkify project (no .dk/config.toml); run `dkify init`", log=False)
+        emit.event("error", no_project(), log=False)
         raise SystemExit(2)
     return project
 

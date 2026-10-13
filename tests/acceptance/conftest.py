@@ -231,7 +231,7 @@ def repo(make_repo, kind) -> Path:
 
 
 def snapshot(root: Path, *, skip: tuple[str, ...] = (".git/", ".dk/runs/")) -> dict[str, str]:
-    """rel path -> sha256 for every file (and a `dir` entry per directory) under root. `.dk/runs/` is
+    """rel path -> "sha256 mode" for every file (and a `dir` entry per directory) under root. `.dk/runs/` is
     the append-only run log (gitignored): a failure is expected to be recorded there."""
     found: dict[str, str] = {}
     for path in sorted(root.rglob("*")):
@@ -241,7 +241,7 @@ def snapshot(root: Path, *, skip: tuple[str, ...] = (".git/", ".dk/runs/")) -> d
         if path.is_dir():
             found[rel + "/"] = "dir"
         else:
-            found[rel] = hashlib.sha256(path.read_bytes()).hexdigest()
+            found[rel] = f"{hashlib.sha256(path.read_bytes()).hexdigest()} {path.stat().st_mode & 0o7777:o}"
     return found
 
 
