@@ -17,10 +17,11 @@ import tempfile
 import time
 from pathlib import Path
 
-from dkify import __version__, config, context, emit, paths, render, stack
+from dkify import __version__, build_sha, config, context, emit, paths, render, stack
 
 SYNC_RECORD = ".dk/.sync.json"
 CI_WORKFLOW = ".github/workflows/dk.yml"
+CI_PIN = ".github/dkify.pin"  # the data-kinetic/dkify commit CI_WORKFLOW installs
 PROJECT_CONFIG = """\
 # dkify project config. `dkify config` shows every value and which layer set it;
 # `dkify config explain <key>` says what a key does. Local-only values go in
@@ -195,10 +196,17 @@ def _permission_hint(exc: BaseException) -> str:
 
 def seed_ci(root: Path, tx: Transaction, ci: bool = False) -> None:
     """CI is the backstop for what hooks cannot see. Seeded once, then the project's own: sync
-    never rewrites it. Written with --ci, `ci = true`, or when the repo already has .github/."""
+    never rewrites it. Written with --ci, `ci = true`, or when the repo already has .github/.
+    It installs the commit CI_PIN names, this dkify's own: a branch would change CI under the project."""
     wants = ci or config.get(config.load(root)[0], "ci") is True or (root / ".github").is_dir()
     if wants and not (root / CI_WORKFLOW).exists():
         tx.write(CI_WORKFLOW, paths.resolve("templates/github-ci.yml", root)[1].read_bytes())
+        sha = build_sha()
+        if sha and not (root / CI_PIN).exists():
+            tx.write(CI_PIN, f"# The data-kinetic/dkify commit {CI_WORKFLOW} installs; bump it to upgrade.\n{sha}\n")
+        elif not sha:
+            emit.warn(f"this dkify has no build commit (install.sh stamps one), so {CI_PIN} is not written and "
+                      f"{CI_WORKFLOW} fails until that file names the data-kinetic/dkify commit CI should run")
 
 
 def init(root: Path, agents: list[str] | None, force: bool = False, ci: bool = False) -> int:
