@@ -111,7 +111,8 @@ def read_toml(path: Path) -> dict:
     except FileNotFoundError:
         return {}
     except (OSError, ValueError) as exc:  # no TOML (file:line:col), not UTF-8, or not ours to read
-        where = f":{exc.lineno}:{exc.colno}: {exc.msg}" if getattr(exc, "colno", None) else f": {getattr(exc, 'strerror', None) or exc}"
+        at = re.search(r"^(.*) \(at line (\d+), column (\d+)\)$", str(exc))  # tomllib before 3.14 has no lineno/colno
+        where = f":{at[2]}:{at[3]}: {at[1]}" if at else f": {getattr(exc, 'strerror', None) or exc}"
         raise ConfigError(f"{path}{where}") from None
 
 
