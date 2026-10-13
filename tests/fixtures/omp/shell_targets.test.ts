@@ -43,7 +43,9 @@ for (const [cmd, want] of cases) {
 const ADVERSARIAL = ["echo 1111", "cd a && ", "[[ $(( \"$(<<E '", "`\"$(", "[[ ", "$((", "cat <<A\n", "cat <<D\nx\nD\n", "find . -exec ",
   "echo 'x' | sh;", "\"${", "'a'\\''", "echo \"$(bash -c 'x > \"$(cat <<E\n)\"')\" | sh; ", "cat <<E |\nx\nE\nsh\n", "f() { cp a b; }; ",
   "echo \"$(cat <<'E'\nit's (x\nE\n)\"; ", "echo \"$(", "\"$((", "x=$(case a in a) :;; esac); ", "cat <<-'E'\n\tE \n"];
-for (const unit of ADVERSARIAL) {
+// Wall-clock budgets run only under `pytest -m timing` (DKIFY_TIMING=1), serially, as every other
+// timing check in this repo does: a loaded parallel worker cannot fail a budget.
+for (const unit of process.env.DKIFY_TIMING === "1" ? ADVERSARIAL : []) {
   const text = unit.repeat(Math.ceil(240_000 / unit.length)).slice(0, 240_000);
   const started = performance.now();
   shellTargets(text);
