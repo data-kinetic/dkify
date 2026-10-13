@@ -387,12 +387,9 @@ def brief_text(m: dict, feature_dir: Path, row, lane: str, wt: Path) -> str:
 
 
 def _attribution(project: Path, cfg: dict):
-    from dkify import config, taskrun
+    from dkify import taskrun
 
-    try:
-        attrib = taskrun.attribution(project, cfg)
-    except config.ConfigError as exc:
-        raise SwarmError(str(exc)) from None
+    attrib = taskrun.attribution(project, cfg)  # a misspelt `attribution` is a ConfigError: main() says it, exit 2
     env = {}
     if attrib.author:
         name, _, email = attrib.author.rpartition("<")

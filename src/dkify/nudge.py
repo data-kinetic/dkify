@@ -585,8 +585,7 @@ def config_warned(root: Path, exc: Exception) -> int:
     """No nudge and no failed stop: the error and its fix said once per state of the files, and a feedback record."""
     from dkify import config, feedback, runlog
 
-    seen = runs(root) / "nudge.config-error.json"
-    key = {"error": str(exc), "mtimes": [p.stat().st_mtime_ns for _, p in config.layer_files(root) if p.is_file()]}
+    seen, key = runs(root) / "nudge.config-error.json", {"error": str(exc), "mtimes": [p.stat().st_mtime_ns for _, p in config.layer_files(root) if p.is_file()]}
     with contextlib.suppress(OSError, ValueError):
         if json.loads(seen.read_text()) == key:
             return 0

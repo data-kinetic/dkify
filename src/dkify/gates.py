@@ -191,12 +191,9 @@ def configured(project: Path, cfg: dict) -> tuple[str, list[Gate]]:
 
     section = cfg.get("gates", {}) if isinstance(cfg.get("gates"), dict) else {}
     chosen = section.get("preset", "auto")
-    try:  # a misspelt stack is not "auto", and a misspelt capture mode is not "failures": no gate runs
-        own_stack = config.choice(cfg, "stack", "auto")
-        config.choice(cfg, "capture.mode", "failures")
-        config.refuse(cfg, "gates", "capture")  # a budget, timeout or log cap of another type is no number
-    except config.ConfigError as exc:
-        raise GateConfigError(str(exc)) from None
+    own_stack = config.choice(cfg, "stack", "auto")  # a misspelt stack is not "auto", and a misspelt capture mode
+    config.choice(cfg, "capture.mode", "failures")  # is not "failures": a ConfigError (main() says it), no gate runs
+    config.refuse(cfg, "gates", "capture")  # a budget, timeout or log cap of another type is no number
     if chosen == "auto":
         chosen = stack.effective(project, own_stack)
     gates = preset(project, chosen) + _extra(section.get("extra", []))

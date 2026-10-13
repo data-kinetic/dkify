@@ -149,9 +149,9 @@ def test_the_gates_refuse_a_budget_or_a_timeout_of_another_type(tmp_path: Path) 
     for section, named in (({"budget": "4"}, "gates.budget = '4' is not a whole number"),
                            ({"budget_timeout_s": "60"}, "gates.budget_timeout_s = '60' is not a number"),
                            ({"plugins": "jev"}, "gates.plugins = 'jev' is not a list of strings")):
-        with pytest.raises(gates.GateConfigError, match=named.replace("[", r"\[")):
+        with pytest.raises(config.ConfigError, match=named.replace("[", r"\[")):  # main() says it, exit 2
             gates.configured(tmp_path, {"gates": {"preset": "none", **section}})
-    with pytest.raises(gates.GateConfigError, match="capture.max_mb = True is not a number"):
+    with pytest.raises(config.ConfigError, match="capture.max_mb = True is not a number"):
         gates.configured(tmp_path, {"gates": {"preset": "none"}, "capture": {"max_mb": True}})
 
 

@@ -98,8 +98,8 @@ def test_a_refusal_names_the_layer_file_and_the_command_that_mends_it(tmp_path: 
     assert config.refusal({"agents": ["cluade"]}, "agents", "why") == "why"  # no layers known: no file to name
 
 
-def test_swarm_refuses_a_misspelt_attribution_as_its_own_error(tmp_path: Path) -> None:
-    with pytest.raises(swarm.SwarmError, match="attribution = 'Dkify' is none of: none, dkify"):
+def test_swarm_stops_on_a_misspelt_attribution(tmp_path: Path) -> None:
+    with pytest.raises(config.ConfigError, match="attribution = 'Dkify' is none of: none, dkify"):  # main() says it
         swarm._attribution(tmp_path, {"attribution": "Dkify"})
 
 

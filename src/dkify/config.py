@@ -228,9 +228,8 @@ def refusal(cfg: dict, dotted: str, why: str) -> str:
     if (label := getattr(cfg, "origin", {}).get(dotted, "packaged")) == "packaged":
         return why
     flag, good = {"machine": " --machine", "local": " --local"}.get(label, ""), shlex.quote(format_value(get(read_toml(DEFAULTS), dotted)).strip('"'))
-    return (f"{why} (set in the {label} layer, {dict(layer_files(cfg.project)).get(label.split()[0])}"
-            f"{': every project on this machine reads it' if label == 'machine' else ''}); fix: "
-            f"`dkify config set {dotted} {good}{flag}` or `dkify config unset {dotted}{flag}`")
+    return (f"{why} (set in the {label} layer, {dict(layer_files(cfg.project)).get(label.split()[0])}{': every project on this machine reads it' if label == 'machine' else ''}); "
+            f"fix: `dkify config set {dotted} {good}{flag}` or `dkify config unset {dotted}{flag}`")
 
 
 def wrong_values(project: Path | None, under: str = "") -> list[str]:

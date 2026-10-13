@@ -100,8 +100,7 @@ def run(project: Path | None) -> int:
         cfg = config.load(project)[0]
     except config.ConfigError as exc:  # doctor still runs, so it can say which file, line and column
         cfg = {}  # and skips what reads the config
-        findings.append(("error", f"config cannot be read: {exc}", "mend that line in an editor (an agent may: an "
-                         "edit to a config file always passes the guards), or `dkify config unset <the key on it>`"))
+        findings.append(("error", f"config cannot be read: {exc}", "mend that line in an editor (an agent may: an edit to a config file always passes the guards), or `dkify config unset <the key on it>`"))
     if project is not None:
         check(paths.git_root(project) is not None, "warn",
               f"{project} is not a git repository: features get no branch, and task verify, swarm and "
