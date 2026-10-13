@@ -93,7 +93,7 @@ class GateResult:
     def record(self) -> dict:
         """The dk.task-attempt.v1 `gates[]` entry (plus additive detail)."""
         out = {"name": self.name, "exit": self.exit, "passed": self.passed, "ms": self.ms, "log": self.log,
-               "outcome": self.outcome}
+               "outcome": self.outcome, "command": redact(self.command)}
         if self.reason:
             out["reason"] = self.reason
         if self.env_category:

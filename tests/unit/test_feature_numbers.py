@@ -29,3 +29,18 @@ def test_offline_falls_back_to_this_clone_and_says_so(project, capsys):
     assert features.create(project, "first", branch=False)["feature"] == "001-first"
     out = capsys.readouterr()
     assert "checked against this clone only" in out.out + out.err
+
+
+def test_every_feature_in_this_repository_resolves_by_its_number():
+    """Two branches each took 002 (002-plane-plugin-home, then 002-context-mode-36, now 004): `--feature 002`
+    matched both and resolved neither. Each number in dkify's own .dk/specs/ names exactly one feature."""
+    from pathlib import Path
+
+    repo = Path(__file__).resolve().parents[2]
+    names = features.all_features(repo)
+    numbers = [name.split("-", 1)[0] for name in names]
+    assert len(numbers) == len(set(numbers)), sorted(numbers)
+    for name, number in zip(names, numbers, strict=True):
+        assert features.resolve(repo, number).name == name
+    assert features.resolve(repo, "002").name == "002-plane-plugin-home"
+    assert features.resolve(repo, "004").name == "004-context-mode-36"

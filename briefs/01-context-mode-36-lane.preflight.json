@@ -1,0 +1,194 @@
+{
+  "ready": true,
+  "blockers": [],
+  "nits": [
+    {
+      "persona": "Platform Steward",
+      "note": "[VERLOG] is applied as this repo's own rule (no version bump, no CHANGELOG edit: 'Bump it only when asked', AGENTS.md). Stage 1 ships a seam to every machine at its next install from main, but dk-os CI stays pinned at a4ac60e3 (v3.6.4) and never sees it.",
+      "fix": "Nothing to change in the PRs. If dk-os CI ever needs agent_session_id on attempts, ask Philipp for a patch bump (scripts/bump_version.py patch --pr) and re-pin .github/dkify-tools.json in dk-os."
+    },
+    {
+      "persona": "Spec Director",
+      "note": "No dk-worker subagent transcript exists on this machine (2,192 subagent meta.json files inspected: general-purpose, Explore, fork, …). The reader's rules were verified on Explore and general-purpose subagents and on main sessions, Claude Code 2.1.278-2.1.291 (assumption A-2).",
+      "fix": "Verification step 4 runs one --spawn task in a scratch 3.6 project and quotes the attempt, the task.usage line and the exported document. If the worker's file differs, fix transcript.py and add that file (reduced to structure) as a fixture before Stage 2 merges."
+    },
+    {
+      "persona": "Ops Backbone",
+      "note": "AD-1 (code lives in scripts/, core gets about 9 lines) and AD-8 (dkify projects to dk.run.v3, dkify-ops transports) are architecture-shaped and were decided autonomously, as the run's instructions required. The brief states the strongest objection to AD-1 and the one-line alternative (Stage 2 as src/dkify/usage.py if the owner grants the budget).",
+      "fix": "Philipp confirms or overrules both when Stage 1 and Stage 2 are reviewed, before Stage 3 depends on them. AD-8 also needs dk-os's agreement in the X-B issue."
+    },
+    {
+      "persona": "Platform Steward",
+      "note": "The all-refs gap proof covers the 45 remote branches of the dkify 3.5/3.6 line. dk-harnesses was searched on its default branch only (12 connector directories, no Context Mode or usage plugin); its 3 other branches were not searched.",
+      "fix": "No effect on this brief, which builds nothing there. The dk-harnesses issue for the connector (after a keep verdict) repeats the search over all four branches before proposing plugins/context-mode."
+    },
+    {
+      "persona": "Brook Miller",
+      "note": "The needed-by dates in 'Prerequisites' are derived from DK-OS spec 012's calendar (live week 2026-10-12 to 10-18, replay 10-14 to 10-17, verdict 10-19/20). With the brief written on 10-06 and four cross-repo items open (X-A to X-D), that calendar is at risk. The brief says so; it does not re-plan it.",
+      "fix": "Philipp re-plans the pilot window on DKDEVOPS-418 once R1 and R2 are recorded, and 012's lanes.json flip date moves with it."
+    },
+    {
+      "persona": "Platform Steward",
+      "note": "The hosted runner is described as 'on the 3.0 line' from the brief's premise and marked not verified. carbon's log mentions a recovered dkify 2.5.1 runner manifest (f65377a), so the deployed template's dkify line is uncertain.",
+      "fix": "No effect here: the hosted runner is not reached either way (unrelated git history, no shared wheel). Verify it in the hosted Context Mode follow-up behind R3."
+    },
+    {
+      "persona": "Demo Sprinter",
+      "note": "Under R2-B the live lane's volume depends on Philipp starting pilot sessions through the launcher; sessions from the desktop app, an IDE or cmux fall in the 'without' cohort (truthfully stamped). The brief names this as what would make its R2 recommendation wrong.",
+      "fix": "Decide R2 with that in mind. If terminal-started sessions are the minority, choose R2-A and accept its cost (core render lines, OMP reads .mcp.json)."
+    },
+    {
+      "persona": "Spec Director",
+      "note": "The brief is 1,088 lines and four stages, with Stage 3 gated on two open decisions.",
+      "fix": "/dk-stage init with one stage per 'Delivery' bullet; Stage 3's entry gate is 'R1 and R2 recorded in .dk/memory/decisions.md'."
+    }
+  ],
+  "open_decisions": [
+    {
+      "id": "R1",
+      "status": "open - reserved for Philipp, not a blocker",
+      "question": "How to handle Context Mode's machine-global /tmp 'server running' marker with several interactive sessions at once.",
+      "options": [
+        "A: per-session marker directory with no package change (exec wrapper writes the marker with the server's pid; hooks get CONTEXT_MODE_MCP_SENTINEL_DIR); upstream issue drafted for Philipp to file",
+        "B: patch server.bundle.mjs at bootstrap to honour the same variable, stamp patch_sha, upstream PR",
+        "C: serialize machine-wide (the 3.0 choice)",
+        "D: accept the shared marker, document and warn"
+      ],
+      "recommendation": "A, falling back to B only if the first live two-session test disproves A's two pinned assumptions.",
+      "gates": "Stage 3 and the 'on' arm of Stage 4",
+      "needed_by": "2026-10-07 to hold 012's calendar"
+    },
+    {
+      "id": "R2",
+      "status": "open - reserved for Philipp, not a blocker",
+      "question": "Does the opt-in apply to all dk-os Claude sessions (project-scoped) or only to sessions started through a dkify command?",
+      "options": [
+        "A: project-scoped (.mcp.json + settings hooks); reaches every session in the checkout, resumed nudges and OMP; 40-60 core lines if rendered by dkify sync",
+        "B: per session through a launcher (claude --session-id --mcp-config --settings); no core lines; relies on starting sessions through it",
+        "C: B now, A only if the verdict is 'dkify default'"
+      ],
+      "recommendation": "C.",
+      "gates": "what Stage 3 builds (the delivery layer and where guard-parity hook entries live)",
+      "needed_by": "2026-10-07 to hold 012's calendar"
+    },
+    {
+      "id": "R3",
+      "status": "open - reserved for Philipp, not a blocker",
+      "question": "Elastic-2.0 licence sign-off before any 'dkify default' (internal pilot use assumed fine).",
+      "options": [
+        "A: sign off internal pilot use only, decide the rest at the verdict",
+        "B: start the ruling now, in parallel with the pilot (four questions: download-not-bundle, hosted-service clause, patching, customer-scoped marketplaces)",
+        "C: rule out 'default' now"
+      ],
+      "recommendation": "B.",
+      "gates": "acting on a 'default recommended' result; the hosted Context Mode follow-up; R1-B if chosen",
+      "needed_by": "before 012's verdict, 2026-10-19/20"
+    }
+  ],
+  "preflight_log": {
+    "passes": 3,
+    "personas_run": [
+      "Platform Steward",
+      "Spec Director",
+      "Demo Sprinter",
+      "Ops Backbone",
+      "Brook Miller"
+    ],
+    "special_passes_run": [
+      "[NODUP] duplication/drift (5)",
+      "[NODUP]/[ROOTC] existing-implementation (5b)",
+      "[WHOLE]/[PROOF] completion-gate soundness (5c)",
+      "[ENVSEP] environment separation (5d)",
+      "[OPSRD] ops-readiness (6): N/A, no backend process, reason recorded in the brief",
+      "[OBSTK] existing stack (7): telemetry-only; emit path named"
+    ],
+    "blockers_found": 9,
+    "blockers_fixed": 9,
+    "nits_found": 15,
+    "nits_folded_count": 7,
+    "nits_surviving": 8,
+    "fixed_blockers": [
+      {
+        "pass": 1,
+        "persona": "Spec Director",
+        "tag": "[NODUP]",
+        "issue": "An unverified reuse premise (L001): the draft had the replay harness read the bound workspace from `dkify --json ops status`. dk-os spec 014 contracts/cli.md gives that command's output as {connected, org, principal, scopes, capabilities, config, model_key, inbox}; only `dkify connect` prints workspace_id.",
+        "quote": "\"Verify the ACTIVE datastore, not the directory's existence… Determine the active datastore from behavior… not directory presence.\" (tumeke-tools .dk/memory/lessons.md, cited beside dk-alchemy #885)",
+        "fix": "Read the contract at dk-os origin/main 05b2302. The check is now fail-closed: unconnected, the harness runs local-only; connected, it refuses unless ops status reports workspace_id and api_base, which X-B must add. Recorded in the absent-or-inert table."
+      },
+      {
+        "pass": 1,
+        "persona": "Spec Director",
+        "tag": "[PROOF]",
+        "issue": "Numbers and citations the evidence did not support: reuse-map counts (26 against 30 rows, then 32 with rows 25 and G7); '47 commits with a Run-Id trailer' (47 subjects counted, trailer checked on one); 3.0 line numbers for _boundaries and count_rereads; 'D004 forbids a raise' (three later rulings raised the budget); the `exit: null` rule guessed before gates.py:363-365 was read; and, introduced in pass 1's own edit, 'isolation held on 3.0' (the differential run never happened).",
+        "quote": "\"Verify before done — Run tests. Check logs. Diff changes against expectations. Never claim completion without proof.\" (tumeke-tools .dk/memory/principles.md)",
+        "fix": "Each recounted or re-read at the ref and corrected in place; estimates are now labelled as estimates; the brief opens with 'What this brief does not establish' (nothing was run)."
+      },
+      {
+        "pass": 1,
+        "persona": "Ops Backbone",
+        "tag": "[NODUP]",
+        "issue": "Gap-proof cells that the stated command had not produced (pass 5b): the node-runtime and transcript-location rows used narrower patterns than the ones run, and the single comparator/replay hit was described from memory as an idempotency test.",
+        "quote": "\"when Rocksteady detected a worker trying to add a util/helper that already exists... refused\" (rocksteady PLAYBOOK.md §Journal Hygiene)",
+        "fix": "Re-ran the narrowed patterns across share, core, tests, scripts, schemas and .github (all 0, or the two hook-payload fixtures); named the real hit (tests/unit/test_watch.py:1); added a jsonschema row."
+      },
+      {
+        "pass": 1,
+        "persona": "Ops Backbone",
+        "tag": "[NODUP]",
+        "issue": "Two artifacts were used with no reuse row: 017's compaction recorder (HOOK_SCRIPT, HOOK_EVENTS, recorder_command, settings_fragment) for the replay, and a JSON Schema validator that `export` needs at run time. A third, the harness's load threshold, was its own constant beside DKOSPLAT-101's budget.",
+        "quote": "\"when Rocksteady detected a worker trying to add a util/helper that already exists... refused\" (rocksteady PLAYBOOK.md §Journal Hygiene)",
+        "fix": "Row 25 (port with a parity test, signatures read at 3.0 compaction.py:57/80/97/105); G7 (genuine gap: validate.py:3 says there is no jsonschema dependency; a subset validator that raises on any unimplemented keyword); the load budget is read from the key X-D's PR names."
+      },
+      {
+        "pass": 1,
+        "persona": "Platform Steward",
+        "tag": "[ROOTC]",
+        "issue": "Capture living under scripts/ is a stopgap for a capability the brief says is kept whatever the verdict, and it was not labelled as one or tracked.",
+        "quote": "\"fix(edge): disable broken keepalived-exporter sidecar (v2.0.100, real fix for #832, tracked in #838) (#839)\" (dk-alchemy c79fc63)",
+        "fix": "'After the verdict' labels it a stopgap, states the real fix (one core module once dkify#546 step 3 frees about 700 lines) and has Stage 2's PR file the dkify issue and name its number in the module docstring and PR body."
+      },
+      {
+        "pass": 1,
+        "persona": "Platform Steward",
+        "tag": "[LOUD]",
+        "issue": "An attempt whose session's main transcript could not be read would have been exported with `extensions: []`, which DK-OS reads as the 'without' cohort: an unknown presented as a known.",
+        "quote": "\"fix(auth): fail loudly when Redis unavailable instead of broken in-memory fallback (#469)\" (dk-alchemy ac42253)",
+        "fix": "The cohort is decided from the session's main transcript, separately from the numbers. A cohort that cannot be established is not exported: listed as cohort-unknown, exit 1 (scenario 13a, a test)."
+      },
+      {
+        "pass": 1,
+        "persona": "Spec Director",
+        "tag": "[TYPED]",
+        "issue": "Constraints that lived only in prose: capture opens only the named session's files; nothing textual leaves capture; P-5's environments; P-8's health probe; the harness's ordering, model, load and leftover rules.",
+        "quote": "\"One tag per constraint. If you can't write a test for it, it's not a tag — it's a guideline. Tags are enforced at CI.\" (tumeke-tools .dk/memory/tags.md)",
+        "fix": "Verification ends with a constraint-to-check table (25 rows), including a decoy-session test, a planted canary string, a golden argv/environment test and a 'no second seam writer' grep."
+      },
+      {
+        "pass": 2,
+        "persona": "Platform Steward",
+        "tag": "[ENVSEP]",
+        "issue": "Two environment rows asserted what had not been derived: the replay root's separation from the live lane rested on a field dkify-ops does not expose, and the hosted runner was stated to be 'built from release/3.0'.",
+        "quote": "\"An environment is named before it is changed. Every change states WHICH environments it reaches — derived from which overlays consume the edited file, never assumed\" (kit memory/tags.md [ENVSEP]; dk-alchemy #1173, incident 2026-08-07)",
+        "fix": "The reachability paragraph now says the check cannot be made by a machine today and is fail-closed in both states; the hosted-runner row is marked 'taken from the premise, not verified here'."
+      },
+      {
+        "pass": 2,
+        "persona": "Ops Backbone",
+        "tag": "[NODUP]",
+        "issue": "The mapping needed `gates[].command`, which `GateResult.record()` drops, and the draft's first design would have rebuilt it from config at projection time: a second, drifting source for a value the gate already holds.",
+        "quote": "\"when Rocksteady detected a worker trying to add a util/helper that already exists... refused\" (rocksteady PLAYBOOK.md §Journal Hygiene)",
+        "fix": "Reuse row 2: extend GateResult.record (gates.py:82) with the redacted command, all seven call-sites listed; +1 core line."
+      }
+    ],
+    "folded_nits": [
+      "Ops Backbone (N11, scope law): the upstream issue/PR on mksglu/context-mode is drafted for Philipp to file, never filed by an agent.",
+      "Brook Miller [OWNDEP]: every prerequisite now says what it gates and by when.",
+      "Brook Miller [EMPTY]: the default-readiness table has a state column; no blank cell.",
+      "Brook Miller [CHALLENGE]: R1 and R2 each say what would make the recommendation wrong; AD-1 carries its strongest objection.",
+      "Brook Miller [CORRVIS]: the brief opens with the six premises it was given that the refs contradicted, and what each changes.",
+      "Spec Director (self-containment): the task.usage record, its fixture, the file list and when capture runs are now written out.",
+      "Demo Sprinter (run path): 'How it is run' gives the exact commands from a dkify checkout."
+    ]
+  }
+}

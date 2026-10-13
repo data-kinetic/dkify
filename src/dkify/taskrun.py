@@ -571,6 +571,8 @@ def _record(project: Path, snap: dict, row, outcome: str, **extra: object) -> di
         fields["wave"] = int(wave) if wave.isdigit() else wave
     if os.environ.get("DKIFY_SWARM_RUN"):
         fields["swarm_run"] = os.environ["DKIFY_SWARM_RUN"]
+    if detect_agent() == "claude" and os.environ.get("CLAUDE_CODE_SESSION_ID"):
+        fields["agent_session_id"] = os.environ["CLAUDE_CODE_SESSION_ID"]
     fields.update(extra)
     return runlog.record_attempt(project, **fields)
 
@@ -670,7 +672,8 @@ def _plugin_gates(v: Verify, results: list) -> str | None:
             why = late or f"plugin gate {name}: " + ("; ".join(map(str, result.get("reasons") or [])) or
                                                       str(result.get("verdict") or f"exit {code}, no result"))
             results.append({"name": f"plugin:{name}", "exit": code, "passed": False, "ms": v.spans.rows[-1]["ms"],
-                            "log": None, "reason": why, "outcome": "timeout" if late else "fail"})
+                            "log": None, "reason": why, "outcome": "timeout" if late else "fail",
+                            "command": f"dkify plugin exec {name} gate"})
             blocks.append(why)
     v.not_judged = {n: verdict + (f" ({why})" if why else "")
                     for n, (verdict, why) in runlog.unjudged(v.plugin_gates).items()}
