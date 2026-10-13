@@ -60,6 +60,7 @@ const RUN = new RegExp(`[^${WS}\\\\#'"$\`<>()\\[\\];&|]+`, "y");
 const SPECIAL = new Set(" \t\n\r\f\v\\#'\"$`<>()[];&|");
 const DQ_RUN = /[^"\\$`]+/y;
 const BODY_RUN = /[^"\\$`\n]+/y;
+const TEXT_RUN = /[^\\()'"`$]+/y;
 const PLAIN = /^[\w./=+,:@%-]+$/;
 const ANSI = /\$'(?:[^'\\]|\\[\s\S])*'/y;
 const HEREDOC = new RegExp(`<<-?[ \\t]*((?:[^${WS};&|<>()'"\\\\]|\\\\[^\\n]|'[^'\\n]*'|"(?:[^"\\\\\\n]|\\\\[^\\n])*")+)`, "y");
@@ -80,7 +81,7 @@ const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "su"]);
 const FIND_EXEC = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
 const STOPS = new Set(["", " ", "\t", "\r", "\n", ";", "&", "|", ")", "<", ">"]);
 type Code = [string, Code[], [number, number][]?];
-type Rec = { spans: [number, number][]; v: boolean | null };
+type Rec = { spans: [number, number][]; v: boolean | null | Rec }; // v: a Rec once its output went into that command
 type Cmd = { head: string; c: boolean; here: boolean; last: string; wrap: string }; // the command word, a `-c` seen, a here-string next…
 const at = (re: RegExp, s: string, i: number) => ((re.lastIndex = i), re.exec(s));
 const base = (w: string) => w.split("/").pop() ?? "";
@@ -116,28 +117,66 @@ export function shellCode(s: string, depth = 0): Code {
   const known = memo.get(key);
   if (known) return known;
   const ok: Record<string, boolean> = { "'": true, '"': true, "$'": true, "((": true, "[[": true, "<<": true };
+  // data: only a '…' or a quoted-delimiter heredoc body (inert by definition), and none if any of s
+  // lexed ambiguously (an unclosed construct, `$((` that is no arithmetic, `case` inside `$(…)`)
   const data: [number, number][] = [];
-  let held = false, closeAt = -1; // one test or arithmetic open at a time; the next `]]`
+  let held = false, closeAt = -1, bad = false, pairs: Map<number, number> | null = null, docsKept = 0; // one test or arithmetic open at a time; the next `]]`
+  let budget = 2 * s.length + 4096; // asText reads at most this much in all; past it, nothing is inert (-2)
+  const asText = (j: number, q: string): number => { // where bash 3.2 ends the `$(` (q ")") or `…` opened before j: it
+    const stack = [q], begin = j, stop = Math.min(s.length, j + budget); // matches them as text, blind to heredocs
+    while (j < stop) { // (-1: never, a syntax error, so none of it runs)
+      const run = at(TEXT_RUN, s, j);
+      if (run) { j = Math.min(j + run[0].length, stop); continue; }
+      const c = s[j], top = stack[stack.length - 1];
+      if (c === "\\") j += 1;
+      else if (c === top) {
+        stack.pop();
+        if (!stack.length) return j;
+      } else if (top === ")" && (c === "(" || c === "'")) {
+        if (c === "(") stack.push(")");
+        else j = s.indexOf("'", j + 1) < 0 ? s.length : s.indexOf("'", j + 1);
+      } else if ((top !== "`" && (c === '"' || c === "`")) || (top === '"' && s.startsWith("$(", j))) {
+        stack.push(c === "$" ? ")" : c);
+        if (c === "$") j += 1;
+      }
+      j += 1;
+    }
+    budget -= j - begin;
+    return j >= s.length ? -1 : -2;
+  };
+  const arith = (j: number): boolean => { // `$((` at j is arithmetic: its inner `(` closes just before its outer (else `$(` + `(`)
+    if (!pairs) {
+      pairs = new Map();
+      const stack: number[] = [];
+      for (const m of s.matchAll(/[()]/g)) {
+        if (m[0] === "(") stack.push(m.index);
+        else if (stack.length) pairs.set(stack.pop() as number, m.index);
+      }
+    }
+    const inner = pairs.get(j + 2), yes = inner !== undefined && pairs.get(j + 1) === inner + 1;
+    bad = bad || !yes;
+    return yes;
+  };
   const testCloses = (i: number) => { // a `]]` after i: one search per `]]`, none once there is none
     if (closeAt < i) { closeAt = s.indexOf("]]", i); ok["[["] = closeAt >= 0; }
     return ok["[["];
   };
-  const docEnd = (j: number, delim: string): [number, number] | null => { // the heredoc's terminator line from j
-    while (ok["<<"]) {
+  const docEnd = (j: number, delim: string, tabs: boolean): [number, number] | null => { // its terminator line from j, as bash
+    while (ok["<<"]) { // matches it: the line exactly, but for leading tabs after `<<-`
       let e = s.indexOf("\n", j);
       if (e < 0) e = s.length;
-      if (s.slice(j, e).replace(/^[ \t]+|[ \t]+$/g, "") === delim) return [j, e];
+      if ((tabs ? s.slice(j, e).replace(/^\t+/, "") : s.slice(j, e)) === delim) return [j, e];
       ok["<<"] = e < s.length;
       j = e + 1;
     }
     return null;
   };
   // A "…" from j, or a heredoc body up to stop: [end, plain, subs, its literal spans].
-  const dq = (j: number, depth: number, sink: boolean, stop?: number): [number, boolean, Code[], [number, number][]] => {
+  const dq = (j: number, depth: number, sink: boolean | Rec, stop?: number): [number, boolean, Code[], [number, number][]] => {
     const subs: Code[] = [], lits: [number, number][] = [], start = j, end = stop ?? s.length;
     let plain = true;
     while (j < end && (stop !== undefined || s[j] !== '"')) {
-      if (depth < 32 && (s[j] === "`" || (s.startsWith("$(", j) && !s.startsWith("$((", j)))) {
+      if (depth < 32 && (s[j] === "`" || (s.startsWith("$(", j) && !(s.startsWith("$((", j) && arith(j))))) {
         const [code, inner, k] = scan(j + 1 + (s[j] === "$" ? 1 : 0), s[j] === "$" ? ")" : "`", depth + 1, sink);
         subs.push([code, inner]);
         plain = false;
@@ -172,15 +211,22 @@ export function shellCode(s: string, depth = 0): Code {
     }
     return [i, parts.join("")];
   };
-  // Code from i to `close`; sink: where its output goes is harmless (it is not run).
-  const scan = (i: number, close: string, depth: number, sink: boolean): [string, Code[], number] => {
+  // Code from i to `close`; sink: its output is harmless (true), or is the command `sink` is the
+  // record of (inside its `$(…)`), whose own fate then decides its data's.
+  const scan = (i: number, close: string, depth: number, sink: boolean | Rec): [string, Code[], number] => {
     const out: string[] = [], subs: Code[] = [];
-    let docs: [string, boolean, boolean, Rec | null][] = [], cands: string[] = [];
+    let docs: [string, boolean, boolean, Rec | null, boolean][] = [], cands: string[] = [];
     let word = "", cmd = true, nest = 0, mode = "", ar = 0, piped = false;
+    let cases = 0; // `case`s open here: a `)` at their level ends a pattern, it closes nothing
+    const start = i, kept = docsKept;
     let w: Cmd = fresh(), cur: Rec = { spans: [], v: null }, pend: Rec[] = [];
     let mark: [number, number, number, number, string, boolean, number, Cmd, string[], string] | null = null;
     const ended = (word: string) => { // a word is done: which command this is, and is a `-c` script next
       if (!word) return;
+      if (!w.head && (word === "case" || word === "esac")) {
+        cases = Math.max(cases + (word === "case" ? 1 : -1), 0);
+        bad = bad || close === ")"; // bash 3.2 ends `$(…)` at a pattern's `)`, zsh does not
+      }
       if (SHELLS.has(w.head) && /^-[a-zA-Z]*c[a-zA-Z]*$/.test(word)) w.c = true;
       else if (FIND_EXEC.has(word) || word === "{") { w.head = ""; w.c = false; }
       else if (!w.head && !skipped(word, w.last, w.wrap)) w.head = base(word);
@@ -191,13 +237,14 @@ export function shellCode(s: string, depth = 0): Code {
     };
     const isData = () => DATA.test(w.head) || ((w.head === "git" || w.head === "gh") && MSG.has(w.last)); // what it is handed is data it reads
     const keep = (spans: [number, number][], rec: Rec) => { // spans of data for rec: spared if rec stays data to the end
+      while (typeof rec.v === "object" && rec.v !== null) rec = rec.v; // its output went into another command: that one decides
       if (rec.v !== false) (rec.v ? data : rec.spans).push(...spans);
     };
     const finish = (pipe: boolean) => { // a command ends; a stage that is no data reader makes all before it code
       if (!DATA_PIPE.test(w.head)) for (const r of pend) { r.v = false; r.spans = []; }
       pend.push(cur);
       if (!pipe) {
-        for (const r of pend) if (r.v === null) { r.v = sink; if (sink) data.push(...r.spans); }
+        for (const r of pend) if (r.v === null) { const spans = r.spans; r.v = sink; r.spans = []; keep(spans, r); }
         pend = [];
       }
       cur = { spans: [], v: null };
@@ -218,9 +265,11 @@ export function shellCode(s: string, depth = 0): Code {
         continue;
       }
       const c = end ? "" : s[i];
-      if (end || (close && c === close && !nest && !mode)) {
+      if (end || (close && c === close && !nest && !mode && !(cases && c === ")"))) {
         ended(word);
         finish(false);
+        bad = bad || docs.length > 0 || nest !== 0 || (end && !!close); // unclosed: nothing is inert
+        if (close && docsKept > kept) bad = bad || ![-1, i].includes(asText(start, close)); // a quoted heredoc's body inside: only if bash 3.2 agrees where this ends
         return [out.join(""), subs, i + (end ? 0 : 1)];
       }
       if (word.length >= 512) word = word.slice(-256); // a word's tail names its command: keep it short
@@ -259,7 +308,7 @@ export function shellCode(s: string, depth = 0): Code {
           j = !ok[kind] ? 0 : kind === "'" ? s.indexOf("'", i + 1) + 1 : (m = at(ANSI, s, i)) ? i + m[0].length : 0;
           lits = j ? [[i, j]] : [];
         } else {
-          [j, plain, inner, lits] = dq(i + 1, depth, isData());
+          [j, plain, inner, lits] = dq(i + 1, depth, isData() && cur);
           if (j === -2) {
             out.push("\x01".repeat(inner.length));
             subs.push(...inner);
@@ -275,7 +324,7 @@ export function shellCode(s: string, depth = 0): Code {
           i += 1;
           continue;
         }
-        keep(isData() ? lits : [], cur);
+        keep(kind === "'" && isData() && !w.here ? lits : [], cur); // only '…' is inert by definition
         if (want && STOPS.has(s.slice(j, j + 1))) cands.push(kind === '"' ? lits.map(([a, b]) => s.slice(a, b)).join("") : unquote(s.slice(i, j)));
         else if (want && (got = whole(i, depth))) cands.push(got[1]); // `$(…)` in it runs here; a shell gets its output
         const text = s.slice(i + 1 + (kind === "$'" ? 1 : 0), j - 1);
@@ -293,7 +342,7 @@ export function shellCode(s: string, depth = 0): Code {
         word += "$";
         i += 2 + (c === "$" ? 1 : 0);
       } else if (depth < 32 && (c === "`" || s.startsWith("$(", i))) {
-        const [code, inner, k] = scan(i + 1 + (c === "$" ? 1 : 0), c === "$" ? ")" : "`", depth + 1, isData());
+        const [code, inner, k] = scan(i + 1 + (c === "$" ? 1 : 0), c === "$" ? ")" : "`", depth + 1, isData() && cur);
         subs.push([code, inner]);
         out.push("\x01");
         word += "\x01";
@@ -325,7 +374,7 @@ export function shellCode(s: string, depth = 0): Code {
         ended(word);
         const raw = m[1];
         const delim = raw.replace(UNQUOTE, (_, a?: string, b?: string, d?: string) => a || b || (d ?? "").replace(/\\([\\"$`])/g, "$1"));
-        docs.push([delim, delim === raw, SHELLS.has(w.head) && !w.c, isData() ? cur : null]);
+        docs.push([delim, delim === raw, SHELLS.has(w.head) && !w.c, isData() ? cur : null, m[0][2] === "-"]);
         out.push(" ");
         word = "";
         i += m[0].length;
@@ -333,7 +382,7 @@ export function shellCode(s: string, depth = 0): Code {
         if (c === "\n" && docs.length) { // the heredoc bodies start here: a script when fed to a shell, else data
           const fed: Code[] = [], ends: [number, number][] = [];
           for (const d of docs) {
-            const found = docEnd(ends.length ? ends[ends.length - 1][1] + 1 : i + 1, d[0]);
+            const found = docEnd(ends.length ? ends[ends.length - 1][1] + 1 : i + 1, d[0], d[4]);
             if (!found) break;
             ends.push(found);
           }
@@ -343,9 +392,10 @@ export function shellCode(s: string, depth = 0): Code {
             if (script) {
               if (MAY_WRITE.test(s.slice(i + 1, found[0]))) fed.push(shellCode(s.slice(i + 1, found[0]), depth + 1));
             } else {
-              const [, , inner, lits] = live ? dq(i + 1, depth, owner !== null, found[0]) : [0, false, [], [[i + 1, found[0]]] as [number, number][]];
+              const [, , inner, lits] = live ? dq(i + 1, depth, owner ?? false, found[0]) : [0, false, [], [[i + 1, found[0]]] as [number, number][]];
               fed.push(...inner);
-              keep(owner ? lits : [], owner ?? cur);
+              keep(owner && !live ? lits : [], owner ?? cur); // a quoted delimiter's body only
+              if (owner && !live) docsKept++;
             }
             i = found[1];
           }
@@ -364,7 +414,8 @@ export function shellCode(s: string, depth = 0): Code {
         const wasPiped = piped;
         if (!mode && c !== "(" && !(c === "&" && s.slice(i - 1, i) === "|") && !(c === "\n" && wasPiped)) finish(pipe);
         out.push(c);
-        nest += (c === "(" ? 1 : 0) - (c === ")" ? 1 : 0);
+        nest += (c === "(" ? 1 : 0) - (c === ")" && !(cases && !nest) ? 1 : 0);
+        bad = bad || nest < 0;
         piped = pipe || (wasPiped && c === "\n");
         cmd = c !== ")";
         word = "";
@@ -386,7 +437,7 @@ export function shellCode(s: string, depth = 0): Code {
     }
   };
   const [code, subs] = scan(0, "", depth, true);
-  const result: Code = [code, subs, data];
+  const result: Code = [code, subs, bad || !Object.values(ok).every(Boolean) ? [] : data];
   if (memo.size > 512) memo.clear();
   memo.set(key, result);
   return result;

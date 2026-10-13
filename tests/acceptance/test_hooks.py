@@ -95,7 +95,10 @@ def test_heredoc_and_quoted_text_is_not_a_write_but_its_target_is(dk, project):
                     "find . -exec cp {} src/x.py \\;", "( cp a src/x.py )",
                     "sudo -u postgres bash -c 'echo hi > src/x.py; echo done'", "echo x | sudo -u root tee src/x.py",
                     "cat <<EOF |\necho > src/x.py\nEOF\nsh", "cp a src/x.py & true", "case x in x) tee src/x.py < a;; esac",
-                    "mysql <<'EOF' > /dev/null\nselect 1 > src/x.py\nEOF"):
+                    "mysql <<'EOF' > /dev/null\nselect 1 > src/x.py\nEOF", 'echo "$((echo hi) > src/x.py)"',
+                    'echo "$(case x in x) echo hi > src/x.py;; esac)"', "cat <<EOF\n EOF\necho it's\nEOF\necho 'a' > src/x.py; echo 'b'",
+                    "cat <<EOF\nEOF \necho it's\nEOF\necho 'a' > src/x.py; echo 'b'", "cat <<EOF\nsee a > src/x.py\nEOF",
+                    "echo \"$(cat <<'EOF'\n$(echo hi > src/x.py)\nEOF\n)\" | sh"):
         res = gate(blocked)
         assert res.returncode == 2 and "BLOCKED" in res.stderr, (blocked, res.stderr)
 

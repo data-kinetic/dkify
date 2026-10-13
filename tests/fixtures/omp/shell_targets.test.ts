@@ -10,8 +10,8 @@ const cases: [string, string[]][] = [
   ["cd \"$DIR\" && echo x > rel.txt; echo y > /tmp/abs.txt", ["/tmp/abs.txt"]], ["cd ~ && touch a > b", []],
   ["python3 - <<'EOF'\nPython >=3.11\nEOF", []],
   ["cat > src/x.py <<'EOF'\nPython >=3.11\nEOF", ["src/x.py"]],
-  ["cat <<EOF > src/y.py\na > b\nEOF\necho hi > after.txt", ["src/y.py", "after.txt"]],
-  ["cat > a.md <<A; cat > b.md <<-\"B\"\nx > no1\nA\n\tx > no2\n\tB\necho > c.txt", ["a.md", "b.md", "c.txt"]],
+  ["cat <<EOF > src/y.py\na > b\nEOF\necho hi > after.txt", ["src/y.py", "after.txt", "b"]], // unquoted: not inert
+  ["cat > a.md <<A; cat > b.md <<-\"B\"\nx > no1\nA\n\tx > no2\n\tB\necho > c.txt", ["a.md", "b.md", "c.txt", "no1"]],
   ["echo \"Python >=3.11\"", []],
   ["echo 'a > b | tee no' > real.txt", ["real.txt"]],
   ["echo \"x\" > \"src/q.py\"", ["src/q.py"]],
@@ -41,7 +41,8 @@ for (const [cmd, want] of cases) {
 }
 // #673: one pass whatever the input; each adversarial pattern at 240 KB in under 250 ms
 const ADVERSARIAL = ["echo 1111", "cd a && ", "[[ $(( \"$(<<E '", "`\"$(", "[[ ", "$((", "cat <<A\n", "cat <<D\nx\nD\n", "find . -exec ",
-  "echo 'x' | sh;", "\"${", "'a'\\''", "echo \"$(bash -c 'x > \"$(cat <<E\n)\"')\" | sh; ", "cat <<E |\nx\nE\nsh\n", "f() { cp a b; }; "];
+  "echo 'x' | sh;", "\"${", "'a'\\''", "echo \"$(bash -c 'x > \"$(cat <<E\n)\"')\" | sh; ", "cat <<E |\nx\nE\nsh\n", "f() { cp a b; }; ",
+  "echo \"$(cat <<'E'\nit's (x\nE\n)\"; ", "echo \"$(", "\"$((", "x=$(case a in a) :;; esac); ", "cat <<-'E'\n\tE \n"];
 for (const unit of ADVERSARIAL) {
   const text = unit.repeat(Math.ceil(240_000 / unit.length)).slice(0, 240_000);
   const started = performance.now();

@@ -29,8 +29,8 @@ SHELL_CASES = [
     # #673: text inside a quote, a heredoc body or a test is not a target; the heredoc command's is
     ("python3 - <<'EOF'\nPython >=3.11\nEOF", []),
     ("cat > src/x.py <<'EOF'\nPython >=3.11\nEOF", ["src/x.py"]),
-    ('cat <<EOF > src/y.py\na > b\nEOF\necho hi > after.txt', ["src/y.py", "after.txt"]),
-    ('cat > a.md <<A; cat > b.md <<-"B"\nx > no1\nA\n\tx > no2\n\tB\necho > c.txt', ["a.md", "b.md", "c.txt"]),
+    ('cat <<EOF > src/y.py\na > b\nEOF\necho hi > after.txt', ["src/y.py", "after.txt", "b"]),  # unquoted: not inert
+    ('cat > a.md <<A; cat > b.md <<-"B"\nx > no1\nA\n\tx > no2\n\tB\necho > c.txt', ["a.md", "b.md", "c.txt", "no1"]),
     ('echo "Python >=3.11"', []),
     ("echo 'a > b | tee no' > real.txt", ["real.txt"]),
     ('echo "x" > "src/q.py"', ["src/q.py"]),
@@ -58,9 +58,10 @@ def test_shell_targets_match_the_omp_extension(command, targets):
 
 @pytest.mark.parametrize("row", SHELL_JSON, ids=lambda row: row["command"][:40])
 def test_every_write_bash_made_is_a_target(row):
-    """#673: every file `bash -c` wrote is a target, but for the documented gaps (CI is their backstop)."""
+    """#673: every file `bash -c` (3.2) or `zsh -c` wrote is a target, but for the documented gaps (CI is their backstop)."""
     targets = hooks.shell_targets(row["command"])
-    missed = [f for f in row["bash_wrote"] if not any(t == f or t.endswith("/" + f) for t in targets)]
+    wrote = row["bash_wrote"] + row.get("zsh_wrote", [])  # zsh_wrote: only where zsh differs (`case` inside `$(…)`)
+    missed = [f for f in wrote if not any(t == f or t.endswith("/" + f) for t in targets)]
     assert not missed or row.get("gap"), missed
 
 
@@ -71,7 +72,9 @@ ADVERSARIAL = {"digits": "echo " + "1" * 240_000, "cd chain": "cd a && " * 30_00
                "quoted": "\"${" * 80_000, "-c pieces": "bash -c " + "'a'\\''" * 34_000, "body": "cat <<'EOF' > f\n" + "l > x\n" * 40_000 + "EOF\n",
                "nested -c": "".join(f"echo \"$(bash -c 'x{k} > \"$(cat <<E\n)\"')\" | sh; " for k in range(6000)),
                "nested `": "".join(f"echo \"`bash -c 'x{k} > \"`cat <<E\n`\"'`\" | sh; " for k in range(6000)),
-               "pipe on": "cat <<E |\nx\nE\nsh\n" * 20_000, "sudo": "sudo -u x bash -c 'a > b'; " * 10_000, "functions": "f() { cp a b; }; " * 16_000}
+               "pipe on": "cat <<E |\nx\nE\nsh\n" * 20_000, "sudo": "sudo -u x bash -c 'a > b'; " * 10_000, "functions": "f() { cp a b; }; " * 16_000,
+               "doc in $(": "echo \"$(cat <<'E'\nit's (x\nE\n)\"; " * 8_000, "nested doc": "echo \"$(" * 30_000 + "cat <<'E'\n(\nE\n",
+               "\"$((": "\"$((" * 80_000, "case in $(": "x=$(case a in a) :;; esac); " * 9_000, "<<- docs": "cat <<-'E'\n\tE \n" * 20_000}
 
 
 @pytest.mark.timing

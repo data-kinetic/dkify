@@ -49,6 +49,7 @@ _REDIR_WORD = re.compile(r"(?:(?<=\s)|^)\d*[<>]+[&|]?\s*[^\s<>]*")
 _RUN = re.compile(r"[^\s\\#'\"$`<>()\[\];&|]+", re.A)
 _SPECIAL = set(" \t\n\r\f\v\\#'\"$`<>()[];&|")
 _DQ_RUN = re.compile(r"[^\"\\$`]+")
+_TEXT_RUN = re.compile(r"[^\\()'\"`$]+")
 _BODY_RUN = re.compile(r"[^\"\\$`\n]+")
 _PLAIN = re.compile(r"[\w./=+,:@%-]+", re.A)
 _ANSI = re.compile(r"\$'(?:[^'\\]|\\.)*'", re.S)
@@ -89,11 +90,49 @@ def _unquote(t: str) -> str:  # one quoted piece of a word, as the command sees 
 def shell_code(s: str, depth: int = 0) -> tuple[str, list, list]:
     """`s` as the shell reads it: (code, subs, data). Inert text is blanked, a quoted plain word
     unquoted, each \\x01 in code stands for the next sub-script in subs (itself a shell_code), and
-    data holds the (start, end) spans of `s` that are data for a command that only reads it."""
+    data holds the (start, end) spans of `s` that are data for a command that only reads it: only
+    a '…' or a quoted-delimiter heredoc body (inert by definition), and none if any of `s` lexed
+    ambiguously (an unclosed construct, `$((` that is no arithmetic, `case` inside `$(…)`)."""
     if depth > 8:
         return s, [], []
     ok = dict.fromkeys(("'", '"', "$'", "((", "[[", "<<"), True)  # False once one did not close
-    held, close_at, data = [False], [-1], []  # one test or arithmetic open at a time; the next `]]`
+    held, close_at, data, bad, pairs, docs_kept = [False], [-1], [], [False], {}, [0]  # one test or arithmetic open at a time; the next `]]`
+    budget = [2 * len(s) + 4096]  # as_text reads at most this much in all; past it, nothing is inert (-2)
+
+    def as_text(j: int, q: str) -> int:  # where bash 3.2 ends the `$(` (q ")") or `…` opened before j: it
+        stack, begin, stop = [q], j, min(len(s), j + budget[0])  # matches them as text, blind to heredocs
+        while j < stop:  # (-1: never, a syntax error, so none of it runs)
+            if run := _TEXT_RUN.match(s, j, stop):
+                j = run.end()
+                continue
+            c, top = s[j], stack[-1]
+            if c == "\\":
+                j += 1
+            elif c == top:
+                stack.pop()
+                if not stack:
+                    return j
+            elif top == ")" and c in "('":
+                stack += [")"] if c == "(" else []
+                j = j if c == "(" else s.find("'", j + 1) % (len(s) + 1)
+            elif top != "`" and c in "\"`" or top == '"' and s.startswith("$(", j):
+                stack.append(")" if c == "$" else c)
+                j += c == "$"
+            j += 1
+        budget[0] -= j - begin
+        return -1 if j >= len(s) else -2
+
+    def arith(j: int) -> bool:  # `$((` at j is arithmetic: its inner `(` closes just before its outer (else `$(` + `(`)
+        if not pairs:
+            stack = pairs[-1] = []
+            for m in _PARENS.finditer(s):
+                if m[0] == "(":
+                    stack.append(m.start())
+                elif stack:
+                    pairs[stack.pop()] = m.start()
+        yes = j + 2 in pairs and pairs.get(j + 1) == pairs[j + 2] + 1
+        bad[0] = bad[0] or not yes
+        return yes
 
     def test_closes(i: int) -> bool:  # a `]]` after i: one search per `]]`, none once there is none
         if close_at[0] < i:
@@ -101,19 +140,19 @@ def shell_code(s: str, depth: int = 0) -> tuple[str, list, list]:
             ok["[["] = close_at[0] >= 0
         return ok["[["]
 
-    def doc_end(j: int, delim: str) -> tuple[int, int] | None:  # the heredoc's terminator line from j
-        while ok["<<"]:
+    def doc_end(j: int, delim: str, tabs: bool) -> tuple[int, int] | None:  # its terminator line from j, as bash
+        while ok["<<"]:  # matches it: the line exactly, but for leading tabs after `<<-`
             e = s.find("\n", j) % (len(s) + 1)
-            if s[j:e].strip(" \t") == delim:
+            if (s[j:e].lstrip("\t") if tabs else s[j:e]) == delim:
                 return j, e
             ok["<<"], j = e < len(s), e + 1
         return None
 
-    def dq(j: int, depth: int, sink: bool, stop: int | None = None) -> tuple[int, bool, list, list]:
+    def dq(j: int, depth: int, sink: bool | dict, stop: int | None = None) -> tuple[int, bool, list, list]:
         """A "…" from j, or a heredoc body up to stop: (end, plain, subs, its literal spans)."""
         subs, lits, plain, start, end = [], [], True, j, len(s) if stop is None else stop
         while j < end and (stop is not None or s[j] != '"'):
-            if depth < 32 and (s[j] == "`" or s.startswith("$(", j) and not s.startswith("$((", j)):
+            if depth < 32 and (s[j] == "`" or s.startswith("$(", j) and not (s.startswith("$((", j) and arith(j))):
                 code, inner, j = scan(j + 1 + (s[j] == "$"), ")" if s[j] == "$" else "`", depth + 1, sink)
                 subs.append((code, inner))
                 plain = False
@@ -143,15 +182,20 @@ def shell_code(s: str, depth: int = 0) -> tuple[str, list, list]:
             i = j
         return i, "".join(parts)
 
-    def scan(i: int, close: str, depth: int, sink: bool) -> tuple[str, list, int]:
-        """Code from i to `close`; sink: where its output goes is harmless (it is not run)."""
+    def scan(i: int, close: str, depth: int, sink: bool | dict) -> tuple[str, list, int]:
+        """Code from i to `close`; sink: its output is harmless (True), or is the command `sink` is
+        the record of (inside its `$(…)`), whose own fate then decides its data's."""
         out, subs, docs, cands, word, cmd, nest, mode, ar, mark, piped = [], [], [], [], "", True, 0, "", 0, None, False
+        cases, start, kept = 0, i, docs_kept[0]  # cases: `case`s open here; a `)` at their level ends a pattern
         w, cur, pend = {"head": "", "c": False, "<<<": False, "last": "", "wrap": ""}, {"spans": [], "v": None}, []
 
         def ended(word: str) -> None:  # a word is done: which command this is, and is a `-c` script next
-            nonlocal piped
+            nonlocal piped, cases
             if not word:
                 return
+            if not w["head"] and word in ("case", "esac"):
+                cases = max(cases + (1 if word == "case" else -1), 0)
+                bad[0] = bad[0] or close == ")"  # bash 3.2 ends `$(…)` at a pattern's `)`, zsh does not
             if w["head"] in _SHELLS and _DASH_C.fullmatch(word):
                 w["c"] = True
             elif word in _FIND_EXEC or word == "{":
@@ -166,6 +210,8 @@ def shell_code(s: str, depth: int = 0) -> tuple[str, list, list]:
             return bool(_DATA.fullmatch(w["head"])) or w["head"] in ("git", "gh") and w["last"] in _MSG
 
         def keep(spans: list, rec: dict) -> None:  # spans of data for rec: spared if rec stays data to the end
+            while isinstance(rec["v"], dict):  # its output went into another command: that one decides
+                rec = rec["v"]
             if rec["v"] is not False:
                 (data if rec["v"] else rec["spans"]).extend(spans)
 
@@ -177,8 +223,8 @@ def shell_code(s: str, depth: int = 0) -> tuple[str, list, list]:
             pend.append(cur)
             for r in pend if not pipe else []:
                 if r["v"] is None:
-                    r["v"] = sink
-                    data.extend(r["spans"] if sink else [])
+                    r["v"], spans, r["spans"] = sink, r["spans"], []
+                    keep(spans, r)
             pend[:] = pend if pipe else []
             cur = {"spans": [], "v": None}
 
@@ -191,9 +237,12 @@ def shell_code(s: str, depth: int = 0) -> tuple[str, list, list]:
                 ok[kind], mode, mark, held[0], w = False, "", None, False, saved
                 continue
             c = "" if end else s[i]
-            if end or close and c == close and not nest and not mode:
+            if end or close and c == close and not nest and not mode and not (cases and c == ")"):
                 ended(word)
                 finish(False)
+                bad[0] = bad[0] or bool(docs) or nest != 0 or end and bool(close)  # unclosed: nothing is inert
+                if close and docs_kept[0] > kept:  # a quoted heredoc's body inside: only if bash 3.2 agrees where this ends
+                    bad[0] = bad[0] or as_text(start, close) not in (-1, i)
                 return "".join(out), subs, i + (not end)
             word = word if len(word) < 512 else word[-256:]  # a word's tail names its command: keep it short
             if c not in _SPECIAL:  # most of a command: plain word text
@@ -222,7 +271,7 @@ def shell_code(s: str, depth: int = 0) -> tuple[str, list, list]:
                     j = 0 if not ok[kind] else s.find("'", i + 1) + 1 if kind == "'" else (m := _ANSI.match(s, i)) and m.end() or 0
                     lits = [(i, j)] if j else []
                 else:
-                    j, plain, inner, lits = dq(i + 1, depth, is_data())
+                    j, plain, inner, lits = dq(i + 1, depth, is_data() and cur)
                     if j == -2:
                         out.append("\x01" * len(inner))
                         subs += inner
@@ -234,7 +283,7 @@ def shell_code(s: str, depth: int = 0) -> tuple[str, list, list]:
                     out.append(c)
                     word, i = word + c, i + 1
                     continue
-                keep(lits if is_data() else [], cur)
+                keep(lits if kind == "'" and is_data() and not w["<<<"] else [], cur)  # only '…' is inert by definition
                 if want and s[j:j + 1] in ("", " ", "\t", "\r", "\n", ";", "&", "|", ")", "<", ">"):  # one piece: what a shell gets
                     cands.append("".join(s[a:b] for a, b in lits) if kind == '"' else _unquote(s[i:j]))
                 elif want and (got := whole(i, depth)):  # `$(…)` in it runs here; a shell gets its output, not its text
@@ -251,7 +300,7 @@ def shell_code(s: str, depth: int = 0) -> tuple[str, list, list]:
                 out.append(s[i:i + 2 + (c == "$")])
                 word, i = word + "$", i + 2 + (c == "$")
             elif depth < 32 and (c == "`" or s.startswith("$(", i)):
-                code, inner, i = scan(i + 1 + (c == "$"), ")" if c == "$" else "`", depth + 1, is_data())
+                code, inner, i = scan(i + 1 + (c == "$"), ")" if c == "$" else "`", depth + 1, is_data() and cur)
                 subs.append((code, inner))
                 out.append("\x01")
                 word += "\x01"
@@ -273,25 +322,26 @@ def shell_code(s: str, depth: int = 0) -> tuple[str, list, list]:
             elif s.startswith("<<", i) and (m := _HEREDOC.match(s, i)):
                 ended(word)
                 delim = _UNQUOTE.sub(lambda g: g[1] or g[2] or re.sub(r'\\([\\"$`])', r"\1", g[3] or ""), m[1])
-                docs.append([delim, delim == m[1], w["head"] in _SHELLS and not w["c"], cur if is_data() else None])
+                docs.append([delim, delim == m[1], w["head"] in _SHELLS and not w["c"], cur if is_data() else None, m[0][2] == "-"])
                 out.append(" ")
                 word, i = "", m.end()
             elif c in ";&|()\n" and not (c == "&" and (s[i - 1:i] in ("<", ">") or s[i + 1:i + 2] == ">")):
                 if c == "\n" and docs:  # the heredoc bodies start here: a script when fed to a shell, else data
                     fed, ends = [], []
                     for d in docs:
-                        if not (at := doc_end(ends[-1][1] + 1 if ends else i + 1, d[0])):
+                        if not (at := doc_end(ends[-1][1] + 1 if ends else i + 1, d[0], d[4])):
                             break
                         ends.append(at)
                     for d in docs if piped and ends and _PIPE_SH.match(s, ends[-1][1] + 1) else []:
                         d[2] = True  # `cat <<EOF |`, the body, then `sh`: a script
-                    for (delim, live, script, owner), at in zip(docs, ends):
+                    for (delim, live, script, owner, _), at in zip(docs, ends):
                         if script:
                             fed += [shell_code(s[i + 1:at[0]], depth + 1)] if _MAY_WRITE.search(s, i + 1, at[0]) else []
                         else:
-                            _, _, inner, lits = dq(i + 1, depth, bool(owner), at[0]) if live else (0, 0, [], [(i + 1, at[0])])
+                            _, _, inner, lits = dq(i + 1, depth, owner or False, at[0]) if live else (0, 0, [], [(i + 1, at[0])])
                             fed += inner
-                            keep(lits if owner else [], owner or cur)
+                            keep(lits if owner and not live else [], owner or cur)  # a quoted delimiter's body only
+                            docs_kept[0] += bool(owner and not live)
                         i = at[1]
                     out.append(";" + "\x01" * len(fed))
                     subs += fed
@@ -307,7 +357,8 @@ def shell_code(s: str, depth: int = 0) -> tuple[str, list, list]:
                 if not mode and c != "(" and not (c == "&" and s[i - 1:i] == "|") and not (c == "\n" and piped):
                     finish(pipe)
                 out.append(c)
-                nest += (c == "(") - (c == ")")
+                nest += (c == "(") - (c == ")" and not (cases and not nest))
+                bad[0] = bad[0] or nest < 0
                 piped = pipe or piped and c == "\n"
                 cmd, word, cands, w, i = c != ")", "", [], {"head": "", "c": False, "<<<": False, "last": "", "wrap": ""}, i + 1
             elif c in " \t\r":
@@ -321,7 +372,7 @@ def shell_code(s: str, depth: int = 0) -> tuple[str, list, list]:
                 word, i = word + t, i + len(t)
 
     code, subs, _ = scan(0, "", depth, True)
-    return code, subs, data
+    return code, subs, [] if bad[0] or not all(ok.values()) else data
 
 
 def _legacy_targets(command: str) -> list[str]:  # main's word reader (3.8.0), the floor: it fails closed
