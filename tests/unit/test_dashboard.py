@@ -64,7 +64,8 @@ class Checker(HTMLParser):
 
 
 def seed(root: Path) -> None:
-    attempt(root, task="T001", attempt=1, lane="fast", outcome="done", commit="a1")
+    attempt(root, task="T001", attempt=1, lane="fast", outcome="done", commit="a1",
+            plugin_gates={"jev": {"exit": 0, "verdict": "skipped", "skipped": "no_api_key"}})
     attempt(root, task="T002", attempt=1, lane="fast", outcome="gate_failed", run_id="20260928T100000-aaaaaa",
             gates=[{"name": "pytest", "exit": 1, "passed": False, "log": ".dk/runs/20260928T100000-aaaaaa/gates/pytest.log"}],
             jev={"verdict": "pass"})
@@ -126,6 +127,8 @@ def test_dashboard_data_schema(project: Path) -> None:
     assert href == "../20260928T100000-aaaaaa/gates/pytest.log"
     assert (project / ".dk" / "runs" / "dashboard" / href).resolve().is_file()  # the relative link resolves
     assert set(data["metrics"]) >= {"first_pass_rate", "jev_agreement", "jev_matrix", "first_pass_by_day"}
+    assert data["metrics"]["not_judged"] == {"count": 1, "latest": [  # a gate that did not judge is not left out
+        {"feature": FEATURE, "task": "T001", "attempt": 1, "gate": "jev", "verdict": "skipped", "why": "no_api_key"}]}
     assert data["nudges"][0]["text"] == "Fix pytest in T002"
     assert data["blockers"][0]["id"] == "T006-B001"
 

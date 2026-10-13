@@ -262,7 +262,20 @@ def _gates_green(line: dict) -> bool:
 
 def _verdict(value: object) -> str | None:
     """A Jev judgement (pass | fail | uncertain). skipped, error and skipped_too_large are not."""
-    return value if value in ("pass", "fail", "uncertain") else None
+    return value if value in runlog.JUDGED else None
+
+
+def not_judged(attempts: list[dict]) -> list[dict]:
+    """Each attempt a plugin gate (the jev connector among them) ran on without judging it: skipped, error,
+    timeout. Left out of the matrix, so said here."""
+    rows = []
+    for line in attempt_lines(attempts):
+        gates = {"jev": line["jev"]} if isinstance(line.get("jev"), dict) else {}
+        gates.update(line["plugin_gates"] if isinstance(line.get("plugin_gates"), dict) else {})
+        rows += [{"feature": line.get("feature"), "task": line.get("task"), "attempt": line.get("attempt"),
+                  "gate": gate, "verdict": verdict, "why": why}
+                 for gate, (verdict, why) in runlog.unjudged(gates).items()]
+    return rows
 
 
 def jev_pairs(attempts: list[dict], jev_rows: list[dict]) -> list[dict]:
@@ -374,6 +387,7 @@ def review(project: Path, feature: str | None = None, since: datetime | None = N
             "agreement": _rate(agree, decisive),
             "decisive": decisive,
             "uncertain": matrix["uncertain"]["green"] + matrix["uncertain"]["red"],
+            "not_judged": not_judged(attempts),
         },
         "lanes": lane_rows,
         "median_task_ms": _median(task_ms) if task_ms else None,
@@ -427,6 +441,10 @@ def review_markdown(data: dict) -> str:
                         ("Jev passed, gates failed", j["passed_but_gates_red"])):
         if rows:
             out.append(f"\n{label}: " + ", ".join(f"{p['task']} (#{p['attempt'] or '?'}, {p['verdict']})" for p in rows))
+    if j.get("not_judged"):
+        out.append("\nDid not judge: " + ", ".join(
+            f"{r['task']} (#{r['attempt'] or '?'}, {r['gate']}: {r['verdict']}" + (f", {r['why']}" if r["why"] else "")
+            + ")" for r in j["not_judged"]))
     out += ["", "### Lanes", "", "| lane | attempts | succeeded | rate | median |", "|---|---|---|---|---|"]
     out += [f"| {l['lane']} | {l['attempts']} | {l['succeeded']} | {_pct(l['success_rate'])} | {_ms(l['median_ms'])} |"
             for l in data["lanes"]] or ["| — | 0 | 0 | — | — |"]
@@ -455,7 +473,7 @@ def log_digest(project: Path, feature: str | None, since: datetime | None) -> di
     return {"schema": "dk.log.v1", **{k: data[k] for k in ("feature", "since", "tasks", "attempts", "first_pass_rate",
                                                              "escalations", "gate_failures", "blockers", "per_task")},
             "jev_agreement": data["jev"]["agreement"], "nudges_sent": data["nudges"]["sent"],
-            "failures": failures, "commits": commits}
+            "failures": failures, "commits": commits, "not_judged": data["jev"]["not_judged"]}
 
 
 def log_markdown(data: dict) -> str:
@@ -470,6 +488,10 @@ def log_markdown(data: dict) -> str:
         out += ["", "**Failures**", ""]
         out += [f"- {f['task']} #{f['attempt'] or '?'} {f['outcome']}" + (f" — {', '.join(f['gates'])}" if f["gates"] else "")
                 + (f" (`{f['logs'][0]}`)" if f["logs"] else "") for f in data["failures"]]
+    if data.get("not_judged"):
+        out += ["", "**Not judged by a plugin gate**", ""] + [
+            f"- {r['task']} #{r['attempt'] or '?'} {r['gate']}: {r['verdict']}" + (f" ({r['why']})" if r["why"] else "")
+            for r in data["not_judged"]]
     if data["blockers"]:
         out += ["", "**Open blockers**", ""] + [f"- {b['id']} {b.get('title')}" for b in data["blockers"]]
     return "\n".join(out) + "\n"
@@ -721,6 +743,7 @@ def build_dashboard_data(project: Path, feature: str | None = None) -> dict:
       "failures": [{"ts", "feature", "task", "attempt", "outcome", "run_id",
                     "gates": [{"name", "log", "href"}]}],   # href is relative to the dashboard dir
       "metrics": {"tasks", "attempts", "first_pass_rate", "jev_agreement", "jev_matrix",
+                  "not_judged": {"count", "latest": [last 5 `not_judged()` rows]},
                   "first_pass_by_day": [{"day", "rate", "tasks"}]},
       "nudges": [{"ts", "text", "via", "delivered", "mode", "progress"}],
       "blockers": [{"id", "title", "status", "needs_human"}],
@@ -775,7 +798,7 @@ def build_dashboard_data(project: Path, feature: str | None = None) -> dict:
         entry["passed"] += a.get("outcome") in SUCCESS
     series = [{"day": d["day"], "tasks": d["tasks"], "rate": _rate(d["passed"], d["tasks"])}
               for d in sorted(by_day.values(), key=lambda d: d["day"])][-14:]
-    events = read_jsonl(runs / "events.jsonl")[-20:]
+    events, skipped = read_jsonl(runs / "events.jsonl")[-20:], data["jev"]["not_judged"]
     return {
         "schema": "dk.dashboard.v1",
         "generated_at": now().isoformat(timespec="seconds"),
@@ -789,7 +812,7 @@ def build_dashboard_data(project: Path, feature: str | None = None) -> dict:
         "failures": failures,
         "metrics": {"tasks": data["tasks"], "attempts": data["attempts"], "first_pass_rate": data["first_pass_rate"],
                     "jev_agreement": data["jev"]["agreement"], "jev_matrix": data["jev"]["matrix"],
-                    "first_pass_by_day": series},
+                    "not_judged": {"count": len(skipped), "latest": skipped[-5:]}, "first_pass_by_day": series},
         "nudges": [{k: n.get(k) for k in ("ts", "text", "via", "delivered", "mode", "progress")}
                    for n in data["nudges"]["timeline"]][-30:],
         "blockers": [{k: b.get(k) for k in ("id", "title", "status", "needs_human")} for b in blockers(fdir)

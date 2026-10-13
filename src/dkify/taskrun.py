@@ -587,6 +587,7 @@ class Verify:
     spans: runlog.Spans = field(default_factory=runlog.Spans)
     jev: dict | None = None
     plugin_gates: dict | None = None
+    not_judged: dict = field(default_factory=dict)  # plugin gate -> why it did not judge the task
 
     def capture(self, green: bool, diff: str | None) -> dict:
         """The capture bundle per `[capture] mode`; returns the attempt's `diff` field if any."""
@@ -634,8 +635,10 @@ def _plugin_gates(v: Verify, results: list) -> str | None:
     """`[gates] plugins`: installed plugins that judge the task (dk.plugin-gate.v1, #546). Each runs as
     `plugin exec <name> gate` with the request as JSON on stdin and prints a JSON result as its last
     stdout line ({verdict, reasons, …}). Exit 0 passes; anything else blocks, a listed plugin that is
-    not installed included (fail closed). Results land in the attempt as `plugin_gates`."""
-    names = [n for n in (v.cfg.get("gates") or {}).get("plugins", []) if isinstance(n, str)]
+    not installed included (fail closed), and so does one still running after `[gates] plugin_timeout_s`
+    (verdict `timeout`; its whole group is ended). Results land in the attempt as `plugin_gates`."""
+    section = v.cfg.get("gates") or {}
+    names = [n for n in section.get("plugins", []) if isinstance(n, str)]
     if not names:
         return None
     from dkify import install
@@ -643,14 +646,17 @@ def _plugin_gates(v: Verify, results: list) -> str | None:
     request = json.dumps({"schema": "dk.plugin-gate.v1", "project": str(v.project), "feature": v.snap["feature"],
                           "task": v.snap["task"], "description": v.row.description.strip(" —-,"),
                           "files": list(v.row.files), "base": v.snap["pre_sha"], "run_id": v.snap["run_id"]})
-    v.plugin_gates, blocks = {}, []
+    v.plugin_gates, blocks, timeout = {}, [], section.get("plugin_timeout_s") or 300
     for name in names:
+        late = None
         try:
             with v.spans(f"plugin:{name}"):
-                got = install.plugin_exec(v.project, name, ["gate"], stdin=request)
+                got = install.plugin_exec(v.project, name, ["gate"], stdin=request, timeout=timeout)
         except proc.Signalled as exc:
             exc.why = f"plugin gate {name}: interrupted by {exc.name}"
             raise
+        except TimeoutError:
+            got, late = (-1, json.dumps({"verdict": "timeout"})), f"plugin gate {name}: timed out after {timeout}s"
         code, out = got if isinstance(got, tuple) else (got, "")  # an early refusal (not installed) is a bare code
         try:
             result = json.loads((out.strip().splitlines() or ["{}"])[-1])
@@ -661,11 +667,15 @@ def _plugin_gates(v: Verify, results: list) -> str | None:
         if name == "jev":
             v.jev = v.plugin_gates[name]  # dk.task-attempt.v1 keeps its `jev` field (fields are only added)
         if code:
-            why = f"plugin gate {name}: " + ("; ".join(map(str, result.get("reasons") or [])) or
-                                              str(result.get("verdict") or f"exit {code}, no result"))
+            why = late or f"plugin gate {name}: " + ("; ".join(map(str, result.get("reasons") or [])) or
+                                                      str(result.get("verdict") or f"exit {code}, no result"))
             results.append({"name": f"plugin:{name}", "exit": code, "passed": False, "ms": v.spans.rows[-1]["ms"],
-                            "log": None, "reason": why})
+                            "log": None, "reason": why, "outcome": "timeout" if late else "fail"})
             blocks.append(why)
+    v.not_judged = {n: verdict + (f" ({why})" if why else "")
+                    for n, (verdict, why) in runlog.unjudged(v.plugin_gates).items()}
+    for name, why in v.not_judged.items():  # an exit-0 skip used to show only in tasks.jsonl
+        emit.warn(f"plugin gate {name} did not judge {v.snap['task']}: {why}", task=v.snap["task"], gate=name)
     return "; ".join(blocks) or None
 
 
@@ -719,7 +729,7 @@ def _red(v: Verify, why: str, results: list, extra: dict | None = None) -> int:
                + f"`dkify task verify {task_id}` again, or `dkify task abandon {task_id}`")
     emit.result({"task": task_id, "outcome": "gate_failed", "run_id": run_id, "reason": why, "log": log,
                  "attempt_ref": attempt_ref, "rollback": "refused" if refused else "done", "diff": line.get("diff"),
-                 "jev": v.jev}, nxt)
+                 "jev": v.jev, "not_judged": v.not_judged}, nxt)
     return 1
 
 
@@ -851,9 +861,10 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
     _close(project, task_id)
     emit.event("task.done", f"{task_id} green: committed {sha[:12]} ({len(ch.files)} file(s)"
                + (", ticked" if ticked else "") + ")", task=task_id, commit=sha, files=ch.files, run_id=run_id)
+    unjudged = "".join(f"; plugin gate {n} did not judge it: {why}" for n, why in v.not_judged.items())
     emit.result({"task": task_id, "outcome": "done", "commit": sha, "run_id": run_id, "files": ch.files,
-                 "untouched_declared": untouched, "jev": v.jev, **late},
-                f"done: {task_id} committed as {sha[:12]}"
+                 "untouched_declared": untouched, "jev": v.jev, "not_judged": v.not_judged, **late},
+                f"done: {task_id} committed as {sha[:12]}{unjudged}"
                 + (f"; {stopped.name} arrived after the commit landed (its post-commit hook was ended)" if stopped else "")
                 + ". next: `dkify task begin <next task>`")
     return stopped.status if stopped else 0

@@ -167,7 +167,9 @@ footer { max-width: 1200px; margin: 0 auto; padding: 0 16px 24px; color: var(--m
     ["pass", "fail", "uncertain"].forEach(function (v) { total += ((mx[v] || {}).green || 0) + ((mx[v] || {}).red || 0); });
     var html = '<div class="tiles"><div class="hero">' + pct(m.jev_agreement) + " <small>agreement over " + total +
       " judged attempts</small></div></div>";
-    if (!total) return html + empty("No Jev verdicts recorded.");
+    var nj = m.not_judged || {}, skipped = !nj.count ? "" : empty(nj.count + " attempt(s) a plugin gate did not judge; latest: " +
+      (nj.latest || []).map(function (r) { return r.task + " " + r.gate + ": " + r.verdict + (r.why ? " (" + r.why + ")" : ""); }).join(", "));
+    if (!total) return html + empty("No Jev verdicts recorded.") + skipped;
     var max = 1;
     ["pass", "fail", "uncertain"].forEach(function (v) { max = Math.max(max, (mx[v] || {}).green || 0, (mx[v] || {}).red || 0); });
     html += '<table><tr><th>Jev \\ gates</th><th>green</th><th>red</th></tr>';
@@ -180,7 +182,7 @@ footer { max-width: 1200px; margin: 0 auto; padding: 0 16px 24px; color: var(--m
       }
       html += "<tr><td>" + v + "</td>" + cell(r.green, v === "pass") + cell(r.red, v !== "pass") + "</tr>";
     });
-    return html + '</table><div class="empty">⚑ = Jev and the gates disagree.</div>';
+    return html + '</table><div class="empty">⚑ = Jev and the gates disagree.</div>' + skipped;
   }
 
   function board(d) {
