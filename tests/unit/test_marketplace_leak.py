@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -60,7 +61,9 @@ def test_the_seeded_workflow_runs_claudes_strict_validate_once_an_entry_is_publi
     assert _new(root, visibility=visibility) == 0
     steps = yaml.safe_load((root / ".github/workflows/marketplace.yml").read_text())["jobs"]["validate"]["steps"]
     run = steps[-1]["run"]
-    assert "npx -y @anthropic-ai/claude-code plugin validate --strict .claude-plugin/marketplace.json" in run
+    pinned = re.search(r"npx -y @anthropic-ai/claude-code@(\d+\.\d+\.\d+) plugin validate --strict "
+                       r"\.claude-plugin/marketplace\.json", run)
+    assert pinned and pinned.group(1) == marketplace.CLAUDE_CODE_VERSION  # an exact version, never latest
     assert run.startswith("if [ \"$(jq '.plugins | length' .claude-plugin/marketplace.json)\" -gt 0 ]")
     assert "dkify marketplace validate" in steps[-2]["run"]
     assert json.loads((root / ".claude-plugin/marketplace.json").read_text())["metadata"]["description"]

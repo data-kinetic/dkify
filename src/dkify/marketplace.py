@@ -268,13 +268,18 @@ def _check_origin(root: Path, tags: dict[str, str], findings: list[dict], notice
 # ----------------------------------------------------------------------------- new
 
 
+# Claude Code the seeded workflow validates with, pinned. To bump: `npm view @anthropic-ai/claude-code time`, pick a
+# release at least two weeks old, check `npx -y @anthropic-ai/claude-code@<v> plugin validate --strict` on a catalog.
+CLAUDE_CODE_VERSION = "2.1.289"
+
+
 def _workflow(public: bool, catalog: bool = True) -> str:
-    claude = ("""\
+    claude = (f"""\
       # Claude Code's own check of the Claude catalog; --strict fails on warnings, and an empty catalog is one,
       # so it waits for the first published entry. Node ships with ubuntu-latest; no API key is needed.
       - run: |
           if [ "$(jq '.plugins | length' .claude-plugin/marketplace.json)" -gt 0 ]; then
-            npx -y @anthropic-ai/claude-code plugin validate --strict .claude-plugin/marketplace.json
+            npx -y @anthropic-ai/claude-code@{CLAUDE_CODE_VERSION} plugin validate --strict .claude-plugin/marketplace.json
           else echo "no entry published yet: claude plugin validate skipped"; fi
 """ if catalog else "")
     names = ('\n      - run: printf \'%s\\n\' "$CUSTOMER_NAMES" > "$RUNNER_TEMP/customers.txt"\n'
