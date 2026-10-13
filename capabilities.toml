@@ -164,6 +164,8 @@ tests = [
   "tests/acceptance/test_hooks.py::test_garbage_payload_never_blocks",
   "tests/acceptance/test_hooks.py::test_brief_prints_session_context",
   "tests/acceptance/test_hooks.py::test_rendered_hook_settings_call_the_same_entry",
+  "tests/acceptance/test_hooks.py::test_a_hooks_file_git_may_track_never_carries_a_machine_path",
+  "tests/acceptance/test_hooks.py::test_the_default_home_spelling_is_unchanged_and_machines_do_not_rewrite_each_other",
   "tests/acceptance/test_hooks.py::test_plan_gate_p95_latency",
 ]
 notes = "plan-gate and brief, on Claude, Codex and OMP payloads. tag-gate, stop and commit-msg are L4/L12 work."
