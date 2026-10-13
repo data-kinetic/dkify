@@ -2,6 +2,17 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
+## 3.8.1 (2026-10-13)
+
+- fix(hooks): text inside a heredoc or a quote is not a shell write target (#673) (#700)
+- test(budget): core line budget 13,250 → 13,500 for the plan-gate lexer (#701)
+- fix(swarm): prepare refuses an uncommitted tasks.md instead of stashing the rows it is about to run (#669) (#699)
+- fix(nudge): no stale or self-referential packets, no call when nothing changed, back-off pacing, bounded latency and egress (#665) (#695)
+- test(budget): core line budget 13,000 → 13,250 for 3.8.1 (#698)
+- fix(exec): a signalled swarm never hangs — a pool thread took the signal (#697)
+- feat(swarm): verify waits are deterministic — a timeout in the brief, dkify task wait, one report per task (#666) (#694)
+- fix(adopt,doctor): legacy dk.* renders no manifest lists are named, and set aside only when proven dkify's (#445) (#696)
+
 ## 3.8.0 (2026-10-13)
 
 - docs: README and UPGRADING for 3.8.0 — versions are tags, how to pin, what to do when upgrading (#690)
