@@ -27,7 +27,6 @@ import os
 import re
 import shlex
 import shutil
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -180,20 +179,16 @@ def _clean_env() -> dict[str, str]:
 
 
 def describe(project: Path, command: tuple[str, ...]) -> tuple[list[list[str]] | None, str]:
+    from dkify import proc
+
     argv = [*command, "--describe", "--json"]
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-        try:
-            proc = subprocess.Popen(argv, cwd=project, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
-                                    env=_clean_env(), start_new_session=True)
+        try:  # its whole group, on a timeout or a signal to dkify (DKOSPLAT-102, -99)
+            code, _, _, late = proc.run(argv, cwd=project, env=_clean_env(), timeout=DESCRIBE_TIMEOUT, stdout=out,
+                                        stderr=err)
         except OSError as exc:
             return None, f"could not start {command[0]!r}: {exc.strerror or exc}"
-        try:
-            proc.wait(timeout=DESCRIBE_TIMEOUT)
-        except subprocess.TimeoutExpired:
-            from dkify import gates
-
-            gates.end_group(proc.pid, 0)  # the whole group, confirmed gone (DKOSPLAT-102)
-            proc.wait()
+        if late:
             return None, f"--describe --json timed out after {DESCRIBE_TIMEOUT}s and was killed"
         out.seek(0)
         err.seek(0)
@@ -201,9 +196,9 @@ def describe(project: Path, command: tuple[str, ...]) -> tuple[list[list[str]] |
 
     def failed(why: str) -> tuple[None, str]:
         head = clip(stderr.decode("utf-8", "replace"))
-        return None, f"{why} (exit {proc.returncode})" + (f"; stderr: {head}" if head else "")
+        return None, f"{why} (exit {code})" + (f"; stderr: {head}" if head else "")
 
-    if proc.returncode != 0:
+    if code != 0:
         return failed("--describe --json failed")
     try:
         doc = json.loads(stdout.decode("utf-8"))

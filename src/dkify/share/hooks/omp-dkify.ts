@@ -3,7 +3,8 @@
 //
 // All logic lives in the dkify CLI. This extension only translates OMP events into the
 // Claude-shaped hook payload that `dkify hook <name>` reads on stdin, and maps the answer
-// back: exit 2 blocks (stderr is the reason), exit 0 allows. Written against OMP 18.4
+// back: exit 2 blocks (stderr is the reason), exit 0 allows (a `systemMessage` on stdout is a
+// warning for the person: the plan gate let an edit through without judging it). Written against OMP 18.4
 // (extensions.md, shared-events.ts); names marked VERIFY are the ones most likely to move.
 //
 // Not a dkify project, or dkify not on PATH: every handler allows and says nothing.
@@ -27,6 +28,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SKILLS_DIRS = [join(ROOT, ".claude", "skills"), join(ROOT, ".agents", "skills")];
 
 type HookAnswer = { code: number; stdout: string; stderr: string };
+let unjudgedSaid = ""; // the last "plan gate is not judging here" warning shown in this session
 type Payload = Record<string, unknown>;
 type HookSupport = "ok" | "absent" | "no-hook";
 
@@ -294,6 +296,16 @@ export default function dkify(pi: any) {
     }
     const answer = await runHook("plan-gate", payloadFor(ctx.cwd, "PreToolUse", toolName, files, input), ctx.cwd);
     if (answer.code === 2) return { block: true, reason: answer.stderr.trim() || "blocked by dkify plan-gate" };
+    if (answer.code === 0 && answer.stdout.trim()) {
+      // Allowed, but the gate did not judge it (no branch to judge): the person is told, as on the
+      // other agents. Once per message: this process is the session, and OMP sends no session id.
+      try {
+        const said = JSON.parse(answer.stdout)?.systemMessage;
+        if (said && said !== unjudgedSaid) ctx.ui?.notify?.((unjudgedSaid = String(said)), "warning");
+      } catch {
+        // not JSON: nothing to show
+      }
+    }
     return;
   });
 

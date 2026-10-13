@@ -35,7 +35,7 @@ import time
 from pathlib import Path
 
 from dkify import graph as graph_mod
-from dkify import emit, gates, paths, runlog
+from dkify import emit, paths, proc, runlog
 
 LANES = ("fast", "mid", "premium")
 OUTCOMES = ("done", "gate_failed", "blocked", "env_failed", "timeout", "abandoned")
@@ -53,11 +53,14 @@ class SwarmError(Exception):
 
 def git(cwd: Path, *args: str, check: bool = True, input: str | None = None,
         env: dict | None = None) -> subprocess.CompletedProcess:
-    out = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, input=input,
-                         env={**os.environ, **(env or {})}, timeout=600)
-    if check and out.returncode != 0:
-        raise SwarmError(f"git {' '.join(args[:3])} failed: {out.stderr.strip() or out.stdout.strip()}")
-    return out
+    """git in its own session (`dkify.proc`): the hooks a merge or `worktree add` runs end with it on a signal."""
+    code, out, err, late = proc.run(["git", *args], cwd=cwd, env={**os.environ, **(env or {})}, timeout=600,
+                                    input=None if input is None else input.encode(), watchdog=False)
+    done = subprocess.CompletedProcess(["git", *args], code, out.decode(errors="replace"), err.decode(errors="replace"))
+    if late or (check and code != 0):
+        raise SwarmError(f"git {' '.join(args[:3])} " + ("timed out after 600s" if late else
+                                                         f"failed: {done.stderr.strip() or done.stdout.strip()}"))
+    return done
 
 
 def _now() -> str:
@@ -263,18 +266,10 @@ def tracked_state(wt: Path) -> dict:
 
 
 def _shell(command: str, cwd: Path, env: dict, timeout: float, log) -> int | None:
-    """Run one shell command in its own process group; None on timeout (the group is killed)."""
-    proc = subprocess.Popen(command, shell=True, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT,
-                            start_new_session=True)
-    try:
-        return proc.wait(timeout=max(timeout, 0.1))
-    except subprocess.TimeoutExpired:
-        gates.end_group(proc.pid, 0)
-        proc.wait()
-        return None
-    except BaseException:  # Ctrl-C: the setup's whole group goes, not just this wait
-        gates.end_group(proc.pid)
-        raise
+    """Run one shell command in its own process group (`dkify.proc`); None on timeout (the group is killed)."""
+    code, _, _, timed_out = proc.run(command, cwd=cwd, env=env, timeout=max(timeout, 0.1), stdout=log,
+                                     stderr=subprocess.STDOUT)
+    return None if timed_out else code
 
 
 def run_setup(wt: Path, commands: list[str], timeout: int, env: dict, log_path: Path) -> str | None:
@@ -525,7 +520,9 @@ def prepare(project: Path, args: argparse.Namespace) -> int:
             env = {**os.environ, "DKIFY_SWARM_RUN": run, "DKIFY_WAVE": str(label), "DK_TASK_ID": entry["task"],
                    "DK_WORKTREE": entry["worktree"]}
             return run_setup(Path(entry["worktree"]), commands, timeout, env, rdir / entry["task"] / "setup.log")
-        with ThreadPoolExecutor(max_workers=len(out)) as pool:
+        # A signal reaches this thread only: every lane's setup group ends before the pool waits for its lane,
+        # and from then on a lane's thread starts no further command (`proc.run` refuses once stopped).
+        with ThreadPoolExecutor(max_workers=len(out)) as pool, proc.interruptible():
             failures = list(pool.map(setup, out))
         for entry, reason in zip(out, failures):
             if reason is None:

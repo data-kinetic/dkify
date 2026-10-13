@@ -39,7 +39,6 @@ import os
 import re
 import secrets
 import shutil
-import signal
 import subprocess
 import tempfile
 from contextlib import contextmanager, suppress
@@ -286,28 +285,16 @@ def credential_env(env: dict[str, str]) -> dict[str, str]:
             f"GIT_CONFIG_VALUE_{n}": GH_HELPER, "GIT_TERMINAL_PROMPT": "0"}
 
 
-def _kill_group(proc: subprocess.Popen) -> None:
-    if os.name == "posix":
-        with suppress(OSError):
-            os.killpg(proc.pid, signal.SIGKILL)
-    with suppress(OSError):
-        proc.kill()
-
-
 def _spawn(argv: list[str], *, cwd: Path | None, input: bytes | None, timeout: float) -> subprocess.CompletedProcess:
-    """The one place a git process starts. Tests wrap it to record argv."""
-    proc = subprocess.Popen(argv, cwd=str(cwd) if cwd else None,
-                            stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=environment(),
-                            start_new_session=(os.name == "posix"))
-    try:
-        out, err = proc.communicate(input, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        _kill_group(proc)
-        with suppress(subprocess.TimeoutExpired):
-            proc.communicate(timeout=5)
-        raise
-    return subprocess.CompletedProcess(argv, proc.returncode, out, err)
+    """The one place a git process starts. Tests wrap it to record argv. git leads its own session
+    (`dkify.proc`): a timeout or a signal to dkify ends it and all it started. No watchdog: git is short."""
+    from dkify import proc
+
+    code, out, err, late = proc.run(argv, cwd=str(cwd) if cwd else None, env=environment(), input=input,
+                                    timeout=timeout, watchdog=False)
+    if late:
+        raise subprocess.TimeoutExpired(argv, timeout, out, err)
+    return subprocess.CompletedProcess(argv, code, out, err)
 
 
 @functools.cache

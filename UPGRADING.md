@@ -1,6 +1,7 @@
 # Installing and upgrading dkify
 
-dkify has no releases and no pins: **`main` is the release.** Installing and updating are the same command.
+dkify has no releases: **`main` is the release.** Installing and updating are the same command. A project's CI is
+the one pin: it runs the dkify commit in `.github/dkify.pin` (see [CI](#ci)).
 
 ## Install, or update
 
@@ -25,6 +26,8 @@ Needs `uv` and `git`; `gh` for the private repo. Re-run the same line to update.
 
 Check it: `dkify --version` and `dkify doctor`. Doctor flags a missing hook shim, or a different `dkify` earlier on your PATH.
 
+**A second dkify beside the default one.** `DKIFY_HOME` moves dkify's home (share, shim, project registry) away from `~/.dk`. A hooks file that git may track (`.codex/hooks.json`, and `.claude/settings.json` when `commit_renders = true`) then still holds no path of your machine. Its commands read `PATH="${DKIFY_HOME:-$HOME/.dk}/bin:$PATH" dkify hook …`, so the file works for everyone who has it: the shim of the session's `DKIFY_HOME` answers, else the one in `~/.dk`, else the `dkify` on `PATH`. Start your agent with the same `DKIFY_HOME`, or keep a `dkify` on `PATH` that reaches that install; if neither is true, a hook reaches another dkify or none. `.claude/settings.local.json` is yours alone and keeps the shim's full path. With dkify in `~/.dk` nothing changes: the hooks stay `"$HOME/.dk/bin/dkify" hook …`.
+
 ## A new project
 
 ```bash
@@ -34,6 +37,23 @@ dkify init --agents claude,codex,omp    # or choose; add --ci for .github/workfl
 ```
 
 Then, in your agent: `/dk-constitution`, and `/dk-specify <brief>`, or `/dk-auto <brief>` then `/dk-build`.
+
+### CI
+
+`--ci` (or a repo that already has `.github/`) writes `.github/workflows/dk.yml` and `.github/dkify.pin`. Both are
+yours from then on; `sync` never rewrites them. The workflow never passes without having checked:
+
+- It installs the `data-kinetic/dkify` commit the pin names, the commit of the dkify that ran `init`. A branch would
+  change what checks your project without a change to it. Bump the pin (a 40-hex commit) to upgrade CI's dkify; a pin
+  that is not one fails the job. A dkify not installed by `install.sh` has no commit to write: `init` says so, and the
+  job fails until you write one.
+- `dkify check` fails when no error-severity tag is active: a run that enforced no tag is not a pass. Add or activate a
+  tag, or set `check.require_tags = false` in `.dk/config.toml` if the project has none on purpose. The workflow also
+  requires a `PASS` for the tags leg, so a pinned dkify older than this rule (3.7.2 and before reported no tag as
+  `SKIP` and passed) cannot pass it either.
+
+A `dk.yml` seeded before the pin installs `main`'s tip and passes with no tag. To take the new one, delete it and run
+`dkify init --force --ci`.
 
 ## A project already on dkify 3.x (`.dk/config.yaml`, `.dk/manifest.json`)
 
@@ -49,19 +69,23 @@ git status                  # review, then commit it on its own
 
 **`adopt` keeps:**
 
-- `.dk/specs/`, `.dk/plans/`, `.dk/bugs/` and all of `.dk/memory/`, including `attribution.md`;
+- `.dk/specs/`, `.dk/plans/`, `.dk/bugs/` and all of `.dk/memory/`, including `attribution.md` and the `README.md` 3.x seeded into `bugs/` and `plans/`;
 - your content outside the generated markers in `AGENTS.md` and `CLAUDE.md`;
 - your own hooks and settings;
-- `.env.example`.
+- `.env.example` and `.gitignore`. 3.x's `.env.*` rule also hid `.env.example`, so `dkify sync` adds `!.env.example` to its block and the template can be committed. While the file holds values it stays ignored, and sync names each variable to move to `.env.local`.
 
 **`adopt` converts:**
 
 - `config.yaml` + `tags.yaml` → one `.dk/config.toml`. Tags keep their checks; manual legs keep their notes.
 - Tag commands that ran tools from `.dk/.venv` → your project's `.venv`. Run `uv sync`.
 
-**`adopt` removes** 3.x machinery that dkify wrote and you never changed: the manifest, rendered skills, scripts, templates, make files, the sqlite ledger, `.dk/.venv`, goose files and the `dkify mcp` server entries.
+**If you already wrote a `.dk/config.toml`** while the 3.x install was still live, `adopt` runs the same sweep and keeps your file byte for byte. It prints one note for each tag or setting that `config.yaml` and `tags.yaml` carry and your `config.toml` lacks or states differently, with the TOML to add. Until then `dkify sync` writes nothing in that project, and `dkify doctor` and the sync row of `dkify check` name the 3.x install and `dkify adopt`: 3.5 rendered beside 3.x's hooks and skills is a half-migration.
+
+**`adopt` removes** 3.x machinery that dkify wrote and you never changed: the manifest, rendered skills, scripts, templates, make files, the sqlite ledger, `.dk/.venv`, goose files and the `dkify mcp` server entries. A directory that this empties is removed with its last file. The `kept` lines name only what is still there afterwards.
 
 **`adopt` sets aside** your *edited* copies of dkify's own commands in `.dk/adopt-review/commands/`. It does not make them live, because a 3.x body would replace the 3.5 one and call removed commands. Read them, and move anything you still want into `.dk/overrides/commands/<name>.md`.
+
+**A 3.x block with no 3.x install behind it** (`<!-- dk:generated:begin … -->` left in `AGENTS.md` or `CLAUDE.md` after `.dk/manifest.json` was deleted by hand) needs no `adopt`: `dkify sync` puts the 3.5 block in its place in `AGENTS.md`, removes it from `CLAUDE.md`, keeps everything outside it, and copies the file as it was to `.dk/runs/backup/` first.
 
 **After adopting:**
 
@@ -87,6 +111,7 @@ A project you have already adopted stays on 3.5's layout. Revert its adopt commi
 - **The agent does the work; dkify reports and verifies.** There is no headless implement, swarm or auto runner: `/dk-implement`, `/dk-swarm` and `/dk-build` run in your agent's own session, and spawn its own subagents.
 - **One config file**, `.dk/config.toml`, layered over `~/.dk/config.toml`. `dkify config explain <key>` documents every key. A key with a fixed set of values (`guards.plan_gate`, `nudge.mode`, `capture.mode`, `agents`, …) takes no other: `dkify config set` writes nothing, `dkify check` fails, `dkify doctor` names the value and its layer, and what reads the key stops instead of reading a misspelt value as a default (`plan_gate = "brnch"` used to mean `feature`; it now blocks every edit but one to a config file, and says why). A value of the wrong type gets the same four refusals: a key takes the type of its default, so `commit_renders = "false"` (a string, which used to mean true) and `swarm.max_workers = "4"` are refused; seconds, megabytes and days also take a fraction. A config file that cannot be read, in any layer (`.dk/config.toml`, `.dk/config.local.toml`, `~/.dk/config.toml`), stops every command with the file, the line and the parse error (exit 2), and the plan-gate and tag-gate hooks block until it is fixed; an edit to a config file itself always passes, and the Stop hook skips its nudge and says so once. Every refusal names the file that holds the value and the `dkify config set`/`unset` that mends it. Run `dkify doctor` once after updating.
 - **Installed once, overridable per repo.** Shared commands and templates live in `~/.dk/share`; a file at the same path under `.dk/overrides/` wins.
-- **Hooks block** (exit 2) edits without a plan, and feed tag violations back, on Claude Code, Codex (after trust) and OMP.
+- **Hooks block** (exit 2) edits without a plan, and feed tag violations back, on Claude Code, Codex (after trust) and OMP. Where the plan gate has no branch to judge by (no git, a detached HEAD, no default branch) a code edit passes: the gate says so once a session in the agent's own interface, and records each such edit as `hook.unjudged` in `.dk/runs/events.jsonl`.
 - **Every task attempt is logged** to `.dk/runs/tasks.jsonl`: `dkify report review`, `dkify dashboard --serve`, `dkify watch`, and nudges to keep work moving.
+- **A signal to dkify ends what it started.** Gates, `[gates] teardown`, `worktree_setup`, tag commands, `plugin exec` (uv and the plugin), the harness CLI probe, nudge generators and dkify's own git calls (with their hooks) each lead their own session. SIGINT, SIGTERM or SIGHUP sent to dkify alone reaches all of it: the same signal, 5 s, then SIGKILL, and the command exits 128 + the signal. `gates run` and `task verify` report the gate as `interrupted`; nothing is committed or rolled back. Such a child has no controlling terminal, so a plugin or hook that opens `/dev/tty` gets an error.
 - **Removed:** the distributor/dkd, the mesh and fleet, the sqlite store, packs, releases and pins, per-project venvs, and goose. DK-OS connection moves to `dkify-ops` (`dkify connect`).

@@ -332,8 +332,10 @@ def list_rows(project: Path, kind: str) -> list[dict]:
 def plugin_exec(project: Path, name: str, args: list[str], *, stdin: str | None = None) -> int | tuple[int, str]:
     """Run the plugin's runtime entry with `uv run --project <copy>` in its own environment,
     as a child process; never inside dkify. The runtime is copied out of the (hashed) cache
-    once per sha, so uv's venv and lockfile never alter the cached entry."""
-    import subprocess
+    once per sha, so uv's venv and lockfile never alter the cached entry. uv and all it starts
+    lead their own session (`dkify.proc`): a signal to dkify ends them and exits 128 + it, and what
+    the plugin leaves running when uv exits goes a second later."""
+    from dkify import proc
 
     locked = _locked(project)
     if locked is None:
@@ -378,7 +380,8 @@ def plugin_exec(project: Path, name: str, args: list[str], *, stdin: str | None 
     argv = [uv, "run", "--quiet", "--project", str(runtime), entry.runtime["entry"], *args]
     emit.event("plugin.exec", "", name=name, entry=entry.runtime["entry"], log=True)
     if stdin is None:
-        return subprocess.run(argv, cwd=project, env=env).returncode
+        code = proc.run(argv, cwd=project, env=env, stdin=None, stdout=None, stderr=None, reap=1.0)[0]
+        return code if code >= 0 else 128 - code  # uv killed by a signal: the shell's convention
     # A plugin gate (task verify): the request on stdin, stdout captured for the result line.
-    proc = subprocess.run(argv, cwd=project, env=env, input=stdin, stdout=subprocess.PIPE, text=True)
-    return proc.returncode, proc.stdout
+    code, out, _, _ = proc.run(argv, cwd=project, env=env, input=stdin.encode(), stderr=None, reap=1.0)
+    return code, out.decode("utf-8", "replace")
