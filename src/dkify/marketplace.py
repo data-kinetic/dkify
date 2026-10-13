@@ -270,7 +270,7 @@ def _check_origin(root: Path, tags: dict[str, str], findings: list[dict], notice
 
 # Claude Code the seeded workflow validates with, pinned. To bump: `npm view @anthropic-ai/claude-code time`, pick a
 # release at least two weeks old, check `npx -y @anthropic-ai/claude-code@<v> plugin validate --strict` on a catalog.
-CLAUDE_CODE_VERSION = "2.1.289"
+CLAUDE_CODE_VERSION = "2.1.284"
 
 
 def _workflow(public: bool, catalog: bool = True) -> str:
