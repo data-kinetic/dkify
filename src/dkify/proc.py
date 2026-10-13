@@ -28,6 +28,9 @@ SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 _live: set[int] = set()  # the groups run() waits on, in any thread
 _released: list[subprocess.Popen] = []  # watchdogs told to exit, not yet reaped
 _unwinding = False  # the main thread is ending groups for a signal: a later one waits for that (it is bounded)
+_spawning = False  # the main thread is between fork and registering the pid: a signal waits in _pending for that
+_pending: list[int] = []
+_stopped = 0  # the signal the main thread unwound for: from then on no other thread starts a child
 
 
 class Signalled(KeyboardInterrupt):
@@ -39,7 +42,9 @@ class Signalled(KeyboardInterrupt):
 
 
 def _raise(signum, frame) -> None:
-    if not _unwinding:
+    if _spawning:
+        _pending.append(signum)
+    elif not _unwinding:
         raise Signalled(signum)
 
 
@@ -87,7 +92,10 @@ def interruptible(pgids: list[int] | None = None):
     try:
         yield
     except BaseException as exc:
+        global _stopped
         _unwinding = _unwinding or main
+        if main and isinstance(exc, KeyboardInterrupt):  # set before _live is read: a thread's next pid is
+            _stopped = getattr(exc, "signum", signal.SIGINT)  # either in it or sees this and ends its own group
         try:
             end_groups(sorted(_live) if pgids is None else pgids, getattr(exc, "signum", signal.SIGTERM))
         finally:
@@ -112,17 +120,35 @@ def run(argv: str | list[str], *, cwd: Path | str | None, env: dict | None = Non
     """Run one child (a shell command when `argv` is a string) as a session leader and wait: (exit code,
     stdout, stderr, timed out). A timeout ends its group (SIGTERM, then SIGKILL) and keeps the output so far;
     `reap` seconds after it exits, whatever it left running ends too. A signal raises Signalled."""
+    global _spawning
     group: list[int] = []  # filled inside `interruptible`, whose handlers are in place before the fork
-    dog, timed_out = None, False
+    dog, timed_out, main = None, False, threading.current_thread() is threading.main_thread()
     try:
         with interruptible(group):
-            proc = subprocess.Popen(argv, shell=isinstance(argv, str), cwd=cwd, env=env, stdout=stdout, stderr=stderr,
-                                    stdin=subprocess.PIPE if input is not None else stdin, start_new_session=True)
-            group.append(proc.pid)
-            _live.add(proc.pid)
-            if watchdog:
-                dog = subprocess.Popen([sys.executable, "-I", "-c", _WATCHDOG, str(proc.pid)], stdin=subprocess.PIPE,
-                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            if _stopped and not main:  # a stopped dkify's pool thread starts nothing more
+                raise Signalled(_stopped)
+            # A signal between the fork and `group.append` waits (no mask: the child would inherit it) and is
+            # raised once the pid is registered, so the group it ends includes this child.
+            if main:
+                _pending.clear()
+                _spawning = True
+            try:
+                proc = subprocess.Popen(argv, shell=isinstance(argv, str), cwd=cwd, env=env, stdout=stdout,
+                                        stderr=stderr, stdin=subprocess.PIPE if input is not None else stdin,
+                                        start_new_session=True)
+                group.append(proc.pid)
+                _live.add(proc.pid)
+                if watchdog:
+                    dog = subprocess.Popen([sys.executable, "-I", "-c", _WATCHDOG, str(proc.pid)],
+                                           stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                           stderr=subprocess.DEVNULL, start_new_session=True)
+            finally:
+                if main:
+                    _spawning = False  # first: a signal from here on raises, and the pid is registered
+                    if _pending:
+                        raise Signalled(_pending[0])
+            if _stopped and not main:
+                raise Signalled(_stopped)
             try:
                 out, err = proc.communicate(input, timeout=timeout)
             except subprocess.TimeoutExpired:
