@@ -26,6 +26,7 @@ You implement tasks **yourself, in this session**. dkify does not write code; it
    - `done` → committed and ticked. Next task.
    - `gate_failed` → your attempt is saved and the task's files are rolled back. Read the failing gate's log (the path is in the output), fix the cause, and run `task verify` again. At most **two more** verifies for this task.
    - a rejection before the gates (nothing changed, or none of the declared files touched) → you did not do the task, or it declares the wrong files. Fix and verify again (counts as one of the two).
+   - `interrupted` → a signal stopped dkify mid-verify (a Ctrl-C, or your harness stopping it). Its gates' processes are gone; nothing was committed, rolled back or recorded. Run `task verify` again; it does not count as one of the two.
    - `env_failed`, `gate_unavailable` or `timeout` not caused by your code (a tool is missing, a service is down, a credential is absent) → **stop.** Do not retry and do not escalate: the environment has to change. Report the blocker below.
 5. **Still red after the third verify → escalate.** Run `dkify task abandon <T>`, then stop and tell the user: the task, the gate, the log path, what you tried. Escalation goes **one lane up, never down** — when running under `/dk-swarm`, report `gate_failed` and the lead re-dispatches the task one lane up; do not escalate yourself.
 
