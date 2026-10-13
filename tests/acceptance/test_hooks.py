@@ -77,6 +77,20 @@ def test_code_edit_allowed_once_plan_exists(dk, project, agent):
     assert res.returncode == 0, res.stderr
 
 
+def test_heredoc_and_quoted_text_is_not_a_write_but_its_target_is(dk, project):
+    """#673: `Python >=3.11` in a heredoc read as a write to `=3.11`; the heredoc's own target still counts."""
+    def gate(command: str):
+        bash = {"cwd": str(project), "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command}}
+        return dk("hook", "plan-gate", cwd=project, stdin=json.dumps(bash))
+    doc = "<<'EOF'\nRequires Python >=3.11 (see \"a > b\")\nEOF"
+    for allowed in (f"python3 - {doc}", f"cat > .dk/specs/{FEATURE}/plan.md {doc}", 'echo "Python >=3.11"'):
+        res = gate(allowed)
+        assert res.returncode == 0, (allowed, res.stderr)
+    for blocked in (f"cat > src/x.py {doc}", f"cat {doc}\necho x > src/x.py", 'echo x > "src/x.py"', "[[ a > b ]] && tee src/x.py"):
+        res = gate(blocked)
+        assert res.returncode == 2 and "BLOCKED" in res.stderr, (blocked, res.stderr)
+
+
 @pytest.mark.parametrize("agent", AGENTS)
 def test_outside_a_dkify_project_is_allowed(dk, make_repo, agent):
     plain = make_repo("python", name="plain")

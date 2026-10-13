@@ -51,8 +51,51 @@ const COPIES = /^(?:cp|mv|install|ln)$/;
 // Shell writes this can see. Still best effort (a script can write anything): CI is the
 // backstop, and a missed write is a gap in the guard, never a false block.
 // A `cd`/`pushd` moves later targets; after one this cannot follow, relative targets are dropped.
+// What never runs as shell (#673): a quote, a heredoc body, a `[[ ]]`/`(( ))` test (its `>` compares).
+const INERT = /'[^']*'|"(?:[^"\\]|\\.)*"|\[\[[^\n;]*?\]\]|\(\([^\n;()]*\)\)/y;
+const HEREDOC = /(?<!<)<<(?!<)-?[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|\\?([^\s;&|<>()'"]+))/y;
+const at = (re: RegExp, s: string, i: number) => ((re.lastIndex = i), re.exec(s));
+
+// `command` with its inert text blanked; a quoted plain path is unquoted, and text holding `$(`
+// or a backtick stays (it runs). An unterminated quote or heredoc leaves the rest as shell.
+export function shellCode(command: string): string {
+  const out: string[] = [];
+  let heredocs: [string, boolean][] = [];
+  for (let i = 0; i < command.length; ) {
+    const c = command[i], inert = at(INERT, command, i), here = at(HEREDOC, command, i);
+    if (c === "\\" || !(inert || here || (c === "\n" && heredocs.length))) {
+      out.push(c === "\\" ? command.slice(i, i + 2) : c);
+      i += c === "\\" ? 2 : 1;
+    } else if (inert) {
+      const text = inert[0], inner = `'"`.includes(c) ? text.slice(1, -1) : "";
+      const live = c !== "'" && (text.includes("$(") || text.includes("`"));
+      out.push(live ? text : /^[\w./-]+$/.test(inner) ? inner : `'"`.includes(c) ? "''" : ":");
+      i += text.length;
+    } else if (here) { // its body starts on the next line
+      heredocs.push([here[1] ?? here[2] ?? here[3], here[3] !== undefined]);
+      out.push("<< ");
+      i += here[0].length;
+    } else {
+      for (const [delim, expands] of heredocs) {
+        const re = new RegExp(`^[ \\t]*${delim.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[ \\t]*$`, "mg");
+        re.lastIndex = i + 1;
+        const end = re.exec(command);
+        if (!end) break;
+        const body = command.slice(i + 1, end.index);
+        out.push(expands && (body.includes("$(") || body.includes("`")) ? "\n" + body : "");
+        i = end.index + end[0].length;
+      }
+      out.push("\n");
+      i += 1;
+      heredocs = [];
+    }
+  }
+  return out.join("");
+}
+
 export function shellTargets(command: string): string[] {
   const found: string[] = [];
+  command = shellCode(command);
   const join = (dir: string, f: string) => (!dir || f.startsWith("/") ? f : `${dir.replace(/\/+$/, "")}/${f}`);
   let here: string | null = ""; // where a `cd` went: "" the session's cwd, null somewhere unknown
   for (const part of command.split(/&&|\|\||[;\n]/)) {

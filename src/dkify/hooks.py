@@ -37,10 +37,45 @@ _PATCH_FILE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$", re.M)
 # drops relative ones. Best effort: a missed write is a gap, never a false block.
 _REDIRECT = re.compile(r"(?:^|[^0-9&>])(?:&>>?|>\||>>?)\s*([^\s;&|<>()]+)")
 _TEE = re.compile(r"\btee\s+(?:-a\s+)?([^\s;&|<>()]+)")
+# What never runs as shell (#673): a quote, a heredoc body, a `[[ ]]`/`(( ))` test (its `>` compares).
+_INERT = re.compile(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"|\[\[[^\n;]*?\]\]|\(\([^\n;()]*\)\)")
+_HEREDOC = re.compile(r"(?<!<)<<(?!<)-?[ \t]*(?:'([^'\n]*)'|\"([^\"\n]*)\"|\\?([^\s;&|<>()'\"]+))")
+
+
+def shell_code(command: str) -> str:
+    """`command` with its inert text blanked; a quoted plain path is unquoted, and text holding
+    `$(` or a backtick stays (it runs). An unterminated quote or heredoc leaves the rest as shell."""
+    out, i, heredocs = [], 0, []
+    while i < len(command):
+        c, inert = command[i], _INERT.match(command, i)
+        here = _HEREDOC.match(command, i)
+        if c == "\\" or not (inert or here or (c == "\n" and heredocs)):
+            out.append(command[i:i + 2] if c == "\\" else c)
+            i += 2 if c == "\\" else 1
+        elif inert:
+            text, inner = inert.group(), inert.group()[1:-1] if c in "'\"" else ""
+            live = c != "'" and ("$(" in text or "`" in text)
+            out.append(text if live else inner if re.fullmatch(r"[\w./-]+", inner) else "''" if c in "'\"" else ":")
+            i = inert.end()
+        elif here:  # its body starts on the next line
+            heredocs.append((next(g for g in here.groups() if g is not None), here.group(3) is not None))
+            out.append("<< ")
+            i = here.end()
+        else:
+            for delim, expands in heredocs:
+                end = re.compile(rf"^[ \t]*{re.escape(delim)}[ \t]*$", re.M).search(command, i + 1)
+                if not end:
+                    break
+                body = command[i + 1:end.start()]
+                out.append("\n" + body if expands and ("$(" in body or "`" in body) else "")
+                i = end.end()
+            out.append("\n")
+            i, heredocs = i + 1, []
+    return "".join(out)
 
 
 def shell_targets(command: str) -> list[str]:
-    found, here = [], ""  # here: where a `cd` went ("" the session's cwd, None somewhere unknown)
+    found, here, command = [], "", shell_code(command)  # here: where a `cd` went ("" cwd, None unknown)
     for part in re.split(r"&&|\|\||[;\n]", command):
         words = part.replace("(", " ").split()
         if words[:1] in (["cd"], ["pushd"]):
