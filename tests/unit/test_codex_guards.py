@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -14,9 +15,11 @@ from _entries import env, git, project  # noqa: F401
 from dkify import doctor, hooks, render, scaffold
 
 # The same table as tests/fixtures/omp/shell_targets.test.ts: Python and the OMP extension agree.
+# shell_targets.json (#673's adversarial review) holds what bash itself did with each command.
+SHELL_JSON = json.loads((Path(__file__).parents[1] / "fixtures" / "omp" / "shell_targets.json").read_text())
 SHELL_CASES = [
     ("echo hi > out.txt", ["out.txt"]), ("cat a >> b.log", ["b.log"]), ("make &> build.log", ["build.log"]),
-    ("x >| f.txt", ["f.txt"]), ("cmd 2> err.txt", []), ("cmd 2>&1 | tee -a run.log", ["run.log"]),
+    ("x >| f.txt", ["f.txt"]), ("cmd 2> err.txt", ["err.txt"]), ("cmd 2>&1 | tee -a run.log", ["run.log"]),
     ("sed -i '' 's/a/b/' src/app.py", ["src/app.py"]), ("perl -pi -e 's/x/y/' lib.pl", ["lib.pl"]),
     ("cp template.py src/new.py && git add .", ["src/new.py"]), ("mv -f old.py new.py", ["new.py"]),
     ("dd if=/dev/zero of=disk.img bs=1", ["disk.img"]), ("ls -la; echo > /dev/null", []), ("grep foo src", []),
@@ -42,12 +45,33 @@ SHELL_CASES = [
     ('cat <<EOF\nnever ends > x\n', ["x"]),
     ("echo 'unterminated > z", ["z"]),
     ('echo \\" > esc.txt', ["esc.txt"]),
-]
+    ("git commit -m \"$(cat <<'EOF'\nfix: a > b, it's done\nEOF\n)\"", []),
+    ("bash -c 'cd sub && echo > f.txt'; echo > g.txt", ["sub/f.txt", "g.txt"]),
+    ('echo "$(cd /tmp)" > f.txt', ["f.txt"]),
+] + [(row["command"], row["targets"]) for row in SHELL_JSON]
 
 
 @pytest.mark.parametrize("command, targets", SHELL_CASES)
 def test_shell_targets_match_the_omp_extension(command, targets):
     assert hooks.shell_targets(command) == targets
+
+
+@pytest.mark.parametrize("row", SHELL_JSON, ids=lambda row: row["command"][:40])
+def test_every_write_bash_made_is_a_target(row):
+    """#673: whatever `bash -c` wrote to src/x.py, the gate sees (a program's own writes excepted)."""
+    hit = any(t.endswith("src/x.py") for t in hooks.shell_targets(row["command"]))
+    assert hit or not row["bash_writes"] or "gap" in row
+
+
+@pytest.mark.timing
+@pytest.mark.parametrize("command", ["[[ " * 50000, "cat <<A\n" * 10000, "$((" * 20000, "[[ a;" * 20000,
+                                     "".join(f"cat <<D{k}\nx\nD{k}\n" for k in range(10000)), "echo hello && ls; " * 6000,
+                                     "cat <<'EOF' > /tmp/f\n" + "line > x\n" * 110000 + "EOF\n"])
+def test_shell_targets_stay_linear(command):
+    """#673: one pass, whatever the input: no rescan per `[[`, per newline or per nested `$((`."""
+    started = time.perf_counter()
+    hooks.shell_targets(command)
+    assert (time.perf_counter() - started) * 1000 < 250
 
 
 def bash(cwd: Path, command: str) -> dict:

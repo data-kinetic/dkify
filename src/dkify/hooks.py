@@ -32,51 +32,170 @@ PRE_PLAN = {"spec.md", "plan.md", "research.md", "data-model.md", "quickstart.md
 PRE_PLAN_DIRS = {"checklists", "contracts", "memory"}
 _PATCH_FILE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$", re.M)
 # Shell writes (#548), the same rules as the OMP extension's shellTargets (one test table holds
-# both): `> f`, `>> f`, `>| f`, `&> f` (not `2> f`), `tee [-a] f`, `sed|perl -i … f`,
+# both): `> f`, `>> f`, `>| f`, `&> f`, `N> f`, `>& f`, `tee [-a] f`, `sed|perl -i … f`,
 # `cp|mv|install|ln … f`, `dd of=f`; a `cd`/`pushd` moves later targets, and one this cannot follow
 # drops relative ones. Best effort: a missed write is a gap, never a false block.
-_REDIRECT = re.compile(r"(?:^|[^0-9&>])(?:&>>?|>\||>>?)\s*([^\s;&|<>()]+)")
+_REDIRECT = re.compile(r"(?:^|[^&>])\d*(?:&>>?|>\||>>?(?:&(?![\d-]))?)\s*([^\s;&|<>()]+)")
 _TEE = re.compile(r"\btee\s+(?:-a\s+)?([^\s;&|<>()]+)")
-# What never runs as shell (#673): a quote, a heredoc body, a `[[ ]]`/`(( ))` test (its `>` compares).
-_INERT = re.compile(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"|\[\[[^\n;]*?\]\]|\(\([^\n;()]*\)\)")
-_HEREDOC = re.compile(r"(?<!<)<<(?!<)-?[ \t]*(?:'([^'\n]*)'|\"([^\"\n]*)\"|\\?([^\s;&|<>()'\"]+))")
+# #673: shell_code() reads the command once, left to right, as bash would, so what never runs is
+# not taken for a write: quotes, comments, heredoc bodies, `<`/`>` in a `[[ ]]` test or `(( ))`.
+# What runs is kept: `$(…)` and backticks (in double quotes and heredoc bodies too) and `sh -c`/
+# `eval` scripts are sub-scripts, read where they stand. A quote, heredoc, test or arithmetic that
+# does not close is read as shell (a false block, never a missed write).
+_RUN = re.compile(r"[^\s\\#'\"$`<>()\[\];&|]+", re.A)
+_DQ_RUN = re.compile(r"[^\"\\$`]+")
+_PLAIN = re.compile(r"[\w./-]+", re.A)
+_ANSI = re.compile(r"\$'(?:[^'\\]|\\.)*'", re.S)
+_HEREDOC = re.compile(r"<<-?[ \t]*((?:[^\s;&|<>()'\"\\]|\\.|'[^'\n]*'|\"(?:[^\"\\\n]|\\.)*\")+)", re.A)
+_UNQUOTE = re.compile(r"\\(.)|'([^']*)'|\"((?:[^\"\\]|\\.)*)\"", re.S)
+_SHELLS, _KEYWORDS = {"sh", "bash", "zsh", "dash", "ksh"}, {"if", "then", "elif", "else", "while", "until", "do", "time", "!", "{"}
 
 
-def shell_code(command: str) -> str:
-    """`command` with its inert text blanked; a quoted plain path is unquoted, and text holding
-    `$(` or a backtick stays (it runs). An unterminated quote or heredoc leaves the rest as shell."""
-    out, i, heredocs = [], 0, []
-    while i < len(command):
-        c, inert = command[i], _INERT.match(command, i)
-        here = _HEREDOC.match(command, i)
-        if c == "\\" or not (inert or here or (c == "\n" and heredocs)):
-            out.append(command[i:i + 2] if c == "\\" else c)
-            i += 2 if c == "\\" else 1
-        elif inert:
-            text, inner = inert.group(), inert.group()[1:-1] if c in "'\"" else ""
-            live = c != "'" and ("$(" in text or "`" in text)
-            out.append(text if live else inner if re.fullmatch(r"[\w./-]+", inner) else "''" if c in "'\"" else ":")
-            i = inert.end()
-        elif here:  # its body starts on the next line
-            heredocs.append((next(g for g in here.groups() if g is not None), here.group(3) is not None))
-            out.append("<< ")
-            i = here.end()
-        else:
-            for delim, expands in heredocs:
-                end = re.compile(rf"^[ \t]*{re.escape(delim)}[ \t]*$", re.M).search(command, i + 1)
-                if not end:
-                    break
-                body = command[i + 1:end.start()]
-                out.append("\n" + body if expands and ("$(" in body or "`" in body) else "")
-                i = end.end()
-            out.append("\n")
-            i, heredocs = i + 1, []
-    return "".join(out)
+def shell_code(s: str, depth: int = 0) -> tuple[str, list]:
+    """`s` as the shell reads it: (code, subs). Inert text is blanked, a quoted plain word unquoted,
+    and each \\x01 in code stands for the next sub-script in subs, itself a (code, subs)."""
+    if depth > 8:
+        return s, []
+    ok = dict.fromkeys(("'", '"', "$'", "((", "[[", "<<"), True)  # False once one did not close
+    held, close_at = [False], [-1]  # one test or arithmetic open at a time (a rewind is one rescan); the next `]]`
+
+    def test_closes(i: int) -> bool:  # a `]]` after i: one search per `]]`, none once there is none
+        if close_at[0] < i:
+            close_at[0] = s.find("]]", i)
+            ok["[["] = close_at[0] >= 0
+        return ok["[["]
+
+    def doc_end(j: int, delim: str) -> tuple[int, int] | None:  # the heredoc's terminator line from j
+        while ok["<<"]:
+            e = s.find("\n", j) % (len(s) + 1)
+            if s[j:e].strip(" \t") == delim:
+                return j, e
+            ok["<<"], j = e < len(s), e + 1
+        return None
+
+    def dq(j: int, depth: int, stop: int | None = None) -> tuple[int, bool, list]:  # "…" from j, or a body to stop
+        subs, plain, start, end = [], True, j, len(s) if stop is None else stop
+        while j < end and (stop is not None or s[j] != '"'):
+            if depth < 32 and (s[j] == "`" or s.startswith("$(", j) and not s.startswith("$((", j)):
+                code, inner, j = scan(j + 1 + (s[j] == "$"), ")" if s[j] == "$" else "`", depth + 1)
+                subs.append((code, inner))
+                plain = False
+            elif run := _DQ_RUN.match(s, j, end):
+                plain, j = plain and bool(_PLAIN.fullmatch(run.group())), run.end()
+            else:
+                plain, j = False, j + (3 if s.startswith("$((", j) else 2 if s[j] == "\\" else 1)
+        return (-1 if stop is None and j >= len(s) else j + 1), plain and j > start, subs
+
+    def scan(i: int, close: str, depth: int) -> tuple[str, list, int]:
+        out, subs, docs, word, head, last, cmd, nest, mode, ar, mark = [], [], [], "", "", "", True, 0, "", 0, None
+        while True:
+            end = i >= len(s)
+            if mark and (end or mode == "[[" and s[i] in ";\n" or mode == "((" and s[i] == ")" and ar == 2
+                         and s[i + 1:i + 2] != ")"):  # not a test or arithmetic after all: read it again as shell
+                i, n_out, n_subs, word, cmd, nest, kind = mark
+                del out[n_out:], subs[n_subs:]
+                ok[kind], mode, mark, held[0] = False, "", None, False
+                continue
+            if end:
+                return "".join(out), subs, i
+            c = s[i]
+            if close and c == close and not nest and not mode:
+                return "".join(out), subs, i + 1
+            if c == "\\":
+                out.append(s[i:i + 2])
+                word, i = word + s[i:i + 2], i + 2
+            elif c == "#" and not word and not mode:
+                i = s.find("\n", i) % (len(s) + 1)
+            elif mode and c in "<>":
+                out.append(" ")
+                i += 1
+            elif c == "\n" and docs:
+                for delim, live in docs:
+                    if not (at := doc_end(i + 1, delim)):
+                        break
+                    body = dq(i + 1, depth, at[0])[2] if live else []
+                    out.append("\x01" * len(body))
+                    subs += body
+                    i = at[1]
+                out.append("\n")
+                docs, cmd, word, head, last, i = [], True, "", "", "", i + 1
+            elif kind := ("$'" if s.startswith("$'", i) else c if c in "'\"" else ""):
+                if not ok[kind]:
+                    j = 0
+                elif kind == "'":
+                    j = s.find("'", i + 1) + 1
+                elif kind == "$'":
+                    j = (m := _ANSI.match(s, i)) and m.end() or 0
+                else:
+                    j, plain, inner = dq(i + 1, depth)
+                    j = max(j, 0)
+                if not j:
+                    ok[kind] = False
+                    out.append(c)
+                    word, i = word + c, i + 1
+                    continue
+                text = s[i + 1 + (kind == "$'"):j - 1]
+                if kind != '"':
+                    plain, inner = bool(_PLAIN.fullmatch(text)), []
+                if not word and (head == "eval" or head.rsplit("/", 1)[-1] in _SHELLS and re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", last)):
+                    script = text if kind == "'" else re.sub(r'\\([\\"$`\n])', r"\1", text) if kind == '"' else re.sub(
+                        r"\\(.)", lambda g: "\n" if g[1] == "n" else g[1], text)
+                    plain, inner = False, [shell_code(script, depth + 1)]
+                out.append("\x01" * len(inner) + (text if plain else "''"))
+                subs += inner
+                word, i = word + (text if plain else "''"), j
+            elif not held[0] and ok["(("] and (s.startswith("$((", i) or cmd and not word and s.startswith("((", i)):
+                mark, mode, ar, held[0] = (i, len(out), len(subs), word, cmd, nest, "(("), "((", 2, True
+                out.append(s[i:i + 2 + (c == "$")])
+                word, i = word + "$", i + 2 + (c == "$")
+            elif depth < 32 and (c == "`" or s.startswith("$(", i)):
+                code, inner, i = scan(i + 1 + (c == "$"), ")" if c == "$" else "`", depth + 1)
+                subs.append((code, inner))
+                out.append("\x01")
+                word += "\x01"
+            elif cmd and not word and not held[0] and ok["[["] and s.startswith("[[", i) and s[i + 2:i + 3] in " \t\n" and test_closes(i):
+                mark, mode, held[0] = (i, len(out), len(subs), word, cmd, nest, "[["), "[[", True
+                out.append("[[")
+                i += 2
+            elif mode == "[[" and not word and s.startswith("]]", i) or mode == "((" and ar == 2 and s.startswith("))", i):
+                mode, mark, word, held[0] = "", None, "]]", False
+                out.append(s[i:i + 2])
+                i += 2
+            elif mode == "((" and c in "()":
+                ar += 1 if c == "(" else -1
+                out.append(c)
+                i += 1
+            elif s.startswith("<<", i) and not s.startswith("<<<", i) and (m := _HEREDOC.match(s, i)):
+                delim = _UNQUOTE.sub(lambda g: g[1] or g[2] or re.sub(r'\\([\\"$`])', r"\1", g[3] or ""), m[1])
+                docs.append((delim, delim == m[1]))
+                out.append("<< ")
+                word, i = "", m.end()
+            elif c in ";&|()\n":
+                out.append(c)
+                nest += (c == "(") - (c == ")")
+                cmd, word, head, last, i = c != ")", "", "", "", i + 1
+            elif c in " \t\r":
+                if word:
+                    head = head or ("" if re.match(r"[A-Za-z_]\w*=", word, re.A) else word)
+                    last, cmd = word, cmd and word in _KEYWORDS
+                out.append(c)
+                word, i = "", i + 1
+            else:
+                t = (m := _RUN.match(s, i)) and m.group() or s[i:i + 3 if s.startswith("<<<", i) else i + 1]
+                out.append(t)
+                word, i = word + t, i + len(t)
+
+    code, subs, _ = scan(0, "", depth)
+    return code, subs
 
 
-def shell_targets(command: str) -> list[str]:
-    found, here, command = [], "", shell_code(command)  # here: where a `cd` went ("" cwd, None unknown)
-    for part in re.split(r"&&|\|\||[;\n]", command):
+def shell_targets(command: str, _code: tuple[str, list] | None = None, here: str | None = "") -> list[str]:
+    found, (code, subs) = [], _code or shell_code(command)  # here: where a `cd` went ("" cwd, None unknown)
+    subs = iter(subs)
+    for part in re.split(r"&&|\|\||[;\n]", code):
+        for _ in range(part.count("\x01")):  # a sub-script runs where it stands; its `cd` stays inside
+            found += shell_targets("", next(subs, ("", [])), here)
+        part = part.replace("\x01", "''")
         words = part.replace("(", " ").split()
         if words[:1] in (["cd"], ["pushd"]):
             to = words[1] if len(words) == 2 and here is not None and not re.search(r"[\"'`$~]", words[1]) else "-"

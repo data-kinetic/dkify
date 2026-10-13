@@ -83,10 +83,13 @@ def test_heredoc_and_quoted_text_is_not_a_write_but_its_target_is(dk, project):
         bash = {"cwd": str(project), "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command}}
         return dk("hook", "plan-gate", cwd=project, stdin=json.dumps(bash))
     doc = "<<'EOF'\nRequires Python >=3.11 (see \"a > b\")\nEOF"
-    for allowed in (f"python3 - {doc}", f"cat > .dk/specs/{FEATURE}/plan.md {doc}", 'echo "Python >=3.11"'):
+    for allowed in (f"python3 - {doc}", f"cat > .dk/specs/{FEATURE}/plan.md {doc}", 'echo "Python >=3.11"',
+                    f'gh pr create --body "$(cat {doc}\n)"', "# it's <<EOF\necho ok"):
         res = gate(allowed)
         assert res.returncode == 0, (allowed, res.stderr)
-    for blocked in (f"cat > src/x.py {doc}", f"cat {doc}\necho x > src/x.py", 'echo x > "src/x.py"', "[[ a > b ]] && tee src/x.py"):
+    for blocked in (f"cat > src/x.py {doc}", f"cat {doc}\necho x > src/x.py", 'echo x > "src/x.py"', "[[ a > b ]] && tee src/x.py",
+                    "# don't\necho > src/x.py", "bash -c 'echo > src/x.py; true'", 'echo "$(echo "a" > src/x.py)"',
+                    "cat <<E\"OF\" >/dev/null\nEOF\necho > src/x.py\nE", "exec 3>src/x.py"):
         res = gate(blocked)
         assert res.returncode == 2 and "BLOCKED" in res.stderr, (blocked, res.stderr)
 

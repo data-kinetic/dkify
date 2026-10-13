@@ -1,7 +1,7 @@
 import { shellTargets } from "../../../src/dkify/share/hooks/omp-dkify.ts";
 const cases: [string, string[]][] = [
   ["echo hi > out.txt", ["out.txt"]], ["cat a >> b.log", ["b.log"]], ["make &> build.log", ["build.log"]],
-  ["x >| f.txt", ["f.txt"]], ["cmd 2> err.txt", []], ["cmd 2>&1 | tee -a run.log", ["run.log"]],
+  ["x >| f.txt", ["f.txt"]], ["cmd 2> err.txt", ["err.txt"]], ["cmd 2>&1 | tee -a run.log", ["run.log"]],
   ["sed -i '' 's/a/b/' src/app.py", ["src/app.py"]], ["perl -pi -e 's/x/y/' lib.pl", ["lib.pl"]],
   ["cp template.py src/new.py && git add .", ["src/new.py"]], ["mv -f old.py new.py", ["new.py"]],
   ["dd if=/dev/zero of=disk.img bs=1", ["disk.img"]], ["ls -la; echo > /dev/null", []], ["grep foo src", []],
@@ -26,6 +26,12 @@ const cases: [string, string[]][] = [
   ["cat <<EOF\nnever ends > x\n", ["x"]],
   ["echo 'unterminated > z", ["z"]],
   ["echo \\\" > esc.txt", ["esc.txt"]],
+  ["git commit -m \"$(cat <<'EOF'\nfix: a > b, it's done\nEOF\n)\"", []],
+  ["bash -c 'cd sub && echo > f.txt'; echo > g.txt", ["sub/f.txt", "g.txt"]],
+  ["echo \"$(cd /tmp)\" > f.txt", ["f.txt"]],
+  // shell_targets.json (#673's adversarial review) holds what bash itself did with each command
+  ...(await Bun.file(new URL("./shell_targets.json", import.meta.url)).json()).map(
+    (row: { command: string; targets: string[] }) => [row.command, row.targets] as [string, string[]]),
 ];
 let bad = 0;
 for (const [cmd, want] of cases) {
