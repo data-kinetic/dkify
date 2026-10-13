@@ -106,6 +106,23 @@ def test_validate_reports_every_code(env, tmp_path):
     assert token not in text and "Acme" not in text
 
 
+@pytest.mark.parametrize("named,refused", [
+    ("data-kinetic/dk-harnesses", True),                 # where DK's plugins live (the plane plugin, D006)
+    ("data-kinetic/dkify-marketplace-private", True),    # where they began; private whether or not archived
+    ("Data-Kinetic/DK-Harnesses", True),                 # any case
+    ("data-kinetic/dkify-plugins", False),               # the control: a public source may be named
+])
+def test_a_public_entry_cannot_name_a_dk_private_marketplace(env, tmp_path, named, refused):
+    m = Market(tmp_path / "pub", visibility="public")
+    files = plugin_files("pointer")
+    files["skills/setup/SKILL.md"] += f"\nThe rest is in {named}.\n"
+    m.release("pointer", "plugin", files, "1.0.0")
+    findings, _ = marketplace.validate_dir(m.root, offline=True, customer_names=["Acme Corp"])
+    leaks = [f for f in findings if f["code"] == "MK013"]
+    assert [f["entry"] for f in leaks] == (["pointer"] if refused else [])
+    assert all(named not in f["message"] for f in leaks)  # the finding never repeats the name
+
+
 def test_validate_scope_on_public_and_bad_yaml(env, tmp_path):
     root = tmp_path / "x"
     root.mkdir()
