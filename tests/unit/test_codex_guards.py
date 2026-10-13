@@ -35,8 +35,8 @@ SHELL_CASES = [
     ("echo 'a > b | tee no' > real.txt", ["real.txt"]),
     ('echo "x" > "src/q.py"', ["src/q.py"]),
     ('cd "sub" && echo > f.txt', ["sub/f.txt"]),
-    ('[[ a > b ]] && echo x > w.txt', ["w.txt"]),
-    ('(( a > 3 )) && echo > v.txt', ["v.txt"]),
+    ('[[ a > b ]] && echo x > w.txt', ["w.txt", "b"]),
+    ('(( a > 3 )) && echo > v.txt', ["v.txt", "3"]),
     ('x=$((1<<2)); echo > u.txt', ["u.txt"]),
     ("cat <<< 'x > y' > h.txt", ["h.txt"]),
     ('cat <<EOF\n$(echo x > src/sub.py)\nEOF', ["src/sub.py"]),
@@ -68,7 +68,10 @@ ADVERSARIAL = {"digits": "echo " + "1" * 240_000, "cd chain": "cd a && " * 30_00
                "`\"$(": "`\"$(" * 60_000, "[[ ": "[[ " * 80_000, "$((": "$((" * 80_000, "[[ a;": "[[ a;" * 48_000,
                "unterminated": "cat <<A\n" * 30_000, "docs": "".join(f"cat <<D{k}\nx\nD{k}\n" for k in range(20_000)),
                "plain": "echo hello && ls; " * 13_000, "find": "find . -exec " * 18_000, "| sh": "echo 'x' | sh;" * 17_000,
-               "quoted": "\"${" * 80_000, "-c pieces": "bash -c " + "'a'\\''" * 34_000, "body": "cat <<'EOF' > f\n" + "l > x\n" * 40_000 + "EOF\n"}
+               "quoted": "\"${" * 80_000, "-c pieces": "bash -c " + "'a'\\''" * 34_000, "body": "cat <<'EOF' > f\n" + "l > x\n" * 40_000 + "EOF\n",
+               "nested -c": "".join(f"echo \"$(bash -c 'x{k} > \"$(cat <<E\n)\"')\" | sh; " for k in range(6000)),
+               "nested `": "".join(f"echo \"`bash -c 'x{k} > \"`cat <<E\n`\"'`\" | sh; " for k in range(6000)),
+               "pipe on": "cat <<E |\nx\nE\nsh\n" * 20_000, "sudo": "sudo -u x bash -c 'a > b'; " * 10_000, "functions": "f() { cp a b; }; " * 16_000}
 
 
 @pytest.mark.timing

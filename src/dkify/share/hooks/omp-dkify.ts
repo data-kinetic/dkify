@@ -41,43 +41,64 @@ const CLAUDE_NAME: Record<string, string> = {
   edit: "Edit", write: "Write", ast_edit: "Edit", apply_patch: "Edit", multi_edit: "MultiEdit",
   replace: "Edit", notebook_edit: "NotebookEdit", bash: "Bash",
 };
-// Output redirection: `> f`, `>> f`, `>| f`, `&> f`, `&>> f`, `N> f`, `>& f` (not `2>&1`); `tee` and the rest are read from the words.
+// Shell writes, the same rules as hooks.shell_targets (one test table holds both): `> f`, `>> f`,
+// `>| f`, `&> f`, `N> f`, `tee f…`, `sed|perl -i … f`, `cp|mv|install|ln … f`, `dd of=f`; a `cd`
+// moves later targets, and one this cannot follow drops relative ones. Two readers, and what either
+// finds is a target (#673): legacyTargets reads words and fails closed (a `>` in any text counts);
+// shellCode() reads as bash does, so it also sees `-c` scripts, `$(…)`, what is fed or piped to a
+// shell, wrappers (`sudo -u x`) and `find -exec`. The legacy reader is spared only text shellCode()
+// found to be data for a command known to read it (DATA: `cat`, `echo`, `python3`, a `git commit
+// -m` message…) and not piped on to anything else. Best effort: CI (`dkify check`) is the backstop.
+const LEGACY_REDIRECT = /(?:^|[^0-9&>])(?:&>>?|>\||>>?)\s*([^\s;&|<>()]+)/g;
+const LEGACY_TEE = /\btee\s+(?:-a\s+)?([^\s;&|<>()]+)/g;
 const REDIRECT = /(?<![&>\d])\d*(?:&>>?|>\||>>?(?:&(?![\d-]))?)\s*([^\s;&|<>()]+)/g;
-// Commands whose LAST argument is the file they write: in-place editors and copies.
+const REDIR_WORD = /(?:(?<=\s)|^)\d*[<>]+[&|]?\s*[^\s<>]*/g;
 const IN_PLACE = /^(?:sed|perl|gsed)$/;
 const COPIES = /^(?:cp|mv|install|ln)$/;
-
-// Shell writes this can see. Still best effort (a script can write anything): CI is the
-// backstop, and a missed write is a gap in the guard, never a false block.
-// A `cd`/`pushd` moves later targets; after one this cannot follow, relative targets are dropped.
-// #673: shellCode() reads the command once, left to right, as bash would, so what never runs is
-// not taken for a write: quotes, comments, heredoc bodies, `<`/`>` in a `[[ ]]` test or `(( ))`.
-// What runs is kept as sub-scripts, read where they stand: `$(…)` and backticks (in double quotes
-// and heredoc bodies too), `sh -c`/`eval` scripts, and what is piped or fed into a shell. A quote,
-// heredoc, test or arithmetic that does not close is read as shell. Mirrors hooks.shell_code.
 const WS = " \\t\\n\\r\\f\\v";
 const RUN = new RegExp(`[^${WS}\\\\#'"$\`<>()\\[\\];&|]+`, "y");
-const REDIR_WORD = /(?:(?<=\s)|^)\d*[<>]+[&|]?\s*[^\s<>]*/g;
+const SPECIAL = new Set(" \t\n\r\f\v\\#'\"$`<>()[];&|");
 const DQ_RUN = /[^"\\$`]+/y;
+const BODY_RUN = /[^"\\$`\n]+/y;
 const PLAIN = /^[\w./=+,:@%-]+$/;
 const ANSI = /\$'(?:[^'\\]|\\[\s\S])*'/y;
 const HEREDOC = new RegExp(`<<-?[ \\t]*((?:[^${WS};&|<>()'"\\\\]|\\\\[^\\n]|'[^'\\n]*'|"(?:[^"\\\\\\n]|\\\\[^\\n])*")+)`, "y");
 const UNQUOTE = /\\([\s\S])|'([^']*)'|"((?:[^"\\]|\\[\s\S])*)"/g;
 const WORD = /[^ \t\r\n;&|()<>'"\\$]+|\$/y;
-const PIPE_SH = /[ \t]*(?:[\w./-]*\/)?(?:ba|z|da|k)?sh(?![\w.-])/y;
-const KEYWORDS = new Set(["if", "then", "elif", "else", "while", "until", "do", "time", "!", "{"]);
-const SKIP = /^(?:-[\s\S]*|[A-Za-z_]\w*=[\s\S]*|[\d.]+[smhd]?|env|command|builtin|nice|exec|nohup|timeout|sudo|xargs)$/;
-const MAY_WRITE = /[>`$\\]|\b(?:tee|cp|mv|install|ln|dd|g?sed|perl|sh|bash|zsh|dash|ksh|eval)\b/; // else no target
-const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
+const WRAP = "env|command|builtin|nice|exec|nohup|timeout|sudo|doas|xargs|stdbuf|unbuffer|ionice|caffeinate";
+const PIPE_SH = new RegExp(`[ \\t]*(?:(?:${WRAP}|-\\S*)[ \\t]+)*(?:[\\w./-]*/)?(?:ba|z|da|k)?sh(?![\\w.-])`, "y");
+const KEYWORDS = new Set(["if", "then", "elif", "else", "while", "until", "do", "time", "!", "{", "function"]);
+const SKIP = new RegExp(`^(?:-[\\s\\S]*|[A-Za-z_]\\w*=[\\s\\S]*|[\\d.]+[smhd]?|${WRAP})$`);
+const OPT_VALUE: Record<string, string> = { sudo: "ugCD", doas: "u", timeout: "sk", env: "uCS", xargs: "InLPdE", nice: "n", ionice: "cn", stdbuf: "ioe" };
+const DATA_RE = "cat|echo|printf|[ef]?grep|rg|jq|python[\\d.]*|node|ruby|perl|:|true|wc|sort|head|tail";
+const DATA = new RegExp(`^(?:${DATA_RE})$`);
+const DATA_PIPE = new RegExp(`^(?:${DATA_RE}|tee|less|more|uniq|cut|tr)$`); // may read a data command's output
+const MSG = new Set(["-m", "--message", "-b", "--body", "-t", "--title"]); // `git commit -m`, `gh pr create --body`
+const MAY_WRITE = /[>`$\\]|\b(?:tee|cp|mv|install|ln|dd|g?sed|perl|su|sh|bash|zsh|dash|ksh|eval)\b/; // else no target
+const HINT = /[>\x01]|\b(?:cd|pushd|tee|cp|mv|install|ln|dd|g?sed|perl)\b/; // else a part writes nothing
+const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "su"]);
 const FIND_EXEC = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
-type Code = [string, Code[]];
-type Cmd = { head: string; c: boolean; here: boolean }; // the command word, a `-c` seen, a here-string next
+const STOPS = new Set(["", " ", "\t", "\r", "\n", ";", "&", "|", ")", "<", ">"]);
+type Code = [string, Code[], [number, number][]?];
+type Rec = { spans: [number, number][]; v: boolean | null };
+type Cmd = { head: string; c: boolean; here: boolean; last: string; wrap: string }; // the command word, a `-c` seen, a here-string next…
 const at = (re: RegExp, s: string, i: number) => ((re.lastIndex = i), re.exec(s));
 const base = (w: string) => w.split("/").pop() ?? "";
+const fresh = (): Cmd => ({ head: "", c: false, here: false, last: "", wrap: "" });
+// as Python's Path joins: `.` and empty segments go
+const joinPath = (dir: string, f: string) => (!dir || f.startsWith("/") ? f
+  : `${dir}/${f}`.split("/").filter((p, k) => p !== "." && (p !== "" || k === 0)).join("/") || ".");
 
-function command(words: string[]): string[] { // past keywords, wrappers (`env`, `sudo`…) and their options
-  let k = 0;
-  while (k < words.length && (KEYWORDS.has(words[k]) || SKIP.test(words[k]))) k++;
+function skipped(word: string, last: string, wrap: string): boolean { // a keyword, wrapper, option or option value (`sudo -u x`)
+  return KEYWORDS.has(word) || SKIP.test(word) || (last.length === 2 && last[0] === "-" && (OPT_VALUE[wrap] ?? "").includes(last[1]));
+}
+
+function command(words: string[]): string[] { // past keywords, wrappers (`env`, `sudo -u x`…) and their options
+  let k = 0, wrap = "";
+  while (k < words.length && skipped(words[k], k ? words[k - 1] : "", wrap)) {
+    if (words[k] in OPT_VALUE) wrap = words[k];
+    k++;
+  }
   return words.slice(k);
 }
 
@@ -88,10 +109,15 @@ function unquote(t: string): string { // one quoted piece of a word, as the comm
   return t.startsWith("\\") ? t.slice(1).replace(/\n/g, "") : t;
 }
 
+const memo = new Map<string, Code>(); // a script read again (piped on, `-c` inside `$(…)`) is read once
 export function shellCode(s: string, depth = 0): Code {
-  if (depth > 8) return [s, []];
+  if (depth > 8) return [s, [], []];
+  const key = depth + "\0" + s;
+  const known = memo.get(key);
+  if (known) return known;
   const ok: Record<string, boolean> = { "'": true, '"': true, "$'": true, "((": true, "[[": true, "<<": true };
-  let held = false, closeAt = -1; // one test or arithmetic open at a time (a rewind is one rescan); the next `]]`
+  const data: [number, number][] = [];
+  let held = false, closeAt = -1; // one test or arithmetic open at a time; the next `]]`
   const testCloses = (i: number) => { // a `]]` after i: one search per `]]`, none once there is none
     if (closeAt < i) { closeAt = s.indexOf("]]", i); ok["[["] = closeAt >= 0; }
     return ok["[["];
@@ -106,21 +132,23 @@ export function shellCode(s: string, depth = 0): Code {
     }
     return null;
   };
-  const dq = (j: number, depth: number, stop?: number): [number, boolean, Code[]] => { // "…" from j, or a body to stop
-    const subs: Code[] = [], start = j, end = stop ?? s.length;
+  // A "…" from j, or a heredoc body up to stop: [end, plain, subs, its literal spans].
+  const dq = (j: number, depth: number, sink: boolean, stop?: number): [number, boolean, Code[], [number, number][]] => {
+    const subs: Code[] = [], lits: [number, number][] = [], start = j, end = stop ?? s.length;
     let plain = true;
     while (j < end && (stop !== undefined || s[j] !== '"')) {
       if (depth < 32 && (s[j] === "`" || (s.startsWith("$(", j) && !s.startsWith("$((", j)))) {
-        const [code, inner, k] = scan(j + 1 + (s[j] === "$" ? 1 : 0), s[j] === "$" ? ")" : "`", depth + 1);
+        const [code, inner, k] = scan(j + 1 + (s[j] === "$" ? 1 : 0), s[j] === "$" ? ")" : "`", depth + 1, sink);
         subs.push([code, inner]);
         plain = false;
         j = k;
-        if (j >= s.length && stop === undefined) return [-2, false, subs]; // ran off the end inside it: no rescan
+        if (j >= s.length && stop === undefined) return [-2, false, subs, lits]; // ran off the end inside it: no rescan
       } else {
-        const run = at(DQ_RUN, s, j);
+        const run = at(stop === undefined ? DQ_RUN : BODY_RUN, s, j);
         if (run) {
           const k = Math.min(j + run[0].length, end);
           plain = plain && PLAIN.test(s.slice(j, k));
+          lits.push([j, k]);
           j = k;
         } else {
           plain = false;
@@ -128,15 +156,15 @@ export function shellCode(s: string, depth = 0): Code {
         }
       }
     }
-    return [stop === undefined && j >= s.length ? -1 : j + 1, plain && j > start, subs];
+    return [stop === undefined && j >= s.length ? -1 : j + 1, plain && j > start, subs, lits];
   };
   const whole = (i: number, depth: number): [number, string] | null => { // the word at i unquoted (`'a'\''b'` is a'b)
     const parts: string[] = [];
-    while (i < s.length && !" \t\r\n;&|()<>".includes(s[i])) {
+    while (i < s.length && !" \t\r\n;&|()<>`".includes(s[i])) {
       let j: number, m: RegExpExecArray | null;
       if (s[i] === "'") j = s.indexOf("'", i + 1) + 1;
       else if (s.startsWith("$'", i)) j = (m = at(ANSI, s, i)) ? i + m[0].length : 0;
-      else if (s[i] === '"') j = Math.max(dq(i + 1, depth)[0], 0);
+      else if (s[i] === '"') j = Math.max(dq(i + 1, depth, false)[0], 0);
       else j = s[i] === "\\" ? i + 2 : i + (at(WORD, s, i)?.[0].length ?? 1);
       if (!j) return null;
       parts.push(unquote(s.slice(i, j)));
@@ -144,26 +172,44 @@ export function shellCode(s: string, depth = 0): Code {
     }
     return [i, parts.join("")];
   };
-  const scan = (i: number, close: string, depth: number): [string, Code[], number] => {
+  // Code from i to `close`; sink: where its output goes is harmless (it is not run).
+  const scan = (i: number, close: string, depth: number, sink: boolean): [string, Code[], number] => {
     const out: string[] = [], subs: Code[] = [];
-    let docs: [string, boolean, boolean][] = [], cands: string[] = [];
-    let word = "", cmd = true, nest = 0, mode = "", ar = 0;
-    let w: Cmd = { head: "", c: false, here: false };
-    let mark: [number, number, number, string, boolean, number, Cmd, string[], string] | null = null;
+    let docs: [string, boolean, boolean, Rec | null][] = [], cands: string[] = [];
+    let word = "", cmd = true, nest = 0, mode = "", ar = 0, piped = false;
+    let w: Cmd = fresh(), cur: Rec = { spans: [], v: null }, pend: Rec[] = [];
+    let mark: [number, number, number, number, string, boolean, number, Cmd, string[], string] | null = null;
     const ended = (word: string) => { // a word is done: which command this is, and is a `-c` script next
       if (!word) return;
       if (SHELLS.has(w.head) && /^-[a-zA-Z]*c[a-zA-Z]*$/.test(word)) w.c = true;
-      else if (FIND_EXEC.has(word)) { w.head = ""; w.c = false; }
-      else if (!w.head && !KEYWORDS.has(word) && !SKIP.test(word)) w.head = base(word);
+      else if (FIND_EXEC.has(word) || word === "{") { w.head = ""; w.c = false; }
+      else if (!w.head && !skipped(word, w.last, w.wrap)) w.head = base(word);
+      else if (!w.head && word in OPT_VALUE) w.wrap = word;
+      w.last = word;
       w.here = false;
+      piped = false;
+    };
+    const isData = () => DATA.test(w.head) || ((w.head === "git" || w.head === "gh") && MSG.has(w.last)); // what it is handed is data it reads
+    const keep = (spans: [number, number][], rec: Rec) => { // spans of data for rec: spared if rec stays data to the end
+      if (rec.v !== false) (rec.v ? data : rec.spans).push(...spans);
+    };
+    const finish = (pipe: boolean) => { // a command ends; a stage that is no data reader makes all before it code
+      if (!DATA_PIPE.test(w.head)) for (const r of pend) { r.v = false; r.spans = []; }
+      pend.push(cur);
+      if (!pipe) {
+        for (const r of pend) if (r.v === null) { r.v = sink; if (sink) data.push(...r.spans); }
+        pend = [];
+      }
+      cur = { spans: [], v: null };
     };
     for (;;) {
       const end = i >= s.length;
       if (mark && (end || (mode === "[[" && ";\n".includes(s[i])) || (mode === "((" && s[i] === ")" && ar === 2 && s[i + 1] !== ")"))) {
-        let nOut: number, nSubs: number, kind: string, saved: Cmd; // not a test or arithmetic after all: read it again as shell
-        [i, nOut, nSubs, word, cmd, nest, saved, cands, kind] = mark;
+        let nOut: number, nSubs: number, nData: number, kind: string, saved: Cmd; // not a test or arithmetic after all: read it again
+        [i, nOut, nSubs, nData, word, cmd, nest, saved, cands, kind] = mark;
         out.length = nOut;
         subs.length = nSubs;
+        data.length = nData;
         ok[kind] = false;
         mode = "";
         mark = null;
@@ -171,13 +217,21 @@ export function shellCode(s: string, depth = 0): Code {
         w = saved;
         continue;
       }
-      if (end) return [out.join(""), subs, i];
-      const c = s[i];
+      const c = end ? "" : s[i];
+      if (end || (close && c === close && !nest && !mode)) {
+        ended(word);
+        finish(false);
+        return [out.join(""), subs, i + (end ? 0 : 1)];
+      }
       if (word.length >= 512) word = word.slice(-256); // a word's tail names its command: keep it short
-      if (close && c === close && !nest && !mode) return [out.join(""), subs, i + 1];
       const kind = s.startsWith("$'", i) ? "$'" : c === "'" || c === '"' ? c : "";
       let m: RegExpExecArray | null;
-      if (c === "\\") {
+      if (!SPECIAL.has(c)) { // most of a command: plain word text
+        const t = (at(RUN, s, i) as RegExpExecArray)[0];
+        out.push(t);
+        word += t;
+        i += t.length;
+      } else if (c === "\\") {
         let t = s.slice(i + 1, i + 2);
         t = t === "\n" ? "" : " \t;&|()<>".includes(t) ? "''" : t; // a metacharacter escaped is a word
         out.push(t);
@@ -189,42 +243,23 @@ export function shellCode(s: string, depth = 0): Code {
       } else if (mode && (c === "<" || c === ">")) {
         out.push(" ");
         i += 1;
-      } else if (c === "\n" && docs.length) {
-        const fed: Code[] = [];
-        for (const [delim, live, script] of docs) {
-          const found = docEnd(i + 1, delim);
-          if (!found) break;
-          if (script) { if (MAY_WRITE.test(s.slice(i + 1, found[0]))) fed.push(shellCode(s.slice(i + 1, found[0]), depth + 1)); }
-          else if (live) fed.push(...dq(i + 1, depth, found[0])[2]);
-          i = found[1];
-        }
-        out.push(";" + "\x01".repeat(fed.length) + "\n");
-        subs.push(...fed);
-        docs = [];
-        cands = [];
-        cmd = true;
-        word = "";
-        w = { head: "", c: false, here: false };
-        i += 1;
       } else if (kind) {
         const script = w.c || w.head === "eval" || (w.here && SHELLS.has(w.head));
         let got: [number, string] | null = null;
-        if (!word && (script || w.here || w.head === "echo" || w.head === "printf") && (got = whole(i, depth))) {
-          if (script) {
-            subs.push(MAY_WRITE.test(got[1]) ? shellCode(got[1], depth + 1) : ["", []]);
-            out.push("\x01''");
-            word = "''";
-            i = got[0];
-            continue;
-          }
-          cands.push(got[1]); // read as a script if it is piped into a shell
+        if (!word && script && (got = whole(i, depth))) {
+          subs.push(MAY_WRITE.test(got[1]) ? shellCode(got[1], depth + 1) : ["", []]);
+          out.push("\x01''");
+          word = "''";
+          i = got[0];
+          continue;
         }
-        let j = 0, plain = false, inner: Code[] = [];
-        if (!ok[kind]) j = 0;
-        else if (kind === "'") j = s.indexOf("'", i + 1) + 1;
-        else if (kind === "$'") j = (m = at(ANSI, s, i)) ? i + m[0].length : 0;
-        else {
-          [j, plain, inner] = dq(i + 1, depth);
+        const want = !word && (w.here || w.head === "echo" || w.head === "printf"); // read as a script if piped to a shell
+        let j = 0, plain = false, inner: Code[] = [], lits: [number, number][] = [];
+        if (kind !== '"' || !ok[kind]) {
+          j = !ok[kind] ? 0 : kind === "'" ? s.indexOf("'", i + 1) + 1 : (m = at(ANSI, s, i)) ? i + m[0].length : 0;
+          lits = j ? [[i, j]] : [];
+        } else {
+          [j, plain, inner, lits] = dq(i + 1, depth, isData());
           if (j === -2) {
             out.push("\x01".repeat(inner.length));
             subs.push(...inner);
@@ -240,6 +275,9 @@ export function shellCode(s: string, depth = 0): Code {
           i += 1;
           continue;
         }
+        keep(isData() ? lits : [], cur);
+        if (want && STOPS.has(s.slice(j, j + 1))) cands.push(kind === '"' ? lits.map(([a, b]) => s.slice(a, b)).join("") : unquote(s.slice(i, j)));
+        else if (want && (got = whole(i, depth))) cands.push(got[1]); // `$(…)` in it runs here; a shell gets its output
         const text = s.slice(i + 1 + (kind === "$'" ? 1 : 0), j - 1);
         if (kind !== '"') { plain = PLAIN.test(text); inner = []; }
         out.push("\x01".repeat(inner.length) + (plain ? text : "''"));
@@ -247,7 +285,7 @@ export function shellCode(s: string, depth = 0): Code {
         word += plain ? text : "''";
         i = j;
       } else if (!held && ok["(("] && (s.startsWith("$((", i) || (cmd && !word && s.startsWith("((", i)))) {
-        mark = [i, out.length, subs.length, word, cmd, nest, { ...w }, [...cands], "(("];
+        mark = [i, out.length, subs.length, data.length, word, cmd, nest, { ...w }, [...cands], "(("];
         mode = "((";
         ar = 2;
         held = true;
@@ -255,13 +293,13 @@ export function shellCode(s: string, depth = 0): Code {
         word += "$";
         i += 2 + (c === "$" ? 1 : 0);
       } else if (depth < 32 && (c === "`" || s.startsWith("$(", i))) {
-        const [code, inner, k] = scan(i + 1 + (c === "$" ? 1 : 0), c === "$" ? ")" : "`", depth + 1);
+        const [code, inner, k] = scan(i + 1 + (c === "$" ? 1 : 0), c === "$" ? ")" : "`", depth + 1, isData());
         subs.push([code, inner]);
         out.push("\x01");
         word += "\x01";
         i = k;
       } else if (cmd && !word && !held && ok["[["] && s.startsWith("[[", i) && " \t\n".includes(s.slice(i + 2, i + 3)) && testCloses(i)) {
-        mark = [i, out.length, subs.length, word, cmd, nest, { ...w }, [...cands], "[["];
+        mark = [i, out.length, subs.length, data.length, word, cmd, nest, { ...w }, [...cands], "[["];
         mode = "[[";
         held = true;
         out.push("[[");
@@ -274,8 +312,8 @@ export function shellCode(s: string, depth = 0): Code {
         out.push(s.slice(i, i + 2));
         i += 2;
       } else if (mode === "((" && (c === "(" || c === ")")) {
-        ar += c === "(" ? 1 : -1;
         out.push(c);
+        ar += c === "(" ? 1 : -1;
         i += 1;
       } else if (s.startsWith("<<<", i)) {
         ended(word);
@@ -287,23 +325,51 @@ export function shellCode(s: string, depth = 0): Code {
         ended(word);
         const raw = m[1];
         const delim = raw.replace(UNQUOTE, (_, a?: string, b?: string, d?: string) => a || b || (d ?? "").replace(/\\([\\"$`])/g, "$1"));
-        docs.push([delim, delim === raw, SHELLS.has(w.head) && !w.c]); // a body fed to a shell is a script
+        docs.push([delim, delim === raw, SHELLS.has(w.head) && !w.c, isData() ? cur : null]);
         out.push(" ");
         word = "";
         i += m[0].length;
-      } else if (";&|()\n".includes(c)) {
-        if (c === "|" && !(s.slice(i - 1, i) + s.slice(i + 1, i + 2)).includes("|") && at(PIPE_SH, s, i + 1)) {
-          docs = docs.map(([d, live]) => [d, live, true]); // `… | sh`: what goes in is a script
+      } else if (";&|()\n".includes(c) && !(c === "&" && ("<>".includes(s.slice(i - 1, i) || "x") || s[i + 1] === ">"))) {
+        if (c === "\n" && docs.length) { // the heredoc bodies start here: a script when fed to a shell, else data
+          const fed: Code[] = [], ends: [number, number][] = [];
+          for (const d of docs) {
+            const found = docEnd(ends.length ? ends[ends.length - 1][1] + 1 : i + 1, d[0]);
+            if (!found) break;
+            ends.push(found);
+          }
+          if (piped && ends.length && at(PIPE_SH, s, ends[ends.length - 1][1] + 1)) for (const d of docs) d[2] = true; // `cat <<EOF |`, body, `sh`
+          for (let k = 0; k < ends.length; k++) {
+            const [, live, script, owner] = docs[k], found = ends[k];
+            if (script) {
+              if (MAY_WRITE.test(s.slice(i + 1, found[0]))) fed.push(shellCode(s.slice(i + 1, found[0]), depth + 1));
+            } else {
+              const [, , inner, lits] = live ? dq(i + 1, depth, owner !== null, found[0]) : [0, false, [], [[i + 1, found[0]]] as [number, number][]];
+              fed.push(...inner);
+              keep(owner ? lits : [], owner ?? cur);
+            }
+            i = found[1];
+          }
+          out.push(";" + "\x01".repeat(fed.length));
+          subs.push(...fed);
+          docs = [];
+        }
+        const pipe = c === "|" && !(s.slice(i - 1, i) + s.slice(i + 1, i + 2)).includes("|");
+        if (pipe && at(PIPE_SH, s, i + 1)) {
+          for (const d of docs) d[2] = true; // `… | sh`: what goes in is a script
           const fed = cands.filter((t) => MAY_WRITE.test(t)).map((t) => shellCode(t, depth + 1));
           out.push(";" + "\x01".repeat(fed.length) + ";");
           subs.push(...fed);
         }
+        ended(word);
+        const wasPiped = piped;
+        if (!mode && c !== "(" && !(c === "&" && s.slice(i - 1, i) === "|") && !(c === "\n" && wasPiped)) finish(pipe);
         out.push(c);
         nest += (c === "(" ? 1 : 0) - (c === ")" ? 1 : 0);
+        piped = pipe || (wasPiped && c === "\n");
         cmd = c !== ")";
         word = "";
         cands = [];
-        w = { head: "", c: false, here: false };
+        w = fresh();
         i += 1;
       } else if (c === " " || c === "\t" || c === "\r") {
         ended(word);
@@ -319,38 +385,69 @@ export function shellCode(s: string, depth = 0): Code {
       }
     }
   };
-  const [code, subs] = scan(0, "", depth);
-  return [code, subs];
+  const [code, subs] = scan(0, "", depth, true);
+  const result: Code = [code, subs, data];
+  if (memo.size > 512) memo.clear();
+  memo.set(key, result);
+  return result;
 }
 
-export function shellTargets(command_: string, parsed?: Code, here: string | null = ""): string[] {
-  const found: string[] = []; // here: where a `cd` went: "" the session's cwd, null somewhere unknown
-  const [code, subs] = parsed ?? shellCode(command_);
+function legacyTargets(command: string): string[] { // the 3.8.0 word reader, the floor: it fails closed
+  const found: string[] = [];
+  let here: string | null = "";
+  for (const part of command.split(/&&|\|\||[;\n]/)) {
+    const first = part.replace(/\(/g, " ").trim().split(/\s+/).filter(Boolean);
+    if (first[0] === "cd" || first[0] === "pushd") {
+      const to = first.length === 2 && here !== null && !/["'`$~]/.test(first[1]) ? first[1] : "-";
+      here = to === "-" || here === null || here.length > 4096 ? null : joinPath(here, to);
+      continue;
+    }
+    const got: string[] = [];
+    for (const re of [LEGACY_REDIRECT, LEGACY_TEE]) for (const m of part.matchAll(re)) got.push(m[1]);
+    for (const segment of part.split("|")) {
+      const words = segment.trim().split(/\s+/).filter(Boolean);
+      if (words.length < 2) continue;
+      const [cmd, ...rest] = words;
+      const inPlace = IN_PLACE.test(cmd) && rest.some((w) => /^-[a-zA-Z]*i/.test(w) || w.startsWith("--in-place"));
+      if (inPlace || (COPIES.test(cmd) && rest.filter((w) => !w.startsWith("-")).length >= 2)) got.push(rest[rest.length - 1]);
+      const dd = cmd === "dd" ? rest.find((w) => w.startsWith("of=")) : undefined;
+      if (dd) got.push(dd.slice(3));
+    }
+    for (const f of got) {
+      if (f && f !== "/dev/null" && !/["'`$]/.test(f) && (here !== null || f.startsWith("/"))) found.push(joinPath(here ?? "", f));
+    }
+  }
+  return found;
+}
+
+function lexedTargets(code: string, subs: Code[], here: string | null): string[] { // here: where a `cd` went (null: unknown)
+  const found: string[] = [];
   let next = 0;
-  // as Python's Path joins: `.` and empty segments go
-  const join = (dir: string, f: string) => (!dir || f.startsWith("/") ? f
-    : `${dir}/${f}`.split("/").filter((p, k) => p !== "." && (p !== "" || k === 0)).join("/") || ".");
   const split = (t: string) => t.replace(/[()]/g, " ").trim().split(/\s+/).filter(Boolean);
-  for (let part of code.split(/&&|\|\||[;\n]/)) {
-    for (const _ of part.matchAll(/\x01/g)) found.push(...shellTargets("", subs[next++] ?? ["", []], here)); // a sub-script runs where it stands
+  for (let part of code.split(/&&|\|\||[;\n]|(?<![<>&])&(?![>&])/)) {
+    if (!HINT.test(part)) continue;
+    for (const _ of part.matchAll(/\x01/g)) { // a sub-script runs where it stands; its `cd` stays inside
+      const sub = subs[next++] ?? ["", []];
+      found.push(...lexedTargets(sub[0], sub[1], here));
+    }
     part = part.replace(/\x01/g, "''");
     const first = command(split(part));
     if (first[0] === "cd" || first[0] === "pushd") {
       const to = first.length === 2 && here !== null && !/["'`$~]/.test(first[1]) ? first[1] : "-";
-      here = to === "-" || here === null || here.length > 4096 ? null : join(here, to); // no deeper than a path can be
+      here = to === "-" || here === null || here.length > 4096 ? null : joinPath(here, to); // no deeper than a path can be
       continue;
     }
     const got: string[] = [];
     for (const m of part.matchAll(REDIRECT)) got.push(m[1]);
     for (const segment of part.replace(REDIR_WORD, " ").split("|")) { // its words, redirections out
-      const runs: string[][] = [[]]; // the command, and each one a `find -exec` in it runs
-      for (const w of split(segment)) {
-        if (FIND_EXEC.has(w)) runs.push([]);
-        runs[runs.length - 1].push(w);
+      const runs: string[][] = [[]]; // each command in it: after `(`, `)`, `{`, `}` (functions, `case`) or a `find -exec`
+      for (const w of segment.replace(/[()]/g, " $& ").trim().split(/\s+/).filter(Boolean)) {
+        if (FIND_EXEC.has(w) || ["(", ")", "{", "}"].includes(w)) runs.push(FIND_EXEC.has(w) ? [w] : []);
+        else runs[runs.length - 1].push(w);
       }
       for (let words of runs) {
         const run = words.length > 0 && FIND_EXEC.has(words[0]);
-        words = command(run ? words.slice(1) : words).filter((w) => w !== "{" && w !== "}");
+        words = command(run ? words.slice(1) : words);
         if (run) {
           const stop = words.findIndex((w) => w === "''" || w === ";" || w === "+");
           if (stop >= 0) words = words.slice(0, stop);
@@ -365,10 +462,25 @@ export function shellTargets(command_: string, parsed?: Code, here: string | nul
       }
     }
     for (const f of got) {
-      if (f && f !== "/dev/null" && !/["'`$]/.test(f) && (here !== null || f.startsWith("/"))) found.push(join(here ?? "", f));
+      if (f && f !== "/dev/null" && !/["'`$]/.test(f) && (here !== null || f.startsWith("/"))) found.push(joinPath(here ?? "", f));
     }
   }
   return found;
+}
+
+// What a shell command writes: the lexer's targets, and the legacy reader's over the command with
+// only the data spans blanked.
+export function shellTargets(command_: string): string[] {
+  const [code, subs, spans = []] = shellCode(command_);
+  const text: string[] = [];
+  let pos = 0;
+  for (const [a, b] of [...spans].sort((x, y) => x[0] - y[0] || x[1] - y[1])) {
+    if (b > pos) {
+      text.push(command_.slice(pos, Math.max(a, pos)), command_.slice(Math.max(a, pos), b).replace(/[^\n]/g, " "));
+      pos = b;
+    }
+  }
+  return [...new Set([...lexedTargets(code, subs, ""), ...legacyTargets(text.join("") + command_.slice(pos))])];
 }
 
 let driftWarned = false;

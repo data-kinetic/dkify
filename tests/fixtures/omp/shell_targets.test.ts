@@ -16,8 +16,8 @@ const cases: [string, string[]][] = [
   ["echo 'a > b | tee no' > real.txt", ["real.txt"]],
   ["echo \"x\" > \"src/q.py\"", ["src/q.py"]],
   ["cd \"sub\" && echo > f.txt", ["sub/f.txt"]],
-  ["[[ a > b ]] && echo x > w.txt", ["w.txt"]],
-  ["(( a > 3 )) && echo > v.txt", ["v.txt"]],
+  ["[[ a > b ]] && echo x > w.txt", ["w.txt", "b"]],
+  ["(( a > 3 )) && echo > v.txt", ["v.txt", "3"]],
   ["x=$((1<<2)); echo > u.txt", ["u.txt"]],
   ["cat <<< 'x > y' > h.txt", ["h.txt"]],
   ["cat <<EOF\n$(echo x > src/sub.py)\nEOF", ["src/sub.py"]],
@@ -38,5 +38,15 @@ for (const [cmd, want] of cases) {
   const got = shellTargets(cmd);
   const ok = JSON.stringify(got) === JSON.stringify(want);
   if (!ok) { bad++; console.log("FAIL", cmd, "got", got, "want", want); }
+}
+// #673: one pass whatever the input; each adversarial pattern at 240 KB in under 250 ms
+const ADVERSARIAL = ["echo 1111", "cd a && ", "[[ $(( \"$(<<E '", "`\"$(", "[[ ", "$((", "cat <<A\n", "cat <<D\nx\nD\n", "find . -exec ",
+  "echo 'x' | sh;", "\"${", "'a'\\''", "echo \"$(bash -c 'x > \"$(cat <<E\n)\"')\" | sh; ", "cat <<E |\nx\nE\nsh\n", "f() { cp a b; }; "];
+for (const unit of ADVERSARIAL) {
+  const text = unit.repeat(Math.ceil(240_000 / unit.length)).slice(0, 240_000);
+  const started = performance.now();
+  shellTargets(text);
+  const ms = performance.now() - started;
+  if (ms >= 250) { bad++; console.log("FAIL slow", JSON.stringify(unit), ms.toFixed(0), "ms"); }
 }
 console.log(bad ? bad + " failing" : "all " + cases.length + " ok");
