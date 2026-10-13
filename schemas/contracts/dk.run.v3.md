@@ -132,8 +132,9 @@ and `completion + thinking` is the output. Each producer maps its own counts int
 `openai/codex@823ea830c0fd`. Codex's `input_tokens` **includes** both `cached_input_tokens` and
 `cache_write_input_tokens`; codex's own test has 100 = 40 cached + 60 written. So its `prompt` is
 the remainder, and passing `input_tokens` through as `prompt` would double-count the cache.
-dkify#530 delivers the `completion`/`thinking` split (the v2 part). The rules every producer
-follows:
+The mapping is the contract, and no producer of it exists yet: dkify#530, which carried the
+`completion`/`thinking` split (the v2 part), was closed unported on 2026-10-08, and main reads
+no Codex token usage. The rules every producer follows:
 - **Input split.** If a cache count is not an `int` (`bool` rejected), or the remainder would be
   negative, `prompt` is `null`, never a clamp to `0`. The cache buckets keep whatever they could
   read.

@@ -2,8 +2,9 @@
 envelope. [FROZN] [NOLOG] [PRIVY]
 
 These files are contracts, not code. main has no run projection (run sync is dkify-ops'), so
-nothing here generates them. Each one is pinned by sha256 to the bytes it was carried over with;
-schemas/contracts/README.md names every source commit and how dk.run.sync.v3.json was composed.
+nothing here generates them. Each one is pinned by sha256 to the bytes it was carried over with,
+or to a named correction of fact; schemas/contracts/README.md names every source commit, every
+correction and how dk.run.sync.v3.json was composed.
 
 main depends on no JSON Schema library (dkify.validate is hand-written for the same reason), so
 `check()` below implements exactly the JSON Schema 2020-12 keywords the two schema files use. A
@@ -30,12 +31,13 @@ SYNC_V3 = REPO / "schemas" / "dk.run.sync.v3.json"
 VECTORS = REPO / "tests" / "fixtures" / "dk-run-v3" / "v1.json"
 
 #: Never re-pin to an edited file: a changed byte is a new schema version, or a new v2.json beside
-#: the vectors.
+#: the vectors. The one exception is a prose contract (.md) whose sentence stopped being true: it is
+#: corrected without moving any field, type or semantics, and schemas/contracts/README.md names it.
 PINNED = {
     "schemas/dk.run.v3.json": "27421396688d0a532d1b7a00ed3d7cc8f0b9b22e7624846a8b673dfa8383467d",
     "schemas/dk.run.sync.v3.json": "40e8cf2c36b5c57f14315fba70fa47cb91538e36c82b01a9e0a95b077f4d94b0",
     "tests/fixtures/dk-run-v3/v1.json": "655ddb1a35558f6c548c6eb33b5f68c55a6032c47952b18d4791dbc66fc46565",
-    "schemas/contracts/dk.run.v3.md": "83540ab4763269f5c1a5914a5f7b2c9191ad996e629241a137bd94eb2fdf087e",
+    "schemas/contracts/dk.run.v3.md": "8483031f67e6552e3cfaed8ed054e0e653c3b5b26c8474604ab25cd88d1a2747",
     "schemas/contracts/dk.run.sync.v3.md": "f60b681709216ab881b6dd9495a7c639bc28becc5fde048b43fd42a9cc5f4719",
 }
 
