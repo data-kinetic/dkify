@@ -424,8 +424,6 @@ def _blocker(project: Path, m: dict, feature_dir: Path, tid: str, lane: str, rea
 
 
 def prepare(project: Path, args: argparse.Namespace) -> int:
-    from concurrent.futures import ThreadPoolExecutor
-
     from dkify import config, features, state, taskrun
     from dkify import stage as stage_mod
 
@@ -542,10 +540,9 @@ def prepare(project: Path, args: argparse.Namespace) -> int:
             env = {**os.environ, "DKIFY_SWARM_RUN": run, "DKIFY_WAVE": str(label), "DK_TASK_ID": entry["task"],
                    "DK_WORKTREE": entry["worktree"]}
             return run_setup(Path(entry["worktree"]), commands, timeout, env, rdir / entry["task"] / "setup.log")
-        # A signal reaches this thread only: every lane's setup group ends before the pool waits for its lane,
-        # and from then on a lane's thread starts no further command (`proc.run` refuses once stopped).
-        with ThreadPoolExecutor(max_workers=len(out)) as pool, proc.interruptible():
-            failures = list(pool.map(setup, out))
+        # One thread a lane. A signal raises in this thread, whichever thread the kernel gave it to: every lane's
+        # setup group ends, and from then on a lane's thread starts no further command (`proc.run` refuses).
+        failures = proc.fan_out(setup, out)
         for entry, reason in zip(out, failures):
             if reason is None:
                 continue

@@ -302,8 +302,10 @@ def test_swarm_prepare_signalled_ends_every_lanes_setup(tmp_path, trees, sig) ->
 
 def test_a_stopped_swarm_starts_no_further_setup_command(tmp_path) -> None:
     """Each lane's first command survives the SIGTERM to its group (it exits 0): its pool thread must not then
-    start the second, nor the git that checks tracked state, once the interrupted dkify ended the groups."""
-    first = "sh -c 'trap \\\"exit 0\\\" TERM; touch $DK_WORKTREE.up; while :; do sleep 0.1; done'"
+    start the second, nor the git that checks tracked state, once the interrupted dkify ended the groups.
+    The trap is the shell's own (no `sh -c` inside it): a shell that does not exec its last command would
+    otherwise die of the TERM itself, the lane would fail, and nothing would show the thread refused."""
+    first = 'trap \\"touch $DK_WORKTREE.trapped; exit 0\\" TERM; touch $DK_WORKTREE.up; while :; do sleep 0.1; done'
     repo = swarm_repo(tmp_path, TWO_WAVES, '[gates]\npreset = "none"\n'
                       f'[execution]\nworktree_setup = ["{first}", "touch $DK_WORKTREE.second"]\n')
     owner = Owner([*DK, "--json", "swarm", "prepare"], repo.root, repo.env, tmp_path)
@@ -311,6 +313,7 @@ def test_a_stopped_swarm_starts_no_further_setup_command(tmp_path) -> None:
     _wait_for(lambda: len(worktrees("up")) == 2, "both lanes' first setup command to start", limit=60)
     owner.signal(signal.SIGTERM)
     assert owner.wait() == 128 + signal.SIGTERM, owner.text()
+    assert len(worktrees("trapped")) == 2, "a lane's first command did not survive the TERM to exit 0"
     assert worktrees("second") == [], "a pool thread started a setup command after the interrupt"
 
 

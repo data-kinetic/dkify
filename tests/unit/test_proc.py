@@ -185,3 +185,44 @@ def test_a_signal_in_the_spawn_window_still_ends_the_child(tmp_path) -> None:
     finally:
         with contextlib.suppress(OSError):
             os.kill(child, signal.SIGKILL)
+
+
+FAN_OUT = textwrap.dedent(r"""
+    import os, signal, sys, threading, time
+    from dkify import proc
+    tree = [sys.executable, sys.argv[1]]
+
+    def up():
+        try:
+            return len(open(os.environ["TREE_PIDS"]).read().splitlines()) >= 3
+        except FileNotFoundError:
+            return False
+
+    def lane(i):
+        if i == 0:  # the kernel's choice, made certain: the SIGTERM is taken by a lane's thread, not the main one
+            while not up():
+                time.sleep(0.02)
+            signal.pthread_kill(threading.get_ident(), signal.SIGTERM)
+            return proc.run(["sleep", "300"], cwd=None)[0]
+        return proc.run(tree, cwd=None)[0]
+
+    try:
+        proc.fan_out(lane, [0, 1])
+    except KeyboardInterrupt as exc:  # cli.main
+        sys.exit(getattr(exc, "status", 130))
+""")
+
+
+def test_a_signal_a_lane_thread_takes_still_ends_every_group(tmp_path, trees) -> None:
+    """Linux may hand a process-directed SIGTERM to any thread, and CPython runs the Python handler only in the
+    main thread. Parked in `Future.result()` (a ThreadPoolExecutor's map), the main thread never woke to run it:
+    no group was ended, the lanes waited on their children forever, and dkify hung (CI, 3.14 on Linux)."""
+    tree = trees(tmp_path)
+    with (tmp_path / "owner.out").open("w") as out:
+        owner = subprocess.Popen([sys.executable, "-c", FAN_OUT, str(TREE)], cwd=tmp_path,
+                                 env={**os.environ, **tree.env}, stdin=subprocess.DEVNULL, stdout=out,
+                                 stderr=subprocess.STDOUT, preexec_fn=_as_from_a_terminal)
+    tree.up()
+    code, text = _exit(owner, tmp_path)
+    assert code == 128 + signal.SIGTERM, text
+    tree.gone()
