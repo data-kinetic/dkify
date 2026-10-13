@@ -466,6 +466,28 @@ def test_the_brief_warns_when_the_gates_can_outlast_the_longest_shell_call(tmp_p
     assert "the full gates `swarm merge` runs can outlast a 600000 ms shell call" in out.stdout + out.stderr
 
 
+def test_prepare_refuses_an_uncommitted_project_marker(repo: Repo) -> None:  # #672
+    marker = ".dk/config.toml"
+    original = (repo.root / marker).read_bytes()
+    repo.git("rm", "--cached", "--", marker)
+    repo.git("commit", "-q", "-m", "leave project marker untracked")
+    _user_change(repo)
+    refused = repo.dk("swarm", "prepare", "--wave", "1", expect=2)
+    said = refused.stdout + refused.stderr
+    assert marker in said and "HEAD" in said and "Nothing was stashed" in said
+    assert (repo.root / marker).read_bytes() == original
+    assert repo.git("worktree", "list").count("\n") == 1
+    assert not list((repo.root / ".dk/runs").glob("*/swarm.json"))
+    _assert_user_change(repo)
+    repo.git("add", "--", marker)
+    repo.git("commit", "-q", "-m", "commit project marker")
+    prepared = repo.result("swarm", "prepare", "--wave", "1")
+    for lane in prepared["lanes"]:
+        assert (Path(lane["worktree"]) / marker).read_bytes() == original
+    repo.result("swarm", "abort", "--run", prepared["run"])
+    _assert_user_change(repo)
+
+
 def test_prepare_refuses_an_uncommitted_tasks_row_and_stashes_nothing(repo: Repo) -> None:  # #669
     _user_change(repo)
     repo.write(TASKS_REL, TWO_WAVES.replace("- [ ] T002 Add b — `b.py`\n",

@@ -504,6 +504,12 @@ def prepare(project: Path, args: argparse.Namespace) -> int:
                     f"{view.feature}: nothing runnable" + (" in the current stage" if args.stage else "")
                     + " — `dkify tasks` says why")
         return 3
+    # #672: every lane starts at HEAD; an untracked marker would be hidden by the stash,
+    # leaving both the lead and the lanes outside a dkify project.
+    if git(project, "cat-file", "-e", "HEAD:.dk/config.toml", check=False).returncode != 0:
+        raise SwarmError(".dk/config.toml is not committed in HEAD; swarm lanes need this project marker. "
+                         "Nothing was stashed or created. Commit first: "
+                         "git add -- .dk/config.toml && git commit -m 'Commit project marker'")
     # #669: lanes start from HEAD and the stash would hide the rows they run, so refuse rather than stash those
     declared = [_rel(project, state.tasks_path(feature_dir))] + [f for t in wave for f in view.tasks[t].row.files]
     dirty = sorted({p for p in git(project, "diff", "HEAD", "--name-only", "--no-renames", "-z").stdout.split("\0")
