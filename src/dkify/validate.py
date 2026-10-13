@@ -484,7 +484,7 @@ def dk_names_allowed(project: Path | None) -> bool:
     cfg = config.load(project)[0]
     setting = config.get(cfg, "marketplace.dk_names", "auto")
     if why := config.wrong("marketplace.dk_names", setting):
-        emit.warn(f"{why}: dk-* names are refused until it is one")
+        emit.warn(f"{config.refusal(cfg, 'marketplace.dk_names', why)}. dk-* names are refused until it is one")
         return False
     if setting in (True, False):
         return setting

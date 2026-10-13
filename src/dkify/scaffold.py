@@ -309,7 +309,8 @@ def sync(root: Path, *, check: bool = False, force: bool = False, tx: Transactio
         return _sync(root, check=check, force=force, tx=own, quiet=quiet, lock_entries=lock_entries)
     except Exception as exc:
         own.rollback()
-        emit.event("sync.failed", f"sync failed, tree restored: {exc!r}{_permission_hint(exc)}", error=repr(exc))
+        said = exc if isinstance(exc, config.ConfigError) else repr(exc)  # the file and the fix, said plainly
+        emit.event("sync.failed", f"sync failed, tree restored: {said}{_permission_hint(exc)}", error=repr(exc))
         return 1
 
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 import tomllib
 from pathlib import Path
 
@@ -40,6 +41,10 @@ CHOICES: dict[str, tuple] = {
 
 class ConfigError(Exception):
     pass
+
+
+class Layered(dict):
+    """`load`'s merged config, with its `origin` and `project`: a refusal names the file and the fix."""
 
 
 _MISSING = object()
@@ -134,6 +139,8 @@ def load(project: Path | None) -> tuple[dict, dict[str, str]]:
             if (value := get(server, key, _MISSING)) is not _MISSING:
                 _set(merged, key, value)
                 origin[key] = "server (locked)"
+    merged = Layered(merged)
+    merged.origin, merged.project = origin, project
     return merged, origin
 
 
@@ -163,14 +170,25 @@ def choice(cfg: dict, dotted: str, default: object) -> object:
     that names it: never a fallback to one of them."""
     value = get(cfg, dotted, default)
     if why := wrong(dotted, value):
-        raise ConfigError(why)
+        raise ConfigError(refusal(cfg, dotted, why))
     return value
 
 
+def refusal(cfg: dict, dotted: str, why: str) -> str:
+    """`why`, then the layer file that sets `dotted` and the command that mends it (when `cfg` is `load`'s)."""
+    if (label := getattr(cfg, "origin", {}).get(dotted, "packaged")) == "packaged":
+        return why
+    flag = {"machine": " --machine", "local": " --local"}.get(label, "")
+    good = shlex.quote(format_value(get(read_toml(DEFAULTS), dotted)).strip('"'))
+    return (f"{why} (set in the {label} layer, {dict(layer_files(cfg.project)).get(label.split()[0])}"
+            f"{': every project on this machine reads it' if label == 'machine' else ''}); fix: "
+            f"`dkify config set {dotted} {good}{flag}` or `dkify config unset {dotted}{flag}`")
+
+
 def wrong_values(project: Path | None, under: str = "") -> list[str]:
-    """`wrong` for each enumerated key in effect (only `under` and the keys below it, when given), with its layer."""
-    cfg, origin = load(project)
-    return [f"{why} (set in the {origin.get(key, 'packaged')} layer)" for key in CHOICES
+    """`refusal` for each enumerated key in effect (only `under` and the keys below it, when given)."""
+    cfg = load(project)[0]
+    return [refusal(cfg, key, why) for key in CHOICES
             if (not under or key == under or key.startswith(under + ".")) and (why := wrong(key, get(cfg, key)))]
 
 

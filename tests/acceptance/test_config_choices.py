@@ -60,7 +60,9 @@ def test_config_set_writes_nothing_for_a_value_the_key_does_not_have(dk, project
 def test_check_fails_doctor_names_it_and_config_get_refuses_it(dk, project, key, toml) -> None:
     named = plant(project, key, toml)
     check = dk("check", cwd=project)
-    assert check.returncode == 1 and named in check.stdout and "(set in the local layer)" in check.stdout, check.stdout
+    where = f"(set in the local layer, {project / '.dk' / 'config.local.toml'}); fix: `dkify config set {key} "
+    assert check.returncode == 1 and named in check.stdout and where in check.stdout, check.stdout
+    assert f"or `dkify config unset {key} --local`" in check.stdout
     assert any(line.startswith("FAIL  config") for line in check.stdout.splitlines())
     assert f"error  {named}" in dk("doctor", cwd=project).stdout
     got = dk("config", "get", key, cwd=project)
@@ -75,7 +77,51 @@ def test_the_plan_gate_blocks_on_a_misspelt_mode_and_names_it(dk, project, agent
     res = dk("hook", "plan-gate", cwd=project, stdin=edit(agent, project, "src/x.py"))
     assert res.returncode == 2, res.stdout + res.stderr
     assert "BLOCKED by dkify plan-gate: guards.plan_gate = 'brnch' is none of: branch, feature, off" in res.stderr
-    assert "dkify config set guards.plan_gate branch" in res.stderr
+    assert f"(set in the local layer, {project / '.dk' / 'config.local.toml'})" in res.stderr
+    assert "`dkify config set guards.plan_gate branch --local`" in res.stderr and "you may edit" in res.stderr
+
+
+@pytest.mark.parametrize("agent", AGENTS)
+@pytest.mark.parametrize("rel", [".dk/config.toml", ".dk/config.local.toml"])
+def test_a_misspelt_mode_still_lets_the_agent_edit_the_config_files(dk, project, agent, rel) -> None:
+    """Fail closed, but never strand the agent: an edit to config layer files only passes, anything else is blocked."""
+    plant(project, "guards.plan_gate", '"brnch"')
+    assert dk("hook", "plan-gate", cwd=project, stdin=edit(agent, project, rel)).returncode == 0
+    for other in (".dk/specs/x/spec.md", "src/x.py"):  # paths the gate exempts on a good config are blocked too
+        assert dk("hook", "plan-gate", cwd=project, stdin=edit(agent, project, other)).returncode == 2
+
+
+def test_the_machine_config_is_editable_and_a_local_one_only_once_it_exists(dk, project) -> None:
+    machine = dk.home / "config.toml"
+    machine.parent.mkdir(parents=True, exist_ok=True)
+    machine.write_text('[guards]\nplan_gate = "brnch"\n')
+    res = dk("hook", "plan-gate", cwd=project, stdin=edit("claude", project, "src/x.py"))
+    assert res.returncode == 2 and f"(set in the machine layer, {machine}: every project on this machine" in res.stderr
+    assert "`dkify config set guards.plan_gate branch --machine`" in res.stderr, res.stderr
+    assert dk("hook", "plan-gate", cwd=project, stdin=edit("claude", project, str(machine))).returncode == 0
+    local = edit("claude", project, ".dk/config.local.toml")
+    assert dk("hook", "plan-gate", cwd=project, stdin=local).returncode == 2  # none yet: not a layer to mend
+    (project / ".dk" / "config.local.toml").write_text("")
+    assert dk("hook", "plan-gate", cwd=project, stdin=local).returncode == 0
+    both = json.dumps({"cwd": str(project), "hook_event_name": "PreToolUse", "tool_name": "Edit",
+                       "tool_input": {"paths": [str(machine), str(project / "src" / "x.py")]}})
+    assert dk("hook", "plan-gate", cwd=project, stdin=both).returncode == 2  # a config file does not carry code
+
+
+@pytest.mark.parametrize("key,toml", [("guards.plan_gate", '"brnch"'), ("stack", '"pyton"'), ("attribution", '"Dkify"')])
+def test_a_bad_value_in_the_machine_layer_names_that_file_and_its_flag(dk, project, key, toml) -> None:
+    """~/.dk/config.toml breaks every project on the machine: each refusal says so, and `--machine` mends it."""
+    table, _, leaf = key.rpartition(".")
+    machine = dk.home / "config.toml"
+    machine.write_text((f"[{table}]\n" if table else "") + f"{leaf} = {toml}\n")
+    where = f"(set in the machine layer, {machine}: every project on this machine reads it)"
+    reader = (dk("hook", "plan-gate", cwd=project, stdin=edit("claude", project, "src/x.py"))
+              if key == "guards.plan_gate" else dk("sync", cwd=project))  # what reads the key
+    for res in (dk("check", cwd=project), dk("config", "get", key, cwd=project), dk("doctor", cwd=project), reader):
+        out = res.stdout + res.stderr  # doctor puts the fix on its own line
+        assert where in out and f"fix: `dkify config set {key} " in out and f"`dkify config unset {key} --machine`" in out, out
+    fix = dk("config", "unset", key, "--machine", cwd=project)
+    assert fix.returncode == 0 and dk("check", cwd=project).stdout.count(where) == 0
 
 
 def test_the_way_out_of_a_misspelt_mode_is_a_shell_call_the_gate_lets_through(dk, project) -> None:
@@ -91,9 +137,25 @@ def test_nudge_does_not_read_a_misspelt_mode_as_suggest(dk, project) -> None:
     named = plant(project, "nudge.mode", '"of"')  # meant: off
     res = dk("nudge", cwd=project)
     assert res.returncode == 2 and f"{named}none of: off, suggest, auto" in res.stdout, res.stdout + res.stderr
-    stop = {"cwd": str(project), "hook_event_name": "Stop", "session_id": "s1"}
-    res = dk("hook", "stop", cwd=project, stdin=json.dumps(stop))
-    assert res.returncode == 1 and f"dkify nudge is off: {named}" in res.stderr, res.stdout + res.stderr
+
+
+def test_the_stop_hook_says_a_bad_config_once_and_never_fails_a_stop(dk, project) -> None:
+    """Exit 0 on every stop (no nudge); the error and its fix once per state of the files; one feedback incident."""
+    named = plant(project, "nudge.mode", '"of"')
+    stop = json.dumps({"cwd": str(project), "hook_event_name": "Stop", "session_id": "s1"})
+    first = dk("hook", "stop", cwd=project, stdin=stop)
+    assert first.returncode == 0 and f"dkify nudge is off until the config is mended (said once): {named}" in first.stderr
+    assert "fix: `dkify config set nudge.mode suggest --local`" in first.stderr, first.stderr
+    again = dk("hook", "stop", cwd=project, stdin=stop)
+    assert again.returncode == 0 and again.stderr == "", again.stderr
+    incidents = [json.loads(p.read_text()) for p in (dk.home / "feedback").glob("*.json")]
+    assert [(i["kind"], i["command"], i["count"]) for i in incidents] == [("friction", "hook stop (nudge)", 1)]
+    plant(project, "nudge.mode", '"auot"')  # another mistake (a new mtime): said again
+    assert "nudge.mode = 'auot'" in dk("hook", "stop", cwd=project, stdin=stop).stderr
+    (project / ".dk" / "config.toml").write_text("[nudge\n")  # a file nobody can read: the same, never an error
+    broken = dk("hook", "stop", cwd=project, stdin=stop)
+    assert broken.returncode == 0 and "config.toml" in broken.stderr, broken.stderr
+    assert dk("hook", "stop", cwd=project, stdin=stop).stderr == ""
 
 
 @pytest.mark.parametrize("key,toml", [("stack", '"pyton"'), ("capture.mode", '"al"')])

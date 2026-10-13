@@ -125,6 +125,9 @@ tests = [
   "tests/acceptance/test_config_choices.py::test_config_set_writes_nothing_for_a_value_the_key_does_not_have",
   "tests/acceptance/test_config_choices.py::test_check_fails_doctor_names_it_and_config_get_refuses_it",
   "tests/acceptance/test_config_choices.py::test_the_plan_gate_blocks_on_a_misspelt_mode_and_names_it",
+  "tests/acceptance/test_config_choices.py::test_a_misspelt_mode_still_lets_the_agent_edit_the_config_files",
+  "tests/acceptance/test_config_choices.py::test_the_stop_hook_says_a_bad_config_once_and_never_fails_a_stop",
+  "tests/acceptance/test_config_choices.py::test_a_bad_value_in_the_machine_layer_names_that_file_and_its_flag",
 ]
 
 [context]
