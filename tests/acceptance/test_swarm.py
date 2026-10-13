@@ -316,3 +316,28 @@ def test_a_lane_that_renames_tasks_md_is_a_conflict(repo: Repo) -> None:
     lane = next(l for l in merged["lanes"] if l["task"] == one["task"])
     assert lane["outcome"] == "conflict" and any("renamed or deleted" in p for p in lane["paths"])
     assert not (repo.root / TASKS_REL.replace("tasks.md", "tasks-renamed.md")).exists()
+
+
+LANE_GATES = ('[gates]\npreset = "none"\nbudget_timeout_s = 10\nlane = ["ok"]\n'
+              'extra = [{ name = "ok", run = "true", timeout_s = 20 }, { name = "full", run = "false" }]\n')
+
+
+def test_a_lane_runs_its_lane_gates_and_the_brief_gives_the_verify_timeout(tmp_path: Path) -> None:  # #666
+    repo = make_repo(tmp_path, TWO_WAVES, config=LANE_GATES)
+    prepared = repo.result("swarm", "prepare", "--task", "T001", "--max-workers", "1")
+    lane = prepared["lanes"][0]
+    assert lane["verify_timeout_ms"] == (20 + 10 + 60) * 1000  # the lane's gates, the budget wait, dkify's minute
+    brief = Path(lane["brief"]).read_text()
+    assert "dkify task verify T001   # foreground, shell-tool timeout 90000 ms" in brief
+    assert "never background it; never write your own wait loop" in brief and "`dkify task wait T001`" in brief
+    assert "ONCE, after verify returns" in brief and "reply `already reported T001` and stop" in brief
+    verified = repo.work(lane, prepared["run"], 1, {"a.py": "a = 1\n"})
+    assert verified["outcome"] == "done"  # `full` (red) is not a lane gate
+    lane_log = (Path(lane["worktree"]) / ".dk/runs/tasks.jsonl").read_text().splitlines()
+    assert [g["name"] for g in json.loads(lane_log[-1])["gates"]] == ["ok"]
+    repo.result("swarm", "merge", "--run", prepared["run"])
+    assert repo.dk("gates", "run", expect=1).returncode == 1  # the merged head still gets the full set
+    cfg = repo.root / ".dk/config.toml"
+    cfg.write_text(cfg.read_text().replace('lane = ["ok"]', 'lane = ["lint"]'))
+    refused = repo.dk("swarm", "prepare", "--task", "T002", expect=2)
+    assert "[gates] lane: no gate 'lint'" in refused.stdout + refused.stderr

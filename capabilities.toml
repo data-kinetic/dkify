@@ -243,8 +243,15 @@ tests = [
   "tests/unit/test_doctor_hygiene.py::test_doctor_names_a_lockfile_without_worktree_setup",
   "tests/unit/test_doctor_hygiene.py::test_doctor_tells_yarn_berry_from_classic",
   "tests/acceptance/test_task_loop.py::test_missing_tool_in_a_worktree_names_worktree_setup",
+  "tests/acceptance/test_swarm.py::test_a_lane_runs_its_lane_gates_and_the_brief_gives_the_verify_timeout",
+  "tests/acceptance/test_task_wait.py::test_wait_blocks_until_verify_records_done",
+  "tests/acceptance/test_task_wait.py::test_wait_reports_gate_failed_with_exit_1",
+  "tests/acceptance/test_task_wait.py::test_wait_times_out_with_exit_4_and_names_a_verify_that_is_gone",
+  "tests/unit/test_gates.py::test_lane_gates_pick_named_gates_and_scope_them_to_changed_files",
+  "tests/unit/test_gates.py::test_verify_timeout_sums_the_gates_and_is_capped_at_the_tool_limit",
+  "tests/unit/test_doctor_hygiene.py::test_doctor_warns_when_the_median_verify_outlasts_the_agents_tool_timeout",
 ]
-notes = "graph waves (L5) and the coordinated swarm (L8): swarm prepare|report|merge|status|abort. Doctor names a JS lockfile without worktree_setup, and a tool_missing gate in a worktree points at it (#605)."
+notes = "graph waves (L5) and the coordinated swarm (L8): swarm prepare|report|merge|status|abort. Doctor names a JS lockfile without worktree_setup, and a tool_missing gate in a worktree points at it (#605). Verify waits are deterministic (#666): the brief gives verify's shell-tool timeout from [gates] and forbids backgrounding and wait loops; `task wait` blocks on the recorded attempt (0 done, 1 not done, 2 none, 4 timeout); verify leaves <T>.reported; [gates] lane runs cheaper gates in a lane; doctor warns when the median verify outlasts the agent's tool timeout."
 
 [tags]
 status = "green"

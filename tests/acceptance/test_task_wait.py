@@ -1,0 +1,80 @@
+"""Black-box: `dkify task wait` (#666) blocks on the attempt a backgrounded `task verify` records, and says
+when there is none; verify leaves `<T>.reported` for a worker woken after its final line."""
+
+from __future__ import annotations
+
+import json
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from test_task_loop import FEATURE, GEN_TASKS, Repo, make_repo
+
+
+def _repo(tmp_path: Path, run: str) -> Repo:
+    gate = json.dumps(run)
+    return make_repo(tmp_path, GEN_TASKS, config=f'[gates]\npreset = "none"\nextra = [{{ name = "g", run = {gate} }}]\n')
+
+
+def _background_verify(repo: Repo) -> subprocess.Popen:
+    """`task verify` as an agent's shell tool leaves it once moved to the background: running, unwatched."""
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    repo.write("gen/a.txt", "work\n")
+    verify = subprocess.Popen([sys.executable, "-m", "dkify", "task", "verify", "T001"], cwd=repo.root, env=repo.env,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    mark = repo.root / ".dk/runs/current/T001.verifying"
+    for _ in range(200):
+        if mark.is_file():
+            return verify
+        time.sleep(0.05)
+    raise AssertionError("verify never marked itself running")
+
+
+def _wait(repo: Repo, *argv: str, expect: int) -> dict:
+    out = repo.dk("--json", "task", "wait", "T001", *argv, expect=expect)
+    return [json.loads(line) for line in out.stdout.splitlines() if '"result"' in line][-1]
+
+
+def test_wait_blocks_until_verify_records_done(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, "sleep 2")
+    verify = _background_verify(repo)
+    got = _wait(repo, expect=0)
+    assert got["outcome"] == "done" and got["task"] == "T001" and got["commit"]
+    assert verify.wait(30) == 0 and got["commit"] == repo.head()
+    assert got["verify_ms"] >= 2000 and repo.attempts()[-1]["run_id"] == got["run_id"]
+    reported = json.loads((repo.root / ".dk/runs/current/T001.reported").read_text())
+    assert reported["outcome"] == "done"  # what a worker woken after its final line checks
+    assert _wait(repo, expect=0)["run_id"] == got["run_id"]  # already recorded: at once, the same attempt
+
+
+def test_wait_reports_gate_failed_with_exit_1(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, "sleep 2; exit 1")
+    verify = _background_verify(repo)
+    got = _wait(repo, expect=1)
+    assert got["outcome"] == "gate_failed" and verify.wait(30) == 1
+    repo.write("gen/a.txt", "again\n")  # the next verify clears the old outcome while it runs
+    verify = _background_verify(repo)
+    assert not (repo.root / ".dk/runs/current/T001.reported").exists()
+    assert _wait(repo, expect=1)["run_id"] != got["run_id"]
+    verify.wait(30)
+
+
+def test_wait_times_out_with_exit_4_and_names_a_verify_that_is_gone(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, "sleep 60")
+    verify = _background_verify(repo)
+    started = time.monotonic()
+    got = _wait(repo, "--timeout", "1", expect=4)
+    assert got["waiting"] is True and got["outcome"] is None
+    assert time.monotonic() - started < 15
+    verify.send_signal(signal.SIGTERM)  # interrupted: nothing recorded
+    assert verify.wait(30) == 128 + signal.SIGTERM
+    out = repo.dk("task", "wait", "T001", expect=2)
+    assert "no `task verify T001` is running or recorded" in out.stdout + out.stderr
+    dead = subprocess.Popen(["true"])
+    dead.wait()
+    (repo.root / ".dk/runs/current/T001.verifying").write_text(json.dumps({"pid": dead.pid}))
+    out = repo.dk("task", "wait", "T001", expect=2)
+    assert f"(pid {dead.pid}) died before recording an attempt" in out.stdout + out.stderr
+    assert not (repo.root / ".dk/runs/current/T001.verifying").exists()

@@ -327,7 +327,7 @@ def plan_pointer(feature_dir: Path, row) -> str:
                           else " — read the approach section")
 
 
-def brief_text(m: dict, feature_dir: Path, row, lane: str, wt: Path) -> str:
+def brief_text(m: dict, feature_dir: Path, row, lane: str, wt: Path, verify_ms: int = 600_000) -> str:
     feature, run, wave, task = m["feature"], m["run"], m["wave"], row.id
     lines = acceptance(feature_dir, row)
     cited = ", ".join(sorted(set(REQ_ID.findall(row.raw)))) or "none"
@@ -363,15 +363,20 @@ def brief_text(m: dict, feature_dir: Path, row, lane: str, wt: Path) -> str:
         f"export DKIFY_SWARM_RUN={run} DKIFY_WAVE={wave}",
         f"dkify task begin {task} --feature {feature}",
         f"# ... implement {task} only: no commits, no tick, no other task ...",
-        f"dkify task verify {task}",
+        f"dkify task verify {task}   # foreground, shell-tool timeout {verify_ms} ms",
         "```",
+        "",
+        f"Run verify in the foreground with that timeout ({verify_ms} ms, from `[gates]`); never background it; never "
+        "write your own wait loop (no Monitor, sleep, pgrep or grep polling). Backgrounded anyway: "
+        f"`dkify task wait {task}` (timeout 600000 ms) is the only way to wait; exit 4 = still running, run it again.",
         "",
         f"Red: read the log it names, fix, and `dkify task verify {task}` again (at most twice more). "
         "Blocked (credentials, a missing tool, an ambiguous requirement): stop and say so.",
         "",
         "## Finish",
         "",
-        "End with exactly one JSON line and nothing after it:",
+        "End with exactly one JSON line and nothing after it, ONCE, after verify returns. Woken again after it: "
+        f"reply `already reported {task}` and stop (`.dk/runs/current/{task}.reported` holds the recorded attempt).",
         "",
         "```",
         worker_json,
@@ -448,6 +453,12 @@ def prepare(project: Path, args: argparse.Namespace) -> int:
     if cap < 1:
         raise SwarmError("swarm.max_workers must be at least 1")
     commands, timeout = setup_commands(cfg)
+    from dkify import gates
+
+    try:
+        verify_ms = gates.verify_timeout_ms(cfg, gates.lane_gates(cfg, gates.configured(project, cfg)[1]))
+    except gates.GateConfigError as exc:
+        raise SwarmError(str(exc)) from None
     try:
         view = state.view(project, feature_dir)
     except state.StateError as exc:
@@ -510,13 +521,13 @@ def prepare(project: Path, args: argparse.Namespace) -> int:
         started = time.time()
         git(project, "worktree", "add", "-q", "-b", br, str(wt), base)
         brief = rdir / tid / "brief.md"
-        _write_text(brief, brief_text(m, feature_dir, row, lane, wt))
+        _write_text(brief, brief_text(m, feature_dir, row, lane, wt, verify_ms))
         board_append(project, run, task=tid, lane=lane, worktree=str(wt), branch=br, brief=str(brief),
                      status="prepared", wave=label, created_start=started, created_end=time.time())
         emit.event("swarm.worktree", f"  {tid}: worktree {_rel(project, wt)} on {br}", run=run, task=tid,
                    worktree=str(wt), branch=br)
         out.append({"task": tid, "lane": lane, "agent": f"dk-worker-{lane}", "worktree": str(wt),
-                    "brief": str(brief), "branch": br, "status": "ready"})
+                    "brief": str(brief), "branch": br, "status": "ready", "verify_timeout_ms": verify_ms})
     if commands:
         def setup(entry: dict) -> str | None:
             env = {**os.environ, "DKIFY_SWARM_RUN": run, "DKIFY_WAVE": str(label), "DK_TASK_ID": entry["task"],

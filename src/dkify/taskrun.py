@@ -16,6 +16,7 @@
                      the jev connector, #546) runs; a non-zero exit turns green into red. Results are the
                      attempt's `plugin_gates`, and jev's is mirrored into its `jev` field.
     abandon  roll back as above and record `abandoned`.
+    wait     block until a running verify records its attempt (`<T>.verifying`, then `<T>.reported`), and print it.
 
 Every outcome is one `dk.task-attempt.v1` line in `.dk/runs/tasks.jsonl`; a non-green one
 also writes the capture bundle (`dkify.runlog` defines its layout).
@@ -270,6 +271,11 @@ def current_dir(project: Path) -> Path:
     return runlog.runs_dir(project) / "current"
 
 
+def marker(project: Path, task_id: str, kind: str) -> Path:
+    """`<T>.verifying` ({pid}) while `task verify` runs; `<T>.reported`, the attempt it recorded last (#666)."""
+    return current_dir(project) / f"{task_id}.{kind}"
+
+
 def open_tasks(project: Path) -> dict[str, dict]:
     found = {}
     base = current_dir(project)
@@ -514,6 +520,7 @@ def begin(project: Path, task_id: str, feature: str | None) -> int:
     runlog.write_json(runlog.run_dir(project, run_id) / "snapshot.json", snap)
     runlog.write_json(current_dir(project) / f"{task_id}.json",
                 {"task": task_id, "feature": feature_name, "run_id": run_id, "pre_sha": pre, "begun": now})
+    marker(project, task_id, "reported").unlink(missing_ok=True)  # a fresh begin has reported nothing yet
     emit.event("task.begin", f"{task_id} open: {row.description}", task=task_id, feature=feature_name, run_id=run_id,
                pre_sha=pre, lane=snap["lane"], declared=row.files, untracked=len(snap["untracked"]), dirty=len(dirty))
     if dirty:
@@ -574,7 +581,9 @@ def _record(project: Path, snap: dict, row, outcome: str, **extra: object) -> di
     if detect_agent() == "claude" and os.environ.get("CLAUDE_CODE_SESSION_ID"):
         fields["agent_session_id"] = os.environ["CLAUDE_CODE_SESSION_ID"]
     fields.update(extra)
-    return runlog.record_attempt(project, **fields)
+    line = runlog.record_attempt(project, **fields)
+    runlog.write_json(marker(project, snap["task"], "reported"), line)
+    return line
 
 
 @dataclass
@@ -590,6 +599,7 @@ class Verify:
     jev: dict | None = None
     plugin_gates: dict | None = None
     not_judged: dict = field(default_factory=dict)  # plugin gate -> why it did not judge the task
+    started: float = field(default_factory=time.time)
 
     def capture(self, green: bool, diff: str | None) -> dict:
         """The capture bundle per `[capture] mode`; returns the attempt's `diff` field if any."""
@@ -606,7 +616,7 @@ class Verify:
         return {"diff": written[runlog.DIFF]} if runlog.DIFF in written else {}
 
     def record(self, outcome: str, diff: str | None = None, **extra: object) -> dict:
-        extra.update(self.capture(outcome == "done", diff))
+        extra.update(self.capture(outcome == "done", diff), verify_ms=int((time.time() - self.started) * 1000))
         if self.jev is not None:
             extra.setdefault("jev", self.jev)
         if self.plugin_gates:
@@ -785,6 +795,8 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
 
     try:
         _, gate_list = gates.configured(project, cfg)
+        if os.environ.get("DKIFY_SWARM_RUN") and paths.connection_root(project) != project:
+            gate_list = gates.lane_gates(cfg, gate_list)  # a lane: the merged head runs the full set
     except gates.GateConfigError as exc:
         raise TaskError(str(exc)) from None
     with v.spans("gates"):
@@ -943,6 +955,48 @@ def context(project: Path, snap: dict) -> dict[str, str]:
             "DK_RUN_ID": snap["run_id"], "DK_WORKTREE": str(project)}
 
 
+def _verify_marked(project: Path, task_id: str, feature: str | None) -> int:
+    mark = marker(project, task_id, "verifying")
+    runlog.write_json(mark, {"pid": os.getpid(), "started": time.time()})
+    marker(project, task_id, "reported").unlink(missing_ok=True)
+    try:
+        return verify(project, task_id, feature)
+    finally:
+        mark.unlink(missing_ok=True)
+
+
+WAIT_POLL_S, WAIT_TIMEOUT = 2.0, 4  # exit 4 on timeout, as `dkify watch`
+
+
+def wait(project: Path, task_id: str, timeout: float) -> int:
+    """Block until `task verify <T>` has recorded its attempt; print it. Two stats a poll, never a busy loop."""
+    deadline, mark, reported = time.monotonic() + timeout, marker(project, task_id, "verifying"), marker(project, task_id, "reported")
+    while True:
+        try:
+            pid = int(json.loads(mark.read_text())["pid"])
+        except (OSError, ValueError, KeyError, TypeError):
+            pid = None
+        if pid is not None:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                mark.unlink(missing_ok=True)
+                raise TaskError(f"`task verify {task_id}` (pid {pid}) died before recording an attempt; run it again") from None
+            except PermissionError:
+                pass
+        elif reported.is_file():
+            line = json.loads(reported.read_text())
+            emit.result(line, json.dumps({k: line.get(k) for k in ("task", "outcome", "commit", "run_id", "attempt")}))
+            return 0 if line.get("outcome") == "done" else 1
+        else:
+            raise TaskError(f"no `task verify {task_id}` is running or recorded here; run it (in the foreground)")
+        if time.monotonic() >= deadline:
+            emit.result({"task": task_id, "outcome": None, "waiting": True},
+                        f"{task_id}: verify still running after {timeout:g}s; run `dkify task wait {task_id}` again")
+            return WAIT_TIMEOUT
+        time.sleep(WAIT_POLL_S)
+
+
 def _handler(action: str):
     def run(args: argparse.Namespace) -> int:
         from dkify import config
@@ -952,10 +1006,12 @@ def _handler(action: str):
             project = _project()
             if action == "begin":
                 return begin(project, task_id, args.feature)
+            if action == "wait":
+                return wait(project, task_id, args.timeout)
             if action == "abandon" and args.forget:
                 return abandon(project, task_id, args.feature, forget=True)
             with gates.task_run(project, config.load(project)[0], context(project, _open(project, task_id)[1])):
-                return (verify if action == "verify" else abandon)(project, task_id, args.feature)
+                return (_verify_marked if action == "verify" else abandon)(project, task_id, args.feature)
         except (TaskError, config.ConfigError) as exc:
             emit.event("error", str(exc), log=False)
             return 2
@@ -972,11 +1028,17 @@ def register(sub) -> None:
         "begin": "snapshot the tree and open a task (refuses held rows and unmet [needs:])",
         "verify": "check the change, run the gates; green commits + ticks, red saves the attempt and rolls back",
         "abandon": "roll back what the task changed (the attempt is kept under refs/dkify/attempts/)",
+        "wait": "block until a running `task verify` records its attempt, then print it: exit 0 done, 1 not done, "
+                "2 no verify running or recorded (or it died), 4 timed out (run it again)",
     }
     for action, text in helps.items():
-        q = tsub.add_parser(action, help=text)
+        q = tsub.add_parser(action, help=text, description=text)
         q.add_argument("task", help="task id, e.g. T012")
-        q.add_argument("--feature", help="feature name, number or slug (default: the current branch's feature)")
+        if action == "wait":
+            q.add_argument("--timeout", type=float, default=590, help="seconds to wait before exit 4 (default 590, "
+                           "under a 600000 ms shell-tool timeout)")
+        else:
+            q.add_argument("--feature", help="feature name, number or slug (default: the current branch's feature)")
         if action == "abandon":
             q.add_argument("--forget", action="store_true",
                            help="close the open task without touching the tree or recording an attempt")
