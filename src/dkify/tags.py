@@ -472,11 +472,15 @@ def cmd_check(args: argparse.Namespace) -> int:
     project = _project()
     if project is None:
         return 2
+    root = Path(args.root) if args.root else project
+    if not root.is_dir():
+        emit.event("error", f"--root {args.root} is not a directory", log=False)
+        return 2
     try:
         cfg = config.load(project)[0]
         for hint in (h for t in load(cfg, strict=False)[0] for h in hints(t, package_scripts(project))):
             emit.warn(hint)
-        results = run(project, cfg, files=changed_files(project) if args.changed else None,
+        results = run(root, cfg, files=changed_files(project) if args.changed else None,
                       severity=args.severity, only=args.tag)
     except TagError as exc:  # a config nobody can read is a ConfigError: main() names it, exit 2
         emit.event("error", f"tags refused: {exc}", log=False)
@@ -569,8 +573,11 @@ def register(sub: argparse._SubParsersAction) -> None:
     tsub = p.add_subparsers(dest="tag_action", metavar="<action>", required=True)
 
     c = tsub.add_parser("check", help="run active tags' checks (exit 0 pass, 1 violation, 3 no runnable checks)")
-    c.add_argument("--changed", action="store_true",
-                   help="only files changed vs the merge-base with the default branch, plus the working tree")
+    where = c.add_mutually_exclusive_group()
+    where.add_argument("--changed", action="store_true",
+                       help="only files changed vs the merge-base with the default branch, plus the working tree")
+    where.add_argument("--root", metavar="DIR", help="check DIR's files with this project's tags (a tag's planted "
+                       "and control fixtures; scopes are relative to DIR)")
     c.add_argument("--severity", choices=SEVERITIES, help="only tags at or above this severity")
     c.add_argument("--tag", action="append", metavar="ID", help="only this tag (repeatable)")
     c.add_argument("--format", choices=["text", "github"], default="text",
