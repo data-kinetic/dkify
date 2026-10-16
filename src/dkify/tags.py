@@ -44,6 +44,7 @@ NEVER_WALK = {".git", ".venv", "venv", "node_modules", "__pycache__", ".mypy_cac
               ".ruff_cache", "dist", "build"}
 NEVER_WALK_PREFIX = (".dk/runs/", ".dk/telemetry/")
 MAX_FILE_BYTES = 2 * 1024 * 1024
+LINE_KINDS = ("max_lines", "unique", "paths_exist")  # read a file's lines; SKIP, never PASS, with no file to read
 DEFAULT_FIX = "fix the code, or change the tag rule in .dk/config.toml — never switch the tag off to land work"
 
 
@@ -85,8 +86,12 @@ def in_scope(tag: dict, rel: str) -> bool:
     return not any(glob_re(p).match(rel) for p in exclude)
 
 
+def _scope_ok(scope: object) -> bool:
+    return isinstance(scope, dict) and all(isinstance(scope.get(k, []), list) for k in ("include", "exclude"))
+
+
 def _kind(rule: dict) -> str | None:
-    found = [k for k in ("grep", "command", "file_exists", "manual") if k in rule]
+    found = [k for k in ("grep", "command", "file_exists", "manual", *LINE_KINDS) if k in rule]
     return found[0] if len(found) == 1 else None
 
 
@@ -150,15 +155,21 @@ def validate(tag_id: str, raw: object) -> tuple[dict | None, list[str]]:
         where = f"[{tag_id}] enforce[{n}]"
         kind = _kind(rule) if isinstance(rule, dict) else None
         if kind is None:
-            problems.append(f"{where} needs exactly one of grep, command, file_exists, manual")
+            problems.append(f"{where} needs exactly one of grep, command, file_exists, manual, "
+                            "max_lines, unique, paths_exist")
             continue
-        if kind == "grep":
-            if rule.get("must", "absent") not in ("absent", "present"):
-                problems.append(f"{where} must is absent or present")
+        if not _scope_ok(rule.get("scope", {})):
+            problems.append(f"{where} scope is {{ include = [globs], exclude = [globs] }}")
+        if kind == "grep" and rule.get("must", "absent") not in ("absent", "present"):
+            problems.append(f"{where} must is absent or present")
+        if kind in ("grep", *LINE_KINDS[1:]):
             try:
-                re.compile(rule["grep"])
+                re.compile(rule[kind])
             except (re.error, TypeError) as exc:
                 problems.append(f"{where} bad pattern: {exc}")
+        elif kind == "max_lines":
+            if type(rule["max_lines"]) is not int or rule["max_lines"] < 1:
+                problems.append(f"{where} max_lines must be a positive integer")
         elif kind == "command":
             if not isinstance(rule["command"], str) or not rule["command"].strip():
                 problems.append(f"{where} command must be a non-empty string")
@@ -169,8 +180,7 @@ def validate(tag_id: str, raw: object) -> tuple[dict | None, list[str]]:
         elif kind == "file_exists":
             if not isinstance(rule.get("must", True), bool):
                 problems.append(f"{where} must is true or false for file_exists")
-    scope = raw.get("scope") or {}
-    if not isinstance(scope, dict) or any(not isinstance(scope.get(k, []), list) for k in ("include", "exclude")):
+    if not _scope_ok(raw.get("scope") or {}):
         problems.append(f"[{tag_id}] scope is {{ include = [globs], exclude = [globs] }}")
     if problems:
         return None, problems
@@ -274,9 +284,72 @@ def _violation(tag: dict, path: str, line: int | None, message: str) -> dict:
             "fix": tag.get("fix") or tag.get("guidance") or DEFAULT_FIX}
 
 
+def _read(root: Path, rel: str) -> list[str] | None:
+    """A file's lines, or None when it is too big, unreadable or binary (skipped, as grep skips it)."""
+    try:
+        if (root / rel).stat().st_size > MAX_FILE_BYTES:
+            return None
+        text = (root / rel).read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return None
+    return None if "\0" in text[:1024] else text.splitlines()
+
+
+def _dangling(root: Path, token: str) -> str | None:
+    """The repository path a backticked token claims if it is one and nothing is there, else None."""
+    token = re.sub(r"(::.*|:\d+(?:-\d+)?|#.*)$", "", token).rstrip(".,")
+    if "/" not in token or re.search(r"[<>*?{}$|…:]|NNN", token) or token.startswith(("~", "/", "..")) or token.endswith("/"):
+        return None  # a glob, a placeholder, a URL, another repository's path, a directory to put things in
+    return token if (root / token.split("/")[0]).exists() and not (root / token).exists() else None
+
+
+def _line_rule(root: Path, tag: dict, n: int, rule: dict, kind: str, scoped: list[str]) -> dict:
+    """max_lines (a file over its budget), unique (a repeated token) and paths_exist (a missing path)."""
+    if not scoped:
+        return _result(tag, n, kind, "SKIP", "no in-scope files")
+    allow = re.compile(rf"dk:allow\s+{re.escape(tag['id'])}\s+\S")
+    pattern = re.compile(rule[kind]) if kind != "max_lines" else None
+    found: list[tuple[str, int | None, str]] = []
+    for rel in scoped:
+        if (lines := _read(root, rel)) is None:
+            continue
+        if pattern is None:
+            if len(lines) > rule[kind]:
+                found.append((rel, None, f"{len(lines)} lines, over max_lines = {rule[kind]}"))
+            continue
+        first: dict[str, int] = {}
+        fenced = False
+        for number, line in enumerate(lines, 1):
+            if line.strip().startswith(("```", "~~~")):
+                fenced = not fenced
+                continue
+            if fenced or allow.search(line):
+                continue
+            for m in pattern.finditer(line):
+                if not (token := m.group(1 if m.re.groups else 0)):
+                    continue
+                if kind == "paths_exist":
+                    if token := _dangling(root, token):
+                        found.append((rel, number, token))
+                elif token in first:
+                    found.append((rel, number, f"`{token}` repeats line {first[token]}"))
+                else:
+                    first[token] = number
+    if kind == "paths_exist" and found:  # git-ignored paths (generated output) are not dangling
+        ignored = (paths.git(root, "check-ignore", "--", *{t for _, _, t in found}, ok=(0, 1)) or "").splitlines()
+        found = [(p, l, f"`{t}` does not exist") for p, l, t in found if t not in ignored]
+    if not found:
+        return _result(tag, n, kind, "PASS")
+    suffix = f": {rule['message']}" if rule.get("message") else ""
+    return _result(tag, n, kind, "FAIL", f"{len(found)} violation(s)", [_violation(tag, p, l, m + suffix) for p, l, m in found])
+
+
 def run_rule(root: Path, tag: dict, n: int, rule: dict, scoped: list[str], narrowed: bool,
              per_edit: bool = False) -> dict:
     kind = _kind(rule)
+    scoped = [f for f in scoped if in_scope(rule, f)]  # a rule's own scope narrows the tag's
+    if kind in LINE_KINDS:
+        return _line_rule(root, tag, n, rule, kind, scoped)
     if kind == "manual":
         return _result(tag, n, kind, "SKIP", f"manual: {rule['manual']}")
     if kind == "command" and per_edit and not (tag.get("scope") or {}).get("include"):
@@ -296,16 +369,9 @@ def run_rule(root: Path, tag: dict, n: int, rule: dict, scoped: list[str], narro
         must = rule.get("must", "absent")
         hits: list[tuple[str, int]] = []
         for rel in scoped:
-            path = root / rel
-            try:
-                if path.stat().st_size > MAX_FILE_BYTES:
-                    continue
-                text = path.read_text(encoding="utf-8", errors="ignore")
-            except OSError:
+            if (lines := _read(root, rel)) is None:
                 continue
-            if "\0" in text[:1024]:
-                continue  # binary
-            for number, line in enumerate(text.splitlines(), 1):
+            for number, line in enumerate(lines, 1):
                 if pattern.search(line) and not allow.search(line):
                     hits.append((rel, number))
                     if must == "present":
