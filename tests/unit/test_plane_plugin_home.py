@@ -10,6 +10,7 @@ and dated records (decisions, research, briefs)."""
 
 from __future__ import annotations
 
+import re
 import tomllib
 from pathlib import Path
 
@@ -67,13 +68,14 @@ def test_the_ledger_states_the_plugins_exit_code():
 
 def test_the_no_home_blocker_is_resolved():
     """Feature 001's T006-B001 said the plugin had no home and named the old repository as where it
-    would be written. As dkify itself reads the file, the blocker is no longer active."""
+    would be written. It is resolved, so dkify keeps it verbatim in the archive, not as a live blocker (D016)."""
     fdir = REPO / FEATURE_001
     if not (fdir / "memory" / "blockers.md").is_file():
         return  # an archived feature record
-    blocker = {b["id"]: b for b in report.blockers(fdir)}["T006-B001"]
-    assert blocker["active"] is False and blocker["needs_human"] is False
-    assert HOME in blocker["status"] and "plane--v0.1.0" in blocker["status"]
+    assert "T006-B001" not in {b["id"] for b in report.blockers(fdir)}
+    entry = (fdir / "memory" / "archive" / "blockers-resolved.md").read_text(encoding="utf-8").split("## T006-B001")[1]
+    status = re.search(r"^\*\*Status\*\*:\s*(.+)$", entry, re.M).group(1)
+    assert status.startswith("Resolved") and HOME in status and "plane--v0.1.0" in status
 
 
 def test_a_later_decision_supersedes_d005():
