@@ -153,3 +153,47 @@ def test_dkify_check_passes_its_tags_leg_on_the_control_files(memhy):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(path.read_text())
     assert "PASS  tags" in dk(memhy, "check").stdout
+
+
+# ----------------------------------------------------------------------------- dogfood (SC-002, FR-014)
+
+def _repo_files() -> list[str]:
+    from conftest import REPO
+
+    out = subprocess.run(["git", "ls-files", "-z"], cwd=REPO, capture_output=True, text=True, check=True).stdout
+    return [rel for rel in out.split("\0") if rel and (REPO / rel).is_file()]
+
+
+def _memhy_over(dk, root: Path) -> dict:
+    dk.ok("tag", "add", "MEMHY", cwd=root)
+    res = dk("--json", "tag", "check", "--tag", "MEMHY", cwd=root)
+    payload = json.loads(res.stdout.splitlines()[-1])
+    assert res.returncode == 0 and payload["violations"] == [], payload["violations"]
+    return payload
+
+
+def test_dkifys_own_tree_passes_the_shipped_tag(dk, tmp_path):
+    """Its archive is where the resolved blockers went; a path its memory names exists; no heading repeats."""
+    import shutil
+
+    from conftest import REPO
+
+    root = tmp_path / "dkify"
+    for rel in _repo_files():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(REPO / rel, root / rel)
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=root, check=True, capture_output=True)
+    payload = _memhy_over(dk, root)
+    assert any(r["status"] == "PASS" for r in payload["results"])
+
+
+def test_a_fresh_init_names_no_missing_path(dk, make_repo):
+    """dkify's own renders (AGENTS.md, memory seeds) never name a path that is not there."""
+    repo = make_repo("python")
+    dk.init(repo, "claude,codex,omp")
+    (dk.home / "config.toml").write_text('attribution = "dkify"\n')
+    other = make_repo("python", "attributed")
+    dk.init(other, "claude,codex,omp")
+    for project in (repo, other):
+        payload = _memhy_over(dk, project)
+        assert any(r["status"] == "PASS" for r in payload["results"])
