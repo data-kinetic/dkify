@@ -54,7 +54,7 @@ Record anything that stops a task in `memory/blockers.md` in the feature dir, wi
 **Needs**: <who or what unblocks it>
 ```
 
-Never pick a number by hand: take the next `<task>-B<n>` after that task's highest id. `task verify` renumbers any new heading that is unscoped (`## B077`) or reuses an id, and says so. Never delete a blocker; mark it `Resolved` with the evidence.
+Never pick a number by hand: take the next `<task>-B<n>` after that task's highest id. `task verify` renumbers any new heading that is unscoped (`## B077`) or reuses an id, and says so. When a blocker is resolved, move its whole entry verbatim, with the evidence, to the feature's `memory/archive/blockers-resolved.md` and leave one pointer line in `memory/blockers.md` written as a `>` quote (`> T001-B001 resolved: see memory/archive/blockers-resolved.md`). Never delete an entry and never leave a resolved one in the live file: a project with the `MEMHY` tag fails an edit that does.
 
 ## Stages
 

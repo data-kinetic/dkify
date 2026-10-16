@@ -32,7 +32,7 @@ You keep `.dk/memory/lessons.md` useful: short, specific lessons a future sessio
    **Tags**: <principle tags or areas, optional>
    ```
 4. If the lesson can be enforced mechanically (a grep, a test, a check), say so and suggest the tag — `/dk-constitution` adds it. A lesson a check enforces can later be dropped from this file.
-5. Keep the file under about 200 lines: merge duplicates and remove lessons the code now enforces, noting the removal in your reply.
+5. Keep the file under about 200 lines: merge duplicates and remove lessons the code now enforces, noting the removal in your reply. The 200-line cap is what the `MEMHY` tag enforces when the project has it (`dkify tag add MEMHY`).
 
 ## Rules
 
