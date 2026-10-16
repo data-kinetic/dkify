@@ -83,3 +83,73 @@ def test_a_budget_of_the_wrong_type_is_refused_by_list_and_by_check(repo):
     assert listed.returncode == 1 and "max_lines must be a positive integer" in listed.stdout + listed.stderr
     checked = dk(repo, "check")
     assert checked.returncode != 0 and "FAIL  tags" in checked.stdout and "max_lines must be a positive integer" in checked.stdout
+
+
+# ----------------------------------------------------------------------------- planted and control fixtures (SC-001)
+
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "memory-hygiene"
+CTX = ".dk/specs/001-planted/memory/context.md"
+BLK = ".dk/specs/001-planted/memory/blockers.md"
+PLANTED = {  # rule index in the shipped tag -> every (path, line) the violation tree plants for it
+    0: {(CTX, None)},
+    1: {(".dk/memory/lessons.md", None)},
+    2: {(BLK, 4), (BLK, 10), (BLK, 13)},   # **Status**: Resolved, a bullet (Resolved), **Status**: Superseded
+    3: {("NOTES.md", 6)},                   # `## Patterns` again; first at line 3
+    4: {("AGENTS.md", 3)},                  # `docs/gone.md`
+}
+
+
+@pytest.fixture
+def memhy(repo) -> Path:
+    assert dk(repo, "tag", "add", "MEMHY").returncode == 0
+    return repo
+
+
+def check_root(root: Path, tree: str) -> tuple[int, dict]:
+    r = dk(root, "--json", "tag", "check", "--tag", "MEMHY", "--root", str(FIXTURES / tree))
+    return r.returncode, json.loads(r.stdout.splitlines()[-1])
+
+
+def test_violation_tree_fails_every_rule_naming_each_planted_file_and_line(memhy):
+    code, payload = check_root(memhy, "violation")
+    assert code == 1 and payload["exit"] == 1
+    assert [r["status"] for r in payload["results"]] == ["FAIL"] * 5
+    for r in payload["results"]:
+        assert {(v["path"], v["line"]) for v in r["violations"]} == PLANTED[r["index"]], r
+    assert "repeats line 3" in payload["results"][3]["violations"][0]["message"]
+    assert "`docs/gone.md` does not exist" in payload["results"][4]["violations"][0]["message"]
+    assert "151 lines, over max_lines = 150" in payload["results"][0]["violations"][0]["message"]
+    assert "201 lines, over max_lines = 200" in payload["results"][1]["violations"][0]["message"]
+
+
+def test_violation_tree_annotations(memhy):
+    r = dk(memhy, "tag", "check", "--tag", "MEMHY", "--root", str(FIXTURES / "violation"), "--format", "github")
+    assert r.returncode == 1
+    assert f"::error file={BLK},line=10,title=[MEMHY]::" in r.stdout
+    assert "::error file=AGENTS.md,line=3,title=[MEMHY]::" in r.stdout
+
+
+def test_control_tree_passes_with_every_exclusion_exercised(memhy):
+    code, payload = check_root(memhy, "control")
+    assert code == 0 and payload["exit"] == 0
+    assert [r["status"] for r in payload["results"]] == ["PASS"] * 5, payload["results"]
+    assert payload["violations"] == []
+
+
+def test_dkify_check_fails_its_tags_leg_on_the_planted_files(memhy):
+    for path in (FIXTURES / "violation").rglob("*"):
+        if path.is_file():
+            target = memhy / path.relative_to(FIXTURES / "violation")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(path.read_text())
+    r = dk(memhy, "check")
+    assert r.returncode != 0 and "FAIL  tags" in r.stdout
+
+
+def test_dkify_check_passes_its_tags_leg_on_the_control_files(memhy):
+    for path in (FIXTURES / "control").rglob("*"):
+        if path.is_file():
+            target = memhy / path.relative_to(FIXTURES / "control")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(path.read_text())
+    assert "PASS  tags" in dk(memhy, "check").stdout
