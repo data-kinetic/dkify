@@ -367,3 +367,12 @@ def test_files_over_the_size_cap_and_binary_files_are_skipped(tmp_path):
     finally:
         tags.MAX_FILE_BYTES = saved
     assert _run(tmp_path, {"max_lines": 1}, scope={"include": ["bin.md"]})[0]["status"] == "PASS"
+
+
+def test_every_shipped_tag_validates():
+    shipped = tags.catalog()
+    assert "MEMHY" in shipped
+    for tag_id, body in shipped.items():
+        tag, problems = tags.validate(tag_id, body)
+        assert problems == [] and tag["enforce"], tag_id
+    assert [tags._kind(r) for r in shipped["MEMHY"]["enforce"]] == ["max_lines", "max_lines", "grep", "unique", "paths_exist"]

@@ -503,6 +503,13 @@ def cmd_check(args: argparse.Namespace) -> int:
     return code
 
 
+def catalog() -> dict[str, dict]:
+    """Tags dkify ships ready to add, from the packaged data only: what `tag add` copies is what this version tested."""
+    from dkify import config
+
+    return config.read_toml(paths.PACKAGE_SHARE / "data" / "tags.toml").get("tags") or {}
+
+
 def cmd_list(args: argparse.Namespace) -> int:
     from dkify import config
 
@@ -518,7 +525,11 @@ def cmd_list(args: argparse.Namespace) -> int:
                  f"{','.join(r['checks'])}  {r['title']}")
     for problem in problems + [h for t in tags for h in hints(t, package_scripts(project))]:
         emit.warn(problem)
-    emit.result({"tags": rows, "problems": problems}, f"{len(rows)} tag(s)" + (f", {len(problems)} refused" if problems else ""))
+    configured = cfg.get("tags") if isinstance(cfg.get("tags"), dict) else {}
+    available = [{"id": i, "title": t.get("title", "")} for i, t in catalog().items() if i not in configured]
+    for a in available:
+        emit.say(f"[{a['id']}] available  {a['title']}  (`dkify tag add {a['id']}`)")
+    emit.result({"tags": rows, "problems": problems, "available": available}, f"{len(rows)} tag(s)" + (f", {len(problems)} refused" if problems else ""))
     return 1 if problems else 0
 
 
@@ -530,22 +541,28 @@ def cmd_add(args: argparse.Namespace) -> int:
         return 2
     tag_id = args.id.strip("[]")
     rule: dict = {}
-    if args.grep:
-        rule = {"grep": args.grep, "must": args.must or "absent"}
-    elif args.command:
-        rule = {"command": args.command, "must_exit": args.must_exit}
-    elif args.file_exists:
-        rule = {"file_exists": args.file_exists, "must": (args.must or "present") != "absent"}
+    shipped = None if args.grep or args.command or args.file_exists else catalog().get(tag_id)
+    if shipped:  # copied as tested; explicit flags replace those fields
+        body, rule = dict(shipped), shipped["enforce"]
     else:
-        emit.event("error", "a tag needs a check: pass --grep, --command or --file-exists", log=False)
-        return 2
-    if args.message:
-        rule["message"] = args.message
-    body: dict = {"title": args.title, "severity": args.severity, "enforce": [rule]}
+        if args.grep:
+            rule = {"grep": args.grep, "must": args.must or "absent"}
+        elif args.command:
+            rule = {"command": args.command, "must_exit": args.must_exit}
+        elif args.file_exists:
+            rule = {"file_exists": args.file_exists, "must": (args.must or "present") != "absent"}
+        else:
+            emit.event("error", "a tag needs a check: pass --grep, --command or --file-exists", log=False)
+            return 2
+        if not args.title:
+            emit.event("error", "a tag needs --title", log=False)
+            return 2
+        if args.message:
+            rule["message"] = args.message
+        body = {"title": args.title, "severity": "error", "enforce": [rule]}
+    body.update({k: v for k, v in (("title", args.title), ("severity", args.severity), ("fix", args.fix)) if v})
     if args.include or args.exclude:
         body["scope"] = {k: v for k, v in (("include", args.include), ("exclude", args.exclude)) if v}
-    if args.fix:
-        body["fix"] = args.fix
     tag, problems = validate(tag_id, body)
     if problems:
         for problem in problems:
@@ -588,9 +605,9 @@ def register(sub: argparse._SubParsersAction) -> None:
     ls.set_defaults(fn=cmd_list)
 
     a = tsub.add_parser("add", help="write a new [tags.<ID>] table to .dk/config.toml")
-    a.add_argument("id", help="tag id, e.g. NOLOG")
-    a.add_argument("--title", required=True, help="one-line statement of the constraint")
-    a.add_argument("--severity", choices=SEVERITIES, default="error", help="default error")
+    a.add_argument("id", help="tag id, e.g. NOLOG, or a shipped one `dkify tag list` shows as available, e.g. MEMHY")
+    a.add_argument("--title", help="one-line statement of the constraint (required unless ID is a shipped tag)")
+    a.add_argument("--severity", choices=SEVERITIES, help="default error (a shipped tag's own)")
     check_kind = a.add_mutually_exclusive_group()
     check_kind.add_argument("--grep", help="regex checked line by line over in-scope files")
     check_kind.add_argument("--command", help="shell command run at the project root")
