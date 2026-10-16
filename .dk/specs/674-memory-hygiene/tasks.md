@@ -26,7 +26,7 @@ inside tags.py (plan.md Risks), else record `T00n-B001` for Philipp and stop. Ga
 
 ## Phase 3 — Proofs that hold the stories
 
-- [ ] T009 [needs:T006,T007] [US4] [kind:test] [model:mid] Hold the guidance and the documentation with tests: no shipped command body tells agents to keep a resolved blocker in the live file and `/dk-implement` names `memory/archive/blockers-resolved.md`, and `dkify config explain tags` names all seven check kinds and the rule `scope` (FR-013, FR-017) — `tests/unit/test_skill_lint.py`, `tests/unit/test_tags.py`
+- [x] T009 [needs:T006,T007] [US4] [kind:test] [model:mid] Hold the guidance and the documentation with tests: no shipped command body tells agents to keep a resolved blocker in the live file and `/dk-implement` names `memory/archive/blockers-resolved.md`, and `dkify config explain tags` names all seven check kinds and the rule `scope` (FR-013, FR-017) — `tests/unit/test_skill_lint.py`, `tests/unit/test_tags.py`
 - [ ] T010 [needs:T008] [US5] [kind:test] [model:mid] Add the dogfood test: the shipped `MEMHY` run with `--root` over a copy of dkify's tracked files (the `checkout` pattern of `test_dogfood.py`) reports no violation and at least one PASS, and a freshly `dkify init`-ed project (claude, codex, omp; attribution dkify) with `MEMHY` added reports none either, so dkify's own renders never name a missing path (SC-002, FR-014) — `tests/acceptance/test_memory_hygiene.py`
 
 ## Phase 4 — Polish and verification

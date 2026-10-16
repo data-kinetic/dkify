@@ -376,3 +376,11 @@ def test_every_shipped_tag_validates():
         tag, problems = tags.validate(tag_id, body)
         assert problems == [] and tag["enforce"], tag_id
     assert [tags._kind(r) for r in shipped["MEMHY"]["enforce"]] == ["max_lines", "max_lines", "grep", "unique", "paths_exist"]
+
+
+def test_config_explain_tags_names_every_check_and_the_rule_scope():
+    from dkify import config
+
+    doc = config.explanations()["tags"]
+    assert all(f"{k} =" in doc for k in ("grep", "command", "file_exists", "manual", "max_lines", "unique", "paths_exist"))
+    assert "scope = { include, exclude }" in doc and "dkify tag add MEMHY" in doc and "tag check --root" in doc
