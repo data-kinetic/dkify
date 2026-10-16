@@ -1,0 +1,158 @@
+[
+ {
+  "id": "A1",
+  "severity": "medium",
+  "status": "fixed",
+  "title": "FR-007 said 'no child process' while the plan and contracts/tag-kinds.md run one git check-ignore when a path is missing",
+  "location": {
+   "path": ".dk/specs/674-memory-hygiene/spec.md",
+   "line": 176
+  },
+  "source": "dk-analyze",
+  "fix": "FR-007 now reads 'no child process for a clean file; one git check-ignore only when a named path is missing'."
+ },
+ {
+  "id": "A2",
+  "severity": "low",
+  "status": "fixed",
+  "title": "SC-004 allowed the full 101 free lines; the plan's ceiling is +95",
+  "location": {
+   "path": ".dk/specs/674-memory-hygiene/spec.md",
+   "line": 223
+  },
+  "source": "dk-analyze",
+  "fix": "SC-004 names the +95 ceiling inside the 101 free lines."
+ },
+ {
+  "id": "A3",
+  "severity": "medium",
+  "status": "fixed",
+  "title": "FR-010 (a wrong-typed budget makes tag list exit 1 and dkify check fail) was tested only at unit level",
+  "location": {
+   "path": ".dk/specs/674-memory-hygiene/tasks.md",
+   "line": 17
+  },
+  "source": "dk-analyze",
+  "fix": "T003 adds a black-box test: a hand-edited max_lines = \"150\" makes `tag list` exit 1 and `dkify check` fail its tags leg; plan Testing strategy row updated."
+ },
+ {
+  "id": "A4",
+  "severity": "medium",
+  "status": "fixed",
+  "title": "T002 declares tests/acceptance/test_tags_jev_check_cli.py, which the plan's project structure and testing strategy did not list",
+  "location": {
+   "path": ".dk/specs/674-memory-hygiene/plan.md",
+   "line": 66
+  },
+  "source": "dk-analyze",
+  "fix": "Added the file to the project tree and a Testing strategy row for FR-008."
+ },
+ {
+  "id": "A5",
+  "severity": "low",
+  "status": "fixed",
+  "title": "FR-007's whole-tree `dkify check` path had no test with MEMHY",
+  "location": {
+   "path": ".dk/specs/674-memory-hygiene/tasks.md",
+   "line": 21
+  },
+  "source": "dk-analyze",
+  "fix": "T004 also proves `dkify check` fails its tags leg in a project holding the violation files."
+ },
+ {
+  "id": "A6",
+  "severity": "low",
+  "status": "fixed",
+  "title": "dkify's own render could name a missing path and fail MEMHY in every adopting project; nothing guarded it",
+  "location": {
+   "path": ".dk/specs/674-memory-hygiene/tasks.md",
+   "line": 30
+  },
+  "source": "dk-analyze",
+  "fix": "T010 also runs MEMHY over a freshly `dkify init`-ed project (claude, codex, omp; attribution dkify). Checked in planning: such a project passes the spike today."
+ },
+ {
+  "id": "A7",
+  "severity": "low",
+  "status": "fixed",
+  "title": "T008's pointer line could be read by the resolved rule if written as a bullet with a parenthesis",
+  "location": {
+   "path": ".dk/specs/674-memory-hygiene/tasks.md",
+   "line": 25
+  },
+  "source": "dk-analyze",
+  "fix": "T008 writes the pointer as a `>` quote."
+ },
+ {
+  "id": "A8",
+  "severity": "low",
+  "status": "fixed",
+  "title": "T012's dk-os baseline over a bare `git archive` would skip the ignored-path exemption (git check-ignore fails outside a repo) and over-count",
+  "location": {
+   "path": ".dk/specs/674-memory-hygiene/tasks.md",
+   "line": 35
+  },
+  "source": "dk-analyze",
+  "fix": "T012 `git init`s the unpacked archive first, as the planning measurement did."
+ },
+ {
+  "id": "A9",
+  "severity": "info",
+  "status": "fixed",
+  "title": "Terminology: 'catalog' (plan, contracts, tasks) vs 'shipped tag definition' (spec)",
+  "location": {
+   "path": ".dk/specs/674-memory-hygiene/spec.md",
+   "line": 204
+  },
+  "source": "dk-analyze",
+  "fix": "The spec's key entity names both."
+ },
+ {
+  "id": "A12",
+  "severity": "low",
+  "status": "fixed",
+  "title": "plan.md Principles check still said 'eleven tasks' and 'T011 measures' after tasks.md settled on twelve tasks with T012 as the verify row",
+  "location": {
+   "path": ".dk/specs/674-memory-hygiene/plan.md",
+   "line": 34
+  },
+  "source": "dk-analyze",
+  "fix": "Now 'twelve tasks' and 'T012 measures'."
+ },
+ {
+  "id": "A10",
+  "severity": "info",
+  "status": "open",
+  "title": "Out of scope by decision: stale-blocker check (Active blocker whose tasks are all done) and git-dated freshness",
+  "location": {
+   "path": ".dk/specs/674-memory-hygiene/spec.md",
+   "line": 1
+  },
+  "source": "dk-analyze",
+  "fix": "None here (spec A-6, D015). A follow-up needs task state, i.e. core code or a ruling."
+ },
+ {
+  "id": "A11",
+  "severity": "info",
+  "status": "open",
+  "title": "Owner question: tag-system placement (D015) vs a dedicated `dkify memory check` with a ~+110 CORE_LINES ruling",
+  "location": {
+   "path": ".dk/specs/674-memory-hygiene/memory/context.md",
+   "line": 22
+  },
+  "source": "dk-analyze",
+  "fix": "Decided as an assumption; Philipp may overturn before merge."
+ },
+ {
+  "id": "G0",
+  "severity": "info",
+  "status": "clean",
+  "title": "graph check: ok, no diagnostics; 12 tasks, 8 waves (widest 4), critical path 7",
+  "location": {
+   "path": ".dk/specs/674-memory-hygiene/tasks.md",
+   "line": 1
+  },
+  "source": "graph",
+  "fix": "none"
+ }
+]
