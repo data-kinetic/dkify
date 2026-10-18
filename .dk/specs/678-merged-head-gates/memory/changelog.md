@@ -1,0 +1,7 @@
+# Changelog: 678-merged-head-gates
+
+- 2026-10-18 — Spec written by /dk-auto (specify) from dkify#708. The input was relayed by Philipp's chief-of-staff for planning only (Plane DKOSPLAT-122). It has 4 stories, 12 FRs and 6 SCs.
+- 2026-10-18 — Clarify (--auto): 5 questions, all answered with recorded assumptions, none pending. They cover rebase, `gates run` as the full run, task and swarm runs counting, the per-checkout record, and `feature update` being held.
+- 2026-10-18 — Plan written: plan.md, research.md (R1–R9, with a bounded git experiment of 11 scenarios), data-model.md, contracts/cli.md and quickstart.md. Decisions D025 and D026 were appended to `.dk/memory/decisions.md`. Estimated core cost: about 45 lines for the check, and about 40 for `feature update`, which is held.
+- 2026-10-18 — Tasks: 16 rows in 7 phases, 4 of them held behind the core-line ruling (T013–T016). Every behaviour change has a red-first row using strict xfail with `raises=`. `graph check` is clean (16 rows, 0 errors, 0 warnings) and gives 10 waves, at most 2 tasks wide.
+- 2026-10-18 — Analyze (--fix), 2 rounds. Round 1 found one high (A2: a strict clean check would never record during /dk-build, because `memory/build.json` stays uncommitted) and fixed it by ignoring `taskrun.is_pipeline` paths. It also fixed three mediums (A3–A5) and two lows. Round 2 left no critical or high. The open items are the budget (A6, an owner decision), the sibling-merge overlap (A9), T007's size (A10) and per-checkout records (A11).

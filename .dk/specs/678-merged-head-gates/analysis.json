@@ -1,0 +1,134 @@
+[
+ {
+  "id": "A1",
+  "severity": "info",
+  "title": "graph check: 16 rows, 0 errors, 0 warnings; 10 waves, at most 2 wide",
+  "location": {
+   "path": ".dk/specs/678-merged-head-gates/tasks.md",
+   "line": 26
+  },
+  "source": "graph",
+  "fix": "none: the rows share one new test module, so they run serially by design",
+  "status": "open"
+ },
+ {
+  "id": "A2",
+  "severity": "high",
+  "title": "`gates run` recorded only on a strictly clean tree, so /dk-build (which keeps memory/build.json uncommitted until the stage close, dk-build.md:47-58) would never record the stage head's run and NOT VERIFIED would never clear on the default path (FR-003(a), FR-011)",
+  "location": {
+   "path": ".dk/specs/678-merged-head-gates/spec.md",
+   "line": 115
+  },
+  "source": "dk-analyze",
+  "fix": "Clean means no change outside taskrun.is_pipeline paths (.dk/specs/, .dk/memory/ ...). Fixed in spec FR-003(a), US2-6 and edge cases, contracts/cli.md, data-model.md, plan.md, research.md R3, D025, and T005/T006 (with an uncommitted build.json test)",
+  "status": "fixed (round 1)"
+ },
+ {
+  "id": "A3",
+  "severity": "medium",
+  "title": "FR-010 (at most four git calls, none without runs, no hook path) had no test or evidence",
+  "location": {
+   "path": ".dk/specs/678-merged-head-gates/spec.md",
+   "line": 141
+  },
+  "source": "dk-analyze",
+  "fix": "T003 counts git calls through a wrapped paths.git; T012 records a grep showing that no hook module reaches merged_head",
+  "status": "fixed (round 1)"
+ },
+ {
+  "id": "A4",
+  "severity": "medium",
+  "title": "The spec edge case 'no gates configured records a pass' contradicts cmd_run's early return 3 (gates.py:599-601), and the plan did not say how",
+  "location": {
+   "path": ".dk/specs/678-merged-head-gates/plan.md",
+   "line": 90
+  },
+  "source": "dk-analyze",
+  "fix": "Plan and contract: the clean check and the record come before the early return; T005 tests it, T006 builds it",
+  "status": "fixed (round 1)"
+ },
+ {
+  "id": "A5",
+  "severity": "medium",
+  "title": "T014-T016 deferred as operator-sign-off would each need a verification/<T>.md sign-off at stage close; they only wait on T013",
+  "location": {
+   "path": ".dk/specs/678-merged-head-gates/tasks.md",
+   "line": 57
+  },
+  "source": "dk-analyze",
+  "fix": "Re-tagged as dependent-task (stage.DEFER_TAGS); T013 keeps operator-sign-off",
+  "status": "fixed (round 1)"
+ },
+ {
+  "id": "A6",
+  "severity": "medium",
+  "title": "The core line budget may not fit if PR #712 (about 61) or the sibling lanes land first: the check is about 45 of 101 free",
+  "location": {
+   "path": ".dk/specs/678-merged-head-gates/plan.md",
+   "line": 34
+  },
+  "source": "dk-analyze",
+  "fix": "T001 measures before any code and stops below 45 free; T012 measures at the end; the budget ruling goes to Philipp or Nick (held T013); the budget is never raised in this feature",
+  "status": "open — owner decision"
+ },
+ {
+  "id": "A7",
+  "severity": "low",
+  "title": "The plan's test table named the swarm test differently from T007 and omitted T005's swarm record test",
+  "location": {
+   "path": ".dk/specs/678-merged-head-gates/plan.md",
+   "line": 131
+  },
+  "source": "dk-analyze",
+  "fix": "Aligned the names; both tests listed",
+  "status": "fixed (round 1)"
+ },
+ {
+  "id": "A8",
+  "severity": "low",
+  "title": "Terminology: 'current base' (spec) and 'fork' (contract, data model) name one concept",
+  "location": {
+   "path": ".dk/specs/678-merged-head-gates/contracts/cli.md",
+   "line": 3
+  },
+  "source": "dk-analyze",
+  "fix": "The contract defines <fork> as the current base, merge-base HEAD <default>",
+  "status": "fixed (round 1)"
+ },
+ {
+  "id": "A9",
+  "severity": "low",
+  "title": "UPGRADING.md (appended bullet) and capabilities.toml may conflict textually with sibling lanes 676/677 at merge",
+  "location": {
+   "path": ".dk/specs/678-merged-head-gates/plan.md",
+   "line": 181
+  },
+  "source": "dk-analyze",
+  "fix": "Plan Risks: keep both sides. capabilities.toml is a row edit, not an append; dk-stage.md is not edited, and the dk-build.md edit stays in step 6, away from line 47",
+  "status": "open — accepted"
+ },
+ {
+  "id": "A10",
+  "severity": "low",
+  "title": "T007 holds six acceptance tests in one row",
+  "location": {
+   "path": ".dk/specs/678-merged-head-gates/tasks.md",
+   "line": 41
+  },
+  "source": "dk-analyze",
+  "fix": "Accepted: one module and one concern (the surfaces); the strict xfail reasons name the code row that clears each test",
+  "status": "open — accepted"
+ },
+ {
+  "id": "A11",
+  "severity": "info",
+  "title": "The records are per checkout: a fresh clone or another checkout shows no flag",
+  "location": {
+   "path": ".dk/specs/678-merged-head-gates/spec.md",
+   "line": 94
+  },
+  "source": "dk-analyze",
+  "fix": "Stated in the spec's edge cases and Assumptions, D025 and UPGRADING (T011); the PR's CI is the backstop. For Philipp or Nick to confirm",
+  "status": "open — assumption"
+ }
+]
