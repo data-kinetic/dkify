@@ -242,7 +242,7 @@ def _tree(root: Path, files: dict[str, str]) -> Path:
 
 
 @pytest.mark.parametrize("lines, status", [(149, "PASS"), (150, "PASS"), (151, "FAIL")])
-def test_max_lines_boundary_counts_blank_lines(tmp_path, lines, status):
+def test_max_lines_boundary_counts_blank_lines(tmp_path, lines, status):  # 005 FR-021: the 674 check kinds
     _tree(tmp_path, {"a.md": "\n" * lines})
     [r] = _run(tmp_path, {"max_lines": 150, "message": "too long"})
     assert r["status"] == status
@@ -369,7 +369,7 @@ def test_files_over_the_size_cap_and_binary_files_are_skipped(tmp_path):
     assert _run(tmp_path, {"max_lines": 1}, scope={"include": ["bin.md"]})[0]["status"] == "PASS"
 
 
-def test_every_shipped_tag_validates():
+def test_every_shipped_tag_validates():  # 005 FR-021: the packaged catalog, MEMHY included
     shipped = tags.catalog()
     assert "MEMHY" in shipped
     for tag_id, body in shipped.items():

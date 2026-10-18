@@ -149,7 +149,7 @@ def test_signed_off(tmp_path: Path):
     assert stage.signed_off(tmp_path, "T043")
 
 
-def test_pr_value_builds_a_url_or_keeps_the_existing_one(tmp_path):
+def test_pr_value_builds_a_url_or_keeps_the_existing_one(tmp_path):  # 005 FR-015 (#713, #724)
     import subprocess
 
     url = "https://github.com/acme/app/pull/16"
