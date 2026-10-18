@@ -16,7 +16,7 @@ git clone -q origin.git b && (cd b && git switch -qc topic/x && mkdir -p .dk/spe
 git clone -q origin.git a && (cd a && git fetch -q origin)
 ```
 
-1. **US1, Done-when 1**: `cd a && "$DK" --json feature new --no-branch mine`. Expected: `008-mine`. v3.8.1 prints `002-mine`. Then `rm -rf .dk/specs/008-mine .dk/runs`.
+1. **US1, Done-when 1**: `cd a && "$DK" --json feature new mine --no-branch`. Expected: `008-mine`. v3.8.1 prints `002-mine`. Then `rm -rf .dk/specs/008-mine .dk/runs`.
 2. **US2, Done-when 2**: in `b`, `git switch -qc topic/y main`, add `.dk/specs/009-y/spec.md`, commit and push. Back in `a`, without fetching, run the same command again. Expected: one warning naming `topic/y` and `fetch to check it`, still `008-…`, exit 0. v3.8.1 prints no warning.
 3. **Control**: `git fetch -q origin`, then run it again. Expected: no warning, `010-…`.
 4. **US1, local branch**: in `a`, commit `.dk/specs/011-z/` on a new local branch `local/z`, switch back to `main`, and run it again. Expected: `012-…`.
