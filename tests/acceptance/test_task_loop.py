@@ -485,6 +485,31 @@ def test_undeclared_sync_managed_change_is_not_absorbed_by_an_open_task(tmp_path
     assert repo.git("status", "--porcelain").strip() == "M AGENTS.md"  # left for its owner
 
 
+@pytest.mark.xfail(strict=True, reason="red until T011: .gitattributes is not in taskrun.SYNC_MANAGED")
+def test_undeclared_gitattributes_change_is_not_absorbed_by_an_open_task(tmp_path):
+    """dkify#706: sync now keeps a block in .gitattributes, so a background sync can rewrite it mid-task."""
+    repo = make_repo(tmp_path, "- [ ] T001 Add the thing — `src/thing.py`\n", config=GREEN)
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    repo.write("src/thing.py", "x = 1\n")
+    attrs = repo.root / ".gitattributes"
+    attrs.write_text((attrs.read_text() if attrs.is_file() else "") + "# re-rendered by a background sync\n")
+    repo.dk("task", "verify", "T001", "--feature", FEATURE, expect=0)
+    assert ".gitattributes" not in repo.git("show", "--stat", "--format=", "HEAD")
+    assert repo.git("status", "--porcelain").strip() == "M .gitattributes"  # left for its owner
+
+
+def test_declared_gitattributes_is_committed_with_its_task(tmp_path):
+    """Control for the test above: a task that declares .gitattributes owns its edit (passes before and after)."""
+    repo = make_repo(tmp_path, "- [ ] T001 Set up merges — `src/thing.py`, `.gitattributes`\n", config=GREEN)
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    repo.write("src/thing.py", "x = 1\n")
+    attrs = repo.root / ".gitattributes"
+    attrs.write_text((attrs.read_text() if attrs.is_file() else "") + "*.png binary\n")
+    repo.dk("task", "verify", "T001", "--feature", FEATURE, expect=0)
+    assert repo.git("status", "--porcelain").strip() == ""
+    assert "*.png binary" in repo.git("show", "HEAD:.gitattributes")
+
+
 def test_spec_edits_made_during_a_task_land_with_its_code(tmp_path):
     """tilly-tally: contracts amended mid-task stayed ` M` with no owner. Doc changes the task
     makes in its own feature dir are committed with it; pre-existing ones are not swept in."""
