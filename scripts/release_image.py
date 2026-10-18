@@ -50,11 +50,12 @@ def log(message: str) -> None:
 
 
 def run(cmd: list[str], *, cwd: Path | None = None, env: dict | None = None, check: bool = True,
-        input_text: str | None = None) -> subprocess.CompletedProcess:
-    """Run a child; stdout is captured, stderr is inherited (progress). A missing tool is exit 2."""
+        input_text: str | None = None, capture_stderr: bool = False) -> subprocess.CompletedProcess:
+    """Run a child; stdout is captured, stderr is inherited (progress) unless `capture_stderr`. A missing tool
+    is exit 2."""
     try:
         proc = subprocess.run(cmd, cwd=cwd, env=env, text=True, stdout=subprocess.PIPE, input=input_text,
-                              check=False)
+                              stderr=subprocess.PIPE if capture_stderr else None, check=False)
     except FileNotFoundError as exc:
         raise Fail(2, f"{cmd[0]} is not installed or not on PATH") from exc
     if check and proc.returncode != 0:
@@ -414,6 +415,81 @@ def cmd_smoke(args: argparse.Namespace) -> int:
     return 0
 
 
+# ---------------------------------------------------------------------------------------------- publish
+
+DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+ABSENT = re.compile(r"not found|manifest unknown|name unknown|404", re.I)
+
+
+def _digest_arg(value: str, what: str) -> str:
+    if not DIGEST_RE.match(value):
+        raise Fail(2, f"{what} {value!r} is not sha256:<64 hex>")
+    return value
+
+
+def resolve(ref: str) -> str | None:
+    """The digest a registry reference points at, or None when the registry says it does not exist."""
+    proc = run(["docker", "buildx", "imagetools", "inspect", ref, "--format", "{{.Manifest.Digest}}"],
+               check=False, capture_stderr=True)
+    if proc.returncode == 0:
+        digest = proc.stdout.strip()
+        if not DIGEST_RE.match(digest):
+            raise Fail(1, f"{ref} resolved to {digest!r}, not a digest")
+        return digest
+    if ABSENT.search(proc.stderr or ""):
+        return None
+    raise Fail(1, f"could not resolve {ref}: {(proc.stderr or '').strip()[:300]}")
+
+
+def cmd_publish(args: argparse.Namespace) -> int:
+    expect = _digest_arg(args.expect, "--expect")
+    tags = list(dict.fromkeys(args.tag))
+    if not tags:
+        raise Fail(2, "give at least one --tag")
+    current = {t: resolve(f"{IMAGE}:{t}") for t in tags}
+    for t, d in current.items():
+        if d is not None and d != expect:
+            raise Fail(1, f"{t} already points at {d}; a release tag never moves")
+    if all(d == expect for d in current.values()):
+        log("every tag already points at the expected digest: nothing to push")
+        emit({"digest": expect, "pushed": False, "tags": tags})
+        return 0
+    ctx = resolve_context(args.commit, args.ref)
+    with archived(ctx.commit) as tree:
+        pins = pins_of(tree)
+        with builder(args.builder, pins, None) as name:
+            pushed = build_image(ctx, tree, pins, ["linux/amd64", "linux/arm64"], "push", None, name, False)
+    if pushed != expect:
+        raise Fail(1, f"the pushed image is {pushed}, not the reproduced {expect}: no tag was written")
+    missing = [t for t, d in current.items() if d != expect]
+    run(["docker", "buildx", "imagetools", "create", *[x for t in missing for x in ("--tag", f"{IMAGE}:{t}")],
+         f"{IMAGE}@{expect}"])
+    for t in tags:
+        got = resolve(f"{IMAGE}:{t}")
+        if got != expect:
+            raise Fail(1, f"{IMAGE}:{t} resolves to {got}, expected {expect}")
+    emit({"digest": expect, "pushed": True, "tags": tags})
+    return 0
+
+
+def cmd_platforms(args: argparse.Namespace) -> int:
+    proc = run(["docker", "buildx", "imagetools", "inspect", args.image, "--raw"])
+    try:
+        index = json.loads(proc.stdout)
+    except ValueError as exc:
+        raise Fail(1, f"{args.image} did not return a manifest index") from exc
+    found: dict[str, str] = {}
+    for m in index.get("manifests", []):
+        if "vnd.docker.reference.type" in (m.get("annotations") or {}):
+            continue  # an attestation manifest, not a platform
+        plat = m.get("platform") or {}
+        found[f"{plat.get('os')}/{plat.get('architecture')}"] = m.get("digest", "")
+    if set(found) != {"linux/amd64", "linux/arm64"}:
+        raise Fail(1, f"expected linux/amd64 and linux/arm64, found {sorted(found)}")
+    emit({**found, "amd64": found["linux/amd64"], "arm64": found["linux/arm64"]})
+    return 0
+
+
 def cmd_cleanup(args: argparse.Namespace) -> int:
     remove_builder(args.builder)
     emit({"builder": args.builder, "removed": True})
@@ -460,6 +536,17 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--version", required=True, help="the expected X.Y.Z")
     sp.add_argument("--commit", required=True, help="the expected 40-hex commit")
     sp.set_defaults(fn=cmd_smoke)
+
+    sp = sub.add_parser("publish", help="push by digest, then tag; never moves an existing tag")
+    common(sp, builder_opts=False)
+    sp.add_argument("--expect", required=True, metavar="DIGEST", help="the reproduced index digest")
+    sp.add_argument("--tag", action="append", default=[], metavar="T", help="a tag to add (repeatable)")
+    sp.add_argument("--builder", metavar="NAME", help="a builder you own (its cache is reused)")
+    sp.set_defaults(fn=cmd_publish)
+
+    sp = sub.add_parser("platforms", help="the per-platform digests of a pushed index")
+    sp.add_argument("--image", required=True, metavar="IMAGE@DIGEST", help="the index reference")
+    sp.set_defaults(fn=cmd_platforms)
 
     sp = sub.add_parser("cleanup", help="remove a builder by its exact name")
     sp.add_argument("--builder", required=True, metavar="NAME", help="the builder to remove")

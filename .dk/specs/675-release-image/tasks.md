@@ -29,7 +29,7 @@ Contracts: contracts/release-image-cli.md, contracts/workflows.md, contracts/ima
 
 ## Phase 4 — US1: a consumer pins a released image by digest
 
-- [ ] T011 [US1] [kind:code] [model:mid] [fallback:premium] Add `publish` (refuse a tag at another digest, push by digest, tag with a single-source `imagetools create`, re-resolve) and `platforms` (FR-002, FR-003) — `scripts/release_image.py`
+- [x] T011 [US1] [kind:code] [model:mid] [fallback:premium] Add `publish` (refuse a tag at another digest, push by digest, tag with a single-source `imagetools create`, re-resolve) and `platforms` (FR-002, FR-003) — `scripts/release_image.py`
 - [ ] T012 [US1] [kind:code] [model:mid] [fallback:premium] [needs:T011] Add the `dk.release-image.v1` schema and the `record` command that writes the record, the release notes and the job summary (FR-005) — `schemas/dk.release-image.v1.json`, `scripts/release_image.py`
 - [ ] T013 [US1] [kind:code] [model:mid] [fallback:premium] [needs:T012] Add `github-release`: create the tag's release with the notes and `image.json` only, no-op on the same digest, refuse another digest (FR-005) — `scripts/release_image.py`
 - [ ] T014 [US1] [kind:test] [model:mid] [fallback:premium] [needs:T013] Test `publish`, `platforms`, `record` (output valid against the schema, with a hand-written validator) and `github-release` with a stub `docker` and `gh`, including a tag that would move and a pushed digest that differs (FR-003, FR-005, SC-005) — `tests/unit/test_release_image_publish.py`
