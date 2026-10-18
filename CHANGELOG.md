@@ -4,6 +4,12 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
 
 ## Unreleased
 
+**3.9.0 consolidation (feature 005, dkify#738).** Core line budget 15,000 (owner ruling; #740 brings it down in 4.0).
+
+- Legacy purge: `dkify adopt` retired to `scripts/archive/adopt_3x.py`; an app-owned `.dk/manifest.json` is an ordinary file (#733); pre-#546 Jev readers removed; `dkify clean --legacy` and `dkify setup` delete dkify 3.0 leftovers from `DKIFY_HOME`.
+- 7-day backlog: `sync --check` fails closed (#731); harness leg fails on a nested `fail` (#721, #722); FIFO gate budget, bounded preset workers and nested-verify grant reuse (#730, #734); `pnpm run --if-present lint` (#727); `proc.run` returns when the leader exits (#720); tail-read hooks and truthful nudges (#715, #716, #723, #735, #736); plugin runtime files never task work, `DK_CHANGED_FILES` for plugin gates, `rm --cached -f` rollback (#714, #726, #728, #729); swarm mirror skips nested `.git` (#718, #719); `graph waves --stage` (#717); full PR URLs (#713, #724); paths with spaces (#737); cold-cache plugin hydrate (#725, #732); feature numbers on every ref and `feature rename` (#704, #705); date-slug ids (#706); NOT VERIFIED after merging the default branch (#708).
+- New: the 8-tag dictionary and `tag check --self-test`; `dkify constitution`; `dkify usage` in core (#615); DK-OS contracts (digest, incident, heal patch, dkify-ops pulls); the Status UI dashboard; `dkify check --trace` (#709); `dkify ground` and `dkify model` (#710, #711, first step); `dkify heal`.
+
 - remove(adopt): `dkify adopt` and `share/data/legacy-renders.json` leave the package for `scripts/archive/adopt_3x.py` (not packaged); migrate 3.x projects with 3.8.x's `adopt` (UPGRADING.md)
 - fix(scaffold,doctor,check): a dkify 3.x install is recognised by the 3.x keys in `.dk/manifest.json`, never by the filename; an app-owned manifest.json no longer blocks `sync` (#733)
 - remove(report,nudge): the pre-#546 Jev readers (`jev.jsonl`, a top-level attempt `jev`) are gone; Jev results come from `plugin_gates.jev` (the writer and `dk.task-attempt.v1` are unchanged)
