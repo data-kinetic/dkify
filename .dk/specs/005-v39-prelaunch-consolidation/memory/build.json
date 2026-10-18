@@ -1,0 +1,19 @@
+{
+  "feature": "005-v39-prelaunch-consolidation",
+  "phase": "stages",
+  "stage": 1,
+  "wave": 2,
+  "strategy": "lane",
+  "open_tasks": [
+    "T002",
+    "T003"
+  ],
+  "escalations": {},
+  "reviews": {},
+  "blocked": [],
+  "stopped": null,
+  "landed": {
+    "T001": "c290ae8a"
+  },
+  "updated": "2026-10-18T18:21:07Z"
+}

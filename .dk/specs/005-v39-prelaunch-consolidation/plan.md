@@ -7,8 +7,8 @@
 - **Runtime:** Python ≥ 3.12 (stdlib only at module top-level; lazy PyYAML only for plugin/harness YAML).
 - **`CORE_LINES` budget (non-blank lines under `src/dkify/**/*.py`, held by `tests/acceptance/test_budgets.py`):**
   - Measured on `main` (`f6212585`): `13,399 / 13,500`. The brief's `10,127 / 10,500` was stale.
-  - Owner ruling 2026-10-18: raise once to **15,750** in T001 (dated comment in `test_budgets.py`), build everything in core.
-  - Ledger: `674` merge ≈ +105; `adopt.py` out ≈ −450; Jev shims and `MANIFEST_3X` checks ≈ −40; Stage 2 fixes ≈ +450; `#615` usage ≈ +1,200 (core version drops the CLI wrapper and shares `report`/`runlog` helpers); constitution ≈ +200; trace ≈ +120; ground/model ≈ +250; heal ≈ +250; dashboard data ≈ +120 → ≈ 15,600. Anything over budget is cut back, not raised again.
+  - Owner rulings 2026-10-18: raise to 15,750 in T001, then **15,000** in T021 (dated comment in `test_budgets.py`); build everything in core; 4.0 brings it back down (#740).
+  - Ledger: `674` merge ≈ +105; `adopt.py` out ≈ −450; Jev shims and `MANIFEST_3X` checks ≈ −40; Stage 2 fixes ≈ +450; `#615` usage ≈ +1,200 (core version drops the CLI wrapper and shares `report`/`runlog` helpers); constitution ≈ +200; trace ≈ +120; ground/model ≈ +250; heal ≈ +250; dashboard data ≈ +120 → ≈ 15,600 as estimated, so ≈ 600 lines must be trimmed: the #615 port shares `report`/`runlog` helpers and drops the CLI wrapper, and every task reports its delta. Anything over budget is cut back, not raised again.
 - **DK-OS seam:** dkify never speaks HTTP to DK-OS. It reads `config.ops_dir(project)` (`<connection root>/.dk/runs/ops/`: `benchmarks.json` at launch; `constitution.json`, `heal-recipes.json` optional) and writes files dkify-ops uploads. Every reader degrades to local data when a file is absent. dkify authors the contracts it produces (telemetry digest, `dk.incident.v1`, `dk.heal.patch.v1`) in `schemas/` with golden vectors (FR-031), and posts the sha on dkify#738.
 - **Startup & Hook Budget:** `dkify --version` `< 60ms`; all hooks (`pre-tool`, `post-tool`, `brief`, `stop`) `< 80ms` by using bounded tail-seek (`64 KB`) on `.dk/runs/*.jsonl`.
 

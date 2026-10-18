@@ -21,14 +21,15 @@ Stage 1 ⏳  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳
 
 **Entry gate**: spec, plan and tasks analysed (/dk-analyze: no critical or high); baseline suite green on main f6212585
 **Exit gate type**: code-only-safe
-**Exit gate**: full pytest green; test_core_line_budget ≤ 15,750; `dkify sync`, `doctor`, `check` pass beside an app-owned .dk/manifest.json; `dkify clean --legacy` proven in a temp DKIFY_HOME; local close, PR stacked later
-**Task range**: T001-T003
+**Exit gate**: full pytest green; test_core_line_budget ≤ 15,000; `dkify sync`, `doctor`, `check` pass beside an app-owned .dk/manifest.json; `dkify clean --legacy` proven in a temp DKIFY_HOME; local close, PR stacked later
+**Task range**: T001-T003,T021
 **Delegated via**: /dk-build (serial: lane or self)
 **PR**: not opened
 **Merge sha**: —
 
 - ⏳ T001 — merge origin/674-memory-hygiene, raise CORE_LINES to 15,750
 - ⏳ T002 — retire adopt.py and legacy renders, #733 manifest, pre-#546 Jev readers
+- ⏳ T021 — CORE_LINES to 15,000 (#740)
 - ⏳ T003 — dkify clean --legacy and the setup purge
 
 ## Stage 2 — The 7-day feedback backlog (US2) ⏳
@@ -70,7 +71,7 @@ Stage 1 ⏳  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳
 
 **Entry gate**: Stage 3 closed locally
 **Exit gate type**: code-only-safe
-**Exit gate**: `dkify check --trace` clean on this feature; `dkify heal` proven green and red in a temp repo; feedback incidents marked fixed; CORE_LINES ≤ 15,750; --version < 60 ms; hooks < 80 ms; local close, then push and stacked draft PRs
+**Exit gate**: `dkify check --trace` clean on this feature; `dkify heal` proven green and red in a temp repo; feedback incidents marked fixed; CORE_LINES ≤ 15,000; --version < 60 ms; hooks < 80 ms; local close, then push and stacked draft PRs
 **Task range**: T014-T017
 **Delegated via**: /dk-build (lane)
 **PR**: not opened
