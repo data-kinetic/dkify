@@ -15,7 +15,7 @@ Contracts: contracts/release-image-cli.md, contracts/workflows.md, contracts/ima
 
 ## Phase 2 — Foundation
 
-- [ ] T003 [kind:code] [model:mid] [fallback:premium] Write the image definition from `research/spike.Dockerfile` with the fixes in `research.md` R1–R2 and the contents and labels of `contracts/image.md`, plus its allowlist dockerignore (FR-006, FR-007, FR-010, FR-012) — `image/Dockerfile`, `image/Dockerfile.dockerignore`
+- [x] T003 [kind:code] [model:mid] [fallback:premium] Write the image definition from `research/spike.Dockerfile` with the fixes in `research.md` R1–R2 and the contents and labels of `contracts/image.md`, plus its allowlist dockerignore (FR-006, FR-007, FR-010, FR-012) — `image/Dockerfile`, `image/Dockerfile.dockerignore`
 - [ ] T004 [kind:test] [model:mid] [fallback:premium] [needs:T003] Test that every input of the image definition is pinned and each rule fails on a planted violation (unpinned base, a live apt source, a uv version that differs from `.github/uv-version.toml`, an unhashed build constraint, a root user, a non-allowlist dockerignore) (FR-012, SC-007) — `tests/unit/test_image_definition.py`
 - [ ] T005 [kind:code] [model:mid] [fallback:premium] Add `scripts/release_image.py` with `context` (including every `--release` refusal), `build`, `verify-reproducible` and `cleanup` as `contracts/release-image-cli.md` specifies: git-archive context, pins read from the archived tree, builders by exact name (FR-004, FR-012, FR-013) — `scripts/release_image.py`
 - [ ] T006 [kind:code] [model:mid] [fallback:premium] [needs:T005] Add the `smoke` command: version, help, non-root, init and `sync --check` as the default user and as uid 1001, wheel depot; every check runs, none through a pipe (FR-009) — `scripts/release_image.py`
