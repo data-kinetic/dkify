@@ -27,3 +27,21 @@ def test_fixture_round_trips_through_the_writer_and_the_readers(tmp_path: Path) 
     data = report.review(tmp_path)
     assert data["attempts"] == 1 and data["gate_failures"] == {"pytest": 1}
     assert data["jev"]["matrix"]["uncertain"]["red"] == 1 and data["escalations"][0]["from"] == "fast"
+
+
+def test_read_jsonl_tail_drops_the_cut_first_line_of_a_long_file(tmp_path: Path) -> None:
+    path = tmp_path / "x.jsonl"
+    path.write_text("".join(json.dumps({"n": i, "pad": "p" * 40}) + "\n" for i in range(100)))
+    rows = runlog.read_jsonl_tail(path, 500)
+    assert 0 < len(rows) < 12 and rows[-1]["n"] == 99
+    assert [r["n"] for r in rows] == list(range(100 - len(rows), 100))
+
+
+def test_read_jsonl_tail_keeps_every_row_of_a_small_file(tmp_path: Path) -> None:
+    path = tmp_path / "x.jsonl"
+    path.write_text('{"n": 1}\nnot json\n{"n": 2}\n[3]\n')
+    assert runlog.read_jsonl_tail(path) == [{"n": 1}, {"n": 2}] == runlog.read_jsonl(path)
+
+
+def test_read_jsonl_tail_of_a_missing_file_is_empty(tmp_path: Path) -> None:
+    assert runlog.read_jsonl_tail(tmp_path / "nope.jsonl") == []

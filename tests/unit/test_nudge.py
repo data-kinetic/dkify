@@ -552,6 +552,58 @@ def test_the_packet_leaves_out_the_stop_hooks_own_blocks(project: Path) -> None:
     assert [e["event"] for e in events] == ["hook.block"] and events[0]["message"] == "no plan"
 
 
+def test_the_packet_leaves_out_hook_slow_telemetry(project: Path) -> None:
+    _hook_event(project, event="incident", kind="hook_slow", fp="abc", command="hook stop")
+    _hook_event(project, event="incident", kind="gate_crash", fp="def")
+    events = nudge.build_packet(project, fdir(project))["events"]
+    assert len(events) == 1 and events[0]["event"] == "incident"  # the other kind of incident stays
+
+
+def _stash(project: Path) -> str:
+    (project / "dirty.txt").write_text("work\n")
+    git(project, "add", "dirty.txt")
+    git(project, "stash", "push", "-m", "pre-flight")
+    return git(project, "rev-parse", "stash@{0}")
+
+
+def _stash_event(project: Path, sha: str, restored: object = False) -> None:
+    rdir = project / ".dk" / "runs" / "R9"
+    rdir.mkdir(parents=True, exist_ok=True)
+    (rdir / "swarm.json").write_text(json.dumps({"run": "R9", "status": "merged", "stash_restored": restored}))
+    _hook_event(project, event="swarm.stash", message="stashed your uncommitted work", run="R9", stash=sha)
+
+
+def test_the_packet_keeps_a_stash_git_still_holds(project: Path) -> None:
+    _stash_event(project, _stash(project))
+    assert [e["event"] for e in nudge.build_packet(project, fdir(project))["events"]] == ["swarm.stash"]
+
+
+@pytest.mark.parametrize("restored", [True, "missing"])
+def test_the_packet_leaves_out_a_stash_swarm_json_marks_restored(project: Path, restored: object) -> None:
+    _stash_event(project, _stash(project), restored)
+    assert nudge.build_packet(project, fdir(project))["events"] == []
+
+
+def test_the_packet_leaves_out_a_stash_git_no_longer_holds(project: Path) -> None:
+    _stash_event(project, "0" * 40)
+    assert nudge.build_packet(project, fdir(project))["events"] == []
+
+
+@pytest.mark.timing
+def test_the_stop_hook_reads_only_the_tail_of_a_10_mb_events_log(project: Path, agents, monkeypatch: pytest.MonkeyPatch) -> None:
+    slack = float(os.environ.get("DKIFY_BUDGET_SLACK") or 1.0)
+    _auto(project)
+    line = json.dumps({"ts": ts(400), "event": "task.verify", "task": "T002", "message": "x" * 120}) + "\n"
+    (project / ".dk" / "runs" / "events.jsonl").write_text(line * (10 * 1024 * 1024 // len(line)))
+    monkeypatch.setattr(nudge, "generate", lambda *a, **k: "Pick up T003.")
+    times = []
+    for _ in range(5):
+        started, model = time.perf_counter(), nudge.generator_seconds
+        nudge.on_stop(project, PAYLOAD)
+        times.append((time.perf_counter() - started - (nudge.generator_seconds - model)) * 1000)
+    assert min(times[1:]) < hooks.HOOK_BUDGET_MS * slack, f"stop hook {sorted(times)} ms"
+
+
 def _swarm(root: Path, status: str = "prepared") -> Path:
     rdir = root / ".dk" / "runs" / "R1"
     lane = rdir / "worktrees" / "T002" / ".dk" / "runs"
