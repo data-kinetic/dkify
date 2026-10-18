@@ -15,6 +15,7 @@ def _own_dk_home(tmp_path_factory, monkeypatch):
     suite inherited, when it runs as a gate itself, must not count as a "smaller inherited value"."""
     monkeypatch.setenv("DKIFY_HOME", str(tmp_path_factory.mktemp("dkhome")))
     monkeypatch.delenv("PYTEST_XDIST_AUTO_NUM_WORKERS", raising=False)
+    monkeypatch.delenv("DK_GATE_SLOT_PID", raising=False)
 
 
 def names(gs: list[gates.Gate]) -> list[str]:
@@ -44,9 +45,22 @@ def test_uv_workspace_uses_the_projects_toolchain(tmp_path: Path) -> None:
 def test_node_preset_uses_detected_runner_and_tsconfig(tmp_path: Path) -> None:
     (tmp_path / "package.json").write_text("{}")
     (tmp_path / "pnpm-lock.yaml").write_text("")
-    assert [g.run for g in gates.preset(tmp_path, "node")] == ["pnpm run lint --if-present", "pnpm test"]
+    assert [g.run for g in gates.preset(tmp_path, "node")] == ["pnpm run --if-present lint", "pnpm test"]  # #727: after the script, pnpm 10 passes it on
     (tmp_path / "tsconfig.json").write_text("{}")
     assert "pnpm exec tsc --noEmit" in [g.run for g in gates.preset(tmp_path, "node")]
+
+
+def test_preset_gates_ask_for_a_bounded_share_of_the_budget_and_extra_gates_for_their_own(tmp_path: Path) -> None:
+    """#734: a preset gate without `workers` asked for every slot on the machine, so one pytest gate starved a 1-slot
+    docs gate. Lint and typecheck now ask for 1, tests for min(4, budget); an extra gate keeps its own (unset = all)."""
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "x"\n[tool.ruff]\n[tool.mypy]\n')
+    extra = [{"name": "docs", "run": "true", "workers": 2}, {"name": "e2e", "run": "true"}]
+    _, gs = gates.configured(tmp_path, {"gates": {"preset": "python", "budget": 9, "extra": extra}})
+    assert {g.name: g.workers for g in gs} == {"ruff": 1, "mypy": 1, "pytest": 4, "docs": 2, "e2e": None}
+    assert [g.workers for g in gates.configured(tmp_path, {"gates": {"preset": "python", "budget": 2}})[1]] == [1, 1, 2]
+    for stack, serial, tests in (("node", "lint", "test"), ("go", "go-vet", "go-test"), ("rust", "cargo-check", "cargo-test")):
+        by_name = {g.name: g.workers for g in gates.configured(tmp_path, {"gates": {"preset": stack, "budget": 8}})[1]}
+        assert (by_name[serial], by_name[tests]) == (1, 4)
 
 
 def test_go_rust_none_and_unknown(tmp_path: Path) -> None:

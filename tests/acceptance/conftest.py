@@ -95,7 +95,7 @@ class Dk:
             "PYTHONPATH": str(guard_dir),
             "PYTHONDONTWRITEBYTECODE": "1",
         }
-        for leak in ("DKIFY_FAULT", "OPENROUTER_API_KEY", "DK_API_BASE"):
+        for leak in ("DKIFY_FAULT", "OPENROUTER_API_KEY", "DK_API_BASE", "DK_GATE_SLOT_PID"):  # a gate's, when this suite is one
             self.env.pop(leak, None)
 
     def __call__(self, *args: str, cwd: Path, stdin: str | None = None, env: dict | None = None,
