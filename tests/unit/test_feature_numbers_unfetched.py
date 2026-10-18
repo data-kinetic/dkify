@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
 from _entries import env, git, project  # noqa: F401
 from dkify import emit, features
 from test_feature_numbers import push_spec, with_origin
@@ -49,7 +48,6 @@ def test_offline_gives_no_unfetched_warning(project, capsys):
     assert "checked against this clone only" in text and "has not fetched" not in text
 
 
-@pytest.mark.xfail(strict=True, reason="#704: red until T008")
 def test_dk_specify_fetches_before_feature_new():
     body = (Path(features.__file__).parent / "share" / "commands" / "dk-specify.md").read_text()
     assert "git fetch origin" in body and "not fetched" in body
