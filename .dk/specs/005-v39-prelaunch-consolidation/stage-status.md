@@ -77,7 +77,7 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ⏳
 **Entry gate**: Stage 3 closed locally
 **Exit gate type**: code-only-safe
 **Exit gate**: `dkify check --trace` clean on this feature; `dkify heal` proven green and red in a temp repo; feedback incidents marked fixed; CORE_LINES ≤ 15,000; --version < 60 ms; hooks < 80 ms; local close, then push and stacked draft PRs
-**Task range**: T014-T017
+**Task range**: T014-T017,T024
 **Delegated via**: /dk-build (lane)
 **PR**: not opened
 **Merge sha**: —
@@ -86,6 +86,7 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ⏳
 - ⏳ T015 — grounding notes and the product model (#710, #711)
 - ⏳ T016 — dkify heal
 - ⏳ T017 — feedback incidents fixed, ledger rows, budgets confirmed
+- ⏳ T024 — `check --trace` clean on 005 (Stage 4 exit)
 
 ## Cumulative production state
 
