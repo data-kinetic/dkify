@@ -316,6 +316,29 @@ def test_cold_cache_with_an_unreachable_source_fails_closed_naming_the_plugin(pr
     assert "plugin:demo: demo is not in this machine's cache" in capsys.readouterr().out
 
 
+def test_cold_cache_rebuilds_a_dir_source_pin_from_the_folder(project, market, env, capsys):
+    """Review of #725's fix: a `dir:` entry has no tag to fetch, so a cold cache rebuilds it from the folder's
+    tracked files, and only while they are still the content the lock pinned."""
+    import shutil
+
+    from dkify import gitsrc
+
+    market.release("plane", "plugin", plugin_files("plane"), "0.1.0", tag=False)
+    use_sources(project, f"dir:{market.root}")
+    assert install.add(project, "plugin", "plane") == 0
+    shutil.rmtree(gitsrc.cache_root())
+    assert scaffold.sync(project) == 0
+    row = lock.load(project)["plane"]
+    assert gitsrc.cached("plane", row["sha"], row["content_hash"]) is not None
+    shutil.rmtree(gitsrc.cache_root())
+    skill = market.root / "plugins/plane/skills/setup/SKILL.md"
+    skill.write_text(skill.read_text().replace("Do the thing.", "Do the new thing."))
+    capsys.readouterr()
+    assert scaffold.sync(project) == 1
+    out = capsys.readouterr().out
+    assert "plugin:plane" in out and "the folder changed since the lock" in out
+
+
 def test_setup_keeps_the_entry_cache(project, market):
     from dkify import gitsrc
 

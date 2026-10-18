@@ -562,9 +562,19 @@ def hydrate(project: Path, name: str, row: dict) -> Path:
         return target
     pin = f"{row['ref']} @ {row['sha'][:12]}"
     try:
-        rel = fetch_release(sources([row["source"]], project)[0], name, row["ref"], row["sha"], kind=row["kind"])
+        src = sources([row["source"]], project)[0]
+        if is_dir(src):  # no tag to fetch: the folder's tracked files, accepted only as the content the lock pinned
+            from dkify.validate import index_entry
+
+            index = _dir_index(src)
+            if (entry := index_entry(index, name)) is None:
+                raise ResolveError(f"{src.label} no longer lists {name}")
+            rel = _dir_release(src, name, entry, index, row["kind"])
+        else:
+            rel = fetch_release(src, name, row["ref"], row["sha"], kind=row["kind"])
         if content_hash((f.relpath, f.data) for f in rel.files) != row["content_hash"]:
-            raise IntegrityError(f"{pin} does not match the lock's content hash")
+            raise IntegrityError(f"{pin} does not match the lock's content hash"
+                                 + (" (the folder changed since the lock: `dkify plugin update` it)" if is_dir(src) else ""))
         return store(name, rel.sha, list(rel.files), {
             "visibility": rel.visibility, "scope": rel.scope, "source": rel.source.location,
             "ref": rel.ref, "kind": rel.kind})[0]
