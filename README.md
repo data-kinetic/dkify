@@ -17,7 +17,7 @@ cd your-repo && dkify init            # < 1 s, offline, ~10 files
 - **Needs:** `uv`, `git` and `gh` (the repo is internal). uv supplies Python 3.14; 3.12 is the minimum.
 - **Check it:** `dkify --version` prints the version and commit, and `dkify doctor` checks the install.
 
-On dkify 3.x (`.dk/config.yaml`)? Run `dkify adopt` in each project. See [UPGRADING.md](UPGRADING.md).
+On dkify 3.x (`.dk/config.yaml`)? `dkify adopt` is retired in 3.9: migrate with 3.8.x's `adopt`, then upgrade. See [UPGRADING.md](UPGRADING.md).
 
 ## Workflow
 

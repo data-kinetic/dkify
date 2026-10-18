@@ -7,7 +7,7 @@
     dkify dashboard     [--feature F] [--serve [--port 8765]] [--open]
 
 Readers only: every number comes from the run record `dkify.runlog` defines
-(tasks.jsonl, jev.jsonl, nudges.jsonl, events.jsonl, run bundles, swarm boards), the
+(tasks.jsonl, nudges.jsonl, events.jsonl, run bundles, swarm boards), the
 task states `dkify.state` folds, and the feature's stage-status.md (`dkify.stage`) and
 memory/blockers.md. `report prune` is the one writer, and only deletes what the
 `[retention]` config says has expired (and, with --landed, attempt refs of landed tasks).
@@ -270,27 +270,19 @@ def not_judged(attempts: list[dict]) -> list[dict]:
     timeout. Left out of the matrix, so said here."""
     rows = []
     for line in attempt_lines(attempts):
-        gates = {"jev": line["jev"]} if isinstance(line.get("jev"), dict) else {}
-        gates.update(line["plugin_gates"] if isinstance(line.get("plugin_gates"), dict) else {})
+        gates = dict(line["plugin_gates"]) if isinstance(line.get("plugin_gates"), dict) else {}
         rows += [{"feature": line.get("feature"), "task": line.get("task"), "attempt": line.get("attempt"),
                   "gate": gate, "verdict": verdict, "why": why}
                  for gate, (verdict, why) in runlog.unjudged(gates).items()]
     return rows
 
 
-def jev_pairs(attempts: list[dict], jev_rows: list[dict]) -> list[dict]:
-    """(verdict, gates_green) per attempt. The attempt's own `jev` field wins, then its `plugin_gates.jev`
-    (the jev connector, #546), else the `kind: gate` jev.jsonl row with the same run_id and task (written
-    by the in-core Jev before #546: history)."""
-    index = {(row.get("run_id"), row.get("task")): row for row in jev_rows
-             if row.get("run_id") and row.get("kind", "gate") == "gate"}
+def jev_pairs(attempts: list[dict]) -> list[dict]:
+    """(verdict, gates_green) per attempt, from its `plugin_gates.jev` (the jev connector, #546) alone."""
     pairs = []
     for line in attempt_lines(attempts):
-        jev = line.get("jev") if isinstance(line.get("jev"), dict) else None
-        if jev is None and isinstance(line.get("plugin_gates"), dict):
-            jev = line["plugin_gates"].get("jev") if isinstance(line["plugin_gates"].get("jev"), dict) else None
-        if jev is None:
-            jev = index.get((line.get("run_id"), line.get("task")))
+        gates = line.get("plugin_gates") if isinstance(line.get("plugin_gates"), dict) else {}
+        jev = gates.get("jev") if isinstance(gates.get("jev"), dict) else None
         verdict = _verdict((jev or {}).get("verdict"))
         if verdict:
             pairs.append({"feature": line.get("feature"), "task": line.get("task"), "attempt": line.get("attempt"),
@@ -333,7 +325,7 @@ def review(project: Path, feature: str | None = None, since: datetime | None = N
 
     task_ms = [sum(r.get("duration_ms") or 0 for r in rows) for rows in by_task.values()
                if any(isinstance(r.get("duration_ms"), (int, float)) for r in rows)]
-    pairs = jev_pairs(attempts, read_jsonl(runs_dir(project) / "jev.jsonl"))
+    pairs = jev_pairs(attempts)
     matrix = {v: {"green": 0, "red": 0} for v in ("pass", "fail", "uncertain")}
     for p in pairs:
         matrix[p["verdict"]]["green" if p["gates_green"] else "red"] += 1

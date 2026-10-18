@@ -82,12 +82,12 @@ def test_the_jev_connectors_result_is_the_attempts_jev_field(tmp_path, fake_exec
     assert v.jev is None
 
 
-def test_report_reads_plugin_gates_jev_when_the_jev_field_is_absent():
+def test_report_reads_plugin_gates_jev_alone():
     from dkify import report
 
     line = {"schema": "dk.task-attempt.v1", "feature": "f", "task": "T001", "attempt": 1, "run_id": "r1",
             "outcome": "done", "gates": [], "plugin_gates": {"jev": {"exit": 0, "verdict": "pass"}}}
-    [pair] = report.jev_pairs([line], [])
+    [pair] = report.jev_pairs([line])
     assert pair["verdict"] == "pass"
 
 
@@ -125,4 +125,4 @@ def test_report_review_lists_the_attempts_a_plugin_gate_did_not_judge():
     rows = report.not_judged(lines)
     assert rows == [{"feature": "f", "task": "T001", "attempt": 1, "gate": "jev", "verdict": "skipped",
                      "why": "no_api_key"}]
-    assert [p["task"] for p in report.jev_pairs(lines, [])] == ["T002"]  # a skip is still not a judgement
+    assert [p["task"] for p in report.jev_pairs(lines)] == ["T002"]  # a skip is still not a judgement
