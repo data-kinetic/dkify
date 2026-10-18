@@ -99,8 +99,8 @@ FEATURE_REF = re.compile(r"(?:^|/)(\d{3})-[a-z0-9]")
 
 def taken_numbers(project: Path) -> list[int]:
     """Feature numbers other clones already use (#523, #704): the names of every local and remote-tracking branch
-    and of the remote's live branches (`git ls-remote`), and the `.dk/specs/` directories at each of those tips
-    this clone holds. Offline, it says so."""
+    and of the remote's live branches (`git ls-remote`), the `.dk/specs/` directories at each of those tips this
+    clone holds, and those on disk in this clone's worktrees. Offline, it says so."""
     if paths.git_root(project) is None:
         return []
     fmt = "--format=%(objectname) %(refname:short)"
@@ -120,8 +120,11 @@ def taken_numbers(project: Path) -> list[int]:
                   "were not checked, so the number may be taken there; fetch to check it (git fetch origin)", branches=unfetched)
     trees = list(dict.fromkeys(r[0] for line in (rows or "").splitlines()[1::2] if (r := line.split())[1:2] == ["tree"]))
     shown = (paths.git(project, "show", "--no-color", *trees) or "").splitlines() if trees else []
+    checkouts = (line.removeprefix("worktree ") for line in (paths.git(project, "worktree", "list", "--porcelain") or "").splitlines()
+             if line.startswith("worktree "))
     return [int(m[1]) for _, n in refs if (m := FEATURE_REF.search(n))] + [
-        int(m["num"]) for line in shown if line.endswith("/") and (m := FEATURE_DIR.match(line[:-1]))]
+        int(m["num"]) for line in shown if line.endswith("/") and (m := FEATURE_DIR.match(line[:-1]))] + [
+        int(f.split("-", 1)[0]) for co in checkouts for f in all_features(Path(co))]
 
 
 def create(project: Path, short_name: str, *, branch: bool = True) -> dict:

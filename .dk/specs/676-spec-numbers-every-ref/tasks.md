@@ -37,7 +37,7 @@ Contract: contracts/feature-new.md. Repro: quickstart.md. Never push, open a PR 
 
 ## Phase 5 — US3: a spec in another worktree of this clone is counted
 
-- [ ] T009 [US3] [kind:code] [model:mid] [fallback:premium] [needs:T004] Add plan Design step 7 to `taken_numbers`: `git worktree list --porcelain`, then `all_features(Path(<worktree>))` for each worktree line. Remove T004's marker and measure the core delta (FR-009) — `src/dkify/features.py`, `tests/unit/test_feature_numbers_worktrees.py`
+- [x] T009 [US3] [kind:code] [model:mid] [fallback:premium] [needs:T004] Add plan Design step 7 to `taken_numbers`: `git worktree list --porcelain`, then `all_features(Path(<worktree>))` for each worktree line. Remove T004's marker and measure the core delta (FR-009) — `src/dkify/features.py`, `tests/unit/test_feature_numbers_worktrees.py`
 
 ## Phase 6 — Polish
 
