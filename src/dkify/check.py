@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import os
+import re
 import traceback
 from pathlib import Path
 
@@ -151,11 +153,75 @@ def run(project: Path) -> list[dict]:
     return legs
 
 
+_REQ = re.compile(r"\*\*((?:FR|SC)-\d+)\*\*")
+_CITE = re.compile(r"\b(FR|SC)-(\d+)(?:\s*(?:\u2013|-|\.\.)\s*\1-(\d+))?")
+_TESTS = ("test_*.py", "*_test.py", "*.test.ts", "*.test.js", "*_test.go")
+_SKIP = {".git", ".dk", ".venv", "node_modules", "__pycache__"}
+
+
+def trace(project: Path, feature: str | None = None) -> dict:
+    """FR-027: each `**FR-NNN**` / `**SC-NNN**` in spec.md, covered when a test file cites it (a range
+    `FR-001-FR-004`, `FR-001\u2013FR-004` or `FR-001..FR-004` cites every id in it), or exempt by
+    `[DOC: path]` (the path must exist) / `[MANUAL: evidence]` on its line or those before the next one."""
+    import fnmatch
+
+    from dkify import features
+
+    fdir = features.resolve(project, feature)
+    reqs: dict[str, str] = {}
+    cur = None
+    for line in (fdir / "spec.md").read_text(errors="replace").splitlines():
+        for m in _REQ.finditer(line):
+            cur = m.group(1)
+            reqs.setdefault(cur, "")
+        if cur:
+            reqs[cur] += line + "\n"
+    cited: set[str] = set()
+    for root, dirs, files in os.walk(project):
+        dirs[:] = [d for d in dirs if d not in _SKIP]
+        for f in files:
+            if any(fnmatch.fnmatch(f, g) for g in _TESTS) or "tests" in Path(root).relative_to(project).parts and f.endswith(".py"):
+                text = (Path(root) / f).read_text(errors="replace")
+                for m in _CITE.finditer(text):
+                    a, b = int(m.group(2)), int(m.group(3) or m.group(2))
+                    cited.update(f"{m.group(1)}-{n:0{len(m.group(2))}d}" for n in range(a, max(a, b) + 1))
+    covered, exempt, uncovered = [], {}, []
+    for rid, body in sorted(reqs.items()):
+        doc, manual = re.search(r"\[DOC:\s*([^\]]*)\]", body), re.search(r"\[MANUAL:\s*([^\]]*)\]", body)
+        if rid in cited:
+            covered.append(rid)
+        elif doc and doc.group(1).strip() and (project / doc.group(1).strip()).exists():
+            exempt[rid] = "DOC: " + doc.group(1).strip()
+        elif manual and manual.group(1).strip():
+            exempt[rid] = "MANUAL: " + manual.group(1).strip()
+        else:
+            why = f"[DOC: {doc.group(1).strip()}] does not exist" if doc else "no test cites it"
+            uncovered.append(rid)
+            emit.say(f"UNCOVERED  {rid}  {why}")
+    return {"ok": not uncovered, "feature": fdir.name, "requirements": len(reqs), "covered": covered,
+            "exempt": exempt, "uncovered": uncovered}
+
+
+def cmd_trace(project: Path, feature: str | None) -> int:
+    from dkify import features
+
+    try:
+        out = trace(project, feature)
+    except (features.FeatureError, OSError) as exc:
+        emit.event("error", str(exc), log=False)
+        return 2
+    emit.result(out, f"dkify check --trace {out['feature']}: {out['requirements']} requirements, "
+                     f"{len(out['covered'])} covered, {len(out['exempt'])} exempt, {len(out['uncovered'])} uncovered")
+    return 0 if out["ok"] else 1
+
+
 def cmd_check(args: argparse.Namespace) -> int:
     project = paths.find_project()
     if project is None:
         emit.event("error", paths.no_project(), log=False)
         return 2
+    if args.trace:
+        return cmd_trace(project, args.feature)
     legs = run(project)
     failed = [l for l in legs if l["status"] == "FAIL"]
     if args.format == "github":
@@ -181,4 +247,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     p = sub.add_parser("check", help="CI entry: config, render drift, tags, graph and harness legs (fails closed)")
     p.add_argument("--format", choices=["text", "github"], default="text",
                    help="github also prints ::error workflow annotations")
+    p.add_argument("--trace", action="store_true",
+                   help="instead of the legs: each FR/SC in spec.md must be cited by a test or exempt; exit 1 if not")
+    p.add_argument("--feature", help="with --trace: the feature (name, number or slug; default the active one)")
     p.set_defaults(fn=cmd_check)
