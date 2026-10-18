@@ -564,7 +564,7 @@ tests = [
   "tests/unit/test_runlog.py::test_fixture_pins_the_field_names",
   "tests/unit/test_runlog.py::test_fixture_round_trips_through_the_writer_and_the_readers",
 ]
-notes = "DKDEVOPS-418 (feature 004, Stage 1): an attempt recorded inside Claude Code carries agent_session_id (the parent session's id from a subagent's shell), never outside it; every gates[] entry and gate.result event carries the redacted command. dk.task-attempt.v1 gains both fields, none renamed. Capture reads the transcript through this id (scripts/run_usage)."
+notes = "DKDEVOPS-418 (feature 004, Stage 1): an attempt recorded inside Claude Code carries agent_session_id (the parent session's id from a subagent's shell), never outside it; every gates[] entry and gate.result event carries the redacted command. dk.task-attempt.v1 gains both fields, none renamed. Capture reads the transcript through this id (dkify.usage, packaged since #615)."
 
 [run-usage]
 status = "green"
@@ -654,8 +654,13 @@ tests = [
   "tests/unit/test_run_usage_seam.py::test_allowed_read_jsonl_with_unrelated_write_is_not_flagged",
   "tests/unit/test_run_usage_seam.py::test_readers_ignore_task_usage_events",
   "tests/unit/test_run_usage_seam.py::test_dashboard_works_with_task_usage_subprocess",
+  "tests/unit/test_usage.py::test_verify_captures_task_usage_from_the_transcript",
+  "tests/unit/test_usage.py::test_a_missing_transcript_records_unmeasured_and_keeps_the_attempt",
+  "tests/unit/test_usage.py::test_an_exception_in_capture_never_reaches_the_verdict",
+  "tests/unit/test_usage.py::test_no_events_and_no_session_are_cheap",
+  "tests/unit/test_usage.py::test_task_verify_keeps_its_verdict_and_one_result_line_without_a_transcript",
 ]
-notes = "DKDEVOPS-418 (feature 004, Stage 2): scripts/run_usage capture reads the attempt's own Claude Code transcript (main or subagent file) through agent_session_id, counts each API message once, scope is the file, five disjoint nullable buckets, compactions with rereads_after (dkify#537's rules, one 3.6 copy), the extension cohort from the main transcript; one task.usage per attempt through dkify.emit; unknown is null with a reason. Repo-only stopgap until dkify#615 moves it into core."
+notes = "DKDEVOPS-418 (feature 004, Stage 2): usage capture reads the attempt's own Claude Code transcript (main or subagent file) through agent_session_id, counts each API message once, scope is the file, five disjoint nullable buckets, compactions with rereads_after (dkify#537's rules, one 3.6 copy), the extension cohort from the main transcript; one task.usage per attempt through dkify.emit; unknown is null with a reason. In core since #615 (005 T012, FR-025): src/dkify/usage.py and `dkify usage capture|show`, and `task verify` captures each attempt it records (best effort: no transcript is `unmeasured`, an error in capture is a warning, never a verdict or a second result line); scripts/run_usage/ is gone."
 
 [run-v3-export]
 status = "green"
@@ -701,8 +706,10 @@ tests = [
   "tests/unit/test_run_v3_contract.py::test_each_contract_file_is_its_pinned_bytes",
   "tests/unit/test_run_v3_contract.py::test_one_flipped_byte_fails_the_pin",
   "tests/unit/test_run_v3_contract.py::test_dk_run_v3_is_the_017_run_record",
+  "tests/unit/test_run_v3_contract.py::test_the_packaged_schema_is_the_contract_byte_for_byte",
+  "tests/unit/test_usage.py::test_usage_export_runs_from_the_installed_package",
 ]
-notes = "DKDEVOPS-418 (feature 004, Stage 2): scripts/run_usage export projects each attempt x task.usage revision to dk.run.v3 (main's schemas/dk.run.v3.json from #617, the same bytes as 058858bb, digest-pinned), validates it with a stdlib subset validator that refuses unknown keywords, prints NDJSON on stdout for dkify-ops run-sync (dk-os #108, contracts/run-usage-export.md); invalid and cohort-unknown attempts are withheld with exit 1. Proved against R0's golden vectors on main (#617): the 3.7 projection reproduces each valid vector on every field an attempt records, and the validator rejects each invalid one where the defect is (T031). X-A (a release/3.0 merge commit) was replaced by #617, so the schema is pinned where it lives (T030)."
+notes = "DKDEVOPS-418 (feature 004, Stage 2): `dkify usage export` (scripts/run_usage export until #615) projects each attempt x task.usage revision to dk.run.v3 (main's schemas/dk.run.v3.json from #617, the same bytes as 058858bb, digest-pinned), validates it with a stdlib subset validator that refuses unknown keywords, prints NDJSON on stdout for dkify-ops run-sync (dk-os #108, contracts/run-usage-export.md); invalid and cohort-unknown attempts are withheld with exit 1. Proved against R0's golden vectors on main (#617): the 3.7 projection reproduces each valid vector on every field an attempt records, and the validator rejects each invalid one where the defect is (T031). X-A (a release/3.0 merge commit) was replaced by #617, so the schema is pinned where it lives (T030). Since #615 the export validates against share/data/dk.run.v3.json, held byte-identical to schemas/dk.run.v3.json by a test."
 
 [context-mode-opt-in]
 status = "green"

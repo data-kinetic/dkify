@@ -3,14 +3,10 @@
 from __future__ import annotations
 
 import copy
-import sys
-from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "scripts"))
-from run_usage import schema_check  # noqa: E402
+from dkify import usage as schema_check  # the validator lives in the packaged usage module (#615)
 
 SCHEMA = schema_check.load_run_v3()
 

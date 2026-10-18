@@ -279,7 +279,7 @@ import uuid  # noqa: E402
 from context_mode import __main__ as cli  # noqa: E402
 from context_mode import runtime as rt  # noqa: E402
 from dkify import emit, swarm  # noqa: E402
-from run_usage import schema_check  # noqa: E402
+from dkify import usage as schema_check  # noqa: E402
 
 CANARY = "CANARY-7f3a9e"
 SPEC = "001-x"
