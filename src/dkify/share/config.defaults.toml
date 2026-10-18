@@ -38,7 +38,7 @@ preset = "auto"
 extra = []
 # The gates `task verify` runs inside a swarm lane's worktree (a lane of `dkify swarm prepare`), e.g. ["typecheck", "test:changed"]: names from `dkify gates list`, in order; "test:changed" runs that gate on the task's changed files only, "test:.py,.pyi" on those with these suffixes. Empty = every gate. When a lane ran these, `dkify swarm merge` runs every configured gate on the merged head; anything but a pass is exit 1 naming the gate, the run stays `unverified` (`full_gates` in its swarm.json, lanes merged and ticked) and the next `swarm prepare` refuses until `swarm merge --run <run>` passes again.
 lane = []
-# Installed plugins that judge each task in `task verify` (dk.plugin-gate.v1), e.g. ["jev"] for the jev connector (System One over OpenRouter; its settings live in .dk/plugins/jev/jev.yaml): each runs as `plugin exec <name> gate` and blocks on a non-zero exit; a listed plugin that is not installed fails the task.
+# Installed plugins that judge each task in `task verify` (dk.plugin-gate.v1), e.g. ["jev"] for the jev connector (System One over OpenRouter; its settings live in .dk/plugins/jev/jev.yaml): each runs as `plugin exec <name> gate` and blocks on a non-zero exit; a listed plugin that is not installed fails the task. The request carries no changed-files key; the task's own changed files (its delta against snapshot.json, never `.dk/plugins/` logs) are a JSON list in the run dir at the path in the plugin's env DK_CHANGED_FILES.
 plugins = []
 # Seconds each plugin gate may run before uv, the plugin and all it started are stopped: a timeout, which fails the task.
 plugin_timeout_s = 300
