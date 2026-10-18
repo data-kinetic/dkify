@@ -165,6 +165,7 @@ COMMAND_MODULES = (
     "taskrun",         # task begin|verify|abandon
     "swarm",           # swarm prepare|merge|status
     "tags",            # tag check|list
+    "constitution",    # constitution show|recommend|apply
     "report",          # report review|log|issue|prune, dashboard
     "watch",           # watch pr|ci|feature|session
     "nudge",           # nudge

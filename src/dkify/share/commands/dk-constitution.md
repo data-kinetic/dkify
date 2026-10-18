@@ -29,17 +29,22 @@ You are establishing the **project constitution**: the principles every later co
    - `## Quality bar` — tests, review, documentation.
    - `## Conventions` — layout, naming, git.
    - `## Non-negotiables` — each one names the tag that enforces it, or says "manual" with the reason.
-5. **Tags.** Each non-negotiable that can be checked mechanically becomes a tag in `.dk/config.toml` (`dkify config explain tags` documents the fields), for example:
-   ```toml
-   [tags.NOLOG]
-   title = "No secrets, tokens or credentials in logs"
-   severity = "error"
-   active = true
-   scope = { include = ["src/**"], exclude = ["**/tests/**"] }
-   enforce = [{ grep = '(?i)log.*(token|secret|password)', must = "absent", message = "a secret reaches a log call" }]
-   fix = "Redact before logging."
+5. **Tags.** Start from the dictionary dkify ships, not from invented tags. The constitution (C-01..C-10; repo `.dk/memory/constitution.md`, else the machine copy, else the packaged one) binds each principle to a tested dictionary tag or a named gate:
+   ```bash
+   dkify constitution show --scores   # the principles, their bindings and Impact Scores (null = no data yet)
+   dkify constitution recommend       # principles whose tag is not active here, best score first
+   dkify constitution apply C-02      # add that principle's tag to .dk/config.toml and run its self-test
    ```
-   Each `enforce` rule has exactly one check key: `grep = "<regex>"` (`must = "absent"` or `"present"`), `command = "<shell>"` (`must_exit = 0`, `timeout_s`), `file_exists = "<path>"` (`must = true` or `false`), `manual = "<why>"`, `max_lines = <n>`, `unique = "<regex>"` or `paths_exist = "<regex>"`; `message` is optional, and the files a rule reads go in the tag's `scope` (a rule may carry its own `scope` to narrow it further). `dkify tag list` also names the tags dkify ships ready to add, such as `MEMHY` (memory and context files within budget, no resolved blocker left in blockers.md, no repeated heading, no dangling path): `dkify tag add MEMHY`. `dkify tag add` writes one for you. A `manual` rule always reports SKIP — say so rather than pretending it is enforced. Prefer an existing tag from `dkify tag list` over a new one.
+   Apply what the user's non-negotiables call for; a principle bound to a gate has nothing to apply. Only a non-negotiable the dictionary does not cover becomes a new tag via `dkify tag add` or by hand (`dkify config explain tags` documents the fields):
+   ```toml
+   [tags.NOEVAL]
+   title = "No eval of a string"
+   severity = "error"
+   scope = { include = ["src/**"], exclude = ["**/tests/**"] }
+   enforce = [{ grep = '\beval\(', must = "absent", message = "eval runs a string as code" }]
+   fix = "Parse the data instead."
+   ```
+   Each `enforce` rule has exactly one check key: `grep = "<regex>"` (`must = "absent"` or `"present"`), `command = "<shell>"` (`must_exit = 0`, `timeout_s`), `file_exists = "<path>"` (`must = true` or `false`), `manual = "<why>"`, `max_lines = <n>`, `unique = "<regex>"` or `paths_exist = "<regex>"`. A `manual` rule always reports SKIP, so say it is not enforced. To change a principle for one repo, copy the machine constitution to `.dk/memory/constitution.md` and edit that.
 6. Prove the tags work: `dkify --json tag check`. Exit 0 = pass, 1 = a violation (fix the rule or report the existing violation to the user — never weaken the rule silently), 3 = no checks ran.
 7. Record each significant choice in `.dk/memory/decisions.md` (id `D-YYYYMMDD-<slug>`: today's date and a short kebab slug, so parallel branches never collide; an existing `D###` keeps its id, never renumber it; Decision / Why / Consequences).
 8. Run `dkify sync` so the agent context (the AGENTS block and rules) picks up the new principles and tags.

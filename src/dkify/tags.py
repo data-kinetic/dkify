@@ -598,6 +598,13 @@ def cmd_add(args: argparse.Namespace) -> int:
     body.update({k: v for k, v in (("title", args.title), ("severity", args.severity), ("fix", args.fix)) if v})
     if args.include or args.exclude:
         body["scope"] = {k: v for k, v in (("include", args.include), ("exclude", args.exclude)) if v}
+    return write_tag(project, tag_id, body, rule)
+
+
+def write_tag(project: Path, tag_id: str, body: dict, rule: object) -> int:
+    """Validate `body` and write it as [tags.<ID>] in .dk/config.toml: what `tag add` and `constitution apply` share."""
+    from dkify import config
+
     tag, problems = validate(tag_id, body)
     if problems:
         for problem in problems:
