@@ -147,9 +147,27 @@ def setup(sync_all: bool = False) -> int:
     if not machine.exists():
         machine.write_text("# Machine layer: applies to every project on this machine.\n")
         emit.event("setup.config", f"machine config: {machine}", path=str(machine))
+    purge_legacy(home)
     if sync_all:
         return sync_registered()
     return 0
+
+
+# dkify 3.0's machine state in the home 3.6+ shares (mesh, the namespace registry, the DK-OS token store):
+# nothing since 3.5 reads it, so `setup` and `dkify clean --legacy` delete it outright (owner, 2026-10-18; FR-004)
+LEGACY_HOME = ("mesh-cache", "mesh-queue", "namespace.yaml*", "services", "sessions.jsonl", "dkify-install.json",
+               "upgrade.log", "credentials.json")
+
+
+def purge_legacy(home: Path, dry_run: bool = False) -> list[str]:
+    """Delete (or with `dry_run` only name) the 3.0 leftovers in `home`; nothing else there is touched."""
+    found = sorted({p for pattern in LEGACY_HOME for p in home.glob(pattern)})
+    for p in [] if dry_run else found:
+        shutil.rmtree(p) if p.is_dir() and not p.is_symlink() else p.unlink()
+    if found:
+        emit.event("clean.legacy", f"{'would remove' if dry_run else 'removed'} dkify 3.0 leftovers from {home}: "
+                   + ", ".join(p.name for p in found), home=str(home), paths=[p.name for p in found], dry_run=dry_run)
+    return [p.name for p in found]
 
 
 def write_shim(home: Path) -> Path:

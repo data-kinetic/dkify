@@ -14,6 +14,7 @@ The repo is internal, so the one-liner goes through `gh`'s auth; run `gh auth lo
 2. `uv tool install`s it, with Python 3.14 from uv, and fails without touching an existing install;
 3. runs `dkify setup --sync-all`, which:
    - writes the central share (`~/.dk/share`) and the hook shim (`~/.dk/bin/dkify`);
+   - deletes dkify 3.0's leftovers from `~/.dk` (`mesh-cache/`, `mesh-queue/`, `namespace.yaml*`, `services/`, `sessions.jsonl`, `dkify-install.json`, `upgrade.log`, `credentials.json`) and names each one. Nothing since 3.5 reads them; a dkify 3.0 CLI on the same machine loses its registry and DK-OS token. `dkify clean --legacy --dry-run` lists them first, and `dkify clean --legacy` deletes them on its own;
    - re-renders every project registered on this machine (`~/.dk/projects.txt`; `init` registers one). A project with a task open is skipped, and says so. An entry is dropped from the registry only when it is certainly no project: its directory is there without a `.dk/`, or it is under the temp directory. Each dropped path is named. One that cannot be reached (an unmounted volume, a share that is down) or has no `.dk/config.toml` for now is kept, listed and skipped. `dkify sync` in a project registers it again.
 
 Needs `uv` and `git`; `gh` for the private repo. Re-run the same line to update.

@@ -17,7 +17,7 @@ MAX_BYTES = 9 * 1024
 
 # plan-lazarus §4.3, plus `feature new`, `path` and `hook`. None = no subcommand grammar.
 CLI = {
-    "setup": None, "init": None, "sync": None, "doctor": None, "check": None, "connect": None,
+    "setup": None, "clean": None, "init": None, "sync": None, "doctor": None, "check": None, "connect": None,
     "config": {"show", "get", "set", "unset", "explain"},
     "feature": {"new", "use", "show"},
     "gates": {"list", "run"},
