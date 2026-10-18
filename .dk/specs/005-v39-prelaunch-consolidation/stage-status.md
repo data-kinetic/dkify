@@ -2,9 +2,9 @@
 
 **Branch**: 738-v39-prelaunch-consolidation
 **Feature dir**: .dk/specs/005-v39-prelaunch-consolidation/
-**Pipeline state**: in-progress
+**Pipeline state**: done
 **Current stage pointer**: Stage 4
-**Last updated by**: dkify stage close at 2026-10-18T21:39Z
+**Last updated by**: dkify stage close at 2026-10-18T22:12Z
 
 <!-- One branch, four stages (owner, 2026-10-18): each stage closes locally on green gates and a green
 `dkify check` ([build] autoclose = "local" in .dk/config.local.toml for this run), recorded as
@@ -13,7 +13,7 @@ becomes one stacked draft PR for review; the agent never merges. -->
 
 ## Dashboard
 
-Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ⏳
+Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅
 
 ---
 
@@ -72,21 +72,22 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ⏳
 - ✅ T023 — constitution template from the owner's draft (review of T011)
 - ✅ T013 — the Status UI dashboard
 
-## Stage 4 — Trace, grounding, product model, heal, and the release ledger (US4) ⏳
+## Stage 4 — Trace, grounding, product model, heal, and the release ledger (US4) ✅
 
 **Entry gate**: Stage 3 closed locally
 **Exit gate type**: code-only-safe
 **Exit gate**: `dkify check --trace` clean on this feature; `dkify heal` proven green and red in a temp repo; feedback incidents marked fixed; CORE_LINES ≤ 15,000; --version < 60 ms; hooks < 80 ms; local close, then push and stacked draft PRs
 **Task range**: T014-T017,T024
 **Delegated via**: /dk-build (lane)
+**Exit gate result**: local: gates and check green, not merged (T014 7f93238b, T016 13adc025, T015 5caf0d6c, T017 fe8c2c8d, T024 b3560c40); `dkify check --trace` on 005: 36 requirements, 33 covered, 3 MANUAL, 0 uncovered; CORE_LINES 14,958 / 15,000; timing 46/46; 25 local incidents marked fixed
 **PR**: not opened
 **Merge sha**: —
 
-- ⏳ T014 — dkify check --trace (#709)
-- ⏳ T015 — grounding notes and the product model (#710, #711)
-- ⏳ T016 — dkify heal
-- ⏳ T017 — feedback incidents fixed, ledger rows, budgets confirmed
-- ⏳ T024 — `check --trace` clean on 005 (Stage 4 exit)
+- ✅ T014 — dkify check --trace (#709)
+- ✅ T015 — grounding notes and the product model (#710, #711)
+- ✅ T016 — dkify heal
+- ✅ T017 — feedback incidents fixed, ledger rows, budgets confirmed
+- ✅ T024 — `check --trace` clean on 005 (Stage 4 exit)
 
 ## Cumulative production state
 
@@ -95,6 +96,7 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ⏳
 | setup deletes dkify 3.0 leftovers from DKIFY_HOME (incl. credentials.json) | every machine that runs install.sh / dkify setup | none: deleted outright (owner, 2026-10-18); a 3.0 CLI re-registers |
 | no runtime state changed | Stage 2 | — |
 | no runtime state changed | Stage 3 | — |
+| no runtime state changed | Stage 4 | — |
 
 ## New decisions by stage
 
@@ -104,6 +106,8 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ⏳
 
 - Stage 3: D-20261018-dkify-ops-pull — dkify-ops pulls `usage export`, `usage digest`, `feedback incidents` (frozen in schemas/contracts/dkify-ops-pull.md); dkify never writes under ops/. D-20261018-constitution-from-draft — the packaged constitution is the owner's C-01..C-10 draft, scores computed, never written.
 
+- Stage 4: D-20261018-heal-validates-first — `dkify heal` never runs an agent: it applies a recipe or the agent's `--patch` in `.dk/runs/<run>/heal-wt`, runs the full gates, and writes `dk.heal.patch.v1` / lands the commit only when green (and only with `--apply`).
+
 ## Replan history
 
-**Next action**: Run `/dk-build` for Stage 4: T014 and T016 (parallel), then T015, then T017.
+**Next action**: Review the four stacked draft PRs (one per stage) and merge them in order; then run the joint E2E on dkify#738 once Track B posts DK-OS LOCAL DOCKER READY.
