@@ -17,7 +17,7 @@ Contract: contracts/feature-new.md. Repro: quickstart.md. Never push, open a PR 
 
 ## Phase 1 — Setup
 
-- [ ] T001 [kind:setup] [model:fast] [fallback:mid] [intent:verify] Record the baseline in the evidence file: the non-blank line count of `src/dkify` at this branch's base, `uv run pytest tests/unit/test_feature_numbers.py` green, and quickstart steps 1–5 run with this checkout's unchanged dkify, each issuing `002-…` with no warning (research R1) — `.dk/specs/676-spec-numbers-every-ref/evidence/verification.md`
+- [x] T001 [kind:setup] [model:fast] [fallback:mid] [intent:verify] Record the baseline in the evidence file: the non-blank line count of `src/dkify` at this branch's base, `uv run pytest tests/unit/test_feature_numbers.py` green, and quickstart steps 1–5 run with this checkout's unchanged dkify, each issuing `002-…` with no warning (research R1) — `.dk/specs/676-spec-numbers-every-ref/evidence/verification.md`
 
 ## Phase 2 — Red-first proofs
 
