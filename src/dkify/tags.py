@@ -44,6 +44,7 @@ NEVER_WALK = {".git", ".venv", "venv", "node_modules", "__pycache__", ".mypy_cac
               ".ruff_cache", "dist", "build"}
 NEVER_WALK_PREFIX = (".dk/runs/", ".dk/telemetry/")
 MAX_FILE_BYTES = 2 * 1024 * 1024
+LINE_KINDS = ("max_lines", "unique", "paths_exist")  # read a file's lines; SKIP, never PASS, with no file to read
 DEFAULT_FIX = "fix the code, or change the tag rule in .dk/config.toml — never switch the tag off to land work"
 
 
@@ -85,8 +86,12 @@ def in_scope(tag: dict, rel: str) -> bool:
     return not any(glob_re(p).match(rel) for p in exclude)
 
 
+def _scope_ok(scope: object) -> bool:
+    return isinstance(scope, dict) and all(isinstance(scope.get(k, []), list) for k in ("include", "exclude"))
+
+
 def _kind(rule: dict) -> str | None:
-    found = [k for k in ("grep", "command", "file_exists", "manual") if k in rule]
+    found = [k for k in ("grep", "command", "file_exists", "manual", *LINE_KINDS) if k in rule]
     return found[0] if len(found) == 1 else None
 
 
@@ -150,15 +155,21 @@ def validate(tag_id: str, raw: object) -> tuple[dict | None, list[str]]:
         where = f"[{tag_id}] enforce[{n}]"
         kind = _kind(rule) if isinstance(rule, dict) else None
         if kind is None:
-            problems.append(f"{where} needs exactly one of grep, command, file_exists, manual")
+            problems.append(f"{where} needs exactly one of grep, command, file_exists, manual, "
+                            "max_lines, unique, paths_exist")
             continue
-        if kind == "grep":
-            if rule.get("must", "absent") not in ("absent", "present"):
-                problems.append(f"{where} must is absent or present")
+        if not _scope_ok(rule.get("scope", {})):
+            problems.append(f"{where} scope is {{ include = [globs], exclude = [globs] }}")
+        if kind == "grep" and rule.get("must", "absent") not in ("absent", "present"):
+            problems.append(f"{where} must is absent or present")
+        if kind in ("grep", *LINE_KINDS[1:]):
             try:
-                re.compile(rule["grep"])
+                re.compile(rule[kind])
             except (re.error, TypeError) as exc:
                 problems.append(f"{where} bad pattern: {exc}")
+        elif kind == "max_lines":
+            if type(rule["max_lines"]) is not int or rule["max_lines"] < 1:
+                problems.append(f"{where} max_lines must be a positive integer")
         elif kind == "command":
             if not isinstance(rule["command"], str) or not rule["command"].strip():
                 problems.append(f"{where} command must be a non-empty string")
@@ -169,8 +180,7 @@ def validate(tag_id: str, raw: object) -> tuple[dict | None, list[str]]:
         elif kind == "file_exists":
             if not isinstance(rule.get("must", True), bool):
                 problems.append(f"{where} must is true or false for file_exists")
-    scope = raw.get("scope") or {}
-    if not isinstance(scope, dict) or any(not isinstance(scope.get(k, []), list) for k in ("include", "exclude")):
+    if not _scope_ok(raw.get("scope") or {}):
         problems.append(f"[{tag_id}] scope is {{ include = [globs], exclude = [globs] }}")
     if problems:
         return None, problems
@@ -274,9 +284,72 @@ def _violation(tag: dict, path: str, line: int | None, message: str) -> dict:
             "fix": tag.get("fix") or tag.get("guidance") or DEFAULT_FIX}
 
 
+def _read(root: Path, rel: str) -> list[str] | None:
+    """A file's lines, or None when it is too big, unreadable or binary (skipped, as grep skips it)."""
+    try:
+        if (root / rel).stat().st_size > MAX_FILE_BYTES:
+            return None
+        text = (root / rel).read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return None
+    return None if "\0" in text[:1024] else text.splitlines()
+
+
+def _dangling(root: Path, token: str) -> str | None:
+    """The repository path a backticked token claims if it is one and nothing is there, else None."""
+    token = re.sub(r"(::.*|:\d+(?:-\d+)?|#.*)$", "", token).rstrip(".,")
+    if "/" not in token or re.search(r"[<>*?{}$|…:]|NNN", token) or token.startswith(("~", "/", "..")) or token.endswith("/"):
+        return None  # a glob, a placeholder, a URL, another repository's path, a directory to put things in
+    return token if (root / token.split("/")[0]).exists() and not (root / token).exists() else None
+
+
+def _line_rule(root: Path, tag: dict, n: int, rule: dict, kind: str, scoped: list[str]) -> dict:
+    """max_lines (a file over its budget), unique (a repeated token) and paths_exist (a missing path)."""
+    if not scoped:
+        return _result(tag, n, kind, "SKIP", "no in-scope files")
+    allow = re.compile(rf"dk:allow\s+{re.escape(tag['id'])}\s+\S")
+    pattern = re.compile(rule[kind]) if kind != "max_lines" else None
+    found: list[tuple[str, int | None, str]] = []
+    for rel in scoped:
+        if (lines := _read(root, rel)) is None:
+            continue
+        if pattern is None:
+            if len(lines) > rule[kind]:
+                found.append((rel, None, f"{len(lines)} lines, over max_lines = {rule[kind]}"))
+            continue
+        first: dict[str, int] = {}
+        fenced = False
+        for number, line in enumerate(lines, 1):
+            if line.strip().startswith(("```", "~~~")):
+                fenced = not fenced
+                continue
+            if fenced or allow.search(line):
+                continue
+            for m in pattern.finditer(line):
+                if not (token := m.group(1 if m.re.groups else 0)):
+                    continue
+                if kind == "paths_exist":
+                    if token := _dangling(root, token):
+                        found.append((rel, number, token))
+                elif token in first:
+                    found.append((rel, number, f"`{token}` repeats line {first[token]}"))
+                else:
+                    first[token] = number
+    if kind == "paths_exist" and found:  # git-ignored paths (generated output) are not dangling
+        ignored = (paths.git(root, "check-ignore", "--", *{t for _, _, t in found}, ok=(0, 1)) or "").splitlines()
+        found = [(p, l, f"`{t}` does not exist") for p, l, t in found if t not in ignored]
+    if not found:
+        return _result(tag, n, kind, "PASS")
+    suffix = f": {rule['message']}" if rule.get("message") else ""
+    return _result(tag, n, kind, "FAIL", f"{len(found)} violation(s)", [_violation(tag, p, l, m + suffix) for p, l, m in found])
+
+
 def run_rule(root: Path, tag: dict, n: int, rule: dict, scoped: list[str], narrowed: bool,
              per_edit: bool = False) -> dict:
     kind = _kind(rule)
+    scoped = [f for f in scoped if in_scope(rule, f)]  # a rule's own scope narrows the tag's
+    if kind in LINE_KINDS:
+        return _line_rule(root, tag, n, rule, kind, scoped)
     if kind == "manual":
         return _result(tag, n, kind, "SKIP", f"manual: {rule['manual']}")
     if kind == "command" and per_edit and not (tag.get("scope") or {}).get("include"):
@@ -296,16 +369,9 @@ def run_rule(root: Path, tag: dict, n: int, rule: dict, scoped: list[str], narro
         must = rule.get("must", "absent")
         hits: list[tuple[str, int]] = []
         for rel in scoped:
-            path = root / rel
-            try:
-                if path.stat().st_size > MAX_FILE_BYTES:
-                    continue
-                text = path.read_text(encoding="utf-8", errors="ignore")
-            except OSError:
+            if (lines := _read(root, rel)) is None:
                 continue
-            if "\0" in text[:1024]:
-                continue  # binary
-            for number, line in enumerate(text.splitlines(), 1):
+            for number, line in enumerate(lines, 1):
                 if pattern.search(line) and not allow.search(line):
                     hits.append((rel, number))
                     if must == "present":
@@ -406,11 +472,15 @@ def cmd_check(args: argparse.Namespace) -> int:
     project = _project()
     if project is None:
         return 2
+    root = Path(args.root) if args.root else project
+    if not root.is_dir():
+        emit.event("error", f"--root {args.root} is not a directory", log=False)
+        return 2
     try:
         cfg = config.load(project)[0]
         for hint in (h for t in load(cfg, strict=False)[0] for h in hints(t, package_scripts(project))):
             emit.warn(hint)
-        results = run(project, cfg, files=changed_files(project) if args.changed else None,
+        results = run(root, cfg, files=changed_files(project) if args.changed else None,
                       severity=args.severity, only=args.tag)
     except TagError as exc:  # a config nobody can read is a ConfigError: main() names it, exit 2
         emit.event("error", f"tags refused: {exc}", log=False)
@@ -433,6 +503,13 @@ def cmd_check(args: argparse.Namespace) -> int:
     return code
 
 
+def catalog() -> dict[str, dict]:
+    """Tags dkify ships ready to add, from the packaged data only: what `tag add` copies is what this version tested."""
+    from dkify import config
+
+    return config.read_toml(paths.PACKAGE_SHARE / "data" / "tags.toml").get("tags") or {}
+
+
 def cmd_list(args: argparse.Namespace) -> int:
     from dkify import config
 
@@ -448,7 +525,11 @@ def cmd_list(args: argparse.Namespace) -> int:
                  f"{','.join(r['checks'])}  {r['title']}")
     for problem in problems + [h for t in tags for h in hints(t, package_scripts(project))]:
         emit.warn(problem)
-    emit.result({"tags": rows, "problems": problems}, f"{len(rows)} tag(s)" + (f", {len(problems)} refused" if problems else ""))
+    configured = cfg.get("tags") if isinstance(cfg.get("tags"), dict) else {}
+    available = [{"id": i, "title": t.get("title", "")} for i, t in catalog().items() if i not in configured]
+    for a in available:
+        emit.say(f"[{a['id']}] available  {a['title']}  (`dkify tag add {a['id']}`)")
+    emit.result({"tags": rows, "problems": problems, "available": available}, f"{len(rows)} tag(s)" + (f", {len(problems)} refused" if problems else ""))
     return 1 if problems else 0
 
 
@@ -460,22 +541,28 @@ def cmd_add(args: argparse.Namespace) -> int:
         return 2
     tag_id = args.id.strip("[]")
     rule: dict = {}
-    if args.grep:
-        rule = {"grep": args.grep, "must": args.must or "absent"}
-    elif args.command:
-        rule = {"command": args.command, "must_exit": args.must_exit}
-    elif args.file_exists:
-        rule = {"file_exists": args.file_exists, "must": (args.must or "present") != "absent"}
+    shipped = None if args.grep or args.command or args.file_exists else catalog().get(tag_id)
+    if shipped:  # copied as tested; explicit flags replace those fields
+        body, rule = dict(shipped), shipped["enforce"]
     else:
-        emit.event("error", "a tag needs a check: pass --grep, --command or --file-exists", log=False)
-        return 2
-    if args.message:
-        rule["message"] = args.message
-    body: dict = {"title": args.title, "severity": args.severity, "enforce": [rule]}
+        if args.grep:
+            rule = {"grep": args.grep, "must": args.must or "absent"}
+        elif args.command:
+            rule = {"command": args.command, "must_exit": args.must_exit}
+        elif args.file_exists:
+            rule = {"file_exists": args.file_exists, "must": (args.must or "present") != "absent"}
+        else:
+            emit.event("error", "a tag needs a check: pass --grep, --command or --file-exists", log=False)
+            return 2
+        if not args.title:
+            emit.event("error", "a tag needs --title", log=False)
+            return 2
+        if args.message:
+            rule["message"] = args.message
+        body = {"title": args.title, "severity": "error", "enforce": [rule]}
+    body.update({k: v for k, v in (("title", args.title), ("severity", args.severity), ("fix", args.fix)) if v})
     if args.include or args.exclude:
         body["scope"] = {k: v for k, v in (("include", args.include), ("exclude", args.exclude)) if v}
-    if args.fix:
-        body["fix"] = args.fix
     tag, problems = validate(tag_id, body)
     if problems:
         for problem in problems:
@@ -503,8 +590,11 @@ def register(sub: argparse._SubParsersAction) -> None:
     tsub = p.add_subparsers(dest="tag_action", metavar="<action>", required=True)
 
     c = tsub.add_parser("check", help="run active tags' checks (exit 0 pass, 1 violation, 3 no runnable checks)")
-    c.add_argument("--changed", action="store_true",
-                   help="only files changed vs the merge-base with the default branch, plus the working tree")
+    where = c.add_mutually_exclusive_group()
+    where.add_argument("--changed", action="store_true",
+                       help="only files changed vs the merge-base with the default branch, plus the working tree")
+    where.add_argument("--root", metavar="DIR", help="check DIR's files with this project's tags (a tag's planted "
+                       "and control fixtures; scopes are relative to DIR)")
     c.add_argument("--severity", choices=SEVERITIES, help="only tags at or above this severity")
     c.add_argument("--tag", action="append", metavar="ID", help="only this tag (repeatable)")
     c.add_argument("--format", choices=["text", "github"], default="text",
@@ -515,9 +605,9 @@ def register(sub: argparse._SubParsersAction) -> None:
     ls.set_defaults(fn=cmd_list)
 
     a = tsub.add_parser("add", help="write a new [tags.<ID>] table to .dk/config.toml")
-    a.add_argument("id", help="tag id, e.g. NOLOG")
-    a.add_argument("--title", required=True, help="one-line statement of the constraint")
-    a.add_argument("--severity", choices=SEVERITIES, default="error", help="default error")
+    a.add_argument("id", help="tag id, e.g. NOLOG, or a shipped one `dkify tag list` shows as available, e.g. MEMHY")
+    a.add_argument("--title", help="one-line statement of the constraint (required unless ID is a shipped tag)")
+    a.add_argument("--severity", choices=SEVERITIES, help="default error (a shipped tag's own)")
     check_kind = a.add_mutually_exclusive_group()
     check_kind.add_argument("--grep", help="regex checked line by line over in-scope files")
     check_kind.add_argument("--command", help="shell command run at the project root")

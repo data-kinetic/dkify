@@ -1,0 +1,15 @@
+# Tags dkify ships ready to add: `dkify tag add <ID>` copies one into .dk/config.toml, where it is the
+# project's to tune (budgets, scope, messages). `dkify tag list` names those not added yet.
+
+[tags.MEMHY]
+title = "Memory and context files tell the truth: within budget, no resolved blocker, no repeated heading, no dangling path"
+severity = "error"
+scope = { include = [".dk/memory/*.md", ".dk/specs/*/memory/*.md", "AGENTS.md", "NOTES.md"] }
+fix = "Move what is no longer live verbatim to memory/archive/ (a resolved blocker to memory/archive/blockers-resolved.md) and leave one pointer line; merge a repeated heading; point a dangling path at what replaced it, or drop it."
+enforce = [
+  { max_lines = 150, scope = { include = [".dk/specs/*/memory/context.md"] }, message = "feature context is over its budget" },
+  { max_lines = 200, scope = { include = [".dk/specs/*/memory/blockers.md", ".dk/memory/lessons.md"] }, message = "over its budget" },
+  { grep = '(?i)^\*\*Status\*\*:\s*(resolved|closed|fixed|done|superseded)\b|^\s*-\s.*\((resolved|closed|fixed|done|superseded)\b[^)]*\)\s*$', scope = { include = ["**/blockers.md"] }, message = "a resolved blocker is still in blockers.md: move the entry verbatim to memory/archive/blockers-resolved.md and leave one pointer line" },
+  { unique = '^(#{1,2}\s+.+?)\s*$', message = "a heading repeats: merge the two sections" },
+  { paths_exist = '`([^`\s]+)`', scope = { exclude = [".dk/memory/decisions.md", ".dk/memory/lessons.md", ".dk/specs/**"] }, message = "a path named here does not exist" },
+]

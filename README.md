@@ -39,7 +39,7 @@ Shortcuts and helpers:
 - **Installed once, overridable per repo.** Commands, templates and agent definitions live in `~/.dk/share`. Put your own version at the same path under `.dk/overrides/` and it wins.
 - **One config file.** `.dk/config.toml` is layered over `~/.dk/config.toml`. `dkify config` shows every value and where it came from, and `dkify config explain <key>` says what it does.
   - A value with the wrong type, a misspelled choice, or a file that won't parse is refused. The refusal names the file and the fix.
-- **Gates and tags.** `dkify task verify` runs your gates, then commits or rolls back. Principle tags (`dkify tag check`) and the agent hooks keep edits inside the plan. `dkify check` runs the same checks in CI, and it fails closed.
+- **Gates and tags.** `dkify task verify` runs your gates, then commits or rolls back. Principle tags (`dkify tag check`) and the agent hooks keep edits inside the plan. `dkify check` runs the same checks in CI, and it fails closed. `dkify tag add MEMHY` adds the shipped tag that keeps memory and context files within budget, free of resolved blockers, repeated headings and dangling paths.
 - **Emits, never hides.** Every command prints what it did (`--json` for NDJSON), and every change is logged in `.dk/runs/events.jsonl`.
   - `dkify report review`, `dkify dashboard --serve` and `dkify watch` read that log.
   - A stop-hook nudge keeps stalled work moving.
