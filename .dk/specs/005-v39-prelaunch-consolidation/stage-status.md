@@ -3,8 +3,8 @@
 **Branch**: 738-v39-prelaunch-consolidation
 **Feature dir**: .dk/specs/005-v39-prelaunch-consolidation/
 **Pipeline state**: in-progress
-**Current stage pointer**: Stage 2
-**Last updated by**: dkify stage close at 2026-10-18T18:59Z
+**Current stage pointer**: Stage 3
+**Last updated by**: dkify stage close at 2026-10-18T19:50Z
 
 <!-- One branch, four stages (owner, 2026-10-18): each stage closes locally on green gates and a green
 `dkify check` ([build] autoclose = "local" in .dk/config.local.toml for this run), recorded as
@@ -13,7 +13,7 @@ becomes one stacked draft PR for review; the agent never merges. -->
 
 ## Dashboard
 
-Stage 1 ✅  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳
+Stage 1 ✅  Stage 2 ✅  Stage 3 ⏳  Stage 4 ⏳
 
 ---
 
@@ -33,25 +33,26 @@ Stage 1 ✅  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳
 - ✅ T021 — CORE_LINES to 15,000 (#740)
 - ✅ T003 — dkify clean --legacy and the setup purge
 
-## Stage 2 — The 7-day feedback backlog (US2) ⏳
+## Stage 2 — The 7-day feedback backlog (US2) ✅
 
 **Entry gate**: Stage 1 closed locally
 **Exit gate type**: code-only-safe
 **Exit gate**: every incident #713–#737, #704–#706, #708 has a regression test that failed before its fix; full pytest green; hook stop and plan-gate under 80 ms on a 10 MB events.jsonl; local close
 **Task range**: T004-T009,T018-T019,T022
 **Delegated via**: /dk-swarm (parallel waves)
+**Exit gate result**: local: gates and check green, not merged (T004 48d4201b, T005 7b9fb9dc, T006 1094b4ec, T008 2dad8034, T007 25823a6f, T009 6db348df, T018 84b9bc96, T019 da1cacec, T022 64a2eef5; timing suite 46/46 incl. stop + plan-gate on 10 MB events.jsonl; CORE_LINES 13,346)
 **PR**: not opened
 **Merge sha**: —
 
-- ⏳ T004 — sync --check and the harness leg fail closed (#731, #721, #722)
-- ⏳ T005 — gate budget fairness, nested re-entrancy, pnpm preset, pipe drain (#730, #734, #727, #720)
-- ⏳ T006 — tail reads and truthful nudges (#715, #716, #723, #735, #736)
-- ⏳ T007 — plugin runtime files, changed-files delta, rollback -f (#729, #714, #728, #726)
-- ⏳ T008 — swarm mirror, graph waves --stage, PR URLs, paths with spaces (#718, #719, #717, #713, #724, #737)
-- ⏳ T009 — feature numbers on every ref, feature rename (#704, #705)
-- ⏳ T018 — cold-cache plugin hydrate (#725, #732)
-- ⏳ T019 — date-slug decision/lesson ids, full gates after a default-branch merge (#706, #708)
-- ⏳ T022 — cold-cache hydrate for dir: sources (review of T018)
+- ✅ T004 — sync --check and the harness leg fail closed (#731, #721, #722)
+- ✅ T005 — gate budget fairness, nested re-entrancy, pnpm preset, pipe drain (#730, #734, #727, #720)
+- ✅ T006 — tail reads and truthful nudges (#715, #716, #723, #735, #736)
+- ✅ T007 — plugin runtime files, changed-files delta, rollback -f (#729, #714, #728, #726)
+- ✅ T008 — swarm mirror, graph waves --stage, PR URLs, paths with spaces (#718, #719, #717, #713, #724, #737)
+- ✅ T009 — feature numbers on every ref, feature rename (#704, #705)
+- ✅ T018 — cold-cache plugin hydrate (#725, #732)
+- ✅ T019 — date-slug decision/lesson ids, full gates after a default-branch merge (#706, #708)
+- ✅ T022 — cold-cache hydrate for dir: sources (review of T018)
 
 ## Stage 3 — Tag dictionary, constitution, usage, contracts, Status UI (US3) ⏳
 
@@ -89,11 +90,14 @@ Stage 1 ✅  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳
 | Change | Where | Reversal |
 |---|---|---|
 | setup deletes dkify 3.0 leftovers from DKIFY_HOME (incl. credentials.json) | every machine that runs install.sh / dkify setup | none: deleted outright (owner, 2026-10-18); a 3.0 CLI re-registers |
+| no runtime state changed | Stage 2 | — |
 
 ## New decisions by stage
 
 - Stage 1: D-20261018-core-budget-15000 — CORE_LINES 15,000 for 3.9, 4.0 brings it down (#740); D-20261018-674-squash — 674-memory-hygiene landed as one squashed task commit (task verify cannot commit a merge), PR #712 superseded.
 
+- Stage 2: D-20261018-plugin-delta-env — plugin gates get the task delta as `DK_CHANGED_FILES` (a JSON list file), not a request key, because jev's `dk.plugin-gate.v1` request forbids extras; jev must read it (dk-harnesses). D-20261018-cold-cache-fail-closed — a lock-pinned plugin missing from the cache is fetched (or rebuilt from a `dir:` folder) and hash-checked, else sync fails closed; a cold-cache CI therefore needs marketplace access.
+
 ## Replan history
 
-**Next action**: Run `/dk-build` for Stage 2: `dkify --json swarm prepare --stage` (wave A: T004, T005, T006, T008).
+**Next action**: Run `/dk-build` for Stage 3: `dkify --json swarm prepare --stage` (wave: T010, T012).

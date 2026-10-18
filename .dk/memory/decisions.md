@@ -92,3 +92,9 @@ Owner ruling: the core line budget (`tests/acceptance/test_budgets.py`) is 15,00
 
 ## D-20261018-674-squash — 674-memory-hygiene lands as one squashed task commit (2026-10-18)
 `dkify task verify` commits with a pathspec, which git refuses during a merge, so 005's T001 squash-merged `origin/674-memory-hygiene` (421f731) as one verified commit (c290ae8a). PR #712 is superseded by 005's Stage 1 PR.
+
+## D-20261018-plugin-delta-env — plugin gates get the task delta as DK_CHANGED_FILES (2026-10-18)
+`task verify` writes the task's delta against `snapshot.json` to `.dk/runs/<run_id>/changed-files.json` and passes its path as `DK_CHANGED_FILES` to `[gates] plugins` (005 T007, #714/#728). Not a `dk.plugin-gate.v1` request key: jev's request model forbids extra keys, so a new key would turn every jev-gated task red. jev must read the file to judge only the task's changes (dk-harnesses owner).
+
+## D-20261018-cold-cache-fail-closed — a cold cache hydrates lock pins or fails closed (2026-10-18)
+`dkify sync`, `plugin exec`, `eject` and harness check fetch a lock-pinned entry the cache lacks at exactly its ref and sha (a `dir:` source: rebuilt from the folder) and accept it only at the lock's content hash; otherwise they fail closed naming it (005 T018, T022, #725). The old carry-forward from `.sync.json` is gone, so a CI job with an empty DKIFY_HOME needs access to the marketplace.
