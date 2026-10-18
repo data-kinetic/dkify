@@ -352,14 +352,11 @@ def verify(project: Path, name: str | None = None) -> list[dict]:
     for n, row in locked.items():
         owner = f"{row['kind']}:{n}"
         try:
-            cache = gitsrc.cached(n, row["sha"], row["content_hash"])
+            cache = gitsrc.hydrate(project, n, row)
         except gitsrc.SourceError as exc:
             loaded[owner] = (None, [str(exc)])
             continue
-        if cache is not None:
-            loaded[owner] = validate.load_entry(row["kind"], cache, core=core, name=n, file_prefix=owner)
-        elif owner in owners_rec:
-            spaces[owner] = (n, set(owners_rec[owner].get("commands", {})))
+        loaded[owner] = validate.load_entry(row["kind"], cache, core=core, name=n, file_prefix=owner)
     for owner, (entry, _) in loaded.items():
         if entry is not None:
             spaces[owner] = (owner.split(":", 1)[1], entry.command_ids)

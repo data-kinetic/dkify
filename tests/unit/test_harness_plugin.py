@@ -282,7 +282,26 @@ def test_namespace_overlap_between_owners_blocks(project, market):
     assert tree(project) == before
 
 
-def test_cold_cache_keeps_renders_and_reports(project, market, env):
+def test_cold_cache_hydrates_the_locked_pin_on_sync(project, market, env):
+    """#725: a fresh clone (no cache, no .sync.json) fetches what the lock pins instead of dropping it."""
+    import shutil
+
+    from dkify import gitsrc
+
+    market.release("demo", "plugin", plugin_files("demo"), "1.0.0")
+    use_sources(project, str(market.root))
+    install.add(project, "plugin", "demo")
+    (project / ".dk" / ".sync.json").unlink(missing_ok=True)
+    shutil.rmtree(project / ".claude/skills/demo-setup")
+    shutil.rmtree(gitsrc.cache_root())
+    assert scaffold.sync(project) == 0
+    assert (project / ".claude/skills/demo-setup/SKILL.md").is_file()
+    row = lock.load(project)["demo"]
+    assert gitsrc.cached("demo", row["sha"], row["content_hash"]) is not None
+    assert scaffold.sync(project, check=True) == 0
+
+
+def test_cold_cache_with_an_unreachable_source_fails_closed_naming_the_plugin(project, market, env, capsys):
     import shutil
 
     from dkify import gitsrc
@@ -291,11 +310,10 @@ def test_cold_cache_keeps_renders_and_reports(project, market, env):
     use_sources(project, str(market.root))
     install.add(project, "plugin", "demo")
     shutil.rmtree(gitsrc.cache_root())
-    assert scaffold.sync(project) == 0
-    assert (project / ".claude/skills/demo-setup/SKILL.md").is_file()
-    assert scaffold.sync(project, check=True) == 0
-    assert install.update(project, "plugin", ["demo"]) == 0  # re-fetches the same pin
-    assert gitsrc.cache_root().is_dir()
+    shutil.rmtree(market.root)
+    capsys.readouterr()
+    assert scaffold.sync(project) == 1
+    assert "plugin:demo: demo is not in this machine's cache" in capsys.readouterr().out
 
 
 def test_setup_keeps_the_entry_cache(project, market):
