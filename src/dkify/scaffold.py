@@ -574,6 +574,9 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
         f"{'up to date' if not changed else f'{len(changed)} file(s) {verb}'}"
         + (f"; {len(refused)} kept (see warnings)" if refused else ""),
     )
-    if check:
-        return 1 if changed else 0
+    if check:  # fail closed (#731): a kept edited render is drift `dkify sync` will not cure; a symlinked context file is the user's own choice (doctor says so)
+        kept = [r for r in refused if not (root / r).is_symlink()]
+        for rel in kept:
+            emit.event("sync.refused", f"  refused {rel}: hand-edited or foreign, kept; restore it, or `dkify sync --force`", path=rel, check=True)
+        return 1 if changed or kept else 0
     return 0

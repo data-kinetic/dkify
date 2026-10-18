@@ -126,7 +126,11 @@ def leg_harness(project: Path, state: dict) -> dict:
     fn = getattr(harness, "verify", None)
     if not callable(fn):
         return _leg("harness", "FAIL", "dkify.harness has no verify(project)")
-    return _leg("harness", "FAIL" if _failed(fn(project)) else "PASS")
+    out = fn(project)
+    # verify() nests its verdicts as lowercase check statuses (#721, #722): fail on any, as `dkify harness verify` does
+    bad = [f"{r.get('harness')}: {c.get('id')}" for r in out if isinstance(r, dict) for c in r.get("checks", [])
+           if str(c.get("status")).lower() == "fail"] if isinstance(out, (list, tuple)) else []
+    return _leg("harness", "FAIL" if bad or _failed(out) else "PASS", f"failed: {', '.join(bad)}" if bad else "")
 
 
 LEGS = (("config", leg_config), ("sync", leg_sync), ("tags", leg_tags), ("graph", leg_graph), ("harness", leg_harness))

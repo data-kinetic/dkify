@@ -202,7 +202,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(fn=cmd_init)
 
     p = sub.add_parser("sync", help="re-resolve shared files and re-render agent surfaces")
-    p.add_argument("--check", action="store_true", help="write nothing; exit 1 if anything would change")
+    p.add_argument("--check", action="store_true", help="write nothing; exit 1 if anything would change or a hand-edited file would be kept")
     p.add_argument("--force", action="store_true", help="overwrite edited renders (backed up first)")
     p.add_argument("--all", action="store_true", help="every project registered on this machine")
     p.set_defaults(fn=cmd_sync)
