@@ -2,9 +2,9 @@
 
 **Branch**: 738-v39-prelaunch-consolidation
 **Feature dir**: .dk/specs/005-v39-prelaunch-consolidation/
-**Pipeline state**: init
-**Current stage pointer**: Stage 1
-**Last updated by**: /dk-stage init at 2026-10-18T11:40Z
+**Pipeline state**: in-progress
+**Current stage pointer**: Stage 2
+**Last updated by**: dkify stage close at 2026-10-18T18:59Z
 
 <!-- One branch, four stages (owner, 2026-10-18): each stage closes locally on green gates and a green
 `dkify check` ([build] autoclose = "local" in .dk/config.local.toml for this run), recorded as
@@ -13,24 +13,25 @@ becomes one stacked draft PR for review; the agent never merges. -->
 
 ## Dashboard
 
-Stage 1 ⏳  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳
+Stage 1 ✅  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳
 
 ---
 
-## Stage 1 — Merge 674-memory-hygiene and the legacy purge (US1) ⏳
+## Stage 1 — Merge 674-memory-hygiene and the legacy purge (US1) ✅
 
 **Entry gate**: spec, plan and tasks analysed (/dk-analyze: no critical or high); baseline suite green on main f6212585
 **Exit gate type**: code-only-safe
 **Exit gate**: full pytest green; test_core_line_budget ≤ 15,000; `dkify sync`, `doctor`, `check` pass beside an app-owned .dk/manifest.json; `dkify clean --legacy` proven in a temp DKIFY_HOME; local close, PR stacked later
 **Task range**: T001-T003,T021
 **Delegated via**: /dk-build (serial: lane or self)
+**Exit gate result**: local: gates and check green, not merged (T001 c290ae8a, T002 5d59a5b3, T021 ada0f315, T003 a11e3477; CORE_LINES 13,007 after adopt left; `dkify check` pass)
 **PR**: not opened
 **Merge sha**: —
 
-- ⏳ T001 — merge origin/674-memory-hygiene, raise CORE_LINES to 15,750
-- ⏳ T002 — retire adopt.py and legacy renders, #733 manifest, pre-#546 Jev readers
-- ⏳ T021 — CORE_LINES to 15,000 (#740)
-- ⏳ T003 — dkify clean --legacy and the setup purge
+- ✅ T001 — merge origin/674-memory-hygiene, raise CORE_LINES to 15,750
+- ✅ T002 — retire adopt.py and legacy renders, #733 manifest, pre-#546 Jev readers
+- ✅ T021 — CORE_LINES to 15,000 (#740)
+- ✅ T003 — dkify clean --legacy and the setup purge
 
 ## Stage 2 — The 7-day feedback backlog (US2) ⏳
 
@@ -86,9 +87,12 @@ Stage 1 ⏳  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳
 
 | Change | Where | Reversal |
 |---|---|---|
+| setup deletes dkify 3.0 leftovers from DKIFY_HOME (incl. credentials.json) | every machine that runs install.sh / dkify setup | none: deleted outright (owner, 2026-10-18); a 3.0 CLI re-registers |
 
 ## New decisions by stage
 
+- Stage 1: D-20261018-core-budget-15000 — CORE_LINES 15,000 for 3.9, 4.0 brings it down (#740); D-20261018-674-squash — 674-memory-hygiene landed as one squashed task commit (task verify cannot commit a merge), PR #712 superseded.
+
 ## Replan history
 
-**Next action**: Run `/dk-build` for Stage 1 (T001 first).
+**Next action**: Run `/dk-build` for Stage 2: `dkify --json swarm prepare --stage` (wave A: T004, T005, T006, T008).

@@ -1,19 +1,30 @@
 {
   "feature": "005-v39-prelaunch-consolidation",
   "phase": "stages",
-  "stage": 1,
-  "wave": 2,
-  "strategy": "lane",
+  "stage": 2,
+  "wave": 1,
+  "strategy": "swarm",
   "open_tasks": [
-    "T002",
-    "T003"
+    "T004",
+    "T005",
+    "T006",
+    "T007",
+    "T008",
+    "T009",
+    "T018",
+    "T019"
   ],
   "escalations": {},
-  "reviews": {},
+  "reviews": {
+    "T002": "approve (lead)"
+  },
   "blocked": [],
   "stopped": null,
   "landed": {
-    "T001": "c290ae8a"
+    "T001": "c290ae8a",
+    "T002": "5d59a5b3",
+    "T021": "ada0f315",
+    "T003": "a11e3477"
   },
-  "updated": "2026-10-18T18:21:07Z"
+  "updated": "2026-10-18T18:59:54Z"
 }

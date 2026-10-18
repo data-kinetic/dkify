@@ -86,3 +86,9 @@ Numbered, dated, never rewritten — supersede an old decision with a new one.
 **Decision**: a feature's `memory/blockers.md` holds live entries only. When a blocker is resolved, its entry (with the `**Status**: Resolved <date> — <evidence>` line) moves verbatim to the same feature's `memory/archive/blockers-resolved.md`, and `blockers.md` keeps one pointer line to the archive. The move happens in the lead session after a wave merges, never inside a swarm lane.
 **Why**: `MEMHY` fails a resolved entry left in the live file; `/dk-implement` said "never delete a blocker; mark it Resolved", which contradicts it (dk-os X-2). dk-os 010 T030 already used this convention and proved it loses no line.
 **Consequences**: `/dk-implement` and `/dk-swarm` say so; dkify's own `001-dkv3-port` archives its two resolved blockers in this feature. Moving an entry is not an append, so a lane doing it conflicts with a lane appending a blocker, exactly as marking it Resolved in place did.
+
+## D-20261018-core-budget-15000 — CORE_LINES is 15,000 for 3.9; 4.0 brings it down (2026-10-18)
+Owner ruling: the core line budget (`tests/acceptance/test_budgets.py`) is 15,000 for 3.9.0 (feature 005), superseding the same day's 15,750; reducing it to an efficient target (proposed ≤ 12,000) is the 4.0.0 milestone goal, data-kinetic/dkify#740. Over budget means trim, not raise.
+
+## D-20261018-674-squash — 674-memory-hygiene lands as one squashed task commit (2026-10-18)
+`dkify task verify` commits with a pathspec, which git refuses during a merge, so 005's T001 squash-merged `origin/674-memory-hygiene` (421f731) as one verified commit (c290ae8a). PR #712 is superseded by 005's Stage 1 PR.
