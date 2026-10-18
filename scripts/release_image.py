@@ -343,6 +343,77 @@ def cmd_verify_reproducible(args: argparse.Namespace) -> int:
     return 0
 
 
+# ------------------------------------------------------------------------------------------------- smoke
+
+INIT_SCRIPT = (
+    'd="$(mktemp -d)"; cd "$d"; git init -q; '
+    'git -c user.name=smoke -c user.email=smoke@example.invalid commit -q --allow-empty -m init; '
+    "dkify init . --agents claude; dkify sync --check"
+)
+
+
+def _docker_run(image: str, platform: str, *args: str, user: str | None = None,
+                entrypoint: str | None = None) -> subprocess.CompletedProcess:
+    cmd = ["docker", "run", "--rm", "--platform", platform]
+    if user:
+        cmd += ["--user", user]
+    if entrypoint:
+        cmd += ["--entrypoint", entrypoint]
+    return run([*cmd, image, *args], check=False)
+
+
+def smoke_checks(image: str, platform: str, version: str, commit: str) -> list[dict]:
+    """Each check is its own `docker run`; no shell pipeline, so each exit status is the check's own."""
+    results: list[dict] = []
+
+    def record(name: str, ok: bool, detail: str) -> None:
+        results.append({"name": name, "ok": ok, "detail": detail})
+
+    want = f"dkify {version} ({commit[:12]})"
+    proc = _docker_run(image, platform, "--version")
+    got = proc.stdout.strip()
+    record("version", proc.returncode == 0 and got == want, f"exit {proc.returncode}, printed {got!r}, want {want!r}")
+
+    proc = _docker_run(image, platform)
+    record("help", proc.returncode == 0 and "usage" in proc.stdout.lower(),
+           f"exit {proc.returncode}, {len(proc.stdout)} bytes of output")
+
+    proc = _docker_run(image, platform, "-u", entrypoint="id")
+    uid = proc.stdout.strip()
+    record("user", proc.returncode == 0 and uid.isdigit() and int(uid) != 0, f"exit {proc.returncode}, uid {uid!r}")
+
+    for name, user in (("init-default-user", None), ("init-any-uid", "1001:1001")):
+        proc = _docker_run(image, platform, "-eu", "-c", INIT_SCRIPT, user=user, entrypoint="sh")
+        record(name, proc.returncode == 0, f"dkify init and sync --check exited {proc.returncode}")
+
+    wheel = f"dkify-{version}-py3-none-any.whl"
+    listing = _docker_run(image, platform, "-c", "import os; print('\\n'.join(sorted(os.listdir('/dkify/dist'))))",
+                          entrypoint="python3")
+    files = listing.stdout.split()
+    build = _docker_run(
+        image, platform, "-c",
+        "import glob, zipfile; print(zipfile.ZipFile(glob.glob('/dkify/dist/*.whl')[0]).read('dkify/_build.json').decode())",
+        entrypoint="python3")
+    try:
+        sha = json.loads(build.stdout).get("sha")
+    except ValueError:
+        sha = None
+    ok = listing.returncode == 0 and files == [wheel] and build.returncode == 0 and sha == commit
+    record("wheel-depot", ok, f"files {files}, _build.json sha {sha!r}")
+    return results
+
+
+def cmd_smoke(args: argparse.Namespace) -> int:
+    results = smoke_checks(args.image, args.platform, args.version, args.commit)
+    emit({"image": args.image, "platform": args.platform, "checks": results})
+    failed = [c for c in results if not c["ok"]]
+    for c in results:
+        log(f"smoke {args.platform} {c['name']}: {'ok' if c['ok'] else 'FAILED'} ({c['detail']})")
+    if failed:
+        raise Fail(1, "smoke checks failed: " + ", ".join(c["name"] for c in failed))
+    return 0
+
+
 def cmd_cleanup(args: argparse.Namespace) -> int:
     remove_builder(args.builder)
     emit({"builder": args.builder, "removed": True})
@@ -382,6 +453,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--platform", required=True, help="linux/amd64, linux/arm64 or both, comma separated")
     sp.add_argument("--keep-builder", metavar="NAME", help="keep the second builder as NAME (cleanup removes it)")
     sp.set_defaults(fn=cmd_verify_reproducible)
+
+    sp = sub.add_parser("smoke", help="run the image: version, help, user, init and sync as two uids, wheel depot")
+    sp.add_argument("--image", required=True, help="an image reference or a locally loaded name")
+    sp.add_argument("--platform", required=True, help="linux/amd64 or linux/arm64")
+    sp.add_argument("--version", required=True, help="the expected X.Y.Z")
+    sp.add_argument("--commit", required=True, help="the expected 40-hex commit")
+    sp.set_defaults(fn=cmd_smoke)
 
     sp = sub.add_parser("cleanup", help="remove a builder by its exact name")
     sp.add_argument("--builder", required=True, metavar="NAME", help="the builder to remove")
