@@ -22,7 +22,8 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import TextIO
 
-from dkify import emit, paths, runlog
+from dkify import __version__, emit, paths, runlog
+from dkify.stack import STACKS
 
 SESSION_ID = re.compile(r"[A-Za-z0-9_-]+")  # anything else names no file: `transcript-missing`
 UNMEASURED = ("no-session-id", "transcript-missing", "verify-call-not-found", "window-empty")
@@ -923,7 +924,7 @@ def first_problem(instance: object, schema: dict) -> tuple[str, str] | None:
 
 
 def export(project: Path, *, since: str | None = None, feature: str | None = None, out: Path | None = None,
-           stdout: TextIO | None = None, stderr: TextIO | None = None) -> int:
+           stdout: TextIO | None = None, stderr: TextIO | None = None, transform: Callable | None = None) -> int:
     """One validated `dk.run.v3` line per attempt x `task.usage` revision, in attempt time, run_id, revision
     order; 0, 1 when an attempt is withheld (invalid or cohort-unknown), 2 on bad input (contract §3)."""
     stdout, stderr = stdout or sys.stdout, stderr or sys.stderr
@@ -981,7 +982,7 @@ def export(project: Path, *, since: str | None = None, feature: str | None = Non
             invalid += 1
             say(f"withheld {what}: invalid at {problem[0] or '(document root)'}: {problem[1]}")
         else:
-            lines.append(line(document))
+            lines.append(line(transform(attempt, document) if transform else document))  # transform: `usage digest`
     if out is None:
         try:
             stdout.write("".join(lines))
@@ -1008,6 +1009,63 @@ def _write_atomic(target: Path, data: bytes) -> str | None:
     return None
 
 
+# ----------------------------------------------------------------------------- dk.telemetry-digest.v1 (FR-031) [PRIVY]
+
+GATE_CATEGORY = {**dict.fromkeys(("ruff", "lint", "go-vet"), "lint"), **dict.fromkeys(("mypy", "tsc", "cargo-check"), "typecheck"), **dict.fromkeys(("pytest", "test", "go-test", "cargo-test"), "test")}
+_FP = re.compile(r"[0-9a-f]{16}", re.ASCII)  # a dkify incident fingerprint (feedback.fingerprint)
+_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:@\[\]-]{0,127}", re.ASCII)  # a lane or model name, else null
+
+
+def salt() -> bytes:
+    """`~/.dk/salt`: 64 random hex characters, created once with mode 0600 (never replaced); it never leaves."""
+    if not (path := paths.dk_home() / "salt").is_file():
+        import secrets
+        from contextlib import suppress
+
+        path.parent.mkdir(parents=True, exist_ok=True)
+        os.write(fd := os.open(tmp := path.with_name(f".salt.{os.getpid()}.tmp"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600),
+                 secrets.token_hex(32).encode())
+        os.close(fd)
+        with suppress(FileExistsError):
+            os.link(tmp, path)  # never over a salt another process made first
+        tmp.unlink()
+    return path.read_text(encoding="utf-8").strip().encode()
+
+
+def digest(run: dict, key: bytes, *, lane: object = None, stack: object = None, root: Path | None = None,
+           occurrences: Iterable[tuple] = ()) -> dict:
+    """The `dk.telemetry-digest.v1` of one `dk.run.v3` record: counts, enums, salted HMACs and the run's `(time, fp)` incidents."""
+    import hmac
+
+    from dkify.validate import is_secret
+
+    seal = lambda text: "hmac-sha256:" + hmac.new(key, text.encode(), "sha256").hexdigest()  # noqa: E731
+    token = lambda v: v if isinstance(v, str) and _TOKEN.fullmatch(v) and not is_secret(v) else None  # noqa: E731
+    start, end = (parse_ts(run.get(k)) for k in ("started_at", "ended_at"))
+    failed = next((g.get("name") for g in run.get("gates") or () if isinstance(g, dict) and g.get("passed") is not True), None)
+    found = run.get("compactions") if isinstance(run.get("compactions"), list) else None
+    counts = [c["rereads_after"] for c in found or () if _count(c.get("rereads_after"))]
+    return {"schema": "dk.telemetry-digest.v1", "digest_id": seal(f"{run.get('run_id')}#{run.get('revision')}"),
+            "workspace": seal(str(root)) if root else None, "repository": seal(root.name) if root else None,
+            "dkify_version": __version__, "stack": stack if stack in STACKS else None, "lane": token(lane),
+            "model": token((run.get("model_id") or run.get("model_alias") or "").rsplit("/", 1)[-1]),
+            "outcome": run.get("outcome"), "duration_ms": (end - start) // timedelta(milliseconds=1) if start and end else None,
+            "tokens": _pick(run.get("tokens"), BUCKETS), "compactions": None if found is None else len(found),
+            "rereads_after": sum(counts) if counts else None, "signatures": sorted({f"dkfp{fp}" for at, fp in occurrences
+                                                                    if start and end and at and start <= at <= end and _FP.fullmatch(str(fp))}),
+            "failed_gate": None if failed is None else GATE_CATEGORY.get(str(failed).split(":")[0], "other")}
+
+
+def digests(project: Path, *, since: str | None = None, feature: str | None = None) -> int:
+    """`usage digest`: export's records, each as its digest, with export's diagnostics and exit codes (sent on opt-in)."""
+    from dkify import config, feedback, stack
+
+    key, root, kind = salt(), paths.connection_root(project), stack.effective(project, config.load(project)[0].get("stack"))
+    seen = [(parse_ts(o.get("ts")), o.get("fp")) for o in runlog.read_jsonl(feedback.store() / "occurrences.jsonl")]
+    return export(project, since=since, feature=feature, transform=lambda attempt, run: digest(
+        run, key, lane=attempt.get("lane"), stack=kind, root=root, occurrences=seen))
+
+
 # ----------------------------------------------------------------------------- command
 
 _FLAGS = {
@@ -1022,10 +1080,12 @@ _FLAGS = {
 
 def cmd_usage(args: argparse.Namespace) -> int:
     project = paths.find_project()
-    if args.action == "export":  # stdout carries record lines only: nothing of export goes through emit
+    if args.action in ("export", "digest"):  # stdout carries record lines only: nothing of either goes through emit
         if project is None:
-            print("export: not inside a dkify project (no .dk/config.toml found)", file=sys.stderr)
+            print(f"{args.action}: not inside a dkify project (no .dk/config.toml found)", file=sys.stderr)
             return 2
+        if args.action == "digest":
+            return digests(project, since=args.since, feature=args.feature)
         return export(project, since=args.since, feature=args.feature, out=Path(args.out) if args.out else None)
     if project is None:
         emit.warn("not inside a dkify project (no .dk/config.toml found)")
@@ -1044,6 +1104,8 @@ def register(sub: argparse._SubParsersAction) -> None:
             ("export", "print one validated dk.run.v3 line per attempt and task.usage revision (NDJSON on stdout, or --out; "
                        "diagnostics on stderr; exit 1 when an attempt is withheld). The record lines dkify-ops pulls",
              "since feature out"),
+            ("digest", "print one anonymized dk.telemetry-digest.v1 line per record export prints (identity salted with "
+                       "~/.dk/salt; no path, name or command; export's diagnostics on stderr)", "since feature"),
             ("show", "print the latest task.usage record per run", "run")):
         q = actions.add_parser(name, help=text, description=text)
         for flag in flags.split():
