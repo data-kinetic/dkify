@@ -490,6 +490,161 @@ def cmd_platforms(args: argparse.Namespace) -> int:
     return 0
 
 
+# ------------------------------------------------------------------------------------------------ record
+
+SCHEMA_PATH = Path(__file__).resolve().parents[1] / "schemas" / "dk.release-image.v1.json"
+SCHEMA_KEYWORDS = {"$schema", "$id", "title", "description", "type", "const", "enum", "pattern", "required",
+                   "properties", "additionalProperties", "items", "minItems", "maxItems", "minimum"}
+PLATFORM_ORDER = ["linux/amd64", "linux/arm64"]
+REPO_URL = "https://github.com/data-kinetic/dkify"
+
+
+def validate(value, schema: dict, where: str = "$") -> list[str]:
+    """The JSON Schema keywords dk.release-image.v1 uses, and no others: an unknown keyword is an error, never
+    silently ignored (the schema must not say more than this checks)."""
+    problems = [f"{where}: unsupported schema keyword {k}" for k in schema if k not in SCHEMA_KEYWORDS]
+    if "const" in schema and value != schema["const"]:
+        problems.append(f"{where}: must be {schema['const']!r}")
+    if "enum" in schema and value not in schema["enum"]:
+        problems.append(f"{where}: must be one of {schema['enum']}")
+    kind = schema.get("type")
+    checks = {"object": dict, "array": list, "string": str, "integer": int}
+    if kind and (not isinstance(value, checks[kind]) or isinstance(value, bool)):
+        return problems + [f"{where}: must be a {kind}"]
+    if isinstance(value, str) and "pattern" in schema and not re.search(schema["pattern"], value):
+        problems.append(f"{where}: {value!r} does not match {schema['pattern']}")
+    if isinstance(value, int) and not isinstance(value, bool) and value < schema.get("minimum", value):
+        problems.append(f"{where}: below {schema['minimum']}")
+    if isinstance(value, list):
+        if len(value) < schema.get("minItems", 0) or len(value) > schema.get("maxItems", len(value)):
+            problems.append(f"{where}: needs {schema.get('minItems', 0)}..{schema.get('maxItems', 'n')} items")
+        for i, item in enumerate(value):
+            problems += validate(item, schema.get("items", {}), f"{where}[{i}]")
+    if isinstance(value, dict):
+        problems += [f"{where}: missing {k}" for k in schema.get("required", []) if k not in value]
+        props = schema.get("properties", {})
+        for k, v in value.items():
+            if k in props:
+                problems += validate(v, props[k], f"{where}.{k}")
+            elif schema.get("additionalProperties") is False:
+                problems.append(f"{where}: unexpected {k}")
+    return problems
+
+
+def _pairs(values: list[str], what: str) -> dict[str, str]:
+    out = {}
+    for v in values:
+        key, sep, val = v.partition("=")
+        if not sep or key not in PLATFORM_ORDER:
+            raise Fail(2, f"{what} {v!r} is not linux/<amd64|arm64>=<value>")
+        out[key] = val
+    return out
+
+
+def write_atomic(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def release_notes(rec: dict) -> str:
+    ref, tag, ver = rec["reference"], rec["tag"], rec["version"]
+    rows = "\n".join(f"| `{p['platform']}` | `{p['digest']}` |" for p in rec["platforms"])
+    att = rec.get("attestations", {})
+    extra = ""
+    if att.get("provenance"):
+        extra += f"\nBuild provenance: {att['provenance']}\n"
+    for plat, url in sorted(att.get("sbom", {}).items()):
+        extra += f"SBOM ({plat}): {url}\n"
+    return f"""# dkify {ver} - image
+
+Pin this image by digest:
+
+```
+{ref}
+```
+
+| Platform | Digest |
+|---|---|
+{rows}
+
+Tags `{tag}` and `{rec['commit']}` point at the same digest and never move. Two cacheless builds of this commit gave the digest above before it was pushed.
+
+## Run it
+
+```
+docker run --rm {ref} --version
+docker run --rm -v "$PWD:/workspace" --user "$(id -u):$(id -g)" {ref} check
+```
+
+Install its wheel into your own environment (the image holds exactly one wheel, at `{rec['wheel']}`):
+
+```
+id=$(docker create {ref}) && docker cp "$id":/dkify/dist/. ./dist && docker rm "$id"
+pip install ./dist/dkify-{ver}-py3-none-any.whl
+```
+
+## Verify where it came from
+
+```
+gh attestation verify oci://{ref} -R data-kinetic/dkify --source-ref refs/tags/{tag}
+```
+{extra}
+## Links
+
+- Commit: {REPO_URL}/commit/{rec['commit']}
+- Run: {rec['run']}
+- Guide: {REPO_URL}/blob/{tag}/image/README.md
+- Changelog: {REPO_URL}/blob/{tag}/CHANGELOG.md
+"""
+
+
+def cmd_record(args: argparse.Namespace) -> int:
+    m = re.fullmatch(r"v(\d+\.\d+\.\d+)", args.tag)
+    if not m:
+        raise Fail(2, f"--tag {args.tag!r} is not vX.Y.Z")
+    digest = _digest_arg(args.digest, "--digest")
+    plats = _pairs(args.platform, "--platform")
+    if sorted(plats) != PLATFORM_ORDER:
+        raise Fail(2, "--platform needs both linux/amd64=<digest> and linux/arm64=<digest>")
+    for p, d in plats.items():
+        _digest_arg(d, f"--platform {p}")
+    repro = [_digest_arg(d, "--reproduced") for d in args.reproduced.split(",")]
+    if len(set(repro)) != 1 or repro[0] != digest:
+        raise Fail(1, f"the reproduced digests {repro} do not all equal {digest}")
+    rec: dict = {
+        "schema": "dk.release-image.v1", "image": IMAGE, "version": m.group(1), "tag": args.tag,
+        "commit": args.commit, "digest": digest, "reference": f"{IMAGE}@{digest}", "tags": [args.tag, args.commit],
+        "platforms": [{"platform": p, "digest": plats[p]} for p in PLATFORM_ORDER], "created": args.created,
+        "reproduced": {"builds": len(repro), "digest": repro[0]},
+        "wheel": f"/dkify/dist/dkify-{m.group(1)}-py3-none-any.whl", "run": args.run_url,
+    }
+    att: dict = {}
+    if args.provenance:
+        att["provenance"] = args.provenance
+    if args.sbom:
+        att["sbom"] = _pairs(args.sbom, "--sbom")
+    if att:
+        rec["attestations"] = att
+    problems = validate(rec, json.loads(SCHEMA_PATH.read_text()))
+    if problems:
+        raise Fail(2, "the record is malformed: " + "; ".join(problems))
+    notes = release_notes(rec)
+    write_atomic(Path(args.out), json.dumps(rec, indent=2, sort_keys=True) + "\n")
+    write_atomic(Path(args.notes), notes)
+    if args.summary:
+        with open(args.summary, "a", encoding="utf-8") as fh:
+            fh.write(notes + "\n")
+    emit({"record": str(args.out), "notes": str(args.notes), "reference": rec["reference"]})
+    return 0
+
+
 def cmd_cleanup(args: argparse.Namespace) -> int:
     remove_builder(args.builder)
     emit({"builder": args.builder, "removed": True})
@@ -547,6 +702,21 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("platforms", help="the per-platform digests of a pushed index")
     sp.add_argument("--image", required=True, metavar="IMAGE@DIGEST", help="the index reference")
     sp.set_defaults(fn=cmd_platforms)
+
+    sp = sub.add_parser("record", help="write the dk.release-image.v1 record and the release notes")
+    sp.add_argument("--tag", required=True, help="vX.Y.Z")
+    sp.add_argument("--commit", required=True, help="the 40-hex commit")
+    sp.add_argument("--digest", required=True, help="the multi-platform index digest")
+    sp.add_argument("--platform", action="append", default=[], metavar="P=D", help="linux/amd64=sha256:... (both)")
+    sp.add_argument("--created", required=True, help="the commit time, YYYY-MM-DDTHH:MM:SSZ")
+    sp.add_argument("--reproduced", required=True, metavar="Da,Db", help="the digests of the reproducibility builds")
+    sp.add_argument("--run-url", required=True, help="the workflow run that published it")
+    sp.add_argument("--provenance", help="URL of the provenance attestation")
+    sp.add_argument("--sbom", action="append", default=[], metavar="P=URL", help="a platform's SBOM attestation URL")
+    sp.add_argument("--out", required=True, help="where to write image.json")
+    sp.add_argument("--notes", required=True, help="where to write the release notes")
+    sp.add_argument("--summary", help="append the notes to this file (the job summary)")
+    sp.set_defaults(fn=cmd_record)
 
     sp = sub.add_parser("cleanup", help="remove a builder by its exact name")
     sp.add_argument("--builder", required=True, metavar="NAME", help="the builder to remove")
