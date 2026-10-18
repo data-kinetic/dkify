@@ -28,6 +28,7 @@ CLI = {
     "task": {"begin", "verify", "abandon", "wait"},
     "swarm": {"prepare", "report", "merge", "status", "abort"},
     "tag": {"check", "list", "add"},
+    "constitution": {"show", "recommend", "apply"},
     "jev": {"gate", "coverage", "kinds"},
     "hook": {"plan-gate", "tag-gate", "brief", "stop", "session-end"},
     "report": {"review", "log", "issue", "prune"},
@@ -44,7 +45,7 @@ CLI = {
 KNOWN_DK = (
     ".dk/config.toml", ".dk/config.local.toml", ".dk/dkify.lock",
     ".dk/memory/", ".dk/memory/principles.md", ".dk/memory/decisions.md",
-    ".dk/memory/lessons.md", ".dk/memory/attribution.md",
+    ".dk/memory/lessons.md", ".dk/memory/attribution.md", ".dk/memory/constitution.md",
     ".dk/specs/", ".dk/plans/",
 )
 KNOWN_DK_PREFIXES = (".dk/runs/", ".dk/overrides/", ".dk/specs/<", ".dk/specs/NNN-", ".dk/specs/012-")
