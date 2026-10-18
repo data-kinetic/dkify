@@ -1,0 +1,16 @@
+{
+  "brief": ".dk/specs/005-v39-prelaunch-consolidation/AGENT-PROMPT.md",
+  "feature": "005-v39-prelaunch-consolidation",
+  "phases": {
+    "specify": "done",
+    "clarify": "done",
+    "plan": "done",
+    "tasks": "done",
+    "graph": "done",
+    "analyze": "done"
+  },
+  "assumptions": 4,
+  "analyze_rounds": 1,
+  "stopped": null,
+  "updated": "2026-10-18T18:14:53Z"
+}
