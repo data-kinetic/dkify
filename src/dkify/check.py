@@ -8,6 +8,8 @@
            check.require_tags = false (then a SKIP): a CI run that enforced nothing never passes
   graph    `graph check` for every feature, when the graph module is installed
   harness  `harness verify`, when the harness module is installed
+  model    SKIP without .dk/model/; else ground.findings (#711): a stale INDEX.md or a node whose cited code
+           changed without it fails, another branch's spec citing a node this one cites is a warning
 
 Any leg that raises is a FAIL. Exit 0 only when no leg failed. The config leg also fails when a key holds a
 value it cannot take (config.CHOICES, config.types): whatever reads that key stops, so CI must not pass.
@@ -135,7 +137,19 @@ def leg_harness(project: Path, state: dict) -> dict:
     return _leg("harness", "FAIL" if bad or _failed(out) else "PASS", f"failed: {', '.join(bad)}" if bad else "")
 
 
-LEGS = (("config", leg_config), ("sync", leg_sync), ("tags", leg_tags), ("graph", leg_graph), ("harness", leg_harness))
+def leg_model(project: Path, state: dict) -> dict:
+    from dkify import ground
+
+    if not (project / ".dk" / "model").is_dir():
+        return _leg("model", "SKIP", "no .dk/model/")
+    fails, warns = ground.findings(project)
+    for w in warns:
+        emit.warn(w)
+    return _leg("model", "FAIL" if fails else "PASS", "; ".join(fails or warns), failures=fails, warnings=warns)
+
+
+LEGS = (("config", leg_config), ("sync", leg_sync), ("tags", leg_tags), ("graph", leg_graph), ("harness", leg_harness),
+        ("model", leg_model))
 
 
 def run(project: Path) -> list[dict]:
@@ -244,7 +258,7 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 
 def register(sub: argparse._SubParsersAction) -> None:
-    p = sub.add_parser("check", help="CI entry: config, render drift, tags, graph and harness legs (fails closed)")
+    p = sub.add_parser("check", help="CI entry: config, render drift, tags, graph, harness and model legs (fails closed)")
     p.add_argument("--format", choices=["text", "github"], default="text",
                    help="github also prints ::error workflow annotations")
     p.add_argument("--trace", action="store_true",
