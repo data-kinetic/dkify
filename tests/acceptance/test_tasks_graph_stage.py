@@ -159,6 +159,17 @@ def test_graph_waves_path_blast_why(project):
     project("graph", "why", "T404", "--feature", FEATURE, code=2)
 
 
+def test_graph_waves_stage_limits_to_a_stage(project):
+    def ids(*extra, code=0):
+        out = result(project("graph", "waves", "--feature", FEATURE, "--json", *extra, code=code))
+        return [t["id"] for w in out["waves"] for t in w["tasks"]]
+
+    assert ids("--stage") == [] and ids("--stage", "2") == ["T004"]  # bare: current stage 1, all landed
+    project("graph", "waves", "--feature", FEATURE, "--stage", "9", code=2)
+    (project.feature / "stage-status.md").unlink()
+    project("graph", "waves", "--feature", FEATURE, "--stage", code=2)
+
+
 def test_merging_the_lane_lands_it_and_a_conflict_splits_the_wave(project):
     git(project.repo, "merge", "-q", "--no-edit", "lane")
     states = {t["id"]: t["state"] for t in result(project("tasks", "--feature", FEATURE, "--json"))["tasks"]}

@@ -99,3 +99,22 @@ def test_defaults_document_the_execution_keys() -> None:
     assert config.get(cfg, "execution.worktree_setup_timeout_s") == 600
     docs = config.explanations()
     assert "gitignored" in docs["execution.worktree_setup"] and docs["execution.worktree_setup_timeout_s"]
+
+
+def test_mirror_skips_nested_git_and_tolerates_read_only_files(tmp_path: Path) -> None:
+    import os
+
+    project, wt = tmp_path / "lead", tmp_path / "lane"
+    scratch = wt / ".dk" / "runs" / "att" / "scratch"
+    (scratch / ".git" / "objects").mkdir(parents=True)
+    obj = scratch / ".git" / "objects" / "ab"
+    obj.write_text("x")
+    obj.chmod(0o444)
+    (scratch / "ok.txt").write_text("1")
+    (project / ".dk" / "runs").mkdir(parents=True)
+    os.chmod(scratch / "ok.txt", 0o444)
+    m = {"run": "r1"}
+    swarm.mirror(project, m, "T001", wt)
+    swarm.mirror(project, m, "T001", wt)  # the second copy lands on read-only files: no PermissionError
+    out = project / ".dk" / "runs" / "att" / "scratch"
+    assert (out / "ok.txt").read_text() == "1" and not (out / ".git").exists()

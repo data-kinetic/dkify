@@ -160,3 +160,12 @@ def test_no_test_lint_accepts_a_row_that_declares_its_own_tests():
     assert ("TASK-NO-TEST", "T002") not in codes
     assert ("TASK-NO-TEST", "T004") not in codes
     assert ("TASK-NO-TEST", "T005") in codes
+
+
+def test_backticked_path_with_spaces_is_a_file_and_a_rejected_span_is_reported():
+    ok = tasks.parse_text("- [ ] T001 Notes — `docs/my notes.md`, `src/My Dir/`\n")
+    assert ok.rows[0].files == ["docs/my notes.md", "src/My Dir/"]
+    bad = graph("- [ ] T001 Notes — `docs/a|b.md`\n")
+    found = [d for d in bad.check() if d.code == "TASK-PATH"]
+    assert len(found) == 1 and "docs/a|b.md" in found[0].message and found[0].line == 1
+    assert not any(d.code == "TASK-PATH" for d in graph("- [ ] T001 Run — `pytest -q`\n").check())

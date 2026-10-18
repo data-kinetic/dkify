@@ -147,3 +147,16 @@ def test_signed_off(tmp_path: Path):
     assert not stage.signed_off(tmp_path, "T043")
     (tmp_path / "verification" / "T043.md").write_text("**Signed-off-by**: ops lead, 2026-09-28\n")
     assert stage.signed_off(tmp_path, "T043")
+
+
+def test_pr_value_builds_a_url_or_keeps_the_existing_one(tmp_path):
+    import subprocess
+
+    url = "https://github.com/acme/app/pull/16"
+    assert stage.pr_value("16", url, tmp_path) == url and stage.pr_value("#16", url, tmp_path) == url
+    assert stage.pr_value("https://x.test/pr/3", url, tmp_path) == "https://x.test/pr/3"
+    assert stage.pr_value("#7", None, tmp_path) == "#7"  # no origin: kept as given
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "remote", "add", "origin", "git@github.com:Acme/App.git"], check=True)
+    assert stage.pr_value("16", None, tmp_path) == url
+    assert stage.pr_value("17", url, tmp_path) == "https://github.com/acme/app/pull/17"
