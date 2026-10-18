@@ -236,6 +236,22 @@ def test_plan_gate_p95_latency(dk, project):
     assert p95 < HOOK_P95_MS * SLACK, f"plan-gate p95 {p95:.1f} ms (budget {HOOK_P95_MS} ms × {SLACK}); runs: {sorted(times)}"
 
 
+@pytest.mark.timing
+def test_plan_gate_stays_in_budget_on_a_10_mb_events_log(dk, project):
+    line = json.dumps({"ts": "2026-10-18T10:00:00+0000", "event": "task.verify", "task": "T002", "message": "x" * 120}) + "\n"
+    (project / ".dk" / "runs").mkdir(parents=True, exist_ok=True)
+    (project / ".dk" / "runs" / "events.jsonl").write_text(line * (10 * 1024 * 1024 // len(line)))
+    stdin = edit("claude", project, "src/x.py")
+    dk("hook", "plan-gate", cwd=project, stdin=stdin)
+    times = []
+    for _ in range(20):
+        res = dk("hook", "plan-gate", cwd=project, stdin=stdin)
+        assert res.returncode == 2
+        times.append(res.elapsed * 1000)
+    p95 = statistics.quantiles(times, n=20)[-1]
+    assert p95 < HOOK_P95_MS * SLACK, f"plan-gate p95 {p95:.1f} ms on 10 MB events.jsonl; runs: {sorted(times)}"
+
+
 BLOCKERS = f".dk/specs/{FEATURE}/memory/blockers.md"
 
 
