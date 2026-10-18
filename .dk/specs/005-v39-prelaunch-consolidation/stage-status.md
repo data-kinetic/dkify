@@ -1,0 +1,93 @@
+# Feature 005-v39-prelaunch-consolidation — Stage Status (as of 2026-10-18)
+
+**Branch**: 738-v39-prelaunch-consolidation
+**Feature dir**: .dk/specs/005-v39-prelaunch-consolidation/
+**Pipeline state**: init
+**Current stage pointer**: Stage 1
+**Last updated by**: /dk-stage init at 2026-10-18T11:40Z
+
+<!-- One branch, four stages (owner, 2026-10-18): each stage closes locally on green gates and a green
+`dkify check` ([build] autoclose = "local" in .dk/config.local.toml for this run), recorded as
+"local: gates and check green, not merged". After Stage 4 the branch is pushed and each stage
+becomes one stacked draft PR for review; the agent never merges. -->
+
+## Dashboard
+
+Stage 1 ⏳  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳
+
+---
+
+## Stage 1 — Merge 674-memory-hygiene and the legacy purge (US1) ⏳
+
+**Entry gate**: spec, plan and tasks analysed (/dk-analyze: no critical or high); baseline suite green on main f6212585
+**Exit gate type**: code-only-safe
+**Exit gate**: full pytest green; test_core_line_budget ≤ 15,750; `dkify sync`, `doctor`, `check` pass beside an app-owned .dk/manifest.json; `dkify clean --legacy` proven in a temp DKIFY_HOME; local close, PR stacked later
+**Task range**: T001-T003
+**Delegated via**: /dk-build (serial: lane or self)
+**PR**: not opened
+**Merge sha**: —
+
+- ⏳ T001 — merge origin/674-memory-hygiene, raise CORE_LINES to 15,750
+- ⏳ T002 — retire adopt.py and legacy renders, #733 manifest, pre-#546 Jev readers
+- ⏳ T003 — dkify clean --legacy and the setup purge
+
+## Stage 2 — The 7-day feedback backlog (US2) ⏳
+
+**Entry gate**: Stage 1 closed locally
+**Exit gate type**: code-only-safe
+**Exit gate**: every incident #713–#737, #704–#706, #708 has a regression test that failed before its fix; full pytest green; hook stop and plan-gate under 80 ms on a 10 MB events.jsonl; local close
+**Task range**: T004-T009,T018-T019
+**Delegated via**: /dk-swarm (parallel waves)
+**PR**: not opened
+**Merge sha**: —
+
+- ⏳ T004 — sync --check and the harness leg fail closed (#731, #721, #722)
+- ⏳ T005 — gate budget fairness, nested re-entrancy, pnpm preset, pipe drain (#730, #734, #727, #720)
+- ⏳ T006 — tail reads and truthful nudges (#715, #716, #723, #735, #736)
+- ⏳ T007 — plugin runtime files, changed-files delta, rollback -f (#729, #714, #728, #726)
+- ⏳ T008 — swarm mirror, graph waves --stage, PR URLs, paths with spaces (#718, #719, #717, #713, #724, #737)
+- ⏳ T009 — feature numbers on every ref, feature rename (#704, #705)
+- ⏳ T018 — cold-cache plugin hydrate (#725, #732)
+- ⏳ T019 — date-slug decision/lesson ids, full gates after a default-branch merge (#706, #708)
+
+## Stage 3 — Tag dictionary, constitution, usage, contracts, Status UI (US3) ⏳
+
+**Entry gate**: Stage 2 closed locally
+**Exit gate type**: code-only-safe
+**Exit gate**: `dkify tag check --self-test` green for 8 tags; `dkify constitution show --scores` prints C-01..C-10; `task verify` captures task.usage from packaged dkify; contract schemas and vectors pinned and their sha posted on dkify#738; dashboard renders the new keys; local close
+**Task range**: T010-T013,T020
+**Delegated via**: /dk-swarm (parallel waves)
+**PR**: not opened
+**Merge sha**: —
+
+- ⏳ T010 — the 8-tag dictionary with fixtures and --self-test
+- ⏳ T011 — 3-tier constitution and dkify constitution
+- ⏳ T012 — run_usage into core (#615)
+- ⏳ T020 — telemetry digest, dk.incident.v1, dk.heal.patch.v1 contracts
+- ⏳ T013 — the Status UI dashboard
+
+## Stage 4 — Trace, grounding, product model, heal, and the release ledger (US4) ⏳
+
+**Entry gate**: Stage 3 closed locally
+**Exit gate type**: code-only-safe
+**Exit gate**: `dkify check --trace` clean on this feature; `dkify heal` proven green and red in a temp repo; feedback incidents marked fixed; CORE_LINES ≤ 15,750; --version < 60 ms; hooks < 80 ms; local close, then push and stacked draft PRs
+**Task range**: T014-T017
+**Delegated via**: /dk-build (lane)
+**PR**: not opened
+**Merge sha**: —
+
+- ⏳ T014 — dkify check --trace (#709)
+- ⏳ T015 — grounding notes and the product model (#710, #711)
+- ⏳ T016 — dkify heal
+- ⏳ T017 — feedback incidents fixed, ledger rows, budgets confirmed
+
+## Cumulative production state
+
+| Change | Where | Reversal |
+|---|---|---|
+
+## New decisions by stage
+
+## Replan history
+
+**Next action**: Run `/dk-build` for Stage 1 (T001 first).
