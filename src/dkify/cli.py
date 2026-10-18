@@ -176,6 +176,7 @@ COMMAND_MODULES = (
     "connect",         # connect|disconnect|ops (dkify-ops)
     "feedback",        # feedback add|list|show|fix|wontfix|reopen (#552)
     "usage",           # usage capture|export|show (#615)
+    "heal",            # heal <run_id> [--patch] [--apply] (FR-030)
 )
 PASSTHROUGH = ("connect", "disconnect", "ops")  # argv goes to the dkify-ops extension untouched
 
