@@ -240,3 +240,25 @@ def test_prune_reports_a_ref_it_could_not_delete_as_a_failure(project: Path, cap
     assert "could not remove refs/dkify/attempts/r-a/T001" in out and "removed refs/dkify/attempts/r-a/T001" not in out
     assert "1 ref(s) could not be removed" in out
     assert git(project, "for-each-ref", "refs/dkify/attempts", "--format=%(refname)") == "refs/dkify/attempts/r-a/T001"
+
+
+def test_doctor_names_a_dkos_advisory_for_an_open_local_incident(project: Path, capsys) -> None:
+    from dkify import doctor, feedback, paths
+
+    store = paths.dk_home() / "feedback"
+    store.mkdir(parents=True)
+    for fp, status in (("0123456789abcdef", "open"), ("fedcba9876543210", "fixed"), ("1111111111111111", "open")):
+        (store / f"{fp}.json").write_text(json.dumps({"schema": feedback.SCHEMA, "fp": fp, "kind": "crash", "status": status}))
+    ops = project / ".dk" / "runs" / "ops"
+    ops.mkdir(parents=True)
+    (ops / "advisories.json").write_text(json.dumps({"schema": "dk.incident.advisories.v1", "advisories": [
+        {"fingerprint": "dkfp0123456789abcdef", "fixed_in": "3.9.1"}, {"fingerprint": "dkfpfedcba9876543210", "fixed_in": "3.9.1"},
+        {"fingerprint": "dkfp1111111111111111"}]}))
+    capsys.readouterr()
+    doctor.run(project)
+    out = capsys.readouterr().out
+    assert "incident dkfp0123456789abcdef is fixed in 3.9.1: upgrade" in out
+    assert "dkfpfedcba9876543210 is fixed" not in out and "dkfp1111111111111111 is fixed" not in out  # closed, or no fix yet
+    (ops / "advisories.json").write_text("{broken")
+    doctor.run(project)
+    assert "is fixed in 3.9.1" not in capsys.readouterr().out
