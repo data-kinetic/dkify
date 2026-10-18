@@ -12,6 +12,14 @@ Lessons stay one curated file. A dkify-owned block in `.gitattributes`, identica
 
 The four command bodies that record decisions switch to the new command. The core cost, about +95 lines (R2), does not fit the budget. Every core row therefore waits on the owner's ruling (T008), and the feature never edits `CORE_LINES` itself.
 
+## Ruling of 2026-10-18 (DKOSPLAT-122, D022)
+
+The coordinator took research R3's fallback instead of the +95-line core design: the command is the packaged script
+`share/scripts/decisions.sh`, so `src/dkify` gains only the `.gitattributes` block (about +8 lines) and `CORE_LINES` is not raised.
+This replaces, wherever they differ below: `src/dkify/decisions.py` and the `cli.py` edit (not written), the Codex allow rule
+(rows T007 and T010 are dropped, FR-014 is not met), and the lint's CLI-map entry (not added). T008 now records the ruling instead of holding.
+`contracts/decisions-cli.md` lists the script's differences from the contract text.
+
 ## Technical context
 
 | | |

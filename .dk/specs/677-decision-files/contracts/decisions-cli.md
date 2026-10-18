@@ -1,5 +1,18 @@
 # Contract: `dkify decisions new | list | show`
 
+> **Ruling of 2026-10-18 (DKOSPLAT-122, D022): this contract is implemented by the packaged script, research R3's fallback.**
+> Read `dkify decisions new|list|show` below as `sh "$(dkify path --packaged scripts/decisions.sh)" new|list|show`, run with the
+> project as the working directory, with these differences. The record grammar, ids, resolution order, refusals and listing
+> problems are as written.
+> - **No `--json`, no `emit` events, no `--help` parser.** Output is plain text; `new` prints `<id>: <path>`; a usage error prints
+>   the usage line to stderr. Exit codes are as in the tables (0 ok, 1 finding, 2 usage or precondition).
+> - **Project**: found by walking up from the current directory to `.dk/config.toml`; none exits 2 with `not a dkify project (no .dk/config.toml)`.
+> - **Template**: the project's `.dk/overrides/templates/decision.md`, else `dkify path templates/decision.md` when dkify is on PATH, else the
+>   template beside the script. Writes are a temp file, then `mv`.
+> - **Slug**: lower-cased, runs of non-`[a-z0-9]` become one `-`, trimmed, cut to 48 characters (`features.slugify` is not available to sh).
+> - **Codex (FR-014) is not met**: a script path cannot be a stable `prefix_rule`, so Codex prompts for it as it does for `stage-evidence.sh`.
+>   The section "Codex" below does not apply.
+
 Module `src/dkify/decisions.py`, registered through `cli.COMMAND_MODULES`. It works with the global `--json` (NDJSON: one `result` line, plus a `warn` line per problem). Top-level imports are stdlib and dkify modules only (startup budget). It needs a dkify project (`paths.require_project()`): outside one, it exits 2 with the shared "not a dkify project" message.
 
 ```
