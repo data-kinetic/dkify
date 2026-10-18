@@ -96,6 +96,18 @@ def test_harness_module_without_verify_fails(project, monkeypatch):
     assert _status(check.run(project))["harness"] == "FAIL"
 
 
+def test_harness_leg_fails_on_a_nested_failed_check(project, monkeypatch):
+    """#721/#722: verify() nests lowercase statuses; the leg agrees with `dkify harness verify`."""
+    fake = types.ModuleType("dkify.harness")
+    report = lambda status: [{"harness": "dataset", "checks": [{"id": "cli-probe", "status": status}, {"id": "x", "status": "pass"}]}]
+    monkeypatch.setitem(sys.modules, "dkify.harness", fake)
+    fake.verify = lambda project: report("fail")
+    leg = [l for l in check.run(project) if l["leg"] == "harness"][0]
+    assert leg["status"] == "FAIL" and "dataset: cli-probe" in leg["detail"]
+    fake.verify = lambda project: report("n/a")
+    assert _status(check.run(project))["harness"] == "PASS"
+
+
 def test_sync_leg_runs_when_renders_are_committed(project, monkeypatch):
     (project / ".dk" / "config.toml").write_text("commit_renders = true\n")
     from dkify import scaffold

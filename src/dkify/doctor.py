@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 from pathlib import Path
 
@@ -223,11 +224,17 @@ def run(project: Path | None) -> int:
         try:
             import contextlib, io
 
-            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
                 drift = scaffold.sync(project, check=True) if cfg else 0
         finally:
             emit.JSON = emit_json
-        check(drift == 0 or live_3x, "warn", "agent surfaces are out of date", "run `dkify sync`")
+        kept = [e["path"] for e in map(_ndjson, out.getvalue().splitlines()) if e.get("event") == "sync.refused" and e.get("path")]
+        if kept:  # `dkify sync` would keep these (#731): advising it is a loop
+            check(live_3x, "warn", f"{', '.join(kept)} edited by hand or not written by dkify: sync keeps it",
+                  "restore it, put your version in .dk/overrides/, or `dkify sync --force` (backs it up first)")
+        else:
+            check(drift == 0 or live_3x, "warn", "agent surfaces are out of date", "run `dkify sync`")
         check(not any((project / r).is_symlink() for r in ("AGENTS.md", "CLAUDE.md")), "warn", "AGENTS.md or CLAUDE.md is a symlink: "
               "sync never updates it, so its dkify block can be stale", "update the target by hand, or replace the link with a file")
         if cfg.get("attribution") == "dkify":  # DKOSPLAT-61
@@ -292,3 +299,10 @@ def run_self(ledger: Path = LEDGER) -> int:
     emit.result({"ledger": str(ledger), **counts},
                 f"ledger: {counts['green']} green, {counts['red']} red, {counts['planned']} planned")
     return 1 if counts["red"] else 0
+
+
+def _ndjson(line: str) -> dict:
+    try:
+        return json.loads(line)
+    except ValueError:
+        return {}
