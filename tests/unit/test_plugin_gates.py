@@ -5,6 +5,8 @@ result is also the attempt's `jev` field (dk.task-attempt.v1 only gains fields).
 from __future__ import annotations
 
 import json
+import os
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -16,7 +18,8 @@ def verify(tmp_path, plugins=("jev",)):
     return SimpleNamespace(project=tmp_path, cfg={"gates": {"plugins": list(plugins)}},
                            snap={"feature": "001-demo", "task": "T001", "pre_sha": "a" * 40, "run_id": "r1"},
                            row=SimpleNamespace(description="Add the thing —", files=["src/a.py"]),
-                           spans=runlog.Spans(), plugin_gates=None, jev=None)
+                           spans=runlog.Spans(), plugin_gates=None, jev=None,
+                           ch=taskrun.Changes(files=["src/a.py"], touched=["src/a.py", ".dk/plugins/jev/jev.jsonl"]))
 
 
 @pytest.fixture
@@ -44,6 +47,22 @@ def test_a_passing_plugin_gate_records_its_verdict(tmp_path, fake_exec):
     assert call["args"] == ["gate"] and call["request"] == {
         "schema": "dk.plugin-gate.v1", "project": str(tmp_path), "feature": "001-demo", "task": "T001",
         "description": "Add the thing", "files": ["src/a.py"], "base": "a" * 40, "run_id": "r1"}
+
+
+def test_plugin_gates_get_the_task_delta_in_DK_CHANGED_FILES(tmp_path, monkeypatch):
+    seen = {}
+
+    def fake(project, name, args, *, stdin=None, timeout=None):
+        seen["env"] = os.environ.get("DK_CHANGED_FILES")
+        seen["files"] = json.loads(Path(seen["env"]).read_text())
+        seen["request"] = json.loads(stdin)
+        return 0, "{}"
+    monkeypatch.setattr(install, "plugin_exec", fake)
+    v = verify(tmp_path)
+    v.ch.files = ["src/a.py", "tests/test_a.py"]
+    assert taskrun._plugin_gates(v, []) is None
+    assert seen["files"] == ["src/a.py", "tests/test_a.py"] and "changed_files" not in seen["request"]
+    assert seen["env"].endswith("/r1/changed-files.json") and "DK_CHANGED_FILES" not in os.environ
 
 
 def test_a_blocking_plugin_gate_names_its_reasons(tmp_path, fake_exec):
