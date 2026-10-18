@@ -255,3 +255,50 @@ def test_verify_timeout_sums_the_gates_and_is_capped_at_the_tool_limit() -> None
     assert gates.verify_timeout_ms({"gates": {"budget_timeout_s": 30}}, two) == 390_000
     assert gates.verify_timeout_ms({}, two, wait=False) == 360_000  # the run alone: under the cap, no warning
     assert gates.verify_timeout_ms({}, two * 3, wait=False) == 960_000  # over it: the brief and doctor say so
+
+
+def _git(root: Path, *argv: str) -> str:
+    env = {**__import__("os").environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null"}
+    return subprocess.run(["git", "-c", "user.name=T", "-c", "user.email=t@e", "-c", "commit.gpgsign=false", *argv],
+                          cwd=root, capture_output=True, text=True, check=True, env=env).stdout.strip()
+
+
+def _commit(root: Path, name: str) -> str:
+    (root / name).write_text(name)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", name)
+    return _git(root, "rev-parse", "HEAD")
+
+
+def _full(root: Path, head: str, verdict: str = "pass", failed: str | None = None) -> None:
+    gates.save_full(root, {"verdict": verdict, "failed": failed, "reason": failed and f"{failed}: exit 1",
+                           "exit": failed and 1, "gates": [], "head": head})
+
+
+def test_a_merge_of_the_default_branch_is_not_verified_until_a_green_full_run_contains_it(tmp_path: Path) -> None:  # #708
+    _git(tmp_path, "init", "-q", "-b", "main")
+    _commit(tmp_path, "base")
+    _git(tmp_path, "switch", "-q", "-c", "feat")
+    before = _commit(tmp_path, "feature")
+    assert gates.merge_unverified(tmp_path) is None  # no merge of main: nothing to say
+    _git(tmp_path, "switch", "-q", "main")
+    _commit(tmp_path, "upstream")
+    _git(tmp_path, "switch", "-q", "feat")
+    _git(tmp_path, "-c", "user.name=T", "merge", "-q", "--no-edit", "main")
+    merge = _git(tmp_path, "rev-parse", "HEAD")
+    line = gates.merge_unverified(tmp_path)
+    assert line and line.startswith(f"NOT VERIFIED: HEAD merges main ({merge[:12]})") and "dkify gates run" in line
+    _full(tmp_path, before)  # green, but before the merge
+    assert "no full gates have passed since" in gates.merge_unverified(tmp_path)
+    _full(tmp_path, merge, "fail", "pytest")
+    assert "are not green (fail): pytest" in gates.merge_unverified(tmp_path)  # a red run names the gate
+    _full(tmp_path, merge)
+    assert gates.merge_unverified(tmp_path) is None
+    record = json.loads((tmp_path / ".dk/runs" / gates.FULL_RECORD).read_text())
+    assert {"verdict", "reason", "failed", "exit", "gates", "head", "ts"} <= set(record)  # #666's shape, plus when
+    _commit(tmp_path, "later")
+    assert gates.merge_unverified(tmp_path) is None  # a green run on an ancestor that holds the merge still counts
+    _git(tmp_path, "switch", "-q", "main")
+    _git(tmp_path, "merge", "-q", "--no-ff", "--no-edit", "feat")  # main merging a feature is not the case
+    (tmp_path / ".dk/runs" / gates.FULL_RECORD).unlink()
+    assert gates.merge_unverified(tmp_path) is None

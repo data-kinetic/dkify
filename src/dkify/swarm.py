@@ -718,6 +718,7 @@ def full_gates(project: Path, m: dict, cfg: dict) -> dict:
         raise
     except Exception as exc:  # a config, git or runner fault is no pass
         verdict.update(reason=f"{type(exc).__name__}: {exc}")
+    gates.save_full(project, verdict)  # it also stands for a merge of the default branch (#708)
     emit.event("swarm.full_gates", f"full gates on the merged head: {verdict['verdict']}"
                + (f" — {verdict['reason'] or verdict['failed']}" if verdict["verdict"] != "pass" else ""),
                run=m["run"], **verdict)

@@ -41,7 +41,7 @@ You are establishing the **project constitution**: the principles every later co
    ```
    Each `enforce` rule has exactly one check key: `grep = "<regex>"` (`must = "absent"` or `"present"`), `command = "<shell>"` (`must_exit = 0`, `timeout_s`), `file_exists = "<path>"` (`must = true` or `false`), `manual = "<why>"`, `max_lines = <n>`, `unique = "<regex>"` or `paths_exist = "<regex>"`; `message` is optional, and the files a rule reads go in the tag's `scope` (a rule may carry its own `scope` to narrow it further). `dkify tag list` also names the tags dkify ships ready to add, such as `MEMHY` (memory and context files within budget, no resolved blocker left in blockers.md, no repeated heading, no dangling path): `dkify tag add MEMHY`. `dkify tag add` writes one for you. A `manual` rule always reports SKIP — say so rather than pretending it is enforced. Prefer an existing tag from `dkify tag list` over a new one.
 6. Prove the tags work: `dkify --json tag check`. Exit 0 = pass, 1 = a violation (fix the rule or report the existing violation to the user — never weaken the rule silently), 3 = no checks ran.
-7. Record each significant choice in `.dk/memory/decisions.md` (next D-number, dated: Decision / Why / Consequences).
+7. Record each significant choice in `.dk/memory/decisions.md` (id `D-YYYYMMDD-<slug>`: today's date and a short kebab slug, so parallel branches never collide; an existing `D###` keeps its id, never renumber it; Decision / Why / Consequences).
 8. Run `dkify sync` so the agent context (the AGENTS block and rules) picks up the new principles and tags.
 
 ## Rules
@@ -55,7 +55,7 @@ You are establishing the **project constitution**: the principles every later co
 ```
 Constitution: .dk/memory/principles.md (<new|updated>)
 Tags: <ID> (<kind>) … — tag check: <pass|n violations|no checks>
-Decisions recorded: <D-numbers>
+Decisions recorded: <D-ids>
 Next: /dk-specify <brief>
 ```
 

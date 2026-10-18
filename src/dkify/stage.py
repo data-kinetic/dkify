@@ -312,6 +312,11 @@ def cmd_close(args) -> int:
         emit.event("error", f"Stage {stage.number} cannot close: swarm {red[-1]['run']} is {swarm.not_verified(red[-1])[0]}",
                    log=False)
         return 2
+    from dkify import gates
+
+    if line := gates.merge_unverified(project):  # #708: the default branch merged in, no green full run since
+        emit.event("error", f"Stage {stage.number} cannot close: {line}", log=False)
+        return 2
     rows = _stage_tasks(stage, view)
     if not rows:
         emit.event("error", f"Stage {stage.number} task range {stage.fields.get('task_range', '(none)')!r} "

@@ -44,7 +44,7 @@ Loop until `dkify --json stage status` reports `Pipeline state: done`:
    - `"local"`: close with `dkify stage close --no-evidence --next-action "<next stage's first step>"` once everything is green, recording the exit gate as "local: gates and check green, not merged";
    - `[build] pr = "stage"`: push the branch and open a draft PR (`gh pr create --draft`, body from `dkify report log --md`) before asking; never merge it yourself.
    A stage whose tasks are not all landed or deferred does not close — `stage close` refuses, and so do you.
-7. **Record.** `task verify` already committed each task's own doc edits (an amended contract lands with its code); anything else under the feature dir is committed by the stage close. Append the stage's `dkify report review --md` summary and any new decision to `memory/changelog.md` and `.dk/memory/decisions.md`; add a lesson with `/lessons-learned` when something cost more than one retry.
+7. **Record.** `task verify` already committed each task's own doc edits (an amended contract lands with its code); anything else under the feature dir is committed by the stage close. Append the stage's `dkify report review --md` summary and any new decision (`D-YYYYMMDD-<slug>`) to `memory/changelog.md` and `.dk/memory/decisions.md`; add a lesson with `/lessons-learned` when something cost more than one retry.
 
 ## Checkpoint
 

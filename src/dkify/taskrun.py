@@ -45,7 +45,7 @@ PIPELINE_PATHS = (".dk/runs/", ".dk/telemetry/", ".dk/specs/", ".dk/graph/", ".d
 # the row did not declare is not evidence of the task's work (a setup task that runs sync must
 # not pass the empty-done check on AGENTS.md alone). tilly-tally: declared .gitignore edits
 # were silently left uncommitted when these sat in PIPELINE_PATHS.
-SYNC_MANAGED = ("AGENTS.md", "CLAUDE.md", ".gitignore", ".env.example", ".claude/settings.json",
+SYNC_MANAGED = ("AGENTS.md", "CLAUDE.md", ".gitignore", ".gitattributes", ".env.example", ".claude/settings.json",
                 ".claude/settings.local.json", ".codex/hooks.json", ".claude/skills/", ".agents/skills/",
                 ".claude/agents/", ".codex/agents/", ".omp/agents/", ".omp/extensions/")
 KIND_LANE = {"setup": "fast", "test": "fast", "docs": "docs", "refactor": "premium", "code": "mid"}

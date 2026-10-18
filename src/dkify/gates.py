@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
+import json
 import os
 import re
 import shlex
@@ -557,6 +558,47 @@ def verdict(results: list[GateResult]) -> str:
 # ----------------------------------------------------------------------------- CLI: dkify gates list|run
 
 
+FULL_RECORD = "full-gates.json"  # in .dk/runs/: the last run of every configured gate, #666's `full_gates` shape
+
+
+def save_full(project: Path, record: dict) -> None:
+    from dkify import runlog
+
+    record = {**record, "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    runlog.write_json(runlog.runs_dir(project) / FULL_RECORD, record)
+    emit.event("gates.full", f"full-gates record for {record['head'][:12]}: {record['verdict']}",
+               head=record["head"], verdict=record["verdict"], failed=record.get("failed"))
+
+
+def merge_unverified(project: Path) -> str | None:
+    """#708: the NOT VERIFIED line while HEAD's own first-parent history merges the default branch and no green
+    full-gates record on HEAD (or an ancestor of it) contains that merge; None when nothing is merged or one does."""
+    from dkify import runlog, tags
+
+    git = lambda *a: paths.git(project, *a)  # noqa: E731
+    if not (branch := tags.default_branch(project)):
+        return None
+    twin = branch.removeprefix("origin/") if branch.startswith("origin/") else f"origin/{branch}"
+    refs = [r for r in (branch, twin) if git("rev-parse", "--verify", "--quiet", r) is not None]
+    merges = (git("rev-list", "--first-parent", "--merges", "--parents", "HEAD", "--not", *refs) or "").splitlines()
+    merge = next((c[0] for c in map(str.split, merges)
+                  if any(git("merge-base", "--is-ancestor", p, r) is not None for p in c[2:] for r in refs)), None)
+    if merge is None:
+        return None
+    try:
+        got = json.loads((runlog.runs_dir(project) / FULL_RECORD).read_text())
+    except (OSError, ValueError):
+        got = {}
+    head = got.get("head") or ""
+    covers = bool(head) and all(git("merge-base", "--is-ancestor", a, b) is not None
+                                for a, b in ((merge, head), (head, "HEAD")))
+    if covers and got.get("verdict") == "pass":
+        return None
+    why = (f"the full gates on {head[:12]} are not green ({got.get('verdict')}): {got.get('failed') or got.get('reason')}"
+           if covers else "no full gates have passed since")
+    return f"NOT VERIFIED: HEAD merges {branch} ({merge[:12]}) and {why}; run `dkify gates run` on this head"
+
+
 def cmd_list(args) -> int:
     from dkify import config
 
@@ -623,6 +665,10 @@ def cmd_run(args) -> int:
             raise
         stopped = exc
     outcome = verdict(results)
+    if not args.only:  # every configured gate: the full-gates record for this head (#708)
+        failed = next((r for r in results if not r.passed), None)
+        save_full(project, {"verdict": outcome, "failed": failed and failed.name, "reason": failed and failed.reason,
+                            "exit": failed and failed.exit, "gates": [r.record() for r in results], "head": head})
     emit.result({"verdict": outcome, "run_id": run_id, "gates": [r.record() for r in results]},
                 f"gates: {outcome}" + ("" if outcome == "pass" else f" — logs in .dk/runs/{run_id}/gates/"))
     if outcome == "interrupted" or stopped:

@@ -61,6 +61,8 @@ Stage 1 ⏳  Stage 2 ⏳
 
 ## New decisions by stage
 
+<!-- cite each by its id in .dk/memory/decisions.md: `D-YYYYMMDD-<slug>` (an old `D###` stays as it is) -->
+
 ## Replan history
 
 **Next action**: Run `/dk-stage status` to confirm the stages, then `/dk-implement` for Stage 1.
