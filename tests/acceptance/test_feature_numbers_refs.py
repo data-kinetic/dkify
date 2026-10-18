@@ -33,7 +33,7 @@ def _clones(dk, tmp_path):
 
 
 def _new(dk, clone):
-    res = dk("--json", "feature", "new", "--no-branch", "mine", cwd=clone)
+    res = dk("--json", "feature", "new", "mine", "--no-branch", cwd=clone)
     assert res.returncode == 0, res.stdout + res.stderr
     warnings = [e for e in res.events() if e["event"] == "warning"]
     return res.result()["feature"], warnings
