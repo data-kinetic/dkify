@@ -36,13 +36,15 @@ def locate(project: Path | None) -> tuple[str, Path] | None:
 
 
 def parse(text: str) -> tuple[str | None, list[dict]]:
-    """(version, [{id, title, binding, kind, scope}]) from a constitution file."""
+    """(version, [{id, title, binding, kind, tags, gate, scope}]) from a constitution file. A principle may bind
+    several tags (`**Tag**: NOLOG, SECRT`) and name the gate beside them; with no tag it is a gate's."""
     version = re.search(r"^version:\s*(\S+)", text, re.M)
     parts, rows = HEAD.split(text), []
     for i in range(1, len(parts), 3):
         f = {k.lower(): v for k, v in FIELD.findall(parts[i + 2])}
-        rows.append({"id": parts[i], "title": parts[i + 1], "binding": f.get("tag") or f.get("gate"),
-                     "kind": "tag" if "tag" in f else "gate", "scope": f.get("scope", "")})
+        tags = [t.strip() for t in f.get("tag", "").split(",") if t.strip()]
+        rows.append({"id": parts[i], "title": parts[i + 1], "binding": ", ".join(tags) or f.get("gate"),
+                     "kind": "tag" if tags else "gate", "tags": tags, "gate": f.get("gate"), "scope": f.get("scope", "")})
     return (version.group(1) if version else None), rows
 
 
@@ -74,7 +76,7 @@ def build(project: Path | None, scores: bool) -> dict | None:
     review = report.review(project) if scores and project else {}
     fleet = _fleet(project) if scores else {}
     for row in rows:
-        row["active"] = row["binding"] in active if row["kind"] == "tag" else None
+        row["active"] = all(t in active for t in row["tags"]) if row["tags"] else None
         if scores:
             first, agree = review.get("first_pass_rate"), (review.get("jev") or {}).get("agreement")
             row["dimensions"] = {"prevention": None, "detection": (100.0 if row["active"] else 0.0) if row["kind"] == "tag" else None,
@@ -125,17 +127,19 @@ def cmd_apply(args: argparse.Namespace) -> int:
     if project is None or data is None:
         return 2 if data is None else (emit.event("error", paths.no_project(), log=False) or 2)
     row = next((p for p in data["principles"] if p["id"] == args.id.upper()), None)
-    if row is None or row["kind"] != "tag" or row["binding"] not in tags.catalog():
-        why = "no such principle" if row is None else f"{row['id']} is bound to the {row['binding']} gate: nothing to apply"
+    catalog = tags.catalog()
+    if row is None or not row["tags"] or any(t not in catalog for t in row["tags"]):
+        why = "no such principle" if row is None else (f"{row['id']} is bound to {row['binding']}: nothing to apply"
+              if not row["tags"] else f"{row['id']} names a tag this dkify does not ship: {row['binding']}")
         emit.event("error", why, log=False)
         return 2
-    tag, shipped = row["binding"], tags.catalog()[row["binding"]]
-    if code := tags.write_tag(project, tag, dict(shipped), shipped["enforce"]):
-        return code
-    rows = tags.self_test([tag])
+    for tag in row["tags"]:
+        if code := tags.write_tag(project, tag, dict(catalog[tag]), catalog[tag]["enforce"]):
+            return code
+    rows = tags.self_test(row["tags"])
     ok = bool(rows) and all(r["control_ok"] and r["violation_ok"] for r in rows)
-    emit.result({"id": row["id"], "tag": tag, "added": True, "self_test_ok": ok},
-                f"{row['id']}: [{tag}] added; self-test {'pass' if ok else 'FAIL'}")
+    emit.result({"id": row["id"], "tags": row["tags"], "tag": row["tags"][0], "added": True, "self_test_ok": ok},
+                f"{row['id']}: [{', '.join(row['tags'])}] added; self-test {'pass' if ok else 'FAIL'}")
     return 0 if ok else 1
 
 

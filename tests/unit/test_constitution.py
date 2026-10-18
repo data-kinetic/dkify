@@ -52,7 +52,7 @@ def test_show_scores_lists_ten_principles_with_null_for_no_data(env, capsys):
     code, res = run(constitution.cmd_show, capsys, scores=True)
     assert code == 0 and res["schema"] == "dk.constitution.v1" and res["source"] == "packaged"
     assert [p["id"] for p in res["principles"]] == IDS
-    p = res["principles"][0]
+    p = res["principles"][1]
     assert p["binding"] == "MEMHY" and p["active"] is False and p["fleet_score"] is None
     assert p["dimensions"]["prevention"] is None and p["dimensions"]["reliability"] is None
     assert p["score"] == 0.0  # only detection has data: tag inactive
@@ -83,8 +83,8 @@ def test_ops_constitution_json_gives_the_fleet_score(env, capsys):
 
 def test_recommend_lists_inactive_tags_and_apply_removes_one(env, capsys):
     _, res = run(constitution.cmd_recommend, capsys)
-    assert [p["id"] for p in res["recommended"]] == IDS[:8]
-    assert res["recommended"][0]["command"] == "dkify constitution apply C-01"
+    assert [p["id"] for p in res["recommended"]] == ["C-02", "C-03", "C-05", "C-07", "C-08"]  # the tag-bound ones
+    assert res["recommended"][0]["command"] == "dkify constitution apply C-02"
     code, _ = run(constitution.cmd_apply, capsys, id="C-02")
     assert code == 0
     _, res = run(constitution.cmd_recommend, capsys)
@@ -96,9 +96,25 @@ def test_apply_adds_the_tag_and_runs_its_self_test(env, capsys, monkeypatch):
     seen = []
     real = tags.self_test
     monkeypatch.setattr(tags, "self_test", lambda only=None: seen.append(only) or real(only))
-    code, res = run(constitution.cmd_apply, capsys, id="c-04")
+    code, res = run(constitution.cmd_apply, capsys, id="c-05")
     assert code == 0 and res["tag"] == "NSHLL" and res["self_test_ok"] is True and seen == [["NSHLL"]]
     assert "[tags.NSHLL]" in (project / ".dk" / "config.toml").read_text()
+
+
+def test_a_principle_with_two_tags_is_active_only_when_both_are(env, capsys, monkeypatch):
+    _, project = env
+    seen = []
+    real = tags.self_test
+    monkeypatch.setattr(tags, "self_test", lambda only=None: seen.append(only) or real(only))
+    _, res = run(constitution.cmd_show, capsys, scores=False)
+    c03 = next(p for p in res["principles"] if p["id"] == "C-03")
+    assert c03["tags"] == ["NOLOG", "SECRT"] and c03["gate"] == "gate output redaction" and c03["active"] is False
+    code, res = run(constitution.cmd_apply, capsys, id="C-03")
+    assert code == 0 and res["tags"] == ["NOLOG", "SECRT"] and seen == [["NOLOG", "SECRT"]]
+    text = (project / ".dk" / "config.toml").read_text()
+    assert "[tags.NOLOG]" in text and "[tags.SECRT]" in text
+    _, res = run(constitution.cmd_show, capsys, scores=False)
+    assert next(p for p in res["principles"] if p["id"] == "C-03")["active"] is True
 
 
 def test_apply_exits_1_when_the_self_test_fails(env, capsys, monkeypatch):
