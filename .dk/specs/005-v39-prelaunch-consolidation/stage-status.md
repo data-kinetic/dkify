@@ -38,7 +38,7 @@ Stage 1 ✅  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳
 **Entry gate**: Stage 1 closed locally
 **Exit gate type**: code-only-safe
 **Exit gate**: every incident #713–#737, #704–#706, #708 has a regression test that failed before its fix; full pytest green; hook stop and plan-gate under 80 ms on a 10 MB events.jsonl; local close
-**Task range**: T004-T009,T018-T019
+**Task range**: T004-T009,T018-T019,T022
 **Delegated via**: /dk-swarm (parallel waves)
 **PR**: not opened
 **Merge sha**: —
@@ -51,6 +51,7 @@ Stage 1 ✅  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳
 - ⏳ T009 — feature numbers on every ref, feature rename (#704, #705)
 - ⏳ T018 — cold-cache plugin hydrate (#725, #732)
 - ⏳ T019 — date-slug decision/lesson ids, full gates after a default-branch merge (#706, #708)
+- ⏳ T022 — cold-cache hydrate for dir: sources (review of T018)
 
 ## Stage 3 — Tag dictionary, constitution, usage, contracts, Status UI (US3) ⏳
 
