@@ -21,7 +21,6 @@ from pathlib import Path
 from dkify import __version__, build_sha, config, context, emit, paths, render, stack
 
 SYNC_RECORD = ".dk/.sync.json"
-MANIFEST_3X = ".dk/manifest.json"  # dkify 3.x's install record: while it is here, the project is `dkify adopt`'s
 CI_WORKFLOW = ".github/workflows/dk.yml"
 CI_PIN = ".github/dkify.pin"  # the data-kinetic/dkify commit CI_WORKFLOW installs
 PROJECT_CONFIG = """\
@@ -63,7 +62,7 @@ class Transaction:
 
     def _note(self, action: str, rel: str) -> None:
         """One entry per path, its net effect: written twice is one write, deleted and written again is a
-        write, created and deleted again is nothing (adopt reported AGENTS.md twice, a replaced skill as
+        write, created and deleted again is nothing (the retired adopt reported AGENTS.md twice, a replaced skill as
         both deleted and created)."""
         done = next((i for i, (_, r) in enumerate(self.changes) if r == rel), None)
         if done is None:
@@ -399,9 +398,9 @@ def sync(root: Path, *, check: bool = False, force: bool = False, tx: Transactio
 
 def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
           lock_entries: dict | None = None, listed: bool = True) -> int:
-    if (root / MANIFEST_3X).is_file():  # 3.5 rendered beside 3.x's hooks and skills is a half-migration only adopt finishes
-        emit.event("sync.refused", f"nothing written: {root} still has a dkify 3.x install ({MANIFEST_3X}). Run `dkify adopt` "
-                   "(`--dry-run` lists every change first; a .dk/config.toml you wrote is kept)", log=False)
+    if paths.live_3x(root):  # 3.5 rendered beside 3.x's hooks and skills is a half-migration (an app's own manifest.json is no 3.x)
+        emit.event("sync.refused", f"nothing written: {root} still has a dkify 3.x install (.dk/manifest.json). Migrate it "
+                   "first: see UPGRADING.md (`python3 scripts/archive/adopt_3x.py` in a dkify checkout)", log=False)
         return 1
     cfg, _ = config.load(root)
     for key in ("agents", "stack", "attribution"):  # a misspelt one is a ConfigError: nothing is rendered from a guess

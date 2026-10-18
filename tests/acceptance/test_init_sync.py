@@ -356,3 +356,28 @@ def test_sync_all_defers_a_project_with_an_open_task(dk, make_repo):
     assert "T011 is open" in res.stdout
     assert (repo / "AGENTS.md").read_text() == agents
     assert "body" not in (repo / ".claude/skills/dk-specify/SKILL.md").read_text()
+
+
+ACTIONS = ("create", "write", "delete")  # what scaffold.Transaction records
+
+
+def _change_lines(stdout: str) -> list[str]:
+    return [line for line in stdout.splitlines() if line.startswith("  ") and line[2:].split(" ", 1)[0] in ACTIONS]
+
+
+def _change_events(res) -> list[tuple[str, str]]:
+    return [(e["event"].rsplit(".", 1)[1], e["path"]) for e in res.events()
+            if "path" in e and e["event"].rsplit(".", 1)[1] in ACTIONS]
+
+
+def test_init_and_sync_list_each_change_once(dk, tmp_path):
+    """Init's and sync's listings print each change once (adopt, since retired, once printed every one twice)."""
+    (root := tmp_path / "fresh").mkdir()
+    git(root, "init", "-q", "-b", "main")
+    init = dk.ok("--json", "init", "--agents", "claude", cwd=root)
+    listed = _change_events(init)
+    assert len(listed) > 20 and len({rel for _, rel in listed}) == len(listed)
+    (root / "AGENTS.md").unlink()
+    (root / ".claude/skills/dk-plan/SKILL.md").unlink()
+    synced = dk.ok("sync", cwd=root).stdout
+    assert sorted(_change_lines(synced)) == ["  create  .claude/skills/dk-plan/SKILL.md", "  create  AGENTS.md"]

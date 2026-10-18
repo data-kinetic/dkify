@@ -2,8 +2,8 @@
 (DKOSPLAT-98).
 
 3.x wrote `.env.*` into every project's .gitignore, and that also hid `.env.example`: the names-only
-template dkify itself writes and means to be committed. 3.5's own block never ignores it, but `adopt`
-keeps the project's .gitignore, so every adopted project went on hiding the file. With
+template dkify itself writes and means to be committed. 3.5's own block never ignores it, but the retired
+`adopt` kept the project's .gitignore, so every adopted project went on hiding the file. With
 `commit_renders = true` a fresh clone then failed `dkify check` on `create .env.example`, and no
 `dkify sync` could fix that, because the file could not be committed.
 
@@ -18,7 +18,6 @@ import subprocess
 import pytest
 
 from conftest import committable, git
-from test_adopt import build_3x
 
 # What 3.x's scaffold wrote (release/3.0, scaffold/init.py GITIGNORE_ENTRIES).
 RULE_3X = ("# DK - credentials. `.env.*` covers the backup shapes (.env.local.bak-<date>);\n"
@@ -34,7 +33,7 @@ def ignored(repo, *paths: str) -> list[str]:
 
 @pytest.fixture
 def carried(make_repo):
-    """A repo whose .gitignore has 3.x's credentials rule, as `adopt` leaves it."""
+    """A repo whose .gitignore has 3.x's credentials rule, as the retired `adopt` left it."""
     repo = make_repo("python")
     (repo / ".gitignore").write_text(RULE_3X)
     return repo
@@ -62,16 +61,6 @@ def test_only_the_template_is_un_ignored(dk, carried):
     dk.init(carried, agents="claude")
     assert ignored(carried, ".env.example", *SECRETS) == SECRETS
     dk.ok("sync", "--check", cwd=carried)
-
-
-def test_adopt_leaves_the_template_committable(dk, tmp_path):
-    legacy = build_3x(tmp_path / "legacy")
-    (legacy / ".gitignore").write_text(RULE_3X)
-    (legacy / ".env.example").write_text("# jev\nOPENROUTER_API_KEY=\n")
-    assert ignored(legacy, ".env.example") == [".env.example"]
-    dk.ok("adopt", cwd=legacy)
-    assert ignored(legacy, ".env.example", *SECRETS) == SECRETS
-    assert ".env.example" in committable(legacy)
 
 
 def test_a_template_holding_values_stays_ignored_and_sync_says_which(dk, carried):

@@ -21,18 +21,16 @@ def red(log: str | None = None) -> list[dict]:
 def seed(root: Path) -> None:
     # T001: first pass. Jev shadow says pass -> agrees.
     attempt(root, task="T001", attempt=1, lane="fast", outcome="done", gates=GREEN, duration_ms=10_000,
-            jev={"mode": "shadow", "verdict": "pass"}, commit="aaa1111")
+            plugin_gates={"jev": {"mode": "shadow", "verdict": "pass"}}, commit="aaa1111")
     # T002: fails once on fast, escalates to mid, passes. Jev said pass on the red one (disagree).
     attempt(root, task="T002", attempt=1, lane="fast", outcome="gate_failed", gates=red(), duration_ms=20_000,
-            jev={"verdict": "pass"}, run_id="r2")
+            plugin_gates={"jev": {"verdict": "pass"}}, run_id="r2")
     attempt(root, task="T002", attempt=2, lane="mid", escalated_from="fast", outcome="done", gates=GREEN,
             duration_ms=30_000, run_id="r2b")
     attempt(root, task="T002", attempt=2, lane="mid", outcome="merged", run_id="r2b")  # lifecycle, not an attempt
-    # T003: Jev uncertain but gates green (flagged, gates passed). Verdict comes from jev.jsonl.
+    # T003: Jev uncertain but gates green (flagged, gates passed). Verdict comes from plugin_gates.
     attempt(root, task="T003", attempt=1, lane="mid", outcome="awaiting_merge", gates=GREEN, duration_ms=40_000,
-            run_id="r3")
-    runs = root / ".dk" / "runs"
-    (runs / "jev.jsonl").write_text(json.dumps({"run_id": "r3", "task": "T003", "verdict": "uncertain"}) + "\n")
+            plugin_gates={"jev": {"verdict": "uncertain"}}, run_id="r3")
     # T006: env failure, twice.
     attempt(root, task="T006", attempt=1, lane="fast", outcome="env_failed", gates=red(), duration_ms=5_000)
     attempt(root, task="T006", attempt=2, lane="fast", outcome="env_failed", gates=red(), duration_ms=5_000)

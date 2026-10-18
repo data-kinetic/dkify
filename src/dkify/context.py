@@ -95,7 +95,7 @@ def gitignore(existing: str, patterns: list[str]) -> str:
 
 
 # dkify 3.x's credentials rule. It also hides .env.example, the names-only template 3.5 commits, and
-# `adopt` keeps a project's .gitignore: sync un-ignores the file from its own block (DKOSPLAT-98).
+# the retired `adopt` kept a project's .gitignore: sync un-ignores the file from its own block (DKOSPLAT-98).
 ENV_3X, ENV_KEEP = ".env.*", "!.env.example"
 ASSIGN = re.compile(r"^\s*(?:export\s+)?([A-Za-z_]\w*)\s*=(.*)$")
 

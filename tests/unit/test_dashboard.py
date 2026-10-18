@@ -68,8 +68,9 @@ def seed(root: Path) -> None:
             plugin_gates={"jev": {"exit": 0, "verdict": "skipped", "skipped": "no_api_key"}})
     attempt(root, task="T002", attempt=1, lane="fast", outcome="gate_failed", run_id="20260928T100000-aaaaaa",
             gates=[{"name": "pytest", "exit": 1, "passed": False, "log": ".dk/runs/20260928T100000-aaaaaa/gates/pytest.log"}],
-            jev={"verdict": "pass"})
-    attempt(root, task="T003", attempt=1, lane="mid", outcome="awaiting_merge", jev={"verdict": "uncertain"})
+            plugin_gates={"jev": {"verdict": "pass"}})
+    attempt(root, task="T003", attempt=1, lane="mid", outcome="awaiting_merge",
+            plugin_gates={"jev": {"verdict": "uncertain"}})
     runs = root / ".dk" / "runs"
     (runs / "20260928T100000-aaaaaa" / "gates").mkdir(parents=True)
     (runs / "20260928T100000-aaaaaa" / "gates" / "pytest.log").write_text("E boom\n")

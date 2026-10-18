@@ -220,7 +220,7 @@ def _passing_between(attempts: list[dict], start: str | None, end: str | None) -
     for a in attempts:
         ts = report.parse_ts(a.get("ts"))
         inside = ts is not None and not (lo and ts <= lo) and not (hi and ts > hi)
-        judges = {"jev": a.get("jev"), **(a["plugin_gates"] if isinstance(a.get("plugin_gates"), dict) else {})}
+        judges = a["plugin_gates"] if isinstance(a.get("plugin_gates"), dict) else {}
         for key, v in ((k, j.get("verdict")) for k, j in judges.items() if isinstance(j, dict)):
             if v in runlog.JUDGED:
                 if inside and (v == "pass" or verdicts.get((a.get("task"), key), v) != v):
