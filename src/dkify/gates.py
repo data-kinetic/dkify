@@ -19,7 +19,9 @@ A gate is a shell command with a policy:
   SIGHUP reached dkify while the gate ran; its whole group was ended, and the command exits
   128 + the signal).
 - Each gate runs inside the machine's gate budget (`dkify.budget`): it takes at least one worker
-  slot, at most its `workers`, and its command reads the number from DK_GATE_WORKERS. No slot
+  slot, at most its `workers`, and its command reads the number from DK_GATE_WORKERS (its children
+  DK_GATE_SLOT_PID, so a nested verify runs inside the grant). A preset gate asks for 1 (lint,
+  typecheck) or min(4, budget) (tests); an `extra` gate for its own `workers`, unset = all. No slot
   within `[gates] budget_timeout_s` is `unavailable`: the gate never ran.
 - Every run writes the FULL stdout/stderr, secrets redacted first, to
   `.dk/runs/<run_id>/gates/<name>.log`, capped at `[capture] max_mb` keeping head and tail.
@@ -43,6 +45,7 @@ from pathlib import Path
 from dkify import emit, paths, proc
 
 OUTCOMES = ("pass", "fail", "unavailable", "timeout", "interrupted")
+SERIAL_PRESETS = {"ruff", "mypy", "lint", "tsc", "go-vet", "cargo-check"}  # 1 slot; the preset's tests get min(4, budget)
 GATE_KEYS = {"name", "run", "timeout_s", "must_exit", "min_tests", "max_skips", "forbid_output", "changed_only",
              "workers"}
 ALWAYS_EXCLUDED = ("vendor/*", "third_party/*", "*/vendor/*", "*/third_party/*")
@@ -68,7 +71,7 @@ class Gate:
     forbid_output: list[str] = field(default_factory=list)
     changed_only: list[str] | bool | None = None
     source: str = "preset"
-    workers: int | None = None  # slots asked of the machine's gate budget; None = all of it
+    workers: int | None = None  # slots asked of the machine's gate budget; None = all of it (preset gates: configured())
 
     def as_dict(self) -> dict:
         return {k: getattr(self, k) for k in self.__dataclass_fields__}
@@ -147,7 +150,7 @@ def preset(root: Path, name: str) -> list[Gate]:
         return gates
     if name == "node":
         runner = stack.node_runner(root)
-        gates = [Gate("lint", f"{runner} run lint --if-present", 60)]
+        gates = [Gate("lint", f"{runner} run --if-present lint", 60)]
         if (root / "tsconfig.json").is_file():
             gates.append(Gate("tsc", f"{runner} exec tsc --noEmit", 120))
         gates.append(Gate("test", f"{runner} test", 180))
@@ -191,7 +194,7 @@ def _extra(raw: object) -> list[Gate]:
 
 def configured(project: Path, cfg: dict) -> tuple[str, list[Gate]]:
     """(preset name actually used, gates in run order). Names must be unique."""
-    from dkify import config, stack
+    from dkify import budget, config, stack
 
     section = cfg.get("gates", {}) if isinstance(cfg.get("gates"), dict) else {}
     chosen = section.get("preset", "auto")
@@ -200,7 +203,9 @@ def configured(project: Path, cfg: dict) -> tuple[str, list[Gate]]:
     config.refuse(cfg, "gates", "capture")  # a budget, timeout or log cap of another type is no number
     if chosen == "auto":
         chosen = stack.effective(project, own_stack)
-    gates = preset(project, chosen) + _extra(section.get("extra", []))
+    share = min(4, budget.size(cfg))  # a preset gate never asks for the whole machine (#734)
+    gates = [replace(g, workers=1 if g.name in SERIAL_PRESETS else share) for g in preset(project, chosen)]
+    gates += _extra(section.get("extra", []))
     names = [g.name for g in gates]
     dupes = sorted({n for n in names if names.count(n) > 1})
     if dupes:
@@ -426,12 +431,14 @@ def gate_env(project: Path, context: dict[str, str], base: dict | None = None) -
 
 
 def budget_env(env: dict, workers: int) -> dict:
-    """`env` plus the gate's grant. `pytest -n auto` starts PYTEST_XDIST_AUTO_NUM_WORKERS workers (an explicit
-    `-n 8` is left alone, and a smaller inherited value is kept). Vitest's own variables are NOT set: they
-    override `fileParallelism: false` upwards, so pass `--maxWorkers=$DK_GATE_WORKERS` instead."""
+    """`env` plus the gate's grant, and DK_GATE_SLOT_PID: the pid holding it. `pytest -n auto` starts
+    PYTEST_XDIST_AUTO_NUM_WORKERS workers (an explicit `-n 8` is left alone, and a smaller inherited value is kept).
+    Vitest's own variables are NOT set: they override `fileParallelism: false` upwards, so pass
+    `--maxWorkers=$DK_GATE_WORKERS` instead."""
     inherited = env.get("PYTEST_XDIST_AUTO_NUM_WORKERS", "")
     xdist = inherited if inherited.isdigit() and 0 < int(inherited) < workers else str(workers)
-    return {**env, "DK_GATE_WORKERS": str(workers), "PYTEST_XDIST_AUTO_NUM_WORKERS": xdist}
+    return {**env, "DK_GATE_WORKERS": str(workers), "PYTEST_XDIST_AUTO_NUM_WORKERS": xdist,
+            "DK_GATE_SLOT_PID": str(getattr(workers, "holder", os.getpid()))}
 
 
 def run_one(project: Path, gate: Gate, *, run_id: str, changed: list[str] | None, env: dict,
