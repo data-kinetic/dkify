@@ -10,14 +10,11 @@ from _entries import env, git, project  # noqa: F401
 from dkify import emit, features
 from test_feature_numbers import push_spec, with_origin
 
-RED = pytest.mark.xfail(strict=True, reason="#704: red until T007")
-
 
 def _text(captured) -> str:
     return captured.out + captured.err
 
 
-@RED
 def test_an_unfetched_head_is_named(project, tmp_path, capsys):
     _, other = with_origin(project, tmp_path)
     push_spec(other, "topic/y", "009-y")
@@ -27,7 +24,6 @@ def test_an_unfetched_head_is_named(project, tmp_path, capsys):
     assert "topic/y" in text and "fetch to check it" in text
 
 
-@RED
 def test_the_unfetched_warning_carries_the_names_in_json(project, tmp_path, capsys):
     _, other = with_origin(project, tmp_path)
     push_spec(other, "topic/y", "009-y")

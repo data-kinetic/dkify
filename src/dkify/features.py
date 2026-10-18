@@ -108,11 +108,16 @@ def taken_numbers(project: Path) -> list[int]:
     remote = paths.git(project, "ls-remote", "--heads", "origin", timeout=10)
     if remote is None and (paths.git(project, "remote") or "").strip():
         emit.warn("could not list origin's branches; the feature number was checked against this clone only")
-    refs += [(sha, ref.removeprefix("refs/heads/")) for sha, ref in (line.split("\t", 1) for line in (remote or "").splitlines())]
+    live = [(sha, ref.removeprefix("refs/heads/")) for sha, ref in (line.split("\t", 1) for line in (remote or "").splitlines())]
+    refs += live
     shas = list(dict.fromkeys(sha for sha, _ in refs))
     rows = paths.git(project, "cat-file", "--batch-check", input="".join(f"{s}\n{s}:.dk/specs\n" for s in shas)) if shas else ""
     if rows is None:
         emit.warn("could not read .dk/specs on this clone's branches; the feature number was checked against branch names only")
+    gone = {s for s, row in zip(shas, (rows or "").splitlines()[::2], strict=False) if row.endswith(" missing")}
+    if unfetched := sorted({n for s, n in live if s in gone}):
+        emit.warn(f"origin has {len(unfetched)} branch(es) this clone has not fetched ({', '.join(unfetched)}): their specs "
+                  "were not checked, so the number may be taken there; fetch to check it (git fetch origin)", branches=unfetched)
     trees = list(dict.fromkeys(r[0] for line in (rows or "").splitlines()[1::2] if (r := line.split())[1:2] == ["tree"]))
     shown = (paths.git(project, "show", "--no-color", *trees) or "").splitlines() if trees else []
     return [int(m[1]) for _, n in refs if (m := FEATURE_REF.search(n))] + [

@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import pytest
 from conftest import git
 
-RED_TWO = pytest.mark.xfail(strict=True, reason="#704: red until T007")
 
 
 def _push_spec(clone, branch, spec):
@@ -48,7 +46,6 @@ def test_done_when_one_topic_x_holding_007_picks_008(dk, tmp_path):
     assert _new(dk, a)[0] == "008-mine"
 
 
-@RED_TWO
 def test_done_when_two_an_unfetched_head_is_named(dk, tmp_path):
     a, b = _clones(dk, tmp_path)
     _push_spec(b, "topic/y", "009-y")

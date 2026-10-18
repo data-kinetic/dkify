@@ -32,7 +32,7 @@ Contract: contracts/feature-new.md. Repro: quickstart.md. Never push, open a PR 
 
 ## Phase 4 — US2: a live branch the clone has not fetched is named
 
-- [ ] T007 [US2] [kind:code] [model:mid] [fallback:premium] [needs:T003] Add plan Design step 5 to `taken_numbers`: the live tips whose own `cat-file` row is `missing` are named, sorted, in one `emit.warn` with `branches` data, worded as `contracts/feature-new.md` gives it. Remove T003's two warning markers and the Done-when-2 marker of T005, and measure the core delta (FR-003, FR-004) — `src/dkify/features.py`, `tests/unit/test_feature_numbers_unfetched.py`, `tests/acceptance/test_feature_numbers_refs.py`
+- [x] T007 [US2] [kind:code] [model:mid] [fallback:premium] [needs:T003] Add plan Design step 5 to `taken_numbers`: the live tips whose own `cat-file` row is `missing` are named, sorted, in one `emit.warn` with `branches` data, worded as `contracts/feature-new.md` gives it. Remove T003's two warning markers and the Done-when-2 marker of T005, and measure the core delta (FR-003, FR-004) — `src/dkify/features.py`, `tests/unit/test_feature_numbers_unfetched.py`, `tests/acceptance/test_feature_numbers_refs.py`
 - [ ] T008 [US2] [kind:docs] [model:fast] [fallback:mid] [needs:T003] Change `/dk-specify` step 3 (`dk-specify.md:15-19`) to say: `git fetch origin` before `feature new` (skip it offline); if it still warns that origin has branches this clone has not fetched, report the warning with the feature created. Remove T003's guidance marker, and keep the body under the skill lint budget (FR-010) — `src/dkify/share/commands/dk-specify.md`, `tests/unit/test_feature_numbers_unfetched.py`
 
 ## Phase 5 — US3: a spec in another worktree of this clone is counted
