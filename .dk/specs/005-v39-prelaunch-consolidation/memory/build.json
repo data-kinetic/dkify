@@ -1,15 +1,14 @@
 {
   "feature": "005-v39-prelaunch-consolidation",
   "phase": "stages",
-  "stage": 3,
+  "stage": 4,
   "wave": 1,
   "strategy": "swarm",
   "open_tasks": [
-    "T010",
-    "T011",
-    "T012",
-    "T020",
-    "T013"
+    "T014",
+    "T016",
+    "T015",
+    "T017"
   ],
   "escalations": {
     "T005": "premium (planned)",
@@ -20,7 +19,9 @@
     "T005": "approve",
     "T009": "approve",
     "T018": "changes_required -> T022",
-    "T019": "approve"
+    "T019": "approve",
+    "T011": "changes_required -> T023",
+    "T020": "approve"
   },
   "blocked": [],
   "stopped": null,
@@ -33,9 +34,26 @@
     "T009": "6db348df",
     "T018": "84b9bc96",
     "T019": "da1cacec",
-    "T022": "64a2eef5"
+    "T022": "64a2eef5",
+    "T011": "a8c90ebd",
+    "T020": "621c2b37",
+    "T023": "10508e12",
+    "T013": "6bd77965"
   },
-  "updated": "2026-10-18T19:50:16Z",
+  "updated": "2026-10-18T21:39:21Z",
   "swarm_run": null,
-  "in_flight": []
+  "in_flight": [],
+  "line_budget": {
+    "core_now": 14581,
+    "cap": 15000,
+    "plan": {
+      "T014": 80,
+      "T015": 150,
+      "T016": 170
+    }
+  },
+  "posted": {
+    "738_stage1": "issuecomment-6253856664",
+    "738_stage3": "issuecomment-6255286856"
+  }
 }

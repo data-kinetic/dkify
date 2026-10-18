@@ -98,3 +98,6 @@ Owner ruling: the core line budget (`tests/acceptance/test_budgets.py`) is 15,00
 
 ## D-20261018-cold-cache-fail-closed — a cold cache hydrates lock pins or fails closed (2026-10-18)
 `dkify sync`, `plugin exec`, `eject` and harness check fetch a lock-pinned entry the cache lacks at exactly its ref and sha (a `dir:` source: rebuilt from the folder) and accept it only at the lock's content hash; otherwise they fail closed naming it (005 T018, T022, #725). The old carry-forward from `.sync.json` is gone, so a CI job with an empty DKIFY_HOME needs access to the marketplace.
+
+## D-20261018-dkify-ops-pull — dkify-ops pulls from dkify; dkify never writes under ops/ (2026-10-18)
+Agreed with dk-os 018 (Track B) on dkify#738: dkify-ops, in its detached session-end, runs `dkify --json usage export [--since]`, `dkify --json usage digest` (opted-in only) and `dkify --json feedback incidents`; their output is frozen in `schemas/contracts/dkify-ops-pull.md` with replayed vectors. dkify reads `benchmarks.json`, `advisories.json`, `community.json` (and later `constitution.json`, `heal-recipes.json`) from `<connection root>/.dk/runs/ops/` when present and degrades without them. dkify authors the digest, `dk.incident.v1`, `dk.heal.patch.v1`; dk-os authors `dk.benchmarks.v1`, `dk.community.registration.v1` and the advisory shape.

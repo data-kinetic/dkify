@@ -3,8 +3,8 @@
 **Branch**: 738-v39-prelaunch-consolidation
 **Feature dir**: .dk/specs/005-v39-prelaunch-consolidation/
 **Pipeline state**: in-progress
-**Current stage pointer**: Stage 3
-**Last updated by**: dkify stage close at 2026-10-18T19:50Z
+**Current stage pointer**: Stage 4
+**Last updated by**: dkify stage close at 2026-10-18T21:39Z
 
 <!-- One branch, four stages (owner, 2026-10-18): each stage closes locally on green gates and a green
 `dkify check` ([build] autoclose = "local" in .dk/config.local.toml for this run), recorded as
@@ -13,7 +13,7 @@ becomes one stacked draft PR for review; the agent never merges. -->
 
 ## Dashboard
 
-Stage 1 ✅  Stage 2 ✅  Stage 3 ⏳  Stage 4 ⏳
+Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ⏳
 
 ---
 
@@ -54,22 +54,23 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ⏳  Stage 4 ⏳
 - ✅ T019 — date-slug decision/lesson ids, full gates after a default-branch merge (#706, #708)
 - ✅ T022 — cold-cache hydrate for dir: sources (review of T018)
 
-## Stage 3 — Tag dictionary, constitution, usage, contracts, Status UI (US3) ⏳
+## Stage 3 — Tag dictionary, constitution, usage, contracts, Status UI (US3) ✅
 
 **Entry gate**: Stage 2 closed locally
 **Exit gate type**: code-only-safe
 **Exit gate**: `dkify tag check --self-test` green for 8 tags; `dkify constitution show --scores` prints C-01..C-10; `task verify` captures task.usage from packaged dkify; contract schemas and vectors pinned and their sha posted on dkify#738; dashboard renders the new keys; local close
 **Task range**: T010-T013,T020,T023
 **Delegated via**: /dk-swarm (parallel waves)
+**Exit gate result**: local: gates and check green, not merged (T010 2215922f, T012 a337fe4b, T011 a8c90ebd, T020 621c2b37, T023 10508e12, T013 6bd77965); tag self-test 8/8; contract sha fd3b15bf posted on dkify#738 (issuecomment-6255286856); Status UI rendered from packaged template; CORE_LINES 14,581
 **PR**: not opened
 **Merge sha**: —
 
-- ⏳ T010 — the 8-tag dictionary with fixtures and --self-test
-- ⏳ T011 — 3-tier constitution and dkify constitution
-- ⏳ T012 — run_usage into core (#615)
-- ⏳ T020 — telemetry digest, dk.incident.v1, dk.heal.patch.v1 contracts
-- ⏳ T023 — constitution template from the owner's draft (review of T011)
-- ⏳ T013 — the Status UI dashboard
+- ✅ T010 — the 8-tag dictionary with fixtures and --self-test
+- ✅ T011 — 3-tier constitution and dkify constitution
+- ✅ T012 — run_usage into core (#615)
+- ✅ T020 — telemetry digest, dk.incident.v1, dk.heal.patch.v1 contracts
+- ✅ T023 — constitution template from the owner's draft (review of T011)
+- ✅ T013 — the Status UI dashboard
 
 ## Stage 4 — Trace, grounding, product model, heal, and the release ledger (US4) ⏳
 
@@ -92,6 +93,7 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ⏳  Stage 4 ⏳
 |---|---|---|
 | setup deletes dkify 3.0 leftovers from DKIFY_HOME (incl. credentials.json) | every machine that runs install.sh / dkify setup | none: deleted outright (owner, 2026-10-18); a 3.0 CLI re-registers |
 | no runtime state changed | Stage 2 | — |
+| no runtime state changed | Stage 3 | — |
 
 ## New decisions by stage
 
@@ -99,6 +101,8 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ⏳  Stage 4 ⏳
 
 - Stage 2: D-20261018-plugin-delta-env — plugin gates get the task delta as `DK_CHANGED_FILES` (a JSON list file), not a request key, because jev's `dk.plugin-gate.v1` request forbids extras; jev must read it (dk-harnesses). D-20261018-cold-cache-fail-closed — a lock-pinned plugin missing from the cache is fetched (or rebuilt from a `dir:` folder) and hash-checked, else sync fails closed; a cold-cache CI therefore needs marketplace access.
 
+- Stage 3: D-20261018-dkify-ops-pull — dkify-ops pulls `usage export`, `usage digest`, `feedback incidents` (frozen in schemas/contracts/dkify-ops-pull.md); dkify never writes under ops/. D-20261018-constitution-from-draft — the packaged constitution is the owner's C-01..C-10 draft, scores computed, never written.
+
 ## Replan history
 
-**Next action**: Run `/dk-build` for Stage 3: `dkify --json swarm prepare --stage` (wave: T010, T012).
+**Next action**: Run `/dk-build` for Stage 4: T014 and T016 (parallel), then T015, then T017.
