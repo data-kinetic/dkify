@@ -59,7 +59,7 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ⏳  Stage 4 ⏳
 **Entry gate**: Stage 2 closed locally
 **Exit gate type**: code-only-safe
 **Exit gate**: `dkify tag check --self-test` green for 8 tags; `dkify constitution show --scores` prints C-01..C-10; `task verify` captures task.usage from packaged dkify; contract schemas and vectors pinned and their sha posted on dkify#738; dashboard renders the new keys; local close
-**Task range**: T010-T013,T020
+**Task range**: T010-T013,T020,T023
 **Delegated via**: /dk-swarm (parallel waves)
 **PR**: not opened
 **Merge sha**: —
@@ -68,6 +68,7 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ⏳  Stage 4 ⏳
 - ⏳ T011 — 3-tier constitution and dkify constitution
 - ⏳ T012 — run_usage into core (#615)
 - ⏳ T020 — telemetry digest, dk.incident.v1, dk.heal.patch.v1 contracts
+- ⏳ T023 — constitution template from the owner's draft (review of T011)
 - ⏳ T013 — the Status UI dashboard
 
 ## Stage 4 — Trace, grounding, product model, heal, and the release ledger (US4) ⏳
