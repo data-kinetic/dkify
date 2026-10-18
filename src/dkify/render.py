@@ -220,8 +220,8 @@ def owner_of(label: str) -> str:
 def load_entries(project: Path, lock_entries: dict | None = None) -> list[tuple[str, object, dict]]:
     """[(owner, validate.Entry, rendered-from record)] for every harness and installed entry.
     Raises BlockedError listing every problem. A locked entry missing from the cache is
-    carried forward from the last record (offline; reported), with Entry None."""
-    from dkify import emit, gitsrc, lock, validate
+    fetched at its pin (`gitsrc.hydrate`); one that cannot be is a problem naming it."""
+    from dkify import gitsrc, lock, validate
 
     core = validate.core_names(project)
     problems: list[str] = []
@@ -245,19 +245,12 @@ def load_entries(project: Path, lock_entries: dict | None = None) -> list[tuple[
         locked = lock.load(project) if lock_entries is None else lock_entries
     except lock.LockError as exc:
         raise BlockedError([str(exc)]) from None
-    previous = lock.owners_record(project)
     for name, row in sorted(locked.items()):
         owner = f"{row['kind']}:{name}"
         try:
-            cache = gitsrc.cached(name, row["sha"], row["content_hash"])
+            cache = gitsrc.hydrate(project, name, row)
         except gitsrc.SourceError as exc:
             problems.append(f"{owner}: {exc}")
-            continue
-        if cache is None:
-            emit.warn(f"{owner} is not in this machine's cache, so its renders were not refreshed; "
-                      f"run `dkify {row['kind']} update {name}`")
-            if owner in previous:
-                found.append((owner, None, previous[owner]))
             continue
         entry, errs = validate.load_entry(row["kind"], cache, core=core, name=name, file_prefix=owner)
         problems += [str(e) for e in errs]
@@ -287,27 +280,9 @@ def load_entries(project: Path, lock_entries: dict | None = None) -> list[tuple[
 
 def render_entries(project: Path, skill_dirs: list[tuple[str, str]], lock_entries: dict | None = None, *,
                    agents: list[str] = (), cfg: dict | None = None) -> tuple[dict[str, tuple[str, str]], dict[str, dict]]:
-    import hashlib
-    import json as _json
-
     files: dict[str, tuple[str, str]] = {}
     owners: dict[str, dict] = {}
-    previous = None
     for owner, entry, record in load_entries(project, lock_entries):
-        if entry is None:  # cold cache: keep what is on disk, exactly as recorded
-            if previous is None:
-                try:
-                    previous = _json.loads((project / ".dk" / ".sync.json").read_text()).get("files", {})
-                except (OSError, ValueError):
-                    previous = {}
-            for rel, rec in previous.items():
-                path = project / rel
-                if owner_of(rec.get("source", "")) == owner and path.is_file():
-                    data = path.read_bytes()
-                    if hashlib.sha256(data).hexdigest() == rec.get("sha256"):
-                        files[rel] = (data.decode(), rec["source"])
-            owners[owner] = record
-            continue
         files.update(entry_files(owner, entry, skill_dirs, agents=agents, cfg=cfg))
         commands = {s.command_id: s.description for s in entry.skills}
         rules = rules_path(owner, entry)
