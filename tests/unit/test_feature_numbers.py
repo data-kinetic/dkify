@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import pytest
 from _entries import env, git, project  # noqa: F401
 from dkify import features, paths
 
@@ -77,7 +76,6 @@ def next_number(project) -> str:
     return features.create(project, "mine", branch=False)["feature"]
 
 
-@pytest.mark.xfail(strict=True, reason="#704: red until T006")
 def test_a_spec_on_a_remote_tracking_branch_without_a_number_is_counted(project, tmp_path):
     _, other = with_origin(project, tmp_path)
     push_spec(other, "topic/x", "007-x")
@@ -85,7 +83,6 @@ def test_a_spec_on_a_remote_tracking_branch_without_a_number_is_counted(project,
     assert next_number(project) == "008-mine"
 
 
-@pytest.mark.xfail(strict=True, reason="#704: red until T006")
 def test_a_spec_on_a_local_branch_is_counted(project, tmp_path):
     with_origin(project, tmp_path)
     git(project, "switch", "-qc", "local/z")
@@ -109,7 +106,6 @@ def test_a_tip_without_specs_changes_nothing(project, tmp_path, capsys):
     assert "warning" not in (out.out + out.err).lower()
 
 
-@pytest.mark.xfail(strict=True, reason="#704: red until T006")
 def test_a_spec_number_of_four_digits_counts(project, tmp_path):
     _, other = with_origin(project, tmp_path)
     push_spec(other, "main", "1000-x", base="main")
@@ -118,7 +114,6 @@ def test_a_spec_number_of_four_digits_counts(project, tmp_path):
     assert next_number(project) == "1001-mine"
 
 
-@pytest.mark.xfail(strict=True, reason="#704: red until T006")
 def test_a_held_live_tip_outside_every_branch_is_read(project, tmp_path, capsys):
     _, other = with_origin(project, tmp_path)
     push_spec(other, "topic/y", "009-y")
@@ -129,7 +124,6 @@ def test_a_held_live_tip_outside_every_branch_is_read(project, tmp_path, capsys)
     assert "has not fetched" not in out.out + out.err
 
 
-@pytest.mark.xfail(strict=True, reason="#704: red until T006")
 def test_thirty_branches_cost_a_fixed_number_of_git_calls(project, tmp_path, monkeypatch):
     _, other = with_origin(project, tmp_path)
     for i in range(30):
@@ -147,7 +141,6 @@ def test_thirty_branches_cost_a_fixed_number_of_git_calls(project, tmp_path, mon
     assert len(calls) <= 7, calls
 
 
-@pytest.mark.xfail(strict=True, reason="#704: red until T006")
 def test_unreadable_objects_are_warned(project, tmp_path, monkeypatch, capsys):
     _, other = with_origin(project, tmp_path)
     git(other, "switch", "-qc", "012-named")

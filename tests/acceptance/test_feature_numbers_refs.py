@@ -5,7 +5,6 @@ from __future__ import annotations
 import pytest
 from conftest import git
 
-RED_ONE = pytest.mark.xfail(strict=True, reason="#704: red until T006")
 RED_TWO = pytest.mark.xfail(strict=True, reason="#704: red until T007")
 
 
@@ -42,7 +41,6 @@ def _new(dk, clone):
     return res.result()["feature"], warnings
 
 
-@RED_ONE
 def test_done_when_one_topic_x_holding_007_picks_008(dk, tmp_path):
     a, b = _clones(dk, tmp_path)
     _push_spec(b, "topic/x", "007-x")

@@ -28,7 +28,7 @@ Contract: contracts/feature-new.md. Repro: quickstart.md. Never push, open a PR 
 
 ## Phase 3 — US1: a spec on a branch whose name carries no number is counted
 
-- [ ] T006 [US1] [kind:code] [model:mid] [fallback:premium] [needs:T002,T005] Add the `input` keyword to `paths.git` (`paths.py:86-92`). Rewrite `taken_numbers` (`features.py:100-111`) per plan Design steps 1–4, 6 and 8: (sha, name) refs; the distinct tips through one `cat-file --batch-check`; the FR-008 warning; one `git show --no-color` of the distinct trees, only when there are any; spec names by `FEATURE_DIR`, branch names by `FEATURE_REF`. Remove T002's markers and the Done-when-1 marker of T005, and measure the core delta (FR-001, FR-002, FR-005, FR-006, FR-007, FR-008) — `src/dkify/paths.py`, `src/dkify/features.py`, `tests/unit/test_feature_numbers.py`, `tests/acceptance/test_feature_numbers_refs.py`
+- [x] T006 [US1] [kind:code] [model:mid] [fallback:premium] [needs:T002,T005] Add the `input` keyword to `paths.git` (`paths.py:86-92`). Rewrite `taken_numbers` (`features.py:100-111`) per plan Design steps 1–4, 6 and 8: (sha, name) refs; the distinct tips through one `cat-file --batch-check`; the FR-008 warning; one `git show --no-color` of the distinct trees, only when there are any; spec names by `FEATURE_DIR`, branch names by `FEATURE_REF`. Remove T002's markers and the Done-when-1 marker of T005, and measure the core delta (FR-001, FR-002, FR-005, FR-006, FR-007, FR-008) — `src/dkify/paths.py`, `src/dkify/features.py`, `tests/unit/test_feature_numbers.py`, `tests/acceptance/test_feature_numbers_refs.py`
 
 ## Phase 4 — US2: a live branch the clone has not fetched is named
 
