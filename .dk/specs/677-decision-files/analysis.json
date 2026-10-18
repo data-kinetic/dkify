@@ -1,0 +1,146 @@
+[
+ {
+  "id": "A1",
+  "severity": "high",
+  "title": "The budget sign-off row was cited as T002 in plan.md, research.md, memory/context.md and D022; it is T008",
+  "location": {
+   "path": ".dk/specs/677-decision-files/plan.md",
+   "line": 165
+  },
+  "source": "dk-analyze",
+  "fix": "Replaced every reference with T008 (plan Summary, Principles, Rollout, Decisions #6, Risks; research R2/R3; context Open questions; D022 Consequences)",
+  "status": "fixed (round 1)"
+ },
+ {
+  "id": "A2",
+  "severity": "high",
+  "title": "plan.md's testing table gave the no-seed test to T011 and named the test rows T003–T008; tasks.md has T012 and T002–T007",
+  "location": {
+   "path": ".dk/specs/677-decision-files/plan.md",
+   "line": 149
+  },
+  "source": "dk-analyze",
+  "fix": "Table row now names T012; the red-first paragraph names T002–T007",
+  "status": "fixed (round 1)"
+ },
+ {
+  "id": "A3",
+  "severity": "high",
+  "title": "The red-first rule would mark controls that already pass (SC-003's numbered-decision conflict, T004's declared .gitattributes commit, T006's planted lint string) xfail strict, so XPASS strict turns those test rows red",
+  "location": {
+   "path": ".dk/specs/677-decision-files/tasks.md",
+   "line": 12
+  },
+  "source": "dk-analyze",
+  "fix": "tasks.md header and plan.md Testing strategy: only tests red on unchanged code carry the marker; T003, T004 and T006 name their unmarked controls",
+  "status": "fixed (round 1)"
+ },
+ {
+  "id": "A4",
+  "severity": "medium",
+  "title": "T011 added .gitattributes before T012 removed the decisions.md seed, so test_committed_file_budget (<= 25) could fail between them if init is already at the budget",
+  "location": {
+   "path": ".dk/specs/677-decision-files/tasks.md",
+   "line": 43
+  },
+  "source": "dk-analyze",
+  "fix": "T012 needs only T003 and runs before T011 ([needs:...,T012]); plan Risks says so",
+  "status": "fixed (round 1)"
+ },
+ {
+  "id": "A5",
+  "severity": "medium",
+  "title": "Adding .dk/memory/decisions/ to KNOWN_DK (exact matches) would still fail the skill lint on a body naming .dk/memory/decisions/<date>-<slug>.md",
+  "location": {
+   "path": ".dk/specs/677-decision-files/tasks.md",
+   "line": 47
+  },
+  "source": "dk-analyze",
+  "fix": "T013 and the plan add it to KNOWN_DK_PREFIXES (test_skill_lint.py:50)",
+  "status": "fixed (round 2)"
+ },
+ {
+  "id": "A6",
+  "severity": "medium",
+  "title": "8 of 16 rows wait on the held operator sign-off T008 (core line budget); the critical path T001 → T002 → T008 → T009 → T010 → T013 → T014 → T016 runs through a person",
+  "location": {
+   "path": ".dk/specs/677-decision-files/tasks.md",
+   "line": 39
+  },
+  "source": "dk-analyze",
+  "fix": "None needed in the artifacts: raising CORE_LINES is the owner's (D004). Fallback research R3 is specified; T008 re-plans T009/T010/T013 if it is chosen",
+  "status": "open (needs a person)"
+ },
+ {
+  "id": "A7",
+  "severity": "low",
+  "title": "T012 removes the seed before T013 rewrites the bodies: between those rows, on the branch only, a new project has no numbered file while the bodies still say to append to it",
+  "location": {
+   "path": ".dk/specs/677-decision-files/tasks.md",
+   "line": 43
+  },
+  "source": "dk-analyze",
+  "fix": "Accepted: the feature lands as one PR; nothing is released in between",
+  "status": "open (accepted)"
+ },
+ {
+  "id": "A8",
+  "severity": "low",
+  "title": "Sibling lanes overlap files: 678 likely edits src/dkify/cli.py (feature parser, :207) and tests/unit/test_skill_lint.py (CLI map, :22); any lane may append to capabilities.toml or UPGRADING.md",
+  "location": {
+   "path": ".dk/specs/677-decision-files/plan.md",
+   "line": 191
+  },
+  "source": "dk-analyze",
+  "fix": "Hunks placed apart (COMMAND_MODULES :148–164, map entry after :40, ledger row after [memory], UPGRADING after :143); re-audit after each merge",
+  "status": "open (watch)"
+ },
+ {
+  "id": "A9",
+  "severity": "info",
+  "title": "Done-when 1 ('through /dk-plan') is proved in two parts: SC-001 runs the prescribed command on two branches (T002/T009), and the lint binds dk-plan.md to that command (T006/T013)",
+  "location": {
+   "path": ".dk/specs/677-decision-files/spec.md",
+   "line": 113
+  },
+  "source": "dk-analyze",
+  "fix": "none",
+  "status": "info"
+ },
+ {
+  "id": "A10",
+  "severity": "info",
+  "title": "research R2's sketch exits 2 for an ambiguous show; FR-007 and the contract fix exit 1",
+  "location": {
+   "path": ".dk/specs/677-decision-files/research.md",
+   "line": 34
+  },
+  "source": "dk-analyze",
+  "fix": "none: the contract is the source",
+  "status": "info"
+ },
+ {
+  "id": "A11",
+  "severity": "info",
+  "title": "CHANGELOG.md is not declared: scripts/bump_version.py generates it from merged PR titles at release",
+  "location": {
+   "path": ".dk/specs/677-decision-files/tasks.md",
+   "line": 51
+  },
+  "source": "dk-analyze",
+  "fix": "none",
+  "status": "info"
+ },
+ {
+  "id": "A12",
+  "severity": "low",
+  "title": "T013 is [kind:docs] though it also edits tests/unit/test_skill_lint.py (the CLI map, the prefix, the xfail markers)",
+  "location": {
+   "path": ".dk/specs/677-decision-files/tasks.md",
+   "line": 47
+  },
+  "source": "dk-analyze",
+  "fix": "Accepted: the change is mostly prose and the lint edit is mechanical; the gate runs the lint",
+  "status": "open (accepted)"
+ }
+]
