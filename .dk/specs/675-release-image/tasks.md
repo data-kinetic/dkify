@@ -24,7 +24,7 @@ Contracts: contracts/release-image-cli.md, contracts/workflows.md, contracts/ima
 
 ## Phase 3 — US2: a broken image build is red on the pull request
 
-- [ ] T009 [US2] [kind:code] [model:mid] [fallback:premium] Add the `image` workflow as `contracts/workflows.md` specifies: unfiltered PR and push-to-main triggers, `contents: read` only, reproducibility for amd64, build and smoke for both platforms, exact-name cleanup, every action SHA-pinned (FR-008, FR-014) — `.github/workflows/image.yml`
+- [x] T009 [US2] [kind:code] [model:mid] [fallback:premium] Add the `image` workflow as `contracts/workflows.md` specifies: unfiltered PR and push-to-main triggers, `contents: read` only, reproducibility for amd64, build and smoke for both platforms, exact-name cleanup, every action SHA-pinned (FR-008, FR-014) — `.github/workflows/image.yml`
 - [ ] T010 [US2] [kind:test] [model:mid] [fallback:premium] [needs:T009] Test the SHA-pin rule and the `image` workflow's invariants (unfiltered triggers, no login, push or write grant, `ubuntu-latest`), each with a planted violation (FR-008, FR-014, SC-007) — `tests/unit/test_image_workflows.py`
 
 ## Phase 4 — US1: a consumer pins a released image by digest
