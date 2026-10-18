@@ -26,6 +26,8 @@ import argparse
 import hashlib
 import json
 import os
+import re
+import sys
 import time
 import traceback
 from pathlib import Path
@@ -36,6 +38,8 @@ SCHEMA = "dk.dkify-incident.v1"
 KINDS = ("exception", "hook_error", "hook_slow", "friction")
 STATUSES = ("open", "fixed", "wontfix")
 PACKAGE = Path(__file__).resolve().parent
+HOST = (sys.platform, "%d.%d" % sys.version_info[:2])  # dk.incident.v1 `os` and `python`: this machine's
+_PATH = re.compile(r"(?:~|[A-Za-z]:)?[/\\]\S*")  # an absolute or ~ path, anywhere in a string
 
 
 def store() -> Path:
@@ -130,6 +134,15 @@ def incidents() -> list[dict]:
     return sorted(out, key=lambda r: r.get("last", ""), reverse=True)
 
 
+def incident(rec: dict) -> dict:
+    """The `dk.incident.v1` of one record (schemas/contracts/dk.incident.v1.md): no summary, path, project or traceback."""
+    return {"schema": "dk.incident.v1", "fingerprint": f"dkfp{rec.get('fp')}", "kind": rec.get("kind"),
+            "command": _PATH.sub("<path>", _scrub(str(rec.get("command") or ""))), "exc_type": rec.get("exc_type") or None,
+            "dkify_version": rec.get("version"), "os": HOST[0], "python": HOST[1], "count": rec.get("count"),
+            "first_seen": rec.get("first"), "last_seen": rec.get("last"), "status": rec.get("status", "open"),
+            "fixed_in": rec["fixed_in"] if re.fullmatch(r"[0-9a-f]{7,40}", str(rec.get("fixed_in"))) else None}
+
+
 def _load(fp: str) -> tuple[Path, dict] | None:
     matches = [p for p in store().glob(f"{fp}*.json")] if fp and "/" not in fp else []
     if len(matches) != 1:
@@ -164,6 +177,9 @@ def cmd_feedback(args: argparse.Namespace) -> int:
         return 0
     if args.action == "send":
         return send(project, args.yes)
+    if args.action == "incidents":  # what dkify-ops pulls: dk.incident.v1 lines only (as `usage export`), never emit
+        sys.stdout.write("".join(json.dumps(incident(r), sort_keys=True, separators=(",", ":")) + "\n" for r in incidents()))
+        return 0
     if args.action == "list":
         rows = [r for r in incidents() if args.all or r.get("status") == "open"]
         human = "\n".join(f"{r['fp']}  {r['kind']:10} ×{r.get('count', 1):<3} {r.get('status', 'open'):7} "
@@ -282,7 +298,8 @@ def doctor_findings() -> list[tuple[str, str, str]]:
 
 def register(sub: argparse._SubParsersAction) -> None:
     p = sub.add_parser("feedback", help="dkify's own incidents on this machine: record, list, mark fixed")
-    p.add_argument("action", choices=["add", "list", "show", "fix", "wontfix", "reopen", "send"])
+    p.add_argument("action", choices=["add", "list", "show", "fix", "wontfix", "reopen", "send", "incidents"],
+                   help="incidents: print each incident as one dk.incident.v1 JSON line (what dkify-ops pulls)")
     p.add_argument("fp", nargs="?", help="incident fingerprint (a unique prefix is enough)")
     p.add_argument("text", nargs="*", help="for add: what dkify did, and what you expected")
     p.add_argument("--command", dest="command_name", help="for add: the dkify command it concerns")

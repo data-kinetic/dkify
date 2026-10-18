@@ -1,0 +1,193 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.datakinetic.com/dkify/dk.telemetry-digest.v1.json",
+  "title": "dk.telemetry-digest.v1",
+  "description": "The anonymized telemetry digest of one dk.run.v3 record, as `dkify --json usage digest` prints it (schemas/contracts/dk.telemetry-digest.v1.md). Counts and enums only: no path, file name, command, prompt, branch name or source text. Identity (digest_id, workspace, repository) is an HMAC-SHA256 keyed with the machine's local salt (~/.dk/salt), which never leaves the machine.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "digest_id",
+    "workspace",
+    "repository",
+    "dkify_version",
+    "stack",
+    "lane",
+    "model",
+    "outcome",
+    "duration_ms",
+    "tokens",
+    "compactions",
+    "rereads_after",
+    "failed_gate",
+    "signatures"
+  ],
+  "properties": {
+    "schema": {
+      "const": "dk.telemetry-digest.v1"
+    },
+    "digest_id": {
+      "type": "string",
+      "pattern": "^hmac-sha256:[0-9a-f]{64}$",
+      "description": "HMAC of `<run_id>#<revision>`: the idempotent replay key"
+    },
+    "workspace": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^hmac-sha256:[0-9a-f]{64}$",
+      "description": "HMAC of the absolute path of the project's connection root"
+    },
+    "repository": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^hmac-sha256:[0-9a-f]{64}$",
+      "description": "HMAC of the connection root's directory name"
+    },
+    "dkify_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+[0-9A-Za-z.+-]*$",
+      "maxLength": 64
+    },
+    "stack": {
+      "enum": [
+        "uv-workspace",
+        "python",
+        "node",
+        "go",
+        "rust",
+        "none",
+        null
+      ]
+    },
+    "lane": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@\\[\\]-]{0,127}$"
+    },
+    "model": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@\\[\\]-]{0,127}$"
+    },
+    "outcome": {
+      "enum": [
+        "done",
+        "failed",
+        "blocked",
+        "deferred",
+        "interrupted",
+        "rejected",
+        "gate_failed",
+        "gate_unavailable",
+        "reviewer_rejected",
+        "reviewer_unavailable",
+        "budget_halt",
+        "turn_halt",
+        "timeout",
+        "model_error",
+        "sandbox_violation",
+        "conflict",
+        "stuck_loop",
+        "no_result",
+        "cancelled"
+      ]
+    },
+    "duration_ms": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "tokens": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "prompt",
+        "completion",
+        "thinking",
+        "cache_read",
+        "cache_write"
+      ],
+      "properties": {
+        "prompt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "completion": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "thinking": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "cache_read": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "cache_write": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        }
+      }
+    },
+    "compactions": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "how many compactions; null when unknown"
+    },
+    "rereads_after": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "files read again after a compaction, summed over the compactions that counted them; null when none did"
+    },
+    "failed_gate": {
+      "enum": [
+        "lint",
+        "typecheck",
+        "test",
+        "other",
+        null
+      ],
+      "description": "the category of the first gate that did not pass; never its name or command"
+    },
+    "signatures": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^(dkfp[0-9a-f]{16}|dk-sig-[0-9a-f]{16})$"
+      },
+      "description": "dkify tool-incident fingerprints (dkfp…) seen during the run, and heal signatures (dk-sig-…): signatures only, sorted, no duplicates"
+    }
+  }
+}

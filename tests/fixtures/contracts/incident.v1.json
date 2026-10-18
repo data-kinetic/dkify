@@ -1,0 +1,295 @@
+{
+  "schema": "dk.contract-vectors.v1",
+  "contract": "dk.incident.v1",
+  "producer": {
+    "function": "dkify.feedback.incident",
+    "canonicalization": "RFC 8785 (JCS)",
+    "digest": "sha256: + hex SHA-256 of the canonical UTF-8 bytes"
+  },
+  "host": [
+    "linux",
+    "3.14"
+  ],
+  "valid": [
+    {
+      "name": "exception",
+      "about": "a crash: summary, frame, traceback and projects never leave",
+      "source": {
+        "schema": "dk.dkify-incident.v1",
+        "fp": "0123456789abcdef",
+        "kind": "exception",
+        "command": "tasks",
+        "exc_type": "RuntimeError",
+        "frame": "dkify/tasks_cli.py:cmd_tasks",
+        "summary": "RuntimeError: boom",
+        "first": "2026-10-06T05:03:10Z",
+        "count": 2,
+        "status": "open",
+        "projects": [
+          "acme"
+        ],
+        "last": "2026-10-06T05:03:11Z",
+        "version": "3.9.0",
+        "sha": "0123456789abcdef0123456789abcdef01234567",
+        "traceback": "Traceback (most recent call last): ..."
+      },
+      "document": {
+        "schema": "dk.incident.v1",
+        "fingerprint": "dkfp0123456789abcdef",
+        "kind": "exception",
+        "command": "tasks",
+        "exc_type": "RuntimeError",
+        "dkify_version": "3.9.0",
+        "os": "linux",
+        "python": "3.14",
+        "count": 2,
+        "first_seen": "2026-10-06T05:03:10Z",
+        "last_seen": "2026-10-06T05:03:11Z",
+        "status": "open",
+        "fixed_in": null
+      },
+      "canonical": "{\"command\":\"tasks\",\"count\":2,\"dkify_version\":\"3.9.0\",\"exc_type\":\"RuntimeError\",\"fingerprint\":\"dkfp0123456789abcdef\",\"first_seen\":\"2026-10-06T05:03:10Z\",\"fixed_in\":null,\"kind\":\"exception\",\"last_seen\":\"2026-10-06T05:03:11Z\",\"os\":\"linux\",\"python\":\"3.14\",\"schema\":\"dk.incident.v1\",\"status\":\"open\"}",
+      "sha256": "sha256:26b470a8b988ae1a6b8d95496c9714188a7cf5ad57369a97c39f12624b00b50c"
+    },
+    {
+      "name": "redaction",
+      "about": "friction whose command carries a secret-shaped token and an absolute path: redacted to [REDACTED] and <path>; the summary and detail carrying both are dropped",
+      "source": {
+        "schema": "dk.dkify-incident.v1",
+        "fp": "fedcba9876543210",
+        "kind": "friction",
+        "command": "deploy --token sk-ant-FAKE-not-a-real-key-0000 /home/dev/acme/scripts/run.sh",
+        "exc_type": "",
+        "frame": "",
+        "summary": "verify leaked sk-ant-FAKE-not-a-real-key-0000 from /home/dev/acme/.env",
+        "first": "2026-10-05T10:00:00Z",
+        "count": 1,
+        "status": "open",
+        "projects": [
+          "acme"
+        ],
+        "last": "2026-10-05T10:00:00Z",
+        "version": "3.9.0",
+        "sha": null,
+        "detail": "{'path': '/home/dev/acme'}"
+      },
+      "document": {
+        "schema": "dk.incident.v1",
+        "fingerprint": "dkfpfedcba9876543210",
+        "kind": "friction",
+        "command": "deploy --token [REDACTED] <path>",
+        "exc_type": null,
+        "dkify_version": "3.9.0",
+        "os": "linux",
+        "python": "3.14",
+        "count": 1,
+        "first_seen": "2026-10-05T10:00:00Z",
+        "last_seen": "2026-10-05T10:00:00Z",
+        "status": "open",
+        "fixed_in": null
+      },
+      "canonical": "{\"command\":\"deploy --token [REDACTED] <path>\",\"count\":1,\"dkify_version\":\"3.9.0\",\"exc_type\":null,\"fingerprint\":\"dkfpfedcba9876543210\",\"first_seen\":\"2026-10-05T10:00:00Z\",\"fixed_in\":null,\"kind\":\"friction\",\"last_seen\":\"2026-10-05T10:00:00Z\",\"os\":\"linux\",\"python\":\"3.14\",\"schema\":\"dk.incident.v1\",\"status\":\"open\"}",
+      "sha256": "sha256:bb45022402a27c660081195e16fb2035e815679b6a01e5e9495ca91c892b767b"
+    },
+    {
+      "name": "fixed",
+      "about": "marked fixed: status and the fixing commit",
+      "source": {
+        "schema": "dk.dkify-incident.v1",
+        "fp": "00000000deadbeef",
+        "kind": "hook_slow",
+        "command": "hook tag-gate",
+        "exc_type": "",
+        "frame": "dkify/tasks_cli.py:cmd_tasks",
+        "summary": "RuntimeError: boom",
+        "first": "2026-10-06T05:03:10Z",
+        "count": 2,
+        "status": "fixed",
+        "projects": [
+          "acme"
+        ],
+        "last": "2026-10-06T05:03:11Z",
+        "version": "3.9.0",
+        "sha": "0123456789abcdef0123456789abcdef01234567",
+        "traceback": "Traceback (most recent call last): ...",
+        "fixed_in": "89abcdef0123456789abcdef0123456789abcdef",
+        "seen_after_fix": "2026-10-07T00:00:00Z"
+      },
+      "document": {
+        "schema": "dk.incident.v1",
+        "fingerprint": "dkfp00000000deadbeef",
+        "kind": "hook_slow",
+        "command": "hook tag-gate",
+        "exc_type": null,
+        "dkify_version": "3.9.0",
+        "os": "linux",
+        "python": "3.14",
+        "count": 2,
+        "first_seen": "2026-10-06T05:03:10Z",
+        "last_seen": "2026-10-06T05:03:11Z",
+        "status": "fixed",
+        "fixed_in": "89abcdef0123456789abcdef0123456789abcdef"
+      },
+      "canonical": "{\"command\":\"hook tag-gate\",\"count\":2,\"dkify_version\":\"3.9.0\",\"exc_type\":null,\"fingerprint\":\"dkfp00000000deadbeef\",\"first_seen\":\"2026-10-06T05:03:10Z\",\"fixed_in\":\"89abcdef0123456789abcdef0123456789abcdef\",\"kind\":\"hook_slow\",\"last_seen\":\"2026-10-06T05:03:11Z\",\"os\":\"linux\",\"python\":\"3.14\",\"schema\":\"dk.incident.v1\",\"status\":\"fixed\"}",
+      "sha256": "sha256:1e3943ab362c697e508749457ecb9c1b5c653c601ed497917339562fda27e9a6"
+    },
+    {
+      "name": "fixed-in-not-a-sha",
+      "about": "a fixed_in that is no commit sha is null",
+      "source": {
+        "schema": "dk.dkify-incident.v1",
+        "fp": "1111111111111111",
+        "kind": "hook_slow",
+        "command": "hook tag-gate",
+        "exc_type": "",
+        "frame": "dkify/tasks_cli.py:cmd_tasks",
+        "summary": "RuntimeError: boom",
+        "first": "2026-10-06T05:03:10Z",
+        "count": 2,
+        "status": "fixed",
+        "projects": [
+          "acme"
+        ],
+        "last": "2026-10-06T05:03:11Z",
+        "version": "3.9.0",
+        "sha": "0123456789abcdef0123456789abcdef01234567",
+        "traceback": "Traceback (most recent call last): ...",
+        "fixed_in": "main",
+        "seen_after_fix": "2026-10-07T00:00:00Z"
+      },
+      "document": {
+        "schema": "dk.incident.v1",
+        "fingerprint": "dkfp1111111111111111",
+        "kind": "hook_slow",
+        "command": "hook tag-gate",
+        "exc_type": null,
+        "dkify_version": "3.9.0",
+        "os": "linux",
+        "python": "3.14",
+        "count": 2,
+        "first_seen": "2026-10-06T05:03:10Z",
+        "last_seen": "2026-10-06T05:03:11Z",
+        "status": "fixed",
+        "fixed_in": null
+      },
+      "canonical": "{\"command\":\"hook tag-gate\",\"count\":2,\"dkify_version\":\"3.9.0\",\"exc_type\":null,\"fingerprint\":\"dkfp1111111111111111\",\"first_seen\":\"2026-10-06T05:03:10Z\",\"fixed_in\":null,\"kind\":\"hook_slow\",\"last_seen\":\"2026-10-06T05:03:11Z\",\"os\":\"linux\",\"python\":\"3.14\",\"schema\":\"dk.incident.v1\",\"status\":\"fixed\"}",
+      "sha256": "sha256:727c7e5aa93bd69738b08838cb454e7725e3ae7b1a58e0a04838470c390b5ad9"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "bare-fp",
+      "reason": "the fingerprint carries the dkfp prefix",
+      "document": {
+        "schema": "dk.incident.v1",
+        "fingerprint": "0123456789abcdef",
+        "kind": "exception",
+        "command": "tasks",
+        "exc_type": "RuntimeError",
+        "dkify_version": "3.9.0",
+        "os": "linux",
+        "python": "3.14",
+        "count": 2,
+        "first_seen": "2026-10-06T05:03:10Z",
+        "last_seen": "2026-10-06T05:03:11Z",
+        "status": "open",
+        "fixed_in": null
+      }
+    },
+    {
+      "name": "path-in-command",
+      "reason": "a command never carries a path",
+      "document": {
+        "schema": "dk.incident.v1",
+        "fingerprint": "dkfp0123456789abcdef",
+        "kind": "exception",
+        "command": "tasks /home/dev/acme",
+        "exc_type": "RuntimeError",
+        "dkify_version": "3.9.0",
+        "os": "linux",
+        "python": "3.14",
+        "count": 2,
+        "first_seen": "2026-10-06T05:03:10Z",
+        "last_seen": "2026-10-06T05:03:11Z",
+        "status": "open",
+        "fixed_in": null
+      }
+    },
+    {
+      "name": "zero-count",
+      "reason": "an incident was seen at least once",
+      "document": {
+        "schema": "dk.incident.v1",
+        "fingerprint": "dkfp0123456789abcdef",
+        "kind": "exception",
+        "command": "tasks",
+        "exc_type": "RuntimeError",
+        "dkify_version": "3.9.0",
+        "os": "linux",
+        "python": "3.14",
+        "count": 0,
+        "first_seen": "2026-10-06T05:03:10Z",
+        "last_seen": "2026-10-06T05:03:11Z",
+        "status": "open",
+        "fixed_in": null
+      }
+    },
+    {
+      "name": "kind-outside-enum",
+      "reason": "kind is one of the four dkify records",
+      "document": {
+        "schema": "dk.incident.v1",
+        "fingerprint": "dkfp0123456789abcdef",
+        "kind": "panic",
+        "command": "tasks",
+        "exc_type": "RuntimeError",
+        "dkify_version": "3.9.0",
+        "os": "linux",
+        "python": "3.14",
+        "count": 2,
+        "first_seen": "2026-10-06T05:03:10Z",
+        "last_seen": "2026-10-06T05:03:11Z",
+        "status": "open",
+        "fixed_in": null
+      }
+    },
+    {
+      "name": "summary-key",
+      "reason": "the summary never leaves the machine",
+      "document": {
+        "schema": "dk.incident.v1",
+        "fingerprint": "dkfp0123456789abcdef",
+        "kind": "exception",
+        "command": "tasks",
+        "exc_type": "RuntimeError",
+        "dkify_version": "3.9.0",
+        "os": "linux",
+        "python": "3.14",
+        "count": 2,
+        "first_seen": "2026-10-06T05:03:10Z",
+        "last_seen": "2026-10-06T05:03:11Z",
+        "status": "open",
+        "fixed_in": null,
+        "summary": "RuntimeError: boom"
+      }
+    },
+    {
+      "name": "missing-status",
+      "reason": "status is required",
+      "document": {
+        "schema": "dk.incident.v1",
+        "fingerprint": "dkfp0123456789abcdef",
+        "kind": "exception",
+        "command": "tasks",
+        "exc_type": "RuntimeError",
+        "dkify_version": "3.9.0",
+        "os": "linux",
+        "python": "3.14",
+        "count": 2,
+        "first_seen": "2026-10-06T05:03:10Z",
+        "last_seen": "2026-10-06T05:03:11Z",
+        "fixed_in": null
+      }
+    }
+  ]
+}
