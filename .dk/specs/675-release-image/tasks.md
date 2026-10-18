@@ -11,7 +11,7 @@ Contracts: contracts/release-image-cli.md, contracts/workflows.md, contracts/ima
 ## Phase 1 — Setup
 
 - [x] T001 [kind:setup] [model:fast] [fallback:mid] [intent:verify] Check what the gates and the bounded builds need on this machine and record it: the pytest gate passes on the branch at 2 workers, `docker buildx version` is ≥ 0.13, and a `docker-container` builder from the BuildKit image in `research.md` R10 can be created with `cpuset-cpus=0-1` and removed by its exact name — `.dk/specs/675-release-image/research/local-build.md`
-- [ ] T002 [P] [kind:setup] [model:fast] [fallback:mid] Add the build inputs pinned outside the Dockerfile: the BuildKit and binfmt images by digest, and the hatchling build constraints with hashes (`uv pip compile --generate-hashes --python-version 3.14`, the image's Python; the command in a header comment) — `image/builder.toml`, `image/build-constraints.txt`
+- [x] T002 [P] [kind:setup] [model:fast] [fallback:mid] Add the build inputs pinned outside the Dockerfile: the BuildKit and binfmt images by digest, and the hatchling build constraints with hashes (`uv pip compile --generate-hashes --python-version 3.14`, the image's Python; the command in a header comment) — `image/builder.toml`, `image/build-constraints.txt`
 
 ## Phase 2 — Foundation
 
