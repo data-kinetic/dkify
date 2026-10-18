@@ -26,7 +26,7 @@ Contracts: contracts/decisions-cli.md, contracts/gitattributes-block.md; researc
 
 ## Phase 1 — Setup
 
-- [ ] T001 [kind:setup] [model:fast] [fallback:mid] [intent:verify] Measure the baseline that the core rows are judged against, and record it: `src/dkify`'s non-blank Python line count at this branch's base and at current `origin/main` (with whichever of #712, 676 and 678 have merged), the lines free under `CORE_LINES`, this feature's estimate from research R2, and that the gate passes at two workers before any change (SC-005) — `.dk/specs/677-decision-files/verification/baseline.md`
+- [x] T001 [kind:setup] [model:fast] [fallback:mid] [intent:verify] Measure the baseline that the core rows are judged against, and record it: `src/dkify`'s non-blank Python line count at this branch's base and at current `origin/main` (with whichever of #712, 676 and 678 have merged), the lines free under `CORE_LINES`, this feature's estimate from research R2, and that the gate passes at two workers before any change (SC-005) — `.dk/specs/677-decision-files/verification/baseline.md`
 
 ## Phase 2 — Red-first tests
 
