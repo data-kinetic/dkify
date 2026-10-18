@@ -1,0 +1,143 @@
+# Publish the dkify release image for a release tag (feature 675-release-image).
+#
+# Started by tag-version.yml, which dispatches this workflow on the tag it has just pushed (a tag pushed with
+# GITHUB_TOKEN starts no `push` workflow), and by a person's tag push. The run is on the tag's own tree, so
+# `release_image.py context --release` can refuse anything that is not a tagged commit on main. It proves two
+# cacheless builds give one digest and smoke-tests both platforms before anything is pushed; pushes by digest
+# first and adds the tags `vX.Y.Z` and the commit only after the pushed digest matches; smoke-tests what was
+# pushed; and writes the digest to a notes-only GitHub Release (image.json and the notes, never a wheel).
+# Re-running a tag is safe: a tag that already points at the digest is left alone, one that points elsewhere fails.
+#
+# Every build runs through scripts/release_image.py, the same commands a local rebuild runs. Every action is pinned
+# to a commit; image/README.md says how to move a pin and how the release owner retries.
+name: release-image
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-image-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # Docker is needed, and the self-hosted pool (vars.CI_RUNNER) has no Docker socket: GitHub-hosted, always.
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write          # the GitHub Release for the tag
+      packages: write          # push to ghcr.io/data-kinetic/dkify
+      id-token: write          # attestations
+      attestations: write
+      artifact-metadata: write
+    steps:
+      # fetch-depth: 0 brings every branch into refs/remotes/origin/*, so `context --release` can see origin/main.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Refuse anything that is not a tagged commit on main
+        id: context
+        run: python3 scripts/release_image.py context --release
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          image: ${{ steps.context.outputs.binfmt }}
+          platforms: arm64
+          cache-image: false
+
+      - name: Two cacheless builds of both platforms must give one digest
+        id: repro
+        run: python3 scripts/release_image.py verify-reproducible --platform linux/amd64,linux/arm64 --keep-builder dkify-image-release
+
+      - name: Build and smoke linux/amd64 before anything is pushed
+        env:
+          VERSION: ${{ steps.context.outputs.version }}
+          COMMIT: ${{ steps.context.outputs.commit }}
+        run: |
+          set -euo pipefail
+          python3 scripts/release_image.py build --platform linux/amd64 --load dkify:release-amd64 --builder dkify-image-release
+          python3 scripts/release_image.py smoke --image dkify:release-amd64 --platform linux/amd64 --version "$VERSION" --commit "$COMMIT"
+
+      - name: Build and smoke linux/arm64 before anything is pushed
+        env:
+          VERSION: ${{ steps.context.outputs.version }}
+          COMMIT: ${{ steps.context.outputs.commit }}
+        run: |
+          set -euo pipefail
+          python3 scripts/release_image.py build --platform linux/arm64 --load dkify:release-arm64 --builder dkify-image-release
+          python3 scripts/release_image.py smoke --image dkify:release-arm64 --platform linux/arm64 --version "$VERSION" --commit "$COMMIT"
+
+      - name: Log in to ghcr.io
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+
+      - name: Push by digest, then add the tag and the commit
+        env:
+          DIGEST: ${{ steps.repro.outputs.digest }}
+          TAG: ${{ steps.context.outputs.tag }}
+          COMMIT: ${{ steps.context.outputs.commit }}
+        run: python3 scripts/release_image.py publish --expect "$DIGEST" --tag "$TAG" --tag "$COMMIT" --builder dkify-image-release
+
+      - name: Smoke the pushed image on both platforms
+        env:
+          DIGEST: ${{ steps.repro.outputs.digest }}
+          VERSION: ${{ steps.context.outputs.version }}
+          COMMIT: ${{ steps.context.outputs.commit }}
+        run: |
+          set -euo pipefail
+          for platform in linux/amd64 linux/arm64; do
+            python3 scripts/release_image.py smoke --image "ghcr.io/data-kinetic/dkify@$DIGEST" --platform "$platform" --version "$VERSION" --commit "$COMMIT"
+          done
+
+      - name: Read the per-platform digests of the pushed index
+        id: platforms
+        env:
+          DIGEST: ${{ steps.repro.outputs.digest }}
+        run: python3 scripts/release_image.py platforms --image "ghcr.io/data-kinetic/dkify@$DIGEST"
+
+      - name: Write the release record and notes
+        id: record
+        env:
+          DIGEST: ${{ steps.repro.outputs.digest }}
+          TAG: ${{ steps.context.outputs.tag }}
+          COMMIT: ${{ steps.context.outputs.commit }}
+          CREATED: ${{ steps.context.outputs.created }}
+          AMD64: ${{ steps.platforms.outputs.amd64 }}
+          ARM64: ${{ steps.platforms.outputs.arm64 }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-out
+          python3 scripts/release_image.py record --tag "$TAG" --commit "$COMMIT" --digest "$DIGEST" \
+            --platform "linux/amd64=$AMD64" --platform "linux/arm64=$ARM64" --created "$CREATED" \
+            --reproduced "$DIGEST,$DIGEST" --run-url "$RUN_URL" \
+            --out release-out/image.json --notes release-out/notes.md --summary "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-image-record
+          path: |
+            release-out/image.json
+            release-out/notes.md
+          retention-days: 90
+
+      - name: Create the tag's GitHub Release (notes and image.json only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release_image.py github-release --record release-out/image.json --notes release-out/notes.md
+
+      - name: Remove the builder
+        if: always()
+        run: python3 scripts/release_image.py cleanup --builder dkify-image-release
