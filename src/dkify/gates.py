@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
+import json
 import os
 import re
 import shlex
@@ -545,6 +546,48 @@ def verdict(results: list[GateResult]) -> str:
         if not result.passed:
             return result.outcome
     return "pass"
+
+
+FULL_GATES = "full-gates.jsonl"  # one line per run of every gate on a committed head (#708), per checkout
+
+
+def record_full(project: Path, results: list[GateResult], head: str, feature: str | None, source: str, run_id: str) -> None:
+    """Append a run of every gate on the committed `head`, for `merged_head` to read."""
+    from dkify import runlog
+
+    bad = next((r for r in results if not r.passed), None)
+    path = runlog.runs_dir(project) / FULL_GATES
+    path.parent.mkdir(parents=True, exist_ok=True)
+    emit.append_line(path, json.dumps({"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "head": head, "feature": feature,
+                                       "source": source, "run_id": run_id, "verdict": verdict(results),
+                                       "failed": bad.name if bad else None, "reason": (bad.reason or None) if bad else None}),
+                     sync=True)
+
+
+def merged_head(project: Path, feature: str | None) -> str | None:
+    """The NOT VERIFIED line when HEAD took in the default branch (a merge or a rebase moved the fork) and no decisive
+    full run covers the merged tree, or the newest one is red; else None. Covering heads: the fork and the commits
+    on the way from it to HEAD. A red `swarm merge` run is #666's to report."""
+    from dkify import runlog, tags
+
+    runs = [r for r in runlog.read_jsonl(runlog.runs_dir(project) / FULL_GATES) if feature and r.get("feature") == feature]
+    runs += [{"ts": a.get("ts", ""), "head": a["commit"], "verdict": "pass"} for a in runlog.attempts(project, feature)
+             if feature and a.get("outcome") == "done" and a.get("commit") and "lane_gates" not in a]
+    default = tags.default_branch(project)
+    base = (paths.git(project, "merge-base", "HEAD", default) or "").strip() if runs and default else ""
+    if not base or paths.git(project, "merge-base", "--is-ancestor", "HEAD", default) is not None:
+        return None
+    covering = {base, *(paths.git(project, "rev-list", "--ancestry-path", f"{base}..HEAD") or "").split()}
+    decisive = sorted((r for r in runs if r.get("head") in covering and r.get("verdict") in ("pass", "fail", "timeout")),
+                      key=lambda r: r.get("ts", ""))
+    if not decisive:
+        return (f"NOT VERIFIED: HEAD took in {default} at {base[:12]} (a merge or a rebase) after the last run of every "
+                "gate; run them on the committed head: `dkify gates run` on a clean tree")
+    last = decisive[-1]
+    if last["verdict"] == "pass" or last.get("source") == "swarm merge":
+        return None
+    return (f"NOT VERIFIED: gate {last.get('failed')} failed on {last['head'][:12]} ({last.get('reason')}); "
+            "fix it, commit, then `dkify gates run`")
 
 
 # ----------------------------------------------------------------------------- CLI: dkify gates list|run

@@ -248,8 +248,6 @@ def test_verify_timeout_sums_the_gates_and_is_capped_at_the_tool_limit() -> None
 from _entries import env, git  # noqa: E402,F401
 from dkify import paths, runlog  # noqa: E402
 
-RED_T004 = pytest.mark.xfail(strict=True, raises=AttributeError,
-                             reason="red until T004: gates.record_full and gates.merged_head do not exist")
 FEATURE = "001-demo"
 BASE_MOVED = ("NOT VERIFIED: HEAD took in origin/main at {fork} (a merge or a rebase) after the last run of every gate; "
               "run them on the committed head: `dkify gates run` on a clean tree")
@@ -311,7 +309,6 @@ def write_attempt(repo: Path, commit: str, n: int, **extra) -> None:
     runlog.record_attempt(repo, feature=FEATURE, task=f"T{n:03d}", outcome="done", commit=commit, ts=stamp(n), **extra)
 
 
-@RED_T004
 def test_record_full_appends_one_line_per_run(env) -> None:
     repo = scene(env)
     green = [gates.GateResult("ruff", "pass", 0, 5, None), gates.GateResult("pytest", "pass", 0, 9, None)]
@@ -330,7 +327,6 @@ def test_record_full_appends_one_line_per_run(env) -> None:
     assert len(runlog.read_jsonl(path)) == 2
 
 
-@RED_T004
 def test_merged_head_rule_table(env) -> None:
     # 1: a fresh feature, records on its two task commits
     repo = scene(env)
@@ -365,7 +361,6 @@ def test_merged_head_rule_table(env) -> None:
     assert gates.merged_head(repo, FEATURE) is None  # the full-gate attempt at 2 still covers
 
 
-@RED_T004
 def test_merged_head_other_shapes_of_history(env) -> None:
     # 6: merge of a sibling branch, no new commit on main
     repo = scene(env, "a")
@@ -388,7 +383,6 @@ def test_merged_head_other_shapes_of_history(env) -> None:
     assert gates.merged_head(repo, FEATURE) == BASE_MOVED.format(fork=git(repo, "rev-parse", "origin/main").strip()[:12])
 
 
-@RED_T004
 def test_merged_head_fast_forward_and_a_branch_inside_main(env) -> None:
     # 10: a branch with no commits of its own, fast-forwarded to main
     repo = scene(env, own=0)
@@ -398,7 +392,6 @@ def test_merged_head_fast_forward_and_a_branch_inside_main(env) -> None:
     assert gates.merged_head(repo, FEATURE) is None  # HEAD is an ancestor of origin/main
 
 
-@RED_T004
 def test_merged_head_red_run_is_named_and_the_newest_decides(env) -> None:
     repo = scene(env)
     write_attempt(repo, head(repo), 1)
@@ -413,7 +406,6 @@ def test_merged_head_red_run_is_named_and_the_newest_decides(env) -> None:
         "(both: exit 1)", "(both timed out after 180s (ran 180.0s))")
 
 
-@RED_T004
 def test_merged_head_ignores_a_red_swarm_run_and_undecisive_runs(env, monkeypatch) -> None:
     repo = scene(env)
     write_attempt(repo, head(repo), 1)
@@ -435,7 +427,6 @@ def test_merged_head_ignores_a_red_swarm_run_and_undecisive_runs(env, monkeypatc
     assert moved.startswith("NOT VERIFIED: HEAD took in origin/main at ")
 
 
-@RED_T004
 def test_merged_head_without_a_default_branch_or_a_merge_base_or_runs(env, monkeypatch) -> None:
     repo = env / "solo"
     repo.mkdir()
@@ -446,7 +437,6 @@ def test_merged_head_without_a_default_branch_or_a_merge_base_or_runs(env, monke
     repo = scene(env, "c")
     write_attempt(repo, head(repo), 1)
     git(repo, "switch", "-q", "--orphan", "alien")
-    git(repo, "rm", "-rfq", ".")
     add_commit(repo, "alien.txt")
     assert gates.merged_head(repo, FEATURE) is None  # unrelated histories: no merge base
     # no runs: no git call at all; with runs: at most four

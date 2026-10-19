@@ -5,6 +5,7 @@
                              (pinned by tests/fixtures/task-attempt.v1.json — add fields, never
                              rename or remove them)
       events.jsonl           every state change `emit.event` reports
+      full-gates.jsonl       one line per run of every gate on a committed head (`gates.record_full`, #708)
       jev.jsonl              in-core Jev runs from before #546 (history; report still reads them).
                              The jev connector logs in its own plugin data dir.
       nudges.jsonl           every generated nudge and what became of it
