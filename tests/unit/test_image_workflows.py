@@ -13,7 +13,7 @@ import pytest
 import yaml
 
 WORKFLOWS = Path(__file__).resolve().parents[2] / ".github" / "workflows"
-IMAGE_WORKFLOWS = ["image.yml"]  # release-image.yml and tag-version.yml join in the rows that write them
+IMAGE_WORKFLOWS = ["image.yml", "release-image.yml"]  # tag-version.yml has its own rules below
 USES = re.compile(r"^\s*-?\s*uses:\s*(\S+)(.*)$")
 
 
@@ -43,12 +43,12 @@ def pin_problems(text: str) -> list[str]:
     return problems
 
 
-def common_problems(text: str, *, keeps_credentials: bool = False) -> list[str]:
+def common_problems(text: str, *, keeps_credentials: bool = False, hosted: bool = True) -> list[str]:
     """Invariants for every image workflow. `keeps_credentials`: tag-version's push needs the checkout's token."""
     problems = pin_problems(text)
     data = load(text)
     for name, job in data["jobs"].items():
-        if job.get("runs-on") != "ubuntu-latest":
+        if hosted and job.get("runs-on") != "ubuntu-latest":
             problems.append(f"job {name}: runs-on is not literally ubuntu-latest")
         if "timeout-minutes" not in job:
             problems.append(f"job {name}: no timeout-minutes")
@@ -150,3 +150,172 @@ def test_each_image_workflow_rule_fails_on_a_plant(name: str, image_text: str) -
 
 def test_a_comment_that_mentions_a_forbidden_word_is_not_a_violation(image_text: str) -> None:
     assert image_problems("# publish id-token docker login\n" + image_text) == []
+
+
+# ----------------------------------------------------------------------------------------- release-image
+
+RELEASE_GRANTS = {"contents": "write", "packages": "write", "id-token": "write", "attestations": "write",
+                  "artifact-metadata": "write"}
+
+
+def step_text(step: dict) -> str:
+    return str(step.get("run", "")) + " " + str(step.get("uses", ""))
+
+
+def first(steps: list[dict], needle: str, start: int = 0) -> int:
+    for i in range(start, len(steps)):
+        if needle in step_text(steps[i]):
+            return i
+    return -1
+
+
+def release_problems(text: str) -> list[str]:
+    problems = common_problems(text)
+    data = load(text)
+    triggers = data["on"]
+    if set(triggers) != {"push", "workflow_dispatch"} or triggers["push"] != {"tags": ["v*"]}:
+        problems.append("triggers must be a v* tag push and workflow_dispatch only")
+    if triggers.get("workflow_dispatch"):
+        problems.append("workflow_dispatch takes no inputs: the ref is the tag")
+    if data.get("permissions") != {"contents": "read"}:
+        problems.append("workflow permissions must be exactly contents: read")
+    conc = data.get("concurrency", {})
+    if conc.get("group") != "release-image-${{ github.ref }}" or conc.get("cancel-in-progress") is not False:
+        problems.append("concurrency must be one group per ref and never cancel a release")
+    (job,) = data["jobs"].values()
+    if job.get("permissions") != RELEASE_GRANTS:
+        problems.append(f"job permissions must be exactly {sorted(RELEASE_GRANTS)}")
+    steps = job["steps"]
+    ctx = first(steps, "context --release")
+    repro = first(steps, "verify-reproducible")
+    smoke = first(steps, "release_image.py smoke")
+    login = first(steps, "docker login")
+    publish = first(steps, "release_image.py publish")
+    pushed_smoke = first(steps, 'smoke --image "ghcr.io/data-kinetic/dkify@')
+    release = first(steps, "github-release")
+    if min(ctx, repro, smoke, login, publish, pushed_smoke, release) < 0:
+        problems.append("a required step is missing")
+    elif not ctx < repro < smoke < login < publish < pushed_smoke < release:
+        problems.append("step order must be: context, reproduce, smoke, login, publish, smoke the pushed image, release")
+    if steps[-1].get("if") != "always()" or "cleanup" not in step_text(steps[-1]):
+        problems.append("the last step must be an always() cleanup")
+    if publish >= 0:
+        cmd = steps[publish]["run"]
+        tags = re.findall(r"--tag\s+(\S+)", cmd)
+        if tags != ['"$TAG"', '"$COMMIT"']:
+            problems.append(f"publish may add only the tag and the commit, not {tags}")
+        if "latest" in cmd:
+            problems.append("publish must not mention latest")
+    if login >= 0 and ("--password-stdin" not in steps[login]["run"] or "secrets.GITHUB_TOKEN" in steps[login]["run"]):
+        problems.append("the registry token goes through env and --password-stdin")
+    return problems
+
+
+@pytest.fixture(scope="module")
+def release_text() -> str:
+    return (WORKFLOWS / "release-image.yml").read_text()
+
+
+def test_the_release_workflow_has_no_problems(release_text: str) -> None:
+    assert release_problems(release_text) == []
+    data = load(release_text)
+    assert data["name"] == "release-image" and list(data["jobs"]) == ["release"]
+
+
+RELEASE_PLANTS = {
+    "branch trigger": (lambda t: swap(t, '    tags: ["v*"]', '    tags: ["v*"]\n    branches: [main]'), "triggers must be"),
+    "pull request trigger": (lambda t: swap(t, "  workflow_dispatch:\n", "  workflow_dispatch:\n  pull_request:\n"), "triggers must be"),
+    "any tag": (lambda t: swap(t, '["v*"]', '["*"]'), "triggers must be"),
+    "dispatch input": (lambda t: swap(t, "  workflow_dispatch:\n", "  workflow_dispatch:\n    inputs:\n      tag:\n        type: string\n"), "takes no inputs"),
+    "cancel in progress": (lambda t: swap(t, "cancel-in-progress: false", "cancel-in-progress: true"), "concurrency"),
+    "shared concurrency group": (lambda t: swap(t, "group: release-image-${{ github.ref }}", "group: release-image"), "concurrency"),
+    "extra grant": (lambda t: swap(t, "      artifact-metadata: write", "      artifact-metadata: write\n      pull-requests: write"), "job permissions"),
+    "missing grant": (lambda t: swap(t, "      attestations: write\n", ""), "job permissions"),
+    "workflow write": (lambda t: swap(t, "permissions:\n  contents: read\n\nconcurrency", "permissions:\n  contents: write\n\nconcurrency"), "exactly contents: read"),
+    "no release check": (lambda t: swap(t, "run: python3 scripts/release_image.py context --release", "run: python3 scripts/release_image.py context"), "required step"),
+    "latest tag": (lambda t: swap(t, '--tag "$COMMIT" --builder', '--tag "$COMMIT" --tag latest --builder'), "only the tag and the commit"),
+    "short tag": (lambda t: swap(t, '--tag "$COMMIT" --builder', '--tag "$COMMIT" --tag 3.9 --builder'), "only the tag and the commit"),
+    "token on the command line": (lambda t: swap(t, "--password-stdin", "-p $TOKEN"), "password-stdin"),
+    "no cleanup guard": (lambda t: swap(t, "        if: always()\n", ""), "cleanup"),
+    "a secret": (lambda t: swap(t, "      - name: Remove the builder", "      - env:\n          T: ${{ secrets.NPM_TOKEN }}\n        run: true\n      - name: Remove the builder"), "secrets.NPM_TOKEN"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(RELEASE_PLANTS))
+def test_each_release_rule_fails_on_a_plant(name: str, release_text: str) -> None:
+    mutate, expect = RELEASE_PLANTS[name]
+    problems = release_problems(mutate(release_text))
+    assert any(expect in p for p in problems), problems
+
+
+def test_publishing_before_the_smoke_or_the_reproducibility_check_fails(release_text: str) -> None:
+    data = load(release_text)
+    steps = data["jobs"]["release"]["steps"]
+    publish = next(i for i, st in enumerate(steps) if "release_image.py publish" in step_text(st))
+    smoke = next(i for i, st in enumerate(steps) if "release_image.py smoke" in step_text(st))
+    repro = next(i for i, st in enumerate(steps) if "verify-reproducible" in step_text(st))
+    for a, b in ((publish, smoke), (publish, repro)):
+        swapped = list(steps)
+        swapped[a], swapped[b] = swapped[b], swapped[a]
+        data["jobs"]["release"]["steps"] = swapped
+        mutated = yaml.safe_dump(data, sort_keys=False)
+        assert any("step order" in p for p in release_problems(mutated))
+
+
+# ------------------------------------------------------------------------------------------- tag-version
+
+def tag_version_problems(text: str) -> list[str]:
+    problems = pin_problems(text)
+    data = load(text)
+    if data.get("permissions") != {"contents": "write", "actions": "write"}:
+        problems.append("tag-version permissions must be exactly contents: write and actions: write")
+    steps = data["jobs"]["tag"]["steps"]
+    checkout = steps[0]
+    if str(checkout.get("uses", "")).split("@")[0] != "actions/checkout" or checkout.get("with", {}).get("persist-credentials") is False:
+        problems.append("the tag push needs the checkout's credentials")
+    tag = next((st for st in steps if st.get("id") == "tag"), None)
+    if tag is None:
+        return problems + ["the tag step needs id: tag"]
+    run = tag["run"]
+    if "created=false" not in run or run.index("created=false") > run.index("exit 0"):
+        problems.append("the already-tagged path must write created=false")
+    if "created=true" not in run or run.rindex("created=true") < run.index("git push"):
+        problems.append("created=true is written only after the tag was pushed")
+    last = steps[-1]
+    if last.get("if") != "steps.tag.outputs.created == 'true'":
+        problems.append("the dispatch runs only when this run created the tag")
+    if "release-image.yml/dispatches" not in last.get("run", "") or "refs/tags/v$VERSION" not in last.get("run", ""):
+        problems.append("the dispatch must target release-image.yml on the new tag")
+    if "${{" in last.get("run", ""):
+        problems.append("the dispatch script takes its values from env")
+    return problems
+
+
+@pytest.fixture(scope="module")
+def tag_text() -> str:
+    return (WORKFLOWS / "tag-version.yml").read_text()
+
+
+def test_tag_version_starts_the_release_and_keeps_its_credentials(tag_text: str) -> None:
+    assert tag_version_problems(tag_text) == []
+    assert common_problems(tag_text, keeps_credentials=True, hosted=False) == []
+
+
+TAG_PLANTS = {
+    "unconditional dispatch": (lambda t: swap(t, "        if: steps.tag.outputs.created == 'true'\n", ""), "only when this run created"),
+    "wrong guard": (lambda t: swap(t, "created == 'true'", "created != 'false'"), "only when this run created"),
+    "no actions grant": (lambda t: swap(t, "  actions: write", "  checks: write"), "permissions must be exactly"),
+    "floating checkout": (lambda t: swap(t, "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1", "actions/checkout@v4"), "not pinned"),
+    "no credentials": (lambda t: swap(t, "          fetch-depth: 0\n", "          fetch-depth: 0\n          persist-credentials: false\n"), "credentials"),
+    "wrong workflow": (lambda t: swap(t, "release-image.yml/dispatches", "ci.yml/dispatches"), "release-image.yml on the new tag"),
+    "branch ref": (lambda t: swap(t, "refs/tags/v$VERSION", "refs/heads/main"), "release-image.yml on the new tag"),
+    "created before the push": (lambda t: swap(t, '          echo "created=true" >> "$GITHUB_OUTPUT"\n', "").replace("git push origin", 'echo "created=true" >> "$GITHUB_OUTPUT"; git push origin', 1), "only after"),
+    "no created=false": (lambda t: swap(t, '            echo "created=false" >> "$GITHUB_OUTPUT"\n', ""), "created=false"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(TAG_PLANTS))
+def test_each_tag_version_rule_fails_on_a_plant(name: str, tag_text: str) -> None:
+    mutate, expect = TAG_PLANTS[name]
+    problems = tag_version_problems(mutate(tag_text))
+    assert any(expect in p for p in problems), problems
