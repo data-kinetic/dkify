@@ -241,3 +241,228 @@ def test_verify_timeout_sums_the_gates_and_is_capped_at_the_tool_limit() -> None
     assert gates.verify_timeout_ms({"gates": {"budget_timeout_s": 30}}, two) == 390_000
     assert gates.verify_timeout_ms({}, two, wait=False) == 360_000  # the run alone: under the cap, no warning
     assert gates.verify_timeout_ms({}, two * 3, wait=False) == 960_000  # over it: the brief and doctor say so
+
+
+# --- dkify#708: HEAD took in the default branch and no full run of the gates has seen the merged tree ---
+
+from _entries import env, git  # noqa: E402,F401
+from dkify import paths, runlog  # noqa: E402
+
+RED_T004 = pytest.mark.xfail(strict=True, raises=AttributeError,
+                             reason="red until T004: gates.record_full and gates.merged_head do not exist")
+FEATURE = "001-demo"
+BASE_MOVED = ("NOT VERIFIED: HEAD took in origin/main at {fork} (a merge or a rebase) after the last run of every gate; "
+              "run them on the committed head: `dkify gates run` on a clean tree")
+RED_LINE = "NOT VERIFIED: gate both failed on {head} (both: exit 1); fix it, commit, then `dkify gates run`"
+
+
+def stamp(n: int) -> str:
+    return f"2026-10-18T10:00:{n:02d}+0000"
+
+
+def add_commit(repo: Path, name: str) -> str:
+    (repo / name).write_text(name + "\n")
+    git(repo, "add", name)
+    git(repo, "commit", "-qm", name)
+    return git(repo, "rev-parse", "HEAD").strip()
+
+
+def scene(env: Path, sub: str = "", own: int = 2) -> Path:
+    """A clone `w` of a bare origin whose HEAD is main, on branch `feat` with `own` commits of its own, under
+    `env/sub`."""
+    env = env / sub
+    env.mkdir(exist_ok=True)
+    bare = env / "origin.git"
+    git(env, "init", "-q", "--bare", "-b", "main", str(bare))
+    repo = env / "w"
+    git(env, "clone", "-q", str(bare), str(repo))
+    add_commit(repo, "base.txt")
+    git(repo, "branch", "-M", "main")
+    git(repo, "push", "-q", "origin", "main")
+    git(repo, "remote", "set-head", "origin", "main")
+    git(repo, "switch", "-q", "-c", "feat")
+    for i in range(own):
+        add_commit(repo, f"own{i}.txt")
+    return repo
+
+
+def advance_main(repo: Path, name: str = "main1.txt") -> None:
+    git(repo, "switch", "-q", "main")
+    add_commit(repo, name)
+    git(repo, "push", "-q", "origin", "main")
+    git(repo, "switch", "-q", "feat")
+    git(repo, "fetch", "-q", "origin")
+
+
+def head(repo: Path) -> str:
+    return git(repo, "rev-parse", "HEAD").strip()
+
+
+def write_run(repo: Path, at: str, n: int, *, verdict: str = "pass", source: str = "gates run",
+              feature: str | None = FEATURE, failed: str | None = None, reason: str | None = None) -> None:
+    path = repo / ".dk" / "runs" / "full-gates.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as out:
+        out.write(json.dumps({"ts": stamp(n), "head": at, "feature": feature, "source": source, "run_id": f"r{n}",
+                              "verdict": verdict, "failed": failed, "reason": reason}) + "\n")
+
+
+def write_attempt(repo: Path, commit: str, n: int, **extra) -> None:
+    runlog.record_attempt(repo, feature=FEATURE, task=f"T{n:03d}", outcome="done", commit=commit, ts=stamp(n), **extra)
+
+
+@RED_T004
+def test_record_full_appends_one_line_per_run(env) -> None:
+    repo = scene(env)
+    green = [gates.GateResult("ruff", "pass", 0, 5, None), gates.GateResult("pytest", "pass", 0, 9, None)]
+    red = [green[0], gates.GateResult("both", "fail", 1, 7, None, reason="both: exit 1")]
+    gates.record_full(repo, green, head(repo), FEATURE, "gates run", "run-1")
+    gates.record_full(repo, red, head(repo), FEATURE, "swarm merge", "run-2")
+    path = repo / ".dk" / "runs" / gates.FULL_GATES
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    assert [set(r) for r in rows] == [{"ts", "head", "feature", "source", "run_id", "verdict", "failed", "reason"}] * 2
+    assert rows[0]["head"] == head(repo) and rows[0]["feature"] == FEATURE and rows[0]["source"] == "gates run"
+    assert (rows[0]["verdict"], rows[0]["failed"], rows[0]["reason"]) == ("pass", None, None)
+    assert (rows[1]["verdict"], rows[1]["failed"], rows[1]["reason"]) == ("fail", "both", "both: exit 1")
+    assert rows[1]["run_id"] == "run-2"
+    with path.open("a") as out:
+        out.write('{"ts": "2026-10-18T10:00:09+0000", "he')  # a torn line after a crash
+    assert len(runlog.read_jsonl(path)) == 2
+
+
+@RED_T004
+def test_merged_head_rule_table(env) -> None:
+    # 1: a fresh feature, records on its two task commits
+    repo = scene(env)
+    assert gates.merged_head(repo, FEATURE) is None  # 1b: no records at all
+    write_attempt(repo, git(repo, "rev-parse", "HEAD~1").strip(), 1)
+    write_attempt(repo, head(repo), 2)
+    assert gates.merged_head(repo, FEATURE) is None
+    # 2: main advanced, not merged
+    advance_main(repo)
+    assert gates.merged_head(repo, FEATURE) is None
+    # 3: main merged in, only the old records
+    git(repo, "merge", "-q", "--no-edit", "origin/main")
+    fork = git(repo, "rev-parse", "origin/main").strip()[:12]
+    assert gates.merged_head(repo, FEATURE) == BASE_MOVED.format(fork=fork)
+    # 4: a full run on the merge commit
+    write_run(repo, head(repo), 3)
+    assert gates.merged_head(repo, FEATURE) is None
+    # 5b: a hand commit with no new record raises nothing
+    add_commit(repo, "hand.txt")
+    assert gates.merged_head(repo, FEATURE) is None
+    # 5: after 3, a task commit verified after the merge (fresh scene)
+    repo = scene(env, "five")
+    write_attempt(repo, head(repo), 1)
+    advance_main(repo)
+    git(repo, "merge", "-q", "--no-edit", "origin/main")
+    assert gates.merged_head(repo, FEATURE) is not None
+    write_attempt(repo, add_commit(repo, "after.txt"), 2)
+    assert gates.merged_head(repo, FEATURE) is None
+    # a verified attempt that ran lane gates only is not a full run
+    write_attempt(repo, add_commit(repo, "lane.txt"), 3, lane_gates={"verdict": "pass"})
+    write_attempt(repo, add_commit(repo, "lane2.txt"), 4, lane_gates={"verdict": "pass"})
+    assert gates.merged_head(repo, FEATURE) is None  # the full-gate attempt at 2 still covers
+
+
+@RED_T004
+def test_merged_head_other_shapes_of_history(env) -> None:
+    # 6: merge of a sibling branch, no new commit on main
+    repo = scene(env, "a")
+    write_attempt(repo, head(repo), 1)
+    git(repo, "switch", "-q", "-c", "sibling")
+    add_commit(repo, "sibling.txt")
+    git(repo, "switch", "-q", "feat")
+    git(repo, "merge", "-q", "--no-ff", "--no-edit", "sibling")
+    assert gates.merged_head(repo, FEATURE) is None
+    # 7: a lane-style --no-ff merge of a verified lane commit
+    git(repo, "switch", "-q", "-c", "lane")
+    write_attempt(repo, add_commit(repo, "lane.txt"), 2)
+    git(repo, "switch", "-q", "feat")
+    git(repo, "merge", "-q", "--no-ff", "--no-edit", "lane")
+    assert gates.merged_head(repo, FEATURE) is None
+    # 8 and 9: before and after a rebase onto the moved main, with the old record
+    advance_main(repo)
+    assert gates.merged_head(repo, FEATURE) is None
+    git(repo, "rebase", "-q", "origin/main")
+    assert gates.merged_head(repo, FEATURE) == BASE_MOVED.format(fork=git(repo, "rev-parse", "origin/main").strip()[:12])
+
+
+@RED_T004
+def test_merged_head_fast_forward_and_a_branch_inside_main(env) -> None:
+    # 10: a branch with no commits of its own, fast-forwarded to main
+    repo = scene(env, own=0)
+    write_attempt(repo, head(repo), 1)
+    advance_main(repo)
+    git(repo, "merge", "-q", "--ff-only", "origin/main")
+    assert gates.merged_head(repo, FEATURE) is None  # HEAD is an ancestor of origin/main
+
+
+@RED_T004
+def test_merged_head_red_run_is_named_and_the_newest_decides(env) -> None:
+    repo = scene(env)
+    write_attempt(repo, head(repo), 1)
+    advance_main(repo)
+    git(repo, "merge", "-q", "--no-edit", "origin/main")
+    write_run(repo, head(repo), 2, verdict="fail", failed="both", reason="both: exit 1")
+    assert gates.merged_head(repo, FEATURE) == RED_LINE.format(head=head(repo)[:12])
+    write_run(repo, head(repo), 3, verdict="pass")
+    assert gates.merged_head(repo, FEATURE) is None
+    write_run(repo, head(repo), 4, verdict="timeout", failed="both", reason="both timed out after 180s (ran 180.0s)")
+    assert gates.merged_head(repo, FEATURE) == RED_LINE.format(head=head(repo)[:12]).replace(
+        "(both: exit 1)", "(both timed out after 180s (ran 180.0s))")
+
+
+@RED_T004
+def test_merged_head_ignores_a_red_swarm_run_and_undecisive_runs(env, monkeypatch) -> None:
+    repo = scene(env)
+    write_attempt(repo, head(repo), 1)
+    advance_main(repo)
+    git(repo, "merge", "-q", "--no-edit", "origin/main")
+    moved = BASE_MOVED.format(fork=git(repo, "rev-parse", "origin/main").strip()[:12])
+    write_run(repo, head(repo), 2, verdict="fail", source="swarm merge", failed="both", reason="both: exit 1")
+    assert gates.merged_head(repo, FEATURE) is None  # a red swarm run is #666's to report
+    write_run(repo, head(repo), 3, verdict="pass")
+    write_run(repo, head(repo), 4, verdict="unavailable", failed="pytest", reason="pytest: environment fault")
+    write_run(repo, head(repo), 5, verdict="interrupted", failed="pytest", reason="pytest: interrupted by SIGINT")
+    assert gates.merged_head(repo, FEATURE) is None  # the newer undecisive runs do not undo the pass
+    other = scene(env, "b")
+    write_attempt(other, head(other), 1)
+    advance_main(other)
+    git(other, "merge", "-q", "--no-edit", "origin/main")
+    write_run(other, head(other), 2, feature=None)  # a run with no feature never counts for one
+    assert gates.merged_head(other, FEATURE) == BASE_MOVED.format(fork=git(other, "rev-parse", "origin/main").strip()[:12])
+    assert moved.startswith("NOT VERIFIED: HEAD took in origin/main at ")
+
+
+@RED_T004
+def test_merged_head_without_a_default_branch_or_a_merge_base_or_runs(env, monkeypatch) -> None:
+    repo = env / "solo"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "main")
+    add_commit(repo, "a.txt")
+    write_attempt(repo, head(repo), 1)
+    assert gates.merged_head(repo, FEATURE) is None  # no default branch: nothing to compare
+    repo = scene(env, "c")
+    write_attempt(repo, head(repo), 1)
+    git(repo, "switch", "-q", "--orphan", "alien")
+    git(repo, "rm", "-rfq", ".")
+    add_commit(repo, "alien.txt")
+    assert gates.merged_head(repo, FEATURE) is None  # unrelated histories: no merge base
+    # no runs: no git call at all; with runs: at most four
+    calls: list[tuple] = []
+    real = paths.git
+
+    def counted(root, *args, **kw):
+        calls.append(args)
+        return real(root, *args, **kw)
+
+    monkeypatch.setattr(paths, "git", counted)
+    fresh = scene(env, "d")
+    assert gates.merged_head(fresh, FEATURE) is None and calls == []
+    write_attempt(fresh, head(fresh), 1)
+    advance_main(fresh)
+    git(fresh, "merge", "-q", "--no-edit", "origin/main")
+    calls.clear()
+    assert gates.merged_head(fresh, FEATURE) is not None
+    assert 0 < len(calls) <= 4, calls
