@@ -45,7 +45,7 @@ Contracts: contracts/release-image-cli.md, contracts/workflows.md, contracts/ima
 ## Phase 6 — US4: anyone rebuilds a release from its tag and gets the same digest
 
 - [x] T020 [US4] [kind:code] [model:mid] [fallback:premium] Add `reproduce`: build the tag's archived tree once without cache in a fresh builder and compare with `--expect` or the registry's `vX.Y.Z` (FR-013) — `scripts/release_image.py`
-- [ ] T021 [US4] [kind:test] [model:mid] [fallback:premium] [needs:T020] Test `reproduce`: equal exits 0, different exits 1 naming both digests, an unresolvable tag exits 2, the builder is removed by its exact name (FR-013) — `tests/unit/test_release_image_script.py`
+- [x] T021 [US4] [kind:test] [model:mid] [fallback:premium] [needs:T020] Test `reproduce`: equal exits 0, different exits 1 naming both digests, an unresolvable tag exits 2, the builder is removed by its exact name (FR-013) — `tests/unit/test_release_image_script.py`
 
 ## Phase 7 — US5: operators know how DK-OS and dk-alchemy-v3 pull the private image
 

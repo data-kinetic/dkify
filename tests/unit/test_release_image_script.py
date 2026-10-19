@@ -430,3 +430,52 @@ def test_smoke_reports_every_failed_check(repo, stub, monkeypatch, capsys) -> No
     failed = [c["name"] for c in res["checks"] if not c["ok"]]
     assert code == 1 and "version" in failed and "wheel-depot" in failed and len(failed) >= 2
     assert all(name in err for name in failed)
+
+
+# -------------------------------------------------------------------------------------------- reproduce
+
+def test_reproduce_exits_0_when_the_rebuild_equals_the_release(repo, stub, monkeypatch, capsys) -> None:
+    sha = g(repo, "rev-parse", "HEAD")
+    g(repo, "tag", "v1.2.3")
+    commit(repo, "later", {"README.md": "later\n"})  # HEAD moves on; the tag's own commit is what is built
+    monkeypatch.setenv("STUB_DIGESTS", A)
+    code, res, _ = call(capsys, "reproduce", "--tag", "v1.2.3", "--expect", A)
+    assert code == 0 and res["equal"] is True and res["commit"] == sha
+    (b,) = build_calls(stub)
+    argv = b["argv"]
+    assert "--no-cache" in argv and opt(argv, "--platform") == "linux/amd64,linux/arm64"
+    assert opt(argv, "--output").startswith("type=oci,dest=")
+    args = [argv[i + 1] for i, a in enumerate(argv) if a == "--build-arg"]
+    assert f"DKIFY_SOURCE_SHA={sha}" in args and "DKIFY_REF=v1.2.3" in args
+    assert builders(stub) == [], "the fresh builder is removed by its exact name"
+
+
+def test_reproduce_exits_1_naming_both_digests_when_they_differ(repo, stub, monkeypatch, capsys) -> None:
+    g(repo, "tag", "v1.2.3")
+    monkeypatch.setenv("STUB_DIGESTS", B)
+    code, res, err = call(capsys, "reproduce", "--tag", "v1.2.3", "--expect", A)
+    assert code == 1 and res["equal"] is False and A in err and B in err and builders(stub) == []
+
+
+def test_reproduce_exits_2_for_a_tag_that_does_not_exist_here(repo, stub, capsys) -> None:
+    code, _, err = call(capsys, "reproduce", "--tag", "v9.9.9", "--expect", A)
+    assert code == 2 and "v9.9.9" in err and build_calls(stub) == []
+
+
+def test_reproduce_exits_2_when_the_registry_has_no_digest_to_compare(repo, stub, capsys) -> None:
+    g(repo, "tag", "v1.2.3")
+    code, _, err = call(capsys, "reproduce", "--tag", "v1.2.3")  # the stub registry answers with nothing
+    assert code == 2 and "cannot resolve" in err and build_calls(stub) == []
+
+
+def test_reproduce_rejects_a_malformed_tag_or_digest(repo, stub, capsys) -> None:
+    g(repo, "tag", "v1.2.3")
+    assert call(capsys, "reproduce", "--tag", "1.2.3", "--expect", A)[0] == 2
+    assert call(capsys, "reproduce", "--tag", "v1.2.3", "--expect", "sha256:abc")[0] == 2
+
+
+def test_reproduce_removes_its_builder_when_the_build_fails(repo, stub, monkeypatch, capsys) -> None:
+    g(repo, "tag", "v1.2.3")
+    monkeypatch.setenv("STUB_BUILD_FAILS", "1")
+    code, _, _ = call(capsys, "reproduce", "--tag", "v1.2.3", "--expect", A)
+    assert code == 1 and builders(stub) == []
