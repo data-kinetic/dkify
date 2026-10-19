@@ -319,3 +319,88 @@ def test_each_tag_version_rule_fails_on_a_plant(name: str, tag_text: str) -> Non
     mutate, expect = TAG_PLANTS[name]
     problems = tag_version_problems(mutate(tag_text))
     assert any(expect in p for p in problems), problems
+
+
+# ------------------------------------------------------------------------------------------- attestations
+
+DIGEST_OF_INDEX = "${{ steps.repro.outputs.digest }}"
+
+
+def attest_problems(text: str) -> list[str]:
+    """FR-011: provenance on the index, an SBOM and its attestation per platform, all pushed to the registry."""
+    problems = common_problems(text)
+    data = load(text)
+    job = data["jobs"]["release"]
+    for grant in ("id-token", "attestations", "artifact-metadata"):
+        if job.get("permissions", {}).get(grant) != "write":
+            problems.append(f"the release job needs {grant}: write")
+    steps = job["steps"]
+    attests = [(i, st) for i, st in enumerate(steps) if str(st.get("uses", "")).startswith("actions/attest@")]
+    sboms = [(i, st) for i, st in enumerate(steps) if str(st.get("uses", "")).startswith("anchore/sbom-action@")]
+    if len(attests) != 3 or len(sboms) != 2:
+        return problems + [f"expected 3 attestations and 2 SBOM steps, found {len(attests)} and {len(sboms)}"]
+    for _, st in attests:
+        w = st.get("with", {})
+        if w.get("push-to-registry") is not True:
+            problems.append("every attestation must set push-to-registry: true")
+        if w.get("subject-name") != "ghcr.io/data-kinetic/dkify":
+            problems.append("every attestation subject is ghcr.io/data-kinetic/dkify")
+    provenance = [st for _, st in attests if "sbom-path" not in st.get("with", {})]
+    if len(provenance) != 1 or provenance[0]["with"].get("subject-digest") != DIGEST_OF_INDEX:
+        problems.append("provenance attests the index digest")
+    for arch in ("amd64", "arm64"):
+        digest = f"${{{{ steps.platforms.outputs.{arch} }}}}"
+        sbom = [st for _, st in sboms if st["with"].get("output-file") == f"sbom-{arch}.spdx.json"]
+        att = [st for _, st in attests if st.get("with", {}).get("sbom-path") == f"sbom-{arch}.spdx.json"]
+        if len(sbom) != 1 or len(att) != 1:
+            problems.append(f"linux/{arch} needs one SBOM and one SBOM attestation")
+            continue
+        w = sbom[0]["with"]
+        if w.get("image") != f"ghcr.io/data-kinetic/dkify@{digest}":
+            problems.append(f"the {arch} SBOM is of the platform digest")
+        if w.get("format") != "spdx-json":
+            problems.append("SBOM format is spdx-json")
+        if w.get("syft-version") != "v1.52.0":
+            problems.append("syft is pinned to v1.52.0")
+        if w.get("upload-artifact") is not False or w.get("upload-release-assets") is not False:
+            problems.append("the SBOM action uploads nothing itself (no release assets)")
+        if att[0]["with"].get("subject-digest") != digest:
+            problems.append(f"the {arch} SBOM attests the platform digest")
+        if steps.index(sbom[0]) > steps.index(att[0]):
+            problems.append(f"the {arch} SBOM is generated before it is attested")
+    record = next((i for i, st in enumerate(steps) if "release_image.py record" in st.get("run", "")), -1)
+    publish = next((i for i, st in enumerate(steps) if "release_image.py publish" in st.get("run", "")), -1)
+    if not publish < min(i for i, _ in attests) < max(i for i, _ in attests) < record:
+        problems.append("attestations come after publish and before the record")
+    run = steps[record].get("run", "") if record >= 0 else ""
+    if "--provenance" not in run or run.count("--sbom") != 2:
+        problems.append("the record carries the provenance and both SBOM attestation URLs")
+    return problems
+
+
+def test_the_attestation_steps_have_no_problems(release_text: str) -> None:
+    assert attest_problems(release_text) == []
+
+
+ATTEST_PLANTS = {
+    "provenance not pushed": (lambda t: swap(t, "          subject-digest: ${{ steps.repro.outputs.digest }}\n          push-to-registry: true", "          subject-digest: ${{ steps.repro.outputs.digest }}\n          push-to-registry: false"), "push-to-registry"),
+    "provenance on a platform": (lambda t: swap(t, "subject-digest: ${{ steps.repro.outputs.digest }}", "subject-digest: ${{ steps.platforms.outputs.amd64 }}"), "provenance attests the index"),
+    "sbom on the wrong digest": (lambda t: swap(t, "image: ghcr.io/data-kinetic/dkify@${{ steps.platforms.outputs.arm64 }}", "image: ghcr.io/data-kinetic/dkify@${{ steps.platforms.outputs.amd64 }}"), "arm64 SBOM is of the platform digest"),
+    "sbom by tag": (lambda t: swap(t, "image: ghcr.io/data-kinetic/dkify@${{ steps.platforms.outputs.amd64 }}", "image: ghcr.io/data-kinetic/dkify:latest"), "amd64 SBOM is of the platform digest"),
+    "floating syft": (lambda t: swap(t, "syft-version: v1.52.0", "syft-version: latest"), "syft is pinned"),
+    "other sbom format": (lambda t: swap(t, "format: spdx-json", "format: cyclonedx-json"), "spdx-json"),
+    "release assets uploaded": (lambda t: swap(t, "upload-release-assets: false", "upload-release-assets: true"), "uploads nothing"),
+    "sbom attested on the wrong digest": (lambda t: swap(t, "          subject-digest: ${{ steps.platforms.outputs.arm64 }}", "          subject-digest: ${{ steps.platforms.outputs.amd64 }}"), "arm64 SBOM attests the platform digest"),
+    "no sbom path": (lambda t: swap(t, "          sbom-path: sbom-amd64.spdx.json\n", ""), "linux/amd64 needs one SBOM"),
+    "no attestations grant": (lambda t: swap(t, "      attestations: write\n", ""), "attestations: write"),
+    "no oidc grant": (lambda t: swap(t, "      id-token: write          # attestations\n", ""), "id-token: write"),
+    "a personal token": (lambda t: swap(t, "      - name: Remove the builder", "      - env:\n          T: ${{ secrets.ATTEST_PAT }}\n        run: true\n      - name: Remove the builder"), "secrets.ATTEST_PAT"),
+    "record without urls": (lambda t: swap(t, ' --provenance "$PROVENANCE_URL"', ""), "record carries"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(ATTEST_PLANTS))
+def test_each_attestation_rule_fails_on_a_plant(name: str, release_text: str) -> None:
+    mutate, expect = ATTEST_PLANTS[name]
+    problems = attest_problems(mutate(release_text))
+    assert any(expect in p for p in problems), problems
