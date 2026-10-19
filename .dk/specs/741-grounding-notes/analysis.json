@@ -1,0 +1,134 @@
+[
+ {
+  "id": "A1",
+  "severity": "high",
+  "title": "The squash-merge tests would clone a local origin with a plain `git clone`, which copies unreachable objects, so the orphaned branch commit would still be present and the unpinned fact would read fresh instead of unknown (SC-003, US3-3)",
+  "location": {
+   "path": ".dk/specs/741-grounding-notes/tasks.md",
+   "line": 37
+  },
+  "source": "dk-analyze",
+  "fix": "Spike 3 confirmed it (plain local clone: `commit`; `--no-local`: not a valid object). T002 and T005 now clone with `git clone --no-local`; research R3 and the plan's planted-violation note say why",
+  "status": "fixed (round 1)"
+ },
+ {
+  "id": "A2",
+  "severity": "info",
+  "title": "graph check: 14 rows, 0 errors, 0 warnings; 11 waves, at most 2 wide; critical path T001-T008, T011, T013, T014",
+  "location": {
+   "path": ".dk/specs/741-grounding-notes/tasks.md",
+   "line": 27
+  },
+  "source": "graph",
+  "fix": "none: the seam, the command and the guidance build on each other; T007/T009 share research/red-first.md and so run one after the other",
+  "status": "open"
+ },
+ {
+  "id": "A3",
+  "severity": "medium",
+  "title": "The /dk-specify step did not say what exit 3 from `dkify --json ground status` means, so an agent in a project with no notes could stop or report a failure (FR-008)",
+  "location": {
+   "path": ".dk/specs/741-grounding-notes/tasks.md",
+   "line": 43
+  },
+  "source": "dk-analyze",
+  "fix": "T008: exit 3 means no notes yet, and the area's note starts in this run",
+  "status": "fixed (round 1)"
+ },
+ {
+  "id": "A4",
+  "severity": "medium",
+  "title": "The suite may itself run inside Claude Code, so `CLAUDE_CODE_SESSION_ID` leaks into the acceptance environment and the 'unset' case of FR-010 could never be tested; an empty value would be recorded as an id",
+  "location": {
+   "path": ".dk/specs/741-grounding-notes/tasks.md",
+   "line": 44
+  },
+  "source": "dk-analyze",
+  "fix": "T009 passes `CLAUDE_CODE_SESSION_ID=\"\"` for the unset case; T010 and contracts/cli.md record `os.environ.get(...) or None`",
+  "status": "fixed (round 1)"
+ },
+ {
+  "id": "A5",
+  "severity": "medium",
+  "title": "`feature.new`'s `ts` has whole seconds and transcript lines have milliseconds, so the prompt that triggered `feature new` in the same second would fall after the event and the window would start at an earlier prompt, over-counting (FR-011)",
+  "location": {
+   "path": ".dk/specs/741-grounding-notes/data-model.md",
+   "line": 67
+  },
+  "source": "dk-analyze",
+  "fix": "The window starts at the last prompt before the end of the event's second (data-model.md, plan.md Components); T009's fixture puts a prompt 300 ms before `feature new` in that second",
+  "status": "fixed (round 1)"
+ },
+ {
+  "id": "A6",
+  "severity": "medium",
+  "title": "SC-005 (the second run in an area costs less) is covered only by the held row T014, because it needs live agent runs that spend real tokens",
+  "location": {
+   "path": ".dk/specs/741-grounding-notes/tasks.md",
+   "line": 55
+  },
+  "source": "dk-analyze",
+  "fix": "Not fixable by planning: a person starts the runs (dk-auto stops for spending money). The mechanism is fully covered (T009, T010, T013); T014 names its evidence file and its pass rule",
+  "status": "open (Philipp)"
+ },
+ {
+  "id": "A7",
+  "severity": "medium",
+  "title": "Core lines: about +101 against 11 free under CORE_LINES = 13,500, so test_core_line_budget is red from T003 until #743 raises the budget to 15,000",
+  "location": {
+   "path": ".dk/specs/741-grounding-notes/plan.md",
+   "line": 200
+  },
+  "source": "dk-analyze",
+  "fix": "Accepted by Philipp on 2026-10-20 for this stack; T012 trims, T013 records the measured count, CORE_LINES is never edited here",
+  "status": "open (accepted)"
+ },
+ {
+  "id": "A8",
+  "severity": "low",
+  "title": "Outside /dk-auto, notes written by /dk-specify or /dk-plan stay uncommitted until someone commits the planning docs, and 678's clean-tree check then declines to record a full run (gates.py:643), naming the path",
+  "location": {
+   "path": ".dk/specs/741-grounding-notes/research.md",
+   "line": 97
+  },
+  "source": "dk-analyze",
+  "fix": "None needed: the same holds for any uncommitted file, and the refusal names it. /dk-auto commits `.dk/ground/` (T008)",
+  "status": "open"
+ },
+ {
+  "id": "A9",
+  "severity": "info",
+  "title": "/dk-auto's commit step (dk-auto.md:47) adds only the spec dir, so the decision files that /dk-plan writes through decisions.sh since 677 are left uncommitted",
+  "location": {
+   "path": "src/dkify/share/commands/dk-auto.md",
+   "line": 47
+  },
+  "source": "dk-analyze",
+  "fix": "T008 edits that same line for `.dk/ground/` and adds `.dk/memory/decisions/` too; T007's lint holds it",
+  "status": "fixed (round 1)"
+ },
+ {
+  "id": "A10",
+  "severity": "low",
+  "title": "Sibling features 739, 740, 742 and 743 are cut from the same base and will touch UPGRADING.md, capabilities.toml, cli.py COMMAND_MODULES and test_skill_lint.py's CLI map",
+  "location": {
+   "path": ".dk/specs/741-grounding-notes/plan.md",
+   "line": 226
+  },
+  "source": "dk-analyze",
+  "fix": "Keep-both resolutions; 742 reuses ground.py through contracts/seam.md and changes it only through that contract",
+  "status": "open"
+ },
+ {
+  "id": "A11",
+  "severity": "medium",
+  "title": "T010 named `transcript.tool_calls()` to find the spec's first write, but it keeps a path only for read tools, so a `Write` of spec.md could never be found and every run would be `spec-write-not-found` (FR-011)",
+  "location": {
+   "path": ".dk/specs/741-grounding-notes/tasks.md",
+   "line": 45
+  },
+  "source": "dk-analyze",
+  "fix": "T010, plan Components and research R7: scan `tool_use` blocks for `Write`/`Edit`/`MultiEdit` `input.file_path`, and shell text through `transcript._shell_commands()` and `hooks.shell_targets()`",
+  "status": "fixed (round 2)"
+ }
+]
