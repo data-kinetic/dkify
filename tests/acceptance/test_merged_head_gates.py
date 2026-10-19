@@ -8,6 +8,8 @@ import json
 from pathlib import Path
 
 import pytest
+from test_swarm import LANE_GATES, TWO_WAVES
+from test_swarm import make_repo as swarm_repo
 from test_task_loop import FEATURE, GREEN, TASKS_REL, make_repo, sh  # noqa: F401
 
 TASKS = f"""# Tasks
@@ -111,3 +113,77 @@ def test_no_false_alarms(tmp_path, shape):
     repo = project(tmp_path)
     shape(repo)
     no_alarm(repo)
+
+
+# --- US2: a clean full run on a committed head is recorded ---
+
+RED_T006 = pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T006: gates run records nothing")
+
+
+def full_lines(repo) -> list[dict]:
+    path = repo.root / ".dk" / "runs" / "full-gates.jsonl"
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.is_file() else []
+
+
+def head_of(repo) -> str:
+    return repo.git("rev-parse", "HEAD").strip()
+
+
+def run_gates(repo, *args: str, expect: int | None = 0):
+    return repo.dk("gates", "run", *args, expect=expect)
+
+
+@RED_T006
+def test_gates_run_records_only_a_clean_full_run(tmp_path):
+    repo = project(tmp_path)
+    out = run_gates(repo).stdout
+    assert len(full_lines(repo)) == 1
+    line = full_lines(repo)[0]
+    assert line["head"] == head_of(repo) and line["feature"] == FEATURE and line["source"] == "gates run"
+    assert line["verdict"] == "pass" and line["failed"] is None and line["run_id"]
+    assert f"recorded as the full-gates run on {head_of(repo)[:12]}" in out
+    # a subset, a base and an uncommitted change each say why and append nothing
+    for args, why in ((("--only", "ok"), "--only"), (("--base", "HEAD"), "--base")):
+        text = run_gates(repo, *args).stdout
+        assert f"not recorded as HEAD's full run ({why})" in text
+    repo.write("junk.txt", "x\n")
+    assert "not recorded as HEAD's full run (uncommitted or untracked changes)" in run_gates(repo).stdout
+    assert len(full_lines(repo)) == 1
+    (repo.root / "junk.txt").unlink()
+    # an uncommitted checkpoint under dkify's own paths does not stop the record
+    repo.write(f".dk/specs/{FEATURE}/memory/build.json", "{}\n")
+    assert "recorded as the full-gates run on" in run_gates(repo).stdout
+    assert len(full_lines(repo)) == 2
+
+
+@RED_T006
+def test_a_changed_only_gate_on_a_clean_tree_checks_the_branch_since_the_fork(tmp_path):
+    seen = tmp_path / "seen.txt"
+    command = f"sh -c 'echo \"$@\" > {seen}' x"
+    config = '[gates]\npreset = "none"\nextra = [{ name = "ch", run = %s, changed_only = true }]\n' % json.dumps(command)
+    repo = project(tmp_path, gates=config)
+    verify(repo, "T001", "a.py")
+    seen.unlink()
+    run_gates(repo)
+    assert seen.is_file() and "a.py" in seen.read_text()  # the branch's files, not an empty diff
+    assert len(full_lines(repo)) == 1
+
+
+@RED_T006
+def test_no_gates_configured_on_a_clean_tree_records_a_pass_and_exits_3(tmp_path):
+    repo = project(tmp_path, gates='[gates]\npreset = "none"\n')
+    run_gates(repo, expect=3)
+    assert len(full_lines(repo)) == 1
+    assert full_lines(repo)[0]["verdict"] == "pass" and full_lines(repo)[0]["head"] == head_of(repo)
+
+
+@RED_T006
+def test_swarm_merge_records_its_full_run(tmp_path):
+    repo = swarm_repo(tmp_path, TWO_WAVES, config=LANE_GATES)  # lane gate `ok` in the lane, then `full` (red) on the merge
+    prepared = repo.result("swarm", "prepare", "--task", "T001", "--max-workers", "1")
+    repo.work(prepared["lanes"][0], prepared["run"], 1, {"a.py": "a = 1\n"})
+    repo.result("swarm", "merge", "--run", prepared["run"], expect=1)
+    assert len(full_lines(repo)) == 1
+    line = full_lines(repo)[0]
+    assert line["source"] == "swarm merge" and line["verdict"] == "fail" and line["failed"] == "full"
+    assert line["head"] == repo.git("rev-parse", "HEAD").strip() and line["run_id"] == prepared["run"]

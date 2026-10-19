@@ -26,3 +26,24 @@ FAILED tests/unit/test_gates.py::test_merged_head_red_run_is_named_and_the_newes
 FAILED tests/unit/test_gates.py::test_merged_head_ignores_a_red_swarm_run_and_undecisive_runs
 FAILED tests/unit/test_gates.py::test_merged_head_without_a_default_branch_or_a_merge_base_or_runs
 ```
+
+## T005: gates run and swarm merge record full runs, red until T006
+
+`gates.py` has record_full (T004) but no writer calls it. `uv run pytest -rx --runxfail tests/acceptance/test_merged_head_gates.py -p no:xdist`: 4 fail with `AssertionError` (pinned by `raises=`), the T002 control passes. Failure lines:
+
+```
+E       assert 0 == 1
+E        +  where 0 = len([])
+E        +    where [] = full_lines(<test_task_loop.Repo object at 0x10416f020>)
+E       AssertionError: assert (False)
+E        +  where False = is_file()
+E        +    where is_file = PosixPath('/private/var/folders/50/fhpkhy0n1ld16tl3zyv641jh0000gn/T/pytest-of-pschloz/pytest-320/test_a_changed_only_gate_on_a_0/seen.txt').
+E       assert 0 == 1
+E        +  where 0 = len([])
+E        +    where [] = full_lines(<test_task_loop.Repo object at 0x1041d3950>)
+E       assert 0 == 1
+E        +  where 0 = len([])
+E        +    where [] = full_lines(<test_swarm.Repo object at 0x1041b97f0>)
+FAILED tests/acceptance/test_merged_head_gates.py::test_gates_run_records_only_a_clean_full_run
+FAILED tests/acceptance/test_merged_head_gates.py::test_a_changed_only_gate_on_a_clean_tree_checks_the_branch_since_the_fork
+```
