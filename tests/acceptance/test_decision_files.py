@@ -18,11 +18,10 @@ from conftest import git
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "src" / "dkify" / "share" / "scripts" / "decisions.sh"
 FIXTURE = REPO / "tests" / "fixtures" / "decisions" / "numbered-d001-d014.md"
-RED = pytest.mark.xfail(strict=True, reason="red until T009: scripts/decisions.sh does not exist")
 
 
 def run(cwd: Path, *args: str) -> subprocess.CompletedProcess:
-    env = {**os.environ, "LC_ALL": "C", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    env = {**os.environ, "LC_ALL": "C", "DKIFY_HOME": "/nonexistent-dkify-home", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
     return subprocess.run(["sh", str(SCRIPT), *args], cwd=cwd, capture_output=True, text=True, env=env, timeout=60)
 
 
@@ -59,7 +58,6 @@ def decision(proj: Path, name: str, heading: str | None = None) -> Path:
 # --- new ---
 
 
-@RED
 def test_new_writes_the_decision_file(proj):
     res = run(proj, "new", "Context Mode on main", "--date", "2026-10-18")
     assert res.returncode == 0, out(res)
@@ -72,14 +70,12 @@ def test_new_writes_the_decision_file(proj):
     assert not [p for p in path.parent.iterdir() if p != path]  # no temp file left behind
 
 
-@RED
 def test_new_dates_the_file_today_and_takes_a_slug(proj):
     res = run(proj, "new", "Whatever the title says", "--slug", "my-slug")
     assert res.returncode == 0, out(res)
     assert (proj / ".dk" / "memory" / "decisions" / f"{datetime.date.today().isoformat()}-my-slug.md").is_file()
 
 
-@RED
 def test_new_uses_the_projects_template_override(proj):
     override = proj / ".dk" / "overrides" / "templates"
     override.mkdir(parents=True)
@@ -89,7 +85,6 @@ def test_new_uses_the_projects_template_override(proj):
     assert written.read_text() == "MINE D-2026-10-18-slack-ids-once | Slack ids once | 2026-10-18\n"
 
 
-@RED
 def test_new_refuses_an_existing_file_and_writes_nothing(proj):
     assert run(proj, "new", "Same day", "--date", "2026-10-18").returncode == 0
     before = tree(proj)
@@ -98,7 +93,6 @@ def test_new_refuses_an_existing_file_and_writes_nothing(proj):
     assert tree(proj) == before
 
 
-@RED
 @pytest.mark.parametrize("args", [("new",), ("new", "!!!"), ("new", "Fine title", "--date", "18-10-2026")])
 def test_new_refusals_exit_2_and_write_nothing(proj, args):
     before = tree(proj)
@@ -107,7 +101,6 @@ def test_new_refusals_exit_2_and_write_nothing(proj, args):
     assert tree(proj) == before and not (proj / ".dk" / "memory" / "decisions").exists()
 
 
-@RED
 def test_new_works_without_git_and_leaves_the_numbered_file_alone(proj):
     path = numbered(proj)
     assert not (proj / ".git").exists()
@@ -115,13 +108,11 @@ def test_new_works_without_git_and_leaves_the_numbered_file_alone(proj):
     assert path.read_bytes() == FIXTURE.read_bytes()
 
 
-@RED
 def test_outside_a_dkify_project_it_exits_2(tmp_path):
     res = run(tmp_path, "list")
     assert res.returncode == 2 and "not a dkify project" in out(res)
 
 
-@RED
 def test_the_script_is_found_through_dkify_path(dk, tmp_path):
     res = dk.ok("path", "--packaged", "scripts/decisions.sh", cwd=tmp_path)
     assert Path(res.stdout.strip()).resolve() == SCRIPT.resolve()
@@ -130,7 +121,6 @@ def test_the_script_is_found_through_dkify_path(dk, tmp_path):
 # --- list ---
 
 
-@RED
 def test_list_gives_numbered_entries_first_then_files_and_writes_nothing(proj):
     numbered(proj)
     decision(proj, "2026-10-18-zeta.md")
@@ -145,13 +135,11 @@ def test_list_gives_numbered_entries_first_then_files_and_writes_nothing(proj):
     assert tree(proj) == before
 
 
-@RED
 def test_list_with_no_decisions_says_so_and_exits_0(proj):
     res = run(proj, "list")
     assert res.returncode == 0 and "no decisions yet" in out(res)
 
 
-@RED
 def test_list_names_a_misnamed_file_beside_a_control(proj):
     decision(proj, "2026-10-18-fine.md")
     assert run(proj, "list").returncode == 0  # control
@@ -160,7 +148,6 @@ def test_list_names_a_misnamed_file_beside_a_control(proj):
     assert res.returncode == 1 and "notes.md: not named <yyyy-mm-dd>-<slug>.md, so it has no id" in out(res)
 
 
-@RED
 def test_list_names_a_heading_that_disagrees_with_its_id_beside_a_control(proj):
     decision(proj, "2026-10-18-a.md")
     assert run(proj, "list").returncode == 0  # control
@@ -169,7 +156,6 @@ def test_list_names_a_heading_that_disagrees_with_its_id_beside_a_control(proj):
     assert res.returncode == 1 and "2026-10-18-b.md: its heading does not start with its id D-2026-10-18-b" in out(res)
 
 
-@RED
 def test_list_names_a_reused_number_beside_a_control(proj):
     path = numbered(proj)
     assert run(proj, "list").returncode == 0  # control
@@ -182,7 +168,6 @@ def test_list_names_a_reused_number_beside_a_control(proj):
 # --- show ---
 
 
-@RED
 @pytest.mark.parametrize("ident", ["D014", "D14", "d014", "d14"])
 def test_show_resolves_an_old_number(proj, ident):
     numbered(proj)
@@ -194,7 +179,6 @@ def test_show_resolves_an_old_number(proj, ident):
     assert "## D013" not in res.stdout and "## D015" not in res.stdout
 
 
-@RED
 @pytest.mark.parametrize("ident", ["D-2026-10-18-slack-ids", "2026-10-18-slack-ids", "slack-ids"])
 def test_show_resolves_a_file_by_full_id_date_slug_or_bare_slug(proj, ident):
     decision(proj, "2026-10-18-slack-ids.md")
@@ -204,7 +188,6 @@ def test_show_resolves_a_file_by_full_id_date_slug_or_bare_slug(proj, ident):
     assert "# D-2026-10-18-slack-ids" in res.stdout
 
 
-@RED
 def test_show_exits_1_for_an_unknown_id_and_2_without_one(proj):
     numbered(proj)
     res = run(proj, "show", "D099")
@@ -212,7 +195,6 @@ def test_show_exits_1_for_an_unknown_id_and_2_without_one(proj):
     assert run(proj, "show").returncode == 2
 
 
-@RED
 def test_show_refuses_an_ambiguous_slug_and_a_reused_number(proj):
     decision(proj, "2026-10-17-same.md")
     decision(proj, "2026-10-18-same.md")
@@ -230,7 +212,6 @@ def test_show_refuses_an_ambiguous_slug_and_a_reused_number(proj):
 # --- the merge, and this repository ---
 
 
-@RED
 def test_two_branches_each_record_a_decision_and_merge_cleanly(proj):
     git(proj, "init", "-q", "-b", "main")
     numbered(proj)
@@ -251,7 +232,6 @@ def test_two_branches_each_record_a_decision_and_merge_cleanly(proj):
     assert "D-2026-10-18-context-mode-on-main" in listing and "D-2026-10-18-slack-ids-once" in listing
 
 
-@RED
 def test_an_old_number_still_resolves_beside_new_records(proj):
     shutil.copy(FIXTURE, proj / ".dk" / "memory" / "decisions.md")
     assert run(proj, "new", "After the freeze", "--date", "2026-10-18").returncode == 0
@@ -260,7 +240,6 @@ def test_an_old_number_still_resolves_beside_new_records(proj):
     assert ids[0] == "D001" and ids[13] == "D014" and ids[-1] == "D-2026-10-18-after-the-freeze"
 
 
-@RED
 def test_this_repositorys_own_decisions_list_cleanly():
     before = (REPO / ".dk" / "memory" / "decisions.md").read_bytes()
     res = run(REPO, "list")
