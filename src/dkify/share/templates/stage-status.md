@@ -60,6 +60,7 @@ Stage 1 ⏳  Stage 2 ⏳
 |---|---|---|
 
 ## New decisions by stage
+<!-- the ids `scripts/decisions.sh new` printed, one line per stage -->
 
 ## Replan history
 

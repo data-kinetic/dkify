@@ -1,0 +1,16 @@
+{
+ "brief": "data-kinetic/dkify#704 'feature new: a spec on a branch whose name carries no number still gets its number reissued (#523 follow-up)', relayed by Philipp's chief-of-staff (Plane DKOSPLAT-122) on 2026-10-18: planning only",
+ "feature": "676-spec-numbers-every-ref",
+ "phases": {
+  "specify": "done",
+  "clarify": "done",
+  "plan": "done",
+  "tasks": "done",
+  "graph": "done",
+  "analyze": "done"
+ },
+ "assumptions": 5,
+ "analyze_rounds": 1,
+ "stopped": null,
+ "updated": "2026-10-18T14:35:00Z"
+}

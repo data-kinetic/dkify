@@ -47,12 +47,18 @@ KNOWN_DK = (
     ".dk/memory/lessons.md", ".dk/memory/attribution.md",
     ".dk/specs/", ".dk/plans/",
 )
-KNOWN_DK_PREFIXES = (".dk/runs/", ".dk/overrides/", ".dk/specs/<", ".dk/specs/NNN-", ".dk/specs/012-")
+KNOWN_DK_PREFIXES = (".dk/runs/", ".dk/overrides/", ".dk/memory/decisions/", ".dk/specs/<", ".dk/specs/NNN-", ".dk/specs/012-")
 
 NARRATION = re.compile(r"used to|until v\d|no longer|previously|was renamed", re.I)
 CODE = re.compile(r"```.*?```|`[^`\n]+`", re.S)
 DKIFY_CALL = re.compile(r"\bdkify(?:\s+--json)?\s+([a-z][a-z-]*)(?:\s+([a-z][a-z-]*))?")
 DK_PATH = re.compile(r"\.dk/[A-Za-z0-9_./<>*-]*")
+# dkify#706: decisions are files, recorded and read through scripts/decisions.sh (decision D022). No text an agent
+# reads numbers a decision by hand or names the numbered file.
+BY_HAND = re.compile(r"next D-number|D-numbered|<D-numbers>|\.dk/memory/decisions\.md")
+TEMPLATES = COMMANDS.parent / "templates"
+DECISIONS_NEW = 'sh "$(dkify path --packaged scripts/decisions.sh)" new'
+RECORDS_DECISIONS = ("dk-plan", "dk-constitution", "dk-stage", "dk-build")
 
 
 def _ids(paths):
@@ -131,3 +137,29 @@ def test_lint_catches_what_it_claims():
     assert DKIFY_CALL.findall("`dkify implement run`")[0][0] not in CLI
     assert NARRATION.search("this used to be a loop")
     assert not (".dk/scripts/bash/x.sh".startswith(KNOWN_DK_PREFIXES) or ".dk/scripts/bash/x.sh" in KNOWN_DK)
+
+
+def _by_hand(paths):
+    return [f"{p.parent.name}/{p.name}:{n}" for p in paths for n, line in enumerate(p.read_text().splitlines(), 1)
+            if BY_HAND.search(line)]
+
+
+def test_no_body_numbers_decisions_by_hand():
+    bad = _by_hand([*BODIES, *sorted(TEMPLATES.glob("*.md"))])
+    assert not bad, f"say `scripts/decisions.sh new`, never a D-number or the numbered file: {bad}"
+
+
+@pytest.mark.parametrize("name", RECORDS_DECISIONS)
+def test_the_bodies_that_record_decisions_run_the_script(name):
+    assert DECISIONS_NEW in (COMMANDS / f"{name}.md").read_text()
+
+
+def test_the_by_hand_lint_catches_what_it_claims(tmp_path):
+    """Planted violations (the shipped wording of f6212585), each caught; the new wording is not."""
+    for text in ("Append each significant decision to `.dk/memory/decisions.md` (next D-number, dated).",
+                 "append new decisions (D-numbered) to it", "Decisions: <D-numbers>"):
+        planted = tmp_path / "planted.md"
+        planted.write_text(text + "\n")
+        assert _by_hand([planted]) == [f"{tmp_path.name}/planted.md:1"], text
+    planted.write_text(f"Record it with `{DECISIONS_NEW} \"<title>\"` and cite the id it prints.\n")
+    assert _by_hand([planted]) == []

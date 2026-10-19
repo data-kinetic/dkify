@@ -301,6 +301,23 @@ tests = [
 ]
 notes = "init seeds .dk/memory/ once; it stays the project's, and the brief and AGENTS block point at it. The lessons cap is `memory-hygiene`."
 
+[decision-files]
+status = "green"
+stage = "L12"
+tests = [
+  "tests/acceptance/test_decision_files.py::test_new_writes_the_decision_file",
+  "tests/acceptance/test_decision_files.py::test_two_branches_each_record_a_decision_and_merge_cleanly",
+  "tests/acceptance/test_decision_files.py::test_an_old_number_still_resolves_beside_new_records",
+  "tests/acceptance/test_init_sync.py::test_init_writes_the_merge_attributes_block",
+  "tests/acceptance/test_init_sync.py::test_two_branches_that_each_append_a_lesson_merge_and_keep_both",
+  "tests/acceptance/test_init_sync.py::test_two_branches_that_each_append_a_numbered_decision_still_conflict",
+  "tests/acceptance/test_init_sync.py::test_a_new_project_gets_no_numbered_decisions_file",
+  "tests/acceptance/test_task_loop.py::test_undeclared_gitattributes_change_is_not_absorbed_by_an_open_task",
+  "tests/acceptance/test_dogfood.py::test_a_file_without_its_dkify_block_is_drift",
+  "tests/unit/test_skill_lint.py::test_no_body_numbers_decisions_by_hand",
+]
+notes = "one file per decision (scripts/decisions.sh, research R3), numbered file read-only, lessons.md merge=union through a sync-kept .gitattributes block. No Codex allow rule for the script (FR-014 not met, D022)."
+
 [attribution]
 status = "green"
 stage = "L12"

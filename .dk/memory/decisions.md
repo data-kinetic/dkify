@@ -1,6 +1,6 @@
 # Decisions
 
-Numbered, dated, never rewritten — supersede an old decision with a new one.
+New decisions are files in `.dk/memory/decisions/` (`sh "$(dkify path --packaged scripts/decisions.sh)" new "<title>"`); the entries below stay as they are, and its `show D014` still finds them.
 
 <!-- ## D001 — <title> (YYYY-MM-DD)
 **Decision**: …
@@ -76,6 +76,37 @@ Numbered, dated, never rewritten — supersede an old decision with a new one.
 **Decision**: the branch's vendored copy and its digest test (`tests/unit/test_run_v3_vendored.py`) go; the schema is `main`'s `schemas/dk.run.v3.json` from #617, pinned by `tests/unit/test_run_v3_contract.py`, the same 27421396… bytes. T030 is done by that, and T031 proves the export against #617's golden vectors.
 **Why**: X-A, the `release/3.0` merge commit D010 waited for, will never exist: 3.x is frozen (2026-10-05) and Philipp decided on 2026-10-06 that R0 lives on `main` (#617, merged 2026-10-07). Merging `origin/main` into this branch (port to 3.7.2) brought the file in with identical bytes.
 **Consequences**: supersedes D010. dkify-ops (dk-os #108) keeps its vendored copy; the bytes are equal, so it does not re-pin.
+
+## D020 — `feature new` counts the specs at every branch tip it holds, read in one batch (2026-10-18)
+**Decision**: feature 676 (#704) rewrites `features.taken_numbers()`.
+- It reads `.dk/specs/` at every local and remote-tracking branch tip, and at every origin live tip the clone holds.
+- One `git cat-file --batch-check` asks whether each distinct tip is here and what its `.dk/specs` tree is. One `git show --no-color` then lists the distinct trees. `paths.git` gains `input` for the batch.
+- It also counts the spec directories on disk in this clone's other worktrees (`git worktree list --porcelain`).
+- Spec names parse with `FEATURE_DIR` (any width). Branch names keep `FEATURE_REF`.
+**Why**: rocksteady reissued 003. The spec was on `feat/dkdevops-418-…`, whose name carries no number, and v3.8.1 read specs only at `origin/HEAD`.
+- On dkify's own clone (153 refs, 24 distinct spec trees), per-ref `ls-tree` took 152 processes and 1,073 ms. The batch takes 3 and 50 ms.
+- `675-release-image` exists here only as a local branch, so local tips count too.
+**Consequences**: at most 7 git calls, whatever the number of refs, and at most +20 core lines. A treeless partial clone may fetch trees on demand until `paths.git`'s 30 s timeout, and is then warned. `--no-lazy-fetch` would break Apple Git 2.39. Branch names carrying issue numbers (`fix/673-…`) still count, which is why dkify's features are numbered 674 and up. That is left for a separate decision.
+
+## D021 — A live branch `feature new` cannot read is named in a warning, never a refusal or a fetch (2026-10-18)
+**Decision**: when `git ls-remote` lists origin branches whose tip commits the clone does not hold, `feature new` prints one warning. It names every such branch (`branches` in JSON) and says to fetch to check them. It still creates the feature and exits 0. dkify never fetches on its own. `/dk-specify` tells the agent to `git fetch origin` before `feature new`.
+**Why**: #704 asks for a warning that names the head ("never pass silently"), and the offline case already warns and proceeds. A refusal would block every stale clone. A fetch inside `feature new` writes refs and adds network time to a step that otherwise only reads.
+**Consequences**: a number can still collide if the warning is ignored. The repair stays a hand renumber until `feature rename` (#705) exists.
+
+## D022 — Decisions are one file each, cited as `D-<date>-<slug>`; the index is computed, never committed (2026-10-18)
+**Decision**: feature 677 (#706) records each decision as `.dk/memory/decisions/<yyyy-mm-dd>-<slug>.md`, id `D-<yyyy-mm-dd>-<slug>`, written by a packaged script, `sh "$(dkify path --packaged scripts/decisions.sh)" new "<title>"`; its `list` and `show` compute the index from the files on every call and write nothing. Commands cite decisions by that id. The same date and slug is refused in one checkout and surfaces across branches as git's add/add conflict.
+**Why**: two branches that add different files merge with nothing to resolve, while two appends to one file conflict (677 research R1, spikes E1/E2); a committed index would conflict like the file it replaces; ids need no counter, so nothing reuses `features.taken_numbers` (#704).
+**Consequences**: ruling of 2026-10-18 (DKOSPLAT-122): the core command (+95 lines, research R2) does not fit the budget, so 677 takes research R3's fallback, a POSIX sh + awk script in `share/scripts/`, which adds no core line. It has no `--json` and no events, and Codex gets no allow rule for it (a script path cannot be a stable `prefix_rule`; it prompts as `stage-evidence.sh` does), so FR-014 is not met. A `dkify decisions` core command stays possible later, if the owner raises the budget for it. This entry and the reserved D015–D026 are among the last numbered ones in this repository.
+
+## D023 — The numbered `decisions.md` stays, read only, and never gets `merge=union` (2026-10-18)
+**Decision**: no dkify command migrates, rewrites or deletes an existing `.dk/memory/decisions.md`; the decisions script's `show D014` (also `D14`, `d014`) resolves its entries, and `list` reports a number used twice. `init` stops seeding the file in new projects. In this repository only header line 3 changes, to point at the new place.
+**Why**: a migration would give every open branch that still appends to it a modify/delete conflict (674, 675, 676 and 678 today) and rewrite text other records quote; union merged two different D015 entries into a silent duplicate (677 spike E6), where a conflict at least makes a person look. Header line 3 merges cleanly with tail appends (spike E8).
+**Consequences**: numbered entries reserved on open branches (D015–D026) land as they are, with keep-both tail conflicts as today and no renumbering; decisions made after 677 lands are files.
+
+## D024 — Lessons merge with git's union driver through a dkify-owned `.gitattributes` block (2026-10-18)
+**Decision**: `dkify sync` (and `init`) keeps a marked block in `.gitattributes`, the same on every branch at one dkify version, giving `.dk/memory/lessons.md` `merge=union`; lines outside it are the project's, a pattern the project already sets is left out of the block, a symlink is refused, and `taskrun.SYNC_MANAGED` gains `.gitattributes`. dkify's own repository commits the render.
+**Why**: lessons have no ids, and union keeps both sides' appends on merge and rebase (677 spikes E4a, E4d); an identical block added on two branches merges cleanly (E7); one file per lesson would break the curated file and MEMHY's 200-line cap. 3.x keyed its union lines on the pattern so a user's line wins (`release/3.0` `ensure_gitattributes`).
+**Consequences**: a lesson removed next to another branch's append comes back after the merge (E4b); UPGRADING says so. Feature memory keeps the swarm lane merge (#462) and gets no union line.
 
 ## D025 — A feature's head is NOT VERIFIED when no recorded full run covers its base on the default branch (2026-10-18)
 **Decision**: feature 678 (#708) keeps one line per run of every configured gate on a committed head in `.dk/runs/full-gates.jsonl`, per checkout. `dkify gates run` writes it when the tree is clean apart from dkify's own `.dk/` pipeline files, with no `--only` and no `--base`; `swarm merge` writes it for its full-gates run. Task attempts `done` without `lane_gates` also count, each for its commit. `gates.merged_head()` takes HEAD's current base, `merge-base HEAD <default>`. A run covers that base when its head lies on the ancestry path from the base to HEAD, both ends included. The newest covering run whose verdict is pass, fail or timeout decides. When the feature has runs and none covers the base, the head is NOT VERIFIED. `dkify tasks` (`merged_head`), `stage close` (exit 2), the dashboard and the `report log` PR digest say so. `dkify check` and `swarm prepare` do not.

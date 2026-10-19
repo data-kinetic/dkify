@@ -539,6 +539,8 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
         else:
             ignore.append(context.ENV_KEEP)
     own.write(".gitignore", context.gitignore(rules, sorted(set(ignore))))
+    attrs = root / ".gitattributes"
+    merged(".gitattributes", context.gitattributes(attrs.read_text() if attrs.is_file() else ""))
 
     if os.environ.get("DKIFY_FAULT") == "sync":  # test seam: prove a failure mid-sync restores the tree
         raise RuntimeError("injected fault (DKIFY_FAULT=sync)")

@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from conftest import (ALL_AGENTS, EXISTING_AGENTS, EXISTING_CLAUDE, EXPECTED_STACK, SLACK, USER_HOOK,
-                      agents_block, committable, git, snapshot)
+                      agents_block, committable, git, git_env, snapshot)
 
 INIT_BUDGET_S = 1.0
 REPO_SHARE = Path(__file__).resolve().parents[2] / "src" / "dkify" / "share"
@@ -309,7 +309,7 @@ def test_memory_is_seeded_once_and_stays_the_projects(dk, make_repo):
     repo = make_repo("python")
     dk.init(repo)
     memory = repo / ".dk" / "memory"
-    assert {p.name for p in memory.iterdir()} >= {"principles.md", "lessons.md", "decisions.md"}
+    assert {p.name for p in memory.iterdir()} >= {"principles.md", "lessons.md"}
     (memory / "lessons.md").write_text("# Lessons\n\n- ours\n")
     dk.ok("sync", cwd=repo)
     dk.ok("init", "--force", cwd=repo)
@@ -356,3 +356,116 @@ def test_sync_all_defers_a_project_with_an_open_task(dk, make_repo):
     assert "T011 is open" in res.stdout
     assert (repo / "AGENTS.md").read_text() == agents
     assert "body" not in (repo / ".claude/skills/dk-specify/SKILL.md").read_text()
+
+
+# --- dkify#706: the merge-attributes block in .gitattributes (contracts/gitattributes-block.md) ---
+
+ATTR_BLOCK = (
+    "# dk:generated:start\n"
+    "# Append-only memory: git keeps both sides' lines on merge (dkify#706)\n"
+    ".dk/memory/lessons.md merge=union\n"
+    "# dk:generated:end\n"
+)
+
+
+def merge(repo: Path, branch: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "merge", "--no-edit", branch], cwd=repo, capture_output=True, text=True,
+                          env=git_env(repo.parent))
+
+
+def test_init_writes_the_merge_attributes_block(dk, make_repo):
+    repo = make_repo("python")
+    dk.init(repo)
+    assert (repo / ".gitattributes").read_text() == ATTR_BLOCK
+    assert "decisions.md" not in (repo / ".gitattributes").read_text()
+    assert ".gitattributes" in committable(repo)
+
+
+def test_sync_keeps_the_projects_lines_outside_the_block(dk, make_repo):
+    repo = make_repo("python")
+    ours = "*.png binary\n.dk/specs/*/memory/blockers.md merge=union\n"
+    (repo / ".gitattributes").write_text(ours)
+    dk.init(repo)
+    text = (repo / ".gitattributes").read_text()
+    assert text.startswith(ours) and text.endswith(ATTR_BLOCK)
+    before = snapshot(repo)
+    dk.ok("sync", cwd=repo)
+    assert snapshot(repo) == before
+
+
+def test_a_project_line_for_the_lessons_pattern_keeps_the_pattern_out_of_the_block(dk, make_repo):
+    repo = make_repo("python")
+    (repo / ".gitattributes").write_text(".dk/memory/lessons.md merge=text\n")
+    dk.init(repo)
+    text = (repo / ".gitattributes").read_text()
+    assert text.startswith(".dk/memory/lessons.md merge=text\n") and "merge=union" not in text
+    assert "# dk:generated:start" in text and "# dk:generated:end" in text
+    dk.ok("sync", "--check", cwd=repo)
+
+
+def test_a_symlinked_gitattributes_is_refused(dk, make_repo):
+    repo = make_repo("python")
+    (repo / "docs").mkdir()
+    (repo / "docs" / "attrs").write_text("*.png binary\n")
+    (repo / ".gitattributes").symlink_to("docs/attrs")
+    res = dk.init(repo)
+    assert (repo / ".gitattributes").is_symlink() and (repo / "docs" / "attrs").read_text() == "*.png binary\n"
+    assert ".gitattributes is a symlink to docs/attrs" in res.stderr
+
+
+def test_sync_check_reports_a_missing_and_a_stale_block_and_passes_after_sync(dk, make_repo):
+    repo = make_repo("python")
+    dk.init(repo)
+    assert dk("sync", "--check", cwd=repo).returncode == 0  # control
+    (repo / ".gitattributes").unlink()
+    assert dk("sync", "--check", cwd=repo).returncode == 1  # missing
+    dk.ok("sync", cwd=repo)
+    (repo / ".gitattributes").write_text(ATTR_BLOCK.replace("dkify#706", "an older dkify"))
+    assert dk("sync", "--check", cwd=repo).returncode == 1  # stale
+    dk.ok("sync", cwd=repo)
+    assert (repo / ".gitattributes").read_text() == ATTR_BLOCK
+    assert dk("sync", "--check", cwd=repo).returncode == 0
+
+
+def _commit_all(repo: Path, message: str) -> None:
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", message)
+
+
+def test_two_branches_that_each_append_a_lesson_merge_and_keep_both(dk, make_repo):
+    repo = make_repo("python")
+    dk.init(repo)
+    _commit_all(repo, "init")
+    lessons = repo / ".dk" / "memory" / "lessons.md"
+    for branch, line in (("a", "## one (2026-10-18)\nx\n"), ("b", "## two (2026-10-18)\ny\n")):
+        git(repo, "switch", "-q", "-c", branch, "main")
+        lessons.write_text(lessons.read_text() + "\n" + line)
+        _commit_all(repo, branch)
+    git(repo, "switch", "-q", "a")
+    res = merge(repo, "b")
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "## one (2026-10-18)" in lessons.read_text() and "## two (2026-10-18)" in lessons.read_text()
+
+
+def test_two_branches_that_each_append_a_numbered_decision_still_conflict(dk, make_repo):
+    """FR-012, a control that passes today and after: the numbered file never gets merge=union (research R4, E6)."""
+    repo = make_repo("python")
+    dk.init(repo)
+    numbered = repo / ".dk" / "memory" / "decisions.md"
+    numbered.write_text("# Decisions\n\n## D001 — First (2026-10-01)\nx\n")
+    _commit_all(repo, "init")
+    for branch in ("a", "b"):
+        git(repo, "switch", "-q", "-c", branch, "main")
+        numbered.write_text(numbered.read_text() + f"\n## D002 — From {branch} (2026-10-18)\nx\n")
+        _commit_all(repo, branch)
+    git(repo, "switch", "-q", "a")
+    res = merge(repo, "b")
+    assert res.returncode != 0 and "CONFLICT" in res.stdout
+    assert ".gitattributes" not in numbered.read_text()
+
+
+def test_a_new_project_gets_no_numbered_decisions_file(dk, make_repo):
+    repo = make_repo("python")
+    dk.init(repo)
+    assert not (repo / ".dk" / "memory" / "decisions.md").exists()
+    assert (repo / ".dk" / "memory" / "lessons.md").is_file()

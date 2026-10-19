@@ -10,7 +10,7 @@ You are establishing the **project constitution**: the principles every later co
 
 ## Steps
 
-1. Read `.dk/memory/principles.md`, `.dk/memory/decisions.md` and `.dk/memory/lessons.md`. If `principles.md` has been customised already, you are updating it — never overwrite it wholesale.
+1. Read `.dk/memory/principles.md` and `.dk/memory/lessons.md`, and list the decisions with `sh "$(dkify path --packaged scripts/decisions.sh)" list` (`sh "$(dkify path --packaged scripts/decisions.sh)" show <id>` for each that bears on the work). If `principles.md` has been customised already, you are updating it — never overwrite it wholesale.
 2. Read the project's current setup, for facts rather than guesses:
    ```bash
    dkify --json config           # agents, stack, gates, tags — each value with the layer it came from
@@ -41,7 +41,7 @@ You are establishing the **project constitution**: the principles every later co
    ```
    Each `enforce` rule has exactly one check key: `grep = "<regex>"` (`must = "absent"` or `"present"`), `command = "<shell>"` (`must_exit = 0`, `timeout_s`), `file_exists = "<path>"` (`must = true` or `false`) or `manual = "<why>"`; `message` is optional, and paths go in the tag's `scope`, never in a rule. `dkify tag add` writes one for you. A `manual` rule always reports SKIP — say so rather than pretending it is enforced. Prefer an existing tag from `dkify tag list` over a new one.
 6. Prove the tags work: `dkify --json tag check`. Exit 0 = pass, 1 = a violation (fix the rule or report the existing violation to the user — never weaken the rule silently), 3 = no checks ran.
-7. Record each significant choice in `.dk/memory/decisions.md` (next D-number, dated: Decision / Why / Consequences).
+7. Record each significant choice with `sh "$(dkify path --packaged scripts/decisions.sh)" new "<title>"`, fill in the file it prints (Decision, Why, Consequences), and cite it by the id it prints.
 8. Run `dkify sync` so the agent context (the AGENTS block and rules) picks up the new principles and tags.
 
 ## Rules
@@ -55,7 +55,7 @@ You are establishing the **project constitution**: the principles every later co
 ```
 Constitution: .dk/memory/principles.md (<new|updated>)
 Tags: <ID> (<kind>) … — tag check: <pass|n violations|no checks>
-Decisions recorded: <D-numbers>
+Decisions recorded: <ids>
 Next: /dk-specify <brief>
 ```
 
