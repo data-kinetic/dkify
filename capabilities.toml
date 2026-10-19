@@ -224,8 +224,13 @@ tests = [
   "tests/unit/test_plugin_gates.py::test_a_blocking_plugin_gate_names_its_reasons",
   "tests/unit/test_plugin_gates.py::test_the_jev_connectors_result_is_the_attempts_jev_field",
   "tests/unit/test_state.py::test_folding_table",
+  "tests/unit/test_gates.py::test_merged_head_rule_table",
+  "tests/unit/test_gates.py::test_merged_head_ignores_a_red_swarm_run_and_undecisive_runs",
+  "tests/acceptance/test_merged_head_gates.py::test_merge_of_main_is_not_verified_until_a_green_full_run",
+  "tests/acceptance/test_merged_head_gates.py::test_gates_run_records_only_a_clean_full_run",
+  "tests/acceptance/test_merged_head_gates.py::test_swarm_merge_records_its_full_run",
 ]
-notes = "begin reads dkify.state; verify runs the gates, then each [gates] plugins judge (the jev connector, #546). Lane escalation is the agent's (dk-worker per lane)."
+notes = "begin reads dkify.state; verify runs the gates, then each [gates] plugins judge (the jev connector, #546). Lane escalation is the agent's (dk-worker per lane). `dkify tasks`, `stage close`, the dashboard and the PR digest say NOT VERIFIED when HEAD took in the default branch and no full run (`gates run`, `swarm merge` or a full task verify) covers the merged tree (#708); records are per checkout in .dk/runs/full-gates.jsonl."
 
 [waves]
 status = "green"
