@@ -26,3 +26,22 @@ all removed by exact name afterwards (0 builders and 0 images left). Host: arm64
 `dkify --version` in the image printed `dkify 3.8.1 (8bd24749046c)`; `/dkify/dist/` held exactly
 `dkify-3.8.1-py3-none-any.whl` whose `_build.json` sha is the commit. Log:
 `~/.local/share/dk-chief-of-staff/runs/dkify-675-proof1.log`.
+
+## T025 - final local proof (2026-10-19, commit 52cd56f6dcd1, version 3.8.1)
+
+Run through `verify-slot`; builders and images prefixed `dkify-675-`, removed by exact name (0 builders, 0 images left).
+No registry was contacted. Log: `~/.local/share/dk-chief-of-staff/runs/dkify-675-proof2.log`.
+
+| Proof | Result |
+|---|---|
+| `src/dkify` non-blank Python lines (SC-006) | 13,399, unchanged |
+| `.github/scripts/check-uv-pinned.py` | passes (exit 0) |
+| the five workflows parse | ci, image, release-image, runner-heartbeat, tag-version: ok |
+| `context` | version 3.8.1, commit, epoch, both pins from `image/builder.toml` |
+| `verify-reproducible --platform linux/amd64,linux/arm64 --cpuset 0-1` | equal: `sha256:ec78f7adcff0d8f172502f495b9614f892db72792d5f8435646dfd10f6ad90b0` (78 s for both builds) |
+| `build --load` + `smoke` linux/arm64 | 6 of 6 checks ok (29 s) |
+| `build --load` + `smoke` linux/amd64 (emulated) | 6 of 6 checks ok (36 s) |
+| `record` with stand-in digests | validated against `schemas/dk.release-image.v1.json`; keys: commit, created, digest, image, platforms, reference, reproduced, run, schema, tag, tags, version, wheel |
+
+The full gate (`dkify task verify T025`, `pytest -n auto -m "not timing" -x`) includes `test_core_line_budget`,
+`tests/test_capabilities.py` and `tests/test_uv_pin.py`.
