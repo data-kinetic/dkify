@@ -15,9 +15,9 @@ Coordinator note: before the final proof, read every line added to `src/dkify` f
 
 | Area | Lines |
 |---|---|
-| `gates.py`: `FULL_GATES`, `record_full` | 9 |
-| `gates.py`: `merged_head` | 21 |
-| `gates.py`: `cmd_run` (clean check, note, fork base, record) and the `--base` default | 19 |
+| `gates.py`: `FULL_GATES`, `record_full` | 10 |
+| `gates.py`: `merged_head` | 22 |
+| `gates.py`: `cmd_run` (clean check, note, fork base, record) and the `--base` default | 17 |
 | `gates.py`: `import json` | 1 |
 | `report.py`: dashboard data, digest, markdown | 7 |
 | `stage.py`: `stage close` refusal | 3 |
