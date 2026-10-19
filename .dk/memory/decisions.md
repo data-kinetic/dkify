@@ -104,3 +104,6 @@ Agreed with dk-os 018 (Track B) on dkify#738: dkify-ops, in its detached session
 
 ## D-20261019-benchmarks-cohorts — dkify reads DK-OS's `dk.benchmarks.v1` `cohorts[]`; DK-OS does not change (2026-10-19)
 The Status UI had been built against the intent-sync brief's example `{cohort, baseline: {lanes}}`. Track B froze `dk.benchmarks.v1` as `cohorts[]` with a contributors `threshold`. The owner chose: dkify adapts (T025). No released dkify read either shape, since the reader arrived unmerged in 005. `report.py` matches on (stack, lane), takes the most-contributed cohort per lane, and gives null, never 0, when none matches. Adding `lane` and `stack` to `dk.run.v3` is post-launch (#747).
+
+## D-20261019-advisories-keyed — dkify reads `advisories.json` as DK-OS's seam defines it (2026-10-19)
+`dk.incident.advisories.v1.advisories` is an object keyed by fingerprint, each value a `dk.incident.advisory.v1` `{fingerprint, status: open|fixed|wontfix, fixed_in, hint, advised_at}`. `fixed_in` is the first dkify **release** that has the fix, not the commit sha that `dk.incident.v1.fixed_in` carries. `dkify doctor` warns about an open local incident only when its advisory is `fixed` in a release newer than the installed dkify (T026). dkify moved because its reader was unmerged, while DK-OS's is a published contract (D165).
