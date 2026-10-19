@@ -24,8 +24,6 @@ BLOCKS = {
     ".gitignore": ("# dk:generated:start", "# dk:generated:end"),
     ".gitattributes": ("# dk:generated:start", "# dk:generated:end"),
 }
-# dkify#706: this repository commits its own render of the merge-attributes block, from T011 on.
-RED_T011 = pytest.mark.xfail(strict=True, reason="red until T011: the repository commits no .gitattributes")
 
 
 def tracked() -> list[str]:
@@ -60,8 +58,7 @@ def test_dkifys_own_tree_is_what_its_scaffold_renders(dk, checkout):
         "dkify (`uv run dkify sync`) and commit those files with the change that moved the render.")
 
 
-@pytest.mark.parametrize("rel", [pytest.param(rel, marks=RED_T011) if rel == ".gitattributes" else rel
-                                 for rel in sorted(BLOCKS)])
+@pytest.mark.parametrize("rel", sorted(BLOCKS))
 def test_a_file_without_its_dkify_block_is_drift(dk, checkout, rel):  # planted violation
     start, end = BLOCKS[rel]
     text = (checkout / rel).read_text()

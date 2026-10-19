@@ -485,7 +485,6 @@ def test_undeclared_sync_managed_change_is_not_absorbed_by_an_open_task(tmp_path
     assert repo.git("status", "--porcelain").strip() == "M AGENTS.md"  # left for its owner
 
 
-@pytest.mark.xfail(strict=True, reason="red until T011: .gitattributes is not in taskrun.SYNC_MANAGED")
 def test_undeclared_gitattributes_change_is_not_absorbed_by_an_open_task(tmp_path):
     """dkify#706: sync now keeps a block in .gitattributes, so a background sync can rewrite it mid-task."""
     repo = make_repo(tmp_path, "- [ ] T001 Add the thing — `src/thing.py`\n", config=GREEN)

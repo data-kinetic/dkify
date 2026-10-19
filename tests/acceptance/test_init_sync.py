@@ -366,7 +366,6 @@ ATTR_BLOCK = (
     ".dk/memory/lessons.md merge=union\n"
     "# dk:generated:end\n"
 )
-RED_T011 = pytest.mark.xfail(strict=True, reason="red until T011: sync writes no .gitattributes block")
 
 
 def merge(repo: Path, branch: str) -> subprocess.CompletedProcess:
@@ -374,7 +373,6 @@ def merge(repo: Path, branch: str) -> subprocess.CompletedProcess:
                           env=git_env(repo.parent))
 
 
-@RED_T011
 def test_init_writes_the_merge_attributes_block(dk, make_repo):
     repo = make_repo("python")
     dk.init(repo)
@@ -383,7 +381,6 @@ def test_init_writes_the_merge_attributes_block(dk, make_repo):
     assert ".gitattributes" in committable(repo)
 
 
-@RED_T011
 def test_sync_keeps_the_projects_lines_outside_the_block(dk, make_repo):
     repo = make_repo("python")
     ours = "*.png binary\n.dk/specs/*/memory/blockers.md merge=union\n"
@@ -396,7 +393,6 @@ def test_sync_keeps_the_projects_lines_outside_the_block(dk, make_repo):
     assert snapshot(repo) == before
 
 
-@RED_T011
 def test_a_project_line_for_the_lessons_pattern_keeps_the_pattern_out_of_the_block(dk, make_repo):
     repo = make_repo("python")
     (repo / ".gitattributes").write_text(".dk/memory/lessons.md merge=text\n")
@@ -407,7 +403,6 @@ def test_a_project_line_for_the_lessons_pattern_keeps_the_pattern_out_of_the_blo
     dk.ok("sync", "--check", cwd=repo)
 
 
-@RED_T011
 def test_a_symlinked_gitattributes_is_refused(dk, make_repo):
     repo = make_repo("python")
     (repo / "docs").mkdir()
@@ -418,7 +413,6 @@ def test_a_symlinked_gitattributes_is_refused(dk, make_repo):
     assert ".gitattributes is a symlink to docs/attrs" in res.stderr
 
 
-@RED_T011
 def test_sync_check_reports_a_missing_and_a_stale_block_and_passes_after_sync(dk, make_repo):
     repo = make_repo("python")
     dk.init(repo)
@@ -438,7 +432,6 @@ def _commit_all(repo: Path, message: str) -> None:
     git(repo, "commit", "-qm", message)
 
 
-@RED_T011
 def test_two_branches_that_each_append_a_lesson_merge_and_keep_both(dk, make_repo):
     repo = make_repo("python")
     dk.init(repo)

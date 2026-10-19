@@ -94,6 +94,19 @@ def gitignore(existing: str, patterns: list[str]) -> str:
     return replace_block(existing, "\n".join(patterns), SH_START, SH_END)
 
 
+MERGE_UNION = {".dk/memory/lessons.md": "merge=union"}  # never decisions.md: union hides two entries with one number (#706)
+
+
+def gitattributes(existing: str) -> str:
+    """The `.gitattributes` text with dkify's block: git keeps both sides' lines of append-only memory. A pattern
+    the project sets itself, outside the block, is left out: its line stays in charge."""
+    outside = re.sub(re.escape(SH_START) + r".*?" + re.escape(SH_END), "", existing, flags=re.S)
+    own = {line.split()[0] for line in outside.splitlines() if line.strip() and not line.lstrip().startswith("#")}
+    lines = ["# Append-only memory: git keeps both sides' lines on merge (dkify#706)"]
+    lines += [f"{pattern} {attr}" for pattern, attr in MERGE_UNION.items() if pattern not in own]
+    return replace_block(existing, "\n".join(lines), SH_START, SH_END)
+
+
 # dkify 3.x's credentials rule. It also hides .env.example, the names-only template 3.5 commits, and
 # `adopt` keeps a project's .gitignore: sync un-ignores the file from its own block (DKOSPLAT-98).
 ENV_3X, ENV_KEEP = ".env.*", "!.env.example"
