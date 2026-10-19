@@ -98,17 +98,33 @@ FEATURE_REF = re.compile(r"(?:^|/)(\d{3})-[a-z0-9]")
 
 
 def taken_numbers(project: Path) -> list[int]:
-    """Feature numbers other clones already use (#523): every local and remote-tracking branch, the remote's
-    live branches (`git ls-remote`), and the specs on the remote's default branch. Offline, it says so."""
+    """Feature numbers other clones already use (#523, #704): the names of every local and remote-tracking branch
+    and of the remote's live branches (`git ls-remote`), the `.dk/specs/` directories at each of those tips this
+    clone holds, and those on disk in this clone's worktrees. Offline, it says so."""
     if paths.git_root(project) is None:
         return []
-    names = (paths.git(project, "for-each-ref", "--format=%(refname:short)", "refs/heads", "refs/remotes") or "").split()
+    fmt = "--format=%(objectname) %(refname:short)"
+    refs = [line.split(" ", 1) for line in (paths.git(project, "for-each-ref", fmt, "refs/heads", "refs/remotes") or "").splitlines()]
     remote = paths.git(project, "ls-remote", "--heads", "origin", timeout=10)
     if remote is None and (paths.git(project, "remote") or "").strip():
         emit.warn("could not list origin's branches; the feature number was checked against this clone only")
-    names += [line.rsplit("refs/heads/", 1)[-1] for line in (remote or "").splitlines()]
-    names += (paths.git(project, "ls-tree", "--name-only", "refs/remotes/origin/HEAD:.dk/specs") or "").split()
-    return [int(m[1]) for n in names if (m := FEATURE_REF.search(n))]
+    live = [(sha, ref.removeprefix("refs/heads/")) for sha, ref in (line.split("\t", 1) for line in (remote or "").splitlines())]
+    refs += live
+    shas = list(dict.fromkeys(sha for sha, _ in refs))
+    rows = paths.git(project, "cat-file", "--batch-check", input="".join(f"{s}\n{s}:.dk/specs\n" for s in shas)) if shas else ""
+    if rows is None:
+        emit.warn("could not read .dk/specs on this clone's branches; the feature number was checked against branch names only")
+    gone = {s for s, row in zip(shas, (rows or "").splitlines()[::2], strict=False) if row.endswith(" missing")}
+    if unfetched := sorted({n for s, n in live if s in gone}):
+        emit.warn(f"origin has {len(unfetched)} branch(es) this clone has not fetched ({', '.join(unfetched)}): their specs "
+                  "were not checked, so the number may be taken there; fetch to check it (git fetch origin)", branches=unfetched)
+    trees = list(dict.fromkeys(r[0] for line in (rows or "").splitlines()[1::2] if (r := line.split())[1:2] == ["tree"]))
+    shown = (paths.git(project, "show", "--no-color", *trees) or "").splitlines() if trees else []
+    checkouts = (line.removeprefix("worktree ") for line in (paths.git(project, "worktree", "list", "--porcelain") or "").splitlines()
+             if line.startswith("worktree "))
+    return [int(m[1]) for _, n in refs if (m := FEATURE_REF.search(n))] + [
+        int(m["num"]) for line in shown if line.endswith("/") and (m := FEATURE_DIR.match(line[:-1]))] + [
+        int(f.split("-", 1)[0]) for co in checkouts for f in all_features(Path(co))]
 
 
 def create(project: Path, short_name: str, *, branch: bool = True) -> dict:

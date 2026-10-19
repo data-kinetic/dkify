@@ -77,6 +77,22 @@ New decisions are files in `.dk/memory/decisions/` (`sh "$(dkify path --packaged
 **Why**: X-A, the `release/3.0` merge commit D010 waited for, will never exist: 3.x is frozen (2026-10-05) and Philipp decided on 2026-10-06 that R0 lives on `main` (#617, merged 2026-10-07). Merging `origin/main` into this branch (port to 3.7.2) brought the file in with identical bytes.
 **Consequences**: supersedes D010. dkify-ops (dk-os #108) keeps its vendored copy; the bytes are equal, so it does not re-pin.
 
+## D020 — `feature new` counts the specs at every branch tip it holds, read in one batch (2026-10-18)
+**Decision**: feature 676 (#704) rewrites `features.taken_numbers()`.
+- It reads `.dk/specs/` at every local and remote-tracking branch tip, and at every origin live tip the clone holds.
+- One `git cat-file --batch-check` asks whether each distinct tip is here and what its `.dk/specs` tree is. One `git show --no-color` then lists the distinct trees. `paths.git` gains `input` for the batch.
+- It also counts the spec directories on disk in this clone's other worktrees (`git worktree list --porcelain`).
+- Spec names parse with `FEATURE_DIR` (any width). Branch names keep `FEATURE_REF`.
+**Why**: rocksteady reissued 003. The spec was on `feat/dkdevops-418-…`, whose name carries no number, and v3.8.1 read specs only at `origin/HEAD`.
+- On dkify's own clone (153 refs, 24 distinct spec trees), per-ref `ls-tree` took 152 processes and 1,073 ms. The batch takes 3 and 50 ms.
+- `675-release-image` exists here only as a local branch, so local tips count too.
+**Consequences**: at most 7 git calls, whatever the number of refs, and at most +20 core lines. A treeless partial clone may fetch trees on demand until `paths.git`'s 30 s timeout, and is then warned. `--no-lazy-fetch` would break Apple Git 2.39. Branch names carrying issue numbers (`fix/673-…`) still count, which is why dkify's features are numbered 674 and up. That is left for a separate decision.
+
+## D021 — A live branch `feature new` cannot read is named in a warning, never a refusal or a fetch (2026-10-18)
+**Decision**: when `git ls-remote` lists origin branches whose tip commits the clone does not hold, `feature new` prints one warning. It names every such branch (`branches` in JSON) and says to fetch to check them. It still creates the feature and exits 0. dkify never fetches on its own. `/dk-specify` tells the agent to `git fetch origin` before `feature new`.
+**Why**: #704 asks for a warning that names the head ("never pass silently"), and the offline case already warns and proceeds. A refusal would block every stale clone. A fetch inside `feature new` writes refs and adds network time to a step that otherwise only reads.
+**Consequences**: a number can still collide if the warning is ignored. The repair stays a hand renumber until `feature rename` (#705) exists.
+
 ## D022 — Decisions are one file each, cited as `D-<date>-<slug>`; the index is computed, never committed (2026-10-18)
 **Decision**: feature 677 (#706) records each decision as `.dk/memory/decisions/<yyyy-mm-dd>-<slug>.md`, id `D-<yyyy-mm-dd>-<slug>`, written by a packaged script, `sh "$(dkify path --packaged scripts/decisions.sh)" new "<title>"`; its `list` and `show` compute the index from the files on every call and write nothing. Commands cite decisions by that id. The same date and slug is refused in one checkout and surfaces across branches as git's add/add conflict.
 **Why**: two branches that add different files merge with nothing to resolve, while two appends to one file conflict (677 research R1, spikes E1/E2); a committed index would conflict like the file it replaces; ids need no counter, so nothing reuses `features.taken_numbers` (#704).

@@ -83,10 +83,10 @@ def require_project() -> Path:
     return project
 
 
-def git(root: Path, *args: str, ok: tuple[int, ...] = (0,), timeout: float = 30) -> str | None:
-    """`git <args>` stdout, or None when git is missing, times out or exits outside `ok`."""
+def git(root: Path, *args: str, ok: tuple[int, ...] = (0,), timeout: float = 30, input: str | None = None) -> str | None:
+    """`git <args>` stdout, or None when git is missing, times out or exits outside `ok`. `input` is stdin."""
     try:
-        out = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, timeout=timeout)
+        out = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, timeout=timeout, input=input)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return out.stdout if out.returncode in ok else None

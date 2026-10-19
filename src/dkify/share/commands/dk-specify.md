@@ -12,11 +12,11 @@ You are a **specification writer**. Turn the user's brief into a testable specif
 
 1. Read `.dk/memory/principles.md`. If the input is a file path, read the brief from it; otherwise the input is the description. If the input is empty, ask for a brief and stop.
 2. Choose a 2–4 word kebab-case short name (e.g. `user-auth-flow`).
-3. Create the feature:
+3. Run `git fetch origin` first (skip it offline), so the number is checked against the specs on every branch. Then create the feature:
    ```bash
    dkify --json feature new "<short-name>"
    ```
-   It prints `{"feature": "NNN-short-name", "dir": ".dk/specs/NNN-short-name", "branch": "…"}` and switches to a new branch of the same name, unless you pass `--no-branch` (only when the user asked to stay on the current branch). In a repo without git it creates no branch and records the feature as active instead — later commands find it without `--feature`. If it exits non-zero, stop and show its message — nothing was written.
+   It prints `{"feature": "NNN-short-name", "dir": ".dk/specs/NNN-short-name", "branch": "…"}` and switches to a new branch of the same name, unless you pass `--no-branch` (only when the user asked to stay on the current branch). In a repo without git it creates no branch and records the feature as active instead — later commands find it without `--feature`. If it still warns that origin has branches this clone has not fetched, report the warning with the feature you created. If it exits non-zero, stop and show its message — nothing was written.
 4. Read the template: `dkify path templates/spec.md` prints its location. Write `<dir>/spec.md` from it:
    - **User scenarios** — prioritised stories (P1, P2, P3), each independently testable, each with Given/When/Then acceptance scenarios, plus edge cases.
    - **Requirements** — `FR-001…`, each testable and tagged with the stories it serves; key entities.
