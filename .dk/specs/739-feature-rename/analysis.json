@@ -1,0 +1,146 @@
+[
+ {
+  "id": "A1",
+  "severity": "info",
+  "title": "graph check: 13 rows, 0 errors, 0 warnings; 9 waves, at most 4 wide (the four red-first test rows)",
+  "location": {
+   "path": ".dk/specs/739-feature-rename/tasks.md",
+   "line": 33
+  },
+  "source": "graph",
+  "fix": "none: the four code rows share src/dkify/features.py, so they run in order by design",
+  "status": "open"
+ },
+ {
+  "id": "A2",
+  "severity": "high",
+  "title": "A re-run after an interrupted rename (move staged, no commit) took the already-moved path, which skipped the dirty-tree check, carried the records over and left the uncommitted move behind; the spec's edge case said it refuses (FR-009 vs FR-011, research R7)",
+  "location": {
+   "path": ".dk/specs/739-feature-rename/spec.md",
+   "line": 131
+  },
+  "source": "dk-analyze",
+  "fix": "The dirty-tree refusal applies on both paths: spec FR-011 and edge cases, research R7, contracts/cli.md refusal table, plan step 2 and error handling, T005 (a planted case) and T009",
+  "status": "fixed (round 1)"
+ },
+ {
+  "id": "A3",
+  "severity": "medium",
+  "title": "The active feature was set when 'none' was recorded in data-model.md, plan and T008, but the spec (FR-006) sets it only when it was the old name or the branch is the old name; on main with no record, a rename would have made a feature active for no reason",
+  "location": {
+   "path": ".dk/specs/739-feature-rename/data-model.md",
+   "line": 12
+  },
+  "source": "dk-analyze",
+  "fix": "Dropped 'or none' from data-model.md, plan step 5 and T008; FR-006 stands",
+  "status": "fixed (round 1)"
+ },
+ {
+  "id": "A4",
+  "severity": "medium",
+  "title": "FR-002 and FR-008 (untracked files in the folder move, are rewritten when they are dkify's JSON, and stay untracked) had no test",
+  "location": {
+   "path": ".dk/specs/739-feature-rename/tasks.md",
+   "line": 34
+  },
+  "source": "dk-analyze",
+  "fix": "T003's test_paths_into_the_folder_follow_it plants an untracked memory/build.json and asserts it moved, was rewritten and is still untracked",
+  "status": "fixed (round 1)"
+ },
+ {
+  "id": "A5",
+  "severity": "medium",
+  "title": "A feature folder that was never committed (feature new, spec not yet committed) makes git mv fail ('not under version control'), and a folder pathspec git does not know fails the commit; the plan did not cover it",
+  "location": {
+   "path": ".dk/specs/739-feature-rename/spec.md",
+   "line": 132
+  },
+  "source": "dk-analyze",
+  "fix": "os.rename for a folder with no tracked file, both folder paths out of the pathspec, no commit when nothing tracked changed: spec edge case, FR-002, FR-008, SC-005, research R7, plan step 4, contract, T003 test, T007",
+  "status": "fixed (round 1)"
+ },
+ {
+  "id": "A6",
+  "severity": "low",
+  "title": "US5-1 said a taken folder names the next free number; only a taken number does (contract)",
+  "location": {
+   "path": ".dk/specs/739-feature-rename/spec.md",
+   "line": 122
+  },
+  "source": "dk-analyze",
+  "fix": "US5-1 reworded",
+  "status": "fixed (round 1)"
+ },
+ {
+  "id": "A7",
+  "severity": "low",
+  "title": "The spec said the output tells that plugins keep their own records; the contract puts that in UPGRADING only",
+  "location": {
+   "path": ".dk/specs/739-feature-rename/spec.md",
+   "line": 137
+  },
+  "source": "dk-analyze",
+  "fix": "Edge case now says UPGRADING (T011)",
+  "status": "fixed (round 2)"
+ },
+ {
+  "id": "A8",
+  "severity": "low",
+  "title": "FR-008 said 'one commit' while SC-005 allows none for a never-committed folder",
+  "location": {
+   "path": ".dk/specs/739-feature-rename/spec.md",
+   "line": 170
+  },
+  "source": "dk-analyze",
+  "fix": "FR-008 states the no-commit case",
+  "status": "fixed (round 2)"
+ },
+ {
+  "id": "A9",
+  "severity": "medium",
+  "title": "Core budget: about +100 lines on a stack at 13,489 of 13,500, so test_core_line_budget fails on this branch until #743 raises CORE_LINES to 15,000 (SC-006)",
+  "location": {
+   "path": ".dk/specs/739-feature-rename/plan.md",
+   "line": 154
+  },
+  "source": "dk-analyze",
+  "fix": "Owner decision, already made: Philipp accepted the failure until #743 (2026-10-20). T012 trims, T013 measures; the budget is never edited here",
+  "status": "open (accepted)"
+ },
+ {
+  "id": "A10",
+  "severity": "low",
+  "title": "Records in other checkouts stay under the old name until that checkout runs the command; until then the old branch names no feature there",
+  "location": {
+   "path": ".dk/specs/739-feature-rename/plan.md",
+   "line": 195
+  },
+  "source": "dk-analyze",
+  "fix": "The output and UPGRADING give the command (FR-009, T011)",
+  "status": "open"
+ },
+ {
+  "id": "A11",
+  "severity": "low",
+  "title": "The quote rule is a heuristic: an unbalanced quote earlier on a line, or an odd fence count in Markdown, leaves a path listed instead of rewritten",
+  "location": {
+   "path": ".dk/specs/739-feature-rename/plan.md",
+   "line": 192
+  },
+  "source": "dk-analyze",
+  "fix": "It fails toward listing, never toward rewriting; T002's table pins the cases",
+  "status": "open"
+ },
+ {
+  "id": "A12",
+  "severity": "low",
+  "title": "UPGRADING.md and capabilities.toml take text in the sibling lanes 740-743 as well; a textual conflict is likely when they stack",
+  "location": {
+   "path": ".dk/specs/739-feature-rename/plan.md",
+   "line": 198
+  },
+  "source": "dk-analyze",
+  "fix": "Keep both sides; the row ids and bullets differ",
+  "status": "open"
+ }
+]
