@@ -216,9 +216,13 @@ def test_status_ui_keys_are_present_and_none_safe_without_ops_files(project: Pat
 def test_status_ui_reads_ops_files_spec_heal_and_usage(project: Path) -> None:
     attempt(project, task="T001", attempt=1, lane="fast", outcome="done", duration_ms=1000)
     ops = _ops(project)
-    bench = {"schema": "dk.benchmarks.v1", "generated_at": "2026-10-17T00:00:00Z", "cohort": "python",
-             "baseline": {"first_pass_rate": 0.74, "cache_hit_rate": 0.6, "compactions_per_task": 0.8,
-                          "lanes": {"fast": {"median_ms": 25000, "first_pass_rate": 0.8, "cost_usd": 0.04}}}}
+    cohort = lambda **kw: {"stack": "python", "lane": "fast", "model": "claude-haiku-5-5", "contributors": 10,  # noqa: E731
+                           "first_pass_rate": 0.8, "cache_hit_rate": 0.6, "compactions_per_task": 0.8, "median_ms": 25000,
+                           "cost_usd_per_task": 0.04, **kw}
+    window = {"start": "2026-09-17T00:00:00Z", "end": "2026-10-17T00:00:00Z"}
+    bench = {"schema": "dk.benchmarks.v1", "generated_at": "2026-10-17T00:00:00Z", "window": window, "threshold": 10,
+             "cohorts": [cohort(), cohort(model="other", contributors=30, first_pass_rate=0.6, cache_hit_rate=None),
+                         cohort(lane="mid", contributors=10, first_pass_rate=1.0), cohort(stack="node", contributors=99), "junk"]}
     (ops / "benchmarks.json").write_text(json.dumps(bench))
     (ops / "advisories.json").write_text(json.dumps({"schema": "dk.incident.advisories.v1",
                                                      "advisories": [{"fingerprint": "dkfp0123", "fixed_in": "3.9.1"}, "junk"]}))
@@ -240,10 +244,16 @@ def test_status_ui_reads_ops_files_spec_heal_and_usage(project: Path) -> None:
         "- Q: Per tenant? → A: yes (source: assumption) — keeps\n  isolation simple.\n"
         "- Q: Window? → A: 15 minutes (source: owner)\n\n## Assumptions\n\n- The IdP is reachable from CI.\n\n## Other\n\n- not one\n")
     (project / ".dk" / "config.toml").write_text(
-        'agents = ["claude"]\n[tags.MYTAG]\ntitle = "Log a request id"\nseverity = "warn"\n'
+        'agents = ["claude"]\nstack = "python"\n[tags.MYTAG]\ntitle = "Log a request id"\nseverity = "warn"\n'
         'enforce = [{grep = "request_id", scope = {include = ["src/**/*.py"]}}]\n')
     data = report.build_dashboard_data(project, FEATURE)
-    assert data["lane_benchmarks"]["baseline"] == bench
+    assert data["lane_benchmarks"]["baseline"] == {  # FR-026: DK-OS's cohorts of this repo's stack, as frozen on #738
+        "cohort": "python", "generated_at": "2026-10-17T00:00:00Z", "window": window, "threshold": 10,
+        "baseline": {"first_pass_rate": 0.72, "cache_hit_rate": 0.6, "compactions_per_task": 0.8,
+                     "lanes": {"fast": {"model": "other", "contributors": 30, "median_ms": 25000, "first_pass_rate": 0.6,
+                                        "cost_usd": 0.04},
+                               "mid": {"model": "claude-haiku-5-5", "contributors": 10, "median_ms": 25000,
+                                       "first_pass_rate": 1.0, "cost_usd": 0.04}}}}
     assert data["lane_benchmarks"]["local"]["lanes"][0]["lane"] == "fast"
     assert data["lane_benchmarks"]["local"]["first_pass_rate"] == 1.0
     assert data["advisories"] == [{"fingerprint": "dkfp0123", "fixed_in": "3.9.1"}]
@@ -257,6 +267,13 @@ def test_status_ui_reads_ops_files_spec_heal_and_usage(project: Path) -> None:
     assert mine == {"id": "MYTAG", "title": "Log a request id", "active": True, "configured": True, "source": "custom"}
     page, _ = report.write_dashboard(project, FEATURE)
     assert page.stat().st_size < 200 * 1024  # the heal patch never reaches the page
+
+
+def test_status_ui_baseline_is_null_when_no_cohort_is_of_this_stack(project: Path) -> None:
+    (project / ".dk" / "config.toml").write_text('agents = ["claude"]\nstack = "python"\n')
+    (_ops(project) / "benchmarks.json").write_text(json.dumps({"schema": "dk.benchmarks.v1", "cohorts": [
+        {"stack": "node", "lane": "fast", "contributors": 40, "first_pass_rate": 0.9}, {"stack": "python", "lane": None}]}))
+    assert report.build_dashboard_data(project, FEATURE)["lane_benchmarks"]["baseline"] is None  # never a 0
 
 
 def test_status_ui_tolerates_malformed_files(project: Path) -> None:

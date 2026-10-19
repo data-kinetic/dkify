@@ -422,11 +422,16 @@ svg text { fill: var(--muted); font-size: 10px; font-family: var(--mono); }
     var baseLanes = base.lanes || {}, mine = {};
     (local.lanes || []).forEach(function (l) { mine[l.lane] = l; });
     var names = Object.keys(mine).concat(Object.keys(baseLanes).filter(function (n) { return !mine[n]; }));
-    $("bench-badge").textContent = doc ? "baseline: " + (plain(doc.cohort) || "DK-OS") + (doc.generated_at ? " · " + String(doc.generated_at).slice(0, 10) : "")
-      : "no DK-OS baseline · local history";
+    var win = (doc && doc.window) || {}, stack = (d.versions || {}).stack;
+    $("bench-badge").textContent = doc ? "baseline: " + (plain(doc.cohort) || "DK-OS")
+      + (win.start && win.end ? " · " + String(win.start).slice(0, 10) + "–" + String(win.end).slice(0, 10)
+         : doc.generated_at ? " · " + String(doc.generated_at).slice(0, 10) : "")
+      + (num(doc.threshold) ? " · n≥" + doc.threshold : "")
+      : "no DK-OS baseline" + (stack ? " for " + plain(stack) : "") + " · local history";
     var rows = names.map(function (n) {
       var l = mine[n] || {}, bl = baseLanes[n] || {};
-      var baseCell = doc && baseLanes[n] ? h("span", null, [b(pct(bl.first_pass_rate)), " 1st · " + ms(bl.median_ms) + " · " + usd(bl.cost_usd) + "/task"]) : null;
+      var baseCell = doc && baseLanes[n] ? h("span", null, [b(pct(bl.first_pass_rate)), " 1st · " + ms(bl.median_ms) + " · " + usd(bl.cost_usd) + "/task"
+        + (bl.model ? " · " + plain(bl.model) : "") + (num(bl.contributors) ? " (" + bl.contributors + ")" : "")]) : null;
       return h("tr", null, [h("td", null, h("span", "model-tag", n)),
         td(l.attempts ? pct(l.success_rate) + " (" + l.succeeded + "/" + l.attempts + ")" : null, "num"), td(ms(l.median_ms), "num"),
         td(baseCell, "num base")]);

@@ -923,6 +923,24 @@ def _hygiene(events: list[dict]) -> dict:
             "rereads": sum(c.get("rereads_after") or 0 for s in seen for c in s if isinstance(c, dict))}
 
 
+def _baseline(doc: dict | None, stack: str) -> dict | None:
+    """DK-OS's `dk.benchmarks.v1` for this repo's stack: per lane the cohort with the most contributors, the headline
+    rates weighted by contributors. None when no cohort is of this stack (DK-OS publishes one only above `threshold`)."""
+    rows = [c for c in (doc or {}).get("cohorts") or () if isinstance(c, dict) and c.get("stack") == stack and c.get("lane")]
+    lanes: dict[str, dict] = {}
+    for c in sorted(rows, key=lambda c: -(c.get("contributors") or 0)):
+        lanes.setdefault(c["lane"], {"model": c.get("model"), "contributors": c.get("contributors"), "median_ms": c.get("median_ms"),
+                                     "first_pass_rate": c.get("first_pass_rate"), "cost_usd": c.get("cost_usd_per_task")})
+
+    def mean(key: str) -> float | None:
+        have = [(c[key], c.get("contributors") or 0) for c in rows if isinstance(c.get(key), (int, float))]
+        return round(sum(v * n for v, n in have) / w, 4) if (w := sum(n for _, n in have)) else None
+
+    return {"cohort": stack, "generated_at": doc.get("generated_at"), "window": doc.get("window"), "threshold": doc.get("threshold"),
+            "baseline": {"lanes": lanes, **{k: mean(k) for k in ("first_pass_rate", "cache_hit_rate", "compactions_per_task")}}
+            } if rows else None
+
+
 def _tag_dictionary(cfg: dict) -> list[dict]:
     from dkify import tags
 
@@ -934,7 +952,7 @@ def _tag_dictionary(cfg: dict) -> list[dict]:
 
 def _status(project: Path, fdir: Path | None, runs: Path, events: list[dict]) -> dict:
     """The Status UI's keys (FR-026). Every reader degrades on its own; no tag self-test (too slow for a poll)."""
-    from dkify import config, constitution
+    from dkify import config, constitution, stack
 
     cfg = _safe(lambda: config.load(project)[0], {})
     whole = _safe(lambda: review(project), {})
@@ -943,7 +961,8 @@ def _status(project: Path, fdir: Path | None, runs: Path, events: list[dict]) ->
     return {"versions": _safe(lambda: _versions(project, cfg), None),
             "assumptions": _safe(lambda: assumptions(fdir), []),
             "lane_benchmarks": {"local": {"lanes": whole.get("lanes") or [], "first_pass_rate": whole.get("first_pass_rate")},
-                                "baseline": _safe(lambda: _json_doc(config.ops_dir(project) / "benchmarks.json", "dk.benchmarks.v1"), None)},
+                                "baseline": _safe(lambda: _baseline(_json_doc(config.ops_dir(project) / "benchmarks.json",
+                                                                              "dk.benchmarks.v1"), stack.effective(project, cfg.get("stack"))), None)},
             "context_hygiene": _safe(lambda: _hygiene(events), None),
             "healed_runs": [{k: v for k, v in d.items() if k != "redacted_patch"}  # up to 64 KB each: the page stays small
                             for d in (_json_doc(p, "dk.heal.patch.v1") for p in heal) if d][:10],
