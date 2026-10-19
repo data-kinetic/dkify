@@ -309,7 +309,7 @@ def test_memory_is_seeded_once_and_stays_the_projects(dk, make_repo):
     repo = make_repo("python")
     dk.init(repo)
     memory = repo / ".dk" / "memory"
-    assert {p.name for p in memory.iterdir()} >= {"principles.md", "lessons.md", "decisions.md"}
+    assert {p.name for p in memory.iterdir()} >= {"principles.md", "lessons.md"}
     (memory / "lessons.md").write_text("# Lessons\n\n- ours\n")
     dk.ok("sync", cwd=repo)
     dk.ok("init", "--force", cwd=repo)
@@ -471,7 +471,6 @@ def test_two_branches_that_each_append_a_numbered_decision_still_conflict(dk, ma
     assert ".gitattributes" not in numbered.read_text()
 
 
-@pytest.mark.xfail(strict=True, reason="red until T012: init seeds a numbered decisions.md")
 def test_a_new_project_gets_no_numbered_decisions_file(dk, make_repo):
     repo = make_repo("python")
     dk.init(repo)
