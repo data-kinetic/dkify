@@ -691,6 +691,39 @@ def cmd_github_release(args: argparse.Namespace) -> int:
     return 0
 
 
+# ---------------------------------------------------------------------------------------------- reproduce
+
+def cmd_reproduce(args: argparse.Namespace) -> int:
+    m = TAG.match(args.tag)
+    if not m:
+        raise Fail(2, f"--tag {args.tag!r} is not vX.Y.Z")
+    tag = m.group(1)
+    commit = git("rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}", check=False)
+    if not commit:
+        raise Fail(2, f"tag {tag} is not in this repository: fetch it (git fetch --tags) first")
+    if args.expect:
+        expected = _digest_arg(args.expect, "--expect")
+    else:
+        try:
+            expected = resolve(f"{IMAGE}:{tag}")
+        except Fail as exc:
+            raise Fail(2, f"cannot resolve {IMAGE}:{tag}: {exc}") from exc
+        if expected is None:
+            raise Fail(2, f"{IMAGE}:{tag} does not exist in the registry: pass --expect DIGEST")
+    ctx = resolve_context(commit, tag)
+    with archived(ctx.commit) as tree:
+        pins = pins_of(tree)
+        out = tree.parent / "reproduce"
+        out.mkdir()
+        with builder(None, pins, args.cpuset) as name:
+            got = build_image(ctx, tree, pins, ["linux/amd64", "linux/arm64"], "oci", out / "image.tar", name, True)
+    equal = got == expected
+    emit({"tag": tag, "commit": ctx.commit, "digest": got, "expected": expected, "equal": equal})
+    if not equal:
+        raise Fail(1, f"{tag} rebuilt to {got}, the release is {expected}")
+    return 0
+
+
 def cmd_cleanup(args: argparse.Namespace) -> int:
     remove_builder(args.builder)
     emit({"builder": args.builder, "removed": True})
@@ -768,6 +801,12 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--record", required=True, metavar="image.json", help="the record written by `record`")
     sp.add_argument("--notes", required=True, metavar="notes.md", help="the release notes")
     sp.set_defaults(fn=cmd_github_release)
+
+    sp = sub.add_parser("reproduce", help="rebuild a release tag once, without cache, and compare its digest")
+    sp.add_argument("--tag", required=True, metavar="vX.Y.Z", help="the release tag (fetched locally)")
+    sp.add_argument("--expect", metavar="DIGEST", help="the digest to match (default: the registry's tag)")
+    sp.add_argument("--cpuset", help="CPUs for the builder (e.g. 0-1)")
+    sp.set_defaults(fn=cmd_reproduce)
 
     sp = sub.add_parser("cleanup", help="remove a builder by its exact name")
     sp.add_argument("--builder", required=True, metavar="NAME", help="the builder to remove")
