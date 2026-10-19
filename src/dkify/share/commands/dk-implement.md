@@ -19,7 +19,7 @@ You implement tasks **yourself, in this session**. dkify does not write code; it
 
 ## The loop — one task at a time
 
-1. **Pick.** `dkify --json tasks` lists every task with its state: landed, runnable, or waiting (with the reason). Take the first **runnable** task in scope, in order. Held rows (⏸ deferred, ⛔ blocked) and rows waiting on them never run. Nothing runnable: go to Finish.
+1. **Pick.** `dkify --json tasks` lists every task with its state: landed, runnable, or waiting (with the reason). Take the first **runnable** task in scope, in order. Held rows (⏸ deferred, ⛔ blocked) and rows waiting on them never run. Nothing runnable: go to Finish. If `merged_head` is set in that output, run `dkify gates run` first.
 2. **Begin.** `dkify --json task begin <T>`. It refuses if a dependency has not landed or the row is held — report its reason; do not work around it.
 3. **Implement exactly that task.** Read its row (description, `[needs:]`, declared files after the last ` — `), the spec lines it cites, and the plan section it belongs to. Change the declared files; touch another file only when unavoidable, and say why in your report. Write the tests the row declares. No drive-by refactors, no next task, no placeholder or stubbed code. A `[intent:verify]` row may change nothing but must show its evidence.
 4. **Verify.** `dkify --json task verify <T>`, in the foreground, with the shell-tool timeout set to `verify_timeout_ms` from `dkify --json gates list` (derived from `[gates]`, at most 600000 ms). Never background it and never write your own wait loop; if it was backgrounded anyway, `dkify task wait <T>` is the only way to wait (exit 4: still running, run it again). Read the result:
