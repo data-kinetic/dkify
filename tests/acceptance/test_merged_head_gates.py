@@ -189,7 +189,6 @@ def test_swarm_merge_records_its_full_run(tmp_path):
 
 # --- US1: every surface says NOT VERIFIED until a green full run on the merged head ---
 
-RED_T008 = pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T008: dkify tasks and stage close ignore the merged head")
 RED_T009 = pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T009: the dashboard and the PR digest ignore the merged head")
 # #708: a gate that fails only when both sides' files exist, a semantic conflict no textual merge can see
 BOTH = '[gates]\npreset = "none"\nextra = [{ name = "both", run = %s }]\n' % json.dumps(
@@ -219,7 +218,6 @@ def said(repo, *argv: str, expect: int | None = None) -> str:
     return out.stdout + out.stderr
 
 
-@RED_T008
 def test_merge_of_main_is_not_verified_until_a_green_full_run(tmp_path):
     repo, fork = took_in_main(tmp_path)
     line = f"NOT VERIFIED: HEAD took in origin/main at {fork} (a merge or a rebase) after the last run of every gate"
@@ -237,14 +235,12 @@ def test_merge_of_main_is_not_verified_until_a_green_full_run(tmp_path):
     assert "cannot close: NOT VERIFIED" not in said(repo, "stage", "close", "--feature", FEATURE, "--next-action", "x", "--no-evidence")
 
 
-@RED_T008
 def test_rebase_onto_main_is_not_verified(tmp_path):
     repo, fork = took_in_main(tmp_path, how="rebase")
     assert f"NOT VERIFIED: HEAD took in origin/main at {fork}" in said(repo, "tasks", expect=0)
     assert (tasks_json(repo).get("merged_head") or "").startswith("NOT VERIFIED: HEAD took in origin/main")
 
 
-@RED_T008
 def test_a_red_full_run_names_the_gate_and_the_newest_run_decides(tmp_path):
     repo, _ = took_in_main(tmp_path)
     said(repo, "gates", "run", expect=1)
@@ -263,7 +259,6 @@ def test_a_red_full_run_names_the_gate_and_the_newest_run_decides(tmp_path):
     assert tasks_json(repo).get("merged_head", "absent") is None
 
 
-@RED_T008
 def test_a_full_task_verify_after_the_merge_clears_it(tmp_path):
     repo, fork = took_in_main(tmp_path, gates=GREEN, tasks=THREE)
     assert f"NOT VERIFIED: HEAD took in origin/main at {fork}" in said(repo, "tasks")
@@ -271,7 +266,6 @@ def test_a_full_task_verify_after_the_merge_clears_it(tmp_path):
     assert "NOT VERIFIED" not in said(repo, "tasks") and tasks_json(repo).get("merged_head", "absent") is None
 
 
-@RED_T008
 def test_a_swarm_full_run_counts_and_a_red_one_is_reported_once(tmp_path):
     repo = swarm_repo(tmp_path, TWO_WAVES, config=LANE_GATES)
     prepared = repo.result("swarm", "prepare", "--task", "T001", "--max-workers", "1")

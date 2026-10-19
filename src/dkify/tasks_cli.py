@@ -111,12 +111,13 @@ def cmd_tasks(args) -> int:
 
 def _tasks(args, project: Path, feature_dir: Path, view) -> int:
     counts = view.counts()
-    from dkify import swarm
+    from dkify import gates, swarm
 
     held = [(m["run"], m["tasks"], swarm.not_verified(m)[0]) for m in swarm.unverified(project, view.feature)]
+    merged = gates.merged_head(project, view.feature)
     human = "\n".join([f"{view.feature}", *_table(view), "", summary(counts)]
-                      + [f"{', '.join(t)} ticked, but swarm {r} is {line}" for r, t, line in held])
-    emit.result({**view.as_dict(), "unverified": [{"run": r, "tasks": t} for r, t, _ in held]}, human)
+                      + [f"{', '.join(t)} ticked, but swarm {r} is {line}" for r, t, line in held] + ([merged] if merged else []))
+    emit.result({**view.as_dict(), "unverified": [{"run": r, "tasks": t} for r, t, _ in held], "merged_head": merged}, human)
     return 0
 
 
