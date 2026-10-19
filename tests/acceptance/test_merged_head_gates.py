@@ -189,7 +189,6 @@ def test_swarm_merge_records_its_full_run(tmp_path):
 
 # --- US1: every surface says NOT VERIFIED until a green full run on the merged head ---
 
-RED_T009 = pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T009: the dashboard and the PR digest ignore the merged head")
 # #708: a gate that fails only when both sides' files exist, a semantic conflict no textual merge can see
 BOTH = '[gates]\npreset = "none"\nextra = [{ name = "both", run = %s }]\n' % json.dumps(
     "sh -c '! { test -f from_main.txt && test -f from_feature.txt; }'")
@@ -276,7 +275,6 @@ def test_a_swarm_full_run_counts_and_a_red_one_is_reported_once(tmp_path):
     assert json_result(repo, "tasks").get("merged_head", "absent") is None
 
 
-@RED_T009
 def test_dashboard_and_pr_digest_carry_the_line(tmp_path):
     repo, fork = took_in_main(tmp_path)
     line = f"NOT VERIFIED: HEAD took in origin/main at {fork}"

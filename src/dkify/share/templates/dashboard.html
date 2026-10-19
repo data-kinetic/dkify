@@ -111,7 +111,8 @@ footer { max-width: 1200px; margin: 0 auto; padding: 0 16px 24px; color: var(--m
   function pipeline(d) {
     var p = d.pipeline || {};
     var c = d.counts || {};
-    var html = '<div class="next">' + esc(p.next_action || "No Next action recorded (stage-status.md).") + "</div>";
+    var html = d.merged_head ? '<div class="next"><strong>NOT VERIFIED</strong> ' + esc(d.merged_head.replace(/^NOT VERIFIED: /, "")) + "</div>" : "";
+    html += '<div class="next">' + esc(p.next_action || "No Next action recorded (stage-status.md).") + "</div>";
     html += '<div class="kv"><span>state <b>' + esc(p.pipeline_state || "—") + "</b></span>";
     html += "<span>stage <b>" + esc(p.current_stage != null ? "Stage " + p.current_stage : "—") +
       (p.stage_title ? " — " + esc(p.stage_title) : "") + "</b></span>";

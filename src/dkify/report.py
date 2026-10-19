@@ -471,6 +471,8 @@ def review_markdown(data: dict) -> str:
 
 
 def log_digest(project: Path, feature: str | None, since: datetime | None) -> dict:
+    from dkify.gates import merged_head
+
     data = review(project, feature, since)
     attempts = load_attempts(project, feature, since)
     failures = []
@@ -484,7 +486,8 @@ def log_digest(project: Path, feature: str | None, since: datetime | None) -> di
     return {"schema": "dk.log.v1", **{k: data[k] for k in ("feature", "since", "tasks", "attempts", "first_pass_rate",
                                                              "escalations", "gate_failures", "blockers", "per_task")},
             "jev_agreement": data["jev"]["agreement"], "nudges_sent": data["nudges"]["sent"],
-            "failures": failures, "commits": commits, "not_judged": data["jev"]["not_judged"]}
+            "failures": failures, "commits": commits, "not_judged": data["jev"]["not_judged"],
+            "merged_head": merged_head(project, data["feature"])}
 
 
 def log_markdown(data: dict) -> str:
@@ -492,6 +495,8 @@ def log_markdown(data: dict) -> str:
     out.append(f"{data['tasks']} tasks, {data['attempts']} attempts, first-pass {_pct(data['first_pass_rate'])}, "
                f"Jev agreement {_pct(data['jev_agreement'])}, {len(data['escalations'])} escalations, "
                f"{data['nudges_sent']} nudges.")
+    if data.get("merged_head"):
+        out += ["", "**NOT VERIFIED**: " + data["merged_head"].removeprefix("NOT VERIFIED: ")]
     out += ["", "| task | attempts | outcome | lane | wall (begin→verify) | commit |", "|---|---|---|---|---|---|"]
     out += [f"| {t['task']} | {t['attempts']} | {t['last_outcome']} | {t['lane'] or '—'} | {_ms(t['ms'])} | "
             f"{(t['commit'] or '')[:7] or '—'} |" for t in data["per_task"]] or ["| — | | | | | |"]
@@ -788,10 +793,12 @@ def build_dashboard_data(project: Path, feature: str | None = None) -> dict:
       "nudge_funnel": {"sent", "delivered", "progress_followed", "held", "handed_off", "calls_avoided",
                        "median_generator_ms", "named_target", "target_acted"},
       "blockers": [{"id", "title", "status", "needs_human"}],
+      "merged_head": str | null,         # the NOT VERIFIED line when HEAD took in the default branch (#708)
       "events": [last 20 events.jsonl rows]
     }
     Additive only: add keys, never rename or remove them.
     """
+    from dkify.gates import merged_head
     fdir = feature_dir(project, feature)
     name = fdir.name if fdir else feature
     runs = runs_dir(project)
@@ -864,6 +871,7 @@ def build_dashboard_data(project: Path, feature: str | None = None) -> dict:
         "nudge_funnel": {k: v for k, v in data["nudges"].items() if k != "timeline"},
         "blockers": [{k: b.get(k) for k in ("id", "title", "status", "needs_human")} for b in blockers(fdir)
                      if b["active"]],
+        "merged_head": merged_head(project, name),
         "events": events,
     }
 
