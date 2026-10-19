@@ -5,7 +5,7 @@ Short-lived context for this feature, read at the start of every session that wo
 ## Key constraints
 
 - Principles: plan before code, verify before done, small changes, say what you could not do, leave the tree clean. No principle tags are active in this repo; its rules are its tests (core line budget, capability ledger, skill lint, dogfood).
-- `CORE_LINES = 13500` (`tests/acceptance/test_budgets.py:16`); `src/dkify` was 13,399 at `f6212585`, and PR #712 (674, MEMHY) claims about 61 of the 101 free. This feature is about +95 (research R2) and never edits the budget: T008 holds the core rows for the owner's ruling.
+- `CORE_LINES = 13500` (`tests/acceptance/test_budgets.py:16`); `src/dkify` was 13,399 at `f6212585`, and PR #712 (674, MEMHY) claims about 61 of the 101 free. The +95-line core command does not fit, so the command is the packaged script `share/scripts/decisions.sh` (R3, D022): 0 core lines. Only the `.gitattributes` block (T011, about +8) is in `src/dkify`. This feature never edits the budget.
 - The design must create no merge conflict of its own: no committed index, no migration of `decisions.md`, a `.gitattributes` block identical on every branch.
 - Use this checkout's dkify (`uv run dkify`, 3.8.1). Never run `dkify sync` here without the guarded two-line form: sync installs dkify's commit-msg hook into the SHARED `.git/hooks` (attribution = "dkify").
 
@@ -19,9 +19,16 @@ Short-lived context for this feature, read at the start of every session that wo
 
 ## Open questions
 
-- [ ] Core line budget: the owner's ruling on about +95 lines (or the packaged-script fallback, research R3) — Philipp / Nick (T008).
+- [x] Core line budget: ruled 2026-10-18 by Philipp's coordinator (DKOSPLAT-122, T008, D022): take research R3's packaged-script fallback; `CORE_LINES` is not raised. Nick may still raise it later for a `dkify decisions` core command.
 
 ## Pointers
 
 - Spec: `spec.md` · Plan: `plan.md` · Tasks: `tasks.md` · Research: `research.md` · Contracts: `contracts/`
 - Blockers: `memory/blockers.md`
+
+## Ruling of 2026-10-18 (T008)
+
+- Take research R3's fallback. `sh "$(dkify path --packaged scripts/decisions.sh)" new|list|show`; no `--json`, no events.
+- `CORE_LINES` is not raised. `src/dkify` gains only the `.gitattributes` block.
+- **Not met: FR-014** (a Codex allow rule for the read-only commands). A script path cannot be a stable `prefix_rule`, so Codex prompts for the script as it does for `stage-evidence.sh`. Rows T007 and T010 are dropped; for Nick's decision if he wants it.
+- Re-plan: commit 2b319cba (D022, tasks.md, plan.md, contracts/decisions-cli.md).
