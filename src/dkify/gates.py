@@ -560,14 +560,12 @@ def record_full(project: Path, results: list[GateResult], head: str, feature: st
     path.parent.mkdir(parents=True, exist_ok=True)
     emit.append_line(path, json.dumps({"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "head": head, "feature": feature,
                                        "source": source, "run_id": run_id, "verdict": verdict(results),
-                                       "failed": bad.name if bad else None, "reason": (bad.reason or None) if bad else None}),
-                     sync=True)
+                                       "failed": bad and bad.name, "reason": bad and bad.reason or None}), sync=True)
 
 
 def merged_head(project: Path, feature: str | None) -> str | None:
-    """The NOT VERIFIED line when HEAD took in the default branch (a merge or a rebase moved the fork) and no decisive
-    full run covers the merged tree, or the newest one is red; else None. Covering heads: the fork and the commits
-    on the way from it to HEAD. A red `swarm merge` run is #666's to report."""
+    """The NOT VERIFIED line when no decisive full run covers the tree HEAD took in from the default branch (the fork and
+    the commits from it to HEAD cover it), or the newest is red; else None. A red `swarm merge` run is #666's."""
     from dkify import runlog, tags
 
     runs = [r for r in runlog.read_jsonl(runlog.runs_dir(project) / FULL_GATES) if feature and r.get("feature") == feature]
