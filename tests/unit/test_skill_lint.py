@@ -47,7 +47,7 @@ KNOWN_DK = (
     ".dk/memory/lessons.md", ".dk/memory/attribution.md",
     ".dk/specs/", ".dk/plans/",
 )
-KNOWN_DK_PREFIXES = (".dk/runs/", ".dk/overrides/", ".dk/specs/<", ".dk/specs/NNN-", ".dk/specs/012-")
+KNOWN_DK_PREFIXES = (".dk/runs/", ".dk/overrides/", ".dk/memory/decisions/", ".dk/specs/<", ".dk/specs/NNN-", ".dk/specs/012-")
 
 NARRATION = re.compile(r"used to|until v\d|no longer|previously|was renamed", re.I)
 CODE = re.compile(r"```.*?```|`[^`\n]+`", re.S)
@@ -144,13 +144,11 @@ def _by_hand(paths):
             if BY_HAND.search(line)]
 
 
-@pytest.mark.xfail(strict=True, reason="red until T013: dk-plan.md:30, dk-constitution.md:44, dk-stage.md:43 and dk-build.md:47 number decisions by hand")
 def test_no_body_numbers_decisions_by_hand():
     bad = _by_hand([*BODIES, *sorted(TEMPLATES.glob("*.md"))])
     assert not bad, f"say `scripts/decisions.sh new`, never a D-number or the numbered file: {bad}"
 
 
-@pytest.mark.xfail(strict=True, reason="red until T013: no body tells an agent to run scripts/decisions.sh new")
 @pytest.mark.parametrize("name", RECORDS_DECISIONS)
 def test_the_bodies_that_record_decisions_run_the_script(name):
     assert DECISIONS_NEW in (COMMANDS / f"{name}.md").read_text()
