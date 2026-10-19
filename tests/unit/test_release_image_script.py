@@ -134,6 +134,8 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     commit(r, "first", {"pyproject.toml": pyproject("1.2.3"), "image/Dockerfile": "FROM scratch\n",
                         "image/builder.toml": builder_toml(), "README.md": "r\n"})
     monkeypatch.chdir(r)
+    for var in ("GITHUB_REF", "GITHUB_OUTPUT", "GITHUB_REPOSITORY"):  # a GitHub runner sets these
+        monkeypatch.delenv(var, raising=False)
     return r
 
 
