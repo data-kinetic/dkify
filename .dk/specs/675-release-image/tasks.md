@@ -50,7 +50,7 @@ Contracts: contracts/release-image-cli.md, contracts/workflows.md, contracts/ima
 ## Phase 7 — US5: operators know how DK-OS and dk-alchemy-v3 pull the private image
 
 - [x] T022 [US5] [kind:docs] [model:fast] [fallback:mid] Write the consumer and operator guide: pin from the record, run and mount (`--user`), install the depot wheel, GitHub `container:` jobs, DK-OS (classic PAT `read:packages` behind `ghcr-secret`, a pull check), dk-alchemy-v3 (package Actions access Read, `packages: read`, both shapes), verifying provenance and SBOM, the release owner's steps and retry, the optional required check, reproducing a release, moving each pin (FR-013, FR-015) — `image/README.md`
-- [ ] T023 [US5] [kind:docs] [model:fast] [fallback:mid] Say what a release now produces (image, notes-only GitHub Release with `image.json`, still no wheel) in AGENTS.md "Versions and releases", the README install section, a new UPGRADING section and the `bump_version.py` docstring (FR-016) — `AGENTS.md`, `README.md`, `UPGRADING.md`, `scripts/bump_version.py`
+- [x] T023 [US5] [kind:docs] [model:fast] [fallback:mid] Say what a release now produces (image, notes-only GitHub Release with `image.json`, still no wheel) in AGENTS.md "Versions and releases", the README install section, a new UPGRADING section and the `bump_version.py` docstring (FR-016) — `AGENTS.md`, `README.md`, `UPGRADING.md`, `scripts/bump_version.py`
 
 ## Phase 8 — Polish
 

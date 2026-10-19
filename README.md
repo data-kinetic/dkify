@@ -2,7 +2,7 @@
 
 Spec-driven development for **Claude Code, Codex and OMP**. The agent does the work, natively, in its own session. `dkify` **reports and verifies**: what is true about your tasks, which can run in parallel, whether the gates pass, and what happened.
 
-**Version 3.8.0.** See [CHANGELOG.md](CHANGELOG.md). Versions are git tags (`vX.Y.Z`). There are no wheels, and `main` is always installable.
+**Version 3.8.0.** See [CHANGELOG.md](CHANGELOG.md). Versions are git tags (`vX.Y.Z`). There are no wheels, and `main` is always installable. Each release also publishes a container image you can pin by digest (below).
 
 ## Install, update, pin
 
@@ -16,6 +16,7 @@ cd your-repo && dkify init            # < 1 s, offline, ~10 files
 - **Install from a checkout:** add `DKIFY_SOURCE=~/Code/dkify`.
 - **Needs:** `uv`, `git` and `gh` (the repo is internal). uv supplies Python 3.14; 3.12 is the minimum.
 - **Check it:** `dkify --version` prints the version and commit, and `dkify doctor` checks the install.
+- **Pin the image instead:** each release has a reproducible image, `ghcr.io/data-kinetic/dkify@sha256:<digest>` (`linux/amd64`, `linux/arm64`), with build provenance and an SBOM. The digest is in the `image.json` asset of the tag's GitHub Release. Pulling, running, verifying and reproducing it: [image/README.md](image/README.md).
 
 On dkify 3.x (`.dk/config.yaml`)? Run `dkify adopt` in each project. See [UPGRADING.md](UPGRADING.md).
 
