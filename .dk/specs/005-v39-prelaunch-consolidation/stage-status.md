@@ -77,7 +77,7 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅
 **Entry gate**: Stage 3 closed locally
 **Exit gate type**: code-only-safe
 **Exit gate**: `dkify check --trace` clean on this feature; `dkify heal` proven green and red in a temp repo; feedback incidents marked fixed; CORE_LINES ≤ 15,000; --version < 60 ms; hooks < 80 ms; local close, then push and stacked draft PRs
-**Task range**: T014-T017,T024
+**Task range**: T014-T017,T024,T025
 **Delegated via**: /dk-build (lane)
 **Exit gate result**: local: gates and check green, not merged (T014 7f93238b, T016 13adc025, T015 5caf0d6c, T017 fe8c2c8d, T024 b3560c40); `dkify check --trace` on 005: 36 requirements, 33 covered, 3 MANUAL, 0 uncovered; CORE_LINES 14,958 / 15,000; timing 46/46; 25 local incidents marked fixed
 **PR**: not opened
@@ -88,6 +88,7 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅
 - ✅ T016 — dkify heal
 - ✅ T017 — feedback incidents fixed, ledger rows, budgets confirmed
 - ✅ T024 — `check --trace` clean on 005 (Stage 4 exit)
+- ✅ T025 — Status UI reads DK-OS's frozen `dk.benchmarks.v1` `cohorts[]` (Track B, 2026-10-19; 46244428)
 
 ## Cumulative production state
 
@@ -109,5 +110,7 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅
 - Stage 4: D-20261018-heal-validates-first — `dkify heal` never runs an agent: it applies a recipe or the agent's `--patch` in `.dk/runs/<run>/heal-wt`, runs the full gates, and writes `dk.heal.patch.v1` / lands the commit only when green (and only with `--apply`).
 
 ## Replan history
+
+- 2026-10-19: T025 added to Stage 4 after close. Track B froze `dk.benchmarks.v1` as `cohorts[]`, matched on (stack, lane); dkify adapted, no contract byte changed, pin fd3b15bf unchanged.
 
 **Next action**: Review the four stacked draft PRs (one per stage) and merge them in order; then run the joint E2E on dkify#738 once Track B posts DK-OS LOCAL DOCKER READY.
