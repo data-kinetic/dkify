@@ -529,8 +529,10 @@ svg text { fill: var(--muted); font-size: 10px; font-family: var(--mono); }
           " · " + ms(proof.duration_ms) + " · dkify " + (proof.dkify_version || "?"))
       ]);
     }).concat(adv.map(function (a) {
-      return h("li", null, [h("div", "list-top", [code(a.fingerprint || "?"), badge(a.fixed_in ? "FIXED IN " + a.fixed_in : "ADVISORY", "blue")]),
-        a.summary || a.title || "DK-OS advisory for this incident fingerprint (`dkify doctor` names it when it is open here)."]);
+      var label = a.status === "fixed" && a.fixed_in ? "FIXED IN " + a.fixed_in : String(a.status || "advisory").toUpperCase();
+      return h("li", null, [h("div", "list-top", [code(a.fingerprint || "?"), badge(label, "blue")]),
+        a.hint || "DK-OS advisory for this incident fingerprint (`dkify doctor` names it when it is open here).",
+        a.advised_at ? h("div", "meta", "advised " + when(a.advised_at)) : null]);
     }));
     fill("heal", items.length ? h("ul", "list", items)
       : empty("No validated self-heals yet: `dkify heal` writes .dk/runs/<run>/heal.json only after the full gates pass."));

@@ -224,9 +224,12 @@ def test_status_ui_reads_ops_files_spec_heal_and_usage(project: Path) -> None:
              "cohorts": [cohort(), cohort(model="other", contributors=30, first_pass_rate=0.6, cache_hit_rate=None),
                          cohort(lane="mid", contributors=10, first_pass_rate=1.0), cohort(stack="node", contributors=99), "junk"]}
     (ops / "benchmarks.json").write_text(json.dumps(bench))
-    (ops / "advisories.json").write_text(json.dumps({"schema": "dk.incident.advisories.v1",
-                                                     "advisories": [{"fingerprint": "dkfp0123", "fixed_in": "3.9.1"}, "junk"]}))
-    (ops / "community.json").write_text(json.dumps({"telemetry": "anonymous"}))
+    advisory = {"fingerprint": "dkfp0123", "status": "fixed", "fixed_in": "3.9.1", "hint": "Upgrade dkify to 3.9.1 or later.",
+                "advised_at": "2026-10-19T10:00:00Z"}
+    older = {"fingerprint": "dkfp0456", "status": "open", "hint": "Under investigation.", "advised_at": "2026-10-18T10:00:00Z"}
+    (ops / "advisories.json").write_text(json.dumps({"schema": "dk.incident.advisories.v1", "advisories": {
+        "dkfp0456": older, "dkfp0123": advisory, "dkfp0789": "junk", "dkfp0999": {"status": "open"}}}))
+    (ops / "community.json").write_text(json.dumps({"kind": "community", "api_base": "http://localhost:8080", "telemetry": "anonymized"}))
     heal = {"schema": "dk.heal.patch.v1", "run_id": "r9", "healed_from_run_id": "r2", "task": "T002",
             "signature": "dk-sig-9f3a81c420e1b7d2", "category": "test_failure", "failed_gate": "pytest",
             "normalised_error": "E", "remediation_summary": "fix", "redacted_patch": "x" * 60000,
@@ -256,8 +259,8 @@ def test_status_ui_reads_ops_files_spec_heal_and_usage(project: Path) -> None:
                                        "first_pass_rate": 1.0, "cost_usd": 0.04}}}}
     assert data["lane_benchmarks"]["local"]["lanes"][0]["lane"] == "fast"
     assert data["lane_benchmarks"]["local"]["first_pass_rate"] == 1.0
-    assert data["advisories"] == [{"fingerprint": "dkfp0123", "fixed_in": "3.9.1"}]
-    assert data["versions"]["dkos_connected"] is True and data["versions"]["telemetry"] == "anonymous"
+    assert data["advisories"] == [advisory, older]  # keyed by fingerprint (seam D165), newest first, junk dropped
+    assert data["versions"]["dkos_connected"] is True and data["versions"]["telemetry"] == "anonymized"
     assert [h["task"] for h in data["healed_runs"]] == ["T002"] and "redacted_patch" not in data["healed_runs"][0]
     assert data["context_hygiene"] == {"measured": 2, "cache_hit_rate": 0.6, "compactions_per_task": 0.5, "rereads": 2}
     assert data["assumptions"] == [
@@ -279,7 +282,7 @@ def test_status_ui_baseline_is_null_when_no_cohort_is_of_this_stack(project: Pat
 def test_status_ui_tolerates_malformed_files(project: Path) -> None:
     ops = _ops(project)
     (ops / "benchmarks.json").write_text("{not json")
-    (ops / "advisories.json").write_text(json.dumps({"schema": "dk.incident.advisories.v1", "advisories": 7}))
+    (ops / "advisories.json").write_text(json.dumps({"schema": "dk.incident.advisories.v1", "advisories": [{"fingerprint": "dkfp0123"}]}))
     (ops / "community.json").write_text("[1, 2]")
     (project / ".dk" / "runs" / "r1").mkdir()
     (project / ".dk" / "runs" / "r1" / "heal.json").write_text("\x00garbage")

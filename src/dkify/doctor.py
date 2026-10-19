@@ -255,9 +255,16 @@ def run(project: Path | None) -> int:
             from dkify import nudge
 
             findings += nudge.doctor_findings(project, cfg)
-        from dkify import report  # DK-OS advisories name the release that fixes an open local incident (FR-026)
+        from dkify import report, validate  # DK-OS advisories name the release that fixes an open local incident (FR-026)
 
-        fixed = {str(a.get("fingerprint")).removeprefix("dkfp"): a["fixed_in"] for a in report.advisories(project) if a.get("fixed_in")}
+        def newer(release: object) -> bool:  # a fix in a release this install does not have yet
+            try:
+                return validate.Version.parse(str(release)).key() > validate.Version.parse(__version__).key()
+            except ValueError:
+                return False
+
+        fixed = {a["fingerprint"].removeprefix("dkfp"): a["fixed_in"] for a in report.advisories(project)
+                 if a.get("status") == "fixed" and newer(a.get("fixed_in"))}
         findings += [("warn", f"incident dkfp{r['fp']} is fixed in {fixed[r['fp']]}: upgrade",
                       "re-run install.sh (`DKIFY_REF=<that release's tag>` pins it)")
                      for r in feedback.incidents() if r.get("status", "open") == "open" and r.get("fp") in fixed]

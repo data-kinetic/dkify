@@ -881,11 +881,14 @@ def _json_doc(path: Path, schema: str | None = None) -> dict | None:
 
 
 def advisories(project: Path) -> list[dict]:
-    """DK-OS's fixes for incident fingerprints (`dk.incident.advisories.v1`, ops_dir/advisories.json), or []."""
+    """DK-OS's advisories for incident fingerprints, newest first, or []: ops_dir/advisories.json is a
+    `dk.incident.advisories.v1` whose `advisories` maps each fingerprint to one `dk.incident.advisory.v1`
+    `{fingerprint, status: open|fixed|wontfix, fixed_in: the first dkify release with the fix, hint, advised_at}` (seam D165)."""
     from dkify import config
 
     rows = (_json_doc(config.ops_dir(project) / "advisories.json", "dk.incident.advisories.v1") or {}).get("advisories")
-    return [a for a in rows if isinstance(a, dict)][:50] if isinstance(rows, list) else []
+    rows = [a for a in rows.values() if isinstance(a, dict) and isinstance(a.get("fingerprint"), str)] if isinstance(rows, dict) else []
+    return sorted(rows, key=lambda a: str(a.get("advised_at") or ""), reverse=True)[:50]
 
 
 def assumptions(fdir: Path | None) -> list[dict]:
