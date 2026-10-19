@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 
 import pytest
-from test_swarm import LANE_GATES, TWO_WAVES
+from test_swarm import LANE_GATES, STAGE, TWO_WAVES
 from test_swarm import make_repo as swarm_repo
 from test_task_loop import FEATURE, GREEN, TASKS_REL, make_repo, sh  # noqa: F401
 
@@ -54,9 +54,13 @@ def advance_main(repo, rel: str = "from_main.txt") -> None:
     repo.git("fetch", "-q", "origin")
 
 
-def tasks_json(repo) -> dict:
-    out = repo.dk("--json", "tasks", expect=0)
+def json_result(repo, *argv: str) -> dict:
+    out = repo.dk("--json", *argv, expect=0)
     return [json.loads(line) for line in out.stdout.splitlines() if line.startswith("{")][-1]
+
+
+def tasks_json(repo) -> dict:
+    return json_result(repo, "tasks")
 
 
 def no_alarm(repo) -> None:
@@ -181,3 +185,110 @@ def test_swarm_merge_records_its_full_run(tmp_path):
     assert line["source"] == "swarm merge" and line["verdict"] == "fail" and line["failed"] == "full"
     manifest = json.loads((repo.root / ".dk" / "runs" / prepared["run"] / "swarm.json").read_text())
     assert line["head"] == manifest["full_gates"]["head"] and line["run_id"] == prepared["run"]
+
+
+# --- US1: every surface says NOT VERIFIED until a green full run on the merged head ---
+
+RED_T008 = pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T008: dkify tasks and stage close ignore the merged head")
+RED_T009 = pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T009: the dashboard and the PR digest ignore the merged head")
+# #708: a gate that fails only when both sides' files exist, a semantic conflict no textual merge can see
+BOTH = '[gates]\npreset = "none"\nextra = [{ name = "both", run = %s }]\n' % json.dumps(
+    "sh -c '! { test -f from_main.txt && test -f from_feature.txt; }'")
+TASKS_FF = TASKS.replace("`a.py`", "`from_feature.txt`")
+THREE = TASKS_FF + "- [ ] T003 Third — `c.py`\n"
+
+
+def took_in_main(tmp_path: Path, gates: str = BOTH, tasks: str = TASKS_FF, how: str = "merge"):
+    """A feature with two verified tasks, one of them creating from_feature.txt, then origin/main (which holds
+    from_main.txt) merged in or rebased onto. Returns (repo, the first 12 of origin/main)."""
+    repo = project(tmp_path, gates=gates, tasks=tasks)
+    repo.write(f".dk/specs/{FEATURE}/stage-status.md", STAGE)
+    repo.commit_all("stage status")
+    verify(repo, "T001", "from_feature.txt")
+    verify(repo, "T002", "b.py")
+    advance_main(repo, "from_main.txt")
+    if how == "merge":
+        repo.git("merge", "-q", "--no-edit", "origin/main")
+    else:
+        repo.git("rebase", "-q", "origin/main")
+    return repo, repo.git("rev-parse", "origin/main").strip()[:12]
+
+
+def said(repo, *argv: str, expect: int | None = None) -> str:
+    out = repo.dk(*argv, expect=expect)
+    return out.stdout + out.stderr
+
+
+@RED_T008
+def test_merge_of_main_is_not_verified_until_a_green_full_run(tmp_path):
+    repo, fork = took_in_main(tmp_path)
+    line = f"NOT VERIFIED: HEAD took in origin/main at {fork} (a merge or a rebase) after the last run of every gate"
+    assert line in said(repo, "tasks", expect=0)
+    assert (tasks_json(repo).get("merged_head") or "").startswith(line)
+    closing = said(repo, "stage", "close", "--feature", FEATURE, "--next-action", "x", "--no-evidence", expect=2)
+    assert "Stage 1 cannot close: NOT VERIFIED" in closing
+    said(repo, "gates", "run", expect=1)  # the semantic conflict: both files exist now
+    head = head_of(repo)[:12]
+    assert f"NOT VERIFIED: gate both failed on {head} (both: exit 1); fix it, commit, then `dkify gates run`" in said(repo, "tasks")
+    repo.git("rm", "-q", "from_feature.txt")
+    repo.git("commit", "-qm", "fix the conflict")
+    said(repo, "gates", "run", expect=0)
+    assert "NOT VERIFIED" not in said(repo, "tasks") and tasks_json(repo).get("merged_head", "absent") is None
+    assert "cannot close: NOT VERIFIED" not in said(repo, "stage", "close", "--feature", FEATURE, "--next-action", "x", "--no-evidence")
+
+
+@RED_T008
+def test_rebase_onto_main_is_not_verified(tmp_path):
+    repo, fork = took_in_main(tmp_path, how="rebase")
+    assert f"NOT VERIFIED: HEAD took in origin/main at {fork}" in said(repo, "tasks", expect=0)
+    assert (tasks_json(repo).get("merged_head") or "").startswith("NOT VERIFIED: HEAD took in origin/main")
+
+
+@RED_T008
+def test_a_red_full_run_names_the_gate_and_the_newest_run_decides(tmp_path):
+    repo, _ = took_in_main(tmp_path)
+    said(repo, "gates", "run", expect=1)
+    assert f"NOT VERIFIED: gate both failed on {head_of(repo)[:12]}" in said(repo, "tasks")
+    repo.git("rm", "-q", "from_feature.txt")
+    repo.git("commit", "-qm", "fix")
+    said(repo, "gates", "run", expect=0)
+    assert tasks_json(repo).get("merged_head", "absent") is None  # pass
+    repo.write("from_feature.txt", "again\n")
+    repo.commit_all("break it again")
+    said(repo, "gates", "run", expect=1)
+    assert f"NOT VERIFIED: gate both failed on {head_of(repo)[:12]}" in said(repo, "tasks")  # red on a later covering head
+    repo.git("rm", "-q", "from_feature.txt")
+    repo.git("commit", "-qm", "fix again")
+    said(repo, "gates", "run", expect=0)
+    assert tasks_json(repo).get("merged_head", "absent") is None
+
+
+@RED_T008
+def test_a_full_task_verify_after_the_merge_clears_it(tmp_path):
+    repo, fork = took_in_main(tmp_path, gates=GREEN, tasks=THREE)
+    assert f"NOT VERIFIED: HEAD took in origin/main at {fork}" in said(repo, "tasks")
+    verify(repo, "T003", "c.py")  # a task verified on the merged tree runs every gate: that is a full run
+    assert "NOT VERIFIED" not in said(repo, "tasks") and tasks_json(repo).get("merged_head", "absent") is None
+
+
+@RED_T008
+def test_a_swarm_full_run_counts_and_a_red_one_is_reported_once(tmp_path):
+    repo = swarm_repo(tmp_path, TWO_WAVES, config=LANE_GATES)
+    prepared = repo.result("swarm", "prepare", "--task", "T001", "--max-workers", "1")
+    repo.work(prepared["lanes"][0], prepared["run"], 1, {"a.py": "a = 1\n"})
+    repo.result("swarm", "merge", "--run", prepared["run"], expect=1)  # red full gates, recorded as a swarm run
+    out = repo.dk("tasks", expect=0).stdout
+    assert sum("NOT VERIFIED" in line for line in out.splitlines()) == 1  # #666's line, not a second one
+    assert json_result(repo, "tasks").get("merged_head", "absent") is None
+
+
+@RED_T009
+def test_dashboard_and_pr_digest_carry_the_line(tmp_path):
+    repo, fork = took_in_main(tmp_path)
+    line = f"NOT VERIFIED: HEAD took in origin/main at {fork}"
+    repo.dk("dashboard", "--feature", FEATURE, expect=0)
+    data = json.loads((repo.root / ".dk" / "runs" / "dashboard" / "data.json").read_text())
+    assert (data.get("merged_head") or "").startswith(line)
+    assert "NOT VERIFIED" in (repo.root / ".dk" / "runs" / "dashboard" / "index.html").read_text()
+    assert (json_result(repo, "report", "log", "--feature", FEATURE).get("merged_head") or "").startswith(line)
+    assert f"**NOT VERIFIED**: HEAD took in origin/main at {fork}" in said(repo, "report", "log", "--feature", FEATURE, "--md", expect=0)
