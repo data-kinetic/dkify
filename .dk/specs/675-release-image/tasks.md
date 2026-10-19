@@ -39,7 +39,7 @@ Contracts: contracts/release-image-cli.md, contracts/workflows.md, contracts/ima
 
 ## Phase 5 — US3: a consumer verifies where an image came from
 
-- [ ] T018 [US3] [kind:code] [model:mid] [fallback:premium] Add the attestation steps: provenance on the index digest and an SBOM (sbom-action, syft pinned, no release assets) plus its attestation on each platform digest, all pushed to the registry, and pass their URLs to `record` (FR-011) — `.github/workflows/release-image.yml`
+- [x] T018 [US3] [kind:code] [model:mid] [fallback:premium] Add the attestation steps: provenance on the index digest and an SBOM (sbom-action, syft pinned, no release assets) plus its attestation on each platform digest, all pushed to the registry, and pass their URLs to `record` (FR-011) — `.github/workflows/release-image.yml`
 - [ ] T019 [US3] [kind:test] [model:mid] [fallback:premium] [needs:T018] Test the attestation steps: subjects, `push-to-registry`, the SBOM action's inputs, the exact job grant set, no secret beyond `GITHUB_TOKEN`; each with a planted violation (FR-011, SC-006) — `tests/unit/test_image_workflows.py`
 
 ## Phase 6 — US4: anyone rebuilds a release from its tag and gets the same digest
