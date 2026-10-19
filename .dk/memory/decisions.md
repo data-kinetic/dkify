@@ -1,6 +1,6 @@
 # Decisions
 
-Numbered, dated, never rewritten — supersede an old decision with a new one.
+New decisions are files in `.dk/memory/decisions/` (`sh "$(dkify path --packaged scripts/decisions.sh)" new "<title>"`); the entries below stay as they are, and its `show D014` still finds them.
 
 <!-- ## D001 — <title> (YYYY-MM-DD)
 **Decision**: …

@@ -50,7 +50,7 @@ Contracts: contracts/decisions-cli.md, contracts/gitattributes-block.md; researc
 ## Phase 5 — Polish
 
 - [x] T014 [P] [kind:docs] [model:fast] [fallback:mid] Document the change for users and in the ledger: **UPGRADING bullet**, after the task-log bullet (`UPGRADING.md:143`), covering: new decisions are files from `scripts/decisions.sh new`; its `list` and `show` read the numbered file too, so `D014` still resolves; commit the new `.gitattributes` block once; a lesson removed beside another branch's append comes back after the merge. **Ledger row** `[decision-files]`, after `[memory]` (`capabilities.toml:290–297`): green, stage L12, with the node ids of the tests from T002–T006 (FR-015). — `UPGRADING.md`, `capabilities.toml`
-- [ ] T015 [P] [kind:docs] [model:fast] [fallback:mid] In dkify's own `.dk/memory/decisions.md`, replace header line 3, and only that line, with one sentence. It says that new decisions are files in `.dk/memory/decisions/` (`scripts/decisions.sh new`) and that its `show D014` still finds these entries. Change no numbered entry (research R6, spike E8; D023) — `.dk/memory/decisions.md`
+- [x] T015 [P] [kind:docs] [model:fast] [fallback:mid] In dkify's own `.dk/memory/decisions.md`, replace header line 3, and only that line, with one sentence. It says that new decisions are files in `.dk/memory/decisions/` (`scripts/decisions.sh new`) and that its `show D014` still finds these entries. Change no numbered entry (research R6, spike E8; D023) — `.dk/memory/decisions.md`
 
 ## Phase 6 — Verification
 
