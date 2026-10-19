@@ -623,7 +623,7 @@ def cmd_list(args) -> int:
 
 
 def cmd_run(args) -> int:
-    from dkify import config, runlog
+    from dkify import config, features, runlog, tags, taskrun
 
     project = paths.require_project()
     cfg, _ = config.load(project)
@@ -639,16 +639,31 @@ def cmd_run(args) -> int:
         if unknown:
             emit.event("error", f"no gate named {', '.join(sorted(unknown))}; `dkify gates list` shows them", log=False)
             return 2
+    why = "--only" if args.only else "--base" if args.base else None  # a full run of every gate, on a clean committed head
+    if not why:
+        try:
+            clean = not [p for p in working_changes(project) if not taskrun.is_pipeline(p)]
+        except GitError:
+            clean = False
+        why = None if clean else "uncommitted or untracked changes"
+    run_id = runlog.new_run_id()
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=project, capture_output=True, text=True).stdout.strip()
+    feature = features.active(project)
+    note = f"; not recorded as HEAD's full run ({why})" if why else f"; recorded as the full-gates run on {head[:12]}"
+    extra = {"recorded": not why, **({} if why else {"head": head})}
     if not gates:
-        emit.result({"verdict": "pass", "gates": []}, "no gates configured; nothing to run")
+        if not why:
+            record_full(project, [], head, feature, "gates run", run_id)
+        emit.result({"verdict": "pass", "gates": [], **extra}, "no gates configured; nothing to run" + note)
         return 3
+    base = args.base or "HEAD"
+    if not why and (default := tags.default_branch(project)):  # a clean tree: the branch's files since the fork
+        base = (paths.git(project, "merge-base", "HEAD", default) or "").strip() or base
     try:
-        changed: list[str] | None = working_changes(project, args.base)
+        changed: list[str] | None = working_changes(project, base)
     except GitError as exc:
         emit.warn(f"git failed, changed-only gates will refuse green: {exc}")
         changed = None
-    run_id = runlog.new_run_id()
-    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=project, capture_output=True, text=True).stdout.strip()
     context = {"DK_RUN_ID": run_id, "DK_PRE_SHA": head, "DK_TASK_ID": "", "DK_FEATURE": "", "DK_WORKTREE": str(project)}
     results, stopped = None, None
     try:
@@ -659,8 +674,10 @@ def cmd_run(args) -> int:
             raise
         stopped = exc
     outcome = verdict(results)
-    emit.result({"verdict": outcome, "run_id": run_id, "gates": [r.record() for r in results]},
-                f"gates: {outcome}" + ("" if outcome == "pass" else f" — logs in .dk/runs/{run_id}/gates/"))
+    if not why:
+        record_full(project, results, head, feature, "gates run", run_id)
+    emit.result({"verdict": outcome, "run_id": run_id, "gates": [r.record() for r in results], **extra},
+                f"gates: {outcome}" + ("" if outcome == "pass" else f" — logs in .dk/runs/{run_id}/gates/") + note)
     if outcome == "interrupted" or stopped:
         return stopped.status if stopped else 128 - results[-1].exit
     return 0 if outcome == "pass" else 1
@@ -673,6 +690,6 @@ def register_cli(sub) -> None:
     q.set_defaults(fn=cmd_list)
     q = gsub.add_parser("run", help="run the gates against the working tree (no commit, no rollback)")
     q.add_argument("--only", help="comma list of gate names to run")
-    q.add_argument("--base", default="HEAD", help="what changed-only gates diff against (default HEAD)")
+    q.add_argument("--base", default=None, help="what changed-only gates diff against (default HEAD)")
     q.set_defaults(fn=cmd_run)
     p.set_defaults(fn=lambda args: (p.print_help(), 2)[1])

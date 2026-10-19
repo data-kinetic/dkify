@@ -117,9 +117,6 @@ def test_no_false_alarms(tmp_path, shape):
 
 # --- US2: a clean full run on a committed head is recorded ---
 
-RED_T006 = pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T006: gates run records nothing")
-
-
 def full_lines(repo) -> list[dict]:
     path = repo.root / ".dk" / "runs" / "full-gates.jsonl"
     return [json.loads(line) for line in path.read_text().splitlines()] if path.is_file() else []
@@ -133,7 +130,6 @@ def run_gates(repo, *args: str, expect: int | None = 0):
     return repo.dk("gates", "run", *args, expect=expect)
 
 
-@RED_T006
 def test_gates_run_records_only_a_clean_full_run(tmp_path):
     repo = project(tmp_path)
     out = run_gates(repo).stdout
@@ -156,7 +152,6 @@ def test_gates_run_records_only_a_clean_full_run(tmp_path):
     assert len(full_lines(repo)) == 2
 
 
-@RED_T006
 def test_a_changed_only_gate_on_a_clean_tree_checks_the_branch_since_the_fork(tmp_path):
     seen = tmp_path / "seen.txt"
     command = f"sh -c 'echo \"$@\" > {seen}' x"
@@ -169,7 +164,6 @@ def test_a_changed_only_gate_on_a_clean_tree_checks_the_branch_since_the_fork(tm
     assert len(full_lines(repo)) == 1
 
 
-@RED_T006
 def test_no_gates_configured_on_a_clean_tree_records_a_pass_and_exits_3(tmp_path):
     repo = project(tmp_path, gates='[gates]\npreset = "none"\n')
     run_gates(repo, expect=3)
@@ -177,7 +171,6 @@ def test_no_gates_configured_on_a_clean_tree_records_a_pass_and_exits_3(tmp_path
     assert full_lines(repo)[0]["verdict"] == "pass" and full_lines(repo)[0]["head"] == head_of(repo)
 
 
-@RED_T006
 def test_swarm_merge_records_its_full_run(tmp_path):
     repo = swarm_repo(tmp_path, TWO_WAVES, config=LANE_GATES)  # lane gate `ok` in the lane, then `full` (red) on the merge
     prepared = repo.result("swarm", "prepare", "--task", "T001", "--max-workers", "1")
@@ -186,4 +179,5 @@ def test_swarm_merge_records_its_full_run(tmp_path):
     assert len(full_lines(repo)) == 1
     line = full_lines(repo)[0]
     assert line["source"] == "swarm merge" and line["verdict"] == "fail" and line["failed"] == "full"
-    assert line["head"] == repo.git("rev-parse", "HEAD").strip() and line["run_id"] == prepared["run"]
+    manifest = json.loads((repo.root / ".dk" / "runs" / prepared["run"] / "swarm.json").read_text())
+    assert line["head"] == manifest["full_gates"]["head"] and line["run_id"] == prepared["run"]

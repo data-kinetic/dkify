@@ -696,6 +696,7 @@ def full_gates(project: Path, m: dict, cfg: dict) -> dict:
         with gates.task_run(project, cfg, context):
             results = gates.run_all(project, gates.configured(project, cfg)[1], run_id=m["run"], changed=changed,
                                     context=context, cfg=cfg)
+        gates.record_full(project, results, verdict["head"], m["feature"], "swarm merge", m["run"])
         failed = next((r for r in results if not r.passed), None)
         verdict.update(verdict=gates.verdict(results), failed=failed and failed.name, reason=failed and failed.reason,
                        exit=failed and failed.exit, gates=[r.record() for r in results])
