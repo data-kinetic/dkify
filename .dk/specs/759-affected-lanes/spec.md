@@ -15,7 +15,7 @@ A swarm lane runs the gates `[gates] lane` names. `test:changed` hands the test 
 - **FR-001**: A lane entry `<gate>:affected` runs that gate on the affected tests: every changed file whose name is a test (`test_*`, `*_test.*`, `*.test.*`, `*.spec.*`), plus every tracked test named for a changed file's stem (`foo.py` → `test_foo.py`, `foo_test.go`, `foo.test.ts`, `foo.spec.ts`).
 - **FR-002**: When a changed or deleted file is not a test and no tracked test is named for it (`conftest.py`, config, a renamed module), the gate runs whole, without files: never a false green.
 - **FR-003**: No checkable change at all (only deletions of tests): the gate is green, "nothing to check", as for `:changed`.
-- **FR-004**: `:changed` and suffix scopes are unchanged; `dkify gates list` shows `[affected tests]` for the scope; `[gates] lane`'s explanation names `affected`.
+- **FR-004**: `:changed` and suffix scopes are unchanged; a configured gate may set `changed_only = "affected"` too, and `dkify gates list` shows it as `[affected tests]`; `[gates] lane`'s explanation names `affected`.
 
 ## Success criteria
 
