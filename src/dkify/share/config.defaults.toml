@@ -174,6 +174,8 @@ autoclose = "ask"
 pr = "none"
 # /dk-build coding strategy: auto (swarm for independent waves, a spawned single lane otherwise), self (the lead codes), lane (one spawned worker per task, serially), or swarm.
 mode = "auto"
+# /dk-build in Codex: workspace-write (the default: .git stays read-only, so every `task verify`, `swarm prepare` and `swarm merge` asks you to approve it) or danger-full-access (unattended orchestration: the lead stops and asks you to relaunch Codex with `--sandbox danger-full-access`; workers inherit it, so nothing they run is sandboxed).
+codex_sandbox = "workspace-write"
 
 [feedback]
 # Record dkify's own failures (crashes, hook errors, slow hooks, friction from `dkify feedback add`) in ~/.dk/feedback. Local only, nothing is sent; false records nothing.

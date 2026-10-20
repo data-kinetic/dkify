@@ -16,7 +16,7 @@ Four lines you never cross: **the gates decide done** (only `dkify task verify` 
    - no feature yet, or no `tasks.md`: the input is a brief — run `/dk-auto` first and continue when it reports no critical or high finding;
    - `dkify --json tasks` must parse and `dkify --json graph check` must exit 0.
 2. **Switch nudges on**: on Claude Code, invoking `/dk-build` has already written `.dk/runs/nudge.auto` for this session (the UserPromptSubmit hook); elsewhere, create it as an empty file. It lapses 12 hours after the last stop (`nudge.auto_ttl_hours`), and Claude Code ignores one another session wrote. If you stall, the Stop hook hands you the next instruction — follow it, or say why it is wrong. Remove the file when the build ends or stops.
-3. **Read the settings**: `dkify --json config get build`, `dkify config get swarm.max_workers`, and the gates with `dkify --json gates list`.
+3. **Read the settings**: `dkify --json config get build`, `dkify config get swarm.max_workers`, and the gates with `dkify --json gates list`.<!-- only:codex --> Then the sandbox: Codex keeps `.git` read-only under `workspace-write`, and your workers inherit your sandbox and approvals. With `build.codex_sandbox = "workspace-write"` (the default) say once that each commit-making dkify call (`task verify`, `swarm prepare`, `swarm merge`) will ask for approval, and carry on. With `"danger-full-access"`, check your own sandbox: if it is not full access, stop before any code and ask the user to relaunch with `codex --sandbox danger-full-access '$dk-build <feature>'` (the checkpoint resumes it); never try to widen it yourself.<!-- /only -->
 
 ## Phase 1 — Execution plan (optimise before you code)
 
