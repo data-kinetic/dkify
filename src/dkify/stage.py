@@ -28,7 +28,7 @@ from pathlib import Path
 from dkify import emit
 
 FILE = "stage-status.md"
-GLYPH = "[✅⏳⏸⛔]"
+GLYPH = "[✅⏳⏸⛔🔄]"  # 🔄 too: a heading written in progress gets its glyph replaced, not a ✅ beside it (#779)
 PIPELINE = re.compile(r"^\*\*Pipeline state\*\*:\s*(?P<v>.*)$")
 POINTER = re.compile(r"^\*\*Current stage pointer\*\*:\s*Stage\s*(?P<n>\d+)")
 LAST_UPDATED = re.compile(r"^\*\*Last updated by\*\*:")
