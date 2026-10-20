@@ -101,6 +101,8 @@ def landed_since_last_tag(cwd: Path = ROOT) -> list[str]:
     except subprocess.CalledProcessError:
         span = ["HEAD"]
     subjects = git("log", "--first-parent", "--format=%s", *span, cwd=cwd).splitlines()
+    # a stack merged with merge commits titled `Merge #N: <title>` (3.9.0) is a landed PR, not boilerplate
+    subjects = [re.sub(r"^Merge #(\d+): (.*)$", r"\2 (#\1)", s) for s in subjects]
     return [s for s in subjects if s and not SKIP.match(s)]
 
 
@@ -114,6 +116,9 @@ def prepend_changelog(existing: str, section: str) -> str:
     head = "# Changelog\n\nOne section per version tag (`scripts/bump_version.py`). Newest first.\n"
     body = existing.split("\n", 1)[1].lstrip("\n") if existing.startswith("# Changelog") else existing
     body = re.sub(r"^One section per version tag.*\n\n?", "", body)
+    if unreleased := re.match(r"## Unreleased\n+(.*?)(?=^## |\Z)", body, re.S | re.M):  # curated notes open the release
+        title, entries = section.split("\n\n", 1)
+        section, body = f"{title}\n\n{unreleased.group(1).strip()}\n\n{entries}", body[unreleased.end():]
     return f"{head}\n{section}" + (f"\n{body}" if body.strip() else "")
 
 

@@ -80,6 +80,24 @@ def test_changelog_lists_first_parent_subjects_since_the_last_tag(tmp_path):
                                                     "fix: one (#1)"]
 
 
+def test_a_merge_titled_with_its_pr_is_listed_and_unreleased_notes_open_the_release(tmp_path):
+    """3.9.0: #743–#746 and #788 landed as merge commits titled `Merge #N: <title>`; every one was skipped as
+    boilerplate ("No changes recorded"), and the curated `## Unreleased` notes stayed above the new section."""
+    _git(tmp_path, "init", "-q", "-b", "main")
+    _git(tmp_path, "commit", "-q", "--allow-empty", "-m", "chore(release): v1.0.0")
+    _git(tmp_path, "tag", "-a", "v1.0.0", "-m", "1.0.0")
+    _git(tmp_path, "switch", "-q", "-c", "stage")
+    _git(tmp_path, "commit", "-q", "--allow-empty", "-m", "work inside the stage")
+    _git(tmp_path, "switch", "-q", "main")
+    _git(tmp_path, "merge", "-q", "--no-ff", "stage", "-m", "Merge #7: stage 1/2 — the purge")
+    _git(tmp_path, "merge", "-q", "--no-ff", "stage", "-m", "Merge branch 'x' into main", "--allow-unrelated-histories")
+    assert bump.landed_since_last_tag(tmp_path) == ["stage 1/2 — the purge (#7)"]
+    old = "# Changelog\n\nOne section per version tag.\n\n## Unreleased\n\n**The big one.**\n\n- notes\n\n## 1.0.0 (2026-10-01)\n\n- a\n"
+    out = bump.prepend_changelog(old, bump.changelog_section("1.1.0", ["stage 1/2 — the purge (#7)"], datetime.date(2026, 10, 20)))
+    assert "## Unreleased" not in out and out.count("**The big one.**") == 1
+    assert out.index("## 1.1.0 (2026-10-20)\n\n**The big one.**\n\n- notes\n\n- stage 1/2") < out.index("## 1.0.0")
+
+
 def test_changelog_sections_are_newest_first_under_one_header():
     day = datetime.date(2026, 10, 5)
     first = bump.prepend_changelog("", bump.changelog_section("3.6.0", ["a (#1)"], day))
