@@ -152,6 +152,14 @@ def test_codex_gets_the_read_only_allow_rules(project):
     assert ".codex/rules/dkify.rules" not in render.owned_globs({"agents": ["claude"]})
 
 
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T012: the Codex rules do not allow `model show` yet")
+def test_codex_allows_model_show_but_not_render(project):
+    """FR-013: `model show` only reads, so Codex may run it unprompted; `init` and `render` write and keep the prompt."""
+    rules = (project / ".codex" / "rules" / "dkify.rules").read_text()
+    assert '["dkify", "model", "show"]' in rules and '["dkify", "--json", "model", "show"]' in rules
+    assert '"model", "render"' not in rules and '"model", "init"' not in rules
+
+
 def test_sync_says_to_reapprove_when_codex_hooks_change(project, capsys):
     hooks_json = project / ".codex" / "hooks.json"
     hooks_json.write_text(hooks_json.read_text().replace("--agent codex", ""))  # what pre-#571 dkify wrote

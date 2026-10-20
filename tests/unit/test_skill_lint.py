@@ -20,6 +20,8 @@ CLI = {
     "setup": None, "clean": None, "init": None, "sync": None, "doctor": None, "check": None, "connect": None,
     "config": {"show", "get", "set", "unset", "explain"},
     "feature": {"new", "use", "rename", "show"},
+    "ground": {"status"},
+    "model": {"init", "render", "show"},
     "gates": {"list", "run"},
     "path": None,
     "tasks": None,
@@ -48,7 +50,7 @@ KNOWN_DK = (
     ".dk/memory/lessons.md", ".dk/memory/attribution.md", ".dk/memory/constitution.md",
     ".dk/specs/", ".dk/plans/",
 )
-KNOWN_DK_PREFIXES = (".dk/runs/", ".dk/overrides/", ".dk/specs/<", ".dk/specs/NNN-", ".dk/specs/012-")
+KNOWN_DK_PREFIXES = (".dk/ground/", ".dk/model/", ".dk/runs/", ".dk/overrides/", ".dk/specs/<", ".dk/specs/NNN-", ".dk/specs/012-")
 
 NARRATION = re.compile(r"used to|until v\d|no longer|previously|was renamed", re.I)
 CODE = re.compile(r"```.*?```|`[^`\n]+`", re.S)
@@ -143,3 +145,41 @@ def test_resolved_blockers_are_archived_never_kept_live():
         assert not re.search(r"(?i)never delete a blocker", path.read_text(encoding="utf-8")), path.name
     assert "after a wave has merged" in (COMMANDS / "dk-swarm.md").read_text(encoding="utf-8")
     assert "`MEMHY`" in (COMMANDS / "lessons-learned.md").read_text(encoding="utf-8")
+
+
+# 742: every feature that has a product model keeps it current, and `/dk-model` is how a project gets one.
+MODEL_NEEDS = {
+    "dk-model": ["init", "update", "dkify --json ground status", "dkify model init", "dkify model render", "dkify --json check",
+                 "commits nothing", "review list", "renderer", "`command` tag"],
+    "dk-specify": ["[model: <area>/<name>]", "no product change", "dkify --json check"],
+    "dk-plan": ["dkify model show"],
+    "dk-tasks": ["/dk-model update", "dkify model render"],
+    "dk-stage": ["node's update row"],
+    "dk-analyze": ["dkify --json check", "dkify --json model show", '"source": "model"'],
+}
+
+
+def _model_gaps(name: str, body: str) -> list[str]:
+    """What a command body lacks of the product-model guidance; empty when it has all of it."""
+    return [need for need in MODEL_NEEDS.get(name, []) if need not in body]
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T012: the bodies do not make the model part of a feature yet")
+def test_the_bodies_make_the_model_part_of_every_feature():
+    """FR-013, FR-014: each body names its step, and `/dk-model` exists."""
+    from dkify import validate
+
+    for name in MODEL_NEEDS:
+        path = COMMANDS / f"{name}.md"
+        assert path.is_file(), f"{name}.md does not exist"
+        assert _model_gaps(name, path.read_text()) == [], name
+    spec = (COMMANDS.parent / "templates" / "spec.md").read_text()
+    assert "<!-- With .dk/model/: cite each node" in spec
+    assert "dk-model" in validate.CORE_COMMANDS
+
+
+def test_the_model_lint_catches_a_body_that_skips_the_model():
+    """FR-013, the planted violation: a /dk-specify body without the check call, and an empty /dk-model, are named."""
+    assert "dkify --json check" in _model_gaps("dk-specify", "cite [model: <area>/<name>] or write no product change")
+    assert len(_model_gaps("dk-model", "")) == len(MODEL_NEEDS["dk-model"])
+    assert _model_gaps("dk-plan", "run dkify model show jobs") == [] and _model_gaps("dk-clarify", "") == []
