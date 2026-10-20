@@ -68,7 +68,7 @@ src/dkify/share/commands/dk-specify.md   step 3 (dk-specify.md:15-19): a number 
                            `dkify feature rename <feature>`
 tests/unit/test_feature_rename.py              (new) the line rule as a table: R3's eight lines, headers, the Branch value,
                            JSON values, fences, apostrophes, a longer name, fixture and group paths
-tests/acceptance/test_feature_rename.py        (new) US1, US2, US4: the rocksteady fixture repository, the number-only and
+tests/acceptance/test_feature_rename_cli.py        (new) US1, US2, US4: the rocksteady fixture repository, the number-only and
                            next-free forms, paths outside the folder, the printed groups, the branch, one commit, a clean tree
 tests/acceptance/test_feature_rename_records.py (new) US3: task verify under the new name, attempt count, a held task, #708's
                            flag after a merge of main, #666's unverified swarm run, other features' lines byte for byte,
