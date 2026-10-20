@@ -1,0 +1,16 @@
+{
+ "brief": "data-kinetic/dkify#711 'product model: what the system does now, cited by every spec and checked so it cannot drift', relayed by Philipp's chief-of-staff (Plane DKOSPLAT-122) on 2026-10-20: planning only, stacked on PR #750 (678-merged-head-gates, 07e8476b)",
+ "feature": "742-product-model",
+ "phases": {
+  "specify": "done",
+  "clarify": "done",
+  "plan": "done",
+  "tasks": "done",
+  "graph": "done",
+  "analyze": "done"
+ },
+ "assumptions": 5,
+ "analyze_rounds": 2,
+ "stopped": null,
+ "updated": "2026-10-20T06:10:00Z"
+}

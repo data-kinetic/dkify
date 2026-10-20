@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "channels": {
+    "channel-a": {
+      "id": "C0000000001",
+      "name": "#channel-a",
+      "use": "daily reports"
+    },
+    "channel-b": {
+      "id": "C0000000002",
+      "name": "#channel-b",
+      "use": "discussion, no job posts here"
+    }
+  }
+}
