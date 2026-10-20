@@ -32,7 +32,8 @@ ACTIVE = ".dk/runs/active-feature"  # set by `feature new` / `feature use`; giti
 
 def active(project: Path) -> str | None:
     """The feature this checkout is working on: its branch if that is a feature, else the one
-    recorded by `feature new` / `feature use` (repos without git, or work kept on main)."""
+    recorded by `feature new` / `feature use` (repos without git, or work kept on main), while
+    on the branch it was recorded on: after a switch to an unrelated branch it no longer applies."""
     features = all_features(project)
     branch = current_branch(project)
     if branch in features:
@@ -40,10 +41,10 @@ def active(project: Path) -> str | None:
     if branch and branch.startswith("dkify/wt/") and (lane := lane_feature(project, branch)) in features:
         return lane
     try:
-        recorded = (project / ACTIVE).read_text().strip()
+        recorded, _, on = (project / ACTIVE).read_text().strip().partition("\n")
     except OSError:
         return None
-    return recorded if recorded in features else None
+    return recorded if recorded in features and (not on or not branch or on.strip() == branch) else None
 
 
 def lane_feature(worktree: Path, branch: str) -> str | None:
@@ -66,7 +67,8 @@ def lane_feature(worktree: Path, branch: str) -> str | None:
 def set_active(project: Path, name: str) -> None:
     path = project / ACTIVE
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(name + "\n")
+    branch = current_branch(project)  # the pointer holds on this branch only (a one-line pointer: anywhere)
+    path.write_text(name + "\n" + (f"{branch}\n" if branch else ""))
 
 
 def resolve(project: Path, name: str | None = None) -> Path:
@@ -198,7 +200,7 @@ def rename(project: Path, old: str, new: str) -> dict:
             emit.event("feature.rewrite", f"rewrote references in {rewritten[-1]}", file=rewritten[-1])
     pointed = False
     try:
-        pointed = (project / ACTIVE).read_text().strip() == name
+        pointed = (project / ACTIVE).read_text().partition("\n")[0].strip() == name
     except OSError:
         pass
     if pointed:

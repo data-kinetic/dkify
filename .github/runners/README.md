@@ -6,7 +6,7 @@ fresh container that is thrown away afterwards: a just-in-time runner, registere
 
 | File | What it does |
 |---|---|
-| `Dockerfile` | the official `actions-runner` image plus git and CA certificates, pinned by version |
+| `Dockerfile` | the official `actions-runner` image plus git, CA certificates and `gh` (checksum-verified), pinned by version |
 | `dk-runner.sh` | one slot: get a jit config from the GitHub API, run the job's container, clean up, repeat |
 | `dk-runner-net.sh` | the `dk-runners` Docker network, limited to the internet only (see Safety) |
 | `dk-runner@.service` | systemd template, one unit per slot, pinned to its own cores |
@@ -48,6 +48,15 @@ fresh container that is thrown away afterwards: a just-in-time runner, registere
   Cores 12–15 stay free for Mission Graph and the host. The job's workspace and `/tmp` are RAM
   disks (`RUNNER_TMPFS`, 4 GB cap each, used only as filled): on the overlay filesystem the
   suite was about 4× slower with three jobs running.
+
+## A dedicated slot
+
+A slot can carry its own labels instead of `RUNNER_LABELS`: add `RUNNER_LABELS_<n>=<label>` to
+`/etc/dk-runner/env` and restart that slot (`systemctl restart dk-runner@<n>`). dk-alchemy-v3 has
+slot 4 (owner, 2026-10-20): `RUNNER_LABELS_4=trinity-dkav3`, selected there with
+`CI_RUNNER=trinity-dkav3`. dkify's `trinity` jobs then run on slots 1–3 only, and slot 4 keeps cores
+9–11, so cores 12–15 stay free. The repo must also be in the runner group (org settings → Actions →
+Runner groups).
 
 ## Safety
 
