@@ -97,3 +97,51 @@ SC-005 asks for B below A and below C. **It is met on the medians (-23.4 % again
 ### Spend
 
 Twelve headless invocations in all, nine specify runs and three resumed `/dk-plan` steps, no re-runs: $4.54 at the reported `total_cost_usd` (A $2.48 with its plan steps, C $1.17, B $0.89). In tokens: 188 uncached input, 499,322 cache write, 4,804,059 cache read, 87,482 output: 586,992 without cache reads, 5,391,051 with them.
+
+## T014b continued: pairs 4–6 and all six
+
+Recorded as T016. **n = 6 pairs was fixed by Philipp on 2026-10-20 before any of these runs**, so this is not re-running until it passes: whatever the six show is the result. Same base (`origin/main` 436236b9, unchanged), same briefs and prompts, same Claude Code 2.1.304 on `claude-sonnet-5-5`, same $4 cap per call, one invocation at a time, fresh scratch clones, each B carrying its own A's note. Order: A4 C4 B4 A5 C5 B5 A6 C6 B6. The spend guard (stop before $25 for T015 plus T016) was never close.
+
+### Per run, pairs 4 to 6 (same columns as above; reads are file reads before the first `spec.md` write)
+
+| Arm | Run | Feature | API messages | Input | Cache read | Cache write | Output (incl. thinking) | Cost | Reads (source files) |
+|---|---|---|---|---|---|---|---|---|---|
+| A | 4 | 760-gate-retries | 9 | 458,559 | 406,766 | 51,775 | 8,121 | $0.36 | 12 (10) |
+| C | 4 | 760-skip-gate-flag | 7 | 343,042 | 297,093 | 45,935 | 5,619 | $0.39 | 11 (9) |
+| B | 4 | 760-skip-gate | 4 | 181,411 | 147,039 | 34,364 | 5,070 | $0.23 | 8 (4) |
+| A | 5 | 760-gate-retries | 8 | 385,860 | 342,101 | 43,743 | 7,264 | $0.33 | 8 (8) |
+| C | 5 | 760-skip-gate-flag | 9 | 463,836 | 417,939 | 45,879 | 7,056 | $0.34 | 14 (12) |
+| B | 5 | 760-skip-gate-verify | 6 | 301,340 | 253,962 | 47,366 | 5,726 | $0.37 | 10 (6) |
+| A | 6 | 760-gate-retries | 9 | 460,230 | 410,440 | 49,772 | 7,833 | $0.35 | 16 (12) |
+| C | 6 | 760-skip-gate-flag | 8 | 388,439 | 340,641 | 47,782 | 9,944 | $0.36 | 10 (8) |
+| B | 6 | 760-skip-gate | 11 | 586,660 | 536,038 | 50,600 | 10,813 | $0.40 | 10 (8) |
+
+### All six pairs
+
+| Arm | Median input | Range | Median reads before the spec write |
+|---|---|---|---|
+| A | 459,395 | 330,093 to 498,268 | 11 |
+| C | 371,281 | 284,164 to 509,261 | 10.5 |
+| B | 286,369 | 181,411 to 586,660 | 9 |
+
+- B against C, medians: **-22.9 %**. B against A, medians: **-37.7 %**.
+- B below C in each pair: pair 1 -46.7 %, pair 2 +56.4 %, pair 3 -4.7 %, pair 4 -47.1 %, pair 5 -35.0 %, pair 6 +51.0 %: **4 of 6**.
+- B below its own A: -43.6 %, +67.8 %, -45.7 %, -60.4 %, -21.9 %, +27.5 %: **4 of 6**.
+- Ranges still overlap widely (B 181,411 to 586,660; C 284,164 to 509,261).
+
+### Pair 2 and pair 6: the two pairs where B lost
+
+- Both B runs are the two highest B inputs (553,867 and 586,660) and the two with the most API messages (10 and 11). In pair 2 B read 16 files (12 source) against C's 18 (16): a small saving in reads, not enough to pay for the note read and the status calls. In pair 6 B read 10 files (8 source), the same as C's 10 (8): the note spared nothing.
+- In the four pairs B won, B read fewer source files than its control by 1 to 6 (pair 1: 2 against 3; pair 3: 4 against 8; pair 4: 4 against 9; pair 5: 6 against 12) and used 4 to 6 API messages. So the saving shows up when the agent trusts the note and leaves the sources alone; the two losses are runs where it re-read the sources anyway (pair 6 outright, pair 2 mostly). Counts only; no transcript text was read to see why.
+
+### Why `/dk-plan` wrote no plan in any A run
+
+All six A runs (A1 to A6) resumed their session with `/dk-plan` and none produced a `plan.md`. From the run records (exit and stop reasons and tool-call names only): every plan call ended with exit 0, `subtype: success`, `is_error: false`, `stop_reason: end_turn`, in 1 to 2 turns and for $0.36 to $0.47, far below the $4 cap. The calls made no `AskUserQuestion`, no Write or Edit of a plan, and at most one Grep. So it was not the cap, a refusal or an error. The step stopped by design: `src/dkify/share/commands/dk-plan.md`, step 2, says that if the spec still has `[NEEDS CLARIFICATION]` markers that change scope, security or UX, stop and name them and run `/dk-clarify` first; the specs `/dk-specify` wrote in A1 to A3 carried such markers (I checked those three transcripts for the marker name; for A4 to A6 I checked only the stop reason and tool calls, which are identical), and in a headless `claude -p` call "stop and name them" ends the turn with nothing written, with no one to answer. That is dkify behaviour, not a harness fault. Consequence for this test: A's notes came from the specify step only, and the `/dk-plan` leg of arm A (which T014's protocol listed as a note-writing step) cost about $0.4 per run and added nothing. `/dk-auto` does not stop there (it answers clarifications with recorded assumptions); a plain `/dk-specify` then `/dk-plan` in one headless session does. Worth a dkify issue if a headless `/dk-plan` should either take the pending markers as assumptions or exit non-zero instead of ending a turn quietly.
+
+### SC-005 on six pairs
+
+**SC-005 is met on the medians (B -22.9 % against C, -37.7 % against A) but only 4 of 6 pairs held, so the saving is real on average and not dependable run to run.** B never lost by a small amount: it either won clearly (-35 to -47 % in three pairs, -4.7 % in one) or lost by 27 to 68 %, and the losses are the runs that re-read the sources. Six samples per arm with overlapping ranges cannot separate "the guidance helps most of the time" from noise at conventional strictness, but the direction is the same in the medians at n = 3 and at n = 6.
+
+### Spend, T016
+
+Nine specify runs and three resumed `/dk-plan` steps, no re-runs: $4.25 (A $2.17 with its plan steps, C $1.09, B $1.00). Tokens: 190 uncached input, 482,402 cache write, 4,677,245 cache read, 82,455 output: 565,047 without cache reads, 5,242,292 with them. With T015 ($4.54): $8.80 in all for 24 invocations, or 1,152,039 tokens without cache reads and 10,633,343 with them.
