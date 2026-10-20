@@ -30,25 +30,11 @@ def ci_findings(project: Path) -> list[tuple[str, str, str]]:
         return [("warn", "no workflow runs `dkify check`: nothing checks work the hooks never saw (shell edits, "
                  "untrusted sessions)", "run `dkify init --force --ci`, or add `dkify check` to your own CI")]
     def dkify_pins(path: Path, text: str) -> set[str]:  # never an action's `uses: …@<sha>` (dk-os, 2026-10-20)
-        if path.name == "dkify.pin":
-            return set(re.findall(r"^([0-9a-f]{40})\s*$", text, re.M))
-        if path.suffix == ".json":
-            try:
-                doc = json.loads(text)
-            except ValueError:
-                return set()
-            found, stack = set(), [doc]
-            while stack:
-                node = stack.pop()
-                if isinstance(node, dict):
-                    if "data-kinetic/dkify" in map(str, node.values()):
-                        found |= {str(node[k]) for k in ("sha", "commit") if re.fullmatch(r"[0-9a-f]{40}", str(node.get(k)))}
-                    stack += node.values()
-                elif isinstance(node, list):
-                    stack += node
-            return found
-        return {m[1] for line in text.splitlines() if "data-kinetic/dkify" in line or "dkify@" in line
-                for m in re.finditer(r"\b([0-9a-f]{40})\b", line)}
+        if path.suffix == ".json":  # the sha or commit of an object naming data-kinetic/dkify (dkify-tools.json)
+            return {m for o in re.findall(r"\{[^{}]*data-kinetic/dkify[^{}]*\}", text)
+                    for m in re.findall(r'"(?:sha|commit)"\s*:\s*"([0-9a-f]{40})"', o)}
+        return {m for line in text.splitlines() if path.name == "dkify.pin" or re.search(r"data-kinetic/dkify|dkify@", line)
+                for m in re.findall(r"\b([0-9a-f]{40})\b", line)}
 
     pins = {s for p, t in texts.items() if "dkify" in t for s in dkify_pins(p, t)}
     installed = build_sha() or ""
@@ -260,10 +246,8 @@ def run(project: Path | None) -> int:
             if "<!-- dk:generated:start -->" in text:
                 block = text.split("<!-- dk:generated:start -->", 1)[1].split("<!-- dk:generated:end -->", 1)[0]
                 block = re.sub(r"### Principle tags\n.*?(?=\n### |\Z)", "", block, flags=re.S)  # grows with the project's tags
-                check(len(block.encode()) <= AGENTS_BLOCK_BUDGET, "warn",
-                      f"AGENTS.md dkify block is {len(block.encode())} bytes without its principle-tag table "
-                      f"(budget {AGENTS_BLOCK_BUDGET})",
-                      "trim share/templates/agents-block.md or its override")
+                check(len(block.encode()) <= AGENTS_BLOCK_BUDGET, "warn", f"AGENTS.md dkify block is {len(block.encode())} bytes "
+                      f"without its principle-tag table (budget {AGENTS_BLOCK_BUDGET})", "trim share/templates/agents-block.md or its override")
             foreign = sorted({a or b for a, b in re.findall(r"<!--\s*(?:/|END:)([\w.-]+)\s*-->|<!--\s*([\w.-]+):end\s*-->", text)} - {"generated"})
             check("codex" not in cfg.get("agents", []) or len(text.encode()) <= CODEX_DOC_MAX, "warn",
                   f"AGENTS.md is {len(text.encode())} bytes, past Codex's project_doc_max_bytes ({CODEX_DOC_MAX})"
