@@ -246,3 +246,20 @@ def test_this_repositorys_own_decisions_list_cleanly():
     assert res.returncode == 0, out(res)
     assert res.stdout.splitlines()[0].startswith("D001")
     assert (REPO / ".dk" / "memory" / "decisions.md").read_bytes() == before
+
+
+def test_the_auto_commit_step_leaves_no_decision_file_behind(proj):
+    """/dk-plan records decisions as files; /dk-auto's planning commit must take them with the spec."""
+    body = (REPO / "src" / "dkify" / "share" / "commands" / "dk-auto.md").read_text()
+    step = next(line for line in body.splitlines() if line.startswith("6. **Commit the plan.**"))
+    add = step.split("`git add ", 1)[1].split(" && git commit", 1)[0].replace("<feature>", "001-demo")
+    git(proj, "init", "-q")
+    git(proj, "add", ".dk/config.toml")
+    git(proj, "commit", "-q", "-m", "base")
+    spec = proj / ".dk" / "specs" / "001-demo"
+    spec.mkdir(parents=True)
+    (spec / "plan.md").write_text("# Plan\n")
+    assert run(proj, "new", "Pick a store", "--date", "2026-10-20").returncode == 0
+    git(proj, "add", *add.split())
+    git(proj, "commit", "-q", "-m", "docs(001-demo): spec, plan and tasks")
+    assert git(proj, "status", "--porcelain") == ""

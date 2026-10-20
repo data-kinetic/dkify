@@ -44,7 +44,7 @@ Phase status is one of `pending`, `running`, `done`, `stopped`. Before phase 1 f
 3. **Clarify without asking.** Take the recommended option for every ordinary, reversible question, and record it in `spec.md` under `## Clarifications` with `(source: assumption)` and a one-line rationale. Count them in the checkpoint.
 4. **Graph.** Fix what `graph check` reports in `tasks.md` and re-run it; after two attempts that still fail, stop.
 5. **Analyze loop.** Run `/dk-analyze --fix` until `analysis.json` has no critical or high finding — at most **two** rounds (`analyze_rounds`). Still high after two: stop and hand the findings to the user.
-6. **Commit the plan.** When the phases are done, commit the feature's planning docs on their own: `git add .dk/specs/<feature>/ && git commit -m "docs(<feature>): spec, plan and tasks"` — with the author and trailer from `.dk/memory/attribution.md` when it exists. Never push.
+6. **Commit the plan.** When the phases are done, commit the feature's planning docs and the decision files `/dk-plan` recorded, on their own: `git add .dk/specs/<feature>/ .dk/memory/decisions/ && git commit -m "docs(<feature>): spec, plan and tasks"` — with the author and trailer from `.dk/memory/attribution.md` when it exists. Never push.
 7. **Stop — set `stopped` to the reason, mark the phase `stopped`, and report — when:**
    - a decision is irreversible or outside the brief: data deletion, a migration of production data, a public contract change, spending money, security or legal policy, anything needing credentials;
    - a clarification needs facts only a person has (it stays `Pending`);
