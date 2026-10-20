@@ -102,6 +102,15 @@ Re-run the installer, then do this once in each project:
 - **Decisions and lessons take date-slug ids** (#706). `/dk-plan`, `/dk-constitution`, `/dk-stage`, `/dk-build` and `/lessons-learned` now write `## D-YYYYMMDD-<slug> — <title>` and `## L-YYYYMMDD-<slug> — <title>` instead of the next number, so two branches never take the same id. Your existing `D###` and `L###` entries keep their ids: never renumber them, and cite either shape by id. `dkify sync` adds `merge=union` lines for `.dk/memory/decisions.md` and `lessons.md` to `.gitattributes` (only the missing lines, the rest is yours): commit it, and parallel appends merge without a conflict.
 - **Merging the default branch is NOT VERIFIED until the full gates pass** (#708, the #666 record). After you merge `main` into a feature branch, `dkify tasks` says NOT VERIFIED and `dkify stage close` refuses, until `dkify gates run` (every gate, no `--only`) is green on that head; a red run names the failing gate. Each full run writes `.dk/runs/full-gates.json` (verdict, failed gate, head), as a swarm merge's full gates do.
 
+### 3.9: the product model
+
+- **`dkify model show` names the spec that last changed each node.** Each node gains `spec`: the feature folder its last commit touched, or `null` (`spec: not recorded` in the human line) when that commit touched none.
+- **A `**Tests**:` entry that names no real test fails the `model` leg** of `dkify check`: `<area>/<name>: **Tests** names <entry>, which is not there`. The entry is `path` or `path::name`; the file must exist and hold `name`. Fix the entry or write the test.
+- **A citation needs a slash.** `[model: <area>/<name>]` cites a node; `[model:mid]`, a task's lane marker quoted in a spec, no longer counts, so two specs that quote lanes do not warn about each other.
+- **Overlaps are found from CI's detached checkout too.** The warning that two open features cite one node now covers the active feature and every feature whose spec the change touches.
+- **Generated lines come from the project's own renderer.** A node may cite a script that writes a table from a config file between its own markers, with a check mode that a `command` tag runs in `dkify check`; a hand edit or an unrendered config change then fails. `tests/fixtures/model-example/` is the pattern.
+- **`/dk-model init` seeds a project's model** from its grounding notes and code, and **`update <area>/<name>`** brings the nodes a change touched up to date. `/dk-specify`, `/dk-plan`, `/dk-tasks`, `/dk-stage` and `/dk-analyze` each gain one step for a project with `.dk/model/`, and Codex may run `dkify model show` without a prompt.
+
 ### 3.7.0: Jev is a connector
 
 Jev left dkify core. To keep it judging tasks:
