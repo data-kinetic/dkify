@@ -105,13 +105,9 @@ def is_sync_managed(rel: str) -> bool:
 def is_protected(rel: str, protected: list[str]) -> bool:
     if is_pipeline(rel) or rel == ".git" or rel.startswith(".git/"):
         return True
-    for pattern in protected:
-        pattern = pattern.strip()
-        if not pattern:
-            continue
-        if pattern.endswith("/") and (rel.startswith(pattern) or rel == pattern.rstrip("/")):
-            return True
-        if rel == pattern or rel.startswith(pattern.rstrip("/") + "/") or fnmatch(rel, pattern):
+    for pattern in map(str.strip, protected):
+        base = pattern.rstrip("/")
+        if pattern and (rel == base or rel.startswith(base + "/") or fnmatch(rel, pattern)):
             return True
     return False
 

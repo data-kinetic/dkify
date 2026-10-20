@@ -24,6 +24,7 @@ import json
 import os
 import re
 import subprocess
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -188,9 +189,7 @@ def task_states(project: Path, fdir: Path | None) -> list[dict]:
     from dkify import state
 
     view = state.view(project, fdir)
-    counts: dict[str, int] = {}
-    for line in attempt_lines(runlog.attempts(project, fdir.name)):
-        counts[line["task"]] = counts.get(line["task"], 0) + 1
+    counts = Counter(line["task"] for line in attempt_lines(runlog.attempts(project, fdir.name)))
     latest = {tid: s.attempt or {} for tid, s in view.tasks.items()}
     waves = _waves([s.row for s in view.tasks.values()], latest)
     out = []
@@ -301,11 +300,8 @@ def review(project: Path, feature: str | None = None, since: datetime | None = N
         rows.sort(key=lambda r: (r.get("attempt") or 0, r.get("ts") or ""))
 
     first_pass = sum(1 for rows in by_task.values() if rows[0].get("outcome") in SUCCESS)
-    histogram: dict[str, int] = {}
-    for a in tries:
-        for g in a.get("gates") or []:
-            if not g.get("passed", g.get("exit") == 0):
-                histogram[g.get("name", "?")] = histogram.get(g.get("name", "?"), 0) + 1
+    histogram = Counter(g.get("name", "?") for a in tries for g in a.get("gates") or []
+                        if not g.get("passed", g.get("exit") == 0))
     escalations = [{"feature": a.get("feature"), "task": a.get("task"), "from": a.get("escalated_from"),
                     "to": a.get("lane"), "attempt": a.get("attempt")} for a in tries if a.get("escalated_from")]
 
@@ -342,10 +338,7 @@ def review(project: Path, feature: str | None = None, since: datetime | None = N
     rails = [e for e in read_jsonl(runs_dir(project) / "events.jsonl") if e.get("event") in ("nudge.hold", "nudge.handoff")
              and (feature is None or e.get("feature") in (None, feature))
              and (since is None or (parse_ts(e.get("ts")) or now()) >= since)]
-    held: dict[str, int] = {}
-    for e in rails:
-        if e["event"] == "nudge.hold":
-            held[e.get("rail") or "other"] = held.get(e.get("rail") or "other", 0) + 1
+    held = dict(Counter(e.get("rail") or "other" for e in rails if e["event"] == "nudge.hold"))
     timed = [n["generator_ms"] for n in nudges if isinstance(n.get("generator_ms"), (int, float))]
 
     open_blockers = []
@@ -792,10 +785,9 @@ def build_dashboard_data(project: Path, feature: str | None = None) -> dict:
     runs = runs_dir(project)
     stage = stage_status(fdir)
     states = task_states(project, fdir)
-    counts: dict[str, int] = {}
+    counts = dict(Counter(t["status"] for t in states))
     waves: dict[int, list] = {}
     for t in states:
-        counts[t["status"]] = counts.get(t["status"], 0) + 1
         waves.setdefault(t["wave"], []).append({k: t[k] for k in ("id", "description", "status", "lane", "attempts",
                                                                    "outcome", "needs")})
     board = []
