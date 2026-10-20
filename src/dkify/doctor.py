@@ -206,6 +206,9 @@ def run(project: Path | None) -> int:
                   f"no model pinned for {agent} on lane(s) {', '.join(unpinned)}: those workers run the session's "
                   "model" + (", so escalation changes nothing" if len(unpinned) == len(lanes) else ""),
                   f"`dkify config set --machine lanes.<lane>.{agent} <model id>` for {', '.join(unpinned)}")
+            rungs = {tuple((cfg.get("lanes", {}).get(r) or {}).get(k) for k in (agent, f"{agent}_effort")) for r in ("fast", "mid", "premium")}
+            check(unpinned or len(rungs) > 1, "warn", f"every {agent} lane (fast, mid, premium) runs {' '.join(filter(None, rungs.pop()))}"
+                  ": escalation changes nothing (#763)", f"pin a cheaper fast and a stronger premium: `dkify config set --machine lanes.<lane>.{agent} <model id>`")
         agents_md = project / "AGENTS.md"
         if agents_md.is_file():
             text = agents_md.read_text()

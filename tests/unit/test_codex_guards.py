@@ -140,7 +140,10 @@ def test_rendered_matchers_include_bash(project):
 def test_codex_gets_the_read_only_allow_rules(project):
     rules = (project / ".codex" / "rules" / "dkify.rules").read_text()
     assert 'pattern = ["dkify", "tasks"]' in rules and 'decision = "allow"' in rules
-    for writes in ('"task", "verify"', '"plugin"', '"sync"', '"stage", "close"'):
+    for reads in ('"--json", "tasks"', '"task", "wait"', '"--json", "gates", "list"', '"config", "get"', '"graph", "check"'):
+        assert f'["dkify", {reads}]' in rules, reads  # #765: --json is global, before the command
+    for writes in ('"task", "verify"', '"task", "begin"', '"plugin"', '"sync"', '"stage", "close"', '"swarm", "merge"',
+                   '"swarm", "prepare"', '"config", "set"', '"config"]'):
         assert writes not in rules, writes
     assert ".codex/rules/dkify.rules" in render.owned_globs({"agents": ["codex"]})
     assert ".codex/rules/dkify.rules" not in render.owned_globs({"agents": ["claude"]})
@@ -217,6 +220,24 @@ def test_doctor_names_each_unpinned_lane_including_docs_and_judge(project, capsy
     doctor.run(project)
     out = capsys.readouterr().out
     assert "no model pinned for codex on lane(s) docs, judge" in out and "escalation changes nothing" not in out
+
+
+def test_doctor_says_when_every_codex_lane_runs_one_model(project, capsys):
+    """#763: every codex lane pinned to gpt-6.1-sol (a machine config did) and doctor was silent."""
+    from dkify import config
+
+    cfg = project / ".dk" / "config.toml"
+    capsys.readouterr()
+    doctor.run(project)
+    assert "escalation changes nothing (#763)" not in capsys.readouterr().out  # the shipped lanes differ
+    for lane in ("fast", "docs", "mid", "premium", "judge"):
+        config.set_value(cfg, f"lanes.{lane}.codex", "gpt-6.1-sol")
+        config.set_value(cfg, f"lanes.{lane}.codex_effort", "high")
+    doctor.run(project)
+    assert "every codex lane (fast, mid, premium) runs gpt-6.1-sol high: escalation changes nothing" in capsys.readouterr().out
+    config.set_value(cfg, "lanes.premium.codex_effort", "xhigh")  # the same model thinking harder is a rung
+    doctor.run(project)
+    assert "#763" not in capsys.readouterr().out
 
 
 def test_doctor_flags_a_hook_shim_running_another_build(project, capsys):
