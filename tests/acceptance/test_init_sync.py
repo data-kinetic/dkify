@@ -31,6 +31,25 @@ def test_init_exits_zero_within_budget(dk, repo):
         assert (repo / rel).is_file(), rel
 
 
+def test_codex_lanes_pin_model_and_reasoning_effort(dk, repo):
+    """Codex workers inherited the session model on every lane: no lane could be cheaper or think harder.
+    Slugs are the ones codex 0.163 lists (2026-10-19); a machine override still wins."""
+    import tomllib
+
+    dk.init(repo, agents="claude,codex")
+    lanes = {n: tomllib.loads((repo / f".codex/agents/{n}.toml").read_text())
+             for n in ("dk-worker-fast", "dk-worker-mid", "dk-worker-premium", "dk-judge")}
+    assert {n: (a["model"], a["model_reasoning_effort"]) for n, a in lanes.items()} == {
+        "dk-worker-fast": ("gpt-6-luna", "medium"), "dk-worker-mid": ("gpt-6.1-sol", "medium"),
+        "dk-worker-premium": ("gpt-6-astra", "high"), "dk-judge": ("gpt-6.1-sol", "high")}
+    assert all(a["developer_instructions"] and "sandbox_mode" not in a for a in lanes.values())  # Codex ignores it
+    dk.ok("config", "set", "--machine", "lanes.mid.codex_effort", "high", cwd=repo)
+    dk.ok("sync", cwd=repo)
+    assert 'model_reasoning_effort = "high"' in (repo / ".codex/agents/dk-worker-mid.toml").read_text()
+    assert "spawn_agent" in (repo / ".agents/skills/dk-swarm/SKILL.md").read_text()
+    assert "spawn_agent" not in (repo / ".claude/skills/dk-swarm/SKILL.md").read_text()
+
+
 def test_committed_file_budget(dk, repo):
     dk.init(repo)
     files = committable(repo)

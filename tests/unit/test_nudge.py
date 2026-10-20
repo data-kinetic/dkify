@@ -772,7 +772,9 @@ def test_dk_build_claims_nudge_auto_for_its_session(project: Path, monkeypatch: 
     from dkify import context
 
     assert "hook prompt" in json.dumps(context.hook_entries("claude")["UserPromptSubmit"])
-    assert "UserPromptSubmit" not in context.hook_entries("codex")
+    assert "hook prompt --agent codex" in json.dumps(context.hook_entries("codex")["UserPromptSubmit"])
+    assert nudge.on_prompt(project, {"session_id": "s-3", "prompt": "$dk-build 001-auth"}) == 0  # Codex's spelling
+    assert path.read_text() == "s-3"
 
 
 def test_a_hook_slow_record_keeps_tag_time_and_generator_time_apart(project: Path, agents,

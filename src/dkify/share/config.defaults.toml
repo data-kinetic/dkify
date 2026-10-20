@@ -60,27 +60,40 @@ command = ""
 dry_run_command = ""
 
 # Lanes, cheapest first; escalation climbs one rung and never goes down.
-# Only claude ships defaults (its aliases always resolve). For codex and omp set a real model id,
-# e.g. `dkify config set --machine lanes.mid.omp <id from omp models>`; unset = the worker inherits the session model.
+# claude ships its CLI aliases (they always resolve); codex ships the slugs Codex lists (codex 0.163,
+# 2026-10-19: gpt-6-luna fast, gpt-6.1-sol workhorse, gpt-6-astra frontier), and `codex_effort` its
+# model_reasoning_effort (low|medium|high|xhigh|max|ultra; ultra fans out into subagents, so no lane uses it).
+# omp has no defaults: set a real id, e.g. `dkify config set --machine lanes.mid.omp <id from omp models>`.
+# A lane without a model for an agent: the worker inherits the session's model.
 # fast: bulk and mechanical work (setup, tests, renames).
 [lanes.fast]
 claude = "haiku"
+codex = "gpt-6-luna"
+codex_effort = "medium"
 
 # docs: documentation and prose.
 [lanes.docs]
 claude = "haiku"
+codex = "gpt-6-luna"
+codex_effort = "medium"
 
 # mid: ordinary code.
 [lanes.mid]
 claude = "sonnet"
+codex = "gpt-6.1-sol"
+codex_effort = "medium"
 
 # premium: design, refactors, high-risk changes.
 [lanes.premium]
 claude = "opus"
+codex = "gpt-6-astra"
+codex_effort = "high"
 
 # judge: review and verdicts only; never writes code.
 [lanes.judge]
 claude = "opus"
+codex = "gpt-6.1-sol"
+codex_effort = "high"
 
 [swarm]
 # Parallel workers per wave. Worktrees are always created one at a time.

@@ -214,7 +214,7 @@ def test_the_default_home_spelling_is_unchanged_and_machines_do_not_rewrite_each
     repo = make_repo("python")
     dk.ok("init", "--agents", "claude,codex", cwd=repo, env=default)
     classic = _commands(repo / ".codex/hooks.json")
-    assert all(c.startswith('"$HOME/.dk/bin/dkify" hook ') for c in classic) and len(classic) == 4
+    assert all(c.startswith('"$HOME/.dk/bin/dkify" hook ') for c in classic) and len(classic) == 6
     assert all(c.startswith('"$HOME/.dk/bin/dkify" hook ') for c in _commands(repo / ".claude/settings.local.json"))
     dk.ok("sync", cwd=repo)  # a machine with another DKIFY_HOME takes the file over, without its own path
     theirs = (repo / ".codex/hooks.json").read_text()

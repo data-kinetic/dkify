@@ -166,10 +166,8 @@ def hook_entries(agent: str, shim: str | None = None) -> dict[str, list]:
         "PreToolUse": [{"matcher": edit, "hooks": [cmd("plan-gate")]}],
         "PostToolUse": [{"matcher": edit, "hooks": [cmd("tag-gate")]}],
         "SessionStart": [{"matcher": "startup|resume|clear|compact", "hooks": [cmd("brief")]}],
-        "Stop": [{"hooks": [cmd("stop")]}],
-        # Claude only: Codex's hooks stay as they are, so Codex needs no re-approval in /hooks (#582)
-        **({"SessionEnd": [{"hooks": [cmd("session-end")]}], "UserPromptSubmit": [{"hooks": [cmd("prompt", True)]}]}
-           if agent == "claude" else {}),
+        "Stop": [{"hooks": [cmd("stop")]}],  # Codex trusts each hook by its hash: these two ask once in /hooks (#582)
+        "SessionEnd": [{"hooks": [cmd("session-end")]}], "UserPromptSubmit": [{"hooks": [cmd("prompt", True)]}],
     }
 
 

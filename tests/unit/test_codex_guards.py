@@ -210,7 +210,9 @@ def test_doctor_names_each_unpinned_lane_including_docs_and_judge(project, capsy
 
     cfg = project / ".dk" / "config.toml"
     for lane in ("fast", "mid", "premium"):
-        config.set_value(cfg, f"lanes.{lane}.codex", "gpt-6.1-mini")
+        config.set_value(cfg, f"lanes.{lane}.codex", "gpt-6.1-sol")
+    for lane in ("docs", "judge"):  # codex ships a pin on every lane now: blank is unpinned
+        config.set_value(cfg, f"lanes.{lane}.codex", "")
     capsys.readouterr()
     doctor.run(project)
     out = capsys.readouterr().out

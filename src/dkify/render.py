@@ -94,10 +94,8 @@ def skill(src: Source, agent: str) -> str:
 
 
 def lane_model(cfg: dict, lane: str, agent: str) -> str | None:
-    """The model a lane pins for an agent, or None: the worker inherits the session's model.
-    Only claude ships defaults (its CLI aliases haiku/sonnet/opus always resolve); a codex or
-    omp model id is the user's to set — a guessed id or an undefined omp role silently
-    collapses every lane onto the default model (omp review, 2026-09-28)."""
+    """The model (or with agent "codex_effort", the reasoning effort) a lane pins, or None: the session's. An omp id
+    is the user's to set: a guessed one collapses every lane onto the default model (omp review, 2026-09-28)."""
     value = (cfg.get("lanes", {}).get(lane) or {}).get(agent)
     return value if isinstance(value, str) and value.strip() else None
 
@@ -123,8 +121,8 @@ def worker_files(src: Source, agent: str, cfg: dict) -> dict[str, str]:
             out[f".claude/agents/{name}.md"] = _frontmatter(fields) + body
         elif agent == "codex":
             toml = [f"name = {_toml_str(name)}", f"description = {_toml_str(desc)}"]
-            if model:
-                toml.append(f"model = {_toml_str(model)}")
+            toml += [f"{k} = {_toml_str(v)}" for k, v in (("model", model), ("model_reasoning_effort",
+                     lane_model(cfg, lane, "codex_effort"))) if v]
             toml.append(f"developer_instructions = {_toml_str(body)}")
             out[f".codex/agents/{name}.toml"] = "\n".join(toml) + "\n"
         elif agent == "omp":
