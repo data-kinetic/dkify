@@ -50,6 +50,12 @@ def test_harnesses_directory_is_a_harness_base(project):
     assert all(c["status"] in ("pass", "n/a") for c in report["checks"]), report
 
 
+def test_describe_accepts_dk_core_verbs(project):
+    doc = {"contract": "dk.app-harness-cli.v1", "name": "dk-support", "verbs": [{"id": "dk-support-status"}]}
+    assert harness.contract_problems(doc) == []
+    assert harness._commands(doc) == [{"name": "status"}]
+
+
 def test_harness_new_refuses_reserved_names(project):
     assert _new(project, name="dk-x") == 2
     assert _new(project, name="plan") == 2

@@ -212,7 +212,17 @@ def describe(project: Path, command: tuple[str, ...]) -> tuple[list[list[str]] |
     problems = contract_problems(doc)
     if problems:
         return failed("--describe --json does not match dk.app-harness-cli.v1: " + "; ".join(problems))
-    return [c["name"].split(" ") for c in doc["commands"]], ""
+    return [c["name"].split(" ") for c in _commands(doc)], ""
+
+
+def _commands(doc: dict) -> list:
+    """`commands`, or the `verbs` dk-core emits: `dk-support-status` becomes `status`, the run after
+    the CLI's own name in a skill body."""
+    if isinstance(doc.get("commands"), list):
+        return doc["commands"]
+    prefix = f"{doc['name']}-" if isinstance(doc.get("name"), str) else ""
+    return [{"name": str(v.get("id", ""))[len(prefix):] if prefix and str(v.get("id", "")).startswith(prefix)
+             else str(v.get("id", ""))} for v in doc.get("verbs", []) if isinstance(v, dict)]
 
 
 def contract_problems(doc: object) -> list[str]:
@@ -220,11 +230,12 @@ def contract_problems(doc: object) -> list[str]:
 
     if not isinstance(doc, dict):
         return ["the document must be an object"]
-    problems = [f"{k!r} is required" for k in ("commands", "contract") if k not in doc]
+    has = "commands" if "commands" in doc else "verbs" if "verbs" in doc else None
+    problems = [f"{k!r} is required" for k in ("contract",) if k not in doc] + ([] if has else ["'commands' or 'verbs' is required"])
     if "contract" in doc and doc["contract"] != CLI_CONTRACT:
         problems.append(f"contract is {clip(repr(doc['contract']))}, not {CLI_CONTRACT!r}")
-    commands = doc.get("commands")
-    if "commands" in doc and not isinstance(commands, list):
+    commands = _commands(doc) if has else None
+    if has and not isinstance(commands, list):
         problems.append("commands must be a list")
     elif isinstance(commands, list):
         for i, c in enumerate(commands):
