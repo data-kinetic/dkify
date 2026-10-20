@@ -17,7 +17,7 @@ settings or dkify core's rendered surfaces. Run it with::
 Producer version (dkify-ops T067): `dk.run.v3` carries no dkify version, so `dkify ops run-sync` stamps the
 version of the dkify it dispatches with. When the records come from a dkify that is not the installed one
 (this branch's checkout or a worktree venv), pass `--producer-version <semver>` to `run-sync`, set to the
-version of the dkify that ran `run_usage export`:
+version of the dkify that ran `dkify usage export`:
 `uv run --project <dkify checkout> python -c 'import dkify; print(dkify.__version__)'`.
 """
 
@@ -47,7 +47,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     run.add_argument("--arm", choices=("on", "off"), help="the arm; without it --lanes decides by flip.on_from")
     run.add_argument("--lanes", type=Path, metavar="PATH", help="a pilot/lanes.json whose flip.on_from picks the arm by today's date")
-    run.add_argument("--no-capture", action="store_true", help="do not run run_usage capture after Claude exits")
+    run.add_argument("--no-capture", action="store_true", help="do not run `dkify usage capture` after Claude exits")
     run.add_argument("claude_args", nargs=argparse.REMAINDER, metavar="-- CLAUDE_ARGS", help="passed to claude unchanged")
     rp = sub.add_parser(
         "replay",

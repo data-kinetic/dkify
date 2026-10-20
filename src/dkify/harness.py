@@ -136,16 +136,19 @@ def cmd_new(args: argparse.Namespace, project: Path) -> int:
 def named_commands(body: str, invocation: tuple[str, ...]) -> list[list[str]]:
     """The word run after every occurrence of `invocation` in `body`. Tokens split on
     whitespace with quotes/backticks stripped; an empty run (`… --help`) names nothing."""
-    tokens = [t.strip(_QUOTES) for t in body.split()]
+    raw = body.split()
+    tokens = [t.strip(_QUOTES) for t in raw]
     n, runs = len(invocation), []
     for i in range(len(tokens) - n + 1):
-        if tuple(tokens[i:i + n]) != invocation:
+        if tuple(tokens[i:i + n]) != invocation or raw[i + n - 1][-1:] in _QUOTES:
             continue
         run = []
-        for tok in tokens[i + n:]:
+        for j, tok in enumerate(tokens[i + n:], i + n):
             if not _WORD.match(tok):
                 break
             run.append(tok)
+            if raw[j][-1:] in _QUOTES:  # the closing backtick ends the command (#786)
+                break
         if run:
             runs.append(run)
     return runs
@@ -352,14 +355,11 @@ def verify(project: Path, name: str | None = None) -> list[dict]:
     for n, row in locked.items():
         owner = f"{row['kind']}:{n}"
         try:
-            cache = gitsrc.cached(n, row["sha"], row["content_hash"])
+            cache = gitsrc.hydrate(project, n, row)
         except gitsrc.SourceError as exc:
             loaded[owner] = (None, [str(exc)])
             continue
-        if cache is not None:
-            loaded[owner] = validate.load_entry(row["kind"], cache, core=core, name=n, file_prefix=owner)
-        elif owner in owners_rec:
-            spaces[owner] = (n, set(owners_rec[owner].get("commands", {})))
+        loaded[owner] = validate.load_entry(row["kind"], cache, core=core, name=n, file_prefix=owner)
     for owner, (entry, _) in loaded.items():
         if entry is not None:
             spaces[owner] = (owner.split(":", 1)[1], entry.command_ids)

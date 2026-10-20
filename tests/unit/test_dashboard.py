@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -14,7 +15,7 @@ from pathlib import Path
 
 from obs_fixtures import FEATURE, attempt, git, project  # noqa: F401
 
-from dkify import cli, report
+from dkify import __version__, cli, report, tags
 
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 SVG_SELF = {"line", "rect", "path", "circle"}
@@ -68,8 +69,9 @@ def seed(root: Path) -> None:
             plugin_gates={"jev": {"exit": 0, "verdict": "skipped", "skipped": "no_api_key"}})
     attempt(root, task="T002", attempt=1, lane="fast", outcome="gate_failed", run_id="20260928T100000-aaaaaa",
             gates=[{"name": "pytest", "exit": 1, "passed": False, "log": ".dk/runs/20260928T100000-aaaaaa/gates/pytest.log"}],
-            jev={"verdict": "pass"})
-    attempt(root, task="T003", attempt=1, lane="mid", outcome="awaiting_merge", jev={"verdict": "uncertain"})
+            plugin_gates={"jev": {"verdict": "pass"}})
+    attempt(root, task="T003", attempt=1, lane="mid", outcome="awaiting_merge",
+            plugin_gates={"jev": {"verdict": "uncertain"}})
     runs = root / ".dk" / "runs"
     (runs / "20260928T100000-aaaaaa" / "gates").mkdir(parents=True)
     (runs / "20260928T100000-aaaaaa" / "gates" / "pytest.log").write_text("E boom\n")
@@ -179,3 +181,126 @@ def test_dashboard_serve_refreshes_data(project: Path) -> None:
     finally:
         proc.terminate()
         proc.wait(timeout=5)
+
+
+# ----------------------------------------------------------------------------- the Status UI (FR-026)
+
+STATUS_KEYS = ("versions", "assumptions", "lane_benchmarks", "context_hygiene", "healed_runs", "tag_dictionary",
+               "constitution_scores", "advisories")
+
+
+def _ops(project: Path) -> Path:
+    path = project / ".dk" / "runs" / "ops"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def test_status_ui_keys_are_present_and_none_safe_without_ops_files(project: Path) -> None:
+    data = report.build_dashboard_data(project, FEATURE)
+    assert set(data) >= set(STATUS_KEYS)
+    v = data["versions"]
+    assert v["dkify_version"] == __version__ and v["python_version"]
+    assert v["dkos_connected"] is False and v["telemetry"] is None and v["harness"] == []
+    assert "@" not in json.dumps(v)  # no email, no account: versions only
+    assert data["assumptions"] == [] and data["healed_runs"] == [] and data["advisories"] == []
+    assert data["lane_benchmarks"] == {"local": {"lanes": [], "first_pass_rate": None}, "baseline": None}
+    assert data["context_hygiene"] == {"measured": 0, "cache_hit_rate": None, "compactions_per_task": None, "rereads": 0}
+    shipped = tags.catalog()
+    assert {t["id"] for t in data["tag_dictionary"]} == set(shipped)
+    assert all(t["source"] == "dictionary" and t["active"] is False for t in data["tag_dictionary"])
+    assert isinstance(data["constitution_scores"], list)
+    for row in data["constitution_scores"]:
+        assert set(row) == {"id", "title", "binding", "active", "score", "fleet_score"}
+
+
+def test_status_ui_reads_ops_files_spec_heal_and_usage(project: Path) -> None:
+    attempt(project, task="T001", attempt=1, lane="fast", outcome="done", duration_ms=1000)
+    ops = _ops(project)
+    cohort = lambda **kw: {"stack": "python", "lane": "fast", "model": "claude-haiku-5-5", "contributors": 10,  # noqa: E731
+                           "first_pass_rate": 0.8, "cache_hit_rate": 0.6, "compactions_per_task": 0.8, "median_ms": 25000,
+                           "cost_usd_per_task": 0.04, **kw}
+    window = {"start": "2026-09-17T00:00:00Z", "end": "2026-10-17T00:00:00Z"}
+    bench = {"schema": "dk.benchmarks.v1", "generated_at": "2026-10-17T00:00:00Z", "window": window, "threshold": 10,
+             "cohorts": [cohort(), cohort(model="other", contributors=30, first_pass_rate=0.6, cache_hit_rate=None),
+                         cohort(lane="mid", contributors=10, first_pass_rate=1.0), cohort(stack="node", contributors=99), "junk"]}
+    (ops / "benchmarks.json").write_text(json.dumps(bench))
+    advisory = {"fingerprint": "dkfp0123", "status": "fixed", "fixed_in": "3.9.1", "hint": "Upgrade dkify to 3.9.1 or later.",
+                "advised_at": "2026-10-19T10:00:00Z"}
+    older = {"fingerprint": "dkfp0456", "status": "open", "hint": "Under investigation.", "advised_at": "2026-10-18T10:00:00Z"}
+    (ops / "advisories.json").write_text(json.dumps({"schema": "dk.incident.advisories.v1", "advisories": {
+        "dkfp0456": older, "dkfp0123": advisory, "dkfp0789": "junk", "dkfp0999": {"status": "open"}}}))
+    (ops / "community.json").write_text(json.dumps({"kind": "community", "api_base": "http://localhost:8080", "telemetry": "anonymized"}))
+    heal = {"schema": "dk.heal.patch.v1", "run_id": "r9", "healed_from_run_id": "r2", "task": "T002",
+            "signature": "dk-sig-9f3a81c420e1b7d2", "category": "test_failure", "failed_gate": "pytest",
+            "normalised_error": "E", "remediation_summary": "fix", "redacted_patch": "x" * 60000,
+            "validation_proof": {"exit_code": 0, "gates_passed": ["pytest"], "duration_ms": 5, "dkify_version": "3.9.0"}}
+    (project / ".dk" / "runs" / "r9").mkdir()
+    (project / ".dk" / "runs" / "r9" / "heal.json").write_text(json.dumps(heal))
+    (project / ".dk" / "runs" / "r8").mkdir()
+    (project / ".dk" / "runs" / "r8" / "heal.json").write_text(json.dumps({"schema": "dk.other.v1"}))
+    (project / ".dk" / "runs" / "events.jsonl").write_text(
+        json.dumps({"event": "task.usage", "tokens": {"prompt": 100, "cache_read": 300, "cache_write": None},
+                    "compactions": [{"rereads_after": 2}]}) + "\n"
+        + json.dumps({"event": "task.usage", "tokens": {"prompt": 100}, "compactions": []}) + "\n")
+    (project / ".dk" / "specs" / FEATURE / "spec.md").write_text(
+        "# Spec\n\n## Clarifications\n\n### Session 2026-10-18\n\n"
+        "- Q: Per tenant? → A: yes (source: assumption) — keeps\n  isolation simple.\n"
+        "- Q: Window? → A: 15 minutes (source: owner)\n\n## Assumptions\n\n- The IdP is reachable from CI.\n\n## Other\n\n- not one\n")
+    (project / ".dk" / "config.toml").write_text(
+        'agents = ["claude"]\nstack = "python"\n[tags.MYTAG]\ntitle = "Log a request id"\nseverity = "warn"\n'
+        'enforce = [{grep = "request_id", scope = {include = ["src/**/*.py"]}}]\n')
+    data = report.build_dashboard_data(project, FEATURE)
+    assert data["lane_benchmarks"]["baseline"] == {  # FR-026: DK-OS's cohorts of this repo's stack, as frozen on #738
+        "cohort": "python", "generated_at": "2026-10-17T00:00:00Z", "window": window, "threshold": 10,
+        "baseline": {"first_pass_rate": 0.72, "cache_hit_rate": 0.6, "compactions_per_task": 0.8,
+                     "lanes": {"fast": {"model": "other", "contributors": 30, "median_ms": 25000, "first_pass_rate": 0.6,
+                                        "cost_usd": 0.04},
+                               "mid": {"model": "claude-haiku-5-5", "contributors": 10, "median_ms": 25000,
+                                       "first_pass_rate": 1.0, "cost_usd": 0.04}}}}
+    assert data["lane_benchmarks"]["local"]["lanes"][0]["lane"] == "fast"
+    assert data["lane_benchmarks"]["local"]["first_pass_rate"] == 1.0
+    assert data["advisories"] == [advisory, older]  # keyed by fingerprint (seam D165), newest first, junk dropped
+    assert data["versions"]["dkos_connected"] is True and data["versions"]["telemetry"] == "anonymized"
+    assert [h["task"] for h in data["healed_runs"]] == ["T002"] and "redacted_patch" not in data["healed_runs"][0]
+    assert data["context_hygiene"] == {"measured": 2, "cache_hit_rate": 0.6, "compactions_per_task": 0.5, "rereads": 2}
+    assert data["assumptions"] == [
+        {"text": "Q: Per tenant? → A: yes (source: assumption) — keeps isolation simple.", "source": "spec.md § Clarifications"},
+        {"text": "The IdP is reachable from CI.", "source": "spec.md § Assumptions"}]
+    mine = {t["id"]: t for t in data["tag_dictionary"]}["MYTAG"]
+    assert mine == {"id": "MYTAG", "title": "Log a request id", "active": True, "configured": True, "source": "custom"}
+    page, _ = report.write_dashboard(project, FEATURE)
+    assert page.stat().st_size < 200 * 1024  # the heal patch never reaches the page
+
+
+def test_status_ui_baseline_is_null_when_no_cohort_is_of_this_stack(project: Path) -> None:
+    (project / ".dk" / "config.toml").write_text('agents = ["claude"]\nstack = "python"\n')
+    (_ops(project) / "benchmarks.json").write_text(json.dumps({"schema": "dk.benchmarks.v1", "cohorts": [
+        {"stack": "node", "lane": "fast", "contributors": 40, "first_pass_rate": 0.9}, {"stack": "python", "lane": None}]}))
+    assert report.build_dashboard_data(project, FEATURE)["lane_benchmarks"]["baseline"] is None  # never a 0
+
+
+def test_status_ui_tolerates_malformed_files(project: Path) -> None:
+    ops = _ops(project)
+    (ops / "benchmarks.json").write_text("{not json")
+    (ops / "advisories.json").write_text(json.dumps({"schema": "dk.incident.advisories.v1", "advisories": [{"fingerprint": "dkfp0123"}]}))
+    (ops / "community.json").write_text("[1, 2]")
+    (project / ".dk" / "runs" / "r1").mkdir()
+    (project / ".dk" / "runs" / "r1" / "heal.json").write_text("\x00garbage")
+    (project / ".dk" / "runs" / "events.jsonl").write_text(json.dumps({"event": "task.usage", "tokens": {"prompt": "x"}}) + "\n")
+    data = report.build_dashboard_data(project, FEATURE)
+    assert data["lane_benchmarks"]["baseline"] is None and data["advisories"] == [] and data["healed_runs"] == []
+    assert data["versions"]["telemetry"] is None and data["versions"]["dkos_connected"] is True
+    assert data["context_hygiene"] is None  # a reader that cannot read says so; the rest still renders
+    assert cli.main(["dashboard"]) == 0
+
+
+def test_status_ui_template_renders_data_as_text_only(project: Path) -> None:
+    seed(project)
+    assert cli.main(["dashboard"]) == 0
+    html = (project / ".dk" / "runs" / "dashboard" / "index.html").read_text()
+    script = html.split('<script id="dk-data"', 1)[1]
+    assert "innerHTML" not in html and "insertAdjacentHTML" not in html and "document.write" not in html
+    assert "prefers-color-scheme: light" in html and "NOT VERIFIED" in html  # dark by default, light honoured
+    for key in STATUS_KEYS + ("nudge_funnel",):
+        assert f"d.{key}" in script, key
+    assert not re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", html.split('<script id="dk-data"', 1)[0])  # no hardcoded account

@@ -77,17 +77,51 @@ Numbered, dated, never rewritten — supersede an old decision with a new one.
 **Why**: X-A, the `release/3.0` merge commit D010 waited for, will never exist: 3.x is frozen (2026-10-05) and Philipp decided on 2026-10-06 that R0 lives on `main` (#617, merged 2026-10-07). Merging `origin/main` into this branch (port to 3.7.2) brought the file in with identical bytes.
 **Consequences**: supersedes D010. dkify-ops (dk-os #108) keeps its vendored copy; the bytes are equal, so it does not re-pin.
 
-## D017 — The release image is built outside core (2026-10-16)
+## D-20261016-image-outside-core — The release image is built outside core (2026-10-16)
 **Decision**: Feature 675's image lives in `image/` (Dockerfile, dockerignore, build constraints, builder pins, consumer and operator guide), `scripts/release_image.py` (the one build entry point for CI and for a person rebuilding a tag), `schemas/dk.release-image.v1.json` and the workflows `image.yml` and `release-image.yml`; `tag-version.yml` only dispatches. No line of `src/dkify` changes.
 **Why**: CORE_LINES = 13,500 has 101 lines free on 2026-10-16 and feature 674 needs up to 95 of them (D004's ruling: no raise); building and publishing an image is release tooling, not dkify's runtime, and the script must run on a runner that has not installed dkify.
 **Consequences**: the image's behaviour is proven by `tests/unit/test_image_*.py`, `test_release_image_*.py` and the PR job, not by core tests. D015–D016 are feature 674's (`674-memory-hygiene`).
 
-## D018 — The release image is bit-for-bit reproducible, checked before it is published (2026-10-16)
+## D-20261016-image-reproducible — The release image is bit-for-bit reproducible, checked before it is published (2026-10-16)
 **Decision**: every build input is pinned in the tag's tree (frontend, base, uv, BuildKit and binfmt by digest; Debian packages by snapshot date; build backend and runtime dependencies by hash); timestamps come from the commit (`SOURCE_DATE_EPOCH`, `rewrite-timestamp=true`); dkify is installed by the base image's pip into the system site-packages. A release builds the tag twice without cache and publishes only an equal digest; every PR does the same for linux/amd64.
 **Why**: the brief's "reproducible from the tag" is checkable only as a digest comparison. A spike on `f6212585` got `sha256:f6ced4f2…` from two cacheless builds once uv's timestamped `uv_cache.json` and the venv's timestamp-mode `.pyc` were removed (`.dk/specs/675-release-image/research.md` R1).
 **Consequences**: no BuildKit SBOM or provenance in the index (they carry run data); attestations go through `actions/attest` as registry referrers. Moving any pin is a commit, and a build that is not reproducible is red on the PR.
 
-## D019 — A release image starts from the tag, by dispatch, and its tags never move (2026-10-16)
+## D-20261016-image-starts-from-tag — A release image starts from the tag, by dispatch, and its tags never move (2026-10-16)
 **Decision**: `tag-version.yml` runs `gh workflow run release-image.yml --ref vX.Y.Z` after it pushes a new tag; `release-image.yml` also runs on a pushed `v*` tag. The image is pushed by digest, then tagged `vX.Y.Z` and the full commit, never `latest`; a tag that already points elsewhere is refused. The digest goes to a notes-only GitHub Release (`image.json`, never a wheel), the run summary and a run artifact — the GitHub Release subject to the release owner's sign-off, since AGENTS.md records "no GitHub releases" (owner, 2026-10-05).
 **Why**: a `GITHUB_TOKEN` tag push starts no workflow except a dispatch; running on the tag ref makes the provenance name `refs/tags/vX.Y.Z`. DK-OS's B3 probe and the 3.x image's DA-15 rule accept only immutable references. PR #565's owner decision freezes wheels; DKOSPLAT-43 (same owner, later) asks for release notes.
 **Consequences**: a release is retried with `gh workflow run release-image.yml --ref vX.Y.Z`; if the owner refuses the GitHub Release, the `github-release` step goes and the rest stands.
+
+## D015 — The memory-hygiene rule is a tag: general check kinds in core, `MEMHY` as packaged data (2026-10-16)
+**Decision**: feature 674 adds the tag check kinds `max_lines`, `unique` and `paths_exist`, a per-rule `scope`, and `dkify tag check --root DIR` to `tags.py`, and ships the `MEMHY` definition in `share/data/tags.toml` (packaged copy only), which `dkify tag add MEMHY` copies into a project's config. There is no `dkify memory check` command and no `[memory]` config table; the budgets are the tag's own `max_lines` values.
+**Why**: `CORE_LINES = 13500` had 101 lines free at `f6212585`. A dedicated command measured +94 at its most compressed, before its edge cases; the tag-system spike measured +61 and brings the edit hook, `dkify check`, annotations and `dk:allow` with it. No raise was asked (D004, D008).
+**Consequences**: the ledger row `memory-hygiene` turns green with this feature. A stale-blocker check (an Active blocker whose tasks are all done) and git-dated freshness stay out: a per-file rule cannot see task state. If Philipp prefers the command, it needs a ruling of about +110 lines and supersedes this decision.
+
+## D016 — A resolved blocker moves verbatim to `memory/archive/blockers-resolved.md` (2026-10-16)
+**Decision**: a feature's `memory/blockers.md` holds live entries only. When a blocker is resolved, its entry (with the `**Status**: Resolved <date> — <evidence>` line) moves verbatim to the same feature's `memory/archive/blockers-resolved.md`, and `blockers.md` keeps one pointer line to the archive. The move happens in the lead session after a wave merges, never inside a swarm lane.
+**Why**: `MEMHY` fails a resolved entry left in the live file; `/dk-implement` said "never delete a blocker; mark it Resolved", which contradicts it (dk-os X-2). dk-os 010 T030 already used this convention and proved it loses no line.
+**Consequences**: `/dk-implement` and `/dk-swarm` say so; dkify's own `001-dkv3-port` archives its two resolved blockers in this feature. Moving an entry is not an append, so a lane doing it conflicts with a lane appending a blocker, exactly as marking it Resolved in place did.
+
+## D-20261018-core-budget-15000 — CORE_LINES is 15,000 for 3.9; 4.0 brings it down (2026-10-18)
+Owner ruling: the core line budget (`tests/acceptance/test_budgets.py`) is 15,000 for 3.9.0 (feature 005), superseding the same day's 15,750; reducing it to an efficient target (proposed ≤ 12,000) is the 4.0.0 milestone goal, data-kinetic/dkify#740. Over budget means trim, not raise.
+
+## D-20261019-core-budget-15100 — CORE_LINES is 15,100 for dk-os's #760–#765 (2026-10-19)
+Owner ruling: 15,100 for 3.9.0, for the fixes dk-os is blocked on (#760 check's sync leg on committed renders, #761/#762/#764 doctor, #763/#765 Codex) and the Codex lane pins; no dead code was left to cut. The 4.0.0 reduction (#740) stands.
+
+## D-20261018-674-squash — 674-memory-hygiene lands as one squashed task commit (2026-10-18)
+`dkify task verify` commits with a pathspec, which git refuses during a merge, so 005's T001 squash-merged `origin/674-memory-hygiene` (421f731) as one verified commit (c290ae8a). PR #712 is superseded by 005's Stage 1 PR.
+
+## D-20261018-plugin-delta-env — plugin gates get the task delta as DK_CHANGED_FILES (2026-10-18)
+`task verify` writes the task's delta against `snapshot.json` to `.dk/runs/<run_id>/changed-files.json` and passes its path as `DK_CHANGED_FILES` to `[gates] plugins` (005 T007, #714/#728). Not a `dk.plugin-gate.v1` request key: jev's request model forbids extra keys, so a new key would turn every jev-gated task red. jev must read the file to judge only the task's changes (dk-harnesses owner).
+
+## D-20261018-cold-cache-fail-closed — a cold cache hydrates lock pins or fails closed (2026-10-18)
+`dkify sync`, `plugin exec`, `eject` and harness check fetch a lock-pinned entry the cache lacks at exactly its ref and sha (a `dir:` source: rebuilt from the folder) and accept it only at the lock's content hash; otherwise they fail closed naming it (005 T018, T022, #725). The old carry-forward from `.sync.json` is gone, so a CI job with an empty DKIFY_HOME needs access to the marketplace.
+
+## D-20261018-dkify-ops-pull — dkify-ops pulls from dkify; dkify never writes under ops/ (2026-10-18)
+Agreed with dk-os 018 (Track B) on dkify#738: dkify-ops, in its detached session-end, runs `dkify --json usage export [--since]`, `dkify --json usage digest` (opted-in only) and `dkify --json feedback incidents`; their output is frozen in `schemas/contracts/dkify-ops-pull.md` with replayed vectors. dkify reads `benchmarks.json`, `advisories.json`, `community.json` (and later `constitution.json`, `heal-recipes.json`) from `<connection root>/.dk/runs/ops/` when present and degrades without them. dkify authors the digest, `dk.incident.v1`, `dk.heal.patch.v1`; dk-os authors `dk.benchmarks.v1`, `dk.community.registration.v1` and the advisory shape.
+
+## D-20261019-benchmarks-cohorts — dkify reads DK-OS's `dk.benchmarks.v1` `cohorts[]`; DK-OS does not change (2026-10-19)
+The Status UI had been built against the intent-sync brief's example `{cohort, baseline: {lanes}}`. Track B froze `dk.benchmarks.v1` as `cohorts[]` with a contributors `threshold`. The owner chose: dkify adapts (T025). No released dkify read either shape, since the reader arrived unmerged in 005. `report.py` matches on (stack, lane), takes the most-contributed cohort per lane, and gives null, never 0, when none matches. Adding `lane` and `stack` to `dk.run.v3` is post-launch (#747).
+
+## D-20261019-advisories-keyed — dkify reads `advisories.json` as DK-OS's seam defines it (2026-10-19)
+`dk.incident.advisories.v1.advisories` is an object keyed by fingerprint, each value a `dk.incident.advisory.v1` `{fingerprint, status: open|fixed|wontfix, fixed_in, hint, advised_at}`. `fixed_in` is the first dkify **release** that has the fix, not the commit sha that `dk.incident.v1.fixed_in` carries. `dkify doctor` warns about an open local incident only when its advisory is `fixed` in a release newer than the installed dkify (T026). dkify moved because its reader was unmerged, while DK-OS's is a published contract (D165).

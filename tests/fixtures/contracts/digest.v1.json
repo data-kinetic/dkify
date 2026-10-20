@@ -1,0 +1,618 @@
+{
+  "schema": "dk.contract-vectors.v1",
+  "contract": "dk.telemetry-digest.v1",
+  "producer": {
+    "function": "dkify.usage.digest",
+    "canonicalization": "RFC 8785 (JCS)",
+    "digest": "sha256: + hex SHA-256 of the canonical UTF-8 bytes"
+  },
+  "salt": "5a175a175a175a175a175a175a175a175a175a175a175a175a175a175a175a17",
+  "dkify_version": "3.9.0",
+  "valid": [
+    {
+      "name": "done",
+      "about": "every field known; nothing failed",
+      "source": {
+        "run": {
+          "schema": "dk.run.v3",
+          "run_id": "20261006T050044-0a0a01",
+          "feature": "004-context-mode-36",
+          "task_id": "T013",
+          "attempt": 1,
+          "command": "dk-implement",
+          "kind": "task",
+          "outcome": "done",
+          "dry_run": false,
+          "revision": 1,
+          "files_touched_count": 2,
+          "gates": [
+            {
+              "name": "pytest",
+              "command": "uv run pytest -x --verbosity=-1",
+              "exit_code": 0,
+              "elapsed_ms": 8120,
+              "passed": true
+            }
+          ],
+          "agent": "claude",
+          "agent_session_id": "00000000-0000-4000-8000-000000000001",
+          "agent_profile": null,
+          "model_id": "model-placeholder",
+          "model_alias": null,
+          "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+          "started_at": "2026-10-06T05:00:44+00:00",
+          "ended_at": "2026-10-06T05:12:44+00:00",
+          "tokens": {
+            "prompt": 92,
+            "completion": 38173,
+            "thinking": 23,
+            "cache_read": 5555400,
+            "cache_write": 200048
+          },
+          "compactions": [],
+          "extensions": [],
+          "cost_actual_usd": null,
+          "cost_estimate_usd": null,
+          "cost_is_stale": null,
+          "turns": null,
+          "parent_run_id": null,
+          "result_channel": null,
+          "workspace_id": null,
+          "repository_id": null,
+          "source_revision": null,
+          "remote_hash": null
+        },
+        "lane": "premium",
+        "stack": "python",
+        "root": "/home/dev/acme",
+        "occurrences": []
+      },
+      "document": {
+        "schema": "dk.telemetry-digest.v1",
+        "digest_id": "hmac-sha256:1f27f0122cc696134b8dbfaac10e04f2b5021219f50c1788af8a36a7286edc90",
+        "workspace": "hmac-sha256:cdafffcfe132541eb026fcdefc14cf62f79bba12f15e2ccde2d658cb0216b256",
+        "repository": "hmac-sha256:cb1585f3a3f2f4cbc773fbef4da1f3a69902fde866e576b0bfe29a039e2881ec",
+        "dkify_version": "3.9.0",
+        "stack": "python",
+        "lane": "premium",
+        "model": "model-placeholder",
+        "outcome": "done",
+        "duration_ms": 720000,
+        "tokens": {
+          "prompt": 92,
+          "completion": 38173,
+          "thinking": 23,
+          "cache_read": 5555400,
+          "cache_write": 200048
+        },
+        "compactions": 0,
+        "rereads_after": null,
+        "signatures": [],
+        "failed_gate": null
+      },
+      "canonical": "{\"compactions\":0,\"digest_id\":\"hmac-sha256:1f27f0122cc696134b8dbfaac10e04f2b5021219f50c1788af8a36a7286edc90\",\"dkify_version\":\"3.9.0\",\"duration_ms\":720000,\"failed_gate\":null,\"lane\":\"premium\",\"model\":\"model-placeholder\",\"outcome\":\"done\",\"repository\":\"hmac-sha256:cb1585f3a3f2f4cbc773fbef4da1f3a69902fde866e576b0bfe29a039e2881ec\",\"rereads_after\":null,\"schema\":\"dk.telemetry-digest.v1\",\"signatures\":[],\"stack\":\"python\",\"tokens\":{\"cache_read\":5555400,\"cache_write\":200048,\"completion\":38173,\"prompt\":92,\"thinking\":23},\"workspace\":\"hmac-sha256:cdafffcfe132541eb026fcdefc14cf62f79bba12f15e2ccde2d658cb0216b256\"}",
+      "sha256": "sha256:152d895d7ba99ad228fb339da336585f35c0ccae320f2625ccff2b1f62cf7f77"
+    },
+    {
+      "name": "redaction",
+      "about": "the source carries a secret-shaped model alias and gate command and an absolute path (root, feature, gate command); the digest keeps none of them: model null, gate as its category, root hashed",
+      "source": {
+        "run": {
+          "schema": "dk.run.v3",
+          "run_id": "20261006T060000-0c0c01",
+          "feature": "/home/dev/acme",
+          "task_id": "T013",
+          "attempt": 1,
+          "command": "dk-implement",
+          "kind": "task",
+          "outcome": "gate_failed",
+          "dry_run": false,
+          "revision": 1,
+          "files_touched_count": 2,
+          "gates": [
+            {
+              "name": "pytest",
+              "command": "ANTHROPIC_API_KEY=sk-ant-FAKE-not-a-real-key-0000 uv run pytest /home/dev/acme/tests",
+              "exit_code": 1,
+              "elapsed_ms": 4100,
+              "passed": false
+            }
+          ],
+          "agent": "claude",
+          "agent_session_id": "00000000-0000-4000-8000-000000000001",
+          "agent_profile": null,
+          "model_id": null,
+          "model_alias": "sk-ant-FAKE-not-a-real-key-0000",
+          "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+          "started_at": "2026-10-06T05:00:44+00:00",
+          "ended_at": "2026-10-06T05:12:44+00:00",
+          "tokens": {
+            "prompt": 92,
+            "completion": 38173,
+            "thinking": 23,
+            "cache_read": 5555400,
+            "cache_write": 200048
+          },
+          "compactions": [
+            {
+              "at": "2026-10-06T05:05:00+00:00",
+              "trigger": "auto",
+              "tokens_before": 180000,
+              "tokens_after": 40000,
+              "rereads_after": 3
+            }
+          ],
+          "extensions": [],
+          "cost_actual_usd": null,
+          "cost_estimate_usd": null,
+          "cost_is_stale": null,
+          "turns": null,
+          "parent_run_id": null,
+          "result_channel": null,
+          "workspace_id": null,
+          "repository_id": null,
+          "source_revision": null,
+          "remote_hash": null
+        },
+        "lane": "mid",
+        "stack": "python",
+        "root": "/home/dev/acme",
+        "occurrences": []
+      },
+      "document": {
+        "schema": "dk.telemetry-digest.v1",
+        "digest_id": "hmac-sha256:fc21c702c6707b469b0ecd1d789627930767dfd688891b053d7063b441c8f145",
+        "workspace": "hmac-sha256:cdafffcfe132541eb026fcdefc14cf62f79bba12f15e2ccde2d658cb0216b256",
+        "repository": "hmac-sha256:cb1585f3a3f2f4cbc773fbef4da1f3a69902fde866e576b0bfe29a039e2881ec",
+        "dkify_version": "3.9.0",
+        "stack": "python",
+        "lane": "mid",
+        "model": null,
+        "outcome": "gate_failed",
+        "duration_ms": 720000,
+        "tokens": {
+          "prompt": 92,
+          "completion": 38173,
+          "thinking": 23,
+          "cache_read": 5555400,
+          "cache_write": 200048
+        },
+        "compactions": 1,
+        "rereads_after": 3,
+        "signatures": [],
+        "failed_gate": "test"
+      },
+      "canonical": "{\"compactions\":1,\"digest_id\":\"hmac-sha256:fc21c702c6707b469b0ecd1d789627930767dfd688891b053d7063b441c8f145\",\"dkify_version\":\"3.9.0\",\"duration_ms\":720000,\"failed_gate\":\"test\",\"lane\":\"mid\",\"model\":null,\"outcome\":\"gate_failed\",\"repository\":\"hmac-sha256:cb1585f3a3f2f4cbc773fbef4da1f3a69902fde866e576b0bfe29a039e2881ec\",\"rereads_after\":3,\"schema\":\"dk.telemetry-digest.v1\",\"signatures\":[],\"stack\":\"python\",\"tokens\":{\"cache_read\":5555400,\"cache_write\":200048,\"completion\":38173,\"prompt\":92,\"thinking\":23},\"workspace\":\"hmac-sha256:cdafffcfe132541eb026fcdefc14cf62f79bba12f15e2ccde2d658cb0216b256\"}",
+      "sha256": "sha256:3ee21b25e9561169e6893cd5c1e993927b98669183b95240abfb14818193900e"
+    },
+    {
+      "name": "unknowns",
+      "about": "a pre-v3 record outside a resolved stack and root: unknown is null, never 0",
+      "source": {
+        "run": {
+          "schema": "dk.run.v3",
+          "run_id": "20260901T120000-0d0d01",
+          "feature": "004-context-mode-36",
+          "task_id": "T013",
+          "attempt": 1,
+          "command": "dk-implement",
+          "kind": "task",
+          "outcome": "done",
+          "dry_run": false,
+          "revision": 1,
+          "files_touched_count": 2,
+          "gates": [
+            {
+              "name": "pytest",
+              "command": "uv run pytest -x --verbosity=-1",
+              "exit_code": 0,
+              "elapsed_ms": 8120,
+              "passed": true
+            }
+          ],
+          "agent": "claude",
+          "agent_session_id": "00000000-0000-4000-8000-000000000001",
+          "agent_profile": null,
+          "model_id": "model-placeholder",
+          "model_alias": null,
+          "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+          "started_at": null,
+          "ended_at": "2026-10-06T05:12:44+00:00",
+          "tokens": {
+            "prompt": 92,
+            "completion": 38173,
+            "thinking": 23,
+            "cache_read": null,
+            "cache_write": null
+          },
+          "compactions": null,
+          "extensions": [],
+          "cost_actual_usd": null,
+          "cost_estimate_usd": null,
+          "cost_is_stale": null,
+          "turns": null,
+          "parent_run_id": null,
+          "result_channel": null,
+          "workspace_id": null,
+          "repository_id": null,
+          "source_revision": null,
+          "remote_hash": null
+        },
+        "lane": null,
+        "stack": null,
+        "root": null,
+        "occurrences": []
+      },
+      "document": {
+        "schema": "dk.telemetry-digest.v1",
+        "digest_id": "hmac-sha256:8e3e973492a1b4f94dcf077d3400b44987b592f73d7f7e1b06ae505492dd458d",
+        "workspace": null,
+        "repository": null,
+        "dkify_version": "3.9.0",
+        "stack": null,
+        "lane": null,
+        "model": "model-placeholder",
+        "outcome": "done",
+        "duration_ms": null,
+        "tokens": {
+          "prompt": 92,
+          "completion": 38173,
+          "thinking": 23,
+          "cache_read": null,
+          "cache_write": null
+        },
+        "compactions": null,
+        "rereads_after": null,
+        "signatures": [],
+        "failed_gate": null
+      },
+      "canonical": "{\"compactions\":null,\"digest_id\":\"hmac-sha256:8e3e973492a1b4f94dcf077d3400b44987b592f73d7f7e1b06ae505492dd458d\",\"dkify_version\":\"3.9.0\",\"duration_ms\":null,\"failed_gate\":null,\"lane\":null,\"model\":\"model-placeholder\",\"outcome\":\"done\",\"repository\":null,\"rereads_after\":null,\"schema\":\"dk.telemetry-digest.v1\",\"signatures\":[],\"stack\":null,\"tokens\":{\"cache_read\":null,\"cache_write\":null,\"completion\":38173,\"prompt\":92,\"thinking\":23},\"workspace\":null}",
+      "sha256": "sha256:1acb6c19854227b49d360d6d22655123c93ffa7660ac0cc2fbcdaf98d2856f1e"
+    },
+    {
+      "name": "categories-and-incidents",
+      "about": "a gate outside the preset names is `other`; rereads summed over the compactions that counted them; a model id keeps its last segment; incidents seen inside the run kept once as dkfp…, one outside it and a malformed one dropped",
+      "source": {
+        "run": {
+          "schema": "dk.run.v3",
+          "run_id": "20261006T070000-0e0e01",
+          "feature": "004-context-mode-36",
+          "task_id": "T013",
+          "attempt": 1,
+          "command": "dk-implement",
+          "kind": "task",
+          "outcome": "gate_failed",
+          "dry_run": false,
+          "revision": 2,
+          "files_touched_count": 2,
+          "gates": [
+            {
+              "name": "ruff",
+              "command": "uv run ruff check",
+              "exit_code": 0,
+              "elapsed_ms": 300,
+              "passed": true
+            },
+            {
+              "name": "e2e",
+              "command": "pnpm e2e",
+              "exit_code": 2,
+              "elapsed_ms": 9000,
+              "passed": false
+            }
+          ],
+          "agent": "claude",
+          "agent_session_id": "00000000-0000-4000-8000-000000000001",
+          "agent_profile": null,
+          "model_id": "openrouter/vendor/model-x",
+          "model_alias": null,
+          "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+          "started_at": "2026-10-06T05:00:44+00:00",
+          "ended_at": "2026-10-06T05:12:44+00:00",
+          "tokens": {
+            "prompt": 92,
+            "completion": 38173,
+            "thinking": 23,
+            "cache_read": 5555400,
+            "cache_write": 200048
+          },
+          "compactions": [
+            {
+              "at": "2026-10-06T05:05:00+00:00",
+              "trigger": "auto",
+              "tokens_before": 1,
+              "tokens_after": 1,
+              "rereads_after": 2
+            },
+            {
+              "at": "2026-10-06T05:09:00+00:00",
+              "trigger": "manual",
+              "tokens_before": 1,
+              "tokens_after": 1,
+              "rereads_after": null
+            }
+          ],
+          "extensions": [],
+          "cost_actual_usd": null,
+          "cost_estimate_usd": null,
+          "cost_is_stale": null,
+          "turns": null,
+          "parent_run_id": null,
+          "result_channel": null,
+          "workspace_id": null,
+          "repository_id": null,
+          "source_revision": null,
+          "remote_hash": null
+        },
+        "lane": "cheap",
+        "stack": "node",
+        "root": "/home/dev/acme",
+        "occurrences": [
+          [
+            "2026-10-06T05:03:10Z",
+            "0123456789abcdef"
+          ],
+          [
+            "2026-10-06T05:03:11Z",
+            "0123456789abcdef"
+          ],
+          [
+            "2026-10-06T06:00:00Z",
+            "fedcba9876543210"
+          ],
+          [
+            "2026-10-06T05:04:00Z",
+            "../not-a-fp"
+          ]
+        ]
+      },
+      "document": {
+        "schema": "dk.telemetry-digest.v1",
+        "digest_id": "hmac-sha256:766922efeb71845be869958f4cd105b9883959d3f339c9a7358fe3f627471cac",
+        "workspace": "hmac-sha256:cdafffcfe132541eb026fcdefc14cf62f79bba12f15e2ccde2d658cb0216b256",
+        "repository": "hmac-sha256:cb1585f3a3f2f4cbc773fbef4da1f3a69902fde866e576b0bfe29a039e2881ec",
+        "dkify_version": "3.9.0",
+        "stack": "node",
+        "lane": "cheap",
+        "model": "model-x",
+        "outcome": "gate_failed",
+        "duration_ms": 720000,
+        "tokens": {
+          "prompt": 92,
+          "completion": 38173,
+          "thinking": 23,
+          "cache_read": 5555400,
+          "cache_write": 200048
+        },
+        "compactions": 2,
+        "rereads_after": 2,
+        "signatures": [
+          "dkfp0123456789abcdef"
+        ],
+        "failed_gate": "other"
+      },
+      "canonical": "{\"compactions\":2,\"digest_id\":\"hmac-sha256:766922efeb71845be869958f4cd105b9883959d3f339c9a7358fe3f627471cac\",\"dkify_version\":\"3.9.0\",\"duration_ms\":720000,\"failed_gate\":\"other\",\"lane\":\"cheap\",\"model\":\"model-x\",\"outcome\":\"gate_failed\",\"repository\":\"hmac-sha256:cb1585f3a3f2f4cbc773fbef4da1f3a69902fde866e576b0bfe29a039e2881ec\",\"rereads_after\":2,\"schema\":\"dk.telemetry-digest.v1\",\"signatures\":[\"dkfp0123456789abcdef\"],\"stack\":\"node\",\"tokens\":{\"cache_read\":5555400,\"cache_write\":200048,\"completion\":38173,\"prompt\":92,\"thinking\":23},\"workspace\":\"hmac-sha256:cdafffcfe132541eb026fcdefc14cf62f79bba12f15e2ccde2d658cb0216b256\"}",
+      "sha256": "sha256:376f77f16a8a7a1b10129d0fe20433767a37ef99b80bab26194606ae053e03ff"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "raw-workspace",
+      "reason": "workspace is an HMAC, never the path",
+      "document": {
+        "schema": "dk.telemetry-digest.v1",
+        "digest_id": "hmac-sha256:1f27f0122cc696134b8dbfaac10e04f2b5021219f50c1788af8a36a7286edc90",
+        "workspace": "/home/dev/acme",
+        "repository": "hmac-sha256:cb1585f3a3f2f4cbc773fbef4da1f3a69902fde866e576b0bfe29a039e2881ec",
+        "dkify_version": "3.9.0",
+        "stack": "python",
+        "lane": "premium",
+        "model": "model-placeholder",
+        "outcome": "done",
+        "duration_ms": 720000,
+        "tokens": {
+          "prompt": 92,
+          "completion": 38173,
+          "thinking": 23,
+          "cache_read": 5555400,
+          "cache_write": 200048
+        },
+        "compactions": 0,
+        "rereads_after": null,
+        "signatures": [],
+        "failed_gate": null
+      }
+    },
+    {
+      "name": "unhashed-digest-id",
+      "reason": "digest_id is an HMAC, never the run id",
+      "document": {
+        "schema": "dk.telemetry-digest.v1",
+        "digest_id": "20261006T050044-0a0a01#1",
+        "workspace": "hmac-sha256:cdafffcfe132541eb026fcdefc14cf62f79bba12f15e2ccde2d658cb0216b256",
+        "repository": "hmac-sha256:cb1585f3a3f2f4cbc773fbef4da1f3a69902fde866e576b0bfe29a039e2881ec",
+        "dkify_version": "3.9.0",
+        "stack": "python",
+        "lane": "premium",
+        "model": "model-placeholder",
+        "outcome": "done",
+        "duration_ms": 720000,
+        "tokens": {
+          "prompt": 92,
+          "completion": 38173,
+          "thinking": 23,
+          "cache_read": 5555400,
+          "cache_write": 200048
+        },
+        "compactions": 0,
+        "rereads_after": null,
+        "signatures": [],
+        "failed_gate": null
+      }
+    },
+    {
+      "name": "gate-name",
+      "reason": "failed_gate is a category, never the gate's name",
+      "document": {
+        "schema": "dk.telemetry-digest.v1",
+        "digest_id": "hmac-sha256:1f27f0122cc696134b8dbfaac10e04f2b5021219f50c1788af8a36a7286edc90",
+        "workspace": "hmac-sha256:cdafffcfe132541eb026fcdefc14cf62f79bba12f15e2ccde2d658cb0216b256",
+        "repository": "hmac-sha256:cb1585f3a3f2f4cbc773fbef4da1f3a69902fde866e576b0bfe29a039e2881ec",
+        "dkify_version": "3.9.0",
+        "stack": "python",
+        "lane": "premium",
+        "model": "model-placeholder",
+        "outcome": "done",
+        "duration_ms": 720000,
+        "tokens": {
+          "prompt": 92,
+          "completion": 38173,
+          "thinking": 23,
+          "cache_read": 5555400,
+          "cache_write": 200048
+        },
+        "compactions": 0,
+        "rereads_after": null,
+        "signatures": [],
+        "failed_gate": "pytest"
+      }
+    },
+    {
+      "name": "command-key",
+      "reason": "no field carries a command",
+      "document": {
+        "schema": "dk.telemetry-digest.v1",
+        "digest_id": "hmac-sha256:1f27f0122cc696134b8dbfaac10e04f2b5021219f50c1788af8a36a7286edc90",
+        "workspace": "hmac-sha256:cdafffcfe132541eb026fcdefc14cf62f79bba12f15e2ccde2d658cb0216b256",
+        "repository": "hmac-sha256:cb1585f3a3f2f4cbc773fbef4da1f3a69902fde866e576b0bfe29a039e2881ec",
+        "dkify_version": "3.9.0",
+        "stack": "python",
+        "lane": "premium",
+        "model": "model-placeholder",
+        "outcome": "done",
+        "duration_ms": 720000,
+        "tokens": {
+          "prompt": 92,
+          "completion": 38173,
+          "thinking": 23,
+          "cache_read": 5555400,
+          "cache_write": 200048
+        },
+        "compactions": 0,
+        "rereads_after": null,
+        "signatures": [],
+        "failed_gate": null,
+        "command": "uv run pytest"
+      }
+    },
+    {
+      "name": "five-buckets",
+      "reason": "tokens has exactly the five buckets",
+      "document": {
+        "schema": "dk.telemetry-digest.v1",
+        "digest_id": "hmac-sha256:1f27f0122cc696134b8dbfaac10e04f2b5021219f50c1788af8a36a7286edc90",
+        "workspace": "hmac-sha256:cdafffcfe132541eb026fcdefc14cf62f79bba12f15e2ccde2d658cb0216b256",
+        "repository": "hmac-sha256:cb1585f3a3f2f4cbc773fbef4da1f3a69902fde866e576b0bfe29a039e2881ec",
+        "dkify_version": "3.9.0",
+        "stack": "python",
+        "lane": "premium",
+        "model": "model-placeholder",
+        "outcome": "done",
+        "duration_ms": 720000,
+        "tokens": {
+          "prompt": 92,
+          "completion": 38173,
+          "cache_read": 5555400,
+          "cache_write": 200048
+        },
+        "compactions": 0,
+        "rereads_after": null,
+        "signatures": [],
+        "failed_gate": null
+      }
+    },
+    {
+      "name": "bool-count",
+      "reason": "a count is an integer, never a boolean",
+      "document": {
+        "schema": "dk.telemetry-digest.v1",
+        "digest_id": "hmac-sha256:1f27f0122cc696134b8dbfaac10e04f2b5021219f50c1788af8a36a7286edc90",
+        "workspace": "hmac-sha256:cdafffcfe132541eb026fcdefc14cf62f79bba12f15e2ccde2d658cb0216b256",
+        "repository": "hmac-sha256:cb1585f3a3f2f4cbc773fbef4da1f3a69902fde866e576b0bfe29a039e2881ec",
+        "dkify_version": "3.9.0",
+        "stack": "python",
+        "lane": "premium",
+        "model": "model-placeholder",
+        "outcome": "done",
+        "duration_ms": 720000,
+        "tokens": {
+          "prompt": 92,
+          "completion": 38173,
+          "thinking": 23,
+          "cache_read": 5555400,
+          "cache_write": 200048
+        },
+        "compactions": true,
+        "rereads_after": null,
+        "signatures": [],
+        "failed_gate": null
+      }
+    },
+    {
+      "name": "bad-signature",
+      "reason": "a signature is dkfp<16hex> or dk-sig-<16hex>",
+      "document": {
+        "schema": "dk.telemetry-digest.v1",
+        "digest_id": "hmac-sha256:1f27f0122cc696134b8dbfaac10e04f2b5021219f50c1788af8a36a7286edc90",
+        "workspace": "hmac-sha256:cdafffcfe132541eb026fcdefc14cf62f79bba12f15e2ccde2d658cb0216b256",
+        "repository": "hmac-sha256:cb1585f3a3f2f4cbc773fbef4da1f3a69902fde866e576b0bfe29a039e2881ec",
+        "dkify_version": "3.9.0",
+        "stack": "python",
+        "lane": "premium",
+        "model": "model-placeholder",
+        "outcome": "done",
+        "duration_ms": 720000,
+        "tokens": {
+          "prompt": 92,
+          "completion": 38173,
+          "thinking": 23,
+          "cache_read": 5555400,
+          "cache_write": 200048
+        },
+        "compactions": 0,
+        "rereads_after": null,
+        "signatures": [
+          "dkfp-xyz"
+        ],
+        "failed_gate": null
+      }
+    },
+    {
+      "name": "stack-outside-enum",
+      "reason": "stack is one of dkify's stacks",
+      "document": {
+        "schema": "dk.telemetry-digest.v1",
+        "digest_id": "hmac-sha256:1f27f0122cc696134b8dbfaac10e04f2b5021219f50c1788af8a36a7286edc90",
+        "workspace": "hmac-sha256:cdafffcfe132541eb026fcdefc14cf62f79bba12f15e2ccde2d658cb0216b256",
+        "repository": "hmac-sha256:cb1585f3a3f2f4cbc773fbef4da1f3a69902fde866e576b0bfe29a039e2881ec",
+        "dkify_version": "3.9.0",
+        "stack": "/home/dev/acme",
+        "lane": "premium",
+        "model": "model-placeholder",
+        "outcome": "done",
+        "duration_ms": 720000,
+        "tokens": {
+          "prompt": 92,
+          "completion": 38173,
+          "thinking": 23,
+          "cache_read": 5555400,
+          "cache_write": 200048
+        },
+        "compactions": 0,
+        "rereads_after": null,
+        "signatures": [],
+        "failed_gate": null
+      }
+    }
+  ]
+}

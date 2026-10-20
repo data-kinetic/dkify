@@ -18,7 +18,7 @@ cd your-repo && dkify init            # < 1 s, offline, ~10 files
 - **Check it:** `dkify --version` prints the version and commit, and `dkify doctor` checks the install.
 - **Pin the image instead:** each release has a reproducible image, `ghcr.io/data-kinetic/dkify@sha256:<digest>` (`linux/amd64`, `linux/arm64`), with build provenance and an SBOM. The digest is in the `image.json` asset of the tag's GitHub Release. Pulling, running, verifying and reproducing it: [image/README.md](image/README.md).
 
-On dkify 3.x (`.dk/config.yaml`)? Run `dkify adopt` in each project. See [UPGRADING.md](UPGRADING.md).
+On dkify 3.x (`.dk/config.yaml`)? `dkify adopt` is retired in 3.9: migrate with 3.8.x's `adopt`, then upgrade. See [UPGRADING.md](UPGRADING.md).
 
 ## Workflow
 
@@ -40,7 +40,7 @@ Shortcuts and helpers:
 - **Installed once, overridable per repo.** Commands, templates and agent definitions live in `~/.dk/share`. Put your own version at the same path under `.dk/overrides/` and it wins.
 - **One config file.** `.dk/config.toml` is layered over `~/.dk/config.toml`. `dkify config` shows every value and where it came from, and `dkify config explain <key>` says what it does.
   - A value with the wrong type, a misspelled choice, or a file that won't parse is refused. The refusal names the file and the fix.
-- **Gates and tags.** `dkify task verify` runs your gates, then commits or rolls back. Principle tags (`dkify tag check`) and the agent hooks keep edits inside the plan. `dkify check` runs the same checks in CI, and it fails closed.
+- **Gates and tags.** `dkify task verify` runs your gates, then commits or rolls back. Principle tags (`dkify tag check`) and the agent hooks keep edits inside the plan. `dkify check` runs the same checks in CI, and it fails closed. `dkify tag add MEMHY` adds the shipped tag that keeps memory and context files within budget, free of resolved blockers, repeated headings and dangling paths.
 - **Emits, never hides.** Every command prints what it did (`--json` for NDJSON), and every change is logged in `.dk/runs/events.jsonl`.
   - `dkify report review`, `dkify dashboard --serve` and `dkify watch` read that log.
   - A stop-hook nudge keeps stalled work moving.

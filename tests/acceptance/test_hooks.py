@@ -214,7 +214,7 @@ def test_the_default_home_spelling_is_unchanged_and_machines_do_not_rewrite_each
     repo = make_repo("python")
     dk.ok("init", "--agents", "claude,codex", cwd=repo, env=default)
     classic = _commands(repo / ".codex/hooks.json")
-    assert all(c.startswith('"$HOME/.dk/bin/dkify" hook ') for c in classic) and len(classic) == 4
+    assert all(c.startswith('"$HOME/.dk/bin/dkify" hook ') for c in classic) and len(classic) == 6
     assert all(c.startswith('"$HOME/.dk/bin/dkify" hook ') for c in _commands(repo / ".claude/settings.local.json"))
     dk.ok("sync", cwd=repo)  # a machine with another DKIFY_HOME takes the file over, without its own path
     theirs = (repo / ".codex/hooks.json").read_text()
@@ -234,6 +234,67 @@ def test_plan_gate_p95_latency(dk, project):
         times.append(res.elapsed * 1000)
     p95 = statistics.quantiles(times, n=20)[-1]
     assert p95 < HOOK_P95_MS * SLACK, f"plan-gate p95 {p95:.1f} ms (budget {HOOK_P95_MS} ms × {SLACK}); runs: {sorted(times)}"
+
+
+@pytest.mark.timing
+def test_plan_gate_stays_in_budget_on_a_10_mb_events_log(dk, project):
+    line = json.dumps({"ts": "2026-10-18T10:00:00+0000", "event": "task.verify", "task": "T002", "message": "x" * 120}) + "\n"
+    (project / ".dk" / "runs").mkdir(parents=True, exist_ok=True)
+    (project / ".dk" / "runs" / "events.jsonl").write_text(line * (10 * 1024 * 1024 // len(line)))
+    stdin = edit("claude", project, "src/x.py")
+    dk("hook", "plan-gate", cwd=project, stdin=stdin)
+    times = []
+    for _ in range(20):
+        res = dk("hook", "plan-gate", cwd=project, stdin=stdin)
+        assert res.returncode == 2
+        times.append(res.elapsed * 1000)
+    p95 = statistics.quantiles(times, n=20)[-1]
+    assert p95 < HOOK_P95_MS * SLACK, f"plan-gate p95 {p95:.1f} ms on 10 MB events.jsonl; runs: {sorted(times)}"
+
+
+BLOCKERS = f".dk/specs/{FEATURE}/memory/blockers.md"
+
+
+@pytest.fixture
+def memhy(dk, project):
+    dk.ok("tag", "add", "MEMHY", cwd=project)
+    (project / BLOCKERS).parent.mkdir(parents=True, exist_ok=True)
+    return project
+
+
+@pytest.mark.parametrize("agent", AGENTS)
+def test_tag_gate_blocks_a_resolved_blocker_and_passes_once_it_is_archived(dk, memhy, agent):
+    (memhy / BLOCKERS).write_text("# Blockers\n\n## T001-B001 — x\n**Status**: Resolved\nFixed.\n")
+    res = dk("hook", "tag-gate", cwd=memhy, stdin=edit(agent, memhy, BLOCKERS))
+    assert res.returncode == 2, res.stdout + res.stderr
+    assert f"[MEMHY] {BLOCKERS}:4 a resolved blocker is still in blockers.md" in res.stderr
+    archive = memhy / BLOCKERS.replace("blockers.md", "archive/blockers-resolved.md")
+    archive.parent.mkdir(parents=True)
+    archive.write_text("# Resolved blockers\n\n## T001-B001 — x\n**Status**: Resolved\nFixed.\n")
+    (memhy / BLOCKERS).write_text("# Blockers\n\n> T001-B001 resolved: `memory/archive/blockers-resolved.md`.\n")
+    assert dk("hook", "tag-gate", cwd=memhy, stdin=edit(agent, memhy, BLOCKERS)).returncode == 0
+
+
+def test_tag_gate_leaves_out_of_scope_edits_alone(dk, memhy):
+    (memhy / BLOCKERS).write_text("# Blockers\n\n**Status**: Resolved\n")  # still wrong, but not what is edited
+    (memhy / "src").mkdir(exist_ok=True)
+    (memhy / "src" / "x.py").write_text("x = 1\n")
+    res = dk("hook", "tag-gate", cwd=memhy, stdin=edit("claude", memhy, "src/x.py"))
+    assert res.returncode == 0, res.stderr
+
+
+@pytest.mark.timing
+def test_tag_gate_p95_latency_with_memhy(dk, memhy):
+    (memhy / BLOCKERS).write_text("# Blockers\n\n**Status**: Resolved\n")
+    stdin = edit("claude", memhy, BLOCKERS)
+    dk("hook", "tag-gate", cwd=memhy, stdin=stdin)  # warm the page cache
+    times = []
+    for _ in range(20):
+        res = dk("hook", "tag-gate", cwd=memhy, stdin=stdin)
+        assert res.returncode == 2
+        times.append(res.elapsed * 1000)
+    p95 = statistics.quantiles(times, n=20)[-1]
+    assert p95 < HOOK_P95_MS * SLACK, f"tag-gate p95 {p95:.1f} ms (budget {HOOK_P95_MS} ms × {SLACK}); runs: {sorted(times)}"
 
 
 def test_init_with_omp_wires_the_extension(dk, project):

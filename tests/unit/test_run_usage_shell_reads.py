@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "scripts"))
+from dkify import usage as sr  # the shell-read rules live in the packaged usage module (#615)
 
-from run_usage import shell_reads as sr  # noqa: E402
+REPO = Path(__file__).resolve().parents[2]
 
 DOC = json.loads((REPO / "tests/fixtures/shell-reads/pr537-vectors.json").read_text())
 VECTORS = DOC["vectors"]

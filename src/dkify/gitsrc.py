@@ -554,6 +554,34 @@ def cached(name: str, sha: str, expected: str) -> Path | None:
     return target
 
 
+def hydrate(project: Path, name: str, row: dict) -> Path:
+    """The cached tree for a lock row, fetched at exactly its ref and sha when this machine's cache lacks
+    it (a cold DKIFY_HOME, #725). SourceError naming the entry when it cannot be had or is not what the
+    lock pinned: sync, `plugin exec`, eject and harness check all fail closed on it."""
+    if (target := cached(name, row["sha"], row["content_hash"])) is not None:
+        return target
+    pin = f"{row['ref']} @ {row['sha'][:12]}"
+    try:
+        src = sources([row["source"]], project)[0]
+        if is_dir(src):  # no tag to fetch: the folder's tracked files, accepted only as the content the lock pinned
+            from dkify.validate import index_entry
+
+            index = _dir_index(src)
+            if (entry := index_entry(index, name)) is None:
+                raise ResolveError(f"{src.label} no longer lists {name}")
+            rel = _dir_release(src, name, entry, index, row["kind"])
+        else:
+            rel = fetch_release(src, name, row["ref"], row["sha"], kind=row["kind"])
+        if content_hash((f.relpath, f.data) for f in rel.files) != row["content_hash"]:
+            raise IntegrityError(f"{pin} does not match the lock's content hash"
+                                 + (" (the folder changed since the lock: `dkify plugin update` it)" if is_dir(src) else ""))
+        return store(name, rel.sha, list(rel.files), {
+            "visibility": rel.visibility, "scope": rel.scope, "source": rel.source.location,
+            "ref": rel.ref, "kind": rel.kind})[0]
+    except (SourceError, ResolveError, SourceConfigError) as exc:
+        raise SourceError(f"{name} is not in this machine's cache and cannot be fetched at {pin}: {exc}") from None
+
+
 def cache_meta(name: str, sha: str) -> dict:
     try:
         return json.loads((cache_root() / name / f"{sha}.json").read_text())

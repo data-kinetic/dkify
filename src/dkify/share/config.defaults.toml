@@ -34,15 +34,15 @@ plan_gate = "branch"
 [gates]
 # Gate preset: auto (from the stack), python, uv-workspace, node, go, rust, or none.
 preset = "auto"
-# Extra gates appended after the preset: [{ name = "e2e", run = "pnpm e2e", timeout_s = 600 }]. `workers = 1` asks for one slot of the gate budget below instead of all of it. forbid_output substrings, and the min_tests/max_skips counts, match the output ignoring case, as in 3.x.
+# Extra gates appended after the preset: [{ name = "e2e", run = "pnpm e2e", timeout_s = 600 }]. `workers = 1` asks for one slot of the gate budget below; an extra gate without `workers` asks for all of it. The preset's gates ask for 1 (lint, typecheck) or min(4, budget) (tests); to change that, set preset = "none" and list them here with your own `workers`. forbid_output substrings, and the min_tests/max_skips counts, match the output ignoring case, as in 3.x.
 extra = []
 # The gates `task verify` runs inside a swarm lane's worktree (a lane of `dkify swarm prepare`), e.g. ["typecheck", "test:changed"]: names from `dkify gates list`, in order; "test:changed" runs that gate on the task's changed files only, "test:.py,.pyi" on those with these suffixes. Empty = every gate. When a lane ran these, `dkify swarm merge` runs every configured gate on the merged head; anything but a pass is exit 1 naming the gate, the run stays `unverified` (`full_gates` in its swarm.json, lanes merged and ticked) and the next `swarm prepare` refuses until `swarm merge --run <run>` passes again.
 lane = []
-# Installed plugins that judge each task in `task verify` (dk.plugin-gate.v1), e.g. ["jev"] for the jev connector (System One over OpenRouter; its settings live in .dk/plugins/jev/jev.yaml): each runs as `plugin exec <name> gate` and blocks on a non-zero exit; a listed plugin that is not installed fails the task.
+# Installed plugins that judge each task in `task verify` (dk.plugin-gate.v1), e.g. ["jev"] for the jev connector (System One over OpenRouter; its settings live in .dk/plugins/jev/jev.yaml): each runs as `plugin exec <name> gate` and blocks on a non-zero exit; a listed plugin that is not installed fails the task. The request carries no changed-files key; the task's own changed files (its delta against snapshot.json, never `.dk/plugins/` logs) are a JSON list in the run dir at the path in the plugin's env DK_CHANGED_FILES.
 plugins = []
 # Seconds each plugin gate may run before uv, the plugin and all it started are stopped: a timeout, which fails the task.
 plugin_timeout_s = 300
-# Worker slots every dkify gate on this machine shares, across projects, sessions and swarm lanes (dkify 3.0 gates too): 0 = half the CPU cores. A gate gets at least one and at most its `workers`, and its command reads the number from DK_GATE_WORKERS (`pytest -n auto` from PYTEST_XDIST_AUTO_NUM_WORKERS); pass it on where a runner reads no variable, e.g. `vitest run --maxWorkers=$DK_GATE_WORKERS`.
+# Worker slots every dkify gate on this machine shares, across projects, sessions and swarm lanes (dkify 3.0 gates too): 0 = half the CPU cores. A gate gets at least one and at most its `workers`, waiters are served in turn, and its command reads the number from DK_GATE_WORKERS (`pytest -n auto` from PYTEST_XDIST_AUTO_NUM_WORKERS); pass it on where a runner reads no variable, e.g. `vitest run --maxWorkers=$DK_GATE_WORKERS`. Its children get DK_GATE_SLOT_PID: a `dkify task verify` inside a gate runs inside that gate's grant.
 budget = 0
 # Seconds a gate waits for a free slot before it is reported unavailable: an environment fault, so nothing is rolled back.
 budget_timeout_s = 3600
@@ -60,27 +60,37 @@ command = ""
 dry_run_command = ""
 
 # Lanes, cheapest first; escalation climbs one rung and never goes down.
-# Only claude ships defaults (its aliases always resolve). For codex and omp set a real model id,
-# e.g. `dkify config set --machine lanes.mid.omp <id from omp models>`; unset = the worker inherits the session model.
+# claude ships its CLI aliases (they always resolve). codex and omp model ids are not dkify's to guess: which models
+# an account has differs by plan, and a wrong id collapses every lane onto one model. DK-OS sets them for an org
+# (the server layer, .dk/runs/ops/config.toml, lockable); otherwise set them per machine, e.g.
+# `dkify config set --machine lanes.premium.codex gpt-6-astra` (`codex` lists what your account offers).
+# `codex_effort` is shipped: model_reasoning_effort (low|medium|high|xhigh|max|ultra) works on every Codex model,
+# so the lanes think differently even on one model; ultra fans out into subagents, so no lane uses it.
+# A lane without a model for an agent: the worker inherits the session's model.
 # fast: bulk and mechanical work (setup, tests, renames).
 [lanes.fast]
 claude = "haiku"
+codex_effort = "medium"
 
 # docs: documentation and prose.
 [lanes.docs]
 claude = "haiku"
+codex_effort = "medium"
 
 # mid: ordinary code.
 [lanes.mid]
 claude = "sonnet"
+codex_effort = "medium"
 
 # premium: design, refactors, high-risk changes.
 [lanes.premium]
 claude = "opus"
+codex_effort = "high"
 
 # judge: review and verdicts only; never writes code.
 [lanes.judge]
 claude = "opus"
+codex_effort = "high"
 
 [swarm]
 # Parallel workers per wave. Worktrees are always created one at a time.
@@ -161,6 +171,8 @@ autoclose = "ask"
 pr = "none"
 # /dk-build coding strategy: auto (swarm for independent waves, a spawned single lane otherwise), self (the lead codes), lane (one spawned worker per task, serially), or swarm.
 mode = "auto"
+# /dk-build in Codex: workspace-write (the default: .git stays read-only, so every `task verify`, `swarm prepare` and `swarm merge` asks you to approve it) or danger-full-access (unattended orchestration: the lead stops and asks you to relaunch Codex with `--sandbox danger-full-access`; workers inherit it, so nothing they run is sandboxed).
+codex_sandbox = "workspace-write"
 
 [feedback]
 # Record dkify's own failures (crashes, hook errors, slow hooks, friction from `dkify feedback add`) in ~/.dk/feedback. Local only, nothing is sent; false records nothing.
@@ -172,5 +184,5 @@ share = "ask"
 # Where `dkify feedback send --yes` files incidents.
 repo = "data-kinetic/dkify"
 
-# Principle tags, one [tags.<ID>] table each: title, severity (error|warn|info), active, scope = { include = [globs], exclude = [globs] }, fix, and enforce = a list of rules, each with exactly one of grep = "<regex>" (must = "absent"|"present"), command = "<shell>" (must_exit, timeout_s), file_exists = "<path>" (must = true|false) or manual = "<why>" (always SKIP), plus an optional message. `dkify tag add` writes one; `dkify tag list` shows what is refused.
+# Principle tags, one [tags.<ID>] table each: title, severity (error|warn|info), active, scope = { include = [globs], exclude = [globs] }, fix, and enforce = a list of rules, each with exactly one of grep = "<regex>" (must = "absent"|"present"), command = "<shell>" (must_exit, timeout_s), file_exists = "<path>" (must = true|false) or manual = "<why>" (always SKIP), or one of three that read each in-scope file: max_lines = <n> (a file longer than n lines, blank ones too, is a violation), unique = "<regex>" (a match, or its first group, that repeats within one file) and paths_exist = "<regex>" (a repository path the match names that does not exist and is not git-ignored); these three SKIP, never PASS, when no file is in scope, and do not read fenced code or a line with `dk:allow <ID> <reason>`. Every rule takes an optional message and an optional scope = { include, exclude } that narrows the tag's own. `dkify tag add` writes one, or copies one dkify ships (`dkify tag list` names those still available, e.g. `dkify tag add MEMHY`: memory and context files tell the truth); `dkify tag list` shows what is refused; `dkify tag check --root DIR` runs the tags over DIR's files, for planted and control fixtures; `dkify tag check --self-test` runs every shipped tag (MEMHY, NOLOG, SECRT, NSHLL, TYPED, ZVAL, IDMPT, IMMUT) against its own control and violation fixtures and fails if a rule has stopped catching its violation.
 [tags]

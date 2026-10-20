@@ -226,3 +226,27 @@ def test_a_signal_a_lane_thread_takes_still_ends_every_group(tmp_path, trees) ->
     code, text = _exit(owner, tmp_path)
     assert code == 128 + signal.SIGTERM, text
     tree.gone()
+
+
+def _running(pid: int) -> bool:
+    out = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    return bool(out) and not out.startswith("Z")
+
+
+@pytest.mark.parametrize("left_the_group", [False, True], ids=["in-group", "setsid"])
+def test_a_leader_that_exits_returns_though_a_leaked_child_holds_its_pipes(tmp_path, left_the_group) -> None:
+    """#720: pytest printed "892 passed in 335.65s" and `task verify` returned 30 minutes later, at its timeout:
+    communicate() waited for EOF on pipes a leftover child still held. The child here keeps stdout and stderr
+    (no redirect); one still in the group is ended, and one that left it (setsid) is no longer read."""
+    from dkify import proc
+
+    child = f"{sys.executable} -c 'import os, time; {'os.setsid(); ' if left_the_group else ''}time.sleep(300)'"
+    code, out, err, timed_out = proc.run(f"{child} & echo $!; echo bye >&2; exit 3", cwd=tmp_path, timeout=120)
+    pid = int(out.split()[0])
+    try:
+        assert (code, err, timed_out) == (3, b"bye\n", False)
+        if not left_the_group:
+            _wait_for(lambda: not _running(pid), "the leaked child to be ended with its group")
+    finally:
+        with contextlib.suppress(OSError):
+            os.kill(pid, signal.SIGKILL)
