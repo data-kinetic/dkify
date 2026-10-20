@@ -5,9 +5,7 @@
                              (pinned by tests/fixtures/task-attempt.v1.json — add fields, never
                              rename or remove them)
       events.jsonl           every state change `emit.event` reports
-      full-gates.jsonl       one line per run of every gate on a committed head (`gates.record_full`, #708)
-      jev.jsonl              in-core Jev runs from before #546 (history; report still reads them).
-                             The jev connector logs in its own plugin data dir.
+      (the in-core jev.jsonl of before #546 is no longer read; the jev connector logs in its own plugin data dir)
       nudges.jsonl           every generated nudge and what became of it
       <run_id>/              one task attempt's bundle (`task verify` rotates the id per attempt)
         snapshot.json        `task begin`: pre_sha, untracked set, dirty blobs, lane, agent
@@ -77,12 +75,9 @@ def write_json(path: Path, data: dict) -> None:
     os.replace(tmp, path)
 
 
-def read_jsonl(path: Path) -> list[dict]:
-    """Every dict line of a jsonl file; a torn line after a crash is skipped, never fatal."""
-    if not path.is_file():
-        return []
+def _dicts(lines: list[str]) -> list[dict]:
     rows = []
-    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+    for raw in lines:
         try:
             row = json.loads(raw)
         except ValueError:
@@ -90,6 +85,26 @@ def read_jsonl(path: Path) -> list[dict]:
         if isinstance(row, dict):
             rows.append(row)
     return rows
+
+
+def read_jsonl(path: Path) -> list[dict]:
+    """Every dict line of a jsonl file; a torn line after a crash is skipped, never fatal."""
+    if not path.is_file():
+        return []
+    return _dicts(path.read_text(encoding="utf-8", errors="replace").splitlines())
+
+
+def read_jsonl_tail(path: Path, max_bytes: int = 65536) -> list[dict]:
+    """The dict lines in the last `max_bytes` of a jsonl file, so a hook never reads a multi-megabyte log whole.
+    A file longer than that starts mid-line: its first, partial line is dropped. Missing file: no rows."""
+    try:
+        with path.open("rb") as fh:
+            size = fh.seek(0, 2)
+            fh.seek(max(0, size - max_bytes))
+            raw = fh.read().decode("utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    return _dicts(raw[1:] if size > max_bytes else raw)
 
 
 def record_attempt(project: Path, **fields: object) -> dict:

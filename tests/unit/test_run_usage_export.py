@@ -18,12 +18,11 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "scripts"))
-sys.path.insert(0, str(REPO / "src"))
 
-from dkify import emit, report, runlog  # noqa: E402
-from run_usage import capture, schema_check  # noqa: E402
-from run_usage import project as run_v3  # noqa: E402
+from dkify import emit, paths, report, runlog  # noqa: E402
+from dkify import usage as run_v3  # noqa: E402  (packaged since #615: no scripts/ on sys.path)
+
+capture = schema_check = run_v3  # capture, the validator and the projection are one module
 
 VECTORS = REPO / "tests/fixtures/run-v3"
 CASES = sorted(p.stem for p in VECTORS.glob("*.json") if p.stem != "merged")
@@ -403,12 +402,13 @@ def test_scope_filters(project):
 
 def test_unreadable_schema_is_exit_2(project, monkeypatch, tmp_path):
     _usage(project, _attempt(project, "r-1"))
-    monkeypatch.setattr(schema_check, "SCHEMA_PATH", tmp_path / "missing.json")
+    def missing(name: str) -> dict:
+        raise FileNotFoundError(tmp_path / f"{name}.json")
+
+    monkeypatch.setattr(paths, "data", missing)
     code, out, err = _export(project)
     assert (code, out) == (2, "") and "schema" in err
-    bad = tmp_path / "bad.json"
-    bad.write_text(json.dumps({"type": "object", "oneOf": []}))
-    monkeypatch.setattr(schema_check, "SCHEMA_PATH", bad)
+    monkeypatch.setattr(paths, "data", lambda name: {"type": "object", "oneOf": []})
     assert _export(project)[:2] == (2, "")
 
 
@@ -456,10 +456,8 @@ def test_cli_subprocess(tmp_path):
     _usage(proj, _attempt(proj, "r-1"))
     _usage(proj, _attempt(proj, "r-2", ts="2026-10-06T06:00:00+0000"), extensions=None)
     env = {**os.environ, "DKIFY_HOME": str(tmp_path / "home"), "PYTHONPATH": str(REPO / "src")}
-    script = str(REPO / "scripts/run_usage")
-
-    def run(*args: str, cwd: Path = proj) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, script, *args], cwd=cwd, env=env, capture_output=True, text=True)
+    def run(*args: str, cwd: Path = proj) -> subprocess.CompletedProcess:  # the packaged command: `dkify usage …`
+        return subprocess.run([sys.executable, "-m", "dkify", "usage", *args], cwd=cwd, env=env, capture_output=True, text=True)
 
     done = run("export")
     assert done.returncode == 1, done.stderr

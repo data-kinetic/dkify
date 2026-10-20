@@ -22,7 +22,6 @@ BLOCKS = {
     "AGENTS.md": ("<!-- dk:generated:start -->", "<!-- dk:generated:end -->"),
     ".env.example": ("# dk:generated:start", "# dk:generated:end"),
     ".gitignore": ("# dk:generated:start", "# dk:generated:end"),
-    ".gitattributes": ("# dk:generated:start", "# dk:generated:end"),
 }
 
 

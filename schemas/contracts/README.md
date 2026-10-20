@@ -66,3 +66,20 @@ Remove `feature` from this file and restore dk-os's description, and the bytes a
 The `feature` difference comes from the contract. 030 lists `feature` as an optional v3 field.
 Because the envelope sets `additionalProperties: false`, a schema without `feature` rejects
 every v3 envelope that carries one. dkify-ops sends no `feature`, so its copy left it out.
+
+## The contracts dkify produces for DK-OS (005 FR-031)
+
+These are authored on main, not carried over: dkify writes what it produces, and dk-os vendors the files at
+the commit posted on dkify#738.
+
+| Contract | Schema | Producer | Golden vectors |
+|---|---|---|---|
+| `dk.telemetry-digest.v1.md` | `schemas/dk.telemetry-digest.v1.json` | `dkify.usage.digest`, `dkify usage digest` | `tests/fixtures/contracts/digest.v1.json` |
+| `dk.incident.v1.md` | `schemas/dk.incident.v1.json` | `dkify.feedback.incident`, `dkify feedback incidents` | `tests/fixtures/contracts/incident.v1.json` |
+| `dk.heal.patch.v1.md` | `schemas/dk.heal.patch.v1.json` | none yet (`dkify heal`, T016) | `tests/fixtures/contracts/heal-patch.v1.json` (hand-written) |
+| `dkify-ops-pull.md` | the three above, plus `dk.run.v3` | `usage export`, `usage digest`, `feedback incidents` | `tests/fixtures/contracts/pull-*.v1.json` |
+
+`tests/unit/test_contracts.py` pins each of these files by sha256. It checks the schemas with dkify's own
+validator (`dkify.usage.problems`), which raises on any keyword it does not implement. It also rebuilds every
+produced vector byte for byte. The schema files are written as every dkify schema is:
+`json.dumps(indent=2, ensure_ascii=False)` plus a newline.

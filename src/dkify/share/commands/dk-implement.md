@@ -19,7 +19,7 @@ You implement tasks **yourself, in this session**. dkify does not write code; it
 
 ## The loop — one task at a time
 
-1. **Pick.** `dkify --json tasks` lists every task with its state: landed, runnable, or waiting (with the reason). Take the first **runnable** task in scope, in order. Held rows (⏸ deferred, ⛔ blocked) and rows waiting on them never run. Nothing runnable: go to Finish. If `merged_head` is set in that output, run `dkify gates run` first.
+1. **Pick.** `dkify --json tasks` lists every task with its state: landed, runnable, or waiting (with the reason). Take the first **runnable** task in scope, in order. Held rows (⏸ deferred, ⛔ blocked) and rows waiting on them never run. Nothing runnable: go to Finish.
 2. **Begin.** `dkify --json task begin <T>`. It refuses if a dependency has not landed or the row is held — report its reason; do not work around it.
 3. **Implement exactly that task.** Read its row (description, `[needs:]`, declared files after the last ` — `), the spec lines it cites, and the plan section it belongs to. Change the declared files; touch another file only when unavoidable, and say why in your report. Write the tests the row declares. No drive-by refactors, no next task, no placeholder or stubbed code. A `[intent:verify]` row may change nothing but must show its evidence.
 4. **Verify.** `dkify --json task verify <T>`, in the foreground, with the shell-tool timeout set to `verify_timeout_ms` from `dkify --json gates list` (derived from `[gates]`, at most 600000 ms). Never background it and never write your own wait loop; if it was backgrounded anyway, `dkify task wait <T>` is the only way to wait (exit 4: still running, run it again). Read the result:
@@ -39,7 +39,7 @@ dkify --json swarm prepare --task T012 --max-workers 1   # a worktree + brief fo
 ```
 
 <!-- only:claude -->Dispatch the `dk-worker-<lane>` subagent it names (Agent tool) with the brief path. The brief gives it the verify timeout (`verify_timeout_ms` in the result) and the rule: foreground verify, no wait loops, `dkify task wait` if backgrounded, one final line.<!-- /only -->
-<!-- only:codex -->Spawn the `dk-worker-<lane>` custom agent it names, with the brief path.<!-- /only -->
+<!-- only:codex -->Spawn it with `spawn_agent` (`agent_type: "dk-worker-<lane>"`, the lane's model and reasoning effort come from `.codex/agents/`), giving it the brief path, and wait for it. Codex keeps `.git` read-only in its workspace-write sandbox, so the worker's `dkify task verify` (it commits) asks to run outside the sandbox: that approval is what lands the task.<!-- /only -->
 <!-- only:omp -->Run the `dk-worker-<lane>` agent through the task tool, with the brief path.<!-- /only -->
 When it returns, `dkify swarm report --from-json '<its final line>'` (once; a repeat is harmless), then `dkify swarm merge`, in the foreground with the shell-tool timeout set to `merge_timeout_ms` from the prepare result (with `[gates] lane` set it runs the full gates on the merged head; exit 1 says `NOT VERIFIED` and names the gate: fix it, then `dkify swarm merge --run <run>` again re-runs them, before the next task). Red after two of its own fixes: re-dispatch one lane up. Then the next task, in critical-path order.
 
@@ -54,7 +54,7 @@ Record anything that stops a task in `memory/blockers.md` in the feature dir, wi
 **Needs**: <who or what unblocks it>
 ```
 
-Never pick a number by hand: take the next `<task>-B<n>` after that task's highest id. `task verify` renumbers any new heading that is unscoped (`## B077`) or reuses an id, and says so. Never delete a blocker; mark it `Resolved` with the evidence.
+Never pick a number by hand: take the next `<task>-B<n>` after that task's highest id. `task verify` renumbers any new heading that is unscoped (`## B077`) or reuses an id, and says so. When a blocker is resolved, move its whole entry verbatim, with the evidence, to the feature's `memory/archive/blockers-resolved.md` and leave one pointer line in `memory/blockers.md` written as a `>` quote (`> T001-B001 resolved: see memory/archive/blockers-resolved.md`). Never delete an entry and never leave a resolved one in the live file: a project with the `MEMHY` tag fails an edit that does.
 
 ## Stages
 

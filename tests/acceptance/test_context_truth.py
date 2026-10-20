@@ -70,6 +70,48 @@ def test_an_unwired_hook_the_block_claims_is_reported(dk, make_repo):
     assert "agent surfaces are out of date" in dk("doctor", cwd=repo).stdout
 
 
+def test_doctor_names_missing_skills_and_hooks_and_an_unregistered_project(dk, make_repo):
+    """dkify-v3's .claude/ was emptied (no skills, agents or hooks, no .sync.json) and the repo was not in
+    projects.txt: doctor said only "agent surfaces are out of date", and sync-all never came back to it."""
+    import shutil
+
+    repo = make_repo("python")
+    temp_ok = {"DKIFY_REGISTER_TEMP": "1"}  # a temp repo is never registered otherwise
+    dk.setup()
+    dk.ok("init", "--agents", "claude", cwd=repo, env=temp_ok)
+    out = dk("doctor", cwd=repo, env=temp_ok).stdout
+    assert "missing" not in out and "projects.txt" not in out
+    shutil.rmtree(repo / ".claude")
+    (repo / ".dk" / ".sync.json").unlink()
+    (dk.home / "projects.txt").write_text("")
+    out = dk("doctor", cwd=repo, env=temp_ok).stdout
+    assert "dkify renders for the agents are missing (16 skill(s); the hooks in .claude/settings.local.json" in out
+    assert "not in ~/.dk/projects.txt" in out
+    dk.ok("sync", cwd=repo, env=temp_ok)
+    out = dk("doctor", cwd=repo, env=temp_ok).stdout
+    assert "missing" not in out and "projects.txt" not in out
+
+
+def test_check_sees_drift_in_committed_renders_when_the_rest_are_gitignored(dk, make_repo):
+    """#760: commit_renders = false skipped the whole sync leg, yet .codex/hooks.json is always committed: CI never
+    saw its drift. Now only the gitignored renders (absent on a CI checkout) go unchecked."""
+    import shutil
+
+    from conftest import git
+
+    repo = make_repo("python")
+    dk.init(repo, agents="claude,codex")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "dkify")
+    for rel in (".claude", ".agents", ".codex/agents", ".codex/rules", ".dk/.sync.json"):  # what a CI checkout lacks
+        shutil.rmtree(repo / rel) if (repo / rel).is_dir() else (repo / rel).unlink()
+    leg = lambda: next(l for l in dk("--json", "check", cwd=repo).result()["legs"] if l["leg"] == "sync")
+    assert leg()["status"] == "PASS"
+    hooks = repo / ".codex" / "hooks.json"
+    hooks.write_text(hooks.read_text().replace("plan-gate", "plan-gat"))
+    assert leg()["status"] == "FAIL" and ".codex/hooks.json" in leg()["detail"]
+
+
 def test_doctor_reports_a_symlinked_context_file(dk, make_repo):
     """Planted violation: on 3eb8210 doctor said nothing about a linked AGENTS.md sync cannot update."""
     repo = make_repo("python")

@@ -1,4 +1,2 @@
-# dk:generated:start
-# Append-only memory: git keeps both sides' lines on merge (dkify#706)
+.dk/memory/decisions.md merge=union
 .dk/memory/lessons.md merge=union
-# dk:generated:end

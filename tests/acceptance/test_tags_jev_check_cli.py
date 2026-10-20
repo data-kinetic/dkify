@@ -156,3 +156,51 @@ def test_a_pnpm_silent_binary_command_warns_in_add_list_and_check(repo):
     assert dk(repo, "tag", "list").returncode == 0 and "pnpm -s exec eslint" in dk(repo, "tag", "list").stderr
     r = dk(repo, "tag", "check")
     assert r.returncode == 0 and "pnpm -s exec eslint" in r.stderr
+
+
+# ----------------------------------------------------------------------------- tag check --root (674-memory-hygiene)
+
+def _fixtures(base: Path) -> tuple[Path, Path]:
+    bad, good = base / "fx" / "violation", base / "fx" / "control"
+    (bad / "src").mkdir(parents=True)
+    (good / "src").mkdir(parents=True)
+    (bad / "src" / "app.py").write_text("x = 1\nprint(token)\n")
+    (good / "src" / "app.py").write_text("x = 1\n")
+    return bad, good
+
+
+def test_root_checks_the_directory_with_this_projects_tags(repo):
+    add_nolog(repo)
+    bad, good = _fixtures(repo)
+    r = dk(repo, "tag", "check", "--root", "fx/violation")
+    assert r.returncode == 1 and "src/app.py:2" in r.stdout and "fx/" not in r.stdout   # relative to DIR
+    assert dk(repo, "tag", "check", "--root", str(good)).returncode == 0                    # absolute works too
+    payload = json.loads(dk(repo, "--json", "tag", "check", "--root", "fx/violation").stdout.splitlines()[-1])
+    assert payload["exit"] == 1 and [v["path"] for v in payload["violations"]] == ["src/app.py"]
+    github = dk(repo, "tag", "check", "--root", "fx/violation", "--format", "github")
+    assert github.stdout.startswith("::error file=src/app.py,line=2,title=[NOLOG]::")
+    assert bad.is_dir()
+
+
+def test_root_with_nothing_in_scope_exits_3(repo):
+    (repo / ".dk" / "config.toml").write_text(
+        'agents = ["claude"]\n[tags.BUDGET]\ntitle = "t"\nenforce = [{ max_lines = 3 }]\n')
+    (repo / "empty").mkdir()
+    r = dk(repo, "tag", "check", "--root", "empty")
+    assert r.returncode == 3 and "SKIP" in r.stdout
+
+
+def test_root_and_changed_are_exclusive(repo):
+    add_nolog(repo)
+    r = dk(repo, "tag", "check", "--changed", "--root", ".")
+    assert r.returncode == 2 and "not allowed with" in r.stderr
+
+
+def test_root_missing_directory_exits_2_naming_it(repo):
+    add_nolog(repo)
+    r = dk(repo, "tag", "check", "--root", "nowhere")
+    assert r.returncode == 2 and "nowhere" in r.stdout + r.stderr
+
+
+def test_root_help_is_written(repo):
+    assert "--root DIR" in dk(repo, "tag", "check", "--help").stdout

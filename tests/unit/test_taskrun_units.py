@@ -16,6 +16,13 @@ def test_pipeline_and_protected_paths() -> None:
     assert not taskrun.is_protected("database.py", ["data/"])
 
 
+def test_plugin_runtime_files_are_not_task_work_but_plugin_config_is() -> None:
+    """#729: jev.jsonl written by attempt 1 must not become task work on the retry."""
+    for rel in (".dk/plugins/jev/jev.jsonl", ".dk/plugins/jev/cache/x.json", ".dk/plugins/jev/other.yaml"):
+        assert taskrun.is_plugin_runtime(rel) and taskrun.is_pipeline(rel) and taskrun.is_protected(rel, [])
+    assert not taskrun.is_plugin_runtime(".dk/plugins/jev/jev.yaml") and not taskrun.is_pipeline(".dk/plugins/jev/jev.yaml")
+
+
 def test_declared_touched_handles_directories_and_dotfiles() -> None:
     hit, missed = taskrun.declared_touched(["src/", ".gitignore", "tests/test_a.py"], ["src/a/b.py", ".gitignore"])
     assert hit == ["src/", ".gitignore"] and missed == ["tests/test_a.py"]
