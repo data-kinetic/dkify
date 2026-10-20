@@ -275,6 +275,38 @@ def test_doctor_takes_any_workflow_running_dkify_check_and_compares_its_pin(proj
     assert "CI pins dkify" not in capsys.readouterr().out
 
 
+def test_an_action_pinned_by_sha_is_no_dkify_pin(project, capsys, monkeypatch):
+    """dk-os pins its actions by sha (`uses: actions/checkout@<sha>`): doctor listed six "dkify pins" where only
+    dkify-tools.json's is one (2026-10-20)."""
+    wf = project / ".github" / "workflows"
+    wf.mkdir(parents=True)
+    (wf / "ci.yml").write_text(f"jobs:\n  t:\n    steps:\n      - uses: actions/checkout@{'c' * 40}\n"
+                               f"      - run: dkify check  # data-kinetic/dkify\n      - uses: astral-sh/setup-uv@{'d' * 40}\n")
+    (project / ".github" / "dkify-tools.json").write_text(json.dumps(
+        {"dkify": {"repo": "data-kinetic/dkify", "sha": "a" * 40}, "other": {"repo": "x/y", "sha": "e" * 40}}))
+    monkeypatch.setattr(doctor, "build_sha", lambda: "a" * 40)
+    capsys.readouterr()
+    doctor.run(project)
+    assert "CI pins dkify" not in capsys.readouterr().out
+    monkeypatch.setattr(doctor, "build_sha", lambda: "b" * 40)
+    doctor.run(project)
+    assert f"CI pins dkify {'a' * 12}, this machine runs" in capsys.readouterr().out
+
+
+def test_the_block_budget_leaves_out_the_principle_tag_table(project, capsys):
+    """dk-os's 30 active tags made the block 9267 B: the table grows with the project, the budget is dkify's prose."""
+    agents_md = project / "AGENTS.md"
+    text = agents_md.read_text()
+    table = "".join(f"| T{i:02d} | a tag rule that is reasonably long to read |\n" for i in range(300))
+    agents_md.write_text(text.replace("### Principle tags\n", "### Principle tags\n\n" + table, 1))
+    capsys.readouterr()
+    doctor.run(project)
+    assert "AGENTS.md dkify block" not in capsys.readouterr().out
+    agents_md.write_text(text.replace("<!-- dk:generated:end -->", "x" * 9000 + "\n<!-- dk:generated:end -->", 1))
+    doctor.run(project)
+    assert "bytes without its principle-tag table (budget 8192)" in capsys.readouterr().out
+
+
 def test_doctor_flags_a_hook_shim_running_another_build(project, capsys):
     """#550: hooks run ~/.dk/bin/dkify; doctor says when that is not this dkify."""
     import os
