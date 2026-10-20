@@ -89,7 +89,7 @@ References: contracts/cli.md, data-model.md, research.md R11–R12, quickstart.m
   - in `cli.py`'s rename branch (`cli.py:120-121`), print each non-empty group and its hits, then the branch line and the three commands, as contracts/cli.md states.
 
   Remove the markers of `test_every_other_match_is_listed_by_group` and `test_branch_is_left_alone_and_the_commands_are_printed`.
-- [ ] T019 [US1] [US5] [needs:T016] [kind:code] [model:mid] [fallback:premium] Renumber by number, never into a number another branch holds. Expected +5 (FR-001, FR-011) — `src/dkify/features.py`, `tests/acceptance/test_feature_rename_cli.py`
+- [x] T019 [US1] [US5] [needs:T016] [kind:code] [model:mid] [fallback:premium] Renumber by number, never into a number another branch holds. Expected +5 (FR-001, FR-011) — `src/dkify/features.py`, `tests/acceptance/test_feature_rename_cli.py`
 
   In `rename()`, before the folder check (`features.py:160-167`):
   - a `<new>` of digits only keeps the slug: `004` → `004-<slug>`. v3.9 treats it as a slug and makes `003-004`;

@@ -143,14 +143,12 @@ def test_branch_is_left_alone_and_the_commands_are_printed(tmp_path: Path) -> No
     assert result.get("branch") == OLD and result.get("commands") == commands
 
 
-@red("T019", "v3.9 treats a bare number as a slug and makes 003-004")
 def test_a_number_keeps_the_slug(tmp_path: Path) -> None:
     repo = rename_repo(tmp_path)
     repo.dk("feature", "rename", "003", "004", expect=0)
     assert (repo.root / NEWDIR).is_dir(), sorted(p.name for p in (repo.root / ".dk/specs").iterdir())
 
 
-@red("T019", "v3.9 does not check the number against other branches")
 def test_a_taken_number_is_refused_naming_the_next_free(tmp_path: Path) -> None:
     repo = rename_repo(tmp_path)
     bare = tmp_path / "origin.git"

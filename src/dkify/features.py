@@ -157,7 +157,9 @@ def rename(project: Path, old: str, new: str) -> dict:
 
     src = resolve(project, old)
     name = src.name
-    if not FEATURE_DIR.match(new):
+    if new.isdigit():  # a number keeps the slug
+        new = f"{int(new):03d}-{name.split('-', 1)[1]}"
+    elif not FEATURE_DIR.match(new):
         slug = slugify(new)
         if not slug:
             raise FeatureError(f"{new!r} is not a feature name (NNN-slug) or a slug")
@@ -165,6 +167,8 @@ def rename(project: Path, old: str, new: str) -> dict:
     dst = specs_dir(project) / new
     if new == name or dst.exists():
         raise FeatureError(f"{new} {'is the current name' if new == name else 'already exists'}; nothing was moved")
+    if (n := int(new.split("-", 1)[0])) != int(name.split("-", 1)[0]) and n in (held := [int(f.split("-", 1)[0]) for f in all_features(project)] + taken_numbers(project)):
+        raise FeatureError(f"number {n:03d} is taken (a branch, the specs on a branch, or another worktree use it); the next free number is {max(held) + 1:03d}")
     from dkify import swarm, taskrun
 
     if busy := [t for t, snap in taskrun.open_tasks(project).items() if snap.get("feature") == name]:
