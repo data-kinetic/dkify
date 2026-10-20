@@ -152,7 +152,6 @@ def test_codex_gets_the_read_only_allow_rules(project):
     assert ".codex/rules/dkify.rules" not in render.owned_globs({"agents": ["claude"]})
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T012: the Codex rules do not allow `model show` yet")
 def test_codex_allows_model_show_but_not_render(project):
     """FR-013: `model show` only reads, so Codex may run it unprompted; `init` and `render` write and keep the prompt."""
     rules = (project / ".codex" / "rules" / "dkify.rules").read_text()

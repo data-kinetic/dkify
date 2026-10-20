@@ -464,7 +464,7 @@ def _command_id_problems(name: str, verb: str, file: str, where: str, core_names
 #: or command ID that is valid today cannot collide with a core command tomorrow.
 CORE_COMMANDS = frozenset({
     "dk-analyze", "dk-auto", "dk-checklist", "dk-clarify", "dk-constitution", "dk-debug", "dk-graph",
-    "dk-harness", "dk-implement", "dk-nudge", "dk-plan", "dk-specify", "dk-stage", "dk-swarm", "dk-tag",
+    "dk-harness", "dk-implement", "dk-model", "dk-nudge", "dk-plan", "dk-specify", "dk-stage", "dk-swarm", "dk-tag",
     "dk-tasks", "dk-taskstoissues", "lessons-learned",
 })
 

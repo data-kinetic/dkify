@@ -16,7 +16,7 @@ You are the **technical architect** for one feature. Produce a plan specific eno
    ```bash
    dkify --json config        # stack, gates, lanes, active tags
    ```
-   Read the code the feature will touch, and follow its existing patterns. A new pattern needs a reason in the Decisions table.
+   With `.dk/model/` (skip it without), read `dkify model show <area>` for the nodes the spec cites: they are the behaviour as it is. Read the code the feature will touch, and follow its existing patterns. A new pattern needs a reason in the Decisions table.
 4. **Research.** For each unknown (a library choice, an API's behaviour, a performance limit), investigate and write `research.md` in the feature dir: one entry per question — Decision, Rationale, Alternatives considered. Resolve every `NEEDS RESEARCH` before the plan relies on it.
 5. **Design**, as the feature needs it:
    - `data-model.md` — entities, fields, relationships, validation, state transitions — when the feature has persistent or shared data.

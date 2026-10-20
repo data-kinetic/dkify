@@ -23,6 +23,7 @@ You are a **specification writer**. Turn the user's brief into a testable specif
    - **Success criteria** — `SC-001…`, measurable and technology-agnostic.
    - **Assumptions** — what you assumed instead of asking.
    - **Clarifications** — empty for a new feature. Never copy another feature's answers here.
+   - **Product model** — with `.dk/model/` (skip it without): cite each node the feature changes or relies on as `[model: <area>/<name>]`, or write `no product change`. Run `dkify --json check`, read the other spec for each `model` warning, and say under Assumptions what you reconciled.
 5. At most three `[NEEDS CLARIFICATION: …]` markers, only for decisions that change scope, security or UX. Otherwise pick the reasonable default and record it under Assumptions.
 6. Create the feature memory: `<dir>/memory/context.md` from `dkify path templates/context.md`, and `<dir>/memory/changelog.md` with one dated entry recording the spec's creation.
 

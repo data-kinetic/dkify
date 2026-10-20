@@ -67,7 +67,7 @@ def test_bodies_exist():
     expected = {
         "dk-constitution", "dk-specify", "dk-clarify", "dk-plan", "dk-tasks", "dk-analyze", "dk-stage",
         "dk-implement", "dk-swarm", "dk-auto", "dk-build", "dk-checklist", "dk-debug", "dk-taskstoissues",
-        "dk-harness", "lessons-learned",
+        "dk-harness", "dk-model", "lessons-learned",
     }
     assert expected <= names, f"missing: {sorted(expected - names)}"
 
@@ -164,7 +164,6 @@ def _model_gaps(name: str, body: str) -> list[str]:
     return [need for need in MODEL_NEEDS.get(name, []) if need not in body]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T012: the bodies do not make the model part of a feature yet")
 def test_the_bodies_make_the_model_part_of_every_feature():
     """FR-013, FR-014: each body names its step, and `/dk-model` exists."""
     from dkify import validate
