@@ -1,5 +1,5 @@
 {
- "brief": "data-kinetic/dkify#705 'feature rename: renumber a feature without rewriting the history it quotes', relayed by Philipp's chief-of-staff (Plane DKOSPLAT-122) on 2026-10-20: planning only, stacked on PR #750 (678-merged-head-gates, 07e8476b)",
+ "brief": "data-kinetic/dkify#705 'feature rename: renumber a feature without rewriting the history it quotes', from Plane DKOSPLAT-122 on 2026-10-20: planning only, stacked on PR #750 (678-merged-head-gates, 07e8476b)",
  "feature": "739-feature-rename",
  "phases": {
   "specify": "done",

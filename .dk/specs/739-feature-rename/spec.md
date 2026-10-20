@@ -1,7 +1,7 @@
 # Feature specification: rename or renumber a feature without rewriting the history it quotes
 
 **Feature**: `739-feature-rename`   **Branch**: `739-feature-rename`   **Created**: 2026-10-20   **Re-scoped**: 2026-10-20, against v3.9.0
-**Input**: data-kinetic/dkify#705, "feature rename: renumber a feature without rewriting the history it quotes". Philipp's chief-of-staff relayed it for planning (Plane DKOSPLAT-122, 2026-10-20). Planned first on PR #750 (`678-merged-head-gates`, 07e8476b). Re-scoped after origin/main (36690320, v3.9.0) was merged in at fe07f95e.
+**Input**: data-kinetic/dkify#705, "feature rename: renumber a feature without rewriting the history it quotes". I took it for planning (Plane DKOSPLAT-122, 2026-10-20). Planned first on PR #750 (`678-merged-head-gates`, 07e8476b). Re-scoped after origin/main (36690320, v3.9.0) was merged in at fe07f95e.
 
 dkify had no command to rename or renumber a feature (#523 asked for one). After a number collision the only fix was a hand edit across the spec folder, code comments, tests and memory files. A plain find-and-replace also rewrites text that records what really happened.
 

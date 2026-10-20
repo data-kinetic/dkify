@@ -1,6 +1,6 @@
 # Changelog: 739-feature-rename
 
-- 2026-10-20 — Spec written by /dk-auto (specify) from dkify#705. The input was relayed by Philipp's chief-of-staff for planning (Plane DKOSPLAT-122), stacked on PR #750 (07e8476b). It has 5 stories, 12 FRs and 6 SCs.
+- 2026-10-20 — Spec written by /dk-auto (specify) from dkify#705. I took it for planning (Plane DKOSPLAT-122), stacked on PR #750 (07e8476b). It has 5 stories, 12 FRs and 6 SCs.
 - 2026-10-20 — Clarify (--auto): 5 questions, all answered with recorded assumptions, none pending. They cover the commit, what "quoted" means, which text is a match, other checkouts' records, and the optional new name.
 - 2026-10-20 — Plan written: plan.md, research.md (R1–R10, with git spikes on `git mv` and pathspec commits, and the quote rule run on the issue's three cases), data-model.md, contracts/cli.md and quickstart.md. Decisions D-2026-10-20-rename-rewrites-structural-refs and D-2026-10-20-rename-carries-records were recorded as files. Estimated core cost: about +100 lines.
 - 2026-10-20 — Tasks: 13 rows in 5 phases, none held. The four red-first test rows share one phase; each behaviour change has a strict-xfail test row with `raises=`. `graph check` is clean (13 rows, 0 errors, 0 warnings) and gives 9 waves, at most 4 wide.
