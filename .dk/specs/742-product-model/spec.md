@@ -1,7 +1,7 @@
 # Feature specification: a product model of what the system does now, cited by every spec and checked so it cannot drift
 
 **Feature**: `742-product-model`   **Branch**: `742-product-model`   **Created**: 2026-10-20   **Re-scoped**: 2026-10-20, against v3.9.0
-**Input**: data-kinetic/dkify#711, "product model: what the system does now, cited by every spec and checked so it cannot drift". Philipp's chief-of-staff relayed it for planning (Plane DKOSPLAT-122, 2026-10-20).
+**Input**: data-kinetic/dkify#711, "product model: what the system does now, cited by every spec and checked so it cannot drift". I took it for planning (Plane DKOSPLAT-122, 2026-10-20).
 
 dkify's specs describe changes. Nothing describes what the system does now. So:
 - each spec works out the current behaviour again;
