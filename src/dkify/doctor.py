@@ -229,12 +229,20 @@ def run(project: Path | None) -> int:
                 drift = scaffold.sync(project, check=True) if cfg else 0
         finally:
             emit.JSON = emit_json
-        kept = [e["path"] for e in map(_ndjson, out.getvalue().splitlines()) if e.get("event") == "sync.refused" and e.get("path")]
+        events = [(e.get("event"), e.get("path")) for e in map(_ndjson, out.getvalue().splitlines()) if e.get("path")]
+        kept, missing = ([p for k, p in events if k == kind] for kind in ("sync.refused", "sync.create"))
         if kept:  # `dkify sync` would keep these (#731): advising it is a loop
             check(live_3x, "warn", f"{', '.join(kept)} edited by hand or not written by dkify: sync keeps it",
                   "restore it, put your version in .dk/overrides/, or `dkify sync --force` (backs it up first)")
+        elif missing:  # "out of date" undersold an empty .claude/: no skills, no agents, no hooks
+            hooks = [p for p in missing if p.endswith(("settings.json", "settings.local.json", "hooks.json"))]
+            check(live_3x, "warn", f"{len(missing)} file(s) dkify renders for the agents are missing ({sum('/skills/' in p for p in missing)} "
+                  f"skill(s){f'; the hooks in {', '.join(hooks)}, so no gate runs' if hooks else ''})", "run `dkify sync`")
         else:
             check(drift == 0 or live_3x, "warn", "agent surfaces are out of date", "run `dkify sync`")
+        check(scaffold._scratch(project) or project.resolve() in {p.resolve() for p in scaffold.registered_projects()},
+              "warn", "this project is not in ~/.dk/projects.txt: `dkify setup --sync-all` (install.sh) never "
+              "re-renders it", "run `dkify sync` here (it registers the project)")
         check(not any((project / r).is_symlink() for r in ("AGENTS.md", "CLAUDE.md")), "warn", "AGENTS.md or CLAUDE.md is a symlink: "
               "sync never updates it, so its dkify block can be stale", "update the target by hand, or replace the link with a file")
         if cfg.get("attribution") == "dkify":  # DKOSPLAT-61
