@@ -70,6 +70,19 @@ dk-alchemy-v3's cluster staging waits on a dkify release that closes #792 (owner
    token scoped per app repo (contents + pull-requests write) or a fine-grained PAT. **Owner decision** (default
    proposal: one dkify updater App installed on app repos).
 
+## Decisions (owner, 2026-10-20, relayed by dkav3; dkav3 feature 007 ratification)
+
+- **Updater credential:** a dedicated `dkify-updater` GitHub App installed on app repos (contents + pull-requests
+  write), short-lived installation tokens scoped per repo; never a PAT or `GITHUB_TOKEN`.
+- **Asset delivery:** dk-alchemy-v3 is private, so an app's token cannot download the release. The pin updater (FR-005)
+  commits the pinned `platform.json` and `dkav3.app.v1.schema.json` into the app repo, verified against the release's
+  `SHA256SUMS`; `dkify app check` (FR-001), `PLATFORM-PIN` (FR-003) and `platform-compat` (FR-004) read those committed
+  files offline — no network fetch in app CI.
+- **`commands.readiness`** = `{path, port}`; compat probes `http://localhost:<port><path>`.
+- **`kustomize.overlays`**: `minProperties: 1` plus a named cross-field rule — every listed environment has an overlay —
+  implemented by both validators, kept in step by a shared test corpus (location from dkav3 007).
+- **First publication:** `platform-v1.0.0`, held for the owner's sign-off. C8 builds start when it is published.
+
 ## Out of scope
 
 dkav3's updater (W2), the compatibility matrix (W4), and the catalog itself (C1, #759).
