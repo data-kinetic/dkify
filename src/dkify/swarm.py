@@ -216,6 +216,16 @@ def stash_save(project: Path, run: str) -> dict | None:
     return {"sha": sha, "message": message}
 
 
+def _untracked_back(project: Path, sha: str, err: str) -> bool:
+    """#784: `stash apply` restores the tracked part, then fails on untracked files already in the tree. When every
+    one is there byte-identical, nothing is missing: the restore succeeded."""
+    if "could not restore untracked files" not in err:
+        return False
+    blobs = [l.split(None, 3)[2:] for l in git(project, "ls-tree", "-r", f"{sha}^3", check=False).stdout.splitlines()]
+    return bool(blobs) and all((project / p).is_file() and git(project, "hash-object", "--", p).stdout.strip() == b
+                               for b, p in blobs)
+
+
 def stash_restore(project: Path, m: dict) -> bool:
     st = m.get("stash")
     if not st or m.get("stash_restored"):
@@ -226,10 +236,11 @@ def stash_restore(project: Path, m: dict) -> bool:
         m["stash_restored"] = "missing"
         return False
     ref = f"stash@{{{listing.index(st['sha'])}}}"
+    ok = lambda a: a.returncode == 0 or _untracked_back(project, st["sha"], a.stderr)
     applied = git(project, "stash", "apply", "--index", st["sha"], check=False)
-    if applied.returncode != 0:
+    if not ok(applied):
         applied = git(project, "stash", "apply", st["sha"], check=False)
-    if applied.returncode != 0:
+    if not ok(applied):
         emit.warn(f"could not restore your stashed work cleanly: {applied.stderr.strip()}. It is safe in {ref} "
                   f"('{st['message']}'): `git stash apply {st['sha'][:12]}` once the tree allows it", stash=st["sha"])
         return False
@@ -791,10 +802,12 @@ def merge(project: Path, m: dict) -> int:
                 ticks.append(tid)
                 remove_worktree(project, m, tid, wt)
                 continue
-            if lane["verified"] != "done":
-                row["outcome"] = (lane["outcome"] or "unfinished") + ("" if lane["outcome"] != "done" else " (unverified)")
+            if lane["verified"] != "done" or lane.get("reported") not in (None, "done"):  # a later `blocked` wins (#782)
+                row["outcome"] = lane["reported"] if lane.get("reported") not in (None, "done") else \
+                    (lane["outcome"] or "unfinished") + ("" if lane["outcome"] != "done" else " (unverified)")
                 board_append(project, m["run"], task=tid, status="kept", outcome=lane["outcome"],
-                             summary="not merged: its attempt log does not say done")
+                             summary="not merged: its attempt log does not say done, or its worker reported "
+                             f"{lane.get('reported')}")
                 continue
             ahead = _ahead(project, m["base"], br)
             if not ahead:
