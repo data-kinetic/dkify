@@ -9,18 +9,18 @@
   },
   "source": "dk-analyze",
   "fix": "Spike 3 confirmed it (plain local clone: `commit`; `--no-local`: not a valid object). T002 and T005 now clone with `git clone --no-local`; research R3 and the plan's planted-violation note say why",
-  "status": "fixed (round 1)"
+  "status": "superseded (v3.9 re-scope): pin and its squash-merge tests are dropped (spec FR-006); quickstart §2 shows the citing rule instead"
  },
  {
   "id": "A2",
   "severity": "info",
-  "title": "graph check: 14 rows, 0 errors, 0 warnings; 11 waves, at most 2 wide; critical path T001-T008, T011, T013, T014",
+  "title": "graph check: 8 rows, 0 errors, 0 warnings; 7 waves, one row each; critical path T001, T007, T009, T010, T011, T013, T014",
   "location": {
    "path": ".dk/specs/741-grounding-notes/tasks.md",
    "line": 27
   },
   "source": "graph",
-  "fix": "none: the seam, the command and the guidance build on each other; T007/T009 share research/red-first.md and so run one after the other",
+  "fix": "none: the rows build on each other; T007 and T009 share research/red-first.md",
   "status": "open"
  },
  {
@@ -33,7 +33,7 @@
   },
   "source": "dk-analyze",
   "fix": "T008: exit 3 means no notes yet, and the area's note starts in this run",
-  "status": "fixed (round 1)"
+  "status": "fixed (round 1); carried into the re-scoped T008 and held by T007's lint"
  },
  {
   "id": "A4",
@@ -45,7 +45,7 @@
   },
   "source": "dk-analyze",
   "fix": "T009 passes `CLAUDE_CODE_SESSION_ID=\"\"` for the unset case; T010 and contracts/cli.md record `os.environ.get(...) or None`",
-  "status": "fixed (round 1)"
+  "status": "superseded (v3.9 re-scope): FR-010 is dropped and nothing reads CLAUDE_CODE_SESSION_ID; T009's tests set CLAUDE_CONFIG_DIR to the fixture"
  },
  {
   "id": "A5",
@@ -57,7 +57,7 @@
   },
   "source": "dk-analyze",
   "fix": "The window starts at the last prompt before the end of the event's second (data-model.md, plan.md Components); T009's fixture puts a prompt 300 ms before `feature new` in that second",
-  "status": "fixed (round 1)"
+  "status": "superseded (v3.9 re-scope): the window starts at the session's first prompt, not at feature.new"
  },
  {
   "id": "A6",
@@ -69,7 +69,7 @@
   },
   "source": "dk-analyze",
   "fix": "Not fixable by planning: a person starts the runs (dk-auto stops for spending money). The mechanism is fully covered (T009, T010, T013); T014 names its evidence file and its pass rule",
-  "status": "open (Philipp)"
+  "status": "open (Philipp): T014 stays held"
  },
  {
   "id": "A7",
@@ -81,7 +81,7 @@
   },
   "source": "dk-analyze",
   "fix": "Accepted by Philipp on 2026-10-20 for this stack; T012 trims, T013 records the measured count, CORE_LINES is never edited here",
-  "status": "open (accepted)"
+  "status": "resolved (v3.9 re-scope): the feature adds 0 lines to src/dkify (plan.md, Core budget)"
  },
  {
   "id": "A8",
@@ -105,7 +105,7 @@
   },
   "source": "dk-analyze",
   "fix": "Fixed in #749 where it was introduced (aafc3d25, T017 of 677-decision-files); T008 checks the fix is in the branch and adds only `.dk/ground/` to the same line; T007's lint holds both",
-  "status": "fixed (round 1)"
+  "status": "re-opened and planned (v3.9 re-scope): #749's fix was for decision files v3.9 did not adopt; T008 stages .dk/memory/decisions.md"
  },
  {
   "id": "A10",
@@ -117,7 +117,7 @@
   },
   "source": "dk-analyze",
   "fix": "Keep-both resolutions; 742 reuses ground.py through contracts/seam.md and changes it only through that contract",
-  "status": "open"
+  "status": "open: CHANGELOG.md, capabilities.toml and test_codex_guards.py may conflict textually with 739, 740, 742, 743 and #748; keep both"
  },
  {
   "id": "A11",
@@ -129,6 +129,66 @@
   },
   "source": "dk-analyze",
   "fix": "T010, plan Components and research R7: scan `tool_use` blocks for `Write`/`Edit`/`MultiEdit` `input.file_path`, and shell text through `transcript._shell_commands()` and `hooks.shell_targets()`",
-  "status": "fixed (round 2)"
+  "status": "fixed (round 2); the re-scoped T010 reads write paths through usage._tool_uses"
+ },
+ {
+  "id": "V1",
+  "severity": "high",
+  "title": "/dk-auto's step 6 with `.dk/ground/` always in `git add` would fail (exit 128, `pathspec did not match any files`) in every project without notes, breaking the plan commit (FR-009)",
+  "location": {
+   "path": ".dk/specs/741-grounding-notes/tasks.md",
+   "line": 34
+  },
+  "source": "dk-analyze (v3.9 re-scope)",
+  "fix": "T008 stages `.dk/ground/` only when the run wrote notes; research R11 records the git behaviour",
+  "status": "fixed (re-scope)"
+ },
+ {
+  "id": "V2",
+  "severity": "medium",
+  "title": "The first T001-T014 rows were written against 07e8476b: T002-T006 rebuild what v3.9's ground.py has (4d7415b4), and T009/T010 target scripts/run_usage, which no longer exists",
+  "location": {
+   "path": ".dk/specs/741-grounding-notes/tasks.md",
+   "line": 29
+  },
+  "source": "dk-analyze (v3.9 re-scope)",
+  "fix": "rows dropped or re-based, each with a citation (plan.md, Dropped against v3.9)",
+  "status": "fixed (re-scope)"
+ },
+ {
+  "id": "V3",
+  "severity": "medium",
+  "title": "This branch merges origin/main (f38b5d62): `dkify tasks` says NOT VERIFIED and `stage close` refuses until a green `dkify gates run` covers the merge (#708)",
+  "location": {
+   "path": ".dk/specs/741-grounding-notes/tasks.md",
+   "line": 44
+  },
+  "source": "dkify tasks",
+  "fix": "T013 runs `dkify gates run` once on the final head",
+  "status": "planned"
+ },
+ {
+  "id": "V4",
+  "severity": "low",
+  "title": "scripts/ground_cost.py uses two private helpers of dkify.usage (_tool_uses, _shell_commands), which a core refactor could move",
+  "location": {
+   "path": ".dk/specs/741-grounding-notes/plan.md",
+   "line": 124
+  },
+  "source": "dk-analyze (v3.9 re-scope)",
+  "fix": "named in one place in the script; T009's fixture tests break if they move",
+  "status": "accepted"
+ },
+ {
+  "id": "V5",
+  "severity": "low",
+  "title": "Feature 742's first plan reused 741's `ground.check`/`ground.pin` seam (contracts/seam.md), which this re-scope deletes",
+  "location": {
+   "path": ".dk/specs/741-grounding-notes/plan.md",
+   "line": 134
+  },
+  "source": "dk-analyze (v3.9 re-scope)",
+  "fix": "reported to the stack's planning lane; 742 builds on v3.9's ground.facts()/ground.findings()",
+  "status": "open (742)"
  }
 ]

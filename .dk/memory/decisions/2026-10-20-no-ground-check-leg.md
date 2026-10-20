@@ -1,5 +1,0 @@
-# D-2026-10-20-no-ground-check-leg — dkify check gets no grounding leg (2026-10-20)
-
-**Decision**: `dkify check` (`src/dkify/check.py:132`) gets no leg for grounding notes, neither failing nor warning. `dkify ground status` is the report; `/dk-specify` and `/dk-plan` re-verify a stale fact when they rely on it.
-**Why**: grounding notes are a cache. A stale fact is a miss to re-check on use, not a defect. A failing leg would make every change to cited code also a notes change, a maintenance tax #710 does not ask for and that would push people to cite less. A warning-only leg would always pass and add noise to every CI run. #711's product model is different: its nodes must stay current, so feature 742 adds its own check on the same staleness function.
-**Consequences**: CI does not see stale notes. A malformed note is reported by `ground status` (exit 1) and is never trusted, so it misleads nobody. If Philipp or Nick want a CI signal later, it is a few lines in `check.py` calling `ground.check`.

@@ -1,6 +1,6 @@
 # Research: 741-grounding-notes
 
-All line numbers are at `07e8476b` (PR #750's head). Spikes ran in throwaway repositories under the session scratchpad on 2026-10-20 with git 2.51.0; nothing in this repository was changed by them.
+R1–R10 were written at `07e8476b` (PR #750's head), and their line numbers are at that commit. R11 re-scopes the feature against dkify 3.9.0 (`origin/main` 36690320) and says which of R1–R10 still hold. Spikes ran in throwaway repositories under the session scratchpad on 2026-10-20 with git 2.51.0; nothing in this repository was changed by them.
 
 ## R1 — The fact format
 
@@ -11,7 +11,7 @@ Sources: `src/scheduler/jobs.py#update`, `config/jobs.json` @ 5e1f0c2 (digest 1a
 Proof: `tests/fixtures/tracker/comment-rpc.json` @ 9b7d3a1 — probe: a comment on a scratch card (T004)
 ```
 
-The grammar is in `contracts/note-format.md` (D-2026-10-20-ground-note-format).
+The grammar was in the first `contracts/note-format.md` (the first plan's D-2026-10-20-ground-note-format, dropped in R11 for v3.9's format).
 
 **Rationale**:
 - It is written by hand, by an agent or a person, from a template (`templates/ground.md`), so it must be plain markdown with no generated part except the digest that `dkify ground pin` adds.
@@ -103,7 +103,7 @@ A test must clone with `git clone --no-local` (or a `file://` URL). A plain clon
 - `dkify init` and `sync` write nothing under `.dk/ground/`, and the default ignore list (`scaffold.py:527`) does not cover it, so notes are committed.
 - `/dk-auto` commits only `.dk/specs/<feature>/` (`dk-auto.md:47`). It must add `.dk/ground/`. The same line also leaves the decision files that `/dk-plan` writes through `decisions.sh` (`.dk/memory/decisions/`, feature 677) uncommitted. That part is fixed in #749, where it was introduced (aafc3d25, T017 of 677-decision-files), and reaches this branch through #750; T008 checks that it has arrived and adds only `.dk/ground/`.
 
-**Decision**: `.dk/ground/` stays an ordinary path (D-2026-10-20-ground-note-format).
+**Decision**: `.dk/ground/` stays an ordinary path (still true on v3.9, R11).
 
 **Alternatives considered**: adding it to `PIPELINE_PATHS`: a note written during a task would then be the task's only when declared, and an undeclared one would be left uncommitted with no one told.
 
@@ -117,7 +117,7 @@ A test must clone with `git clone --no-local` (or a `file://` URL). A plain clon
 - Planning makes no task attempt. The only dkify record a planning run leaves is the `feature.new` event (`features.py:152-153`, appended to `.dk/runs/events.jsonl` by `emit.event`, `emit.py:30-40`). It carries no session id.
 - In the fixtures, a typed or headless prompt is a `type: user` line whose `message.content` is a string; a tool result is a `user` line whose content is a list of `tool_result` blocks (`tests/fixtures/transcripts/2.1.290-plain`).
 
-**Decision** (D-2026-10-20-ground-cost-measurement):
+**Decision** (the first plan's D-2026-10-20-ground-cost-measurement; R11 revises it as D-20261020-ground-cost-measurement):
 - Core: `feature.new` gains `agent_session_id` when `CLAUDE_CODE_SESSION_ID` is set. Two lines.
 - Repository-only: `scripts/run_usage/ground.py` and a `ground` subcommand in `scripts/run_usage/__main__.py`. For a feature, it reads the newest `feature.new` event for it, finds the session's files, and measures the window:
   - start: the last user prompt line at or before `feature.new`;
@@ -132,7 +132,7 @@ A test must clone with `git clone --no-local` (or a `file://` URL). A plain clon
 
 ## R8 — A `dkify check` leg?
 
-**Decision**: no (D-2026-10-20-no-ground-check-leg).
+**Decision**: no (D-20261020-no-ground-check-leg).
 
 **Rationale**: `dkify check` legs (`check.py:132`) fail CI. A stale grounding fact is a cache miss that the next planning run re-checks; failing on it makes every change to cited code a notes change too. A warning-only leg would always pass. Product-model nodes (#711) must be current, so feature 742 adds a check for them on `ground.check`.
 
@@ -166,3 +166,59 @@ With the stack, `src/dkify` would be about 13,590: over 13,500, under #743's 15,
 - `ground.pin(project: Path, files: list[Path]) -> dict`: digests written into any markdown files given; it returns the lines pinned, the files changed and the lines left.
 
 742 parses its own node headings, collects their source lines with `ground.cite`, judges them with `ground.check`, and pins with `ground.pin`. It adds its own `dkify check` leg. 742 changes nothing in `ground.py`; if it needs a new state, that is a change to this contract, made here.
+
+## R11 — Re-scope against dkify 3.9.0 (2026-10-20)
+
+**Question**: what of #710 does v3.9 already do, and what is left for this feature?
+
+**Finding** (on `origin/main` 36690320; line numbers there):
+- **v3.9 has the mechanics.** 005's T015 (4d7415b4, merged in #746, c9ff7d3d) added `src/dkify/ground.py`, 137 non-blank lines shared with #711's model.
+  - Facts are bullets ending in `[src: … @ <sha>]` or `[probe: … @ <sha>]` (`:3-5`, `:24`).
+  - A fact is stale when `git diff --name-only <sha> HEAD -- <paths>` names a file, and unverifiable when the sha is not hex or not in the clone (`:42-46`).
+  - `dkify ground status [<area>]` prints `STALE` or `UNVERIFIABLE` before the fact and lists both in JSON, exiting 0, 1, 2 or 3 (`:51-65`, `:148-153`; `cli.py:180`).
+  - Its test plants a change and keeps a control fresh (`tests/unit/test_ground_model.py:62-77`).
+- **No planning surface reads or writes the notes.** `grep -rn 'ground' src/dkify/share/commands src/dkify/share/templates` finds no mention, and Codex has no allow rule for the report (`share/hooks/codex-dkify.rules:6-29`).
+- **`dkify usage` measures task attempts only.** Its reasons include `verify-call-not-found` (`usage.py:28-29`), and `measure()` takes an attempt (`:592-605`). Its transcript readers are public enough to reuse: `session_files`, `read_lines`, `parse_ts` and `usage`, plus the private `_tool_uses` and `_shell_commands` (`:49-125`, `:173-188`). The repository-only `scripts/run_usage/` this plan first built on no longer exists: dkify#615 moved capture into core.
+- **`/dk-auto` loses planning decisions.** Its commit step stages only `.dk/specs/<feature>/` (`dk-auto.md:47`), while `/dk-plan` appends to `.dk/memory/decisions.md` (`dk-plan.md:30`). #749's fix (aafc3d25) was for the decision-file layout, which v3.9 did not adopt: v3.9 kept one file with date-slug ids and `merge=union` (005 T019, da1cacec; `.gitattributes`).
+- **`git add` refuses a path that matches nothing**: `fatal: pathspec '.dk/ground/' did not match any files`, exit 128. Neither `:(optional)` magic nor a glob pathspec avoids it (git 2.51.0, 2026-10-20). So `/dk-auto` stages `.dk/ground/` only when the run wrote notes.
+- **dkify's `main` now merges with merge commits.** 36690320, 09f164d6, 4dcb53bc, 2bdb2e45 and c9ff7d3d each have two parents, so branch commits stay reachable there. The repository allows all three merge kinds.
+- **Probe of v3.9's report**, in a scratch repository on 2026-10-20:
+  - 200 facts of two paths: 1.2 s end to end, `uv run` start-up included, exit 0;
+  - an uncommitted edit to a cited file: 0 stale (the rule compares commits);
+  - after `git rm` of a cited file and a commit: every fact citing it stale;
+  - a fact citing the merge-base of a branch whose cited path was unchanged stays fresh on `main` after a squash merge, the branch deleted and `git gc --prune=now`.
+- **v3.9's `dkify check`** has a product-model leg (`check.py:11`, `:147-151`) and no grounding leg.
+
+**Which of R1–R10 still hold**:
+
+| Entry | Now |
+|---|---|
+| R1 (the fact format) | Superseded by v3.9's bullet format; facts have no ids and are cited by area note |
+| R2 (staleness as two git calls) | Superseded: v3.9 runs one `git diff` per fact, fast enough (1.2 s for 200) and exactly #710's rule |
+| R3 (a squash merge orphans every commit a branch cites) | Still true of squash merges. Answered by the citing rule (cite the merge-base when the paths are unchanged), not by a digest; dkify's own `main` now uses merge commits |
+| R4 (per path, not per symbol) | Holds; v3.9 ignores `::symbol` (`ground.py:40`) |
+| R5 (external facts) | Holds, as `probe:` |
+| R6 (where notes live) | Holds: `hooks.py:498` lets `.dk/` through the plan gate; T007 keeps a control for it |
+| R7 (measuring the grounding cost) | Re-based: `scripts/ground_cost.py` on core `dkify.usage`, given the session id that the headless run prints; no `feature.new` change |
+| R8 (no `dkify check` leg) | Holds; v3.9 has none either |
+| R9 (core lines) | Superseded: this feature adds 0 lines to `src/dkify` (15,075 of 15,100 on 36690320) |
+| R10 (the seam 742 reuses) | Superseded: v3.9's seam is `ground.facts()` (`:33-48`), and the product model has its own check (`ground.findings`, `:88-110`). `contracts/seam.md` is deleted |
+
+**Decision** (D-20261020-ground-cite-default-branch, D-20261020-ground-cost-measurement, D-20261020-no-ground-check-leg): build only the planning half, with no line in `src/dkify`:
+- the guidance;
+- the note and brief templates;
+- `/dk-auto`'s commit step;
+- the Codex rules;
+- the measurement script;
+- the held live proof.
+
+**Alternatives turned down for the core budget** (25 lines free for the whole 739–743 stack and #792; "over budget means trim, not raise", D-20261018-core-budget-15000):
+
+| Alternative | About |
+|---|---|
+| A core `dkify usage ground` subcommand: window, record, parser | 35 lines |
+| `dkify ground pin` and a digest-aware check | 30 lines |
+| `feature.new` carrying the agent session id | 1 line; not needed, because the measured runs print their id |
+| Comparing with the working tree, so an uncommitted edit makes a fact stale | 1 token changed, but it changes a shipped command's meaning and #710's stated rule for a case planning never meets |
+
+Any of them can follow if the owner wants them and the budget has room.

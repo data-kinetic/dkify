@@ -1,98 +1,48 @@
-# Contract: the command lines
+# Contract: what this feature adds to the command surface
 
-## `dkify ground status [<area> …]`
+No `dkify` command changes. `dkify ground status` is v3.9's (`ground.py:51-65`): exit 0, or 1 with a stale fact, 2 for an unknown area, 3 with no `.dk/ground/`.
 
-Help: `ground: status: every grounding fact and whether it can be trusted; pin: add content digests so facts survive a squash merge`.
+## The guidance (held by `tests/unit/test_ground_guidance.py`)
 
-Reads `.dk/ground/*.md` (`contracts/note-format.md`), judges every source line with `ground.check` (`contracts/seam.md`), and reports every fact of the named areas, or of all areas.
+| Body | Must contain |
+|---|---|
+| `share/commands/dk-specify.md` | `dkify --json ground status`, what exit 3 means, `.dk/ground/<area>.md`, `dkify path templates/ground.md`, `stale`, `unverifiable` |
+| `share/commands/dk-plan.md` | `dkify --json ground status`, `.dk/ground/<area>.md`, `dkify path templates/ground.md`, `stale`, `unverifiable` |
+| `share/commands/dk-auto.md` | step 1: `dkify --json ground status`; step 6, the line with `git add .dk/specs/<feature>/`: `.dk/memory/decisions.md` and `.dk/ground/` |
+| `share/templates/intent.md` | `.dk/ground/` |
+| `share/templates/ground.md` (new) | `[src:`, `[probe:`, `git merge-base`, `dkify ground status` |
 
-**Human output**: one line per fact, the state first, in capitals, padded to 9 characters and followed by one space, then `<area>/<id>`, two spaces, the claim. A fact that is not fresh gets one line per reason, indented by 12 spaces. Then one summary line.
+`/dk-auto`'s step 6 stages `.dk/ground/` only when the run wrote notes: `git add` refuses a path that matches nothing (`fatal: pathspec '.dk/ground/' did not match any files`, exit 128).
 
-```
-FRESH     scheduler/jobs-update-merges-delivery  `jobs.update` merges `delivery` and keeps the old `allowlist` across a payload kind change
-STALE     scheduler/release-event-is-generic  a release leaves only a generic event
-            src/release/events.py changed since 5e1f0c2
-UNKNOWN   tracker/comment-rpc  the tracker has no comment CLI; its `cards.comment` RPC works
-            commit 9b7d3a1 is not in this clone
-ground: 3 facts in 2 areas — 1 fresh, 1 stale, 1 unknown, 0 invalid, 0 unsourced
-```
-
-**JSON** (`dkify --json ground status`): the `result` line is
-
-```json
-{"event": "result",
- "areas": ["scheduler", "tracker"],
- "facts": [
-   {"area": "scheduler", "id": "release-event-is-generic", "claim": "a release leaves only a generic event",
-    "file": ".dk/ground/scheduler.md", "line": 12, "state": "stale",
-    "reasons": ["src/release/events.py changed since 5e1f0c2"],
-    "sources": [{"label": "Sources", "paths": ["src/release/events.py"], "symbols": [null],
-                 "commit": "5e1f0c2", "digest": null, "line": 14, "state": "stale",
-                 "reasons": ["src/release/events.py changed since 5e1f0c2"]}]}
- ],
- "counts": {"fresh": 1, "stale": 1, "unknown": 1, "invalid": 0, "unsourced": 0}}
-```
-
-Facts appear in file order, files in area order. `reasons` on a fact is every line's reasons, in line order, plus the fact's own (`no Sources or Proof line`, a duplicate id, a malformed line).
-
-**Exit codes**:
-
-| Code | When | Message |
-|---|---|---|
-| 0 | every reported fact is fresh | the summary line |
-| 1 | any reported fact is not fresh | the summary line |
-| 2 | a named area has no note file | `error: no grounding note for <area>; areas: <a>, <b>` (or `areas: none`) |
-| 3 | no area note exists at all, and none was named | `ground: no notes yet (.dk/ground/<area>.md; dkify path templates/ground.md)` |
-| 2 | not inside a dkify project | the usual `paths.no_project()` message |
-
-It writes nothing and records no event other than the result. It makes at most two git calls (`git cat-file --batch-check`, `git --no-optional-locks status`), and none when no fact has a source line.
-
-## `dkify ground pin [<area> …]`
-
-For every source line of the named areas, or of all areas, that has no digest, whose commit is in the clone, and whose cited paths all exist at that commit: writes ` (digest <12 hex>)` after the commit. Nothing else in the file changes, byte for byte. Each changed file is written to a temporary file beside it, then renamed over it.
-
-Lines it leaves alone, and why, are not errors: already pinned; commit not in the clone; a path not at the commit; malformed.
-
-**Output**: `emit.event("ground.pin", …)` per file it changed, `pinned <n> line(s) in .dk/ground/<area>.md`, then the result:
-
-```json
-{"event": "result", "pinned": 3, "files": [".dk/ground/scheduler.md"], "left": 1}
-```
-
-Human: `ground: pinned 3 source line(s) in 1 file; 1 left as it is (dkify ground status says why)`.
-
-**Exit codes**: 0 (also when nothing needed pinning), 2 for an unknown area or no project, 3 when there are no notes. Two git calls at most.
-
-## `dkify feature new` (changed)
-
-The `feature.new` event gains `agent_session_id`: the value of `CLAUDE_CODE_SESSION_ID`, or `null` when it is not set or empty. Nothing else changes; the result line is unchanged.
-
-```json
-{"ts": "2026-10-20T01:11:11+0200", "event": "feature.new", "feature": "741-grounding-notes",
- "dir": ".dk/specs/741-grounding-notes", "branch": "741-grounding-notes",
- "agent_session_id": "00000000-0000-4000-8000-0000000000a1", "message": "feature 741-grounding-notes: …"}
-```
-
-## `run_usage ground` (repository-only)
+## Codex (`share/hooks/codex-dkify.rules`)
 
 ```
-uv run --project <dkify checkout> python <dkify checkout>/scripts/run_usage ground --feature <name> [--recompute] [--json]
+prefix_rule(pattern = ["dkify", "ground", "status"], decision = "allow", justification = "dkify: grounding notes report (read-only)")
+prefix_rule(pattern = ["dkify", "--json", "ground", "status"], decision = "allow", justification = "dkify: grounding notes report (read-only)")
 ```
 
-Run from the project whose `.dk/runs/events.jsonl` holds the `feature.new` event. Reads the newest `feature.new` event for `<name>`, the session's Claude Code transcript (`$CLAUDE_CONFIG_DIR/projects`, else `~/.claude/projects`), and appends one `ground.usage` event through `dkify.emit` (`data-model.md`). With a `ground.usage` already recorded for the feature, it prints that one and appends nothing, unless `--recompute` (then a new revision).
+No rule for `dkify model`, because `init` and `render` write.
 
-**Human output**: `<feature> grounding: <total> input (<prompt> uncached), <completion> output, <messages> messages, <minutes> min before the first spec write`, or `<feature> grounding: unmeasured (<reason>)`.
+## `scripts/ground_cost.py`
 
-**Exit codes**: 0 measured; 1 unmeasured (the record is still appended, with its reason); 2 not inside a dkify project, or `DKIFY_NO_EVENTS` set (the record would be dropped).
-
-Like 004's capture, nothing from a transcript enters the record except counts, model ids and timestamps: no path, command or text.
-
-## Codex allow rule
-
-`src/dkify/share/hooks/codex-dkify.rules` gains:
+Repository-only, run from the measured project's root with this checkout's environment:
 
 ```
-prefix_rule(pattern = ["dkify", "ground", "status"], decision = "allow", justification = "dkify: grounding notes (read-only)")
+uv run --frozen --project <dkify checkout> python <dkify checkout>/scripts/ground_cost.py \
+    --session <agent session id> --feature <NNN-name> [--recompute] [--json]
 ```
 
-`dkify ground pin` writes files, so it keeps Codex's normal prompt.
+| Exit | Meaning |
+|---|---|
+| 0 | measured; one `ground.usage` record appended (or already there) |
+| 1 | unmeasured; the record is appended with its reason |
+| 2 | bad input: no dkify project here, a session id that is not `[A-Za-z0-9_-]+`, an empty feature; nothing written |
+
+- **Window**:
+  - **start**: the time of the session main file's first prompt, a `type: user` line whose `message.content` is a string, or a list with a `text` block and no `tool_result`.
+  - **end**: the time of the first `tool_use`, in the main file or a subagent file, that writes `.dk/specs/<feature>/spec.md`. That is `Write`, `Edit` or `MultiEdit` whose `input.file_path` ends in that path, or a shell call whose `dkify.hooks.shell_targets()` names it.
+- **Tokens**: `dkify.usage.usage()` per file, the main file with `main=True` and subagent files with `main=False`, summed per bucket; a bucket is null when any part is null.
+- **Once**: a record already in the run log for the same feature and session is not appended again; `--recompute` appends the next revision.
+- **Human output**: `<feature> grounding cost: <total> input (<uncached> uncached), <completion> output` or `<feature> grounding cost: unmeasured (<reason>)`.
+- **`--json`**: the record as one JSON line.
+- **Privacy**: as `dkify usage` (`usage.py:8`), no path, command or text from a transcript enters the record or the output.

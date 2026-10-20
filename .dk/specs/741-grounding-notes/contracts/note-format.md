@@ -1,82 +1,52 @@
-# Contract: the grounding note format
+# Contract: the grounding note format (v3.9's), and the rules the planning commands follow
 
-A grounding note is a committed markdown file `.dk/ground/<area>.md`. Agents and people write it by hand from `templates/ground.md` (`dkify path templates/ground.md`). dkify writes only digests into it (`dkify ground pin`).
+The format is dkify 3.9's, parsed by `src/dkify/ground.py` (005 T015, 4d7415b4). This feature does not change it. This file restates it for the template and the guidance, and adds the two rules planning follows.
 
-## Files
+## The file
 
-- One file per area: `.dk/ground/<area>.md`, where `<area>` matches `^[a-z0-9][a-z0-9-]*$`.
-- Any other file in `.dk/ground/` (`README.md`, `notes.txt`, a subdirectory) is ignored, with one warning per file: `ignoring .dk/ground/<name>: not an area note (<area>.md, lowercase letters, digits and hyphens)`.
-- No index file. `dkify ground status` lists the areas.
+`.dk/ground/<area>.md`, one per area, committed with the repository. `dkify ground status [<area>]` reads every `*.md` in `.dk/ground/` (`ground.py:35`).
 
 ## A fact
 
-```
-## <id>: <claim>
-<optional prose, any markdown except a level-1 or level-2 heading>
-<one or more source lines>
-```
-
-- The heading matches `^## (?P<id>[a-z0-9][a-z0-9-]*): (?P<claim>\S.*)$`.
-- A level-2 heading that does not match (for example `## Overview`) ends the previous fact and starts no new one; its text is prose of the area.
-- A fact runs until the next level-1 or level-2 heading or the end of the file.
-- The id is unique within the file. It is cited as `<area>/<id>` (for example `scheduler/jobs-update-merges-delivery`).
-- The claim is one line: what is true of the system today, stated so that it can be checked.
-
-## A source line
+A fact is a bullet line (`-` or `*`) ending in a bracketed source (`ground.py:24`). Every other line is prose.
 
 ```
-<label>: `<path>`[, `<path>` …] @ <commit>[ (digest <digest>)][ — <note>]
+- <fact> [src: <path>, <dir>/ @ <sha>]        the system's own files, repository-relative
+- <fact> [probe: <fixture path> @ <sha>]      an external system's behaviour, proved by a file in this repository
 ```
 
-- It matches:
-  ```
-  ^(?P<label>Sources|Proof): (?P<paths>`[^`]+`(?:, `[^`]+`)*) @ (?P<commit>[0-9a-f]{7,40})(?: \(digest (?P<digest>[0-9a-f]{12})\))?(?: — .*)?$
-  ```
-- `<label>`:
-  - `Sources` — the system's own files the fact describes (code, configuration, schemas);
-  - `Proof` — the file that proved a fact about an external system: a test fixture holding a captured answer, the captured output of a probe, or the evidence file of the feature that ran the probe.
+- Paths are separated by `,`. A `::symbol` suffix points at a symbol and is ignored for staleness (`ground.py:40`).
+- `<sha>` is 4 to 40 hex characters. Anything else, or a sha this clone does not have, makes the fact unverifiable (`ground.py:42-46`).
 
-  Both are judged by the same rule.
-- `<path>`: relative to the repository root, no leading `/`, no `..`. A trailing `/` cites a directory and everything under it. `#<symbol>` after the path names the function, class, key or section the fact is about. The symbol is shown but not checked: the whole path is judged.
-- `<commit>`: the commit the writer read the paths at, abbreviated (at least 7 hex) or full. Use `git rev-parse --short HEAD` when reading the working tree's committed state.
-- `(digest <digest>)`: written only by `dkify ground pin`. 12 lowercase hex characters: the first 12 of the SHA-1 of the lines `<path> <object id at the commit>\n` for each cited path, without its symbol, sorted by path, as UTF-8.
-- `— <note>`: free text, for example how a probe was run.
-- A line that starts `Sources:` or `Proof:` inside a fact but does not match, or that cites a path starting with `/` or holding a `..` segment, is malformed. It makes the fact `invalid` with the reason `line <n>: not "<label>: `path`, … @ <commit>"`.
+Neutral example:
 
-## States
+```
+# scheduler
 
-A source line is judged (`contracts/seam.md`, `ground.check`):
+- `jobs.update` merges the delivery settings rather than replacing them [src: src/jobs.py::update @ 1a2b3c4d]
+- the tracker's comment RPC accepts a card id and a body [probe: tests/fixtures/tracker/comment-rpc.json @ 1a2b3c4d]
+```
 
-| State | When | Reason text |
+## States (v3.9)
+
+| State | When | Reported |
 |---|---|---|
-| `fresh` | every path has the same object id at HEAD as at the commit, and `git status` lists nothing at or under it | — |
-| `stale` | a path's object id at HEAD differs from the commit's | `<path> changed since <commit>` |
-| `stale` | a path is not at HEAD (deleted, or moved) | `<path> is gone at HEAD` |
-| `stale` | `git status` lists the path, or a file under a cited directory (modified, staged, untracked) | `<path> has uncommitted changes` |
-| `stale` | the commit is not in the clone, the line has a digest, and HEAD's content gives another digest | `changed since its digest <digest>` |
-| `fresh` | the commit is not in the clone, and HEAD's content gives the line's digest | — |
-| `invalid` | the commit is in the clone and a path was not at it | `<path> is not at <commit>` |
-| `unknown` | the commit is not in the clone (or the abbreviation is ambiguous) and the line has no digest | `commit <commit> is not in this clone` |
-| `unknown` | no git, or git failed | `git could not be read here` |
-| `unknown` | the commit comparison found it fresh, but `git status` failed | `uncommitted changes could not be read` |
+| stale | `git diff --name-only <sha> HEAD -- <paths>` names a file: a cited path changed, was added or was deleted since `<sha>` | `STALE` line; the `stale` list; exit 1 |
+| unverifiable | the sha is not hex, or git cannot diff from it (not in this clone) | `UNVERIFIABLE` line; the `unverifiable` list; exit unchanged |
+| fresh | neither | not listed |
 
-A fact's state is the worst of its lines', in this order: `invalid`, `unsourced`, `unknown`, `stale`, `fresh`. A fact is:
-- `unsourced` when it has no source line (reason `no Sources or Proof line`);
-- `invalid` when one of its lines is malformed, or its id appears twice in the file (reason `id <id> is used twice (lines <a> and <b>)`).
+## The trust rule (planning)
 
-Only `fresh` facts are trusted.
+Only a fact `dkify --json ground status` lists neither in `stale` nor in `unverifiable` is true. A stale or unverifiable fact that a spec or plan relies on is re-read at its sources, corrected and re-cited before it is used.
 
-## Example
+## The citing rule (planning)
 
-```markdown
-# Ground: scheduler
+Cite the commit the sources were read at:
+- if `git diff --quiet "$(git merge-base HEAD origin/<default>)" HEAD -- <paths>` succeeds, the cited paths are unchanged on this branch, so cite that merge-base (`git rev-parse --short <merge-base>`). It survives a squash merge as well as a merge commit;
+- otherwise cite `git rev-parse --short HEAD`. After a squash merge that fact turns unverifiable, and the next run that relies on it re-checks it.
 
-How scheduled jobs are defined, updated and delivered today. Facts are trusted only while `dkify ground status scheduler` says fresh.
+Cite the narrowest path that holds the fact, since staleness is per file.
 
-## jobs-update-merges-delivery: `jobs.update` merges `delivery` and keeps the old `allowlist` across a payload kind change
-Updating a job with only `delivery` leaves the old `allowlist` in place, even when the payload kind changes.
-Sources: `src/scheduler/jobs.py#update`, `tests/test_jobs_update.py` @ 5e1f0c2 (digest 1a2b3c4d5e6f)
+## External facts
 
-## tracker-comment-rpc: the tracker has no comment CLI; its `cards.comment` RPC works
-Proof: `tests/fixtures/tracker/comment-rpc.json` @ 9b7d3a1 — probe: a comment on a scratch card (feature 004, T004)
-```
+A `probe:` fact is only as checkable as its file. Save a probe's output as a fixture and cite it. "Fresh" then means the fixture is unchanged, not that the external system is.

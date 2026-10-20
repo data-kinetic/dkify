@@ -1,53 +1,49 @@
-# Quickstart: check grounding notes by hand
+# Quickstart: check the grounding guidance by hand
 
-Run from this checkout's dkify (`uv run --frozen dkify`, aliased `dk` below) in a scratch repository under the session scratchpad, never in a real project. `DKIFY_HOME` points at a scratch directory.
+Run from this checkout (`uv run --frozen dkify`, aliased `dk` below) in a scratch repository under the session scratchpad, never in a real project. `DKIFY_HOME` points at a scratch directory.
 
-## 1. A fact goes stale when its file changes
+## 1. v3.9's report, as the bodies use it
 
 ```bash
 export DKIFY_HOME="$PWD/dkhome"; dk() { uv run --frozen --project <this checkout> dkify "$@"; }
 git init -q -b main demo && cd demo && git commit -q --allow-empty -m init
 dk setup && dk init --agents claude
 mkdir -p src && echo 'def update(): return "merge"' > src/jobs.py && git add -A && git commit -qm code
-mkdir -p .dk/ground && cat > .dk/ground/scheduler.md <<EOF
-# Ground: scheduler
-
-## jobs-update-merges: jobs.update merges delivery
-Sources: \`src/jobs.py#update\` @ $(git rev-parse --short HEAD)
-EOF
-dk ground status            # FRESH  scheduler/jobs-update-merges …, exit 0
-echo 'def update(): return "replace"' > src/jobs.py
-dk ground status            # STALE … src/jobs.py has uncommitted changes, exit 1
-git commit -qam change
-dk ground status            # STALE … src/jobs.py changed since <commit>, exit 1
-dk --json ground status | tail -1   # "state": "stale", the reason
+dk ground status                  # exit 3: no notes yet, so a planning run starts the note
+mkdir -p .dk/ground
+printf '# scheduler\n\n- jobs.update merges the delivery settings [src: src/jobs.py::update @ %s]\n' \
+  "$(git rev-parse --short HEAD)" > .dk/ground/scheduler.md
+dk ground status                  # 1 fact, 0 stale: the fact is fresh, exit 0
+echo 'def update(): return "replace"' > src/jobs.py && git commit -qam change
+dk ground status                  # STALE … scheduler.md:3 jobs.update merges …, exit 1
 ```
 
-## 2. A pinned fact survives a squash merge
+## 2. The citing rule survives a squash merge
 
 ```bash
-git checkout -q -b feat && mkdir -p tests/fx && echo '{"ok": true}' > tests/fx/rpc.json && git add -A && git commit -qm fixture
-cat >> .dk/ground/scheduler.md <<EOF
-
-## rpc-works: the comment RPC works
-Proof: \`tests/fx/rpc.json\` @ $(git rev-parse --short HEAD) — probe: scratch card
-EOF
-dk ground pin               # pinned 1 source line(s) …
-git add -A && git commit -qm notes
-git checkout -q main && git merge -q --squash feat && git commit -qm "feat (#1)" && git branch -q -D feat
-git reflog expire --expire=now --all && git gc -q --prune=now   # the branch commit is gone
-dk ground status scheduler  # rpc-works: FRESH (by its digest)
+git checkout -q -b 002-feat
+base=$(git merge-base HEAD main)
+git diff --quiet "$base" HEAD -- src/jobs.py && echo "unchanged on the branch: cite $base"
+printf '# scheduler\n\n- jobs.update replaces the delivery settings [src: src/jobs.py::update @ %s]\n' \
+  "$(git rev-parse --short "$base")" > .dk/ground/scheduler.md
+git add -A && git commit -qm notes && git checkout -q main && git merge -q --squash 002-feat && git commit -qm squash
+git branch -D 002-feat >/dev/null && git gc -q --prune=now
+dk ground status                  # the fact is fresh: the commit it cites is on main
 ```
 
-Without the `pin` step, the same status shows `UNKNOWN … commit <c> is not in this clone`.
-
-## 3. The grounding cost of a planning run
-
-In a scratch clone, start a planning run in Claude Code (`/dk-specify <brief>`, or `/dk-auto <brief>`), then from that project:
+## 3. The bodies and the commit step
 
 ```bash
-uv run --project <this checkout> python <this checkout>/scripts/run_usage ground --feature <NNN-name>
-# <feature> grounding: 412k input (38k uncached), 9k output, 41 messages, 6 min before the first spec write
+dk sync && grep -n "ground status" .claude/skills/dk-specify/SKILL.md .claude/skills/dk-plan/SKILL.md
+grep -n "git add .dk/specs" .claude/skills/dk-auto/SKILL.md     # names .dk/memory/decisions.md and .dk/ground/
+cat "$(dk path templates/ground.md)"
 ```
 
-T014 runs this for three runs on Sonnet (first brief without notes through `/dk-specify` and `/dk-plan`, second brief without notes, second brief with the first's notes, both through `/dk-specify` only) and records the numbers in `research/grounding-cost-proof.md`.
+## 4. The measurement on the fixture
+
+```bash
+cd <scratch dkify project> && CLAUDE_CONFIG_DIR=<this checkout>/tests/fixtures/ground-usage \
+  uv run --frozen --project <this checkout> python <this checkout>/scripts/ground_cost.py \
+  --session <the fixture's session id> --feature <the fixture's feature> --json
+tail -1 .dk/runs/events.jsonl     # one ground.usage line, tokens as in expected.json
+```

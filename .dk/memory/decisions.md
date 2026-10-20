@@ -110,3 +110,38 @@ The Status UI had been built against the intent-sync brief's example `{cohort, b
 
 ## D-20261019-advisories-keyed — dkify reads `advisories.json` as DK-OS's seam defines it (2026-10-19)
 `dk.incident.advisories.v1.advisories` is an object keyed by fingerprint, each value a `dk.incident.advisory.v1` `{fingerprint, status: open|fixed|wontfix, fixed_in, hint, advised_at}`. `fixed_in` is the first dkify **release** that has the fix, not the commit sha that `dk.incident.v1.fixed_in` carries. `dkify doctor` warns about an open local incident only when its advisory is `fixed` in a release newer than the installed dkify (T026). dkify moved because its reader was unmerged, while DK-OS's is a published contract (D165).
+
+## D-20261020-ground-cite-default-branch — planning cites a grounding fact at the merge-base when its paths are unchanged on the branch; no digest pin (2026-10-20)
+**Decision**: feature 741 (#710). `/dk-specify` and `/dk-plan` cite a fact they write to `.dk/ground/<area>.md` at the commit they read its sources at:
+- when `git diff --quiet "$(git merge-base HEAD origin/<default>)" HEAD -- <paths>` succeeds, they cite that merge-base;
+- otherwise they cite HEAD.
+
+The note template (`share/templates/ground.md`) states the rule. There is no `dkify ground pin`, and `src/dkify/ground.py` is unchanged.
+**Why**:
+- The merge-base is on the default branch, so it survives a squash merge as well as a merge commit, and v3.9's rule (`git diff <sha> HEAD`, `ground.py:42-46`) keeps judging the fact.
+- dkify's own `main` now merges with merge commits (36690320 and the four merges before it have two parents).
+- A content digest per source line would cost about 30 core lines, and the budget has 25 free for the whole 739–743 stack (D-20261018-core-budget-15000: trim, not raise).
+**Consequences**:
+- A fact citing a commit made only on a squash-merged branch, typically a `probe:` fixture the branch added, turns unverifiable after the merge. The next planning run that relies on it re-checks and re-cites it, as for any unverifiable fact.
+- If an owner wants that case closed mechanically, pin is the follow-up, and it needs budget.
+
+## D-20261020-no-ground-check-leg — dkify check gets no grounding leg (2026-10-20)
+**Decision**: feature 741 (#710). `dkify check` gets no leg for grounding notes, neither failing nor warning. `dkify ground status` is the report; `/dk-specify` and `/dk-plan` re-verify a stale or unverifiable fact when they rely on it. v3.9 has no such leg either: its only leg in this area is the product model's (`check.py:147-151`).
+**Why**:
+- Grounding notes are a cache, so a stale fact is a miss to re-check on use, not a defect.
+- A failing leg would make every change to cited code also a notes change. That is a maintenance tax #710 does not ask for, and it would push people to cite less.
+- A warning-only leg would always pass and add noise to every CI run.
+- #711's product model is different: its nodes must stay current, and v3.9 checks them (`ground.findings`, `ground.py:88-110`).
+**Consequences**: CI does not see stale notes. If an owner wants a CI signal later, it is a few lines in `check.py` calling `ground.facts`. It goes to Nick in the PR as "Needs your decision".
+
+## D-20261020-ground-cost-measurement — a planning run's grounding cost is measured by repository-only `scripts/ground_cost.py` on core `dkify.usage` (2026-10-20)
+**Decision**: feature 741 (#710). `scripts/ground_cost.py --session <id> --feature <name>`, run from the measured project's root, reads that Claude Code session's transcripts through `dkify.usage` (`session_files`, `read_lines`, `usage`, and the private `_tool_uses` and `_shell_commands`). The window runs from the session's first prompt to the first write of `.dk/specs/<feature>/spec.md`, through `Write`, `Edit`, `MultiEdit` or a shell write named by `hooks.shell_targets`, subagents included. The script appends one `ground.usage` record (`dk.ground-usage.v1`) to the project's `.dk/runs/events.jsonl` through `emit.event`, or the reason it cannot: `transcript-missing`, `prompt-not-found`, `spec-write-not-found` or `window-empty`. `feature.new` is unchanged.
+**Why**:
+- #710 asks that "the run log can record the tokens spent before the spec's first write".
+- Core `dkify usage` measures task attempts only (`usage.py:592-605`), and a core subcommand for planning runs would cost about 35 lines the budget does not have.
+- The runs that prove the saving are headless sessions started by a person, and `claude -p --output-format json` prints their session id. Nothing else needs `feature new` to record it.
+**Consequences**:
+- Only Claude Code runs are measured.
+- The measurement runs from a dkify checkout.
+- The script depends on two private helpers of `dkify.usage`, named in one place and pinned by its fixture tests.
+- The comparison of three live runs (741 T014) is started by a person, because it spends real tokens.
