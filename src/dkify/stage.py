@@ -28,7 +28,7 @@ from pathlib import Path
 from dkify import emit
 
 FILE = "stage-status.md"
-GLYPH = "[✅⏳⏸⛔]"
+GLYPH = "[✅⏳⏸⛔🔄]"  # 🔄 too: a heading written in progress gets its glyph replaced, not a ✅ beside it (#779)
 PIPELINE = re.compile(r"^\*\*Pipeline state\*\*:\s*(?P<v>.*)$")
 POINTER = re.compile(r"^\*\*Current stage pointer\*\*:\s*Stage\s*(?P<n>\d+)")
 LAST_UPDATED = re.compile(r"^\*\*Last updated by\*\*:")
@@ -306,13 +306,15 @@ def cmd_close(args) -> int:
     if stage.closed:
         emit.event("error", f"Stage {stage.number} is already closed (✅); closed stages are immutable", log=False)
         return 2
-    from dkify import gates, swarm
+    from dkify import swarm
 
     if red := [m for m in swarm.unverified(project, feature_dir.name) if any(stage.contains(t) for t in m["tasks"])]:
         emit.event("error", f"Stage {stage.number} cannot close: swarm {red[-1]['run']} is {swarm.not_verified(red[-1])[0]}",
                    log=False)
         return 2
-    if line := gates.merged_head(project, feature_dir.name):
+    from dkify import gates
+
+    if line := gates.merge_unverified(project):  # #708: the default branch merged in, no green full run since
         emit.event("error", f"Stage {stage.number} cannot close: {line}", log=False)
         return 2
     rows = _stage_tasks(stage, view)
@@ -353,7 +355,7 @@ def cmd_close(args) -> int:
     stamp = time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime())
     text = close_text(sf, stage, landed=landed, pointer=new_pointer, pipeline=pipeline,
                       prod_rows=prod_rows or [[SENTINEL, f"Stage {stage.number}", "—"]],
-                      next_action=next_action, pr=args.pr, merge_sha=args.merge_sha, stamp=stamp)
+                      next_action=next_action, pr=pr_value(args.pr, stage.fields.get("pr"), project), merge_sha=args.merge_sha, stamp=stamp)
     write_atomic(sf.path, text)
     emit.event("stage.close", f"Stage {stage.number} — {stage.title} ✅; pointer → Stage {new_pointer}, "
                               f"pipeline {pipeline}", feature=feature_dir.name, stage=stage.number,
@@ -368,6 +370,24 @@ def cmd_close(args) -> int:
                  "pipeline_state": pipeline, "deferred": deferred, "next_action": next_action},
                 f"Next action: {next_action}")
     return 0
+
+
+def pr_value(given: str | None, existing: str | None, project: Path) -> str | None:
+    """`N` or `#N` becomes the PR's URL: the one already recorded for N, else `origin`'s (GitHub) `/pull/N`;
+    a full URL, or a number with nothing to build a URL from, is kept as given."""
+    m = re.fullmatch(r"#?(\d+)", (given or "").strip())
+    if not m:
+        return given
+    n = m.group(1)
+    if existing and re.search(rf"/pull/{n}(?![0-9])", existing):
+        return existing.strip()
+    from dkify import gitsrc, paths
+
+    url = (paths.git(project, "remote", "get-url", "origin") or "").strip()
+    ident = gitsrc.identity(url) if url else ""
+    if ident.startswith("github.com/") and ident.count("/") == 2:
+        return f"https://{ident}/pull/{n}"
+    return given
 
 
 def close_text(sf: StageFile, stage: Stage, *, landed: set[str], pointer: int, pipeline: str,

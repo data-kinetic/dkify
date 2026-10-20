@@ -223,3 +223,164 @@ def test_a_package_json_script_after_pnpm_silent_is_told_to_use_run(tmp_path):
     assert "`pnpm -s exec eslint` or `pnpm -s run eslint`" in tags.pnpm_hint("pnpm -s eslint .", scripts)
     (tmp_path / "package.json").write_text("not json")
     assert tags.package_scripts(tmp_path) is None
+
+
+# ----------------------------------------------------------------------------- line kinds (674-memory-hygiene)
+
+def _run(root: Path, *rules: dict, scope: dict | None = None, files: list[str] | None = None) -> list[dict]:
+    tag = {"title": "t", "severity": "error", "enforce": list(rules)}
+    if scope:
+        tag["scope"] = scope
+    return tags.run(root, _cfg(MEM=tag), files=files)
+
+
+def _tree(root: Path, files: dict[str, str]) -> Path:
+    for rel, text in files.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+    return root
+
+
+@pytest.mark.parametrize("lines, status", [(149, "PASS"), (150, "PASS"), (151, "FAIL")])
+def test_max_lines_boundary_counts_blank_lines(tmp_path, lines, status):  # 005 FR-021: the 674 check kinds
+    _tree(tmp_path, {"a.md": "\n" * lines})
+    [r] = _run(tmp_path, {"max_lines": 150, "message": "too long"})
+    assert r["status"] == status
+    if status == "FAIL":
+        [v] = r["violations"]
+        assert (v["path"], v["line"]) == ("a.md", None)
+        assert v["message"] == "151 lines, over max_lines = 150: too long"
+
+
+def test_unique_names_the_repeat_and_the_first_line(tmp_path):
+    _tree(tmp_path, {"a.md": "# A\n## Notes\ntext\n## Notes\n", "b.md": "## Notes\n"})
+    [r] = _run(tmp_path, {"unique": r"^(#{1,2}\s+.+?)\s*$"})
+    assert [(v["path"], v["line"], v["message"]) for v in r["violations"]] == [("a.md", 4, "`## Notes` repeats line 2")]
+
+
+def test_unique_distinguishes_heading_levels_and_uses_whole_match_without_a_group(tmp_path):
+    _tree(tmp_path, {"a.md": "# Notes\n## Notes\n", "b.md": "id-1\nid-1\n"})
+    [r] = _run(tmp_path, {"unique": r"^(#{1,2}\s+.+?)\s*$"}, {"unique": r"^id-\d"}, scope={"include": ["*.md"]})[:1]
+    assert r["status"] == "PASS"
+    second = _run(tmp_path, {"unique": r"^id-\d"})[0]
+    assert [(v["path"], v["line"]) for v in second["violations"]] == [("b.md", 2)]
+
+
+def test_paths_exist_reports_only_missing_paths(tmp_path):
+    _tree(tmp_path, {"docs/real.md": "x\n", "a.md": "`docs/real.md` and `docs/gone.md:12` and `docs/real.md#top`\n"})
+    [r] = _run(tmp_path, {"paths_exist": r"`([^`\s]+)`"}, scope={"include": ["a.md"]})
+    assert [(v["path"], v["line"], v["message"]) for v in r["violations"]] == [("a.md", 1, "`docs/gone.md` does not exist")]
+
+
+@pytest.mark.parametrize("token", [
+    "src", "<dir>/x.md", "docs/*.md", "docs/{a,b}.md", "docs/NNN-x.md", "https://example.com/a", "~/notes/x.md",
+    "/etc/hosts", "../other/x.md", "repo:docs/x.md", "docs/", "origin/main", "docs/$HOME/x", "a|b/c", "docs/…",
+])
+def test_paths_exist_does_not_treat_these_as_paths(tmp_path, token):
+    _tree(tmp_path, {"docs/real.md": "x\n", "a.md": f"`{token}`\n"})
+    [r] = _run(tmp_path, {"paths_exist": r"`([^`\s]+)`"}, scope={"include": ["a.md"]})
+    assert r["status"] == "PASS", r
+
+
+def test_paths_exist_drops_pytest_node_and_trailing_punctuation(tmp_path):
+    _tree(tmp_path, {"tests/t.py": "", "a.md": "`tests/t.py::test_x`, `tests/t.py:3-9`.\n`tests/t.py`.\n"})
+    assert _run(tmp_path, {"paths_exist": r"`([^`\s]+)`"}, scope={"include": ["a.md"]})[0]["status"] == "PASS"
+
+
+def test_paths_exist_exempts_git_ignored_paths(tmp_path):
+    _tree(tmp_path, {".gitignore": "docs/generated/\n", "docs/real.md": "", "a.md": "`docs/generated/x.md` `docs/gone.md`\n"})
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    [r] = _run(tmp_path, {"paths_exist": r"`([^`\s]+)`"}, scope={"include": ["a.md"]})
+    assert [v["message"] for v in r["violations"]] == ["`docs/gone.md` does not exist"]
+
+
+def test_paths_exist_without_git_reports_the_path(tmp_path, monkeypatch):
+    _tree(tmp_path, {"docs/real.md": "", "a.md": "`docs/generated/x.md`\n"})
+    monkeypatch.setattr(tags.paths, "git", lambda *a, **k: None)
+    [r] = _run(tmp_path, {"paths_exist": r"`([^`\s]+)`"}, scope={"include": ["a.md"]})
+    assert r["status"] == "FAIL"
+
+
+@pytest.mark.parametrize("kind, text, pattern", [
+    ("unique", "```\n## Notes\n## Notes\n```\n", r"^(#{1,2}\s+.+?)\s*$"),
+    ("unique", "~~~\n## Notes\n## Notes\n~~~\n", r"^(#{1,2}\s+.+?)\s*$"),
+    ("unique", "## Notes\n## Notes  dk:allow MEM a reason\n", r"^(#{1,2}\s+.+?)\s*(?:dk:allow.*)?$"),
+    ("paths_exist", "```\n`docs/gone.md`\n```\n", r"`([^`\s]+)`"),
+    ("paths_exist", "`docs/gone.md` dk:allow MEM history\n", r"`([^`\s]+)`"),
+])
+def test_fenced_code_and_dk_allow_are_not_read(tmp_path, kind, text, pattern):
+    _tree(tmp_path, {"docs/real.md": "", "a.md": text})
+    [r] = _run(tmp_path, {kind: pattern}, scope={"include": ["a.md"]})
+    assert r["status"] == "PASS", r
+
+
+def test_dk_allow_needs_a_reason_and_this_tags_id(tmp_path):
+    _tree(tmp_path, {"docs/real.md": "", "a.md": "`docs/gone.md` dk:allow MEM\n`docs/also.md` dk:allow OTHER why\n"})
+    [r] = _run(tmp_path, {"paths_exist": r"`([^`\s]+)`"}, scope={"include": ["a.md"]})
+    assert len(r["violations"]) == 2
+
+
+@pytest.mark.parametrize("narrowed", [False, True])
+@pytest.mark.parametrize("rule", [{"max_lines": 5}, {"unique": "x"}, {"paths_exist": "x"}])
+def test_new_kinds_skip_when_no_file_is_in_scope(tmp_path, rule, narrowed):
+    _tree(tmp_path, {"a.py": "x\n"})
+    results = _run(tmp_path, rule, scope={"include": ["*.md"]}, files=["a.py"] if narrowed else None)
+    assert [(r["status"], r["detail"]) for r in results] == [("SKIP", "no in-scope files")]
+    assert tags.exit_code(results) == 3
+
+
+def test_grep_keeps_its_vacuous_pass(tmp_path):
+    _tree(tmp_path, {"a.py": "x\n"})
+    assert _run(tmp_path, {"grep": "SECRET"}, scope={"include": ["*.md"]})[0]["status"] == "PASS"
+
+
+def test_rule_scope_narrows_the_tag_scope_for_every_kind(tmp_path):
+    _tree(tmp_path, {"a.md": "SECRET\n" * 3, "b.md": "SECRET\n" * 3})
+    results = _run(tmp_path, {"max_lines": 1, "scope": {"include": ["a.md"]}},
+                   {"grep": "SECRET", "scope": {"exclude": ["a.md"]}}, scope={"include": ["*.md"]})
+    assert [{v["path"] for v in r["violations"]} for r in results] == [{"a.md"}, {"b.md"}]
+
+
+@pytest.mark.parametrize("bad, text", [
+    ({"max_lines": "150"}, "max_lines must be a positive integer"),
+    ({"max_lines": 0}, "max_lines must be a positive integer"),
+    ({"max_lines": -1}, "max_lines must be a positive integer"),
+    ({"max_lines": True}, "max_lines must be a positive integer"),
+    ({"unique": "("}, "bad pattern:"),
+    ({"paths_exist": "("}, "bad pattern:"),
+    ({"max_lines": 5, "unique": "x"}, "needs exactly one of grep, command, file_exists, manual, max_lines, unique, paths_exist"),
+    ({"max_lines": 5, "scope": "x"}, "scope is { include = [globs], exclude = [globs] }"),
+    ({"max_lines": 5, "scope": {"include": "x"}}, "scope is { include = [globs], exclude = [globs] }"),
+    ({"nothing": 1}, "needs exactly one of grep, command, file_exists, manual, max_lines, unique, paths_exist"),
+])
+def test_line_kind_refusals_use_the_contract_texts(bad, text):
+    with pytest.raises(tags.TagError) as exc:
+        tags.load(_cfg(MEM={"title": "t", "enforce": [bad]}))
+    assert text in str(exc.value) and "[MEM] enforce[0]" in str(exc.value)
+
+
+def test_files_over_the_size_cap_and_binary_files_are_skipped(tmp_path):
+    _tree(tmp_path, {"big.md": "x\n" * 10, "bin.md": "\0" + "x\n" * 10})
+    tags.MAX_FILE_BYTES, saved = 5, tags.MAX_FILE_BYTES
+    try:
+        assert _run(tmp_path, {"max_lines": 1}, scope={"include": ["big.md"]})[0]["status"] == "PASS"
+    finally:
+        tags.MAX_FILE_BYTES = saved
+    assert _run(tmp_path, {"max_lines": 1}, scope={"include": ["bin.md"]})[0]["status"] == "PASS"
+
+
+def test_every_shipped_tag_validates():  # 005 FR-021: the packaged catalog, MEMHY included
+    shipped = tags.catalog()
+    assert "MEMHY" in shipped
+    for tag_id, body in shipped.items():
+        tag, problems = tags.validate(tag_id, body)
+        assert problems == [] and tag["enforce"], tag_id
+    assert [tags._kind(r) for r in shipped["MEMHY"]["enforce"]] == ["max_lines", "max_lines", "grep", "unique", "paths_exist"]
+
+
+def test_config_explain_tags_names_every_check_and_the_rule_scope():
+    from dkify import config
+
+    doc = config.explanations()["tags"]
+    assert all(f"{k} =" in doc for k in ("grep", "command", "file_exists", "manual", "max_lines", "unique", "paths_exist"))
+    assert "scope = { include, exclude }" in doc and "dkify tag add MEMHY" in doc and "tag check --root" in doc

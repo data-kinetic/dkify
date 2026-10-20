@@ -13,13 +13,17 @@ A gate is a shell command with a policy:
   `{files}`): a list of suffixes such as [".py"], or true for every changed file. Nothing
   relevant changed -> green, "nothing to check". If git cannot say what changed the gate
   is NOT green: a gate that cannot see the diff must not pass it (#57.3).
+- `changed_only = "affected"` (a lane's `test:affected`, #759) gets the changed tests plus the tests named
+  for each changed file, never a source file; a change with no test of its own runs the whole gate.
 - Five outcomes, never merged: pass, fail, unavailable (exit 127, a tool that cannot be
   resolved, or a named environment signature — an environment fault, not a code fault),
   timeout (exit -1, partial output kept), interrupted (exit -<signal>: SIGINT, SIGTERM or
   SIGHUP reached dkify while the gate ran; its whole group was ended, and the command exits
   128 + the signal).
 - Each gate runs inside the machine's gate budget (`dkify.budget`): it takes at least one worker
-  slot, at most its `workers`, and its command reads the number from DK_GATE_WORKERS. No slot
+  slot, at most its `workers`, and its command reads the number from DK_GATE_WORKERS (its children
+  DK_GATE_SLOT_PID, so a nested verify runs inside the grant). A preset gate asks for 1 (lint,
+  typecheck) or min(4, budget) (tests); an `extra` gate for its own `workers`, unset = all. No slot
   within `[gates] budget_timeout_s` is `unavailable`: the gate never ran.
 - Every run writes the FULL stdout/stderr, secrets redacted first, to
   `.dk/runs/<run_id>/gates/<name>.log`, capped at `[capture] max_mb` keeping head and tail.
@@ -44,6 +48,7 @@ from pathlib import Path
 from dkify import emit, paths, proc
 
 OUTCOMES = ("pass", "fail", "unavailable", "timeout", "interrupted")
+SERIAL_PRESETS = {"ruff", "mypy", "lint", "tsc", "go-vet", "cargo-check"}  # 1 slot; the preset's tests get min(4, budget)
 GATE_KEYS = {"name", "run", "timeout_s", "must_exit", "min_tests", "max_skips", "forbid_output", "changed_only",
              "workers"}
 ALWAYS_EXCLUDED = ("vendor/*", "third_party/*", "*/vendor/*", "*/third_party/*")
@@ -52,6 +57,10 @@ PASSED = re.compile(r"(\d+) passed")
 SKIPPED = re.compile(r"(\d+) skipped")
 SCRUBBED_ENV = ("PYTHONPATH", "PYTHONHOME")  # dkify's own interpreter must not leak into the project's
 TOOL_TIMEOUT_MS = 600_000  # the longest call an agent's shell tool allows (Claude Code's Bash)
+# the shell's own words: no PATH lookup finds them on Linux (macOS ships /usr/bin/cd), and the gate runs in a shell
+TEST_NAMES = ("test_*", "*_test.*", "*.test.*", "*.spec.*")  # basename globs of a test file (`<gate>:affected`)
+SHELL_WORDS = {"cd", "export", "source", ".", "set", "unset", "exec", "eval", "command", "if", "for", "while",
+               "until", "case", "{", "(", "!", "time"}
 
 
 class GateConfigError(Exception):
@@ -67,9 +76,9 @@ class Gate:
     min_tests: int | None = None
     max_skips: int | None = None
     forbid_output: list[str] = field(default_factory=list)
-    changed_only: list[str] | bool | None = None
+    changed_only: list[str] | bool | str | None = None
     source: str = "preset"
-    workers: int | None = None  # slots asked of the machine's gate budget; None = all of it
+    workers: int | None = None  # slots asked of the machine's gate budget; None = all of it (preset gates: configured())
 
     def as_dict(self) -> dict:
         return {k: getattr(self, k) for k in self.__dataclass_fields__}
@@ -148,7 +157,7 @@ def preset(root: Path, name: str) -> list[Gate]:
         return gates
     if name == "node":
         runner = stack.node_runner(root)
-        gates = [Gate("lint", f"{runner} run lint --if-present", 60)]
+        gates = [Gate("lint", f"{runner} run --if-present lint", 60)]
         if (root / "tsconfig.json").is_file():
             gates.append(Gate("tsc", f"{runner} exec tsc --noEmit", 120))
         gates.append(Gate("test", f"{runner} test", 180))
@@ -192,7 +201,7 @@ def _extra(raw: object) -> list[Gate]:
 
 def configured(project: Path, cfg: dict) -> tuple[str, list[Gate]]:
     """(preset name actually used, gates in run order). Names must be unique."""
-    from dkify import config, stack
+    from dkify import budget, config, stack
 
     section = cfg.get("gates", {}) if isinstance(cfg.get("gates"), dict) else {}
     chosen = section.get("preset", "auto")
@@ -201,7 +210,9 @@ def configured(project: Path, cfg: dict) -> tuple[str, list[Gate]]:
     config.refuse(cfg, "gates", "capture")  # a budget, timeout or log cap of another type is no number
     if chosen == "auto":
         chosen = stack.effective(project, own_stack)
-    gates = preset(project, chosen) + _extra(section.get("extra", []))
+    share = min(4, budget.size(cfg))  # a preset gate never asks for the whole machine (#734)
+    gates = [replace(g, workers=1 if g.name in SERIAL_PRESETS else share) for g in preset(project, chosen)]
+    gates += _extra(section.get("extra", []))
     names = [g.name for g in gates]
     dupes = sorted({n for n in names if names.count(n) > 1})
     if dupes:
@@ -211,7 +222,8 @@ def configured(project: Path, cfg: dict) -> tuple[str, list[Gate]]:
 
 def lane_gates(cfg: dict, gates: list[Gate]) -> list[Gate]:
     """`[gates] lane` (#666): the gates `task verify` runs in a swarm lane's worktree, in their listed order. `test:changed`
-    runs that gate on the changed files only, `test:.py,.pyi` on those with these suffixes. Empty: every gate."""
+    runs that gate on the changed files only, `test:.py,.pyi` on those with these suffixes, `test:affected` on the
+    tests the change affects (`affected`). Empty: every gate."""
     from dkify import config
 
     by_name, picked = {g.name: g for g in gates}, []
@@ -219,8 +231,8 @@ def lane_gates(cfg: dict, gates: list[Gate]) -> list[Gate]:
         name, colon, scope = str(entry).partition(":")
         if name not in by_name or colon and not scope:
             raise GateConfigError(f"[gates] lane: no gate {entry!r}; name one from `dkify gates list` (e.g. \"test:changed\")")
-        picked.append(replace(by_name[name], changed_only=True if scope == "changed" else scope.split(",")) if scope
-                      else by_name[name])
+        picked.append(replace(by_name[name], changed_only=True if scope == "changed" else scope if scope == "affected"
+                              else scope.split(",")) if scope else by_name[name])
     return picked or gates
 
 
@@ -308,7 +320,7 @@ def preflight(project: Path, gates: list[Gate], env: dict | None = None) -> list
     missing = []
     for gate in gates:
         binary, _ = _tool_of(gate.run)
-        if not binary:
+        if not binary or binary in SHELL_WORDS:
             continue
         found = (project / binary).exists() if "/" in binary else shutil.which(binary, path=path)
         if not found:
@@ -347,6 +359,27 @@ def working_changes(project: Path, base: str = "HEAD") -> list[str]:
             raise GitError(f"{' '.join(argv)}: {out.stderr.decode(errors='replace').strip()}")
         found.update(p for p in out.stdout.decode().split("\0") if p)
     return sorted(found)
+
+
+def affected(project: Path, changed: list[str]) -> list[str] | None:
+    """The changed tests plus the tracked tests named for each changed file's stem (`foo.py` -> `test_foo.py`,
+    `foo.test.ts`); None (run the whole gate) when a changed or deleted file is no test and has none (#759)."""
+    is_test = lambda rel: any(fnmatch(Path(rel).name, g) for g in TEST_NAMES)
+    stem = lambda rel: Path(rel).name.split(".")[0]  # foo.test.ts -> foo
+    subject = lambda rel: stem(rel).removeprefix("test_").removesuffix("_test")
+    tests: dict[str, list[str]] = {}
+    for rel in (paths.git(project, "ls-files", "--cached", "--others", "--exclude-standard") or "").splitlines():
+        if is_test(rel) and (project / rel).is_file():
+            tests.setdefault(subject(rel), []).append(rel)
+    picked: set[str] = set()
+    for rel in changed:
+        if is_test(rel):
+            picked.update([rel] if (project / rel).is_file() else [])
+        elif not (found := tests.get(stem(rel))):
+            return None
+        else:
+            picked.update(found)
+    return sorted(picked)
 
 
 def relevant(project: Path, gate: Gate, changed: list[str]) -> list[str]:
@@ -427,12 +460,14 @@ def gate_env(project: Path, context: dict[str, str], base: dict | None = None) -
 
 
 def budget_env(env: dict, workers: int) -> dict:
-    """`env` plus the gate's grant. `pytest -n auto` starts PYTEST_XDIST_AUTO_NUM_WORKERS workers (an explicit
-    `-n 8` is left alone, and a smaller inherited value is kept). Vitest's own variables are NOT set: they
-    override `fileParallelism: false` upwards, so pass `--maxWorkers=$DK_GATE_WORKERS` instead."""
+    """`env` plus the gate's grant, and DK_GATE_SLOT_PID: the pid holding it. `pytest -n auto` starts
+    PYTEST_XDIST_AUTO_NUM_WORKERS workers (an explicit `-n 8` is left alone, and a smaller inherited value is kept).
+    Vitest's own variables are NOT set: they override `fileParallelism: false` upwards, so pass
+    `--maxWorkers=$DK_GATE_WORKERS` instead."""
     inherited = env.get("PYTEST_XDIST_AUTO_NUM_WORKERS", "")
     xdist = inherited if inherited.isdigit() and 0 < int(inherited) < workers else str(workers)
-    return {**env, "DK_GATE_WORKERS": str(workers), "PYTEST_XDIST_AUTO_NUM_WORKERS": xdist}
+    return {**env, "DK_GATE_WORKERS": str(workers), "PYTEST_XDIST_AUTO_NUM_WORKERS": xdist,
+            "DK_GATE_SLOT_PID": str(getattr(workers, "holder", os.getpid()))}
 
 
 def run_one(project: Path, gate: Gate, *, run_id: str, changed: list[str] | None, env: dict,
@@ -445,11 +480,11 @@ def run_one(project: Path, gate: Gate, *, run_id: str, changed: list[str] | None
         if changed is None:
             return GateResult(gate.name, "fail", None, 0, None, command=command,
                               reason="git could not list the changed files; refusing green")
-        files = relevant(project, gate, changed)
-        if not files:
+        files = affected(project, changed) if gate.changed_only == "affected" else relevant(project, gate, changed)
+        if files == []:
             return GateResult(gate.name, "pass", 0, 0, None, command=command, reason="nothing to check")
-        quoted = " ".join(shlex.quote(f) for f in files)
-        command = command.replace("{files}", quoted) if "{files}" in command else f"{command} {quoted}"
+        quoted = " ".join(shlex.quote(f) for f in files or [])  # None: a change with no test of its own, the whole gate
+        command = command.replace("{files}", quoted) if "{files}" in command else f"{command} {quoted}".rstrip()
     try:
         with budget.hold(cfg, gate.name, gate.workers, env) as workers:
             started = time.monotonic()  # the wait for a slot is not the gate's time
@@ -548,47 +583,48 @@ def verdict(results: list[GateResult]) -> str:
     return "pass"
 
 
-FULL_GATES = "full-gates.jsonl"  # one line per run of every gate on a committed head (#708), per checkout
+# ----------------------------------------------------------------------------- CLI: dkify gates list|run
 
 
-def record_full(project: Path, results: list[GateResult], head: str, feature: str | None, source: str, run_id: str) -> None:
-    """Append a run of every gate on the committed `head`, for `merged_head` to read."""
+FULL_RECORD = "full-gates.json"  # in .dk/runs/: the last run of every configured gate, #666's `full_gates` shape
+
+
+def save_full(project: Path, record: dict) -> None:
     from dkify import runlog
 
-    bad = next((r for r in results if not r.passed), None)
-    path = runlog.runs_dir(project) / FULL_GATES
-    path.parent.mkdir(parents=True, exist_ok=True)
-    emit.append_line(path, json.dumps({"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "head": head, "feature": feature,
-                                       "source": source, "run_id": run_id, "verdict": verdict(results),
-                                       "failed": bad and bad.name, "reason": bad and bad.reason or None}), sync=True)
+    record = {**record, "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    runlog.write_json(runlog.runs_dir(project) / FULL_RECORD, record)
+    emit.event("gates.full", f"full-gates record for {record['head'][:12]}: {record['verdict']}",
+               head=record["head"], verdict=record["verdict"], failed=record.get("failed"))
 
 
-def merged_head(project: Path, feature: str | None) -> str | None:
-    """The NOT VERIFIED line when no decisive full run covers the tree HEAD took in from the default branch (the fork and
-    the commits from it to HEAD cover it), or the newest is red; else None. A red `swarm merge` run is #666's."""
+def merge_unverified(project: Path) -> str | None:
+    """#708: the NOT VERIFIED line while HEAD's own first-parent history merges the default branch and no green
+    full-gates record on HEAD (or an ancestor of it) contains that merge; None when nothing is merged or one does."""
     from dkify import runlog, tags
 
-    runs = [r for r in runlog.read_jsonl(runlog.runs_dir(project) / FULL_GATES) if feature and r.get("feature") == feature]
-    runs += [{"ts": a.get("ts", ""), "head": a["commit"], "verdict": "pass"} for a in runlog.attempts(project, feature)
-             if feature and a.get("outcome") == "done" and a.get("commit") and "lane_gates" not in a]
-    default = tags.default_branch(project)
-    base = (paths.git(project, "merge-base", "HEAD", default) or "").strip() if runs and default else ""
-    if not base or paths.git(project, "merge-base", "--is-ancestor", "HEAD", default) is not None:
+    git = lambda *a: paths.git(project, *a)  # noqa: E731
+    if not (branch := tags.default_branch(project)):
         return None
-    covering = {base, *(paths.git(project, "rev-list", "--ancestry-path", f"{base}..HEAD") or "").split()}
-    decisive = sorted((r for r in runs if r.get("head") in covering and r.get("verdict") in ("pass", "fail", "timeout")),
-                      key=lambda r: r.get("ts", ""))
-    if not decisive:
-        return (f"NOT VERIFIED: HEAD took in {default} at {base[:12]} (a merge or a rebase) after the last run of every "
-                "gate; run them on the committed head: `dkify gates run` on a clean tree")
-    last = decisive[-1]
-    if last["verdict"] == "pass" or last.get("source") == "swarm merge":
+    twin = branch.removeprefix("origin/") if branch.startswith("origin/") else f"origin/{branch}"
+    refs = [r for r in (branch, twin) if git("rev-parse", "--verify", "--quiet", r) is not None]
+    merges = (git("rev-list", "--first-parent", "--merges", "--parents", "HEAD", "--not", *refs) or "").splitlines()
+    merge = next((c[0] for c in map(str.split, merges)
+                  if any(git("merge-base", "--is-ancestor", p, r) is not None for p in c[2:] for r in refs)), None)
+    if merge is None:
         return None
-    return (f"NOT VERIFIED: gate {last.get('failed')} failed on {last['head'][:12]} ({last.get('reason')}); "
-            "fix it, commit, then `dkify gates run`")
-
-
-# ----------------------------------------------------------------------------- CLI: dkify gates list|run
+    try:
+        got = json.loads((runlog.runs_dir(project) / FULL_RECORD).read_text())
+    except (OSError, ValueError):
+        got = {}
+    head = got.get("head") or ""
+    covers = bool(head) and all(git("merge-base", "--is-ancestor", a, b) is not None
+                                for a, b in ((merge, head), (head, "HEAD")))
+    if covers and got.get("verdict") == "pass":
+        return None
+    why = (f"the full gates on {head[:12]} are not green ({got.get('verdict')}): {got.get('failed') or got.get('reason')}"
+           if covers else "no full gates have passed since")
+    return f"NOT VERIFIED: HEAD merges {branch} ({merge[:12]}) and {why}; run `dkify gates run` on this head"
 
 
 def cmd_list(args) -> int:
@@ -606,7 +642,8 @@ def cmd_list(args) -> int:
         for gate in gates:
             scope = ""
             if gate.changed_only:
-                scope = f"  [changed {'files' if gate.changed_only is True else ' '.join(gate.changed_only)}]"
+                scope = "  [affected tests]" if gate.changed_only == "affected" else \
+                    f"  [changed {'files' if gate.changed_only is True else ' '.join(gate.changed_only)}]"
             policy = []
             if gate.min_tests is not None:
                 policy.append(f"min_tests={gate.min_tests}")
@@ -621,7 +658,7 @@ def cmd_list(args) -> int:
 
 
 def cmd_run(args) -> int:
-    from dkify import config, features, runlog, tags, taskrun
+    from dkify import config, runlog
 
     project = paths.require_project()
     cfg, _ = config.load(project)
@@ -637,31 +674,16 @@ def cmd_run(args) -> int:
         if unknown:
             emit.event("error", f"no gate named {', '.join(sorted(unknown))}; `dkify gates list` shows them", log=False)
             return 2
-    why = "--only" if args.only else "--base" if args.base else None  # a full run of every gate, on a clean committed head
-    if not why:
-        try:
-            clean = not [p for p in working_changes(project) if not taskrun.is_pipeline(p)]
-        except GitError:
-            clean = False
-        why = None if clean else "uncommitted or untracked changes"
-    run_id = runlog.new_run_id()
-    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=project, capture_output=True, text=True).stdout.strip()
-    feature = features.active(project)
-    note = f"; not recorded as HEAD's full run ({why})" if why else f"; recorded as the full-gates run on {head[:12]}"
-    extra = {"recorded": not why, **({} if why else {"head": head})}
     if not gates:
-        if not why:
-            record_full(project, [], head, feature, "gates run", run_id)
-        emit.result({"verdict": "pass", "gates": [], **extra}, "no gates configured; nothing to run" + note)
+        emit.result({"verdict": "pass", "gates": []}, "no gates configured; nothing to run")
         return 3
-    base = args.base or "HEAD"
-    if not why and (default := tags.default_branch(project)):  # a clean tree: the branch's files since the fork
-        base = (paths.git(project, "merge-base", "HEAD", default) or "").strip() or base
     try:
-        changed: list[str] | None = working_changes(project, base)
+        changed: list[str] | None = working_changes(project, args.base)
     except GitError as exc:
         emit.warn(f"git failed, changed-only gates will refuse green: {exc}")
         changed = None
+    run_id = runlog.new_run_id()
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=project, capture_output=True, text=True).stdout.strip()
     context = {"DK_RUN_ID": run_id, "DK_PRE_SHA": head, "DK_TASK_ID": "", "DK_FEATURE": "", "DK_WORKTREE": str(project)}
     results, stopped = None, None
     try:
@@ -672,10 +694,12 @@ def cmd_run(args) -> int:
             raise
         stopped = exc
     outcome = verdict(results)
-    if not why:
-        record_full(project, results, head, feature, "gates run", run_id)
-    emit.result({"verdict": outcome, "run_id": run_id, "gates": [r.record() for r in results], **extra},
-                f"gates: {outcome}" + ("" if outcome == "pass" else f" — logs in .dk/runs/{run_id}/gates/") + note)
+    if not args.only:  # every configured gate: the full-gates record for this head (#708)
+        failed = next((r for r in results if not r.passed), None)
+        save_full(project, {"verdict": outcome, "failed": failed and failed.name, "reason": failed and failed.reason,
+                            "exit": failed and failed.exit, "gates": [r.record() for r in results], "head": head})
+    emit.result({"verdict": outcome, "run_id": run_id, "gates": [r.record() for r in results]},
+                f"gates: {outcome}" + ("" if outcome == "pass" else f" — logs in .dk/runs/{run_id}/gates/"))
     if outcome == "interrupted" or stopped:
         return stopped.status if stopped else 128 - results[-1].exit
     return 0 if outcome == "pass" else 1
@@ -688,6 +712,6 @@ def register_cli(sub) -> None:
     q.set_defaults(fn=cmd_list)
     q = gsub.add_parser("run", help="run the gates against the working tree (no commit, no rollback)")
     q.add_argument("--only", help="comma list of gate names to run")
-    q.add_argument("--base", default=None, help="what changed-only gates diff against (default HEAD)")
+    q.add_argument("--base", default="HEAD", help="what changed-only gates diff against (default HEAD)")
     q.set_defaults(fn=cmd_run)
     p.set_defaults(fn=lambda args: (p.print_help(), 2)[1])

@@ -108,8 +108,9 @@ class Graph:
         for previous, current in zip(groups, groups[1:]):
             why = f"phase order: {_phase_name(previous[0])} precedes {_phase_name(current[0])}"
             for row in current:
-                for dep in previous:
-                    self._add(Edge(row.id, dep.id, INFERRED, why))
+                for dep in previous:  # a row deferred by scope-split into a later stage holds no phase back (#771)
+                    if not (dep.held == "deferred" and "scope-split" in dep.raw):
+                        self._add(Edge(row.id, dep.id, INFERRED, why))
 
     @property
     def conflicts(self) -> dict[str, dict[str, str]]:

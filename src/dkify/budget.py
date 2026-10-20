@@ -4,6 +4,12 @@ The files are the `dk.gate-budget.v1` protocol dkify 3.0 also speaks, so both li
 slot i is `<dk home>/gate-budget/slot-{i:03d}.lock`, held with flock(LOCK_EX | LOCK_NB) while the gate
 runs; slots are taken and given back under an exclusive flock on `turnstile.lock`; a held slot contains
 one JSON record naming its holder, and `{}` once given back. The kernel frees a dead holder's slots.
+
+Waiters queue (#734): one that finds no slot takes a ticket, `wait-<ns>-<pid>.lock`, flocked while it waits, and only
+the oldest live ticket may take slots, so a 1-slot gate is not starved by repeated large grants. A ticket whose
+waiter died is unlocked, and the next waiter deletes it. A 3.0 holder takes no ticket: it still takes free slots.
+A gate's children get DK_GATE_SLOT_PID, the pid holding its slots: a nested `dkify task verify` runs inside that
+grant instead of waiting for slots its own parent holds (#730), but only while that pid is alive and holds slots.
 """
 
 from __future__ import annotations
@@ -74,6 +80,60 @@ def _take(directory: Path, total: int, want: int, record: str) -> tuple[list, li
     return taken, busy
 
 
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def _granted(directory: Path, pid: int) -> int:
+    """Under the turnstile: how many held slots name live holder `pid` of this host (0: a stale DK_GATE_SLOT_PID)."""
+    count = 0
+    for path in directory.glob("slot-*.lock"):
+        with path.open("a+") as fh:
+            if _lock(fh):  # free: what it says is stale; closing gives it back
+                continue
+            fh.seek(0)
+            try:
+                r = json.loads(fh.read() or "{}")
+            except ValueError:
+                continue
+            count += isinstance(r, dict) and r.get("pid") == pid and r.get("host") == os.uname().nodename
+    return count
+
+
+def _ahead(directory: Path, ticket) -> bool:
+    """Under the turnstile: whether a live waiter queued before `ticket` (before anyone, when None). Dead ones go."""
+    mine = Path(ticket.name).name if ticket else "~"  # "~" sorts after every "wait-…"
+    for path in sorted(directory.glob("wait-*.lock")):
+        if path.name >= mine:
+            break
+        with path.open("a") as fh:
+            if not _lock(fh):
+                return True
+        path.unlink(missing_ok=True)
+    return False
+
+
+def _drop(ticket) -> None:
+    if ticket:
+        Path(ticket.name).unlink(missing_ok=True)
+        ticket.close()
+
+
+class Grant(int):
+    """How many workers a gate got, and `holder`: the pid whose slots they are (its children's DK_GATE_SLOT_PID)."""
+
+    def __new__(cls, workers: int, holder: int):
+        self = super().__new__(cls, workers)
+        self.holder = holder
+        return self
+
+
 def _who(busy: list[str]) -> str:
     names = []
     for raw in busy:
@@ -88,34 +148,54 @@ def _who(busy: list[str]) -> str:
 
 @contextmanager
 def hold(cfg: dict, gate: str, want: int | None, context: dict):
-    """Yield how many workers `gate` got: at least 1, at most `want` (the whole budget when unset). While
-    none is free it waits, saying so once; TimeoutError after `[gates] budget_timeout_s`. A turnstile
-    another process keeps is the same wait: said once it has cost a second, and inside the same limit."""
+    """Yield how many workers `gate` got (a Grant): at least 1, at most `want` (the whole budget when unset), or
+    a share of the grant its live holder `context["DK_GATE_SLOT_PID"]` holds. While none is free it waits its turn,
+    saying so once; TimeoutError after `[gates] budget_timeout_s`. A turnstile another process keeps is the same
+    wait: said once it has cost a second, and inside the same limit."""
     total = size(cfg)
     want = max(1, min(want or total, total))
     limit = (cfg.get("gates") or {}).get("budget_timeout_s") or 3600
     directory = paths.dk_home() / "gate-budget"
     directory.mkdir(parents=True, exist_ok=True)
+    late = f"no slot in the machine's gate budget ({total}) within {limit}s; "
+    started, said, ticket = time.monotonic(), False, None
+    holder = str(context.get("DK_GATE_SLOT_PID") or "")
+    if holder.isdigit() and int(holder) > 0 and _alive(int(holder)):
+        with _turnstile(directory, gate, started + limit, late):
+            reused = _granted(directory, int(holder))
+        if reused:
+            emit.event("gate.reuse", f"  gate budget: {gate} runs inside the grant of pid {holder} ({reused} slots) "
+                       "and takes none of its own", gate=gate, holder=int(holder), workers=min(want, reused))
+            yield Grant(min(want, reused), int(holder))
+            return
     record = json.dumps({"format": FORMAT, "pid": os.getpid(), "host": os.uname().nodename, "gate": gate,
                          "task": context.get("DK_TASK_ID", ""), "run": context.get("DK_RUN_ID", ""),
                          "since": time.strftime("%Y-%m-%dT%H:%M:%S%z")})
-    late = f"no slot in the machine's gate budget ({total}) within {limit}s; "
-    started, said = time.monotonic(), False
-    while True:
-        with _turnstile(directory, gate, started + limit, late):
-            taken, busy = _take(directory, total, want, record)
-        if taken:
-            break
-        held = _who(busy)
-        if time.monotonic() - started >= limit:
-            raise TimeoutError(f"{late}held by {held}")
-        if not said:  # on the first try that found none, however long that try itself took (#654)
-            said = True
-            emit.event("gate.wait", f"  waiting for gate budget: {gate} needs a slot, and all {total} are held by "
-                       f"{held}", gate=gate, budget=total)
-        time.sleep(1)
     try:
-        yield len(taken)
+        while True:
+            with _turnstile(directory, gate, started + limit, late):
+                queued = _ahead(directory, ticket)
+                taken, busy = ([], []) if queued else _take(directory, total, want, record)
+                if taken:
+                    _drop(ticket)
+                    ticket = None
+                elif ticket is None:
+                    ticket = (directory / f"wait-{time.time_ns():020d}-{os.getpid()}.lock").open("a")
+                    _lock(ticket)  # a new name nobody else has opened, under the turnstile: no prober saw it free
+            if taken:
+                break
+            why = "an earlier waiter is first in line" if queued else f"all {total} are held by {_who(busy)}"
+            if time.monotonic() - started >= limit:
+                raise TimeoutError(late + ("an earlier waiter is first in line" if queued else f"held by {_who(busy)}"))
+            if not said:  # on the first try that found none, however long that try itself took (#654)
+                said = True
+                emit.event("gate.wait", f"  waiting for gate budget: {gate} needs a slot, and {why}", gate=gate,
+                           budget=total, queued=queued)
+            time.sleep(1)
+    finally:
+        _drop(ticket)
+    try:
+        yield Grant(len(taken), os.getpid())
     finally:
         with _turnstile(directory, gate):
             _put(taken, "{}")

@@ -48,7 +48,8 @@ const ADVERSARIAL = ["echo 1111", "cd a && ", "[[ $(( \"$(<<E '", "`\"$(", "[[ "
 for (const unit of process.env.DKIFY_TIMING === "1" ? ADVERSARIAL : []) {
   const text = unit.repeat(Math.ceil(240_000 / unit.length)).slice(0, 240_000);
   const slack = Number(process.env.DKIFY_BUDGET_SLACK || "1");  // CI's shared runners: 2.0
-  const time = (t: string) => { const s = performance.now(); shellTargets(t); return performance.now() - s; };
+  const once = (t: string) => { const s = performance.now(); shellTargets(t); return performance.now() - s; };
+  const time = (t: string) => Math.min(once(t), once(t), once(t));  // best of 3: one GC pause or busy neighbour is no regression
   const small = time(text.slice(0, 30_000)), ms = time(text);
   if (ms >= 1000 * slack) { bad++; console.log("FAIL slow", JSON.stringify(unit), ms.toFixed(0), "ms"); }
   if (ms > 16 * Math.max(small, 5)) { bad++; console.log("FAIL super-linear", JSON.stringify(unit), small.toFixed(0), "->", ms.toFixed(0), "ms"); }

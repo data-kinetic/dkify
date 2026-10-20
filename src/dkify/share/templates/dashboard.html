@@ -3,269 +3,626 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>dkify dashboard</title>
-<!-- dk.dashboard template v1. Self-contained: inline CSS, vanilla JS, inline SVG, no network.
-     Override per project at .dk/overrides/templates/dashboard.html. -->
+<title>dkify status</title>
+<!-- dk.dashboard template v2: the Status UI (FR-026). Self-contained: inline CSS, vanilla JS, inline SVG, no network,
+     no fonts. Every value comes from the dk.dashboard.v1 data below (or data.json when served), rendered through
+     DOM text nodes only. Override per project at .dk/overrides/templates/dashboard.html. -->
 <style>
 :root {
-  color-scheme: light;
-  --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e; --muted: #898781;
-  --grid: #e1e0d9; --axis: #c3c2b7; --ring: rgba(11,11,11,0.10);
-  --series-1: #2a78d6; --good: #0ca30c; --warning: #fab219; --serious: #ec835a; --critical: #d03b3b;
-  --good-ink: #006300; --critical-ink: #b02a2a;
+  color-scheme: dark;
+  --bg: #090a0d; --panel: #101217; --panel-2: #151821; --code: #0b0d12;
+  --border: rgba(255,255,255,0.08); --border-strong: rgba(255,255,255,0.16);
+  --ink: #f3f5f8; --ink-2: #a3abb9; --muted: #7a8394;
+  --accent: #3b82f6; --accent-ink: #93c5fd; --accent-soft: rgba(59,130,246,0.14);
+  --good: #10b981; --good-ink: #34d399; --good-soft: rgba(16,185,129,0.14);
+  --warn: #f59e0b; --warn-ink: #fbbf24; --warn-soft: rgba(245,158,11,0.14);
+  --crit: #ef4444; --crit-ink: #f87171; --crit-soft: rgba(239,68,68,0.14);
+  --purple: #8b5cf6; --purple-ink: #c4b5fd; --purple-soft: rgba(139,92,246,0.15);
+  --glow-1: rgba(59,130,246,0.08); --glow-2: rgba(16,185,129,0.06);
+  --mono: "SF Mono", ui-monospace, Menlo, Consolas, "Liberation Mono", monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --page: #0d0d0d; --surface: #1a1a19; --ink: #ffffff; --ink-2: #c3c2b7; --muted: #898781;
-    --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10);
-    --series-1: #3987e5; --good-ink: #0ca30c; --critical-ink: #e66767;
+/* Dark is the look; a light OS (or data-theme="light") gets the light palette, and data-theme="dark" pins dark. */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+    --bg: #f5f6f8; --panel: #ffffff; --panel-2: #f1f3f6; --code: #f3f4f7;
+    --border: rgba(15,23,42,0.10); --border-strong: rgba(15,23,42,0.20);
+    --ink: #0f172a; --ink-2: #475569; --muted: #64748b;
+    --accent: #2563eb; --accent-ink: #1d4ed8; --accent-soft: rgba(37,99,235,0.10);
+    --good: #059669; --good-ink: #047857; --good-soft: rgba(5,150,105,0.10);
+    --warn: #d97706; --warn-ink: #b45309; --warn-soft: rgba(217,119,6,0.12);
+    --crit: #dc2626; --crit-ink: #b91c1c; --crit-soft: rgba(220,38,38,0.10);
+    --purple: #7c3aed; --purple-ink: #6d28d9; --purple-soft: rgba(124,58,237,0.10);
+    --glow-1: rgba(37,99,235,0.05); --glow-2: rgba(5,150,105,0.04);
   }
 }
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --page: #0d0d0d; --surface: #1a1a19; --ink: #ffffff; --ink-2: #c3c2b7; --muted: #898781;
-  --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10);
-  --series-1: #3987e5; --good-ink: #0ca30c; --critical-ink: #e66767;
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { color-scheme: dark; }
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f5f6f8; --panel: #ffffff; --panel-2: #f1f3f6; --code: #f3f4f7;
+  --border: rgba(15,23,42,0.10); --border-strong: rgba(15,23,42,0.20);
+  --ink: #0f172a; --ink-2: #475569; --muted: #64748b;
+  --accent: #2563eb; --accent-ink: #1d4ed8; --accent-soft: rgba(37,99,235,0.10);
+  --good: #059669; --good-ink: #047857; --good-soft: rgba(5,150,105,0.10);
+  --warn: #d97706; --warn-ink: #b45309; --warn-soft: rgba(217,119,6,0.12);
+  --crit: #dc2626; --crit-ink: #b91c1c; --crit-soft: rgba(220,38,38,0.10);
+  --purple: #7c3aed; --purple-ink: #6d28d9; --purple-soft: rgba(124,58,237,0.10);
+  --glow-1: rgba(37,99,235,0.05); --glow-2: rgba(5,150,105,0.04);
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--page); color: var(--ink);
-  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
-header { padding: 20px 16px 8px; max-width: 1200px; margin: 0 auto; }
-header h1 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
-header .sub { color: var(--ink-2); font-size: 13px; }
-main { max-width: 1200px; margin: 0 auto; padding: 8px 16px 40px;
-  display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
-section { background: var(--surface); border: 1px solid var(--ring); border-radius: 10px; padding: 14px 16px; min-width: 0; }
-section.wide { grid-column: 1 / -1; }
-h2 { font-size: 13px; font-weight: 600; margin: 0 0 10px; color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; }
-.next { font-size: 16px; font-weight: 500; }
-.kv { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--ink-2); margin-top: 8px; }
-.kv b { color: var(--ink); font-weight: 600; }
-.wave { margin-bottom: 10px; }
-.wave-label { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
-.tasks { display: flex; flex-wrap: wrap; gap: 6px; }
-.task { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 6px;
-  border: 1px solid var(--ring); font-size: 12px; font-variant-numeric: tabular-nums; cursor: default; }
-.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
-.s-landed .dot { background: var(--good); }
-.s-awaiting_merge .dot { background: var(--series-1); }
-.s-runnable .dot { background: transparent; border: 2px solid var(--ink-2); }
-.s-waiting .dot { background: var(--axis); }
-.s-held .dot { background: var(--warning); }
-.s-failed .dot { background: var(--critical); }
-.s-failed { border-color: var(--critical); }
-.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--ink-2); margin-bottom: 10px; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; color: var(--ink); font: 13px/1.45 var(--sans);
+  background: radial-gradient(circle at 15% 0%, var(--glow-1), transparent 40%),
+              radial-gradient(circle at 85% 0%, var(--glow-2), transparent 35%), var(--bg);
+  background-color: var(--bg); min-height: 100vh;
+}
+.shell { max-width: 1230px; margin: 0 auto; padding: 18px 24px 28px; display: flex; flex-direction: column; gap: 14px; }
+code, .mono { font-family: var(--mono); font-size: 11.5px; }
+code { background: var(--panel-2); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; overflow-wrap: anywhere; }
+a { color: var(--accent-ink); }
+
+/* top bar */
+.topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; flex-wrap: wrap;
+  padding: 12px 16px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; }
+.brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.logo { width: 28px; height: 28px; flex: none; border-radius: 7px; background: linear-gradient(135deg, #2563eb, #10b981);
+  display: grid; place-items: center; font: 700 13px var(--mono); color: #fff; letter-spacing: -0.03em; }
+.brand-title { font-weight: 600; font-size: 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.brand-sub { color: var(--ink-2); font: 12px var(--mono); overflow-wrap: anywhere; }
+.pills { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 6px; font: 11.5px var(--mono);
+  background: var(--panel-2); border: 1px solid var(--border); color: var(--ink-2); max-width: 100%; }
+.pill b { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.pill.live { background: var(--good-soft); border-color: var(--good); color: var(--good-ink); }
+.pill.live b { color: var(--good-ink); }
+.pill.dkos { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.pill.dkos b { color: var(--accent-ink); }
+.pill.off { color: var(--muted); }
+.pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--good); box-shadow: 0 0 8px var(--good); }
+.pulse.still { background: var(--muted); box-shadow: none; }
+
+/* cards and rows */
+.row { display: grid; gap: 14px; }
+.strip { grid-template-columns: minmax(0, 1.5fr) minmax(0, 2.5fr); }
+.three { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.15fr) minmax(0, 1.1fr); }
+.two { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1.15fr); }
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+.card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+.card-title { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-2); margin: 0; }
+.card-badge { font: 11px var(--mono); color: var(--ink-2); background: var(--panel-2); padding: 2px 7px; border-radius: 4px;
+  border: 1px solid var(--border); }
+.sub-title { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 14px 0 6px; }
+.now-doing { font-size: 15px; font-weight: 600; margin-bottom: 8px; overflow-wrap: anywhere; }
+.now-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; font: 12px var(--mono); color: var(--ink-2); }
+.now-meta b { color: var(--ink); }
+.code-line { font: 11.5px var(--mono); color: var(--ink-2); background: var(--code); padding: 6px 9px; border-radius: 6px;
+  border: 1px solid var(--border); margin-top: 10px; overflow-x: auto; white-space: nowrap; }
+.code-line b { color: var(--accent-ink); }
+.empty { color: var(--muted); font-size: 12px; }
+
+/* waves */
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font: 11px var(--mono); color: var(--ink-2); margin-bottom: 10px; }
 .legend span { display: inline-flex; align-items: center; gap: 5px; }
-table { border-collapse: collapse; width: 100%; font-size: 12px; }
-th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--grid); vertical-align: top; }
-th { color: var(--muted); font-weight: 500; }
-td.num { font-variant-numeric: tabular-nums; }
+.waves-grid { display: flex; flex-direction: column; gap: 8px; }
+.wave-row { display: flex; align-items: flex-start; gap: 10px; }
+.wave-tag { width: 68px; flex: none; font: 600 11px var(--mono); color: var(--muted); padding-top: 4px; }
+.wave-tasks { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.tchip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 6px; font: 11.5px var(--mono);
+  background: var(--panel-2); border: 1px solid var(--border); color: var(--ink); cursor: default; }
+.tchip small { color: var(--ink-2); font-size: 10.5px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--muted); }
+.s-landed { border-color: var(--good-soft); }
+.s-landed .dot { background: var(--good); }
+.s-awaiting_merge { border-color: var(--accent); background: var(--accent-soft); }
+.s-awaiting_merge .dot { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+.s-runnable .dot { background: transparent; border: 2px solid var(--ink-2); }
+.s-waiting { color: var(--muted); }
+.s-held .dot { background: var(--warn); }
+.s-failed { border-color: var(--crit); background: var(--crit-soft); }
+.s-failed .dot { background: var(--crit); }
+.tchip.healed { border-color: var(--purple); background: var(--purple-soft); }
+.tchip.healed .dot { background: var(--purple); }
+
+/* tables, bars */
 .scroll { overflow-x: auto; }
-a { color: var(--series-1); }
-.empty { color: var(--muted); font-size: 13px; }
-.hero { font-size: 32px; font-weight: 600; line-height: 1.1; }
-.hero small { font-size: 13px; color: var(--ink-2); font-weight: 400; }
-.tiles { display: flex; gap: 24px; flex-wrap: wrap; margin-bottom: 10px; }
-svg text { fill: var(--muted); font-size: 10px; font-family: inherit; }
-.bar { fill: var(--series-1); }
-.bar:hover { opacity: .8; }
-.tl { list-style: none; margin: 0; padding: 0; }
-.tl li { padding: 6px 0; border-bottom: 1px solid var(--grid); }
-.tl .meta { color: var(--muted); font-size: 12px; }
-.tag { font-size: 11px; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--ring); color: var(--ink-2); }
-.tag.good { color: var(--good-ink); } .tag.bad { color: var(--critical-ink); }
-footer { max-width: 1200px; margin: 0 auto; padding: 0 16px 24px; color: var(--muted); font-size: 12px; }
+table { width: 100%; border-collapse: collapse; font-size: 12px; }
+th, td { text-align: left; padding: 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { color: var(--muted); font: 500 11px var(--mono); white-space: nowrap; }
+td.num, th.num { font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+td.base { font-size: 11px; color: var(--ink-2); white-space: normal; }
+td.id { white-space: nowrap; }
+td.good { color: var(--good-ink); font-weight: 600; } td.warn { color: var(--warn-ink); } td.flag { color: var(--purple-ink); }
+.model-tag { display: inline-block; font: 11px var(--mono); padding: 1px 6px; border-radius: 4px; background: var(--panel-2);
+  border: 1px solid var(--border); }
+.bench-wrap { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+.bench-row { margin-bottom: 9px; }
+.bench-label { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; margin-bottom: 3px; flex-wrap: wrap; }
+.bench-label .val { font-family: var(--mono); font-weight: 600; color: var(--good-ink); }
+.bench-label .val.behind { color: var(--warn-ink); }
+.bench-label .val.none { color: var(--muted); font-weight: 400; }
+.bar-track { position: relative; height: 7px; background: var(--panel-2); border-radius: 4px; overflow: hidden; }
+.bar-fill { height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--good), var(--accent)); }
+.bar-mark { position: absolute; top: -1px; bottom: -1px; width: 2px; background: var(--ink); opacity: 0.7; }
+svg text { fill: var(--muted); font-size: 10px; font-family: var(--mono); }
+.bar { fill: var(--accent); }
+.bar:hover { opacity: 0.8; }
+
+/* lists, badges */
+.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.list li { padding: 7px 9px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 7px; font-size: 12px;
+  overflow-wrap: anywhere; min-width: 0; }
+.list-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 3px;
+  font: 11px var(--mono); flex-wrap: wrap; }
+.list-top .meta, .meta { color: var(--muted); font: 11px var(--mono); }
+.tag-badge { padding: 1px 6px; border-radius: 4px; font: 600 10.5px var(--mono); white-space: nowrap;
+  background: var(--panel); color: var(--ink-2); border: 1px solid var(--border); }
+.tag-badge.good { background: var(--good-soft); color: var(--good-ink); border-color: transparent; }
+.tag-badge.warn { background: var(--warn-soft); color: var(--warn-ink); border-color: transparent; }
+.tag-badge.crit { background: var(--crit-soft); color: var(--crit-ink); border-color: transparent; }
+.tag-badge.purple { background: var(--purple-soft); color: var(--purple-ink); border-color: transparent; }
+.tag-badge.blue { background: var(--accent-soft); color: var(--accent-ink); border-color: transparent; }
+.hero { font: 600 26px/1.1 var(--sans); margin-bottom: 8px; }
+.hero small { font: 400 12px var(--sans); color: var(--ink-2); }
+.unverified { color: var(--crit-ink); font-weight: 700; }
+.funnel { color: var(--ink-2); font-size: 12px; margin: 0 0 8px; }
+.shell > footer { color: var(--muted); font: 11px var(--mono); padding: 0 2px; overflow-wrap: anywhere; }
+
+@media (max-width: 1080px) { .three { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .three > :last-child { grid-column: 1 / -1; } }
+@media (max-width: 860px) {
+  .strip, .three, .two { grid-template-columns: minmax(0, 1fr); }
+  .three > :last-child { grid-column: auto; }
+}
+@media (max-width: 560px) {
+  .shell { padding: 12px 16px 24px; }
+  .wave-row { flex-direction: column; gap: 4px; }
+  .wave-tag { width: auto; padding-top: 0; }
+  .hero { font-size: 22px; }
+}
 </style>
 </head>
 <body>
-<header>
-  <h1 id="title">dkify</h1>
-  <div class="sub" id="sub"></div>
-</header>
-<main>
-  <section class="wide" id="pipeline"><h2>Pipeline</h2><div id="pipeline-body"></div></section>
-  <section class="wide"><h2>Tasks by wave</h2><div class="legend" id="legend"></div><div id="waves"></div></section>
-  <section><h2>First-pass rate</h2><div id="fpr"></div></section>
-  <section><h2>Jev vs gates</h2><div id="jev"></div></section>
-  <section class="wide"><h2>Swarm board</h2><div id="board" class="scroll"></div></section>
-  <section class="wide"><h2>Recent failures</h2><div id="failures" class="scroll"></div></section>
-  <section><h2>Nudges</h2><div id="nudges"></div></section>
-  <section><h2>Blockers</h2><div id="blockers"></div></section>
+<main class="shell">
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">dk</div>
+      <div>
+        <div class="brand-title"><span id="title">dkify</span><span id="live" class="pill"></span></div>
+        <div class="brand-sub" id="sub"></div>
+      </div>
+    </div>
+    <div class="pills" id="pills"></div>
+  </header>
+
+  <div class="row strip">
+    <section class="card" id="pipeline">
+      <div class="card-head"><h2 class="card-title">Where it's at · active execution</h2><span class="card-badge" id="stage-badge"></span></div>
+      <div id="pipeline-body"></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2 class="card-title">DAG waves (<code>dkify graph waves</code>)</h2><span class="card-badge" id="waves-badge"></span></div>
+      <div class="legend" id="legend"></div>
+      <div class="waves-grid" id="waves"></div>
+    </section>
+  </div>
+
+  <div class="row three">
+    <section class="card">
+      <div class="card-head"><h2 class="card-title">Model lanes &amp; benchmark vs baseline</h2><span class="card-badge" id="bench-badge"></span></div>
+      <div id="lanes" class="scroll"></div>
+      <div class="bench-wrap" id="bench"></div>
+      <div class="sub-title">First-pass rate by day (this feature)</div>
+      <div id="fpr"></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2 class="card-title">Assumptions &amp; decisions</h2><span class="card-badge" id="assume-badge">spec.md</span></div>
+      <div id="assumptions"></div>
+      <div class="sub-title">Open blockers</div>
+      <div id="blockers"></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2 class="card-title">Verification matrix &amp; context hygiene</h2><span class="card-badge" id="jev-badge"></span></div>
+      <div id="jev"></div>
+      <div class="sub-title">Context hygiene (<code>task.usage</code>)</div>
+      <div id="hygiene"></div>
+    </section>
+  </div>
+
+  <div class="row two">
+    <section class="card">
+      <div class="card-head"><h2 class="card-title">Issues &amp; validated self-heal (<code>dkify heal</code>)</h2><span class="card-badge" id="heal-badge"></span></div>
+      <div id="heal"></div>
+      <div class="sub-title">Recent failures</div>
+      <div id="failures" class="scroll"></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2 class="card-title">Tag dictionary &amp; fixture tests</h2><span class="card-badge" id="tags-badge"></span></div>
+      <div id="tags" class="scroll"></div>
+      <div class="code-line">$ <b>dkify tag check --self-test</b> → runs every tag's planted control and violation fixtures (not run on each refresh)</div>
+      <div class="sub-title">Constitution impact scores</div>
+      <div id="constitution" class="scroll"></div>
+    </section>
+  </div>
+
+  <div class="row two">
+    <section class="card">
+      <div class="card-head"><h2 class="card-title">Swarm board</h2><span class="card-badge" id="board-badge"></span></div>
+      <div id="board" class="scroll"></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2 class="card-title">Nudges</h2><span class="card-badge" id="nudge-badge"></span></div>
+      <div id="nudges"></div>
+    </section>
+  </div>
+
+  <footer id="foot"></footer>
 </main>
-<footer id="foot"></footer>
 <script id="dk-data" type="application/json">/*DK_DATA*/null</script>
 <script>
 (function () {
   "use strict";
   var STATUSES = ["landed", "awaiting_merge", "runnable", "waiting", "held", "failed"];
-  function esc(v) {
-    return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) {
-      return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c];
-    });
-  }
-  function pct(v) { return v == null ? "—" : Math.round(v * 100) + "%"; }
+  var SVG = "http://www.w3.org/2000/svg";
+  var LIVE = /^https?:$/.test(location.protocol);
+
+  // ---- DOM helpers: data only ever reaches the page as text nodes and attribute values.
   function $(id) { return document.getElementById(id); }
-  function empty(text) { return '<div class="empty">' + esc(text) + "</div>"; }
+  function add(el, kids) {
+    (Array.isArray(kids) ? kids : [kids]).forEach(function (k) {
+      if (k == null || k === false || k === "") return;
+      if (Array.isArray(k)) { add(el, k); return; }
+      el.appendChild(typeof k === "object" ? k : document.createTextNode(String(k)));
+    });
+    return el;
+  }
+  function h(tag, cls, kids, attrs) {
+    var el = document.createElement(tag);
+    if (cls) el.className = cls;
+    Object.keys(attrs || {}).forEach(function (k) { if (attrs[k] != null) el.setAttribute(k, String(attrs[k])); });
+    return add(el, kids);
+  }
+  function s(tag, attrs, kids) {
+    var el = document.createElementNS(SVG, tag);
+    Object.keys(attrs || {}).forEach(function (k) { el.setAttribute(k, String(attrs[k])); });
+    return add(el, kids);
+  }
+  function fill(id, kids) {
+    var el = $(id);
+    if (!el) return;
+    while (el.firstChild) el.removeChild(el.firstChild);
+    add(el, kids);
+  }
+  function empty(text) { return h("div", "empty", text); }
+  function b(text) { return h("b", null, text); }
+  function code(text) { return h("code", null, text); }
+  function badge(text, tone) { return h("span", "tag-badge" + (tone ? " " + tone : ""), text); }
+  function kv(label, value) { return h("span", null, [label + " ", b(value == null || value === "" ? "—" : value)]); }
+  function table(head, rows, numeric) {
+    numeric = numeric || [];
+    return h("table", null, [
+      h("thead", null, h("tr", null, head.map(function (c, i) { return h("th", numeric.indexOf(i) >= 0 ? "num" : null, c); }))),
+      h("tbody", null, rows)
+    ]);
+  }
+  function td(value, cls) { return h("td", cls || null, value == null || value === "" ? "—" : value); }
 
+  // ---- formatting
+  function num(v) { return typeof v === "number" && isFinite(v); }
+  function pct(v) {
+    if (!num(v)) return "—";
+    var p = v * 100;
+    return (Math.abs(p - Math.round(p)) < 0.05 ? Math.round(p) : p.toFixed(1)) + "%";
+  }
+  function ms(v) {
+    if (!num(v)) return "—";
+    if (v < 1000) return Math.round(v) + " ms";
+    if (v < 60000) return (v / 1000).toFixed(1) + "s";
+    return Math.floor(v / 60000) + "m " + Math.round((v % 60000) / 1000) + "s";
+  }
+  function usd(v) { return num(v) ? "$" + v.toFixed(v > 0 && v < 0.01 ? 3 : 2) : "—"; }
+  function when(ts) { return String(ts || "").replace("T", " ").slice(0, 16); }
+  function short(v, n) { v = String(v == null ? "" : v); return v.length > n ? v.slice(0, n - 1) + "…" : v; }
+  function plain(v) {
+    if (v == null) return null;
+    if (typeof v === "boolean") return v ? "on" : "off";
+    if (typeof v === "object") return short(JSON.stringify(v), 60);
+    return String(v);
+  }
+
+  // ---- top bar
+  function topbar(d) {
+    var v = d.versions || {}, tags = d.tag_dictionary || [], p = d.pipeline || {};
+    $("title").textContent = "dkify · " + (d.project || "");
+    document.title = "dkify status · " + (d.feature || d.project || "dashboard");
+    var live = $("live");
+    live.className = "pill" + (LIVE ? " live" : "");
+    fill("live", [h("span", "pulse" + (LIVE ? "" : " still")), (LIVE ? "LIVE · " : "SNAPSHOT · ") + (p.pipeline_state || "no pipeline state")]);
+    fill("sub", "feature: " + (d.feature || "—") + " · generated " + when(d.generated_at) +
+      " · " + (d.events || []).length + " recent events");
+    var harness = (v.harness || []).map(function (x) {
+      return x.id + (x.verified === true ? " ✓" : x.verified === false ? " ✗" : "");
+    }).join(", ");
+    var active = tags.filter(function (t) { return t.active; }).length;
+    var dkos = v.dkos_connected;
+    var tel = plain(v.telemetry);
+    fill("pills", [
+      h("span", "pill", ["dkify ", b("v" + (v.dkify_version || "?") + " (" + (v.dkify_sha ? String(v.dkify_sha).slice(0, 12) : "unstamped") + ")")]),
+      v.python_version ? h("span", "pill", ["python ", b(v.python_version)]) : null,
+      v.stack ? h("span", "pill", ["stack ", b(v.stack)]) : null,
+      h("span", "pill" + (harness ? "" : " off"), ["harness ", b(harness || "none")]),
+      h("span", "pill", ["tags ", b(active + "/" + tags.length + " active")]),
+      h("span", "pill " + (dkos ? "dkos" : "off"), ["DK-OS ", b(dkos ? "connected" + (tel ? " · telemetry " + tel : "") : "not connected")])
+    ]);
+  }
+
+  // ---- where it's at
   function pipeline(d) {
-    var p = d.pipeline || {};
-    var c = d.counts || {};
-    var html = d.merged_head ? '<div class="next"><strong>NOT VERIFIED</strong> ' + esc(d.merged_head.replace(/^NOT VERIFIED: /, "")) + "</div>" : "";
-    html += '<div class="next">' + esc(p.next_action || "No Next action recorded (stage-status.md).") + "</div>";
-    html += '<div class="kv"><span>state <b>' + esc(p.pipeline_state || "—") + "</b></span>";
-    html += "<span>stage <b>" + esc(p.current_stage != null ? "Stage " + p.current_stage : "—") +
-      (p.stage_title ? " — " + esc(p.stage_title) : "") + "</b></span>";
-    if (p.exit_gate_type) html += "<span>exit gate <b>" + esc(p.exit_gate_type) + "</b></span>";
-    STATUSES.forEach(function (s) { if (c[s]) html += "<span>" + esc(s) + " <b>" + c[s] + "</b></span>"; });
-    return html + "</div>";
+    var p = d.pipeline || {}, c = d.counts || {}, m = d.metrics || {}, ev = (d.events || [])[(d.events || []).length - 1];
+    $("stage-badge").textContent = (p.current_stage != null ? "Stage " + p.current_stage : "no stage") + " · " + (p.pipeline_state || "—");
+    var meta = [kv("stage", p.current_stage != null ? "Stage " + p.current_stage + (p.stage_title ? " — " + p.stage_title : "") : null)];
+    if (p.exit_gate_type) meta.push(kv("exit gate", p.exit_gate_type));
+    STATUSES.forEach(function (st) { if (c[st]) meta.push(kv(st, c[st])); });
+    meta.push(kv("first-pass", pct(m.first_pass_rate)));
+    meta.push(kv("attempts", m.attempts || 0));
+    fill("pipeline-body", [
+      h("div", "now-doing", p.next_action || "No Next action recorded (stage-status.md)."),
+      h("div", "now-meta", meta),
+      ev ? h("div", "code-line", [when(ev.ts) + "  ", b(ev.event || "event"), ev.task ? " " + ev.task : "",
+        ev.message ? " → " + short(String(ev.message).split("\n")[0], 140) : ""], {title: "latest events.jsonl row"}) : null
+    ]);
   }
 
+  // ---- waves
   function waves(d) {
-    if (!d.waves || !d.waves.length) return empty("No tasks.md for this feature.");
-    return d.waves.map(function (w) {
-      return '<div class="wave"><div class="wave-label">Wave ' + esc(w.wave) + " · " + w.tasks.length + " tasks</div>" +
-        '<div class="tasks">' + w.tasks.map(function (t) {
+    var healed = {};
+    (d.healed_runs || []).forEach(function (r) { if (r && r.task) healed[r.task] = r; });
+    fill("legend", STATUSES.map(function (st) { return h("span", "s-" + st, [h("span", "dot"), st]); })
+      .concat([h("span", "tchip healed", [h("span", "dot"), "self-healed"])]));
+    var c = d.counts || {}, nHealed = Object.keys(healed).length;
+    $("waves-badge").textContent = (c.landed || 0) + " landed · " + (c.awaiting_merge || 0) + " awaiting merge · " +
+      (c.failed || 0) + " failed · " + nHealed + " self-healed";
+    if (!d.waves || !d.waves.length) { fill("waves", empty("No tasks.md for this feature.")); return; }
+    fill("waves", d.waves.map(function (w) {
+      return h("div", "wave-row", [
+        h("span", "wave-tag", "WAVE " + w.wave),
+        h("div", "wave-tasks", (w.tasks || []).map(function (t) {
+          var heal = healed[t.id];
           var tip = t.id + " — " + t.status + (t.lane ? " · " + t.lane : "") + (t.attempts ? " · " + t.attempts + " attempt(s)" : "") +
-            (t.needs && t.needs.length ? " · needs " + t.needs.join(",") : "") + "\n" + (t.description || "");
-          return '<span class="task s-' + esc(t.status) + '" title="' + esc(tip) + '"><span class="dot"></span>' +
-            esc(t.id) + "</span>";
-        }).join("") + "</div></div>";
-    }).join("");
+            (t.needs && t.needs.length ? " · needs " + t.needs.join(",") : "") + (heal ? " · self-healed (" + heal.signature + ")" : "") +
+            "\n" + (t.description || "");
+          var note = heal ? "self-healed" : t.status === "waiting" && t.needs && t.needs.length ? "needs " + t.needs.join(",")
+            : [t.lane, t.attempts > 1 ? "#" + t.attempts : null].filter(Boolean).join(" · ");
+          return h("span", "tchip s-" + t.status + (heal ? " healed" : ""), [h("span", "dot"), t.id, note ? h("small", null, note) : null], {title: tip});
+        }))
+      ]);
+    }));
   }
 
-  function legend() {
-    return STATUSES.map(function (s) {
-      return '<span class="s-' + s + '"><span class="dot"></span>' + s + "</span>";
-    }).join("");
+  // ---- lanes & benchmark
+  function bar(label, mine, base, higherIsBetter, fmt) {
+    fmt = fmt || pct;
+    var cls = "val", text;
+    if (!num(mine)) { cls += " none"; text = "no local data" + (num(base) ? " · baseline " + fmt(base) : ""); }
+    else if (num(base)) {
+      var delta = mine - base, ahead = higherIsBetter ? delta >= 0 : delta <= 0;
+      cls += ahead ? "" : " behind";
+      text = fmt(mine) + " vs " + fmt(base) + " (" + (delta >= 0 ? "+" : "") + (fmt === pct ? (delta * 100).toFixed(1) + " pts" : fmt(delta)) + ")";
+    } else text = fmt(mine) + " · no baseline";
+    var track = h("div", "bar-track");
+    if (fmt === pct && num(mine)) { var f = h("div", "bar-fill"); f.style.width = Math.max(0, Math.min(100, mine * 100)) + "%"; track.appendChild(f); }
+    if (fmt === pct && num(base)) { var mk = h("div", "bar-mark", null, {title: "baseline " + pct(base)}); mk.style.left = Math.max(0, Math.min(99, base * 100)) + "%"; track.appendChild(mk); }
+    return h("div", "bench-row", [h("div", "bench-label", [h("span", null, label), h("span", cls, text)]), fmt === pct ? track : null]);
+  }
+
+  function lanes(d) {
+    var lb = d.lane_benchmarks || {}, local = lb.local || {}, doc = lb.baseline || null, base = (doc && doc.baseline) || {};
+    var baseLanes = base.lanes || {}, mine = {};
+    (local.lanes || []).forEach(function (l) { mine[l.lane] = l; });
+    var names = Object.keys(mine).concat(Object.keys(baseLanes).filter(function (n) { return !mine[n]; }));
+    var win = (doc && doc.window) || {}, stack = (d.versions || {}).stack;
+    $("bench-badge").textContent = doc ? "baseline: " + (plain(doc.cohort) || "DK-OS")
+      + (win.start && win.end ? " · " + String(win.start).slice(0, 10) + "–" + String(win.end).slice(0, 10)
+         : doc.generated_at ? " · " + String(doc.generated_at).slice(0, 10) : "")
+      + (num(doc.threshold) ? " · n≥" + doc.threshold : "")
+      : "no DK-OS baseline" + (stack ? " for " + plain(stack) : "") + " · local history";
+    var rows = names.map(function (n) {
+      var l = mine[n] || {}, bl = baseLanes[n] || {};
+      var baseCell = doc && baseLanes[n] ? h("span", null, [b(pct(bl.first_pass_rate)), " 1st · " + ms(bl.median_ms) + " · " + usd(bl.cost_usd) + "/task"
+        + (bl.model ? " · " + plain(bl.model) : "") + (num(bl.contributors) ? " (" + bl.contributors + ")" : "")]) : null;
+      return h("tr", null, [h("td", null, h("span", "model-tag", n)),
+        td(l.attempts ? pct(l.success_rate) + " (" + l.succeeded + "/" + l.attempts + ")" : null, "num"), td(ms(l.median_ms), "num"),
+        td(baseCell, "num base")]);
+    });
+    fill("lanes", rows.length ? table(["lane", "succeeded", "median", "baseline"], rows, [1, 2, 3])
+      : empty("No attempts recorded on any lane yet."));
+    var hy = d.context_hygiene || {};
+    fill("bench", [
+      bar("First-pass verified rate (this repo vs baseline)", local.first_pass_rate, base.first_pass_rate, true),
+      bar("Prompt cache hit rate (cache_read share of prompt tokens)", hy.cache_hit_rate, base.cache_hit_rate, true),
+      bar("Compactions per measured task", hy.compactions_per_task, base.compactions_per_task, false, function (v) { return num(v) ? (Math.round(v * 100) / 100).toString() : "—"; })
+    ]);
   }
 
   function fpr(d) {
-    var m = d.metrics || {};
-    var series = m.first_pass_by_day || [];
-    var html = '<div class="tiles"><div class="hero">' + pct(m.first_pass_rate) +
-      " <small>" + esc(m.tasks || 0) + " tasks · " + esc(m.attempts || 0) + " attempts</small></div></div>";
-    if (!series.length) return html + empty("No attempts yet.");
-    var W = 320, H = 110, pad = 22, bw = Math.max(6, Math.min(28, (W - pad) / series.length - 4));
-    var svg = '<svg viewBox="0 0 ' + W + " " + (H + 18) + '" width="100%" role="img" aria-label="first-pass rate by day">';
+    var m = d.metrics || {}, series = m.first_pass_by_day || [];
+    var head = h("div", "hero", [pct(m.first_pass_rate) + " ", h("small", null, (m.tasks || 0) + " tasks · " + (m.attempts || 0) + " attempts")]);
+    if (!series.length) { fill("fpr", [head, empty("No attempts yet.")]); return; }
+    var W = 320, H = 64, pad = 26, bw = Math.max(6, Math.min(28, (W - pad) / series.length - 4));
+    var svg = s("svg", {viewBox: "0 0 " + W + " " + (H + 18), width: "100%", role: "img", "aria-label": "first-pass rate by day"});
     [0, 0.5, 1].forEach(function (g) {
       var y = H - g * (H - 10);
-      svg += '<line x1="' + pad + '" x2="' + W + '" y1="' + y + '" y2="' + y + '" stroke="var(--grid)" stroke-width="1"/>' +
-        '<text x="0" y="' + (y + 3) + '">' + g * 100 + "%</text>";
+      add(svg, [s("line", {x1: pad, x2: W, y1: y, y2: y, stroke: "var(--border-strong)", "stroke-width": 1}),
+        s("text", {x: 0, y: y + 3}, g * 100 + "%")]);
     });
-    series.forEach(function (s, i) {
-      var h = Math.max(2, (s.rate || 0) * (H - 10)), x = pad + 4 + i * (bw + 4);
-      svg += '<rect class="bar" rx="3" x="' + x + '" y="' + (H - h) + '" width="' + bw + '" height="' + h + '"><title>' +
-        esc(s.day + ": " + pct(s.rate) + " of " + s.tasks + " task(s)") + "</title></rect>";
-      if (i === 0 || i === series.length - 1) svg += '<text x="' + x + '" y="' + (H + 14) + '">' + esc(s.day.slice(5)) + "</text>";
+    series.forEach(function (p, i) {
+      var hh = Math.max(2, (p.rate || 0) * (H - 10)), x = pad + 4 + i * (bw + 4);
+      add(svg, s("rect", {"class": "bar", rx: 3, x: x, y: H - hh, width: bw, height: hh},
+        s("title", null, p.day + ": " + pct(p.rate) + " of " + p.tasks + " task(s)")));
+      if (i === 0 || i === series.length - 1) add(svg, s("text", {x: x, y: H + 14}, String(p.day).slice(5)));
     });
-    return html + svg + "</svg>";
+    fill("fpr", [head, svg]);
   }
 
-  function jev(d) {
-    var m = d.metrics || {}, mx = m.jev_matrix || {};
-    var total = 0;
-    ["pass", "fail", "uncertain"].forEach(function (v) { total += ((mx[v] || {}).green || 0) + ((mx[v] || {}).red || 0); });
-    var html = '<div class="tiles"><div class="hero">' + pct(m.jev_agreement) + " <small>agreement over " + total +
-      " judged attempts</small></div></div>";
-    var nj = m.not_judged || {}, skipped = !nj.count ? "" : empty(nj.count + " attempt(s) a plugin gate did not judge; latest: " +
-      (nj.latest || []).map(function (r) { return r.task + " " + r.gate + ": " + r.verdict + (r.why ? " (" + r.why + ")" : ""); }).join(", "));
-    if (!total) return html + empty("No Jev verdicts recorded.") + skipped;
-    var max = 1;
-    ["pass", "fail", "uncertain"].forEach(function (v) { max = Math.max(max, (mx[v] || {}).green || 0, (mx[v] || {}).red || 0); });
-    html += '<table><tr><th>Jev \\ gates</th><th>green</th><th>red</th></tr>';
-    ["pass", "fail", "uncertain"].forEach(function (v) {
-      var r = mx[v] || {green: 0, red: 0};
-      function cell(n, agree) {
-        var w = Math.round(60 * n / max);
-        return '<td class="num"><svg width="64" height="10" aria-hidden="true"><rect rx="2" height="10" width="' + Math.max(n ? 2 : 0, w) +
-          '" fill="var(--series-1)" opacity="' + (agree ? 1 : 0.45) + '"/></svg> ' + n + (agree ? "" : " ⚑") + "</td>";
-      }
-      html += "<tr><td>" + v + "</td>" + cell(r.green, v === "pass") + cell(r.red, v !== "pass") + "</tr>";
-    });
-    return html + '</table><div class="empty">⚑ = Jev and the gates disagree.</div>' + skipped;
-  }
-
-  function board(d) {
-    if (!d.board || !d.board.length) return empty("No swarm running (no .dk/runs/*/board.jsonl).");
-    return d.board.slice(0, 3).map(function (b) {
-      var rows = b.rows || [];
-      var cols = ["task", "worker", "lane", "status", "outcome", "ts"].filter(function (k) {
-        return rows.some(function (r) { return r[k] != null; });
-      });
-      var red = b.unverified ? ' — <strong>NOT VERIFIED</strong>: full gates ' + esc((b.full_gates || {}).reason || "not green") +
-        " (`dkify swarm merge --run " + esc(b.run) + "`)" : "";
-      return '<div class="wave-label">run ' + esc(b.run) + red + "</div><table><tr>" + cols.map(function (k) { return "<th>" + k + "</th>"; }).join("") +
-        "</tr>" + rows.map(function (r) {
-          return "<tr>" + cols.map(function (k) { return "<td>" + esc(r[k]) + "</td>"; }).join("") + "</tr>";
-        }).join("") + "</table>";
-    }).join("");
-  }
-
-  function failures(d) {
-    if (!d.failures || !d.failures.length) return empty("No failures recorded.");
-    return "<table><tr><th>when</th><th>task</th><th>#</th><th>outcome</th><th>gates (logs)</th></tr>" +
-      d.failures.map(function (f) {
-        var gates = (f.gates || []).map(function (g) {
-          return g.href ? '<a href="' + esc(g.href) + '">' + esc(g.name) + "</a>" : esc(g.name);
-        }).join(", ");
-        return "<tr><td>" + esc((f.ts || "").replace("T", " ").slice(0, 16)) + "</td><td>" + esc(f.task) + '</td><td class="num">' +
-          esc(f.attempt) + '</td><td><span class="tag bad">' + esc(f.outcome) + "</span></td><td>" + (gates || "—") + "</td></tr>";
-      }).join("") + "</table>";
-  }
-
-  function nudges(d) {
-    if (!d.nudges || !d.nudges.length) return empty("No nudges sent.");
-    var f = d.nudge_funnel || {}, held = f.held || {};
-    var funnel = '<p class="meta">' + esc(f.sent) + " generated · " + esc(f.handed_off || 0) + " handed off · " +
-      Object.keys(held).reduce(function (n, k) { return n + held[k]; }, 0) + " held" +
-      Object.keys(held).sort().map(function (k) { return " (" + esc(k) + " " + esc(held[k]) + ")"; }).join("") +
-      " · " + esc(f.progress_followed || 0) + " followed by progress · target acted on " + esc(f.target_acted || 0) + "/" +
-      esc(f.named_target || 0) + " · " + esc(f.calls_avoided || 0) + " model calls avoided · median generator " +
-      (f.median_generator_ms == null ? "—" : esc(Math.round(f.median_generator_ms)) + " ms") + "</p>";
-    return funnel + '<ul class="tl">' + d.nudges.slice().reverse().slice(0, 12).map(function (n) {
-      var prog = n.progress === true ? '<span class="tag good">progress</span>' :
-        n.progress === false ? '<span class="tag bad">no progress</span>' : '<span class="tag">pending</span>';
-      return '<li><div class="meta">' + esc((n.ts || "").replace("T", " ").slice(0, 16)) + " · " + esc(n.via || "") + " · " +
-        esc(n.mode || "") + (n.delivered ? " · delivered " + esc(n.delivered) : "") + " " + prog +
-        (n.acted === true ? ' <span class="tag good">target acted on</span>' : n.acted === false ? ' <span class="tag bad">target not acted on</span>' : "") + "</div>" + esc(n.text) + "</li>";
-    }).join("") + "</ul>";
+  // ---- assumptions & blockers
+  function assumptions(d) {
+    var rows = d.assumptions || [];
+    $("assume-badge").textContent = rows.length + " recorded · spec.md";
+    fill("assumptions", rows.length ? h("ul", "list", rows.map(function (a, i) {
+      return h("li", null, [h("div", "list-top", [b("A-" + (i < 9 ? "0" : "") + (i + 1)), h("span", "meta", a.source)]), a.text]);
+    })) : empty("No assumptions recorded (spec.md: ## Clarifications answers marked (source: assumption), or ## Assumptions)."));
   }
 
   function blockersView(d) {
-    if (!d.blockers || !d.blockers.length) return empty("No open blockers.");
-    return '<ul class="tl">' + d.blockers.map(function (b) {
-      return "<li><b>" + esc(b.id) + "</b> " + esc(b.title) + ' <span class="tag">' + esc(b.status) + "</span>" +
-        (b.needs_human ? ' <span class="tag bad">needs a human</span>' : "") + "</li>";
-    }).join("") + "</ul>";
+    var rows = d.blockers || [];
+    fill("blockers", rows.length ? h("ul", "list", rows.map(function (x) {
+      return h("li", null, [h("div", "list-top", [b(x.id), h("span", null, [badge(x.status || "Active", "warn"),
+        x.needs_human ? " " : null, x.needs_human ? badge("needs a human", "crit") : null])]), x.title]);
+    })) : empty("No open blockers."));
+  }
+
+  // ---- verification matrix & hygiene
+  function jev(d) {
+    var m = d.metrics || {}, mx = m.jev_matrix || {}, total = 0;
+    ["pass", "fail", "uncertain"].forEach(function (v) { total += ((mx[v] || {}).green || 0) + ((mx[v] || {}).red || 0); });
+    $("jev-badge").textContent = total + " judged · agreement " + pct(m.jev_agreement);
+    var nj = m.not_judged || {};
+    var skipped = nj.count ? empty(nj.count + " attempt(s) a plugin gate did not judge; latest: " + (nj.latest || []).map(function (r) {
+      return r.task + " " + r.gate + ": " + r.verdict + (r.why ? " (" + r.why + ")" : "");
+    }).join(", ")) : null;
+    if (!total) { fill("jev", [empty("No Jev verdicts recorded."), skipped]); return; }
+    var rows = ["pass", "fail", "uncertain"].map(function (v) {
+      var r = mx[v] || {green: 0, red: 0};
+      function cell(n, agree) { return td(n + (agree || !n ? "" : " ⚑"), "num " + (agree && n ? "good" : n ? (v === "uncertain" ? "flag" : "warn") : "")); }
+      return h("tr", null, [h("td", null, [b("Jev " + v.toUpperCase()), v === "pass" ? " (agrees if green)" : v === "fail" ? " (agrees if red)" : " (declined)"]),
+        cell(r.green || 0, v === "pass"), cell(r.red || 0, v !== "pass")]);
+    });
+    fill("jev", [table(["Jev \\ gates", "gates green", "gates red"], rows, [1, 2]),
+      h("div", "empty", "⚑ = Jev and the deterministic gates disagree."), skipped]);
+  }
+
+  function hygiene(d) {
+    var hy = d.context_hygiene, base = ((d.lane_benchmarks || {}).baseline || {}).baseline || {};
+    if (!hy || !hy.measured) { fill("hygiene", empty("No task.usage records yet: `dkify usage capture` measures an attempt from its transcript.")); return; }
+    var cpt = num(hy.compactions_per_task) ? hy.compactions_per_task : null;
+    fill("hygiene", h("ul", "list", [
+      h("li", null, [h("div", "list-top", [b("Context compactions"), badge((cpt == null ? "—" : cpt) + " / TASK · " + (hy.rereads || 0) + " REREADS", cpt ? "warn" : "good")]),
+        "Measured over " + hy.measured + " task.usage record(s)" + (num(base.compactions_per_task) ? "; baseline " + base.compactions_per_task + " per task." : ".")]),
+      h("li", null, [h("div", "list-top", [b("Prompt cache"), badge(pct(hy.cache_hit_rate) + " CACHE_READ", "blue")]),
+        "Share of prompt-side tokens served from the cache" + (num(base.cache_hit_rate) ? " (baseline " + pct(base.cache_hit_rate) + ")." : ".")])
+    ]));
+  }
+
+  // ---- issues & self-heal
+  function heal(d) {
+    var runs = d.healed_runs || [], adv = d.advisories || [], fails = d.failures || [];
+    $("heal-badge").textContent = fails.length + " failure(s) · " + runs.length + " self-healed & verified · " + adv.length + " advisory(ies)";
+    var items = runs.map(function (r) {
+      var proof = r.validation_proof || {};
+      return h("li", null, [
+        h("div", "list-top", [h("span", null, [b(r.task + " · " + (r.category || "repair")), " ", code(r.signature)]), badge("SELF-HEALED → VERIFIED ✓", "purple")]),
+        h("div", null, [b("Issue: "), r.failed_gate ? code(r.failed_gate) : null, " ", short(r.normalised_error, 300)]),
+        h("div", null, [b("Repair: "), r.remediation_summary]),
+        h("div", "meta", "run " + r.run_id + " (from " + r.healed_from_run_id + ") · gates " + ((proof.gates_passed || []).join(", ") || "—") +
+          " · " + ms(proof.duration_ms) + " · dkify " + (proof.dkify_version || "?"))
+      ]);
+    }).concat(adv.map(function (a) {
+      var label = a.status === "fixed" && a.fixed_in ? "FIXED IN " + a.fixed_in : String(a.status || "advisory").toUpperCase();
+      return h("li", null, [h("div", "list-top", [code(a.fingerprint || "?"), badge(label, "blue")]),
+        a.hint || "DK-OS advisory for this incident fingerprint (`dkify doctor` names it when it is open here).",
+        a.advised_at ? h("div", "meta", "advised " + when(a.advised_at)) : null]);
+    }));
+    fill("heal", items.length ? h("ul", "list", items)
+      : empty("No validated self-heals yet: `dkify heal` writes .dk/runs/<run>/heal.json only after the full gates pass."));
+    if (!fails.length) { fill("failures", empty("No failures recorded.")); return; }
+    fill("failures", table(["when", "task", "#", "outcome", "gates (logs)"], fails.map(function (f) {
+      var gates = [];
+      (f.gates || []).forEach(function (g, i) {
+        if (i) gates.push(", ");
+        var safe = g.href && !/^[a-z][a-z0-9+.-]*:/i.test(g.href);
+        gates.push(safe ? h("a", null, g.name, {href: g.href}) : g.name);
+      });
+      return h("tr", null, [td(when(f.ts), "num"), td(f.task), td(f.attempt != null ? String(f.attempt) : null, "num"),
+        h("td", null, badge(f.outcome, "crit")), td(gates.length ? gates : null)]);
+    }), [0, 2]));
+  }
+
+  // ---- tags & constitution
+  function tagsView(d) {
+    var tags = d.tag_dictionary || [];
+    var active = tags.filter(function (t) { return t.active; }).length;
+    $("tags-badge").textContent = active + "/" + tags.length + " active · " + tags.filter(function (t) { return t.source === "custom"; }).length + " custom";
+    fill("tags", tags.length ? table(["tag", "rule", "source", "status"], tags.map(function (t) {
+      return h("tr", null, [h("td", "id", b("[" + t.id + "]")), td(t.title), td(t.source === "dictionary" ? "dkify tags.toml" : "project config"),
+        h("td", "num", badge(t.active ? "ACTIVE" : t.configured ? "INACTIVE" : "AVAILABLE", t.active ? "good" : null))]);
+    }), [3]) : empty("No tags in the dictionary or the project config."));
+    var cs = d.constitution_scores || [];
+    fill("constitution", cs.length ? table(["id", "principle", "binding", "score", "fleet"], cs.map(function (p) {
+      var sc = num(p.score) ? p.score : null;
+      return h("tr", null, [h("td", "id", b(p.id)), td(p.title), td(p.binding ? h("span", null, [code(p.binding),
+        p.active === false ? " (inactive)" : ""]) : null), td(sc == null ? null : String(sc), "num" + (sc == null ? "" : sc >= 70 ? " good" : sc < 40 ? " warn" : "")),
+        td(num(p.fleet_score) ? String(p.fleet_score) : null, "num")]);
+    }), [3, 4]) : empty("No constitution found (`dkify constitution show`)."));
+  }
+
+  // ---- swarm board
+  function board(d) {
+    var runs = d.board || [];
+    $("board-badge").textContent = runs.length ? runs.length + " run(s) · newest first" : "idle";
+    if (!runs.length) { fill("board", empty("No swarm running (no .dk/runs/*/board.jsonl).")); return; }
+    fill("board", runs.slice(0, 3).map(function (r) {
+      var rows = r.rows || [];
+      var cols = ["task", "worker", "lane", "status", "outcome", "ts"].filter(function (k) {
+        return rows.some(function (x) { return x[k] != null; });
+      });
+      var head = h("div", "meta", ["run " + r.run, r.unverified ? h("span", null, [" — ", h("strong", "unverified", "NOT VERIFIED"),
+        ": full gates " + ((r.full_gates || {}).reason || "not green") + " (`dkify swarm merge --run " + r.run + "`)"]) : null]);
+      return h("div", null, [head, table(cols, rows.map(function (x) {
+        return h("tr", null, cols.map(function (k) { return td(x[k] == null ? null : typeof x[k] === "object" ? JSON.stringify(x[k]) : String(x[k])); }));
+      }))]);
+    }));
+  }
+
+  // ---- nudges (nudge_funnel)
+  function nudges(d) {
+    var list = d.nudges || [], f = d.nudge_funnel || {}, held = f.held || {};
+    $("nudge-badge").textContent = (f.sent || 0) + " generated · " + (f.calls_avoided || 0) + " calls avoided";
+    if (!list.length) { fill("nudges", empty("No nudges sent.")); return; }
+    var heldN = Object.keys(held).reduce(function (n, k) { return n + held[k]; }, 0);
+    var funnel = h("p", "funnel", (f.sent || 0) + " generated · " + (f.handed_off || 0) + " handed off · " + heldN + " held" +
+      Object.keys(held).sort().map(function (k) { return " (" + k + " " + held[k] + ")"; }).join("") +
+      " · " + (f.progress_followed || 0) + " followed by progress · target acted on " + (f.target_acted || 0) + "/" + (f.named_target || 0) +
+      " · " + (f.calls_avoided || 0) + " model calls avoided · median generator " +
+      (num(f.median_generator_ms) ? Math.round(f.median_generator_ms) + " ms" : "—"));
+    fill("nudges", [funnel, h("ul", "list", list.slice().reverse().slice(0, 12).map(function (n) {
+      var tags = [n.progress === true ? badge("progress", "good") : n.progress === false ? badge("no progress", "crit") : badge("pending")];
+      if (n.acted === true) tags.push(" ", badge("target acted on", "good"));
+      if (n.acted === false) tags.push(" ", badge("target not acted on", "crit"));
+      return h("li", null, [h("div", "list-top", [h("span", "meta", when(n.ts) + " · " + (n.via || "") + " · " + (n.mode || "") +
+        (n.delivered ? " · delivered " + n.delivered : "")), h("span", null, tags)]), n.text]);
+    }))]);
   }
 
   function render(d) {
     if (!d) return;
-    $("title").textContent = "dkify · " + (d.project || "") + (d.feature ? " · " + d.feature : "");
-    document.title = "dkify · " + (d.feature || d.project || "dashboard");
-    $("sub").textContent = "generated " + (d.generated_at || "");
-    $("pipeline-body").innerHTML = pipeline(d);
-    $("legend").innerHTML = legend();
-    $("waves").innerHTML = waves(d);
-    $("fpr").innerHTML = fpr(d);
-    $("jev").innerHTML = jev(d);
-    $("board").innerHTML = board(d);
-    $("failures").innerHTML = failures(d);
-    $("nudges").innerHTML = nudges(d);
-    $("blockers").innerHTML = blockersView(d);
-    $("foot").textContent = (d.schema || "") + " · " + (d.events || []).length + " recent events";
+    var parts = [topbar, pipeline, waves, lanes, fpr, assumptions, blockersView, jev, hygiene, heal, tagsView, board, nudges];
+    parts.forEach(function (fn) {
+      try { fn(d); } catch (e) { if (window.console) console.error("dkify dashboard:", fn.name, e); }
+    });
+    $("foot").textContent = (d.schema || "") + " · generated " + (d.generated_at || "") + " · " + (d.events || []).length +
+      " recent events" + (LIVE ? " · refreshes every 5s" : " · static snapshot (`dkify dashboard --serve` refreshes)");
   }
 
   var initial = null;
   try { initial = JSON.parse($("dk-data").textContent); } catch (e) { initial = null; }
   render(initial);
-  if (/^https?:$/.test(location.protocol)) {
-    var poll = function () {
+  if (LIVE) {
+    setInterval(function () {
       fetch("data.json", {cache: "no-store"}).then(function (r) { return r.ok ? r.json() : null; })
         .then(function (d) { if (d) render(d); }).catch(function () {});
-    };
-    setInterval(poll, 5000);
+    }, 5000);
   }
 })();
 </script>

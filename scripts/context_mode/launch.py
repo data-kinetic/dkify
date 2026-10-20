@@ -13,7 +13,6 @@ import shlex
 import shutil
 import signal
 import subprocess
-import sys
 import time
 import uuid
 from collections.abc import Callable, Mapping
@@ -255,8 +254,7 @@ def launch(
 
     if not no_capture:
         if capture is None:
-            sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-            from run_usage import capture as run_capture  # noqa: PLC0415
+            from dkify import usage as run_capture  # noqa: PLC0415  (scripts/run_usage is dkify.usage, #615)
 
             capture = run_capture.capture
         capture(project, session=sid)  # prints its own closing line

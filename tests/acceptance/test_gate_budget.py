@@ -74,7 +74,8 @@ def _gates(run: str, budget: int, extra: str = "") -> str:
 
 
 def _start(repo: Repo, *argv: str) -> subprocess.Popen:
-    repo.env.pop("PYTEST_XDIST_AUTO_NUM_WORKERS", None)  # this suite may itself run as a gate
+    for key in ("PYTEST_XDIST_AUTO_NUM_WORKERS", "DK_GATE_SLOT_PID"):  # this suite may itself run as a gate
+        repo.env.pop(key, None)
     return subprocess.Popen([sys.executable, "-m", "dkify", *argv], cwd=repo.root, env=repo.env,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
@@ -191,3 +192,20 @@ def test_a_session_held_at_the_turnstile_says_so_and_then_who_holds_the_slot(tmp
     assert "waiting for gate budget: g is at the turnstile, which another process has held for over a second" in first
     assert f"waiting for gate budget: g needs a slot, and all 1 are held by pid {holder.pid} (vitest)" in second
     assert gate.returncode == 0 and "gates: pass" in rest, rest + err
+
+
+def test_a_dkify_run_inside_a_gate_runs_inside_that_gates_grant(tmp_path: Path) -> None:
+    """#730: an outer gate held the whole budget and its tests ran `dkify task verify`, whose gate waited for slots
+    its own parent held until budget_timeout_s. Another project, one machine: the inner gate runs in the outer grant."""
+    (tmp_path / "inner").mkdir()
+    (tmp_path / "outer").mkdir()
+    inner = make_repo(tmp_path / "inner", GEN_TASKS, config=_gates("echo inner got $DK_GATE_WORKERS", 2))
+    outer = make_repo(tmp_path / "outer", GEN_TASKS,
+                      config=_gates(f"cd {inner.root} && {sys.executable} -m dkify gates run", 2) + "budget_timeout_s = 5\n")
+    gate = _start(outer, "gates", "run")
+    out, err = gate.communicate(timeout=120)
+    assert gate.returncode == 0 and "gates: pass" in out, out + err
+    log = next((outer.root / ".dk/runs").glob("*/gates/g.log")).read_text()
+    assert "g runs inside the grant of pid" in log and "(2 slots) and takes none of its own" in log
+    assert "waiting for gate budget" not in log  # the nested dkify has the outer's DKIFY_HOME: one machine budget
+    assert "inner got 2" in next((inner.root / ".dk/runs").glob("*/gates/g.log")).read_text()

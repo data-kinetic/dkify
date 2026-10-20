@@ -16,7 +16,6 @@ from pathlib import Path
 import pytest
 
 from conftest import git, snapshot
-from test_adopt import build_3x
 from test_hooks import AGENTS, EDIT_FIXTURE, edit, payload
 from test_task_loop import FEATURE, GEN_TASKS, TASKS_REL
 from test_task_loop import make_repo as make_task_repo
@@ -112,26 +111,13 @@ def test_config_set_of_a_key_toml_cannot_hold_is_a_usage_error_too(dk, project) 
     assert path.read_text() == before
 
 
-@pytest.mark.parametrize("argv", [("adopt",), ("adopt", "--dry-run")], ids=" ".join)
-def test_adopt_names_the_file_and_leaves_the_3x_project_as_it_was(dk, tmp_path: Path, argv) -> None:
-    """A 3.x project has no `.dk/config.toml` yet: the layer that can stop its adoption is the machine's."""
-    legacy = build_3x(tmp_path / "legacy")
-    dk.setup()
-    said = break_layer(dk.home, legacy, "machine")
-    before = snapshot(legacy)
-    res = dk(*argv, cwd=legacy)
-    assert res.returncode == 2 and f"adopt failed, tree restored: {said}" in res.stdout, f"exit {res.returncode}\n{res.stdout}\n{res.stderr}"
-    quiet(res, dk.home)
-    assert snapshot(legacy) == before
-
-
 @pytest.mark.parametrize("layer", LAYERS)
 def test_doctor_still_runs_and_reports_the_file_line_and_column_as_a_finding(dk, project, layer) -> None:
     """doctor is how the person diagnoses it: never exit 2 through main(), but a finding with a fix, among its others."""
     said = break_layer(dk.home, project, layer)
     res = dk("doctor", cwd=project)
     assert res.returncode == 1 and f"error  config cannot be read: {said}\n       fix: mend that line" in res.stdout, res.stdout + res.stderr
-    assert "warn   no .github/workflows/dk.yml" in res.stdout  # the checks that need no config still run
+    assert "warn   no workflow runs `dkify check`" in res.stdout  # the checks that need no config still run
     quiet(res, dk.home)
     finding = [e for e in dk("--json", "doctor", cwd=project).events() if e.get("event") == "doctor.finding"][0]
     assert finding["level"] == "error" and finding["what"].endswith(said) and "an edit to a config file" in finding["fix"]

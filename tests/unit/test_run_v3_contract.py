@@ -217,6 +217,13 @@ def test_each_contract_file_is_its_pinned_bytes(name):
     assert _digest_problem(name, (REPO / name).read_bytes()) is None
 
 
+def test_the_packaged_schema_is_the_contract_byte_for_byte():
+    """#615: packaged dkify validates its export against share/data/dk.run.v3.json, which must be these bytes."""
+    shipped = REPO / "src" / "dkify" / "share" / "data" / "dk.run.v3.json"
+    assert shipped.read_bytes() == RUN_V3.read_bytes()
+    assert _digest_problem("schemas/dk.run.v3.json", shipped.read_bytes()) is None
+
+
 @pytest.mark.parametrize("offset", [0, 1000, -2])
 def test_one_flipped_byte_fails_the_pin(offset):
     """Planted violation: one byte anywhere and the schema is no longer the contract."""
