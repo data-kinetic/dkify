@@ -132,8 +132,7 @@ def cmd_feature(args: argparse.Namespace) -> int:
 
 def cmd_path(args: argparse.Namespace) -> int:
     found = ("packaged", paths.PACKAGE_SHARE / args.rel) if args.packaged else paths.resolve(args.rel, paths.find_project())
-    found = found if found and found[1].is_file() else None
-    if not found:
+    if not found or not found[1].is_file():
         emit.event("error", f"no layer provides {args.rel}", log=False)
         return 1
     emit.result({"rel": args.rel, "layer": found[0], "path": str(found[1])}, str(found[1]))
