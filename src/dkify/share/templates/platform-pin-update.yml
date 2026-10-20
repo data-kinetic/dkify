@@ -1,0 +1,96 @@
+# dkify platform pin updater (#792, C8d): when dkav3 publishes a newer platform-v<semver> release, open a PR in THIS
+# repo that pins it: its assets, verified against its SHA256SUMS, into .dk/platform/, and the tag and sha256 values into
+# .dk/app.toml [platform]. App CI (dkify app check, PLATFORM_PIN, platform-compat) then reads them offline.
+# - Credentials: the dkify-updater GitHub App (owner, 2026-10-20), installed on dk-alchemy-v3 (contents: read) and on
+#   this repo (contents + pull-requests: write); secrets DKIFY_UPDATER_APP_ID and DKIFY_UPDATER_PRIVATE_KEY. Its
+#   short-lived installation token is scoped to those two repos. Never GITHUB_TOKEN: a PR it opens runs no checks.
+# - It never writes to dk-alchemy-v3, and it never merges: the PR goes through this repo's required checks and review.
+name: platform-pin-update
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-pin-update
+  cancel-in-progress: false
+
+jobs:
+  pin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/create-github-app-token@v1
+        id: app
+        with:
+          app-id: ${{ secrets.DKIFY_UPDATER_APP_ID }}
+          private-key: ${{ secrets.DKIFY_UPDATER_PRIVATE_KEY }}
+          owner: data-kinetic
+          repositories: dk-alchemy-v3,${{ github.event.repository.name }}
+
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ steps.app.outputs.token }}
+
+      - name: Newest published platform release
+        id: release
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          set -euo pipefail
+          tag=$(gh release list -R data-kinetic/dk-alchemy-v3 --exclude-drafts --exclude-pre-releases --limit 100 \
+                  --json tagName --jq '[.[].tagName | select(test("^platform-v[0-9]+\\.[0-9]+\\.[0-9]+$"))]
+                  | sort_by(ltrimstr("platform-v") | split(".") | map(tonumber)) | last // empty')
+          [ -n "$tag" ] || { echo "no published platform release"; exit 0; }
+          current=$(cat .dk/platform/RELEASE 2>/dev/null || true)
+          if [ "$tag" = "$current" ]; then echo "already pinned to $tag"; exit 0; fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: dkify pin
+        if: steps.release.outputs.tag
+        id: pin
+        run: |
+          set -euo pipefail
+          sha=$(grep -Ex '[0-9a-f]{40}' .github/dkify.pin 2>/dev/null | head -n 1 || true)
+          [ -n "$sha" ] || { echo "::error title=dkify::.github/dkify.pin names no 40-hex dkify commit"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Check out dkify at the pinned commit
+        if: steps.release.outputs.tag
+        uses: actions/checkout@v4
+        with:
+          repository: data-kinetic/dkify
+          ref: ${{ steps.pin.outputs.sha }}
+          path: .dkify-src
+          token: ${{ secrets.DKIFY_TOKEN || github.token }}
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v6
+        if: steps.release.outputs.tag
+
+      - name: Pin and open the PR
+        if: steps.release.outputs.tag
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          uv tool install --quiet --python 3.14 ./.dkify-src && rm -rf .dkify-src
+          export PATH="$(uv tool dir --bin):$PATH"
+          gh release download "$TAG" -R data-kinetic/dk-alchemy-v3 -D "${RUNNER_TEMP}/platform" \
+            -p platform.json -p dkav3.app.v1.schema.json -p SHA256SUMS
+          dkify app pin --tag "$TAG" --from "${RUNNER_TEMP}/platform"
+          dkify app check
+          branch="dkify/platform-pin-$TAG"
+          git config user.name "dkify-updater[bot]"
+          git config user.email "dkify-updater[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add .dk/app.toml .dk/platform
+          git commit -qm "chore(platform): pin $TAG"
+          git push -q --force-with-lease origin "$branch"
+          gh pr view "$branch" >/dev/null 2>&1 || gh pr create --head "$branch" --title "chore(platform): pin $TAG" \
+            --body "dkav3 published $TAG. Its assets are verified against its SHA256SUMS and committed to .dk/platform/; .dk/app.toml [platform] pins the tag and sha256 values. \`dkify app check\` passed; platform-compat proves current and next on this PR."

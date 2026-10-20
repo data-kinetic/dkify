@@ -10,4 +10,4 @@
 ## Phase 2 — CI jobs (US3, US4; wait for the published platform.json)
 
 - [x] T003 [US3] [needs:T002] [kind:code] [model:mid] `platform-compat` CI template job and `dkify app compat-plan` (FR-004, SC-003) — `src/dkify/share/templates/platform-compat.yml`, `src/dkify/app.py`, `tests/unit/test_app_check.py`
-- [ ] T004 [US4] [needs:T002] [kind:code] [model:mid] Pin-updater CI template job (dkify-updater App token; commits the verified `.dk/platform/` assets) and `dkify app pin` (FR-005) — `src/dkify/share/templates/platform-pin-update.yml`, `src/dkify/app.py`, `tests/unit/test_app_check.py`
+- [x] T004 [US4] [needs:T002] [kind:code] [model:mid] Pin-updater CI template job (dkify-updater App token; commits the verified `.dk/platform/` assets) and `dkify app pin` (FR-005) — `src/dkify/share/templates/platform-pin-update.yml`, `src/dkify/app.py`, `tests/unit/test_app_check.py`

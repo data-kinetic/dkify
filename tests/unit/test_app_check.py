@@ -89,6 +89,37 @@ def test_the_platform_compat_template_runs_the_plan_and_starts_postgres_itself()
     assert "initdb" in steps["Postgres on the platform image"]["run"]
 
 
+def test_pin_writes_verified_assets_and_only_the_platform_block(project, tmp_path, capsys):
+    """C8d: what the pin-updater job runs after downloading a release (dkav3 is private, so the job downloads)."""
+    toml = project / ".dk" / "app.toml"
+    toml.write_text((CORPUS / "valid" / "dk-os.toml").read_text())
+    before = toml.read_text()
+    release = tmp_path / "release"
+    release.mkdir()
+    assets = json.loads((CORPUS / "releases.json").read_text())["releases"][0]["assets"]
+    for name, text in assets.items():
+        (release / name).write_text(text)
+    assert cli.main(["app", "pin", "--tag", "platform-v1.0.1", "--from", str(release)]) == 0
+    after = toml.read_text()
+    assert 'tag = "platform-v1.0.1"' in after and after.replace("platform-v1.0.1", "platform-v1.0.0") == before
+    assert (project / ".dk" / "platform" / "RELEASE").read_text() == "platform-v1.0.1\n"
+    assert {p.name for p in (project / ".dk" / "platform").iterdir()} == {"platform.json", app.SCHEMA_FILE, "SHA256SUMS", "RELEASE"}
+    (release / "platform.json").write_text("{}")  # not what its SHA256SUMS says: nothing pinned
+    toml.write_text(before)
+    assert cli.main(["app", "pin", "--tag", "platform-v9.9.9", "--from", str(release)]) == 2 and toml.read_text() == before
+
+
+def test_the_pin_update_template_uses_the_updater_app_and_never_github_token():
+    import yaml
+
+    wf = yaml.safe_load((paths.PACKAGE_SHARE / "templates" / "platform-pin-update.yml").read_text())
+    steps = wf["jobs"]["pin"]["steps"]
+    assert steps[0]["uses"].startswith("actions/create-github-app-token@") and "DKIFY_UPDATER_PRIVATE_KEY" in str(steps[0])
+    run = next(s["run"] for s in steps if s.get("name") == "Pin and open the PR")
+    assert "dkify app pin" in run and "dkify app check" in run and "gh pr create" in run
+    assert "GITHUB_TOKEN" not in str([s.get("env") for s in steps])
+
+
 def test_the_cli_reads_committed_platform_assets_and_checks_the_pin_only(project, capsys):
     """The pin updater commits .dk/platform/ (dkav3 is private): app CI checks offline against it."""
     (project / ".dk" / "app.toml").write_text((CORPUS / "valid" / "minimal.toml").read_text())

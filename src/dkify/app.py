@@ -181,6 +181,39 @@ def cmd_compat_plan(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_pin(args: argparse.Namespace) -> int:
+    """Pin a downloaded dkav3 release: its assets, verified against its SHA256SUMS, into .dk/platform/, and the tag and
+    sha256 values into app.toml's [platform]. Offline: the pin-updater job downloads (dkav3 is private)."""
+    project, src = paths.find_project() or Path.cwd(), Path(args.source)
+    sums = (src / "SHA256SUMS").read_text() if (src / "SHA256SUMS").is_file() else ""
+    digests = {n: hashlib.sha256((src / n).read_bytes()).hexdigest() for n in COVERED if (src / n).is_file()}
+    if len(digests) < len(COVERED) or any(f"{d}  {n}" not in sums.splitlines() for n, d in digests.items()):
+        emit.event("error", f"{src}: platform.json and {SCHEMA_FILE} must be there and match its SHA256SUMS; nothing pinned", log=False)
+        return 2
+    toml = project / ".dk" / "app.toml"
+    text, n = re.subn(r'(\[platform\]\s*\ntag\s*=\s*)"[^"]*"', rf'\g<1>"{args.tag}"', toml.read_text())
+    for name, digest in digests.items():
+        text, k = re.subn(rf'("{re.escape(name)}"\s*=\s*)"[0-9a-f]{{64}}"', rf'\g<1>"{digest}"', text)
+        n += k
+    if n != 1 + len(COVERED):
+        emit.event("error", f"{toml}: no [platform] tag and sha256 entries to update; add them once by hand", log=False)
+        return 2
+    import os
+
+    def put(path: Path, data: bytes) -> None:  # write-temp-then-replace: nothing half-written
+        path.with_name(f".{path.name}.tmp").write_bytes(data)
+        os.replace(path.with_name(f".{path.name}.tmp"), path)
+
+    pinned = project / ".dk" / "platform"
+    pinned.mkdir(parents=True, exist_ok=True)
+    for name in (*COVERED, "SHA256SUMS"):
+        put(pinned / name, (src / name).read_bytes())
+    put(pinned / "RELEASE", f"{args.tag}\n".encode())
+    put(toml, text.encode())
+    emit.result({"tag": args.tag, "sha256": digests}, f"pinned {args.tag} in {toml.relative_to(project)} and .dk/platform/")
+    return 0
+
+
 def register(sub: argparse._SubParsersAction) -> None:
     p = sub.add_parser("app", help="an app's own .dk/app.toml against dkav3's dkav3.app.v1 contract")
     asub = p.add_subparsers(dest="app_action", metavar="<action>", required=True)
@@ -193,3 +226,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     m.add_argument("--env", choices=["local", "stage", "prd"], help="the environment to prove (default: stage, prd, local "
                    "in that order of the app's environments)")
     m.set_defaults(fn=cmd_compat_plan)
+    q = asub.add_parser("pin", help="pin a downloaded dkav3 release into .dk/platform/ and app.toml (the pin updater)")
+    q.add_argument("--tag", required=True, help="the release tag, e.g. platform-v1.0.0")
+    q.add_argument("--from", dest="source", required=True, help="the directory holding its downloaded assets and SHA256SUMS")
+    q.set_defaults(fn=cmd_pin)
