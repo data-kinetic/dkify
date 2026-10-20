@@ -21,7 +21,6 @@ EXPECTED = json.loads((FIXTURE / "expected.json").read_text())
 SID, FEATURE, CANARY = EXPECTED["session"], EXPECTED["feature"], "CANARY-TEXT-DO-NOT-LEAK"
 SPEC = "/example/.dk/specs/001-demo/spec.md"
 sys.path.insert(0, str(REPO / "scripts"))
-RED = pytest.mark.xfail(strict=True, raises=ModuleNotFoundError, reason="red until T010: scripts/ground_cost.py does not exist yet")
 
 
 def ground_cost():
@@ -66,7 +65,6 @@ def moment(value: str) -> datetime:
     return usage.parse_ts(value)
 
 
-@RED
 def test_the_window_runs_from_the_first_prompt_to_the_first_spec_write(transcripts, project, capsys) -> None:
     assert run(["--json"]) == 0
     [record] = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
@@ -100,7 +98,6 @@ def _shell_writes_the_spec(lines: list[dict]) -> list[dict]:
     return lines
 
 
-@RED
 @pytest.mark.parametrize(("how", "tokens", "messages"), [
     ("subagent-write", {"prompt": 162, "completion": 38, "thinking": None, "cache_read": 2570, "cache_write": 200}, 4),
     ("shell-heredoc", EXPECTED["tokens"], EXPECTED["messages"]),
@@ -131,7 +128,6 @@ def _no_messages(lines: list[dict]) -> list[dict]:
     return [lines[0], write]
 
 
-@RED
 @pytest.mark.parametrize(("reason", "mutate"), [
     ("transcript-missing", None), ("prompt-not-found", _no_prompt),
     ("spec-write-not-found", _no_spec_write), ("window-empty", _no_messages),
@@ -150,7 +146,6 @@ def test_each_reason_it_cannot_measure(transcripts, project, reason, mutate) -> 
     assert record["tokens"] == dict.fromkeys(usage.BUCKETS)  # unknown is null, never 0
 
 
-@RED
 def test_the_record_is_appended_once_unless_recompute(transcripts, project) -> None:
     assert run() == 0 and len(records(project)) == 1
     assert run() == 0 and len(records(project)) == 1  # a repeat appends nothing
@@ -158,7 +153,6 @@ def test_the_record_is_appended_once_unless_recompute(transcripts, project) -> N
     assert [r["revision"] for r in records(project)] == [1, 2]
 
 
-@RED
 def test_nothing_from_the_transcript_enters_the_record(transcripts, project, capsys) -> None:
     assert run(["--json"]) == 0
     assert CANARY not in capsys.readouterr().out
