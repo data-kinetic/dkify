@@ -833,3 +833,125 @@ tests = [
   "tests/unit/test_context_mode_replay.py::test_a_planted_leftover_fails_the_check_and_stops_the_replay",
 ]
 notes = "DKDEVOPS-418 (feature 004, Stage 4, FR-025-FR-029): scripts/context_mode replay runs dk-os 012's forced-compaction replay serially, one agent process at a time, arms alternating per case (off/on, then on/off), waiting while the 1-minute load exceeds dkify.budget.size (#607, on main since 3.7.0; refuses without it); each run in its own worktree and process group, the off arm with only 3.0's ported compaction recorder, the on arm with the opt-in's wiring plus the recorder; dk.run.v3 records and dk.context-mode-replay.v1 matrix.json with no combined score; every worktree, state dir and process group removed and proved gone before the next case (a planted leftover of each kind stops it). Dry run with a fake claude: verification/step-7-replay-dry.md. The 20-run replay on dk-os waits on 012's 3.x-era task list (X-C)."
+
+
+[legacy-purge]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_legacy_manifest.py::test_an_app_owned_manifest_is_an_ordinary_file",
+  "tests/unit/test_legacy_manifest.py::test_a_real_3x_manifest_is_still_refused_without_naming_adopt",
+  "tests/unit/test_legacy_manifest.py::test_adopt_is_no_longer_a_command",
+  "tests/unit/test_legacy_clean.py::test_purge_deletes_the_leftovers_and_nothing_else",
+  "tests/unit/test_legacy_clean.py::test_dry_run_names_and_keeps_everything",
+  "tests/unit/test_legacy_clean.py::test_setup_purges",
+]
+notes = "005 Stage 1: `dkify adopt` retired, 3.x recognised by manifest keys (#733), `dkify clean --legacy` and the setup purge."
+
+[fail-closed-sync-check]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_sync_check.py::test_check_exits_1_naming_the_hand_edited_skill",
+  "tests/unit/test_sync_check.py::test_check_is_green_again_once_forced",
+  "tests/unit/test_sync_check.py::test_doctor_names_the_kept_file_instead_of_advising_sync",
+]
+notes = "`sync --check` exits 1 on a kept hand-edited dkify-owned file (#731); the harness leg fails on a nested `fail` (#721, #722)."
+
+[feature-numbers-and-rename]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_feature_rename.py::test_renumber_moves_dir_rewrites_headers_and_pointer",
+  "tests/unit/test_feature_rename.py::test_a_bare_slug_keeps_the_number_and_git_tracks_the_move",
+  "tests/unit/test_feature_rename.py::test_refuses_while_a_task_is_open",
+]
+notes = "feature numbers checked against .dk/specs on every ref (#704); `dkify feature rename` (#705)."
+
+[collision-free-ids-and-merged-head]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_memory_ids.py::test_skills_that_record_decisions_use_date_slug_ids",
+  "tests/unit/test_memory_ids.py::test_lessons_take_date_slug_ids_and_old_ones_keep_theirs",
+  "tests/acceptance/test_merged_head.py::test_merging_main_is_not_verified_until_the_full_gates_pass_on_that_head",
+]
+notes = "date-slug decision/lesson ids with merge=union (#706); NOT VERIFIED after merging the default branch until the full gates pass (#708)."
+
+[tag-dictionary]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_tags_dictionary.py::test_the_catalog_is_the_eight_tag_dictionary",
+  "tests/unit/test_tags_dictionary.py::test_every_dictionary_tag_validates_and_has_fixtures",
+  "tests/unit/test_tags_dictionary.py::test_self_test_passes_for_all_eight_within_two_seconds",
+  "tests/unit/test_tags_dictionary.py::test_self_test_can_fail_when_a_rule_stops_catching_its_violation",
+]
+notes = "the 8-tag Consolidated Tag Dictionary with control/violation fixtures and `dkify tag check --self-test`."
+
+[constitution]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_constitution.py::test_tiers_resolve_repo_over_machine_over_packaged",
+  "tests/unit/test_constitution.py::test_setup_installs_when_missing_and_keeps_an_edited_copy",
+  "tests/unit/test_constitution.py::test_show_scores_lists_ten_principles_with_null_for_no_data",
+  "tests/unit/test_constitution.py::test_a_principle_with_two_tags_is_active_only_when_both_are",
+  "tests/unit/test_constitution.py::test_apply_adds_the_tag_and_runs_its_self_test",
+]
+notes = "3-tier constitution (packaged, machine, repo) and `dkify constitution show|recommend|apply` with computed Impact Scores."
+
+[usage-in-core]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_usage.py::test_verify_captures_task_usage_from_the_transcript",
+  "tests/unit/test_usage.py::test_an_exception_in_capture_never_reaches_the_verdict",
+  "tests/unit/test_usage.py::test_task_verify_keeps_its_verdict_and_one_result_line_without_a_transcript",
+  "tests/unit/test_usage.py::test_usage_export_runs_from_the_installed_package",
+]
+notes = "#615: `dkify usage capture|export|show` packaged; `task verify` captures task.usage best-effort."
+
+[dkos-contracts]
+status = "green"
+stage = "C1"
+tests = [
+  "tests/unit/test_contracts.py::test_each_contract_file_is_its_pinned_bytes",
+  "tests/unit/test_contracts.py::test_the_digest_redaction_vector_holds",
+  "tests/unit/test_contracts.py::test_no_produced_document_is_path_or_secret_shaped",
+  "tests/unit/test_contracts.py::test_each_pull_is_its_frozen_output",
+  "tests/unit/test_contracts.py::test_a_salt_already_there_is_never_replaced",
+]
+notes = "dk.telemetry-digest.v1, dk.incident.v1, dk.heal.patch.v1 and the three dkify-ops pulls, pinned with golden vectors (dkify#738)."
+
+[check-trace]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_check_trace.py::test_defined_ids_only_and_all_range_forms",
+  "tests/unit/test_check_trace.py::test_doc_manual_exemptions_and_missing_doc",
+  "tests/unit/test_check_trace.py::test_exit_codes",
+]
+notes = "#709: `dkify check --trace` traces FR/SC ids to the tests that cite them."
+
+[grounding-and-model]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_ground_model.py::test_ground_status_fresh_stale_unverifiable_and_probe",
+  "tests/unit/test_ground_model.py::test_model_init_render_and_check_after_a_hand_edit",
+  "tests/unit/test_ground_model.py::test_check_leg_skips_fails_on_drift_and_passes_with_the_node",
+  "tests/unit/test_ground_model.py::test_cross_branch_citation_names_both_branches",
+]
+notes = "#710 grounding notes (`dkify ground status`) and the mechanical core of #711 (`dkify model`, the check leg); the rest of both is follow-up work."
+
+[heal]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_heal.py::test_a_correct_patch_heals_writes_a_valid_record_and_leaves_the_checkout",
+  "tests/unit/test_heal.py::test_a_wrong_patch_is_red_and_writes_nothing",
+  "tests/unit/test_heal.py::test_apply_lands_the_verified_commit_and_closes_the_open_attempt",
+  "tests/unit/test_heal.py::test_an_unknown_run_or_a_missing_attempt_ref_is_exit_2",
+]
+notes = "`dkify heal`: an isolated-worktree repair validated by the full gates before dk.heal.patch.v1 is written or the commit lands."

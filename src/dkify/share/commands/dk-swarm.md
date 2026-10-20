@@ -23,7 +23,7 @@ You are the **lead**. You plan the waves, dispatch workers, watch the board, re-
    Use the Agent tool with `subagent_type: "dk-worker-<lane>"` — several Agent calls in a single message. Do not set `isolation: worktree`: dkify already made the worktree. With `swarm.claude_teams = true`, spawn them as a team instead.
 <!-- /only -->
 <!-- only:codex -->
-   Ask to spawn the `dk-worker-<lane>` custom agents in parallel, one per task, each given its worktree path as its working directory, and wait for all of them.
+   Call `spawn_agent` once per task in the same turn, `agent_type: "dk-worker-<lane>"` (`.codex/agents/` pins each lane's model and reasoning effort), each told its worktree path as its working directory; then wait for all of them. Codex runs at most `[agents] max_threads` (default 6) at once: keep `--max-workers` at or below it. Workers inherit your sandbox and approvals, and the workspace-write sandbox keeps `.git` read-only: `swarm prepare`, each worker's `task verify` and `swarm merge` write git, so each asks to run outside the sandbox — approve them, or the lanes cannot commit.
 <!-- /only -->
 <!-- only:omp -->
    Use the `task` tool with one batch: one entry per task, `agent: "dk-worker-<lane>"`, the prompt above as the task text. Do not set `isolated`: the worktree already exists.

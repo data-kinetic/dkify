@@ -247,18 +247,29 @@ def test_doctor_names_a_dkos_advisory_for_an_open_local_incident(project: Path, 
 
     store = paths.dk_home() / "feedback"
     store.mkdir(parents=True)
-    for fp, status in (("0123456789abcdef", "open"), ("fedcba9876543210", "fixed"), ("1111111111111111", "open")):
-        (store / f"{fp}.json").write_text(json.dumps({"schema": feedback.SCHEMA, "fp": fp, "kind": "crash", "status": status}))
+    fps = {"new": "0123456789abcdef", "closed": "fedcba9876543210", "unfixed": "1111111111111111", "installed": "2222222222222222",
+           "wontfix": "3333333333333333"}
+    for name, fp in fps.items():
+        (store / f"{fp}.json").write_text(json.dumps({"schema": feedback.SCHEMA, "fp": fp, "kind": "crash",
+                                                      "status": "fixed" if name == "closed" else "open"}))
     ops = project / ".dk" / "runs" / "ops"
     ops.mkdir(parents=True)
-    (ops / "advisories.json").write_text(json.dumps({"schema": "dk.incident.advisories.v1", "advisories": [
-        {"fingerprint": "dkfp0123456789abcdef", "fixed_in": "3.9.1"}, {"fingerprint": "dkfpfedcba9876543210", "fixed_in": "3.9.1"},
-        {"fingerprint": "dkfp1111111111111111"}]}))
+    entry = lambda name, status, fixed_in=None: {"fingerprint": f"dkfp{fps[name]}", "status": status, "hint": "upgrade",  # noqa: E731
+                                                 "advised_at": "2026-10-19T10:00:00Z", **({"fixed_in": fixed_in} if fixed_in else {})}
+    rows = [entry("new", "fixed", "99.0.0"), entry("closed", "fixed", "99.0.0"), entry("unfixed", "open"),
+            entry("installed", "fixed", "0.1.0"), entry("wontfix", "wontfix", "99.0.0")]
+    # Track B's published shape (dkify#738, seam D165): keyed by fingerprint, fixed_in a release, not a sha
+    (ops / "advisories.json").write_text(json.dumps({"schema": "dk.incident.advisories.v1",
+                                                     "advisories": {r["fingerprint"]: r for r in rows}}))
     capsys.readouterr()
     doctor.run(project)
     out = capsys.readouterr().out
-    assert "incident dkfp0123456789abcdef is fixed in 3.9.1: upgrade" in out
-    assert "dkfpfedcba9876543210 is fixed" not in out and "dkfp1111111111111111 is fixed" not in out  # closed, or no fix yet
+    assert f"incident dkfp{fps['new']} is fixed in 99.0.0: upgrade" in out
+    for name in ("closed", "unfixed", "installed", "wontfix"):  # closed here, no fix yet, already installed, or never fixed
+        assert f"dkfp{fps[name]} is fixed" not in out
+    (ops / "advisories.json").write_text(json.dumps({"schema": "dk.incident.advisories.v1", "advisories": rows}))
+    doctor.run(project)
+    assert "is fixed in 99.0.0" not in capsys.readouterr().out  # an array is not the contract
     (ops / "advisories.json").write_text("{broken")
     doctor.run(project)
-    assert "is fixed in 3.9.1" not in capsys.readouterr().out
+    assert "is fixed in 99.0.0" not in capsys.readouterr().out

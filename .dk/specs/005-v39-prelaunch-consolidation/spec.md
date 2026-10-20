@@ -110,9 +110,9 @@ Every developer gets a centralized, evolving `constitution.md` (`~/.dk/constitut
 
 - **SC-001**: `CORE_LINES` (non-blank lines under `src/dkify/**/*.py`, `tests/acceptance/test_budgets.py`) stays within 15,000 (owner ruling 2026-10-18, superseding the same day's 15,750); bringing it back down is the 4.0 goal, #740.
 - **SC-002**: `dkify --version` median < 60 ms; `hook stop` and `hook plan-gate` < 80 ms on a 10 MB `events.jsonl`.
-- **SC-003**: All 25 local feedback incidents behind `#713`–`#737` are marked fixed with commit SHAs via `dkify feedback fix`, and `capabilities.toml` lists the new commands.
-- **SC-004**: Every incident fixed in Stage 2 has a regression test that fails before its fix and passes after; `uv run pytest` is green at every stage close.
-- **SC-005**: `dkify tag check --self-test` passes for all 8 dictionary tags, and `dkify check --trace` on this feature reports no uncovered requirement.
+- **SC-003**: All 25 local feedback incidents behind `#713`–`#737` are marked fixed with commit SHAs via `dkify feedback fix`, and `capabilities.toml` lists the new commands. [MANUAL: 2026-10-18, T017 fe8c2c8d — `dkify feedback list` shows all 25 fingerprints behind #713–#737 `fixed` with their merge shas; `tests/test_capabilities.py` holds the eleven new ledger rows]
+- **SC-004**: Every incident fixed in Stage 2 has a regression test that fails before its fix and passes after; `uv run pytest` is green at every stage close. [MANUAL: each regression test is named in its task's commit and in capabilities.toml; stage-status.md records each stage's exit gate result (full suite and `dkify check` green, timing suite 46/46)]
+- **SC-005**: `dkify tag check --self-test` passes for all 8 dictionary tags, and `dkify check --trace` on this feature reports no uncovered requirement. [MANUAL: `dkify tag check --self-test` → pass (8 tags) and this trace clean at the Stage 4 close, 2026-10-18 (T024)]
 
 ## Clarifications
 

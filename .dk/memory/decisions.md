@@ -90,6 +90,9 @@ Numbered, dated, never rewritten — supersede an old decision with a new one.
 ## D-20261018-core-budget-15000 — CORE_LINES is 15,000 for 3.9; 4.0 brings it down (2026-10-18)
 Owner ruling: the core line budget (`tests/acceptance/test_budgets.py`) is 15,000 for 3.9.0 (feature 005), superseding the same day's 15,750; reducing it to an efficient target (proposed ≤ 12,000) is the 4.0.0 milestone goal, data-kinetic/dkify#740. Over budget means trim, not raise.
 
+## D-20261019-core-budget-15100 — CORE_LINES is 15,100 for dk-os's #760–#765 (2026-10-19)
+Owner ruling: 15,100 for 3.9.0, for the fixes dk-os is blocked on (#760 check's sync leg on committed renders, #761/#762/#764 doctor, #763/#765 Codex) and the Codex lane pins; no dead code was left to cut. The 4.0.0 reduction (#740) stands.
+
 ## D-20261018-674-squash — 674-memory-hygiene lands as one squashed task commit (2026-10-18)
 `dkify task verify` commits with a pathspec, which git refuses during a merge, so 005's T001 squash-merged `origin/674-memory-hygiene` (421f731) as one verified commit (c290ae8a). PR #712 is superseded by 005's Stage 1 PR.
 
@@ -101,3 +104,9 @@ Owner ruling: the core line budget (`tests/acceptance/test_budgets.py`) is 15,00
 
 ## D-20261018-dkify-ops-pull — dkify-ops pulls from dkify; dkify never writes under ops/ (2026-10-18)
 Agreed with dk-os 018 (Track B) on dkify#738: dkify-ops, in its detached session-end, runs `dkify --json usage export [--since]`, `dkify --json usage digest` (opted-in only) and `dkify --json feedback incidents`; their output is frozen in `schemas/contracts/dkify-ops-pull.md` with replayed vectors. dkify reads `benchmarks.json`, `advisories.json`, `community.json` (and later `constitution.json`, `heal-recipes.json`) from `<connection root>/.dk/runs/ops/` when present and degrades without them. dkify authors the digest, `dk.incident.v1`, `dk.heal.patch.v1`; dk-os authors `dk.benchmarks.v1`, `dk.community.registration.v1` and the advisory shape.
+
+## D-20261019-benchmarks-cohorts — dkify reads DK-OS's `dk.benchmarks.v1` `cohorts[]`; DK-OS does not change (2026-10-19)
+The Status UI had been built against the intent-sync brief's example `{cohort, baseline: {lanes}}`. Track B froze `dk.benchmarks.v1` as `cohorts[]` with a contributors `threshold`. The owner chose: dkify adapts (T025). No released dkify read either shape, since the reader arrived unmerged in 005. `report.py` matches on (stack, lane), takes the most-contributed cohort per lane, and gives null, never 0, when none matches. Adding `lane` and `stack` to `dk.run.v3` is post-launch (#747).
+
+## D-20261019-advisories-keyed — dkify reads `advisories.json` as DK-OS's seam defines it (2026-10-19)
+`dk.incident.advisories.v1.advisories` is an object keyed by fingerprint, each value a `dk.incident.advisory.v1` `{fingerprint, status: open|fixed|wontfix, fixed_in, hint, advised_at}`. `fixed_in` is the first dkify **release** that has the fix, not the commit sha that `dk.incident.v1.fixed_in` carries. `dkify doctor` warns about an open local incident only when its advisory is `fixed` in a release newer than the installed dkify (T026). dkify moved because its reader was unmerged, while DK-OS's is a published contract (D165).

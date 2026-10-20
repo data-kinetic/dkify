@@ -31,6 +31,36 @@ def test_init_exits_zero_within_budget(dk, repo):
         assert (repo / rel).is_file(), rel
 
 
+def test_codex_lanes_pin_model_and_reasoning_effort(dk, repo):
+    """Codex workers inherited the session model on every lane: no lane could be cheaper or think harder. dkify ships
+    each lane's reasoning effort; the model ids come from DK-OS (the server layer) or the machine, never a guess."""
+    import tomllib
+
+    dk.init(repo, agents="claude,codex")
+    read = lambda: {n: tomllib.loads((repo / f".codex/agents/{n}.toml").read_text())
+                    for n in ("dk-worker-fast", "dk-worker-mid", "dk-worker-premium", "dk-judge")}
+    assert {n: (a.get("model"), a["model_reasoning_effort"]) for n, a in read().items()} == {
+        "dk-worker-fast": (None, "medium"), "dk-worker-mid": (None, "medium"),
+        "dk-worker-premium": (None, "high"), "dk-judge": (None, "high")}
+    ops = repo / ".dk" / "runs" / "ops"  # what dkify-ops writes for an org connected to DK-OS
+    ops.mkdir(parents=True)
+    (ops / "config.toml").write_text("".join(f'[lanes.{lane}]\ncodex = "{m}"\n' for lane, m in (
+        ("fast", "gpt-6-luna"), ("mid", "gpt-6.1-sol"), ("premium", "gpt-6-astra"), ("judge", "gpt-6.1-sol"))))
+    dk.ok("sync", cwd=repo)
+    lanes = read()
+    assert {n: (a["model"], a["model_reasoning_effort"]) for n, a in lanes.items()} == {
+        "dk-worker-fast": ("gpt-6-luna", "medium"), "dk-worker-mid": ("gpt-6.1-sol", "medium"),
+        "dk-worker-premium": ("gpt-6-astra", "high"), "dk-judge": ("gpt-6.1-sol", "high")}
+    assert all(a["developer_instructions"] and "sandbox_mode" not in a for a in lanes.values())  # Codex ignores it
+    dk.ok("config", "set", "--machine", "lanes.mid.codex_effort", "high", cwd=repo)
+    dk.ok("sync", cwd=repo)
+    assert 'model_reasoning_effort = "high"' in (repo / ".codex/agents/dk-worker-mid.toml").read_text()
+    assert "spawn_agent" in (repo / ".agents/skills/dk-swarm/SKILL.md").read_text()
+    assert "spawn_agent" not in (repo / ".claude/skills/dk-swarm/SKILL.md").read_text()
+    assert "codex --sandbox danger-full-access" in (repo / ".agents/skills/dk-build/SKILL.md").read_text()  # build.codex_sandbox
+    assert "danger-full-access" not in (repo / ".claude/skills/dk-build/SKILL.md").read_text()
+
+
 def test_committed_file_budget(dk, repo):
     dk.init(repo)
     files = committable(repo)
@@ -282,7 +312,7 @@ def test_ci_workflow_is_seeded_only_when_asked_or_github_exists(dk, make_repo):
     plain = make_repo("python")
     dk.init(plain)
     assert not (plain / CI).exists()
-    assert "no .github/workflows/dk.yml" in dk("doctor", cwd=plain).stdout
+    assert "no workflow runs `dkify check`" in dk("doctor", cwd=plain).stdout
     existing = make_repo("existing")  # has .github/
     dk.init(existing)
     assert (existing / CI).read_text() == template
@@ -290,7 +320,7 @@ def test_ci_workflow_is_seeded_only_when_asked_or_github_exists(dk, make_repo):
     asked = make_repo("empty")
     dk.ok("init", "--ci", "--agents", "claude", cwd=asked)
     assert (asked / CI).read_text() == template
-    assert "no .github/workflows/dk.yml" not in dk("doctor", cwd=asked).stdout
+    assert "no workflow runs `dkify check`" not in dk("doctor", cwd=asked).stdout
 
 
 def test_ci_workflow_belongs_to_the_project_after_seeding(dk, make_repo):

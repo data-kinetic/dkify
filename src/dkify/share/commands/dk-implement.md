@@ -39,7 +39,7 @@ dkify --json swarm prepare --task T012 --max-workers 1   # a worktree + brief fo
 ```
 
 <!-- only:claude -->Dispatch the `dk-worker-<lane>` subagent it names (Agent tool) with the brief path. The brief gives it the verify timeout (`verify_timeout_ms` in the result) and the rule: foreground verify, no wait loops, `dkify task wait` if backgrounded, one final line.<!-- /only -->
-<!-- only:codex -->Spawn the `dk-worker-<lane>` custom agent it names, with the brief path.<!-- /only -->
+<!-- only:codex -->Spawn it with `spawn_agent` (`agent_type: "dk-worker-<lane>"`, the lane's model and reasoning effort come from `.codex/agents/`), giving it the brief path, and wait for it. Codex keeps `.git` read-only in its workspace-write sandbox, so the worker's `dkify task verify` (it commits) asks to run outside the sandbox: that approval is what lands the task.<!-- /only -->
 <!-- only:omp -->Run the `dk-worker-<lane>` agent through the task tool, with the brief path.<!-- /only -->
 When it returns, `dkify swarm report --from-json '<its final line>'` (once; a repeat is harmless), then `dkify swarm merge`, in the foreground with the shell-tool timeout set to `merge_timeout_ms` from the prepare result (with `[gates] lane` set it runs the full gates on the merged head; exit 1 says `NOT VERIFIED` and names the gate: fix it, then `dkify swarm merge --run <run>` again re-runs them, before the next task). Red after two of its own fixes: re-dispatch one lane up. Then the next task, in critical-path order.
 

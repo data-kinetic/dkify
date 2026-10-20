@@ -241,6 +241,17 @@ def test_merge_waits_for_unfinished_lanes_and_abort_restores_the_stash(repo: Rep
     _assert_user_change(repo)
 
 
+def test_an_untracked_file_already_back_byte_identical_is_restored(repo: Repo) -> None:
+    """#784 (#781): the stash's untracked notes were back in the tree, identical, and abort/merge said it
+    'could not restore' and left the stash; the tracked edit was in fact restored."""
+    _user_change(repo)
+    prepared = repo.result("swarm", "prepare", "--max-workers", "1")
+    repo.write("scratch.txt", "my untracked notes\n")  # back before the restore, as an editor or a tool puts it
+    out = repo.dk("swarm", "abort", "--run", prepared["run"], expect=0)
+    assert "could not restore" not in out.stdout + out.stderr
+    _assert_user_change(repo)
+
+
 def test_report_rejects_unknown_task_and_outcome(repo: Repo) -> None:
     run = repo.result("swarm", "prepare")["run"]
     assert repo.dk("swarm", "report", "--run", run, "--task", "T009", "--outcome", "done").returncode == 2
@@ -261,6 +272,17 @@ def test_single_lane_prepares_exactly_the_named_task(repo: Repo) -> None:
     # T003 is in phase 2: not runnable until phase 1 lands, so it is refused, not queued
     refused = repo.dk("--json", "swarm", "prepare", "--task", "T003", expect=None)
     assert refused.returncode != 0 and "not runnable now: T003" in refused.stdout + refused.stderr
+
+
+def test_merge_keeps_a_lane_its_worker_reported_blocked_after_a_verified_attempt(repo: Repo) -> None:
+    """#782: a lane verified once, then its worker reported `blocked` (commit null); merge took the earlier
+    verified commit anyway and ticked the task. The worker's later report wins."""
+    prepared = repo.result("swarm", "prepare", "--task", "T002", "--max-workers", "1")
+    lane, run = prepared["lanes"][0], prepared["run"]
+    assert repo.work(lane, run, 1, {"b.py": "b = 1\n"})["outcome"] == "done"
+    repo.dk("swarm", "report", "--run", run, "--task", "T002", "--outcome", "blocked", "--blocker", "wrong scope", expect=0)
+    merged = repo.result("swarm", "merge", "--run", run, expect=1)
+    assert [(l["task"], l["outcome"], l["sha"]) for l in merged["lanes"]] == [("T002", "blocked", None)]
 
 
 def test_abort_finds_a_lane_cut_off_right_after_its_worktree_was_created(repo: Repo) -> None:

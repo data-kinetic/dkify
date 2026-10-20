@@ -110,6 +110,16 @@ def test_close_marks_advances_appends_and_ends_with_next_action():
     assert "**Deferred from Stage 2**" in out and "## Stage 3 — Hardening ⏳" in out
 
 
+def test_close_replaces_an_in_progress_glyph_in_the_heading_and_the_dashboard():
+    """#779 (#774, #777): `## Stage 2 — … 🔄` closed as `… 🔄 ✅`, and the Dashboard kept `Stage 2 🔄`."""
+    text = LEGACY.replace("## Stage 2 — Refresh endpoint + client ⏳", "## Stage 2 — Refresh endpoint + client 🔄") \
+        .replace("Stage 2 ⏳  Stage 3", "Stage 2 🔄  Stage 3")
+    assert stage.parse_text(text).stage(2).glyph == "🔄"
+    out = close(text, 2, pr="#12", merge_sha="abc123")
+    assert "## Stage 2 — Refresh endpoint + client ✅" in out and "🔄" not in out
+    assert "Stage 1 ✅  Stage 2 ✅  Stage 3 ⏳" in out
+
+
 def test_close_last_stage_marks_pipeline_done():
     out = close(LEGACY, 3, landed=set(), pointer=3, pipeline="done")
     sf = stage.parse_text(out)
@@ -149,7 +159,7 @@ def test_signed_off(tmp_path: Path):
     assert stage.signed_off(tmp_path, "T043")
 
 
-def test_pr_value_builds_a_url_or_keeps_the_existing_one(tmp_path):
+def test_pr_value_builds_a_url_or_keeps_the_existing_one(tmp_path):  # 005 FR-015 (#713, #724)
     import subprocess
 
     url = "https://github.com/acme/app/pull/16"

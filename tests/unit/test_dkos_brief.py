@@ -69,7 +69,7 @@ def test_a_missing_dkify_ops_never_fails_the_hook(project, monkeypatch):
     assert hooks.session_end(project, {}) == 0
 
 
-def test_session_end_is_wired_for_claude_only(project):
+def test_session_end_is_wired_for_claude_and_codex(project):
     claude = json.loads((project / ".claude" / "settings.local.json").read_text())["hooks"]
     codex = json.loads((project / ".codex" / "hooks.json").read_text())["hooks"]
-    assert "session-end" in json.dumps(claude.get("SessionEnd")) and "SessionEnd" not in codex
+    assert "session-end" in json.dumps(claude.get("SessionEnd")) and "session-end --agent codex" in json.dumps(codex["SessionEnd"])

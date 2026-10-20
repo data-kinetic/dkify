@@ -176,6 +176,8 @@ COMMAND_MODULES = (
     "connect",         # connect|disconnect|ops (dkify-ops)
     "feedback",        # feedback add|list|show|fix|wontfix|reopen (#552)
     "usage",           # usage capture|export|show (#615)
+    "heal",            # heal <run_id> [--patch] [--apply] (FR-030)
+    "ground",          # ground status, model init|render|show (#710, #711)
 )
 PASSTHROUGH = ("connect", "disconnect", "ops")  # argv goes to the dkify-ops extension untouched
 # Python < 3.13 argparse cannot place an option between optional positionals (`config set --local key value`,

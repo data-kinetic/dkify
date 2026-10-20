@@ -288,11 +288,18 @@ def doctor_findings() -> list[tuple[str, str, str]]:
             source = source_checkout(paths.find_project())
         except Exception:
             source = None
+        stale: dict[tuple[str, str], list[str]] = {}  # (where the fix is, how to get it) -> fingerprints (#762)
         for r in recs:
             if r.get("status") == "fixed" and source and \
                     paths.git(source, "merge-base", "--is-ancestor", r["fixed_in"], installed) is None:
-                out.append(("warn", f"incident {r['fp']} is fixed in {r['fixed_in'][:12]}, but the installed dkify "
-                            f"({installed[:12]}) predates it", f"DKIFY_SOURCE={source} bash {source}/install.sh"))
+                tag = (paths.git(source, "tag", "--list", "v*", "--contains", r["fixed_in"], "--sort=v:refname") or "").split()
+                stale.setdefault((f"release {tag[0]}", f"DKIFY_REF={tag[0]} bash {source}/install.sh") if tag else
+                                 ("main, unreleased", f"bash {source}/install.sh (it installs main)") if paths.git(
+                                     source, "merge-base", "--is-ancestor", r["fixed_in"], "origin/main") is not None else
+                                 ("an unmerged branch only", "wait for it to reach main or a release: a feature branch "
+                                  "is not an upgrade"), []).append(r["fp"][:8])
+        out += [("warn", f"{len(fps)} incident(s) fixed in {where} that the installed dkify ({installed[:12]}) predates: "
+                 + ", ".join(fps), fix) for (where, fix), fps in stale.items()]
     return out
 
 

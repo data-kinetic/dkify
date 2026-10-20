@@ -1,15 +1,10 @@
 {
   "feature": "005-v39-prelaunch-consolidation",
-  "phase": "stages",
+  "phase": "done",
   "stage": 4,
   "wave": 1,
   "strategy": "swarm",
-  "open_tasks": [
-    "T014",
-    "T016",
-    "T015",
-    "T017"
-  ],
+  "open_tasks": [],
   "escalations": {
     "T005": "premium (planned)",
     "T019": "lead re-ran (undeclared .gitattributes)"
@@ -21,7 +16,9 @@
     "T018": "changes_required -> T022",
     "T019": "approve",
     "T011": "changes_required -> T023",
-    "T020": "approve"
+    "T020": "approve",
+    "T016": "approve (lead)",
+    "T014": "approve"
   },
   "blocked": [],
   "stopped": null,
@@ -38,19 +35,19 @@
     "T011": "a8c90ebd",
     "T020": "621c2b37",
     "T023": "10508e12",
-    "T013": "6bd77965"
+    "T013": "6bd77965",
+    "T014": "7f93238b",
+    "T016": "13adc025",
+    "T015": "5caf0d6c",
+    "T017": "fe8c2c8d",
+    "T024": "b3560c40"
   },
-  "updated": "2026-10-18T21:39:21Z",
+  "updated": "2026-10-18T22:12:52Z",
   "swarm_run": null,
   "in_flight": [],
   "line_budget": {
-    "core_now": 14581,
-    "cap": 15000,
-    "plan": {
-      "T014": 80,
-      "T015": 150,
-      "T016": 170
-    }
+    "core_now": 14958,
+    "cap": 15000
   },
   "posted": {
     "738_stage1": "issuecomment-6253856664",

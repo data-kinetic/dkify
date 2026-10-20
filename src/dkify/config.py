@@ -37,6 +37,7 @@ CHOICES: dict[str, tuple] = {
     "build.autoclose": ("ask", "local"),
     "build.pr": ("none", "stage"),
     "build.mode": ("auto", "self", "lane", "swarm"),
+    "build.codex_sandbox": ("workspace-write", "danger-full-access"),
     "feedback.share": ("ask", "never"),
 }
 # Every other key of the defaults takes a value of its default's type (`types`) and gets the same refusals; what
