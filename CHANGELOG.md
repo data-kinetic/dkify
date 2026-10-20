@@ -2,6 +2,10 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
+## 3.9.2 (2026-10-20)
+
+- a central share of another dkify version never renders (#801)
+
 ## 3.9.1 (2026-10-20)
 
 - gh in the trinity image and a dedicated dk-alchemy-v3 slot (#793)
