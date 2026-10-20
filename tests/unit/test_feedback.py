@@ -248,3 +248,108 @@ def test_incidents_prints_one_redacted_dk_incident_v1_line_each(env, project, mo
 def test_incidents_with_none_prints_nothing(env, capsys, plain_emit):
     assert cli.main(["--json", "feedback", "incidents"]) == 0
     assert capsys.readouterr() == ("", "")
+
+
+def test_codex_manual_feedback_and_exception_have_durable_attribution(env, monkeypatch, capsys):
+    monkeypatch.setenv("DKIFY_AGENT", "codex")
+    assert cli.main(["feedback", "add", "Codex saw incorrect output"]) == 0
+    monkeypatch.setattr(tasks_cli, "cmd_tasks", boom)
+    assert cli.main(["tasks"]) == 70
+    for rec in feedback.incidents():
+        assert rec["agent"] == "codex"
+        assert rec["agent_counts"] == {"claude": 0, "codex": 1, "omp": 0, "unknown": 0}
+    rows = [json.loads(line) for line in (feedback.store() / "occurrences.jsonl").read_text().splitlines()]
+    assert [r["agent"] for r in rows] == ["codex", "codex"]
+
+
+@pytest.mark.parametrize("kind", ["hook_error", "hook_slow"])
+def test_explicit_hook_agent_overrides_environment(project, monkeypatch, kind):
+    import io
+
+    monkeypatch.setenv("DKIFY_AGENT", "claude")
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"cwd": str(project)})))
+    if kind == "hook_error":
+        def broken(root, payload):
+            raise RuntimeError("broken Codex hook")
+
+        monkeypatch.setitem(hooks.HANDLERS, "brief", broken)
+    else:
+        monkeypatch.setattr(hooks, "HOOK_BUDGET_MS", -1)
+    hooks.run("brief", "codex")
+    [rec] = feedback.incidents()
+    assert rec["kind"] == kind and rec["agent"] == "codex" and rec["agent_counts"]["codex"] == 1
+    assert json.loads((feedback.store() / "occurrences.jsonl").read_text())["agent"] == "codex"
+
+
+def test_agents_aggregate_without_overwriting_previous_counts(env, monkeypatch):
+    fingerprints = []
+    for agent in ("codex", "claude", "codex", "omp", "unknown"):
+        monkeypatch.setenv("DKIFY_AGENT", agent)
+        fingerprints.append(feedback.record("friction", "tasks", message="incorrect output"))
+    assert len(set(fingerprints)) == 1
+    [rec] = feedback.incidents()
+    assert rec["count"] == 5 and rec["agent"] == "unknown"
+    assert rec["agent_counts"] == {"claude": 1, "codex": 2, "omp": 1, "unknown": 1}
+    assert "codex: 2" in feedback.draft(rec)[1]
+
+
+def test_legacy_record_history_is_unknown_on_upgrade(env, monkeypatch):
+    fp = feedback.record("friction", "tasks", message="incorrect output", agent="codex")
+    path = feedback.store() / f"{fp}.json"
+    rec = json.loads(path.read_text())
+    rec.pop("agent")
+    rec.pop("agent_counts")
+    rec["count"] = 4
+    rec["detail"] = "{'agent': 'claude'}"
+    path.write_text(json.dumps(rec))
+    assert feedback.incident_v2(rec)["agent_counts"] == {"claude": 0, "codex": 0, "omp": 0, "unknown": 4}
+    assert feedback.record("friction", "tasks", message="incorrect output", agent="codex") == fp
+    [upgraded] = feedback.incidents()
+    assert upgraded["count"] == 5 and upgraded["agent"] == "codex"
+    assert upgraded["agent_counts"] == {"claude": 0, "codex": 1, "omp": 0, "unknown": 4}
+
+
+@pytest.mark.parametrize("setting", ["DKIFY_AGENT", "CODEX_THREAD_ID", "CLAUDECODE", "OMP_SESSION_ID"])
+def test_feedback_uses_existing_environment_detection(env, monkeypatch, setting):
+    import os
+
+    for key in list(os.environ):
+        if key.startswith("CODEX_") or key in {"DKIFY_AGENT", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "OMP", "OMP_SESSION_ID"}:
+            monkeypatch.delenv(key)
+    expected = {"DKIFY_AGENT": "codex", "CODEX_THREAD_ID": "codex", "CLAUDECODE": "claude", "OMP_SESSION_ID": "omp"}[setting]
+    monkeypatch.setenv(setting, "codex" if setting == "DKIFY_AGENT" else "present")
+    feedback.record("friction", "tasks", message="incorrect output")
+    assert feedback.incidents()[0]["agent"] == expected
+
+
+def test_v2_export_is_safe_allowlisted_and_v1_stays_default(env, project, monkeypatch, capsys, plain_emit):
+    from dkify import usage, validate
+
+    key = "sk-ant-FAKE-not-a-real-key-0000"
+    malicious = f"{project}/private-{key}"
+    monkeypatch.setenv("DKIFY_AGENT", malicious)
+    assert cli.main(["feedback", "add", "--command", f"tasks {project}/secret {key}", "private-summary"]) == 0
+    [rec] = feedback.incidents()
+    assert rec["agent"] == "unknown" and malicious not in json.dumps(rec)
+    # A tampered or older store cannot introduce untrusted keys or inflate the total.
+    rec["agent_counts"] = {malicious: 50, "codex": 1, "claude": True, "omp": -2}
+    feedback._save(feedback.store() / f"{rec['fp']}.json", rec)
+    capsys.readouterr()
+    assert cli.main(["--json", "feedback", "incidents", "--schema", "dk.incident.v2"]) == 0
+    out, err = capsys.readouterr()
+    assert not err
+    [row] = [json.loads(line) for line in out.splitlines()]
+    schema = json.loads((Path(__file__).resolve().parents[2] / "schemas/dk.incident.v2.json").read_text())
+    assert usage.problems(row, schema) == []
+    assert usage.problems({**row, "agent_counts": {**row["agent_counts"], malicious: 1}}, schema)
+    assert usage.problems({**row, "agent_counts": {**row["agent_counts"], "codex": -1}}, schema)
+    assert usage.problems({**row, "agent_counts": {"codex": 1}}, schema)
+    assert row["schema"] == "dk.incident.v2"
+    assert row["agent_counts"] == {"claude": 0, "codex": 1, "omp": 0, "unknown": 0}
+    assert sum(row["agent_counts"].values()) == row["count"]
+    assert not validate.is_secret(out) and str(project) not in out and project.name not in out
+    assert "private-summary" not in out and malicious not in out
+    assert not {"summary", "traceback", "detail", "project", "projects", "agent"} & set(row)
+    assert cli.main(["--json", "feedback", "incidents"]) == 0
+    assert json.loads(capsys.readouterr().out) == feedback.incident(rec)
+    assert "agent_counts" not in feedback.incident(rec)
