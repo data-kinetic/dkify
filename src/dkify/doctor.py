@@ -255,6 +255,12 @@ def run(project: Path | None) -> int:
             from dkify import nudge
 
             findings += nudge.doctor_findings(project, cfg)
+        from dkify import report  # DK-OS advisories name the release that fixes an open local incident (FR-026)
+
+        fixed = {str(a.get("fingerprint")).removeprefix("dkfp"): a["fixed_in"] for a in report.advisories(project) if a.get("fixed_in")}
+        findings += [("warn", f"incident dkfp{r['fp']} is fixed in {fixed[r['fp']]}: upgrade",
+                      "re-run install.sh (`DKIFY_REF=<that release's tag>` pins it)")
+                     for r in feedback.incidents() if r.get("status", "open") == "open" and r.get("fp") in fixed]
         lock = lockfile_install(project) if cfg else None
         if lock and config.get(cfg, "execution.worktree_setup") in (None, "", []):  # #605
             what = (f"{lock[0]} but no [execution] worktree_setup: a swarm or spawned worktree starts without its "

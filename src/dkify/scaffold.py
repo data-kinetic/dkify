@@ -148,6 +148,9 @@ def setup(sync_all: bool = False) -> int:
     if not machine.exists():
         machine.write_text("# Machine layer: applies to every project on this machine.\n")
         emit.event("setup.config", f"machine config: {machine}", path=str(machine))
+    if not (own := home / "constitution.md").exists():  # installed once; an edited copy is the machine's to keep
+        shutil.copyfile(paths.PACKAGE_SHARE / "templates" / "constitution.md", own)
+        emit.event("setup.constitution", f"constitution: {own}", path=str(own))
     purge_legacy(home)
     if sync_all:
         return sync_registered()

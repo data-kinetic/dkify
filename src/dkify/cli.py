@@ -165,6 +165,7 @@ COMMAND_MODULES = (
     "taskrun",         # task begin|verify|abandon
     "swarm",           # swarm prepare|merge|status
     "tags",            # tag check|list
+    "constitution",    # constitution show|recommend|apply
     "report",          # report review|log|issue|prune, dashboard
     "watch",           # watch pr|ci|feature|session
     "nudge",           # nudge
@@ -174,8 +175,12 @@ COMMAND_MODULES = (
     "check",           # check (CI)
     "connect",         # connect|disconnect|ops (dkify-ops)
     "feedback",        # feedback add|list|show|fix|wontfix|reopen (#552)
+    "usage",           # usage capture|export|show (#615)
 )
 PASSTHROUGH = ("connect", "disconnect", "ops")  # argv goes to the dkify-ops extension untouched
+# Python < 3.13 argparse cannot place an option between optional positionals (`config set --local key value`,
+# `feedback add --command c words…` → "unrecognized arguments"); for these commands the options go first.
+OPTIONS_FIRST = {"config": ({"--local", "--machine"}, set()), "feedback": ({"--all", "--yes"}, {"--command", "--sha"})}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -292,11 +297,13 @@ def _run(argv: list[str]) -> int:
     cut = argv.index("--") if "--" in argv else len(argv)  # what follows `--` is the plugin's, as written
     json_mode = "--json" in argv[:cut]
     argv = [a for a in argv[:cut] if a != "--json"] + argv[cut:]
-    if argv[:1] == ["config"]:
-        # Python < 3.13 argparse cannot place an option between optional positionals
-        # (`config set --local key value` → "unrecognized arguments"); options go first.
-        opts = [a for a in argv[1:] if a in ("--local", "--machine")]
-        argv = ["config", *opts, *[a for a in argv[1:] if a not in ("--local", "--machine")]]
+    if argv[:1] and argv[0] in OPTIONS_FIRST:
+        flags, valued = OPTIONS_FIRST[argv[0]]
+        opts, words, rest = [], [], iter(argv[1:])
+        for a in rest:
+            (opts if a in flags or a.split("=", 1)[0] in valued else words).append(a)
+            opts += [v for v in [next(rest, None)] if v is not None] if a in valued else []
+        argv = [argv[0], *opts, *words]
     parser = build_parser()
     if argv and argv[0] in PASSTHROUGH:  # everything after the command belongs to the extension
         args = parser.parse_args(argv[:1])

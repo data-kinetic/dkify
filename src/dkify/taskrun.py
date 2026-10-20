@@ -592,6 +592,9 @@ def _record(project: Path, snap: dict, row, outcome: str, **extra: object) -> di
     fields.update(extra)
     line = runlog.record_attempt(project, **fields)
     runlog.write_json(marker(project, snap["task"], "reported"), {**line, "at": time.time()})
+    from dkify import usage
+
+    usage.after_attempt(project, line)  # task.usage, best effort: never a verdict, never a result line (#615)
     return line
 
 

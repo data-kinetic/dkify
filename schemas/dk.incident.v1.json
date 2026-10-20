@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.datakinetic.com/dkify/dk.incident.v1.json",
+  "title": "dk.incident.v1",
+  "description": "One dkify tool incident as `dkify --json feedback incidents` prints it (schemas/contracts/dk.incident.v1.md): the redacted projection of a local dk.dkify-incident.v1 record. No summary, traceback, detail, project name or path.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "fingerprint",
+    "kind",
+    "command",
+    "exc_type",
+    "dkify_version",
+    "os",
+    "python",
+    "count",
+    "first_seen",
+    "last_seen",
+    "status",
+    "fixed_in"
+  ],
+  "properties": {
+    "schema": {
+      "const": "dk.incident.v1"
+    },
+    "fingerprint": {
+      "type": "string",
+      "pattern": "^dkfp[0-9a-f]{16}$"
+    },
+    "kind": {
+      "enum": [
+        "exception",
+        "hook_error",
+        "hook_slow",
+        "friction"
+      ]
+    },
+    "command": {
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "^[^/\\\\]*$",
+      "description": "the dkify command, credentials redacted and any path replaced by <path>"
+    },
+    "exc_type": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[A-Za-z_][A-Za-z0-9_.]*$",
+      "maxLength": 200
+    },
+    "dkify_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+[0-9A-Za-z.+-]*$",
+      "maxLength": 64
+    },
+    "os": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*$",
+      "maxLength": 32
+    },
+    "python": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+$"
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "first_seen": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "last_seen": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "status": {
+      "enum": [
+        "open",
+        "fixed",
+        "wontfix"
+      ]
+    },
+    "fixed_in": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9a-f]{7,40}$",
+      "description": "the dkify commit recorded by `dkify feedback fix --sha`"
+    }
+  }
+}

@@ -6,3 +6,8 @@ What went wrong, why, and what to do instead. Read before work that resembles so
 **What happened**: …
 **Why**: …
 **Do instead**: … -->
+
+## L-20261018-no-tracked-writes-mid-swarm — write nothing tracked between swarm prepare and merge (2026-10-18)
+**What happened**: 005's lead wrote `memory/build.json` after `swarm prepare` had stashed the tree; at `swarm merge` the stash could not be restored over the newer file and stayed in `git stash list` (it was older; dropped by hand after comparing).
+**Why**: prepare stashes uncommitted work (tracked and untracked) and merge re-applies it; any tracked write in between conflicts with that stash. The stash also hides untracked brief files from workers while the wave runs.
+**Do instead**: checkpoint before `swarm prepare` or after `swarm merge`, never between; give workers copies of untracked references (a scratch path), not the repo path.

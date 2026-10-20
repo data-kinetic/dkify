@@ -36,12 +36,13 @@ def config(root: Path) -> dict:
 def test_tag_list_offers_memhy_until_it_is_added(repo):
     r = dk(repo, "tag", "list")
     assert r.returncode == 0 and "[MEMHY] available" in r.stdout and "`dkify tag add MEMHY`" in r.stdout
-    assert [a["id"] for a in json.loads(dk(repo, "--json", "tag", "list").stdout.splitlines()[-1])["available"]] == ["MEMHY"]
+    assert sorted(a["id"] for a in json.loads(dk(repo, "--json", "tag", "list").stdout.splitlines()[-1])["available"]) == sorted(
+        ["MEMHY", "NOLOG", "SECRT", "NSHLL", "TYPED", "ZVAL", "IDMPT", "IMMUT"])
     assert dk(repo, "tag", "add", "MEMHY").returncode == 0
     r = dk(repo, "tag", "list")
     assert "[MEMHY] error" in r.stdout and "max_lines,max_lines,grep,unique,paths_exist" in r.stdout
-    assert "available" not in r.stdout
-    assert json.loads(dk(repo, "--json", "tag", "list").stdout.splitlines()[-1])["available"] == []
+    assert "[MEMHY] available" not in r.stdout
+    assert "MEMHY" not in [a["id"] for a in json.loads(dk(repo, "--json", "tag", "list").stdout.splitlines()[-1])["available"]]
 
 
 def test_tag_add_copies_the_shipped_definition(repo):
@@ -62,9 +63,9 @@ def test_tag_add_flags_replace_fields_and_a_second_add_exits_2(repo):
 
 
 def test_a_hand_described_tag_still_needs_a_title_and_a_check(repo):
-    r = dk(repo, "tag", "add", "NOLOG", "--grep", "x")
+    r = dk(repo, "tag", "add", "MYTAG", "--grep", "x")
     assert r.returncode == 2 and "--title" in r.stdout + r.stderr
-    r = dk(repo, "tag", "add", "NOLOG", "--title", "t")
+    r = dk(repo, "tag", "add", "MYTAG", "--title", "t")
     assert r.returncode == 2 and "a tag needs a check" in r.stdout + r.stderr
     assert dk(repo, "tag", "add", "NOLOG", "--title", "t", "--grep", "x").returncode == 0
     assert config(repo)["tags"]["NOLOG"]["severity"] == "error"

@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.datakinetic.com/dkify/dk.heal.patch.v1.json",
+  "title": "dk.heal.patch.v1",
+  "description": "A validated local self-heal (schemas/contracts/dk.heal.patch.v1.md): what `dkify heal` writes to .dk/runs/<run_id>/heal.json only after the repaired task's full `dkify task verify` exits 0.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "run_id",
+    "healed_from_run_id",
+    "task",
+    "signature",
+    "category",
+    "failed_gate",
+    "normalised_error",
+    "remediation_summary",
+    "validation_proof"
+  ],
+  "properties": {
+    "schema": {
+      "const": "dk.heal.patch.v1"
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "the heal's own run"
+    },
+    "healed_from_run_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "the failed attempt's run"
+    },
+    "task": {
+      "type": "string",
+      "pattern": "^T[0-9]+[A-Za-z]?$"
+    },
+    "signature": {
+      "type": "string",
+      "pattern": "^(dkfp[0-9a-f]{16}|dk-sig-[0-9a-f]{16})$"
+    },
+    "category": {
+      "enum": [
+        "tag_violation",
+        "test_failure",
+        "typecheck_failure",
+        "lint_failure",
+        "harness_failure",
+        "dkify_incident"
+      ]
+    },
+    "failed_gate": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$",
+      "description": "the failed gate's name or `tag:<ID>`, never its command"
+    },
+    "normalised_error": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000
+    },
+    "remediation_summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500,
+      "pattern": "^[^\\n]*$",
+      "description": "a redacted one-line explanation of the change"
+    },
+    "redacted_patch": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 65536,
+      "description": "the redacted diff; present only when the privacy mode allows it"
+    },
+    "validation_proof": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "exit_code",
+        "gates_passed",
+        "duration_ms",
+        "dkify_version"
+      ],
+      "properties": {
+        "exit_code": {
+          "const": 0
+        },
+        "gates_passed": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$"
+          }
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dkify_version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+[0-9A-Za-z.+-]*$",
+          "maxLength": 64
+        }
+      }
+    }
+  }
+}

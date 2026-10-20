@@ -466,9 +466,44 @@ def _project() -> Path | None:
     return project
 
 
+def self_test(only: list[str] | None = None) -> list[dict]:
+    """Each shipped tag against its fixtures: control/ must exit 0, violation/ exit 1 (FR-022). [{id, control, violation}]"""
+    import shutil
+    import tempfile
+
+    shipped = catalog()
+    wanted = {t.strip("[]") for t in only} if only else None
+    rows = []
+    for tag_id in sorted(i for i in shipped if wanted is None or i in wanted):
+        row: dict = {"id": tag_id}
+        for kind, want in (("control", 0), ("violation", 1)):
+            src = paths.PACKAGE_SHARE / "data" / "tag-tests" / tag_id / kind
+            with tempfile.TemporaryDirectory(prefix="dk-tag-") as tmp:
+                code = None
+                if src.is_dir():
+                    shutil.copytree(src, tmp, dirs_exist_ok=True)
+                    paths.git(Path(tmp), "init", "-q")
+                    code = exit_code(run(Path(tmp), {"tags": {tag_id: shipped[tag_id]}}, only=[tag_id]))
+            row[kind] = code
+            row[f"{kind}_ok"] = code == want
+            emit.event("tag.self-test", f"[{tag_id}] {kind}: exit {code} (want {want})", tag=tag_id, fixture=kind, exit=code, ok=code == want)
+        rows.append(row)
+    return rows
+
+
+def cmd_self_test(args: argparse.Namespace) -> int:
+    rows = self_test(args.tag)
+    ok = bool(rows) and all(r["control_ok"] and r["violation_ok"] for r in rows)
+    emit.result({"ok": ok, "tags": [{k: r[k] for k in ("id", "control", "violation")} for r in rows]},
+                f"tag self-test: {'pass' if ok else 'FAIL'} ({len(rows)} tag(s))" if rows else "tag self-test: no such shipped tag")
+    return 0 if ok else 1
+
+
 def cmd_check(args: argparse.Namespace) -> int:
     from dkify import config
 
+    if args.self_test:
+        return cmd_self_test(args)
     project = _project()
     if project is None:
         return 2
@@ -563,6 +598,13 @@ def cmd_add(args: argparse.Namespace) -> int:
     body.update({k: v for k, v in (("title", args.title), ("severity", args.severity), ("fix", args.fix)) if v})
     if args.include or args.exclude:
         body["scope"] = {k: v for k, v in (("include", args.include), ("exclude", args.exclude)) if v}
+    return write_tag(project, tag_id, body, rule)
+
+
+def write_tag(project: Path, tag_id: str, body: dict, rule: object) -> int:
+    """Validate `body` and write it as [tags.<ID>] in .dk/config.toml: what `tag add` and `constitution apply` share."""
+    from dkify import config
+
     tag, problems = validate(tag_id, body)
     if problems:
         for problem in problems:
@@ -595,6 +637,8 @@ def register(sub: argparse._SubParsersAction) -> None:
                        help="only files changed vs the merge-base with the default branch, plus the working tree")
     where.add_argument("--root", metavar="DIR", help="check DIR's files with this project's tags (a tag's planted "
                        "and control fixtures; scopes are relative to DIR)")
+    c.add_argument("--self-test", action="store_true", help="run each shipped tag against its control/ and "
+                   "violation/ fixtures in a temp git repo (control must exit 0, violation 1); --tag narrows it")
     c.add_argument("--severity", choices=SEVERITIES, help="only tags at or above this severity")
     c.add_argument("--tag", action="append", metavar="ID", help="only this tag (repeatable)")
     c.add_argument("--format", choices=["text", "github"], default="text",
