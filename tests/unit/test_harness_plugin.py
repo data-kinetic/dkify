@@ -39,6 +39,17 @@ def test_harness_new_then_verify_is_green(project):
     assert scaffold.sync(project, check=True) == 0
 
 
+def test_harnesses_directory_is_a_harness_base(project):
+    (project / "harnesses").mkdir()
+    assert _new(project, verbs=("onboard",)) == 0
+    assert (project / "harnesses/dataset/harness.yaml").is_file()
+    assert not (project / "harness").exists()
+    assert scaffold.sync(project) == 0
+    [report] = harness.verify(project)
+    assert report["harness"] == "dataset"
+    assert all(c["status"] in ("pass", "n/a") for c in report["checks"]), report
+
+
 def test_harness_new_refuses_reserved_names(project):
     assert _new(project, name="dk-x") == 2
     assert _new(project, name="plan") == 2

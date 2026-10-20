@@ -2,10 +2,11 @@
 
 A harness is line-of-work tooling: skills (`skills/<verb>/SKILL.md`), optional RULES.md
 and an optional CLI speaking `dk.app-harness-cli.v1`. Repo-local ones live in
-`harness/<name>/` (owner `app:<name>`); marketplace ones are pinned in the lock (owner
+`harness/<name>/`, or in `harnesses/<name>/` when the project already uses the marketplace
+layout (owner `app:<name>`); marketplace ones are pinned in the lock (owner
 `harness:<name>`) and forked only by `eject`.
 
-`harness new` and `harness eject` are the only commands that write under `harness/`;
+`harness new` and `harness eject` are the only commands that write under that base;
 sync, render and verify never do. [NOHRN]
 
 Verify, per harness (every failing check is reported), OFFLINE:
@@ -97,9 +98,10 @@ def cmd_new(args: argparse.Namespace, project: Path) -> int:
     core = validate.core_names(project)
     if why := validate.reserved_reason(name, core, harness=True):
         return _error(f"harness name {why}" if not validate.NAME.match(name) else f"{name!r} {why}", 2)
-    target = project / "harness" / name
+    base = paths.harness_base(project)
+    target = base / name
     if target.exists():
-        return _error(f"harness/{name}/ already exists; nothing written", 1)
+        return _error(f"{base.name}/{name}/ already exists; nothing written", 1)
     verbs = list(dict.fromkeys(args.verb or ["run"]))
     cli = shlex.split(args.cli) if args.cli else None
     files = skeleton(name, verbs, cli)
@@ -113,19 +115,19 @@ def cmd_new(args: argparse.Namespace, project: Path) -> int:
             for p in problems:
                 emit.event("error", f"  {p}", log=False)
             return _error(f"harness {name}: the skeleton does not validate; nothing written", 1)
-        target.parent.mkdir(exist_ok=True)
+        target.parent.mkdir(parents=True, exist_ok=True)
         landing = target.parent / f".{name}.dkify-tmp"
         shutil.rmtree(landing, ignore_errors=True)
         shutil.copytree(staged, landing)
         os.replace(landing, target)
     for rel in files:
-        emit.event("harness.new", f"  create  harness/{name}/{rel}", path=f"harness/{name}/{rel}")
+        emit.event("harness.new", f"  create  {base.name}/{name}/{rel}", path=f"{base.name}/{name}/{rel}")
     stub = {"contract": "dk.app-harness-cli.v1", "commands": [{"name": v, "description": ""} for v in verbs]}
     human = (f"harness {name} created. Next: edit the SKILL.md files, then `dkify sync` to render "
              f"/{name}-{verbs[0]} for every agent, and `dkify harness verify {name}`.")
     if cli:
         human += ("\nYour CLI must answer `" + " ".join(cli) + " --describe --json` with:\n" + json.dumps(stub, indent=2))
-    emit.result({"schema": "dk.harness-new.v1", "name": name, "files": [f"harness/{name}/{r}" for r in files],
+    emit.result({"schema": "dk.harness-new.v1", "name": name, "files": [f"{base.name}/{name}/{r}" for r in files],
                  "describe_stub": stub if cli else None}, human)
     return 0
 
@@ -325,7 +327,7 @@ def verify(project: Path, name: str | None = None) -> list[dict]:
         raise UsageError(".dk/.sync.json is unreadable; run `dkify sync`") from None
     record = (sync or {}).get("files", {})
     owners_rec = (sync or {}).get("owners", {})
-    base = project / "harness"
+    base = paths.harness_base(project)
     declared = sorted(p.name for p in base.iterdir() if p.is_dir() and (p / validate.HARNESS_FILE).is_file()) \
         if base.is_dir() else []
     installed = sorted(n for n, r in locked.items() if r["kind"] == "harness")
@@ -333,7 +335,7 @@ def verify(project: Path, name: str | None = None) -> list[dict]:
     vanished = sorted(o[4:] for o in recorded_apps if o.startswith("app:") and o[4:] not in declared)
     known = set(declared) | set(installed) | set(vanished)
     if name is not None and name not in known:
-        raise UsageError(f"{name!r} is not a harness (no harness/{name}/harness.yaml, no locked harness, "
+        raise UsageError(f"{name!r} is not a harness (no {base.name}/{name}/harness.yaml, no locked harness, "
                          "and no removed app: owner)")
     if not known:
         return []
@@ -435,7 +437,7 @@ def cmd_list(project: Path) -> int:
     from dkify import install, lock, validate
 
     rows = []
-    base = project / "harness"
+    base = paths.harness_base(project)
     core = validate.core_names(project)
     if base.is_dir():
         for child in sorted(base.iterdir()):
@@ -444,7 +446,7 @@ def cmd_list(project: Path) -> int:
                 rows.append({"name": child.name, "owner": f"app:{child.name}",
                              "version": entry.version if entry else None,
                              "state": "ok" if entry else f"invalid ({len(problems)} problem(s))",
-                             "source": f"harness/{child.name}/"})
+                             "source": f"{base.name}/{child.name}/"})
     try:
         for r in install.list_rows(project, "harness"):
             rows.append({"name": r["name"], "owner": f"harness:{r['name']}", "version": r["version"],
@@ -490,7 +492,7 @@ def cmd_harness(args: argparse.Namespace) -> int:
 def register(sub) -> None:
     p = sub.add_parser("harness", help="author, verify and install harnesses (repo-local or marketplace)")
     hs = p.add_subparsers(dest="harness_action", metavar="<action>", required=True)
-    n = hs.add_parser("new", help="scaffold harness/<name>/ (validated before it is written)")
+    n = hs.add_parser("new", help="scaffold harness/<name>/ or harnesses/<name>/ (validated before it is written)")
     n.add_argument("name", help="the harness name; its commands are /<name>-<verb>")
     n.add_argument("--cli", help='the app CLI argv as one string, e.g. "uv run dataset"')
     n.add_argument("--verb", action="append", help="a skill verb (repeatable; default: run)")
@@ -502,7 +504,7 @@ def register(sub) -> None:
     u = hs.add_parser("update", help="move marketplace harnesses to the index's current (or @<version>) release")
     u.add_argument("names", nargs="*", help="<name>[@<version>]; default: every installed harness")
     u.add_argument("--force", action="store_true", help="replace edited renders (backed up first)")
-    e = hs.add_parser("eject", help="copy a marketplace harness into harness/<name>/ (owner becomes app:)")
+    e = hs.add_parser("eject", help="copy a marketplace harness into harness/<name>/ or harnesses/<name>/ (owner becomes app:)")
     e.add_argument("name")
     ls = hs.add_parser("list", help="repo-local and installed harnesses with their state")
     for sp in (n, v, a, u, e, ls):
