@@ -37,6 +37,8 @@ BACKTICK = re.compile(r"`([^`\n]+)`")
 DEFERRAL = re.compile(r"^\((?:deferred|blocked)\b[^)\n]*\)\s*")
 BARE_FILES = {"Makefile", "Dockerfile", "Justfile", "LICENSE", "CODEOWNERS", "Procfile", "Gemfile", "Rakefile"}
 _NOT_PATH = re.compile(r"^(?:[A-Z_]+=|\$|/|-|\./)|[\s|;&<>]")
+_NOT_PATH_SPACED = re.compile(r"^(?:[A-Z_]+=|\$|/|-|\./)|[\t\r\n|;&<>]")  # plain spaces are allowed
+_PATHISH = re.compile(r"/|\w\.\w{1,6}\b")
 HELD = {"⏸": "deferred", "⛔": "blocked"}
 DOC_SUFFIXES = (".md", ".rst", ".txt", ".adoc")
 LEADING_VERB = (
@@ -99,7 +101,11 @@ def _outside_backticks(text: str) -> str:
 
 def looks_like_path(span: str) -> bool:
     span = span.strip()
-    if not span or _NOT_PATH.search(span):
+    if not span:
+        return False
+    if " " in span and "/" in span and (span.endswith("/") or re.search(r"\.\w+$", span.rsplit("/", 1)[-1])):
+        return not _NOT_PATH_SPACED.search(span)  # `docs/my notes.md`, `src/My Dir/`
+    if _NOT_PATH.search(span):
         return False
     return "/" in span or "." in span or span in BARE_FILES
 
@@ -119,8 +125,9 @@ def _strip_markers(text: str) -> str:
     return re.sub(r"\s{2,}", " ", "".join(out))
 
 
-def declared_files(rest: str) -> tuple[str, list[str]]:
-    """Split a row into (description, declared files) at the LAST declaration separator."""
+def declared_files(rest: str, rejected: list[str] | None = None) -> tuple[str, list[str]]:
+    """Split a row into (description, declared files) at the LAST declaration separator.
+    Backticked spans that look like paths but are not go to `rejected`, when given."""
     spans = _spans(rest)
     matches = [m for m in DECLARATION.finditer(rest) if not any(a <= m.start() < b for a, b in spans)]
     if not matches:
@@ -128,6 +135,9 @@ def declared_files(rest: str) -> tuple[str, list[str]]:
     cut = matches[-1]
     clause = rest[cut.end():]
     files = [s.strip() for s in BACKTICK.findall(clause) if looks_like_path(s)]
+    if rejected is not None:
+        rejected += [s.strip() for s in BACKTICK.findall(clause)
+                     if not looks_like_path(s) and not s.strip().startswith(("$", "-")) and _PATHISH.search(s)]
     return rest[: cut.start()], files
 
 
@@ -189,7 +199,12 @@ def parse_text(text: str, path: Path | None = None) -> TaskFile:
         glyph = m.group("glyph")
         if glyph in HELD:
             body = DEFERRAL.sub("", body)
-        description, files = declared_files(body)
+        bad: list[str] = []
+        description, files = declared_files(body, bad)
+        for token in bad:
+            result.diagnostics.append(Diagnostic(
+                "TASK-PATH", "warn", f"{task_id}: `{token}` is not a path dkify can use "
+                "(tabs and | ; & < > are not allowed in one); it is not declared", number))
         markers = _outside_backticks(description)
         needs = [n.strip() for found in NEEDS.finditer(markers) for n in found.group("ids").split(",") if n.strip()]
         intent_m = INTENT.search(markers)

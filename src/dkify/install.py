@@ -302,14 +302,11 @@ def eject(project: Path, name: str) -> int:
         return _fail(f"harness/{name}/ already exists; nothing changed")
     problem = None
     try:
-        cache = gitsrc.cached(name, row["sha"], row["content_hash"])
-        files = gitsrc.dir_files(cache) if cache else None
+        files = gitsrc.dir_files(gitsrc.hydrate(project, name, row))
     except gitsrc.SourceError as exc:
         problem, files = str(exc), None
     if problem:
         return _fail(problem)
-    if files is None:
-        return _fail(f"harness {name} is not in this machine's cache; run `dkify harness update {name}` first")
 
     def copy(tx) -> None:
         for rel, data in files:
@@ -350,13 +347,11 @@ def plugin_exec(project: Path, name: str, args: list[str], *, stdin: str | None 
         return _fail(f"plugin {name} is not installed", 2)
     problem = None
     try:
-        cache = gitsrc.cached(name, row["sha"], row["content_hash"])
+        cache = gitsrc.hydrate(project, name, row)
     except gitsrc.SourceError as exc:
         problem, cache = str(exc), None
     if problem:
         return _fail(problem)
-    if cache is None:
-        return _fail(f"plugin {name} is not in this machine's cache; run `dkify plugin update {name}`")
     entry, problems = validate.load_plugin(cache, core=validate.core_names(project), name=name)
     if entry is None:
         return _fail("; ".join(map(str, problems)))

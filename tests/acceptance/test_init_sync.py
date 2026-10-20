@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from conftest import (ALL_AGENTS, EXISTING_AGENTS, EXISTING_CLAUDE, EXPECTED_STACK, SLACK, USER_HOOK,
-                      agents_block, committable, git, git_env, snapshot)
+                      agents_block, committable, git, snapshot)
 
 INIT_BUDGET_S = 1.0
 REPO_SHARE = Path(__file__).resolve().parents[2] / "src" / "dkify" / "share"
@@ -29,6 +29,36 @@ def test_init_exits_zero_within_budget(dk, repo):
                 ".claude/agents/dk-worker-mid.md", ".codex/agents/dk-worker-mid.toml",
                 ".omp/agents/dk-worker-mid.md", ".codex/hooks.json", "AGENTS.md", "CLAUDE.md"):
         assert (repo / rel).is_file(), rel
+
+
+def test_codex_lanes_pin_model_and_reasoning_effort(dk, repo):
+    """Codex workers inherited the session model on every lane: no lane could be cheaper or think harder. dkify ships
+    each lane's reasoning effort; the model ids come from DK-OS (the server layer) or the machine, never a guess."""
+    import tomllib
+
+    dk.init(repo, agents="claude,codex")
+    read = lambda: {n: tomllib.loads((repo / f".codex/agents/{n}.toml").read_text())
+                    for n in ("dk-worker-fast", "dk-worker-mid", "dk-worker-premium", "dk-judge")}
+    assert {n: (a.get("model"), a["model_reasoning_effort"]) for n, a in read().items()} == {
+        "dk-worker-fast": (None, "medium"), "dk-worker-mid": (None, "medium"),
+        "dk-worker-premium": (None, "high"), "dk-judge": (None, "high")}
+    ops = repo / ".dk" / "runs" / "ops"  # what dkify-ops writes for an org connected to DK-OS
+    ops.mkdir(parents=True)
+    (ops / "config.toml").write_text("".join(f'[lanes.{lane}]\ncodex = "{m}"\n' for lane, m in (
+        ("fast", "gpt-6-luna"), ("mid", "gpt-6.1-sol"), ("premium", "gpt-6-astra"), ("judge", "gpt-6.1-sol"))))
+    dk.ok("sync", cwd=repo)
+    lanes = read()
+    assert {n: (a["model"], a["model_reasoning_effort"]) for n, a in lanes.items()} == {
+        "dk-worker-fast": ("gpt-6-luna", "medium"), "dk-worker-mid": ("gpt-6.1-sol", "medium"),
+        "dk-worker-premium": ("gpt-6-astra", "high"), "dk-judge": ("gpt-6.1-sol", "high")}
+    assert all(a["developer_instructions"] and "sandbox_mode" not in a for a in lanes.values())  # Codex ignores it
+    dk.ok("config", "set", "--machine", "lanes.mid.codex_effort", "high", cwd=repo)
+    dk.ok("sync", cwd=repo)
+    assert 'model_reasoning_effort = "high"' in (repo / ".codex/agents/dk-worker-mid.toml").read_text()
+    assert "spawn_agent" in (repo / ".agents/skills/dk-swarm/SKILL.md").read_text()
+    assert "spawn_agent" not in (repo / ".claude/skills/dk-swarm/SKILL.md").read_text()
+    assert "codex --sandbox danger-full-access" in (repo / ".agents/skills/dk-build/SKILL.md").read_text()  # build.codex_sandbox
+    assert "danger-full-access" not in (repo / ".claude/skills/dk-build/SKILL.md").read_text()
 
 
 def test_committed_file_budget(dk, repo):
@@ -282,7 +312,7 @@ def test_ci_workflow_is_seeded_only_when_asked_or_github_exists(dk, make_repo):
     plain = make_repo("python")
     dk.init(plain)
     assert not (plain / CI).exists()
-    assert "no .github/workflows/dk.yml" in dk("doctor", cwd=plain).stdout
+    assert "no workflow runs `dkify check`" in dk("doctor", cwd=plain).stdout
     existing = make_repo("existing")  # has .github/
     dk.init(existing)
     assert (existing / CI).read_text() == template
@@ -290,7 +320,7 @@ def test_ci_workflow_is_seeded_only_when_asked_or_github_exists(dk, make_repo):
     asked = make_repo("empty")
     dk.ok("init", "--ci", "--agents", "claude", cwd=asked)
     assert (asked / CI).read_text() == template
-    assert "no .github/workflows/dk.yml" not in dk("doctor", cwd=asked).stdout
+    assert "no workflow runs `dkify check`" not in dk("doctor", cwd=asked).stdout
 
 
 def test_ci_workflow_belongs_to_the_project_after_seeding(dk, make_repo):
@@ -309,12 +339,29 @@ def test_memory_is_seeded_once_and_stays_the_projects(dk, make_repo):
     repo = make_repo("python")
     dk.init(repo)
     memory = repo / ".dk" / "memory"
-    assert {p.name for p in memory.iterdir()} >= {"principles.md", "lessons.md"}
+    assert {p.name for p in memory.iterdir()} >= {"principles.md", "lessons.md", "decisions.md"}
     (memory / "lessons.md").write_text("# Lessons\n\n- ours\n")
     dk.ok("sync", cwd=repo)
     dk.ok("init", "--force", cwd=repo)
     assert (memory / "lessons.md").read_text() == "# Lessons\n\n- ours\n"
     assert ".dk/memory/principles.md" in agents_block(repo) and ".dk/memory/lessons.md" in agents_block(repo)
+
+
+UNION = [".dk/memory/decisions.md merge=union", ".dk/memory/lessons.md merge=union"]
+
+
+def test_memory_logs_merge_by_union_and_the_users_attributes_stay(dk, make_repo):  # #706
+    repo = make_repo("python")
+    dk.init(repo)
+    assert (repo / ".gitattributes").read_text().splitlines() == UNION
+    assert ".gitattributes" in committable(repo)
+    assert dk.ok("--json", "sync", cwd=repo).result()["changed"] == 0  # written once
+    (repo / ".gitattributes").write_text("*.png binary\n" + UNION[1])  # theirs, one line gone, no final newline
+    dk.ok("sync", cwd=repo)
+    assert (repo / ".gitattributes").read_text().splitlines() == ["*.png binary", UNION[1], UNION[0]]
+    assert dk.ok("--json", "sync", cwd=repo).result()["changed"] == 0
+    attr = git(repo, "check-attr", "merge", "--", ".dk/memory/decisions.md")
+    assert attr.strip().endswith("merge: union")
 
 
 def test_agents_block_tells_the_truth_about_attribution(dk, make_repo):
@@ -358,114 +405,26 @@ def test_sync_all_defers_a_project_with_an_open_task(dk, make_repo):
     assert "body" not in (repo / ".claude/skills/dk-specify/SKILL.md").read_text()
 
 
-# --- dkify#706: the merge-attributes block in .gitattributes (contracts/gitattributes-block.md) ---
-
-ATTR_BLOCK = (
-    "# dk:generated:start\n"
-    "# Append-only memory: git keeps both sides' lines on merge (dkify#706)\n"
-    ".dk/memory/lessons.md merge=union\n"
-    "# dk:generated:end\n"
-)
+ACTIONS = ("create", "write", "delete")  # what scaffold.Transaction records
 
 
-def merge(repo: Path, branch: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "merge", "--no-edit", branch], cwd=repo, capture_output=True, text=True,
-                          env=git_env(repo.parent))
+def _change_lines(stdout: str) -> list[str]:
+    return [line for line in stdout.splitlines() if line.startswith("  ") and line[2:].split(" ", 1)[0] in ACTIONS]
 
 
-def test_init_writes_the_merge_attributes_block(dk, make_repo):
-    repo = make_repo("python")
-    dk.init(repo)
-    assert (repo / ".gitattributes").read_text() == ATTR_BLOCK
-    assert "decisions.md" not in (repo / ".gitattributes").read_text()
-    assert ".gitattributes" in committable(repo)
+def _change_events(res) -> list[tuple[str, str]]:
+    return [(e["event"].rsplit(".", 1)[1], e["path"]) for e in res.events()
+            if "path" in e and e["event"].rsplit(".", 1)[1] in ACTIONS]
 
 
-def test_sync_keeps_the_projects_lines_outside_the_block(dk, make_repo):
-    repo = make_repo("python")
-    ours = "*.png binary\n.dk/specs/*/memory/blockers.md merge=union\n"
-    (repo / ".gitattributes").write_text(ours)
-    dk.init(repo)
-    text = (repo / ".gitattributes").read_text()
-    assert text.startswith(ours) and text.endswith(ATTR_BLOCK)
-    before = snapshot(repo)
-    dk.ok("sync", cwd=repo)
-    assert snapshot(repo) == before
-
-
-def test_a_project_line_for_the_lessons_pattern_keeps_the_pattern_out_of_the_block(dk, make_repo):
-    repo = make_repo("python")
-    (repo / ".gitattributes").write_text(".dk/memory/lessons.md merge=text\n")
-    dk.init(repo)
-    text = (repo / ".gitattributes").read_text()
-    assert text.startswith(".dk/memory/lessons.md merge=text\n") and "merge=union" not in text
-    assert "# dk:generated:start" in text and "# dk:generated:end" in text
-    dk.ok("sync", "--check", cwd=repo)
-
-
-def test_a_symlinked_gitattributes_is_refused(dk, make_repo):
-    repo = make_repo("python")
-    (repo / "docs").mkdir()
-    (repo / "docs" / "attrs").write_text("*.png binary\n")
-    (repo / ".gitattributes").symlink_to("docs/attrs")
-    res = dk.init(repo)
-    assert (repo / ".gitattributes").is_symlink() and (repo / "docs" / "attrs").read_text() == "*.png binary\n"
-    assert ".gitattributes is a symlink to docs/attrs" in res.stderr
-
-
-def test_sync_check_reports_a_missing_and_a_stale_block_and_passes_after_sync(dk, make_repo):
-    repo = make_repo("python")
-    dk.init(repo)
-    assert dk("sync", "--check", cwd=repo).returncode == 0  # control
-    (repo / ".gitattributes").unlink()
-    assert dk("sync", "--check", cwd=repo).returncode == 1  # missing
-    dk.ok("sync", cwd=repo)
-    (repo / ".gitattributes").write_text(ATTR_BLOCK.replace("dkify#706", "an older dkify"))
-    assert dk("sync", "--check", cwd=repo).returncode == 1  # stale
-    dk.ok("sync", cwd=repo)
-    assert (repo / ".gitattributes").read_text() == ATTR_BLOCK
-    assert dk("sync", "--check", cwd=repo).returncode == 0
-
-
-def _commit_all(repo: Path, message: str) -> None:
-    git(repo, "add", "-A")
-    git(repo, "commit", "-qm", message)
-
-
-def test_two_branches_that_each_append_a_lesson_merge_and_keep_both(dk, make_repo):
-    repo = make_repo("python")
-    dk.init(repo)
-    _commit_all(repo, "init")
-    lessons = repo / ".dk" / "memory" / "lessons.md"
-    for branch, line in (("a", "## one (2026-10-18)\nx\n"), ("b", "## two (2026-10-18)\ny\n")):
-        git(repo, "switch", "-q", "-c", branch, "main")
-        lessons.write_text(lessons.read_text() + "\n" + line)
-        _commit_all(repo, branch)
-    git(repo, "switch", "-q", "a")
-    res = merge(repo, "b")
-    assert res.returncode == 0, res.stdout + res.stderr
-    assert "## one (2026-10-18)" in lessons.read_text() and "## two (2026-10-18)" in lessons.read_text()
-
-
-def test_two_branches_that_each_append_a_numbered_decision_still_conflict(dk, make_repo):
-    """FR-012, a control that passes today and after: the numbered file never gets merge=union (research R4, E6)."""
-    repo = make_repo("python")
-    dk.init(repo)
-    numbered = repo / ".dk" / "memory" / "decisions.md"
-    numbered.write_text("# Decisions\n\n## D001 — First (2026-10-01)\nx\n")
-    _commit_all(repo, "init")
-    for branch in ("a", "b"):
-        git(repo, "switch", "-q", "-c", branch, "main")
-        numbered.write_text(numbered.read_text() + f"\n## D002 — From {branch} (2026-10-18)\nx\n")
-        _commit_all(repo, branch)
-    git(repo, "switch", "-q", "a")
-    res = merge(repo, "b")
-    assert res.returncode != 0 and "CONFLICT" in res.stdout
-    assert ".gitattributes" not in numbered.read_text()
-
-
-def test_a_new_project_gets_no_numbered_decisions_file(dk, make_repo):
-    repo = make_repo("python")
-    dk.init(repo)
-    assert not (repo / ".dk" / "memory" / "decisions.md").exists()
-    assert (repo / ".dk" / "memory" / "lessons.md").is_file()
+def test_init_and_sync_list_each_change_once(dk, tmp_path):
+    """Init's and sync's listings print each change once (adopt, since retired, once printed every one twice)."""
+    (root := tmp_path / "fresh").mkdir()
+    git(root, "init", "-q", "-b", "main")
+    init = dk.ok("--json", "init", "--agents", "claude", cwd=root)
+    listed = _change_events(init)
+    assert len(listed) > 20 and len({rel for _, rel in listed}) == len(listed)
+    (root / "AGENTS.md").unlink()
+    (root / ".claude/skills/dk-plan/SKILL.md").unlink()
+    synced = dk.ok("sync", cwd=root).stdout
+    assert sorted(_change_lines(synced)) == ["  create  .claude/skills/dk-plan/SKILL.md", "  create  AGENTS.md"]

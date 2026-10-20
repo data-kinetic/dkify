@@ -98,33 +98,26 @@ FEATURE_REF = re.compile(r"(?:^|/)(\d{3})-[a-z0-9]")
 
 
 def taken_numbers(project: Path) -> list[int]:
-    """Feature numbers other clones already use (#523, #704): the names of every local and remote-tracking branch
-    and of the remote's live branches (`git ls-remote`), the `.dk/specs/` directories at each of those tips this
-    clone holds, and those on disk in this clone's worktrees. Offline, it says so."""
+    """Feature numbers other clones already use (#523, #704): the name of every local and remote-tracking branch,
+    the `.dk/specs/NNN-*` directories in the tree of each of those refs and of the remote's live branches
+    (`git ls-remote`; one whose commit is not in this clone cannot be read, and is named). Offline, it says so."""
     if paths.git_root(project) is None:
         return []
-    fmt = "--format=%(objectname) %(refname:short)"
-    refs = [line.split(" ", 1) for line in (paths.git(project, "for-each-ref", fmt, "refs/heads", "refs/remotes") or "").splitlines()]
+    refs = (paths.git(project, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes") or "").split()
+    names = [r.split("/", 2)[-1] for r in refs]
     remote = paths.git(project, "ls-remote", "--heads", "origin", timeout=10)
     if remote is None and (paths.git(project, "remote") or "").strip():
         emit.warn("could not list origin's branches; the feature number was checked against this clone only")
-    live = [(sha, ref.removeprefix("refs/heads/")) for sha, ref in (line.split("\t", 1) for line in (remote or "").splitlines())]
-    refs += live
-    shas = list(dict.fromkeys(sha for sha, _ in refs))
-    rows = paths.git(project, "cat-file", "--batch-check", input="".join(f"{s}\n{s}:.dk/specs\n" for s in shas)) if shas else ""
-    if rows is None:
-        emit.warn("could not read .dk/specs on this clone's branches; the feature number was checked against branch names only")
-    gone = {s for s, row in zip(shas, (rows or "").splitlines()[::2], strict=False) if row.endswith(" missing")}
-    if unfetched := sorted({n for s, n in live if s in gone}):
-        emit.warn(f"origin has {len(unfetched)} branch(es) this clone has not fetched ({', '.join(unfetched)}): their specs "
-                  "were not checked, so the number may be taken there; fetch to check it (git fetch origin)", branches=unfetched)
-    trees = list(dict.fromkeys(r[0] for line in (rows or "").splitlines()[1::2] if (r := line.split())[1:2] == ["tree"]))
-    shown = (paths.git(project, "show", "--no-color", *trees) or "").splitlines() if trees else []
-    checkouts = (line.removeprefix("worktree ") for line in (paths.git(project, "worktree", "list", "--porcelain") or "").splitlines()
-             if line.startswith("worktree "))
-    return [int(m[1]) for _, n in refs if (m := FEATURE_REF.search(n))] + [
-        int(m["num"]) for line in shown if line.endswith("/") and (m := FEATURE_DIR.match(line[:-1]))] + [
-        int(f.split("-", 1)[0]) for co in checkouts for f in all_features(Path(co))]
+    for line in (remote or "").splitlines():
+        sha, _, ref = line.partition("\t")
+        names.append(ref.removeprefix("refs/heads/"))
+        if paths.git(project, "cat-file", "-e", f"{sha}^{{commit}}") is None:
+            emit.warn(f"origin's branch {ref.removeprefix('refs/heads/')} is not fetched; its specs could not be read for the feature number")
+        else:
+            refs.append(sha)
+    for ref in dict.fromkeys(refs):
+        names += (paths.git(project, "ls-tree", "--name-only", f"{ref}:.dk/specs") or "").split()
+    return [int(m[1]) for n in names if (m := FEATURE_REF.search(n))]
 
 
 def create(project: Path, short_name: str, *, branch: bool = True) -> dict:
@@ -152,3 +145,64 @@ def create(project: Path, short_name: str, *, branch: bool = True) -> dict:
     emit.event("feature.new", f"feature {name}: {directory.relative_to(project)} ({where})",
                feature=name, dir=str(directory.relative_to(project)), branch=current)
     return {"feature": name, "dir": str(directory.relative_to(project)), "branch": current}
+
+
+def rename(project: Path, old: str, new: str) -> dict:
+    """`feature rename <old> <new>` (#705): <new> is `NNN-slug` (renumber or rename) or a slug (keep the number).
+    Moves the directory and rewrites the references in its own markdown. `.dk/runs/tasks.jsonl` is append-only
+    history and keeps the old name."""
+    import glob
+    import json
+    import os
+
+    src = resolve(project, old)
+    name = src.name
+    if not FEATURE_DIR.match(new):
+        slug = slugify(new)
+        if not slug:
+            raise FeatureError(f"{new!r} is not a feature name (NNN-slug) or a slug")
+        new = f"{name.split('-', 1)[0]}-{slug}"
+    dst = specs_dir(project) / new
+    if new == name or dst.exists():
+        raise FeatureError(f"{new} {'is the current name' if new == name else 'already exists'}; nothing was moved")
+    from dkify import taskrun
+
+    if busy := [t for t, snap in taskrun.open_tasks(project).items() if snap.get("feature") == name]:
+        raise FeatureError(f"{', '.join(busy)} is open on {name}; verify or abandon it first")
+    for path in glob.glob(str(project / ".dk" / "runs" / "*" / "swarm.json")):
+        try:
+            m = json.loads(Path(path).read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(m, dict) and m.get("feature") == name and m.get("status") in ("prepared", "unverified"):
+            raise FeatureError(f"swarm run {m.get('run')} is open on {name}; merge or abort it first")
+    rel = src.relative_to(project)
+    if paths.git(project, "ls-files", "--error-unmatch", str(rel / "spec.md")) is not None:
+        if paths.git(project, "mv", str(rel), str(dst.relative_to(project))) is None:
+            raise FeatureError(f"git mv {rel} failed; nothing was moved")
+    else:
+        os.replace(src, dst)
+    emit.event("feature.rename", f"moved {rel} to {dst.relative_to(project)}", old=name, feature=new)
+    old_dir, new_dir = f".dk/specs/{name}/", f".dk/specs/{new}/"
+    rewritten = []
+    for md in sorted(dst.rglob("*.md")):
+        text = md.read_text()
+        out = re.sub(r"^(\*\*Feature\*\*:\s*)" + re.escape(name) + r"\b", lambda m: m[1] + new, text, flags=re.M)
+        out = re.sub(r"^(\*\*Feature dir\*\*:\s*`?)" + re.escape(old_dir.rstrip("/")), lambda m: m[1] + new_dir.rstrip("/"), out, flags=re.M)
+        out = out.replace(old_dir, new_dir)
+        if out != text:
+            tmp = md.with_name(md.name + ".tmp")
+            tmp.write_text(out)
+            os.replace(tmp, md)
+            rewritten.append(str(md.relative_to(project)))
+            emit.event("feature.rewrite", f"rewrote references in {rewritten[-1]}", file=rewritten[-1])
+    pointed = False
+    try:
+        pointed = (project / ACTIVE).read_text().strip() == name
+    except OSError:
+        pass
+    if pointed:
+        set_active(project, new)
+        emit.event("feature.use", f"active feature: {new}", feature=new)
+    return {"feature": new, "old": name, "dir": str(dst.relative_to(project)), "rewritten": rewritten,
+            "active": pointed, "note": "historical attempts in .dk/runs/tasks.jsonl keep the old name"}

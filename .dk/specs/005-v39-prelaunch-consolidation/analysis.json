@@ -1,0 +1,167 @@
+[
+  {
+    "id": "A1",
+    "severity": "critical",
+    "title": "SC-001 (CORE_LINES ≤ 10,500) cannot hold: main is 13,399/13,500 and #615 alone is 1,485 lines",
+    "location": {
+      "path": ".dk/specs/005-v39-prelaunch-consolidation/spec.md"
+    },
+    "source": "dk-analyze",
+    "fix": "Owner ruling 2026-10-18: budget raised once to 15,750 in T001; SC-001 and plan ledger rewritten",
+    "status": "fixed"
+  },
+  {
+    "id": "A2",
+    "severity": "high",
+    "title": "FR-005–FR-030 defined only as ranges; tasks cite FR-016–FR-018 that nothing defines",
+    "location": {
+      "path": ".dk/specs/005-v39-prelaunch-consolidation/spec.md"
+    },
+    "source": "dk-analyze",
+    "fix": "Every FR-001–FR-031 and SC-001–SC-005 now defined individually with a measurable criterion",
+    "status": "fixed"
+  },
+  {
+    "id": "A3",
+    "severity": "high",
+    "title": "Declared files do not exist (setup_cmd.py, plugins.py, test_setup/test_doctor/test_scaffold/test_hooks/test_swarm/test_tasks/test_features.py) and real touched files are undeclared (paths.py, nudge.py, tasks_cli.py, render.py, ledger, docs) — the scope gate would block",
+    "location": {
+      "path": ".dk/specs/005-v39-prelaunch-consolidation/tasks.md"
+    },
+    "source": "dk-analyze",
+    "fix": "Declarations rewritten per task from a code survey; new files named explicitly",
+    "status": "fixed"
+  },
+  {
+    "id": "A4",
+    "severity": "high",
+    "title": "T008 and T009 each bundle 4–5 unrelated fixes over 8+ files",
+    "location": {
+      "path": ".dk/specs/005-v39-prelaunch-consolidation/tasks.md"
+    },
+    "source": "dk-analyze",
+    "fix": "Cold-cache hydrate split to T018, #706/#708 split to T019; ids stable",
+    "status": "fixed"
+  },
+  {
+    "id": "A5",
+    "severity": "high",
+    "title": "Plugin-gate schema is dk.plugin-gate.v1 (not dk.gate-plugin.v1); jev's GateRequest forbids extra keys, so a new changed_files payload key turns every jev-gated task red",
+    "location": {
+      "path": ".dk/specs/005-v39-prelaunch-consolidation/tasks.md"
+    },
+    "source": "dk-analyze",
+    "fix": "T007 hands the delta as DK_CHANGED_FILES (JSON list file); jev must read it — relayed to dk-harnesses (A14)",
+    "status": "fixed"
+  },
+  {
+    "id": "A6",
+    "severity": "high",
+    "title": "Removing the MANIFEST_3X filename check unguards a live 3.x tree (#608 hybrid render)",
+    "location": {
+      "path": ".dk/specs/005-v39-prelaunch-consolidation/tasks.md"
+    },
+    "source": "dk-analyze",
+    "fix": "T002 recognises 3.x by manifest keys, not filename (#733 still fixed)",
+    "status": "fixed"
+  },
+  {
+    "id": "A7",
+    "severity": "high",
+    "title": "run_usage's schema_check reads repo schemas/, which is not packaged",
+    "location": {
+      "path": ".dk/specs/005-v39-prelaunch-consolidation/tasks.md"
+    },
+    "source": "dk-analyze",
+    "fix": "T012 ships share/data/dk.run.v3.json byte-identical, held by a test",
+    "status": "fixed"
+  },
+  {
+    "id": "A8",
+    "severity": "high",
+    "title": "T001 named tests/acceptance/test_memory_hygiene_tag.py; the branch adds test_memory_hygiene.py; T010 breaks its available==['MEMHY'] assertion",
+    "location": {
+      "path": ".dk/specs/005-v39-prelaunch-consolidation/tasks.md"
+    },
+    "source": "dk-analyze",
+    "fix": "T001/T010 declare the real file",
+    "status": "fixed"
+  },
+  {
+    "id": "A9",
+    "severity": "medium",
+    "title": "DKIFY_HOME is shared by dkify 3.0 and 3.6+; credentials.json is 3.0's DK-OS token store, so setup's purge removes live 3.0 state on machines still running a 3.0 CLI",
+    "location": {
+      "path": ".dk/specs/005-v39-prelaunch-consolidation/spec.md"
+    },
+    "source": "dk-analyze",
+    "fix": "Owner chose delete outright; recorded in Clarifications and the stage report",
+    "status": "open"
+  },
+  {
+    "id": "A10",
+    "severity": "medium",
+    "title": "Constitution Prevention Rate (40%) has no local data: hook tag-gate blocks are not recorded",
+    "location": {
+      "path": ".dk/specs/005-v39-prelaunch-consolidation/tasks.md"
+    },
+    "source": "dk-analyze",
+    "fix": "T011 scores from the dimensions with data and reports a missing dimension as 'no data', never as 0",
+    "status": "open"
+  },
+  {
+    "id": "A11",
+    "severity": "medium",
+    "title": "#716 plan-gate slowness is not explained by jsonl reads (config.load, features.active, two git calls, not_judged append)",
+    "location": {
+      "path": ".dk/specs/005-v39-prelaunch-consolidation/tasks.md"
+    },
+    "source": "dk-analyze",
+    "fix": "T006 profiles before fixing",
+    "status": "open"
+  },
+  {
+    "id": "A12",
+    "severity": "medium",
+    "title": "dk-build.md is 8,079 of the 9 KB skill cap",
+    "location": {
+      "path": ".dk/specs/005-v39-prelaunch-consolidation/tasks.md"
+    },
+    "source": "dk-analyze",
+    "fix": "T019 keeps skill edits minimal; skill lint holds the cap",
+    "status": "open"
+  },
+  {
+    "id": "A13",
+    "severity": "low",
+    "title": "T020 publishes dk.heal.patch.v1 before heal.py exists",
+    "location": {
+      "path": ".dk/specs/005-v39-prelaunch-consolidation/tasks.md"
+    },
+    "source": "dk-analyze",
+    "fix": "T016 needs T020 and validates heal.json against the schema",
+    "status": "fixed"
+  },
+  {
+    "id": "A14",
+    "severity": "info",
+    "title": "#732's missing jev--v0.2.3 tag and jev's DK_CHANGED_FILES read live in dk-harnesses (peer repo)",
+    "location": {
+      "path": ".dk/specs/005-v39-prelaunch-consolidation/tasks.md"
+    },
+    "source": "dk-analyze",
+    "fix": "Relay to the dk-harnesses owner; dkify fixes only its side",
+    "status": "open"
+  },
+  {
+    "id": "A15",
+    "severity": "info",
+    "title": "Stage-ordering needs (T004–T019 need T003, T010/T012 need T019, T014 needs T013) serialise stages on purpose: one stage, one PR",
+    "location": {
+      "path": ".dk/specs/005-v39-prelaunch-consolidation/tasks.md"
+    },
+    "source": "dk-analyze",
+    "fix": "none",
+    "status": "open"
+  }
+]

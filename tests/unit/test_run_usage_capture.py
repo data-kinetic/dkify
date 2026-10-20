@@ -17,11 +17,9 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "scripts"))
-sys.path.insert(0, str(REPO / "src"))
 
 from dkify import emit, runlog  # noqa: E402
-from run_usage import capture  # noqa: E402
+from dkify import usage as capture  # noqa: E402  (packaged since #615: no scripts/ on sys.path)
 
 FIXTURES = REPO / "tests/fixtures/transcripts"
 EXPECTED = json.loads((FIXTURES / "expected.json").read_text())
@@ -247,12 +245,12 @@ def test_cli_subprocess_ndjson(tmp_path):
     env = {**os.environ, "DKIFY_HOME": str(tmp_path / "home"), "CLAUDE_CONFIG_DIR": str(FIXTURES / case),
            "PYTHONPATH": str(REPO / "src")}
     env.pop("DKIFY_NO_EVENTS", None)
-    out = subprocess.run([sys.executable, str(REPO / "scripts/run_usage"), "capture", "--json"],
+    out = subprocess.run([sys.executable, "-m", "dkify", "--json", "usage", "capture"],
                          cwd=proj, env=env, capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
     lines = [json.loads(x) for x in out.stdout.strip().splitlines()]
     assert lines[0]["event"] == "task.usage"
     assert lines[-1]["event"] == "result" and lines[-1]["without_usage"] == 0 and lines[-1]["measured"] == 1
-    outside = subprocess.run([sys.executable, str(REPO / "scripts/run_usage"), "show"], cwd=tmp_path,
+    outside = subprocess.run([sys.executable, "-m", "dkify", "usage", "show"], cwd=tmp_path,
                              env=env, capture_output=True, text=True)
     assert outside.returncode == 2

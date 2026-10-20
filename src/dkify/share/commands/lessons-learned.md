@@ -16,7 +16,7 @@ You keep `.dk/memory/lessons.md` useful: short, specific lessons a future sessio
 ### Consult
 
 1. Read `.dk/memory/lessons.md` in full.
-2. Quote each lesson that applies to the topic or the task at hand, with its title and date, and say how it changes the approach.
+2. Quote each lesson that applies to the topic or the task at hand, with its id (or, for an old one, its title) and date, and say how it changes the approach.
 3. None apply: say so in one line. Do not stretch a lesson to fit.
 
 ### Record
@@ -25,14 +25,15 @@ You keep `.dk/memory/lessons.md` useful: short, specific lessons a future sessio
 2. Work out the root cause, not the symptom. If you cannot state it in one sentence, investigate before recording.
 3. Append (or update) one entry, 4–8 lines:
    ```markdown
-   ## <short title naming the trap> (2026-01-31)
+   ## L-20260131-<slug> — <short title naming the trap>
    **What happened**: <one or two sentences, with the run id, task or commit when there is one>
    **Why**: <the root cause>
    **Do instead**: <the concrete rule for next time>
    **Tags**: <principle tags or areas, optional>
    ```
+   The id is the date and a short kebab slug, so lessons from parallel branches never collide; an existing `L###` keeps its id. Cite lessons by id.
 4. If the lesson can be enforced mechanically (a grep, a test, a check), say so and suggest the tag — `/dk-constitution` adds it. A lesson a check enforces can later be dropped from this file.
-5. Keep the file under about 200 lines: merge duplicates and remove lessons the code now enforces, noting the removal in your reply.
+5. Keep the file under about 200 lines: merge duplicates and remove lessons the code now enforces, noting the removal in your reply. The 200-line cap is what the `MEMHY` tag enforces when the project has it (`dkify tag add MEMHY`).
 
 ## Rules
 

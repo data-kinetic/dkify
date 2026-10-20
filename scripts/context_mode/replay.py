@@ -51,8 +51,10 @@ from typing import Any
 
 from dkify import config, emit, features, proc, report, runlog, swarm, taskrun
 from dkify import tasks as task_file
-from run_usage import capture, schema_check, transcript
-from run_usage import project as run_record
+from dkify import usage as capture  # scripts/run_usage is dkify.usage now (#615); the old module names stay
+from dkify import usage as run_record
+from dkify import usage as schema_check
+from dkify import usage as transcript
 
 from . import launch, runtime, wiring
 

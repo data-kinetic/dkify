@@ -137,6 +137,25 @@ def test_the_first_non_passing_run_decides(tmp_path):
     assert " · CI https://ci/2 · success · recorded " in out.stdout  # the run that succeeded
 
 
+@pytest.mark.skipif(not __import__("shutil").which("jq"), reason="needs jq to run the script's own --jq filter")
+def test_a_dependabot_run_on_the_merge_sha_is_not_ci(tmp_path):
+    """#773: the Closed-by line cited a 'Dependabot Updates' run (event `dynamic`) that shared the merge sha."""
+    runs = [{"status": "completed", "conclusion": "success", "url": "https://ci/dependabot", "event": "dynamic"},
+            {"status": "completed", "conclusion": "success", "url": "https://ci/real", "event": "push"}]
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    (bindir / "gh").write_text(f"""#!/bin/sh
+case "$1 $2" in
+  "pr view") echo {"a" * 40} ;;
+  "run list") while [ "$1" != --jq ]; do shift; done; echo '{json.dumps(runs)}' | jq -r "$2" ;;
+esac
+""")
+    (bindir / "gh").chmod(0o755)
+    out = subprocess.run(["sh", str(SCRIPT), "7"], capture_output=True, text=True,
+                         env={**os.environ, "PATH": f"{bindir}:{os.environ['PATH']}"})
+    assert out.returncode == 0 and " · CI https://ci/real · success · " in out.stdout and "dependabot" not in out.stdout
+
+
 @pytest.mark.parametrize("runs,state,why", [("", "MERGED", "no CI run"), ("in_progress\\t\\thttps://ci/1\\n", "MERGED", "still running"),
                                             ("completed\\tsuccess\\thttps://ci/1\\n", "OPEN", "not merged")])
 def test_no_evidence_is_never_evidence(tmp_path, runs, state, why):

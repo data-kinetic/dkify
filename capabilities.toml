@@ -23,6 +23,7 @@ tests = [
   "tests/acceptance/test_budgets.py::test_hook_and_version_paths_never_import_yaml",
   "tests/acceptance/test_init_sync.py::test_init_exits_zero_within_budget",
   "tests/acceptance/test_init_sync.py::test_committed_file_budget",
+  "tests/acceptance/test_init_sync.py::test_init_and_sync_list_each_change_once",
   "tests/acceptance/test_hooks.py::test_plan_gate_p95_latency",
 ]
 
@@ -224,13 +225,8 @@ tests = [
   "tests/unit/test_plugin_gates.py::test_a_blocking_plugin_gate_names_its_reasons",
   "tests/unit/test_plugin_gates.py::test_the_jev_connectors_result_is_the_attempts_jev_field",
   "tests/unit/test_state.py::test_folding_table",
-  "tests/unit/test_gates.py::test_merged_head_rule_table",
-  "tests/unit/test_gates.py::test_merged_head_ignores_a_red_swarm_run_and_undecisive_runs",
-  "tests/acceptance/test_merged_head_gates.py::test_merge_of_main_is_not_verified_until_a_green_full_run",
-  "tests/acceptance/test_merged_head_gates.py::test_gates_run_records_only_a_clean_full_run",
-  "tests/acceptance/test_merged_head_gates.py::test_swarm_merge_records_its_full_run",
 ]
-notes = "begin reads dkify.state; verify runs the gates, then each [gates] plugins judge (the jev connector, #546). Lane escalation is the agent's (dk-worker per lane). `dkify tasks`, `stage close`, the dashboard and the PR digest say NOT VERIFIED when HEAD took in the default branch and no full run (`gates run`, `swarm merge` or a full task verify) covers the merged tree (#708); records are per checkout in .dk/runs/full-gates.jsonl."
+notes = "begin reads dkify.state; verify runs the gates, then each [gates] plugins judge (the jev connector, #546). Lane escalation is the agent's (dk-worker per lane)."
 
 [waves]
 status = "green"
@@ -301,23 +297,6 @@ tests = [
 ]
 notes = "init seeds .dk/memory/ once; it stays the project's, and the brief and AGENTS block point at it. The lessons cap is `memory-hygiene`."
 
-[decision-files]
-status = "green"
-stage = "L12"
-tests = [
-  "tests/acceptance/test_decision_files.py::test_new_writes_the_decision_file",
-  "tests/acceptance/test_decision_files.py::test_two_branches_each_record_a_decision_and_merge_cleanly",
-  "tests/acceptance/test_decision_files.py::test_an_old_number_still_resolves_beside_new_records",
-  "tests/acceptance/test_init_sync.py::test_init_writes_the_merge_attributes_block",
-  "tests/acceptance/test_init_sync.py::test_two_branches_that_each_append_a_lesson_merge_and_keep_both",
-  "tests/acceptance/test_init_sync.py::test_two_branches_that_each_append_a_numbered_decision_still_conflict",
-  "tests/acceptance/test_init_sync.py::test_a_new_project_gets_no_numbered_decisions_file",
-  "tests/acceptance/test_task_loop.py::test_undeclared_gitattributes_change_is_not_absorbed_by_an_open_task",
-  "tests/acceptance/test_dogfood.py::test_a_file_without_its_dkify_block_is_drift",
-  "tests/unit/test_skill_lint.py::test_no_body_numbers_decisions_by_hand",
-]
-notes = "one file per decision (scripts/decisions.sh, research R3), numbered file read-only, lessons.md merge=union through a sync-kept .gitattributes block. No Codex allow rule for the script (FR-014 not met, D022)."
-
 [attribution]
 status = "green"
 stage = "L12"
@@ -351,7 +330,7 @@ tests = [
   "tests/unit/test_dashboard.py::test_dashboard_data_schema",
   "tests/unit/test_dashboard.py::test_dashboard_is_budgeted_with_lots_of_data",
   "tests/unit/test_dashboard.py::test_dashboard_serve_refreshes_data",
-  "tests/unit/test_plugin_gates.py::test_report_reads_plugin_gates_jev_when_the_jev_field_is_absent",
+  "tests/unit/test_plugin_gates.py::test_report_reads_plugin_gates_jev_alone",
 ]
 notes = "tasks.jsonl (frozen fixture), the capture bundle runlog defines, review / log / issue / prune (age, and --landed for attempt refs), dashboard; doctor counts and sizes attempt refs (#333)."
 
@@ -429,50 +408,52 @@ tests = [
 ]
 notes = "init --ci (or ci = true, or an existing .github/) seeds the fail-closed dk.yml and .github/dkify.pin, the dkify commit it installs; its check step needs a PASS for the tags leg; doctor warns when it is missing."
 
-[adopt]
-status = "green"
-stage = "L13"
-tests = [
-  "tests/acceptance/test_adopt.py::test_dry_run_lists_and_writes_nothing",
-  "tests/acceptance/test_adopt.py::test_legacy_dk_renders_no_manifest_lists_are_set_aside_when_proven_and_named_otherwise",
-  "tests/acceptance/test_adopt.py::test_doctor_names_only_legacy_dk_renders_proven_dkifys_left_in_an_adopted_project",
-  "tests/acceptance/test_adopt.py::test_a_symlinked_legacy_dk_entry_is_kept_and_named_never_walked",
-  "tests/acceptance/test_adopt.py::test_an_adopt_that_cannot_read_a_file_names_it",
-  "tests/acceptance/test_adopt.py::test_packaged_legacy_render_hashes_are_dkifys_own_committed_renders",
-  "tests/acceptance/test_adopt.py::test_a_legacy_render_only_dkifys_own_history_recorded_is_set_aside_with_that_provenance",
-  "tests/acceptance/test_adopt.py::test_adopt_migrates_in_place",
-  "tests/acceptance/test_adopt.py::test_adopt_failure_restores_the_tree",
-  "tests/acceptance/test_adopt.py::test_not_a_3x_project_is_a_usage_error",
-  "tests/acceptance/test_adopt.py::test_a_hand_written_config_toml_beside_a_3x_install_is_adopted_and_kept",
-  "tests/acceptance/test_adopt.py::test_the_hybrid_dry_run_lists_the_same_plan_and_writes_nothing",
-  "tests/acceptance/test_adopt.py::test_a_hybrid_adopt_that_fails_restores_the_tree",
-  "tests/acceptance/test_adopt.py::test_config_toml_without_a_3x_manifest_keeps_its_message",
-  "tests/acceptance/test_adopt.py::test_a_kept_config_that_does_not_parse_is_named",
-  "tests/acceptance/test_adopt.py::test_sync_refuses_beside_a_live_3x_install_and_names_adopt",
-  "tests/acceptance/test_adopt.py::test_init_on_a_3x_project_still_fails_restored_and_now_says_why",
-  "tests/acceptance/test_adopt.py::test_doctor_names_a_3x_install_beside_config_toml",
-  "tests/acceptance/test_adopt.py::test_bugs_plans_specs_and_runs_are_never_touched",
-  "tests/acceptance/test_adopt.py::test_kept_names_only_what_the_run_leaves_behind",
-  "tests/acceptance/test_adopt.py::test_checks_sync_leg_names_adopt_beside_a_3x_install",
-  "tests/acceptance/test_adopt.py::test_a_skipped_sync_leg_names_adopt_beside_a_3x_install_too",
-  "tests/acceptance/test_adopt.py::test_jev_is_not_carried_when_3x_never_ran_its_gate",
-  "tests/acceptance/test_adopt.py::test_a_sparse_gates_yaml_inherits_the_packaged_jev_row",
-  "tests/acceptance/test_adopt.py::test_an_unscoped_command_tag_leaving_the_edit_hook_is_a_note",
-  "tests/acceptance/test_adopt.py::test_the_hybrid_gets_the_note_unless_its_config_already_scopes_the_tag",
-  "tests/acceptance/test_adopt.py::test_an_older_dkify_render_is_set_aside_and_named_never_quietly_deleted",
-  "tests/acceptance/test_adopt.py::test_an_older_hash_counts_only_as_this_paths_render",
-  "tests/acceptance/test_adopt.py::test_a_manifest_up_to_rc1_proves_no_file_pristine_so_adopt_sets_it_aside",
-  "tests/acceptance/test_adopt.py::test_a_manifest_from_rc2_on_still_deletes_what_it_proves_pristine",
-  "tests/acceptance/test_adopt.py::test_init_tasks_and_adopt_agree_on_every_3x_shape",
-  "tests/unit/test_adopt_rules.py::test_a_carried_pnpm_silent_binary_command_is_a_note",
-]
-notes = "synthetic 3.x fixture; the pilots on hydrogen, dk-data and the old dkify are L13 work. The hybrid (a hand-written config.toml beside a live 3.x install, dk-web-v3) is swept with that config kept; until then sync refuses, and doctor and check's sync row name it and `dkify adopt`. Nothing under .dk/specs, plans, bugs or runs is deleted, whatever the manifest lists there; `kept` names only what the run leaves. Jev becomes the gate plugin only when .dk/gates.yaml ran it; an unscoped command tag, which leaves the edit hook, is a note; a file an earlier manifest in git recorded for that same path is an older render, not an edit, and is set aside in .dk/adopt-review/ and named with that commit, never deleted (up to 3.0.0rc1 dkify recorded what it found on disk); a manifest written by <= 3.0.0rc1, or with no version, proves nothing pristine, so every file it lists (any class but memory and merged files) is set aside the same way. Where adopt would take the tree (manifest beside config.yaml or config.toml), commands name `dkify adopt` and `init` refuses it (exit 2); a lone manifest is named a stray, with `rm .dk/manifest.json` then `dkify init`. Legacy dk.* renders no manifest lists (pre-2.5.1 .claude/.codex/.agents skills/dk.*/ and .claude/commands/dk.*.md, #445) are set aside the same way when an earlier manifest in git or dkify's own history (share/data/legacy-renders.json) recorded their bytes, else kept and named (a symlink is never walked or moved); the JSON carries legacy_renders, doctor names a leftover only when its bytes are proven dkify's, and an adopt that cannot read a file names it."
-
 [memory-hygiene]
-status = "planned"
+status = "green"
 stage = "L12"
-tests = []
-notes = "the lessons cap and memory hygiene (dkify.md baseline)."
+tests = [
+  "tests/unit/test_tags.py::test_max_lines_boundary_counts_blank_lines",
+  "tests/unit/test_tags.py::test_unique_names_the_repeat_and_the_first_line",
+  "tests/unit/test_tags.py::test_unique_distinguishes_heading_levels_and_uses_whole_match_without_a_group",
+  "tests/unit/test_tags.py::test_paths_exist_reports_only_missing_paths",
+  "tests/unit/test_tags.py::test_paths_exist_does_not_treat_these_as_paths",
+  "tests/unit/test_tags.py::test_paths_exist_drops_pytest_node_and_trailing_punctuation",
+  "tests/unit/test_tags.py::test_paths_exist_exempts_git_ignored_paths",
+  "tests/unit/test_tags.py::test_paths_exist_without_git_reports_the_path",
+  "tests/unit/test_tags.py::test_fenced_code_and_dk_allow_are_not_read",
+  "tests/unit/test_tags.py::test_dk_allow_needs_a_reason_and_this_tags_id",
+  "tests/unit/test_tags.py::test_new_kinds_skip_when_no_file_is_in_scope",
+  "tests/unit/test_tags.py::test_grep_keeps_its_vacuous_pass",
+  "tests/unit/test_tags.py::test_rule_scope_narrows_the_tag_scope_for_every_kind",
+  "tests/unit/test_tags.py::test_line_kind_refusals_use_the_contract_texts",
+  "tests/unit/test_tags.py::test_files_over_the_size_cap_and_binary_files_are_skipped",
+  "tests/unit/test_tags.py::test_every_shipped_tag_validates",
+  "tests/unit/test_tags.py::test_config_explain_tags_names_every_check_and_the_rule_scope",
+  "tests/acceptance/test_tags_jev_check_cli.py::test_root_checks_the_directory_with_this_projects_tags",
+  "tests/acceptance/test_tags_jev_check_cli.py::test_root_with_nothing_in_scope_exits_3",
+  "tests/acceptance/test_tags_jev_check_cli.py::test_root_and_changed_are_exclusive",
+  "tests/acceptance/test_tags_jev_check_cli.py::test_root_missing_directory_exits_2_naming_it",
+  "tests/acceptance/test_tags_jev_check_cli.py::test_root_help_is_written",
+  "tests/acceptance/test_memory_hygiene.py::test_tag_list_offers_memhy_until_it_is_added",
+  "tests/acceptance/test_memory_hygiene.py::test_tag_add_copies_the_shipped_definition",
+  "tests/acceptance/test_memory_hygiene.py::test_tag_add_flags_replace_fields_and_a_second_add_exits_2",
+  "tests/acceptance/test_memory_hygiene.py::test_a_hand_described_tag_still_needs_a_title_and_a_check",
+  "tests/acceptance/test_memory_hygiene.py::test_a_check_flag_beats_the_catalog",
+  "tests/acceptance/test_memory_hygiene.py::test_a_budget_of_the_wrong_type_is_refused_by_list_and_by_check",
+  "tests/acceptance/test_memory_hygiene.py::test_violation_tree_fails_every_rule_naming_each_planted_file_and_line",
+  "tests/acceptance/test_memory_hygiene.py::test_violation_tree_annotations",
+  "tests/acceptance/test_memory_hygiene.py::test_control_tree_passes_with_every_exclusion_exercised",
+  "tests/acceptance/test_memory_hygiene.py::test_dkify_check_fails_its_tags_leg_on_the_planted_files",
+  "tests/acceptance/test_memory_hygiene.py::test_dkify_check_passes_its_tags_leg_on_the_control_files",
+  "tests/acceptance/test_memory_hygiene.py::test_dkifys_own_tree_passes_the_shipped_tag",
+  "tests/acceptance/test_memory_hygiene.py::test_a_fresh_init_names_no_missing_path",
+  "tests/acceptance/test_hooks.py::test_tag_gate_blocks_a_resolved_blocker_and_passes_once_it_is_archived",
+  "tests/acceptance/test_hooks.py::test_tag_gate_leaves_out_of_scope_edits_alone",
+  "tests/acceptance/test_hooks.py::test_tag_gate_p95_latency_with_memhy",
+  "tests/unit/test_skill_lint.py::test_resolved_blockers_are_archived_never_kept_live",
+  "tests/unit/test_plane_plugin_home.py::test_the_no_home_blocker_is_resolved",
+]
+notes = "A tag a project adds (`dkify tag add MEMHY`): line budgets (feature context 150, blockers and lessons 200), no resolved blocker left in blockers.md, no repeated heading, no dangling path; check kinds max_lines, unique, paths_exist, rule scope and `tag check --root` in the tags engine, the definition shipped as data (D015). A resolved blocker moves verbatim to memory/archive/blockers-resolved.md (D016)."
 
 [attribution-commit-msg]
 status = "green"
@@ -583,7 +564,7 @@ tests = [
   "tests/unit/test_runlog.py::test_fixture_pins_the_field_names",
   "tests/unit/test_runlog.py::test_fixture_round_trips_through_the_writer_and_the_readers",
 ]
-notes = "DKDEVOPS-418 (feature 004, Stage 1): an attempt recorded inside Claude Code carries agent_session_id (the parent session's id from a subagent's shell), never outside it; every gates[] entry and gate.result event carries the redacted command. dk.task-attempt.v1 gains both fields, none renamed. Capture reads the transcript through this id (scripts/run_usage)."
+notes = "DKDEVOPS-418 (feature 004, Stage 1): an attempt recorded inside Claude Code carries agent_session_id (the parent session's id from a subagent's shell), never outside it; every gates[] entry and gate.result event carries the redacted command. dk.task-attempt.v1 gains both fields, none renamed. Capture reads the transcript through this id (dkify.usage, packaged since #615)."
 
 [run-usage]
 status = "green"
@@ -673,8 +654,13 @@ tests = [
   "tests/unit/test_run_usage_seam.py::test_allowed_read_jsonl_with_unrelated_write_is_not_flagged",
   "tests/unit/test_run_usage_seam.py::test_readers_ignore_task_usage_events",
   "tests/unit/test_run_usage_seam.py::test_dashboard_works_with_task_usage_subprocess",
+  "tests/unit/test_usage.py::test_verify_captures_task_usage_from_the_transcript",
+  "tests/unit/test_usage.py::test_a_missing_transcript_records_unmeasured_and_keeps_the_attempt",
+  "tests/unit/test_usage.py::test_an_exception_in_capture_never_reaches_the_verdict",
+  "tests/unit/test_usage.py::test_no_events_and_no_session_are_cheap",
+  "tests/unit/test_usage.py::test_task_verify_keeps_its_verdict_and_one_result_line_without_a_transcript",
 ]
-notes = "DKDEVOPS-418 (feature 004, Stage 2): scripts/run_usage capture reads the attempt's own Claude Code transcript (main or subagent file) through agent_session_id, counts each API message once, scope is the file, five disjoint nullable buckets, compactions with rereads_after (dkify#537's rules, one 3.6 copy), the extension cohort from the main transcript; one task.usage per attempt through dkify.emit; unknown is null with a reason. Repo-only stopgap until dkify#615 moves it into core."
+notes = "DKDEVOPS-418 (feature 004, Stage 2): usage capture reads the attempt's own Claude Code transcript (main or subagent file) through agent_session_id, counts each API message once, scope is the file, five disjoint nullable buckets, compactions with rereads_after (dkify#537's rules, one 3.6 copy), the extension cohort from the main transcript; one task.usage per attempt through dkify.emit; unknown is null with a reason. In core since #615 (005 T012, FR-025): src/dkify/usage.py and `dkify usage capture|show`, and `task verify` captures each attempt it records (best effort: no transcript is `unmeasured`, an error in capture is a warning, never a verdict or a second result line); scripts/run_usage/ is gone."
 
 [run-v3-export]
 status = "green"
@@ -720,8 +706,10 @@ tests = [
   "tests/unit/test_run_v3_contract.py::test_each_contract_file_is_its_pinned_bytes",
   "tests/unit/test_run_v3_contract.py::test_one_flipped_byte_fails_the_pin",
   "tests/unit/test_run_v3_contract.py::test_dk_run_v3_is_the_017_run_record",
+  "tests/unit/test_run_v3_contract.py::test_the_packaged_schema_is_the_contract_byte_for_byte",
+  "tests/unit/test_usage.py::test_usage_export_runs_from_the_installed_package",
 ]
-notes = "DKDEVOPS-418 (feature 004, Stage 2): scripts/run_usage export projects each attempt x task.usage revision to dk.run.v3 (main's schemas/dk.run.v3.json from #617, the same bytes as 058858bb, digest-pinned), validates it with a stdlib subset validator that refuses unknown keywords, prints NDJSON on stdout for dkify-ops run-sync (dk-os #108, contracts/run-usage-export.md); invalid and cohort-unknown attempts are withheld with exit 1. Proved against R0's golden vectors on main (#617): the 3.7 projection reproduces each valid vector on every field an attempt records, and the validator rejects each invalid one where the defect is (T031). X-A (a release/3.0 merge commit) was replaced by #617, so the schema is pinned where it lives (T030)."
+notes = "DKDEVOPS-418 (feature 004, Stage 2): `dkify usage export` (scripts/run_usage export until #615) projects each attempt x task.usage revision to dk.run.v3 (main's schemas/dk.run.v3.json from #617, the same bytes as 058858bb, digest-pinned), validates it with a stdlib subset validator that refuses unknown keywords, prints NDJSON on stdout for dkify-ops run-sync (dk-os #108, contracts/run-usage-export.md); invalid and cohort-unknown attempts are withheld with exit 1. Proved against R0's golden vectors on main (#617): the 3.7 projection reproduces each valid vector on every field an attempt records, and the validator rejects each invalid one where the defect is (T031). X-A (a release/3.0 merge commit) was replaced by #617, so the schema is pinned where it lives (T030). Since #615 the export validates against share/data/dk.run.v3.json, held byte-identical to schemas/dk.run.v3.json by a test."
 
 [context-mode-opt-in]
 status = "green"
@@ -845,3 +833,125 @@ tests = [
   "tests/unit/test_context_mode_replay.py::test_a_planted_leftover_fails_the_check_and_stops_the_replay",
 ]
 notes = "DKDEVOPS-418 (feature 004, Stage 4, FR-025-FR-029): scripts/context_mode replay runs dk-os 012's forced-compaction replay serially, one agent process at a time, arms alternating per case (off/on, then on/off), waiting while the 1-minute load exceeds dkify.budget.size (#607, on main since 3.7.0; refuses without it); each run in its own worktree and process group, the off arm with only 3.0's ported compaction recorder, the on arm with the opt-in's wiring plus the recorder; dk.run.v3 records and dk.context-mode-replay.v1 matrix.json with no combined score; every worktree, state dir and process group removed and proved gone before the next case (a planted leftover of each kind stops it). Dry run with a fake claude: verification/step-7-replay-dry.md. The 20-run replay on dk-os waits on 012's 3.x-era task list (X-C)."
+
+
+[legacy-purge]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_legacy_manifest.py::test_an_app_owned_manifest_is_an_ordinary_file",
+  "tests/unit/test_legacy_manifest.py::test_a_real_3x_manifest_is_still_refused_without_naming_adopt",
+  "tests/unit/test_legacy_manifest.py::test_adopt_is_no_longer_a_command",
+  "tests/unit/test_legacy_clean.py::test_purge_deletes_the_leftovers_and_nothing_else",
+  "tests/unit/test_legacy_clean.py::test_dry_run_names_and_keeps_everything",
+  "tests/unit/test_legacy_clean.py::test_setup_purges",
+]
+notes = "005 Stage 1: `dkify adopt` retired, 3.x recognised by manifest keys (#733), `dkify clean --legacy` and the setup purge."
+
+[fail-closed-sync-check]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_sync_check.py::test_check_exits_1_naming_the_hand_edited_skill",
+  "tests/unit/test_sync_check.py::test_check_is_green_again_once_forced",
+  "tests/unit/test_sync_check.py::test_doctor_names_the_kept_file_instead_of_advising_sync",
+]
+notes = "`sync --check` exits 1 on a kept hand-edited dkify-owned file (#731); the harness leg fails on a nested `fail` (#721, #722)."
+
+[feature-numbers-and-rename]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_feature_rename.py::test_renumber_moves_dir_rewrites_headers_and_pointer",
+  "tests/unit/test_feature_rename.py::test_a_bare_slug_keeps_the_number_and_git_tracks_the_move",
+  "tests/unit/test_feature_rename.py::test_refuses_while_a_task_is_open",
+]
+notes = "feature numbers checked against .dk/specs on every ref (#704); `dkify feature rename` (#705)."
+
+[collision-free-ids-and-merged-head]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_memory_ids.py::test_skills_that_record_decisions_use_date_slug_ids",
+  "tests/unit/test_memory_ids.py::test_lessons_take_date_slug_ids_and_old_ones_keep_theirs",
+  "tests/acceptance/test_merged_head.py::test_merging_main_is_not_verified_until_the_full_gates_pass_on_that_head",
+]
+notes = "date-slug decision/lesson ids with merge=union (#706); NOT VERIFIED after merging the default branch until the full gates pass (#708)."
+
+[tag-dictionary]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_tags_dictionary.py::test_the_catalog_is_the_eight_tag_dictionary",
+  "tests/unit/test_tags_dictionary.py::test_every_dictionary_tag_validates_and_has_fixtures",
+  "tests/unit/test_tags_dictionary.py::test_self_test_passes_for_all_eight_within_two_seconds",
+  "tests/unit/test_tags_dictionary.py::test_self_test_can_fail_when_a_rule_stops_catching_its_violation",
+]
+notes = "the 8-tag Consolidated Tag Dictionary with control/violation fixtures and `dkify tag check --self-test`."
+
+[constitution]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_constitution.py::test_tiers_resolve_repo_over_machine_over_packaged",
+  "tests/unit/test_constitution.py::test_setup_installs_when_missing_and_keeps_an_edited_copy",
+  "tests/unit/test_constitution.py::test_show_scores_lists_ten_principles_with_null_for_no_data",
+  "tests/unit/test_constitution.py::test_a_principle_with_two_tags_is_active_only_when_both_are",
+  "tests/unit/test_constitution.py::test_apply_adds_the_tag_and_runs_its_self_test",
+]
+notes = "3-tier constitution (packaged, machine, repo) and `dkify constitution show|recommend|apply` with computed Impact Scores."
+
+[usage-in-core]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_usage.py::test_verify_captures_task_usage_from_the_transcript",
+  "tests/unit/test_usage.py::test_an_exception_in_capture_never_reaches_the_verdict",
+  "tests/unit/test_usage.py::test_task_verify_keeps_its_verdict_and_one_result_line_without_a_transcript",
+  "tests/unit/test_usage.py::test_usage_export_runs_from_the_installed_package",
+]
+notes = "#615: `dkify usage capture|export|show` packaged; `task verify` captures task.usage best-effort."
+
+[dkos-contracts]
+status = "green"
+stage = "C1"
+tests = [
+  "tests/unit/test_contracts.py::test_each_contract_file_is_its_pinned_bytes",
+  "tests/unit/test_contracts.py::test_the_digest_redaction_vector_holds",
+  "tests/unit/test_contracts.py::test_no_produced_document_is_path_or_secret_shaped",
+  "tests/unit/test_contracts.py::test_each_pull_is_its_frozen_output",
+  "tests/unit/test_contracts.py::test_a_salt_already_there_is_never_replaced",
+]
+notes = "dk.telemetry-digest.v1, dk.incident.v1, dk.heal.patch.v1 and the three dkify-ops pulls, pinned with golden vectors (dkify#738)."
+
+[check-trace]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_check_trace.py::test_defined_ids_only_and_all_range_forms",
+  "tests/unit/test_check_trace.py::test_doc_manual_exemptions_and_missing_doc",
+  "tests/unit/test_check_trace.py::test_exit_codes",
+]
+notes = "#709: `dkify check --trace` traces FR/SC ids to the tests that cite them."
+
+[grounding-and-model]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_ground_model.py::test_ground_status_fresh_stale_unverifiable_and_probe",
+  "tests/unit/test_ground_model.py::test_model_init_render_and_check_after_a_hand_edit",
+  "tests/unit/test_ground_model.py::test_check_leg_skips_fails_on_drift_and_passes_with_the_node",
+  "tests/unit/test_ground_model.py::test_cross_branch_citation_names_both_branches",
+]
+notes = "#710 grounding notes (`dkify ground status`) and the mechanical core of #711 (`dkify model`, the check leg); the rest of both is follow-up work."
+
+[heal]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_heal.py::test_a_correct_patch_heals_writes_a_valid_record_and_leaves_the_checkout",
+  "tests/unit/test_heal.py::test_a_wrong_patch_is_red_and_writes_nothing",
+  "tests/unit/test_heal.py::test_apply_lands_the_verified_commit_and_closes_the_open_attempt",
+  "tests/unit/test_heal.py::test_an_unknown_run_or_a_missing_attempt_ref_is_exit_2",
+]
+notes = "`dkify heal`: an isolated-worktree repair validated by the full gates before dk.heal.patch.v1 is written or the commit lands."
