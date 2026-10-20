@@ -164,6 +164,21 @@ def test_recording_never_raises(env, monkeypatch):
     assert feedback.record("friction", "", message="x") is None
 
 
+def test_concurrent_records_keep_every_occurrence(env):
+    """Several agents' hooks record the same incident at once: every occurrence is counted once."""
+    import os
+    import subprocess
+    import sys
+
+    code = "from dkify import feedback; feedback.record('friction', '', message='same report')"
+    child_env = {**os.environ, "DKIFY_HOME": str(feedback.store().parent)}
+    procs = [subprocess.Popen([sys.executable, "-c", code], env=child_env) for _ in range(12)]
+    assert [p.wait() for p in procs] == [0] * 12
+    recs = feedback.incidents()
+    assert len(recs) == 1
+    assert recs[0]["count"] == 12
+
+
 def test_send_without_yes_only_drafts(env, project, monkeypatch, capsys):
     import subprocess
 

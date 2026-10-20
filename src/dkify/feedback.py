@@ -23,6 +23,7 @@ without --yes, and [feedback] share = "never" turns send off.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -105,32 +106,32 @@ def record(kind: str, command: str, *, exc: BaseException | None = None, message
         root = store()
         root.mkdir(parents=True, exist_ok=True)
         path = root / f"{fp}.json"
-        try:
-            rec = json.loads(path.read_text())
-        except (OSError, ValueError):
-            rec = {"schema": SCHEMA, "fp": fp, "kind": kind, "command": command, "exc_type": exc_type,
-                   "frame": frame, "summary": report.normalise_error(text) if exc is not None else text[:300],
-                   "first": now, "count": 0, "status": "open", "projects": []}
-        who = agent if agent is not None else detect_agent()
-        who = who if who in AGENTS else "unknown"
-        counts = agent_counts(rec)
-        counts[who] += 1
-        rec.update(count=int(rec.get("count", 0)) + 1, last=now, version=__version__, sha=build_sha(),
-                   agent=who, agent_counts=counts)
-        if rec.get("status") == "fixed":
-            rec["seen_after_fix"] = now  # doctor says whether this install even has the fix
-        detail = _scrub(str(data))[:500] if data else None
-        if exc is not None:  # the last occurrence's traceback, for `feedback show` (never in a send draft)
-            rec["traceback"] = _scrub("".join(traceback.format_exception(exc)))[-4000:]
-        if detail:
-            rec["detail"] = detail
-        if project is not None and project.name not in rec["projects"]:
-            rec["projects"] = [*rec["projects"], project.name][-20:]
-        _save(path, rec)
-        occurrence = {"ts": now, "fp": fp, "kind": kind, "command": command, "version": __version__,
-                      "project": project.name if project else None, "detail": detail, "agent": who}
-        with (root / "occurrences.jsonl").open("a") as fh:
-            fh.write(json.dumps(occurrence) + "\n")
+        with (root / "occurrences.jsonl").open("a") as lock:  # one writer per fingerprint; append-only is the lock
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
+                rec = json.loads(path.read_text())
+            except (OSError, ValueError):
+                rec = {"schema": SCHEMA, "fp": fp, "kind": kind, "command": command, "exc_type": exc_type,
+                       "frame": frame, "summary": report.normalise_error(text) if exc is not None else text[:300],
+                       "first": now, "count": 0, "status": "open", "projects": []}
+            who = agent if agent is not None else detect_agent()
+            who = who if who in AGENTS else "unknown"
+            counts = agent_counts(rec)
+            counts[who] += 1
+            rec.update(count=int(rec.get("count", 0)) + 1, last=now, version=__version__, sha=build_sha(),
+                       agent=who, agent_counts=counts)
+            if rec.get("status") == "fixed":
+                rec["seen_after_fix"] = now  # doctor says whether this install even has the fix
+            detail = _scrub(str(data))[:500] if data else None
+            if exc is not None:  # the last occurrence's traceback, for `feedback show` (never in a send draft)
+                rec["traceback"] = _scrub("".join(traceback.format_exception(exc)))[-4000:]
+            if detail:
+                rec["detail"] = detail
+            if project is not None and project.name not in rec["projects"]:
+                rec["projects"] = [*rec["projects"], project.name][-20:]
+            _save(path, rec)
+            lock.write(json.dumps({"ts": now, "fp": fp, "kind": kind, "command": command, "version": __version__,
+                                   "project": project.name if project else None, "detail": detail, "agent": who}) + "\n")
         if project is not None:
             emit._append_event({"ts": now, "event": "incident", "fp": fp, "kind": kind, "command": command})
         return fp
