@@ -152,7 +152,6 @@ def test_codex_gets_the_read_only_allow_rules(project):
     assert ".codex/rules/dkify.rules" not in render.owned_globs({"agents": ["claude"]})
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T008: the Codex rules do not allow `ground status` yet")
 def test_codex_allows_ground_status(project):
     rules = (project / ".codex" / "rules" / "dkify.rules").read_text()
     assert '["dkify", "ground", "status"]' in rules and '["dkify", "--json", "ground", "status"]' in rules

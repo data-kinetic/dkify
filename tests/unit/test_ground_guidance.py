@@ -39,7 +39,6 @@ def _read(*parts: str) -> str:
     return path.read_text(encoding="utf-8") if path.is_file() else ""
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T008: the bodies and templates do not carry the guidance yet")
 def test_planning_bodies_read_and_write_the_notes() -> None:
     for name in ("dk-specify", "dk-plan", "dk-auto"):
         assert _grounding_gaps(name, _read("commands", f"{name}.md")) == [], name
