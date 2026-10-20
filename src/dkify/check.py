@@ -1,7 +1,7 @@
 """`dkify check`: the CI entry. One table of legs, each PASS, FAIL or SKIP. Fails closed.
 
   config   parses; unknown keys are warnings
-  sync     `sync --check`, only when commit_renders = true (otherwise renders are gitignored);
+  sync     `sync --check`; with commit_renders = false only on committed renders (#760: .codex/hooks.json always is);
            beside a dkify 3.x install nothing is compared and the row points at UPGRADING.md
   tags     every active tag over the whole tree at severity error; "no runnable checks"
            is a FAIL once any tag is active, and so is no active tag, unless
@@ -52,10 +52,16 @@ def leg_sync(project: Path, state: dict) -> dict:
     # beside a real 3.x install (never an app's own manifest.json, #733) `sync` writes nothing: the row points at the migration
     live_3x = "a dkify 3.x install is still here (.dk/manifest.json): migrate it first, see UPGRADING.md " \
               "(`python3 scripts/archive/adopt_3x.py` in a dkify checkout)" if paths.live_3x(project) else ""
-    if not state["cfg"].get("commit_renders"):
-        return _leg("sync", "SKIP", "commit_renders = false: renders are not committed" + (live_3x and f"; {live_3x}"))
-    code = 1 if live_3x else scaffold.sync(project, check=True, quiet=True)
-    return _leg("sync", "PASS" if code == 0 else "FAIL", "" if code == 0 else live_3x or "renders drifted: run `dkify sync`")
+    if paths.git(project, "rev-parse", "--is-inside-work-tree") is None:
+        return _leg("sync", "SKIP", "not a git checkout: nothing committed to compare" + (live_3x and f"; {live_3x}"))
+    tx = scaffold.Transaction(project, dry_run=True)
+    code = 1 if live_3x else scaffold.sync(project, check=True, quiet=True, tx=tx, listed=False)
+    changed = [rel for _, rel in tx.changes if rel != scaffold.SYNC_RECORD]
+    if not state["cfg"].get("commit_renders") and not live_3x:  # renders a CI checkout lacks are no drift
+        changed = (paths.git(project, "ls-files", "--", *changed) or "").split() if changed else []
+        code = int(bool(changed))
+    return _leg("sync", "PASS" if code == 0 else "FAIL", "" if code == 0
+                else live_3x or "renders drifted: run `dkify sync`: " + ", ".join(changed))
 
 
 def leg_tags(project: Path, state: dict) -> dict:

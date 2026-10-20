@@ -28,7 +28,7 @@ def test_zero_tags_fails_unless_the_project_says_so(project):
     """dk-os B3 (`tags-ci`): a tags leg that ran no tag is not a pass. 3.7.2 made it a SKIP and exited 0."""
     legs = check.run(project)
     assert _status(legs)["tags"] == "FAIL" and "check.require_tags = false" in legs[2]["detail"]
-    assert _status(legs)["sync"] == "SKIP"
+    assert _status(legs)["sync"] == "SKIP" and "not a git checkout" in legs[1]["detail"]
     (project / ".dk" / "config.toml").write_text(
         '[tags.LOUD]\ntitle = "x"\nseverity = "warn"\nenforce = [{ grep = "x", must = "absent" }]\n')
     assert _status(check.run(project))["tags"] == "FAIL"  # a warn tag is not enforcement either
@@ -110,8 +110,11 @@ def test_harness_leg_fails_on_a_nested_failed_check(project, monkeypatch):
 
 def test_sync_leg_runs_when_renders_are_committed(project, monkeypatch):
     (project / ".dk" / "config.toml").write_text("commit_renders = true\n")
+    import subprocess
+
     from dkify import scaffold
 
+    subprocess.run(["git", "init", "-q"], cwd=project, check=True)
     monkeypatch.setattr(scaffold, "sync", lambda *a, **k: 1)
     assert _status(check.run(project))["sync"] == "FAIL"
     monkeypatch.setattr(scaffold, "sync", lambda *a, **k: 0)

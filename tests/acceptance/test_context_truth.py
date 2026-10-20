@@ -92,6 +92,26 @@ def test_doctor_names_missing_skills_and_hooks_and_an_unregistered_project(dk, m
     assert "missing" not in out and "projects.txt" not in out
 
 
+def test_check_sees_drift_in_committed_renders_when_the_rest_are_gitignored(dk, make_repo):
+    """#760: commit_renders = false skipped the whole sync leg, yet .codex/hooks.json is always committed: CI never
+    saw its drift. Now only the gitignored renders (absent on a CI checkout) go unchecked."""
+    import shutil
+
+    from conftest import git
+
+    repo = make_repo("python")
+    dk.init(repo, agents="claude,codex")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "dkify")
+    for rel in (".claude", ".agents", ".codex/agents", ".codex/rules", ".dk/.sync.json"):  # what a CI checkout lacks
+        shutil.rmtree(repo / rel) if (repo / rel).is_dir() else (repo / rel).unlink()
+    leg = lambda: next(l for l in dk("--json", "check", cwd=repo).result()["legs"] if l["leg"] == "sync")
+    assert leg()["status"] == "PASS"
+    hooks = repo / ".codex" / "hooks.json"
+    hooks.write_text(hooks.read_text().replace("plan-gate", "plan-gat"))
+    assert leg()["status"] == "FAIL" and ".codex/hooks.json" in leg()["detail"]
+
+
 def test_doctor_reports_a_symlinked_context_file(dk, make_repo):
     """Planted violation: on 3eb8210 doctor said nothing about a linked AGENTS.md sync cannot update."""
     repo = make_repo("python")
