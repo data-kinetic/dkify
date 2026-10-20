@@ -153,6 +153,8 @@ def test_verify_usage_errors(project):
 def test_named_commands_matcher():
     body = "Run `uv run dataset catalog lint ds1` --now; 'uv run dataset' --help and uv run dataset onboard ."
     assert harness.named_commands(body, ("uv", "run", "dataset")) == [["catalog", "lint", "ds1"], ["onboard"]]
+    stub = "Run `uv run sgt annotate` and report what it printed. Or `uv run sgt` and say so."  # #786: the scaffold's own stub
+    assert harness.named_commands(stub, ("uv", "run", "sgt")) == [["annotate"]]
     assert harness.longest_match(["catalog", "lint", "ds1"], [["catalog"], ["catalog", "lint"]]) == ["catalog", "lint"]
 
 
