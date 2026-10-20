@@ -1,0 +1,1 @@
+{"rule": "port-range", "pointer": "/commands/readiness/port"}
