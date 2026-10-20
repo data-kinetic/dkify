@@ -29,7 +29,7 @@ def test_renumber_moves_dir_rewrites_headers_and_pointer(feat):
     assert "**Feature**: 007-new-name" in (new / "spec.md").read_text()
     assert ".dk/specs/007-new-name/plan.md" in (new / "spec.md").read_text()
     assert "**Feature dir**: `.dk/specs/007-new-name`" in (new / "stage-status.md").read_text()
-    assert (feat / features.ACTIVE).read_text().strip() == "007-new-name"
+    assert (feat / features.ACTIVE).read_text().splitlines()[0] == "007-new-name"
     assert "tasks.jsonl" in info["note"]
 
 
