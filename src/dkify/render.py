@@ -94,8 +94,8 @@ def skill(src: Source, agent: str) -> str:
 
 
 def lane_model(cfg: dict, lane: str, agent: str) -> str | None:
-    """The model (or with agent "codex_effort", the reasoning effort) a lane pins, or None: the session's. An omp id
-    is the user's to set: a guessed one collapses every lane onto the default model (omp review, 2026-09-28)."""
+    """The model (or with agent "codex_effort", the reasoning effort) a lane pins, or None: the session's. A codex or
+    omp id comes from DK-OS or the machine: a guessed one collapses every lane onto one model (omp review, 2026-09-28)."""
     value = (cfg.get("lanes", {}).get(lane) or {}).get(agent)
     return value if isinstance(value, str) and value.strip() else None
 

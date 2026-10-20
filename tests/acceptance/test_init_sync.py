@@ -32,13 +32,22 @@ def test_init_exits_zero_within_budget(dk, repo):
 
 
 def test_codex_lanes_pin_model_and_reasoning_effort(dk, repo):
-    """Codex workers inherited the session model on every lane: no lane could be cheaper or think harder.
-    Slugs are the ones codex 0.163 lists (2026-10-19); a machine override still wins."""
+    """Codex workers inherited the session model on every lane: no lane could be cheaper or think harder. dkify ships
+    each lane's reasoning effort; the model ids come from DK-OS (the server layer) or the machine, never a guess."""
     import tomllib
 
     dk.init(repo, agents="claude,codex")
-    lanes = {n: tomllib.loads((repo / f".codex/agents/{n}.toml").read_text())
-             for n in ("dk-worker-fast", "dk-worker-mid", "dk-worker-premium", "dk-judge")}
+    read = lambda: {n: tomllib.loads((repo / f".codex/agents/{n}.toml").read_text())
+                    for n in ("dk-worker-fast", "dk-worker-mid", "dk-worker-premium", "dk-judge")}
+    assert {n: (a.get("model"), a["model_reasoning_effort"]) for n, a in read().items()} == {
+        "dk-worker-fast": (None, "medium"), "dk-worker-mid": (None, "medium"),
+        "dk-worker-premium": (None, "high"), "dk-judge": (None, "high")}
+    ops = repo / ".dk" / "runs" / "ops"  # what dkify-ops writes for an org connected to DK-OS
+    ops.mkdir(parents=True)
+    (ops / "config.toml").write_text("".join(f'[lanes.{lane}]\ncodex = "{m}"\n' for lane, m in (
+        ("fast", "gpt-6-luna"), ("mid", "gpt-6.1-sol"), ("premium", "gpt-6-astra"), ("judge", "gpt-6.1-sol"))))
+    dk.ok("sync", cwd=repo)
+    lanes = read()
     assert {n: (a["model"], a["model_reasoning_effort"]) for n, a in lanes.items()} == {
         "dk-worker-fast": ("gpt-6-luna", "medium"), "dk-worker-mid": ("gpt-6.1-sol", "medium"),
         "dk-worker-premium": ("gpt-6-astra", "high"), "dk-judge": ("gpt-6.1-sol", "high")}
