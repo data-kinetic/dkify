@@ -54,6 +54,8 @@ if [ ! -f /etc/dk-runner/env ]; then
 #GH_RUNNER_TOKEN=
 GH_ORG=data-kinetic
 RUNNER_LABELS=trinity
+# Dedicate a slot to another repo by giving it its own label (README, "A dedicated slot"):
+#RUNNER_LABELS_4=trinity-dkav3
 RUNNER_GROUP_ID=1
 RUNNER_CPUS=3
 RUNNER_MEMORY=8g
