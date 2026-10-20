@@ -1,5 +1,16 @@
 # Research: 739-feature-rename
 
+**Re-scoped 2026-10-20 against v3.9.0** (origin/main 36690320, merged in at fe07f95e). R1–R10 are the first plan's research at 07e8476b and stay as written. Their line numbers are at that commit. R11 and R12 are the re-scope; their line numbers are at 36690320. Superseded by v3.9 or the re-scope:
+- R2 (the commit): v3.9 stages the move;
+- R3 (the quote rule): v3.9 rewrites nothing outside the folder;
+- R5 (records rewritten in place): appended instead, R11;
+- R6's omitted `<new>`: v3.9 requires it;
+- R7's dirty-tree refusal;
+- R8 (the commit);
+- R9 (the estimate): R12.
+
+Still in force: R1 (what a hand rename loses), R4 (the groups), R6's taken number, R7's already-moved path, and R10.
+
 Every line number is at 07e8476b (`678-merged-head-gates`, PR #750: 3.8.1 plus #739, #749 and #750). The spikes ran on 2026-10-20 in throwaway repositories outside this one, with git 2.39 (Apple).
 
 ## R1 — What dkify keeps under a feature's name
@@ -43,7 +54,7 @@ The 3.x sqlite store (`.dk/dkify.sqlite`) is not read by 3.5 and later. `adopt.p
 
 ## R3 — Which references are structural, and what "quoted" means
 
-**Question**: the issue's structural list is the active feature, the artifacts' `**Feature**:` and title lines, dkify's own state, and a path into the folder. Everything else is listed, and nothing in a fixture or a quoted string is rewritten. What rule draws that line mechanically, and does it keep rocksteady's three quoted facts intact?
+**Question**: the issue's structural list is the active feature, the artifacts' `**Feature**:` and title lines, dkify's own state, and a path into the folder. Everything else is listed, and nothing in a fixture or a quoted string is rewritten. What rule draws that line mechanically, and does it keep the issue's three quoted facts intact?
 
 **Finding**: `templates/` puts the name in the first line of `tasks.md` (`# Tasks: NNN-name`), `context.md` (`# Feature memory: …`) and `stage-status.md` (`# Feature NNN-name — Stage Status`). It also puts it in the `**Feature**:` value of `spec.md`, `plan.md` and `checklist.md`. On the same line, `spec.md` and `checklist.md` carry `**Branch**: \`<branch>\``, and after a rename that branch really is still the old one. No core code parses these lines (I grepped `stage.py`, `tasks.py`, `state.py`, `report.py`, `nudge.py`, `hooks.py`), so they are for people. A path into the folder appears in task rows' declarations (inline backticks, `tasks.md`), in `stage-status.md`'s `**Feature dir**:`, in `analysis.json` locations, and in docs and comments.
 
@@ -51,9 +62,9 @@ The 3.x sqlite store (`.dk/dkify.sqlite`) is not read by 3.5 and later. `adopt.p
 
 | Line | Result |
 |---|---|
-| fixture JSON `"title": "probe: comment RPC (feature 003)"` | no path: listed (and the file is a fixture) |
-| quickstart `--title "probe: comment RPC (feature 003)"` | no path: listed |
-| changelog ``made the branch `feature/003-engineering-channel-reports` `` | no path (`feature/`, not `.dk/specs/`): listed |
+| fixture JSON `"title": "probe: board comment (feature 003)"` | no path: listed (and the file is a fixture) |
+| quickstart `--title "probe: board comment (feature 003)"` | no path: listed |
+| changelog ``made the branch `feature/003-team-reports` `` | no path (`feature/`, not `.dk/specs/`): listed |
 | doc ``See `.dk/specs/003-…/plan.md` for the plan.`` | rewritten (inline backticks in Markdown are a code span) |
 | doc `Philipp's note: .dk/specs/003-…/plan.md` | rewritten (the `'` is an apostrophe) |
 | `src/app.py` `# see .dk/specs/003-…/plan.md` | rewritten |
@@ -65,7 +76,7 @@ A Markdown fenced block (lines between ```` ``` ```` or `~~~` fences) also count
 **Decision**: FR-003 and FR-004 as specified. In dkify's own JSON inside the moved folder, a string value equal to the old name or starting with `.dk/specs/<old>/` is structural (FR-003(b)), because those files are dkify's records of the feature (`memory/auto.json`, `memory/build.json`, `analysis.json`). The quote rule would otherwise leave every one of them.
 
 **Alternatives considered**:
-- replace everywhere except fixtures (rocksteady's quickstart and changelog would still have been rewritten if they had held the full name in prose);
+- replace everywhere except fixtures (the example's quickstart and changelog would still have been rewritten if they had held the full name in prose);
 - a per-language parser for strings and comments (core lines out of all proportion, and still wrong for Markdown);
 - rewriting only inside the folder (leaves dangling paths in docs and other specs, which the issue names as structural).
 
@@ -73,7 +84,7 @@ A Markdown fenced block (lines between ```` ``` ```` or `~~~` fences) also count
 
 **Question**: how are fixtures recognised, and how are matches grouped into the issue's code comments, tests, fixtures and docs?
 
-**Finding**: rocksteady's fixture is `tests/fixtures/eng-reports/…`. dkify's own are `tests/fixtures/…`. The common conventions are `fixtures/`, `fixture/`, `testdata/` (Go), `__fixtures__/` and `__snapshots__/` (Jest), `golden/`, and `.snap` files. Test files are under `tests/`, `test/` or `__tests__/`, or are named `test_*`, `*_test.*`, `*.test.*` or `*.spec.*`. Docs are `.md`, `.rst`, `.txt` and `.adoc`, or anything under `docs/`.
+**Finding**: the example's fixture is `tests/fixtures/reports/…`. dkify's own are `tests/fixtures/…`. The common conventions are `fixtures/`, `fixture/`, `testdata/` (Go), `__fixtures__/` and `__snapshots__/` (Jest), `golden/`, and `.snap` files. Test files are under `tests/`, `test/` or `__tests__/`, or are named `test_*`, `*_test.*`, `*.test.*` or `*.spec.*`. Docs are `.md`, `.rst`, `.txt` and `.adoc`, or anything under `docs/`.
 
 **Decision**: the first matching group by path wins, in the order fixtures, tests, docs, else `code`. The issue's "code comments" group is `code`, because a match in a code file can be a comment or a string, and the `quoted` mark tells them apart for paths. There is no config key: a fixture in an unusual place is still never rewritten unless it holds an unquoted path into the folder, and every match in it is listed.
 
@@ -101,7 +112,7 @@ A line appended while the file is being rewritten would be lost by `os.replace`.
 **Question**: how are `<old>` and `<new>` resolved, and when is a number taken?
 
 **Finding**:
-- `features.resolve(project, name)` (`features.py:72-90`) takes a full name, number or slug and fails on none or several. That is exactly the rocksteady case after the merge: both `003-…` folders exist, and `003` alone is ambiguous.
+- `features.resolve(project, name)` (`features.py:72-90`) takes a full name, number or slug and fails on none or several. That is exactly the example's case after the merge: both `003-…` folders exist, and `003` alone is ambiguous.
 - `features.create` picks `max(local folders + taken_numbers) + 1` (`features.py:134-135`).
 - `taken_numbers` (`features.py:100-133`) counts branch names, specs at every branch tip, live origin branches and other worktrees' folders. It includes the old feature's own number, through its folder and its branch, so the number check applies only when the number changes.
 
@@ -160,3 +171,69 @@ A folder that holds no tracked file (a feature created and not yet committed) ca
 - 743 (#707, remote gates) keys its run directories on run ids.
 
 **Decision**: nothing to add here, because this feature lands first. My note to 742: cite the changing spec by its `.dk/specs/<name>/` path, so a rename follows it.
+
+## R11 — What v3.9's `feature rename` does, and what it leaves (2026-10-20)
+
+**Question**: v3.9 ships `dkify feature rename` (005 T009, 7446f0e5, merged in #744 at fe501ff3). Which of #705's Done-when bullets does it meet, and what is left?
+
+**Read** (`src/dkify/features.py:150-208` at 36690320):
+- `<new>` is `NNN-slug`, or a slug that keeps the number (`:160-164`).
+- `git mv` when `spec.md` is tracked, else `os.replace`; the move is staged, never committed (`:179-184`).
+- In `dst.rglob("*.md")` only: `^(\*\*Feature\*\*:\s*)<old>\b`, `^(\*\*Feature dir\*\*:\s*\`?)…`, and every `.dk/specs/<old>/` (`:186-198`).
+- The active feature follows a recorded `<old>` (`:199-206`).
+- It refuses an existing target or the same name (`:165-167`), an open task of the feature (`:170-171`), and a `prepared` or `unverified` swarm run of it (`:172-178`). Each refusal is a `FeatureError`, which `cmd_feature` turns into exit 1 (`cli.py:124-126`).
+- `tasks.jsonl` keeps the old name, stated in the docstring (`:151-153`) and printed as the note (`:208`).
+- No `git grep`, no list of matches, no branch commands. `/dk-specify` names the command (`share/commands/dk-specify.md:19`). The skill lint knows it (`tests/unit/test_skill_lint.py:22`). The ledger has `[feature-numbers-and-rename]` (`capabilities.toml:861-869`).
+
+**Spike 1, the records** (a scratch repository, this branch's dkify at fe07f95e, 2026-10-20). On branch `003-x`:
+- verify T001 (landed);
+- fail T002 with a red gate, then abandon it;
+- plant a `blocked` T003 and a `done` T004 whose commit is not in HEAD (`awaiting_merge`).
+
+`dkify --json tasks` before: `{T001: landed, T002: runnable, T003: held, T004: awaiting_merge}`. Then `dkify feature rename 003-x 004-x`:
+- `dkify --json tasks` with no `--feature` exits 1: "branch 003-x is not a feature branch and no active feature is recorded; run `dkify feature use <name>` or pass --feature (004-x)";
+- `dkify --json tasks --feature 004-x`: `{T001: landed, T002: runnable, T003: runnable, T004: runnable}`. **T003's hold and T004's wait for a merge are gone.**
+- after committing the move, `task begin T003` and `task begin T004` both start (exit 0). The held task and the merged-elsewhere task would run again;
+- `task begin T002` plus `task verify T002` record `"attempt": 1`, not 2.
+
+So the issue's third bullet fails open on v3.9. The fix must make `state.fold` see the old latest attempts under the new name (`state.py:239`, `runlog.latest_by_task`).
+
+**Spike 2, verify before the commit**. Same setup without the planted lines. `feature rename 003-x 004-x`, `feature use 004-x`, then `task begin T001` and `task verify T001` without committing the move. The task's commit held `.dk/specs/004-x/tasks.md` (as a new file) and `a.py`. The deletion of `.dk/specs/003-x/tasks.md` and the move of `spec.md` stayed staged. HEAD then held `tasks.md` under both folders. Printing the exact commit command is the cheap guard (T018). Whether `rename` should commit is a question for Nick (plan § For Nick).
+
+**Spike 3, headers**. The same run left `.dk/specs/004-x/spec.md` as `# Spec: 003-x` / ``**Feature**: `003-x` ``, and `tasks.md`'s first line as `# Tasks: 003-x`. dkify's own templates write the backticked form (`share/templates/spec.md:3`, `plan.md:3`, `checklist.md:3`), so v3.9's rule misses every spec dkify wrote. Its unit test uses the bare form (`tests/unit/test_feature_rename.py:19`).
+
+**Read, numbers**: `slugify("004")` is `"004"` (`features.py:92-94`), so `rename 003 004` makes `003-004`. Nothing calls `taken_numbers` in `rename`, so a renumber into a number another branch holds is accepted.
+
+**This branch's tests on the new base** (`PYTEST_XDIST_AUTO_NUM_WORKERS=2 timeout 300 uv run --frozen pytest <file> -n 2 -rxXfE`, 2026-10-20):
+- `test_feature_rename_cli.py`: 4 xfailed, 1 passed (the control), **1 failed**. `test_json_result_and_branch_commands` raised `KeyError: 'from'` on v3.9's result, which is not the `AssertionError` its marker pins. So the gate is red on this branch until T014;
+- `test_feature_rename_records.py`: 4 xfailed;
+- `test_feature_rename_refusals.py`: 10 xfailed.
+
+None XPASSed. Every marker still says "red until T007/T008/T009", rows that are now dropped, so T014 rewrites or deletes all of them.
+
+**Decision**:
+- keep v3.9's rule and its staged move;
+- add only the template header and the titles (T016), the carried attempts (T017), the list and the commands (T018), and the number forms (T019);
+- forget T006 (D-20261020-rename-lists-matches, D-20261020-rename-carries-latest-attempts).
+
+**Alternatives considered**:
+- re-plan the first design on top of v3.9 (it would replace Nick's shipped rule and contract, at about +100 lines);
+- rewrite the records in place (R5's first answer; it breaks v3.9's append-only history);
+- copy every old attempt line (doubles `report`'s counts).
+
+## R12 — What the re-scope costs (2026-10-20)
+
+**Question**: what does each open row add to `src/dkify`, against 15,075 of `CORE_LINES = 15100` at 36690320?
+
+**Estimate** (non-blank lines, from the components in the plan):
+
+| Row | Lines |
+|---|---|
+| T015 trim: `rename()`'s swarm scan (`features.py:172-178`, 7 lines) becomes one `next(…)` over `swarm.manifests`; `import glob`, `import json` go | −7 |
+| T016 the backticked `**Feature**:` value (changed in place) and the first-line title (one `re.sub`) | +1 |
+| T017 `_carry` (7), the already-moved path (3), the active feature from the branch (changed in place), `taskrun._record`'s `prior` (changed in place), `report.attempt_lines`' skip (+1) | +11 |
+| T018 three group patterns (3), `git grep` and grouping (4), the result's keys (2), the CLI's report (3) | +12 |
+| T019 digits keep the slug (2), the taken-number refusal naming the next free (3) | +5 |
+| **Net** | **about +22** (17 to 27) |
+
+This feature alone would take `src/dkify` to about 15,097, inside 15,100. 740–743 and #792 share the same 25 lines, so the stack's plan decides what lands. This feature never raises the budget.

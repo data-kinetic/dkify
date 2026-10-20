@@ -1,38 +1,44 @@
 # Data model: 739-feature-rename
 
-No new file and no new schema. The rename changes values in records that already exist, and adds one field.
+No new file and no new schema. Re-scoped against v3.9: the rename appends to the attempt log, never rewrites it, and adds one field.
 
-## Records carried over (per checkout, `.dk/runs/`)
+## The carried attempt (per checkout, `.dk/runs/tasks.jsonl`)
 
-| Record | Change | Kept as is |
-|---|---|---|
-| `tasks.jsonl`: a `dk.task-attempt.v1` line whose `feature` is `<old>` | `feature` becomes `<new>`. `renamed_from` is added, with the old name, unless the line already has one (a second rename keeps the first). The line is re-serialised as `runlog.record_attempt` writes it: `json.dumps(line, default=str, ensure_ascii=False)` | every other line, byte for byte, including torn or non-JSON lines; the line order; `ts`; every other field |
-| `full-gates.jsonl`: a line whose `feature` is `<old>` (#708) | the same as `tasks.jsonl` | as above |
-| `<run>/swarm.json`: a manifest whose `feature` is `<old>` (`dk.swarm-run.v1`) | `feature` becomes `<new>`, written with `swarm.save_manifest` (temp, then replace) | every other key; manifests of other features |
-| `active-feature` | becomes `<new>` when it was `<old>`, or when the current branch is `<old>` | any other recorded feature, and no record at all while on another branch |
+| | |
+|---|---|
+| When | after the move, and on the already-moved path (FR-009) |
+| Which | for each task whose latest attempt is under `<old>` (`runlog.latest_by_task(project, old)`), unless the task already has an attempt under `<new>` |
+| What | that latest line, appended through `runlog.record_attempt`, with `feature` = `<new>` and `renamed_from` = `<old>`. Every other field is copied as it was, including `attempt`, `outcome`, `commit` and `ts` |
+| Kept as is | every line already in the file, byte for byte and in order; lines of other features |
 
-`renamed_from` is an added field of `dk.task-attempt.v1`, which is add-only (`runlog.py:4-6`). `tests/fixtures/task-attempt.v1.json` and `tests/unit/test_runlog.py::FROZEN` gain it, so the pin covers it.
+`renamed_from` is an added field of `dk.task-attempt.v1`, which is add-only (`runlog.py:3-6`, AGENTS.md). `tests/fixtures/task-attempt.v1.json` and `tests/unit/test_runlog.py::FROZEN` gain it, so the pin covers it. A second rename sets `renamed_from` to the name it carried from, so each carried line names its own step.
 
-**Atomicity**: each file is written to a temp file beside it and replaced with `os.replace`. Before the replace, its size is compared with the size it had when read. If it changed, the rewrite starts again from a fresh read, up to three times, and then the rename fails with exit 1, naming the file.
+**Readers**:
+
+| Reader | What it does with a carried line |
+|---|---|
+| `state.fold` via `runlog.latest_by_task(project, new)` (`state.py:134-199`, `:239`) | reads it as the task's latest attempt: held, awaiting merge and landed follow. Unchanged code |
+| `taskrun._record` (`taskrun.py:577`) | numbers the next attempt from the highest `attempt` of the task under the feature (T017). On a log without renames, the highest number equals the count it used before |
+| `report.attempt_lines` (`report.py:234-247`), and through it `report` and `usage` (`usage.py:669`) | skips it: a carried line is state, not an attempt (T017) |
+| `nudge.build_packet` (`nudge.py:92`) | sees a carried failure as the task's latest failure, which is true. Unchanged code |
+| `heal` (`heal.py:74`) | finds attempts by `run_id`. A carried line repeats a `run_id`, and `heal` takes the last: the same attempt, under the name the folder has now. Unchanged code |
+
+**Atomicity**: `record_attempt` appends one line per call (`emit.append_line`, `sync=True`). Nothing is replaced, so a line another process appends at the same moment is never lost. v3.9 already refuses the rename while a task of the feature is open (`features.py:170-171`).
+
+## The active feature (`.dk/runs/active-feature`)
+
+It becomes `<new>` when it was `<old>` (v3.9, `features.py:199-206`), or when the current branch is `<old>` (T017). Otherwise, unchanged.
 
 ## History, never rewritten
 
-`events.jsonl`, `nudges.jsonl`, `jev.jsonl`, and `<run_id>/` bundles of finished attempts (`snapshot.json`, `invocation.json`, logs). Each records what happened under the name in use at the time.
+`tasks.jsonl`'s existing lines, `events.jsonl`, `nudges.jsonl`, and `<run_id>/` bundles of finished attempts (`snapshot.json`, `invocation.json`, logs). Each records what happened under the name in use at the time.
 
-## Refused rather than rewritten
+## Nothing to carry
 
-- Open task pointers, `current/<T>.json`, for any task. One open task per working tree is already the rule (`taskrun.py:485-488`).
-- Swarm manifests with `status: "prepared"` for `<old>`. Their lane worktrees and briefs point at the old folder.
-
-## Files in the moved folder
-
-| File | Rewritten |
-|---|---|
-| any file: line 1, when it starts with `#` | every occurrence of `<old>` on that line |
-| any file: a line starting with `**Feature**:` | only the value right after `**Feature**:` (optionally in backticks); `**Branch**:` on the same line is left |
-| `*.json` (not under a fixtures path) | a string value equal to `<old>`, or starting with `.dk/specs/<old>/` |
-| any file | a path `.dk/specs/<old>` outside quotes and fences (FR-003(c)) |
+- **Full-gates runs**: `full-gates.json` is keyed by head, not by feature (`gates.py:589-631`). #708's flag is the same before and after a rename.
+- **Swarm manifests**: v3.9 refuses the rename while a run of the feature is `prepared` or `unverified` (`features.py:172-178`). `merged` and `aborted` runs change no state.
+- **Open task pointers**: v3.9 refuses while one of the feature is open (`features.py:170-171`).
 
 ## The rename's result
 
-`contracts/cli.md` § JSON result: `feature`, `from`, `moved`, `commit`, `rewritten[]`, `records{}`, `matches{fixtures,tests,docs,code}[]`, `branch`, `commands[]`. A match is `{path, line, text, quoted}`.
+v3.9's keys plus `carried`, `matches`, `branch` and `commands` (contracts/cli.md). On the already-moved path: `feature`, `old`, `carried`, `moved: false`.

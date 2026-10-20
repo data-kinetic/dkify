@@ -7,10 +7,12 @@
   "plan": "done",
   "tasks": "done",
   "graph": "done",
-  "analyze": "done"
+  "analyze": "done",
+  "rescope": "done"
  },
  "assumptions": 5,
  "analyze_rounds": 2,
  "stopped": null,
- "updated": "2026-10-20T01:40:00Z"
+ "updated": "2026-10-20T10:30:00Z",
+ "rescope": "2026-10-20: re-scoped against v3.9.0 (origin/main 36690320, merged in at fe07f95e); T006-T010 dropped, T014-T019 added, T011-T013 revised; research R11-R12"
 }

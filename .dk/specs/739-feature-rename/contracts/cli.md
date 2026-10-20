@@ -1,104 +1,81 @@
-# Contract: `dkify feature rename`
+# Contract: `dkify feature rename`, as this feature extends v3.9's
+
+v3.9's contract stands: usage, the move, the Markdown rewrites, its refusals and its result keys (`features.py:150-208`, `cli.py:120-121`, `:235-237`, `:316-319`). This file states only what changes. Names below are the example's neutral ones.
 
 ## Usage
 
 ```
-dkify feature rename <old> [<new>]
+dkify feature rename <old> <new>
 ```
 
-- `<old>`: a feature's full name, number or slug, resolved as `feature use` resolves it (`features.resolve`). When `.dk/specs/<old>/` is gone and `<new>`'s folder exists, `<old>` must be the full name (the already-moved path, FR-009).
-- `<new>`: a full name `NNN-slug`, or digits that keep `<old>`'s slug (`004` → `004-<slug>`). When omitted, the number is the next free one, as `feature new` picks it, and the slug is kept.
-- `--help` text for the second positional: `rename: the new name, or a number that keeps the slug (default: the next free number)`.
-- The parser's `action` choices become `new`, `use`, `show`, `rename`. 678's held `feature update` adds `update` to the same list and is unaffected.
-- The global `--json` works as for every command.
+- `<old>`: a feature's full name, number or slug, resolved as `feature use` resolves it (v3.9). On the already-moved path, `<old>` and `<new>` must both be full names.
+- `<new>`: `NNN-slug`, or a slug that keeps the number (v3.9), or **digits that keep the slug**: `004` → `004-<slug>` (T019).
+- Help text unchanged, except that the second positional's help becomes `rename only: NNN-slug, a slug that keeps the number, or a number that keeps the slug`.
 
 ## Exit codes
 
-| Exit | When |
-|---|---|
-| 0 | renamed and committed; or the folder was already moved and the records were carried over |
-| 1 | `<old>` matches no feature, or several (the `FeatureError` of `features.resolve`, as `feature use`); or the commit failed (the move and the rewrites are undone) |
-| 2 | a refusal (below); nothing changed |
+v3.9's: 0 renamed, or already moved and carried; 1 every refusal and every `FeatureError`. The new refusal (a taken number) exits 1 too.
 
 ## Human output (exit 0)
 
+v3.9's events print first (`moved …`, one `rewrote references in …` per file). Then:
+
 ```
-feature 003-engineering-channel-reports -> 004-engineering-channel-reports: committed 1a2b3c4d5e6f (6 references rewritten)
-records: 7 attempt(s), 2 full-gates run(s), 1 swarm run(s) now under 004-engineering-channel-reports; active feature: 004-engineering-channel-reports
+history in .dk/runs/tasks.jsonl keeps 003-team-reports; each task's latest attempt was carried to 004-team-reports (3)
 left as they are; change or keep each one by hand:
   fixtures
-    tests/fixtures/eng-reports/workboard-comment-rpc.json:3: "title": "probe: comment RPC (feature 003)",
-  tests
-    tests/test_reports.py:12: path = '.dk/specs/003-engineering-channel-reports/tasks.md'  (quoted path)
+    tests/fixtures/reports/board-comment-rpc.json:1: {"title": "probe: board comment (feature 003)", "spec": ".dk/specs/003-team-reports/"}
   docs
-    .dk/specs/004-engineering-channel-reports/memory/changelog.md:4: - 2026-10-13 — create-new-feature.sh made the branch `feature/003-engineering-channel-reports`.
-    .dk/specs/004-engineering-channel-reports/quickstart.md:9: openclaw workboard card create --title "probe: comment RPC (feature 003)"
+    .dk/specs/004-team-reports/memory/changelog.md:3: - 2026-10-13 the script made the branch `feature/003-team-reports`.
+    .dk/specs/004-team-reports/quickstart.md:6: board card create --title "probe: board comment (feature 003)"
+    docs/notes.md:1: See `.dk/specs/003-team-reports/plan.md` for the plan.
   code
-    src/reports.py:8: PLAN = ".dk/specs/003-engineering-channel-reports/plan.md"  (quoted path)
-branch 003-engineering-channel-reports is left as it is: a pull request's head cannot be renamed. For a branch named like the feature:
-  git switch -c 004-engineering-channel-reports
-  git push -u origin 004-engineering-channel-reports
-  then open a new pull request from it and close the old one
-other checkouts: after they take this commit, `dkify feature rename 003-engineering-channel-reports 004-engineering-channel-reports` there moves their records
+    src/app.py:1: # see .dk/specs/003-team-reports/plan.md
+    src/app.py:2: PLAN = ".dk/specs/003-team-reports/plan.md"
+branch 003-team-reports is unchanged (a pull request's head ref cannot be renamed). Next:
+  git commit -m "docs(004-team-reports): rename feature 003-team-reports to 004-team-reports" -- .dk/specs/003-team-reports .dk/specs/004-team-reports
+  git switch -c 004-team-reports
+  git push -u origin 004-team-reports
 ```
 
-- Groups are printed in the order `fixtures`, `tests`, `docs`, `code`. Empty groups are left out. With nothing left to list, the third line is `nothing else names 003-engineering-channel-reports or feature 003`.
-- A match's path is where the file is now: a file in the moved folder is shown under the new folder.
-- `text` is the line stripped of surrounding whitespace, cut to 160 characters.
-- The branch lines appear only when a branch is checked out. They name the branch as it is (it may be any branch, not only `<old>`).
+- The first line replaces v3.9's note (`features.py:208`). The count is the number of carried tasks.
+- Groups print in the order `fixtures`, `tests`, `docs`, `code`. Empty groups are left out. With no match at all, the `left as they are` line and the groups are left out.
+- A hit is `git grep -n`'s `path:line:text`. The path is where the file is now, so a file in the moved folder shows under the new folder. The text is the line with surrounding whitespace stripped.
+- The branch line and the three commands print when a branch is checked out. The first command commits exactly the staged move; run it before the next `task begin`.
 
-Already moved (FR-009):
+Already moved (FR-009), with no other output:
 
 ```
-feature 003-engineering-channel-reports was already moved to 004-engineering-channel-reports here; nothing to commit
-records: 7 attempt(s), 2 full-gates run(s), 0 swarm run(s) now under 004-engineering-channel-reports; active feature: 004-engineering-channel-reports
+feature 003-x was already moved to 004-x here; carried 1 task record(s)
 ```
-
-followed by the same `left as they are` block.
 
 ## JSON result
 
+v3.9's keys (`feature`, `old`, `dir`, `rewritten`, `active`, `note`) stay. New keys:
+
 ```json
-{"event": "result",
- "feature": "004-engineering-channel-reports",
- "from": "003-engineering-channel-reports",
- "moved": true,
- "commit": "1a2b3c4d5e6f…",
- "rewritten": [{"path": ".dk/specs/004-engineering-channel-reports/spec.md", "line": 3}],
- "records": {"attempts": 7, "full_gates": 2, "swarm_runs": 1, "active": "004-engineering-channel-reports"},
- "matches": {"fixtures": [{"path": "tests/fixtures/eng-reports/workboard-comment-rpc.json", "line": 3,
-                           "text": "\"title\": \"probe: comment RPC (feature 003)\",", "quoted": false}],
+{"carried": 3,
+ "matches": {"fixtures": [{"path": "tests/fixtures/reports/board-comment-rpc.json", "line": 1,
+                           "text": "{\"title\": \"probe: board comment (feature 003)\", \"spec\": \".dk/specs/003-team-reports/\"}"}],
              "tests": [], "docs": [], "code": []},
- "branch": "003-engineering-channel-reports",
- "commands": ["git switch -c 004-engineering-channel-reports", "git push -u origin 004-engineering-channel-reports"]}
+ "branch": "003-team-reports",
+ "commands": ["git commit -m \"docs(004-team-reports): rename feature 003-team-reports to 004-team-reports\" -- .dk/specs/003-team-reports .dk/specs/004-team-reports",
+              "git switch -c 004-team-reports",
+              "git push -u origin 004-team-reports"]}
 ```
 
-- `moved` is false and `commit` null on the already-moved path.
-- `records.active` is the recorded active feature afterwards, or null when the rename did not set it.
 - `matches` always has the four keys.
+- `branch` is `null` and `commands` holds only the commit when no branch is checked out.
+- The already-moved path returns `{"feature": "<new>", "old": "<old>", "carried": <n>, "moved": false}`.
 
-## Event
-
-`feature.rename`, message `feature <old> -> <new>` (plus `: committed <sha12>` when committed), fields `feature` (new), `renamed_from`, `commit`, `moved`.
-
-## Refusals (exit 2, an `error` event, nothing changed)
+## Refusal added (exit 1, an `error` event, nothing changed)
 
 | Condition | Message |
 |---|---|
-| `<new>` is not `NNN-slug`, or equals `<old>` | `'<new>' is not a new feature name: give NNN-slug, or a number that keeps the slug` |
-| `.dk/specs/<new>/` exists | `<new> is taken: its folder exists here` |
-| the number changes and `taken_numbers` holds it | `number <NNN> is taken (a branch, the specs on a branch, or another worktree use it); the next free number is <MMM>: dkify feature rename <old> <MMM>` |
-| no git | `feature rename needs git: it moves the folder with git mv and commits the rename` |
-| tracked files changed (`git status --porcelain --untracked-files=no` not empty), on either path | `<n> tracked file(s) have uncommitted changes; commit or stash them, then rename` |
-| a task is open in this checkout | `<T> is open in this checkout (feature <f>): finish it with dkify task verify <T> or dkify task abandon <T> first` |
-| a swarm run of `<old>` is `prepared` | `swarm run <run> of <old> is still out (wave <w>): dkify swarm merge --run <run> or dkify swarm abort --run <run> first` |
+| the number changes and `taken_numbers` holds it | `number <NNN> is taken (a branch, the specs on a branch, or another worktree use it); the next free number is <MMM>` |
 
-## Commit failure (exit 1)
-
-`the rename's commit failed: <git error>; the folder and the rewritten files are back as they were`. The records are not touched, because they are carried over only after the commit.
-
-## Commit
-
-- Paths: `.dk/specs/<old>`, `.dk/specs/<new>`, and the tracked files rewritten outside the folder. When the folder held no tracked file, it was moved with `os.rename` and both folder paths are left out; with no tracked file rewritten either, there is no commit and `commit` is null. No `git add`: the pathspec commit takes their working-tree contents and leaves untracked and other staged files out (research R2).
-- Message: `docs(<new>): rename feature <old> to <new>`, a blank line, and the attribution trailer when `attribution = "dkify"`. `--author` comes from the attribution when set.
-- Through `taskrun.git`, so commit hooks run in their own process group.
+v3.9's refusals and messages are unchanged:
+- `<new>` has no usable characters;
+- `<new>` is the current name, or already exists;
+- `<T> is open on <old>`;
+- `swarm run <run> is open on <old>`.
