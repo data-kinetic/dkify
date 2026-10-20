@@ -153,8 +153,6 @@ def rename(project: Path, old: str, new: str) -> dict:
     """`feature rename <old> <new>` (#705): <new> is `NNN-slug` (renumber or rename) or a slug (keep the number).
     Moves the directory and rewrites the references in its own markdown. `.dk/runs/tasks.jsonl` is append-only
     history and keeps the old name."""
-    import glob
-    import json
     import os
 
     src = resolve(project, old)
@@ -167,17 +165,12 @@ def rename(project: Path, old: str, new: str) -> dict:
     dst = specs_dir(project) / new
     if new == name or dst.exists():
         raise FeatureError(f"{new} {'is the current name' if new == name else 'already exists'}; nothing was moved")
-    from dkify import taskrun
+    from dkify import swarm, taskrun
 
     if busy := [t for t, snap in taskrun.open_tasks(project).items() if snap.get("feature") == name]:
         raise FeatureError(f"{', '.join(busy)} is open on {name}; verify or abandon it first")
-    for path in glob.glob(str(project / ".dk" / "runs" / "*" / "swarm.json")):
-        try:
-            m = json.loads(Path(path).read_text())
-        except (OSError, ValueError):
-            continue
-        if isinstance(m, dict) and m.get("feature") == name and m.get("status") in ("prepared", "unverified"):
-            raise FeatureError(f"swarm run {m.get('run')} is open on {name}; merge or abort it first")
+    if m := next((m for m in swarm.manifests(project) if m.get("feature") == name and m.get("status") in ("prepared", "unverified")), None):
+        raise FeatureError(f"swarm run {m['run']} is open on {name}; merge or abort it first")
     rel = src.relative_to(project)
     if paths.git(project, "ls-files", "--error-unmatch", str(rel / "spec.md")) is not None:
         if paths.git(project, "mv", str(rel), str(dst.relative_to(project))) is None:
