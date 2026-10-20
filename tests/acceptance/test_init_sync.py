@@ -48,6 +48,8 @@ def test_codex_lanes_pin_model_and_reasoning_effort(dk, repo):
     assert 'model_reasoning_effort = "high"' in (repo / ".codex/agents/dk-worker-mid.toml").read_text()
     assert "spawn_agent" in (repo / ".agents/skills/dk-swarm/SKILL.md").read_text()
     assert "spawn_agent" not in (repo / ".claude/skills/dk-swarm/SKILL.md").read_text()
+    assert "codex --sandbox danger-full-access" in (repo / ".agents/skills/dk-build/SKILL.md").read_text()  # build.codex_sandbox
+    assert "danger-full-access" not in (repo / ".claude/skills/dk-build/SKILL.md").read_text()
 
 
 def test_committed_file_budget(dk, repo):
@@ -301,7 +303,7 @@ def test_ci_workflow_is_seeded_only_when_asked_or_github_exists(dk, make_repo):
     plain = make_repo("python")
     dk.init(plain)
     assert not (plain / CI).exists()
-    assert "no .github/workflows/dk.yml" in dk("doctor", cwd=plain).stdout
+    assert "no workflow runs `dkify check`" in dk("doctor", cwd=plain).stdout
     existing = make_repo("existing")  # has .github/
     dk.init(existing)
     assert (existing / CI).read_text() == template
@@ -309,7 +311,7 @@ def test_ci_workflow_is_seeded_only_when_asked_or_github_exists(dk, make_repo):
     asked = make_repo("empty")
     dk.ok("init", "--ci", "--agents", "claude", cwd=asked)
     assert (asked / CI).read_text() == template
-    assert "no .github/workflows/dk.yml" not in dk("doctor", cwd=asked).stdout
+    assert "no workflow runs `dkify check`" not in dk("doctor", cwd=asked).stdout
 
 
 def test_ci_workflow_belongs_to_the_project_after_seeding(dk, make_repo):

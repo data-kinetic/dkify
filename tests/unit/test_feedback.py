@@ -123,6 +123,35 @@ def test_fix_checks_the_commit_in_the_source_checkout(env, tmp_path, monkeypatch
     assert not any("open dkify incident" in f[1] for f in feedback.doctor_findings())
 
 
+def test_a_stale_fix_points_at_its_release_main_or_nothing(env, tmp_path, monkeypatch):
+    """#762: every fixed incident said `DKIFY_SOURCE=<checkout> install.sh`, whatever branch (and dirt) that checkout
+    had. Grouped now, and the fix line names the release tag, else main, else says to wait."""
+    source = tmp_path / "dkify-src"
+    source.mkdir()
+    git(source, "init", "-q", "-b", "main")
+    shas = []
+    for msg in ("installed", "released fix", "main fix", "branch fix"):
+        if msg == "branch fix":
+            git(source, "update-ref", "refs/remotes/origin/main", "HEAD")
+            git(source, "checkout", "-q", "-b", "feature")
+        git(source, "commit", "-q", "--allow-empty", "-m", msg)
+        shas.append(git(source, "rev-parse", "HEAD").strip())
+        if msg == "released fix":
+            git(source, "tag", "v9.9.9")
+    home = Path(__import__("os").environ["DKIFY_HOME"])
+    home.mkdir(parents=True, exist_ok=True)
+    (home / "config.toml").write_text(f'[feedback]\nsource = "{source}"\n')
+    for i, sha in enumerate(shas[1:]):
+        fp = feedback.record("friction", "", message=f"bug {i}")
+        assert cli.main(["feedback", "fix", fp, "--sha", sha]) == 0
+    monkeypatch.setattr(feedback, "build_sha", lambda: shas[0])
+    found = {what.split(" that ")[0]: fix for _, what, fix in feedback.doctor_findings()}
+    assert found == {"1 incident(s) fixed in release v9.9.9": f"DKIFY_REF=v9.9.9 bash {source}/install.sh",
+                     "1 incident(s) fixed in main, unreleased": f"bash {source}/install.sh (it installs main)",
+                     "1 incident(s) fixed in an unmerged branch only":
+                         "wait for it to reach main or a release: a feature branch is not an upgrade"}
+
+
 def test_doctor_counts_open_incidents(env):
     assert feedback.doctor_findings() == []
     feedback.record("friction", "", message="something odd")

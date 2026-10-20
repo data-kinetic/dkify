@@ -240,6 +240,38 @@ def test_doctor_says_when_every_codex_lane_runs_one_model(project, capsys):
     assert "#763" not in capsys.readouterr().out
 
 
+def test_doctor_budgets_the_whole_agents_md_for_codex_and_names_other_blocks(project, capsys):
+    """#761: only the dkify block was budgeted, yet Codex reads AGENTS.md whole, up to project_doc_max_bytes (32 KiB),
+    and turbo appends its own block whenever it runs under an agent."""
+    agents_md = project / "AGENTS.md"
+    capsys.readouterr()
+    doctor.run(project)
+    assert "project_doc_max_bytes" not in capsys.readouterr().out
+    agents_md.write_text(agents_md.read_text() + "<!-- BEGIN:turborepo-agent-rules -->\n" + "x" * 33000
+                         + "\n<!-- END:turborepo-agent-rules -->\n<!-- agent-terminal -->\ny\n<!-- /agent-terminal -->\n")
+    doctor.run(project)
+    out = capsys.readouterr().out
+    assert "past Codex's project_doc_max_bytes (32768); other tools' blocks in it: agent-terminal, turborepo-agent-rules" in out
+
+
+def test_doctor_takes_any_workflow_running_dkify_check_and_compares_its_pin(project, capsys, monkeypatch):
+    """#764: dk-os's ci.yml runs `dkify check` from .github/dkify-tools.json's pin, and doctor still said there was no
+    dk.yml; it never compared the CI's dkify with the installed one either."""
+    capsys.readouterr()
+    doctor.run(project)
+    assert "no workflow runs `dkify check`" in capsys.readouterr().out
+    (project / ".github" / "workflows").mkdir(parents=True)
+    (project / ".github" / "workflows" / "ci.yml").write_text("jobs:\n  t:\n    steps:\n      - run: dkify check --format github\n")
+    (project / ".github" / "dkify-tools.json").write_text(json.dumps({"dkify": {"repo": "data-kinetic/dkify", "sha": "a" * 40}}))
+    monkeypatch.setattr(doctor, "build_sha", lambda: "b" * 40)
+    doctor.run(project)
+    out = capsys.readouterr().out
+    assert "no workflow runs" not in out and f"CI pins dkify {'a' * 12}, this machine runs {'b' * 12}" in out
+    monkeypatch.setattr(doctor, "build_sha", lambda: "a" * 12)  # an install stamps a short sha
+    doctor.run(project)
+    assert "CI pins dkify" not in capsys.readouterr().out
+
+
 def test_doctor_flags_a_hook_shim_running_another_build(project, capsys):
     """#550: hooks run ~/.dk/bin/dkify; doctor says when that is not this dkify."""
     import os

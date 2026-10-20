@@ -11,10 +11,30 @@ from dkify import __version__, build_sha, config, emit, paths, runlog
 AGENT_BINARIES = {"claude": "claude", "codex": "codex", "omp": "omp"}
 AGENTS_BLOCK_BUDGET = 8 * 1024
 TOOL_TIMEOUT_S = {"claude": 120}  # an agent's default shell-tool timeout: a longer call is moved to the background
-CODEX_EVENTS = ("pre_tool_use", "post_tool_use", "session_start", "stop")
+CODEX_EVENTS = ("pre_tool_use", "post_tool_use", "session_start", "stop", "session_end", "user_prompt_submit")
+CODEX_DOC_MAX = 32 * 1024  # Codex's project_doc_max_bytes default: AGENTS.md is its only project context (#761)
 LOCKFILES = (("pnpm-lock.yaml", "pnpm install --frozen-lockfile --prefer-offline"),
              ("package-lock.json", "npm ci --prefer-offline"), ("yarn.lock", "yarn install --frozen-lockfile"),
              ("bun.lock", "bun install --frozen-lockfile"), ("bun.lockb", "bun install --frozen-lockfile"))
+
+
+def ci_findings(project: Path) -> list[tuple[str, str, str]]:
+    """Any workflow running `dkify check` is the backstop, not only dk.yml; and a pin (.github/dkify.pin, a
+    dkify-tools.json) naming another commit than this install means CI and the hooks judge differently (#764)."""
+    import re
+
+    github = project / ".github"
+    texts = {p: p.read_text(errors="replace") for p in github.rglob("*") if p.is_file() and p.stat().st_size < 65536} \
+        if github.is_dir() else {}
+    if not any("dkify check" in t for p, t in texts.items() if p.parent.name == "workflows"):
+        return [("warn", "no workflow runs `dkify check`: nothing checks work the hooks never saw (shell edits, "
+                 "untrusted sessions)", "run `dkify init --force --ci`, or add `dkify check` to your own CI")]
+    pins = {s for t in texts.values() if "data-kinetic/dkify" in t for s in re.findall(r"\b[0-9a-f]{40}\b", t)}
+    installed = build_sha() or ""
+    return [("warn", f"CI pins dkify {', '.join(sorted(s[:12] for s in pins))}, this machine runs {installed[:12]}: CI "
+             "and the hooks judge with different dkify builds", "bump the CI pin when you upgrade, or install the "
+             "pinned commit")] if installed and pins and not any(s.startswith(installed) or installed.startswith(s)
+                                                                 for s in pins) else []
 
 
 def lockfile_install(project: Path) -> tuple[str, str] | None:
@@ -218,6 +238,13 @@ def run(project: Path | None) -> int:
                 check(len(block.encode()) <= AGENTS_BLOCK_BUDGET, "warn",
                       f"AGENTS.md dkify block is {len(block.encode())} bytes (budget {AGENTS_BLOCK_BUDGET})",
                       "trim share/templates/agents-block.md or its override")
+            import re  # other tools' managed blocks (turbo's BEGIN:turborepo-agent-rules) grow the file too
+
+            foreign = sorted({a or b for a, b in re.findall(r"<!--\s*(?:/|END:)([\w.-]+)\s*-->|<!--\s*([\w.-]+):end\s*-->", text)} - {"generated"})
+            check("codex" not in cfg.get("agents", []) or len(text.encode()) <= CODEX_DOC_MAX, "warn",
+                  f"AGENTS.md is {len(text.encode())} bytes, past Codex's project_doc_max_bytes ({CODEX_DOC_MAX})"
+                  + (f"; other tools' blocks in it: {', '.join(foreign)}" if foreign else ""),
+                  "trim it, or raise project_doc_max_bytes in .codex/config.toml")
         from dkify import scaffold
 
         live_3x = paths.live_3x(project)  # a real 3.x install record only: an app-owned manifest.json is none (#733)
@@ -291,9 +318,7 @@ def run(project: Path | None) -> int:
             else:
                 emit.event("doctor.note", f"info   {what} (no worktree used here yet)\n       fix: {fix}",
                            what=what, fix=fix, log=False)
-        check((project / scaffold.CI_WORKFLOW).is_file(), "warn",
-              f"no {scaffold.CI_WORKFLOW}: nothing checks work the hooks never saw (shell edits, untrusted sessions)",
-              "run `dkify init --force --ci`, or add `dkify check` to your own CI")
+        findings += ci_findings(project)
 
     for level, what, fix in findings:
         emit.event("doctor.finding", f"{level:5}  {what}\n       fix: {fix}", level=level, what=what, fix=fix, log=False)
