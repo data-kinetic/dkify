@@ -140,6 +140,7 @@ def setup(sync_all: bool = False) -> int:
     if target.exists():
         os.replace(target, old)
     os.replace(staging, target)
+    paths._CENTRAL_OK.pop(target, None)  # it is this dkify's now: resolve reads it again
     shutil.rmtree(old, ignore_errors=True)
     emit.event("setup.share", f"central share: {target} ({__version__})", path=str(target), version=__version__)
     shim = write_shim(home)
