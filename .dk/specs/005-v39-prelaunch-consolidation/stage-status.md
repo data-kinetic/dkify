@@ -4,7 +4,7 @@
 **Feature dir**: .dk/specs/005-v39-prelaunch-consolidation/
 **Pipeline state**: done
 **Current stage pointer**: Stage 4
-**Last updated by**: dkify stage close at 2026-10-18T22:12Z
+**Last updated by**: 2026-10-19 review (CI fixes, codex alignment)
 
 <!-- One branch, four stages (owner, 2026-10-18): each stage closes locally on green gates and a green
 `dkify check` ([build] autoclose = "local" in .dk/config.local.toml for this run), recorded as
@@ -25,7 +25,7 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅
 **Task range**: T001-T003,T021
 **Delegated via**: /dk-build (serial: lane or self)
 **Exit gate result**: local: gates and check green, not merged (T001 c290ae8a, T002 5d59a5b3, T021 ada0f315, T003 a11e3477; CORE_LINES 13,007 after adopt left; `dkify check` pass)
-**PR**: not opened
+**PR**: #743 (draft, 738-s1-legacy-purge → main)
 **Merge sha**: —
 
 - ✅ T001 — merge origin/674-memory-hygiene, raise CORE_LINES to 15,750
@@ -41,7 +41,7 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅
 **Task range**: T004-T009,T018-T019,T022
 **Delegated via**: /dk-swarm (parallel waves)
 **Exit gate result**: local: gates and check green, not merged (T004 48d4201b, T005 7b9fb9dc, T006 1094b4ec, T008 2dad8034, T007 25823a6f, T009 6db348df, T018 84b9bc96, T019 da1cacec, T022 64a2eef5; timing suite 46/46 incl. stop + plan-gate on 10 MB events.jsonl; CORE_LINES 13,346)
-**PR**: not opened
+**PR**: #744 (draft, 738-s2-feedback-backlog → s1)
 **Merge sha**: —
 
 - ✅ T004 — sync --check and the harness leg fail closed (#731, #721, #722)
@@ -62,7 +62,7 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅
 **Task range**: T010-T013,T020,T023
 **Delegated via**: /dk-swarm (parallel waves)
 **Exit gate result**: local: gates and check green, not merged (T010 2215922f, T012 a337fe4b, T011 a8c90ebd, T020 621c2b37, T023 10508e12, T013 6bd77965); tag self-test 8/8; contract sha fd3b15bf posted on dkify#738 (issuecomment-6255286856); Status UI rendered from packaged template; CORE_LINES 14,581
-**PR**: not opened
+**PR**: #745 (draft, 738-s3-dictionary-constitution-usage-ui → s2)
 **Merge sha**: —
 
 - ✅ T010 — the 8-tag dictionary with fixtures and --self-test
@@ -80,7 +80,7 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅
 **Task range**: T014-T017,T024-T026
 **Delegated via**: /dk-build (lane)
 **Exit gate result**: local: gates and check green, not merged (T014 7f93238b, T016 13adc025, T015 5caf0d6c, T017 fe8c2c8d, T024 b3560c40); `dkify check --trace` on 005: 36 requirements, 33 covered, 3 MANUAL, 0 uncovered; CORE_LINES 14,958 / 15,000; timing 46/46; 25 local incidents marked fixed
-**PR**: not opened
+**PR**: #746 (draft, 738-v39-prelaunch-consolidation → s3)
 **Merge sha**: —
 
 - ✅ T014 — dkify check --trace (#709)
@@ -115,4 +115,8 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅
 - 2026-10-19: T025 added to Stage 4 after close. Track B froze `dk.benchmarks.v1` as `cohorts[]`, matched on (stack, lane); dkify adapted, no contract byte changed, pin fd3b15bf unchanged.
 - 2026-10-19: T026 added after Track B's sync answer. dkify's advisories reader read an array and treated `fixed_in` as opaque, but the seam (D165) keys advisories by fingerprint and `fixed_in` is a release. dkify adapted, since the reader was unmerged.
 
-**Next action**: Review the four stacked draft PRs (one per stage) and merge them in order; then run the joint E2E on dkify#738 once Track B posts DK-OS LOCAL DOCKER READY.
+- 2026-10-19: CI red on #744–#746, all Pythons: gate preflight looked up `cd` on PATH (macOS ships /usr/bin/cd, Linux does not). Fixed on 738-s2 (e5bf636d) and merged up s2 → s3 → this branch. #746 also failed on 3.12.3 only: argparse rejected `feedback add --command c words…`; options now go first (d3a010bc).
+- 2026-10-19: Local review fixes (no tasks.md rows; dkify's own incidents): swarm worktrees never registered in projects.txt (f19991c6); doctor names missing skills/hooks and an unregistered project (d55d2b85); tests no longer leak events into the repo's events.jsonl (7c0fe213). Root cause of the review: this repo's .claude/ had been emptied around 2026-10-09 and it was not registered, so no sync restored it.
+- 2026-10-19: Codex alignment (owner ask): lanes pin codex model + reasoning effort (fast/docs gpt-6-luna medium, mid gpt-6.1-sol medium, premium gpt-6-astra high, judge gpt-6.1-sol high), Codex gets SessionEnd/UserPromptSubmit and `$dk-build` nudges, skills name `spawn_agent` (6a1de8e7); rules allow --json reads, doctor flags one model on every lane (7aef7a2f, dkify#765, #763); codex enabled in this repo (b3019636). Open: Codex's workspace-write sandbox keeps .git read-only, so verify/merge/prepare prompt for approval — owner decision pending.
+
+**Next action**: Push 738-s2, 738-s3 and this branch so #744–#746 re-run CI; then review the four stacked draft PRs (one per stage) and merge them in order; then run the joint E2E on dkify#738 once Track B posts DK-OS LOCAL DOCKER READY.
