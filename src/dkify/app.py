@@ -159,6 +159,28 @@ def cmd_check(args: argparse.Namespace) -> int:
     return 1 if found else 0
 
 
+def cmd_compat_plan(args: argparse.Namespace) -> int:
+    """The platform-compat matrix: per channel (`current` required, `next` a warning) the CNPG image and major for the
+    app's environment, from the committed, SHA256SUMS-verified .dk/platform/platform.json, plus the app's commands."""
+    import tomllib
+
+    project = paths.find_project() or Path.cwd()
+    releases, pinned = release_index(project, None), project / ".dk" / "platform"
+    if not releases:  # None: nothing committed; {}: committed assets that do not hash to SHA256SUMS
+        emit.event("error", "no verified .dk/platform/ (RELEASE, SHA256SUMS, platform.json): run the pin updater", log=False)
+        return 2
+    doc = tomllib.loads((project / ".dk" / "app.toml").read_text())
+    env = args.env or next((e for e in ("stage", "prd", "local") if e in doc["environments"]), doc["environments"][0])
+    channels = json.loads((pinned / "platform.json").read_text())["channels"]
+    plan = {"tag": next(iter(releases)), "platform_sha256": hashlib.sha256((pinned / "platform.json").read_bytes()).hexdigest(),
+            "env": env, "commands": doc["commands"], "channels": [
+                {"channel": c, "required": c == "current", **{k: channels[c][env]["cnpg"][k] for k in ("image", "major")}}
+                for c in ("current", "next")]}
+    emit.result(plan, "\n".join(f"{c['channel']:<8} {'required' if c['required'] else 'warning '} postgres {c['major']} "
+                                 f"{c['image']}" for c in plan["channels"]))
+    return 0
+
+
 def register(sub: argparse._SubParsersAction) -> None:
     p = sub.add_parser("app", help="an app's own .dk/app.toml against dkav3's dkav3.app.v1 contract")
     asub = p.add_subparsers(dest="app_action", metavar="<action>", required=True)
@@ -167,3 +189,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     c.add_argument("--releases", help="a dkav3 release index (JSON); default: the committed .dk/platform/ assets")
     c.add_argument("--only", choices=["pin"], help="report only the pin-published rule (the PLATFORM-PIN tag)")
     c.set_defaults(fn=cmd_check)
+    m = asub.add_parser("compat-plan", help="the platform-compat CI matrix: each channel's CNPG image for the app's env")
+    m.add_argument("--env", choices=["local", "stage", "prd"], help="the environment to prove (default: stage, prd, local "
+                   "in that order of the app's environments)")
+    m.set_defaults(fn=cmd_compat_plan)

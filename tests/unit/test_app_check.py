@@ -47,6 +47,48 @@ def test_a_secret_value_is_never_echoed():
     assert found and not any("planted-not-a-secret" in m for _, _, m in found)
 
 
+def _pin_platform(project: Path, platform: dict) -> str:
+    """Commit .dk/platform/ the way the pin updater does: the assets and a SHA256SUMS over them."""
+    pinned = project / ".dk" / "platform"
+    pinned.mkdir(parents=True, exist_ok=True)
+    (pinned / "platform.json").write_text(json.dumps(platform, sort_keys=True))
+    (pinned / app.SCHEMA_FILE).write_bytes((paths.PACKAGE_SHARE / "contracts" / app.SCHEMA_FILE).read_bytes())
+    (pinned / "SHA256SUMS").write_text("".join(f"{hashlib.sha256((pinned / n).read_bytes()).hexdigest()}  {n}\n"
+                                                for n in sorted(app.COVERED)))
+    (pinned / "RELEASE").write_text("platform-v1.0.0\n")
+    return hashlib.sha256((pinned / "platform.json").read_bytes()).hexdigest()
+
+
+def test_compat_plan_reads_each_channels_image_for_the_apps_env(project, capsys):
+    """C8c: the platform-compat matrix, current required and next a warning, from the verified committed platform.json."""
+    env = lambda image: {"cnpg": {"image": image, "major": 18}, "eso": {"stores": ["platform-secrets"]}}
+    now, nxt = "ghcr.io/cloudnative-pg/postgresql:18.6@sha256:" + "f" * 64, "ghcr.io/cloudnative-pg/postgresql:18.7@sha256:" + "a" * 64
+    (project / ".dk" / "app.toml").write_text((CORPUS / "valid" / "dk-os.toml").read_text())
+    assert cli.main(["app", "compat-plan"]) == 2  # nothing pinned yet
+    sha = _pin_platform(project, {"schema": "dkav3.platform.v1", "channels": {
+        "current": {e: env(now) for e in ("local", "stage", "prd")}, "next": {e: env(nxt) for e in ("local", "stage", "prd")}}})
+    capsys.readouterr()
+    assert cli.main(["--json", "app", "compat-plan"]) == 0
+    plan = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert plan["env"] == "stage" and plan["tag"] == "platform-v1.0.0" and plan["platform_sha256"] == sha
+    assert [(c["channel"], c["required"], c["image"], c["major"]) for c in plan["channels"]] == [
+        ("current", True, now, 18), ("next", False, nxt, 18)]
+    assert plan["commands"]["readiness"] == {"path": "/readyz", "port": 8080}
+    (project / ".dk" / "platform" / "platform.json").write_text("{}")  # no longer what SHA256SUMS says
+    assert cli.main(["app", "compat-plan"]) == 2
+
+
+def test_the_platform_compat_template_runs_the_plan_and_starts_postgres_itself():
+    import yaml
+
+    wf = yaml.safe_load((paths.PACKAGE_SHARE / "templates" / "platform-compat.yml").read_text())
+    steps = {s.get("name"): s for s in wf["jobs"]["compat"]["steps"]}
+    assert "dkify --json app compat-plan" in str(wf["jobs"]["plan"]["steps"])
+    assert wf["jobs"]["compat"]["continue-on-error"] == "${{ !matrix.channel.required }}"
+    assert "services" not in wf["jobs"]["compat"]  # the CNPG image has no entrypoint: started explicitly
+    assert "initdb" in steps["Postgres on the platform image"]["run"]
+
+
 def test_the_cli_reads_committed_platform_assets_and_checks_the_pin_only(project, capsys):
     """The pin updater commits .dk/platform/ (dkav3 is private): app CI checks offline against it."""
     (project / ".dk" / "app.toml").write_text((CORPUS / "valid" / "minimal.toml").read_text())
