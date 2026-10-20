@@ -1,22 +1,26 @@
 {
   "feature": "005-v39-prelaunch-consolidation",
   "phase": "stages",
-  "stage": 2,
+  "stage": 3,
   "wave": 1,
   "strategy": "swarm",
   "open_tasks": [
-    "T004",
-    "T005",
-    "T006",
-    "T007",
-    "T008",
-    "T009",
-    "T018",
-    "T019"
+    "T010",
+    "T011",
+    "T012",
+    "T020",
+    "T013"
   ],
-  "escalations": {},
+  "escalations": {
+    "T005": "premium (planned)",
+    "T019": "lead re-ran (undeclared .gitattributes)"
+  },
   "reviews": {
-    "T002": "approve (lead)"
+    "T002": "approve",
+    "T005": "approve",
+    "T009": "approve",
+    "T018": "changes_required -> T022",
+    "T019": "approve"
   },
   "blocked": [],
   "stopped": null,
@@ -24,7 +28,14 @@
     "T001": "c290ae8a",
     "T002": "5d59a5b3",
     "T021": "ada0f315",
-    "T003": "a11e3477"
+    "T003": "a11e3477",
+    "T007": "25823a6f",
+    "T009": "6db348df",
+    "T018": "84b9bc96",
+    "T019": "da1cacec",
+    "T022": "64a2eef5"
   },
-  "updated": "2026-10-18T18:59:54Z"
+  "updated": "2026-10-18T19:50:16Z",
+  "swarm_run": null,
+  "in_flight": []
 }

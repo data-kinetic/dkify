@@ -19,7 +19,9 @@ A gate is a shell command with a policy:
   SIGHUP reached dkify while the gate ran; its whole group was ended, and the command exits
   128 + the signal).
 - Each gate runs inside the machine's gate budget (`dkify.budget`): it takes at least one worker
-  slot, at most its `workers`, and its command reads the number from DK_GATE_WORKERS. No slot
+  slot, at most its `workers`, and its command reads the number from DK_GATE_WORKERS (its children
+  DK_GATE_SLOT_PID, so a nested verify runs inside the grant). A preset gate asks for 1 (lint,
+  typecheck) or min(4, budget) (tests); an `extra` gate for its own `workers`, unset = all. No slot
   within `[gates] budget_timeout_s` is `unavailable`: the gate never ran.
 - Every run writes the FULL stdout/stderr, secrets redacted first, to
   `.dk/runs/<run_id>/gates/<name>.log`, capped at `[capture] max_mb` keeping head and tail.
@@ -29,6 +31,7 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
+import json
 import os
 import re
 import shlex
@@ -43,6 +46,7 @@ from pathlib import Path
 from dkify import emit, paths, proc
 
 OUTCOMES = ("pass", "fail", "unavailable", "timeout", "interrupted")
+SERIAL_PRESETS = {"ruff", "mypy", "lint", "tsc", "go-vet", "cargo-check"}  # 1 slot; the preset's tests get min(4, budget)
 GATE_KEYS = {"name", "run", "timeout_s", "must_exit", "min_tests", "max_skips", "forbid_output", "changed_only",
              "workers"}
 ALWAYS_EXCLUDED = ("vendor/*", "third_party/*", "*/vendor/*", "*/third_party/*")
@@ -51,6 +55,9 @@ PASSED = re.compile(r"(\d+) passed")
 SKIPPED = re.compile(r"(\d+) skipped")
 SCRUBBED_ENV = ("PYTHONPATH", "PYTHONHOME")  # dkify's own interpreter must not leak into the project's
 TOOL_TIMEOUT_MS = 600_000  # the longest call an agent's shell tool allows (Claude Code's Bash)
+# the shell's own words: no PATH lookup finds them on Linux (macOS ships /usr/bin/cd), and the gate runs in a shell
+SHELL_WORDS = {"cd", "export", "source", ".", "set", "unset", "exec", "eval", "command", "if", "for", "while",
+               "until", "case", "{", "(", "!", "time"}
 
 
 class GateConfigError(Exception):
@@ -68,7 +75,7 @@ class Gate:
     forbid_output: list[str] = field(default_factory=list)
     changed_only: list[str] | bool | None = None
     source: str = "preset"
-    workers: int | None = None  # slots asked of the machine's gate budget; None = all of it
+    workers: int | None = None  # slots asked of the machine's gate budget; None = all of it (preset gates: configured())
 
     def as_dict(self) -> dict:
         return {k: getattr(self, k) for k in self.__dataclass_fields__}
@@ -147,7 +154,7 @@ def preset(root: Path, name: str) -> list[Gate]:
         return gates
     if name == "node":
         runner = stack.node_runner(root)
-        gates = [Gate("lint", f"{runner} run lint --if-present", 60)]
+        gates = [Gate("lint", f"{runner} run --if-present lint", 60)]
         if (root / "tsconfig.json").is_file():
             gates.append(Gate("tsc", f"{runner} exec tsc --noEmit", 120))
         gates.append(Gate("test", f"{runner} test", 180))
@@ -191,7 +198,7 @@ def _extra(raw: object) -> list[Gate]:
 
 def configured(project: Path, cfg: dict) -> tuple[str, list[Gate]]:
     """(preset name actually used, gates in run order). Names must be unique."""
-    from dkify import config, stack
+    from dkify import budget, config, stack
 
     section = cfg.get("gates", {}) if isinstance(cfg.get("gates"), dict) else {}
     chosen = section.get("preset", "auto")
@@ -200,7 +207,9 @@ def configured(project: Path, cfg: dict) -> tuple[str, list[Gate]]:
     config.refuse(cfg, "gates", "capture")  # a budget, timeout or log cap of another type is no number
     if chosen == "auto":
         chosen = stack.effective(project, own_stack)
-    gates = preset(project, chosen) + _extra(section.get("extra", []))
+    share = min(4, budget.size(cfg))  # a preset gate never asks for the whole machine (#734)
+    gates = [replace(g, workers=1 if g.name in SERIAL_PRESETS else share) for g in preset(project, chosen)]
+    gates += _extra(section.get("extra", []))
     names = [g.name for g in gates]
     dupes = sorted({n for n in names if names.count(n) > 1})
     if dupes:
@@ -307,7 +316,7 @@ def preflight(project: Path, gates: list[Gate], env: dict | None = None) -> list
     missing = []
     for gate in gates:
         binary, _ = _tool_of(gate.run)
-        if not binary:
+        if not binary or binary in SHELL_WORDS:
             continue
         found = (project / binary).exists() if "/" in binary else shutil.which(binary, path=path)
         if not found:
@@ -426,12 +435,14 @@ def gate_env(project: Path, context: dict[str, str], base: dict | None = None) -
 
 
 def budget_env(env: dict, workers: int) -> dict:
-    """`env` plus the gate's grant. `pytest -n auto` starts PYTEST_XDIST_AUTO_NUM_WORKERS workers (an explicit
-    `-n 8` is left alone, and a smaller inherited value is kept). Vitest's own variables are NOT set: they
-    override `fileParallelism: false` upwards, so pass `--maxWorkers=$DK_GATE_WORKERS` instead."""
+    """`env` plus the gate's grant, and DK_GATE_SLOT_PID: the pid holding it. `pytest -n auto` starts
+    PYTEST_XDIST_AUTO_NUM_WORKERS workers (an explicit `-n 8` is left alone, and a smaller inherited value is kept).
+    Vitest's own variables are NOT set: they override `fileParallelism: false` upwards, so pass
+    `--maxWorkers=$DK_GATE_WORKERS` instead."""
     inherited = env.get("PYTEST_XDIST_AUTO_NUM_WORKERS", "")
     xdist = inherited if inherited.isdigit() and 0 < int(inherited) < workers else str(workers)
-    return {**env, "DK_GATE_WORKERS": str(workers), "PYTEST_XDIST_AUTO_NUM_WORKERS": xdist}
+    return {**env, "DK_GATE_WORKERS": str(workers), "PYTEST_XDIST_AUTO_NUM_WORKERS": xdist,
+            "DK_GATE_SLOT_PID": str(getattr(workers, "holder", os.getpid()))}
 
 
 def run_one(project: Path, gate: Gate, *, run_id: str, changed: list[str] | None, env: dict,
@@ -550,6 +561,47 @@ def verdict(results: list[GateResult]) -> str:
 # ----------------------------------------------------------------------------- CLI: dkify gates list|run
 
 
+FULL_RECORD = "full-gates.json"  # in .dk/runs/: the last run of every configured gate, #666's `full_gates` shape
+
+
+def save_full(project: Path, record: dict) -> None:
+    from dkify import runlog
+
+    record = {**record, "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    runlog.write_json(runlog.runs_dir(project) / FULL_RECORD, record)
+    emit.event("gates.full", f"full-gates record for {record['head'][:12]}: {record['verdict']}",
+               head=record["head"], verdict=record["verdict"], failed=record.get("failed"))
+
+
+def merge_unverified(project: Path) -> str | None:
+    """#708: the NOT VERIFIED line while HEAD's own first-parent history merges the default branch and no green
+    full-gates record on HEAD (or an ancestor of it) contains that merge; None when nothing is merged or one does."""
+    from dkify import runlog, tags
+
+    git = lambda *a: paths.git(project, *a)  # noqa: E731
+    if not (branch := tags.default_branch(project)):
+        return None
+    twin = branch.removeprefix("origin/") if branch.startswith("origin/") else f"origin/{branch}"
+    refs = [r for r in (branch, twin) if git("rev-parse", "--verify", "--quiet", r) is not None]
+    merges = (git("rev-list", "--first-parent", "--merges", "--parents", "HEAD", "--not", *refs) or "").splitlines()
+    merge = next((c[0] for c in map(str.split, merges)
+                  if any(git("merge-base", "--is-ancestor", p, r) is not None for p in c[2:] for r in refs)), None)
+    if merge is None:
+        return None
+    try:
+        got = json.loads((runlog.runs_dir(project) / FULL_RECORD).read_text())
+    except (OSError, ValueError):
+        got = {}
+    head = got.get("head") or ""
+    covers = bool(head) and all(git("merge-base", "--is-ancestor", a, b) is not None
+                                for a, b in ((merge, head), (head, "HEAD")))
+    if covers and got.get("verdict") == "pass":
+        return None
+    why = (f"the full gates on {head[:12]} are not green ({got.get('verdict')}): {got.get('failed') or got.get('reason')}"
+           if covers else "no full gates have passed since")
+    return f"NOT VERIFIED: HEAD merges {branch} ({merge[:12]}) and {why}; run `dkify gates run` on this head"
+
+
 def cmd_list(args) -> int:
     from dkify import config
 
@@ -616,6 +668,10 @@ def cmd_run(args) -> int:
             raise
         stopped = exc
     outcome = verdict(results)
+    if not args.only:  # every configured gate: the full-gates record for this head (#708)
+        failed = next((r for r in results if not r.passed), None)
+        save_full(project, {"verdict": outcome, "failed": failed and failed.name, "reason": failed and failed.reason,
+                            "exit": failed and failed.exit, "gates": [r.record() for r in results], "head": head})
     emit.result({"verdict": outcome, "run_id": run_id, "gates": [r.record() for r in results]},
                 f"gates: {outcome}" + ("" if outcome == "pass" else f" — logs in .dk/runs/{run_id}/gates/"))
     if outcome == "interrupted" or stopped:

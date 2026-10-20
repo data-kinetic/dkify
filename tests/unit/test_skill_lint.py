@@ -19,7 +19,7 @@ MAX_BYTES = 9 * 1024
 CLI = {
     "setup": None, "clean": None, "init": None, "sync": None, "doctor": None, "check": None, "connect": None,
     "config": {"show", "get", "set", "unset", "explain"},
-    "feature": {"new", "use", "show"},
+    "feature": {"new", "use", "rename", "show"},
     "gates": {"list", "run"},
     "path": None,
     "tasks": None,

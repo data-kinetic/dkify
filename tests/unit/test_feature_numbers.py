@@ -44,3 +44,39 @@ def test_every_feature_in_this_repository_resolves_by_its_number():
         assert features.resolve(repo, number).name == name
     assert features.resolve(repo, "002").name == "002-plane-plugin-home"
     assert features.resolve(repo, "004").name == "004-context-mode-36"
+
+
+def test_a_spec_dir_on_a_branch_not_named_with_its_number_is_counted(project, tmp_path):
+    """#704: the branch is called `wip`, the number only exists in its .dk/specs/ tree."""
+    remote = tmp_path / "remote.git"
+    git(tmp_path, "init", "-q", "--bare", str(remote))
+    git(project, "add", "-A")
+    git(project, *ID, "commit", "-qm", "init")
+    git(project, "remote", "add", "origin", str(remote))
+    git(project, "switch", "-qc", "wip")
+    (project / ".dk" / "specs" / "009-hidden").mkdir(parents=True)
+    (project / ".dk" / "specs" / "009-hidden" / "spec.md").write_text("x\n")
+    git(project, "add", "-A")
+    git(project, *ID, "commit", "-qm", "spec")
+    git(project, "push", "-q", "origin", "wip")
+    git(project, "switch", "-q", "-")
+    (project / ".dk" / "specs" / "009-hidden" / "spec.md").unlink(missing_ok=True)
+    assert 9 in features.taken_numbers(project)
+    assert features.create(project, "mine", branch=False)["feature"] == "010-mine"
+
+
+def test_a_remote_head_that_is_not_fetched_is_named(project, tmp_path, capsys):
+    remote, other = tmp_path / "remote.git", tmp_path / "other"
+    git(tmp_path, "init", "-q", "--bare", str(remote))
+    git(project, "add", "-A")
+    git(project, *ID, "commit", "-qm", "init")
+    git(project, "branch", "-M", "main")
+    git(project, "remote", "add", "origin", str(remote))
+    git(project, "push", "-q", "origin", "main")
+    git(tmp_path, "clone", "-q", str(remote), str(other))
+    git(other, "switch", "-qc", "elsewhere")
+    git(other, *ID, "commit", "-q", "--allow-empty", "-m", "x")
+    git(other, "push", "-q", "origin", "elsewhere")
+    features.taken_numbers(project)
+    out = capsys.readouterr()
+    assert "elsewhere" in out.out + out.err and "not fetched" in out.out + out.err

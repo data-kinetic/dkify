@@ -55,7 +55,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Callable
 
-from dkify import emit, paths
+from dkify import emit, paths, runlog
 from dkify.runlog import runs_dir as runs
 
 NUDGE, HANDOFF, USAGE, NOTHING = 0, 1, 2, 3
@@ -104,13 +104,16 @@ def build_packet(project: Path, fdir: Path | None, light: dict | None = None) ->
                          "gate": gate.get("name"), "log": log, "excerpt": excerpt})
         if len(failures) >= 3:
             break
+    stale = _stale_stashes(project)
     events = [{k: v for k, v in e.items() if k in ("ts", "event", "message", "task", "feature")}
               for e in read_runs(project, "events.jsonl", EVENTS_TAIL) if not str(e.get("event", "")).startswith("nudge")
-              and not (e.get("event") == "hook.block" and e.get("hook") == "stop")][-20:]  # its own nudges
+              and not (e.get("event") == "hook.block" and e.get("hook") == "stop")  # its own nudges
+              and not (e.get("event") == "incident" and e.get("kind") == "hook_slow")  # its own telemetry
+              and not (e.get("event") == "swarm.stash" and stale(e))][-20:]
     findings = []
     watch_dir = runs(project) / "watch"
     for path in sorted(watch_dir.glob("*.jsonl")) if watch_dir.is_dir() else []:
-        for row in report.read_jsonl(path):
+        for row in runlog.read_jsonl_tail(path):
             if row.get("event") in ("review_finding", "checks_settled", "ci_completed", "task_state", "blocker_opened"):
                 findings.append({"key": row.get("key"), "event": row.get("event"), **(row.get("data") or {})})
     history = [{k: n.get(k) for k in ("ts", "text", "delivered")} for n in load_history(project, feature)][-5:]
@@ -132,41 +135,39 @@ def build_packet(project: Path, fdir: Path | None, light: dict | None = None) ->
     }
 
 
+def _stale_stashes(project: Path) -> Callable[[dict], bool]:
+    """Is a `swarm.stash` event's advice dead: its run's swarm.json says the stash was restored (or is missing), or
+    `git stash list` no longer holds it? git runs once, and only if such an event is asked about."""
+    held = functools.cache(lambda: set(subprocess.run(
+        ["git", "stash", "list", "--format=%H"], cwd=project, capture_output=True, text=True).stdout.split()))
+
+    def stale(event: dict) -> bool:
+        with contextlib.suppress(OSError, ValueError, AttributeError):
+            if json.loads((runs(project) / str(event.get("run")) / "swarm.json").read_text()).get("stash_restored"):
+                return True
+        return event.get("stash") not in held()
+    return stale
+
+
 def packet_hash(packet: dict) -> str:
     stable = {k: v for k, v in packet.items() if k not in ("events", "history") and not k.startswith("_")}
     return hashlib.sha256(json.dumps(stable, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
-def _jsonl(path: Path, tail: int | None = None) -> list[dict]:
-    """A JSONL file's rows; with `tail`, only those in its last `tail` bytes."""
-    from dkify import report
-
-    if tail is None:
-        return report.read_jsonl(path)
-    try:
-        with path.open("rb") as fh:
-            size = fh.seek(0, 2)
-            fh.seek(max(0, size - tail))
-            raw = fh.read().split(b"\n")[1 if size > tail else 0:]  # the first line may be cut
-    except OSError:
-        return []
-    rows = []
-    for line in raw:
-        with contextlib.suppress(ValueError):
-            rows += [row] if isinstance(row := json.loads(line), dict) else []
-    return rows
+def _rows(path: Path, tail: int | None) -> list[dict]:
+    return runlog.read_jsonl(path) if tail is None else runlog.read_jsonl_tail(path, tail)
 
 
 def read_runs(project: Path, name: str, tail: int | None = None) -> list[dict]:
     """A `.dk/runs/` log plus the same log in each worker worktree of a swarm run still in flight (swarm.json
     `prepared`; a lane's rows carry `_root`, its worktree): `swarm merge` mirrors those only at the end of the
     wave. In time order, without repeats."""
-    rows, lanes = _jsonl(runs(project) / name, tail), []
+    rows, lanes = _rows(runs(project) / name, tail), []
     for path in runs(project).glob("*/swarm.json"):
         with contextlib.suppress(OSError, ValueError, AttributeError, TypeError):
             m = json.loads(path.read_text())
             for wt in [path.parent / "worktrees" / t for t in m.get("tasks") or []] if m.get("status") == "prepared" else []:
-                lanes += [dict(r, _root=str(wt)) for r in _jsonl(wt / runs(Path()) / name, tail)]
+                lanes += [dict(r, _root=str(wt)) for r in _rows(wt / runs(Path()) / name, tail)]
     if not lanes:
         return rows
     seen = {json.dumps(r, sort_keys=True) for r in rows}

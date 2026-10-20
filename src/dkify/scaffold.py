@@ -23,6 +23,7 @@ from dkify import __version__, build_sha, config, context, emit, paths, render, 
 SYNC_RECORD = ".dk/.sync.json"
 CI_WORKFLOW = ".github/workflows/dk.yml"
 CI_PIN = ".github/dkify.pin"  # the data-kinetic/dkify commit CI_WORKFLOW installs
+UNION_MERGE = (".dk/memory/decisions.md merge=union", ".dk/memory/lessons.md merge=union")  # .gitattributes (#706)
 PROJECT_CONFIG = """\
 # dkify project config. `dkify config` shows every value and which layer set it;
 # `dkify config explain <key>` says what a key does. Local-only values go in
@@ -556,6 +557,10 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
         else:
             ignore.append(context.ENV_KEEP)
     own.write(".gitignore", context.gitignore(rules, sorted(set(ignore))))
+    # #706: parallel branches' appends to the memory logs merge without a conflict; missing lines only, the rest is yours
+    attrs = (root / ".gitattributes").read_text() if (root / ".gitattributes").is_file() else ""
+    if add := [a for a in UNION_MERGE if a not in {line.strip() for line in attrs.splitlines()}]:
+        merged(".gitattributes", attrs + ("\n" if attrs and not attrs.endswith("\n") else "") + "\n".join(add) + "\n")
 
     if os.environ.get("DKIFY_FAULT") == "sync":  # test seam: prove a failure mid-sync restores the tree
         raise RuntimeError("injected fault (DKIFY_FAULT=sync)")
@@ -574,6 +579,9 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
         f"{'up to date' if not changed else f'{len(changed)} file(s) {verb}'}"
         + (f"; {len(refused)} kept (see warnings)" if refused else ""),
     )
-    if check:
-        return 1 if changed else 0
+    if check:  # fail closed (#731): a kept edited render is drift `dkify sync` will not cure; a symlinked context file is the user's own choice (doctor says so)
+        kept = [r for r in refused if not (root / r).is_symlink()]
+        for rel in kept:
+            emit.event("sync.refused", f"  refused {rel}: hand-edited or foreign, kept; restore it, or `dkify sync --force`", path=rel, check=True)
+        return 1 if changed or kept else 0
     return 0

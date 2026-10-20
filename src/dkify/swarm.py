@@ -581,6 +581,16 @@ def prepare(project: Path, args: argparse.Namespace) -> int:
 # ----------------------------------------------------------------------------- mirror, cleanup
 
 
+def _copy_quiet(src, dst):
+    """`shutil.copy2`, except a file that is already there and cannot be replaced (0444) is left as it is."""
+    try:
+        return shutil.copy2(src, dst)
+    except PermissionError:
+        if Path(dst).exists():
+            return dst
+        raise
+
+
 def mirror(project: Path, m: dict, tid: str, wt: Path) -> None:
     """Copy the lane's `.dk/runs/` into the lead's: new attempt/event lines are appended (an
     offset file makes it idempotent), attempt directories are copied."""
@@ -602,7 +612,11 @@ def mirror(project: Path, m: dict, tid: str, wt: Path) -> None:
         offsets[name] = len(lines)
     for child in src.iterdir():  # never `ops/`: a lane has no connection of its own, the lead's is not replaced
         if child.is_dir() and child.name not in ("current", "ops"):
-            shutil.copytree(child, dst / child.name, dirs_exist_ok=True)
+            try:  # a nested `.git` is a repo of its own; a read-only copy from the last mirror is not an error
+                shutil.copytree(child, dst / child.name, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git"),
+                                copy_function=_copy_quiet)
+            except shutil.Error:
+                pass
     runlog.write_json(marker, offsets)
 
 
@@ -704,6 +718,7 @@ def full_gates(project: Path, m: dict, cfg: dict) -> dict:
         raise
     except Exception as exc:  # a config, git or runner fault is no pass
         verdict.update(reason=f"{type(exc).__name__}: {exc}")
+    gates.save_full(project, verdict)  # it also stands for a merge of the default branch (#708)
     emit.event("swarm.full_gates", f"full gates on the merged head: {verdict['verdict']}"
                + (f" — {verdict['reason'] or verdict['failed']}" if verdict["verdict"] != "pass" else ""),
                run=m["run"], **verdict)

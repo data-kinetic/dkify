@@ -117,6 +117,9 @@ def cmd_feature(args: argparse.Namespace) -> int:
             features.set_active(project, name)
             info = {"feature": name, "active": True}
             emit.event("feature.use", f"active feature: {name}", feature=name)
+        elif args.action == "rename":
+            info = features.rename(project, args.name, args.new)
+            emit.say(info["note"])
         else:
             info = {"feature": features.active(project), "features": features.all_features(project)}
             emit.say(f"active: {info['feature'] or '(none)'}   all: {', '.join(info['features']) or '(none)'}")
@@ -202,7 +205,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(fn=cmd_init)
 
     p = sub.add_parser("sync", help="re-resolve shared files and re-render agent surfaces")
-    p.add_argument("--check", action="store_true", help="write nothing; exit 1 if anything would change")
+    p.add_argument("--check", action="store_true", help="write nothing; exit 1 if anything would change or a hand-edited file would be kept")
     p.add_argument("--force", action="store_true", help="overwrite edited renders (backed up first)")
     p.add_argument("--all", action="store_true", help="every project registered on this machine")
     p.set_defaults(fn=cmd_sync)
@@ -221,9 +224,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="print dkify's own capability ledger (capabilities.toml; source checkouts only)")
     p.set_defaults(fn=cmd_doctor)
 
-    p = sub.add_parser("feature", help="new: create .dk/specs/NNN-name/ (+ branch); use: set the active feature; show")
-    p.add_argument("action", choices=["new", "use", "show"])
-    p.add_argument("name", nargs="?", help="short name for `new`; feature name/number for `use`")
+    p = sub.add_parser("feature", help="new: create .dk/specs/NNN-name/ (+ branch); use: set the active feature; rename: renumber/rename one; show")
+    p.add_argument("action", choices=["new", "use", "rename", "show"])
+    p.add_argument("name", nargs="?", help="short name for `new`; feature name/number for `use` and `rename`")
+    p.add_argument("new", nargs="?", help="`rename` only: NNN-slug, or a slug that keeps the number")
     p.add_argument("--no-branch", action="store_true",
                    help="stay on the current branch (automatic when the repo has no git)")
     p.set_defaults(fn=cmd_feature)
@@ -300,8 +304,10 @@ def _run(argv: list[str]) -> int:
     else:
         args = parser.parse_args(argv)
     args.json = json_mode
-    if args.command == "feature" and args.action in ("new", "use") and not args.name:
+    if args.command == "feature" and args.action in ("new", "use", "rename") and not args.name:
         parser.error(f"feature {args.action} needs a name")
+    if args.command == "feature" and args.action == "rename" and not args.new:
+        parser.error("feature rename needs the new name")
     if args.command == "config" and args.action in ("get", "explain", "unset") and not args.key:
         parser.error(f"config {args.action} needs a key")
     if args.command == "config" and args.action == "set" and (not args.key or args.value is None):

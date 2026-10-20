@@ -97,6 +97,11 @@ Re-run the installer, then do this once in each project:
 4. **Children have no controlling terminal.** A plugin or hook that opens `/dev/tty` now gets an error.
 5. **3.x trees:** `dkify init` refuses a tree holding a 3.x install and (3.9 retired `dkify adopt`; see the 3.x section above).
 
+### 3.9: decision ids and merges of the default branch
+
+- **Decisions and lessons take date-slug ids** (#706). `/dk-plan`, `/dk-constitution`, `/dk-stage`, `/dk-build` and `/lessons-learned` now write `## D-YYYYMMDD-<slug> — <title>` and `## L-YYYYMMDD-<slug> — <title>` instead of the next number, so two branches never take the same id. Your existing `D###` and `L###` entries keep their ids: never renumber them, and cite either shape by id. `dkify sync` adds `merge=union` lines for `.dk/memory/decisions.md` and `lessons.md` to `.gitattributes` (only the missing lines, the rest is yours): commit it, and parallel appends merge without a conflict.
+- **Merging the default branch is NOT VERIFIED until the full gates pass** (#708, the #666 record). After you merge `main` into a feature branch, `dkify tasks` says NOT VERIFIED and `dkify stage close` refuses, until `dkify gates run` (every gate, no `--only`) is green on that head; a red run names the failing gate. Each full run writes `.dk/runs/full-gates.json` (verdict, failed gate, head), as a swarm merge's full gates do.
+
 ### 3.7.0: Jev is a connector
 
 Jev left dkify core. To keep it judging tasks:

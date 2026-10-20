@@ -317,6 +317,23 @@ def test_memory_is_seeded_once_and_stays_the_projects(dk, make_repo):
     assert ".dk/memory/principles.md" in agents_block(repo) and ".dk/memory/lessons.md" in agents_block(repo)
 
 
+UNION = [".dk/memory/decisions.md merge=union", ".dk/memory/lessons.md merge=union"]
+
+
+def test_memory_logs_merge_by_union_and_the_users_attributes_stay(dk, make_repo):  # #706
+    repo = make_repo("python")
+    dk.init(repo)
+    assert (repo / ".gitattributes").read_text().splitlines() == UNION
+    assert ".gitattributes" in committable(repo)
+    assert dk.ok("--json", "sync", cwd=repo).result()["changed"] == 0  # written once
+    (repo / ".gitattributes").write_text("*.png binary\n" + UNION[1])  # theirs, one line gone, no final newline
+    dk.ok("sync", cwd=repo)
+    assert (repo / ".gitattributes").read_text().splitlines() == ["*.png binary", UNION[1], UNION[0]]
+    assert dk.ok("--json", "sync", cwd=repo).result()["changed"] == 0
+    attr = git(repo, "check-attr", "merge", "--", ".dk/memory/decisions.md")
+    assert attr.strip().endswith("merge: union")
+
+
 def test_agents_block_tells_the_truth_about_attribution(dk, make_repo):
     repo = make_repo("empty")
     dk.init(repo)
