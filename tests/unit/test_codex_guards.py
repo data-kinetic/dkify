@@ -234,7 +234,7 @@ def test_doctor_says_when_every_codex_lane_runs_one_model(project, capsys):
         config.set_value(cfg, f"lanes.{lane}.codex", "gpt-6.1-sol")
         config.set_value(cfg, f"lanes.{lane}.codex_effort", "high")
     doctor.run(project)
-    assert "every codex lane (fast, mid, premium) runs gpt-6.1-sol high: escalation changes nothing" in capsys.readouterr().out
+    assert "every codex lane (fast, mid, premium) runs gpt-6.1-sol high: escalation changes nothing (#763; set in project)" in capsys.readouterr().out
     config.set_value(cfg, "lanes.premium.codex_effort", "xhigh")  # the same model thinking harder is a rung
     doctor.run(project)
     assert "#763" not in capsys.readouterr().out

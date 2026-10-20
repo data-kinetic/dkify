@@ -174,7 +174,7 @@ def run(project: Path | None) -> int:
         check(found == __version__, "warn", f"central share is {found}, dkify is {__version__}", "run `dkify setup`")
 
     try:
-        cfg = config.load(project)[0]
+        cfg, origin = config.load(project)
     except config.ConfigError as exc:  # doctor still runs, so it can say which file, line and column
         cfg = {}  # and skips what reads the config
         findings.append(("error", f"config cannot be read: {exc}", "mend that line in an editor (an agent may: an edit to a config file always passes the guards), or `dkify config unset <the key on it>`"))
@@ -208,7 +208,8 @@ def run(project: Path | None) -> int:
                   f"`dkify config set --machine lanes.<lane>.{agent} <model id>` for {', '.join(unpinned)}")
             rungs = {tuple((cfg.get("lanes", {}).get(r) or {}).get(k) for k in (agent, f"{agent}_effort")) for r in ("fast", "mid", "premium")}
             check(unpinned or len(rungs) > 1, "warn", f"every {agent} lane (fast, mid, premium) runs {' '.join(filter(None, rungs.pop()))}"
-                  ": escalation changes nothing (#763)", f"pin a cheaper fast and a stronger premium: `dkify config set --machine lanes.<lane>.{agent} <model id>`")
+                  f": escalation changes nothing (#763; set in {', '.join(sorted({origin.get(f'lanes.{r}.{agent}', '?') for r in ('fast', 'mid', 'premium')}))})",
+                  f"pin a cheaper fast and a stronger premium: `dkify config set --machine lanes.<lane>.{agent} <model id>`")
         agents_md = project / "AGENTS.md"
         if agents_md.is_file():
             text = agents_md.read_text()
