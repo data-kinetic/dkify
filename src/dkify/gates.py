@@ -13,6 +13,8 @@ A gate is a shell command with a policy:
   `{files}`): a list of suffixes such as [".py"], or true for every changed file. Nothing
   relevant changed -> green, "nothing to check". If git cannot say what changed the gate
   is NOT green: a gate that cannot see the diff must not pass it (#57.3).
+- `changed_only = "affected"` (a lane's `test:affected`, #759) gets the changed tests plus the tests named
+  for each changed file, never a source file; a change with no test of its own runs the whole gate.
 - Five outcomes, never merged: pass, fail, unavailable (exit 127, a tool that cannot be
   resolved, or a named environment signature — an environment fault, not a code fault),
   timeout (exit -1, partial output kept), interrupted (exit -<signal>: SIGINT, SIGTERM or
@@ -56,6 +58,7 @@ SKIPPED = re.compile(r"(\d+) skipped")
 SCRUBBED_ENV = ("PYTHONPATH", "PYTHONHOME")  # dkify's own interpreter must not leak into the project's
 TOOL_TIMEOUT_MS = 600_000  # the longest call an agent's shell tool allows (Claude Code's Bash)
 # the shell's own words: no PATH lookup finds them on Linux (macOS ships /usr/bin/cd), and the gate runs in a shell
+TEST_NAMES = ("test_*", "*_test.*", "*.test.*", "*.spec.*")  # basename globs of a test file (`<gate>:affected`)
 SHELL_WORDS = {"cd", "export", "source", ".", "set", "unset", "exec", "eval", "command", "if", "for", "while",
                "until", "case", "{", "(", "!", "time"}
 
@@ -73,7 +76,7 @@ class Gate:
     min_tests: int | None = None
     max_skips: int | None = None
     forbid_output: list[str] = field(default_factory=list)
-    changed_only: list[str] | bool | None = None
+    changed_only: list[str] | bool | str | None = None
     source: str = "preset"
     workers: int | None = None  # slots asked of the machine's gate budget; None = all of it (preset gates: configured())
 
@@ -219,7 +222,8 @@ def configured(project: Path, cfg: dict) -> tuple[str, list[Gate]]:
 
 def lane_gates(cfg: dict, gates: list[Gate]) -> list[Gate]:
     """`[gates] lane` (#666): the gates `task verify` runs in a swarm lane's worktree, in their listed order. `test:changed`
-    runs that gate on the changed files only, `test:.py,.pyi` on those with these suffixes. Empty: every gate."""
+    runs that gate on the changed files only, `test:.py,.pyi` on those with these suffixes, `test:affected` on the
+    tests the change affects (`affected`). Empty: every gate."""
     from dkify import config
 
     by_name, picked = {g.name: g for g in gates}, []
@@ -227,8 +231,8 @@ def lane_gates(cfg: dict, gates: list[Gate]) -> list[Gate]:
         name, colon, scope = str(entry).partition(":")
         if name not in by_name or colon and not scope:
             raise GateConfigError(f"[gates] lane: no gate {entry!r}; name one from `dkify gates list` (e.g. \"test:changed\")")
-        picked.append(replace(by_name[name], changed_only=True if scope == "changed" else scope.split(",")) if scope
-                      else by_name[name])
+        picked.append(replace(by_name[name], changed_only=True if scope == "changed" else scope if scope == "affected"
+                              else scope.split(",")) if scope else by_name[name])
     return picked or gates
 
 
@@ -357,6 +361,27 @@ def working_changes(project: Path, base: str = "HEAD") -> list[str]:
     return sorted(found)
 
 
+def affected(project: Path, changed: list[str]) -> list[str] | None:
+    """The changed tests plus the tracked tests named for each changed file's stem (`foo.py` -> `test_foo.py`,
+    `foo.test.ts`); None (run the whole gate) when a changed or deleted file is no test and has none (#759)."""
+    is_test = lambda rel: any(fnmatch(Path(rel).name, g) for g in TEST_NAMES)
+    stem = lambda rel: Path(rel).name.split(".")[0]  # foo.test.ts -> foo
+    subject = lambda rel: stem(rel).removeprefix("test_").removesuffix("_test")
+    tests: dict[str, list[str]] = {}
+    for rel in (paths.git(project, "ls-files", "--cached", "--others", "--exclude-standard") or "").splitlines():
+        if is_test(rel) and (project / rel).is_file():
+            tests.setdefault(subject(rel), []).append(rel)
+    picked: set[str] = set()
+    for rel in changed:
+        if is_test(rel):
+            picked.update([rel] if (project / rel).is_file() else [])
+        elif not (found := tests.get(stem(rel))):
+            return None
+        else:
+            picked.update(found)
+    return sorted(picked)
+
+
 def relevant(project: Path, gate: Gate, changed: list[str]) -> list[str]:
     excluded = _excluded(project)
     keep = []
@@ -455,11 +480,11 @@ def run_one(project: Path, gate: Gate, *, run_id: str, changed: list[str] | None
         if changed is None:
             return GateResult(gate.name, "fail", None, 0, None, command=command,
                               reason="git could not list the changed files; refusing green")
-        files = relevant(project, gate, changed)
-        if not files:
+        files = affected(project, changed) if gate.changed_only == "affected" else relevant(project, gate, changed)
+        if files == []:
             return GateResult(gate.name, "pass", 0, 0, None, command=command, reason="nothing to check")
-        quoted = " ".join(shlex.quote(f) for f in files)
-        command = command.replace("{files}", quoted) if "{files}" in command else f"{command} {quoted}"
+        quoted = " ".join(shlex.quote(f) for f in files or [])  # None: a change with no test of its own, the whole gate
+        command = command.replace("{files}", quoted) if "{files}" in command else f"{command} {quoted}".rstrip()
     try:
         with budget.hold(cfg, gate.name, gate.workers, env) as workers:
             started = time.monotonic()  # the wait for a slot is not the gate's time
@@ -617,7 +642,8 @@ def cmd_list(args) -> int:
         for gate in gates:
             scope = ""
             if gate.changed_only:
-                scope = f"  [changed {'files' if gate.changed_only is True else ' '.join(gate.changed_only)}]"
+                scope = "  [affected tests]" if gate.changed_only == "affected" else \
+                    f"  [changed {'files' if gate.changed_only is True else ' '.join(gate.changed_only)}]"
             policy = []
             if gate.min_tests is not None:
                 policy.append(f"min_tests={gate.min_tests}")

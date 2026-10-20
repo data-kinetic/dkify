@@ -85,9 +85,12 @@ def test_shell_targets_stay_linear(name):
     slack = float(os.environ.get("DKIFY_BUDGET_SLACK") or 1.0)  # CI's shared runners: 2.0
     took = []
     for size in (30_000, 60_000, 120_000, 240_000):
-        started = time.perf_counter()
-        hooks.shell_targets(ADVERSARIAL[name][:size])
-        took.append((time.perf_counter() - started) * 1000)
+        runs = []
+        for _ in range(3):  # best of 3: one GC pause or a busy neighbour is no regression
+            started = time.perf_counter()
+            hooks.shell_targets(ADVERSARIAL[name][:size])
+            runs.append((time.perf_counter() - started) * 1000)
+        took.append(min(runs))
         assert took[-1] < 1000 * slack, (name, size, round(took[-1]))  # a 240 KB pathological command, far under the 30 s hook timeout
     assert took[-1] <= 16 * max(took[0], 5), (name, [round(t) for t in took])  # 8x the input, at most 16x the time
 

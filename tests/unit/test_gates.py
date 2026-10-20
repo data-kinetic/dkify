@@ -106,6 +106,40 @@ def _run(tmp_path: Path, gate: gates.Gate, changed: list[str] | None = None) -> 
     return gates.run_one(tmp_path, gate, run_id="r1", changed=changed, env=gates.gate_env(tmp_path, {}), cfg={})
 
 
+def _affected_repo(root: Path) -> Path:
+    for rel in ("src/app/foo.py", "src/app/orphan.py", "tests/test_foo.py", "tests/conftest.py", "web/bar.ts",
+                "web/bar.test.ts", "README.md"):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text("x\n")
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    return root
+
+
+def test_affected_hands_the_test_gate_tests_only_and_runs_whole_when_a_change_has_none(tmp_path: Path) -> None:
+    """#759 C2: `pytest:changed` handed pytest `src/app/foo.py` (0 collected, forbid_output) and failed a correct task."""
+    root = _affected_repo(tmp_path)
+    assert gates.affected(root, ["src/app/foo.py"]) == ["tests/test_foo.py"]
+    assert gates.affected(root, ["tests/test_foo.py", "web/bar.ts"]) == ["tests/test_foo.py", "web/bar.test.ts"]
+    (root / "src/app/new.py").write_text("x\n")
+    (root / "tests/test_new.py").write_text("x\n")  # a task's new module and its new test, both untracked
+    assert gates.affected(root, ["src/app/new.py", "tests/test_new.py"]) == ["tests/test_new.py"]
+    for none_of_its_own in (["tests/conftest.py"], ["README.md"], ["src/app/foo.py", "src/app/orphan.py"], ["src/gone.py"]):
+        assert gates.affected(root, none_of_its_own) is None, none_of_its_own  # the whole gate
+    assert gates.affected(root, ["tests/test_deleted.py"]) == []  # only a deleted test: nothing to check
+    lane = gates.lane_gates({"gates": {"lane": ["t:affected"]}}, [gates.Gate("t", "pytest")])
+    assert lane[0].changed_only == "affected"
+
+
+def test_an_affected_gate_runs_on_its_tests_or_whole(tmp_path: Path) -> None:
+    root = _affected_repo(tmp_path)
+    gate = gates.Gate("t", "echo ran", changed_only="affected")
+    narrow = _run(root, gate, ["src/app/foo.py"])
+    assert narrow.outcome == "pass" and narrow.record()["command"] == "echo ran tests/test_foo.py"
+    assert _run(root, gate, ["tests/conftest.py"]).record()["command"] == "echo ran"  # whole: no file appended
+    assert _run(root, gate, ["tests/test_gone.py"]).reason == "nothing to check"
+
+
 def test_outcomes_are_distinct(tmp_path: Path) -> None:
     assert _run(tmp_path, gates.Gate("ok", "echo 3 passed")).outcome == "pass"
     red = _run(tmp_path, gates.Gate("red", "sh -c 'echo boom; exit 1'"))
