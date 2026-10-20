@@ -6,6 +6,12 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
 
 - `/dk-specify`, `/dk-plan` and `/dk-auto` read `.dk/ground/` notes through `dkify ground status`, trust only fresh facts and write back what they learn, citing the merge-base when the cited paths are unchanged on the branch. `/dk-auto` commits `.dk/memory/decisions.md` and `.dk/ground/` with the plan. Codex runs `dkify ground status` without a prompt. `scripts/ground_cost.py` measures a planning run's grounding cost from a dkify checkout (Claude Code only).
 
+## 3.9.1 (2026-10-20)
+
+- gh in the trinity image and a dedicated dk-alchemy-v3 slot (#793)
+- plan-gate judges a branch as itself, and a quoted '>' is no write (#794)
+- a repeat setup blocker is a no-op, not a failed empty commit (#791)
+
 ## 3.9.0 (2026-10-20)
 
 **3.9.0 consolidation (feature 005, dkify#738).** Core line budget 15,100 (owner rulings; #740 brings it down in 4.0).

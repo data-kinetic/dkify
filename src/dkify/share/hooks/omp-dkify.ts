@@ -117,7 +117,7 @@ export function shellCode(s: string, depth = 0): Code {
   const known = memo.get(key);
   if (known) return known;
   const ok: Record<string, boolean> = { "'": true, '"': true, "$'": true, "((": true, "[[": true, "<<": true };
-  // data: only a '…' or a quoted-delimiter heredoc body (inert by definition), and none if any of s
+  // data: a data reader's '…' or "…" literal text, or a quoted-delimiter heredoc body, and none if any of s
   // lexed ambiguously (an unclosed construct, `$((` that is no arithmetic, `case` inside `$(…)`)
   const data: [number, number][] = [];
   let held = false, closeAt = -1, bad = false, pairs: Map<number, number> | null = null, docsKept = 0; // one test or arithmetic open at a time; the next `]]`
@@ -324,7 +324,9 @@ export function shellCode(s: string, depth = 0): Code {
           i += 1;
           continue;
         }
-        keep(kind === "'" && isData() && !w.here ? lits : [], cur); // only '…' is inert by definition
+        // a data reader's '…' and the literal text of its "…" are inert: inside quotes `>` redirects nothing,
+        // and a "…" string's $(…) and `…` are already sub-scripts (a commit message's `<n> gives`, 2026-10-20)
+        keep((kind === "'" || kind === '"') && isData() && !w.here ? lits : [], cur);
         if (want && STOPS.has(s.slice(j, j + 1))) cands.push(kind === '"' ? lits.map(([a, b]) => s.slice(a, b)).join("") : unquote(s.slice(i, j)));
         else if (want && (got = whole(i, depth))) cands.push(got[1]); // `$(…)` in it runs here; a shell gets its output
         const text = s.slice(i + 1 + (kind === "$'" ? 1 : 0), j - 1);

@@ -12,6 +12,10 @@ set -euo pipefail
 slot="${1:?usage: dk-runner.sh <slot>}"
 : "${GH_ORG:=data-kinetic}"
 : "${RUNNER_LABELS:=trinity}"
+# A slot can carry its own labels: RUNNER_LABELS_4=trinity-dkav3 dedicates slot 4 to the repo that asks for that
+# label (dk-alchemy-v3, CI_RUNNER=trinity-dkav3); dkify's `trinity` jobs never land there.
+labels_for_slot="RUNNER_LABELS_$slot"
+RUNNER_LABELS="${!labels_for_slot:-$RUNNER_LABELS}"
 : "${RUNNER_GROUP_ID:=1}"
 : "${RUNNER_IMAGE:=dk-runner:latest}"
 : "${RUNNER_CPUS:=3}"
