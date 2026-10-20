@@ -26,7 +26,7 @@ References: contracts/note-format.md (v3.9's grammar, the trust and citing rules
 
 ## Phase 1 — Setup
 
-- [ ] T001 [kind:setup] [model:fast] [fallback:mid] [intent:verify] Measure the baseline before any change and record it: `src/dkify`'s non-blank Python line count on this branch's head and on current `origin/main`, against `CORE_LINES` (15,075 of 15,100 on 36690320; this feature adds 0); the sizes of `dk-specify.md`, `dk-plan.md` and `dk-auto.md` against the 9 KiB lint budget; that `uv run --frozen pytest tests/unit/test_ground_model.py tests/unit/test_skill_lint.py tests/unit/test_codex_guards.py tests/acceptance/test_budgets.py::test_core_line_budget -q` passes before any change; and `dkify ground status` on this repository (exit 3: no notes) (SC-006) — `.dk/specs/741-grounding-notes/research/baseline.md`
+- [x] T001 [kind:setup] [model:fast] [fallback:mid] [intent:verify] Measure the baseline before any change and record it: `src/dkify`'s non-blank Python line count on this branch's head and on current `origin/main`, against `CORE_LINES` (15,075 of 15,100 on 36690320; this feature adds 0); the sizes of `dk-specify.md`, `dk-plan.md` and `dk-auto.md` against the 9 KiB lint budget; that `uv run --frozen pytest tests/unit/test_ground_model.py tests/unit/test_skill_lint.py tests/unit/test_codex_guards.py tests/acceptance/test_budgets.py::test_core_line_budget -q` passes before any change; and `dkify ground status` on this repository (exit 3: no notes) (SC-006) — `.dk/specs/741-grounding-notes/research/baseline.md`
 
 ## Phase 2 — US2: planning reads, writes and commits the notes
 
