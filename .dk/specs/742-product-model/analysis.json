@@ -9,7 +9,7 @@
   },
   "source": "dk-analyze",
   "fix": "contracts/cli.md (`model status`) and plan Components (`findings`): with areas named, spec rules and overlaps consider only nodes of those areas; T006's `test_spec_rules` plants the case",
-  "status": "fixed (round 1)"
+  "status": "fixed (round 1); superseded by the re-scope against v3.9 (2026-10-20): the plan it applied to is not built"
  },
  {
   "id": "A2",
@@ -21,7 +21,7 @@
   },
   "source": "dk-analyze",
   "fix": "T008's `test_render_refuses_and_reports` asserts a hand-written line gets its digest and keeps its commit",
-  "status": "fixed (round 1)"
+  "status": "fixed (round 1); superseded by the re-scope against v3.9 (2026-10-20): the plan it applied to is not built"
  },
  {
   "id": "A3",
@@ -33,7 +33,7 @@
   },
   "source": "dk-analyze",
   "fix": "T016 times the local part of `model.open_specs` on this clone and records it against 0.5 s",
-  "status": "fixed (round 1)"
+  "status": "fixed (round 1); superseded by the re-scope against v3.9 (2026-10-20): the plan it applied to is not built"
  },
  {
   "id": "A4",
@@ -45,7 +45,7 @@
   },
   "source": "dk-analyze",
   "fix": "T006's `test_nodes_and_their_states` plants a duplicate node id and expects `invalid` with 741's reason",
-  "status": "fixed (round 1)"
+  "status": "fixed (round 1); superseded by the re-scope against v3.9 (2026-10-20): the plan it applied to is not built"
  },
  {
   "id": "A5",
@@ -57,7 +57,7 @@
   },
   "source": "dk-analyze",
   "fix": "The header says each new test cites its FR and SC ids in its docstring",
-  "status": "fixed (round 1)"
+  "status": "fixed (round 1); superseded by the re-scope against v3.9 (2026-10-20): the plan it applied to is not built"
  },
  {
   "id": "A6",
@@ -69,7 +69,7 @@
   },
   "source": "dk-analyze",
   "fix": "Plan Risks; T012's template and T013's UPGRADING bullet say `dkify check` belongs in CI and at stage exits",
-  "status": "fixed (round 2)"
+  "status": "fixed (round 2); superseded by the re-scope against v3.9 (2026-10-20): the plan it applied to is not built"
  },
  {
   "id": "A7",
@@ -81,7 +81,7 @@
   },
   "source": "dk-analyze",
   "fix": "The testing table says red from T002's merge until #743",
-  "status": "fixed (round 2)"
+  "status": "fixed (round 2); superseded by the re-scope against v3.9 (2026-10-20): the plan it applied to is not built"
  },
  {
   "id": "A8",
@@ -93,7 +93,7 @@
   },
   "source": "dk-analyze",
   "fix": "A warning, not a FAIL (`check._failed` fails only error, critical or high); T008's setup asserts the whole `dkify check` result, so a change in that is seen",
-  "status": "open"
+  "status": "open; superseded by the re-scope against v3.9 (2026-10-20): the plan it applied to is not built"
  },
  {
   "id": "A9",
@@ -105,7 +105,7 @@
   },
   "source": "dk-analyze",
   "fix": "Both are documented limits, not behaviour to build; the warning names the ref",
-  "status": "open"
+  "status": "open; superseded by the re-scope against v3.9 (2026-10-20): the plan it applied to is not built"
  },
  {
   "id": "A10",
@@ -117,7 +117,7 @@
   },
   "source": "dk-analyze",
   "fix": "The row says to run the files those features named if the names differ",
-  "status": "open"
+  "status": "open; superseded by the re-scope against v3.9 (2026-10-20): the plan it applied to is not built"
  },
  {
   "id": "A11",
@@ -129,6 +129,54 @@
   },
   "source": "graph",
   "fix": "None needed",
-  "status": "open"
+  "status": "open; superseded by the re-scope against v3.9 (2026-10-20): the plan it applied to is not built"
+ },
+ {
+  "id": "V1",
+  "severity": "medium",
+  "title": "A spec citing a node that does not exist (a typo) is not reported by `dkify check`: spec FR-008 is cut for the core budget",
+  "location": {
+   "path": ".dk/specs/742-product-model/spec.md",
+   "line": 161
+  },
+  "source": "dk-analyze",
+  "fix": "`/dk-analyze` lists cited ids that `dkify --json model show` does not list (T012). A check would need a second citation form to tell a node the feature creates from a typo",
+  "status": "accepted"
+ },
+ {
+  "id": "V2",
+  "severity": "low",
+  "title": "In a clone without the default branch, v3.9's drift rule compares only the working tree and passes (`tags.changed_files`, tags.py:248-255)",
+  "location": {
+   "path": ".dk/specs/742-product-model/spec.md",
+   "line": 147
+  },
+  "source": "dk-analyze",
+  "fix": "None in 742: it is v3.9 behaviour shared with the tags leg, and dkify's CI template fetches full history (templates/github-ci.yml:32). Noted for Nick",
+  "status": "noted"
+ },
+ {
+  "id": "V3",
+  "severity": "low",
+  "title": "742 and 741 both change ground.py, test_skill_lint.py, codex-dkify.rules and some command bodies",
+  "location": {
+   "path": ".dk/specs/742-product-model/tasks.md",
+   "line": 8
+  },
+  "source": "dk-analyze",
+  "fix": "Keep-both merge by whichever lands second; a conflict whose sides cannot both be kept stops the row (tasks.md header)",
+  "status": "accepted"
+ },
+ {
+  "id": "V4",
+  "severity": "low",
+  "title": "`model show` names the first spec folder when the node's last commit touched several",
+  "location": {
+   "path": ".dk/specs/742-product-model/contracts/cli.md",
+   "line": 55
+  },
+  "source": "dk-analyze",
+  "fix": "Documented in the contract; feature commits touch one spec folder",
+  "status": "accepted"
  }
 ]

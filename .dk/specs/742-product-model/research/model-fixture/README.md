@@ -2,6 +2,8 @@
 
 A small project with a product model, for the tests of 742-product-model. T003 copies it into `tests/fixtures/model-example/`.
 
+It uses v3.9's model format (`src/dkify/ground.py:8-12`): one file per node, `.dk/model/<area>/<name>.md`, with `**Cites**:` and `**Tests**:` lines. Re-shaped on 2026-10-20 from the first plan's area files.
+
 ## Where it comes from
 
 It keeps the shape and the counts of a real repository's scheduler config and its hand-kept job inventory (the example in #711). Every name is replaced: the repository, its files and folders, its jobs, its channels, its features and its commits. No person is listed.
@@ -14,7 +16,7 @@ What is kept from the original:
 - 2 channels, and every posting job uses the same one;
 - one inventory that lists every job, kept beside the config.
 
-What is new: the inventory is a generated section of a model node instead of a hand-kept page.
+What is new: the inventory is the generated part of a model node. The project's own renderer writes it, and a `command` tag checks it.
 
 ## Layout
 
@@ -22,24 +24,26 @@ What is new: the inventory is a generated section of a model node instead of a h
 |---|---|---|
 | `config/jobs.json` | `config/jobs.json` | the scheduler config |
 | `config/channels.json` | `config/channels.json` | the channels jobs report to |
-| `scripts/model/jobs.py` | `scripts/model/jobs.py` | the renderer: prints the inventory table from the two configs |
+| `scripts/model/jobs.py` | `scripts/model/jobs.py` | the renderer. It rewrites the inventory node's generated lines from the two configs, and with `--check` exits 1 when they differ |
 | `src/job_a.py`, `src/job_b.py` | same | the code two hand-written nodes describe |
-| `tests/jobs.sh` | `tests/jobs.sh` | the checks that cite `JOBS-1` to `JOBS-3` |
-| `model/jobs.md` | `.dk/model/jobs.md` | the area file: nodes `inventory`, `job-a` and `job-b` |
-| `ground/jobs.md`, `ground/channels.md` | `.dk/ground/` | two grounding notes, for `/dk-model init` |
-| `specs/001-job-inventory/`, `specs/002-job-b-quiet-days/` | `.dk/specs/` | two finished features that changed the nodes |
+| `tests/jobs.sh` | `tests/jobs.sh` | the checks that hold `JOBS-1` to `JOBS-3`, which the nodes' `**Tests**:` lines name |
+| `model/jobs/inventory.md`, `model/jobs/job-a.md`, `model/jobs/job-b.md` | `.dk/model/jobs/` | three nodes: `jobs/inventory`, `jobs/job-a` and `jobs/job-b` |
+| `ground/jobs.md`, `ground/channels.md` | `.dk/ground/` | two grounding notes in v3.9's grammar, for `/dk-model init` |
+| `specs/001-job-inventory/`, `specs/002-job-b-quiet-days/` | `.dk/specs/` | two finished features whose specs cite the nodes |
+| `dk-config.toml` | `.dk/config.toml` | the project config, with the `MODELGEN` tag that runs the renderer's check |
 
 The fixture holds no `.dk/` folder of its own, so a dkify run inside the feature folder never takes it for a project.
 
 ## How a test uses it
 
-1. Copy the files to a temp project as the table says, with `dkify init` or a minimal `.dk/config.toml`.
-2. Commit.
-3. Replace every `@ 0000000` with `@ <short HEAD>`. The placeholder matches the grounding grammar and names no real commit.
-4. Run `dkify model render jobs`. It renders the inventory, cites HEAD and pins every line.
-5. Commit. `dkify check` now passes, with no finding and no overlap.
+1. Copy the files to a temp project as the table says.
+2. Commit each finished feature on its own (its spec folder with the nodes it changed), so `dkify model show` names it.
+3. Replace every `@ 0000000` in `.dk/ground/` with `@ <short HEAD>`. The placeholder matches the grounding grammar and names no real commit.
+4. Run `dkify model render` (it writes `.dk/model/INDEX.md`) and commit. `dkify check` now passes its `model` and `tags` legs.
 
-`python3 scripts/model/jobs.py` prints the same table that `model/jobs.md` holds, and the end marker's digest matches it. `sh tests/jobs.sh` passes from the project root.
+`python3 scripts/model/jobs.py --check` exits 0 on the fixture as it is, and `sh tests/jobs.sh` passes from the project root.
+
+Checked on 2026-10-20 with v3.9 plus a prototype of T020 (research.md R2): a clean copy passes; a commit to `src/job_a.py` fails the `model` leg naming `jobs/job-a`; a hand edit of one inventory cell fails the `tags` leg; a committed change to `config/jobs.json` fails both until the renderer runs; two branches whose specs cite `jobs/job-b` give one warning naming both, also from a detached checkout.
 
 ## Names
 

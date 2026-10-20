@@ -12,5 +12,30 @@
  "assumptions": 5,
  "analyze_rounds": 2,
  "stopped": null,
- "updated": "2026-10-20T06:10:00Z"
+ "updated": "2026-10-20T10:30:00Z",
+ "rescoped": {
+  "against": "v3.9.0 (origin/main 36690320, merged at 041fb22f)",
+  "date": "2026-10-20",
+  "core_lines": 6,
+  "rows": 11,
+  "dropped": [
+   "T002",
+   "T004",
+   "T005",
+   "T006",
+   "T007",
+   "T008",
+   "T009",
+   "T010",
+   "T015"
+  ],
+  "new": [
+   "T018",
+   "T019",
+   "T020"
+  ],
+  "held": [
+   "T017"
+  ]
+ }
 }

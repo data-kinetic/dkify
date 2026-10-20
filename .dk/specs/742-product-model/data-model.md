@@ -1,79 +1,39 @@
 # Data model: 742-product-model
 
-Nothing new is stored outside committed markdown. The model is `.dk/model/<area>.md` files (`contracts/node-format.md`). Everything below is computed on each run and never cached.
+Re-scoped on 2026-10-20 against v3.9.0. The model's files are v3.9's (`src/dkify/ground.py:8-12`). This feature stores nothing new; it reads two more things and returns one more key.
 
 ## Entities
 
-### Area file
+### Node (v3.9)
 
-| Field | Source | Rule |
+`.dk/model/<area>/<name>.md`, id `<area>/<name>`, read by `ground.nodes` (`ground.py:73-76`) into `{"path", "cites", "tests"}`.
+
+| Field | From | 742 |
 |---|---|---|
-| `area` | the file stem | `^[a-z0-9][a-z0-9-]*$`; any other file in `.dk/model/` is ignored with a warning |
-| `prefix` | `area.upper()` | must not be one of `check.trace_prefixes` |
-| `nodes` | the fact headings in it | ids unique in the file |
+| `path` | the file, repo-relative | unchanged |
+| `cites` | `**Cites**:`, comma-separated paths (`dir/` for a folder) | unchanged |
+| `tests` | `**Tests**:`, comma-separated `path` or `path::name` | each entry must resolve, or the leg has a finding |
 
-### Node
+### Citation (v3.9, narrowed)
 
-| Field | Source | Rule |
-|---|---|---|
-| `node` | `<area>/<id>` | cited this way by specs and shown this way |
-| `claim` | the heading | one line |
-| `line`, `end` | `ground.facts` | the heading's line and the node's last line |
-| `for` | `For:` | optional |
-| `by` | `Changed by:` | optional; one feature folder name |
-| `cites` | its `Sources:` / `Proof:` lines | one or more; parsed by `ground.cite` |
-| `problems` | `ground.facts`, plus the marker rule | a problem makes the node a finding |
-| `state` | the worst of its lines' states (`ground.check`), `invalid` with a 741 problem, `unsourced` with no line | `invalid` < `unsourced` < `unknown` < `stale` < `fresh` |
-| `reasons` | problems, then each line's reasons | printed by `model status` |
-| `block` | its generated section | at most one: `cmd`, `body`, `digest` |
-| `invariants` | `**<AREA>-<n>**` in its text | each with its first citation, its exemption, or none |
+`[model: <area>/<name>]` in a `spec.md`. 742 requires the slash (`CITE`), so a lane marker `[model:<lane>]` is not a citation.
 
-**State transitions** of a node:
-- `fresh` → `stale`: a commit changes a cited path, or a cited path has uncommitted changes.
-- `stale` → `fresh`: the node is checked against the code, its line cites HEAD (which holds the code), it is pinned and committed.
-- `fresh` (pinned) → `fresh`: a squash merge drops the cited commit; the digest still matches HEAD.
-- `fresh` (unpinned) → `unknown`: the cited commit leaves the clone and the line has no digest.
+### The specs a check compares (742)
 
-### Generated section
+The set `mine`:
+- the active feature (`features.active`: the branch, a swarm lane, or `.dk/runs/active-feature`);
+- every feature `F` with a changed file under `.dk/specs/F/` (`tags.changed_files`: since the merge-base with the default branch, the working tree, the index and untracked files).
 
-| Field | Rule |
-|---|---|
-| `cmd` | the start marker's command |
-| `body` | the lines between the markers |
-| `digest` | the end marker's 12 hex; equals `sha1(body)[:12]` unless the body was edited by hand |
+`ids` maps each id cited by a spec in `mine` to the feature that cites it. Another `NNN-*` ref's spec that cites an id in `ids` is an overlap.
 
-Transitions: rendered (digest matches) → edited by hand (a finding) → rendered again by `dkify model render`. A config change committed without a render makes the node's first source line stale (a finding) until `render` re-cites it.
+### Shown node (742 adds `spec`)
 
-### Spec line
+The `show` result per node: v3.9's `id`, `path`, `cites`, `tests` and `last`, plus `spec`. `spec` is the first `.dk/specs/(NNN-…)/` path in the node's last commit, or null.
 
-| Field | Rule |
-|---|---|
-| `changes` | the set of node ids in parts starting `changes` |
-| `relies on` | the set of node ids in parts starting `relies on` |
-| absent | the spec has no `**Product model**:` line |
+### Generated lines (project-owned)
 
-### Feature, as the model sees it
-
-| Field | Source |
-|---|---|
-| `name` | the folder under `.dk/specs/` |
-| `finished` (on the default branch) | the default branch's `tasks.md` for it has rows, each done or held. With no default branch: its rows in this checkout |
-| `done here` | its `tasks.md` in this checkout has rows, each done or held |
-| `copies` | this checkout and every branch tip whose `.dk/specs` tree holds it; the first copy is its stance |
-
-Transitions: open (not finished) → done here (FR-009 applies) → finished on the default branch (history: no rule, no overlap).
-
-### Overlap
-
-A node, two open features, and for each its kind (`changes` or `relies on`) and where it was found. It exists when at least one kind is `changes`. It is a warning only.
-
-### Finding
-
-A string (`contracts/cli.md`, Findings). Under `check.model = "error"` any finding fails the leg.
+Lines of a node between two markers that the project's renderer owns. They are not a dkify entity: dkify neither parses nor writes them. The node's `**Cites**:` names the renderer and its configuration, and a `command` tag runs the renderer's check (`contracts/node-format.md`).
 
 ## Records written
 
-- `emit.event("model.render", "<node>: rendered", node=<node>, digest=<digest>)` in `.dk/runs/events.jsonl`, once per rendered section. This file is per checkout and never committed.
-- The area files themselves, written only by `dkify model render`, with temp-then-`os.replace`.
-
-No other file, no cache, and no new path under `.dk/runs/`.
+None. The commands keep v3.9's events (`model_init`, `model_render`).
