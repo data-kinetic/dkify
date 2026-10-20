@@ -6,10 +6,10 @@ Grounding notes, `.dk/ground/<area>.md`: a fact is a bullet whose sources end it
 It is stale when `git diff <sha> HEAD -- <paths>` names a file, unverifiable when the sha is missing or unknown.
 
 Product model, `.dk/model/<area>/<name>.md`, id `<area>/<name>`: free text plus `**Cites**: path, path` (the code
-behind the node) and `**Tests**: path::name, ...`. `.dk/model/INDEX.md` is generated between dk:generated markers.
-A spec cites a node as `[model: <area>/<name>]`. check's model leg (findings) fails on a stale or hand-edited index and
+behind the node) and `**Tests**: path::name, ...` (each must be a file that holds `name`). `.dk/model/INDEX.md` is generated between dk:generated markers.
+A spec cites a node as `[model: <area>/<name>]` (the slash is required: `[model:mid]` is a lane). check's model leg (findings) fails on a stale or hand-edited index and
 a node whose cited code changed since the merge-base with the default branch (or in the working tree) while it did not;
-it warns when a spec on another local or remote-tracking `NNN-*` branch cites a node this one cites (offline: no fetch).
+it warns when a spec on another local or remote-tracking `NNN-*` branch cites a node this feature (the active one, or any whose spec the change touches) cites (offline: no fetch). `model show` names the spec that last changed each node.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from dkify import emit, paths
 
 FACT = re.compile(r"^\s*[-*]\s+(.*?)\s*\[(src|probe):\s*([^\]@]*?)\s*(?:@\s*([^\]\s]*)\s*)?\]\s*$")
 START, END = "<!-- dk:generated:start -->", "<!-- dk:generated:end -->"
+CITE = re.compile(r"\[model:\s*([\w.-]+/[\w./-]+)\]")  # a node id has a slash: `[model:mid]` is a task lane
 EXAMPLE = "# Example node\n\nWhat it does, for whom, and its invariants: replace it with a real node.\n\n**Cites**: \n**Tests**: \n"
 README = "# Product model\n\nOne node per user-visible behaviour: `.dk/model/<area>/<name>.md`, id `<area>/<name>`. " \
          "Free text says what it does, for whom, and its invariants; `**Cites**: path, dir/` names the code behind " \
@@ -97,16 +98,19 @@ def findings(project: Path) -> tuple[list[str], list[str]]:
         hit = sorted(c for c in changed if any(c == p.rstrip("/") or c.startswith(p.rstrip("/") + "/") for p in n["cites"]))
         if hit and n["path"] not in changed:
             fails.append(f"{nid}: its cited code changed ({', '.join(hit)}) but {n['path']} did not")
-    mine = features.active(project)
-    spec = project / ".dk" / "specs" / str(mine) / "spec.md"
-    ids = set(re.findall(r"\[model:\s*([\w./-]+)\]", spec.read_text(errors="replace"))) if mine and spec.is_file() else set()
+        fails += [f"{nid}: **Tests** names {t}, which is not there" for t in n["tests"]
+                  if not (f := project / t.split("::")[0]).is_file() or t.partition("::")[2] not in f.read_text(errors="replace")]
+    # the active feature, and every feature whose spec this change touches (CI checks out a detached merge ref)
+    mine = {features.active(project)} | {c.split("/")[2] for c in changed if re.match(r"\.dk/specs/[^/]+/", c)}
+    ids = {i: f for f in sorted(filter(None, mine)) if (s := project / ".dk" / "specs" / f / "spec.md").is_file()
+           for i in CITE.findall(s.read_text(errors="replace"))}
     refs = (paths.git(project, "for-each-ref", "--format=%(refname:short)\t%(symref)", "refs/heads", "refs/remotes") or "") if ids else ""
     for ref, sym in (line.split("\t") for line in refs.splitlines()):
-        if sym or not re.fullmatch(r"\d{3}-[\w.-]+", feat := ref.rsplit("/", 1)[-1]) or feat == mine:
+        if sym or not re.fullmatch(r"\d{3}-[\w.-]+", feat := ref.rsplit("/", 1)[-1]) or feat in mine:
             continue
-        theirs = set(re.findall(r"\[model:\s*([\w./-]+)\]", paths.git(project, "show", f"{ref}:.dk/specs/{feat}/spec.md") or ""))
-        warns += [f"[model: {i}] is cited by {mine} on {paths.current_branch(project) or 'HEAD'} and by {feat} on {ref}"
-                  for i in sorted(ids & theirs)]
+        theirs = set(CITE.findall(paths.git(project, "show", f"{ref}:.dk/specs/{feat}/spec.md") or ""))
+        warns += [f"[model: {i}] is cited by {ids[i]} on {paths.current_branch(project) or 'HEAD'} and by {feat} on {ref}"
+                  for i in sorted(ids.keys() & theirs)]
     return fails, warns
 
 
@@ -138,9 +142,11 @@ def cmd_model(args: argparse.Namespace) -> int:
             emit.event("model_render", "rewrote .dk/model/INDEX.md", path=str(model / "INDEX.md"))
         emit.result({"stale": new != old, "check": args.check}, "INDEX.md " + ("is stale or hand-edited" if new != old else "is current"))
         return 1 if args.check and new != old else 0
-    rows = [{"id": i, **n, "last": (paths.git(project, "log", "-1", "--format=%h %s", "--", n["path"]) or "").strip() or "uncommitted"}
-            for i, n in nodes(project, args.area).items()]
-    emit.result({"nodes": rows}, "\n".join([*(f"{r['id']}  [{r['last']}]  cites: {', '.join(r['cites']) or '-'}  tests: "
+    rows = [{"id": i, **n, "last": log[0].strip() or "uncommitted",  # the last commit's files name the spec that made it
+             "spec": next((m[1] for p in log[1:] if (m := re.match(r"\.dk/specs/(\d{3}-[^/]+)/", p))), None)}
+            for i, n in nodes(project, args.area).items()
+            for log in [(paths.git(project, "log", "-1", "--format=%h %s", "--name-only", "--full-diff", "--", n["path"]) or "\n").split("\n")]]
+    emit.result({"nodes": rows}, "\n".join([*(f"{r['id']}  [{r['last']}]  spec: {r['spec'] or 'not recorded'}  cites: {', '.join(r['cites']) or '-'}  tests: "
                                               f"{', '.join(r['tests']) or '-'}" for r in rows), f"{len(rows)} node(s)"]))
     return 0
 

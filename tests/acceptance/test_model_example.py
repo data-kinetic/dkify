@@ -11,7 +11,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
 from conftest import REPO, git
 
 FIXTURE = REPO / "tests" / "fixtures" / "model-example"
@@ -120,7 +119,6 @@ def test_two_branches_citing_one_node_warn(dk, make_repo) -> None:
     assert "jobs/job-b" in found["warnings"][0] and "003-first" in found["warnings"][0] and "004-second" in found["warnings"][0]
 
 
-@pytest.mark.xfail(strict=True, raises=KeyError, reason="red until T020: v3.9's model show has no spec key")
 def test_model_show_names_each_nodes_spec(dk, make_repo) -> None:
     """SC-003, Done-when 3: `model show jobs` names the feature folder that last changed each node."""
     repo = project(dk, make_repo)

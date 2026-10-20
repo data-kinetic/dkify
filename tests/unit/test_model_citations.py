@@ -75,7 +75,6 @@ def two_specs(root: Path, first: str, second: str) -> None:
     git(root, "switch", "-q", "001-first")
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T020: v3.9 never checks the **Tests** entries")
 def test_tests_entries_must_resolve(repo):
     """FR-006, SC-006: an entry that names no file, or a file without the test, is a finding; the real test is not."""
     node(repo, "jobs/digest", "src/a.py", "tests/test_a.py::test_digest")
@@ -90,14 +89,12 @@ def test_tests_entries_must_resolve(repo):
     assert [f for f in ground.findings(repo)[0] if "**Tests**" in f] == []
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T020: v3.9 reads [model:mid] as a citation of a node named mid")
 def test_a_lane_marker_is_not_a_citation(repo):
     """FR-007, SC-003: two specs that quote the lane marker `[model:mid]` and cite no node do not warn about each other."""
     two_specs(repo, "The row runs on [model:mid].", "The row runs on [model:mid] too.")
     assert ground.findings(repo)[1] == []
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T020: v3.9 finds the checked-out feature only by its branch")
 def test_a_detached_checkout_reports_the_overlap(repo):
     """FR-010, SC-002: CI checks out a detached merge ref, so no branch names the feature; the overlap is still found."""
     two_specs(repo, "Changes [model: jobs/digest].", "Relies on [model: jobs/digest].")
@@ -113,7 +110,6 @@ def test_the_feature_branch_overlap_still_warns(repo):
     assert warns == ["[model: jobs/digest] is cited by 001-first on 001-first and by 002-second on 002-second"]
 
 
-@pytest.mark.xfail(strict=True, raises=KeyError, reason="red until T020: v3.9's show has no spec key")
 def test_show_names_the_spec_that_last_changed_a_node(repo, capsys):
     """FR-012, SC-006: a node committed with a spec folder names it; a node committed alone says not recorded."""
     node(repo, "jobs/digest", "src/a.py")
