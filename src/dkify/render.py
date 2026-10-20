@@ -262,6 +262,7 @@ def load_entries(project: Path, lock_entries: dict | None = None) -> list[tuple[
             "requires_env": list(entry.requires_env), "requires_mcp_servers": list(entry.requires_mcp_servers),
         }))
     plugins = {n: r["version"] for n, r in locked.items() if r["kind"] == "plugin"}
+    plugins.update(validate.local_plugin_versions(project))
     for owner, entry, _ in found:
         if entry is None:
             continue

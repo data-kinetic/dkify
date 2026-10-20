@@ -349,6 +349,7 @@ def verify(project: Path, name: str | None = None) -> list[dict]:
     core = validate.core_names(project)
     dirs = render.skill_dirs_for(agents)
     plugins = {n: r["version"] for n, r in locked.items() if r["kind"] == "plugin"}
+    plugins.update(validate.local_plugin_versions(project))
 
     loaded: dict[str, tuple[object, list]] = {}
     spaces: dict[str, tuple[str, set]] = {}
