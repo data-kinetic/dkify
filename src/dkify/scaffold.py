@@ -197,10 +197,12 @@ def registered_projects() -> list[Path]:
 
 def _scratch(project: Path) -> bool:
     """A test's or a throwaway's tree (under the temp dir, or pytest's): never a project to re-render (#608).
-    DKIFY_REGISTER_TEMP=1 registers one anyway (UPGRADING.md)."""
-    if os.environ.get("DKIFY_REGISTER_TEMP") == "1":
-        return False
-    return "pytest-of-" in "/".join(project.parts) or project.resolve().is_relative_to(Path(tempfile.gettempdir()).resolve())
+    DKIFY_REGISTER_TEMP=1 registers one anyway (UPGRADING.md). A swarm or heal worktree under a project's .dk/runs/
+    never is: `setup --sync-all` would re-render under a live worker, and the next run deletes it anyway."""
+    if "/.dk/runs/" in f"{project.as_posix()}/":
+        return True
+    return os.environ.get("DKIFY_REGISTER_TEMP") != "1" and (
+        "pytest-of-" in "/".join(project.parts) or project.resolve().is_relative_to(Path(tempfile.gettempdir()).resolve()))
 
 
 @contextlib.contextmanager

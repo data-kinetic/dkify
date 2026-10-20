@@ -60,6 +60,15 @@ def test_a_temp_or_pytest_tree_is_never_registered(tmp_path: Path, monkeypatch, 
     assert scaffold._scratch(project) is False
 
 
+def test_a_worktree_under_dk_runs_is_never_registered(monkeypatch) -> None:
+    """~100 swarm worktrees (<app>/.dk/runs/<run>/worktrees/T0xx) sat in projects.txt: sync-all would render into them."""
+    for env in ("0", "1"):
+        monkeypatch.setenv("DKIFY_REGISTER_TEMP", env)
+        assert scaffold._scratch(Path("/srv/code/app/.dk/runs/20261016T050035-6aeb52/worktrees/T035"))
+        assert scaffold._scratch(Path("/srv/code/app/.dk/runs/r/heal-wt"))
+        assert not scaffold._scratch(Path("/srv/code/app"))
+
+
 def test_register_waits_for_the_registry_lock(tmp_path: Path, monkeypatch) -> None:
     """A prune rewriting projects.txt while an init appends lost the init's entry: both hold projects.txt.lock."""
     import threading
