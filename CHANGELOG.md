@@ -2,6 +2,12 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
+## Unreleased
+
+- remove(adopt): `dkify adopt` and `share/data/legacy-renders.json` leave the package for `scripts/archive/adopt_3x.py` (not packaged); migrate 3.x projects with 3.8.x's `adopt` (UPGRADING.md)
+- fix(scaffold,doctor,check): a dkify 3.x install is recognised by the 3.x keys in `.dk/manifest.json`, never by the filename; an app-owned manifest.json no longer blocks `sync` (#733)
+- remove(report,nudge): the pre-#546 Jev readers (`jev.jsonl`, a top-level attempt `jev`) are gone; Jev results come from `plugin_gates.jev` (the writer and `dk.task-attempt.v1` are unchanged)
+
 ## 3.8.1 (2026-10-13)
 
 - fix(hooks): text inside a heredoc or a quote is not a shell write target (#673) (#700)

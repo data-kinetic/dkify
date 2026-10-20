@@ -17,7 +17,7 @@ MAX_BYTES = 9 * 1024
 
 # plan-lazarus §4.3, plus `feature new`, `path` and `hook`. None = no subcommand grammar.
 CLI = {
-    "setup": None, "init": None, "sync": None, "doctor": None, "check": None, "connect": None,
+    "setup": None, "clean": None, "init": None, "sync": None, "doctor": None, "check": None, "connect": None,
     "config": {"show", "get", "set", "unset", "explain"},
     "feature": {"new", "use", "show"},
     "gates": {"list", "run"},
@@ -131,3 +131,14 @@ def test_lint_catches_what_it_claims():
     assert DKIFY_CALL.findall("`dkify implement run`")[0][0] not in CLI
     assert NARRATION.search("this used to be a loop")
     assert not (".dk/scripts/bash/x.sh".startswith(KNOWN_DK_PREFIXES) or ".dk/scripts/bash/x.sh" in KNOWN_DK)
+
+
+def test_resolved_blockers_are_archived_never_kept_live():
+    """674-memory-hygiene (D016): a resolved blocker moves verbatim to the archive; no body says to keep it in place."""
+    implement = (COMMANDS / "dk-implement.md").read_text(encoding="utf-8")
+    assert "memory/archive/blockers-resolved.md" in implement and "verbatim" in implement
+    assert "mark it `Resolved`" not in implement
+    for path in BODIES:
+        assert not re.search(r"(?i)never delete a blocker", path.read_text(encoding="utf-8")), path.name
+    assert "after a wave has merged" in (COMMANDS / "dk-swarm.md").read_text(encoding="utf-8")
+    assert "`MEMHY`" in (COMMANDS / "lessons-learned.md").read_text(encoding="utf-8")

@@ -19,6 +19,17 @@ def cmd_setup(args: argparse.Namespace) -> int:
     return scaffold.setup(sync_all=args.sync_all)
 
 
+def cmd_clean(args: argparse.Namespace) -> int:
+    from dkify import scaffold
+
+    home = paths.dk_home()
+    names = scaffold.purge_legacy(home, dry_run=args.dry_run)
+    verb = "would remove" if args.dry_run else "removed"
+    emit.result({"home": str(home), "dry_run": args.dry_run, "paths": names},
+                f"{verb} {len(names)} dkify 3.0 leftover(s) from {home}" if names else f"no dkify 3.0 leftovers in {home}")
+    return 0
+
+
 def cmd_init(args: argparse.Namespace) -> int:
     from dkify import scaffold
 
@@ -158,7 +169,6 @@ COMMAND_MODULES = (
     "plugin",          # plugin add|update|remove|list|exec
     "marketplace",     # marketplace new|validate|build|publish
     "check",           # check (CI)
-    "adopt",           # adopt (3.x migration)
     "connect",         # connect|disconnect|ops (dkify-ops)
     "feedback",        # feedback add|list|show|fix|wontfix|reopen (#552)
 )
@@ -175,6 +185,13 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("setup", help="write the central share (~/.dk/share); install.sh runs this")
     p.add_argument("--sync-all", action="store_true", help="then re-sync every registered project")
     p.set_defaults(fn=cmd_setup)
+
+    p = sub.add_parser("clean", help="delete dkify 3.0 leftovers from DKIFY_HOME (setup does this too)")
+    p.add_argument("--legacy", action="store_true", required=True,
+                   help="mesh-cache, mesh-queue, namespace.yaml*, services, sessions.jsonl, dkify-install.json, "
+                        "upgrade.log, credentials.json; nothing else")
+    p.add_argument("--dry-run", action="store_true", help="name what would go, delete nothing")
+    p.set_defaults(fn=cmd_clean)
 
     p = sub.add_parser("init", help="make this repo a dkify project (<1s, offline, atomic)")
     p.add_argument("path", nargs="?", default=".")

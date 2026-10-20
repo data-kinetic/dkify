@@ -21,7 +21,6 @@ from pathlib import Path
 from dkify import __version__, build_sha, config, context, emit, paths, render, stack
 
 SYNC_RECORD = ".dk/.sync.json"
-MANIFEST_3X = ".dk/manifest.json"  # dkify 3.x's install record: while it is here, the project is `dkify adopt`'s
 CI_WORKFLOW = ".github/workflows/dk.yml"
 CI_PIN = ".github/dkify.pin"  # the data-kinetic/dkify commit CI_WORKFLOW installs
 PROJECT_CONFIG = """\
@@ -63,7 +62,7 @@ class Transaction:
 
     def _note(self, action: str, rel: str) -> None:
         """One entry per path, its net effect: written twice is one write, deleted and written again is a
-        write, created and deleted again is nothing (adopt reported AGENTS.md twice, a replaced skill as
+        write, created and deleted again is nothing (the retired adopt reported AGENTS.md twice, a replaced skill as
         both deleted and created)."""
         done = next((i for i, (_, r) in enumerate(self.changes) if r == rel), None)
         if done is None:
@@ -148,9 +147,27 @@ def setup(sync_all: bool = False) -> int:
     if not machine.exists():
         machine.write_text("# Machine layer: applies to every project on this machine.\n")
         emit.event("setup.config", f"machine config: {machine}", path=str(machine))
+    purge_legacy(home)
     if sync_all:
         return sync_registered()
     return 0
+
+
+# dkify 3.0's machine state in the home 3.6+ shares (mesh, the namespace registry, the DK-OS token store):
+# nothing since 3.5 reads it, so `setup` and `dkify clean --legacy` delete it outright (owner, 2026-10-18; FR-004)
+LEGACY_HOME = ("mesh-cache", "mesh-queue", "namespace.yaml*", "services", "sessions.jsonl", "dkify-install.json",
+               "upgrade.log", "credentials.json")
+
+
+def purge_legacy(home: Path, dry_run: bool = False) -> list[str]:
+    """Delete (or with `dry_run` only name) the 3.0 leftovers in `home`; nothing else there is touched."""
+    found = sorted({p for pattern in LEGACY_HOME for p in home.glob(pattern)})
+    for p in [] if dry_run else found:
+        shutil.rmtree(p) if p.is_dir() and not p.is_symlink() else p.unlink()
+    if found:
+        emit.event("clean.legacy", f"{'would remove' if dry_run else 'removed'} dkify 3.0 leftovers from {home}: "
+                   + ", ".join(p.name for p in found), home=str(home), paths=[p.name for p in found], dry_run=dry_run)
+    return [p.name for p in found]
 
 
 def write_shim(home: Path) -> Path:
@@ -399,9 +416,9 @@ def sync(root: Path, *, check: bool = False, force: bool = False, tx: Transactio
 
 def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
           lock_entries: dict | None = None, listed: bool = True) -> int:
-    if (root / MANIFEST_3X).is_file():  # 3.5 rendered beside 3.x's hooks and skills is a half-migration only adopt finishes
-        emit.event("sync.refused", f"nothing written: {root} still has a dkify 3.x install ({MANIFEST_3X}). Run `dkify adopt` "
-                   "(`--dry-run` lists every change first; a .dk/config.toml you wrote is kept)", log=False)
+    if paths.live_3x(root):  # 3.5 rendered beside 3.x's hooks and skills is a half-migration (an app's own manifest.json is no 3.x)
+        emit.event("sync.refused", f"nothing written: {root} still has a dkify 3.x install (.dk/manifest.json). Migrate it "
+                   "first: see UPGRADING.md (`python3 scripts/archive/adopt_3x.py` in a dkify checkout)", log=False)
         return 1
     cfg, _ = config.load(root)
     for key in ("agents", "stack", "attribution"):  # a misspelt one is a ConfigError: nothing is rendered from a guess

@@ -1,31 +1,11 @@
-"""`dkify adopt [--dry-run] [path]`: migrate a dkify 3.x project in place (plan §7).
+"""ARCHIVED, not packaged, not tested, imported by nothing: `dkify adopt` as it stood in 3.8.x (retired in 3.9).
 
-    .dk/config.yaml + .dk/tags.yaml  ->  .dk/config.toml (agents, attribution, jev, tags)
-      jev becomes the jev gate plugin only if 3.x ran it: its row in .dk/gates.yaml, not jev.mode alone
-      an unscoped `command` tag gets a note: 3.x ran it on every edit, 3.5's edit hook does not
-    .dk/manifest.json decides the rest, by hash:
-      generated, pristine   deleted (skills, hooks, scripts, templates, goose recipes, …)
-      generated, older      a hash an earlier manifest in this repository's history recorded for this path:
-                            moved to .dk/adopt-review/<path> and listed with that commit, never deleted (up to
-                            3.0.0rc1, init and `pack add` recorded what was on disk, an edit included)
-      any class, pristine by a manifest dkify <= 3.0.0rc1 (or no known version) wrote: set aside the same way
-      generated, edited     a command body moves to .dk/overrides/commands/<name>.md (dotted
-                            ids become dashed); any other edited file stays, with a note
-      seeded                .dk/memory/ is kept; a pristine seed of a removed feature is deleted
-      merge                 the old `dk:generated` block leaves AGENTS.md, CLAUDE.md and
-                            .goosehints; dkify's old hook and MCP entries leave their settings
-    legacy dk.* renders no manifest lists (.claude/skills/dk.*/, .codex/, .agents/, .claude/commands/dk.*.md): set
-      aside like an older render when an older manifest or dkify's own (share/data) recorded them, else kept, said
-    .dk/.venv, .dk/dkify.sqlite*, .dk/manifest.json, config.yaml, tags.yaml   removed
-then `dkify sync` renders the 3.5 surfaces. One Transaction: any failure restores the tree
-(.dk/.venv is removed last, after everything else has succeeded). `--dry-run` writes nothing.
-.dk/specs/, .dk/plans/, .dk/bugs/ and .dk/runs/ are never touched: no file in them is deleted or rewritten,
-whatever the manifest says of it (3.x seeded a README into bugs/ and plans/). Review and commit it yourself.
-
-The hybrid: a person wrote .dk/config.toml while the 3.x install stayed live (the manifest is still
-there). Everything above still runs, but that config.toml is kept byte for byte, never overwritten:
-each tag or setting config.yaml/tags.yaml carry that it lacks or states differently becomes a note.
+Kept for reference. It was a dkify module (`from dkify import config, emit, paths, render, tags`) and may no longer
+run cleanly against 3.9's modules. The supported route for a 3.x project is to install dkify 3.8.x, run
+`dkify adopt`, then upgrade (UPGRADING.md). The table it read from share/data/legacy-renders.json is embedded
+below as LEGACY_RENDERS.
 """
+# ruff: noqa
 
 from __future__ import annotations
 
@@ -38,6 +18,91 @@ import tomllib
 from pathlib import Path
 
 from dkify import config, emit, paths, render, tags
+
+LEGACY_RENDERS = {'.claude/skills/dk.allocate/SKILL.md': {'6ea28cfd4490313b4ec24a4c0b9bf5527f81930ec090128ce5bd6ff2b3df6239': "dkify 2.0.0's own render "
+                                                                                                             '(data-kinetic/dkify@c6db4383)'},
+ '.claude/skills/dk.analyze/SKILL.md': {'831c416a0999f8b59bd8a684134de9e3379c28f216699370a7ba6fa28ecc6773': "dkify 2.0.0's own render "
+                                                                                                            '(data-kinetic/dkify@c6db4383)'},
+ '.claude/skills/dk.auto/SKILL.md': {'acac72fb36cf49c07bde271fbbf2bd65530c07db10a59fc05f0dbaf8a8604b78': "dkify 2.0.0's own render "
+                                                                                                         '(data-kinetic/dkify@c6db4383)'},
+ '.claude/skills/dk.checklist/SKILL.md': {'67b04d85e1b8194a88e4b55556462ceb675a48c0bd582c30840c3c2ca5d9e2f1': "dkify 2.0.0's own render "
+                                                                                                              '(data-kinetic/dkify@c6db4383)'},
+ '.claude/skills/dk.clarify/SKILL.md': {'2b412550e9e3e061953a8dc0994d7edcee0124634c8aeac43442bd698351a4e3': "dkify 2.0.0's own render "
+                                                                                                            '(data-kinetic/dkify@c6db4383)'},
+ '.claude/skills/dk.conductor/SKILL.md': {'35814a836f68ac1009ab691dfcb9f3afbb95e742d2bfa0c6eace87340beb6ea6': "dkify 2.0.1's own render "
+                                                                                                              '(data-kinetic/dkify@ba01a846)',
+                                          '74a192b1270343700045540f7e558e255713bbfb7bc7cceaa0482795f68eb93b': "dkify 2.0.0's own render "
+                                                                                                              '(data-kinetic/dkify@c6db4383)'},
+ '.claude/skills/dk.constitution/SKILL.md': {'42f9a7c758bbec3c41e0645dcc8d40cd1fcd5935409deeb41c5d5c6726a39ee5': "dkify 2.0.0's own render "
+                                                                                                                 '(data-kinetic/dkify@c6db4383)'},
+ '.claude/skills/dk.debug/SKILL.md': {'c64ab743cbeda0f877bb67f0cb6f113724dff683a7e083468e713b1cdd5a2022': "dkify 2.0.0's own render "
+                                                                                                          '(data-kinetic/dkify@c6db4383)'},
+ '.claude/skills/dk.distribute/SKILL.md': {'fca08cc145c67b2b15cb8776557456f2e4ca4394e9dc88a80491694948be5d00': "dkify 2.0.0's own render "
+                                                                                                               '(data-kinetic/dkify@c6db4383)'},
+ '.claude/skills/dk.graph/SKILL.md': {'a1afb465f9666d061fab64b899269f755e4d35161470d5037c4e31577ac357b3': "dkify 2.0.0's own render "
+                                                                                                          '(data-kinetic/dkify@c6db4383)'},
+ '.claude/skills/dk.implement/SKILL.md': {'2b5276d99789352fac98c00fc4afc57391d5b46112c046f6e748910fcba9a186': "dkify 2.0.0's own render "
+                                                                                                              '(data-kinetic/dkify@c6db4383)',
+                                          '9ebb1ac711adfecb78b7a98123a25321fa66837ebfe4c0103b5de2c73abc1524': "dkify 2.0.1's own render "
+                                                                                                              '(data-kinetic/dkify@ba01a846)'},
+ '.claude/skills/dk.plan/SKILL.md': {'5443d17b5201233b763debd98a17c1d9b481d45c5dae77a358577c205f19e7a7': "dkify 2.0.0's own render "
+                                                                                                         '(data-kinetic/dkify@c6db4383)'},
+ '.claude/skills/dk.specify/SKILL.md': {'244ddff484dee8104ae917ce060d65cfaca9827219eac0f748a8363b9ef63ea8': "dkify 2.0.0's own render "
+                                                                                                            '(data-kinetic/dkify@c6db4383)'},
+ '.claude/skills/dk.stage/SKILL.md': {'d8345edfcc0eb8b93d5a5ede20b91fabb1149c83318142c442fd07dcadf3120e': "dkify 2.0.0's own render "
+                                                                                                          '(data-kinetic/dkify@c6db4383)'},
+ '.claude/skills/dk.swarm/SKILL.md': {'e48a602a0892531fe93ab9ca4d5bad9b95bb82a31e523f915b47cd5d67fa2e24': "dkify 2.0.0's own render "
+                                                                                                          '(data-kinetic/dkify@c6db4383)'},
+ '.claude/skills/dk.tag/SKILL.md': {'263ea9d3d42c83f46457f93bf093e4c3faa6af89e67b1716b116c2c61666885f': "dkify 2.0.0's own render "
+                                                                                                        '(data-kinetic/dkify@c6db4383)'},
+ '.claude/skills/dk.tasks/SKILL.md': {'17aa3163742be6e33c4974e02763c64779d4a5af3e70639df3a639539ca4e359': "dkify 2.0.0's own render "
+                                                                                                          '(data-kinetic/dkify@c6db4383)'},
+ '.claude/skills/dk.taskstoissues/SKILL.md': {'5665e16edf73ba8543d3bf365218ae5e2651014caf97247bbb406926454a6e8b': "dkify 2.0.0's own "
+                                                                                                                  'render '
+                                                                                                                  '(data-kinetic/dkify@c6db4383)'},
+ '.codex/skills/dk.allocate/SKILL.md': {'6ea28cfd4490313b4ec24a4c0b9bf5527f81930ec090128ce5bd6ff2b3df6239': "dkify 2.0.0's own render "
+                                                                                                            '(data-kinetic/dkify@c6db4383)'},
+ '.codex/skills/dk.analyze/SKILL.md': {'831c416a0999f8b59bd8a684134de9e3379c28f216699370a7ba6fa28ecc6773': "dkify 2.0.0's own render "
+                                                                                                           '(data-kinetic/dkify@c6db4383)'},
+ '.codex/skills/dk.auto/SKILL.md': {'acac72fb36cf49c07bde271fbbf2bd65530c07db10a59fc05f0dbaf8a8604b78': "dkify 2.0.0's own render "
+                                                                                                        '(data-kinetic/dkify@c6db4383)'},
+ '.codex/skills/dk.checklist/SKILL.md': {'67b04d85e1b8194a88e4b55556462ceb675a48c0bd582c30840c3c2ca5d9e2f1': "dkify 2.0.0's own render "
+                                                                                                             '(data-kinetic/dkify@c6db4383)'},
+ '.codex/skills/dk.clarify/SKILL.md': {'2b412550e9e3e061953a8dc0994d7edcee0124634c8aeac43442bd698351a4e3': "dkify 2.0.0's own render "
+                                                                                                           '(data-kinetic/dkify@c6db4383)'},
+ '.codex/skills/dk.conductor/SKILL.md': {'35814a836f68ac1009ab691dfcb9f3afbb95e742d2bfa0c6eace87340beb6ea6': "dkify 2.0.1's own render "
+                                                                                                             '(data-kinetic/dkify@ba01a846)',
+                                         '74a192b1270343700045540f7e558e255713bbfb7bc7cceaa0482795f68eb93b': "dkify 2.0.0's own render "
+                                                                                                             '(data-kinetic/dkify@c6db4383)'},
+ '.codex/skills/dk.constitution/SKILL.md': {'42f9a7c758bbec3c41e0645dcc8d40cd1fcd5935409deeb41c5d5c6726a39ee5': "dkify 2.0.0's own render "
+                                                                                                                '(data-kinetic/dkify@c6db4383)'},
+ '.codex/skills/dk.debug/SKILL.md': {'c64ab743cbeda0f877bb67f0cb6f113724dff683a7e083468e713b1cdd5a2022': "dkify 2.0.0's own render "
+                                                                                                         '(data-kinetic/dkify@c6db4383)'},
+ '.codex/skills/dk.distribute/SKILL.md': {'fca08cc145c67b2b15cb8776557456f2e4ca4394e9dc88a80491694948be5d00': "dkify 2.0.0's own render "
+                                                                                                              '(data-kinetic/dkify@c6db4383)'},
+ '.codex/skills/dk.graph/SKILL.md': {'a1afb465f9666d061fab64b899269f755e4d35161470d5037c4e31577ac357b3': "dkify 2.0.0's own render "
+                                                                                                         '(data-kinetic/dkify@c6db4383)'},
+ '.codex/skills/dk.implement/SKILL.md': {'2b5276d99789352fac98c00fc4afc57391d5b46112c046f6e748910fcba9a186': "dkify 2.0.0's own render "
+                                                                                                             '(data-kinetic/dkify@c6db4383)',
+                                         '9ebb1ac711adfecb78b7a98123a25321fa66837ebfe4c0103b5de2c73abc1524': "dkify 2.0.1's own render "
+                                                                                                             '(data-kinetic/dkify@ba01a846)'},
+ '.codex/skills/dk.plan/SKILL.md': {'5443d17b5201233b763debd98a17c1d9b481d45c5dae77a358577c205f19e7a7': "dkify 2.0.0's own render "
+                                                                                                        '(data-kinetic/dkify@c6db4383)'},
+ '.codex/skills/dk.specify/SKILL.md': {'244ddff484dee8104ae917ce060d65cfaca9827219eac0f748a8363b9ef63ea8': "dkify 2.0.0's own render "
+                                                                                                           '(data-kinetic/dkify@c6db4383)'},
+ '.codex/skills/dk.stage/SKILL.md': {'d8345edfcc0eb8b93d5a5ede20b91fabb1149c83318142c442fd07dcadf3120e': "dkify 2.0.0's own render "
+                                                                                                         '(data-kinetic/dkify@c6db4383)'},
+ '.codex/skills/dk.swarm/SKILL.md': {'e48a602a0892531fe93ab9ca4d5bad9b95bb82a31e523f915b47cd5d67fa2e24': "dkify 2.0.0's own render "
+                                                                                                         '(data-kinetic/dkify@c6db4383)'},
+ '.codex/skills/dk.tag/SKILL.md': {'263ea9d3d42c83f46457f93bf093e4c3faa6af89e67b1716b116c2c61666885f': "dkify 2.0.0's own render "
+                                                                                                       '(data-kinetic/dkify@c6db4383)'},
+ '.codex/skills/dk.tasks/SKILL.md': {'17aa3163742be6e33c4974e02763c64779d4a5af3e70639df3a639539ca4e359': "dkify 2.0.0's own render "
+                                                                                                         '(data-kinetic/dkify@c6db4383)'},
+ '.codex/skills/dk.taskstoissues/SKILL.md': {'5665e16edf73ba8543d3bf365218ae5e2651014caf97247bbb406926454a6e8b': "dkify 2.0.0's own render "
+                                                                                                                 '(data-kinetic/dkify@c6db4383)'},
+ '_about': "dkify 2.x's own renders of its legacy dk.* skills: every (path, sha256) a .dk/manifest.json in data-kinetic/dkify's history "
+           'recorded as generated, verified against the blob committed beside it (git show <commit>:<path> | shasum -a 256). adopt sets a '
+           'file with one of these bytes aside, never deletes it. MAINTENANCE: append, never remove.'}
 
 OLD_BLOCK = re.compile(r"\n?<!-- dk:generated:begin[^\n]*-->.*?<!-- dk:generated:end -->\n?", re.S)
 SKILL = re.compile(r"^\.(?:claude|codex|agents)/skills/(?P<name>[^/]+)/SKILL\.md$")
@@ -443,7 +508,7 @@ def legacy_files(root: Path, listed: dict | None = None) -> list[tuple[str, Path
     """(rel, path, what proves it dkify's or None) for each file under the `dk.*` skill dirs and command files dkify
     before 2.5.1 rendered (3.x and 3.5 render `dk-*`) that `listed` does not name. Proof: an earlier manifest in git
     recorded these bytes for this path, or dkify's own history did (share/data/legacy-renders.json)."""
-    known, out = paths.data("legacy-renders"), []
+    known, out = LEGACY_RENDERS, []
     for top in [root / t for t in LEGACY_DIRS if not (root / t).is_symlink() and (root / t).is_dir()]:
         for path in [f for p in sorted(top.glob("dk.*")) for f in _leaves(p)]:
             if (rel := path.relative_to(root).as_posix()) not in (listed or {}):

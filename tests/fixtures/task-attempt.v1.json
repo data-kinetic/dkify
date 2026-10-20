@@ -3,6 +3,7 @@
  "outcome": "gate_failed", "agent_session_id": "00000000-0000-4000-8000-000000000001",
  "gates": [{"name": "pytest", "exit": 1, "passed": false, "ms": 8120, "log": ".dk/runs/20260928T100000-abc123/gates/pytest.log", "command": "uv run pytest -x --verbosity=-1"}],
  "jev": {"mode": "shadow", "verdict": "uncertain", "implements": 0.72, "completeness": "partial", "flags": ["stub:src/a.py"]},
+ "plugin_gates": {"jev": {"exit": 0, "mode": "shadow", "verdict": "uncertain", "implements": 0.72, "completeness": "partial", "flags": ["stub:src/a.py"]}},
  "files": ["src/a.py"], "commit": null, "attempt_ref": "refs/dkify/attempts/20260928T100000-abc123/T012",
  "blockers": [], "duration_ms": 94000, "wave": 2, "swarm_run": "swarm-1", "nudges": 1,
  "diff": ".dk/runs/20260928T100000-abc123/diff-at-failure.patch"}

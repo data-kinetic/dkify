@@ -23,6 +23,7 @@ tests = [
   "tests/acceptance/test_budgets.py::test_hook_and_version_paths_never_import_yaml",
   "tests/acceptance/test_init_sync.py::test_init_exits_zero_within_budget",
   "tests/acceptance/test_init_sync.py::test_committed_file_budget",
+  "tests/acceptance/test_init_sync.py::test_init_and_sync_list_each_change_once",
   "tests/acceptance/test_hooks.py::test_plan_gate_p95_latency",
 ]
 
@@ -329,7 +330,7 @@ tests = [
   "tests/unit/test_dashboard.py::test_dashboard_data_schema",
   "tests/unit/test_dashboard.py::test_dashboard_is_budgeted_with_lots_of_data",
   "tests/unit/test_dashboard.py::test_dashboard_serve_refreshes_data",
-  "tests/unit/test_plugin_gates.py::test_report_reads_plugin_gates_jev_when_the_jev_field_is_absent",
+  "tests/unit/test_plugin_gates.py::test_report_reads_plugin_gates_jev_alone",
 ]
 notes = "tasks.jsonl (frozen fixture), the capture bundle runlog defines, review / log / issue / prune (age, and --landed for attempt refs), dashboard; doctor counts and sizes attempt refs (#333)."
 
@@ -407,50 +408,52 @@ tests = [
 ]
 notes = "init --ci (or ci = true, or an existing .github/) seeds the fail-closed dk.yml and .github/dkify.pin, the dkify commit it installs; its check step needs a PASS for the tags leg; doctor warns when it is missing."
 
-[adopt]
-status = "green"
-stage = "L13"
-tests = [
-  "tests/acceptance/test_adopt.py::test_dry_run_lists_and_writes_nothing",
-  "tests/acceptance/test_adopt.py::test_legacy_dk_renders_no_manifest_lists_are_set_aside_when_proven_and_named_otherwise",
-  "tests/acceptance/test_adopt.py::test_doctor_names_only_legacy_dk_renders_proven_dkifys_left_in_an_adopted_project",
-  "tests/acceptance/test_adopt.py::test_a_symlinked_legacy_dk_entry_is_kept_and_named_never_walked",
-  "tests/acceptance/test_adopt.py::test_an_adopt_that_cannot_read_a_file_names_it",
-  "tests/acceptance/test_adopt.py::test_packaged_legacy_render_hashes_are_dkifys_own_committed_renders",
-  "tests/acceptance/test_adopt.py::test_a_legacy_render_only_dkifys_own_history_recorded_is_set_aside_with_that_provenance",
-  "tests/acceptance/test_adopt.py::test_adopt_migrates_in_place",
-  "tests/acceptance/test_adopt.py::test_adopt_failure_restores_the_tree",
-  "tests/acceptance/test_adopt.py::test_not_a_3x_project_is_a_usage_error",
-  "tests/acceptance/test_adopt.py::test_a_hand_written_config_toml_beside_a_3x_install_is_adopted_and_kept",
-  "tests/acceptance/test_adopt.py::test_the_hybrid_dry_run_lists_the_same_plan_and_writes_nothing",
-  "tests/acceptance/test_adopt.py::test_a_hybrid_adopt_that_fails_restores_the_tree",
-  "tests/acceptance/test_adopt.py::test_config_toml_without_a_3x_manifest_keeps_its_message",
-  "tests/acceptance/test_adopt.py::test_a_kept_config_that_does_not_parse_is_named",
-  "tests/acceptance/test_adopt.py::test_sync_refuses_beside_a_live_3x_install_and_names_adopt",
-  "tests/acceptance/test_adopt.py::test_init_on_a_3x_project_still_fails_restored_and_now_says_why",
-  "tests/acceptance/test_adopt.py::test_doctor_names_a_3x_install_beside_config_toml",
-  "tests/acceptance/test_adopt.py::test_bugs_plans_specs_and_runs_are_never_touched",
-  "tests/acceptance/test_adopt.py::test_kept_names_only_what_the_run_leaves_behind",
-  "tests/acceptance/test_adopt.py::test_checks_sync_leg_names_adopt_beside_a_3x_install",
-  "tests/acceptance/test_adopt.py::test_a_skipped_sync_leg_names_adopt_beside_a_3x_install_too",
-  "tests/acceptance/test_adopt.py::test_jev_is_not_carried_when_3x_never_ran_its_gate",
-  "tests/acceptance/test_adopt.py::test_a_sparse_gates_yaml_inherits_the_packaged_jev_row",
-  "tests/acceptance/test_adopt.py::test_an_unscoped_command_tag_leaving_the_edit_hook_is_a_note",
-  "tests/acceptance/test_adopt.py::test_the_hybrid_gets_the_note_unless_its_config_already_scopes_the_tag",
-  "tests/acceptance/test_adopt.py::test_an_older_dkify_render_is_set_aside_and_named_never_quietly_deleted",
-  "tests/acceptance/test_adopt.py::test_an_older_hash_counts_only_as_this_paths_render",
-  "tests/acceptance/test_adopt.py::test_a_manifest_up_to_rc1_proves_no_file_pristine_so_adopt_sets_it_aside",
-  "tests/acceptance/test_adopt.py::test_a_manifest_from_rc2_on_still_deletes_what_it_proves_pristine",
-  "tests/acceptance/test_adopt.py::test_init_tasks_and_adopt_agree_on_every_3x_shape",
-  "tests/unit/test_adopt_rules.py::test_a_carried_pnpm_silent_binary_command_is_a_note",
-]
-notes = "synthetic 3.x fixture; the pilots on hydrogen, dk-data and the old dkify are L13 work. The hybrid (a hand-written config.toml beside a live 3.x install, dk-web-v3) is swept with that config kept; until then sync refuses, and doctor and check's sync row name it and `dkify adopt`. Nothing under .dk/specs, plans, bugs or runs is deleted, whatever the manifest lists there; `kept` names only what the run leaves. Jev becomes the gate plugin only when .dk/gates.yaml ran it; an unscoped command tag, which leaves the edit hook, is a note; a file an earlier manifest in git recorded for that same path is an older render, not an edit, and is set aside in .dk/adopt-review/ and named with that commit, never deleted (up to 3.0.0rc1 dkify recorded what it found on disk); a manifest written by <= 3.0.0rc1, or with no version, proves nothing pristine, so every file it lists (any class but memory and merged files) is set aside the same way. Where adopt would take the tree (manifest beside config.yaml or config.toml), commands name `dkify adopt` and `init` refuses it (exit 2); a lone manifest is named a stray, with `rm .dk/manifest.json` then `dkify init`. Legacy dk.* renders no manifest lists (pre-2.5.1 .claude/.codex/.agents skills/dk.*/ and .claude/commands/dk.*.md, #445) are set aside the same way when an earlier manifest in git or dkify's own history (share/data/legacy-renders.json) recorded their bytes, else kept and named (a symlink is never walked or moved); the JSON carries legacy_renders, doctor names a leftover only when its bytes are proven dkify's, and an adopt that cannot read a file names it."
-
 [memory-hygiene]
-status = "planned"
+status = "green"
 stage = "L12"
-tests = []
-notes = "the lessons cap and memory hygiene (dkify.md baseline)."
+tests = [
+  "tests/unit/test_tags.py::test_max_lines_boundary_counts_blank_lines",
+  "tests/unit/test_tags.py::test_unique_names_the_repeat_and_the_first_line",
+  "tests/unit/test_tags.py::test_unique_distinguishes_heading_levels_and_uses_whole_match_without_a_group",
+  "tests/unit/test_tags.py::test_paths_exist_reports_only_missing_paths",
+  "tests/unit/test_tags.py::test_paths_exist_does_not_treat_these_as_paths",
+  "tests/unit/test_tags.py::test_paths_exist_drops_pytest_node_and_trailing_punctuation",
+  "tests/unit/test_tags.py::test_paths_exist_exempts_git_ignored_paths",
+  "tests/unit/test_tags.py::test_paths_exist_without_git_reports_the_path",
+  "tests/unit/test_tags.py::test_fenced_code_and_dk_allow_are_not_read",
+  "tests/unit/test_tags.py::test_dk_allow_needs_a_reason_and_this_tags_id",
+  "tests/unit/test_tags.py::test_new_kinds_skip_when_no_file_is_in_scope",
+  "tests/unit/test_tags.py::test_grep_keeps_its_vacuous_pass",
+  "tests/unit/test_tags.py::test_rule_scope_narrows_the_tag_scope_for_every_kind",
+  "tests/unit/test_tags.py::test_line_kind_refusals_use_the_contract_texts",
+  "tests/unit/test_tags.py::test_files_over_the_size_cap_and_binary_files_are_skipped",
+  "tests/unit/test_tags.py::test_every_shipped_tag_validates",
+  "tests/unit/test_tags.py::test_config_explain_tags_names_every_check_and_the_rule_scope",
+  "tests/acceptance/test_tags_jev_check_cli.py::test_root_checks_the_directory_with_this_projects_tags",
+  "tests/acceptance/test_tags_jev_check_cli.py::test_root_with_nothing_in_scope_exits_3",
+  "tests/acceptance/test_tags_jev_check_cli.py::test_root_and_changed_are_exclusive",
+  "tests/acceptance/test_tags_jev_check_cli.py::test_root_missing_directory_exits_2_naming_it",
+  "tests/acceptance/test_tags_jev_check_cli.py::test_root_help_is_written",
+  "tests/acceptance/test_memory_hygiene.py::test_tag_list_offers_memhy_until_it_is_added",
+  "tests/acceptance/test_memory_hygiene.py::test_tag_add_copies_the_shipped_definition",
+  "tests/acceptance/test_memory_hygiene.py::test_tag_add_flags_replace_fields_and_a_second_add_exits_2",
+  "tests/acceptance/test_memory_hygiene.py::test_a_hand_described_tag_still_needs_a_title_and_a_check",
+  "tests/acceptance/test_memory_hygiene.py::test_a_check_flag_beats_the_catalog",
+  "tests/acceptance/test_memory_hygiene.py::test_a_budget_of_the_wrong_type_is_refused_by_list_and_by_check",
+  "tests/acceptance/test_memory_hygiene.py::test_violation_tree_fails_every_rule_naming_each_planted_file_and_line",
+  "tests/acceptance/test_memory_hygiene.py::test_violation_tree_annotations",
+  "tests/acceptance/test_memory_hygiene.py::test_control_tree_passes_with_every_exclusion_exercised",
+  "tests/acceptance/test_memory_hygiene.py::test_dkify_check_fails_its_tags_leg_on_the_planted_files",
+  "tests/acceptance/test_memory_hygiene.py::test_dkify_check_passes_its_tags_leg_on_the_control_files",
+  "tests/acceptance/test_memory_hygiene.py::test_dkifys_own_tree_passes_the_shipped_tag",
+  "tests/acceptance/test_memory_hygiene.py::test_a_fresh_init_names_no_missing_path",
+  "tests/acceptance/test_hooks.py::test_tag_gate_blocks_a_resolved_blocker_and_passes_once_it_is_archived",
+  "tests/acceptance/test_hooks.py::test_tag_gate_leaves_out_of_scope_edits_alone",
+  "tests/acceptance/test_hooks.py::test_tag_gate_p95_latency_with_memhy",
+  "tests/unit/test_skill_lint.py::test_resolved_blockers_are_archived_never_kept_live",
+  "tests/unit/test_plane_plugin_home.py::test_the_no_home_blocker_is_resolved",
+]
+notes = "A tag a project adds (`dkify tag add MEMHY`): line budgets (feature context 150, blockers and lessons 200), no resolved blocker left in blockers.md, no repeated heading, no dangling path; check kinds max_lines, unique, paths_exist, rule scope and `tag check --root` in the tags engine, the definition shipped as data (D015). A resolved blocker moves verbatim to memory/archive/blockers-resolved.md (D016)."
 
 [attribution-commit-msg]
 status = "green"
