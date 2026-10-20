@@ -171,6 +171,12 @@ def test_run_all_stops_at_first_failure_and_preflights(tmp_path: Path) -> None:
     assert [r.name for r in missing] == ["y"] and gates.verdict(missing) == "unavailable"
 
 
+def test_preflight_never_looks_up_a_shell_builtin(tmp_path: Path) -> None:
+    """`cd sub && pytest` was unavailable on Linux, where no `cd` is on PATH (CI of #744); an empty PATH proves it."""
+    gs = [gates.Gate("g", "cd sub && pytest"), gates.Gate("e", "export X=1; pytest"), gates.Gate("m", "no-such-tool")]
+    assert [r.name for r in gates.preflight(tmp_path, gs, env={"PATH": str(tmp_path)})] == ["m"]
+
+
 def test_working_changes_raises_when_git_fails(tmp_path: Path) -> None:
     with pytest.raises(gates.GitError):
         gates.working_changes(tmp_path)

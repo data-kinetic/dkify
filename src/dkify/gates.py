@@ -55,6 +55,9 @@ PASSED = re.compile(r"(\d+) passed")
 SKIPPED = re.compile(r"(\d+) skipped")
 SCRUBBED_ENV = ("PYTHONPATH", "PYTHONHOME")  # dkify's own interpreter must not leak into the project's
 TOOL_TIMEOUT_MS = 600_000  # the longest call an agent's shell tool allows (Claude Code's Bash)
+# the shell's own words: no PATH lookup finds them on Linux (macOS ships /usr/bin/cd), and the gate runs in a shell
+SHELL_WORDS = {"cd", "export", "source", ".", "set", "unset", "exec", "eval", "command", "if", "for", "while",
+               "until", "case", "{", "(", "!", "time"}
 
 
 class GateConfigError(Exception):
@@ -313,7 +316,7 @@ def preflight(project: Path, gates: list[Gate], env: dict | None = None) -> list
     missing = []
     for gate in gates:
         binary, _ = _tool_of(gate.run)
-        if not binary:
+        if not binary or binary in SHELL_WORDS:
             continue
         found = (project / binary).exists() if "/" in binary else shutil.which(binary, path=path)
         if not found:
