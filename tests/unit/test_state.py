@@ -55,6 +55,11 @@ CASES = [
      {"T001": ("waiting", "dependency cycle"), "T002": ("waiting", "dependency cycle")}),
     ("phase ordering", "## Phase 1 — Setup\n- [ ] T001 a\n## Phase 2 — Core\n- [ ] T002 b\n", {},
      {"T001": ("runnable", None), "T002": ("waiting", "previous phase (Phase 1 — Setup): 1 not landed — T001")}),
+    ("scope-split deferral holds no later phase (#771)",
+     "## Phase 1\n- [ ] ⏸ T001 (deferred — scope-split: Stage 6) a\n- [x] T002 b\n## Phase 2\n- [ ] T003 c\n", {},
+     {"T001": ("held", "scope-split"), "T003": ("runnable", None)}),
+    ("another deferral still holds the next phase", "## Phase 1\n- [ ] ⏸ T001 (deferred — risk-defer: later) a\n"
+     "## Phase 2\n- [ ] T002 b\n", {}, {"T002": ("waiting", "T001")}),
     ("phase satisfied by landed", "## Phase 1\n- [x] T001 a\n## Phase 2\n- [ ] T002 b\n", {},
      {"T002": ("runnable", None)}),
     ("held upstream", "- [ ] ⛔ T001 a\n- [ ] T002 [needs:T001] b\n- [ ] T003 [needs:T002] c\n", {},
