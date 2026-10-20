@@ -19,6 +19,8 @@ Core budget (plan § Core budget), a hard gate:
 - This feature nets about +22: T015 −7, T016 +1, T017 +11, T018 +12, T019 +5.
 - Every code row measures the count before it starts and puts the measured count in its commit message. The build stops before a row whose estimate would push `test_core_line_budget` over, and reports. No row edits `tests/acceptance/test_budgets.py`.
 
+Order, after the budget decision of 20 Oct: T019 (+5) comes right after T016, ahead of T017 and T018, and T017 (+11) waits for the trim row T020 (−21), so the rows run T015, T016, T019, T020, T017, T018. Rows that do not fit under `CORE_LINES` when their turn comes stay unbegun with a budget blocker.
+
 Gate on this shared machine: `PYTEST_XDIST_AUTO_NUM_WORKERS=2 uv run --frozen dkify task verify <T>`. Use this checkout's dkify, never the `dkify` on PATH, and never `dkify sync`. The merge of main makes `dkify tasks` print NOT VERIFIED until a green `dkify gates run` on this head (#708, `gates.py:600-631`). T013's full run clears it, and stage close needs that (`stage.py:317`).
 
 Never push, open a PR or write to Plane.
@@ -66,7 +68,7 @@ References: contracts/cli.md, data-model.md, research.md R11–R12, quickstart.m
   - add one rule for a first line that starts with `#` and holds the old name as a whole word (`\A(#[^\n]*?)<old>\b`).
 
   Extend `tests/unit/test_feature_rename.py`'s `feat` fixture with the backticked header and a `# Tasks: 003-old-name` first line, and assert both. Remove `test_headers_follow_in_the_template_form`'s marker.
-- [ ] T017 [US3] [needs:T016] [kind:code] [model:premium] [fallback:premium] The records follow, append-only: each task's latest attempt is carried to the new name, the active feature follows the branch, the attempt number survives, and a second checkout catches up (D-20261020-rename-carries-latest-attempts, data-model.md). Expected +11 (FR-006, FR-007, FR-009) — `src/dkify/features.py`, `src/dkify/taskrun.py`, `src/dkify/report.py`, `tests/fixtures/task-attempt.v1.json`, `tests/unit/test_runlog.py`, `tests/acceptance/test_feature_rename_records.py`
+- [ ] T017 [US3] [needs:T016,T020] [kind:code] [model:premium] [fallback:premium] The records follow, append-only: each task's latest attempt is carried to the new name, the active feature follows the branch, the attempt number survives, and a second checkout catches up (D-20261020-rename-carries-latest-attempts, data-model.md). Expected +11 (FR-006, FR-007, FR-009) — `src/dkify/features.py`, `src/dkify/taskrun.py`, `src/dkify/report.py`, `tests/fixtures/task-attempt.v1.json`, `tests/unit/test_runlog.py`, `tests/acceptance/test_feature_rename_records.py`
 
   The parts:
   - add `_carry(project, old, new) -> int` after `rename()`. For each task whose latest attempt under `<old>` (`runlog.latest_by_task`) has no attempt under `<new>` yet, it appends that line through `runlog.record_attempt` with `feature` `<new>` and `renamed_from` `<old>`, and returns the count. Existing lines are never rewritten;
@@ -87,13 +89,15 @@ References: contracts/cli.md, data-model.md, research.md R11–R12, quickstart.m
   - in `cli.py`'s rename branch (`cli.py:120-121`), print each non-empty group and its hits, then the branch line and the three commands, as contracts/cli.md states.
 
   Remove the markers of `test_every_other_match_is_listed_by_group` and `test_branch_is_left_alone_and_the_commands_are_printed`.
-- [ ] T019 [US1] [US5] [needs:T018] [kind:code] [model:mid] [fallback:premium] Renumber by number, never into a number another branch holds. Expected +5 (FR-001, FR-011) — `src/dkify/features.py`, `tests/acceptance/test_feature_rename_cli.py`
+- [ ] T019 [US1] [US5] [needs:T016] [kind:code] [model:mid] [fallback:premium] Renumber by number, never into a number another branch holds. Expected +5 (FR-001, FR-011) — `src/dkify/features.py`, `tests/acceptance/test_feature_rename_cli.py`
 
   In `rename()`, before the folder check (`features.py:160-167`):
   - a `<new>` of digits only keeps the slug: `004` → `004-<slug>`. v3.9 treats it as a slug and makes `003-004`;
   - when the number changes and `taken_numbers(project)` (`features.py:100-133`) holds it, raise `FeatureError` with the contract's text, naming the next free number as `create()` picks it (`features.py:127`). Share one helper with `create()` if that costs no lines.
 
   Remove the markers of `test_a_number_keeps_the_slug` and `test_a_taken_number_is_refused_naming_the_next_free`.
+
+- [ ] T020 [needs:T019] [kind:refactor] [model:mid] [fallback:premium] Trim `src/dkify` by 21 non-blank lines so T017 fits under `CORE_LINES`: apply the behaviour-preserving refactors of the local `core-trim` branch, the range `436236b9..b528bb69`, keeping each cut's pinning test. The range holds: `b57c711c` taskrun −4, `edb571f1` report −8, `8c1a9de0` report −4, `1e9f3fd9` cli and taskrun −3 and `b528bb69` taskrun −2, each after its own test commit (`443d9d77`, `b35db925`, `8a455412`, `fee12e14`). Apply it with `git cherry-pick --no-commit 436236b9..b528bb69` while this row is begun, and never as separate commits. Resolve a conflict with what this branch already holds, keeping both behaviours; if a test has to change beyond line counts, stop and report. It touches neither `features.py`, `taskrun._record` nor `report.attempt_lines`. Measure `src/dkify` before and after and put both counts in the commit message (SC-006) — `src/dkify/taskrun.py`, `src/dkify/report.py`, `src/dkify/cli.py`, `tests/unit/test_taskrun_units.py`, `tests/unit/test_report_tallies.py`, `tests/unit/test_cli_path.py`
 
 ## Phase 4 — Records
 
