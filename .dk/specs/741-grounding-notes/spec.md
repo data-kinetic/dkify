@@ -1,7 +1,7 @@
 # Feature specification: grounding notes, verified facts about the system as it is, trusted only while their sources are unchanged
 
 **Feature**: `741-grounding-notes`   **Branch**: `741-grounding-notes`   **Created**: 2026-10-20   **Re-scoped**: 2026-10-20, against dkify 3.9.0 (`origin/main` 36690320)
-**Input**: data-kinetic/dkify#710, "grounding notes: verified facts about the existing system, cached per area and refreshed only when their sources change". Philipp's chief-of-staff relayed it for planning (Plane DKOSPLAT-122, 2026-10-20). The feature was first planned on PR #750's head (07e8476b). I then chose to finish it on top of v3.9, so this branch merges `origin/main` (f38b5d62), and this spec keeps only what v3.9 does not already do.
+**Input**: data-kinetic/dkify#710, "grounding notes: verified facts about the existing system, cached per area and refreshed only when their sources change". I took it for planning (Plane DKOSPLAT-122, 2026-10-20). The feature was first planned on PR #750's head (07e8476b). I then chose to finish it on top of v3.9, so this branch merges `origin/main` (f38b5d62), and this spec keeps only what v3.9 does not already do.
 
 Every spec starts by working out how the system works today, and that cost is paid again on every feature. Research notes belong to one feature. Decisions and lessons record choices and mistakes, not how things work. Each agent's private memory is invisible to other agents and to people.
 

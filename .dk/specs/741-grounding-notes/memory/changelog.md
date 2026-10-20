@@ -1,6 +1,6 @@
 # Changelog: 741-grounding-notes
 
-- 2026-10-20 — Spec written by /dk-auto (specify) from dkify#710, relayed by Philipp's chief-of-staff for planning only (Plane DKOSPLAT-122), stacked on PR #750. It has 4 stories, 12 FRs and 6 SCs.
+- 2026-10-20 — Spec written by /dk-auto (specify) from dkify#710; I took it for planning only (Plane DKOSPLAT-122), stacked on PR #750. It has 4 stories, 12 FRs and 6 SCs.
 - 2026-10-20 — Clarify (--auto): 5 questions, all answered with recorded assumptions, none pending. They cover the squash merge and the digest, uncommitted changes, per-path staleness, no `dkify check` leg, and where the grounding cost is measured.
 - 2026-10-20 — Plan written: plan.md, research.md (R1–R10, with three bounded spikes: the staleness rule on a two-branch repository, a squash merge in a fresh clone, and what a local clone copies), data-model.md, contracts/note-format.md, contracts/cli.md, contracts/seam.md and quickstart.md. Decisions D-2026-10-20-ground-note-format, -ground-staleness-rule, -no-ground-check-leg and -ground-cost-measurement are files in `.dk/memory/decisions/`. Estimated core cost: about 101 lines.
 - 2026-10-20 — Tasks: 14 rows in 6 phases, 13 runnable and 1 held (T014, the live comparison, for Philipp). Every behaviour change has a red-first row using strict xfail with `raises=`. `graph check` is clean (14 rows, 0 errors, 0 warnings) and gives 11 waves, at most 2 wide.
