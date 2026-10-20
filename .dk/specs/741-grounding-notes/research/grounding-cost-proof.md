@@ -22,7 +22,7 @@ Both briefs are about the same area (scheduled job delivery). A wrote one note o
 | C | 001-pause-scheduled-jobs | 8 | 358,344 | 16 | 9,115 |
 | B | 002-pause-resume-jobs | 8 | 375,776 | 16 | 9,064 |
 
-SC-005 needs B below A and below C. B is 6.9 % above C and 69.7 % above A. The `ground.usage` records are in each clone's `.dk/runs/events.jsonl`; no transcript text is in this file.
+SC-005 needs B below A and below C. B is 4.9 % above C and 69.7 % above A. The `ground.usage` records are in each clone's `.dk/runs/events.jsonl`; no transcript text is in this file.
 
 ## What the transcripts show (tool-call names only)
 
@@ -30,11 +30,11 @@ SC-005 needs B below A and below C. B is 6.9 % above C and 69.7 % above A. The `
 - C read `src/jobs.py` and `src/scheduler.py` (two reads and one grep) and then wrote its own note.
 - Both took 8 API messages in the window. B's extra input is mostly cache reads, which grow with the context of each turn.
 
-So the guidance was followed, and it saved the source reads. In this project the saving was smaller than the cost of the status call, the note and the note edit. With a 60-line project, re-reading the sources is cheap; the notes can only pay back where the area is large. One sample per arm also cannot tell a 7 % difference from noise.
+So the guidance was followed, and it saved the source reads. In this project the saving was smaller than the cost of the status call, the note and the note edit. With a 60-line project, re-reading the sources is cheap; the notes can only pay back where the area is large. One sample per arm also cannot tell a 5 % difference from noise.
 
 ## Spend
 
-Four headless invocations: A specify $0.26, A plan $0.51, C $0.31, B $0.33. About $1.41 in total at the reported `total_cost_usd`, or about 1.8M tokens counting cache reads (68 uncached input, 149,683 cache write, 1,618,155 cache read, 38,739 output). That is more tokens than the 0.2 to 0.45M estimated, because cache reads are counted; the cost was a fraction of that estimate in dollars.
+Four headless invocations: A specify $0.26, A plan $0.51, C $0.31, B $0.33. About $1.41 in total at the reported `total_cost_usd`, or about 1.8M tokens counting cache reads (68 uncached input, 149,683 cache write, 1,618,155 cache read, 38,739 output). The 0.2 to 0.45M estimate did not count cache reads.
 
 ## Not done
 
