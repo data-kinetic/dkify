@@ -29,7 +29,14 @@ def ci_findings(project: Path) -> list[tuple[str, str, str]]:
     if not any("dkify check" in t for p, t in texts.items() if p.parent.name == "workflows"):
         return [("warn", "no workflow runs `dkify check`: nothing checks work the hooks never saw (shell edits, "
                  "untrusted sessions)", "run `dkify init --force --ci`, or add `dkify check` to your own CI")]
-    pins = {s for t in texts.values() if "data-kinetic/dkify" in t for s in re.findall(r"\b[0-9a-f]{40}\b", t)}
+    def dkify_pins(path: Path, text: str) -> set[str]:  # never an action's `uses: …@<sha>` (dk-os, 2026-10-20)
+        if path.suffix == ".json":  # the sha or commit of an object naming data-kinetic/dkify (dkify-tools.json)
+            return {m for o in re.findall(r"\{[^{}]*data-kinetic/dkify[^{}]*\}", text)
+                    for m in re.findall(r'"(?:sha|commit)"\s*:\s*"([0-9a-f]{40})"', o)}
+        return {m for line in text.splitlines() if path.name == "dkify.pin" or re.search(r"data-kinetic/dkify|dkify@", line)
+                for m in re.findall(r"\b([0-9a-f]{40})\b", line)}
+
+    pins = {s for p, t in texts.items() if "dkify" in t for s in dkify_pins(p, t)}
     installed = build_sha() or ""
     return [("warn", f"CI pins dkify {', '.join(sorted(s[:12] for s in pins))}, this machine runs {installed[:12]}: CI "
              "and the hooks judge with different dkify builds", "bump the CI pin when you upgrade, or install the "
@@ -191,7 +198,8 @@ def run(project: Path | None) -> int:
     check(share_version.is_file(), "warn", "central share missing (~/.dk/share)", "run `dkify setup`")
     if share_version.is_file():
         found = share_version.read_text().strip()
-        check(found == __version__, "warn", f"central share is {found}, dkify is {__version__}", "run `dkify setup`")
+        check(found == __version__, "warn", f"central share is {found}, dkify is {__version__}: ignored, renders use this "
+              "dkify's own share until it matches", "run `dkify setup`")
 
     try:
         cfg, origin = config.load(project)
@@ -232,14 +240,14 @@ def run(project: Path | None) -> int:
                   f"pin a cheaper fast and a stronger premium: `dkify config set --machine lanes.<lane>.{agent} <model id>`")
         agents_md = project / "AGENTS.md"
         if agents_md.is_file():
+            import re  # other tools' managed blocks (turbo's BEGIN:turborepo-agent-rules) grow the file too
+
             text = agents_md.read_text()
             if "<!-- dk:generated:start -->" in text:
                 block = text.split("<!-- dk:generated:start -->", 1)[1].split("<!-- dk:generated:end -->", 1)[0]
-                check(len(block.encode()) <= AGENTS_BLOCK_BUDGET, "warn",
-                      f"AGENTS.md dkify block is {len(block.encode())} bytes (budget {AGENTS_BLOCK_BUDGET})",
-                      "trim share/templates/agents-block.md or its override")
-            import re  # other tools' managed blocks (turbo's BEGIN:turborepo-agent-rules) grow the file too
-
+                block = re.sub(r"### Principle tags\n.*?(?=\n### |\Z)", "", block, flags=re.S)  # grows with the project's tags
+                check(len(block.encode()) <= AGENTS_BLOCK_BUDGET, "warn", f"AGENTS.md dkify block is {len(block.encode())} bytes "
+                      f"without its principle-tag table (budget {AGENTS_BLOCK_BUDGET})", "trim share/templates/agents-block.md or its override")
             foreign = sorted({a or b for a, b in re.findall(r"<!--\s*(?:/|END:)([\w.-]+)\s*-->|<!--\s*([\w.-]+):end\s*-->", text)} - {"generated"})
             check("codex" not in cfg.get("agents", []) or len(text.encode()) <= CODEX_DOC_MAX, "warn",
                   f"AGENTS.md is {len(text.encode())} bytes, past Codex's project_doc_max_bytes ({CODEX_DOC_MAX})"

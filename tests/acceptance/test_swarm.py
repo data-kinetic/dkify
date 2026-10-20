@@ -226,6 +226,9 @@ def test_setup_that_dirties_tracked_files_is_a_blocker(tmp_path: Path) -> None:
     assert "dirty" not in (repo.root / "README.md").read_text()
     assert "- [ ] T002" in (repo.root / TASKS_REL).read_text()
     assert not any("merge T002" in s for s in repo.git("log", "--format=%s").splitlines())
+    again = repo.result("swarm", "prepare", "--task", "T002", "--max-workers", "1", expect=1)  # dkav3: setup fails the same way
+    assert again["lanes"][0]["status"] == "env_failed" and again["lanes"][0]["blocker"] == "T002-B001"
+    assert sum(s.startswith("T002: blocker") for s in repo.git("log", "--format=%s").splitlines()) == 1
 
 
 def test_merge_waits_for_unfinished_lanes_and_abort_restores_the_stash(repo: Repo) -> None:

@@ -421,14 +421,15 @@ def _blocker(project: Path, m: dict, feature_dir: Path, tid: str, lane: str, rea
     """Setup failed: record the blocker in the lead's blockers.md, commit it alone, log env_failed."""
     from dkify import taskrun
 
-    bid, _ = taskrun.add_blocker(feature_dir, tid, f"worktree setup failed — {reason}",
+    bid, added = taskrun.add_blocker(feature_dir, tid, f"worktree setup failed — {reason}",
                                  detail=f"Swarm run {m['run']}; log `{_rel(project, log)}`. Not dispatched: no model "
                                         "can fix the environment. Fix `[execution] worktree_setup`, then re-run the task.")
     rel = _rel(project, taskrun.blockers_file(feature_dir))
     attrib, env = _attribution(project, cfg)
-    git(project, "add", "--", rel)
-    git(project, "commit", "-q", "-F", "-", "--", rel, input=_message(f"{tid}: blocker {bid} (swarm {m['run']})",
-                                                                      m["run"], attrib), env=env)
+    if added:  # the same blocker again (a re-run whose setup fails the same way) is already committed
+        git(project, "add", "--", rel)
+        git(project, "commit", "-q", "-F", "-", "--", rel, input=_message(f"{tid}: blocker {bid} (swarm {m['run']})",
+                                                                          m["run"], attrib), env=env)
     runlog.record_attempt(project, feature=m["feature"], task=tid, attempt=0, run_id=m["run"], agent="dkify",
                           lane=lane, outcome="env_failed", gates=[], files=[], commit=None, attempt_ref=None,
                           blockers=[bid], env_category="worktree_setup", wave=m["wave"], swarm_run=m["run"])
