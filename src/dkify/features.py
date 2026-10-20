@@ -151,10 +151,13 @@ def create(project: Path, short_name: str, *, branch: bool = True) -> dict:
 
 def rename(project: Path, old: str, new: str) -> dict:
     """`feature rename <old> <new>` (#705): <new> is `NNN-slug` (renumber or rename) or a slug (keep the number).
-    Moves the directory and rewrites the references in its own markdown. `.dk/runs/tasks.jsonl` is append-only
-    history and keeps the old name."""
+    Moves the directory and rewrites the references in its own markdown. `.dk/runs/tasks.jsonl` keeps its history and
+    gains each task's latest attempt under <new> (`_carry`); a checkout that took the move only carries its records."""
     import os
 
+    if FEATURE_DIR.match(old) and not (specs_dir(project) / old).exists() and new in all_features(project):
+        carried = _carry(project, old, new)[0]
+        return {"feature": new, "old": old, "carried": carried, "moved": False, "note": f"feature {old} was already moved to {new} here; carried {carried} task record(s)"}
     src = resolve(project, old)
     name = src.name
     if new.isdigit():  # a number keeps the slug
@@ -196,13 +199,24 @@ def rename(project: Path, old: str, new: str) -> dict:
             os.replace(tmp, md)
             rewritten.append(str(md.relative_to(project)))
             emit.event("feature.rewrite", f"rewrote references in {rewritten[-1]}", file=rewritten[-1])
-    pointed = False
+    carried, pointed = _carry(project, name, new)
+    return {"feature": new, "old": name, "dir": str(dst.relative_to(project)), "rewritten": rewritten, "carried": carried,
+            "active": pointed, "note": f"history in .dk/runs/tasks.jsonl keeps {name}; each task's latest attempt was carried to {new} ({carried})"}
+
+
+def _carry(project: Path, old: str, new: str) -> tuple[int, bool]:
+    """This checkout's records follow a rename, append-only: each task's latest attempt under <old>, unless it has one under
+    <new>, is appended under <new> with `renamed_from`; the active feature follows a recorded <old> or the branch <old>."""
+    from dkify import runlog
+
+    have = runlog.latest_by_task(project, new)
+    carried = [runlog.record_attempt(project, **{**line, "feature": new, "renamed_from": old})
+               for task, line in runlog.latest_by_task(project, old).items() if task not in have]
     try:
-        pointed = (project / ACTIVE).read_text().partition("\n")[0].strip() == name
+        pointed = (project / ACTIVE).read_text().partition("\n")[0].strip() == old
     except OSError:
-        pass
-    if pointed:
+        pointed = False
+    if pointed := pointed or current_branch(project) == old:
         set_active(project, new)
         emit.event("feature.use", f"active feature: {new}", feature=new)
-    return {"feature": new, "old": name, "dir": str(dst.relative_to(project)), "rewritten": rewritten,
-            "active": pointed, "note": "historical attempts in .dk/runs/tasks.jsonl keep the old name"}
+    return len(carried), pointed

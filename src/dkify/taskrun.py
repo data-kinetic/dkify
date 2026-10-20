@@ -567,7 +567,7 @@ def _close(project: Path, task_id: str) -> None:
 
 
 def _record(project: Path, snap: dict, row, outcome: str, **extra: object) -> dict:
-    prior = sum(1 for a in runlog.attempts(project, snap["feature"]) if a.get("task") == snap["task"])
+    prior = max((a.get("attempt") or 0 for a in runlog.attempts(project, snap["feature"]) if a.get("task") == snap["task"]), default=0)
     fields = {
         "feature": snap["feature"], "task": snap["task"], "attempt": prior + 1, "run_id": snap["run_id"],
         "agent": detect_agent() if detect_agent() != "unknown" else snap.get("agent", "unknown"),

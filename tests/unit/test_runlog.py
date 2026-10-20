@@ -9,7 +9,8 @@ from dkify import report, runlog
 
 FIXTURE = json.loads((Path(__file__).resolve().parents[1] / "fixtures" / "task-attempt.v1.json").read_text())
 FROZEN = {"schema", "ts", "feature", "task", "attempt", "run_id", "agent", "lane", "model", "escalated_from", "outcome",
-          "agent_session_id", "gates", "jev", "files", "commit", "attempt_ref", "blockers", "duration_ms", "wave", "swarm_run", "nudges"}
+          "agent_session_id", "gates", "jev", "files", "commit", "attempt_ref", "blockers", "duration_ms", "wave", "swarm_run", "nudges",
+          "renamed_from"}
 
 
 def test_fixture_pins_the_field_names() -> None:
@@ -19,12 +20,15 @@ def test_fixture_pins_the_field_names() -> None:
 
 
 def test_fixture_round_trips_through_the_writer_and_the_readers(tmp_path: Path) -> None:
-    fields = {k: v for k, v in FIXTURE.items() if k not in ("schema", "ts")}
-    line = runlog.record_attempt(tmp_path, **fields)
-    assert runlog.attempts(tmp_path) == [line] and line["schema"] == runlog.SCHEMA
+    fields = {k: v for k, v in FIXTURE.items() if k not in ("schema", "ts", "renamed_from")}
+    line = runlog.record_attempt(tmp_path, **{**fields, "feature": FIXTURE["renamed_from"]})
+    # `feature rename` carries the task's latest attempt to the new name as a copy that names where it came from
+    carried = runlog.record_attempt(tmp_path, **{**line, "feature": FIXTURE["feature"], "renamed_from": line["feature"]})
+    assert runlog.attempts(tmp_path) == [line, carried] and line["schema"] == runlog.SCHEMA
+    assert {**carried, "feature": line["feature"]} == {**line, "renamed_from": line["feature"]}  # ts and attempt kept
     assert line["agent_session_id"] == FIXTURE["agent_session_id"]
     assert line["gates"][0]["command"] == FIXTURE["gates"][0]["command"]
-    data = report.review(tmp_path)
+    data = report.review(tmp_path)  # the carried copy is the task's state, not one more attempt
     assert data["attempts"] == 1 and data["gate_failures"] == {"pytest": 1}
     assert data["jev"]["matrix"]["uncertain"]["red"] == 1 and data["escalations"][0]["from"] == "fast"
 

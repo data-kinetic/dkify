@@ -231,15 +231,15 @@ def _waves(rows: list, latest: dict[str, dict]) -> dict[str, int]:
 
 
 def attempt_lines(lines: list[dict]) -> list[dict]:
-    """Lines that are attempts: drop `merged`, and an `awaiting_merge` that restates an attempt
-    (same feature, task and attempt number) already on record. A lane whose only line is
+    """Lines that are attempts: drop `merged`, a line `feature rename` carried (`renamed_from`), and an `awaiting_merge`
+    that restates an attempt (same feature, task and attempt number) already on record. A lane whose only line is
     `awaiting_merge` is a successful attempt."""
     seen: set[tuple] = set()
     out = []
     for line in lines:
         key = (line.get("feature"), line.get("task"), line.get("attempt"))
-        if line.get("outcome") == "merged" or (line.get("outcome") in LIFECYCLE and line.get("attempt") is not None
-                                              and key in seen):
+        if line.get("outcome") == "merged" or line.get("renamed_from") or (
+                line.get("outcome") in LIFECYCLE and line.get("attempt") is not None and key in seen):
             continue
         seen.add(key)
         out.append(line)

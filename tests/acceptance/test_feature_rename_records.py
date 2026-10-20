@@ -8,13 +8,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
 from test_task_loop import Repo, make_repo, sh
 
 OLD, NEW, OTHER = "003-x", "004-x", "002-y"
 TASKS = "# Tasks\n\n## Phase 1 — Core\n\n- [ ] T001 One — `a.py`\n- [ ] T002 Two — `b.py`\n- [ ] T003 Three — `c.py`\n- [ ] T004 Four — `d.py`\n"
 GATES = '[gates]\npreset = "none"\nextra = [{ name = "g", run = "sh -c \'test ! -f bad.txt\'" }]\n'
-RED = pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T017: v3.9's rename leaves the records under the old name")
 COMMIT = ["git", "commit", "-qm", f"docs({NEW}): rename feature {OLD} to {NEW}", "--", f".dk/specs/{OLD}", f".dk/specs/{NEW}"]
 
 
@@ -72,7 +70,6 @@ def lines(repo: Repo, rel: str = ".dk/runs/tasks.jsonl") -> list[str]:
     return path.read_text().splitlines() if path.is_file() else []
 
 
-@RED
 def test_done_when_task_verify_works_under_the_new_name(tmp_path: Path) -> None:
     repo = feature_repo(tmp_path)
     verify(repo, "T001", "a.py", feature=OLD)
@@ -93,7 +90,6 @@ def test_done_when_task_verify_works_under_the_new_name(tmp_path: Path) -> None:
     assert last["feature"] == NEW and last["task"] == "T002" and last["outcome"] == "done" and last["attempt"] == before + 1
 
 
-@RED
 def test_held_and_awaiting_merge_survive_and_history_stays(tmp_path: Path) -> None:
     repo = feature_repo(tmp_path)
     verify(repo, "T001", "a.py", feature=OLD)
@@ -118,7 +114,6 @@ def test_held_and_awaiting_merge_survive_and_history_stays(tmp_path: Path) -> No
     assert [a for a in report.attempt_lines([json.loads(line) for line in after]) if a.get("renamed_from")] == []
 
 
-@RED
 def test_a_second_checkout_moves_only_its_records(tmp_path: Path) -> None:
     repo = feature_repo(tmp_path)
     second = Repo(tmp_path / "second", tmp_path / "home")
