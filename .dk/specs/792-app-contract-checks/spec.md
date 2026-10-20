@@ -52,16 +52,23 @@ dk-alchemy-v3's cluster staging waits on a dkify release that closes #792 (owner
 - **SC-002** A planted out-of-window pin fails `PLATFORM-PIN` in `tag check --self-test`.
 - **SC-003** dk-os runs `platform-compat` on the CNPG 18.6 `current` image and the result is in its verdict.
 
-## Dependencies and open questions (for dkav3; nothing is invented on dkify's side)
+## Dependencies (answered by dkav3, 2026-10-20; ratified by its pull-based feature)
 
-1. **`dkav3.app.v1` schema** — not published yet (checked 2026-10-20: neither dk-alchemy-v3 `main` nor
-   `006-fast-validated-delivery` has it). Format (JSON Schema over the TOML?), location, and the exact owned/registry-owned
-   field split. dkify offers a draft from W1's field list for dkav3 to ratify.
-2. **`dkav3.platform.v1` manifest** — release-asset URL pattern, sha256 file, and the `current`/`next` shape per
-   environment.
-3. **Compat runtime** — does `platform-compat` run the platform image as a service container (Postgres via CNPG image
-   digest) on GitHub-hosted runners, or on the `trinity` pool?
-4. **Updater auth** — the app repo's own `GITHUB_TOKEN` is enough for a same-repo PR; confirm no cross-repo token.
+1. **`dkav3.app.v1`** — JSON Schema 2020-12 over the TOML-parsed document, `additionalProperties: false` at every
+   level, in the keyword subset dkify's stdlib validator implements (type, required, properties, additionalProperties,
+   items, enum, const, pattern, minLength, minItems, minProperties, `$defs`/`$ref`). App-owned: schema, name, images,
+   kustomize (path, overlays), environments, verdict.required_workflows, secrets (names), commands (migrate, boot,
+   readiness URL), checks, database.needs, platform (tag + per-asset sha256), requests. dkify drafted it (sha256
+   `ea4d39cf…`, sent 2026-10-20); dkav3 ratifies and publishes it. **Blocking until published.**
+2. **`dkav3.platform.v1`** — a dk-alchemy-v3 GitHub release tagged `platform-v<semver>` with assets `platform.json`,
+   `dkav3.app.v1.schema.json` and `SHA256SUMS`; the app pins the tag plus each asset's sha256. Shape
+   `{"schema":"dkav3.platform.v1","channels":{"current":{"<env>":{…}},"next":{…}}}`, env ∈ local|stage|prd; each env:
+   `cnpg.image` (digest) and major, `eso.stores`, `allowed_kinds`, namespace and network conventions; `next` is one
+   candidate for every env. **Blocking until published.**
+3. **Compat runtime** — GitHub-hosted runners with the CNPG image as a service container (trinity has no Docker socket).
+4. **Updater auth** — `GITHUB_TOKEN` cannot trigger the app's required checks on its own PR: a GitHub App installation
+   token scoped per app repo (contents + pull-requests write) or a fine-grained PAT. **Owner decision** (default
+   proposal: one dkify updater App installed on app repos).
 
 ## Out of scope
 
