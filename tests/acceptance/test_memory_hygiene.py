@@ -37,7 +37,7 @@ def test_tag_list_offers_memhy_until_it_is_added(repo):
     r = dk(repo, "tag", "list")
     assert r.returncode == 0 and "[MEMHY] available" in r.stdout and "`dkify tag add MEMHY`" in r.stdout
     assert sorted(a["id"] for a in json.loads(dk(repo, "--json", "tag", "list").stdout.splitlines()[-1])["available"]) == sorted(
-        ["MEMHY", "NOLOG", "SECRT", "NSHLL", "TYPED", "ZVAL", "IDMPT", "IMMUT"])
+        ["MEMHY", "NOLOG", "SECRT", "NSHLL", "TYPED", "ZVAL", "IDMPT", "IMMUT", "PLATFORM_PIN"])
     assert dk(repo, "tag", "add", "MEMHY").returncode == 0
     r = dk(repo, "tag", "list")
     assert "[MEMHY] error" in r.stdout and "max_lines,max_lines,grep,unique,paths_exist" in r.stdout

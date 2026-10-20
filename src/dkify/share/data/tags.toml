@@ -75,3 +75,12 @@ fix = "Append a correcting row instead of changing history; a reversal is a new 
 enforce = [
   { grep = '(?i)\bUPDATE\s+\w*(ledger|audit)\w*\s+SET\b|\bDELETE\s+FROM\s+\w*(ledger|audit)\w*', message = "UPDATE or DELETE against an append-only ledger/audit table" },
 ]
+
+[tags.PLATFORM_PIN]
+title = "The app's platform pin names a published dkav3 release and matches its SHA256SUMS"
+severity = "error"
+scope = { include = [".dk/app.toml", ".dk/platform/**"] }
+fix = "Take the pin bump PR the dkify-updater opens, or re-pin with the platform release's tag and SHA256SUMS; never hand-edit the hashes."
+enforce = [
+  { command = "dkify app check --only pin", message = "the platform pin is not a published release, or its sha256 does not match SHA256SUMS (`dkify app check --only pin`)" },
+]
