@@ -13,8 +13,8 @@ set -eu
 pr=${1:?usage: stage-evidence.sh <PR number>}
 sha=$(gh pr view "$pr" --json state,mergeCommit --jq 'select(.state == "MERGED") | .mergeCommit.oid') || { echo "stage-evidence: gh could not read PR $pr" >&2; exit 2; }
 [ -n "$sha" ] || { echo "stage-evidence: PR $pr is not merged" >&2; exit 2; }
-runs=$(gh run list --commit "$sha" --json url,conclusion,status \
-  --jq '.[] | [.status, (.conclusion // ""), .url] | @tsv') || exit 2
+runs=$(gh run list --commit "$sha" --json url,conclusion,status,event \
+  --jq '.[] | select(.event != "dynamic") | [.status, (.conclusion // ""), .url] | @tsv') || exit 2  # dynamic: Dependabot Updates, not CI (#773)
 [ -n "$runs" ] || { echo "stage-evidence: no CI run on $sha; nothing to record" >&2; exit 2; }
 printf '%s\n' "$runs" | awk -F'\t' -v sha="$sha" -v now="$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
   BEGIN { split("success skipped neutral failure cancelled timed_out action_required startup_failure stale", d, " ")
