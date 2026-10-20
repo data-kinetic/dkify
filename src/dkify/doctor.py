@@ -191,7 +191,8 @@ def run(project: Path | None) -> int:
     check(share_version.is_file(), "warn", "central share missing (~/.dk/share)", "run `dkify setup`")
     if share_version.is_file():
         found = share_version.read_text().strip()
-        check(found == __version__, "warn", f"central share is {found}, dkify is {__version__}", "run `dkify setup`")
+        check(found == __version__, "warn", f"central share is {found}, dkify is {__version__}: ignored, renders use this "
+              "dkify's own share until it matches", "run `dkify setup`")
 
     try:
         cfg, origin = config.load(project)
