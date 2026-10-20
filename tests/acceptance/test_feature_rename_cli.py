@@ -102,7 +102,6 @@ def test_quoted_history_stays(tmp_path: Path) -> None:
     assert touched and all(name.startswith((f"{DIR}/", f"{NEWDIR}/")) for name in touched), touched
 
 
-@red("T016", "v3.9's header rule misses the backticked Feature value and the first-line titles")
 def test_headers_follow_in_the_template_form(tmp_path: Path) -> None:
     repo = rename_repo(tmp_path)
     repo.dk("feature", "rename", OLD, NEW, expect=0)

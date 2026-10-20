@@ -182,7 +182,8 @@ def rename(project: Path, old: str, new: str) -> dict:
     rewritten = []
     for md in sorted(dst.rglob("*.md")):
         text = md.read_text()
-        out = re.sub(r"^(\*\*Feature\*\*:\s*)" + re.escape(name) + r"\b", lambda m: m[1] + new, text, flags=re.M)
+        out = re.sub(r"^(\*\*Feature\*\*:\s*`?)" + re.escape(name) + r"\b", lambda m: m[1] + new, text, flags=re.M)
+        out = re.sub(r"\A(#[^\n]*?)" + re.escape(name) + r"\b", lambda m: m[1] + new, out)
         out = re.sub(r"^(\*\*Feature dir\*\*:\s*`?)" + re.escape(old_dir.rstrip("/")), lambda m: m[1] + new_dir.rstrip("/"), out, flags=re.M)
         out = out.replace(old_dir, new_dir)
         if out != text:
