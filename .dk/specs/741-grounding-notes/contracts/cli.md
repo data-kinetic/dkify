@@ -9,11 +9,11 @@ Reads `.dk/ground/*.md` (`contracts/note-format.md`), judges every source line w
 **Human output**: one line per fact, the state first, in capitals, padded to 9 characters and followed by one space, then `<area>/<id>`, two spaces, the claim. A fact that is not fresh gets one line per reason, indented by 12 spaces. Then one summary line.
 
 ```
-FRESH     scheduler/cron-update-merges-delivery  `cron.update` merges `delivery` and keeps `toolsAllow` across a payload kind change
+FRESH     scheduler/jobs-update-merges-delivery  `jobs.update` merges `delivery` and keeps the old `allowlist` across a payload kind change
 STALE     scheduler/release-event-is-generic  a release leaves only a generic event
-            src/release/events.py changed since 4230778
-UNKNOWN   workboard/comment-rpc  the Workboard has no comment CLI; the `workboard.cards.comment` RPC works
-            commit 20f3da6 is not in this clone
+            src/release/events.py changed since 5e1f0c2
+UNKNOWN   tracker/comment-rpc  the tracker has no comment CLI; its `cards.comment` RPC works
+            commit 9b7d3a1 is not in this clone
 ground: 3 facts in 2 areas — 1 fresh, 1 stale, 1 unknown, 0 invalid, 0 unsourced
 ```
 
@@ -21,14 +21,14 @@ ground: 3 facts in 2 areas — 1 fresh, 1 stale, 1 unknown, 0 invalid, 0 unsourc
 
 ```json
 {"event": "result",
- "areas": ["scheduler", "workboard"],
+ "areas": ["scheduler", "tracker"],
  "facts": [
    {"area": "scheduler", "id": "release-event-is-generic", "claim": "a release leaves only a generic event",
     "file": ".dk/ground/scheduler.md", "line": 12, "state": "stale",
-    "reasons": ["src/release/events.py changed since 4230778"],
+    "reasons": ["src/release/events.py changed since 5e1f0c2"],
     "sources": [{"label": "Sources", "paths": ["src/release/events.py"], "symbols": [null],
-                 "commit": "4230778", "digest": null, "line": 14, "state": "stale",
-                 "reasons": ["src/release/events.py changed since 4230778"]}]}
+                 "commit": "5e1f0c2", "digest": null, "line": 14, "state": "stale",
+                 "reasons": ["src/release/events.py changed since 5e1f0c2"]}]}
  ],
  "counts": {"fresh": 1, "stale": 1, "unknown": 1, "invalid": 0, "unsourced": 0}}
 ```

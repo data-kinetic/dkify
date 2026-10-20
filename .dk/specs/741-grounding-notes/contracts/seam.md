@@ -25,7 +25,7 @@ One line in, one of:
 {"label": "Sources" | "Proof",
  "paths": ["src/a.py", "src/sched/"],      # symbols stripped, in line order
  "symbols": ["update", None],              # parallel to paths
- "commit": "4230778",
+ "commit": "5e1f0c2",
  "digest": "1a2b3c4d5e6f" | None}
 ```
 

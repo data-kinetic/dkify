@@ -7,8 +7,8 @@ All line numbers are at `07e8476b` (PR #750's head). Spikes ran in throwaway rep
 **Decision**: one markdown file per area, `.dk/ground/<area>.md`. A fact is a level-2 heading `## <id>: <claim>`, optional prose, then one or more one-line source lines:
 
 ```
-Sources: `src/scheduler/cron.py#update`, `config/automations.json` @ 4230778 (digest 1a2b3c4d5e6f) — read on feature 004
-Proof: `tests/fixtures/eng-reports/workboard-comment-rpc.json` @ 20f3da6 — probe: a comment on a scratch card (T004)
+Sources: `src/scheduler/jobs.py#update`, `config/jobs.json` @ 5e1f0c2 (digest 1a2b3c4d5e6f) — read on feature 004
+Proof: `tests/fixtures/tracker/comment-rpc.json` @ 9b7d3a1 — probe: a comment on a scratch card (T004)
 ```
 
 The grammar is in `contracts/note-format.md` (D-2026-10-20-ground-note-format).
@@ -59,7 +59,7 @@ Every run made exactly two git calls. On dkify's own repository, 200 facts of fi
 
 **Question**: a fact is written on a feature branch and cites the commit the writer read at. What happens after the branch merges?
 
-**Finding**: dkify's `main` is squash-merged. `git log origin/main --format='%h %p | %s'` shows single-parent pull-request commits (`f6212585 1008850b | chore(release): v3.8.1 (#703)`, `1008850b b8058a1d | fix(hooks): … (#673) (#700)`, …), and the repository allows squash merges (`gh api repos/data-kinetic/dkify`: `allow_squash_merge: true`). A branch commit never reaches `main`. Rocksteady merged #77 with a merge commit (`42307782`, two parents), so its branch commits do survive there; a repository can allow both, so the design must hold for either. A fresh clone of `main` after the branch is deleted does not hold it.
+**Finding**: dkify's `main` is squash-merged. `git log origin/main --format='%h %p | %s'` shows single-parent pull-request commits (`f6212585 1008850b | chore(release): v3.8.1 (#703)`, `1008850b b8058a1d | fix(hooks): … (#673) (#700)`, …), and the repository allows squash merges (`gh api repos/data-kinetic/dkify`: `allow_squash_merge: true`). A branch commit never reaches `main`. The example repository in #710 merged its sibling pull request with a merge commit (two parents), so its branch commits do survive there; a repository can allow both, so the design must hold for either. A fresh clone of `main` after the branch is deleted does not hold it.
 
 The spike: on branch `feat`, a fixture `tests/fx/new.json` was added and two facts cited it at the branch commit `7b86001`, one plain and one with a digest. After `git merge --squash feat` into `main`, a push, the branch's deletion and a fresh clone of `main`:
 - the plain fact was `unknown` (`commit 7b86001 is not in this clone`);
@@ -90,7 +90,7 @@ A test must clone with `git clone --no-local` (or a `file://` URL). A plain clon
 
 **Decision**: `Proof:` cites a file in the repository: a test fixture holding a captured answer, the captured output of a probe, or the evidence file of the feature that ran the probe. A fact about an external system with no file behind it is `unsourced`.
 
-**Rationale**: dkify can only tell when evidence changed if the evidence is in the repository. The issue's own examples have files: the Workboard RPC's fixture `tests/fixtures/eng-reports/workboard-comment-rpc.json`, and T004's evidence on the scratch card.
+**Rationale**: dkify can only tell when evidence changed if the evidence is in the repository. The issue's own examples have files: the tracker RPC's captured fixture, and T004's evidence on the scratch card.
 
 **Limitation, stated in the template and in UPGRADING**: a fresh external fact means its evidence has not changed, not that the external system has not. A time-based expiry (`Re-check by:`) is possible later; #710 does not ask for it.
 
@@ -101,7 +101,7 @@ A test must clone with `git clone --no-local` (or a `file://` URL). A plain clon
 - `.dk/ground/` is not in `taskrun.PIPELINE_PATHS` (`src/dkify/taskrun.py:40-41`). So `task verify` treats a note a task writes as an ordinary task file and commits it on green (`owned()`, `taskrun.py:338-341`).
 - 678's clean-tree check (`gates.py:643`) counts an uncommitted note as dirt, so `dkify gates run` does not record a full run then. That is right: the note is part of the head.
 - `dkify init` and `sync` write nothing under `.dk/ground/`, and the default ignore list (`scaffold.py:527`) does not cover it, so notes are committed.
-- `/dk-auto` commits only `.dk/specs/<feature>/` (`dk-auto.md:47`). It must add `.dk/ground/`. The same line also leaves the decision files that `/dk-plan` writes through `decisions.sh` (`.dk/memory/decisions/`, feature 677) uncommitted; T008 adds that directory to the same `git add`, since it is the same line.
+- `/dk-auto` commits only `.dk/specs/<feature>/` (`dk-auto.md:47`). It must add `.dk/ground/`. The same line also leaves the decision files that `/dk-plan` writes through `decisions.sh` (`.dk/memory/decisions/`, feature 677) uncommitted. That part is fixed in #749, where it was introduced (aafc3d25, T017 of 677-decision-files), and reaches this branch through #750; T008 checks that it has arrived and adds only `.dk/ground/`.
 
 **Decision**: `.dk/ground/` stays an ordinary path (D-2026-10-20-ground-note-format).
 
@@ -128,7 +128,7 @@ A test must clone with `git clone --no-local` (or a `file://` URL). A plain clon
 
 **What it cannot do**: Codex and OMP transcripts are not read (`no-session-id`). The measurement runs from a dkify checkout, like 004's capture, until dkify#615 moves capture into core.
 
-**The proof**: SC-005 needs live planning runs in one area. Each is a real `/dk-auto` session that spends tokens, and only a person can start one and approve the spend. T014 is therefore a held row with its evidence file. The plan: in a scratch clone of a small repository, run (A) brief 1 with no notes, then (C) brief 2 with no notes as the control, then (B) brief 2 with A's notes committed and cited by the brief; measure each with `run_usage ground`. SC-005 holds when B < C and B < A. The deterministic part, that the measurement picks the right window and counts it right, is proven by T009's fixture tests.
+**The proof**: SC-005 needs live planning runs in one area. Each is a real headless planning session that spends tokens, and only a person can start one and approve the spend. T014 is therefore a held row with its evidence file. The plan, all on Sonnet: in a scratch clone of a small repository, run (A) brief 1 with no notes through `/dk-specify` and `/dk-plan`, which write notes, then (C) brief 2 with no notes as the control, then (B) brief 2 with A's notes committed and cited by the brief, both through `/dk-specify` only, because the measured window ends at the spec's first write (about 0.2–0.45M tokens in all); measure each with `run_usage ground`. SC-005 holds when B < C and B < A. The deterministic part, that the measurement picks the right window and counts it right, is proven by T009's fixture tests.
 
 ## R8 — A `dkify check` leg?
 

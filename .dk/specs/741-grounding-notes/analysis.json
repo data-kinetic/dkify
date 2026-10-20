@@ -104,7 +104,7 @@
    "line": 47
   },
   "source": "dk-analyze",
-  "fix": "T008 edits that same line for `.dk/ground/` and adds `.dk/memory/decisions/` too; T007's lint holds it",
+  "fix": "Fixed in #749 where it was introduced (aafc3d25, T017 of 677-decision-files); T008 checks the fix is in the branch and adds only `.dk/ground/` to the same line; T007's lint holds both",
   "status": "fixed (round 1)"
  },
  {

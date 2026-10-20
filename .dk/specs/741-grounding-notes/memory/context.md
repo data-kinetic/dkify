@@ -16,11 +16,14 @@ Short-lived context for this feature, read at the start of every session that wo
 - dkify's `main` is squash-merged, so branch commits vanish on merge; `dkify ground pin` adds a content digest so a fact survives that (research R3, spike in research.md).
 - `.dk/ground/` is an ordinary committed path: the plan gate lets it through (`hooks.py:498`), and `task verify` commits a note a task writes (`taskrun.py:338-341`).
 - The grounding cost is measured by repository-only tooling, `scripts/run_usage ground` (D008). Core only adds `agent_session_id` to `feature.new`.
+- `/dk-auto`'s commit step leaving `.dk/memory/decisions/` uncommitted is #749's bug, fixed there (aafc3d25) and merged into 678 at 7418fc0c. T008 checks the fix is in this branch and adds only `.dk/ground/`.
+- No name from the example repository behind #710 goes into a file or commit message here: example facts use neutral names (`scheduler`, `tracker`, `jobs.update`).
 
 ## Open questions
 
-- [ ] The live comparison of two planning runs (T014) spends real tokens: Philipp starts it, or says not now.
-- [ ] Confirm `dkify check` gets no grounding leg (spec Assumptions). Philipp or Nick.
+- [ ] T014, the live comparison of three planning runs, stays held: all on Sonnet, A through `/dk-specify` and `/dk-plan`, B and C through `/dk-specify` only, about 0.2–0.45M tokens. Whether it runs is Philipp's call on plan usage; the coordinator puts it to him before the build reaches it.
+- [ ] For Nick in the PR ("Needs your decision"): `dkify check` gets no grounding leg. A stale fact is a cache miss to re-check on use, not a defect; a failing leg would tax every change to cited code, and a warning-only leg would always pass (D-2026-10-20-no-ground-check-leg). The coordinator agreed on 2026-10-20.
+- [ ] For the PR: the grounding cost is measured for Claude Code runs only; Codex and OMP runs are recorded as unmeasured.
 
 ## Pointers
 

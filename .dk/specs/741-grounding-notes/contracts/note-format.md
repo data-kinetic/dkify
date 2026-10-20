@@ -19,7 +19,7 @@ A grounding note is a committed markdown file `.dk/ground/<area>.md`. Agents and
 - The heading matches `^## (?P<id>[a-z0-9][a-z0-9-]*): (?P<claim>\S.*)$`.
 - A level-2 heading that does not match (for example `## Overview`) ends the previous fact and starts no new one; its text is prose of the area.
 - A fact runs until the next level-1 or level-2 heading or the end of the file.
-- The id is unique within the file. It is cited as `<area>/<id>` (for example `scheduler/cron-update-merges-delivery`).
+- The id is unique within the file. It is cited as `<area>/<id>` (for example `scheduler/jobs-update-merges-delivery`).
 - The claim is one line: what is true of the system today, stated so that it can be checked.
 
 ## A source line
@@ -73,10 +73,10 @@ Only `fresh` facts are trusted.
 
 How scheduled jobs are defined, updated and delivered today. Facts are trusted only while `dkify ground status scheduler` says fresh.
 
-## cron-update-merges-delivery: `cron.update` merges `delivery` and keeps `toolsAllow` across a payload kind change
-Updating a job with only `delivery` leaves the old `toolsAllow` in place, even when the payload kind changes.
-Sources: `src/scheduler/cron.py#update`, `tests/test_cron_update.py` @ 4230778 (digest 1a2b3c4d5e6f)
+## jobs-update-merges-delivery: `jobs.update` merges `delivery` and keeps the old `allowlist` across a payload kind change
+Updating a job with only `delivery` leaves the old `allowlist` in place, even when the payload kind changes.
+Sources: `src/scheduler/jobs.py#update`, `tests/test_jobs_update.py` @ 5e1f0c2 (digest 1a2b3c4d5e6f)
 
-## workboard-comment-rpc: the Workboard has no comment CLI; the `workboard.cards.comment` RPC works
-Proof: `tests/fixtures/eng-reports/workboard-comment-rpc.json` @ 20f3da6 — probe: a comment on a scratch card (feature 004, T004)
+## tracker-comment-rpc: the tracker has no comment CLI; its `cards.comment` RPC works
+Proof: `tests/fixtures/tracker/comment-rpc.json` @ 9b7d3a1 — probe: a comment on a scratch card (feature 004, T004)
 ```

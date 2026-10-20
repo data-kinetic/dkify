@@ -69,7 +69,7 @@ src/dkify/share/commands/dk-specify.md      a new step between step 3 (feature n
 src/dkify/share/commands/dk-plan.md         step 3 (dk-plan.md:15-19): read the notes before the code; write back what
                                             the plan learned about existing behaviour, with sources, then pin
 src/dkify/share/commands/dk-auto.md         step 1 (dk-auto.md:42): cited facts read through `dkify --json ground status`;
-                                            step 6 (:47): `git add .dk/specs/<feature>/ .dk/ground/ .dk/memory/decisions/`
+                                            step 6 (:47): adds `.dk/ground/` (`.dk/memory/decisions/` comes from #749's fix, aafc3d25)
 src/dkify/share/templates/intent.md         "What each section becomes" (intent.md:16-17) and "Current state (verified)"
                                             (:37-39): cite `<area>/<id>` facts instead of restating them
 src/dkify/share/hooks/codex-dkify.rules     after line 9: the read-only allow rule for `dkify ground status`

@@ -5,13 +5,13 @@
 
 Every spec starts by working out how the system works today, and that cost is paid again on every feature. dkify 3.8.1 has nowhere to keep what a grounding pass learned. Research notes belong to one feature. Decisions and lessons record choices and mistakes, not how things work. Each agent's private memory is invisible to other agents and to people.
 
-Seen in data-kinetic/rocksteady, feature 004, on 2026-10-13 and 2026-10-14. The brief ran to 2,080 words and the spec to 8,315, mostly describing current behaviour. Research items R2, R4, R5, R6 and R11 re-learned how the platform behaves:
-- `openclaw message send` semantics;
-- the Workboard has no comment CLI, but the `workboard.cards.comment` RPC works (proven on a scratch card, T004);
-- `announce` appends `Inspect: <url>` to command output;
+Seen in a real repository's feature 004 (the example in #710), on 2026-10-13 and 2026-10-14. The brief ran to 2,080 words and the spec to 8,315, mostly describing current behaviour. Research items R2, R4, R5, R6 and R11 re-learned how the platform behaves:
+- what the platform's message-send command does;
+- its task tracker has no comment CLI, but a comment RPC works (proven on a scratch card, T004);
+- an announce step appends an inspect link to command output;
 - a release leaves only a generic event.
 
-The implementation then found that `cron.update` merges `delivery` and keeps `toolsAllow` across a payload kind change (T024). All of this is true of the system, not of the feature, and the next feature in that area needs it again.
+The implementation then found that the scheduler's update call merges the delivery settings and keeps the tool allow-list across a payload kind change (T024). All of this is true of the system, not of the feature, and the next feature in that area needs it again.
 
 The issue asks for:
 - notes in `.dk/ground/<area>.md`, each fact naming its sources: paths (optionally a symbol) and the commit it was checked at, or, for a fact about an external system, the probe or fixture that proved it;
@@ -64,7 +64,7 @@ An agent running `/dk-specify`, `/dk-plan` or `/dk-auto` reads the notes for the
 
 A feature writes facts on its branch, citing commits on that branch, and the branch is squash-merged. On the default branch, and in a fresh clone that never had the branch's commits, those facts are still checked against their sources rather than becoming unknown.
 
-**Why this priority**: dkify's own repository merges pull requests as squash commits, so every commit a feature branch made is gone from the default branch after the merge. Rocksteady used a merge commit for #77, but allows squash too. Without this, nearly every fact written during planning becomes unknown the day its feature merges. The cache would empty itself.
+**Why this priority**: dkify's own repository merges pull requests as squash commits, so every commit a feature branch made is gone from the default branch after the merge. The example repository in #710 used a merge commit for its sibling pull request, but allows squash merges too. Without this, nearly every fact written during planning becomes unknown the day its feature merges. The cache would empty itself.
 
 **Independent test**: on a feature branch, add a fixture file and a fact whose proof cites it at the branch commit. Run `dkify ground pin`, squash-merge the branch, delete it, and clone the default branch fresh. `dkify ground status` reports the pinned fact `fresh`; an unpinned twin is `unknown`. Change the fixture and commit: the pinned fact is `stale`.
 
@@ -81,7 +81,7 @@ A person wants to know whether the notes save work. Each planning run that creat
 
 **Why this priority**: it is the issue's second Done-when bullet, and the only evidence that the feature pays for itself. It needs a live agent run to prove, so it comes after the mechanism.
 
-**Independent test**: from a recorded, structure-only transcript fixture and an `events.jsonl` holding the `feature.new` event with its session id, the measurement records one `ground.usage` line with the tokens of the window, hand-computed. Separately, two to three live `/dk-auto` runs in one area, the second citing the first's notes, compare their recorded costs.
+**Independent test**: from a recorded, structure-only transcript fixture and an `events.jsonl` holding the `feature.new` event with its session id, the measurement records one `ground.usage` line with the tokens of the window, hand-computed. Separately, three live planning runs in one area (`/dk-specify`, and `/dk-plan` for the first), the third citing the first's notes, compare their recorded costs.
 
 **Acceptance scenarios**:
 
@@ -163,7 +163,7 @@ A person wants to know whether the notes save work. Each planning run that creat
 
 ### Session 2026-10-20
 
-- Q: Which commit does a fact cite, and what happens to it when the branch is squash-merged? → A: The commit the writer read the sources at. `dkify ground pin` then adds a content digest, so the fact stays checkable when that commit is gone: after a squash merge or a rebase, or in a clone that never fetched it. An unpinned fact whose commit is gone is `unknown`. (source: assumption) — dkify's own `main` is squash-merged (single-parent PR commits), so a branch commit never reaches the default branch, and rocksteady allows squash merges too; asking writers to cite only default-branch commits fails for a fixture the branch adds. The issue's `git diff --quiet <commit> HEAD` rule still decides whenever the commit is present.
+- Q: Which commit does a fact cite, and what happens to it when the branch is squash-merged? → A: The commit the writer read the sources at. `dkify ground pin` then adds a content digest, so the fact stays checkable when that commit is gone: after a squash merge or a rebase, or in a clone that never fetched it. An unpinned fact whose commit is gone is `unknown`. (source: assumption) — dkify's own `main` is squash-merged (single-parent PR commits), so a branch commit never reaches the default branch, and the example repository in #710 allows squash merges too; asking writers to cite only default-branch commits fails for a fixture the branch adds. The issue's `git diff --quiet <commit> HEAD` rule still decides whenever the commit is present.
 - Q: Does an uncommitted change to a cited path make the fact stale? → A: Yes, and so does a new untracked file under a cited directory. (source: assumption) — An agent reading notes on its own feature branch may have changed that code itself; trusting the fact then would be the failure the issue names. The cost is a needless re-check while the tree is dirty.
 - Q: Is staleness judged per symbol when a source names one (`path#symbol`)? → A: No, per path; the symbol is a pointer for the person re-checking. (source: assumption) — Mapping a diff to a symbol is language-specific and would need a parser per language. Per-path judgement can only over-report staleness, never under-report it.
 - Q: Should `dkify check` fail, or warn, when facts are stale? → A: Neither: `dkify check` gets no grounding leg. `dkify ground status` reports, and the planning commands re-verify on use. (source: assumption) — A stale fact is a cache miss, not a defect. Failing CI would make every change to cited code also a notes change, a tax the issue does not ask for. Feature 742 (#711) adds a check for product-model nodes, which must be current, on the same staleness function.
