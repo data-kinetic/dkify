@@ -26,7 +26,7 @@ References: contracts/cli.md (strings, keys, exit codes), data-model.md (records
 
 ## Phase 1 — Setup
 
-- [ ] T001 [kind:setup] [model:fast] [fallback:mid] [intent:verify] Measure the baseline before any code and record it. Record: the non-blank line count of `src/dkify` at this branch's base (07e8476b) and on current `origin/main`; which of #739, #749, #750 and #743 have merged; `CORE_LINES` on each; this feature's estimate (plan § Core lines, about +100); and whether `test_core_line_budget` already fails at the base (it does not: 13,489 ≤ 13,500) (SC-006) — `.dk/specs/739-feature-rename/research/baseline.md`
+- [x] T001 [kind:setup] [model:fast] [fallback:mid] [intent:verify] Measure the baseline before any code and record it. Record: the non-blank line count of `src/dkify` at this branch's base (07e8476b) and on current `origin/main`; which of #739, #749, #750 and #743 have merged; `CORE_LINES` on each; this feature's estimate (plan § Core lines, about +100); and whether `test_core_line_budget` already fails at the base (it does not: 13,489 ≤ 13,500) (SC-006) — `.dk/specs/739-feature-rename/research/baseline.md`
 
 ## Phase 2 — Red-first tests for every story
 
