@@ -45,11 +45,12 @@ def never_in_this_checkout(tmp_path_factory, monkeypatch):
     """A test starts outside any dkify project: run from the checkout, `cli.main` found this repo and its events
     (clean.legacy, tag.add, setup.* of temp homes) landed in the real .dk/runs/events.jsonl. Emit forgets the
     project an earlier test configured."""
-    from dkify import emit, paths
+    from dkify import emit, hooks, paths
 
     monkeypatch.chdir(tmp_path_factory.mktemp("cwd"))
     monkeypatch.setattr(emit, "_project", None)
     monkeypatch.setattr(emit, "JSON", False)  # an earlier `cli.main(["--json", …])` in this worker must not leak
+    monkeypatch.setattr(hooks, "AGENT", None)  # an earlier in-process Codex/OMP hook must not label this test's session
     monkeypatch.setattr(paths, "_CENTRAL_OK", {})  # each test's DKIFY_HOME is read afresh
     yield
 

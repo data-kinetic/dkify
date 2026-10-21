@@ -5,8 +5,8 @@ name: tag-version
 # is an explicit workflow_dispatch on the tag's ref, and only when this run created the tag.
 #
 # What a release produces: the image ghcr.io/data-kinetic/dkify (pinned by digest, reproducible, with provenance
-# and an SBOM) and a notes-only GitHub Release that carries the digest as image.json. Still no wheel (owner,
-# 2026-10-05). Install a tagged version with DKIFY_REF=vX.Y.Z, or pin the image from the release record.
+# and an SBOM), with image.json and notes in the run summary and 90-day record artifact. GitHub Releases and
+# wheel release assets stay frozen (owner, 2026-10-21). Install DKIFY_REF=vX.Y.Z, or pin the image digest.
 on:
   push:
     branches: [main]

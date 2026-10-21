@@ -205,3 +205,6 @@ The note template (`share/templates/ground.md`) states the rule. There is no `dk
 - Plugins keep their own records under the old name.
 - Full-gates records are keyed by head and need nothing; v3.9 refuses while a swarm run of the feature is open.
 - About +11 core lines (739 T017).
+
+## D-20261021-release-image-artifact-only — Keep the GitHub Release freeze
+Owner answer on 2026-10-21 to #748/spec675 Q1: “Keep the rule: artifact-only fallback (Recommended)”. Release-image records and notes go to the workflow summary and the 90-day artifact, without a GitHub Release or wheel release asset. Remove the release-creation CLI/step and contents-write grant; preserve digest publication, reproducibility, smoke and attestations. This authorizes the fallback implementation under the existing merge instruction, not cutting a release, changing hosts, raising budgets or updating consumer pins.

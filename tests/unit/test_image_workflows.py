@@ -154,7 +154,7 @@ def test_a_comment_that_mentions_a_forbidden_word_is_not_a_violation(image_text:
 
 # ----------------------------------------------------------------------------------------- release-image
 
-RELEASE_GRANTS = {"contents": "write", "packages": "write", "id-token": "write", "attestations": "write",
+RELEASE_GRANTS = {"contents": "read", "packages": "write", "id-token": "write", "attestations": "write",
                   "artifact-metadata": "write"}
 
 
@@ -192,11 +192,23 @@ def release_problems(text: str) -> list[str]:
     login = first(steps, "docker login")
     publish = first(steps, "release_image.py publish")
     pushed_smoke = first(steps, 'smoke --image "ghcr.io/data-kinetic/dkify@')
-    release = first(steps, "github-release")
-    if min(ctx, repro, smoke, login, publish, pushed_smoke, release) < 0:
+    record = first(steps, "release_image.py record")
+    artifacts = [i for i, st in enumerate(steps) if st.get("with", {}).get("name") == "release-image-record"]
+    artifact = artifacts[0] if len(artifacts) == 1 else -1
+    if re.search(r"\bgh\s+release\b|release_image\.py\s+github-release\b", "\n".join(step_text(st) for st in steps)):
+        problems.append("GitHub Release creation is forbidden")
+    if min(ctx, repro, smoke, login, publish, pushed_smoke, record, artifact) < 0:
         problems.append("a required step is missing")
-    elif not ctx < repro < smoke < login < publish < pushed_smoke < release:
-        problems.append("step order must be: context, reproduce, smoke, login, publish, smoke the pushed image, release")
+    elif not ctx < repro < smoke < login < publish < pushed_smoke < record < artifact:
+        problems.append("step order must be: context, reproduce, smoke, login, publish, smoke the pushed image, record, artifact")
+    if record >= 0 and '--summary "$GITHUB_STEP_SUMMARY"' not in steps[record].get("run", ""):
+        problems.append("record must append the notes and digest to the run summary")
+    if artifact >= 0:
+        uploaded = steps[artifact].get("with", {})
+        if not {"release-out/image.json", "release-out/notes.md"} <= set(uploaded.get("path", "").splitlines()):
+            problems.append("the record artifact must contain image.json and notes.md")
+        if uploaded.get("retention-days") != 90:
+            problems.append("the record artifact must last 90 days")
     if steps[-1].get("if") != "always()" or "cleanup" not in step_text(steps[-1]):
         problems.append("the last step must be an always() cleanup")
     if publish >= 0:
@@ -223,6 +235,14 @@ def test_the_release_workflow_has_no_problems(release_text: str) -> None:
 
 
 RELEASE_PLANTS = {
+    "contents write": (lambda t: swap(t, "      contents: read", "      contents: write"), "job permissions"),
+    "release CLI": (lambda t: swap(t, "      - name: Remove the builder", "      - run: python3 scripts/release_image.py github-release --record release-out/image.json --notes release-out/notes.md\n      - name: Remove the builder"), "creation is forbidden"),
+    "gh release": (lambda t: swap(t, "      - name: Remove the builder", "      - run: gh release create v3.10.1\n      - name: Remove the builder"), "creation is forbidden"),
+    "missing record artifact": (lambda t: swap(t, "name: release-image-record", "name: unrelated-artifact"), "required step"),
+    "missing record file": (lambda t: swap(t, "            release-out/image.json\n", ""), "must contain"),
+    "missing notes file": (lambda t: swap(t, "            release-out/notes.md\n", ""), "must contain"),
+    "short retention": (lambda t: swap(t, "retention-days: 90", "retention-days: 1"), "90 days"),
+    "missing summary": (lambda t: swap(t, ' --summary "$GITHUB_STEP_SUMMARY"', ""), "run summary"),
     "branch trigger": (lambda t: swap(t, '    tags: ["v*"]', '    tags: ["v*"]\n    branches: [main]'), "triggers must be"),
     "pull request trigger": (lambda t: swap(t, "  workflow_dispatch:\n", "  workflow_dispatch:\n  pull_request:\n"), "triggers must be"),
     "any tag": (lambda t: swap(t, '["v*"]', '["*"]'), "triggers must be"),

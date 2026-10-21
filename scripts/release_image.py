@@ -645,52 +645,6 @@ def cmd_record(args: argparse.Namespace) -> int:
     return 0
 
 
-# ------------------------------------------------------------------------------------------- github-release
-
-def _gh(*args: str, check: bool = True, capture_stderr: bool = False) -> subprocess.CompletedProcess:
-    repo = os.environ.get("GITHUB_REPOSITORY")
-    return run(["gh", *args, *(["-R", repo] if repo else [])], check=check, capture_stderr=capture_stderr)
-
-
-def cmd_github_release(args: argparse.Namespace) -> int:
-    record_path, notes_path = Path(args.record), Path(args.notes)
-    if record_path.name != "image.json":
-        raise Fail(2, "the release asset is named after the record file: it must be image.json")
-    try:
-        rec = json.loads(record_path.read_text())
-    except (OSError, ValueError) as exc:
-        raise Fail(2, f"cannot read the record {record_path}: {exc}") from exc
-    problems = validate(rec, json.loads(SCHEMA_PATH.read_text()))
-    if problems:
-        raise Fail(2, "the record is malformed: " + "; ".join(problems))
-    if not notes_path.is_file():
-        raise Fail(2, f"no notes file {notes_path}")
-    tag = rec["tag"]
-    view = _gh("release", "view", tag, "--json", "assets", check=False, capture_stderr=True)
-    if view.returncode != 0:
-        if not re.search(r"release not found|not found|404", view.stderr or "", re.I):
-            raise Fail(1, f"could not look up release {tag}: {(view.stderr or '').strip()[:300]}")
-        _gh("release", "create", tag, "--verify-tag", "--title", f"dkify {rec['version']}",
-            "--notes-file", str(notes_path), str(record_path))
-        emit({"tag": tag, "action": "created", "digest": rec["digest"]})
-        return 0
-    names = [a.get("name") for a in json.loads(view.stdout or "{}").get("assets", [])]
-    if "image.json" in names:
-        got = _gh("release", "download", tag, "--pattern", "image.json", "--output", "-")
-        try:
-            have = json.loads(got.stdout).get("digest")
-        except ValueError:
-            have = None
-        if have == rec["digest"]:
-            emit({"tag": tag, "action": "unchanged", "digest": rec["digest"]})
-            return 0
-        raise Fail(1, f"release {tag} already records {have}, not {rec['digest']}: a release never changes digest")
-    _gh("release", "upload", tag, str(record_path))
-    _gh("release", "edit", tag, "--notes-file", str(notes_path))
-    emit({"tag": tag, "action": "completed", "digest": rec["digest"]})
-    return 0
-
-
 # ---------------------------------------------------------------------------------------------- reproduce
 
 def cmd_reproduce(args: argparse.Namespace) -> int:
@@ -796,11 +750,6 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--notes", required=True, help="where to write the release notes")
     sp.add_argument("--summary", help="append the notes to this file (the job summary)")
     sp.set_defaults(fn=cmd_record)
-
-    sp = sub.add_parser("github-release", help="the tag's GitHub Release: notes and image.json only")
-    sp.add_argument("--record", required=True, metavar="image.json", help="the record written by `record`")
-    sp.add_argument("--notes", required=True, metavar="notes.md", help="the release notes")
-    sp.set_defaults(fn=cmd_github_release)
 
     sp = sub.add_parser("reproduce", help="rebuild a release tag once, without cache, and compare its digest")
     sp.add_argument("--tag", required=True, metavar="vX.Y.Z", help="the release tag (fetched locally)")

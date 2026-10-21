@@ -16,7 +16,7 @@ cd your-repo && dkify init            # < 1 s, offline, ~10 files
 - **Install from a checkout:** add `DKIFY_SOURCE=~/Code/dkify`.
 - **Needs:** `uv`, `git` and `gh` (the repo is internal). uv supplies Python 3.14; 3.12 is the minimum.
 - **Check it:** `dkify --version` prints the version and commit, and `dkify doctor` checks the install.
-- **Pin the image instead:** each release has a reproducible image, `ghcr.io/data-kinetic/dkify@sha256:<digest>` (`linux/amd64`, `linux/arm64`), with build provenance and an SBOM. The digest is in the `image.json` asset of the tag's GitHub Release. Pulling, running, verifying and reproducing it: [image/README.md](image/README.md).
+- **Pin the image instead:** each release has a reproducible image, `ghcr.io/data-kinetic/dkify@sha256:<digest>` (`linux/amd64`, `linux/arm64`), with build provenance and an SBOM. The digest is in the release-image workflow summary and its 90-day `release-image-record` artifact (`image.json`); retain the downloaded record with your pin. Pulling, running, verifying and reproducing it: [image/README.md](image/README.md).
 
 On dkify 3.x (`.dk/config.yaml`)? `dkify adopt` is retired in 3.9: migrate with 3.8.x's `adopt`, then upgrade. See [UPGRADING.md](UPGRADING.md).
 

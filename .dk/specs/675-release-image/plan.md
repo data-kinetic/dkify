@@ -4,15 +4,15 @@
 
 ## Summary
 
-A multi-stage `image/Dockerfile` builds dkify's wheel from the tag's tracked files and installs it, with hash-checked dependencies, into a digest-pinned `python:3.14-slim`, adding `git` from a dated Debian snapshot. Every input is pinned and every timestamp comes from the commit, so two cacheless builds give the same digest; a spike proved it on 2026-10-16 (`research.md` R1). One stdlib script, `scripts/release_image.py`, is the only build entry point (context, build, reproducibility check, smoke, publish, record, GitHub Release, local reproduce), so CI and a person rebuilding a tag run the same commands. `image.yml` builds and smokes both platforms on every PR and push to `main` without credentials. `release-image.yml`, dispatched on the tag by `tag-version.yml` (a `GITHUB_TOKEN` tag push starts nothing else), proves reproducibility, smokes, pushes by digest, tags `vX.Y.Z` and the commit, re-smokes the published bits, attests provenance and per-platform SBOMs, and writes the digest to a notes-only GitHub Release with a `dk.release-image.v1` record. No line of `src/dkify` changes.
+A multi-stage `image/Dockerfile` builds dkify's wheel from the tag's tracked files and installs it, with hash-checked dependencies, into a digest-pinned `python:3.14-slim`, adding `git` from a dated Debian snapshot. Every input is pinned and every timestamp comes from the commit, so two cacheless builds give the same digest; a spike proved it on 2026-10-16 (`research.md` R1). One stdlib script, `scripts/release_image.py`, is the only build entry point (context, build, reproducibility check, smoke, publish, record, local reproduce), so CI and a person rebuilding a tag run the same commands. `image.yml` builds and smokes both platforms on every PR and push to `main` without credentials. `release-image.yml`, dispatched on the tag by `tag-version.yml` (a `GITHUB_TOKEN` tag push starts nothing else), proves reproducibility, smokes, pushes by digest, tags `vX.Y.Z` and the commit, re-smokes the published bits, attests provenance and per-platform SBOMs, and writes the digest to the run summary and a 90-day artifact containing the notes and a `dk.release-image.v1` record. No line of `src/dkify` changes.
 
 ## Technical context
 
 | | |
 |---|---|
 | Language / version | Python ≥ 3.12, stdlib only (the script runs on the runner's `python3`; the image runs Python 3.14.8) ; Dockerfile (frontend 1.27.1); GitHub Actions YAML |
-| Primary dependencies | Docker + buildx ≥ 0.13 (client), BuildKit v0.33.1 (pinned, `docker-container` driver), QEMU binfmt (pinned), `git`, `gh` (release step only); actions: checkout, setup-qemu, attest, sbom-action, upload-artifact (SHA-pinned, R10) |
-| Storage | GHCR package `ghcr.io/data-kinetic/dkify` (existing); GitHub Release assets; GitHub attestation store |
+| Primary dependencies | Docker + buildx ≥ 0.13 (client), BuildKit v0.33.1 (pinned, `docker-container` driver), QEMU binfmt (pinned), `git`; actions: checkout, setup-qemu, attest, sbom-action, upload-artifact (SHA-pinned, R10) |
+| Storage | GHCR package `ghcr.io/data-kinetic/dkify` (existing); 90-day workflow artifacts; GitHub attestation store |
 | Testing | `uv run pytest` — new unit tests in `tests/unit/`; Docker-dependent proof runs in CI (`image.yml`) and by hand (`quickstart.md`), never inside pytest |
 | Target platform | `linux/amd64`, `linux/arm64` images; GitHub-hosted `ubuntu-latest` runners |
 | Performance goals | PR image job ≤ 15 min; release ≤ 30 min from tag to image (SC-001); spike: 60–140 s per platform build on 2 CPUs |
@@ -48,12 +48,12 @@ schemas/
   dk.release-image.v1.json      # NEW release record schema (data-model.md)
 .github/workflows/
   image.yml                     # NEW PR + main: reproducibility (amd64), build + smoke both platforms, never push
-  release-image.yml             # NEW release tags: check, reproduce, smoke, publish, re-smoke, attest, record, release
+  release-image.yml             # NEW release tags: check, reproduce, smoke, publish, re-smoke, attest, record, artifact
   tag-version.yml               # CHANGED dispatch release-image on the new tag; checkout SHA-pinned; actions: write
 tests/unit/
   test_image_definition.py      # NEW Dockerfile/dockerignore/constraints/builder pins + planted violations
   test_release_image_script.py  # NEW context/build/verify-reproducible/smoke/reproduce/cleanup with stub docker + temp repos
-  test_release_image_publish.py # NEW publish/platforms/record/github-release + the schema, with stub docker/gh
+  test_release_image_publish.py # NEW publish/platforms/record + the schema, with stub docker
   test_image_workflows.py       # NEW SHA pins, permissions, triggers, no push on PR, dispatch, attest steps + planted
 capabilities.toml               # CHANGED [release-image] row
 AGENTS.md                       # CHANGED "Versions and releases" (outside the dk:generated block)
@@ -71,7 +71,7 @@ UPGRADING.md                    # CHANGED "The release image" section
   - `build` (uv from the pinned image; writes `src/dkify/_build.json` exactly as `install.sh` does, `{"sha": "…", "ref": "…"}`; `uv build --wheel --build-constraint image/build-constraints.txt --require-hashes`; `uv export --frozen --no-dev --no-emit-project`);
   - final `FROM os` (`ARG SOURCE_DATE_EPOCH`; wheel to `/dkify/dist/`; `pip install --no-deps --require-hashes -r` from a bind mount; `pip install --no-deps --no-index` the wheel; `ENV HOME`; OCI `LABEL`s from `DKIFY_*` args; `USER 10001:10001`; `WORKDIR /workspace`; `ENTRYPOINT ["dkify"]`, `CMD ["--help"]`).
   Depends on: `image/build-constraints.txt`, `uv.lock`, `pyproject.toml`, `src/`.
-- **`scripts/release_image.py`** — the CLI in `contracts/release-image-cli.md`: `context`, `build`, `verify-reproducible`, `smoke`, `publish`, `platforms`, `record`, `github-release`, `reproduce`, `cleanup`. Internals: `_archive(commit) -> Path` (git archive to temp), `_pins(tree) -> dict` (`image/builder.toml`), `_builder(name, pins, cpuset)` / `_remove_builder(name)`, `_buildx(...) -> digest`, `_resolve(ref) -> digest | None`, `_emit(result)` (stdout JSON + `GITHUB_OUTPUT`). Depends on `git`, `docker`, `gh`.
+- **`scripts/release_image.py`** — the CLI in `contracts/release-image-cli.md`: `context`, `build`, `verify-reproducible`, `smoke`, `publish`, `platforms`, `record`, `reproduce`, `cleanup`. Internals: `_archive(commit) -> Path` (git archive to temp), `_pins(tree) -> dict` (`image/builder.toml`), `_builder(name, pins, cpuset)` / `_remove_builder(name)`, `_buildx(...) -> digest`, `_resolve(ref) -> digest | None`, `_emit(result)` (stdout JSON + `GITHUB_OUTPUT`). Depends on `git`, `docker`.
 - **`image.yml`, `release-image.yml`, `tag-version.yml`** — `contracts/workflows.md`.
 - **`schemas/dk.release-image.v1.json`** — `data-model.md`.
 - **Docs** — `image/README.md` is the single home of consumer and operator steps (FR-013, FR-015); README, UPGRADING and AGENTS.md point to it and state what a release produces (FR-016).
@@ -96,7 +96,7 @@ UPGRADING.md                    # CHANGED "The release image" section
 | Tag ≠ version, commit not on `main`, branch ref, no `image/Dockerfile` | `context --release` exit 2 with the reason; nothing built |
 | Image for the tag exists | `publish`: same digest → no push, success; other digest → exit 1, nothing pushed |
 | Two runs for one tag | `concurrency: release-image-<ref>`, `cancel-in-progress: false` |
-| Registry/attestation failure mid-run | red run; re-dispatch the tag: `publish` is idempotent, `record`/`github-release` rewrite or no-op on the same digest |
+| Registry/attestation failure mid-run | red run; re-dispatch the tag: `publish` is idempotent, `record` writes the artifact and summary after the same digest is verified |
 | Snapshot archive unreachable | `apt-get` fails the build; no fallback source exists in the Dockerfile |
 | arm64 build/smoke fails | the step fails before `publish` |
 | Pushed digest ≠ reproduced digest | `publish` pushes by digest first and refuses to tag (exit 1) |
@@ -110,7 +110,7 @@ UPGRADING.md                    # CHANGED "The release image" section
 |---|---|---|
 | `tests/unit/test_image_definition.py` | FR-006/007/010/012 inputs: `# syntax` and every `FROM`/`*_IMAGE` digest-pinned; uv version = `.github/uv-version.toml`; every `apt-get` uses `--snapshot` with a dated `DEBIAN_SNAPSHOT`; build constraints all `==` + `--hash`; `uv build --require-hashes`; pip `--require-hashes`; `ARG SOURCE_DATE_EPOCH` in every stage that installs; labels present; `USER` non-root; dockerignore is an allowlist that excludes `_build.json`; `builder.toml` digest-pinned. **Planted**: each rule run on a mutated copy must fail (SC-007). | unit, pytest gate |
 | `tests/unit/test_release_image_script.py` | FR-004 (`context --release` refusals in temp repos: branch, tag≠version, off-main, no Dockerfile, older tag), FR-012/013 (build argv: pinned builder from the archived tree, `--provenance=false --sbom=false`, `oci-mediatypes=true,rewrite-timestamp=true` on every `oci`/push output (so the reproduced and pushed manifests cannot differ by media type), `SOURCE_DATE_EPOCH`, build args, the index description annotation on multi-platform builds only (FR-010); context excludes an untracked file; `verify-reproducible` exit 1 on unequal stub digests; builders removed by exact name), FR-009 (`smoke`: each check fails on its stub fault — wrong version line, non-zero init, uid 0, two wheels, wrong sha in `_build.json` — and all checks run), `reproduce`, `cleanup`. Stub `docker` on `PATH` records argv and plays scripted results. | unit, pytest gate |
-| `tests/unit/test_release_image_publish.py` | FR-003 (`publish`: existing same digest → no push; other digest → exit 1, no push; absent → push-by-digest then `imagetools create`; pushed digest ≠ expected → no tag), `platforms` (ignores attestation manifests), FR-005 (`record` output validates against `schemas/dk.release-image.v1.json`; notes contain the reference and the verify command; malformed input exit 2), `github-release` (absent → create with only `image.json`; same digest → no-op; other digest → exit 1). Stub `docker`/`gh`. | unit, pytest gate |
+| `tests/unit/test_release_image_publish.py` | FR-003 (`publish`: existing same digest → no push; other digest → exit 1, no push; absent → push-by-digest then `imagetools create`; pushed digest ≠ expected → no tag), `platforms` (ignores attestation manifests), FR-005 (`record` output validates against `schemas/dk.release-image.v1.json`; notes contain the reference and the verify command; malformed input exit 2); retired release-creation CLI is refused. Stub `docker`. | unit, pytest gate |
 | `tests/unit/test_image_workflows.py` | FR-014 (every `uses:` in the three files 40-hex pinned with a version comment), FR-008 (`image.yml`: triggers unfiltered, `contents: read` only, no login/push/write grants, `ubuntu-latest`), FR-004 (`release-image.yml` triggers, concurrency; `tag-version.yml` dispatch guarded by `created == 'true'`, `actions: write`), FR-003 (only tag + commit passed to `publish`), FR-011 (attest steps with `push-to-registry`, exact job grant set, no `secrets.*` beyond `GITHUB_TOKEN`). **Planted**: each rule on a mutated YAML must fail. | unit, pytest gate |
 | `tests/test_capabilities.py` (existing) | FR-017: the new `[release-image]` row's tests exist | unit, pytest gate |
 | `tests/test_uv_pin.py` (existing) | the new workflows add no unpinned `setup-uv` | unit, pytest gate |
@@ -123,7 +123,7 @@ Gate runs on this machine: `PYTEST_XDIST_AUTO_NUM_WORKERS=2 dkify task verify <T
 
 ## Rollout
 
-1. Merge (one PR; owner sign-off on spec Q1 in the PR). From then on, `image.yml` runs on every PR and push to `main`. Nothing is published.
+1. Merge (one PR; owner chose the artifact-only Q1 fallback on 2026-10-21). From then on, `image.yml` runs on every PR and push to `main`. Nothing is published.
 2. The release owner (Nick) bumps (`uv run scripts/bump_version.py patch --pr`), merges; `tag-version.yml` tags and dispatches; `release-image.yml` publishes. That is the first image.
 3. Operator steps (`image/README.md`): grant dk-alchemy-v3 read on the package; confirm DK-OS's `ghcr-secret` identity can pull; optionally make `image / build` a required check.
 
@@ -141,7 +141,7 @@ Reversal: delete `release-image.yml` and the dispatch step (a published image an
 | 6 | Push by digest, then tag via `imagetools create`; refuse to move a tag | a mismatch never reaches a tag; GHCR does not enforce immutability (R7) | push with tags (a wrong digest would be tagged first) |
 | 7 | Tags `vX.Y.Z` + commit only | DA-15, DK-OS B3 (R7) | `latest`, `X.Y` |
 | 8 | Attest with `actions/attest` (provenance on index, SBOM per platform), SBOM by `anchore/sbom-action`; no BuildKit attestations | keeps the index reproducible; per-platform SBOMs are accurate (R6) | BuildKit `--sbom/--provenance`; one amd64 SBOM on the index |
-| 9 | Notes-only GitHub Release + `image.json`; **owner sign-off** | the brief asks for release notes; PR #565 freezes wheels (R8) | orphan branch; artifacts only |
+| 9 | Run summary plus 90-day `release-image-record` artifact, no GitHub Release | Owner selected the artifact-only fallback on 2026-10-21; the release freeze stands | notes-only GitHub Release; orphan branch |
 | 10 | The script, not docker/* actions, runs every build and login | CI and a local rebuild run the same commands; fewer pins (R10) | `docker/build-push-action` + `metadata-action` |
 | 11 | Pins for BuildKit and binfmt in `image/builder.toml`, read from the archived tree | a newer script rebuilds an old tag with that tag's pins | constants in the script |
 | 12 | Smoke = version, help, non-root, init + `sync --check` as default user and uid 1001, wheel depot | exercises share, renderer, git, home; `sync --check` proven to fail (R3) | `dkify doctor`, `--help` alone |
@@ -154,9 +154,13 @@ D017–D019 are appended to `.dk/memory/decisions.md` (D015–D016 are taken by 
 
 - **snapshot.debian.org rate limits or outages** fail a PR or release build — retry the job; the PR job's runs are cancellable; a persistent outage is reported, never routed around with a live mirror (that would break FR-012).
 - **QEMU arm64 time** pushes the release past 30 min — measured in T025 and on the PR; if so, move arm64 to a native `ubuntu-24.04-arm` job (R5), a planned change, not a scope cut.
-- **Owner refuses the GitHub Release** (spec Q1) — drop step 14 and the `github-release` command; the record stays in the run artifact and summary; the rest is unaffected.
+- **Artifact expiry** — the record artifact lasts 90 days; consumers retain the downloaded record alongside their pin. Digest tags and attestations remain the image/provenance references. No JSON release asset is promised.
 - **GHCR package access for the new workflow** — the package was created by this repository's workflow, so `GITHUB_TOKEN` with `packages: write` can push; if the package's "Manage Actions access" was edited, the first release fails at push: operator step in `image/README.md`.
 - **Enterprise Cloud required for attestations** on an internal repository — `INTERNAL` visibility implies an enterprise; if attest fails with a plan error, the release stops before `record` and the operator is told (no silent skip).
 - **`docker buildx imagetools create` with one source** re-pushing a manifest instead of copying — the script re-resolves every tag and refuses a different digest.
 - **Base image CVEs** — no scan gate (spec assumption); SBOM attestations let consumers scan; moving the base digest is a documented operator step.
 - **Feature 674 also appends to `decisions.md`** — numbering is disjoint; expect one trivial merge conflict.
+
+## Owner-selected fallback (2026-10-21)
+
+T028 records Nick’s artifact-only answer. T030 removes the release-creation CLI/step/tests and updates all live contracts/docs, preserving record/schema, summary, 90-day artifact, image verification and attestations. T026 then proves the refreshed PR, its planted build failure, zero registry versions and cross-host digest. T027 remains deferred until the owner starts a release.
