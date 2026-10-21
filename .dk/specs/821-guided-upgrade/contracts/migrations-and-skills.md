@@ -1,31 +1,31 @@
-# Proposed migration and skill contracts
+# Migration and skill contracts
 
-**Status**: Proposed behavior; no new skill has been installed.
+**Status**: Modern generated-image migrations and both canonical skills are implemented. The table describes shipped v1 eligibility, not authorization; [UPGRADING.md](../../../../UPGRADING.md#support-matrix) defines installation limits.
 
 ## Ownership and migration rules
 
 | Surface | Allowed action after plan approval | Preserve / defer |
 |---|---|---|
-| Generated file with matching ownership hash | Replace/move/quarantine under a declared migration, with backup | Corrupt or unknown ownership blocks that action |
+| Generated file with matching ownership hash | Write or quarantine under `sync.preview.v1`, with backup | Corrupt or unknown ownership blocks that action |
 | AGENTS managed block | Update the proven-owned block | Preserve surrounding prose and edited/foreign blocks |
-| Machine/project/local TOML | Apply allowlisted key/value migrations with old/new origin and effective-value preview | Keep comments and unrelated entries; ambiguous multiline edits become manual |
+| Machine/project/local TOML | Review/classify with old/new origin and effective-value preview; preserve explicit values (no automatic TOML edits in v1) | Keep comments and unrelated entries; ambiguous multiline edits become manual |
 | Packaged defaults | Show target effective changes; keep inheritance | Do not materialize every default into every repo |
 | Server-locked config | Read and report through existing config APIs | Never override the lock locally or write DK-OS ops |
 | Agent renders/hooks | Re-render selected supported adapters; remove only proven-owned obsolete output | Foreign hooks, explicit agent/model choices and trust remain user-controlled |
 | CI pin/workflow | Offer a separate reviewed patch with validation | Do not treat seeded CI files as owned forever or replace arbitrary workflows |
 | Memory, constitution, principles, decisions, lessons, overrides | Audit and propose patches | No automatic rewriting, deletion, flattening inheritance or renumbering history |
-| Known obsolete machine folders | Explicit allowlisted quarantine with backup and provenance | Unknown content and credentials are never blanket-purged |
-| Legacy project format | Supported versioned bridge after explicit selection and validation | Unsupported/ambiguous layout remains unchanged with a manual route |
+| Known obsolete machine folders | Classify/preserve for separate manual review (no automatic old-folder quarantine in v1) | Unknown content and credentials are never blanket-purged |
+| Legacy project format | No automatic legacy migration; documented 3.8.x adoption bridge or manual review | Unsupported/ambiguous layout remains unchanged with a manual route |
 
 Migration manifests declare: stable ID, supported source/target schemas, applicability, preconditions, exact path/key operations, ownership evidence, inverse/recovery material and validation. The implementation is trusted shipped code; a plan cannot inject migration Python or shell. Never infer “legacy” from a directory name or a generic manifest alone.
 
-Configuration changes use `config.load`/origins and a targeted text-edit function through Transaction or temp+replace. Where existing helpers cannot preserve valid TOML/comment structure, report a manual patch rather than rebuilding the file. No new TOML dependency is assumed.
+Configuration review uses `config.load` and origins; inherited values, explicit choices and server locks remain authoritative. `settings.review.v1` records classification/preservation, not key/value edits. New repairs use supported `config set`/`unset` or an explicitly reviewed patch and a fresh plan. Unknown keys remain unresolved. No TOML rewrite dependency or migration is shipped.
 
 The runtime, central share and shim are shared installation surfaces. Preserve entry caches and override layers. Add build identity to central-share validation so same-version updates cannot retain old templates; invalidate process caches after controlled activation. Keep version/hook startup checks within their current budgets.
 
 ## `$dk-upgrade` — guided alignment
 
-Canonical source proposed: `src/dkify/share/commands/dk-upgrade.md`. Render through existing supported agent adapters and path precedence. Agent entry point accepts a plan/run/report path; it is a skill argument, not a new CLI command that launches a model.
+Canonical source: `src/dkify/share/commands/dk-upgrade.md`. Render through existing supported agent adapters and path precedence. Agent entry point accepts a plan/run/report path; it is a skill argument, not a new CLI command that launches a model.
 
 1. Read the reviewed plan, immutable target, run status, relevant project instructions and structured doctor findings.
 2. Explain refused/unsupported/missing-proof items. Separate automatic migrations from user decisions about settings, agents, models, plugins, hooks or CI.
@@ -38,7 +38,7 @@ The tool emits the invocation and handoff path. It never spawns a nested agent, 
 
 ## `$dk-memory-audit` — recommendation-first policy and memory review
 
-Canonical source proposed: `src/dkify/share/commands/dk-memory-audit.md`. Can also run independently of upgrade.
+Canonical source: `src/dkify/share/commands/dk-memory-audit.md`. Can also run independently of upgrade.
 
 Inputs: explicitly selected machine and/or repo scopes, optional upgrade report and chosen report destination. Audit memories, principles, the effective constitution, decisions, lessons, grounding notes and agent instructions. Use historical/archived material as context only when needed to substantiate a recommendation; do not rewrite history.
 
@@ -51,3 +51,7 @@ Default execution writes only the requested audit report. It does not edit sourc
 ## Completion accounting
 
 “All settings upgraded” means all discovered settings were classified with an outcome, not that every setting was rewritten. A complete technical upgrade reports effective-default changes, preserved choices, server locks, unsupported entries, hook approval state, CI follow-ups and memory recommendations. User-selected manual repairs and policy recommendations remain explicit rather than being hidden behind a single green badge.
+
+Shipped action IDs are allowlisted by migration: `runtime.review.v1`, `share.publish.v1`, `shim.publish.v1`, `settings.review.v1` and `sync.preview.v1`. Schema capability for `move` or other kinds does not imply an automatic migration exists. Plans cannot inject commands or new migration implementations. The existing installer's legacy purge is separate from upgrade and has no new journal guarantees. Unknown global folders are preserved by upgrade.
+
+Fixed post-upgrade validation collects doctor findings and pure sync proof; configured project gates require their own authorized run. Advisory warnings remain visible. Missing proof, prerequisite failures and manual actions cannot be erased by installing a skill.

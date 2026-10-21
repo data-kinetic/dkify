@@ -1,34 +1,21 @@
-# Proposed walkthrough and approval checks
+# Guided upgrade walkthrough
 
-These commands describe the proposal. **`dkify upgrade` and the two new skills do not exist yet.** This walkthrough does not authorize changes to the current machine.
+The CLI and both canonical skills are implemented. This walkthrough documents the reviewed workflow; it does not authorize changes to a real installation or fleet. [UPGRADING.md](../../../UPGRADING.md#reviewed-upgrade) defines the measured automatic activation boundary and manual routes.
 
-## Expected maintainer flow
+1. Run `dkify upgrade --check` to compare immutable installed/upstream identities, including same-version commit changes.
+2. Run `dkify upgrade` on a terminal to select registered projects, review shared impact/settings/actions, go back or cancel. On pipes/JSON the default is check.
+3. Alternatively save a private plan:
 
-1. `dkify upgrade --check` shows installed/upstream identities, including commit changes without version changes.
-2. `dkify upgrade` opens terminal selection. Review target/shared impact, select registered projects, inspect settings/defaults and file actions, then save/review the plan. Cancel before apply changes no tool, configuration or project files.
-3. Clear active work and unresolved choices. Confirm the target/action digest. Preparation proves candidate and recovery material before activation; project migrations follow fresh-runtime verification.
-4. Review each project's doctor/sync/verification evidence. Hook trust or an edited render remains visibly awaiting-trust/manual rather than disappearing into a success count.
-5. Invoke `$dk-upgrade <report-path>` in the current agent session for unresolved alignment choices. New repairs get separate review and verification.
-6. Optionally invoke `$dk-memory-audit <selected-scope/report-path>`. Read evidence-linked recommendations and patches before approving source-memory edits.
+   ```bash
+   dkify --json upgrade --plan /private/path/upgrade.json --all
+   # Inspect selection, exclusions, findings, shared impact and action_digest.
+   dkify --json upgrade --apply /private/path/upgrade.json --yes
+   ```
 
-## Expected automated flow
+4. Clear active work and unmet prerequisites before applying. `--all` grants no consent; `--yes` cannot waive stale inputs or ownership/recovery checks. Applying pins the reviewed target rather than resolving its ref again.
+5. Read per-root `verified`, `deferred`, `blocked`, `awaiting-trust` or `failed` outcomes, retained warnings and excluded-root compatibility uncertainty. Required doctor/sync proof and exact hook trust cannot be inferred from installation success.
+6. Use `$dk-upgrade <plan-or-run-path>` for separately reviewed alignment repairs. Optionally invoke `$dk-memory-audit <scope and report destination>`; it reports recommendations without rewriting source memories.
 
-```bash
-dkify --json upgrade --plan /private/path/upgrade.json --all
-# Review plan, exclusions, shared impact and digest outside this process.
-dkify --json upgrade --apply /private/path/upgrade.json --yes
-```
+A nonzero plan can still be useful. Changed inputs need a fresh plan/review. Supported interrupted runs use `--resume RUN_ID --yes` or `--rollback RUN_ID --yes`; restored runs require a fresh plan for forward work. A completed replay verifies target/postimages and makes no further migration changes. If the CLI cannot start, review and execute the exact run-root `recovery-command.txt` using its retained external Python/controller. Recovery refuses unknown partial files and later edits; follow the documented manual conflict route, not a force overwrite.
 
-A nonzero plan result may contain a useful plan with unresolved findings. `--all` grants no consent. Changed inputs invalidate the plan. JSON execution never waits for a terminal decision.
-
-Resume/rollback uses a private run journal and retains conflict evidence. A recovery rehearsal in a temporary machine must reconstruct the old CLI with the network disabled; moving a staged virtual environment into place does not qualify.
-
-## Milestone 1 evidence to bring back
-
-- Actual core allocation/reclaim proposal, preserving existing capabilities and startup budgets.
-- Temporary-install experiment: normal upgrade, interrupted uv replacement, termination recovery, offline reconstruction and fresh-process target verification.
-- Supported installation/platform boundary and explicit unsupported/manual cases.
-- Preview fixture proving zero installed/config/project-content changes and stable action digests.
-- Typed doctor finding codes and target-build central-share identity behavior.
-
-Plan approval does not authorize an upgrade of Nick's installation or registered projects. Those mutations require the later concrete plan/consent flow.
+Preparation verifies actual offline reconstruction before automatic activation. Tests use private temporary uv tool/bin/home/cache directories and synthetic registries; they do not upgrade the maintainer’s installation. Existing installer execution remains a separate noninteractive `setup --sync-all` path.
