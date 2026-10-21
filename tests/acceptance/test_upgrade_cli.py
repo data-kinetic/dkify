@@ -328,6 +328,21 @@ def actual_cli(dk, upstream, tmp_path):
     return invoke, commit, environment
 
 
+def test_actual_cli_first_cold_plan_preserves_entire_runtime(actual_cli, tmp_path):
+    invoke, commit, environment = actual_cli
+    # No installed --check/--plan invocation precedes this snapshot. Include
+    # bytecode, all other runtime files and modes; no cache exclusion/prewarm.
+    assert not list(environment.rglob("*.pyc"))
+    before = snapshot(environment, skip=())
+    destination = tmp_path / 'private/cold.json'
+    reviewed = invoke('--plan', str(destination))
+    assert reviewed.returncode == 1, reviewed.stdout + reviewed.stderr
+    document = read(destination)
+    assert document['target']['source']['commit'] == commit
+    assert document['current']['source']['commit'] == 'a' * 40
+    assert snapshot(environment, skip=()) == before
+
+
 def test_actual_cli_apply_repeat_resume_rollback_and_retained_provenance(actual_cli, dk, tmp_path):
     from dkify import upgrade_bootstrap as b
     invoke, commit, environment = actual_cli

@@ -199,7 +199,7 @@ def run(argv: str | list[str], *, cwd: Path | str | None, env: dict | None = Non
                 group.append(proc.pid)
                 _live.add(proc.pid)
                 if watchdog:
-                    dog = subprocess.Popen([sys.executable, "-I", "-c", _WATCHDOG, str(proc.pid)],
+                    dog = subprocess.Popen([sys.executable, "-I", "-B", "-c", _WATCHDOG, str(proc.pid)],
                                            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                            stderr=subprocess.DEVNULL, start_new_session=True)
             finally:
