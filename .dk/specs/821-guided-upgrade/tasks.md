@@ -21,7 +21,7 @@ All production additions depend on recording T004. Nick approved local stage clo
 - [x] T006 [P] [US1] [kind:code] [model:premium] Resolve trusted immutable upstream commits and installed provenance without touching the installation (FR-001, FR-003) — `src/dkify/upgrade.py`, `tests/unit/test_upgrade.py`
 - [x] T021 [US1] [needs:T006] [kind:code] [model:premium] Isolate trusted discovery from caller Git configuration, reject external launchers and validate staged sources without executable Git metadata (FR-001, FR-003) — `src/dkify/upgrade.py`, `tests/unit/test_upgrade.py`
 - [x] T007 [US1] [needs:T005,T006,T021] [kind:code] [model:premium] Assess registered worktrees and configuration/ownership changes through a pure target-owned preview path (FR-002, FR-005, FR-007, FR-008) — `src/dkify/upgrade.py`, `src/dkify/scaffold.py`, `src/dkify/config.py`, `src/dkify/render.py`, `tests/unit/test_upgrade_inventory.py`, `tests/unit/test_sync_check.py`, `schemas/dk.upgrade.plan.v1.json`, `schemas/dk.upgrade.run.v1.json`, `tests/unit/test_upgrade_contracts.py`
-- [ ] T008 [US1] [needs:T007] [kind:code] [model:mid] Register nonmutating check/plan modes with canonical fingerprints and structured outcomes (FR-001, FR-002, FR-003, FR-010, FR-013, SC-002, SC-005) — `src/dkify/upgrade.py`, `src/dkify/cli.py`, `tests/acceptance/test_upgrade.py`
+- [x] T008 [US1] [needs:T007] [kind:code] [model:mid] Register nonmutating check/plan modes with canonical fingerprints and structured outcomes (FR-001, FR-002, FR-003, FR-010, FR-013, SC-002, SC-005) — `src/dkify/upgrade.py`, `src/dkify/cli.py`, `tests/acceptance/test_upgrade.py`
 
 ## Phase 5 — US2 recoverable shared activation
 
