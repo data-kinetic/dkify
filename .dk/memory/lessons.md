@@ -24,3 +24,9 @@ What went wrong, why, and what to do instead. Read before work that resembles so
 **Why**: Each report begins with the same feature heading; the own-tree MEMHY regression checks repeated H1/H2 headings even when no tag is active in this checkout.
 **Do instead**: Give each recorded report a stage-specific heading, preserve its evidence, and run the focused own-tree memory-hygiene test after checkpoint-doc changes before preparing the next wave.
 **Verification**: T013 attempt evidence is retained; the unchanged approved migration source will retry after the baseline documentation correction.
+
+
+## L-20261021-partial-installer-images — an environment marker does not prove completed files (2026-10-21)
+**What happened**: Parallel live-uv interruption tests stopped after pyvenv.cfg appeared and left an existing zero-byte _virtualenv.pth; strict recovery refused its unproven bytes.
+**Why**: Environment creation writes multiple files; a marker can coexist with another file between create and write. An isolated pass does not disprove the retained failure.
+**Do instead**: Keep production image checks strict. Distinguish measured image-compatible interruption proof from unrecognized partial-write refusal, and retain actual live-process/lock/watchdog evidence for both supported claims.

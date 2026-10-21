@@ -71,5 +71,16 @@
     },
     "source": "dk-analyze",
     "fix": "Resolved by T025 verified4e6c8940/integratedaafcf206;3724pass/3optionalskips257.39s, landedreviewapprove0.98 with artifact/state-preservation and repeatrollback controls."
+  },
+  {
+    "id": "A8",
+    "severity": "high",
+    "title": "Live interruption test assumes pyvenv.cfg proves all existing runtime files are complete",
+    "location": {
+      "path": "tests/acceptance/test_upgrade_recovery.py",
+      "line": 190
+    },
+    "source": "T014 focused regression",
+    "fix": "Assigned T026 test-only: observe proven existing images while retaining live uv/group/lock/watchdog evidence; add explicit unrecognized zero-byte partial refusal. Production checks unchanged; frozen T014 retries afterward."
   }
 ]

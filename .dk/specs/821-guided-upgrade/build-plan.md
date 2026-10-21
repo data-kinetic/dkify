@@ -1,6 +1,6 @@
 # Build execution plan: 821-guided-upgrade
 
-Current: Stages1–4 closed locally;18/25 tasks landed. Stage5 T014 premium→T015 mid serial, both judged; T025 lifecycle fix integrated/approved. Core18,002/18,350 leaves348 forT014/T015/T016. Stage6 strategy unchanged; no unassigned critical/high finding.
+Current: Stages 1–4 closed locally; 18/26 tasks landed. Stage 5 T026 premium → frozen approved T014 premium → T015 mid serial, all judged. Core 18,002/18,350; pending T014 adds 61. No unassigned critical/high finding.
 
 
 ## Stage 1 — Setup and feasibility
@@ -95,3 +95,8 @@ T013 preverifyapproved0.95, frozenpendingcore17989(+216). Firstfullverify hit le
 T01358ee258e integrated1a231959/tickb0b12f37, fullretry3724pass/3optionalskips/309.39s, landedreviewapprove0.95. Add T025 mid(premiumfallback), sameStage5 afterT013/beforeT014, torejectforwardretriesofrestoredjournals beforeanyartifactwrite andundercontrollerlock. Isolatedreal-fresh_plan reproductionprovedexit1/recovery-required overwrittenstate forapply/resume; expectedstale2/changedfalse/restoredpreserved. ClosedStage4 staysimmutable. T025 explicitlyownsupgrade.py/CLIacceptancetest; T014 needsT025. All14FR/sevenSCassigned; no unassignedcritical/highcoveragefinding, Jevnotconfigured. No cap/dependency/gatechange.
 
 T025 landed4e6c8940/integratedaafcf206,firstgate3724pass/3optionalskips257.39s; landedreview0.98. A7 resolved. T014/T015/T016 reuseconfigreview/doctor/commonplanUI; all14FR/sevenSC assigned, no dependency/cap/gatechange.
+
+
+## T014 review and T026 interruption boundary
+
+T014 source approved 0.93; 25 settings controls passed, but two broader focused runs failed live uv reconstruction. The final retained fixture has an existing zero-byte _virtualenv.pth where the proven image requires different bytes. Strict recovery correctly refused it. Wave17 abandoned before full verify; exact three approved files and manifest retained in ignored run20261021T133700-b27bfb/T014-approved. Add T026 test-only in Stage5 before T014: retain actual live uv/session/lock/watchdog evidence, observe an image-compatible interruption point rather than assuming pyvenv.cfg proves all existing files, and explicitly prove zero-byte/unrecognized partial-file refusal without artifact mutation. Do not claim arbitrary partial-write automatic recovery. No production check, gate, cap or dependency change. T019 must document this measured boundary. All14FR/sevenSC remain assigned; graph check and focused MEMHY required before prepare.

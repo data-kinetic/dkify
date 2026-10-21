@@ -37,3 +37,6 @@ Stage4 combinedhead fcdd9019 gate passed3694tests/188.63s including privatecaptu
 T013 verified58ee258e/integrated1a231959,3724pass/3optionalskips/309.39s; landedhashes confirmedjudge0.95. FirstoverallgatefailedleadduplicatechangelogH2, baselinefixedaed2dc16/focusedMEMHYgreen. T025 newfollowup prevents forwardapply/resume fromoverwritingrestoredjournalstate; readonlyreproductionconfirmedexit1wrongstate. ThenT014settings/T015freshinstalledvalidation.
 
 T025 verified4e6c8940/integratedaafcf206,3724pass/3optionalskips/257.39s; landedreview0.98. Restoredforwardretries nowstale2/changedfalse withoutartifactwrites; rollbackreplayallowed. Allcritical/highfindingsresolvedorassignedpendingtasks; nextT014 usesexistingredactedconfigreview.
+
+
+T014 source approved0.93, frozen at run20261021T133700-b27bfb/T014-approved (ignored), +61 core. Two broad focused runs hit existing live-uv interruption test; final retained _virtualenv.pth is zero bytes and fails proven-image comparison correctly. Wave17 officially abandoned before full verify. T026 test-only fixes observation boundary and proves safe partial-file refusal before unchanged T014 retry. No production weakening;18/26 landed.
