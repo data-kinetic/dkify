@@ -42,7 +42,7 @@ jobs:
       # bun runs the OMP extension fixtures (tests/unit/test_omp_extension.py), which skip
       # without it. Neither ubuntu-latest nor our runner image (.github/runners/Dockerfile)
       # ships bun, so until DKOSPLAT-100 they never ran in CI.
-      # Pinned at OMP's own minimum (Bun >= 1.3.14, _research/native/omp.md): the oldest bun
+      # Pinned at OMP's supported minimum (Bun >= 1.3.14): the oldest bun
       # a user's OMP can load the extension with.
       - uses: oven-sh/setup-bun@v2
         with:

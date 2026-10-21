@@ -21,3 +21,7 @@ owner: "Maintainer or team"
 Pass the actual path to `/dk-auto .dk/intents/001-public-readiness.md` (in Codex, `$dk-auto`). The agent records the source path/version in feature memory and derives the feature spec, plan and tasks, preserving the brief.
 
 Number allocation and metadata are authoring conventions; there is no new numbering command, distributed lock or runtime metadata validator. The branch guard recognizes numbered names for current-branch work; unrelated intents already on main, README, malformed names and deleted documents do not count. Existing `.dk/plans/*.md` remains supported for older consumers. New authoring uses intents. Declared intents commit with task work; undeclared scratch intents remain outside the task.
+
+## Retired working inputs
+
+Root `briefs/` and `_research/` were removed from the current tree at the owner's request. Historical feature specs/checkpoints keep their original source paths; retrieve those inputs from baseline `e8fa348e79eab9cd6c6adf31071e58a026b08289` as described in [the development guide](development.md#historical-inputs). Future work briefs belong in numbered intents. Local agent/editor/diagram outputs are ignored; packaged agent templates remain tool source. This cleanup does not erase Git history or provide public-visibility clearance.

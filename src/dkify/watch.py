@@ -6,7 +6,7 @@ that says what happened — so a background caller is woken by the watcher, neve
     dkify watch feature [F]   [--until change|done]    task-state deltas, blockers, stage
     dkify watch session       [--idle 10m] [--nudge]   no new events and no commits
 
-Rules, from the dev-watcher brief that worked (_research/briefs/dev-watcher/):
+Watcher rules:
 - one event per state change, never a stream; unchanged polls print nothing;
 - review findings are recorded for EVERY commit seen (original_commit_id), deduped by
   comment id — never head-only (#450: head-only hid two findings for three rounds);

@@ -1,7 +1,7 @@
 ---
 id: "017"
 title: "Prepare a clean, portable public dkify repository"
-version: "1.0.0"
+version: "1.1.0"
 created: "2026-10-21"
 updated: "2026-10-21"
 status: "ready"
@@ -21,6 +21,12 @@ sources:
 Present dkify as a small, understandable open-source scaffolding tool that a new user can install without private access. The public source tree contains the runtime, required shared assets, useful tests, concise documentation and supported maintenance tooling. Private briefs, operational state and obsolete artifacts are removed from the publication surface after preservation and review.
 
 This intent is the execution brief for the cleanup. It records the audit and proposed work; it does not claim the repository is ready or authorize a visibility switch. Create feature specs and their implementation plans for the workstreams before editing product code. Each resulting feature records this intent's path and document version in its memory.
+
+## Preparation included in PR #821
+
+Nick separately authorized removing root `briefs/`, `_research/` and local agent/Archify working artifacts from the repository. This PR removes the four tracked briefs, 31 research files and the tracked generated `.codex/hooks.json`; ignores local agent/editor/diagram folders; and replaces live research references with a concise development guide. Existing ignored local outputs are preserved, and sync regenerates hook configuration locally after the tracked deletion. Required packaged templates/fixtures remain in `src/dkify/share/`.
+
+Historical inputs remain retrievable at baseline `e8fa348e79eab9cd6c6adf31071e58a026b08289`; see [the development guide](../../docs/development.md#historical-inputs). This is current-tree preparation only. The dated audit below still describes the pre-cleanup baseline; W1 must refresh it. No history/branch deletion, private archive clearance, runner/security-setting change, release or visibility switch is included. Remaining workstreams are still pending.
 
 ## Current state (verified 2026-10-21)
 
@@ -102,7 +108,7 @@ W1 produces a manifest covering **every tracked path**, with current path, propo
 |---|---|---|
 | `src/dkify/`, required `share/` assets, installer and build inputs | Retain as product | Package manifests, isolated install and CLI/scaffold smoke |
 | `tests/`, `schemas/`, public fixtures | Retain as maintainer source; sanitize private examples | Full tests and schema/tag conformance; runtime tag fixtures preserved |
-| `briefs/`, internal `_research/` | Extract public design into `docs/architecture.md`; privately archive originals outside public Git | Review every document and replace live links, especially AGENTS.md's Lazarus references |
+| `briefs/`, `_research/` | Removed from current tree by the owner-authorized preparation above; concise guidance lives in `docs/development.md` | Originals remain in pinned Git history; historical/privacy review and private archival remain W1/W6 work |
 | `.dk/dkify.sqlite` and any related operational state | Private backup then remove tracked database; narrowly ignore recurrence | Verify backup restore/integrity; confirm no active reader or migration needs it |
 | `.dk/intents/`, `.dk/specs/`, `.dk/memory/` | Keep active and useful public-safe material; privately archive/sanitize internal delivery history | Preserve #806 and unresolved work; review owner decisions, customer/operator details and embedded evidence |
 | `docs/agent-onboarding.md` | Split useful public maintenance guidance from private handoff; archive private original | No public dependency on mailbox paths, private hosts or owner-only operational context |
@@ -111,7 +117,8 @@ W1 produces a manifest covering **every tracked path**, with current path, propo
 | `scripts/release_image.py`, `scripts/bump_version.py` | Retain if their supported feature remains | Existing release tooling tests; no workflow dispatch or publication required |
 | `scripts/dk_clean.py`, `scripts/context_mode/`, replay/migration helpers | Classify individually; retain documented users, archive only obsolete tools | Check shared config references, callers, tests, fixtures and replacement instructions |
 | `.env.example`, editor/agent configuration | Retain only generic supported configuration | Names/examples only; no real environment values, credentials or local absolute paths |
-| Untracked root drafts and generated local state | Preserve privately or apply narrowly scoped ignores after review | Record classification, avoid global blanket ignores and destructive cleanup |
+| Local agent/editor/diagram folders | Root-anchored ignores added by the preparation above; tracked hook config removed | Prove clean-checkout sync recreates supported surfaces; packaged templates remain installed assets |
+| Other untracked root drafts and generated local state | Preserve privately or apply narrowly scoped ignores after review | Record classification, avoid global blanket ignores and destructive cleanup |
 
 A removal from the current tree, or a move into `archive/` in the same public repo, does **not** remove historical exposure. W6 addresses history and hosted artifacts separately. This intent itself contains internal audit context and must receive the same publication review.
 

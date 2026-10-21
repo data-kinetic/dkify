@@ -51,4 +51,4 @@ Shortcuts and helpers:
   - `dkify marketplace` creates, validates and publishes marketplace repos.
 - **Offline by default.** Connecting to DK-OS (`dkify connect`) is opt-in.
 
-The rebuild plan is [`_research/plan-lazarus.md`](_research/plan-lazarus.md), and the DK-OS runtime plan is [`_research/plan-runtime.md`](_research/plan-runtime.md).
+For the source layout, maintainer setup and checks, see [the development guide](docs/development.md). Standalone work briefs follow the [numbered intent convention](docs/intents.md); implementation plans live with their feature specs.

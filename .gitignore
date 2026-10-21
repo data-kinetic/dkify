@@ -5,6 +5,16 @@ dist/
 src/dkify/_build.json
 .DS_Store
 
+# Local working artifacts; product templates live under src/dkify/share/.
+/briefs/
+/_research/
+/.agents/
+/.claude/
+/.codex/
+/.omp/
+/.cursor/
+/.archify/
+
 # dk:generated:start
 .agents/skills/dk-*/
 .agents/skills/lessons-learned/
