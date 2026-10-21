@@ -1633,6 +1633,17 @@ def retain_controller(journal, site: Path) -> None:
     journal.save()
 
 
+def restored_retry(journal, operation: str) -> bool:
+    from dkify import emit
+
+    if journal and operation != 'rollback' and (journal.run['state'] == 'restored' or journal.run['runtime_status'] == 'restored'):
+        emit.result(dict(journal.run, status='blocked', changed=False, code='upgrade.stale-plan',
+            reason='Restored runs require a new reviewed plan before activation'),
+            'Upgrade stopped: restored runs require a new reviewed plan before activation')
+        return True
+    return False
+
+
 def mutate(args) -> int:
     from dkify import emit, paths, upgrade_bootstrap as b
 
@@ -1649,6 +1660,8 @@ def mutate(args) -> int:
         plan = Journal(home / 'upgrades' / run_id).plan
     directory = home / 'upgrades' / run_id
     existing = Journal(directory) if directory.exists() else None
+    if restored_retry(existing, operation):
+        return 2
     review = operation_review(plan, operation if not existing or operation == 'rollback' else 'resume', existing)
     if not consent(review, args.yes):
         emit.result({'status': 'cancelled', 'changed': False}, 'Upgrade cancelled before mutation')
@@ -1656,6 +1669,8 @@ def mutate(args) -> int:
     with b.upgrade_locks(home, plan['selected_roots']):
         directory = home / 'upgrades' / run_id
         journal = Journal(directory) if directory.exists() else None
+        if restored_retry(journal, operation):
+            return 2
         preparing = journal is not None and journal.run['state'] == 'planned' and journal.run['runtime_status'] == 'unchanged'
         if journal is None or preparing:
             fresh_plan(plan)
@@ -1842,6 +1857,9 @@ def controller_main(directory: str, operation: str) -> int:
         if operation not in ('apply', 'resume', 'rollback') or journal.directory.parent != paths.dk_home() / 'upgrades':
             raise DiscoveryError('Invalid controller request')
         with proc.interruptible(), b.upgrade_locks(paths.dk_home(), journal.plan['selected_roots']) as descriptor:
+            journal = Journal(Path(directory))
+            if restored_retry(journal, operation):
+                return 2
             grant = journal.run['consent']
             if not grant or grant['action_digest'] != journal.plan['action_digest'] or set(grant['granted']) != set(journal.plan['required_consents']):
                 raise DiscoveryError('Exact-plan consent is missing')
@@ -1867,8 +1885,6 @@ def controller_main(directory: str, operation: str) -> int:
                 mode = 'recover'
             else:
                 fresh_plan(journal.plan, journal)
-                if journal.run['state'] == 'restored':
-                    raise DiscoveryError('Restored plans require a new review')
                 request = evidence_path.parent / 'activate.json'
                 mode = 'activate'
             material = evidence['candidate'] if mode == 'activate' else evidence

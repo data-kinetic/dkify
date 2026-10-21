@@ -369,6 +369,43 @@ def test_actual_cli_apply_repeat_resume_rollback_and_retained_provenance(actual_
     assert json.loads(checked.stdout.splitlines()[-1])['current']['source']['commit'] == 'a' * 40, checked.stdout
     assert not (dk.home / 'share').exists() and not (dk.home / 'bin/dkify').exists()
     assert len((journal / 'events.jsonl').read_text().splitlines()) >= 6
+    # Both CLI entry points and the retained controller must refuse forward
+    # retries before consent, reconciliation or any journal/artifact writes.
+    from dkify import upgrade as u
+    before = snapshot(dk.home)
+    runtime_before = snapshot(environment)
+    for args in [('--apply', str(destination)), ('--resume', run_id)]:
+        for consent in ((), ('--yes',)):
+            refused = invoke(*args, *consent)
+            outcome = json.loads(refused.stdout.splitlines()[-1])
+            assert refused.returncode == 2, refused.stdout + refused.stderr
+            assert outcome['code'] == 'upgrade.stale-plan' and outcome['changed'] is False
+            assert outcome['state'] == 'restored' and outcome['runtime_status'] == 'restored'
+            assert outcome['status'] == 'blocked' and 'new reviewed plan' in outcome['reason']
+            assert 'upgrade.review' not in refused.stdout
+            assert snapshot(dk.home) == before
+            assert snapshot(environment) == runtime_before
+    # Include an interrupted final rollback journal: the runtime proof alone
+    # must prevent reactivation even when the final state was not yet saved.
+    for state in ('restored', 'recovery-required'):
+        document = read(journal / 'run.json')
+        document['state'] = state
+        b.durable_json(journal / 'run.json', document)
+        before = snapshot(dk.home)
+        for operation in ('apply', 'resume'):
+            command = u.controller_command(u.Journal(journal), operation)
+            refused = subprocess.run(command, cwd=dk.user_home, env=dict(dk.env, DKIFY_UPGRADE_JSON='1'),
+                text=True, capture_output=True, timeout=180)
+            outcome = json.loads(refused.stdout.splitlines()[-1])
+            assert refused.returncode == 2, refused.stdout + refused.stderr
+            assert outcome['code'] == 'upgrade.stale-plan' and outcome['changed'] is False
+            assert outcome['state'] == state and outcome['runtime_status'] == 'restored'
+            assert snapshot(dk.home) == before
+            assert snapshot(environment) == runtime_before
+    repeated = invoke('--rollback', run_id, '--yes')
+    assert repeated.returncode == 0, repeated.stdout + repeated.stderr
+    outcome = json.loads(repeated.stdout.splitlines()[-1])
+    assert outcome['state'] == 'restored' and outcome['changed'] is False
 
 
 def test_actual_cli_rejects_rehashed_actions_consents_and_runtime_drift(actual_cli, dk, tmp_path):
@@ -447,7 +484,7 @@ def test_actual_cli_direct_controller_restores_when_cli_is_missing(actual_cli, d
         path = journal / 'controller' / relative
         original = path.read_bytes()
         path.write_bytes(original + b'changed retained controller')
-        refused = invoke('--resume', outcome['run_id'], '--yes')
+        refused = invoke('--rollback', outcome['run_id'], '--yes')
         assert refused.returncode == 2 and 'snapshot differs' in refused.stdout, refused.stdout + refused.stderr
         path.write_bytes(original)
 
