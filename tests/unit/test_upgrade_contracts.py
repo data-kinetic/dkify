@@ -184,3 +184,49 @@ def test_catalog_covers_every_typed_diagnostic():
     for code in codes:
         assert f'`{code}`' in catalog
     assert schema('run')['properties']['findings']['items'] == schema('plan')['properties']['findings']['items']
+
+
+def test_catalog_expansion_is_complete_in_every_embedded_finding_contract():
+    import re
+    catalog = (REPO / '.dk/specs/821-guided-upgrade/contracts/diagnostics.md').read_text()
+    codes = set(re.findall(r'\| `((?:doctor|upgrade)\.[a-z-]+)` \|', catalog))
+    def walk(node):
+        if isinstance(node, dict):
+            if 'code' in node.get('properties', {}) and 'severity' in node['properties']:
+                assert set(node['properties']['code']['enum']) == codes
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+    walk(schema('plan'))
+    walk(schema('run'))
+
+
+def test_live_producer_shapes_match_source_contract(tmp_path, monkeypatch):
+    from _entries import git
+    from dkify import emit, paths, scaffold, upgrade
+    monkeypatch.setenv('DKIFY_HOME', str(tmp_path / 'home'))
+    monkeypatch.setenv('DKIFY_NO_EVENTS', '1')
+    monkeypatch.setenv('GIT_CONFIG_GLOBAL', '/dev/null')
+    monkeypatch.setenv('GIT_CONFIG_NOSYSTEM', '1')
+    root = tmp_path / 'app'
+    root.mkdir()
+    git(root, 'init', '-q')
+    git(root, '-c', 'user.name=Test', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false',
+        'commit', '--allow-empty', '-m', 'fixture')
+    emit.configure(json_mode=False, project=None)
+    assert scaffold.init(root, ['codex']) == 0
+    paths.dk_home().mkdir(exist_ok=True)
+    (paths.dk_home() / 'projects.txt').write_text(str(root) + '\n')
+    (root / 'AGENTS.md').unlink()
+    result = upgrade.preview_v1({'root': str(root)})
+    assert result['actions'] and result['ownership_valid'], result
+    properties = schema('plan')['properties']
+    row = upgrade.inventory()[0]
+    for key in ('settings', 'findings', 'ownership_valid', 'configured_agents', 'available_agents', 'format', 'dirty_paths'):
+        row[key] = result[key]
+    assert usage.problems(row, properties['projects']['items']) == []
+    for group in ('actions', 'input_fingerprints', 'findings'):
+        for value in result[group]:
+            assert usage.problems(value, properties[group]['items']) == [], value
