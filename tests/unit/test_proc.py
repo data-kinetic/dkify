@@ -250,3 +250,41 @@ def test_a_leader_that_exits_returns_though_a_leaked_child_holds_its_pipes(tmp_p
     finally:
         with contextlib.suppress(OSError):
             os.kill(pid, signal.SIGKILL)
+
+
+def test_watchdog_cold_venv_startup_preserves_runtime_bytes(tmp_path, monkeypatch) -> None:
+    """-I ignores the parent's bytecode setting, including during .pth startup imports."""
+    import venv
+    from dkify import proc
+
+    environment = tmp_path / "cold-venv"
+    venv.EnvBuilder(with_pip=False).create(environment)
+    site = next(environment.glob("lib/python*/site-packages"))
+    marker = tmp_path / "startup-executed"
+    (site / "cold_probe.py").write_text(f"from pathlib import Path\nPath({str(marker)!r}).write_text('started')\n")
+    (site / "cold_probe.pth").write_text("import cold_probe\n")
+
+    def snapshot():
+        return {str(p.relative_to(environment)): (p.read_bytes(), p.stat().st_mode)
+                for p in environment.rglob("*") if p.is_file()}
+
+    before = snapshot()
+    assert not list(environment.rglob("*.pyc"))
+    monkeypatch.setenv("PYTHONDONTWRITEBYTECODE", "1")
+    monkeypatch.setattr(sys, "executable", str(environment / "bin/python"))
+    real_popen, spawned = subprocess.Popen, []
+
+    def capture(*args, **kwargs):
+        child = real_popen(*args, **kwargs)
+        spawned.append(child)
+        return child
+
+    monkeypatch.setattr(subprocess, "Popen", capture)
+    code, out, err, timed_out = proc.run(["/bin/echo", "child"], cwd=tmp_path, timeout=30)
+    assert (code, out, err, timed_out) == (0, b"child\n", b"", False)
+    assert len(spawned) == 2
+    # Wait on the actual released watchdog: proc.run deliberately does not wait
+    # for interpreter startup, so an immediate snapshot could miss the write.
+    assert spawned[-1].wait(timeout=30) == 0
+    assert marker.read_text() == "started"
+    assert snapshot() == before
