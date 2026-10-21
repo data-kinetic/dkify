@@ -13,7 +13,7 @@ Short-lived context for this feature, read at the start of every session that wo
 - Reproduced on 2026-10-21 (research.md R0): #754 and #752 commit foreign staged and unstaged edits; a red verify also reverts a foreign edit (worse than either issue says); #756's prepare hides another session's work and abort cannot restore it after that session keeps writing.
 - Ownership = the row's declared paths + the feature's spec directory + the tick; a row with no declarations keeps today's rule and warns (spec Clarifications).
 - Swarm: no stash at all; git refuses any merge over staged changes or over a foreign file the lane touches (research.md R2), so `merge_lane` keeps that lane. Full gates refuse a dirty tree (`[gates] lane` only).
-- From T003 on, this branch's own verify commits only declared paths.
+- Swarm stage first (T002–T004) so the stash removal frees the lines the ownership stage (T005–T007) spends; the budget test runs in every task's gate. From T006 on, this branch's own verify commits only declared paths.
 - `743-remote-gates` (another lane, stacked) edits `taskrun.py` in other hunks; expect a small rebase, never touch its worktree.
 
 ## Open questions

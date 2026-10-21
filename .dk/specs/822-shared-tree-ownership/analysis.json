@@ -19,7 +19,7 @@
    "line": 25
   },
   "source": "dk-analyze",
-  "fix": "Intended: the two stages are separate PRs and both code rows are premium and high-risk, so the stack lane runs them one at a time. The swarm half (T005-T007) does not depend on the task half in code; if speed matters more than PR order, move Phase 3 beside Phase 2."
+  "fix": "Intended: the two stages are separate PRs, both code rows are premium and high-risk, and the swarm stage must land first to free the core lines the ownership stage spends (the budget test runs in every task's gate), so the stack lane runs them in order."
  },
  {
   "id": "A3",
@@ -35,10 +35,10 @@
  {
   "id": "A4",
   "severity": "low",
-  "title": "T003 declares the whole tests/ tree",
+  "title": "T006 declares the whole tests/ tree",
   "location": {
    "path": ".dk/specs/822-shared-tree-ownership/tasks.md",
-   "line": 30
+   "line": 36
   },
   "source": "dk-analyze",
   "fix": "Deliberate: it may have to declare a path in any existing test that relied on an undeclared commit; phases keep it from sharing a wave."
@@ -46,24 +46,24 @@
  {
   "id": "A5",
   "severity": "info",
-  "title": "No test pins that plugin gates now receive owned files only in DK_CHANGED_FILES (applied: T002 asserts it)",
+  "title": "No test pins that plugin gates now receive owned files only in DK_CHANGED_FILES (applied: T005 asserts it)",
   "location": {
    "path": ".dk/specs/822-shared-tree-ownership/plan.md",
-   "line": 30
+   "line": 35
   },
   "source": "dk-analyze",
-  "fix": "applied in T002"
+  "fix": "applied in T005"
  },
  {
   "id": "A6",
   "severity": "info",
-  "title": "unowned excludes sync-managed paths, but no test pins the exclusion (applied: T002 asserts it)",
+  "title": "unowned excludes sync-managed paths, but no test pins the exclusion (applied: T005 asserts it)",
   "location": {
    "path": ".dk/specs/822-shared-tree-ownership/plan.md",
    "line": 59
   },
   "source": "dk-analyze",
-  "fix": "applied in T002"
+  "fix": "applied in T005"
  },
  {
   "id": "A7",
@@ -75,5 +75,17 @@
   },
   "source": "dk-analyze",
   "fix": "none"
+ },
+ {
+  "id": "A8",
+  "severity": "high",
+  "title": "Core budget: the ownership row (+8) would be red before the stash removal (-50) lands, because test_core_line_budget runs in every task's gate",
+  "location": {
+   "path": ".dk/specs/822-shared-tree-ownership/tasks.md",
+   "line": 16
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 1: phases reordered, swarm (T002-T004) before task ownership (T005-T007); stages and plan Rollout updated.",
+  "status": "fixed"
  }
 ]

@@ -22,7 +22,7 @@ No `NEEDS RESEARCH` remains: git's merge refusals were checked on 2026-10-21 (re
 
 ## Principles check
 
-- **1 Plan before code**: this plan; one task, one commit; two stages, one PR each (task ownership, then swarm).
+- **1 Plan before code**: this plan; one task, one commit; two stages, one PR each (swarm first, then task ownership).
 - **2 Verify before done**: every behaviour change has a red-first test row; the merged head's full gates keep judging integration, and refuse to judge a tree holding foreign work rather than pass it (FR-010). Ownership must not replace integration verification: a green task that left its own undeclared edit uncommitted is reported, not hidden.
 - **3 Portable, agent-native core**: no hook-side edit log (rejected, research.md R1); the declaration clause the agent already writes is the record.
 - **4 Predictable scaffolding**: dkify writes less into the user's tree (no stash, no rollback of unowned paths). Mutations stay scoped: `git commit -- <paths>` already takes a pathspec in verify.
@@ -114,8 +114,8 @@ Gate: this repository's configured gate (`uv run pytest -n auto -m "not timing" 
 
 ## Rollout
 
-- Two stages, one PR each: Stage 1 = Phase 2 (task ownership, closes #754 and #752), Stage 2 = Phase 3 (swarm, closes #756). Polish lands with Stage 2.
-- From T003 on, this branch's own `task verify` uses the new rule: every later row declares every file it changes (they do).
+- Two stages, one PR each: Stage 1 = Phases 1–2 (swarm, closes #756), Stage 2 = Phases 3–4 (task ownership, closes #754 and #752; stacked on Stage 1). Swarm goes first because the configured gate runs `test_core_line_budget` on every task: the stash removal (≈ −50) must land before the ownership rule (≈ +8) or that row is red.
+- From T006 on, this branch's own `task verify` uses the new rule: every later row declares every file it changes (they do).
 - Reversal: revert the stage's PR. No data migration; attempts written with `unowned` stay readable by older dkify (unknown fields are ignored).
 - Conflicts to expect: `743-remote-gates` edits `taskrun.py` (`detect_agent`, `_env_failed`) and `report.py`, not the hunks here; #806 touches none of these files.
 

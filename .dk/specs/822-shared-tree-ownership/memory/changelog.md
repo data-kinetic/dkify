@@ -5,3 +5,4 @@
 - 2026-10-21 — plan.md and research.md (R0–R4); decisions D-20261021-task-owns-declared-paths and D-20261021-swarm-never-stashes appended to `.dk/memory/decisions.md`.
 - 2026-10-21 — tasks.md: 9 tasks in 4 phases (2 premium code rows); `dkify graph check` clean.
 - 2026-10-21 — /dk-analyze: critical 0, high 0, medium 2, low 1, info 4 (A5, A6 applied to T002) (analysis.json); planning committed.
+- 2026-10-21 — /dk-analyze round 2: A8 (high: the ownership row would break the core budget before the stash removal lands) fixed by putting the swarm stage first (phases and stages reordered, ids renumbered before any work); A5 and A6 now sit in T005. Open: critical 0, high 0, medium 2, low 1.
