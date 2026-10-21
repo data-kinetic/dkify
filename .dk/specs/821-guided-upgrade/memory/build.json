@@ -2,10 +2,9 @@
   "feature": "821-guided-upgrade",
   "phase": "stages",
   "stage": 4,
-  "wave": 10,
+  "wave": 11,
   "strategy": "lane",
   "open_tasks": [
-    "T022",
     "T012"
   ],
   "escalations": {},
@@ -22,34 +21,30 @@
     "T009": "approve",
     "T010": "approve",
     "T011": "approve",
-    "T022": "approve 0.98; verification pending",
+    "T022": "approve 0.98",
     "T023": "approve 0.98"
   },
   "blocked": [],
   "stopped": null,
-  "updated": "2026-10-21T17:26:05.562879+00:00",
+  "updated": "2026-10-21T17:29:47.163623+00:00",
   "verification": {
-    "head": "16972a89a533f47fd629c9413f79950a64ef7d9f",
-    "gate_commit": "d070df4e85eee8bcd23a4d08620b690e503a36d4",
-    "gate_run": "20261021T093930-ce88b8",
-    "passed": 3674,
-    "duration_s": 186.63,
-    "check": "pass",
-    "graph": "pass",
-    "timing": "Stage 3: 46 passed; no T011 startup registration change"
+    "gate_commit": "6ec0dc35dc31240010d81ea4c4c91987bb68cf7a",
+    "gate_run": "20261021T122605-784e1d",
+    "passed": 3679,
+    "duration_s": 160.88
   },
   "autoclose": "local",
-  "approved_core_limit": 17350,
+  "approved_core_limit": 18350,
   "core": {
     "current": 17219,
-    "limit": 17350,
-    "remaining": 131
+    "limit": 18350,
+    "remaining": 1131
   },
   "allocation_request": {
     "requested_limit": 18350,
     "approved": true,
     "proposal": "verification/allocation-extension.md",
-    "status": "approved; T022 application pending",
+    "status": "approved, applied, verified6ec0dc35",
     "owner_instruction": "continue with $dk-build to complete the work"
   }
 }

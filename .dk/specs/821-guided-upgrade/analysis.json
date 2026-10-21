@@ -37,7 +37,7 @@
       "line": 30
     },
     "source": "dk-analyze",
-    "fix": "T022 now runnable; record/apply exact18350 cap through taskverify and judge before T012. No critical/high coverage or dependency gap remains."
+    "fix": "Resolved: T022 verified6ec0dc35, exact18350cap, judgeapproval0.98,3679tests. No other gate/dependency/real-upgrade exception."
   },
   {
     "id": "A5",

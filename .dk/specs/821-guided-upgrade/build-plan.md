@@ -1,6 +1,6 @@
 # Build execution plan: 821-guided-upgrade
 
-Re-analyzed after Stage3 on2026-10-21. T001-T008 and T021 are landed and independently approved; T006 review findings were resolved by T021. Stages1/2 closed locally; Stage3 combined gates/check green, serial timing46 passed. Nick approved cap17350 and local closure. Currentcore16254 leaves1096 lines; startup/dependency limits remain. All14FR/sevenSC manually covered (Jev notconfigured), no unassignedcritical/high findings.
+Current: Stages1–3 closed locally; T009–T011/T022/T023 verified in openStage4. Fourteen of23tasks landed; T012 premium is next. Ownercap18,350 is verified atT022; core17,219 leaves1,131. All14FR/sevenSC manuallycovered, Jevnotconfigured; no unassignedcritical/highfinding. Sharedfiles serialize T012–T016; startup/dependency/real-upgrade/nopush boundaries remain.
 
 ## Stage 1 — Setup and feasibility
 
@@ -75,3 +75,5 @@ Nick approved the concrete 18,350 (+1,000) proposal by instructing continued dk-
 T022 attempt1 exposed an unsupported group-writable Homebrew base interpreter in the root development venv; recreated only that ignored dev venv offline with the already-installed managed3.14.7 and the focused failure passed. Attempt2 exposed an observer-only race reading runtime-state.json during atomic replacement. Add T023 premium/test-only before T022; production read_private remains fail-closed. T023 must retry only the explicit replaced-artifact observation race and retain actual live uv/PGID/overlap/offline proof. No timing sleeps, test skips or weakened assertions. Judge before fullverify. Existing T022 approval remains valid; cap is unapplied pending gates.
 
 T023 is verified/integrated; observerrace resolved with3679tests andjudge0.98. Currentmanageddevinterpreter matches supported secure ancestry. Keep optionallegacyinputs outofswarmmirroring: remove copiedscratchfixtures afterproof beforemerge, retaincompactresults. Rootprivatefixture repaired; T022 exactcap retry next.
+
+T022 verified6ec0dc35 onthirdattempt afterseparate environment/observer prerequisites:3679tests/160.88s, judge0.98. Allocation now18,350. T012 premium next, target200–350 corelines; measure delta and reuse existing APIs withoutcompression.

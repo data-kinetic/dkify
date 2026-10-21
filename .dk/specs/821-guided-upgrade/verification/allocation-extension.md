@@ -34,3 +34,7 @@ Remaining runtime estimate for T012–T016: **525–955** lines. The proposed 18
 ## Owner response
 
 Nick replied “continue with $dk-build to complete the work” to the concrete 18,350 (+1,000) request. That exact proposal is approved; T022 applies and verifies it. This grants no further numeric increase or other exception.
+
+## Applied
+
+T022 verified `6ec0dc35` with 3,679 tests passed; exact enforced cap is now18,350. No additional authorization is pending for that proposal.

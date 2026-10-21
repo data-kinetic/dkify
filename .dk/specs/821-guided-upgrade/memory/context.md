@@ -3,7 +3,7 @@
 ## Key constraints
 
 - Nick approved dk-auto, staging and building on 2026-10-21. Real installation/fleet changes and memory repairs remain separately reviewed operations.
-- Baseline is 15,350 lines; Nick explicitly approved a 17,350 cap (+2,000 maximum) and local stage closure. Startup/dependency rules are unchanged.
+- Baseline is 15,350 lines; Nick explicitly approved an 18,350 cap (+3,000 total over baseline, via T004 and T022) and local stage closure. Startup/dependency rules are unchanged.
 - No nested agent loop, new dependency, version bump or change to main-based/no-release policy.
 - Preserve user files/config layers; DK-OS ops is read-only and main-checkout-owned.
 
@@ -13,10 +13,10 @@
 - Setup purges legacy machine paths unconditionally; do not use it blindly in a recoverable updater.
 - Sync ownership is useful, but in-memory rollback and exit zero do not prove alignment. Render checks may hydrate caches.
 - T009 added build-aware central-share receipts and legacy equality proof. Shared runtime/hooks affect excluded projects too.
-- Stages 1–3 are closed locally; Stage 4 is incomplete. Twelve of 22 tasks have landed; none is runnable while T022 is held.
+- Stages 1–3 are closed locally; Stage 4 is incomplete. Fourteen of 23 tasks have landed; T012 is runnable.
 - Proposed `$dk-upgrade` assists alignment; `$dk-memory-audit` recommends repairs without editing by default. Neither exists yet.
 - T001-T003 established the baseline and contracts. Stage 3 combined gate: 3,584 passed; serial timing: 46 passed; check green. T011's configured full gate passed 3,674 tests; integrated check/graph are green.
-- Core is now 17,219 / 17,350, leaving 131. The proposed additional 1,000-line allocation (18,350 total) is unapplied and awaits Nick's decision; see verification/allocation-extension.md and blocker T022-B001.
+- Core is now 17,219 / 18,350, leaving 1,131. T022 verified the exact approved allocation; T022-B001 is archived resolved. T023 separately fixed the interruption observer race; production checks remain strict.
 - T011 proved actual offline dkify/native-PyYAML recovery, controlled live uv interruption, candidate activation and preservation of later tool-environment edits. Its exact measured support matrix is in verification/T011.md. No real installation/fleet state changed.
 
 ## Open proof gates
@@ -30,4 +30,4 @@
 - [Spec](../spec.md), [research](../research.md), [plan](../plan.md), [model](../data-model.md), [CLI](../contracts/cli.md), [skills/migrations](../contracts/migrations-and-skills.md), [walkthrough](../quickstart.md).
 - Ground: `.dk/ground/upgrade.md`.
 - [Stage status](../stage-status.md), [tasks](../tasks.md), [allocation evidence](../verification/core-allocation.md), [recovery evidence](../verification/recovery.md). Tasks and stages now exist; resume from the saved owner checkpoint.
-- [Actual recovery verification](../verification/T011.md). After the allocation ruling, resume `$dk-build --resume 821-guided-upgrade`; record/apply T022 only if explicitly approved, then dispatch T012.
+- [Actual recovery verification](../verification/T011.md). The allocation is verified; resume `$dk-build --resume 821-guided-upgrade`; record/apply T022 only if explicitly approved, then dispatch T012.

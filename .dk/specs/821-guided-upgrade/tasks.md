@@ -1,6 +1,6 @@
 # Tasks: 821-guided-upgrade
 
-All production additions depend on recording T004. Nick approved local stage closure and a 17,350-line cap (+2,000) on 2026-10-21; T004 applies that exact ruling without changing startup/dependency limits. Experiments are maintainer-only, never a hidden production updater. Tests use isolated machine/project state.
+All production additions depend on recording T004. Nick approved local stage closure and a 17,350-line cap (+2,000) on 2026-10-21; T004 applied that ruling; Nick subsequently approved18,350 (+1,000), verified atT022. Startup/dependency limits remain. Experiments are maintainer-only, never a hidden production updater. Tests use isolated machine/project state.
 
 ## Phase 1 — Setup
 
