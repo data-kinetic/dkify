@@ -49,6 +49,7 @@ def never_in_this_checkout(tmp_path_factory, monkeypatch):
 
     monkeypatch.chdir(tmp_path_factory.mktemp("cwd"))
     monkeypatch.setattr(emit, "_project", None)
+    monkeypatch.setattr(emit, "JSON", False)  # an earlier `cli.main(["--json", …])` in this worker must not leak
     monkeypatch.setattr(paths, "_CENTRAL_OK", {})  # each test's DKIFY_HOME is read afresh
     yield
 

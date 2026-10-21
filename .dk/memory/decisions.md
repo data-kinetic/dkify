@@ -90,6 +90,9 @@ Numbered, dated, never rewritten — supersede an old decision with a new one.
 ## D-20261018-core-budget-15000 — CORE_LINES is 15,000 for 3.9; 4.0 brings it down (2026-10-18)
 Owner ruling: the core line budget (`tests/acceptance/test_budgets.py`) is 15,000 for 3.9.0 (feature 005), superseding the same day's 15,750; reducing it to an efficient target (proposed ≤ 12,000) is the 4.0.0 milestone goal, data-kinetic/dkify#740. Over budget means trim, not raise.
 
+## D-20261020-core-budget-15350 — CORE_LINES is 15,350 for C8, `dkify app check` (2026-10-20)
+Owner ruling: 15,350 so C8 (#792) lives in core — the dkav3.app.v1 keyword-subset validator and `dkify app check` run in every app's CI with no extra install. Core was at 15,099 with no dead code to cut. The 4.0.0 reduction (#740) stands and absorbs it.
+
 ## D-20261019-core-budget-15100 — CORE_LINES is 15,100 for dk-os's #760–#765 (2026-10-19)
 Owner ruling: 15,100 for 3.9.0, for the fixes dk-os is blocked on (#760 check's sync leg on committed renders, #761/#762/#764 doctor, #763/#765 Codex) and the Codex lane pins; no dead code was left to cut. The 4.0.0 reduction (#740) stands.
 

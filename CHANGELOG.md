@@ -6,6 +6,12 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
 
 - `/dk-specify`, `/dk-plan` and `/dk-auto` read `.dk/ground/` notes through `dkify ground status`, trust only fresh facts and write back what they learn, citing the merge-base when the cited paths are unchanged on the branch. `/dk-auto` commits `.dk/memory/decisions.md` and `.dk/ground/` with the plan. Codex runs `dkify ground status` without a prompt. `scripts/ground_cost.py` measures a planning run's grounding cost from a dkify checkout (Claude Code only).
 
+## 3.10.0 (2026-10-20)
+
+- dkify app check, PLATFORM_PIN, platform-compat and the pin updater (#792 C8) (#807)
+- only dkify pins count as CI pins, and the block budget leaves out the tag table (#805)
+- docs(runners): slot 4 is shared again (#804)
+
 ## 3.9.2 (2026-10-20)
 
 - a central share of another dkify version never renders (#801)

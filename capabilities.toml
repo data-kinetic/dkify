@@ -882,9 +882,9 @@ notes = "date-slug decision/lesson ids with merge=union (#706); NOT VERIFIED aft
 status = "green"
 stage = "L13"
 tests = [
-  "tests/unit/test_tags_dictionary.py::test_the_catalog_is_the_eight_tag_dictionary",
+  "tests/unit/test_tags_dictionary.py::test_the_catalog_is_the_tag_dictionary",
   "tests/unit/test_tags_dictionary.py::test_every_dictionary_tag_validates_and_has_fixtures",
-  "tests/unit/test_tags_dictionary.py::test_self_test_passes_for_all_eight_within_two_seconds",
+  "tests/unit/test_tags_dictionary.py::test_self_test_passes_for_every_tag_within_two_seconds",
   "tests/unit/test_tags_dictionary.py::test_self_test_can_fail_when_a_rule_stops_catching_its_violation",
 ]
 notes = "the 8-tag Consolidated Tag Dictionary with control/violation fixtures and `dkify tag check --self-test`."
