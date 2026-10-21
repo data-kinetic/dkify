@@ -1,6 +1,7 @@
 """Read-only upgrade discovery; receipts describe evidence, never activation permission."""
 from __future__ import annotations
 
+from contextlib import nullcontext
 import hashlib
 import importlib.metadata
 import json
@@ -8,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import sys
 import tempfile
 import tomllib
@@ -39,15 +41,19 @@ def _trusted(url: str) -> bool:
 def _git(*args: str, cwd: Path | None = None) -> str:
     # Do not inherit app-repository overrides or URL rewrites. gh credentials are noninteractive.
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    env.update(GIT_TERMINAL_PROMPT="0", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+    env.update(GIT_TERMINAL_PROMPT="0", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull,
                GCM_INTERACTIVE="never")
     command = ["git", "-c", "core.hooksPath=" + os.devnull, "-c", "core.fsmonitor=false",
-               "-c", "credential.interactive=false"]
+               "-c", "credential.interactive=false", "-c", "credential.helper="]
     if shutil.which("gh"):
-        command += ["-c", "credential.helper=!gh auth git-credential"]
+        command += ["-c", "credential.https://github.com.helper=!gh auth git-credential"]
     try:
-        code, out, _err, timed_out = proc.run(command + list(args), cwd=cwd, env=env,
-                                             timeout=120, watchdog=False)
+        # A missing cwd must never mean the caller's app repository. Prevent discovery
+        # from walking into a parent repository even if TMPDIR lives inside one.
+        with tempfile.TemporaryDirectory(prefix="dkify-discovery-") if cwd is None else nullcontext(cwd) as directory:
+            env["GIT_CEILING_DIRECTORIES"] = str(Path(directory).resolve().parent)
+            code, out, _err, timed_out = proc.run(command + list(args), cwd=directory, env=env,
+                                                 timeout=120, watchdog=False)
     except OSError as exc:
         raise DiscoveryError("Git discovery could not start") from exc
     if code or timed_out:
@@ -89,10 +95,10 @@ def _content_digest(root: Path) -> str:
     digest = hashlib.sha256()
     for item in sorted(root.rglob("*")):
         rel = item.relative_to(root)
-        if rel.parts[0] == ".git":
-            continue
         if item.is_symlink():
             raise DiscoveryError("Candidate contains a symlink; manual source review is required")
+        if not item.is_dir() and not item.is_file():
+            raise DiscoveryError("Candidate contains an unsupported file")
         if item.is_file():
             if item.stat().st_nlink != 1:
                 raise DiscoveryError("Candidate contains a linked file")
@@ -104,8 +110,9 @@ def _content_digest(root: Path) -> str:
 def stage_target(target: dict, cache: Path) -> tuple[dict, Path]:
     """Return a new receipt and private exact-source checkout; never install or execute it.
 
-    A receipt's environment is its staged path. Reuse requires its recorded content digest;
-    fresh discovery always stages a fresh directory, avoiding trust in mutable cache indexes.
+    A receipt's environment is its staged path. Reuse requires its recorded content digest,
+    including Git metadata; reuse never invokes Git against mutable cache configuration.
+    Fresh discovery always stages a fresh directory, avoiding mutable cache indexes.
     Call again with the returned receipt before consuming an existing candidate.
     """
     result = json.loads(json.dumps(target))
@@ -128,7 +135,7 @@ def stage_target(target: dict, cache: Path) -> tuple[dict, Path]:
             raise DiscoveryError("Candidate content changed since discovery")
     else:
         try:
-            _git("init", "--quiet", str(root), cwd=cache)
+            _git("init", "--quiet", "--template=", str(root), cwd=cache)
             _git("fetch", "--quiet", "--depth=1", UPSTREAM, commit, cwd=root)
             _git("checkout", "--quiet", "--detach", "FETCH_HEAD", cwd=root)
         except BaseException:
@@ -136,10 +143,17 @@ def stage_target(target: dict, cache: Path) -> tuple[dict, Path]:
             raise
     if (root / ".git").is_symlink() or not (root / ".git").is_dir():
         raise DiscoveryError("Candidate Git metadata is invalid")
-    if _git("rev-parse", "HEAD", cwd=root) != commit:
-        raise DiscoveryError("Candidate commit changed since discovery")
-    if _git("status", "--porcelain", "--untracked-files=all", "--ignored", cwd=root):
-        raise DiscoveryError("Candidate checkout contains unreviewed changes")
+    try:
+        head = root / ".git/HEAD"
+        if not stat.S_ISREG(head.lstat().st_mode) or head.stat().st_nlink != 1 or head.read_bytes() != (commit + "\n").encode():
+            raise DiscoveryError("Candidate commit changed since discovery")
+    except OSError as exc:
+        raise DiscoveryError("Candidate Git metadata is invalid") from exc
+    if not existing:
+        if _git("rev-parse", "HEAD", cwd=root) != commit:
+            raise DiscoveryError("Candidate commit changed since discovery")
+        if _git("status", "--porcelain", "--untracked-files=all", "--ignored", cwd=root):
+            raise DiscoveryError("Candidate checkout contains unreviewed changes")
     try:
         project = tomllib.loads((root / "pyproject.toml").read_text())["project"]
         if project["name"] != "dkify" or not isinstance(project["version"], str) or not project["version"]:
@@ -197,7 +211,8 @@ def installed_receipt(environment: Path | None = None, executable: Path | None =
         if not (environment / "pyvenv.cfg").is_file() or not (environment / "bin/python").exists():
             raise DiscoveryError("uv tool environment is incomplete")
         launcher = environment / "bin/dkify"
-        if not executable or not launcher.is_file() or executable.resolve() != launcher.resolve():
+        if (not executable or not launcher.is_file() or not launcher.resolve().is_relative_to(environment)
+                or executable.resolve() != launcher.resolve()):
             raise DiscoveryError("PATH entrypoint does not belong to the inspected uv tool")
         entries = [entry for entry in uv.get("entrypoints", []) if entry.get("name") == "dkify"]
         if len(entries) != 1 or Path(entries[0]["install-path"]).absolute() != executable.absolute():
