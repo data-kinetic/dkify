@@ -865,8 +865,17 @@ tests = [
   "tests/unit/test_feature_rename.py::test_renumber_moves_dir_rewrites_headers_and_pointer",
   "tests/unit/test_feature_rename.py::test_a_bare_slug_keeps_the_number_and_git_tracks_the_move",
   "tests/unit/test_feature_rename.py::test_refuses_while_a_task_is_open",
+  "tests/acceptance/test_feature_rename_cli.py::test_quoted_history_stays",
+  "tests/acceptance/test_feature_rename_cli.py::test_headers_follow_in_the_template_form",
+  "tests/acceptance/test_feature_rename_cli.py::test_every_other_match_is_listed_by_group",
+  "tests/acceptance/test_feature_rename_cli.py::test_branch_is_left_alone_and_the_commands_are_printed",
+  "tests/acceptance/test_feature_rename_cli.py::test_a_number_keeps_the_slug",
+  "tests/acceptance/test_feature_rename_cli.py::test_a_taken_number_is_refused_naming_the_next_free",
+  "tests/acceptance/test_feature_rename_records.py::test_done_when_task_verify_works_under_the_new_name",
+  "tests/acceptance/test_feature_rename_records.py::test_held_and_awaiting_merge_survive_and_history_stays",
+  "tests/acceptance/test_feature_rename_records.py::test_a_second_checkout_moves_only_its_records",
 ]
-notes = "feature numbers checked against .dk/specs on every ref (#704); `dkify feature rename` (#705)."
+notes = "feature numbers checked against .dk/specs on every ref (#704); `dkify feature rename` (#705) moves the folder and, on top of that, rewrites the template-form headers, renumbers by number against taken numbers, appends each task's latest attempt under the new name (`renamed_from`), lists every other match by group and prints the commit and branch commands."
 
 [collision-free-ids-and-merged-head]
 status = "green"

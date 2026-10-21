@@ -148,3 +148,45 @@ The note template (`share/templates/ground.md`) states the rule. There is no `dk
 - The measurement runs from a dkify checkout.
 - The script depends on two private helpers of `dkify.usage`, named in one place and pinned by its fixture tests.
 - The comparison of three live runs (741 T014) is started by a person, because it spends real tokens.
+## D-20261020-rename-lists-matches — feature rename keeps v3.9's rewrite rule and lists every match it leaves (2026-10-20)
+**Decision**: feature 739 (#705), on top of v3.9's `feature rename` (7446f0e5).
+- **The rewrite rule stays v3.9's.** The move is staged, and only the folder's own Markdown is rewritten (`features.py:186-198`). Two additions:
+  - the `**Feature**:` value is also matched in the templates' backticked form;
+  - a first line that starts with `#` and holds the old name is rewritten.
+- **Everything else is listed.** Every other line holding the old name or `feature <NNN>` (any case), in tracked or untracked, non-ignored files, is printed as `path:line: text`. It is grouped by path as `fixtures`, `tests`, `docs` or `code` (739 research R4), and the same appears in `--json` as `matches`.
+- **The rename prints three commands**: the commit of the staged move, then `git switch -c <new>` and `git push -u origin <new>`. The branch is never touched.
+- A digits-only `<new>` keeps the slug. A changed number that `taken_numbers` holds is refused, exit 1, naming the next free one.
+
+**Why**:
+- v3.9 never rewrites a fixture, a quoted string or a record outside the folder, because it rewrites nothing there. The issue's second Done-when bullet asks for the list, not for more rewrites.
+- dkify's own templates write ``**Feature**: `NNN-name` ``, which v3.9's rule misses (739 research R11).
+- A verify before the staged move is committed splits it across two commits (739 research R11, spike 2). The printed commit guards against that at no cost.
+- Supersedes this branch's D-2026-10-20-rename-rewrites-structural-refs, which was never on main.
+
+**Consequences**:
+- A path into the old folder from outside it is listed, not rewritten, so the person fixes it.
+- `git grep -F` also lists a longer name that starts with the old one.
+- Whether `rename` should commit by itself is left to Nick (739 plan § For Nick).
+- About +18 core lines (739 T016, T018, T019).
+
+## D-20261020-rename-carries-latest-attempts — feature rename carries each task's latest attempt to the new name, append-only (2026-10-20)
+**Decision**: feature 739 (#705).
+- **The carry.** After the move, for each task whose latest attempt is under `<old>` and that has no attempt under `<new>`, the latest line is appended once more through `runlog.record_attempt`. It gets `feature` = `<new>` and `renamed_from` = `<old>`, which is an added field of `dk.task-attempt.v1`. Every existing line stays byte for byte.
+- **The attempt number.** `taskrun._record` numbers the next attempt from the highest `attempt` recorded for the task under the feature.
+- **Not an attempt.** `report.attempt_lines` skips a line with `renamed_from`, so `report` and `usage` never count it.
+- **The active feature.** It follows the rename when it was `<old>`, or when the current branch is `<old>`.
+- **Already moved.** With no `.dk/specs/<old>/` and an existing `.dk/specs/<new>/`, the same command only carries this checkout's records. That serves a second checkout, and a run interrupted after the move.
+
+**Why**: on v3.9 a rename turns a `blocked` task and an `awaiting_merge` task `runnable`, and `task begin` starts both again. The attempt count restarts, and the old branch names no feature (739 research R11, spike 1). `state.fold` reads each task's latest line (`state.py:134-199`), so one appended line per task restores the state.
+- Appending keeps v3.9's rule that `tasks.jsonl` is append-only history (`features.py:151-153`).
+- It cannot lose a line written at the same moment.
+- Supersedes this branch's D-2026-10-20-rename-carries-records (rewrite in place), which was never on main.
+
+**Consequences**:
+- `tasks.jsonl` grows by one line per task of a renamed feature.
+- `nudge` sees a carried failure as the task's latest failure, which is true.
+- An older dkify's `report` counts a carried line as one more attempt.
+- Each other checkout runs the command once after taking the rename commit.
+- Plugins keep their own records under the old name.
+- Full-gates records are keyed by head and need nothing; v3.9 refuses while a swarm run of the feature is open.
+- About +11 core lines (739 T017).
