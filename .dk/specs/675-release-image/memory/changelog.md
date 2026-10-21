@@ -2,6 +2,8 @@
 
 ## 2026-10-21
 
+- T031 fixes both guides' downloaded artifact path after final-head review: release-out/ is preserved alongside root-level SBOMs. Four actual guide commands fail on a temporary extracted layout before the fix and pass afterward, returning the sample reference. Workflow and core are unchanged; no actual release is claimed.
+
 - T026 records successful PR818 CI/image, the same exact merge commit reproduced locally twice with the CI digest, PR819's RUN false failure and restored passing run, all platform smoke checks, an unchanged 251-digest registry set and exact-name cleanup. Restores bump_version.py executable mode identified in PR818 review; direct --help passes. T027's actual first release remains held.
 
 - T028 records Nick’s artifact-only Q1 answer; its first full task verify passes. The standing GitHub Release/wheel-asset freeze remains.

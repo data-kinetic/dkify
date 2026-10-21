@@ -9,13 +9,13 @@
 
 ## Pin a release
 
-After an image release succeeds, its `release-image` run summary names the digest and the `release-image-record` artifact contains `image.json` and `notes.md`. Choose the successful run for `vX.Y.Z`, replace `RUN_ID` below with its numeric id, and download the artifact within 90 days:
+After an image release succeeds, its `release-image` run summary names the digest and the `release-image-record` artifact contains `release-out/image.json` and `release-out/notes.md` beside the root-level SBOM files. Choose the successful run for `vX.Y.Z`, replace `RUN_ID` below with its numeric id, and download the artifact within 90 days:
 
 ```bash
 gh run list -R data-kinetic/dkify --workflow release-image.yml
 gh run download RUN_ID -R data-kinetic/dkify --name release-image-record --dir release-record
-python3 -m json.tool release-record/image.json
-REF=$(python3 -c 'import json; print(json.load(open("release-record/image.json"))["reference"])')
+python3 -m json.tool release-record/release-out/image.json
+REF=$(python3 -c 'import json; print(json.load(open("release-record/release-out/image.json"))["reference"])')
 ```
 
 Confirm the record's tag and commit, then retain it with your pin. It names the index digest, each platform digest, the proof that two builds agreed and the attestation URLs. The artifact expires after 90 days; the run summary carries the same digest and notes. GitHub Releases and wheel release assets remain frozen.
