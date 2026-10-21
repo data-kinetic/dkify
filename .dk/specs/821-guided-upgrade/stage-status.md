@@ -59,13 +59,14 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 **Entry gate**: Stage 3 complete; bounded recovery support gate signed at T004; actual distribution proof remains T011
 **Exit gate type**: runtime-green
 **Exit gate**: receipts, private journal, fresh-process installation and offline recovery pass isolated failure injection and full gates
-**Task range**: T009-T012
+**Task range**: T009-T012,T022
 **Delegated via**: dk-build
 **PR**: not opened
 **Merge sha**: —
 
 - ✅ T009 — Source/share receipts
-- ⏳ T010 — Durable journal and safe restoration
+- ✅ T010 — Durable journal and safe restoration
+- ⛔ T022 — Additional core allocation awaits explicit owner decision
 - ⏳ T011 — Stable installation/recovery helper
 - ⏳ T012 — Consent-aware apply/resume/rollback
 
@@ -116,4 +117,4 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 - 2026-10-21: Split the original milestone outline into six stages so setup/foundation precedes the explicit owner-allocation stage; no approved budget change was inferred.
 - 2026-10-21: T001-T003 landed and independently approved; Stage 1 is ready for closure. T010 now explicitly declares later packaged schema copies; no production files were added.
 
-**Next action**: Implement Stage4 T010 durable journal, then T011 actual recovery proof and T012 consent-aware activation.
+**Next action**: Implement T011 within current cap; T022 allocation pending owner decision before T012.

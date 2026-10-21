@@ -1,0 +1,26 @@
+# Proposed remaining core allocation — 821-guided-upgrade
+
+Current authorized cap: **17,350**. Proposed cap: **18,350** (+1,000 additional lines). This proposal is unapplied.
+
+Baseline:15,350. Landed throughT009:16,390. Reviewed T010 worktree:16,715, leaving635 lines under the currentcap. T010 independentreview approved0.91;30 focused journaltests and the configured fullgate passed; verified commit7e4feec7.
+
+| Remaining implementation | Estimated nonblank core lines |
+|---|---:|
+| T011 actual offline reconstruction and stable helper |350–500|
+| T012 consent, fresh input validation, apply/resume/rollback |200–350|
+| T013–T015 migrations, settings alignment and validation |225–425|
+| T016 terminal review and fallback |100–180|
+| Total remaining estimate |875–1,455|
+
+Skills/docs/integration tests do not count toward this runtime estimate. These are estimates, not proven final counts. The proposed cap leaves1,635 lines after the current reviewed journal, allowing the existing full feature without compressing safety code. The final enforced test remains the limit.
+
+Exact proposed gate change in tests/acceptance/test_budgets.py:
+
+```diff
+-CORE_LINES = 17350
++CORE_LINES = 18350
+```
+
+If approved, record a new owner decision and dedicated allocation task, apply only this numeric change, run its gates and review it. Startup budgets, dependency rules, no-version-bump and no-real-install/fleet-change boundaries remain. No PR/push/merge is granted by this allocation.
+
+Authority: .dk/memory/principles.md reserves budget authority to the owner; .dk/memory/decisions.md records the previous exact17,350 ruling. The agent cannot grant an additional increase itself. With the current limit retained, continue only while tasks fit and stop before exceeding it.

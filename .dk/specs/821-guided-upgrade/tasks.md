@@ -27,8 +27,9 @@ All production additions depend on recording T004. Nick approved local stage clo
 
 - [x] T009 [P] [US2] [kind:code] [model:premium] Publish additive source/share receipts with same-version commit validation and preserved caches (FR-001, FR-004, FR-006) — `src/dkify/__init__.py`, `src/dkify/paths.py`, `src/dkify/scaffold.py`, `src/dkify/upgrade.py`, `install.sh`, `tests/unit/test_upgrade_receipts.py`, `tests/unit/test_paths_layers.py`, `tests/acceptance/test_override.py`
 - [x] T010 [US2] [needs:T009] [kind:code] [model:premium] Implement private durable journal and conflict-aware file restoration with machine/project locks (FR-003, FR-004, FR-006, SC-004) — `src/dkify/upgrade.py`, `src/dkify/upgrade_bootstrap.py`, `src/dkify/share/data/dk.upgrade.plan.v1.json`, `src/dkify/share/data/dk.upgrade.run.v1.json`, `src/dkify/share/data/dk.upgrade.install.v1.json`, `tests/unit/test_upgrade_journal.py`
+- [ ] ⛔ T022 [US2] [needs:T010] [kind:setup] [model:premium] Record/apply the proposed additional 1,000-line allocation only after explicit owner approval (FR-004) — `tests/acceptance/test_budgets.py`, `.dk/memory/decisions.md`, `.dk/specs/821-guided-upgrade/verification/T022.md`
 - [ ] T011 [US2] [needs:T009,T010] [kind:code] [model:premium] Implement stable external uv handoff and offline reconstruction using the proven support boundary (FR-004) — `src/dkify/upgrade_bootstrap.py`, `tests/unit/test_upgrade_bootstrap.py`, `tests/acceptance/test_upgrade_recovery.py`
-- [ ] T012 [US2] [needs:T011] [kind:code] [model:premium] Wire apply/resume/rollback with exact-plan consent and fresh activity/input validation (FR-003, FR-004, FR-005, FR-010, FR-013) — `src/dkify/upgrade.py`, `tests/acceptance/test_upgrade_cli.py`, `tests/acceptance/test_upgrade_recovery.py`
+- [ ] T012 [US2] [needs:T011,T022] [kind:code] [model:premium] Wire apply/resume/rollback with exact-plan consent and fresh activity/input validation (FR-003, FR-004, FR-005, FR-010, FR-013) — `src/dkify/upgrade.py`, `tests/acceptance/test_upgrade_cli.py`, `tests/acceptance/test_upgrade_recovery.py`
 
 ## Phase 6 — US3 selected repository alignment
 

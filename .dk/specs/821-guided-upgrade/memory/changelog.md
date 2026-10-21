@@ -92,3 +92,5 @@ Sent 0, delivered 0, followed by progress 0; named target acted on 0 of 0; hande
 
 
 T009 landed50044001 (integrated3e34d7f0), fullgatepassed/independentreviewapprove0.93. One ownedverify was intentionallyinterrupted beforecommit toallowlegitimate uvhardlinked buildstamp;89focusedtests passedafterfix andfullverifythenpassed. Source/share identity/preservedcache/publicationbackup APIs exposed. Core16390/17350,960remaining; actualinstallation/fleetunchanged.
+
+T010 landed7e4feec7 (integratedd52867a0), fullgatepassed161.0s/independentreviewapprove0.91,30focusedjournaltests. Core16715/17350,635remaining. NewT022 is heldpendingexplicitownerdecision for18350 (+1000); exactunappliedproposal recorded. T011 maycontinuewithincurrentcap; T012 waitsT022. No actualUVinstallation/fleet mutationenabled.

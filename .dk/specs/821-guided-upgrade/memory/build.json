@@ -2,11 +2,11 @@
   "feature": "821-guided-upgrade",
   "phase": "stages",
   "stage": 4,
-  "wave": 8,
+  "wave": 9,
   "strategy": "lane",
   "open_tasks": [
-    "T010",
     "T011",
+    "T022",
     "T012"
   ],
   "escalations": {},
@@ -20,11 +20,14 @@
     "T021": "approve",
     "T007": "approve",
     "T008": "approve",
-    "T009": "approve"
+    "T009": "approve",
+    "T010": "approve"
   },
-  "blocked": [],
+  "blocked": [
+    "T022"
+  ],
   "stopped": null,
-  "updated": "2026-10-21T14:27:40.904193+00:00",
+  "updated": "2026-10-21T14:37:09.719519+00:00",
   "verification": {
     "head": "acdbdcffc9afa8dbb3f3b9c5c9aa9ef6b1591154",
     "gate_run": "20261021T091253-39716c",
@@ -34,8 +37,14 @@
   "autoclose": "local",
   "approved_core_limit": 17350,
   "core": {
-    "current": 16390,
+    "current": 16715,
     "limit": 17350,
-    "remaining": 960
+    "remaining": 635
+  },
+  "allocation_request": {
+    "requested_limit": 18350,
+    "approved": false,
+    "proposal": "verification/allocation-extension.md",
+    "status": "awaiting explicit owner decision"
   }
 }

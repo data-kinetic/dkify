@@ -43,3 +43,9 @@ T009 preserves unstamped legacy VERSION-only normal path selection without claim
 ## Runtime input binding at T012
 
 T009 artifact_digest binds the stable dkify package; legacy_share_receipt relies on that meaning. T011 retains actual dkify/PyYAML/interpreter reconstruction evidence. T012 must also bind dependency stable bytes/metadata and the retained base interpreter into the reviewed plan/current receipt (for example canonical receipt evidence or explicit known runtime inputs), and recheck them beforeactivation. Fresh preparation alone cannot waive changes to those inputs afterreview. Preserve package-digest semantics forlegacyshareproof, ignorevolatilebytecode onlyinexplicitinstalled/sharecontexts, and neverexclude candidatecachebytecode fromstrictsourcehash.
+
+## Byte-exact old package and usable recovery
+
+Repack old package bytes/modes unchanged, including absence of_build.json. Adding a stamp to the recovered old package changes its approved package digest and invalidates legacy proof. Retained external source receipt, private wheel digest and installed snapshot prove oldSHA; an old --version may correctly stillomitSHA. Candidate preparation uses a separate private copy beforeadding its reserved source stamp/buildingwheel, leaving reviewedcacheunchanged. Retain and print the direct stable base-Python helper command beforeactivation: restoredoldCLI or failedtoolenv maynotprovide upgrade --resume.
+
+Journal fileprimitive assumes parent directories already exist; T013 must prepare safe generated parents and explain/reconcile any incidental emptydirectories, ratherthanassuming atomicfilewrite creates them. Runtime/manual/directory publication isnotanordinary Journal.apply_file operation.

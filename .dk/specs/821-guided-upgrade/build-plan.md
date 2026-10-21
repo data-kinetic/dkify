@@ -55,3 +55,7 @@ Stage3 tasks T005-T008/T021 landed and independently approved. T008 acceptance o
 T019 explicitly owns the repo AGENTS.md generated block, which must list the two new canonical skills after T017/T018. Update through pure rendering/Transaction for this root only; never register/sync real fleet or overwrite maintainer policy. CLAUDE.md is already only @AGENTS.md.
 
 T009 verified:source/share producer and legacy equality proof implemented;16390 core/960remaining. T019 also owns source-grounding refresh because VERSION-only facts changed. Re-analysis: no newcritical/highfinding, dependencies/14FR/sevenSC coverage unchanged; graphcheck beforeT010 dispatch.
+
+## Re-analysis after durable journal
+
+T010 approved/verified,+325core,16715/17350. Remainingimplementation estimate875–1455 exceeds635headroom; ownerproposal18350(+1000) ispending, neverinferredfromold17350grant. NewheldT022 records exactallocationonlyafterapproval; T012 dependsT022. T011 mayproceedwithinexistinglimit. All14FR/sevenSC coverage remains; oneexplicitoperatorblockerT022-B001,nounassignedcritical/highcodefinding. T011 actualoldpackage muststaybyte-identical; nostampadditionduringrecovery. Candidatebuild usesseparatecopy ofreviewedcache.
