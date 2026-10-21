@@ -390,9 +390,13 @@ def commit_msg_hook(root: Path) -> str | None:
 
 def _load_record(root: Path) -> dict:
     try:
-        return json.loads((root / SYNC_RECORD).read_text())
+        record = json.loads((root / SYNC_RECORD).read_text())
     except (OSError, ValueError):
         return {"files": {}}
+    if not isinstance(record, dict) or any(not isinstance(record.get(key, {}), dict) for key in ("files", "blocks")) \
+            or any(not isinstance(value, dict) for value in record.get("files", {}).values()):
+        raise config.ConfigError(f"{SYNC_RECORD}: invalid ownership record; restore a valid record before syncing")
+    return record
 
 
 def sync(root: Path, *, check: bool = False, force: bool = False, tx: Transaction | None = None,
