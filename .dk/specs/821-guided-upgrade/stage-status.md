@@ -97,7 +97,7 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ✅  Stage 6 ⏳
 **Entry gate**: Stage 5 complete
 **Exit gate type**: runtime-green
 **Exit gate**: terminal and JSON workflows, both skills, complete isolated fleet integration, budgets and full gates green
-**Task range**: T016-T020,T027
+**Task range**: T016-T020,T027-T028
 **Delegated via**: dk-build
 **PR**: not opened
 **Merge sha**: —
@@ -106,7 +106,8 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ✅  Stage 6 ⏳
 - ✅ T027 — Exact dynamic catalog-count diagnostic regression
 - ✅ T017 — Alignment skill
 - ✅ T018 — Memory audit skill
-- ⏳ T019 — Upgrade/recovery documentation
+- ✅ T019 — Upgrade/recovery documentation
+- ⏳ T028 — Cold-preview watchdog bytecode preservation
 - ⏳ T020 — Complete isolated workflow verification
 
 ## Cumulative production state
@@ -129,4 +130,4 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ✅  Stage 6 ⏳
 - 2026-10-21: Split the original milestone outline into six stages so setup/foundation precedes the explicit owner-allocation stage; no approved budget change was inferred.
 - 2026-10-21: T001-T003 landed and independently approved; Stage 1 is ready for closure. T010 now explicitly declares later packaged schema copies; no production files were added.
 
-**Next action**: Implement T019 documentation and T020 end-to-end proof in parallel, then final Stage6 verification/local closure/checklist.
+**Next action**: Implement T028 cold-preview fix, then fresh T020 without diagnostic warmup; final Stage6 verification/local closure/checklist follows.

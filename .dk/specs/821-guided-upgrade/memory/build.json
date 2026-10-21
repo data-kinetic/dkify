@@ -2,11 +2,10 @@
   "feature": "821-guided-upgrade",
   "phase": "stages",
   "stage": 6,
-  "wave": 28,
-  "strategy": "swarm",
+  "wave": 29,
+  "strategy": "lane",
   "open_tasks": [
-    "T019",
-    "T020"
+    "T028"
   ],
   "escalations": {
     "T017": "premium after two full failures on catalog consumers/restore permissions"
@@ -36,17 +35,18 @@
     "T016": "approve0.94 landed three blobs confirmed",
     "T017": "approve0.95 semantic +1.0 exact0644/catalog; landedconfirmed",
     "T018": "approve0.94 semantic +1.0 exact0644/catalog; landedconfirmed",
-    "T027": "approve0.99 exact catalog count"
+    "T027": "approve0.99 exact catalog count",
+    "T019": "approve0.94"
   },
   "blocked": [],
   "stopped": null,
-  "updated": "2026-10-21T20:22:48.468062+00:00",
+  "updated": "2026-10-21T20:34:10.097239+00:00",
   "verification": {
-    "gate_run": "20261021T151700-a81911",
-    "outcome": "passed",
+    "gate_run": "20261021T152335-b7d28b",
+    "outcome": "T019 fullpassed; T020 candidate diagnostic-only pending coldpreviewfix",
     "passed": 3816,
     "skipped": 3,
-    "duration_s": 266.18
+    "duration_s": 245.34
   },
   "autoclose": "local",
   "approved_core_limit": 18350,

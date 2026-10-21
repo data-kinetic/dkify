@@ -88,7 +88,7 @@
     "severity": "info",
     "title": "Feature contracts retain foundation-only status and unshipped proposed migration capabilities",
     "source": "stage5 documentation review",
-    "fix": "Assigned existing T019 explicit README/contract/data-model scope; update implemented support/status, preserve historical proposals and no automatic TOML/legacy-folder claims. Independent T019 judge required."
+    "fix": "Resolved T019b72a3574/integrated30b4c376; actual implemented support/status and bounded manualroutes documented; judge0.94,3816fulltests."
   },
   {
     "id": "A10",
@@ -107,5 +107,16 @@
     "title": "Skill task catalog additions need generated AGENTS ownership and exact restore modes",
     "source": "wave25 full gates",
     "fix": "Resolved T01755e37d97/T018980d3b16 integrated; each generatedcatalogowned, exact0644 sources, offline/dogfood andfullgates green; judge1.0 exactconfirmation."
+  },
+  {
+    "id": "A12",
+    "severity": "high",
+    "title": "First installed upgrade preview writes runtime bytecode through isolated watchdog startup",
+    "source": "T020 actualcoldpreview and lead independentvenv reproduction",
+    "location": {
+      "path": "src/dkify/proc.py",
+      "line": 202
+    },
+    "fix": "Assigned separateT028 actualwatchdog-B plus meaningfulcoldvenv/process andinstalledCLIregressions beforeT020 strictcoldretry; no prewarm/exclusion/gate weakening."
   }
 ]

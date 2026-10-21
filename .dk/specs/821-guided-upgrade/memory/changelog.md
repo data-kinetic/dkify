@@ -260,3 +260,9 @@ Both wave25 fullgates stopped after1084passed: AGENTS generated list lacked the 
 ## T018 memory audit skill integrated (2026-10-21)
 
 980d3b16 integrated1b263303/tick72c39710, full3816passed/3optionalskips266.18s. Final121focused includingoffline/dogfood; exactsource/modes/catalogjudge1.0, semantic0.94. Freshrawfixtureaudit preservedall10sourcebytes/modes andproducedsixqualifiedfindings usingtestedisolatedredactingreader. Conservativelywithheld normativecredentialline disclosed, no hiddenevidencereconstructed. Finalreport verification/T018-forward-review.md. Earlierreader/fixturepreflightfailures andfullgate mode/catalogfailure retained, notcountedasfinalsuccess. No core/runtime changes.
+
+## T019 integrated and cold-preview follow-up (2026-10-21)
+
+T019b72a3574 integrated30b4c376/tickd442a148,3816fullpassed/3optionalskips245.34s,158focused, judge0.94. Ninecurrentdocs updated; AGENTS exactunchanged. Rootignoredlocalrender10surfaces+.sync only, no registry/setup/hydration.
+
+T020 actualxterm/dumb/automation diagnostic3passed withtemporaryexplicitwarmup; candidatea02d66c9 archivedbeforeofficialabandon, nofullverify. Coldfirst--plan separatelyadded_virtualenv.pyc despiteenv1 twice; rootfreshvenvconfirmedwatchdog-I without-B cause. AddT028 separatecode/testrow (no extra corelines), strictcoldCLI+realprocess regressions andjudge beforefreshT020 withoutwarmup. Wave28mergedT019only/stashrestored, unverifiedT020worktreeofficiallyremoved.

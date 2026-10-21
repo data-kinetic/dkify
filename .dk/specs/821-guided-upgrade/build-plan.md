@@ -1,6 +1,6 @@
 # Build execution plan: 821-guided-upgrade
 
-Current: Stages 1–5 closed locally; 25/27 tasks landed. Next T019 mid and T020 premium in parallel, both independently judged; then final Stage6 checks/local closure and checklist. Core18,309/18,350 leaves41; remaining tasks add no core. No unassigned critical/high finding.
+Current: Stages1–5 closed locally;26/28 tasks landed. T028 mid→premium serial, independently judged, then fresh T020 premium without diagnostic warmup, independently judged. Final Stage6 checks/local closure and checklist follow. Core18,309/18,350 leaves41; T028 adds no core lines. No unassigned critical/high finding.
 
 
 ## Stage 1 — Setup and feasibility
@@ -135,3 +135,9 @@ Wave25 strict fullgates stopped bothskills after1084passed on own-tree AGENTS ge
 T01755e37d97 integratedf97a5709/tick54ac2518; third overallfull3805passed/3optionallegacy skips225.61s, final114focused includingoffline/dogfood. Semanticapprove0.95, exactsource/modes/catalogapprove1.0; landedhashesconfirmed. Next T018serial.
 
 T018980d3b16 integrated1b263303/tick72c39710, secondoverallfull3816passed/3optionallegacy skips266.18s; final121focused incloffline/dogfood. Semanticapprove0.94 + exactsource/modes/catalogapprove1.0; landedhashesconfirmed. A11 resolved. NextT019mid/T020premium parallel, bothjudged. Coreunchanged18309.
+
+## Cold installed preview regression and T028
+
+T019b72a3574 integrated30b4c376/tickd442a148, full3816passed/3optionallegacy skips245.34s,158focused, judge0.94. A9resolved. Safe reviewed recipe refreshedonly10ignoredrootagent surfaces+.sync; AGENTS unchanged, no registry/setup/hydration.
+
+T020 actualinstalled first--plan added_virtualenv.pyc/parentdirectory twice,280otherentries unchanged. Separate independent freshvenv .pth/watchdog proof confirmedproc.run watchdog-I ignores PYTHONDONTWRITEBYTECODE and startswithout-B. AddT028 ownsproc.py andunit/CLI regressions: add-B withoutlifecyclechange, proveactualcoldhook andfullcoldinstalledruntimepreservation, keepallwatchdog/signal/timeoutcontrols. T020 dependenciesincludeT028, diagnosticdraft frozena02d66c9 with3actualscenarios passed usingEXPLICITtemporarywarmup, notSC002success/fullverify; remove warmupin freshretry afterT028. Wave28 mergedT019only, T020abandonedbeforeverify andarchived. No cap/dependency/gatechange; all14FR/sevenSCassigned, graph/MEMHYrequired beforeprepare.
