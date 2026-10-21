@@ -83,3 +83,9 @@ the commit posted on dkify#738.
 validator (`dkify.usage.problems`), which raises on any keyword it does not implement. It also rebuilds every
 produced vector byte for byte. The schema files are written as every dkify schema is:
 `json.dumps(indent=2, ensure_ascii=False)` plus a newline.
+
+## Opt-in attributed incident export
+
+`dkify feedback incidents --schema dk.incident.v2` adds fixed per-agent occurrence counts. See
+[`dk.incident.v2.md`](dk.incident.v2.md) and [`../dk.incident.v2.json`](../dk.incident.v2.json).
+Default `feedback incidents` and the existing DK-OS pull remain v1 unchanged.
