@@ -48,8 +48,23 @@ jobs:
         with:
           bun-version-file: .github/.bun-version
 
+      # Recovery proof rejects executables under writable ancestors. Shared runner homes may
+      # be group-writable; use job-owned tools under /tmp without changing the host's modes.
+      - name: Private runtime for upgrade recovery tests
+        run: |
+          set -euo pipefail
+          runtime_root=$(mktemp -d /tmp/dkify-ci-runtime.XXXXXXXX)
+          mkdir -m 700 "$runtime_root/bin"
+          cp "$(command -v uv)" "$runtime_root/bin/uv"
+          chmod 755 "$runtime_root/bin/uv"
+          echo "$runtime_root/bin" >> "$GITHUB_PATH"
+          echo "UV_PYTHON_INSTALL_DIR=$runtime_root/python" >> "$GITHUB_ENV"
+          echo "DKIFY_CI_RUNTIME=$runtime_root" >> "$GITHUB_ENV"
+
       - name: Sync
-        run: uv sync --locked
+        run: |
+          umask 077
+          uv sync --locked
 
       - name: Every setup-uv and setup-bun step installs its pinned version
         run: uv run python .github/scripts/check-uv-pinned.py
@@ -74,6 +89,13 @@ jobs:
           done
           echo "dkify --version: best of 5 = ${best} ms (budget 60 ms)"
           [ "$best" -lt 60 ] || { echo "::error title=budget::dkify --version took ${best} ms (budget 60 ms)"; exit 1; }
+
+      - name: Remove private test runtime
+        if: always()
+        run: |
+          case "${DKIFY_CI_RUNTIME:-}" in
+            /tmp/dkify-ci-runtime.*) rm -rf -- "$DKIFY_CI_RUNTIME" ;;
+          esac
 
   # dkify dogfoods its own attribution check (DKOSPLAT-61): the same step the dk.yml template seeds
   # (tests/acceptance/test_attribution_hook.py keeps the two `run:` blocks identical). Mode, rule and

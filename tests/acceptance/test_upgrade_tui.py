@@ -22,8 +22,10 @@ fcntl = pytest.importorskip('fcntl')
 # adapters, common operation review/consent and actual terminal modes remain real.
 DRIVER = r'''
 import json, os, signal, sys, termios
-# A shell-launched terminal command has SIGINT enabled; the tool runner may ignore it.
-signal.signal(signal.SIGINT, signal.default_int_handler)
+# Model a fresh shell command even when the pytest worker inherited ignored signals.
+# Production deliberately preserves ignored dispositions; this driver tests normal delivery.
+for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    signal.signal(sig, signal.default_int_handler if sig == signal.SIGINT else signal.SIG_DFL)
 if os.environ.get('TERM') == 'missing-curses':
     sys.modules['curses'] = None
 from pathlib import Path

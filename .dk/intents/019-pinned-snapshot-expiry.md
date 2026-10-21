@@ -4,7 +4,7 @@ title: "Keep the pinned image snapshot buildable after metadata expiry"
 version: "1.0.0"
 created: "2026-10-21"
 updated: "2026-10-21"
-status: "in-progress"
+status: "complete"
 owner: "Nick King"
 ---
 
@@ -21,3 +21,5 @@ The image check reproduced a failure in the unchanged OS stage: the fixed `20261
 ## Evidence
 
 Initial CI: `image/build` failed with expired `trixie-updates` and `trixie-security` Release files, exit 100. Python matrix jobs were still running. No merge or successful image proof is claimed yet.
+
+Repair `aca3c955` passed the image tooling suite and the old-definition rejection control. Two actual cacheless local ARM64 builds matched, followed by all six smoke checks. Hosted image run `39682136356` passed reproducibility and both architecture smoke tests. The image repair is complete; [intent 020](020-private-ci-upgrade-runtime.md) records the separate Python-matrix prerequisite before merging.
