@@ -79,13 +79,16 @@ def test_doctor_names_missing_skills_and_hooks_and_an_unregistered_project(dk, m
     temp_ok = {"DKIFY_REGISTER_TEMP": "1"}  # a temp repo is never registered otherwise
     dk.setup()
     dk.ok("init", "--agents", "claude", cwd=repo, env=temp_ok)
+    skill_count = len(list((repo / ".claude" / "skills").glob("*/SKILL.md")))
+    assert skill_count > 0
     out = dk("doctor", cwd=repo, env=temp_ok).stdout
     assert "missing" not in out and "projects.txt" not in out
     shutil.rmtree(repo / ".claude")
     (repo / ".dk" / ".sync.json").unlink()
     (dk.home / "projects.txt").write_text("")
     out = dk("doctor", cwd=repo, env=temp_ok).stdout
-    assert "dkify renders for the agents are missing (16 skill(s); the hooks in .claude/settings.local.json" in out
+    assert (f"dkify renders for the agents are missing ({skill_count} skill(s); "
+            "the hooks in .claude/settings.local.json") in out
     assert "not in ~/.dk/projects.txt" in out
     dk.ok("sync", cwd=repo, env=temp_ok)
     out = dk("doctor", cwd=repo, env=temp_ok).stdout
