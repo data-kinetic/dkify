@@ -2,7 +2,7 @@
   "feature": "821-guided-upgrade",
   "phase": "stages",
   "stage": 5,
-  "wave": 19,
+  "wave": 20,
   "strategy": "lane",
   "open_tasks": [
     "T014"
@@ -32,13 +32,13 @@
   },
   "blocked": [],
   "stopped": null,
-  "updated": "2026-10-21T18:58:55.688273+00:00",
+  "updated": "2026-10-21T19:03:27.842514+00:00",
   "verification": {
-    "gate_commit": "f00c243b6c3f396c54f84fe7e12eab06ef70aeeb",
-    "gate_run": "20261021T135034-6e6fdd",
-    "passed": 3726,
-    "skipped": 3,
-    "duration_s": 258.5
+    "gate_run": "20261021T140004-d81437",
+    "passed_before_failure": 2747,
+    "duration_s": 112.63,
+    "failure": "stale known-settings deferred assertion tests/acceptance/test_upgrade_cli.py:342",
+    "state": "failed and rolled back; scope corrected before retry"
   },
   "autoclose": "local",
   "approved_core_limit": 18350,

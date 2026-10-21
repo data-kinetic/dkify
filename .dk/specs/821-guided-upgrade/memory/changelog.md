@@ -181,3 +181,8 @@ T014 settings review approved0.93 after parent-table origin and locked-unknown c
 ## 2026-10-21 — T026 verified; settings retry
 
 T026f00c243b integrated45b94ec2/tick13c7f14c. Firstfullgate3726passed/3optionallegacyskips258.50s, sourcejudgeapprove0.93. Actualincompletecompatibleinterruption +precisepartialfilerefusal controls; no production/gatechange. Core18002/18350;19/26landed. ExactfrozenT014retry next, no runtime/fleet mutation.
+
+
+## 2026-10-21 — T014 CLI assertion scope correction
+
+Wave19 firstT014fullverify run20261021T140004-d81437 failed after2747passed/112.63s on test_upgrade_cli.py:342, hardcodedexit1/partial because settings were deliberatelydeferred. Exactapprovedproductionsource and54focusedtests/3skips passed. Attemptref retained; wavearchived/restoredstash. ExpandonlyunlandedT014row to ownCLIacceptancetest, updateknownreviewcompletion assertions while preservingunknown/manualcontrols; independentre-review beforesecondfullverify. No source/gateweakening orruntime/fleetmutation.
