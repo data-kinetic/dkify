@@ -4,8 +4,8 @@ All production additions depend on the measured owner-allocation gate T004. The 
 
 ## Phase 1 — Setup
 
-- [ ] T001 [P] [kind:setup] [model:mid] Measure the current core footprint and document concrete allocation/reclaim options without changing the cap (FR-001, FR-004) — `scripts/upgrade_footprint.py`, `tests/unit/test_upgrade_footprint.py`, `.dk/specs/821-guided-upgrade/verification/core-allocation.md`
-- [ ] T002 [P] [kind:test] [model:premium] Prove actual isolated uv replacement and offline recovery across declared interruption boundaries (FR-004, SC-004) — `scripts/upgrade_recovery_spike.py`, `tests/unit/test_upgrade_spikes.py`, `.dk/specs/821-guided-upgrade/verification/recovery.md`
+- [x] T001 [P] [kind:setup] [model:mid] Measure the current core footprint and document concrete allocation/reclaim options without changing the cap (FR-001, FR-004) — `scripts/upgrade_footprint.py`, `tests/unit/test_upgrade_footprint.py`, `.dk/specs/821-guided-upgrade/verification/core-allocation.md`
+- [x] T002 [P] [kind:test] [model:premium] Prove actual isolated uv replacement and offline recovery across declared interruption boundaries (FR-004, SC-004) — `scripts/upgrade_recovery_spike.py`, `tests/unit/test_upgrade_spikes.py`, `.dk/specs/821-guided-upgrade/verification/recovery.md`
 
 ## Phase 2 — Foundational
 
