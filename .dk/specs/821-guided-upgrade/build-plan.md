@@ -1,6 +1,6 @@
 # Build execution plan: 821-guided-upgrade
 
-Current: Stages 1–4 closed locally; 19/26 tasks landed. Stage 5 frozen approved T014 premium → T015 mid serial, both judged. Core 18,002/18,350; pending T014 adds 61. No unassigned critical/high finding.
+Current: Stages 1–4 closed locally; 20/26 tasks landed. Stage 5 T015 mid→premium, judged. Core 18,063/18,350 leaves287 for T015/T016. No unassigned critical/high finding.
 
 
 ## Stage 1 — Setup and feasibility
@@ -107,3 +107,5 @@ T026 verifiedf00c243b/integrated45b94ec2,3726passed/3optionalskips258.50s, sourc
 ## T014 CLI integration ownership correction
 
 T014 wave19 exactapprovedthreefiles focused54passed/3skipped. Firstoverallfullverify failed after2747passed/112.63s because actualCLI integration hardcoded settings deliberately deferred (exit1/partial). The new fully classified known machine review correctly completes; retain strict partial behavior for unknown/unsupported cases. Officially archive wave19 and expand unlanded T014 row to own tests/acceptance/test_upgrade_cli.py so concrete expectations can assertcomplete/verified/idempotentresume without weakening unresolved-case controls. Production source remains frozen and hash-bound; freshpremiumworker/judge validates narrow testchanges before secondoverallfullverify. No newrequirement/cap/gate; graphcheck/MEMHYbeforeprepare.
+
+T014 verified75019691/integrated8465b800,3751pass/3optionalskips171.54s; landedreview0.97. Exactsourcefrozen, explicitCLIintegration corrections passed48focused. NextT015 safeinstalledtargetdoctor/sync proof plushonestrootoutcomes. All14FR/sevenSCassigned; no newcritical/highfinding/cap/dependency/gatechange.

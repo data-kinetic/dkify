@@ -44,3 +44,5 @@ T014 source approved0.93, frozen at run20261021T133700-b27bfb/T014-approved (ign
 T026 integrated45b94ec2/tick13c7f14c,3726passed/3optionalskips258.50s; strict partial-file refusal and supportedactualinterruption proven.19/26landed, nextfrozenT014retry.
 
 T014 wave19 firstfullgatefailedstaleCLI known-settings deferred assertion,2747pass112.63s. Row nowexplicitlyownstest_upgrade_cli.py; sourcefrozen unchanged. Freshwave20 fixesnarrowintegrationexpectations,judge+focusedthenfullverify. No newtask/requirement/gate/cap.
+
+T01475019691 integrated8465b800/tickcab8f266,3751pass/3optionalskips171.54s; landedreview0.97. Core18063/18350,287remainingforT015/T016;20/26landed. NextT015 installed-targetvalidation; detailedignoredhandoff .dk/runs/20261021T122947-6591bd/T015-validation-notes.md.

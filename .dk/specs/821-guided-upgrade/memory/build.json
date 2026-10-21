@@ -2,10 +2,10 @@
   "feature": "821-guided-upgrade",
   "phase": "stages",
   "stage": 5,
-  "wave": 20,
+  "wave": 21,
   "strategy": "lane",
   "open_tasks": [
-    "T014"
+    "T015"
   ],
   "escalations": {},
   "reviews": {
@@ -27,25 +27,25 @@
     "T024": "approve 0.97",
     "T013": "approve0.98 landed hashes confirmed",
     "T025": "approve0.98 landed hashes confirmed",
-    "T014": "source approve0.93; frozen, pending T026 and fullverify",
+    "T014": "approve0.97 landed four hashes confirmed",
     "T026": "approve0.97 landed blob confirmed"
   },
   "blocked": [],
   "stopped": null,
-  "updated": "2026-10-21T19:03:27.842514+00:00",
+  "updated": "2026-10-21T19:11:18.755460+00:00",
   "verification": {
-    "gate_run": "20261021T140004-d81437",
-    "passed_before_failure": 2747,
-    "duration_s": 112.63,
-    "failure": "stale known-settings deferred assertion tests/acceptance/test_upgrade_cli.py:342",
-    "state": "failed and rolled back; scope corrected before retry"
+    "gate_commit": "75019691ce56a048abeee67e21c123dcc4d20831",
+    "gate_run": "20261021T140424-e7c866",
+    "passed": 3751,
+    "skipped": 3,
+    "duration_s": 171.54
   },
   "autoclose": "local",
   "approved_core_limit": 18350,
   "core": {
-    "current": 18002,
+    "current": 18063,
     "limit": 18350,
-    "remaining": 348
+    "remaining": 287
   },
   "allocation_request": {
     "requested_limit": 18350,

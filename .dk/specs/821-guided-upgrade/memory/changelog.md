@@ -186,3 +186,8 @@ T026f00c243b integrated45b94ec2/tick13c7f14c. Firstfullgate3726passed/3optionall
 ## 2026-10-21 — T014 CLI assertion scope correction
 
 Wave19 firstT014fullverify run20261021T140004-d81437 failed after2747passed/112.63s on test_upgrade_cli.py:342, hardcodedexit1/partial because settings were deliberatelydeferred. Exactapprovedproductionsource and54focusedtests/3skips passed. Attemptref retained; wavearchived/restoredstash. ExpandonlyunlandedT014row to ownCLIacceptancetest, updateknownreviewcompletion assertions while preservingunknown/manualcontrols; independentre-review beforesecondfullverify. No source/gateweakening orruntime/fleetmutation.
+
+
+## 2026-10-21 — T014 complete; fresh validation next
+
+T01475019691 integrated8465b800/tickcab8f266. Secondoverallfullgate3751passed/3optionallegacyskips171.54s;48focusedgreen; landedjudge0.97 hashesconfirmed. Exactproductionpatch unchangedthroughscopecorrection. Core18063/18350 leaves287;20/26landed. T026rootcapturedlegacyproof also passedisolated13.53s. Fouroriginaldraftshashes preserved; no realinstallation/fleetmutation.

@@ -30,3 +30,9 @@ What went wrong, why, and what to do instead. Read before work that resembles so
 **What happened**: Parallel live-uv interruption tests stopped after pyvenv.cfg appeared and left an existing zero-byte _virtualenv.pth; strict recovery refused its unproven bytes.
 **Why**: Environment creation writes multiple files; a marker can coexist with another file between create and write. An isolated pass does not disprove the retained failure.
 **Do instead**: Keep production image checks strict. Distinguish measured image-compatible interruption proof from unrecognized partial-write refusal, and retain actual live-process/lock/watchdog evidence for both supported claims.
+
+
+## L-20261021-completion-consumers — include completion-state consumers in task scope (2026-10-21)
+**What happened**: T014 correctly changed known settings from deferred to verified, but a CLI integration test still required partial/exit1 and was outside the task row. Full verification stopped and ownership had to be replanned before retry.
+**Why**: Focused config tests covered the new classification but omitted the public workflow consuming its completion state.
+**Do instead**: Declare affected CLI integration tests before dispatch when changing completion semantics. Require strict complete controls plus explicit unknown/manual controls, rather than accepting either result.
