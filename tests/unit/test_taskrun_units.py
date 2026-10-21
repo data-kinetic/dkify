@@ -9,7 +9,7 @@ from dkify.taskrun import Changes, RollbackPlan
 
 
 def test_pipeline_and_protected_paths() -> None:
-    for rel in (".dk/runs/x/y.log", ".dk/specs/001-a/tasks.md", ".dk/memory/lessons.md", ".dk/plans/p.md"):
+    for rel in (".dk/runs/x/y.log", ".dk/specs/001-a/tasks.md", ".dk/memory/lessons.md", ".dk/plans/p.md", ".dk/intents/001-work.md"):
         assert taskrun.is_pipeline(rel) and taskrun.is_protected(rel, [])
     assert not taskrun.is_pipeline("src/a.py") and not taskrun.is_pipeline(".dk/config.toml")
     assert taskrun.is_protected("data/big.parquet", ["data/"])

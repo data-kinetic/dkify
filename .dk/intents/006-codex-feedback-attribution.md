@@ -1,3 +1,15 @@
+---
+id: "006"
+title: "Durable agent attribution for local feedback"
+version: "1.0.0"
+created: "2026-10-20"
+updated: "2026-10-21"
+status: "imported"
+owner: "Nick King"
+repository: "data-kinetic/dkify"
+legacy_path: ".dk/plans/2026-10-20-codex-feedback-attribution.md"
+---
+
 # Durable agent attribution for local feedback
 
 ## Scope and owner

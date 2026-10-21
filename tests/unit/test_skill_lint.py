@@ -47,9 +47,9 @@ KNOWN_DK = (
     ".dk/config.toml", ".dk/config.local.toml", ".dk/dkify.lock",
     ".dk/memory/", ".dk/memory/principles.md", ".dk/memory/decisions.md",
     ".dk/memory/lessons.md", ".dk/memory/attribution.md", ".dk/memory/constitution.md",
-    ".dk/specs/", ".dk/plans/",
+    ".dk/specs/", ".dk/intents/", ".dk/plans/",
 )
-KNOWN_DK_PREFIXES = (".dk/ground/", ".dk/runs/", ".dk/overrides/", ".dk/specs/<", ".dk/specs/NNN-", ".dk/specs/012-")
+KNOWN_DK_PREFIXES = (".dk/ground/", ".dk/runs/", ".dk/overrides/", ".dk/intents/NNN-", ".dk/specs/<", ".dk/specs/NNN-", ".dk/specs/012-")
 
 NARRATION = re.compile(r"used to|until v\d|no longer|previously|was renamed", re.I)
 CODE = re.compile(r"```.*?```|`[^`\n]+`", re.S)

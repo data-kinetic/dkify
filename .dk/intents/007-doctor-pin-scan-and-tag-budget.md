@@ -1,3 +1,15 @@
+---
+id: "007"
+title: "Plan: doctor reads only dkify pins, and budgets dkify's own AGENTS.md prose (2026-10-20)"
+version: "1.0.0"
+created: "2026-10-20"
+updated: "2026-10-21"
+status: "imported"
+owner: "Nick King"
+repository: "data-kinetic/dkify"
+legacy_path: ".dk/plans/2026-10-20-doctor-pin-scan-and-tag-budget.md"
+---
+
 # Plan: doctor reads only dkify pins, and budgets dkify's own AGENTS.md prose (2026-10-20)
 
 **Branch**: `fix/doctor-pin-scan-and-tag-budget`   **Found by**: dk-os (`dk-os-v3` session), local feedback.

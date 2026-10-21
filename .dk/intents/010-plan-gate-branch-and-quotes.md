@@ -1,3 +1,15 @@
+---
+id: "010"
+title: "Plan: plan-gate judges a branch as itself, and a quoted `>` is no write (2026-10-20)"
+version: "1.0.0"
+created: "2026-10-20"
+updated: "2026-10-21"
+status: "imported"
+owner: "Nick King"
+repository: "data-kinetic/dkify"
+legacy_path: ".dk/plans/2026-10-20-plan-gate-branch-and-quotes.md"
+---
+
 # Plan: plan-gate judges a branch as itself, and a quoted `>` is no write (2026-10-20)
 
 **Branch**: `fix/plan-gate-branch-and-quotes`   **Owner ask**: "fix them" (2026-10-20), local incident c5e4b1d9.

@@ -1,3 +1,15 @@
+---
+id: "004"
+title: "Backlog disposition (2026-10-20)"
+version: "1.0.0"
+created: "2026-10-20"
+updated: "2026-10-21"
+status: "imported"
+owner: "Nick King"
+repository: "data-kinetic/dkify"
+legacy_path: ".dk/plans/2026-10-20-backlog-disposition.md"
+---
+
 # Backlog disposition (2026-10-20)
 
 Owner request: coordinate the other agents, resolve dependencies and clear the backlog. Audited against main/v3.10.0, commit 3dc362b78a5e8f095b53d2104fb4691c4a22bf78.

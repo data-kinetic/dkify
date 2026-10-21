@@ -1,3 +1,15 @@
+---
+id: "001"
+title: "Incident verification and doctor CI recognition"
+version: "1.0.0"
+created: "2026-10-13"
+updated: "2026-10-21"
+status: "imported"
+owner: "Nick King"
+repository: "data-kinetic/dkify"
+legacy_path: ".dk/plans/2026-10-13-incidents-and-doctor.md"
+---
+
 # Incident verification and doctor CI recognition
 
 Owner approved 2026-10-13, as part of DK-OS maintenance.

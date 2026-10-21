@@ -1,3 +1,15 @@
+---
+id: "011"
+title: "Fix rename review findings before merge"
+version: "1.0.0"
+created: "2026-10-20"
+updated: "2026-10-21"
+status: "imported"
+owner: "Nick King"
+repository: "data-kinetic/dkify"
+legacy_path: ".dk/plans/2026-10-20-rename-review-findings.md"
+---
+
 # Fix rename review findings before merge
 
 Owner authorized clearing dkify merges. Review of the combined #806 head surfaced two findings in the inherited #809 implementation; they apply to #809 itself.

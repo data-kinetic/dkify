@@ -1,3 +1,15 @@
+---
+id: "012"
+title: "Plan: a stale central share never renders (2026-10-20)"
+version: "1.0.0"
+created: "2026-10-20"
+updated: "2026-10-21"
+status: "imported"
+owner: "Nick King"
+repository: "data-kinetic/dkify"
+legacy_path: ".dk/plans/2026-10-20-stale-central-share.md"
+---
+
 # Plan: a stale central share never renders (2026-10-20)
 
 **Branch**: `fix/stale-central-share`   **Found by**: dk-alchemy-v3's 3.9.1 pin attempt (dkav3, T028).

@@ -1,3 +1,15 @@
+---
+id: "014"
+title: "Landed harness review corrections"
+version: "1.0.0"
+created: "2026-10-21"
+updated: "2026-10-21"
+status: "imported"
+owner: "Nick King"
+repository: "data-kinetic/dkify"
+legacy_path: ".dk/plans/2026-10-21-harness-review-followup.md"
+---
+
 # Landed harness review corrections
 
 The #815 merge retains two P2 findings and raises CORE_LINES without a recorded owner ruling. Restore the recorded 15,350 limit, remove source manifests from runtime dependency resolution, and validate the raw commands/verbs list before adapting its entries. Keep the supported harnesses/ layout and OMP delivery fixes.

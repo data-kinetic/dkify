@@ -1,3 +1,15 @@
+---
+id: "003"
+title: "Backlog coordination and release evidence"
+version: "1.0.0"
+created: "2026-10-20"
+updated: "2026-10-21"
+status: "imported"
+owner: "Nick King"
+repository: "data-kinetic/dkify"
+legacy_path: ".dk/plans/2026-10-20-backlog-coordination.md"
+---
+
 # Backlog coordination and release evidence
 
 Owner request: coordinate the agents to resolve dependencies and clear the backlog (2026-10-20).

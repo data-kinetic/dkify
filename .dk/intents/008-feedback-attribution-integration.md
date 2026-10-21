@@ -1,3 +1,15 @@
+---
+id: "008"
+title: "Integrate the unshipped #798 fix on v3.10.0"
+version: "1.0.0"
+created: "2026-10-20"
+updated: "2026-10-21"
+status: "imported"
+owner: "Nick King"
+repository: "data-kinetic/dkify"
+legacy_path: ".dk/plans/2026-10-20-feedback-attribution-integration.md"
+---
+
 # Integrate the unshipped #798 fix on v3.10.0
 
 The owner requested backlog resolution. Incident #798 was marked fixed by local commit 4afc54ab, but neither that commit nor its 3.9.1 port b8775b54 is in main or a release. Preserve the original implementation/evidence plans as historical records.

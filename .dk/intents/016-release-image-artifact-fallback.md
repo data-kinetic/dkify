@@ -1,3 +1,15 @@
+---
+id: "016"
+title: "Owner-selected artifact-only release image"
+version: "1.0.0"
+created: "2026-10-21"
+updated: "2026-10-21"
+status: "imported"
+owner: "Nick King"
+repository: "data-kinetic/dkify"
+legacy_path: ".dk/plans/2026-10-21-release-image-artifact-fallback.md"
+---
+
 # Owner-selected artifact-only release image
 
 Nick answered the pending #748 policy question on 2026-10-21: “Keep the rule: artifact-only fallback (Recommended)”. The standing ban on GitHub Releases and wheel release assets remains. Existing merge authorization covers this PR after its acceptance evidence and CI are green; no release/tag, registry publication or host change is authorized here.

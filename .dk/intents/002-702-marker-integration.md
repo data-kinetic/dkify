@@ -1,3 +1,15 @@
+---
+id: "002"
+title: "Narrow #702 to the surviving project-marker regression"
+version: "1.0.0"
+created: "2026-10-20"
+updated: "2026-10-21"
+status: "imported"
+owner: "Nick King"
+repository: "data-kinetic/dkify"
+legacy_path: ".dk/plans/2026-10-20-702-marker-integration.md"
+---
+
 # Narrow #702 to the surviving project-marker regression
 
 Owner authorized clearing dkify merges. Source #702's lexer has since landed with newer quote/timing fixes, while main's doctor pin/budget behavior must be preserved. Its broader YAML workflow-discovery proposal remains historical follow-up evidence, not part of this narrowed fix.

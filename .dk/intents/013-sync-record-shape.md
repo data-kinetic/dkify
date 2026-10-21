@@ -1,3 +1,15 @@
+---
+id: "013"
+title: "Refuse malformed sync ownership records (#799)"
+version: "1.0.0"
+created: "2026-10-20"
+updated: "2026-10-21"
+status: "imported"
+owner: "Nick King"
+repository: "data-kinetic/dkify"
+legacy_path: ".dk/plans/2026-10-20-sync-record-shape.md"
+---
+
 # Refuse malformed sync ownership records (#799)
 
 Owner request: resolve the backlog; reproduce and fix the sync AttributeError without losing file ownership.

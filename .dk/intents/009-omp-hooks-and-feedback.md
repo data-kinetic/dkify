@@ -1,3 +1,15 @@
+---
+id: "009"
+title: "OMP hook delivery and feedback concurrency"
+version: "1.0.0"
+created: "2026-10-20"
+updated: "2026-10-21"
+status: "imported"
+owner: "Nick King"
+repository: "data-kinetic/dkify"
+legacy_path: ".dk/plans/2026-10-20-omp-hooks-and-feedback.md"
+---
+
 # OMP hook delivery and feedback concurrency
 
 Two fixes found while running dkify 3.9.2 under OMP 18.12.4 on dk-harnesses.

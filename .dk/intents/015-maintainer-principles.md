@@ -1,3 +1,15 @@
+---
+id: "015"
+title: "Keep dkify's maintainer principles local and small"
+version: "1.0.0"
+created: "2026-10-21"
+updated: "2026-10-21"
+status: "imported"
+owner: "Nick King"
+repository: "data-kinetic/dkify"
+legacy_path: ".dk/plans/2026-10-21-maintainer-principles.md"
+---
+
 # Keep dkify's maintainer principles local and small
 
 Nick asked to separate the broadly reusable scaffolding baseline from the rules needed to maintain dkify itself, without adding process burden.

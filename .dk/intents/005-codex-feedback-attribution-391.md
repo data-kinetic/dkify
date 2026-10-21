@@ -1,3 +1,15 @@
+---
+id: "005"
+title: "Port durable feedback attribution to installed 3.9.1 base"
+version: "1.0.0"
+created: "2026-10-20"
+updated: "2026-10-21"
+status: "imported"
+owner: "Nick King"
+repository: "data-kinetic/dkify"
+legacy_path: ".dk/plans/2026-10-20-codex-feedback-attribution-391.md"
+---
+
 # Port durable feedback attribution to installed 3.9.1 base
 
 Owner: Codex. Due: 2026-10-20. Base: `4eb049eea05ab045348b84dea8b16c449632455a`.
