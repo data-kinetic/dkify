@@ -59,13 +59,14 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 **Entry gate**: Stage 3 complete; bounded recovery support gate signed at T004; actual distribution proof remains T011
 **Exit gate type**: runtime-green
 **Exit gate**: receipts, private journal, fresh-process installation and offline recovery pass isolated failure injection and full gates
-**Task range**: T009-T012,T022
+**Task range**: T009-T012,T022-T023
 **Delegated via**: dk-build
 **PR**: not opened
 **Merge sha**: —
 
 - ✅ T009 — Source/share receipts
 - ✅ T010 — Durable journal and safe restoration
+- ⏳ T023 — Fix atomic replacement race in interruption-test observer
 - ⏳ T022 — Record and apply the approved 18,350 core allocation
 - ✅ T011 — Stable installation/recovery helper; actual offline/interruption proof and full gate passed
 - ⏳ T012 — Consent-aware apply/resume/rollback
@@ -117,4 +118,4 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 - 2026-10-21: Split the original milestone outline into six stages so setup/foundation precedes the explicit owner-allocation stage; no approved budget change was inferred.
 - 2026-10-21: T001-T003 landed and independently approved; Stage 1 is ready for closure. T010 now explicitly declares later packaged schema copies; no production files were added.
 
-**Next action**: Verify T022 exact approved 18,350 allocation, then implement T012 through the remaining stages.
+**Next action**: Implement/review T023 observer regression, then verify T022 approved allocation and continue T012.

@@ -69,3 +69,7 @@ T012 must keep orchestration outside the replaced environment: use a fully retai
 ## Resume after owner response
 
 Nick approved the concrete 18,350 (+1,000) proposal by instructing continued dk-build completion in direct response to that request. T022 is runnable and will be implemented locally as a tiny setup change, independently reviewed, then T012 premium serial. Remaining stage strategy/reviews are unchanged. Manual coverage pass: all14 FR/seven SC remain assigned; no critical/high finding. Jev is not configured. Existing isolated-proof and continuation boundaries remain.
+
+## T022 gate findings and T023 follow-up
+
+T022 attempt1 exposed an unsupported group-writable Homebrew base interpreter in the root development venv; recreated only that ignored dev venv offline with the already-installed managed3.14.7 and the focused failure passed. Attempt2 exposed an observer-only race reading runtime-state.json during atomic replacement. Add T023 premium/test-only before T022; production read_private remains fail-closed. T023 must retry only the explicit replaced-artifact observation race and retain actual live uv/PGID/overlap/offline proof. No timing sleeps, test skips or weakened assertions. Judge before fullverify. Existing T022 approval remains valid; cap is unapplied pending gates.

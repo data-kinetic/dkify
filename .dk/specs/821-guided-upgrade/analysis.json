@@ -38,5 +38,16 @@
     },
     "source": "dk-analyze",
     "fix": "T022 now runnable; record/apply exact18350 cap through taskverify and judge before T012. No critical/high coverage or dependency gap remains."
+  },
+  {
+    "id": "A5",
+    "severity": "high",
+    "title": "Live interruption observer treats expected atomic state replacement as test failure",
+    "location": {
+      "path": "tests/acceptance/test_upgrade_recovery.py",
+      "line": 143
+    },
+    "source": "gate T022 attempt2",
+    "fix": "T023 adds precise observer-only replacement retry and deterministic regression; production checks remain strict. T022 depends on T023."
   }
 ]

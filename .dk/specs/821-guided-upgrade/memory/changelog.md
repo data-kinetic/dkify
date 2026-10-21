@@ -102,3 +102,7 @@ T011 landed `d070df4e` (integrated `8375289d`, tick `16972a89`), first full veri
 Core **17,219 / 17,350**, +504 this task, 131 remaining. Integrated check and graph are green. Real installed source/package digest and all four pre-existing drafts are unchanged. No PR or remote merge.
 
 Build stopped at the explicit owner decision T022-B001: proposed **18,350 (+1,000)** remains unapplied. Twelve of 22 tasks landed, zero runnable; T012 and downstream tasks await the allocation ruling. Stage 4 remains open. Safe continuation/publication/runtime-input seams are assigned to T012 and recorded in build-plan.md; no full upgrade workflow is claimed complete.
+
+## 2026-10-21 — Resume approval and integration findings
+
+Nick approved the exact18,350 proposal by continuing dk-build in response to its request. T022 independent review approved0.98. Attempt1 found the root dev venv used a group-writable Homebrew ancestor; recreated that ignored venv offline with existingmanaged3.14.7, preserving code/tests/lockfiles. The focused recovery test passed. Attempt2 found live-test observer read_private racing atomic state replacement. Added T023 test-only follow-up before retrying T022, preserving production refusal semantics and every proof assertion. No cap has been applied or task marked done without a green verify.
