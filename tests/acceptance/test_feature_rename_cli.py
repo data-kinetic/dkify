@@ -111,7 +111,6 @@ def test_headers_follow_in_the_template_form(tmp_path: Path) -> None:
     assert f"**Feature**: `{NEW}`" in read(repo, f"{NEWDIR}/plan.md")
 
 
-@red("T018", "v3.9's rename lists nothing it leaves")
 def test_every_other_match_is_listed_by_group(tmp_path: Path) -> None:
     repo = rename_repo(tmp_path)
     repo.write("scratch.md", f"untracked, outside: {DIR}/plan.md\n")
@@ -132,7 +131,6 @@ def test_every_other_match_is_listed_by_group(tmp_path: Path) -> None:
     assert hit == {"path": FIXTURE, "line": 1, "text": FIXTURE_TEXT.strip()}
 
 
-@red("T018", "v3.9's rename prints no branch lines and no commit command")
 def test_branch_is_left_alone_and_the_commands_are_printed(tmp_path: Path) -> None:
     repo = rename_repo(tmp_path)
     out = repo.dk("feature", "rename", OLD, NEW, expect=0).stdout

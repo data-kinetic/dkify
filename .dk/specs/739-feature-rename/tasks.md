@@ -81,7 +81,7 @@ References: contracts/cli.md, data-model.md, research.md R11–R12, quickstart.m
   - pin `renamed_from` in `tests/fixtures/task-attempt.v1.json` and `FROZEN` (`test_runlog.py:11-12`).
 
   Remove T014's markers in `test_feature_rename_records.py`.
-- [ ] T018 [US2] [US4] [needs:T017] [kind:code] [model:mid] [fallback:premium] List every match the rename left, by group, and print the commit of the staged move and the branch commands. Expected +12 (FR-005, FR-010, Done-when 2) — `src/dkify/features.py`, `src/dkify/cli.py`, `tests/acceptance/test_feature_rename_cli.py`
+- [x] T018 [US2] [US4] [needs:T017] [kind:code] [model:mid] [fallback:premium] List every match the rename left, by group, and print the commit of the staged move and the branch commands. Expected +12 (FR-005, FR-010, Done-when 2) — `src/dkify/features.py`, `src/dkify/cli.py`, `tests/acceptance/test_feature_rename_cli.py`
 
   The parts:
   - add the three group patterns of research R4 (fixtures, tests, docs; anything else is code), compiled at module level beside `FEATURE_DIR` (`features.py:12`);

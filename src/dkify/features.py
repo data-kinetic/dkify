@@ -10,6 +10,9 @@ from dkify import emit, paths
 from dkify.paths import current_branch
 
 FEATURE_DIR = re.compile(r"^(?P<num>\d{3,})-(?P<slug>[a-z0-9][a-z0-9-]*)$")
+_GROUPS = {"fixtures": re.compile(r"(^|/)(fixtures?|testdata|__fixtures__|__snapshots__|golden)/|\.snap$"),  # where a match was left, by path
+           "tests": re.compile(r"(^|/)(tests?|__tests__)/|(^|/)(test_[^/]*|[^/]*_test\.[^/]*|[^/]*\.(test|spec)\.[^/]*)$"),
+           "docs": re.compile(r"\.(md|rst|txt|adoc)$|(^|/)docs/")}
 
 
 class FeatureError(Exception):
@@ -157,7 +160,7 @@ def rename(project: Path, old: str, new: str) -> dict:
 
     if FEATURE_DIR.match(old) and not (specs_dir(project) / old).exists() and new in all_features(project):
         carried = _carry(project, old, new)[0]
-        return {"feature": new, "old": old, "carried": carried, "moved": False, "note": f"feature {old} was already moved to {new} here; carried {carried} task record(s)"}
+        return {"feature": new, "old": old, "carried": carried, "moved": False}
     src = resolve(project, old)
     name = src.name
     if new.isdigit():  # a number keeps the slug
@@ -200,8 +203,15 @@ def rename(project: Path, old: str, new: str) -> dict:
             rewritten.append(str(md.relative_to(project)))
             emit.event("feature.rewrite", f"rewrote references in {rewritten[-1]}", file=rewritten[-1])
     carried, pointed = _carry(project, name, new)
+    hits = (paths.git(project, "grep", "-n", "-I", "-i", "-F", "--untracked", "-e", name, "-e", f"feature {name.split('-', 1)[0]}", ok=(0, 1)) or "").splitlines()
+    matches = {g: [] for g in (*_GROUPS, "code")}
+    for path, line, text in (h.split(":", 2) for h in hits):
+        matches[next((g for g, p in _GROUPS.items() if p.search(path)), "code")].append({"path": path, "line": int(line), "text": text.strip()})
+    branch = current_branch(project)
+    commands = [f'git commit -m "docs({new}): rename feature {name} to {new}" -- {rel} {dst.relative_to(project)}', *([f"git switch -c {new}", f"git push -u origin {new}"] if branch else [])]
     return {"feature": new, "old": name, "dir": str(dst.relative_to(project)), "rewritten": rewritten, "carried": carried,
-            "active": pointed, "note": f"history in .dk/runs/tasks.jsonl keeps {name}; each task's latest attempt was carried to {new} ({carried})"}
+            "active": pointed, "matches": matches, "branch": branch, "commands": commands,
+            "note": f"history in .dk/runs/tasks.jsonl keeps {name}; each task's latest attempt was carried to {new} ({carried})"}
 
 
 def _carry(project: Path, old: str, new: str) -> tuple[int, bool]:
