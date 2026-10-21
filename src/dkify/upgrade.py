@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from contextlib import nullcontext
 import hashlib
-import importlib.metadata
 import json
 import os
 from pathlib import Path
@@ -187,6 +186,8 @@ def installed_receipt(environment: Path | None = None, executable: Path | None =
     Unknown/contradictory evidence remains null with a redacted explanation. Even proven uv
     provenance does not prove that the old tool can be reconstructed; preparation must do that.
     """
+    import importlib.metadata
+
     result = receipt()
     environment = (environment or Path(sys.prefix)).resolve()
     executable = executable or (Path(found) if (found := shutil.which("dkify")) else None)
@@ -638,3 +639,217 @@ print(json.dumps(result))
     if _content_digest(source) != target["artifact_digest"]:
         raise DiscoveryError("Candidate content changed during preview")
     return result
+
+
+def _json(value) -> str:
+    return json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=True, allow_nan=False)
+
+
+def canonical_payload(plan: dict) -> str:
+    """The v1 review identity: all arrays are sets; duplicates are invalid."""
+    def normalize(value):
+        if isinstance(value, dict):
+            return {key: normalize(item) for key, item in value.items()}
+        if isinstance(value, list):
+            items = sorted((_json(normalize(item)) for item in value))
+            if len(items) != len(set(items)):
+                raise DiscoveryError("Duplicate plan array entry")
+            return [json.loads(item) for item in items]
+        return value
+
+    payload = json.loads(_json(plan))
+    for key in ('plan_id', 'created_at', 'planner_version', 'action_digest'):
+        payload.pop(key, None)
+    for key in ('current', 'target'):
+        payload[key].pop('created_at', None)
+    return _json(normalize(payload))
+
+
+def action_digest(plan: dict) -> str:
+    return 'sha256:' + hashlib.sha256(canonical_payload(plan).encode()).hexdigest()
+
+
+def _private_parent(path: Path) -> None:
+    _safe(path)
+    for parent in path.parents:
+        if parent.exists():
+            mode = parent.stat()
+            if mode.st_uid not in (0, os.getuid()) or (mode.st_mode & 0o022 and not mode.st_mode & stat.S_ISVTX):
+                raise DiscoveryError("Artifact ancestry is not trusted")
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if path.parent.stat().st_uid != os.getuid() or path.parent.stat().st_mode & 0o077:
+        raise DiscoveryError("Artifact directory must be private (0700)")
+
+
+def _write_private(path: Path, document: dict) -> None:
+    """Publish a complete new private artifact; never overwrite an existing handle."""
+    _private_parent(path)
+    if path.exists():
+        raise DiscoveryError("Artifact already exists; choose a new path")
+    with tempfile.TemporaryDirectory(prefix='.upgrade-', dir=path.parent) as directory:
+        staging = Path(directory)
+        Transaction(staging).write('artifact.json', _json(document) + '\n')
+        complete = staging / 'artifact.json'
+        complete.chmod(0o600)
+        with complete.open('rb') as stream:
+            os.fsync(stream.fileno())
+        _safe(path)
+        # Atomic no-clobber publication; the complete inode is private before exposure.
+        os.link(complete, path)
+
+
+def discover(ref: str) -> tuple[dict, dict]:
+    """Resolve once, then reuse only a content-verified immutable source cache."""
+    from dkify import paths
+
+    target = resolve_target(ref)
+    cache = paths.dk_home() / 'cache/upgrade'
+    index = cache / (target['source']['commit'] + '.json')
+    _private_parent(index)
+    if index.exists():
+        _safe(index)
+        if index.stat().st_uid != os.getuid() or index.stat().st_mode & 0o077:
+            raise DiscoveryError("Cached receipt must be private")
+        saved = json.loads(index.read_text())
+        if (set(saved) != set(receipt()) or saved['schema'] != 'dk.upgrade.install.v1'
+                or saved['source']['repository'] != UPSTREAM
+                or saved['source']['commit'] != target['source']['commit']):
+            raise DiscoveryError("Cached source receipt is invalid")
+        target.update(environment=saved['environment'], artifact_digest=saved['artifact_digest'])
+        target, _ = stage_target(target, cache)
+    else:
+        target, _ = stage_target(target, cache)
+        _write_private(index, target)
+    return installed_receipt(), target
+
+
+def build_plan(current: dict, target: dict, selectors: list[str], select_all: bool = False) -> dict:
+    """Assess with target code, binding full reviewed scope without authorizing writes."""
+    from dkify import __version__, paths
+
+    rows = inventory()
+    registered = {row['root'] for row in rows if row['registered']}
+    selected = [str(Path(name).resolve()) for name in selectors]
+    if len(set(selected)) != len(selected) or not set(selected) <= registered:
+        raise DiscoveryError("Project selectors must be unique registered canonical roots")
+    findings, actions, inputs, choices = [], [], {}, {}
+    def assess(root):
+        baseline = preview_v1({'root': str(root) if root else None})
+        assessment = target_preview(target, root, baseline.get('values'))
+        if not assessment.get('supported'):
+            raise DiscoveryError("Target pure preview protocol is unavailable; manual upgrade required")
+        for item in assessment['input_fingerprints']:
+            if item['identity'] in inputs and inputs[item['identity']] != item:
+                raise DiscoveryError("Preview inputs changed during assessment")
+            inputs[item['identity']] = item
+        return assessment
+
+    machine = assess(None)
+    findings.extend(machine['findings'])
+    if not current['source']['commit']:
+        findings.append(_finding('upgrade.provenance-unknown', None, 'Installed immutable provenance is unavailable; manual upgrade required'))
+    findings.append(_finding('upgrade.recovery-unproven', None, 'Activation is unavailable until old-runtime reconstruction and preparation are verified', severity='error'))
+    for row in rows:
+        if row['reachable'] and row['common_dir']:
+            result = assess(Path(row['root']))
+            choices[row['root']] = result['choices']
+            for key in ('settings', 'ownership_valid', 'configured_agents', 'available_agents', 'format', 'dirty_paths'):
+                row[key] = result[key]
+            row['findings'].extend(result['findings'])
+            eligible = row['registered'] and row['format'] == 'modern-toml' and row['worktree'] != 'scratch'
+            if select_all and eligible:
+                selected.append(row['root'])
+            if row['root'] in selected:
+                if not eligible:
+                    raise DiscoveryError("Selected project is not eligible for modern migration")
+                actions.extend(result['actions'])
+        elif row['root'] in selected:
+            raise DiscoveryError("Selected project is unreachable or cannot be assessed")
+        findings.extend(row['findings'])
+    excluded = [{'root': row['root'], 'reason': 'Not selected; shared-runtime compatibility remains unverified'}
+                for row in rows if row['root'] not in selected]
+    for row in excluded:
+        findings.append(_finding('upgrade.unreachable-project', row['root'], row['reason']))
+    for root, review in [(None, machine)]:
+        identity = 'machine-settings'
+        image = {'identity': identity, 'state': 'runtime', 'mode': None, 'digest': None}
+        actions.append({'id': identity, 'scope': 'machine', 'root': root, 'surface': 'manual-review',
+            'path': None, 'destination': None, 'kind': 'manual', 'ownership': 'user-owned-review',
+            'before': image, 'after': image, 'migration_id': 'settings.review.v1',
+            'reason': _json({'settings': review['settings'], 'choices': review['choices'], 'project_choices': choices}),
+            'backup_required': False, 'validation_ids': ['config-load'], 'depends_on': []})
+    def runtime_image(value):
+        return {'identity': value['source']['commit'] or 'unknown-installed-runtime', 'state': 'runtime',
+                'digest': value['artifact_digest'], 'mode': None}
+    actions.append({'id': 'shared-runtime', 'scope': 'runtime', 'root': None, 'surface': 'tool-install',
+        'path': None, 'destination': None, 'kind': 'install', 'ownership': 'installed-receipt',
+        'before': runtime_image(current), 'after': runtime_image(target), 'migration_id': 'runtime.review.v1',
+        'reason': 'Descriptive only; activation requires separate consent and verified recovery',
+        'backup_required': True, 'validation_ids': ['doctor'], 'depends_on': []})
+    for path in (paths.dk_home() / 'projects.txt', paths.central_share(), paths.dk_home() / 'bin/dkify'):
+        image = fingerprint(path)
+        inputs[image['identity']] = image
+    consents = ['shared-activation', 'unverified-consumers', 'validation-commands']
+    if selected:
+        consents.append('selected-mutations')
+    plan = {'schema': 'dk.upgrade.plan.v1', 'plan_id': target['source']['commit'],
+            'created_at': datetime.now(timezone.utc).isoformat(), 'planner_version': __version__,
+            'current': current, 'target': target, 'projects': rows, 'selected_roots': sorted(selected),
+            'excluded_roots': excluded, 'shared_impact': {'affected_roots': [row['root'] for row in rows],
+                'unknown_consumers': True, 'acknowledgement_required': True},
+            'actions': actions, 'findings': list({_json(item): item for item in findings}.values()),
+            'required_consents': consents, 'input_fingerprints': list(inputs.values())}
+    plan['action_digest'] = action_digest(plan)
+    return plan
+
+
+def run(args) -> int:
+    from dkify import emit
+
+    # CLI also suppresses project logging before dispatch; preserve this for API callers.
+    previous, emit._project = emit._project, None
+    try:
+        if not args.plan and (args.project or args.all):
+            raise DiscoveryError("Project selection requires --plan PATH")
+        current, target = discover(args.ref)
+        available = update_available(current, target)
+        if not args.plan:
+            status = 'unavailable' if available is None else 'update-available' if available else 'current'
+            emit.result({'mode': 'check', 'status': status, 'current': current, 'target': target,
+                         'changed': False, 'update_available': available}, f"upgrade: {status} ({target['source']['version']}@{target['source']['commit']})")
+            return 2 if available is None else int(available)
+        plan = build_plan(current, target, args.project, args.all)
+        destination = Path(args.plan).absolute()
+        _write_private(destination, plan)
+        unresolved = [item for item in plan['findings'] if item['severity'] != 'info']
+        emit.event('upgrade.planned', f"upgrade: reviewed {len(plan['selected_roots'])} selected project(s), {len(plan['actions'])} actions; {len(unresolved)} unresolved; {plan['action_digest']}",
+                   log=False, path=str(destination), action_digest=plan['action_digest'])
+        for action in plan['actions']:
+            emit.say(f"  {action['kind']}: {action['root'] or action['scope']} / {action['path'] or action['surface']}")
+        for finding in unresolved:
+            emit.say(f"  {finding['code']}: {finding['root'] or finding['scope']}: {finding['what']} — {finding['fix']}")
+        code = 2 if available is None else int(bool(unresolved))
+        emit.result({'mode': 'plan', 'path': str(destination), 'action_digest': plan['action_digest'],
+                     'selected_roots': plan['selected_roots'], 'excluded_roots': plan['excluded_roots'],
+                     'findings': plan['findings'], 'changed': False,
+                     'next_actions': ['Review the private plan and resolve findings', 'Optional: dk-memory-audit']},
+                    f"Private plan: {destination}; review findings before activation. Optional: dk-memory-audit")
+        return code
+    except (DiscoveryError, OSError, ValueError, KeyError, TypeError):
+        emit.result({'status': 'unavailable', 'changed': False, 'code': 'upgrade.source-unavailable'},
+                    'upgrade: source, preview or private artifact evidence unavailable; check source access, selectors and artifact permissions')
+        return 2
+    finally:
+        emit._project = previous
+
+
+def register(sub) -> None:
+    parser = sub.add_parser('upgrade', help='check trusted upstream or write a private nonmutating upgrade plan')
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--check', action='store_true', help='compare installed and trusted target identities (default)')
+    modes.add_argument('--plan', metavar='PATH', help='write a new private reviewed plan; no installation or project changes')
+    parser.add_argument('--ref', default='main', help='trusted branch, tag or full commit (default: main)')
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument('--project', action='append', default=[], metavar='PATH', help='select a registered project; repeat for more roots')
+    selection.add_argument('--all', action='store_true', help='select eligible registered modern projects; grants no consent')
+    parser.set_defaults(fn=run)

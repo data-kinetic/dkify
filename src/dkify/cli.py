@@ -163,6 +163,7 @@ def extension(name: str):
 
 # Each module exposes register(subparsers) and keeps its heavy imports inside functions.
 COMMAND_MODULES = (
+    "upgrade",         # upgrade --check|--plan (nonmutating)
     "tasks_cli",       # tasks, graph
     "stage",           # stage status|next|close
     "taskrun",         # task begin|verify|abandon
@@ -325,7 +326,7 @@ def _run(argv: list[str]) -> int:
         parser.error(f"config {args.action} needs a key")
     if args.command == "config" and args.action == "set" and (not args.key or args.value is None):
         parser.error("config set needs a key and a value")
-    emit.configure(json_mode=args.json, project=paths.find_project())
+    emit.configure(json_mode=args.json, project=None if args.command == "upgrade" else paths.find_project())
     if not getattr(args, "fn", None):
         parser.print_help()
         return 0
