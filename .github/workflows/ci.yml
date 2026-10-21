@@ -63,7 +63,8 @@ jobs:
 
       - name: Sync
         run: |
-          umask 077
+          # Preserve normal installed package modes inside the private 0700 runtime root.
+          umask 022
           uv sync --locked
 
       - name: Every setup-uv and setup-bun step installs its pinned version

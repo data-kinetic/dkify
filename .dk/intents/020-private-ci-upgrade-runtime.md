@@ -23,3 +23,7 @@ The Linux matrix reproduced `Writable upgrade ancestry` during real recovery pre
 Run `39682136410`: Python 3.14 had 3,795 passing tests, 16 recovery failures and 11 setup errors from unsafe executable ancestry; Python 3.15 additionally timed out waiting for a SIGTERM message in the numbered terminal adapter. Image run `39682136356` passed after the snapshot repair, as did actual local cacheless ARM64 reproducibility and all six image smoke checks.
 
 The signal failure reproduced locally with the pytest process deliberately ignoring SIGTERM. After the test-driver repair, all 25 terminal tests passed under that same inherited disposition. Another 73 focused gate/workflow/memory checks passed. The private-runtime workflow change and unchanged production safety checks await the hosted matrix; merge status is tracked on [PR 828](https://github.com/data-kinetic/dkify/pull/828).
+
+Run `39683083620` cleared executable ancestry, then correctly refused recovery because the initial CI sync mask `077` installed dependency directories as `0700`; the installer reconstructs the normal `0755` layout. Use the normal `022` install mask inside the already protected `0700` runtime root. Exact package-directory mode checks remain unchanged.
+
+The mode mismatch reproduced locally by making only the copied dependency directories `0700`. With the copied directories at normal `0755`, actual offline reconstruction and direct recovery both passed. No real installation or runner permissions were changed by this proof.
