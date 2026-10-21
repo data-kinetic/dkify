@@ -20,8 +20,8 @@ Stage 1 🔄  Stage 2 ⛔  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 **PR**: not opened
 **Merge sha**: —
 
-- ⏳ T001 — Measure core allocation/reclaim options
-- ⏳ T002 — Prove isolated uv recovery and interruption behavior
+- ✅ T001 — Measure core allocation/reclaim options
+- ✅ T002 — Prove isolated uv recovery and interruption behavior
 - ⏳ T003 — Define data contracts and diagnostic taxonomy
 
 ## Stage 2 — Owner allocation ⛔

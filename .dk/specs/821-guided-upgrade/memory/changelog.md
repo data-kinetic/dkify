@@ -13,3 +13,9 @@
 - Nick approved dk-auto, staging and building. Recorded four reversible assumptions and kept real-machine mutation consent and core/dependency limits unchanged.
 - Split execution into six stages, with an explicit measured owner-allocation stage between feasibility and production additions. Declared 20 tasks; graph check is clean and the first wave has two independent experiments.
 - Jev is not configured; full manual FR/SC coverage and artifact consistency review replace connector coverage.
+
+## 2026-10-21 — Stage 1 wave 1 landed
+
+- T001 and T002 passed task verification and merged through swarm 20261021T071848-598177; user drafts were restored from the pre-flight stash.
+- T001 independently approved. T002 actual uv experiment passed 14 scenarios; review is in progress. No core/runtime budget or real installation changed.
+- Next: T003 foundation contracts, followed by stage review/gates and the measured allocation decision.
