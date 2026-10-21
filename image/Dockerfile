@@ -13,8 +13,10 @@ FROM ${PYTHON_IMAGE} AS os
 ARG DEBIAN_SNAPSHOT=20261015T000000Z
 # useradd writes the shadow date from SOURCE_DATE_EPOCH, so the stage must declare it.
 ARG SOURCE_DATE_EPOCH
+# A fixed archive eventually outlives Valid-Until. Ignore only freshness for this query;
+# snapshot selection, Release signatures and package hashes remain mandatory.
 RUN set -eux; \
-    apt-get --snapshot "$DEBIAN_SNAPSHOT" update; \
+    apt-get --snapshot "$DEBIAN_SNAPSHOT" update -o Acquire::Check-Valid-Until=false; \
     apt-get --snapshot "$DEBIAN_SNAPSHOT" install -y --no-install-recommends git ca-certificates; \
     rm -rf /var/lib/apt/lists/* /var/cache/apt/* /var/log/apt /var/log/dpkg.log /var/log/alternatives.log /var/cache/ldconfig/aux-cache /var/lib/dpkg/*-old /var/cache/debconf/*-old; \
     groupadd --gid 10001 dkify; \

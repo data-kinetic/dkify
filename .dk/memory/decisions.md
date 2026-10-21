@@ -224,3 +224,38 @@ Owner answer on 2026-10-21 to #748/spec675 Q1: “Keep the rule: artifact-only f
 
 **Owner instruction**: Nick authorized deleting root `briefs/` in PR #821 and requested excluding `_research/`, agent folders and Archify working artifacts. Remove the tracked briefs/research and generated `.codex/hooks.json`; ignore repo-local agent/editor/diagram output. Keep useful maintainer guidance in docs and preserve packaged agent templates, renderers and synthetic fixtures as product inputs.
 **Boundaries**: Keep local ignored outputs available and regenerate hooks with sync; do not delete user drafts. Historical inputs remain in Git at e8fa348e79eab9cd6c6adf31071e58a026b08289. This approves current-tree removal, not history rewriting, branch retirement, public visibility, releases or runner changes. Intent 017 records the remaining review.
+
+## D-20261021-upgrade-source — proposed upstream identity for guided upgrade (2026-10-21)
+
+**Status: PROPOSED, not an owner ruling.** Feature 821 is research/planning only, awaiting approval.
+**Proposal**: Default discovery to trusted dkify main under the existing distribution policy; resolve once to an immutable commit, compare version and SHA, and preserve source provenance. Never use a consumer app's origin as the tool upstream. Explicit tags/commits remain selectable after review.
+**Reason**: Installer updates already follow main and version-only comparisons miss same-version changes. See `.dk/specs/821-guided-upgrade/research.md` and `plan.md`. No publication policy change is proposed.
+
+## D-20261021-upgrade-boundary — proposed deterministic migrations and two skills (2026-10-21)
+
+**Status: PROPOSED, not an owner ruling.**
+**Proposal**: Keep known ownership-proven migrations, layered settings, previews and recovery in the CLI. Offer `$dk-upgrade` in the current agent session for alignment decisions and a separate `$dk-memory-audit` for evidence-linked recommendations. Preserve user policy/overrides; source-memory edits require separate approval. No nested agent execution, blanket force scrub or automatic provider/model changes.
+**Reason**: Deterministic file migration and policy judgment need different evidence and authority. Both proposed skills are currently unimplemented; see feature 821's migration/skill contract.
+
+## D-20261021-upgrade-approval-gates — proposed size and recovery gates (2026-10-21)
+
+**Status: PROPOSED, not an owner ruling.**
+**Proposal**: Approve feasibility/preview first: measure an exact core allocation and prove interrupted/offline installation recovery in isolated tool directories. Require explicit owner allocation approval before production additions and proven recovery before activation support. Shared-runtime impact must be reviewed even for projects excluded from file migration.
+**Reason**: Current core is 15,350 lines against a 15,350 limit. Existing uv installation and sync are not a durable fleet transaction. This proposal authorizes no budget/dependency increase, real upgrade, PR/merge or later milestone implementation.
+
+## D-20261021-upgrade-build-authorized — execute the approved design under existing limits (2026-10-21)
+
+**Owner instruction**: Nick: “this looks good, proceed to dk-auto, stage, build this”. This approves the guided-upgrade design and execution workflow, superseding the research-only restriction in feature 821's initial proposals.
+**Boundaries**: The existing 15,350-line core cap, dependency policy, no-push build setting and consent for actual installation/fleet changes remain. Stage 1 measures size and proves isolated recovery; T004 records an exact allocation/reclaim decision before production additions. Stage closure uses the configured ask policy unless Nick explicitly allows local closure. Preserve untracked root drafts.
+
+## D-20261021-upgrade-allocation-approved — 17,350 core cap and local stage closure
+
+**Owner instruction**: Nick answered “1 - yes, 2 auth increase” to the explicit choices of local stage closure and a 17,350-line cap for feature 821 (+2,000 maximum). This supersedes the allocation/closure restrictions in D-20261021-upgrade-build-authorized; it grants no further numeric increase.
+**Decision**: Set CORE_LINES to 17,350. Build may close stages locally after green configured gates and dkify check, recording local verification without claiming PR merge. Dependency, startup and consumer-contract constraints remain. No push, PR, merge, provider installation, real CLI replacement or real registered-project migration is granted by this approval.
+**Support evidence**: Stage 1 has 3,466 integration tests, 46 timing tests, check green and three independent approvals. The synthetic recovery experiment supports designing the uv helper; actual dkify/PyYAML recovery and interrupted replacement remain T011 proof gates. Unsupported or unverifiable installations stay preview/manual.
+
+## D-20261021-upgrade-allocation-extension — 18,350 core cap
+
+**Owner instruction**: Nick replied “continue with $dk-build to complete the work” directly after the request to approve the concrete 18,350 cap (+1,000 beyond the previously approved 17,350). This approves that exact proposal, recorded in feature 821 verification/allocation-extension.md.
+**Decision**: Set CORE_LINES to 18,350. T011 measured 17,219 lines, leaving 1,131 under this cap for the remaining implementation. The remaining 525–955 estimate is provisional; the enforced cap still decides.
+**Boundaries**: No further numeric increase, dependency exception, startup-budget change, actual CLI/fleet mutation, provider installation, version bump, PR, push or remote merge is authorized. Existing local stage closure remains approved. T011's actual recovery proof applies only to its explicitly measured support matrix; unsupported variants stay manual.

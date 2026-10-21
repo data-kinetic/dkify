@@ -2,27 +2,29 @@
 
 Spec-driven development for **Claude Code, Codex and OMP**. The agent does the work, natively, in its own session. `dkify` **reports and verifies**: what is true about your tasks, which can run in parallel, whether the gates pass, and what happened.
 
-**Version 3.8.0.** See [CHANGELOG.md](CHANGELOG.md). Versions are git tags (`vX.Y.Z`). There are no wheels, and `main` is always installable. Each release also publishes a container image you can pin by digest (below).
+**Beta:** start with [the getting-started guide](GETTING_STARTED.md) for access, installation, agent setup and your first verified feature. Install from `main`; `dkify --version` identifies the version and commit. Versions are git tags (`vX.Y.Z`); see [CHANGELOG.md](CHANGELOG.md). There are no published wheels or GitHub Releases. Container instructions are in [image/README.md](image/README.md).
 
 ## Install, update, pin
 
 ```bash
 gh api -H 'Accept: application/vnd.github.raw' repos/data-kinetic/dkify/contents/install.sh | bash
-cd your-repo && dkify init            # < 1 s, offline, ~10 files
+cd your-repo && dkify init --agents codex  # choose claude, codex, omp or a comma-separated list
 ```
 
-- **Update:** re-run the same line.
-- **Pin a version:** add `DKIFY_REF=v3.8.0`.
+- **Review an update:** `dkify upgrade --check`, then `dkify upgrade --plan /private/path/upgrade.json --all`. Review before applying; see [support, recovery and legacy routes](UPGRADING.md#reviewed-upgrade). Re-running the installer retains its noninteractive fleet sync behavior.
+- **Pin a version:** download `install.sh`, then run `DKIFY_REF='<approved-tag>' bash install.sh`, replacing the placeholder.
 - **Install from a checkout:** add `DKIFY_SOURCE=~/Code/dkify`.
 - **Needs:** `uv`, `git` and `gh` (the repo is internal). uv supplies Python 3.14; 3.12 is the minimum.
 - **Check it:** `dkify --version` prints the version and commit, and `dkify doctor` checks the install.
-- **Pin the image instead:** each release has a reproducible image, `ghcr.io/data-kinetic/dkify@sha256:<digest>` (`linux/amd64`, `linux/arm64`), with build provenance and an SBOM. The digest is in the release-image workflow summary and its 90-day `release-image-record` artifact (`image.json`); retain the downloaded record with your pin. Pulling, running, verifying and reproducing it: [image/README.md](image/README.md).
+- **Container option:** use the digest and proof from a successful release-image workflow, when available; retain its `release-image-record` artifact with your pin. Availability and owner steps: [image/README.md](image/README.md).
+
+The installer writes machine-wide shared files and syncs registered projects. Existing users should review [its effects](UPGRADING.md#install-or-update) before re-running it.
 
 On dkify 3.x (`.dk/config.yaml`)? `dkify adopt` is retired in 3.9: migrate with 3.8.x's `adopt`, then upgrade. See [UPGRADING.md](UPGRADING.md).
 
 ## Workflow
 
-Run these in your agent:
+Run these in your agent. In **Codex**, replace `/dk-` with `$dk-` (for example `$dk-auto`); Claude uses the slash syntax below. In OMP, invoke the loaded skills through its skill interface.
 
 1. `/dk-constitution`, once per project.
 2. `/dk-specify <brief>` → `/dk-clarify` → `/dk-plan` → `/dk-tasks` → `/dk-analyze`.
@@ -40,7 +42,7 @@ Shortcuts and helpers:
 - **Installed once, overridable per repo.** Commands, templates and agent definitions live in `~/.dk/share`. Put your own version at the same path under `.dk/overrides/` and it wins.
 - **One config file.** `.dk/config.toml` is layered over `~/.dk/config.toml`. `dkify config` shows every value and where it came from, and `dkify config explain <key>` says what it does.
   - A value with the wrong type, a misspelled choice, or a file that won't parse is refused. The refusal names the file and the fix.
-- **Gates and tags.** `dkify task verify` runs your gates, then commits or rolls back. Principle tags (`dkify tag check`) and the agent hooks keep edits inside the plan. `dkify check` runs the same checks in CI, and it fails closed. `dkify tag add MEMHY` adds the shipped tag that keeps memory and context files within budget, free of resolved blockers, repeated headings and dangling paths.
+- **Gates and tags.** `dkify gates run` runs your application checks; `dkify task verify` runs gates, then commits or rolls back. Principle tags (`dkify tag check`) and the agent hooks enforce configured constraints. `dkify check` validates configuration, sync, tags and configured contracts in CI; application tests/builds still need their own gates. `dkify tag add MEMHY` adds the shipped memory/context hygiene tag. Configure the project's quality bar before building; see [getting started](GETTING_STARTED.md#4-set-the-projects-quality-bar).
 - **Emits, never hides.** Every command prints what it did (`--json` for NDJSON), and every change is logged in `.dk/runs/events.jsonl`.
   - `dkify report review`, `dkify dashboard --serve` and `dkify watch` read that log.
   - A stop-hook nudge keeps stalled work moving.
@@ -52,3 +54,5 @@ Shortcuts and helpers:
 - **Offline by default.** Connecting to DK-OS (`dkify connect`) is opt-in.
 
 For the source layout, maintainer setup and checks, see [the development guide](docs/development.md). Standalone work briefs follow the [numbered intent convention](docs/intents.md); implementation plans live with their feature specs.
+
+The [preserved planning drafts](docs/planning-drafts.md) describe proposed directions and are not the supported beta contract.

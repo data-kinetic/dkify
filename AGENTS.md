@@ -67,12 +67,14 @@ In Codex, type `$dk-<name>` instead of `/dk-<name>` (Codex runs skills as `$name
 - `/dk-debug` — Find and fix problems — a reported bug, a failed dkify run, or a whole-app audit — by reproducing first, fixing the cause, proving the fix, and drafting issues for what is left.
 - `/dk-harness` — Author or extend this app's harness — the repo-local skills (and optional CLI) that teach every agent how to operate this app — then verify it renders and its CLI contract holds.
 - `/dk-implement` — Implement a feature's pending tasks in this session, one at a time — begin, do exactly that task, verify. Green commits; red is rolled back and fixed or escalated.
+- `/dk-memory-audit` — Audit project memories, principles, constitution, decisions, lessons, grounding and agent instructions for contradictions, stale claims and enforcement gaps; return evidence-linked recommendations without editing sources.
 - `/dk-plan` — Turn a feature spec into a technical implementation plan — stack, structure, design, tests and decisions, with research where the answer is not known.
 - `/dk-specify` — Write a feature specification (what and why, not how) from a brief or a description.
 - `/dk-stage` — Group a large tasks.md into PR-sized stages with entry and exit gates, and keep stage-status.md as the checkpoint a cold session resumes from. Modes init, status, next, defer, close, replan, resume.
 - `/dk-swarm` — Lead a coordinated swarm — run a feature's tasks in parallel waves, one dk-worker subagent per task in its own git worktree, then merge each wave back in order. Conflicts are never auto-resolved.
 - `/dk-tasks` — Break a feature's plan into a dependency-ordered tasks.md that declares every file each task touches, then check it with the graph.
 - `/dk-taskstoissues` — Turn a feature's open tasks into GitHub issues with their files, dependencies and acceptance criteria, linked in dependency order. Idempotent.
+- `/dk-upgrade` — Review unresolved dkify upgrade alignment findings in the current session, propose scoped repairs, and verify approved changes while preserving user choices and trust requirements.
 - `/lessons-learned` — Record a lesson after something went wrong or a tricky task finished, or consult past lessons before work that resembles something already attempted.
 
 ### What is enforced, and where

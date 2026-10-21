@@ -181,3 +181,19 @@ def test_a_temp_project_is_never_registered_and_old_ones_are_pruned(dk, make_rep
     assert (dk.home / "projects.txt").read_text() == ""
     dk.ok("sync", cwd=repo)
     assert (dk.home / "projects.txt").read_text() == ""  # sync re-registers, but never a temp project
+
+
+def test_setup_receipt_survives_legacy_cleanup_and_keeps_entry_cache(dk):
+    dk.setup()
+    receipt_path = dk.home / "share/.dkify-share.json"
+    receipt = json.loads(receipt_path.read_text())
+    assert receipt["schema"] == "dk.share.v1"
+    assert receipt["content_digest"].startswith("sha256:")
+    cache = put(dk.home, "share/entries/local/cache", "mutable cache\n")
+    cache.chmod(0o640)
+    put(dk.home, "dkify-install.json", "legacy state\n")
+    dk.ok("setup", cwd=dk.user_home)
+    assert not (dk.home / "dkify-install.json").exists()
+    assert json.loads(receipt_path.read_text()) == receipt
+    assert cache.read_text() == "mutable cache\n"
+    assert cache.stat().st_mode & 0o777 == 0o640

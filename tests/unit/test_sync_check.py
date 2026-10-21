@@ -55,3 +55,19 @@ def test_malformed_ownership_record_fails_clearly_without_changing_files(edited,
     assert scaffold.SYNC_RECORD in output and "ownership record" in output
     assert "AttributeError" not in output
     assert all((edited / rel).read_bytes() == body for rel, body in before.items())
+
+
+def test_explicit_preview_collects_record_and_refusals_without_hydration(edited, monkeypatch):
+    from dkify import gitsrc, upgrade
+    monkeypatch.setattr(gitsrc, 'hydrate', lambda *a: pytest.fail('pure check fetched a cache'))
+    tx, report = upgrade._Capture(edited), {}
+    assert scaffold.sync(edited, check=True, tx=tx, quiet=True, listed=False, hydrate=False, preview=report) == 1
+    assert SKILL in report['refused']
+    assert 'sha256' in report['record']['files'][SKILL]
+    assert SKILL not in {action['path'] for action in tx.actions()}
+
+
+def test_preview_requires_explicit_pure_capture_transaction(edited):
+    from dkify import config
+    with pytest.raises(config.ConfigError, match="validating capture transaction"):
+        scaffold.sync(edited, check=True, preview={})

@@ -22,7 +22,8 @@ def env(tmp_path, monkeypatch):
     home = tmp_path / "dkhome"
     gitcfg = tmp_path / "gitconfig"
     gitcfg.write_text("[user]\n\tname = Test\n\temail = t@example.com\n[init]\n\tdefaultBranch = main\n"
-                      "[tag]\n\tgpgSign = false\n[commit]\n\tgpgSign = false\n")
+                      "[tag]\n\tgpgSign = false\n[commit]\n\tgpgSign = false\n"
+                      "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n")
     monkeypatch.setenv("DKIFY_HOME", str(home))
     monkeypatch.setenv("DKIFY_NO_EVENTS", "1")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(gitcfg))

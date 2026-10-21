@@ -4,6 +4,8 @@ Numbered standalone briefs live here; feature implementation plans remain in `.d
 
 The next proposed effort is [public readiness and repository cleanup](017-public-readiness-and-repository-cleanup.md). Its status is ready for planning, not permission to publish or delete branches.
 
+[Beta onboarding and guided-upgrade PR](018-beta-getting-started-and-pr.md) records the separately authorized documentation and PR follow-up.
+
 ## Imported standalone notes
 
 These 16 notes were moved from `.dk/plans/` in filename order on 2026-10-21. Original bodies are preserved byte for byte after the new metadata. `imported` does not claim the work is complete. Old names remain recorded in `legacy_path`; historical logs and specs keep their original references. Migration is not publication clearance.

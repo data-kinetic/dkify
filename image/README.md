@@ -157,6 +157,8 @@ Every input is pinned and changes only in a commit that moves it. After any of t
 
 A tag is built with the pins it was tagged with: the script reads `image/builder.toml` and the Dockerfile from the tag's own tree.
 
+The fixed snapshot's update query ignores `Valid-Until` freshness, as [Debian documents for historical archives](https://snapshot.debian.org/). Release signatures and package hashes remain checked. This option applies to that query only; it is not a persistent APT setting or a reason to advance a snapshot pin merely because time passed.
+
 ## If something fails
 
 - **`release-image` red before the push**: nothing was published. Read the failed step; fix on `main`; re-tag only through a new version.

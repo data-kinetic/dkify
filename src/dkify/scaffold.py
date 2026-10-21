@@ -127,22 +127,84 @@ class Transaction:
 # --------------------------------------------------------------------------- setup
 
 
-def setup(sync_all: bool = False) -> int:
-    home = paths.dk_home()
-    home.mkdir(parents=True, exist_ok=True)
-    target = paths.central_share()
-    staging = Path(tempfile.mkdtemp(prefix=".share-", dir=home))
-    shutil.copytree(paths.PACKAGE_SHARE, staging, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
-    (staging / "VERSION").write_text(f"{__version__}\n")
-    old = home / f".share-old-{os.getpid()}"
-    if (target / "entries").is_dir():  # the content-addressed entry cache survives a re-setup
-        os.replace(target / "entries", staging / "entries")
+def prepare_share(source: Path, staging: Path, *, version: str, build: dict | None) -> dict:
+    """Prepare a private, complete publication; callers own its lifetime and recovery journal."""
+    from dkify.upgrade import share_digest
+
+    if not staging.is_dir() or staging.is_symlink() or any(staging.iterdir()):
+        raise ValueError("Share staging must be an empty private directory")
+    share_digest(source, packaged=True)  # reject linked/special source files before copying
+    if build == {}:
+        raise ValueError("Cannot publish a malformed build stamp")
+    def ignored(directory, names):
+        reserved = {"entries", paths.SHARE_RECEIPT} if Path(directory) == source else set()
+        return [name for name in names if name in reserved or name == "__pycache__" or name.endswith(".pyc")]
+    shutil.copytree(source, staging, dirs_exist_ok=True, ignore=ignored)
+    Transaction(staging).write("VERSION", version + "\n")
+    receipt = {"schema": "dk.share.v1", "version": version, "commit": (build or {}).get("sha"),
+               "repository": (build or {}).get("repository"), "content_digest": share_digest(staging)}
+    Transaction(staging).write(paths.SHARE_RECEIPT, json.dumps(receipt, sort_keys=True) + "\n")
+    return receipt
+
+
+def publish_share(staging: Path, target: Path, backup: Path, *, expected_digest: str | None,
+                  require_owned: bool = True, legacy: tuple[Path, dict] | None = None) -> None:
+    """Publish a prepared share, retaining the before-image at backup. Caller holds the machine lock.
+
+    Upgrade must supply the reviewed digest and retain backup through journal completion. Normal setup
+    explicitly opts into its historical overwrite policy. Neither path purges or syncs projects here.
+    """
+    from dkify.upgrade import legacy_share_receipt, share_digest
+
+    if len({p.absolute() for p in (staging, target, backup)}) != 3 or len({p.parent.resolve() for p in (staging, target, backup)}) != 1:
+        raise ValueError("Share publication requires distinct sibling paths")
+    if any(p.resolve() != p.absolute() for p in (staging, target, backup)) or backup.exists():
+        raise ValueError("Share publication paths are linked or backup already exists")
+    if (staging / "entries").exists() or (staging / "entries").is_symlink():
+        raise ValueError("Prepared share contains a reserved entry cache")
+    prepared = paths.share_receipt(staging)
+    if not prepared or prepared["content_digest"] != share_digest(staging):
+        raise ValueError("Prepared share changed")
     if target.exists():
-        os.replace(target, old)
-    os.replace(staging, target)
-    paths._CENTRAL_OK.pop(target, None)  # it is this dkify's now: resolve reads it again
+        owned = paths.share_receipt(target)
+        if owned is None and legacy is not None:
+            owned = legacy_share_receipt(target, *legacy)
+        if require_owned and (not owned or owned["content_digest"] != expected_digest
+                              or share_digest(target) != expected_digest):
+            raise ValueError("Central share ownership conflict; manual review required")
+        if (target / "entries").is_symlink():
+            raise ValueError("Share entry cache cannot be replaced or followed")
+        if (target / "entries").exists():
+            shutil.copytree(target / "entries", staging / "entries", symlinks=True)
+        os.replace(target, backup)
+    elif expected_digest is not None:
+        raise ValueError("Central share disappeared since review")
+    try:
+        os.replace(staging, target)
+    except BaseException:
+        if backup.exists():
+            os.replace(backup, target)
+        raise
+    paths._CENTRAL_OK.pop(target, None)
+    emit.event("setup.share", f"central share: {target} ({prepared['version']})",
+               path=str(target), version=prepared["version"])
+
+
+def setup(sync_all: bool = False) -> int:
+    from dkify import build_receipt
+
+    home = paths.dk_home().resolve()
+    home.mkdir(parents=True, exist_ok=True)
+    target = home / "share"
+    paths._CENTRAL_OK.pop(paths.central_share(), None)
+    staging = Path(tempfile.mkdtemp(prefix=".share-", dir=home))
+    old = home / f".share-old-{os.getpid()}"
+    try:
+        prepare_share(paths.PACKAGE_SHARE, staging, version=__version__, build=build_receipt())
+        publish_share(staging, target, old, expected_digest=None, require_owned=False)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
     shutil.rmtree(old, ignore_errors=True)
-    emit.event("setup.share", f"central share: {target} ({__version__})", path=str(target), version=__version__)
     shim = write_shim(home)
     emit.event("setup.shim", f"hook shim: {shim} (hooks call this dkify, whatever else is on PATH)", path=str(shim))
     machine = home / "config.toml"
@@ -393,23 +455,25 @@ def _load_record(root: Path) -> dict:
         record = json.loads((root / SYNC_RECORD).read_text())
     except (OSError, ValueError):
         return {"files": {}}
-    if not isinstance(record, dict) or any(not isinstance(record.get(key, {}), dict) for key in ("files", "blocks")) \
-            or any(not isinstance(value, dict) for value in record.get("files", {}).values()):
+    if not isinstance(record, dict) or any(not isinstance(record.get(key, {}), dict) for key in ("files", "blocks", "owners")) \
+            or any(not isinstance(value, dict) for key in ("files", "owners") for value in record.get(key, {}).values()):
         raise config.ConfigError(f"{SYNC_RECORD}: invalid ownership record; restore a valid record before syncing")
     return record
 
 
 def sync(root: Path, *, check: bool = False, force: bool = False, tx: Transaction | None = None,
-         quiet: bool = False, lock_entries: dict | None = None, listed: bool = True) -> int:
+         quiet: bool = False, lock_entries: dict | None = None, listed: bool = True, hydrate: bool = True, preview: dict | None = None) -> int:
     """Re-render. With check=True nothing is written; the exit code says whether anything would change.
     A standalone sync is atomic like init: any failure restores every file it touched.
     `lock_entries` renders a pending lock (plugin/harness install writes the lock last). `quiet` drops the
     result line; `listed=False` drops the line per change too, for a caller that lists the transaction itself."""
+    if preview is not None and (not check or force or hydrate or not callable(getattr(tx, "validate", None))):
+        raise config.ConfigError("preview requires check=True, force=False, hydrate=False and a validating capture transaction")
     if tx is not None:  # inside init or an install: the caller owns the rollback
-        return _sync(root, check=check, force=force, tx=tx, quiet=quiet, lock_entries=lock_entries, listed=listed)
+        return _sync(root, check=check, force=force, tx=tx, quiet=quiet, lock_entries=lock_entries, listed=listed, hydrate=hydrate, preview=preview)
     own = Transaction(root, dry_run=check)
     try:
-        return _sync(root, check=check, force=force, tx=own, quiet=quiet, lock_entries=lock_entries, listed=listed)
+        return _sync(root, check=check, force=force, tx=own, quiet=quiet, lock_entries=lock_entries, listed=listed, hydrate=hydrate, preview=preview)
     except Exception as exc:
         own.rollback()
         mine = isinstance(exc, config.ConfigError)  # the project's own file or value: said plainly, a usage error
@@ -426,7 +490,7 @@ def sync(root: Path, *, check: bool = False, force: bool = False, tx: Transactio
 
 
 def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
-          lock_entries: dict | None = None, listed: bool = True) -> int:
+          lock_entries: dict | None = None, listed: bool = True, hydrate: bool = True, preview: dict | None = None) -> int:
     if paths.live_3x(root):  # 3.5 rendered beside 3.x's hooks and skills is a half-migration (an app's own manifest.json is no 3.x)
         emit.event("sync.refused", f"nothing written: {root} still has a dkify 3.x install (.dk/manifest.json). Migrate it "
                    "first: see UPGRADING.md (`python3 scripts/archive/adopt_3x.py` in a dkify checkout)", log=False)
@@ -442,12 +506,18 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
     known: dict[str, dict] = record.get("files", {})
     owners: dict[str, dict] = {}  # per-owner rendered-from record (harnesses, plugins)
     try:
-        desired = render.render_all(root, cfg, lock_entries=lock_entries, owners=owners)
+        desired = render.render_all(root, cfg, lock_entries=lock_entries, owners=owners, hydrate=hydrate)
     except render.BlockedError as exc:
+        if preview is not None:
+            preview["blocked"] = list(exc.problems)
+            preview["missing"] = exc.missing
         for problem in exc.problems:
             emit.event("sync.blocked", f"  blocked: {problem}", problem=problem, log=False)
         emit.event("sync.refused", "nothing written: fix the harness/plugin problems above", log=False)
         return 1
+    if preview is not None:
+        for rel in desired:
+            tx.validate(rel)
     new_record: dict[str, dict] = {}
     refused: list[str] = []
     backup = root / ".dk" / "runs" / "backup" / time.strftime("%Y%m%d-%H%M%S")
@@ -456,12 +526,14 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
     for rel, (content, label) in sorted(desired.items()):
         path = root / rel
         data = content.encode()
-        entry = {"sha256": sha256(data), "source": label}
+        entry = {**known.get(rel, {}), "sha256": sha256(data), "source": label}
         if path.exists():
             current = sha256(path.read_bytes())
             mine = known.get(rel)
+            if mine is None and current == entry["sha256"] and getattr(tx, "strict_upgrade", False):
+                continue  # Identical foreign bytes are not historical ownership evidence.
             if mine is None or current != mine.get("sha256"):
-                if current == entry["sha256"]:
+                if current == entry["sha256"] and (not getattr(tx, "strict_upgrade", False) or getattr(tx, "proven", {}).get(rel) == current):
                     new_record[rel] = entry  # identical content: adopt the record, nothing to write
                     continue
                 if not force:
@@ -483,7 +555,10 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
             continue
         path = root / rel
         if path.exists() and sha256(path.read_bytes()) != mine.get("sha256") and not force:
+            if preview is not None:
+                refused.append(rel)
             emit.warn(f"{rel} is no longer rendered but was edited; kept", path=rel)
+            new_record[rel] = mine
             continue
         own.delete(rel)
 
@@ -513,20 +588,36 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
         return text
 
     agents, own.step = cfg.get("agents", []), "context files and agent hooks"
+    original = (root / "AGENTS.md").read_bytes().decode() if (root / "AGENTS.md").is_file() else ""
     before = context_file("AGENTS.md", place=True)
     wanted = context.replace_block(before, context.agents_block(root, cfg, project_stack, owners=owners),
                                    context.MD_START, context.MD_END)
     block = lambda t: (t.split(context.MD_START, 1)[1].split(context.MD_END, 1)[0].encode()  # noqa: E731
                        if context.MD_START in t and context.MD_END in t else b"")
-    blocks, recorded = {"AGENTS.md": sha256(block(wanted))}, record.get("blocks", {}).get("AGENTS.md")
-    if block(before) and sha256(block(before)) not in (recorded, blocks["AGENTS.md"]):
+    blocks, recorded = {**record.get("blocks", {}), "AGENTS.md": sha256(block(wanted))}, record.get("blocks", {}).get("AGENTS.md")
+    strict_block = (getattr(tx, "strict_upgrade", False) and (root / "AGENTS.md").is_file() and recorded
+                    and sha256(block(before)) != recorded and getattr(tx, "proven", {}).get("AGENTS.md") != sha256(original.encode()))
+    if strict_block or block(before) and sha256(block(before)) not in (recorded, blocks["AGENTS.md"]):
         if recorded and not force:  # edited by hand inside the markers (#430's 3.5 twin: it was overwritten silently)
             refused.append("AGENTS.md")
             blocks["AGENTS.md"], wanted = recorded, before
             emit.warn("AGENTS.md: the dkify block was edited by hand; kept. Put your version in "
                       ".dk/overrides/templates/agents-block.md, or rerun with --force (backs it up first)", path="AGENTS.md")
+        elif check and preview is not None:
+            refused.append("AGENTS.md")
+            wanted = before
+            blocks["AGENTS.md"] = sha256(block(before))
         elif not check:  # --force, or a record from before block hashes: nothing proves the block unedited
             set_aside("AGENTS.md", "the dkify block differs from the last render")
+    if getattr(tx, "strict_upgrade", False) and (before != original or
+            (original.count(context.MD_START), original.count(context.MD_END)) not in ((0, 0), (1, 1))):
+        if "AGENTS.md" not in refused:
+            refused.append("AGENTS.md")
+    if getattr(tx, "strict_upgrade", False) and ("AGENTS.md" in refused or block(before) and not recorded):
+        wanted = original
+        blocks = record.get("blocks", {}).copy()
+        if "AGENTS.md" not in refused:
+            refused.append("AGENTS.md")
     merged("AGENTS.md", wanted)
     if "claude" in agents:
         merged("CLAUDE.md", context.claude_md(context_file("CLAUDE.md")))
@@ -561,6 +652,8 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
     if context.ENV_3X in lines:  # 3.x's rule hides the template 3.5 commits: un-ignore it, unless that exposes values
         held = [] if context.ENV_KEEP in lines else context.env_values(env_text)  # already un-ignored: nothing to refuse
         if held:
+            if preview is not None:
+                refused.append(".env.example")
             emit.warn(f".env.example holds values ({', '.join(held)}), so dkify left it gitignored: un-ignored, "
                       "`git add -A` would commit them. Move each value to .env.local, leave `NAME=` here, and run "
                       "`dkify sync` again; it then adds `!.env.example` to .gitignore.", path=".env.example")
@@ -574,13 +667,20 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
 
     if os.environ.get("DKIFY_FAULT") == "sync":  # test seam: prove a failure mid-sync restores the tree
         raise RuntimeError("injected fault (DKIFY_FAULT=sync)")
+    owner_fields = {"kind", "version", "ref", "sha", "content_hash", "source", "visibility", "scope",
+                    "requires_env", "requires_mcp_servers", "commands", "rules"}
+    owners = {name: {**{k: v for k, v in record.get("owners", {}).get(name, {}).items() if k not in owner_fields}, **entry}
+              for name, entry in owners.items()}
     changed = [c for c in own.changes if c[1] != SYNC_RECORD]
     if check and owners != record.get("owners", {}):
         changed.append(("rerender", "harness/plugin rendered-from record"))
+    updated_record = {**record, "version": __version__, "stack": project_stack,
+                      "files": new_record, "owners": owners, "blocks": blocks}
+    if preview is not None:
+        preview.update(refused=refused, record=updated_record)
     if not check:
         own.step = "the sync record"
-        own.write(SYNC_RECORD, json.dumps({"version": __version__, "stack": project_stack, "files": new_record,
-                                           "owners": owners, "blocks": blocks}, indent=2, sort_keys=True) + "\n")
+        own.write(SYNC_RECORD, json.dumps(updated_record, indent=2, sort_keys=True) + "\n")
     for action, rel in changed if listed else ():
         emit.event(f"sync.{action}", f"  {action:<7} {rel}", path=rel, check=check)
     verb = "would change" if check else "changed"
