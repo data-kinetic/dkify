@@ -52,7 +52,6 @@ def _check(cid: str, failures: list[str] | None = None, *, na: str = "") -> dict
     return {"id": cid, "label": label, "status": "fail" if failures else "pass", "failures": failures or [], "note": ""}
 
 
-# ----------------------------------------------------------------------------- new
 
 
 def _yaml_str(value: str) -> str:
@@ -132,7 +131,6 @@ def cmd_new(args: argparse.Namespace, project: Path) -> int:
     return 0
 
 
-# ----------------------------------------------------------------------------- verify: (d) cli
 
 
 def named_commands(body: str, invocation: tuple[str, ...]) -> list[list[str]]:
@@ -216,13 +214,12 @@ def describe(project: Path, command: tuple[str, ...]) -> tuple[list[list[str]] |
 
 
 def _commands(doc: dict) -> list:
-    """`commands`, or the `verbs` dk-core emits: `dk-support-status` becomes `status`, the run after
-    the CLI's own name in a skill body."""
-    if isinstance(doc.get("commands"), list):
+    """Adapt dk-core's prefixed verb IDs without hiding malformed entries."""
+    if "commands" in doc:
         return doc["commands"]
     prefix = f"{doc['name']}-" if isinstance(doc.get("name"), str) else ""
-    return [{"name": str(v.get("id", ""))[len(prefix):] if prefix and str(v.get("id", "")).startswith(prefix)
-             else str(v.get("id", ""))} for v in doc.get("verbs", []) if isinstance(v, dict)]
+    return [{**v, "name": v["id"].removeprefix(prefix)} if isinstance(v, dict) and isinstance(v.get("id"), str)
+            else {} for v in doc["verbs"]]
 
 
 def contract_problems(doc: object) -> list[str]:
@@ -234,11 +231,10 @@ def contract_problems(doc: object) -> list[str]:
     problems = [f"{k!r} is required" for k in ("contract",) if k not in doc] + ([] if has else ["'commands' or 'verbs' is required"])
     if "contract" in doc and doc["contract"] != CLI_CONTRACT:
         problems.append(f"contract is {clip(repr(doc['contract']))}, not {CLI_CONTRACT!r}")
-    commands = _commands(doc) if has else None
-    if has and not isinstance(commands, list):
-        problems.append("commands must be a list")
-    elif isinstance(commands, list):
-        for i, c in enumerate(commands):
+    if has and not isinstance(doc[has], list):
+        problems.append(f"{has} must be a list")
+    elif has:
+        for i, c in enumerate(_commands(doc)):
             if not (isinstance(c, dict) and isinstance(c.get("name"), str) and CLI_COMMAND_NAME.match(c["name"])):
                 problems.append(f"commands[{i}].name must be space-separated lowercase words")
             elif "description" in c and not isinstance(c["description"], str):
@@ -258,7 +254,6 @@ def cli_check(project: Path, command: tuple[str, ...] | None, skills: list[tuple
     return _check("d", failures)
 
 
-# ----------------------------------------------------------------------------- verify: (c), (e)
 
 
 def ci_skip_tokens(text: str) -> list[str]:
@@ -317,7 +312,6 @@ def skip_failures(project: Path, owner: str, expected: dict, record: dict) -> li
     return failures
 
 
-# ----------------------------------------------------------------------------- verify
 
 
 def verify(project: Path, name: str | None = None) -> list[dict]:
@@ -360,7 +354,6 @@ def verify(project: Path, name: str | None = None) -> list[dict]:
     core = validate.core_names(project)
     dirs = render.skill_dirs_for(agents)
     plugins = {n: r["version"] for n, r in locked.items() if r["kind"] == "plugin"}
-    plugins.update(validate.local_plugin_versions(project))
 
     loaded: dict[str, tuple[object, list]] = {}
     spaces: dict[str, tuple[str, set]] = {}
@@ -442,7 +435,6 @@ def cmd_verify(args: argparse.Namespace, project: Path) -> int:
     return 0 if ok else 1
 
 
-# ----------------------------------------------------------------------------- list
 
 
 def cmd_list(project: Path) -> int:
@@ -471,7 +463,6 @@ def cmd_list(project: Path) -> int:
     return 0
 
 
-# ----------------------------------------------------------------------------- CLI
 
 
 def _error(message: str, code: int) -> int:

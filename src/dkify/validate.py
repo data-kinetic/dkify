@@ -345,17 +345,6 @@ def _plugin_needs(requires: dict) -> dict:
             "plugin_ranges": tuple((p, r) for p, r in needs.items() if r) if isinstance(needs, dict) else ()}
 
 
-def local_plugin_versions(project: Path) -> dict[str, str]:
-    """`plugins/<name>/plugin.yaml` in this repo (a marketplace/source repo): name -> version.
-    A repo-local connector satisfies `requires.plugins` without a marketplace install of itself."""
-    found: dict[str, str] = {}
-    for path in (project / "plugins").glob("*/plugin.yaml"):
-        doc, problems = read_yaml(path, str(path))
-        if not problems and isinstance(doc, dict) and isinstance(doc.get("name"), str) and isinstance(doc.get("version"), str):
-            found[doc["name"]] = doc["version"]
-    return found
-
-
 def plugin_requirement_problems(entry: "Entry", installed: dict[str, str]) -> list[str]:
     """`requires.plugins` against the lock (plugin -> locked version): missing, or out of range."""
     ranges, out = dict(entry.plugin_ranges), []

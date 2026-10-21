@@ -179,6 +179,27 @@ def test_concurrent_records_keep_every_occurrence(env):
     assert recs[0]["count"] == 12
 
 
+def test_concurrent_agents_keep_counts_and_occurrence_identity(env):
+    import os
+    import subprocess
+    import sys
+    from collections import Counter
+
+    roles = list(feedback.AGENTS) * 3
+    code = "from dkify import feedback; import sys; " \
+           "assert all(feedback.record('friction', '', message='mixed agents', agent=sys.argv[1]) for _ in range(10))"
+    child_env = {**os.environ, "DKIFY_HOME": str(feedback.store().parent)}
+    children = [subprocess.Popen([sys.executable, "-c", code, role], env=child_env) for role in roles]
+    assert [child.wait(timeout=30) for child in children] == [0] * len(roles)
+    [rec] = feedback.incidents()
+    expected = {role: 30 for role in feedback.AGENTS}
+    assert rec["count"] == 120 and rec["agent_counts"] == expected
+    occurrences = [json.loads(line) for line in (feedback.store() / "occurrences.jsonl").read_text().splitlines()]
+    assert len(occurrences) == 120 and Counter(row["agent"] for row in occurrences) == expected
+    assert feedback.incident_v2(rec)["agent_counts"] == expected
+    assert "agent_counts" not in feedback.incident(rec)
+
+
 def test_send_without_yes_only_drafts(env, project, monkeypatch, capsys):
     import subprocess
 
