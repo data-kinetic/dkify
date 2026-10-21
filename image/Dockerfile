@@ -65,3 +65,5 @@ USER 10001:10001
 WORKDIR /workspace
 ENTRYPOINT ["dkify"]
 CMD ["--help"]
+
+RUN false
