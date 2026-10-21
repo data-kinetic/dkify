@@ -46,7 +46,7 @@ All production additions depend on recording T004. Nick approved local stage clo
 
 ## Phase 7 — US4 terminal experience
 
-- [ ] T016 [US4] [kind:code] [model:mid] Add selectable terminal review with resize/cancel and numbered-prompt fallback over the common plan engine (FR-010, SC-006) — `src/dkify/upgrade_ui.py`, `src/dkify/upgrade.py`, `tests/acceptance/test_upgrade_tui.py`
+- [x] T016 [US4] [kind:code] [model:mid] Add selectable terminal review with resize/cancel and numbered-prompt fallback over the common plan engine (FR-010, SC-006) — `src/dkify/upgrade_ui.py`, `src/dkify/upgrade.py`, `tests/acceptance/test_upgrade_tui.py`
 
 ## Phase 8 — US5 alignment and memory skills
 
