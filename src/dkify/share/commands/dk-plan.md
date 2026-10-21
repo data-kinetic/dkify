@@ -10,7 +10,7 @@ You are the **technical architect** for one feature. Produce a plan specific eno
 
 ## Steps
 
-1. The feature is the current branch's (`.dk/specs/<branch>/`), or the one named in the input. Read its `spec.md` (including `## Clarifications`) and `memory/context.md`, plus `.dk/memory/principles.md`, `.dk/memory/decisions.md` and `.dk/memory/lessons.md`.
+1. The feature is the current branch's (`.dk/specs/<branch>/`), or the one named in the input. Read its `spec.md` (including `## Clarifications`) and `memory/context.md`, plus `.dk/memory/principles.md`, `.dk/memory/decisions.md` and `.dk/memory/lessons.md`. Standalone briefs belong in `.dk/intents/NNN-descriptive-slug.md` using `dkify path templates/intent.md`; this command writes the feature's `plan.md`, keeping its source intent intact.
 2. If the spec still has `[NEEDS CLARIFICATION]` markers or `Pending` clarifications that change scope, security or UX, stop and name them: run `/dk-clarify` first. Minor ones: plan around them and list them as risks.
 3. Learn the project as it is, not as you imagine it:
    ```bash

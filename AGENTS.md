@@ -1,6 +1,6 @@
-# dkify 3.5 (Plan Lazarus) — working in this repo
+# dkify — working in this repo
 
-This repo is **the dkify tool**, rebuilt from scratch per `_research/plan-lazarus.md` (approved 2026-09-28; read §2 principles and the section for your module before writing code). Research that backs every decision is in `_research/` — `_research/native/features.md` has the exact behaviour to port.
+This repo is **the dkify tool**. Start with [the development guide](docs/development.md), `.dk/memory/principles.md` and `.dk/memory/lessons.md`. Current behavior is defined by the implementation, tests and supported contracts; owner rulings live in `.dk/memory/decisions.md`. Historical research and briefs are retained in Git, outside the current source tree. Local agent/editor/diagram output is ignored; required distributable templates remain in `src/dkify/share/`.
 
 ## Conventions (every module)
 

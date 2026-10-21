@@ -1,5 +1,4 @@
-"""dkify watch, against a fake `gh` that replays the recorded watcher samples in
-_research/briefs/dev-watcher/03-watch-output-samples.md (#450, #427)."""
+"""dkify watch against a fake `gh` replaying synthetic check/review samples (#450, #427)."""
 
 from __future__ import annotations
 

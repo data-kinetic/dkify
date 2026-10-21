@@ -514,13 +514,13 @@ class Unjudged(str):
 
 
 def branch_plan_reason(root: Path, rel: str) -> str | None:
-    """Off a feature branch, a code edit needs a plan for THIS work (DKOSPLAT-77): a .dk/plans/*.md (not
+    """Off a feature branch, edits need THIS work's .dk/intents/NNN-slug.md, legacy .dk/plans/*.md (not
     README) or .dk/bugs/*/report.md uncommitted, or committed since the default branch (on the default
     branch itself: since its upstream, else in the last commit). Two git calls (hook budget): the branch
     and default branch are read from .git. With no branch, or no default branch to compare it with: Unjudged."""
     from dkify import tags
 
-    spec = ("--", ".dk/plans", ".dk/bugs")
+    spec = ("--", ".dk/intents", ".dk/plans", ".dk/bugs")
     head, *entries = (paths.git(root, "status", "-b", "--porcelain", "-z", "--untracked-files=all", *spec) or "").split("\0")
     branch, _, upstream = head[3:].partition("...")
     default = tags.default_branch(root) if head.startswith("## ") and " " not in branch else None
@@ -532,9 +532,10 @@ def branch_plan_reason(root: Path, rel: str) -> str | None:
                         "(a `main` branch, or `git remote set-head origin --auto`, gives the gate one)")
     since = default if default.split("/")[-1] != branch else upstream.split(" ")[0] if upstream else "HEAD~1"
     names = [e[3:] for e in entries] + (paths.git(root, "log", "--format=", "--name-only", f"{since}..HEAD", *spec) or "").split()
-    if any(re.fullmatch(r"\.dk/(plans/(?!README\.md$)[^/]+\.md|bugs/[^/]+/report\.md)", n) for n in names):
+    if any(re.fullmatch(r"\.dk/(intents/(?!0+-)[0-9]{3,}-[a-z0-9]+(?:-[a-z0-9]+)*\.md|plans/(?!README\.md$)[^/]+\.md|bugs/[^/]+/report\.md)", n)
+           and (root / n).is_file() for n in names):
         return None
-    return (f"{rel}: no plan for this branch ({branch}). Add .dk/plans/<date>-<slug>.md describing this change "
+    return (f"{rel}: no plan for this branch ({branch}). Add .dk/intents/NNN-descriptive-slug.md describing this change "
             f"(or start a feature with {cmd('dk-specify')}), then edit again.")
 
 

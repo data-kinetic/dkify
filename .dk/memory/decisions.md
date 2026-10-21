@@ -213,3 +213,14 @@ Owner answer on 2026-10-21 to #748/spec675 Q1: “Keep the rule: artifact-only f
 **Decision**: Keep the selected shared constitution as the common baseline and put dkify-specific maintainer principles in this repo's .dk/memory/principles.md. Keep the shared memory seed generic; do not add a repo constitution override or new tags/gates for this documentation change.
 **Why**: Nick requested a lightweight scaffold usable broadly while preserving the constraints needed to maintain the tool. Constitution selection replaces whole documents; init seeds memory from shared sources, so a separate maintainer guide avoids exporting dkify's internal process to consumer apps.
 **Consequences**: AGENTS.md and existing owner decisions remain the detailed convention/limit sources. Runtime behavior, consumer templates and machine policy are unchanged. Consumer-neutral defaults and integration boundaries remain review responsibilities backed by existing tests, with enforcement status stated explicitly.
+
+## D-20261021-numbered-intents — standalone briefs are intents; plans belong to specs
+
+**Decision**: Nick requested `.dk/intents/NNN-descriptive-slug.md` for standalone briefs, with date, version and other metadata inside each document. Feature implementation plans remain `.dk/specs/<feature>/plan.md`. The shared intent template and authoring guidance adopt this convention; this repo's 16 old standalone notes migrate with unchanged bodies and recorded legacy paths.
+**Compatibility**: Branch guards and task ownership recognize intents while retaining legacy `.dk/plans/` input for existing consumers. Number allocation/collision review and metadata are agent authoring conventions, not a new CLI, lock or runtime schema validator. The runtime guard checks canonical names and branch provenance.
+**Scope**: The readiness intent describes scrubbing and reorganizing this repository. It does not approve branch/history deletion, runner changes, a release or public visibility. Machine constitution and untracked root drafts remain untouched.
+
+## D-20261021-working-artifacts — keep development inputs out of current public source
+
+**Owner instruction**: Nick authorized deleting root `briefs/` in PR #821 and requested excluding `_research/`, agent folders and Archify working artifacts. Remove the tracked briefs/research and generated `.codex/hooks.json`; ignore repo-local agent/editor/diagram output. Keep useful maintainer guidance in docs and preserve packaged agent templates, renderers and synthetic fixtures as product inputs.
+**Boundaries**: Keep local ignored outputs available and regenerate hooks with sync; do not delete user drafts. Historical inputs remain in Git at e8fa348e79eab9cd6c6adf31071e58a026b08289. This approves current-tree removal, not history rewriting, branch retirement, public visibility, releases or runner changes. Intent 017 records the remaining review.
