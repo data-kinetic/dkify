@@ -23,9 +23,9 @@
   },
   {
     "id": "A3",
-    "severity": "high",
+    "severity": "info",
     "title": "Discovery must isolate Git config and reject mutable executable cache metadata/external launchers",
     "source": "dk-judge T006",
-    "fix": "T021 explicitly assigned before T007; not resolved until verified/reviewed."
+    "fix": "Resolved by T021 verified commit30b70d53 and independent approval0.94; integrated8da1ffb8."
   }
 ]

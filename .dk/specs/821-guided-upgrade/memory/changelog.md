@@ -43,3 +43,5 @@
 ## 2026-10-21 — Stage 3 discovery wave
 
 T005/T006 landed through verified swarm 20261021T082809-314e0f. T005 independent review approved; T006 review requires T021 before preview/CLI. Three findings are assigned without amending verified commits. Four untracked user drafts restored. No machine runtime or registered project changed.
+
+T021 landed through swarm20261021T084035-2e5aae:48 focused tests plus configured full verification passed; independent review approved0.94. All three discovery review findings resolved. Net core315 lines beyond baseline, cap17350 retained.

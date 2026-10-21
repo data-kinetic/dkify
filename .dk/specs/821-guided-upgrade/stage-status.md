@@ -50,7 +50,7 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 
 - ✅ T005 — Stable doctor collection
 - ✅ T006 — Trusted immutable source discovery
-- ⏳ T021 — Discovery review hardening
+- ✅ T021 — Discovery review hardening
 - ⏳ T007 — Pure fleet/settings/ownership assessment
 - ⏳ T008 — Check/plan CLI
 
@@ -115,4 +115,4 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 - 2026-10-21: Split the original milestone outline into six stages so setup/foundation precedes the explicit owner-allocation stage; no approved budget change was inferred.
 - 2026-10-21: T001-T003 landed and independently approved; Stage 1 is ready for closure. T010 now explicitly declares later packaged schema copies; no production files were added.
 
-**Next action**: Run Stage 3 T021 discovery hardening, then T007 pure preview and T008 CLI.
+**Next action**: Run Stage 3 T007 pure preview, then T008 CLI.
