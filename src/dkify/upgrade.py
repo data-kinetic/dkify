@@ -931,6 +931,16 @@ def run(args) -> int:
     # CLI also suppresses project logging before dispatch; preserve this for API callers.
     previous, emit._project = emit._project, None
     try:
+        with proc.interruptible():
+            return _run(args)
+    finally:
+        emit._project = previous
+
+
+def _run(args) -> int:
+    from dkify import emit
+
+    try:
         if not args.plan and (args.project or args.all):
             raise DiscoveryError("Project selection requires --plan PATH")
         if args.apply or args.resume or args.rollback:
@@ -940,6 +950,19 @@ def run(args) -> int:
         if args.yes:
             raise DiscoveryError('--yes requires a mutation mode')
         current, target = discover(args.ref or 'main')
+        if not args.check and not args.plan and not emit.JSON and sys.stdin.isatty() and sys.stdout.isatty():
+            from dkify import paths, upgrade_ui, upgrade_bootstrap as b
+            from uuid import uuid4
+
+            plan = upgrade_ui.review(current, target)
+            if plan is None:
+                emit.result({'status': 'cancelled', 'changed': False, 'cancelled': True}, 'Upgrade cancelled before mutation')
+                return 0
+            directory = paths.dk_home() / 'upgrades'
+            b.private_directory(directory)
+            args.apply = str(directory / ('review-' + uuid4().hex + '.json'))
+            _write_private(Path(args.apply), plan)
+            return mutate(args)  # curses has restored the terminal before consent or execve.
         available = update_available(current, target)
         if not args.plan:
             status = 'unavailable' if available is None else 'update-available' if available else 'current'
@@ -967,14 +990,12 @@ def run(args) -> int:
         emit.result({'status': 'unavailable', 'changed': False, 'code': getattr(exc, 'code', 'upgrade.source-unavailable'), 'reason': str(exc)},
                     'upgrade: ' + str(exc) + '; source, preview or private artifact evidence unavailable; check source access, selectors and artifact permissions')
         return 2
-    finally:
-        emit._project = previous
 
 
 def register(sub) -> None:
     parser = sub.add_parser('upgrade', help='check trusted upstream or write a private nonmutating upgrade plan')
     modes = parser.add_mutually_exclusive_group()
-    modes.add_argument('--check', action='store_true', help='compare installed and trusted target identities (default)')
+    modes.add_argument('--check', action='store_true', help='compare installed and trusted target identities; default on pipes/JSON, terminal defaults to review')
     modes.add_argument('--plan', metavar='PATH', help='write a new private reviewed plan; no installation or project changes')
     for mode in ('apply', 'resume', 'rollback'):
         modes.add_argument('--' + mode, metavar='PATH' if mode == 'apply' else 'RUN_ID', help=mode + ' the exact reviewed upgrade; consent required')
@@ -1734,7 +1755,7 @@ def consent(review: dict, yes: bool) -> bool:
         raise DiscoveryError('Review this operation scope then pass --yes; noninteractive mutation never prompts')
     try:
         return input(review['operation'].capitalize() + ' this exact shared-machine scope? Type yes: ').strip() == 'yes'
-    except (EOFError, KeyboardInterrupt):
+    except EOFError:
         return False
 
 
@@ -1818,7 +1839,7 @@ def mutate(args) -> int:
         return 2
     review = operation_review(plan, operation if not existing or operation == 'rollback' else 'resume', existing)
     if not consent(review, args.yes):
-        emit.result({'status': 'cancelled', 'changed': False}, 'Upgrade cancelled before mutation')
+        emit.result({'status': 'cancelled', 'changed': False, 'cancelled': True}, 'Upgrade cancelled before mutation')
         return 0
     with b.upgrade_locks(home, plan['selected_roots']):
         directory = home / 'upgrades' / run_id
