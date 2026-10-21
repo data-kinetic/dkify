@@ -114,6 +114,56 @@ def test_corrupt_retained_wheel_does_not_start_installer(tmp_path):
     assert not (request.parent / 'runtime-state.json').exists()
 
 
+def observe_runtime_state(path):
+    """Discard only a replaced snapshot; the watcher's original deadline bounds retries."""
+    try:
+        data = b.read_private(path)
+    except ValueError as exc:
+        if str(exc) != 'Replaced upgrade artifact during read':
+            raise
+        return {}
+    return json.loads(data)
+
+
+def test_observe_runtime_state_retries_replaced_snapshot(tmp_path, monkeypatch):
+    path = tmp_path / 'runtime-state.json'
+    state = {'status': 'running', 'pgid': 123}
+    calls = []
+
+    def read_private(requested):
+        assert requested == path
+        calls.append(requested)
+        if len(calls) == 1:
+            raise ValueError('Replaced upgrade artifact during read')
+        return json.dumps(state).encode()
+
+    monkeypatch.setattr(b, 'read_private', read_private)
+    assert observe_runtime_state(path) == {}
+    assert observe_runtime_state(path) == state
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize('error', [
+    ValueError('Upgrade file must be owned and private (0600)'),
+    ValueError('Replaced upgrade artifact during read: unexpected detail'),
+    FileNotFoundError('Journal disappeared'),
+])
+def test_observe_runtime_state_propagates_other_read_errors(tmp_path, monkeypatch, error):
+    def read_private(path):
+        raise error
+
+    monkeypatch.setattr(b, 'read_private', read_private)
+    with pytest.raises(type(error)) as caught:
+        observe_runtime_state(tmp_path / 'runtime-state.json')
+    assert caught.value is error
+
+
+def test_observe_runtime_state_rejects_malformed_json(tmp_path, monkeypatch):
+    monkeypatch.setattr(b, 'read_private', lambda path: b'{"status":')
+    with pytest.raises(json.JSONDecodeError):
+        observe_runtime_state(tmp_path / 'runtime-state.json')
+
+
 @pytest.mark.parametrize('legacy', [False, True])
 def test_kill_helper_during_live_uv_install_then_reconstruct(tmp_path, legacy):
     if legacy:
@@ -140,7 +190,7 @@ def test_kill_helper_during_live_uv_install_then_reconstruct(tmp_path, legacy):
             deadline = time.monotonic() + 20
             while time.monotonic() < deadline:
                 if state_path.exists():
-                    state = json.loads(b.read_private(state_path))
+                    state = observe_runtime_state(state_path)
                     if state.get('pgid') and (tmp_path / 'tools/dkify/pyvenv.cfg').exists():
                         pgid = state['pgid']
                         os.killpg(pgid, signal.SIGSTOP)
