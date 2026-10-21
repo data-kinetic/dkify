@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from test_task_loop import Repo, make_repo, sh
 
 OLD, NEW, OTHER = "003-x", "004-x", "002-y"
@@ -128,3 +130,23 @@ def test_a_second_checkout_moves_only_its_records(tmp_path: Path) -> None:
     assert second.head() == head and second.git("status", "--porcelain", "--untracked-files=no").strip() == ""
     t1 = next(t for t in json_result(second, "tasks", "--feature", NEW)["tasks"] if t["id"] == "T001")
     assert t1["attempt"] is not None
+
+
+@pytest.mark.parametrize("busy", ["task", "swarm"])
+def test_an_already_moved_checkout_refuses_open_work(tmp_path: Path, busy: str) -> None:
+    repo = feature_repo(tmp_path)
+    second = Repo(tmp_path / "second", tmp_path / "home")
+    repo.git("worktree", "add", "-q", "-b", "second", str(second.root), OLD)
+    plant(second, ".dk/runs/tasks.jsonl", attempt_line(OLD, "T004", "gate_failed") + "\n")
+    if busy == "task":
+        second.dk("task", "begin", "T001", "--feature", OLD, expect=0)
+    else:
+        plant(second, ".dk/runs/review-busy/swarm.json", json.dumps({"run": "review-busy", "feature": OLD,
+                                                                 "status": "prepared"}))
+    repo.dk("feature", "rename", OLD, NEW, expect=0)
+    repo.git(*COMMIT[1:])
+    second.git("merge", "-q", "--ff-only", OLD)
+    head, before = second.head(), lines(second)
+    out = second.dk("feature", "rename", OLD, NEW, expect=1)
+    assert "open on" in out.stdout + out.stderr
+    assert second.head() == head and lines(second) == before
