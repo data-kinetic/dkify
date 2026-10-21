@@ -904,3 +904,237 @@ def register(sub) -> None:
     selection.add_argument('--project', action='append', default=[], metavar='PATH', help='select a registered project; repeat for more roots')
     selection.add_argument('--all', action='store_true', help='select eligible registered modern projects; grants no consent')
     parser.set_defaults(fn=run)
+
+
+def validate_document(document: dict, kind: str) -> None:
+    """Validate the packaged closed contract without importing metadata on CLI startup."""
+    from dkify import paths, usage
+
+    resolved = paths.resolve(f'data/dk.upgrade.{kind}.v1.json', None)
+    if resolved is None or usage.problems(document, json.loads(resolved[1].read_text())):
+        raise DiscoveryError(f'Invalid upgrade {kind} document')
+
+
+def validate_plan(plan: dict) -> list[dict]:
+    """Data validation only; fresh candidate assessment and consent remain caller obligations."""
+    validate_document(plan, 'plan')
+    if plan['action_digest'] != action_digest(plan):
+        raise DiscoveryError('Changed action digest')
+    projects = {row['root']: row for row in plan['projects']}
+    selected = set(plan['selected_roots'])
+    excluded = {row['root'] for row in plan['excluded_roots']}
+    if (len(projects) != len(plan['projects']) or len(excluded) != len(plan['excluded_roots']) or
+            len({image['identity'] for image in plan['input_fingerprints']}) != len(plan['input_fingerprints']) or selected & excluded or
+            selected | excluded != projects.keys()):
+        raise DiscoveryError('Invalid project selection')
+    for root in selected:
+        path = Path(root)
+        _safe(path)
+        if not path.is_absolute() or str(path.resolve()) != root or not projects[root]['registered']:
+            raise DiscoveryError('Selected root is not canonical and registered')
+    actions = {action['id']: action for action in plan['actions']}
+    if len(actions) != len(plan['actions']):
+        raise DiscoveryError('Duplicate action ID')
+    for action in actions.values():
+        migration = action['migration_id']
+        expected = {'runtime.review.v1': ('runtime', 'tool-install', {'install'}),
+                    'settings.review.v1': ('machine', 'manual-review', {'manual'}),
+                    'sync.preview.v1': ('project', 'project-file', {'write', 'quarantine', 'manual'})}.get(migration)
+        if (expected is None or (action['scope'], action['surface']) != expected[:2] or
+                action['kind'] not in expected[2] or action['destination'] is not None or
+                set(action['validation_ids']) - {'sync', 'doctor', 'config-load'}):
+            raise DiscoveryError('Unknown upgrade action or validation')
+        if action['scope'] == 'project':
+            if action['root'] not in selected:
+                raise DiscoveryError('Action root is not selected')
+            path = _relative(Path(action['root']), action['path'])
+            if (action['path'].startswith('.dk/runs/ops/') or action['path'] == '.dk/runs/ops' or
+                    any(image['identity'] != str(path) for image in (action['before'], action['after']))):
+                raise DiscoveryError('Action path identity is unsafe')
+        elif action['root'] is not None or action['path'] is not None:
+            raise DiscoveryError('Shared action must use a fixed surface')
+    ordered, pending = [], dict(actions)
+    while pending:
+        ready = [action for action in pending.values() if set(action['depends_on']) <= {a['id'] for a in ordered}]
+        if not ready:
+            raise DiscoveryError('Unknown or cyclic action dependency')
+        for action in ready:
+            ordered.append(pending.pop(action['id']))
+    return ordered
+
+
+class Journal:
+    """Write-ahead file primitive, not an installer or an authorization source.
+
+    Callers hold upgrade_locks and bind fresh candidate actions, consent and activity.
+    Runtime/directory publication is a separate externally verified operation.
+    """
+    def __init__(self, directory: Path):
+        from dkify.upgrade_bootstrap import private_directory, read_private
+
+        private_directory(directory)
+        self.directory = directory
+        self.plan = json.loads(read_private(directory / 'plan.json'))
+        self.ordered = validate_plan(self.plan)
+        self.run = json.loads(read_private(directory / 'run.json'))
+        validate_document(self.run, 'run')
+        if (self.run['action_digest'] != self.plan['action_digest'] or
+                self.run['plan_id'] != self.plan['plan_id'] or self.run['run_id'] != directory.name):
+            raise DiscoveryError('Journal plan identity mismatch')
+        roots = [row['root'] for row in self.run['projects']]
+        if len(set(roots)) != len(roots) or set(roots) != set(self.plan['selected_roots']):
+            raise DiscoveryError('Journal project outcomes do not match selection')
+        records = self.run['actions']
+        if len({row['action_id'] for row in records}) != len(records):
+            raise DiscoveryError('Duplicate journal action')
+        for record in records:
+            action = next((a for a in self.ordered if a['id'] == record['action_id']), None)
+            if action is None or any(record[key] != action[key] for key in ('before', 'after')):
+                raise DiscoveryError('Journal action mismatch')
+            if record['backup_path'] is not None:
+                expected = 'backups/' + hashlib.sha256(action['id'].encode()).hexdigest()
+                if record['backup_path'] != expected or record['backup_digest'] != action['before']['digest']:
+                    raise DiscoveryError('Journal backup identity mismatch')
+
+    @classmethod
+    def create(cls, home: Path, run_id: str, plan: dict, *, reserve_bytes=0):
+        from dkify.upgrade_bootstrap import durable_json, fsync_directory, private_directory, require_space
+
+        validate_plan(plan)
+        if not re.fullmatch(r'[A-Za-z0-9_-]+', run_id):
+            raise DiscoveryError('Invalid upgrade run ID')
+        parent = home / 'upgrades'
+        private_directory(parent)
+        backup_bytes = sum(Path(a['before']['identity']).stat().st_size for a in plan['actions']
+                           if a['scope'] == 'project' and a['before']['state'] == 'file')
+        require_space(parent, reserve_bytes + backup_bytes + len(_json(plan).encode()) * 2)
+        directory = parent / run_id
+        directory.mkdir(mode=0o700)  # Exclusive reservation; never reuse an incomplete run.
+        fsync_directory(parent)
+        durable_json(directory / 'plan.json', plan)
+        now = datetime.now(timezone.utc).isoformat()
+        run = {'schema': 'dk.upgrade.run.v1', 'run_id': run_id, 'plan_id': plan['plan_id'],
+               'action_digest': plan['action_digest'], 'created_at': now, 'updated_at': now,
+               'state': 'planned', 'consent': None, 'runtime_status': 'unchanged',
+               'preparation': {key: False for key in ('disk_space_checked', 'locks_available', 'candidate_verified',
+                   'reconstruction_verified', 'before_images_verified', 'plan_revalidated')},
+               'recovery': {'available': False, 'verified': False, 'receipt_path': None, 'artifacts': [],
+                            'limitations': ['Runtime reconstruction has not been proven']},
+               'actions': [], 'projects': [{'root': root, 'status': 'deferred', 'completed_actions': [],
+                   'findings': [], 'validations': []} for root in plan['selected_roots']], 'findings': [], 'next_actions': []}
+        run['preparation']['disk_space_checked'] = True
+        durable_json(directory / 'run.json', run)
+        return cls(directory)
+
+    def save(self):
+        from dkify.upgrade_bootstrap import durable_json
+
+        self.run['updated_at'] = datetime.now(timezone.utc).isoformat()
+        validate_document(self.run, 'run')
+        durable_json(self.directory / 'run.json', self.run)
+
+    def _file(self, approved: dict):
+        action = next((a for a in self.ordered if a == approved), None)
+        if (action is None or action['scope'] != 'project' or action['surface'] != 'project-file' or
+                action['kind'] not in ('write', 'quarantine') or
+                action['ownership'] not in ('generated-hash', 'managed-block-hash') or
+                any(action[key]['state'] not in ('file', 'absent') for key in ('before', 'after')) or
+                (action['before']['state'] == 'file' and not action['backup_required'])):
+            raise DiscoveryError('File primitive requires an exact approved owned file action')
+        return action, _relative(Path(action['root']), action['path'])
+
+    def _record(self, action):
+        return next((row for row in self.run['actions'] if row['action_id'] == action['id']), None)
+
+    def _outcome(self, record, state):
+        record['state'] = state
+        record['updated_at'] = datetime.now(timezone.utc).isoformat()
+        if state == 'conflict':
+            self.run['state'] = 'conflict'
+        self.save()
+        return state
+
+    def _backup(self, action, record):
+        from dkify.upgrade_bootstrap import read_private
+
+        if action['before']['state'] == 'absent':
+            return None
+        if not record['backup_path']:
+            raise DiscoveryError('Missing recovery backup')
+        backup = _relative(self.directory, record['backup_path'])
+        if not backup.exists():
+            raise DiscoveryError('Missing recovery backup')
+        value = (read_private(backup), int(action['before']['mode'], 8))
+        if fingerprint(Path(action['before']['identity']), value, proposed=True) != action['before']:
+            raise DiscoveryError('Corrupt recovery backup')
+        return value
+
+    def _replace(self, path, expected, value):
+        from dkify.upgrade_bootstrap import durable_write, fsync_directory
+
+        def compare():
+            if fingerprint(path) != expected:
+                raise DiscoveryError('File changed before publication')
+        compare()
+        if value is None:
+            if path.exists():
+                path.unlink()
+                fsync_directory(path.parent)
+        else:
+            durable_write(path, value[0], value[1], before_replace=compare)
+
+    def apply_file(self, approved: dict, value: tuple[bytes, int] | None):
+        """Caller supplies freshly trusted action and candidate bytes; no plan commands execute."""
+        from dkify.upgrade_bootstrap import durable_write, private_directory
+
+        action, path = self._file(approved)
+        if fingerprint(path, value, proposed=True) != action['after']:
+            raise DiscoveryError('Candidate bytes differ from reviewed postimage')
+        record = self._record(action)
+        current = fingerprint(path)
+        if record:
+            self._backup(action, record)
+            if current == action['after'] and record['state'] != 'restored':
+                return self._outcome(record, 'verified' if record['state'] == 'verified' else 'applied')
+            if current != action['before'] or record['state'] in ('applied', 'verified', 'restored', 'conflict'):
+                return self._outcome(record, 'conflict')
+        elif current != action['before']:
+            raise DiscoveryError('Stale file preimage')
+        if any(not self._record(a) or self._record(a)['state'] not in ('applied', 'verified')
+               for a in self.ordered if a['id'] in action['depends_on']):
+            raise DiscoveryError('File dependencies are not applied')
+        if record is None:
+            record = {'action_id': action['id'], 'state': 'intent', 'before': action['before'], 'after': action['after'],
+                      'backup_path': None, 'backup_digest': None, 'updated_at': datetime.now(timezone.utc).isoformat(),
+                      'validations': []}
+            if current['state'] == 'file':
+                private_directory(self.directory / 'backups')
+                record['backup_path'] = 'backups/' + hashlib.sha256(action['id'].encode()).hexdigest()
+                record['backup_digest'] = current['digest']
+                durable_write(self.directory / record['backup_path'], path.read_bytes())
+                self._backup(action, record)
+            self.run['actions'].append(record)
+        self.save()  # Write-ahead intent, including retries after an unsuccessful journal write.
+        self._replace(path, action['before'], value)
+        if fingerprint(path) != action['after']:
+            return self._outcome(record, 'conflict')
+        return self._outcome(record, 'applied')
+
+    def restore_file(self, approved: dict):
+        action, path = self._file(approved)
+        record = self._record(action)
+        if record is None:
+            raise DiscoveryError('No recorded file intent')
+        value = self._backup(action, record)
+        if any(self._record(a) and self._record(a)['state'] != 'restored'
+               for a in self.ordered if action['id'] in a['depends_on']):
+            raise DiscoveryError('Restore dependent actions first')
+        current = fingerprint(path)
+        if current == action['before']:
+            return self._outcome(record, 'restored')
+        if current != action['after'] or record['state'] == 'restored':
+            return self._outcome(record, 'conflict')
+        self.run['state'] = 'rolling-back'
+        self.save()
+        self._replace(path, action['after'], value)
+        return self._outcome(record, 'restored' if fingerprint(path) == action['before'] else 'conflict')
