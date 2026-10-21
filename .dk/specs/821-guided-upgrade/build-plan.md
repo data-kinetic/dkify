@@ -24,7 +24,7 @@ Re-analyzed after Stage 1 tasks on 2026-10-21. Stages 1 and 2 closed locally; T0
 
 ## Stage 4 — Recoverable activation
 
-- T009 premium and T010 premium parallel; T011 premium then T012 premium serial.
+- T009 premium → T010 premium → T011 premium → T012 premium serial. T009 now explicitly owns upgrade.py provenance producer wiring and existing layer/override compatibility fixtures; T010 owns bootstrap.py durable writer so T011 can reuse it in its stable snapshot.
 - Judge all: share freshness, backups, locks, external helper, signal teardown, offline old-runtime reconstruction and stale-plan consent checks.
 - Hotspots: paths/scaffold/init receipt fast paths, process groups, mode/byte preservation, recovery journal state transitions.
 
@@ -47,3 +47,7 @@ Nick approved local stage closure on green gates/check and the 17,350 core cap o
 ## Re-analysis after discovery review
 
 T005 passed and was independently approved. T006 passed its full gate but review requires T021: isolate Git lookup from app configuration, reject external launcher symlinks, and validate staged cache through bytes/detached HEAD without executing cached Git metadata. T007 depends on T021 and now owns diagnostic schema synchronization and producer controls. All 14 FRs/seven SCs remain covered; graph check is required before dispatch. T007 must avoid `git status` for pure dirty checks: a synthetic probe proved clean filters execute despite GIT_OPTIONAL_LOCKS=0; use index/tree records and direct blob hashing instead.
+
+## Re-analysis before activation
+
+Stage3 tasks T005-T008/T021 landed and independently approved. T008 acceptance output was renamed test_upgrade_cli.py after an actual pytest basename collision; future T012 references follow the actual path. T008 startup regression was fixed by lazy metadata import, preserving the original budget test. T009/T010 serialize on upgrade.py, with explicit source receipt wiring, declared compatibility fixtures and shared stable durable-writer ownership. No new requirement, dependency, cap or gate change. All14 FR/sevenSC coverage remains; no unassigned critical/high finding.
