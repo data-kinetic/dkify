@@ -7,3 +7,9 @@ Nick asked to separate the broadly reusable scaffolding baseline from the rules 
 3. Run sync and existing focused constitution/scaffold/dogfood checks; inspect the diff and confirm only local documentation changed. No new tag, gate, dependency, runtime feature or rollout. Prepare the isolated branch for review; leave the main checkout unchanged.
 
 Files: .dk/memory/principles.md, .dk/memory/decisions.md, this plan. Generated tracked changes from sync must be inspected; unrelated changes are outside scope.
+
+## Delivery
+
+Nick's subsequent “Continue” authorizes completing delivery of this reviewed maintainer split: publish the branch, obtain review and final-head CI/image checks, merge with a merge commit, then fast-forward the main checkout. Preserve the machine constitution, consumer seeds and existing untracked root files. No release or new enforcement is part of this change.
+
+Local validation completed: 11 constitution tests, one dogfood gate test and 81 init/sync tests pass (93 total); sync --check and dkify check pass. Tag check exits3 because no active tags are configured; no tag enforcement is claimed. Only the three declared documentation files changed.
