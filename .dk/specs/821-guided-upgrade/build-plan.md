@@ -1,6 +1,6 @@
 # Build execution plan: 821-guided-upgrade
 
-Current: Stages1–4 closed locally;17/25 tasks landed. Stage5 T025 mid→T014 premium→T015 mid serial, all judged. T013 approved/integrated; core17,989/18,350 leaves361. Stage6 strategy unchanged; T025 owns newly confirmed lifecycle gap.
+Current: Stages1–4 closed locally;18/25 tasks landed. Stage5 T014 premium→T015 mid serial, both judged; T025 lifecycle fix integrated/approved. Core18,002/18,350 leaves348 forT014/T015/T016. Stage6 strategy unchanged; no unassigned critical/high finding.
 
 
 ## Stage 1 — Setup and feasibility
@@ -93,3 +93,5 @@ T013 preverifyapproved0.95, frozenpendingcore17989(+216). Firstfullverify hit le
 ## T013 landing and restored-run follow-up
 
 T01358ee258e integrated1a231959/tickb0b12f37, fullretry3724pass/3optionalskips/309.39s, landedreviewapprove0.95. Add T025 mid(premiumfallback), sameStage5 afterT013/beforeT014, torejectforwardretriesofrestoredjournals beforeanyartifactwrite andundercontrollerlock. Isolatedreal-fresh_plan reproductionprovedexit1/recovery-required overwrittenstate forapply/resume; expectedstale2/changedfalse/restoredpreserved. ClosedStage4 staysimmutable. T025 explicitlyownsupgrade.py/CLIacceptancetest; T014 needsT025. All14FR/sevenSCassigned; no unassignedcritical/highcoveragefinding, Jevnotconfigured. No cap/dependency/gatechange.
+
+T025 landed4e6c8940/integratedaafcf206,firstgate3724pass/3optionalskips257.39s; landedreview0.98. A7 resolved. T014/T015/T016 reuseconfigreview/doctor/commonplanUI; all14FR/sevenSC assigned, no dependency/cap/gatechange.

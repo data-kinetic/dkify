@@ -2,10 +2,10 @@
   "feature": "821-guided-upgrade",
   "phase": "stages",
   "stage": 5,
-  "wave": 16,
+  "wave": 17,
   "strategy": "lane",
   "open_tasks": [
-    "T025"
+    "T014"
   ],
   "escalations": {},
   "reviews": {
@@ -25,25 +25,25 @@
     "T023": "approve 0.98",
     "T012": "resolved by approved T024",
     "T024": "approve 0.97",
-    "T013": "approve0.95 landed hashes confirmed"
+    "T013": "approve0.98 landed hashes confirmed",
+    "T025": "approve0.98 landed hashes confirmed"
   },
   "blocked": [],
   "stopped": null,
-  "updated": "2026-10-21T18:27:55.264248+00:00",
+  "updated": "2026-10-21T18:36:29.232889+00:00",
   "verification": {
-    "gate_commit": "58ee258e9fbbd0fbfbf5d0c0c8efc818323bf672",
-    "gate_run": "20261021T132128-75cbd5",
+    "gate_commit": "4e6c8940290755fcbcd754eecfe404c0180e500e",
+    "gate_run": "20261021T132922-e2c269",
     "passed": 3724,
     "skipped": 3,
-    "duration_s": 309.39,
-    "attempts_overall": 2
+    "duration_s": 257.39
   },
   "autoclose": "local",
   "approved_core_limit": 18350,
   "core": {
-    "current": 17989,
+    "current": 18002,
     "limit": 18350,
-    "remaining": 361
+    "remaining": 348
   },
   "allocation_request": {
     "requested_limit": 18350,

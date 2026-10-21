@@ -166,3 +166,8 @@ T013 first configured verify failed the own-tree MEMHY test on duplicate raw rep
 ## 2026-10-21 — T013 integrated; T025 lifecycle follow-up
 
 T01358ee258e integrated1a231959/tickb0b12f37;3724pass/3optionalskips/309.39s in20261021T132128-75cbd5. Twooverallverifies:firstleadMEMHYbaselinefailure, secondgreenunchangedsource. Landedjudge0.95 confirmsall3frozenhashes. Core17989/18350 leaves361. NewT025 tracksconfirmedrestoredjournal forwardretry misclassification; thenT014/T015. Stage5open,17of25landed. Fourdrafts matchbaseline; no runtime/fleet mutation.
+
+
+## 2026-10-21 — T025 integrated; settings next
+
+T0254e6c8940 integratedaafcf206/tickcdddebe5. Firstgate3724passed/3optionalskips/257.39s; landedjudge0.98. Forwardrestoredrun retriesstale2/changedfalse preserveartifacts andruntime, repeatedrollbackavailable. Core18002/18350 leaves348. Eighteenof25landed; Stage5open, nextT014. No runtime/fleet mutations; drafts preserved.
