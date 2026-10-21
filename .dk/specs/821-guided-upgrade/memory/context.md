@@ -40,3 +40,5 @@ T025 verified4e6c8940/integratedaafcf206,3724pass/3optionalskips/257.39s; landed
 
 
 T014 source approved0.93, frozen at run20261021T133700-b27bfb/T014-approved (ignored), +61 core. Two broad focused runs hit existing live-uv interruption test; final retained _virtualenv.pth is zero bytes and fails proven-image comparison correctly. Wave17 officially abandoned before full verify. T026 test-only fixes observation boundary and proves safe partial-file refusal before unchanged T014 retry. No production weakening;18/26 landed.
+
+T026 integrated45b94ec2/tick13c7f14c,3726passed/3optionalskips258.50s; strict partial-file refusal and supportedactualinterruption proven.19/26landed, nextfrozenT014retry.

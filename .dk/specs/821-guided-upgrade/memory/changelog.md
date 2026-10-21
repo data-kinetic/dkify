@@ -176,3 +176,8 @@ T0254e6c8940 integratedaafcf206/tickcdddebe5. Firstgate3724passed/3optionalskips
 ## 2026-10-21 — T014 frozen; explicit T026 test boundary
 
 T014 settings review approved0.93 after parent-table origin and locked-unknown controls;25 settings cases pass. Broad focused final239pass/3skip/1failure26.16s: interrupted uv left zero-byte _virtualenv.pth, correctly rejected by strict recovery. Isolated case passed1.57s but does not negate retained failure. Wave17 abandoned before full verify; exact approved files/manifest/proof archived in ignored run20261021T133700-b27bfb. T026 separately owns test-only observation and explicit unrecognized-partial refusal; no production/gate weakening. Core remains18002 until T014 lands; pending18063 leaves287. No runtime/fleet mutation.
+
+
+## 2026-10-21 — T026 verified; settings retry
+
+T026f00c243b integrated45b94ec2/tick13c7f14c. Firstfullgate3726passed/3optionallegacyskips258.50s, sourcejudgeapprove0.93. Actualincompletecompatibleinterruption +precisepartialfilerefusal controls; no production/gatechange. Core18002/18350;19/26landed. ExactfrozenT014retry next, no runtime/fleet mutation.

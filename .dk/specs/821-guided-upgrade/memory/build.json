@@ -2,10 +2,10 @@
   "feature": "821-guided-upgrade",
   "phase": "stages",
   "stage": 5,
-  "wave": 18,
+  "wave": 19,
   "strategy": "lane",
   "open_tasks": [
-    "T026"
+    "T014"
   ],
   "escalations": {},
   "reviews": {
@@ -27,18 +27,18 @@
     "T024": "approve 0.97",
     "T013": "approve0.98 landed hashes confirmed",
     "T025": "approve0.98 landed hashes confirmed",
-    "T014": "source approve0.93; frozen, pending T026 and fullverify"
+    "T014": "source approve0.93; frozen, pending T026 and fullverify",
+    "T026": "approve0.97 landed blob confirmed"
   },
   "blocked": [],
   "stopped": null,
-  "updated": "2026-10-21T18:49:39.732896+00:00",
+  "updated": "2026-10-21T18:58:55.688273+00:00",
   "verification": {
-    "gate_commit": "4e6c8940290755fcbcd754eecfe404c0180e500e",
-    "gate_run": "20261021T132922-e2c269",
-    "passed": 3724,
+    "gate_commit": "f00c243b6c3f396c54f84fe7e12eab06ef70aeeb",
+    "gate_run": "20261021T135034-6e6fdd",
+    "passed": 3726,
     "skipped": 3,
-    "duration_s": 257.39,
-    "note": "T014 wave17 abandoned before verify; strict partial-file refusal confirmed"
+    "duration_s": 258.5
   },
   "autoclose": "local",
   "approved_core_limit": 18350,

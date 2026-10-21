@@ -1,6 +1,6 @@
 # Build execution plan: 821-guided-upgrade
 
-Current: Stages 1–4 closed locally; 18/26 tasks landed. Stage 5 T026 premium → frozen approved T014 premium → T015 mid serial, all judged. Core 18,002/18,350; pending T014 adds 61. No unassigned critical/high finding.
+Current: Stages 1–4 closed locally; 19/26 tasks landed. Stage 5 frozen approved T014 premium → T015 mid serial, both judged. Core 18,002/18,350; pending T014 adds 61. No unassigned critical/high finding.
 
 
 ## Stage 1 — Setup and feasibility
@@ -100,3 +100,5 @@ T025 landed4e6c8940/integratedaafcf206,firstgate3724pass/3optionalskips257.39s; 
 ## T014 review and T026 interruption boundary
 
 T014 source approved 0.93; 25 settings controls passed, but two broader focused runs failed live uv reconstruction. The final retained fixture has an existing zero-byte _virtualenv.pth where the proven image requires different bytes. Strict recovery correctly refused it. Wave17 abandoned before full verify; exact three approved files and manifest retained in ignored run20261021T133700-b27bfb/T014-approved. Add T026 test-only in Stage5 before T014: retain actual live uv/session/lock/watchdog evidence, observe an image-compatible interruption point rather than assuming pyvenv.cfg proves all existing files, and explicitly prove zero-byte/unrecognized partial-file refusal without artifact mutation. Do not claim arbitrary partial-write automatic recovery. No production check, gate, cap or dependency change. T019 must document this measured boundary. All14FR/sevenSC remain assigned; graph check and focused MEMHY required before prepare.
+
+T026 verifiedf00c243b/integrated45b94ec2,3726passed/3optionalskips258.50s, sourceapprove0.93. A8 resolved. Coreunchanged18002; restoreexactT014approvedfilesaftertaskbegin innewwave19, no remainingunassignedcritical/highfinding.
