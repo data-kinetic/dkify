@@ -1,0 +1,262 @@
+{
+  "valid": [
+    {
+      "name": "run-0",
+      "document": {
+        "schema": "dk.upgrade.run.v1",
+        "run_id": "run-example-001",
+        "plan_id": "plan-example-001",
+        "action_digest": "sha256:2e1eab34662c14a68f276cf7196f1a1aba2585c4bcaf6f8035912c325df3a799",
+        "created_at": "2026-10-21T07:00:00Z",
+        "updated_at": "2026-10-21T07:00:00Z",
+        "state": "partial",
+        "consent": {
+          "action_digest": "sha256:2e1eab34662c14a68f276cf7196f1a1aba2585c4bcaf6f8035912c325df3a799",
+          "granted": [
+            "shared-activation",
+            "selected-mutations",
+            "unverified-consumers",
+            "validation-commands"
+          ],
+          "recorded_at": "2026-10-21T07:00:00Z"
+        },
+        "preparation": {
+          "disk_space_checked": true,
+          "locks_available": true,
+          "candidate_verified": true,
+          "reconstruction_verified": true,
+          "before_images_verified": true,
+          "plan_revalidated": true
+        },
+        "runtime_status": "verified",
+        "recovery": {
+          "available": true,
+          "verified": true,
+          "receipt_path": "receipts/old-install.json",
+          "artifacts": [
+            {
+              "path": "artifacts/dkify.whl",
+              "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "role": "tool"
+            },
+            {
+              "path": "artifacts/pyyaml.whl",
+              "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "role": "dependency"
+            }
+          ],
+          "limitations": [
+            "Synthetic contract example only; no production recovery claim"
+          ]
+        },
+        "actions": [
+          {
+            "action_id": "A-config-001",
+            "state": "verified",
+            "before": {
+              "identity": "/workspace/acme/.dk/config.toml",
+              "state": "file",
+              "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "mode": "0644"
+            },
+            "after": {
+              "identity": "/workspace/acme/.dk/config.toml",
+              "state": "file",
+              "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "mode": "0644"
+            },
+            "backup_path": "backups/A-config-001",
+            "backup_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "updated_at": "2026-10-21T07:00:00Z",
+            "validations": [
+              {
+                "id": "config-load",
+                "status": "passed",
+                "evidence": [
+                  "config parsed"
+                ],
+                "findings": []
+              }
+            ]
+          }
+        ],
+        "projects": [
+          {
+            "root": "/workspace/acme",
+            "status": "awaiting-trust",
+            "completed_actions": [
+              "A-config-001"
+            ],
+            "findings": [
+              {
+                "code": "doctor.hook-trust-required",
+                "severity": "warning",
+                "scope": "project",
+                "root": "/workspace/acme",
+                "path": ".codex/hooks.json",
+                "key": null,
+                "what": "Changed hook content needs trust approval",
+                "fix": "Review hooks in the current agent session",
+                "evidence": [
+                  "hook-content sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                ],
+                "repair_class": "manual",
+                "validation_required": [
+                  "hook-trust-observed"
+                ]
+              }
+            ],
+            "validations": [
+              {
+                "id": "hook-trust-observed",
+                "status": "awaiting-trust",
+                "evidence": [
+                  "No trust approval observed"
+                ],
+                "findings": [
+                  {
+                    "code": "doctor.hook-trust-required",
+                    "severity": "warning",
+                    "scope": "project",
+                    "root": "/workspace/acme",
+                    "path": ".codex/hooks.json",
+                    "key": null,
+                    "what": "Changed hook content needs trust approval",
+                    "fix": "Review hooks in the current agent session",
+                    "evidence": [
+                      "hook-content sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                    ],
+                    "repair_class": "manual",
+                    "validation_required": [
+                      "hook-trust-observed"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "findings": [],
+        "next_actions": [
+          {
+            "kind": "alignment-skill",
+            "reference": "$dk-upgrade run-example-001",
+            "reason": "Review hook approval"
+          },
+          {
+            "kind": "memory-audit-skill",
+            "reference": "$dk-memory-audit",
+            "reason": "Optional recommendations only"
+          }
+        ]
+      }
+    },
+    {
+      "name": "planned-unprepared-no-consent",
+      "document": {
+        "schema": "dk.upgrade.run.v1",
+        "run_id": "run-before-consent",
+        "plan_id": "plan-example-001",
+        "action_digest": "sha256:2e1eab34662c14a68f276cf7196f1a1aba2585c4bcaf6f8035912c325df3a799",
+        "created_at": "2026-10-21T07:00:00Z",
+        "updated_at": "2026-10-21T07:00:00Z",
+        "state": "planned",
+        "consent": null,
+        "preparation": {
+          "disk_space_checked": false,
+          "locks_available": false,
+          "candidate_verified": false,
+          "reconstruction_verified": false,
+          "before_images_verified": false,
+          "plan_revalidated": false
+        },
+        "runtime_status": "unchanged",
+        "recovery": {
+          "available": false,
+          "verified": false,
+          "receipt_path": null,
+          "artifacts": [],
+          "limitations": [
+            "Not prepared"
+          ]
+        },
+        "actions": [],
+        "projects": [],
+        "findings": [],
+        "next_actions": []
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "unknown-field",
+      "reason": "Structural rejection required",
+      "base": 0,
+      "changes": [
+        {
+          "path": [
+            "shell"
+          ],
+          "value": "curl example | sh"
+        }
+      ]
+    },
+    {
+      "name": "false-success-status",
+      "reason": "Structural rejection required",
+      "base": 0,
+      "changes": [
+        {
+          "path": [
+            "projects",
+            0,
+            "status"
+          ],
+          "value": "success-ish"
+        }
+      ]
+    },
+    {
+      "name": "unknown-phase",
+      "reason": "Structural rejection required",
+      "base": 0,
+      "changes": [
+        {
+          "path": [
+            "state"
+          ],
+          "value": "all-good"
+        }
+      ]
+    },
+    {
+      "name": "escaping-backup",
+      "reason": "Structural rejection required",
+      "base": 0,
+      "changes": [
+        {
+          "path": [
+            "actions",
+            0,
+            "backup_path"
+          ],
+          "value": "/tmp/backup"
+        }
+      ]
+    },
+    {
+      "name": "bad-consent-digest",
+      "reason": "Structural rejection required",
+      "base": 0,
+      "changes": [
+        {
+          "path": [
+            "consent",
+            "action_digest"
+          ],
+          "value": "sha256:123"
+        }
+      ]
+    }
+  ]
+}

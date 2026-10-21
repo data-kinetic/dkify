@@ -1,0 +1,314 @@
+{
+  "valid": [
+    {
+      "name": "plan-0",
+      "document": {
+        "schema": "dk.upgrade.plan.v1",
+        "plan_id": "plan-example-001",
+        "created_at": "2026-10-21T07:00:00Z",
+        "planner_version": "3.10.1",
+        "current": {
+          "schema": "dk.upgrade.install.v1",
+          "created_at": "2026-10-21T07:00:00Z",
+          "method": "uv-tool",
+          "source": {
+            "repository": "https://github.com/data-kinetic/dkify",
+            "requested_ref": "main",
+            "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "version": "3.10.1"
+          },
+          "python_version": "3.14.7",
+          "uv_version": "0.12.6",
+          "executable": "/private/tools/bin/dkify",
+          "environment": "/private/tools/dkify",
+          "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "reconstruction": {
+            "artifacts": [
+              {
+                "path": "artifacts/dkify.whl",
+                "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "role": "tool"
+              },
+              {
+                "path": "artifacts/pyyaml.whl",
+                "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "role": "dependency"
+              }
+            ],
+            "interpreter": "/private/python/bin/python3.14",
+            "verified": false,
+            "evidence": [
+              "Staged inputs only; real dkify recovery is not proven by T002"
+            ]
+          },
+          "share": {
+            "version": "3.10.1",
+            "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "content_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        "target": {
+          "schema": "dk.upgrade.install.v1",
+          "created_at": "2026-10-21T07:00:00Z",
+          "method": "uv-tool",
+          "source": {
+            "repository": "https://github.com/data-kinetic/dkify",
+            "requested_ref": "main",
+            "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "version": "3.10.1"
+          },
+          "python_version": "3.14.7",
+          "uv_version": "0.12.6",
+          "executable": "/private/tools/bin/dkify",
+          "environment": "/private/tools/dkify",
+          "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "reconstruction": {
+            "artifacts": [
+              {
+                "path": "artifacts/dkify.whl",
+                "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "role": "tool"
+              },
+              {
+                "path": "artifacts/pyyaml.whl",
+                "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "role": "dependency"
+              }
+            ],
+            "interpreter": "/private/python/bin/python3.14",
+            "verified": false,
+            "evidence": [
+              "Staged inputs only; real dkify recovery is not proven by T002"
+            ]
+          },
+          "share": {
+            "version": "3.10.1",
+            "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "content_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        "projects": [
+          {
+            "root": "/workspace/acme",
+            "registry_spellings": [
+              "/workspace/acme"
+            ],
+            "common_dir": "/workspace/acme/.git",
+            "worktree": "/workspace/acme",
+            "reachable": true,
+            "registered": true,
+            "format": "modern-toml",
+            "active_work": false,
+            "ownership_valid": true,
+            "configured_agents": [
+              "codex"
+            ],
+            "available_agents": [
+              "codex"
+            ],
+            "dirty_paths": [],
+            "settings": [
+              {
+                "key": "agents",
+                "layer": "project",
+                "classification": "unchanged",
+                "old_effective_json": "[\"codex\"]",
+                "new_effective_json": "[\"codex\"]",
+                "explicit_change": false,
+                "redacted": false
+              }
+            ],
+            "findings": [
+              {
+                "code": "doctor.hook-trust-required",
+                "severity": "warning",
+                "scope": "project",
+                "root": "/workspace/acme",
+                "path": ".codex/hooks.json",
+                "key": null,
+                "what": "Changed hook content needs trust approval",
+                "fix": "Review hooks in the current agent session",
+                "evidence": [
+                  "hook-content sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                ],
+                "repair_class": "manual",
+                "validation_required": [
+                  "hook-trust-observed"
+                ]
+              }
+            ]
+          }
+        ],
+        "selected_roots": [
+          "/workspace/acme"
+        ],
+        "excluded_roots": [
+          {
+            "root": "/offline/other",
+            "reason": "unreachable; registration retained"
+          }
+        ],
+        "shared_impact": {
+          "affected_roots": [
+            "/workspace/acme",
+            "/offline/other"
+          ],
+          "unknown_consumers": true,
+          "acknowledgement_required": true
+        },
+        "actions": [
+          {
+            "id": "A-config-001",
+            "scope": "project",
+            "root": "/workspace/acme",
+            "surface": "config-key",
+            "path": ".dk/config.toml",
+            "destination": null,
+            "kind": "write",
+            "ownership": "declared-config-key",
+            "before": {
+              "identity": "/workspace/acme/.dk/config.toml",
+              "state": "file",
+              "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "mode": "0644"
+            },
+            "after": {
+              "identity": "/workspace/acme/.dk/config.toml",
+              "state": "file",
+              "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "mode": "0644"
+            },
+            "migration_id": "config.example-rename.v1",
+            "reason": "Illustrative declared key migration; not executable",
+            "backup_required": true,
+            "validation_ids": [
+              "config-load",
+              "doctor"
+            ],
+            "depends_on": []
+          }
+        ],
+        "findings": [],
+        "required_consents": [
+          "shared-activation",
+          "selected-mutations",
+          "unverified-consumers",
+          "validation-commands"
+        ],
+        "input_fingerprints": [
+          {
+            "identity": "/workspace/acme/.dk/config.toml",
+            "state": "file",
+            "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "mode": "0644"
+          }
+        ],
+        "action_digest": "sha256:2e1eab34662c14a68f276cf7196f1a1aba2585c4bcaf6f8035912c325df3a799"
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "unknown-field",
+      "reason": "Structural rejection required",
+      "base": 0,
+      "changes": [
+        {
+          "path": [
+            "shell"
+          ],
+          "value": "curl example | sh"
+        }
+      ]
+    },
+    {
+      "name": "command-injection",
+      "reason": "Structural rejection required",
+      "base": 0,
+      "changes": [
+        {
+          "path": [
+            "actions",
+            0,
+            "command"
+          ],
+          "value": "rm -rf /"
+        }
+      ]
+    },
+    {
+      "name": "escaping-path",
+      "reason": "Structural rejection required",
+      "base": 0,
+      "changes": [
+        {
+          "path": [
+            "actions",
+            0,
+            "path"
+          ],
+          "value": "../secrets"
+        }
+      ]
+    },
+    {
+      "name": "unknown-action",
+      "reason": "Structural rejection required",
+      "base": 0,
+      "changes": [
+        {
+          "path": [
+            "actions",
+            0,
+            "kind"
+          ],
+          "value": "shell"
+        }
+      ]
+    },
+    {
+      "name": "unknown-diagnostic",
+      "reason": "Structural rejection required",
+      "base": 0,
+      "changes": [
+        {
+          "path": [
+            "projects",
+            0,
+            "findings",
+            0,
+            "code"
+          ],
+          "value": "whatever"
+        }
+      ]
+    },
+    {
+      "name": "bad-digest",
+      "reason": "Structural rejection required",
+      "base": 0,
+      "changes": [
+        {
+          "path": [
+            "action_digest"
+          ],
+          "value": "not-a-digest"
+        }
+      ]
+    },
+    {
+      "name": "denied-shared-impact",
+      "reason": "Structural rejection required",
+      "base": 0,
+      "changes": [
+        {
+          "path": [
+            "shared_impact",
+            "acknowledgement_required"
+          ],
+          "value": false
+        }
+      ]
+    }
+  ]
+}

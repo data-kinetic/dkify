@@ -1,0 +1,896 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.datakinetic.com/dkify/dk.upgrade.run.v1.json",
+  "title": "dk.upgrade.run.v1",
+  "description": "Data-only structural contract. Separate digest, trust, filesystem and cross-field checks are required; schema validity grants no permission.",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "dk.upgrade.run.v1"
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "plan_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "action_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "state": {
+      "enum": [
+        "planned",
+        "prepared",
+        "activating",
+        "runtime-verified",
+        "migrating",
+        "validating",
+        "complete",
+        "failed",
+        "recovery-required",
+        "partial",
+        "rolling-back",
+        "restored",
+        "conflict"
+      ]
+    },
+    "consent": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "action_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "granted": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "shared-activation",
+              "selected-mutations",
+              "unverified-consumers",
+              "validation-commands"
+            ]
+          }
+        },
+        "recorded_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "action_digest",
+        "granted",
+        "recorded_at"
+      ],
+      "additionalProperties": false
+    },
+    "preparation": {
+      "type": "object",
+      "properties": {
+        "disk_space_checked": {
+          "type": "boolean"
+        },
+        "locks_available": {
+          "type": "boolean"
+        },
+        "candidate_verified": {
+          "type": "boolean"
+        },
+        "reconstruction_verified": {
+          "type": "boolean"
+        },
+        "before_images_verified": {
+          "type": "boolean"
+        },
+        "plan_revalidated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "disk_space_checked",
+        "locks_available",
+        "candidate_verified",
+        "reconstruction_verified",
+        "before_images_verified",
+        "plan_revalidated"
+      ],
+      "additionalProperties": false
+    },
+    "runtime_status": {
+      "enum": [
+        "unchanged",
+        "verified",
+        "failed",
+        "recovery-required",
+        "restored",
+        "conflict"
+      ]
+    },
+    "recovery": {
+      "type": "object",
+      "properties": {
+        "available": {
+          "type": "boolean"
+        },
+        "verified": {
+          "type": "boolean"
+        },
+        "receipt_path": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(?!.*(?:^|/)\\.\\.?(?:/|$))[^/\\\\:\\x00]+(?:/[^/\\\\:\\x00]+)*$"
+        },
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "pattern": "^(?!.*(?:^|/)\\.\\.?(?:/|$))[^/\\\\:\\x00]+(?:/[^/\\\\:\\x00]+)*$"
+              },
+              "digest": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              },
+              "role": {
+                "enum": [
+                  "tool",
+                  "dependency",
+                  "interpreter-metadata",
+                  "source"
+                ]
+              }
+            },
+            "required": [
+              "path",
+              "digest",
+              "role"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "required": [
+        "available",
+        "verified",
+        "receipt_path",
+        "artifacts",
+        "limitations"
+      ],
+      "additionalProperties": false
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "action_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "state": {
+            "enum": [
+              "intent",
+              "applied",
+              "verified",
+              "failed",
+              "restored",
+              "conflict"
+            ]
+          },
+          "before": {
+            "type": "object",
+            "properties": {
+              "identity": {
+                "type": "string",
+                "minLength": 1
+              },
+              "state": {
+                "enum": [
+                  "absent",
+                  "file",
+                  "directory",
+                  "runtime"
+                ]
+              },
+              "digest": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              },
+              "mode": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^0[0-7]{3}$"
+              }
+            },
+            "required": [
+              "identity",
+              "state",
+              "digest",
+              "mode"
+            ],
+            "additionalProperties": false
+          },
+          "after": {
+            "type": "object",
+            "properties": {
+              "identity": {
+                "type": "string",
+                "minLength": 1
+              },
+              "state": {
+                "enum": [
+                  "absent",
+                  "file",
+                  "directory",
+                  "runtime"
+                ]
+              },
+              "digest": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              },
+              "mode": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^0[0-7]{3}$"
+              }
+            },
+            "required": [
+              "identity",
+              "state",
+              "digest",
+              "mode"
+            ],
+            "additionalProperties": false
+          },
+          "backup_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^(?!.*(?:^|/)\\.\\.?(?:/|$))[^/\\\\:\\x00]+(?:/[^/\\\\:\\x00]+)*$"
+          },
+          "backup_digest": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "validations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "status": {
+                  "enum": [
+                    "passed",
+                    "failed",
+                    "not-run",
+                    "awaiting-trust"
+                  ]
+                },
+                "evidence": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "findings": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "enum": [
+                          "upgrade.source-unavailable",
+                          "upgrade.provenance-unknown",
+                          "upgrade.stale-plan",
+                          "upgrade.active-work",
+                          "upgrade.unreachable-project",
+                          "upgrade.ownership-conflict",
+                          "upgrade.unsupported-format",
+                          "upgrade.recovery-unproven",
+                          "upgrade.recovery-conflict",
+                          "upgrade.validation-failed",
+                          "doctor.config-invalid",
+                          "doctor.agent-missing",
+                          "doctor.hook-trust-required",
+                          "doctor.sync-drift",
+                          "doctor.share-mismatch",
+                          "doctor.ci-pin-mismatch"
+                        ]
+                      },
+                      "severity": {
+                        "enum": [
+                          "info",
+                          "warning",
+                          "error"
+                        ]
+                      },
+                      "scope": {
+                        "enum": [
+                          "runtime",
+                          "machine",
+                          "project"
+                        ]
+                      },
+                      "root": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "minLength": 1
+                      },
+                      "path": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "pattern": "^(?!.*(?:^|/)\\.\\.?(?:/|$))[^/\\\\:\\x00]+(?:/[^/\\\\:\\x00]+)*$"
+                      },
+                      "key": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "minLength": 1
+                      },
+                      "what": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "fix": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "evidence": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "repair_class": {
+                        "enum": [
+                          "automatic-known",
+                          "requires-choice",
+                          "manual",
+                          "unsupported"
+                        ]
+                      },
+                      "validation_required": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "severity",
+                      "scope",
+                      "root",
+                      "path",
+                      "key",
+                      "what",
+                      "fix",
+                      "evidence",
+                      "repair_class",
+                      "validation_required"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "status",
+                "evidence",
+                "findings"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "action_id",
+          "state",
+          "before",
+          "after",
+          "backup_path",
+          "backup_digest",
+          "updated_at",
+          "validations"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "projects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "root": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "enum": [
+              "verified",
+              "deferred",
+              "blocked",
+              "awaiting-trust",
+              "failed"
+            ]
+          },
+          "completed_actions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "enum": [
+                    "upgrade.source-unavailable",
+                    "upgrade.provenance-unknown",
+                    "upgrade.stale-plan",
+                    "upgrade.active-work",
+                    "upgrade.unreachable-project",
+                    "upgrade.ownership-conflict",
+                    "upgrade.unsupported-format",
+                    "upgrade.recovery-unproven",
+                    "upgrade.recovery-conflict",
+                    "upgrade.validation-failed",
+                    "doctor.config-invalid",
+                    "doctor.agent-missing",
+                    "doctor.hook-trust-required",
+                    "doctor.sync-drift",
+                    "doctor.share-mismatch",
+                    "doctor.ci-pin-mismatch"
+                  ]
+                },
+                "severity": {
+                  "enum": [
+                    "info",
+                    "warning",
+                    "error"
+                  ]
+                },
+                "scope": {
+                  "enum": [
+                    "runtime",
+                    "machine",
+                    "project"
+                  ]
+                },
+                "root": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "minLength": 1
+                },
+                "path": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^(?!.*(?:^|/)\\.\\.?(?:/|$))[^/\\\\:\\x00]+(?:/[^/\\\\:\\x00]+)*$"
+                },
+                "key": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "minLength": 1
+                },
+                "what": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "fix": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "evidence": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "repair_class": {
+                  "enum": [
+                    "automatic-known",
+                    "requires-choice",
+                    "manual",
+                    "unsupported"
+                  ]
+                },
+                "validation_required": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              },
+              "required": [
+                "code",
+                "severity",
+                "scope",
+                "root",
+                "path",
+                "key",
+                "what",
+                "fix",
+                "evidence",
+                "repair_class",
+                "validation_required"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "validations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "status": {
+                  "enum": [
+                    "passed",
+                    "failed",
+                    "not-run",
+                    "awaiting-trust"
+                  ]
+                },
+                "evidence": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "findings": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "enum": [
+                          "upgrade.source-unavailable",
+                          "upgrade.provenance-unknown",
+                          "upgrade.stale-plan",
+                          "upgrade.active-work",
+                          "upgrade.unreachable-project",
+                          "upgrade.ownership-conflict",
+                          "upgrade.unsupported-format",
+                          "upgrade.recovery-unproven",
+                          "upgrade.recovery-conflict",
+                          "upgrade.validation-failed",
+                          "doctor.config-invalid",
+                          "doctor.agent-missing",
+                          "doctor.hook-trust-required",
+                          "doctor.sync-drift",
+                          "doctor.share-mismatch",
+                          "doctor.ci-pin-mismatch"
+                        ]
+                      },
+                      "severity": {
+                        "enum": [
+                          "info",
+                          "warning",
+                          "error"
+                        ]
+                      },
+                      "scope": {
+                        "enum": [
+                          "runtime",
+                          "machine",
+                          "project"
+                        ]
+                      },
+                      "root": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "minLength": 1
+                      },
+                      "path": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "pattern": "^(?!.*(?:^|/)\\.\\.?(?:/|$))[^/\\\\:\\x00]+(?:/[^/\\\\:\\x00]+)*$"
+                      },
+                      "key": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "minLength": 1
+                      },
+                      "what": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "fix": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "evidence": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "repair_class": {
+                        "enum": [
+                          "automatic-known",
+                          "requires-choice",
+                          "manual",
+                          "unsupported"
+                        ]
+                      },
+                      "validation_required": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "severity",
+                      "scope",
+                      "root",
+                      "path",
+                      "key",
+                      "what",
+                      "fix",
+                      "evidence",
+                      "repair_class",
+                      "validation_required"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "status",
+                "evidence",
+                "findings"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "root",
+          "status",
+          "completed_actions",
+          "findings",
+          "validations"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "enum": [
+              "upgrade.source-unavailable",
+              "upgrade.provenance-unknown",
+              "upgrade.stale-plan",
+              "upgrade.active-work",
+              "upgrade.unreachable-project",
+              "upgrade.ownership-conflict",
+              "upgrade.unsupported-format",
+              "upgrade.recovery-unproven",
+              "upgrade.recovery-conflict",
+              "upgrade.validation-failed",
+              "doctor.config-invalid",
+              "doctor.agent-missing",
+              "doctor.hook-trust-required",
+              "doctor.sync-drift",
+              "doctor.share-mismatch",
+              "doctor.ci-pin-mismatch"
+            ]
+          },
+          "severity": {
+            "enum": [
+              "info",
+              "warning",
+              "error"
+            ]
+          },
+          "scope": {
+            "enum": [
+              "runtime",
+              "machine",
+              "project"
+            ]
+          },
+          "root": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^(?!.*(?:^|/)\\.\\.?(?:/|$))[^/\\\\:\\x00]+(?:/[^/\\\\:\\x00]+)*$"
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "what": {
+            "type": "string",
+            "minLength": 1
+          },
+          "fix": {
+            "type": "string",
+            "minLength": 1
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "repair_class": {
+            "enum": [
+              "automatic-known",
+              "requires-choice",
+              "manual",
+              "unsupported"
+            ]
+          },
+          "validation_required": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [
+          "code",
+          "severity",
+          "scope",
+          "root",
+          "path",
+          "key",
+          "what",
+          "fix",
+          "evidence",
+          "repair_class",
+          "validation_required"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "next_actions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": [
+              "replan",
+              "resume",
+              "rollback",
+              "manual",
+              "alignment-skill",
+              "memory-audit-skill"
+            ]
+          },
+          "reference": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "kind",
+          "reference",
+          "reason"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "schema",
+    "run_id",
+    "plan_id",
+    "action_digest",
+    "created_at",
+    "updated_at",
+    "state",
+    "consent",
+    "preparation",
+    "runtime_status",
+    "recovery",
+    "actions",
+    "projects",
+    "findings",
+    "next_actions"
+  ],
+  "additionalProperties": false
+}
