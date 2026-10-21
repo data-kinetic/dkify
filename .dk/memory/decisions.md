@@ -247,3 +247,9 @@ Owner answer on 2026-10-21 to #748/spec675 Q1: “Keep the rule: artifact-only f
 
 **Owner instruction**: Nick: “this looks good, proceed to dk-auto, stage, build this”. This approves the guided-upgrade design and execution workflow, superseding the research-only restriction in feature 821's initial proposals.
 **Boundaries**: The existing 15,350-line core cap, dependency policy, no-push build setting and consent for actual installation/fleet changes remain. Stage 1 measures size and proves isolated recovery; T004 records an exact allocation/reclaim decision before production additions. Stage closure uses the configured ask policy unless Nick explicitly allows local closure. Preserve untracked root drafts.
+
+## D-20261021-upgrade-allocation-approved — 17,350 core cap and local stage closure
+
+**Owner instruction**: Nick answered “1 - yes, 2 auth increase” to the explicit choices of local stage closure and a 17,350-line cap for feature 821 (+2,000 maximum). This supersedes the allocation/closure restrictions in D-20261021-upgrade-build-authorized; it grants no further numeric increase.
+**Decision**: Set CORE_LINES to 17,350. Build may close stages locally after green configured gates and dkify check, recording local verification without claiming PR merge. Dependency, startup and consumer-contract constraints remain. No push, PR, merge, provider installation, real CLI replacement or real registered-project migration is granted by this approval.
+**Support evidence**: Stage 1 has 3,466 integration tests, 46 timing tests, check green and three independent approvals. The synthetic recovery experiment supports designing the uv helper; actual dkify/PyYAML recovery and interrupted replacement remain T011 proof gates. Unsupported or unverifiable installations stay preview/manual.

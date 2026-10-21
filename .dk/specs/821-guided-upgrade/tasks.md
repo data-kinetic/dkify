@@ -13,7 +13,7 @@ All production additions depend on recording T004. Nick approved local stage clo
 
 ## Phase 3 — Operator allocation
 
-- [ ] T004 [kind:setup] [model:premium] Record Nick's approved 17,350-line allocation and bounded recovery support before production additions (FR-004) — `.dk/specs/821-guided-upgrade/verification/T004.md`, `.dk/memory/decisions.md`, `tests/acceptance/test_budgets.py`
+- [x] T004 [kind:setup] [model:premium] Record Nick's approved 17,350-line allocation and bounded recovery support before production additions (FR-004) — `.dk/specs/821-guided-upgrade/verification/T004.md`, `.dk/memory/decisions.md`, `tests/acceptance/test_budgets.py`
 
 ## Phase 4 — US1 read-only discovery and preview
 
