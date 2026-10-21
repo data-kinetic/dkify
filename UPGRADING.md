@@ -92,7 +92,7 @@ dkify init                              # agents from ~/.dk/config.toml (default
 dkify init --agents claude,codex,omp    # or choose; add --ci for .github/workflows/dk.yml
 ```
 
-Then, in your agent: `/dk-constitution`, and `/dk-specify <brief>`, or `/dk-auto <brief>` then `/dk-build`.
+Follow [the beta getting-started guide](GETTING_STARTED.md) to configure gates and tags, approve agent hooks and build a first feature. In Codex use `$dk-constitution` and `$dk-auto <brief>` then `$dk-build`; in Claude use `/dk-constitution` and `/dk-auto <brief>` then `/dk-build`.
 
 ### CI
 
@@ -103,10 +103,10 @@ yours from then on; `sync` never rewrites them. The workflow never passes withou
   change what checks your project without a change to it. Bump the pin (a 40-hex commit) to upgrade CI's dkify; a pin
   that is not one fails the job. A dkify not installed by `install.sh` has no commit to write: `init` says so, and the
   job fails until you write one.
-- `dkify check` fails when no error-severity tag is active: a run that enforced no tag is not a pass. Add or activate a
-  tag, or set `check.require_tags = false` in `.dk/config.toml` if the project has none on purpose. The workflow also
-  requires a `PASS` for the tags leg, so a pinned dkify older than this rule (3.7.2 and before reported no tag as
-  `SKIP` and passed) cannot pass it either.
+- `dkify check` fails by default when no error-severity tag is active. Add or activate an appropriate tag. Setting
+  `check.require_tags = false` permits an intentional tagless local check, but the seeded workflow still requires
+  a `PASS` for the tags leg; a tagless project must also deliberately review its CI policy. A pinned dkify older
+  than this rule (3.7.2 and before reported no tag as `SKIP` and passed) cannot pass the seeded workflow either.
 
 A `dk.yml` seeded before the pin installs `main`'s tip and passes with no tag. To take the new one, delete it and run
 `dkify init --force --ci`.
