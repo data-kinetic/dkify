@@ -455,8 +455,8 @@ def _load_record(root: Path) -> dict:
         record = json.loads((root / SYNC_RECORD).read_text())
     except (OSError, ValueError):
         return {"files": {}}
-    if not isinstance(record, dict) or any(not isinstance(record.get(key, {}), dict) for key in ("files", "blocks")) \
-            or any(not isinstance(value, dict) for value in record.get("files", {}).values()):
+    if not isinstance(record, dict) or any(not isinstance(record.get(key, {}), dict) for key in ("files", "blocks", "owners")) \
+            or any(not isinstance(value, dict) for key in ("files", "owners") for value in record.get(key, {}).values()):
         raise config.ConfigError(f"{SYNC_RECORD}: invalid ownership record; restore a valid record before syncing")
     return record
 
@@ -526,12 +526,14 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
     for rel, (content, label) in sorted(desired.items()):
         path = root / rel
         data = content.encode()
-        entry = {"sha256": sha256(data), "source": label}
+        entry = {**known.get(rel, {}), "sha256": sha256(data), "source": label}
         if path.exists():
             current = sha256(path.read_bytes())
             mine = known.get(rel)
+            if mine is None and current == entry["sha256"] and getattr(tx, "strict_upgrade", False):
+                continue  # Identical foreign bytes are not historical ownership evidence.
             if mine is None or current != mine.get("sha256"):
-                if current == entry["sha256"]:
+                if current == entry["sha256"] and (not getattr(tx, "strict_upgrade", False) or getattr(tx, "proven", {}).get(rel) == current):
                     new_record[rel] = entry  # identical content: adopt the record, nothing to write
                     continue
                 if not force:
@@ -556,6 +558,7 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
             if preview is not None:
                 refused.append(rel)
             emit.warn(f"{rel} is no longer rendered but was edited; kept", path=rel)
+            new_record[rel] = mine
             continue
         own.delete(rel)
 
@@ -585,13 +588,16 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
         return text
 
     agents, own.step = cfg.get("agents", []), "context files and agent hooks"
+    original = (root / "AGENTS.md").read_bytes().decode() if (root / "AGENTS.md").is_file() else ""
     before = context_file("AGENTS.md", place=True)
     wanted = context.replace_block(before, context.agents_block(root, cfg, project_stack, owners=owners),
                                    context.MD_START, context.MD_END)
     block = lambda t: (t.split(context.MD_START, 1)[1].split(context.MD_END, 1)[0].encode()  # noqa: E731
                        if context.MD_START in t and context.MD_END in t else b"")
-    blocks, recorded = {"AGENTS.md": sha256(block(wanted))}, record.get("blocks", {}).get("AGENTS.md")
-    if block(before) and sha256(block(before)) not in (recorded, blocks["AGENTS.md"]):
+    blocks, recorded = {**record.get("blocks", {}), "AGENTS.md": sha256(block(wanted))}, record.get("blocks", {}).get("AGENTS.md")
+    strict_block = (getattr(tx, "strict_upgrade", False) and (root / "AGENTS.md").is_file() and recorded
+                    and sha256(block(before)) != recorded and getattr(tx, "proven", {}).get("AGENTS.md") != sha256(original.encode()))
+    if strict_block or block(before) and sha256(block(before)) not in (recorded, blocks["AGENTS.md"]):
         if recorded and not force:  # edited by hand inside the markers (#430's 3.5 twin: it was overwritten silently)
             refused.append("AGENTS.md")
             blocks["AGENTS.md"], wanted = recorded, before
@@ -603,6 +609,15 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
             blocks["AGENTS.md"] = sha256(block(before))
         elif not check:  # --force, or a record from before block hashes: nothing proves the block unedited
             set_aside("AGENTS.md", "the dkify block differs from the last render")
+    if getattr(tx, "strict_upgrade", False) and (before != original or
+            (original.count(context.MD_START), original.count(context.MD_END)) not in ((0, 0), (1, 1))):
+        if "AGENTS.md" not in refused:
+            refused.append("AGENTS.md")
+    if getattr(tx, "strict_upgrade", False) and ("AGENTS.md" in refused or block(before) and not recorded):
+        wanted = original
+        blocks = record.get("blocks", {}).copy()
+        if "AGENTS.md" not in refused:
+            refused.append("AGENTS.md")
     merged("AGENTS.md", wanted)
     if "claude" in agents:
         merged("CLAUDE.md", context.claude_md(context_file("CLAUDE.md")))
@@ -652,16 +667,20 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
 
     if os.environ.get("DKIFY_FAULT") == "sync":  # test seam: prove a failure mid-sync restores the tree
         raise RuntimeError("injected fault (DKIFY_FAULT=sync)")
+    owner_fields = {"kind", "version", "ref", "sha", "content_hash", "source", "visibility", "scope",
+                    "requires_env", "requires_mcp_servers", "commands", "rules"}
+    owners = {name: {**{k: v for k, v in record.get("owners", {}).get(name, {}).items() if k not in owner_fields}, **entry}
+              for name, entry in owners.items()}
     changed = [c for c in own.changes if c[1] != SYNC_RECORD]
     if check and owners != record.get("owners", {}):
         changed.append(("rerender", "harness/plugin rendered-from record"))
+    updated_record = {**record, "version": __version__, "stack": project_stack,
+                      "files": new_record, "owners": owners, "blocks": blocks}
     if preview is not None:
-        preview.update(refused=refused, record={"version": __version__, "stack": project_stack,
-                       "files": new_record, "owners": owners, "blocks": blocks})
+        preview.update(refused=refused, record=updated_record)
     if not check:
         own.step = "the sync record"
-        own.write(SYNC_RECORD, json.dumps({"version": __version__, "stack": project_stack, "files": new_record,
-                                           "owners": owners, "blocks": blocks}, indent=2, sort_keys=True) + "\n")
+        own.write(SYNC_RECORD, json.dumps(updated_record, indent=2, sort_keys=True) + "\n")
     for action, rel in changed if listed else ():
         emit.event(f"sync.{action}", f"  {action:<7} {rel}", path=rel, check=check)
     verb = "would change" if check else "changed"

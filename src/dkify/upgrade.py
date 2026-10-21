@@ -95,12 +95,19 @@ def resolve_target(ref: str = "main") -> dict:
 
 
 def _content_digest(root: Path, *, exclude: tuple[str, ...] = (), bytecode: bool = False,
-                    allow_hardlinks: bool = False) -> str:
+                    allow_hardlinks: bool = False, overlay: dict | None = None) -> str:
     if root.is_symlink() or not root.is_dir():
         raise DiscoveryError("Content root is not a regular directory")
     digest = hashlib.sha256(str(root.stat().st_mode & 0o7777).encode() + b"\0")
-    for item in sorted(root.rglob("*")):
+    overlay = {path: value for path, value in (overlay or {}).items() if path.is_relative_to(root)}
+    for item in sorted(set(root.rglob("*")) | overlay.keys()):
         rel = item.relative_to(root)
+        if item in overlay:
+            value = overlay[item]
+            if value is not None:
+                digest.update(b"f" + str(rel).encode() + b"\0" + str(value[1]).encode() + b"\0")
+                digest.update(hashlib.sha256(value[0]).digest())
+            continue
         if rel.parts[0] in exclude or bytecode and ("__pycache__" in rel.parts or item.suffix == ".pyc"):
             continue
         if item.is_symlink():
@@ -571,7 +578,7 @@ def preview_v1(request: dict) -> dict:
 
     root = Path(request["root"]) if request.get("root") else None
     result = {"protocol": PREVIEW_PROTOCOL, "supported": True, "settings": [], "values": {}, "choices": {},
-              "actions": [], "input_fingerprints": [], "findings": [], "ownership_valid": False,
+              "actions": [], "images": {}, "input_fingerprints": [], "findings": [], "ownership_valid": False,
               "configured_agents": [], "available_agents": [], "format": "unknown", "dirty_paths": []}
     result["findings"].append(_finding("upgrade.validation-failed", root,
         "Executable doctor checks, CI/model checks and configured gates were omitted; validation remains required", severity="info"))
@@ -596,7 +603,7 @@ def preview_v1(request: dict) -> dict:
                 return result
             if paths.live_3x(root) or not (root / ".dk/config.toml").is_file():
                 result["format"] = "legacy-yaml" if paths.live_3x(root) else "unknown"
-                result["findings"].append(_finding("upgrade.unsupported-format", root, "No supported modern project migration"))
+                result["findings"].append(_finding("upgrade.unsupported-format", root, "Unsupported format; follow UPGRADING.md and the archived 3.x bridge, or migrate manually"))
                 return result
             result["format"] = "modern-toml"
             agents = config.load(root)[0].get("agents", [])
@@ -608,17 +615,33 @@ def preview_v1(request: dict) -> dict:
             if "codex" in agents:
                 result["findings"].append(_finding("doctor.hook-trust-required", root, "Codex hook trust requires user verification", path=".codex/hooks.json"))
             result["dirty_paths"] = dirty_paths(root)
+            git_state = [_read_git(root, *args) for args in (("ls-files", "--stage", "-z"), ("ls-tree", "-rz", "HEAD"), ("rev-parse", "HEAD"))]
+            result["input_fingerprints"].append({"identity": str(root) + "#git-state", "state": "runtime",
+                "digest": "sha256:" + hashlib.sha256(_json(git_state).encode()).hexdigest(), "mode": None})
             capture, report = _Capture(root), {}
+            capture.strict_upgrade = True
+            capture.manual = set(result['dirty_paths'])
+            capture.proven = request.get('proven', {})
             scaffold._sync(root, check=True, force=False, tx=capture, quiet=True, listed=False, hydrate=False, preview=report)
             for rel in report.get("refused", []):
                 result["findings"].append(_finding("upgrade.ownership-conflict", root, "Edited or foreign managed content is preserved", path=rel))
             if report.get("blocked"):
                 result["findings"].append(_finding("doctor.sync-unchecked", root, "Pinned render inputs are missing or invalid: " + (", ".join(report.get("missing", [])) or "review harness/plugin caches")))
                 return result
+            old_record = scaffold._load_record(root)
+            old_files = old_record.get("files", {})
+            capture.generated = set(old_files) | set(report["record"]["files"])
+            for action in capture.actions():
+                if action['kind'] == 'manual' and action['path'] in old_files:
+                    report['record']['files'][action['path']] = old_files[action['path']]
+                if action['kind'] == 'manual' and action['path'] == 'AGENTS.md':
+                    report['record']['blocks'] = old_record.get('blocks', {}).copy()
             capture.write(scaffold.SYNC_RECORD, json.dumps(report["record"], indent=2, sort_keys=True) + "\n")
             result["ownership_valid"] = not report.get("refused")
-            capture.generated = set(scaffold._load_record(root).get("files", {})) | set(report["record"]["files"])
+            capture.generated.add(scaffold.SYNC_RECORD)
             result["actions"] = capture.actions()
+            result["images"] = {rel: [value[0].hex(), value[1]] if value is not None else None
+                                for rel, value in capture.final.items()}
     except (DiscoveryError, config.ConfigError, OSError, ValueError, KeyError, TypeError):
         result["findings"].append(_finding("upgrade.ownership-conflict", root, "Preview inputs are malformed, linked or inaccessible; manual review required"))
         result["actions"] = []
@@ -665,17 +688,25 @@ class _Capture(Transaction):
             before, after = fingerprint(path), fingerprint(path, value, proposed=True)
             if before == after:
                 continue
+            owned = rel in self.generated and (rel == ".dk/.sync.json" or rel.split("/")[0] in (".agents", ".claude", ".codex", ".omp", ".cursor"))
+            owned |= rel == "AGENTS.md"
+            manual = getattr(self, "strict_upgrade", False) and (not owned or rel in getattr(self, "manual", set()))
             result.append({"id": hashlib.sha256((str(self.root) + "\0" + rel).encode()).hexdigest(),
                            "scope": "project", "root": str(self.root), "surface": "project-file", "path": rel,
-                           "destination": None, "kind": "write" if value is not None else "quarantine",
+                           "destination": None, "kind": "manual" if manual else "write" if value is not None else "quarantine",
                            "ownership": "generated-hash" if rel in self.generated else "managed-block-hash" if rel == "AGENTS.md" else "user-owned-review",
                            "before": before, "after": after, "migration_id": "sync.preview.v1",
-                           "reason": "Target-owned pure sync preview; application requires a declared migration",
+                           "reason": "Preserve for manual ownership review" if manual else "Modern TOML owned output; reversible target sync",
                            "backup_required": before["state"] == "file", "validation_ids": ["sync", "doctor"], "depends_on": []})
+        if getattr(self, "strict_upgrade", False):
+            files = [a['id'] for a in result if a['kind'] != 'manual' and a['path'] != '.dk/.sync.json']
+            for action in result:
+                if action['kind'] != 'manual':
+                    action['depends_on'] = ['shared-runtime', 'machine-share', 'machine-shim'] + (files if action['path'] == '.dk/.sync.json' else [])
         return result
 
 
-def target_preview(target: dict, root: Path | None, previous: dict | None = None) -> dict:
+def target_preview(target: dict, root: Path | None, previous: dict | None = None, *, proven=None) -> dict:
     """Execute only the immutable candidate's v1 protocol; absent protocol is unsupported."""
     source = Path(target["environment"])
     _safe(source)
@@ -684,7 +715,7 @@ def target_preview(target: dict, root: Path | None, previous: dict | None = None
         raise DiscoveryError("Target preview requires trusted immutable provenance")
     if not target.get("artifact_digest") or _content_digest(source) != target["artifact_digest"]:
         raise DiscoveryError("Candidate content changed before preview")
-    request = json.dumps({"root": str(root) if root else None, "previous": previous})
+    request = json.dumps({"root": str(root) if root else None, "previous": previous, "proven": proven or {}})
     bootstrap = """import sys, json, importlib
 sys.path.insert(0, sys.argv[1])
 sys.path.insert(1, sys.argv[3])
@@ -794,7 +825,7 @@ def discover(ref: str) -> tuple[dict, dict]:
     return installed_receipt(), target
 
 
-def build_plan(current: dict, target: dict, selectors: list[str], select_all: bool = False) -> dict:
+def build_plan(current: dict, target: dict, selectors: list[str], select_all: bool = False, *, proven=None) -> dict:
     """Assess with target code, binding full reviewed scope without authorizing writes."""
     from dkify import __version__, paths
 
@@ -806,7 +837,7 @@ def build_plan(current: dict, target: dict, selectors: list[str], select_all: bo
     findings, actions, inputs, choices = [], [], {}, {}
     def assess(root):
         baseline = preview_v1({'root': str(root) if root else None})
-        assessment = target_preview(target, root, baseline.get('values'))
+        assessment = target_preview(target, root, baseline.get('values'), proven=(proven or {}).get(str(root), {}))
         if not assessment.get('supported'):
             raise DiscoveryError("Target pure preview protocol is unavailable; manual upgrade required")
         for item in assessment['input_fingerprints']:
@@ -833,6 +864,18 @@ def build_plan(current: dict, target: dict, selectors: list[str], select_all: bo
             if row['root'] in selected:
                 if not eligible:
                     raise DiscoveryError("Selected project is not eligible for modern migration")
+                if not isinstance(result.get('images'), dict):
+                    raise DiscoveryError('Target has no modern migration image capability; select no projects or upgrade manually', 'upgrade.unsupported-format')
+                for action in result['actions']:
+                    if action['kind'] != 'manual':
+                        try:
+                            image = result['images'][action['path']]
+                            value = (bytes.fromhex(image[0]), image[1]) if image is not None else None
+                            valid = fingerprint(Path(action['after']['identity']), value, proposed=True) == action['after']
+                        except (KeyError, IndexError, TypeError, ValueError):
+                            valid = False
+                        if not valid:
+                            raise DiscoveryError('Target migration image differs from proposed action', 'upgrade.unsupported-format')
                 actions.extend(result['actions'])
         elif row['root'] in selected:
             raise DiscoveryError("Selected project is unreachable or cannot be assessed")
@@ -1005,6 +1048,7 @@ class Journal:
         from dkify.upgrade_bootstrap import private_directory, read_private
 
         private_directory(directory)
+        self.proven_dependencies = set()
         self.directory = directory
         self.plan = json.loads(read_private(directory / 'plan.json'))
         self.ordered = validate_plan(self.plan)
@@ -1126,13 +1170,13 @@ class Journal:
         current = fingerprint(path)
         if record:
             self._backup(action, record)
-            if current == action['after'] and record['state'] != 'restored':
+            if current == action['after'] and record['state'] in ('intent', 'applied', 'verified'):
                 return self._outcome(record, 'verified' if record['state'] == 'verified' else 'applied')
             if current != action['before'] or record['state'] in ('applied', 'verified', 'restored', 'conflict'):
                 return self._outcome(record, 'conflict')
         elif current != action['before']:
             raise DiscoveryError('Stale file preimage')
-        if any(not self._record(a) or self._record(a)['state'] not in ('applied', 'verified')
+        if any(a['id'] not in self.proven_dependencies and (not self._record(a) or self._record(a)['state'] not in ('applied', 'verified'))
                for a in self.ordered if a['id'] in action['depends_on']):
             raise DiscoveryError('File dependencies are not applied')
         if record is None:
@@ -1147,6 +1191,8 @@ class Journal:
                 self._backup(action, record)
             self.run['actions'].append(record)
         self.save()  # Write-ahead intent, including retries after an unsuccessful journal write.
+        if value is not None:
+            self.parents(path)
         self._replace(path, action['before'], value)
         if fingerprint(path) != action['after']:
             return self._outcome(record, 'conflict')
@@ -1170,6 +1216,146 @@ class Journal:
         self.save()
         self._replace(path, action['after'], value)
         return self._outcome(record, 'restored' if fingerprint(path) == action['before'] else 'conflict')
+
+    def parents(self, path=None, *, cleanup=False):
+        """Durable directory intents; ambiguous creation gaps require manual recovery."""
+        from dkify.upgrade_bootstrap import durable_json, fsync_directory, read_private
+
+        location = self.directory / 'parents.json'
+        recorded = json.loads(read_private(location)) if location.exists() else {}
+        allowed = {parent for a in self.ordered if a['scope'] == 'project' and a['kind'] != 'manual'
+                   for parent in Path(a['before']['identity']).parents if parent.is_relative_to(a['root']) and str(parent) != a['root']}
+        if any(Path(name) not in allowed for name in recorded):
+            raise DiscoveryError('Invalid created-directory identity')
+        for parent in sorted(allowed if path is None else set(path.parents) & allowed, key=lambda p: len(p.parts), reverse=cleanup):
+            _safe(parent)
+            name = str(parent)
+            if name in recorded and parent.exists():
+                info = parent.stat()
+                if recorded[name] != [info.st_dev, info.st_ino, info.st_mode]:
+                    raise DiscoveryError('Created directory changed or has unresolved intent')
+            if cleanup:
+                if name in recorded and parent.exists():
+                    parent.rmdir()  # Never remove a directory containing foreign or pending files.
+                    fsync_directory(parent.parent)
+                if name in recorded:
+                    del recorded[name]
+                    durable_json(location, recorded)
+            elif path is not None and not parent.exists():
+                recorded[name] = None
+                durable_json(location, recorded)
+                parent.mkdir(mode=0o755)
+                fsync_directory(parent.parent)
+                info = parent.stat()
+                recorded[name] = [info.st_dev, info.st_ino, info.st_mode]
+                durable_json(location, recorded)
+        return {Path(name): None for name in recorded}
+
+    def transitions(self):
+        """Verify journal state, backup and current postimage before granting preview exceptions."""
+        changed = []
+        for action in self.ordered:
+            record = self._record(action)
+            if action['scope'] != 'project' or not record:
+                continue
+            self._file(action)
+            value = self._backup(action, record)
+            current = fingerprint(Path(action['before']['identity']))
+            if record['state'] in ('conflict', 'restored') or (current != action['after'] and
+                    (current != action['before'] or record['state'] != 'intent')):
+                raise DiscoveryError('Project journal postimage changed', 'upgrade.stale-plan')
+            if current == action['after']:
+                changed.append((action, value))
+        return changed
+
+    def proven_images(self):
+        result = {}
+        for action, _ in self.transitions():
+            if action['after']['state'] == 'file':
+                result.setdefault(action['root'], {})[action['path']] = action['after']['digest'].removeprefix('sha256:')
+        return result
+
+    def reconcile(self, fresh):
+        """Undo only proven journal transitions in the comparison, never in the user's tree."""
+        changed, overlay = {}, self.parents()
+        for action, value in self.transitions():
+            changed[action['id']] = action
+            current = action['after']
+            overlay[Path(current['identity'])] = value
+            if action['path'] == '.dk/.sync.json' and value:
+                removed = json.loads(value[0]).get('files', {}).keys() - json.loads(Path(current['identity']).read_bytes()).get('files', {}).keys()
+                for rel in removed:
+                    path = _relative(Path(action['root']), rel)
+                    if not path.exists():
+                        overlay.setdefault(path, None)  # An already-absent stale record entry has no file action.
+        fresh_actions = {a['id']: a for a in fresh['actions']}
+        for action in self.ordered:
+            if action['scope'] != 'project':
+                continue
+            candidate = fresh_actions.get(action['id'])
+            if action['id'] in changed:
+                if candidate and candidate['after'] != action['after']:
+                    raise DiscoveryError('Applied target output changed', 'upgrade.stale-plan')
+                fresh_actions[action['id']] = action
+            elif candidate and action['path'] == '.dk/.sync.json':
+                if set(action['depends_on']) - set(candidate['depends_on']) <= changed.keys():
+                    candidate['depends_on'] = action['depends_on']
+        fresh['actions'] = list(fresh_actions.values())
+        originals = {image['identity']: image for image in self.plan['input_fingerprints']}
+        images = {image['identity']: image for image in fresh['input_fingerprints']}
+        for path, value in overlay.items():
+            if path.is_dir():
+                continue
+            name = str(path)
+            if name in originals:
+                images[name] = originals[name]
+            else:
+                images.pop(name, None)
+        for name, original in originals.items():
+            path = Path(name)
+            if path.is_dir() and any(p.is_relative_to(path) for p in overlay):
+                if original['state'] == 'directory':
+                    images[name] = dict(fingerprint(path), digest=_content_digest(path, overlay=overlay))
+                elif original['state'] == 'absent' and path in overlay and all(p in overlay and overlay[p] is None for p in path.rglob('*')):
+                    images[name] = original
+        fresh['input_fingerprints'] = list(images.values())
+        for row in fresh['projects']:
+            original = next(p for p in self.plan['projects'] if p['root'] == row['root'])
+            paths = {a['path'] for a in changed.values() if a['root'] == row['root']}
+            row['dirty_paths'] = sorted((set(row['dirty_paths']) - paths) | (set(original['dirty_paths']) & paths))
+
+
+def migrate_projects(journal):
+    """Consume target-owned images only after fresh-plan and runtime/publication proof."""
+    changed = False
+    for root in journal.plan['selected_roots']:
+        preview = target_preview(journal.plan['target'], Path(root), proven=journal.proven_images().get(root, {}))
+        if preview.get('format') != 'modern-toml' or 'images' not in preview:
+            raise DiscoveryError('Target migration images unavailable')
+        for action in journal.ordered:
+            if action['root'] != root or action['kind'] == 'manual':
+                continue
+            path = Path(action['before']['identity'])
+            prior = fingerprint(path)
+            record = journal._record(action)
+            if record and prior == action['after'] and record['state'] in ('intent', 'applied', 'verified'):
+                journal._backup(action, record)
+                if record['state'] == 'intent':
+                    journal._outcome(record, 'applied')
+                continue
+            if action['path'] not in preview['images']:
+                raise DiscoveryError('Target omitted reviewed migration image')
+            image = preview['images'][action['path']]
+            value = (bytes.fromhex(image[0]), image[1]) if image is not None else None
+            if journal.apply_file(action, value) == 'conflict':
+                raise DiscoveryError('Project migration conflict')
+            changed |= prior != fingerprint(path)
+            mutation_event(journal, 'upgrade.project-applied', action=action['id'], root=root)
+        outcome = next(p for p in journal.run['projects'] if p['root'] == root)
+        outcome.update(status='deferred', completed_actions=[a['id'] for a in journal.ordered
+            if a['root'] == root and journal._record(a) and journal._record(a)['state'] in ('applied', 'verified')])
+        journal.save()  # Execution is proven; doctor/trust validation remains a distinct task.
+    return changed
 
 
 def runtime_inputs(current: dict) -> dict:
@@ -1282,7 +1468,9 @@ def fresh_plan(plan: dict, journal=None) -> None:
     rows = inventory()
     if any(row['active_work'] for row in rows):
         raise DiscoveryError('Known active work blocks shared activation, including excluded worktrees', 'upgrade.active-work')
-    fresh = build_plan(plan['current'], target, plan['selected_roots'])
+    fresh = build_plan(plan['current'], target, plan['selected_roots'], proven=journal.proven_images() if journal else None)
+    if journal:
+        journal.reconcile(fresh)
     # Regenerated shared actions may see our publication. All other fields/actions must agree.
     for action in fresh['actions']:
         if action['before']['identity'] in changed:
@@ -1368,11 +1556,17 @@ def operation_review(plan: dict, operation: str, journal=None) -> dict:
                     raise DiscoveryError('Current surface differs from the recorded image')
                 if row['outcome'] != 'completed' and row['backup'] and not row['backup']['valid']:
                     raise DiscoveryError('Recovery backup is missing or changed')
-                if not rollback and action['scope'] == 'project' and row['outcome'] == 'remaining':
-                    row['outcome'] = 'deferred'
             except (OSError, ValueError) as exc:
                 row.update(outcome='conflict', conflict=str(exc))
         review['actions'].append(row)
+    if rollback and journal and plan['selected_roots']:
+        try:
+            parents = journal.parents()
+            owned = set(parents) | {Path(a['after']['identity']) for a in actions if journal._record(a)}
+            review['directories'] = [{'path': str(p), 'outcome': 'conflict' if p.exists() and any(
+                child not in owned for child in p.iterdir()) else 'remove-if-empty'} for p in parents]
+        except (OSError, ValueError) as exc:
+            review['directories'] = [{'outcome': 'conflict', 'reason': str(exc)}]
     return review
 
 
@@ -1625,6 +1819,9 @@ def mutation_images(journal) -> dict:
     probes = {'runtime': lambda: b.environment_image(Path(current['environment']), Path(current['executable']).parent)}
     probes.update({a['id']: lambda a=a: fingerprint(Path(a['before']['identity']))
                    for a in journal.ordered if a['kind'] != 'manual' and a['scope'] != 'runtime'})
+    parents = {p for a in journal.ordered if a['scope'] == 'project' and a['kind'] != 'manual'
+               for p in Path(a['before']['identity']).parents if p.is_relative_to(a['root']) and str(p) != a['root']}
+    probes.update({'parent:' + str(p): lambda p=p: [p.stat().st_dev, p.stat().st_ino, p.stat().st_mode] if p.exists() else None for p in parents})
     result = {}
     for key, probe in probes.items():
         try:
@@ -1663,6 +1860,8 @@ def controller_main(directory: str, operation: str) -> int:
                         if journal.restore_file(action) == 'conflict':
                             raise DiscoveryError('Project recovery conflict blocks old-runtime restoration')
                         changed |= prior != fingerprint(Path(action['before']['identity']))
+                if journal.plan['selected_roots']:
+                    journal.parents(cleanup=True)
                 changed |= publish_machine(journal, rollback=True)
                 request = evidence_path.parent / 'recover.json'
                 mode = 'recover'
@@ -1700,6 +1899,11 @@ def controller_main(directory: str, operation: str) -> int:
                 if before is None:
                     before = mutation_images(journal)
                 changed |= publish_machine(journal)
+                journal.proven_dependencies = {a['id'] for a in journal.ordered if a['scope'] == 'runtime' or
+                    a['scope'] == 'machine' and a['kind'] != 'manual' and fingerprint(Path(a['after']['identity'])) == a['after']}
+                if journal.plan['selected_roots']:
+                    fresh_plan(journal.plan, journal)
+                changed |= migrate_projects(journal)
                 deferred = any(a['kind'] == 'manual' or a['scope'] == 'project' for a in journal.ordered)
                 journal.run['state'] = 'partial' if deferred else 'complete'
                 journal.run['findings'] = [item for item in journal.plan['findings']
@@ -1712,7 +1916,7 @@ def controller_main(directory: str, operation: str) -> int:
             journal.save()
             mutation_event(journal, 'upgrade.finished', state=journal.run['state'])
             emit.result(dict(journal.run, changed=changed, excluded_roots=journal.plan['excluded_roots'],
-                deferred_actions=[a['id'] for a in journal.ordered if a['kind'] == 'manual' or a['scope'] == 'project']), 'Upgrade ' + journal.run['state'] + '; optional: dk-memory-audit')
+                deferred_actions=[a['id'] for a in journal.ordered if a['kind'] == 'manual']), 'Upgrade ' + journal.run['state'] + '; optional: dk-memory-audit')
             return 1 if journal.run['state'] == 'partial' else 0
     except KeyboardInterrupt as exc:
         changed |= before is not None and mutation_images(journal) != before
