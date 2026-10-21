@@ -1,7 +1,9 @@
 # dkify / DK-OS / dkav3 alignment review
 
-**Date**: 2026-10-21  
-**Inputs**: [dkos-intent-sync.md](../../../dkos-intent-sync.md), [strategic-proposition.md](../../../strategic-proposition.md)  
+**Date**: 2026-10-21
+
+**Inputs**: [dkos-intent-sync.md](../../../dkos-intent-sync.md), [strategic-proposition.md](../../../strategic-proposition.md)
+
 **Scope**: Source/contract review and the reported dashboard bug. No sibling repository, deployment, identity, telemetry setting or installed CLI was changed. The input drafts are preserved.
 
 The proposition has a credible foundation in local enforcement, task verification, worktree execution and inspectable evidence. Both drafts overstate the completed local-to-cloud loop. Treat them as historical ambitions, update their implementation status, and add dkav3 as an explicit third delivery track before using them as launch copy or an execution plan.
