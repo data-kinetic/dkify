@@ -36,3 +36,8 @@ What went wrong, why, and what to do instead. Read before work that resembles so
 **What happened**: T014 correctly changed known settings from deferred to verified, but a CLI integration test still required partial/exit1 and was outside the task row. Full verification stopped and ownership had to be replanned before retry.
 **Why**: Focused config tests covered the new classification but omitted the public workflow consuming its completion state.
 **Do instead**: Declare affected CLI integration tests before dispatch when changing completion semantics. Require strict complete controls plus explicit unknown/manual controls, rather than accepting either result.
+
+## L-20261021-skill-catalog-and-modes — skill additions own generated catalog and file modes (2026-10-21)
+**What happened**: Two approved skill sources failed full verification because their tracked AGENTS catalog was stale and atomic snapshot restoration used mkstemp mode0600 instead of source0644.
+**Why**: Hash-only proof missed modes, and parallel rows omitted their shared generated command list. Strict offline reconstruction detected installed-mode differences.
+**Do instead**: Include AGENTS generated-block ownership in each skill task, serialize on it, preserve maintainer text, and confirm source bytes plus explicit0644 modes before focused/full verification.

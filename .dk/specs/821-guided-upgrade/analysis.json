@@ -100,5 +100,12 @@
     },
     "source": "T017 firstfullgate",
     "fix": "Resolved T027 verified2b852945/integrated2b407d77, strict rendered count with all existing assertions preserved; judge0.99,3795tests."
+  },
+  {
+    "id": "A11",
+    "severity": "high",
+    "title": "Skill task catalog additions need generated AGENTS ownership and exact restore modes",
+    "source": "wave25 full gates",
+    "fix": "Assigned unlanded T017/T018 sequential generated-block ownership; approved archive sources explicitly restored0644; strict dogfood and package snapshot checks retained. T017 escalated premium."
   }
 ]

@@ -248,3 +248,7 @@ T017firstfullgatefailedstale16skill countafter2364pass3skip264.49s;T018neverfull
 ## T027 catalog consumer verified (2026-10-21)
 
 Verified2b852945/integrated2b407d77/tick0ede5d5e; 13focused and3795fullpassed/3optionallegacy skips228.19s, judge0.99. Actual positive rendered count replaces stale16literal; hooks/registry/repair assertions unchanged. No core/runtime changes. Next exact skill snapshots.
+
+## Skill catalog ownership and mode replan (2026-10-21)
+
+Both wave25 fullgates stopped after1084passed: AGENTS generated list lacked the added skill, atomicrestore0600 differed from installed0644. Strict gates and approved archives unchanged. Failedattempts/logs retained; waveaborted/stashrestored. Add generatedAGENTS ownership tobothunlandedrows; T018needsT017, T017premium escalation, explicit0644 restore. No core/gate/cap change.

@@ -54,3 +54,5 @@ T016317b1d13 integrated21fb7ac5/tick4d339f23 firstfull3795pass3skip209.68s;25PTY
 Wave23 archived for separateT027 contexttruthcatalogcountbaseline: T017firstfullfailed2364pass3skip264.49s;T018notverified. Bothsourceapprovedandfreshsemanticproofpasses(7/10sourcebytes/modes exact), skillhashes664376d4/8fccb997. Exactfiles/manifests ignored run20261021T144345-7338aa/T017-approved,T018-approved. Rootpublicfinalfixtures .dk/runs/821-forward-public/{alignment,memory}, privatebaselines .dk/runs/821-forward-private; no evaluatorreadprivateanswers.22/27landed;T027test-onlynext, thenfreshworkersrestoreapprovedsnapshots.
 
 T027 landed2b407d77;23/27 tasks complete. Next exact approved T017/T018 snapshots, then docs/end-to-end; no unassigned blocker.
+
+Wave25 archived after strict own-tree render and restored source mode failures; source snapshots unchanged. T017premium/T018mid now serialize on declared AGENTS generatedblock; explicit0644 restored bytes beforeverify.

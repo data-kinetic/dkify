@@ -129,4 +129,4 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ✅  Stage 6 ⏳
 - 2026-10-21: Split the original milestone outline into six stages so setup/foundation precedes the explicit owner-allocation stage; no approved budget change was inferred.
 - 2026-10-21: T001-T003 landed and independently approved; Stage 1 is ready for closure. T010 now explicitly declares later packaged schema copies; no production files were added.
 
-**Next action**: Restore exact approved T017/T018 in fresh parallel worktrees, then T019/T020.
+**Next action**: Restore T017 premium then T018 mid sequentially, each with exact0644 sources and generated AGENTS block; T019/T020 follow.

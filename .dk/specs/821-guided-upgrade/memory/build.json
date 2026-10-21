@@ -2,13 +2,14 @@
   "feature": "821-guided-upgrade",
   "phase": "stages",
   "stage": 6,
-  "wave": 25,
-  "strategy": "swarm",
+  "wave": 26,
+  "strategy": "lane",
   "open_tasks": [
-    "T017",
-    "T018"
+    "T017"
   ],
-  "escalations": {},
+  "escalations": {
+    "T017": "premium after two full failures on catalog consumers/restore permissions"
+  },
   "reviews": {
     "T001": "approve",
     "T002": "approve",
@@ -38,13 +39,13 @@
   },
   "blocked": [],
   "stopped": null,
-  "updated": "2026-10-21T20:05:06.442693+00:00",
+  "updated": "2026-10-21T20:10:11.830044+00:00",
   "verification": {
-    "gate_run": "20261021T150013-02136e",
-    "outcome": "passed",
-    "passed": 3795,
-    "skipped": 3,
-    "duration_s": 228.19
+    "outcome": "wave25 archived; strict catalog AGENTS rendering and archive restore mode corrected in unlanded skill task ownership",
+    "runs": [
+      "20261021T150551-156d53",
+      "20261021T150554-d0a893"
+    ]
   },
   "autoclose": "local",
   "approved_core_limit": 18350,
