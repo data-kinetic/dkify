@@ -1,6 +1,7 @@
 # Build execution plan: 821-guided-upgrade
 
-Current: Stages1–3 closed locally; T009–T011/T022/T023 verified in openStage4. Fourteen of23tasks landed; T012 premium is next. Ownercap18,350 is verified atT022; core17,219 leaves1,131. All14FR/sevenSC manuallycovered, Jevnotconfigured; no unassignedcritical/highfinding. Sharedfiles serialize T012–T016; startup/dependency/real-upgrade/nopush boundaries remain.
+Current: Stages1–3 closed locally; T009–T012/T022/T023 verified in open Stage4. Fifteen of24 tasks landed; T024 premium review follow-up is next. Core17,675/18,350 leaves675. Sharedfiles serialize T024/T013–T016; original safety/dependency/no-push boundaries remain.
+
 
 ## Stage 1 — Setup and feasibility
 
@@ -77,3 +78,8 @@ T022 attempt1 exposed an unsupported group-writable Homebrew base interpreter in
 T023 is verified/integrated; observerrace resolved with3679tests andjudge0.98. Currentmanageddevinterpreter matches supported secure ancestry. Keep optionallegacyinputs outofswarmmirroring: remove copiedscratchfixtures afterproof beforemerge, retaincompactresults. Rootprivatefixture repaired; T022 exactcap retry next.
 
 T022 verified6ec0dc35 onthirdattempt afterseparate environment/observer prerequisites:3679tests/160.88s, judge0.98. Allocation now18,350. T012 premium next, target200–350 corelines; measure delta and reuse existing APIs withoutcompression.
+
+
+## T012 review follow-up
+
+T012 verified aba054be (3685 passed,3 optionallegacy skips,211.71s), integrated6e7412c6/tick19f10fde. Judge changes_required0.95: rollback must preview restoration/backups/conflicts and resume remaining scope; existing-run stale/activity refusals must preserve stable diagnostics/exit2 and per-invocation changed. Add T024 premium in Stage4 needsT012, same three owned files, independent re-review required. Stage4 remains open. All14FR/sevenSC assigned; no unassigned coverage/dependency finding. Jev notconfigured. Remaining core675; reuse APIs/readability, no further cap grant.

@@ -110,3 +110,7 @@ Nick approved the exact18,350 proposal by continuing dk-build in response to its
 T023 landed4bb47e42/integrated95a482da, firstfullgate3679passed/163.76s andjudgeapprove0.98. Preciseobserverrace retry only; productioncode/assertionsunchanged. Copiedcompletelegacyfixture had been flattened by swarmmirror; restoredprivateinput symlinks fromcapturedmanifest, fullfile22passed. Removedworker scratchfixtures afterproof beforemerge. Recordedlocalfeedback95d8e5564a46c0bf; noexternalreport sent. Rootprivatefixture repaired aftermerge, fourdraftsunchanged.
 
 T022 verified6ec0dc35:3679passed/160.88s, judgeapproved0.98. Exact18,350 cap is nowenforced, leaving1131 lines. Sourcecode unchanged byallocation; startup/dependency/actual-upgrade/PR boundaries retained. Fourteen of23 taskslanded; dispatchT012 premium next.
+
+## 2026-10-21 — T012 integrated; T024 review follow-up
+
+T012 aba054be integrated6e7412c6, tick19f10fde. First configured gate:3685 passed/3optionallegacy skips/211.71s. Focused258 passed/3skipped; actual direct retained-controller/SIGTERM143 proof passed. Core17675/18350 (+456). Judge changes_required0.95 creates T024 for operation-specific consent and existing-run precondition/change semantics. No approval or Stage4 completion claimed. No runtime/fleet mutation; drafts restored with baseline hashes.
