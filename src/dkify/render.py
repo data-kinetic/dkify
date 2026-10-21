@@ -189,15 +189,7 @@ def owned_globs(cfg: dict) -> list[str]:
     return globs
 
 
-# ----------------------------------------------------------------------------- entries
-# Harnesses and plugins (plan §4.10). One skill layout for all three owner kinds:
-#     app:<name>      harness/<name>/ in this repo (dkify renders FROM it, never writes under it)
-#     harness:<name>  a marketplace harness, from the cache at its locked sha
-#     plugin:<name>   a marketplace plugin, from the cache at its locked sha
-# Each skill renders to every configured agent as `<name>-<verb>`, beside the core skills.
-# A marketplace harness's RULES.md renders to .dk/harnesses/<name>/RULES.md, so the
-# context block can point at a repo path. Labels are `<owner>:<relpath>`, so the owner of
-# every rendered file is recoverable from `.dk/.sync.json`.
+# Owners are app:<name> (source), harness:<name> or plugin:<name> (lock-pinned cache).
 
 ENTRY_OWNER_KINDS = ("app", "harness", "plugin")
 
@@ -262,7 +254,6 @@ def load_entries(project: Path, lock_entries: dict | None = None) -> list[tuple[
             "requires_env": list(entry.requires_env), "requires_mcp_servers": list(entry.requires_mcp_servers),
         }))
     plugins = {n: r["version"] for n, r in locked.items() if r["kind"] == "plugin"}
-    plugins.update(validate.local_plugin_versions(project))
     for owner, entry, _ in found:
         if entry is None:
             continue
