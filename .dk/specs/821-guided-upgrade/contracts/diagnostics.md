@@ -1,12 +1,6 @@
 # Upgrade diagnostics and data contract controls
 
-T003 defines structural schemas and synthetic controls, not a production producer,
-installer, doctor collector or recovery implementation. No supported-installation
-claim follows from accepting a document. The [recovery experiment](../verification/recovery.md)
-proves only its declared synthetic process boundaries on its measured platform;
-actual dkify reconstruction and interruption during replacement remain T011 gates.
-The [allocation report](../verification/core-allocation.md) measured zero original core headroom;
-[T004](../verification/T004.md) records the subsequently approved bounded increase.
+The three closed schemas, runtime producers, typed doctor collector, semantic validation and recoverable workflow are implemented. Schema acceptance alone does not establish consent, filesystem safety or installation support. [UPGRADING.md](../../../../UPGRADING.md#support-matrix) records the exact measured activation allowlist and manual recovery boundary. Live recovery tests prove image-compatible interruption/reconstruction and refusal of unrecognized partial files; the historical [experiment](../verification/recovery.md) is supporting evidence, not universal platform proof.
 
 ## Versioned documents
 
@@ -26,7 +20,7 @@ The [allocation report](../verification/core-allocation.md) measured zero origin
 All objects are closed; arbitrary commands, executable scripts, environment maps
 and unknown action kinds are refused. Validation uses the supported subset in
 `dkify.usage.problems`, without a dependency or an expanded core validator. The
-schemas are source contracts only; packaging and runtime wiring are later tasks.
+schemas have packaged runtime copies under `data/dk.upgrade.*.v1.json`, resolved through normal `paths.resolve` precedence and validated by the runtime.
 Explicit nulls distinguish missing evidence from omitted malformed fields.
 An initial planned journal may have null consent and no recovery receipt; activation
 must reject those conditions. Null consent is not an implicit affirmative answer.
@@ -138,8 +132,7 @@ fabricated; missing trust remains manual even when installation succeeded.
 The default sync leg retains existing doctor behavior and **can hydrate caches**.
 Use `include_sync=False` for pure preview. Its `doctor.sync-unchecked` record names
 omitted validation (`validation_required = ["sync"]`); it is not a detected sync
-failure. T007 must replace that missing proof with the candidate's pure assessment,
-not silently discard it. Default records require `doctor` validation; those IDs
+failure. The target preview supplies separate pure assessment; final installed-target validation removes that warning only after clean sync proof. Default records require `doctor` validation; those IDs
 name checks, never arbitrary commands embedded in the plan.
 
 `run()` is the presentation adapter. It preserves human messages, informational
@@ -150,16 +143,11 @@ and information alone returns 0. No collection call writes an event log. Emissio
 state is restored even on exceptions. The legacy emission adapter is process-local,
 like `emit`; concurrent fleet assessments must use isolated processes.
 
-T005's catalog expansion is not yet a change to the plan/run schema enums. T007
-must synchronize the explicit codes into those contracts before serializing its
-producer output. An unmapped helper event fails collection rather than being
-silently dropped. Keep evidence redacted; private artifact hashes do not justify
-copying credentials, authenticated URLs or source memory into findings.
+The plan/run schemas include the explicit finding catalog. An unmapped helper event fails collection rather than being silently dropped. Keep evidence redacted; private artifact hashes do not justify copying credentials, authenticated URLs or source memory into findings.
 
 ## Mandatory semantic and filesystem checks
 
-The schema subset cannot express these conditions. Future runtime tasks must
-implement them with acceptance tests; the test oracle here does not do that work.
+The schema subset cannot express these conditions. Runtime checks and unit/acceptance controls enforce the shipped allowlists and workflow boundaries; structural fixtures alone do not do that work.
 
 1. Validate schema, unique IDs/roots/array entries, complete selected/excluded
    inventory, disjoint selection, registered canonical roots, action-root scope,
@@ -186,7 +174,7 @@ implement them with acceptance tests; the test oracle here does not do that work
    and checked backups; install requires verified old reconstruction artifacts and
    a stable external interpreter/helper. Record intent durably before changing
    bytes, outcome after; reconcile observed bytes after interruption. A `verified`
-   flag is a claim to check against actual digest/runtime evidence, not proof itself.
+   flag is a claim to check against actual digest/runtime evidence, not proof itself. Unrecognized partial runtime files are conflicts, not permission to overwrite.
 6. `prepared` and later activation require every preparation proof, required
    backups, artifact closure and observed runtime compatibility. Validate phase
    transitions and action references; do not jump from planned to complete. Failed

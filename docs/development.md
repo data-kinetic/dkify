@@ -57,3 +57,11 @@ git show e8fa348e79eab9cd6c6adf31071e58a026b08289:briefs/00-dkv3-port-to-3.5.md
 ```
 
 Historical specs/checkpoints may name those original paths; they record the inputs used at the time. Use the pinned history for archaeology and current code/tests/owner decisions for changes. Removing files from the current tree does not scrub history or approve making it public. [Intent 017](../.dk/intents/017-public-readiness-and-repository-cleanup.md) covers the remaining publication review, packaging, branch retirement and cutover work.
+
+## Upgrade implementation and verification
+
+`upgrade.py` owns discovery, pure target assessment, canonical plans, inventory, journal coordination and per-root validation. `upgrade_bootstrap.py` retains artifact closure and runs installation/recovery from an external interpreter; `upgrade_ui.py` presents the same plan engine. `doctor.collect(..., include_sync=False)` supplies typed findings without sync hydration; normal doctor sync may hydrate caches. Runtime schemas resolve through `paths.resolve`, including packaged copies of the three `dk.upgrade.*.v1` contracts.
+
+Use [UPGRADING.md](../UPGRADING.md#reviewed-upgrade) for the actual activation allowlist, manual legacy routes, direct recovery-command file and outcome meanings. Automatic migration v1 updates proven modern generated images; settings are reviewed/classified and preserved, with no automatic TOML rewrite or blanket legacy-folder purge. The existing installer still invokes noninteractive `setup --sync-all`; it does not inherit the reviewed workflow’s recovery claims.
+
+Run focused upgrade CLI, migrations, settings, fleet, TUI, bootstrap and recovery tests in isolated temporary homes/tool/bin/cache directories, followed by the configured full gate. Live recovery fixtures exercise measured installer boundaries and explicitly prove refusal of unrecognized partial files; synthetic schema acceptance alone is not recovery evidence. Never run these experiments against the real CLI, registry, fleet or home. Canonical skills render through normal source precedence for Claude/Codex/OMP; do not hand-edit generated skill copies.

@@ -11,7 +11,7 @@ gh api -H 'Accept: application/vnd.github.raw' repos/data-kinetic/dkify/contents
 cd your-repo && dkify init            # < 1 s, offline, ~10 files
 ```
 
-- **Update:** re-run the same line.
+- **Review an update:** `dkify upgrade --check`, then `dkify upgrade --plan /private/path/upgrade.json --all`. Review before applying; see [support, recovery and legacy routes](UPGRADING.md#reviewed-upgrade). Re-running the installer retains its noninteractive fleet sync behavior.
 - **Pin a version:** add `DKIFY_REF=v3.8.0`.
 - **Install from a checkout:** add `DKIFY_SOURCE=~/Code/dkify`.
 - **Needs:** `uv`, `git` and `gh` (the repo is internal). uv supplies Python 3.14; 3.12 is the minimum.
