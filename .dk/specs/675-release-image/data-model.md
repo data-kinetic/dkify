@@ -4,7 +4,7 @@ No database. Two shared artefacts: the release record (a consumer contract) and 
 
 ## Release record — `dk.release-image.v1`
 
-Written by `scripts/release_image.py record` as `image.json`; published as the only asset of the tag's GitHub Release and as a run artifact. JSON Schema 2020-12 at `schemas/dk.release-image.v1.json` (`$id` `https://schemas.datakinetic.com/dkify/dk.release-image.v1.json`), checked by its own test with a hand-written validator for exactly the keywords it uses (main has no JSON Schema library; the same approach as `tests/unit/test_run_v3_contract.py`, and the same refusal of any keyword the validator does not implement). Keys are written sorted, two-space indented, with a trailing newline.
+Written by `scripts/release_image.py record` as `image.json`; published in the 90-day `release-image-record` run artifact alongside notes; the same digest appears in the run summary. JSON Schema 2020-12 at `schemas/dk.release-image.v1.json` (`$id` `https://schemas.datakinetic.com/dkify/dk.release-image.v1.json`), checked by its own test with a hand-written validator for exactly the keywords it uses (main has no JSON Schema library; the same approach as `tests/unit/test_run_v3_contract.py`, and the same refusal of any keyword the validator does not implement). Keys are written sorted, two-space indented, with a trailing newline.
 
 | Field | Type | Rule |
 |---|---|---|

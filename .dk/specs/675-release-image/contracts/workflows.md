@@ -41,7 +41,7 @@ Must never contain: `docker login`, `login-action`, `--push`, `push-by-digest`, 
 | workflow `permissions` | exactly `contents: read` |
 | `concurrency` | `group: release-image-${{ github.ref }}`, `cancel-in-progress: false` |
 
-One job, `release`, `timeout-minutes: 60`, job `permissions` exactly: `contents: write` (the GitHub Release), `packages: write` (push), `id-token: write` + `attestations: write` + `artifact-metadata: write` (attestations).
+One job, `release`, `timeout-minutes: 60`, job `permissions` exactly: `contents: read` (source checkout), `packages: write` (push), `id-token: write` + `attestations: write` + `artifact-metadata: write` (attestations).
 
 Steps, in this order; any failure stops the run, and nothing that follows a failed step runs:
 
@@ -58,7 +58,7 @@ Steps, in this order; any failure stops the run, and nothing that follows a fail
 11. For each platform: `anchore/sbom-action` (`image: ghcr.io/data-kinetic/dkify@<platform digest>`, `format: spdx-json`, `syft-version: v1.52.0`, `output-file`, `upload-artifact: false`, `upload-release-assets: false`), then `actions/attest` with `sbom-path`, `subject-digest: <platform digest>`, `push-to-registry: true`.
 12. `record … --summary "$GITHUB_STEP_SUMMARY"` with every digest, the attestation URLs (`attestation-url` outputs) and the run URL (FR-005).
 13. `actions/upload-artifact` (`image.json`, `notes.md`, both SBOMs; `retention-days: 90`).
-14. `github-release --record image.json --notes notes.md`, with `GH_TOKEN` from `env:`.
+14. No GitHub Release step or release asset. The preceding artifact contains `image.json`, `notes.md` and the SBOMs for 90 days, and the record step appends the notes/digest to the run summary.
 15. `cleanup --builder dkify-image-release` (`if: always()`).
 
 The only tags passed to `publish` are the tag and the commit: no `latest`, no `X.Y`, no `X` (a test fails on any other `--tag`).
@@ -71,7 +71,7 @@ Changes, nothing else:
 - Job `permissions`: `contents: write` (as now) plus `actions: write`.
 - The tag step writes `created=true` to `$GITHUB_OUTPUT` only when it pushed a new tag (the "already tagged" path writes `created=false` and still exits 0).
 - A new last step, `if: steps.tag.outputs.created == 'true'`: `gh workflow run release-image.yml --ref "v$VERSION" -R "$GITHUB_REPOSITORY"` with `GH_TOKEN: ${{ github.token }}` in `env:`, and a log line naming the run to watch.
-- The header comment says a release now also publishes the image and a notes-only GitHub Release (FR-016).
+- The header comment says a release now also publishes the image, the run summary and a 90-day record artifact (FR-016).
 
 ## Manual operations (documented in `image/README.md`)
 

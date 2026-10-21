@@ -1,0 +1,10 @@
+# Owner-selected artifact-only release image
+
+Nick answered the pending #748 policy question on 2026-10-21: “Keep the rule: artifact-only fallback (Recommended)”. The standing ban on GitHub Releases and wheel release assets remains. Existing merge authorization covers this PR after its acceptance evidence and CI are green; no release/tag, registry publication or host change is authorized here.
+
+1. Merge current main, record the owner decision in the spec/plan/contracts and unblock T028 only to record the answer through task begin/verify.
+2. Add T030 after T028: remove the github-release command, workflow step and their tests; preserve record/notes in the run summary and the 90-day artifact; restore the release rule and update consumer/operator docs and meaningful negative tests. Keep zero core changes and all image reproducibility, smoke and attestation gates.
+3. Complete T026's PR proof before opening its evidence task: green image build, a disposable PR with RUN false proving the image job fails, unchanged registry version set, and bounded local linux/amd64 reproduction of the same PR merge commit. Retain the negative run evidence and close the disposable PR. Do not commit while any task is open.
+4. Run each task's configured gates at two workers, refresh main as needed, require full final head CI and image check, and merge with a merge commit. T027 remains deferred until Nick requests the first actual image release.
+
+No policy reversal, budget raise, extra dependency, consumer pin change or peer-repository write. Local Docker builds are one at a time with cpuset 0-1 and exact-name cleanup.

@@ -1,6 +1,6 @@
 # Contract: `scripts/release_image.py` — the one build entry point
 
-Both workflows and every local rebuild call this script; nothing else runs `docker buildx build` for the release image (FR-013). Stdlib only, Python ≥ 3.12 (the runner's `python3`), no import of `dkify`. It shells out to `git`, `docker` (with buildx ≥ 0.13) and, for `github-release`, `gh`.
+Both workflows and every local rebuild call this script; nothing else runs `docker buildx build` for the release image (FR-013). Stdlib only, Python ≥ 3.12 (the runner's `python3`), no import of `dkify`. It shells out to `git`, `docker` (with buildx ≥ 0.13) only.
 
 ```
 python3 scripts/release_image.py <command> [options]
@@ -72,10 +72,6 @@ Reads the index (`imagetools inspect --raw`) and returns `{"linux/amd64": "sha25
 ### `record --tag vX.Y.Z --commit SHA --digest D --platform linux/amd64=D1 --platform linux/arm64=D2 --created ISO --reproduced Da,Db --run-url URL [--provenance URL] [--sbom linux/amd64=URL --sbom linux/arm64=URL] --out image.json --notes notes.md [--summary PATH]`
 
 Writes the `dk.release-image.v1` record (`data-model.md`) to `--out` and the release notes to `--notes`, each via write-temp-then-rename; appends the notes to `--summary` (the job summary) when given. Exit 2 if an input is malformed (a digest that is not `sha256:` + 64 hex, a commit that is not 40 hex, a tag that is not `v` + version). The record is validated against `schemas/dk.release-image.v1.json`'s required fields before it is written.
-
-### `github-release --record image.json --notes notes.md`
-
-The tag's GitHub Release (via `gh`): absent → `gh release create <tag> --verify-tag --title "dkify X.Y.Z" --notes-file notes.md image.json`; present with an `image.json` naming the same digest → nothing (exit 0); present with one naming another digest → exit 1; present without `image.json` → `gh release upload <tag> image.json` and `gh release edit <tag> --notes-file notes.md`. It never uploads any other file.
 
 ### `reproduce --tag vX.Y.Z [--expect DIGEST] [--cpuset CPUS]`
 
