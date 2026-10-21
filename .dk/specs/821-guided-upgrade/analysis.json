@@ -103,9 +103,9 @@
   },
   {
     "id": "A11",
-    "severity": "high",
+    "severity": "info",
     "title": "Skill task catalog additions need generated AGENTS ownership and exact restore modes",
     "source": "wave25 full gates",
-    "fix": "Assigned unlanded T017/T018 sequential generated-block ownership; approved archive sources explicitly restored0644; strict dogfood and package snapshot checks retained. T017 escalated premium."
+    "fix": "Resolved T01755e37d97/T018980d3b16 integrated; each generatedcatalogowned, exact0644 sources, offline/dogfood andfullgates green; judge1.0 exactconfirmation."
   }
 ]

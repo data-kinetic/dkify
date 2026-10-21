@@ -58,3 +58,5 @@ T027 landed2b407d77;23/27 tasks complete. Next exact approved T017/T018 snapshot
 Wave25 archived after strict own-tree render and restored source mode failures; source snapshots unchanged. T017premium/T018mid now serialize on declared AGENTS generatedblock; explicit0644 restored bytes beforeverify.
 
 T017 integratedf97a5709;24/27landed. T018 exactsource0644 plus generatedAGENTS next; docs/end-to-end follow.
+
+T018 integrated1b263303;25/27landed, allskillcatalog/restoremodes resolved. T019docs/T020actualUI-fleet end-to-end nextparallel, no unassignedcritical/highfinding.

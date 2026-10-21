@@ -256,3 +256,7 @@ Both wave25 fullgates stopped after1084passed: AGENTS generated list lacked the 
 ## T017 alignment skill integrated (2026-10-21)
 
 55e37d97 integratedf97a5709/tick54ac2518, full3805passed/3optionalskips225.61s. Final114focused includingactualoffline/dogfood, exact0644 source/catalogjudge1.0 andsemanticreview0.95. First two fullattempts retained; final sourcewording unchanged. Leadforwardfixture7sourcebytes/modes exact, reportretained verification/T017-forward-review.md. No realruntime/fleet/home changes.
+
+## T018 memory audit skill integrated (2026-10-21)
+
+980d3b16 integrated1b263303/tick72c39710, full3816passed/3optionalskips266.18s. Final121focused includingoffline/dogfood; exactsource/modes/catalogjudge1.0, semantic0.94. Freshrawfixtureaudit preservedall10sourcebytes/modes andproducedsixqualifiedfindings usingtestedisolatedredactingreader. Conservativelywithheld normativecredentialline disclosed, no hiddenevidencereconstructed. Finalreport verification/T018-forward-review.md. Earlierreader/fixturepreflightfailures andfullgate mode/catalogfailure retained, notcountedasfinalsuccess. No core/runtime changes.
