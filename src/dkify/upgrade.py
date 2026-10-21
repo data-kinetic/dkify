@@ -1306,18 +1306,86 @@ def fresh_plan(plan: dict, journal=None) -> None:
                 raise DiscoveryError('Retained executable differs from reviewed input')
 
 
-def consent(plan: dict, yes: bool) -> bool:
+def operation_review(plan: dict, operation: str, journal=None) -> dict:
+    """Read-only restoration/remaining-scope review shared by terminal and automation."""
+    from dkify import upgrade_bootstrap as b
+
+    rollback = operation == 'rollback'
+    review = {'operation': operation, 'digest': plan['action_digest'],
+        'target': plan['current' if rollback else 'target']['source'],
+        'selected': plan['selected_roots'], 'excluded': plan['excluded_roots'],
+        'shared_impact': plan['shared_impact'], 'consents': plan['required_consents'],
+        'runtime_status': journal.run['runtime_status'] if journal else 'unchanged',
+        'recovery': journal.run['recovery'] if journal else None, 'actions': []}
+    publication = journal.directory / 'publication.json' if journal else None
+    states = json.loads(b.read_private(publication)) if publication and publication.exists() else {}
+    actions = journal.ordered if journal else plan['actions']
+    for action in reversed(actions) if rollback else actions:
+        record = journal._record(action) if journal else None
+        state = states.get(action['id'], record)
+        row = dict(action, outcome='remaining', current=None, backup=None, conflict=None)
+        if rollback:
+            row.update(before=action['after'], after=action['before'], kind='restore',
+                       reason='Restore the recorded prior image; preserve subsequent edits')
+        if action['scope'] == 'runtime':
+            status = review['runtime_status']
+            row['outcome'] = 'completed' if status == ('restored' if rollback else 'verified') else 'remaining'
+            row['backup'] = dict(review['recovery'] or {}, valid=False)
+            if journal and review['recovery']['available']:
+                try:
+                    evidence = b.load_evidence(journal.directory / 'recovery/evidence.json')
+                    row['backup']['valid'] = True
+                    b.check_environment(evidence)
+                    if row['outcome'] == 'completed':
+                        material = evidence if rollback else evidence['candidate']
+                        images = evidence['environment_images'] if rollback else [material['environment_image']]
+                        if b.environment_image(Path(plan['current']['environment']), Path(plan['current']['executable']).parent) not in images:
+                            raise DiscoveryError('Recorded runtime is incomplete; reconstruction remains')
+                except (OSError, ValueError) as exc:
+                    row.update(outcome='conflict', conflict=str(exc))
+        elif action['kind'] == 'manual' or rollback and not state:
+            row['outcome'] = 'untouched' if rollback else 'deferred'
+            if rollback:
+                row.update(kind='preserve', reason='No recorded mutation; preserve this surface')
+        else:
+            path = Path(action['before']['identity'])
+            try:
+                current = row['current'] = fingerprint(path)
+                interrupted = False
+                if state and action['scope'] != 'project':
+                    backup = journal.directory / (action['id'] + '-old')
+                    row['backup'] = {'path': str(backup), 'valid': action['before']['state'] == 'absent' or
+                        dict(fingerprint(backup), identity=str(path)) == action['before']}
+                    interrupted = current['state'] == 'absent' and row['backup']['valid']
+                elif record:
+                    row['backup'] = {'path': record['backup_path'], 'valid': False}
+                    journal._backup(action, record)
+                    row['backup']['valid'] = True
+                expected = action['before' if rollback else 'after']
+                if state and current == expected:
+                    row['outcome'] = 'completed'
+                elif current != action['after' if rollback else 'before'] and not interrupted:
+                    raise DiscoveryError('Current surface differs from the recorded image')
+                if row['outcome'] != 'completed' and row['backup'] and not row['backup']['valid']:
+                    raise DiscoveryError('Recovery backup is missing or changed')
+                if not rollback and action['scope'] == 'project' and row['outcome'] == 'remaining':
+                    row['outcome'] = 'deferred'
+            except (OSError, ValueError) as exc:
+                row.update(outcome='conflict', conflict=str(exc))
+        review['actions'].append(row)
+    return review
+
+
+def consent(review: dict, yes: bool) -> bool:
     from dkify import emit
 
+    emit.event('upgrade.review', _json(review), log=False, review=review)
     if yes:
         return True
     if emit.JSON or not sys.stdin.isatty() or not sys.stdout.isatty():
-        raise DiscoveryError('Review the exact plan then pass --yes; noninteractive mutation never prompts')
-    emit.say(_json({'target': plan['target']['source'], 'digest': plan['action_digest'],
-        'selected': plan['selected_roots'], 'excluded': plan['excluded_roots'],
-        'shared_impact': plan['shared_impact'], 'consents': plan['required_consents'], 'actions': plan['actions']}))
+        raise DiscoveryError('Review this operation scope then pass --yes; noninteractive mutation never prompts')
     try:
-        return input('Apply this exact shared-machine scope? Type yes: ').strip() == 'yes'
+        return input(review['operation'].capitalize() + ' this exact shared-machine scope? Type yes: ').strip() == 'yes'
     except (EOFError, KeyboardInterrupt):
         return False
 
@@ -1385,7 +1453,10 @@ def mutate(args) -> int:
         if not re.fullmatch(r'[A-Za-z0-9_-]+', run_id):
             raise DiscoveryError('Invalid upgrade run ID')
         plan = Journal(home / 'upgrades' / run_id).plan
-    if not consent(plan, args.yes):
+    directory = home / 'upgrades' / run_id
+    existing = Journal(directory) if directory.exists() else None
+    review = operation_review(plan, operation if not existing or operation == 'rollback' else 'resume', existing)
+    if not consent(review, args.yes):
         emit.result({'status': 'cancelled', 'changed': False}, 'Upgrade cancelled before mutation')
         return 0
     with b.upgrade_locks(home, plan['selected_roots']):
@@ -1546,12 +1617,30 @@ def publish_machine(journal, *, rollback=False) -> bool:
     return changed
 
 
+def mutation_images(journal) -> dict:
+    """Observe affected bytes, including partial writes that never returned successfully."""
+    from dkify import upgrade_bootstrap as b
+
+    current = journal.plan['current']
+    probes = {'runtime': lambda: b.environment_image(Path(current['environment']), Path(current['executable']).parent)}
+    probes.update({a['id']: lambda a=a: fingerprint(Path(a['before']['identity']))
+                   for a in journal.ordered if a['kind'] != 'manual' and a['scope'] != 'runtime'})
+    result = {}
+    for key, probe in probes.items():
+        try:
+            result[key] = probe()
+        except (OSError, ValueError) as exc:
+            result[key] = {'unavailable': str(exc)}
+    return result
+
+
 def controller_main(directory: str, operation: str) -> int:
     from dkify import emit, paths, upgrade_bootstrap as b
 
     emit.JSON = os.environ.get('DKIFY_UPGRADE_JSON') == '1'
     journal = Journal(Path(directory))
     changed = False
+    before = None
     try:
         if operation not in ('apply', 'resume', 'rollback') or journal.directory.parent != paths.dk_home() / 'upgrades':
             raise DiscoveryError('Invalid controller request')
@@ -1567,6 +1656,7 @@ def controller_main(directory: str, operation: str) -> int:
                     or evidence['candidate']['target'] != journal.plan['target']):
                 raise DiscoveryError('Recovery evidence differs from reviewed source')
             if operation == 'rollback':
+                before = mutation_images(journal)
                 for action in reversed(journal.ordered):
                     if action['scope'] == 'project' and journal._record(action):
                         prior = fingerprint(Path(action['before']['identity']))
@@ -1595,6 +1685,8 @@ def controller_main(directory: str, operation: str) -> int:
                 b.probe_runtime(Path(journal.plan['current']['environment']), dict(evidence, artifacts=material['artifacts']),
                                 json.loads(b.read_private(request))['environment'])
             else:
+                if before is None:
+                    before = mutation_images(journal)
                 journal.run.update(state='activating' if mode == 'activate' else 'rolling-back', runtime_status='recovery-required')
                 journal.save()
                 mutation_event(journal, 'upgrade.runtime-intent', operation=mode)
@@ -1605,6 +1697,8 @@ def controller_main(directory: str, operation: str) -> int:
                 journal.save()
                 mutation_event(journal, 'upgrade.runtime-verified', operation=mode)
             if mode == 'activate':
+                if before is None:
+                    before = mutation_images(journal)
                 changed |= publish_machine(journal)
                 deferred = any(a['kind'] == 'manual' or a['scope'] == 'project' for a in journal.ordered)
                 journal.run['state'] = 'partial' if deferred else 'complete'
@@ -1621,17 +1715,27 @@ def controller_main(directory: str, operation: str) -> int:
                 deferred_actions=[a['id'] for a in journal.ordered if a['kind'] == 'manual' or a['scope'] == 'project']), 'Upgrade ' + journal.run['state'] + '; optional: dk-memory-audit')
             return 1 if journal.run['state'] == 'partial' else 0
     except KeyboardInterrupt as exc:
+        changed |= before is not None and mutation_images(journal) != before
         journal.run['state'] = 'recovery-required'
         journal.save()
         status = getattr(exc, 'status', 130)
         mutation_event(journal, 'upgrade.interrupted', status=status)
-        emit.result(dict(journal.run, changed=changed or journal.run['runtime_status'] == 'recovery-required'), 'Upgrade interrupted; resume or use the retained recovery command')
+        emit.result(dict(journal.run, changed=changed), 'Upgrade interrupted; resume or use the retained recovery command')
         return status
     except (DiscoveryError, OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
-        journal.run['state'] = 'recovery-required'
-        journal.run['findings'] = [_finding('upgrade.recovery-conflict', None, str(exc))]
-        journal.save()
-        mutation_event(journal, 'upgrade.failed', reason=str(exc))
-        emit.result(dict(journal.run, changed=journal.run['runtime_status'] != 'unchanged'),
-                    'Upgrade stopped: ' + str(exc) + '; use the retained recovery command')
-        return 1
+        changed |= before is not None and mutation_images(journal) != before
+        code = getattr(exc, 'code', 'upgrade.recovery-conflict')
+        precondition = code in ('upgrade.stale-plan', 'upgrade.active-work') and not changed
+        finding = _finding(code, None, str(exc))
+        if not precondition:
+            journal.run['state'] = 'recovery-required'
+            if finding not in journal.run['findings']:
+                journal.run['findings'].append(finding)
+            journal.save()
+            mutation_event(journal, 'upgrade.failed', reason=str(exc), code=code)
+        result = dict(journal.run, changed=changed, code=code, reason=str(exc))
+        if precondition:
+            result.update(status='blocked', findings=[*journal.run['findings'], finding])
+        emit.result(result, 'Upgrade stopped: ' + str(exc) +
+                    ('; resolve the precondition and review again' if precondition else '; use the retained recovery command'))
+        return 2 if precondition else 1

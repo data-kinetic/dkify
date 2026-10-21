@@ -431,6 +431,7 @@ def test_actual_cli_direct_controller_restores_when_cli_is_missing(actual_cli, d
     signalled = subprocess.run(command, cwd=dk.user_home, env=dict(dk.env, DKIFY_UPGRADE_JSON='1'),
         text=True, capture_output=True, timeout=180)
     assert signalled.returncode == 143, signalled.stdout + signalled.stderr
+    assert json.loads(signalled.stdout.splitlines()[-1])['changed'] is False
     assert read(journal / 'run.json')['state'] == 'recovery-required'
     assert 'upgrade.interrupted' in (journal / 'events.jsonl').read_text()
     resumed = invoke('--resume', outcome['run_id'], '--yes')
@@ -449,3 +450,95 @@ def test_actual_cli_direct_controller_restores_when_cli_is_missing(actual_cli, d
         refused = invoke('--resume', outcome['run_id'], '--yes')
         assert refused.returncode == 2 and 'snapshot differs' in refused.stdout, refused.stdout + refused.stderr
         path.write_bytes(original)
+
+
+def test_existing_run_review_preconditions_and_partial_rollback(actual_cli, dk, make_repo, tmp_path):
+    invoke, _, environment = actual_cli
+    root = make_repo('empty')
+    dk.init(root, agents='codex')
+    (dk.home / 'bin/dkify').unlink(missing_ok=True)
+    destination = tmp_path / 'private/existing.json'
+    invoke('--plan', str(destination))
+    plan = read(destination)
+    applied = invoke('--apply', str(destination), '--yes')
+    original = json.loads(applied.stdout.splitlines()[-1])
+    assert original['state'] == 'partial', applied.stdout + applied.stderr
+    run_id = original['run_id']
+    directory = dk.home / 'upgrades' / run_id
+    before = snapshot(dk.home)
+    for operation in ('resume', 'rollback'):
+        refused = invoke('--' + operation, run_id)
+        assert refused.returncode == 2, refused.stdout + refused.stderr
+        review = next(json.loads(line)['review'] for line in refused.stdout.splitlines()
+                      if json.loads(line).get('event') == 'upgrade.review')
+        assert review['operation'] == operation
+        assert review['target'] == plan['current' if operation == 'rollback' else 'target']['source']
+        rows = {row['id']: row for row in review['actions']}
+        assert rows['shared-runtime']['outcome'] == ('remaining' if operation == 'rollback' else 'completed')
+        assert rows['shared-runtime']['backup']['valid'] is True
+        assert rows['machine-share']['outcome'] == ('remaining' if operation == 'rollback' else 'completed')
+        if operation == 'rollback':
+            assert rows['machine-share']['kind'] == 'restore'
+            assert rows['machine-share']['after'] == next(a['before'] for a in plan['actions'] if a['id'] == 'machine-share')
+            assert rows['machine-share']['backup']['valid'] is True
+        else:
+            assert any(row['outcome'] == 'deferred' for row in rows.values())
+        assert snapshot(dk.home) == before
+    # Rejections on an already partially applied run retain prior recovery/findings.
+    config = root / '.dk/config.toml'
+    saved = config.read_bytes()
+    config.write_bytes(saved + b'\n# later configuration edit\n')
+    refused = invoke('--resume', run_id, '--yes')
+    outcome = json.loads(refused.stdout.splitlines()[-1])
+    assert refused.returncode == 2, refused.stdout + refused.stderr
+    assert outcome['code'] == 'upgrade.stale-plan' and outcome['changed'] is False
+    assert outcome['state'] == 'partial' and outcome['runtime_status'] == 'verified'
+    assert outcome['recovery'] == original['recovery']
+    assert all(finding in outcome['findings'] for finding in original['findings'])
+    config.write_bytes(saved)
+    active = root / '.dk/runs/current/T999.json'
+    active.parent.mkdir(parents=True, exist_ok=True)
+    active.write_text('{}')
+    refused = invoke('--rollback', run_id, '--yes')
+    outcome = json.loads(refused.stdout.splitlines()[-1])
+    assert refused.returncode == 2, refused.stdout + refused.stderr
+    assert outcome['code'] == 'upgrade.active-work' and outcome['changed'] is False
+    assert outcome['state'] == 'partial' and outcome['recovery'] == original['recovery']
+    persisted = read(directory / 'run.json')
+    assert persisted['state'] == 'partial' and persisted['findings'] == original['findings']
+    active.unlink()
+    # Shim restoration succeeds before the edited share blocks rollback. Retrying
+    # that conflict changes nothing, despite the prior invocation's partial writes.
+    owned = dk.home / 'share/config.defaults.toml'
+    owned.write_bytes(owned.read_bytes() + b'\n# user edit\n')
+    runtime_before = snapshot(environment)
+    refused = invoke('--rollback', run_id)
+    review = next(json.loads(line)['review'] for line in refused.stdout.splitlines()
+                  if json.loads(line).get('event') == 'upgrade.review')
+    row = next(row for row in review['actions'] if row['id'] == 'machine-share')
+    assert row['outcome'] == 'conflict' and row['backup']['valid'] is True
+    for changed in (True, False):
+        refused = invoke('--rollback', run_id, '--yes')
+        outcome = json.loads(refused.stdout.splitlines()[-1])
+        assert refused.returncode == 1, refused.stdout + refused.stderr
+        assert outcome['changed'] is changed
+        assert outcome['state'] == 'recovery-required' and outcome['runtime_status'] == 'verified'
+        assert all(finding in outcome['findings'] for finding in original['findings'])
+        assert snapshot(environment) == runtime_before
+        assert owned.read_bytes().endswith(b'# user edit\n')
+
+
+def test_operation_consent_cancellation_uses_same_review(monkeypatch, capsys):
+    from dkify import emit, upgrade as u
+    review = {'operation': 'rollback', 'target': {'commit': 'a' * 40}, 'actions': []}
+    monkeypatch.setattr(emit, 'JSON', False)
+    monkeypatch.setattr(sys.stdin, 'isatty', lambda: True)
+    monkeypatch.setattr(sys.stdout, 'isatty', lambda: True)
+    prompts = []
+    def decline(prompt):
+        prompts.append(prompt)
+        return 'no'
+    monkeypatch.setattr('builtins.input', decline)
+    assert u.consent(review, False) is False
+    assert prompts == ['Rollback this exact shared-machine scope? Type yes: ']
+    assert json.dumps(review, sort_keys=True, separators=(',', ':')) in capsys.readouterr().out
