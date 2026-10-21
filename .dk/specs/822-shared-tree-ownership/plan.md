@@ -110,7 +110,7 @@ Red-first, as 741 did: each new test carries `@pytest.mark.xfail(strict=True, ra
 | `test_skill_bodies_state_the_ownership_rule` (unit/test_ownership_guidance.py) | FR-012 |
 | `tests/acceptance/test_budgets.py::test_core_line_budget` + the measured count against the base | FR-013, SC-005 |
 
-Gate: this repository's configured gate (`uv run pytest -n auto -m "not timing" -x`) through `dkify task verify`. On this shared machine every verify and gate run goes through the chief-of-staff `verify-slot` wrapper as the lane's prompt says.
+Gate: this repository's configured gate (`uv run pytest -n auto -m "not timing" -x`) through `dkify task verify`. On a shared machine, start every verify and gate run through the machine's slot wrapper, as the lane's prompt says.
 
 ## Rollout
 
