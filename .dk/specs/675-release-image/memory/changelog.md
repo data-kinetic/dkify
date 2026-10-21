@@ -2,6 +2,8 @@
 
 ## 2026-10-21
 
+- T026 records successful PR818 CI/image, the same exact merge commit reproduced locally twice with the CI digest, PR819's RUN false failure and restored passing run, all platform smoke checks, an unchanged 251-digest registry set and exact-name cleanup. Restores bump_version.py executable mode identified in PR818 review; direct --help passes. T027's actual first release remains held.
+
 - T028 records Nick’s artifact-only Q1 answer; its first full task verify passes. The standing GitHub Release/wheel-asset freeze remains.
 - T030 removes release creation, reduces contents permission to read, and keeps the digest/notes in the summary and 90-day artifact. Both policy regressions fail before the fix; 95 focused checks pass afterward. Record fields and image publication/reproducibility/smoke/attestation contracts are preserved. T026 live proof and T027 first owner-requested release remain separate.
 - The first T030 full gate exposed leaked hooks.AGENT state in an unrelated existing test. Its seeded reproduction fails before resetting the global in the shared fixture, with the original assertion retained. The failed attempt is preserved and the declared scope was expanded before starting again; the next verify is the second gate attempt across runs. Another session merged old #748; this work becomes a corrective PR, with publication temporarily paused.
