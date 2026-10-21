@@ -390,3 +390,90 @@ def test_direct_recovery_refuses_dangling_environment_link(tmp_path):
     assert environment.is_symlink() and environment.readlink() == missing
     assert not missing.exists()
     assert not (request.parent / 'runtime-state.json').exists()
+
+
+@pytest.fixture
+def publication(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    home = tmp_path / 'machine'
+    monkeypatch.setenv('DKIFY_HOME', str(home))
+    share = home / 'share'
+    share.mkdir(parents=True)
+    (share / 'owned').write_text('old')
+    (share / 'entries').mkdir()
+    (share / 'entries/cache').write_text('preserved cache')
+    source = tmp_path / 'candidate'
+    (source / 'src/dkify/share').mkdir(parents=True)
+    (source / 'src/dkify/share/owned').write_text('candidate')
+    current = u.receipt('uv-tool')
+    current.update(environment=str(tmp_path / 'old-tool'), artifact_digest='sha256:' + 'a' * 64)
+    current['share']['content_digest'] = u.share_digest(share)
+    target = u.receipt('staged-source')
+    target['environment'] = str(source)
+    target['source'].update(commit='b' * 40, repository=u.UPSTREAM, version='3.10.1')
+    actions = u.machine_actions(current, target)
+    directory = home / 'upgrades/publication'
+    b.private_directory(directory)
+    journal = SimpleNamespace(directory=directory, plan={'current': current, 'target': target},
+                              ordered=[a for a in actions if a['id'] == 'machine-share'])
+    return journal, share
+
+
+def test_shared_publication_rechecks_after_staging_and_keeps_editor_bytes(publication, monkeypatch):
+    journal, share = publication
+    prepare = u.staged_share
+    def edit_after_staging(*args):
+        prepare(*args)
+        (share / 'owned').write_text('edited during preparation')
+    monkeypatch.setattr(u, 'staged_share', edit_after_staging)
+    with pytest.raises(u.DiscoveryError, match='changed before publication'):
+        u.publish_machine(journal)
+    assert (share / 'owned').read_text() == 'edited during preparation'
+    assert not (journal.directory / 'machine-share-old').exists()
+
+
+def test_shared_publication_resumes_between_renames_and_preserves_cache(publication, monkeypatch):
+    journal, share = publication
+    replace = os.replace
+    def interrupt(source, destination):
+        replace(source, destination)
+        if source == share:
+            raise OSError('interrupted after retaining beforeimage')
+    with monkeypatch.context() as context:
+        context.setattr(os, 'replace', interrupt)
+        with pytest.raises(OSError, match='interrupted'):
+            u.publish_machine(journal)
+    assert not share.exists()
+    assert u.publish_machine(journal)
+    assert (share / 'owned').read_text() == 'candidate'
+    assert (share / 'entries/cache').read_text() == 'preserved cache'
+    assert u.publish_machine(journal) is False
+    assert u.publish_machine(journal, rollback=True)
+    assert (share / 'owned').read_text() == 'old'
+    assert (share / 'entries/cache').read_text() == 'preserved cache'
+    assert u.publish_machine(journal, rollback=True) is False
+
+
+def test_shared_recovery_preserves_subsequent_edits(publication):
+    journal, share = publication
+    u.publish_machine(journal)
+    (share / 'owned').write_text('user edit after publication')
+    with pytest.raises(u.DiscoveryError, match='conflict'):
+        u.publish_machine(journal, rollback=True)
+    assert (share / 'owned').read_text() == 'user edit after publication'
+    assert (journal.directory / 'machine-share-old/owned').read_text() == 'old'
+
+
+def test_hook_shim_quotes_installation_paths_without_shell_expansion(tmp_path):
+    environment = tmp_path / 'tool $(touch injected) `touch also-injected` "quoted"'
+    (environment / 'bin').mkdir(parents=True)
+    python = environment / 'bin/python'
+    python.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+    python.chmod(0o755)
+    data, mode = u.shim_value({'environment': str(environment)})
+    shim = tmp_path / 'shim'
+    shim.write_bytes(data)
+    shim.chmod(mode)
+    result = proc.run([str(shim), 'literal argument'], cwd=tmp_path, timeout=5)
+    assert result[:2] == (0, b'-m\ndkify\nliteral argument\n')
+    assert not (tmp_path / 'injected').exists() and not (tmp_path / 'also-injected').exists()

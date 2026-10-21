@@ -5,6 +5,7 @@ import copy
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -275,3 +276,176 @@ print(json.dumps([code,[json.loads(line) for line in out.getvalue().splitlines()
     assert result[0] == 1
     assert result[1][-1]['event'] == 'result'
     assert read(destination)['required_consents'] == ['shared-activation', 'unverified-consumers', 'validation-commands']
+
+
+def test_mutation_modes_require_exact_review_and_never_prompt(dk, upstream, tmp_path):
+    _, document = plan(dk, tmp_path)
+    destination = tmp_path / 'private/review.json'
+    for args in [('--apply', str(destination)), ('--apply', str(destination), '--yes', '--ref', 'main'),
+                 ('--apply', str(destination), '--yes', '--all'), ('--resume', '../elsewhere', '--yes'),
+                 ('--apply', str(destination), '--rollback', 'x', '--yes')]:
+        result = dk('--json', 'upgrade', *args, cwd=dk.user_home)
+        assert result.returncode == 2
+    result = dk('--json', 'upgrade', '--apply', str(destination), '--yes', cwd=dk.user_home)
+    assert result.returncode == 2
+    assert 'runtime' in result.stdout.lower() or 'provenance' in result.stdout.lower()
+
+
+@pytest.fixture
+def actual_cli(dk, upstream, tmp_path):
+    """Real uv tool, actual package and native PyYAML; only upstream Git is redirected."""
+    from test_upgrade_recovery import prepare, run_helper
+    from dkify import upgrade_bootstrap as b
+    source, _ = upstream
+    for name in ('pyproject.toml', 'README.md'):
+        shutil.copyfile(REPO / name, source / name)
+    git(source, 'add', '.')
+    git(source, 'commit', '-qm', 'buildable target')
+    commit = git(source, 'rev-parse', 'HEAD').strip()
+    isolated = tmp_path / 'actual'
+    isolated.mkdir()
+    evidence, request, command = prepare(isolated)
+    result = run_helper(command, request)
+    assert result[0] == 0, result
+    if not b.activation_support(b.load_evidence(evidence))['supported']:
+        pytest.skip('CLI activation is limited to the measured platform/uv/native ABI; portable recovery tests still run')
+    environment = isolated / 'tools/dkify'
+    site = environment / b.load_evidence(evidence)['site_relative']
+    metadata = next(site.glob('dkify-*.dist-info'))
+    # Test-source attestation: agreeing uv/PEP610 Git identity, real unmodified package bytes.
+    (metadata / 'direct_url.json').write_text(json.dumps({'url': 'https://github.com/data-kinetic/dkify',
+        'vcs_info': {'vcs': 'git', 'commit_id': 'a' * 40}}))
+    receipt_path = environment / 'uv-receipt.toml'
+    receipt_path.write_text(re.sub(r'path = "[^"]+"', 'git = "https://github.com/data-kinetic/dkify#' + 'a' * 40 + '"', receipt_path.read_text(), count=1))
+    dk.env['PATH'] = str(isolated / 'bin') + os.pathsep + dk.env['PATH']
+    dk.env['UV_TOOL_DIR'] = str(isolated / 'tools')
+    dk.env['UV_TOOL_BIN_DIR'] = str(isolated / 'bin')
+    dk.env['UV_CACHE_DIR'] = str(isolated / 'cache')
+    dk.env['PYTHONDONTWRITEBYTECODE'] = '1'
+    def invoke(*args):
+        return subprocess.run([str(isolated / 'bin/dkify'), '--json', 'upgrade', *args], cwd=dk.user_home,
+            env=dk.env, capture_output=True, text=True, timeout=180)
+    return invoke, commit, environment
+
+
+def test_actual_cli_apply_repeat_resume_rollback_and_retained_provenance(actual_cli, dk, tmp_path):
+    from dkify import upgrade_bootstrap as b
+    invoke, commit, environment = actual_cli
+    destination = tmp_path / 'private/actual.json'
+    reviewed = invoke('--plan', str(destination))
+    assert destination.exists(), reviewed.stdout + reviewed.stderr
+    document = read(destination)
+    assert document['current']['source']['commit'] == 'a' * 40, reviewed.stdout
+    assert any(item.startswith('runtime-inputs:') for item in document['current']['reconstruction']['evidence'])
+    assert {'machine-share', 'hook-shim'} <= {a['surface'] for a in document['actions']}
+    result = invoke('--apply', str(destination), '--yes')
+    assert result.returncode == 1, result.stdout + result.stderr  # settings deliberately deferred
+    rows = [json.loads(line) for line in result.stdout.splitlines()]
+    outcome = rows[-1]
+    assert outcome['state'] == 'partial' and outcome['runtime_status'] == 'verified', result.stdout + result.stderr
+    run_id = outcome['run_id']
+    journal = dk.home / 'upgrades' / run_id
+    assert read(journal / 'run.json')['state'] == 'partial'
+    assert read(dk.home / 'share/.dkify-share.json')['commit'] == commit
+    # Recreate the durable boundary after runtime activation and before share rename.
+    os.replace(dk.home / 'share', journal / 'machine-share-new')
+    publication = read(journal / 'publication.json')
+    publication['machine-share']['state'] = 'intent'
+    b.durable_json(journal / 'publication.json', publication)
+    resumed = invoke('--resume', run_id, '--yes')
+    assert resumed.returncode == 1, resumed.stdout + resumed.stderr
+    assert json.loads(resumed.stdout.splitlines()[-1])['changed'] is True
+    before = snapshot(dk.home, skip=('upgrades/',))
+    for args in [('--apply', str(destination), '--yes'), ('--resume', run_id, '--yes')]:
+        repeat = invoke(*args)
+        assert repeat.returncode == 1, repeat.stdout + repeat.stderr
+        assert json.loads(repeat.stdout.splitlines()[-1])['changed'] is False
+        assert snapshot(dk.home, skip=('upgrades/',)) == before
+    checked = invoke('--check', '--ref', commit)
+    assert json.loads(checked.stdout.splitlines()[-1])['current']['source']['commit'] == commit, checked.stdout
+    restored = invoke('--rollback', run_id, '--yes')
+    assert restored.returncode == 0, restored.stdout + restored.stderr
+    checked = invoke('--check', '--ref', commit)
+    assert json.loads(checked.stdout.splitlines()[-1])['current']['source']['commit'] == 'a' * 40, checked.stdout
+    assert not (dk.home / 'share').exists() and not (dk.home / 'bin/dkify').exists()
+    assert len((journal / 'events.jsonl').read_text().splitlines()) >= 6
+
+
+def test_actual_cli_rejects_rehashed_actions_consents_and_runtime_drift(actual_cli, dk, tmp_path):
+    from dkify import upgrade as u
+    invoke, _, environment = actual_cli
+    destination = tmp_path / 'private/guards.json'
+    invoke('--plan', str(destination))
+    original = read(destination)
+    before = snapshot(environment, skip=('__pycache__/',))
+    for change in ('action', 'consent', 'source'):
+        modified = copy.deepcopy(original)
+        if change == 'action':
+            next(a for a in modified['actions'] if a['id'] == 'machine-share')['after']['digest'] = 'sha256:' + 'b' * 64
+        elif change == 'consent':
+            modified['required_consents'].remove('unverified-consumers')
+        else:
+            modified['target']['artifact_digest'] = 'sha256:' + 'b' * 64
+        modified['action_digest'] = u.action_digest(modified)
+        destination.write_text(json.dumps(modified))
+        result = invoke('--apply', str(destination), '--yes')
+        assert result.returncode == 2, result.stdout + result.stderr
+        assert snapshot(environment, skip=('__pycache__/',)) == before
+    destination.write_text(json.dumps(original))
+    metadata = next(environment.glob('lib/python*/site-packages/*yaml*.dist-info/METADATA'))
+    metadata.write_bytes(metadata.read_bytes() + b'\nChanged-After-Review: true\n')
+    result = invoke('--apply', str(destination), '--yes')
+    assert result.returncode == 2 and 'runtime inputs changed' in result.stdout, result.stdout + result.stderr
+    assert not list((dk.home / 'upgrades').glob('upgrade-*'))
+
+
+def test_actual_cli_blocks_new_activity_in_excluded_registered_worktree(actual_cli, dk, make_repo, tmp_path):
+    invoke, _, _ = actual_cli
+    root = make_repo('empty')
+    dk.init(root, agents='codex')
+    scratch = root / '.dk/runs/worker'
+    git(root, 'worktree', 'add', '--detach', str(scratch))
+    destination = tmp_path / 'private/activity.json'
+    invoke('--plan', str(destination))
+    assert {str(root), str(scratch)} <= {row['root'] for row in read(destination)['excluded_roots']}
+    active = scratch / '.dk/runs/current'
+    active.mkdir(parents=True)
+    (active / 'T999.json').write_text('{}')
+    result = invoke('--apply', str(destination), '--yes')
+    assert result.returncode == 2 and 'active work' in result.stdout, result.stdout + result.stderr
+    assert not list((dk.home / 'upgrades').glob('upgrade-*'))
+
+
+def test_actual_cli_direct_controller_restores_when_cli_is_missing(actual_cli, dk, tmp_path):
+    invoke, _, environment = actual_cli
+    destination = tmp_path / 'private/missing.json'
+    invoke('--plan', str(destination))
+    applied = invoke('--apply', str(destination), '--yes')
+    outcome = json.loads(applied.stdout.splitlines()[-1])
+    assert outcome['runtime_status'] == 'verified', applied.stdout + applied.stderr
+    journal = dk.home / 'upgrades' / outcome['run_id']
+    from dkify import upgrade as u
+    command = u.controller_command(u.Journal(journal), 'resume')
+    command[4] = command[4].replace('raise SystemExit(controller_main',
+        'import dkify.upgrade as u,os,signal\nu.publish_machine=lambda *a,**k: os.kill(os.getpid(),signal.SIGTERM)\nraise SystemExit(controller_main')
+    signalled = subprocess.run(command, cwd=dk.user_home, env=dict(dk.env, DKIFY_UPGRADE_JSON='1'),
+        text=True, capture_output=True, timeout=180)
+    assert signalled.returncode == 143, signalled.stdout + signalled.stderr
+    assert read(journal / 'run.json')['state'] == 'recovery-required'
+    assert 'upgrade.interrupted' in (journal / 'events.jsonl').read_text()
+    resumed = invoke('--resume', outcome['run_id'], '--yes')
+    assert resumed.returncode == 1, resumed.stdout + resumed.stderr
+    shutil.rmtree(environment)
+    result = subprocess.run(['/bin/sh', str(journal / 'recovery-command.txt')], cwd=dk.user_home,
+        env=dk.env, text=True, capture_output=True, timeout=180)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert read(journal / 'run.json')['runtime_status'] == 'restored'
+    assert (environment / 'bin/dkify').exists()
+    assert not (dk.home / 'share').exists()
+    for relative in ('dkify/upgrade.py', next(str(p.relative_to(journal / 'controller')) for p in (journal / 'controller/yaml').glob('*.so'))):
+        path = journal / 'controller' / relative
+        original = path.read_bytes()
+        path.write_bytes(original + b'changed retained controller')
+        refused = invoke('--resume', outcome['run_id'], '--yes')
+        assert refused.returncode == 2 and 'snapshot differs' in refused.stdout, refused.stdout + refused.stderr
+        path.write_bytes(original)
