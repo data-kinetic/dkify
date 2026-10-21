@@ -90,20 +90,55 @@ def resolve_target(ref: str = "main") -> dict:
     return result
 
 
-def _content_digest(root: Path) -> str:
-    digest = hashlib.sha256()
+def _content_digest(root: Path, *, exclude: tuple[str, ...] = (), bytecode: bool = False,
+                    allow_hardlinks: bool = False) -> str:
+    if root.is_symlink() or not root.is_dir():
+        raise DiscoveryError("Content root is not a regular directory")
+    digest = hashlib.sha256(str(root.stat().st_mode & 0o7777).encode() + b"\0")
     for item in sorted(root.rglob("*")):
         rel = item.relative_to(root)
+        if rel.parts[0] in exclude or bytecode and ("__pycache__" in rel.parts or item.suffix == ".pyc"):
+            continue
         if item.is_symlink():
             raise DiscoveryError("Candidate contains a symlink; manual source review is required")
         if not item.is_dir() and not item.is_file():
             raise DiscoveryError("Candidate contains an unsupported file")
+        digest.update(("d" if item.is_dir() else "f").encode() + str(rel).encode()
+                      + b"\0" + str(item.stat().st_mode & 0o7777).encode() + b"\0")
         if item.is_file():
-            if item.stat().st_nlink != 1:
+            if item.stat().st_nlink != 1 and not allow_hardlinks:
                 raise DiscoveryError("Candidate contains a linked file")
-            digest.update(str(rel).encode() + b"\0" + str(item.stat().st_mode & 0o777).encode() + b"\0")
             digest.update(hashlib.sha256(item.read_bytes()).digest())
     return "sha256:" + digest.hexdigest()
+
+
+def share_digest(root: Path, *, packaged: bool = False) -> str:
+    """Stable share bytes/modes, excluding its receipt and reserved mutable entry cache."""
+    from dkify.paths import SHARE_RECEIPT
+
+    return _content_digest(root, exclude=(SHARE_RECEIPT, "entries"), bytecode=True, allow_hardlinks=packaged)
+
+
+def legacy_share_receipt(root: Path, packaged: Path, installed: dict) -> dict | None:
+    """Prove VERSION-only legacy ownership from the still-installed package; never adopt or write it."""
+    from dkify.paths import SHARE_RECEIPT
+
+    source = installed["source"]
+    if (installed["method"] != "uv-tool" or not _trusted(source.get("repository"))
+            or not COMMIT.fullmatch(source.get("commit") or "")
+            or not packaged.resolve().is_relative_to(Path(installed["environment"]).resolve())
+            or (root / SHARE_RECEIPT).exists() or (root / SHARE_RECEIPT).is_symlink()):
+        return None
+    try:
+        excluded = (SHARE_RECEIPT, "entries", "VERSION")
+        if ((root / "VERSION").read_text().strip() == source["version"]
+                and _content_digest(packaged.parent, bytecode=True, allow_hardlinks=True) == installed["artifact_digest"]
+                and _content_digest(root, exclude=excluded, bytecode=True) == _content_digest(packaged, exclude=excluded, bytecode=True, allow_hardlinks=True)):
+            return {"schema": "dk.share.v1", "version": source["version"], "commit": source["commit"],
+                    "repository": source["repository"], "content_digest": share_digest(root)}
+    except (OSError, DiscoveryError):
+        pass
+    return None
 
 
 def stage_target(target: dict, cache: Path) -> tuple[dict, Path]:
@@ -203,7 +238,12 @@ def installed_receipt(environment: Path | None = None, executable: Path | None =
         if direct.get("dir_info", {}).get("editable"):
             result["method"] = "editable"
             raise DiscoveryError("Editable installations require manual upgrade")
-        stamp = json.loads((package / "_build.json").read_text()) if (package / "_build.json").exists() else {}
+        from dkify import build_receipt, paths
+
+        stamp = build_receipt(package)
+        if stamp == {}:
+            raise DiscoveryError("Build stamp is malformed")
+        stamp = stamp or {}
         uv_path = environment / "uv-receipt.toml"
         if not uv_path.is_file():
             result["method"] = "pip"
@@ -234,12 +274,23 @@ def installed_receipt(environment: Path | None = None, executable: Path | None =
             location = urlsplit(direct.get("url", ""))
             if (location.scheme != "file" or location.netloc or vcs
                     or not Path(req.get("directory", "")).is_absolute()
-                    or req.get("directory") != unquote(location.path)):
+                    or req.get("directory") != unquote(location.path)
+                    or str(Path(req["directory"]).resolve()) != req["directory"]):
                 raise DiscoveryError("Package and uv directory provenance disagree")
         if not isinstance(commit, str) or not COMMIT.fullmatch(commit):
             raise DiscoveryError("Installed immutable source provenance is unavailable")
         if stamp and (stamp.get("sha") != commit or stamp.get("repository", UPSTREAM) not in (UPSTREAM, UPSTREAM + ".git")):
             raise DiscoveryError("Build stamp contradicts installed provenance")
+        result["artifact_digest"] = _content_digest(package, bytecode=True, allow_hardlinks=True)
+        share = paths.share_receipt(paths.central_share())
+        try:
+            owned_share = share and share["content_digest"] == share_digest(paths.central_share())
+        except (DiscoveryError, OSError):
+            owned_share = False
+        if owned_share:
+            result["share"] = {key: share[key] for key in result["share"]}
+        else:
+            result["reconstruction"]["evidence"].append("Central share ownership is unavailable or modified; manual review required")
         result["method"] = "uv-tool"
         result["source"].update(repository=UPSTREAM, requested_ref=ref, commit=commit)
         cfg = dict(line.split(" = ", 1) for line in (environment / "pyvenv.cfg").read_text().splitlines() if " = " in line)

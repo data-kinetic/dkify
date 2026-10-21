@@ -14,6 +14,8 @@ import os
 import subprocess
 from pathlib import Path
 
+SHARE_RECEIPT = ".dkify-share.json"
+
 PACKAGE_SHARE = Path(__file__).with_name("share")
 
 
@@ -140,17 +142,43 @@ _CENTRAL_OK: dict[Path, bool] = {}
 
 
 def central_current() -> bool:
-    """`dkify setup` copies this dkify's share to ~/.dk/share; one of another version (a `uv tool install` without setup)
-    is stale, and renders from it disagreed with a fresh home's (dk-alchemy-v3, 3.9.1). Read once per process."""
-    from dkify import __version__
+    """Cheap per-process build identity check; content ownership is checked only during upgrade."""
+    from dkify import __version__, build_receipt
 
     root = central_share()
     if root not in _CENTRAL_OK:
         try:
-            _CENTRAL_OK[root] = (root / "VERSION").read_text().strip() == __version__
+            current = (root / "VERSION").read_text().strip() == __version__
+            build = build_receipt()
+            if build is not None:
+                share = share_receipt(root)
+                current = current and bool(build) and share is not None and all((
+                    share["version"] == __version__, share["commit"] == build.get("sha"),
+                    share.get("repository") == build.get("repository")))
+            _CENTRAL_OK[root] = current
         except OSError:
             _CENTRAL_OK[root] = False
     return _CENTRAL_OK[root]
+
+
+def share_receipt(root: Path) -> dict | None:
+    """Read identity only; a valid receipt is not proof that the content remains owned."""
+    try:
+        receipt = root / SHARE_RECEIPT
+        if root.is_symlink() or receipt.is_symlink() or not receipt.is_file() or receipt.stat().st_nlink != 1:
+            return None
+        value = json.loads(receipt.read_text())
+        digest, commit = value["content_digest"], value["commit"]
+        if (value["schema"] == "dk.share.v1" and isinstance(value["version"], str)
+                and (commit is None or isinstance(commit, str) and len(commit) == 40
+                     and all(c in "0123456789abcdef" for c in commit))
+                and isinstance(digest, str) and digest.startswith("sha256:") and len(digest) == 71
+                and all(c in "0123456789abcdef" for c in digest[7:])
+                and (value.get("repository") is None or isinstance(value["repository"], str))):
+            return value
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None
 
 
 def layers(project: Path | None) -> list[tuple[str, Path]]:

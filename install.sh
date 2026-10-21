@@ -37,7 +37,14 @@ main() {
     || die "could not fetch '$ref' from ${DKIFY_SOURCE:-$DKIFY_REPO} (internal repo? run 'gh auth login')"
 
   sha="$(git -C "$checkout" rev-parse HEAD)"
-  printf '{"sha": "%s", "ref": "%s"}\n' "$sha" "$ref" > "$checkout/src/dkify/_build.json"
+  uv run --no-project --python 3.14 python - "$checkout/src/dkify/_build.json" "$sha" "$ref" "$url" <<'PYTHON'
+import json, os, sys
+from pathlib import Path
+stamp = Path(sys.argv[1])
+temporary = stamp.with_suffix(".tmp")
+temporary.write_text(json.dumps(dict(zip(("sha", "ref", "repository"), sys.argv[2:]))) + "\n")
+os.replace(temporary, stamp)
+PYTHON
   echo "dkify install: $ref at ${sha:0:12}" >&2
   uv tool install --force --quiet --python 3.14 "$checkout" >&2 \
     || die "uv tool install failed; the previous installation, if any, is unchanged"
