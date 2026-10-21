@@ -2,10 +2,9 @@
   "feature": "821-guided-upgrade",
   "phase": "stages",
   "stage": 3,
-  "wave": 5,
+  "wave": 6,
   "strategy": "lane",
   "open_tasks": [
-    "T007",
     "T008"
   ],
   "escalations": {},
@@ -16,11 +15,12 @@
     "T004": "approve",
     "T005": "approve",
     "T006": "resolved by approved T021",
-    "T021": "approve"
+    "T021": "approve",
+    "T007": "approve"
   },
   "blocked": [],
   "stopped": null,
-  "updated": "2026-10-21T13:47:27.724328+00:00",
+  "updated": "2026-10-21T14:00:07.267871+00:00",
   "verification": {
     "head": "285844a6fba0177091b53c4d291ef9c83cf3455b",
     "gate_run": "20261021T082433-3d2a8a",
