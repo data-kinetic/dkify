@@ -50,8 +50,10 @@ All production additions depend on recording T004. Nick approved local stage clo
 
 ## Phase 8 — US5 alignment and memory skills
 
-- [ ] T017 [P] [US5] [kind:docs] [model:mid] Ship the current-session alignment skill with scoped approval and doctor verification guidance (FR-011) — `src/dkify/share/commands/dk-upgrade.md`, `tests/unit/test_skill_lint.py`, `tests/unit/test_upgrade_skills.py`
-- [ ] T018 [P] [US5] [kind:docs] [model:mid] Ship the evidence-linked recommendation-only memory audit skill with authority and nonmutation controls (FR-012, SC-007) — `src/dkify/share/commands/dk-memory-audit.md`, `tests/unit/test_upgrade_memory_audit.py`
+- [ ] T027 [US5] [needs:T016] [kind:test] [model:mid] Keep doctor missing-skill count assertions exact as the canonical catalog grows (FR-009, FR-011, FR-012) — `tests/acceptance/test_context_truth.py`
+
+- [ ] T017 [P] [US5] [needs:T027] [kind:docs] [model:mid] Ship the current-session alignment skill with scoped approval and doctor verification guidance (FR-011) — `src/dkify/share/commands/dk-upgrade.md`, `tests/unit/test_skill_lint.py`, `tests/unit/test_upgrade_skills.py`
+- [ ] T018 [P] [US5] [needs:T027] [kind:docs] [model:mid] Ship the evidence-linked recommendation-only memory audit skill with authority and nonmutation controls (FR-012, SC-007) — `src/dkify/share/commands/dk-memory-audit.md`, `tests/unit/test_upgrade_memory_audit.py`
 
 ## Phase 9 — Polish and integration
 

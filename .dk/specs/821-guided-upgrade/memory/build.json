@@ -2,11 +2,10 @@
   "feature": "821-guided-upgrade",
   "phase": "stages",
   "stage": 6,
-  "wave": 23,
-  "strategy": "swarm",
+  "wave": 24,
+  "strategy": "lane",
   "open_tasks": [
-    "T017",
-    "T018"
+    "T027"
   ],
   "escalations": {},
   "reviews": {
@@ -31,17 +30,19 @@
     "T014": "approve0.97 landed four hashes confirmed",
     "T026": "approve0.97 landed blob confirmed",
     "T015": "approve0.98 landed blob confirmed",
-    "T016": "approve0.94 landed three blobs confirmed"
+    "T016": "approve0.94 landed three blobs confirmed",
+    "T017": "sourceapprove0.95 +freshforwardpass; firstgate blocked stalecountT027",
+    "T018": "sourceapprove0.94 +freshSC007pass; fullverify pending T027"
   },
   "blocked": [],
   "stopped": null,
-  "updated": "2026-10-21T19:43:15.887595+00:00",
+  "updated": "2026-10-21T19:57:50.080539+00:00",
   "verification": {
-    "gate_commit": "317b1d13335e39a9390be3dd8b9fe6a298cd9821",
-    "gate_run": "20261021T143331-edbf02",
-    "passed": 3795,
+    "gate_run": "20261021T144406-23bddd",
+    "outcome": "failed and rolledback; strict catalog-count baseline assignedT027",
+    "passed_before_failure": 2364,
     "skipped": 3,
-    "duration_s": 209.68
+    "duration_s": 264.49
   },
   "autoclose": "local",
   "approved_core_limit": 18350,

@@ -89,5 +89,16 @@
     "title": "Feature contracts retain foundation-only status and unshipped proposed migration capabilities",
     "source": "stage5 documentation review",
     "fix": "Assigned existing T019 explicit README/contract/data-model scope; update implemented support/status, preserve historical proposals and no automatic TOML/legacy-folder claims. Independent T019 judge required."
+  },
+  {
+    "id": "A10",
+    "severity": "high",
+    "title": "Context-truth acceptance hardcodes an obsolete canonical skill count, blocking any catalog extension",
+    "location": {
+      "path": "tests/acceptance/test_context_truth.py",
+      "line": 88
+    },
+    "source": "T017 firstfullgate",
+    "fix": "Assigned separateT027 test-only strict observed-render count assertion before exactT017/T018 retries; no runtime assertion weakening."
   }
 ]

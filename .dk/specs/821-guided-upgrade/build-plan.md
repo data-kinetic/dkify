@@ -1,6 +1,6 @@
 # Build execution plan: 821-guided-upgrade
 
-Current: Stages 1–5 closed locally;22/26 tasks landed. Stage6 T016 complete; T017/T018 mid parallel, thenT019mid/T020premium parallel. Allfour tasks judged, bothskills independently forward-tested. Core18,309/18,350 leaves41; remainingplannedtasksaddno core. No unassigned critical/high finding.
+Current: Stages 1–5 closed locally;22/27 tasks landed. Stage6 T027 mid→premium test-only baseline correction, judged; then exact approved T017/T018 mid parallel, thenT019mid/T020premium parallel. Allfive tasks judged. Core18,309/18,350 leaves41; remainingtasksaddno core. No unassignedcritical/highfinding.
 
 
 ## Stage 1 — Setup and feasibility
@@ -118,3 +118,10 @@ T015 d9f86447 integratedb2e4ed89, secondfull3770pass/3optionalskips210.46s; land
 T019 explicitlyaddsREADME andfeatureCLI/migration/diagnostic/data-model descriptions: stale pending/proposed headers and roadmapTOML/folderautomation mustnotclaimunshippedsupport. Currentimplementationpreserves/classifiessettings andmanuallegacyroutes, automaticownedmodernfileactions only. Keep researchas historical, source/releasepolicy unchanged. JudgeT019 publicsupport/groundingclaims. All14FR/sevenSC assigned, graphcheckrequired; Jevnotconfigured.
 
 T016317b1d13 integrated21fb7ac5/tick4d339f23, firstfull3795pass/3optionalskips209.68s; sourcejudge0.91. RealPTY25cases pass; terminalrestorebeforecommonconsent/actualharmless execproven. T020 explicitlybridges UIcomponentproof to actualisolatedfleet partial/recovery. NextparallelT017/T018, eachownskilltests only; independentfresh-agent rawfixture semanticproofbeforefullverify. No cap/dependency/gatechange.
+
+
+## Skill forward tests and T027 consumer regression
+
+T017 revisedcanonical664376d4 passes109focused andfreshforwardall7sourcebytes/modes exact, origins/constraints observed, judge0.95. Firstfullgate run20261021T144406-23bddd failed after2364pass3skip264.49s solelycontexttruth fixed16skill expectation. T018 final8fccb997 passes110focused, newtestedisolated redactingreader/canary; freshauditall10sourcebytes/modes exact, sixqualifiedfindings, hiddenauthority/history/localoverride/enforcement/secrethandling andwithheldevidencelimit observed, judge0.94. NoT018fullverify yet. Earlierforwardreader gaps andfixturelabelpreflight retainedprivately; sourcechanges/readerscorrectedbeforefinalproof.
+
+Wave23 officiallyarchived: T017failedattemptref retained, T018abandonedbeforeverify, both exactapprovedsnapshots/manifests retained ignored run20261021T144345-7338aa/{T017,T018}-approved. AddT027 owns ONLYtest_context_truth.py beforebothskills. Comparemissingcountstrictlywith actualrenderedSKILL.md count capturedbefore deletion, assertpositivecount, retainhook/unregistered/repairassertions; no hardcodedcatalogsize or broad either-count allowance. Testonlybaseline passes withoutnewskills andwithfuturecatalogs. Freshworkersbeginbeforeexactrestore; no production/skillchangesornewsemanticrerununlesshashchanges. No cap/dependency/gatechange, all14FR/sevenSCassigned, Jevnotconfigured; graphcheck/MEMHYbeforeprepare.

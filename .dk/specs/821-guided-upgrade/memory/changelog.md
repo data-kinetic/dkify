@@ -237,3 +237,10 @@ Sent 0, delivered 0, followed by progress 0; named target acted on 0 of 0; hande
 ## 2026-10-21 — T016 verified; skills next
 
 T016317b1d13 integrated21fb7ac5/tick4d339f23;firstfull3795passed/3optionallegacyskips209.68s,25PTY3.13s,sourcejudge0.91. SharedengineTTYflow restoresbeforeconsent/exec; JSON/pipes/signals bounded. Core18309/18350 leaves41;22/26landed. Nextparallelskillswithindependentsemanticforwardtests; T020actualterminalfleetintegrationstillpending. Userdrafts preserved; no realtool/fleetmutation.
+
+
+## 2026-10-21 — Skill semantic proofs; T027 exact catalog test
+
+T017109focused, finalfreshalignmentreviewall7sourcebytes/modes exact andhiddenoriginscorrect, judge0.95. T018110focused, finalfreshauditall10sourcebytes/modes exact,sixqualifiedfindings/localoverride/history/manualenforcement/redactioncanary andwithheldevidencelimits,judge0.94. Firstalignmentforwardmissedhiddenfiles; memorypreflightfixturelabelremoved andgenericredactionmisses fixedwithtestedrecipebeforefinalfreshproof. Allpriorreports retainedprivately; no actualmemorychanges.
+
+T017firstfullgatefailedstale16skill countafter2364pass3skip264.49s;T018neverfullverified. Wave23archived/stashrestored, exactapprovedsnapshots retained. Addtest-onlyT027(phase8) derivingstrictmissingcountfromrenderedfilesbeforedeletion; thenexactskillsretry. Core18309/18350 unchanged;22/27landed; userdrafts preserved.
