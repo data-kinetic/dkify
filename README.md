@@ -2,13 +2,21 @@
 
 Spec-driven development for **Claude Code, Codex and OMP**. The agent does the work, natively, in its own session. `dkify` **reports and verifies**: what is true about your tasks, which can run in parallel, whether the gates pass, and what happened.
 
-**Beta:** start with [the getting-started guide](GETTING_STARTED.md) for access, installation, agent setup and your first verified feature. Install from `main`; `dkify --version` identifies the version and commit. Versions are git tags (`vX.Y.Z`); see [CHANGELOG.md](CHANGELOG.md). There are no published wheels or GitHub Releases. Container instructions are in [image/README.md](image/README.md).
+**Current beta: 3.10.1.** Start with [the getting-started guide](GETTING_STARTED.md) for access, installation, agent setup and your first verified feature. Install from `main`; `dkify --version` identifies the version and commit. Versions are git tags (`vX.Y.Z`); see [CHANGELOG.md](CHANGELOG.md). There are no published wheels or GitHub Releases. Container instructions are in [image/README.md](image/README.md).
 
 ## Install, update, pin
 
+Accept your GitHub invitation to the private `data-kinetic/dkify` repository first. Have Git, uv, the GitHub CLI and your chosen agent installed. If needed, authenticate with `gh auth login`.
+
 ```bash
+gh auth status
+gh repo view data-kinetic/dkify
 gh api -H 'Accept: application/vnd.github.raw' repos/data-kinetic/dkify/contents/install.sh | bash
-cd your-repo && dkify init --agents codex  # choose claude, codex, omp or a comma-separated list
+export PATH="$(uv tool dir --bin):$PATH"
+dkify --version
+cd your-repo
+dkify init --agents codex             # choose claude, codex, omp or a comma-separated list
+dkify doctor
 ```
 
 - **Review an update:** `dkify upgrade --check`, then `dkify upgrade --plan /private/path/upgrade.json --all`. Review before applying; see [support, recovery and legacy routes](UPGRADING.md#reviewed-upgrade). Re-running the installer retains its noninteractive fleet sync behavior.
@@ -24,6 +32,8 @@ On dkify 3.x (`.dk/config.yaml`)? `dkify adopt` is retired in 3.9: migrate with 
 
 ## Workflow
 
+For a first feature in Codex, run `$dk-auto <brief>`, review the generated spec, assumptions, plan and tasks, then run `$dk-build`. `dk-auto` plans; `dk-build` implements, verifies and reviews the work, checkpointing progress so it can resume. For larger features, `$dk-stage init` groups tasks into stages sized for PRs; `status`, `next` and `resume` report progress and the next action. Build initializes stages when needed.
+
 Run these in your agent. In **Codex**, replace `/dk-` with `$dk-` (for example `$dk-auto`); Claude uses the slash syntax below. In OMP, invoke the loaded skills through its skill interface.
 
 1. `/dk-constitution`, once per project.
@@ -36,6 +46,7 @@ Shortcuts and helpers:
 - `/dk-stage` shows where a feature stands.
 - `/dk-debug` works a failure through.
 - `/dk-harness` authors a harness.
+- `/dk-upgrade` helps align unresolved upgrade findings; `/dk-memory-audit` recommends repairs to memories and principles without rewriting their sources.
 
 ## What you get
 

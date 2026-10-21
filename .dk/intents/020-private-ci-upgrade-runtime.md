@@ -4,7 +4,7 @@ title: "Run upgrade recovery proof from private CI executables"
 version: "1.0.0"
 created: "2026-10-21"
 updated: "2026-10-21"
-status: "in-progress"
+status: "complete"
 owner: "Nick King"
 ---
 
@@ -35,3 +35,7 @@ Run `39683816621` passed the prior recovery barriers but exposed Git 2.55 backgr
 Three actual Linux runs of the full 29-case terminal suite passed after the bounded-input change, alongside the focused macOS terminal/consent/settings/doctor checks. Preservation snapshots still include Git files and all their byte/mode assertions; no lock exclusion or production safety relaxation was introduced. The Python 3.15 native-fixture prerequisite is explicitly skipped only when the installed PyYAML lacks LibYAML, rather than manufacturing native ABI proof.
 
 The 3.12 job also selected root-owned `/usr/bin/python3.12` instead of downloading a private managed interpreter. Require `--managed-python` during sync and immediately validate the actual base executable with the production `installed_bytes` precondition before running tests. This retains the owner check and prevents a machine Python from silently replacing the intended private runtime. Core footprint after bounded prompts:18,321/18,350 (29 lines remain).
+
+## Completed merge verification
+
+All six checks passed on `7cf29f19fffb04876920e0e3af5820b24c12c95c`: Python3.12,3.13,3.14, the advisory3.15 job, attribution and the image build. [CI run39685001933](https://github.com/data-kinetic/dkify/actions/runs/39685001933) and [image run39685002079](https://github.com/data-kinetic/dkify/actions/runs/39685002079) retain the results. [PR828](https://github.com/data-kinetic/dkify/pull/828) merged as `1140da4fe1fdef66560e63db2b268c1a2ed7c6f3`; the local main checkout was fast-forwarded. Platform/native-dependent skips retain their stated prerequisites. The owner separately requested the post-merge README version/install refresh and private beta invitation.
