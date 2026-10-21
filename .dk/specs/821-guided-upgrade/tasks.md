@@ -53,7 +53,7 @@ All production additions depend on recording T004. Nick approved local stage clo
 - [x] T027 [US5] [needs:T016] [kind:test] [model:mid] Keep doctor missing-skill count assertions exact as the canonical catalog grows (FR-009, FR-011, FR-012) — `tests/acceptance/test_context_truth.py`
 
 - [x] T017 [US5] [needs:T027] [kind:docs] [model:premium] Ship the current-session alignment skill with scoped approval and doctor verification guidance (FR-011) — `src/dkify/share/commands/dk-upgrade.md`, `tests/unit/test_skill_lint.py`, `tests/unit/test_upgrade_skills.py`, `AGENTS.md`
-- [ ] T018 [US5] [needs:T027,T017] [kind:docs] [model:mid] Ship the evidence-linked recommendation-only memory audit skill with authority and nonmutation controls (FR-012, SC-007) — `src/dkify/share/commands/dk-memory-audit.md`, `tests/unit/test_upgrade_memory_audit.py`, `AGENTS.md`
+- [x] T018 [US5] [needs:T027,T017] [kind:docs] [model:mid] Ship the evidence-linked recommendation-only memory audit skill with authority and nonmutation controls (FR-012, SC-007) — `src/dkify/share/commands/dk-memory-audit.md`, `tests/unit/test_upgrade_memory_audit.py`, `AGENTS.md`
 
 ## Phase 9 — Polish and integration
 
