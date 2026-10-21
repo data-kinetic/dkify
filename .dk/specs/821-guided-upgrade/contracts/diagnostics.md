@@ -5,7 +5,8 @@ installer, doctor collector or recovery implementation. No supported-installatio
 claim follows from accepting a document. The [recovery experiment](../verification/recovery.md)
 proves only its declared synthetic process boundaries on its measured platform;
 actual dkify reconstruction and interruption during replacement remain T011 gates.
-The [allocation report](../verification/core-allocation.md) leaves zero core headroom.
+The [allocation report](../verification/core-allocation.md) measured zero original core headroom;
+[T004](../verification/T004.md) records the subsequently approved bounded increase.
 
 ## Versioned documents
 
@@ -85,13 +86,75 @@ repair less automatic. The code's meaning must not change with prose wording.
 | `doctor.share-mismatch` | Machine share has wrong/missing version or commit identity | warning / automatic-known |
 | `doctor.ci-pin-mismatch` | Seeded CI source pin differs from reviewed target | warning / requires-choice |
 
-This is the initial upgrade-consumed catalog, not a claim every existing doctor
-finding has already been mapped. T005 must add explicit stable codes and controls
-for remaining existing findings, preserving their current human text, event
-`level`/`what`/`fix` and exit/count semantics. Add codes deliberately to the contract;
-never invent a code by slugifying human prose or silently drop an unmapped finding.
-Keep evidence and stdout redacted; private artifact hashes do not justify exposing
-credentials, authenticated URLs, configuration secrets or source memory content.
+T005 adds these explicit codes for the remaining doctor diagnostics. They retain the
+existing messages and conditional severity; their meaning is independent of prose.
+All repairs below are manual unless explicitly stated. Collection does not grant
+permission to perform a suggested fix.
+
+| Code | Meaning | Severity / repair |
+|---|---|---|
+| `doctor.git-missing` | Git unavailable on PATH | error / manual |
+| `doctor.shim-missing` | Shared hook entrypoint missing | error / manual |
+| `doctor.path-mismatch` | PATH resolves to a different/unreadable dkify version | warning / manual |
+| `doctor.shim-mismatch` | Hook entrypoint resolves to a different/unreadable build | warning / manual |
+| `doctor.incident` | Local incidents need attention, including fixes absent from this installation | warning / manual |
+| `doctor.git-project-missing` | Project has no Git repository | warning / manual |
+| `doctor.config-locked` | Local configuration is overridden by a DK-OS lock | warning / manual |
+| `doctor.config-unknown` | Configuration contains an unknown key | warning / requires-choice |
+| `doctor.model-unpinned` | Configured agent lacks lane model pins | warning / requires-choice |
+| `doctor.model-escalation-flat` | Worker escalation uses identical model/effort choices | warning / requires-choice |
+| `doctor.agents-block-size` | Managed AGENTS block exceeds its size budget | warning / manual |
+| `doctor.agents-doc-size` | Full AGENTS document exceeds Codex's default context budget | warning / manual |
+| `doctor.legacy-install` | Legacy dkify install record prevents modern sync | warning / unsupported |
+| `doctor.sync-unchecked` | Sync assessment deliberately omitted; no freshness proof | warning / manual |
+| `doctor.project-unregistered` | Normal checkout is absent from the registry | warning / manual |
+| `doctor.context-symlink` | Context symlink prevents managed block updates | warning / manual |
+| `doctor.attribution-invalid` | Attribution rules cannot supply the required author/trailer | error / manual |
+| `doctor.commit-hook-missing` | Commit attribution hook missing | warning / manual |
+| `doctor.attempt-refs` | Attempt-reference count, size and oldest age | info / manual |
+| `doctor.attempt-refs-excess` | Attempt-reference count exceeds configured threshold | warning / manual |
+| `doctor.verify-timeout` | Gate timeouts exceed the maximum foreground shell timeout | warning / manual |
+| `doctor.verify-slow` | Observed verify median exceeds the agent's shell timeout | warning / manual |
+| `doctor.nudge-budget` | Observed configured Stop-hook generator timeout budget | info / manual |
+| `doctor.nudge-invalid` | Nudge execution configuration or auto-session marker requires attention | warning or error / manual |
+| `doctor.incident-fixed` | DK-OS advisory identifies a newer release fixing an open incident | warning / manual |
+| `doctor.worktree-setup-missing` | JS lockfile has no worktree dependency setup | info before worktree use, otherwise warning / manual |
+| `doctor.ci-missing` | No workflow runs dkify check | warning / manual |
+
+### Collection API (T005)
+
+`doctor.collect(project: Path | None, *, include_sync: bool = True) -> list[Finding]`
+returns all informational, warning and error records without observable stdout,
+stderr or event-log writes. It neither applies fixes nor runs configured project
+gates. Existing helper functions retain their three-item tuple contract;
+`Finding` is a tuple-compatible `(level, what, fix)` with typed metadata.
+`level` retains `warn`; `severity` exposes the schema spelling `warning`.
+`finding.as_dict()` returns exactly the twelve finding fields defined above,
+with null absent root/path/key, empty unobserved evidence, and explicit repair and
+validation requirements. Machine diagnostics have no project root. Collection
+assigns the supplied project root to project diagnostics. Unknown evidence is not
+fabricated; missing trust remains manual even when installation succeeded.
+
+The default sync leg retains existing doctor behavior and **can hydrate caches**.
+Use `include_sync=False` for pure preview. Its `doctor.sync-unchecked` record names
+omitted validation (`validation_required = ["sync"]`); it is not a detected sync
+failure. T007 must replace that missing proof with the candidate's pure assessment,
+not silently discard it. Default records require `doctor` validation; those IDs
+name checks, never arbitrary commands embedded in the plan.
+
+`run()` is the presentation adapter. It preserves human messages, informational
+`doctor.note`/`doctor.attempt_refs` events and their original fields, and the
+`doctor.finding` event's `level`/`what`/`fix`. Typed metadata is additive. Information
+does not increment result `findings` or `errors`; any warning/error still returns 1,
+and information alone returns 0. No collection call writes an event log. Emission
+state is restored even on exceptions. The legacy emission adapter is process-local,
+like `emit`; concurrent fleet assessments must use isolated processes.
+
+T005's catalog expansion is not yet a change to the plan/run schema enums. T007
+must synchronize the explicit codes into those contracts before serializing its
+producer output. An unmapped helper event fails collection rather than being
+silently dropped. Keep evidence redacted; private artifact hashes do not justify
+copying credentials, authenticated URLs or source memory into findings.
 
 ## Mandatory semantic and filesystem checks
 
