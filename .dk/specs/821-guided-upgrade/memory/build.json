@@ -2,10 +2,9 @@
   "feature": "821-guided-upgrade",
   "phase": "stages",
   "stage": 4,
-  "wave": 7,
+  "wave": 8,
   "strategy": "lane",
   "open_tasks": [
-    "T009",
     "T010",
     "T011",
     "T012"
@@ -20,11 +19,12 @@
     "T006": "resolved by approved T021",
     "T021": "approve",
     "T007": "approve",
-    "T008": "approve"
+    "T008": "approve",
+    "T009": "approve"
   },
   "blocked": [],
   "stopped": null,
-  "updated": "2026-10-21T14:17:11.500530+00:00",
+  "updated": "2026-10-21T14:27:40.904193+00:00",
   "verification": {
     "head": "acdbdcffc9afa8dbb3f3b9c5c9aa9ef6b1591154",
     "gate_run": "20261021T091253-39716c",
@@ -34,8 +34,8 @@
   "autoclose": "local",
   "approved_core_limit": 17350,
   "core": {
-    "current": 16254,
+    "current": 16390,
     "limit": 17350,
-    "remaining": 1096
+    "remaining": 960
   }
 }

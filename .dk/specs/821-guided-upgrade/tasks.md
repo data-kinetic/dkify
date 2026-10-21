@@ -47,5 +47,5 @@ All production additions depend on recording T004. Nick approved local stage clo
 
 ## Phase 9 — Polish and integration
 
-- [ ] T019 [kind:docs] [model:mid] Document the upgrade/recovery support matrix and current installer/legacy behavior (FR-013, FR-014) — `UPGRADING.md`, `docs/development.md`, `AGENTS.md`, `.dk/specs/821-guided-upgrade/quickstart.md`
+- [ ] T019 [kind:docs] [model:mid] Document the upgrade/recovery support matrix and current installer/legacy behavior (FR-013, FR-014) — `UPGRADING.md`, `docs/development.md`, `AGENTS.md`, `.dk/ground/upgrade.md`, `.dk/specs/821-guided-upgrade/quickstart.md`
 - [ ] T020 [kind:test] [model:premium] Prove the complete isolated fleet workflow including preservation, recovery and noninteractive controls (FR-001, FR-002, FR-003, FR-004, FR-005, FR-006, FR-007, FR-008, FR-009, FR-010, FR-011, FR-012, FR-013, FR-014) — `tests/acceptance/test_upgrade_end_to_end.py`, `tests/fixtures/upgrade/`

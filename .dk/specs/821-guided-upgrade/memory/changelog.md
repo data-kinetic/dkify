@@ -90,3 +90,5 @@ Sent 0, delivered 0, followed by progress 0; named target acted on 0 of 0; hande
 
 - none
 
+
+T009 landed50044001 (integrated3e34d7f0), fullgatepassed/independentreviewapprove0.93. One ownedverify was intentionallyinterrupted beforecommit toallowlegitimate uvhardlinked buildstamp;89focusedtests passedafterfix andfullverifythenpassed. Source/share identity/preservedcache/publicationbackup APIs exposed. Core16390/17350,960remaining; actualinstallation/fleetunchanged.

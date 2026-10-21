@@ -64,7 +64,7 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 **PR**: not opened
 **Merge sha**: —
 
-- ⏳ T009 — Source/share receipts
+- ✅ T009 — Source/share receipts
 - ⏳ T010 — Durable journal and safe restoration
 - ⏳ T011 — Stable installation/recovery helper
 - ⏳ T012 — Consent-aware apply/resume/rollback
@@ -116,4 +116,4 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 - 2026-10-21: Split the original milestone outline into six stages so setup/foundation precedes the explicit owner-allocation stage; no approved budget change was inferred.
 - 2026-10-21: T001-T003 landed and independently approved; Stage 1 is ready for closure. T010 now explicitly declares later packaged schema copies; no production files were added.
 
-**Next action**: Implement Stage4 T009 source/share receipts and safe publication, then durable journal and proven recovery.
+**Next action**: Implement Stage4 T010 durable journal, then T011 actual recovery proof and T012 consent-aware activation.
