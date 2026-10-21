@@ -1,6 +1,6 @@
 # Build execution plan: 821-guided-upgrade
 
-Current: Stages 1–5 closed locally;23/27 tasks landed. Stage6 T027 verified and reviewed; T017 premium then T018 mid serial next, each owns AGENTS generated block, then T019mid/T020premium parallel. Allfive tasks judged. Core18,309/18,350 leaves41; remainingtasksaddno core. No unassignedcritical/highfinding.
+Current: Stages 1–5 closed locally;24/27 tasks landed. Stage6 T027 verified and reviewed; T017 premium then T018 mid serial next, each owns AGENTS generated block, then T019mid/T020premium parallel. Allfive tasks judged. Core18,309/18,350 leaves41; remainingtasksaddno core. No unassignedcritical/highfinding.
 
 
 ## Stage 1 — Setup and feasibility
@@ -131,3 +131,5 @@ T027 verified2b852945/integrated2b407d77, 3795passed/3optionallegacy skips228.19
 ## Catalog rendering and restore-mode correction
 
 Wave25 strict fullgates stopped bothskills after1084passed on own-tree AGENTS generated-list drift and package permission mismatch. Agent atomic mkstemp restores created0600 sourcefiles; actualwheelinstall normalizes0644 and strict snapshot correctly refused. Approved archives themselves are0644. Archivewave, preservefailedattempts/logs; serial T017premium then T018mid, eachexplicitlyownsAGENTS GENERATEDBLOCKONLY and restores every approved source/test as0644 beforefocused/fullverify. Use context.agents_block/replace_block through Transaction withnormalpaths/config resolution and preserve maintainerprefix/suffix exactly. No sourcewording/test/gate weakening; T019 stillownsfinaldocs. All14FR/sevenSC assigned; no unassignedcritical/highfinding/cap/dependencychange.
+
+T01755e37d97 integratedf97a5709/tick54ac2518; third overallfull3805passed/3optionallegacy skips225.61s, final114focused includingoffline/dogfood. Semanticapprove0.95, exactsource/modes/catalogapprove1.0; landedhashesconfirmed. Next T018serial.

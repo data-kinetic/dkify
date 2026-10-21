@@ -252,3 +252,7 @@ Verified2b852945/integrated2b407d77/tick0ede5d5e; 13focused and3795fullpassed/3o
 ## Skill catalog ownership and mode replan (2026-10-21)
 
 Both wave25 fullgates stopped after1084passed: AGENTS generated list lacked the added skill, atomicrestore0600 differed from installed0644. Strict gates and approved archives unchanged. Failedattempts/logs retained; waveaborted/stashrestored. Add generatedAGENTS ownership tobothunlandedrows; T018needsT017, T017premium escalation, explicit0644 restore. No core/gate/cap change.
+
+## T017 alignment skill integrated (2026-10-21)
+
+55e37d97 integratedf97a5709/tick54ac2518, full3805passed/3optionalskips225.61s. Final114focused includingactualoffline/dogfood, exact0644 source/catalogjudge1.0 andsemanticreview0.95. First two fullattempts retained; final sourcewording unchanged. Leadforwardfixture7sourcebytes/modes exact, reportretained verification/T017-forward-review.md. No realruntime/fleet/home changes.
