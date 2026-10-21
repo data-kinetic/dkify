@@ -169,6 +169,7 @@ COMMAND_MODULES = (
     "swarm",           # swarm prepare|merge|status
     "tags",            # tag check|list
     "constitution",    # constitution show|recommend|apply
+    "app",             # app check (dkav3.app.v1, #792)
     "report",          # report review|log|issue|prune, dashboard
     "watch",           # watch pr|ci|feature|session
     "nudge",           # nudge

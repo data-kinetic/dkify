@@ -1,0 +1,29 @@
+schema = "dkav3.app.v1"
+name = "minimal-app"
+environments = ["stage"]
+
+[images]
+app = "ghcr.io/data-kinetic/minimal-app"
+
+[kustomize]
+path = "k8s/base"
+
+[kustomize.overlays]
+stage = "k8s/overlays/staging"
+
+[verdict]
+producer_workflow = ".github/workflows/verdict.yaml"
+artifact = "verdict-<sha>"
+required_workflows = ["ci.yaml"]
+
+[commands]
+migrate = "true"
+boot = "serve"
+readiness = { path = "/readyz", port = 8080 }
+
+[platform]
+tag = "platform-v9.9.9"
+
+[platform.sha256]
+"platform.json" = "35685fed25c5dff3012f8238261bc3dcafa94b3423168352394d58ce44b0004a"
+"dkav3.app.v1.schema.json" = "99da10566a4de0166d4a7e8afdb886821e039b5fccb9d2f61471062525e19967"
