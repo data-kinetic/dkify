@@ -1,6 +1,6 @@
 # Build execution plan: 821-guided-upgrade
 
-Current: Stages 1–4 closed locally; 20/26 tasks landed. Stage 5 T015 mid→premium, judged. Core 18,063/18,350 leaves287 for T015/T016. No unassigned critical/high finding.
+Current: Stages 1–5 closed locally;21/26 tasks landed. Stage6 T016 mid→premium serial, thenT017/T018 parallel, thenT019/T020 parallel. Allfive tasks judged. Core18,181/18,350 leaves169 forT016; skills/docs/tests addno core. No unassigned critical/high finding.
 
 
 ## Stage 1 — Setup and feasibility
@@ -38,7 +38,7 @@ Current: Stages 1–4 closed locally; 20/26 tasks landed. Stage 5 T015 mid→pre
 ## Stage 6 — Terminal, skills and integration
 
 - T016 mid→premium serial; T017 mid→premium and T018 mid→premium parallel; T019 mid and T020 premium parallel after skill phase.
-- Judge T016, both skills and T020. Check that the UI cannot bypass engine consent and that audit recommendations never mutate source memory by default.
+- Judge T016, both skills, T019 and T020. Check that the UI cannot bypass engine consent and that audit recommendations never mutate source memory by default.
 - Hotspots: PTY/resize/fallback/JSON behavior, skill adapters/lint, dependency/startup/core budgets and all-eligible fleet outcome accounting.
 
 ## Stop/authorization boundaries
@@ -109,3 +109,10 @@ T026 verifiedf00c243b/integrated45b94ec2,3726passed/3optionalskips258.50s, sourc
 T014 wave19 exactapprovedthreefiles focused54passed/3skipped. Firstoverallfullverify failed after2747passed/112.63s because actualCLI integration hardcoded settings deliberately deferred (exit1/partial). The new fully classified known machine review correctly completes; retain strict partial behavior for unknown/unsupported cases. Officially archive wave19 and expand unlanded T014 row to own tests/acceptance/test_upgrade_cli.py so concrete expectations can assertcomplete/verified/idempotentresume without weakening unresolved-case controls. Production source remains frozen and hash-bound; freshpremiumworker/judge validates narrow testchanges before secondoverallfullverify. No newrequirement/cap/gate; graphcheck/MEMHYbeforeprepare.
 
 T014 verified75019691/integrated8465b800,3751pass/3optionalskips171.54s; landedreview0.97. Exactsourcefrozen, explicitCLIintegration corrections passed48focused. NextT015 safeinstalledtargetdoctor/sync proof plushonestrootoutcomes. All14FR/sevenSCassigned; no newcritical/highfinding/cap/dependency/gatechange.
+
+
+## Stage5 exit and documentation scope re-analysis
+
+T015 d9f86447 integratedb2e4ed89, secondfull3770pass/3optionalskips210.46s; landedjudge0.98. Combinedheadc698b2da full3773pass218.09s includinglegacyfixtures, check/46serialtiminggreen, Stage5closedlocally. NextT016 with169headroom, no cap/dependency/gatechange.
+
+T019 explicitlyaddsREADME andfeatureCLI/migration/diagnostic/data-model descriptions: stale pending/proposed headers and roadmapTOML/folderautomation mustnotclaimunshippedsupport. Currentimplementationpreserves/classifiessettings andmanuallegacyroutes, automaticownedmodernfileactions only. Keep researchas historical, source/releasepolicy unchanged. JudgeT019 publicsupport/groundingclaims. All14FR/sevenSC assigned, graphcheckrequired; Jevnotconfigured.

@@ -46,3 +46,5 @@ T026 integrated45b94ec2/tick13c7f14c,3726passed/3optionalskips258.50s; strict pa
 T014 wave19 firstfullgatefailedstaleCLI known-settings deferred assertion,2747pass112.63s. Row nowexplicitlyownstest_upgrade_cli.py; sourcefrozen unchanged. Freshwave20 fixesnarrowintegrationexpectations,judge+focusedthenfullverify. No newtask/requirement/gate/cap.
 
 T01475019691 integrated8465b800/tickcab8f266,3751pass/3optionalskips171.54s; landedreview0.97. Core18063/18350,287remainingforT015/T016;20/26landed. NextT015 installed-targetvalidation; detailedignoredhandoff .dk/runs/20261021T122947-6591bd/T015-validation-notes.md.
+
+T015d9f86447 integratedb2e4ed89/tickc698b2da; secondfull3770pass3skip210.46s, landedreview0.98. Stage5combined3773pass218.09s plus46serialtiming/checkgreen, closedlocally.21/26landed;18181/18350 leaves169. Stage6T016next; explicitT019 README/featurecontractstatuses scope expanded andjudgeadded. No actualtool/fleetmutation.

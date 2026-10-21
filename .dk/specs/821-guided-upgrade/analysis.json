@@ -82,5 +82,12 @@
     },
     "source": "T014 focused regression",
     "fix": "Resolved T026 verifiedf00c243b/integrated45b94ec2; sourceapprove0.93, firstfullgate3726passed/3optionalskips258.50s. Actual incomplete image-compatible recovery and explicit unknown partial refusal proven; productionchecksunchanged."
+  },
+  {
+    "id": "A9",
+    "severity": "info",
+    "title": "Feature contracts retain foundation-only status and unshipped proposed migration capabilities",
+    "source": "stage5 documentation review",
+    "fix": "Assigned existing T019 explicit README/contract/data-model scope; update implemented support/status, preserve historical proposals and no automatic TOML/legacy-folder claims. Independent T019 judge required."
   }
 ]

@@ -191,3 +191,44 @@ Wave19 firstT014fullverify run20261021T140004-d81437 failed after2747passed/112.
 ## 2026-10-21 — T014 complete; fresh validation next
 
 T01475019691 integrated8465b800/tickcab8f266. Secondoverallfullgate3751passed/3optionallegacyskips171.54s;48focusedgreen; landedjudge0.97 hashesconfirmed. Exactproductionpatch unchangedthroughscopecorrection. Core18063/18350 leaves287;20/26landed. T026rootcapturedlegacyproof also passedisolated13.53s. Fouroriginaldraftshashes preserved; no realinstallation/fleetmutation.
+
+
+## 2026-10-21 — Stage5 closed locally
+
+T015d9f86447 integratedb2e4ed89/tickc698b2da;3770pass3optionallegacyskips210.46s, landedjudge0.98. Combinedheadc698b2da full3773passed218.09s run20261021T142739-686f36; check/46serialtiminggreen. Localonly, notmerged. Core18181/18350,169remaining;21/26landed. T016next; T019nowexplicitlyownsREADME/featurecontractstatus corrections andgetsjudge. Jevnotconfigured; independentdk-judge approvals recorded separately. Fouruserdrafts unchanged; no runtime/fleetmutation.
+
+## Stage5 review — 821-guided-upgrade
+
+- **Tasks**: 21 · **attempts**: 28 (1.33 per task)
+- **First-pass rate**: 76% (16/21)
+- **Median time per task**: 8.4m
+- **Escalations**: 0
+
+### Gate failures
+
+- `pytest` × 7
+
+### Jev vs gates
+
+Agreement: **—** over 0 decisive verdict(s) (0 uncertain, 0 judged in all).
+
+| Jev \ gates | green | red |
+|---|---|---|
+| pass | 0 | 0 |
+| fail | 0 | 0 |
+| uncertain | 0 | 0 |
+
+### Lanes
+
+| lane | attempts | succeeded | rate | median |
+|---|---|---|---|---|
+| mid | 8 | 5 | 62% | 5.0m |
+| premium | 20 | 16 | 80% | 6.5m |
+
+### Nudges
+
+Sent 0, delivered 0, followed by progress 0; named target acted on 0 of 0; handed off 0; held 0; model calls avoided (no change) 0; median generator —.
+
+### Open blockers
+
+- none
