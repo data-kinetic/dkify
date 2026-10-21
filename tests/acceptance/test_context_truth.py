@@ -85,7 +85,7 @@ def test_doctor_names_missing_skills_and_hooks_and_an_unregistered_project(dk, m
     (repo / ".dk" / ".sync.json").unlink()
     (dk.home / "projects.txt").write_text("")
     out = dk("doctor", cwd=repo, env=temp_ok).stdout
-    assert "dkify renders for the agents are missing (16 skill(s); the hooks in .claude/settings.local.json" in out
+    assert "dkify renders for the agents are missing (17 skill(s); the hooks in .claude/settings.local.json" in out
     assert "not in ~/.dk/projects.txt" in out
     dk.ok("sync", cwd=repo, env=temp_ok)
     out = dk("doctor", cwd=repo, env=temp_ok).stdout

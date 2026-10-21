@@ -970,6 +970,31 @@ tests = [
 ]
 notes = "#710 planning half: /dk-specify, /dk-plan and /dk-auto read and write `.dk/ground/` notes through `dkify ground status`, and Codex may run it; `scripts/ground_cost.py` measures the grounding cost. The live three-run comparison (the held proof, SC-005) is not run."
 
+[product-model]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_model.py::test_the_fixture_names_are_neutral",
+  "tests/unit/test_model.py::test_the_fixture_names_check_catches_a_real_looking_name",
+  "tests/unit/test_model.py::test_the_fixture_keeps_the_example_counts",
+  "tests/unit/test_model.py::test_the_fixture_renders_its_own_inventory",
+  "tests/unit/test_model_citations.py::test_tests_entries_must_resolve",
+  "tests/unit/test_model_citations.py::test_a_lane_marker_is_not_a_citation",
+  "tests/unit/test_model_citations.py::test_a_detached_checkout_reports_the_overlap",
+  "tests/unit/test_model_citations.py::test_the_feature_branch_overlap_still_warns",
+  "tests/unit/test_model_citations.py::test_show_names_the_spec_that_last_changed_a_node",
+  "tests/acceptance/test_model_example.py::test_a_clean_copy_passes_the_model_and_tags_legs",
+  "tests/acceptance/test_model_example.py::test_code_changed_without_its_node_fails_the_check",
+  "tests/acceptance/test_model_example.py::test_a_hand_edited_inventory_fails_and_the_renderer_restores_it",
+  "tests/acceptance/test_model_example.py::test_a_config_change_never_rendered_fails",
+  "tests/acceptance/test_model_example.py::test_two_branches_citing_one_node_warn",
+  "tests/acceptance/test_model_example.py::test_model_show_names_each_nodes_spec",
+  "tests/unit/test_skill_lint.py::test_the_bodies_make_the_model_part_of_every_feature",
+  "tests/unit/test_skill_lint.py::test_the_model_lint_catches_a_body_that_skips_the_model",
+  "tests/unit/test_codex_guards.py::test_codex_allows_model_show_but_not_render",
+]
+notes = "#711 on top of the v3.9 model: `**Tests**:` entries must resolve, a lane marker is not a citation, an overlap is found from a detached checkout, `model show` names the spec, generated lines through the project's renderer and a `command` tag, and `/dk-model`. The check of the model on a real repository (the held proof) is not run."
+
 [heal]
 status = "green"
 stage = "L13"

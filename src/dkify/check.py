@@ -9,7 +9,7 @@
   graph    `graph check` for every feature, when the graph module is installed
   harness  `harness verify`, when the harness module is installed
   model    SKIP without .dk/model/; else ground.findings (#711): a stale INDEX.md or a node whose cited code
-           changed without it fails, another branch's spec citing a node this one cites is a warning
+           changed without it or a **Tests** entry that is not there fails, another branch's spec citing a node this one cites is a warning
 
 Any leg that raises is a FAIL. Exit 0 only when no leg failed. The config leg also fails when a key holds a
 value it cannot take (config.CHOICES, config.types): whatever reads that key stops, so CI must not pass.

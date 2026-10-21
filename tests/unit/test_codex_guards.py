@@ -155,7 +155,13 @@ def test_codex_gets_the_read_only_allow_rules(project):
 def test_codex_allows_ground_status(project):
     rules = (project / ".codex" / "rules" / "dkify.rules").read_text()
     assert '["dkify", "ground", "status"]' in rules and '["dkify", "--json", "ground", "status"]' in rules
-    assert '"model"' not in rules  # `model init` and `model render` write
+    assert '"model", "init"' not in rules and '"model", "render"' not in rules
+
+def test_codex_allows_model_show_but_not_render(project):
+    """FR-013: `model show` only reads, so Codex may run it unprompted; `init` and `render` write and keep the prompt."""
+    rules = (project / ".codex" / "rules" / "dkify.rules").read_text()
+    assert '["dkify", "model", "show"]' in rules and '["dkify", "--json", "model", "show"]' in rules
+    assert '"model", "render"' not in rules and '"model", "init"' not in rules
 
 
 def test_sync_says_to_reapprove_when_codex_hooks_change(project, capsys):
