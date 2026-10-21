@@ -1,6 +1,6 @@
 # Build execution plan: 821-guided-upgrade
 
-Current: Stages 1–5 closed locally;21/26 tasks landed. Stage6 T016 mid→premium serial, thenT017/T018 parallel, thenT019/T020 parallel. Allfive tasks judged. Core18,181/18,350 leaves169 forT016; skills/docs/tests addno core. No unassigned critical/high finding.
+Current: Stages 1–5 closed locally;22/26 tasks landed. Stage6 T016 complete; T017/T018 mid parallel, thenT019mid/T020premium parallel. Allfour tasks judged, bothskills independently forward-tested. Core18,309/18,350 leaves41; remainingplannedtasksaddno core. No unassigned critical/high finding.
 
 
 ## Stage 1 — Setup and feasibility
@@ -116,3 +116,5 @@ T014 verified75019691/integrated8465b800,3751pass/3optionalskips171.54s; landedr
 T015 d9f86447 integratedb2e4ed89, secondfull3770pass/3optionalskips210.46s; landedjudge0.98. Combinedheadc698b2da full3773pass218.09s includinglegacyfixtures, check/46serialtiminggreen, Stage5closedlocally. NextT016 with169headroom, no cap/dependency/gatechange.
 
 T019 explicitlyaddsREADME andfeatureCLI/migration/diagnostic/data-model descriptions: stale pending/proposed headers and roadmapTOML/folderautomation mustnotclaimunshippedsupport. Currentimplementationpreserves/classifiessettings andmanuallegacyroutes, automaticownedmodernfileactions only. Keep researchas historical, source/releasepolicy unchanged. JudgeT019 publicsupport/groundingclaims. All14FR/sevenSC assigned, graphcheckrequired; Jevnotconfigured.
+
+T016317b1d13 integrated21fb7ac5/tick4d339f23, firstfull3795pass/3optionalskips209.68s; sourcejudge0.91. RealPTY25cases pass; terminalrestorebeforecommonconsent/actualharmless execproven. T020 explicitlybridges UIcomponentproof to actualisolatedfleet partial/recovery. NextparallelT017/T018, eachownskilltests only; independentfresh-agent rawfixture semanticproofbeforefullverify. No cap/dependency/gatechange.

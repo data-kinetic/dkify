@@ -48,3 +48,5 @@ T014 wave19 firstfullgatefailedstaleCLI known-settings deferred assertion,2747pa
 T01475019691 integrated8465b800/tickcab8f266,3751pass/3optionalskips171.54s; landedreview0.97. Core18063/18350,287remainingforT015/T016;20/26landed. NextT015 installed-targetvalidation; detailedignoredhandoff .dk/runs/20261021T122947-6591bd/T015-validation-notes.md.
 
 T015d9f86447 integratedb2e4ed89/tickc698b2da; secondfull3770pass3skip210.46s, landedreview0.98. Stage5combined3773pass218.09s plus46serialtiming/checkgreen, closedlocally.21/26landed;18181/18350 leaves169. Stage6T016next; explicitT019 README/featurecontractstatuses scope expanded andjudgeadded. No actualtool/fleetmutation.
+
+T016317b1d13 integrated21fb7ac5/tick4d339f23 firstfull3795pass3skip209.68s;25PTYgreen,sourcejudge0.91. Core18309/18350 leaves41;22/26landed. NextT017/T018 parallel, thenT019/T020. Private/publicrawforwardfixtures inignored .dk/runs/821-forward-public and821-forward-private; evaluatorreads ONLYpublicskill/rawsources, neverprivateexpected/hashes. Leadcomparesreports/sourcebytesafterward.

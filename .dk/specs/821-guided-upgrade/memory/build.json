@@ -2,10 +2,11 @@
   "feature": "821-guided-upgrade",
   "phase": "stages",
   "stage": 6,
-  "wave": 22,
-  "strategy": "lane",
+  "wave": 23,
+  "strategy": "swarm",
   "open_tasks": [
-    "T016"
+    "T017",
+    "T018"
   ],
   "escalations": {},
   "reviews": {
@@ -29,27 +30,25 @@
     "T025": "approve0.98 landed hashes confirmed",
     "T014": "approve0.97 landed four hashes confirmed",
     "T026": "approve0.97 landed blob confirmed",
-    "T015": "approve0.98 landed blob confirmed"
+    "T015": "approve0.98 landed blob confirmed",
+    "T016": "approve0.94 landed three blobs confirmed"
   },
   "blocked": [],
   "stopped": null,
-  "updated": "2026-10-21T19:33:05.371040+00:00",
+  "updated": "2026-10-21T19:43:15.887595+00:00",
   "verification": {
-    "gate_head": "c698b2da19211d6e7422247ff7ffdc97647c3a9a",
-    "gate_run": "20261021T142739-686f36",
-    "passed": 3773,
-    "skipped": 0,
-    "duration_s": 218.09,
-    "serial_timing_passed": 46,
-    "check": "pass",
-    "stage5": "closed locally, not merged"
+    "gate_commit": "317b1d13335e39a9390be3dd8b9fe6a298cd9821",
+    "gate_run": "20261021T143331-edbf02",
+    "passed": 3795,
+    "skipped": 3,
+    "duration_s": 209.68
   },
   "autoclose": "local",
   "approved_core_limit": 18350,
   "core": {
-    "current": 18181,
+    "current": 18309,
     "limit": 18350,
-    "remaining": 169
+    "remaining": 41
   },
   "allocation_request": {
     "requested_limit": 18350,

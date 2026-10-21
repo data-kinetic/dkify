@@ -232,3 +232,8 @@ Sent 0, delivered 0, followed by progress 0; named target acted on 0 of 0; hande
 ### Open blockers
 
 - none
+
+
+## 2026-10-21 — T016 verified; skills next
+
+T016317b1d13 integrated21fb7ac5/tick4d339f23;firstfull3795passed/3optionallegacyskips209.68s,25PTY3.13s,sourcejudge0.91. SharedengineTTYflow restoresbeforeconsent/exec; JSON/pipes/signals bounded. Core18309/18350 leaves41;22/26landed. Nextparallelskillswithindependentsemanticforwardtests; T020actualterminalfleetintegrationstillpending. Userdrafts preserved; no realtool/fleetmutation.

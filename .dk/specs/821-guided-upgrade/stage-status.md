@@ -102,7 +102,7 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ✅  Stage 6 ⏳
 **PR**: not opened
 **Merge sha**: —
 
-- ⏳ T016 — Terminal review/fallbacks
+- ✅ T016 — Terminal review/fallbacks
 - ⏳ T017 — Alignment skill
 - ⏳ T018 — Memory audit skill
 - ⏳ T019 — Upgrade/recovery documentation
@@ -128,4 +128,4 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ✅  Stage 6 ⏳
 - 2026-10-21: Split the original milestone outline into six stages so setup/foundation precedes the explicit owner-allocation stage; no approved budget change was inferred.
 - 2026-10-21: T001-T003 landed and independently approved; Stage 1 is ready for closure. T010 now explicitly declares later packaged schema copies; no production files were added.
 
-**Next action**: Implement T016 terminal review and fallback over the verified common upgrade engine.
+**Next action**: Implement T017 alignment and T018 recommendation-only memory audit skills in parallel, then T019/T020 documentation and integration.
