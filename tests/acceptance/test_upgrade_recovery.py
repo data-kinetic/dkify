@@ -1,6 +1,7 @@
 """Actual dkify/PyYAML reconstruction; every installer root is private and offline."""
 import base64
 import csv
+from contextlib import suppress
 import hashlib
 import importlib.metadata
 import io
@@ -183,6 +184,13 @@ def test_kill_helper_during_live_uv_install_then_reconstruct(tmp_path, legacy):
     observations = {'platform': platform.platform(), 'uv': retained['uv_version'],
                     'runtime_versions': retained['runtime_versions'],
                     'package_digest': retained['installed']['artifact_digest']}
+    environment = tmp_path.resolve() / 'tools/dkify'
+    bin_dir = tmp_path.resolve() / 'bin'
+    required = {'@launcher', 'uv-receipt.toml', retained['site_relative'] + '/dkify/__init__.py'}
+    expected = retained['environment_images'][0]
+    assert required <= expected.keys()
+    retained_bytes = {path: path.read_bytes() for path in (evidence, request)}
+    observations['snapshots'] = []
     failures = []
 
     def interrupt():
@@ -191,15 +199,37 @@ def test_kill_helper_during_live_uv_install_then_reconstruct(tmp_path, legacy):
             while time.monotonic() < deadline:
                 if state_path.exists():
                     state = observe_runtime_state(state_path)
-                    if state.get('pgid') and (tmp_path / 'tools/dkify/pyvenv.cfg').exists():
+                    if state.get('pgid') and environment.exists():
                         pgid = state['pgid']
-                        os.killpg(pgid, signal.SIGSTOP)
                         observations['pgid'] = pgid
-                        status = proc.run(['/bin/ps', '-p', str(pgid), '-o', 'ppid=,comm='],
-                                          cwd=tmp_path, timeout=5)[1].decode().strip().split(maxsplit=1)
-                        assert len(status) == 2 and Path(status[1]).name == 'uv', status
-                        observations.update(pgid=pgid, uv_running=True,
-                                            installed_files=len(list((tmp_path / 'tools/dkify').rglob('*'))))
+                        os.killpg(pgid, signal.SIGSTOP)
+                        status = proc.run(['/bin/ps', '-p', str(pgid), '-o', 'ppid=,stat=,comm='],
+                                          cwd=tmp_path, timeout=5)[1].decode().strip().split(maxsplit=2)
+                        assert len(status) == 3 and Path(status[2]).name == 'uv', status
+                        assert 'T' in status[1], ('Installer was not stopped', status)
+                        # A marker alone can coexist with another half-written file. Accept only
+                        # a measured, image-compatible *incomplete* tree while actual uv is stopped.
+                        # Rejected observations are retained; no file or recovery image is rewritten.
+                        try:
+                            current = b.environment_image(environment, bin_dir)
+                        except ValueError as exc:
+                            observations['snapshots'].append({'unreadable_image': str(exc)})
+                            os.killpg(pgid, signal.SIGCONT)
+                            assert len(observations['snapshots']) < 100, observations
+                            continue
+                        missing = sorted(required - current.keys())
+                        conflicts = {rel: row for rel, row in current.items()
+                                     if not any(image.get(rel) == row for image in retained['environment_images'])}
+                        observations['snapshots'].append({'files': len(current), 'missing': missing,
+                                                          'conflicts': conflicts})
+                        assert current and missing, ('Missed incomplete installer boundary', observations)
+                        if conflicts:
+                            os.killpg(pgid, signal.SIGCONT)
+                            assert len(observations['snapshots']) < 100, observations
+                            continue
+                        b.check_environment(retained)
+                        observations.update(uv_running=True, stopped_image=current,
+                                            installed_files=len(current), missing_required=missing)
                         # Direct evidence of uv and every currently existing descendant's session.
                         table = proc.run(['/bin/ps', '-axo', 'pid=,ppid=,pgid=,comm='],
                                          cwd=tmp_path, timeout=5)[1].decode().splitlines()
@@ -213,6 +243,11 @@ def test_kill_helper_during_live_uv_install_then_reconstruct(tmp_path, legacy):
                             fds = proc.run(['/usr/sbin/lsof', '-a', '-p', str(pgid), '-d', '0', '-Fn'],
                                            cwd=tmp_path, timeout=5)[1].decode()
                             observations['uv_lock_fd0'] = str(tmp_path.resolve() / 'home/upgrades/machine.lock') in fds
+                            assert observations['uv_lock_fd0'], fds
+                        with pytest.raises(BlockingIOError):
+                            with b.upgrade_locks(tmp_path.resolve() / 'home'):
+                                pytest.fail('Live installer lost the machine lock')
+                        observations['live_lock_excludes_recovery'] = True
                         os.kill(int(status[0]), signal.SIGKILL)
                         return
                 time.sleep(0.001)
@@ -220,7 +255,8 @@ def test_kill_helper_during_live_uv_install_then_reconstruct(tmp_path, legacy):
         except BaseException as exc:
             failures.append(exc)
             if observations.get('pgid'):
-                os.killpg(observations['pgid'], signal.SIGKILL)
+                with suppress(ProcessLookupError):
+                    os.killpg(observations['pgid'], signal.SIGKILL)
 
     watcher = threading.Thread(target=interrupt)
     watcher.start()
@@ -239,10 +275,47 @@ def test_kill_helper_during_live_uv_install_then_reconstruct(tmp_path, legacy):
         time.sleep(0.05)
     assert not proc.alive(observations['pgid']), 'Watchdog left the actual uv group alive'
     observations['group_dead_after_parent_loss'] = True
+    assert b.environment_image(environment, bin_dir) == observations['stopped_image']
+    assert all(path.read_bytes() == data for path, data in retained_bytes.items())
     recovered = run_helper(command, request)
     assert recovered[0] == 0, recovered
+    assert json.loads(b.read_private(state_path))['status'] == 'verified'
+    assert u._content_digest(environment / retained['site_relative'] / 'dkify',
+                             bytecode=True, allow_hardlinks=True) == retained['installed']['artifact_digest']
+    assert all(path.read_bytes() == data for path, data in retained_bytes.items())
     observations['offline_reconstructed'] = True
     b.durable_json(tmp_path.resolve() / 'proof.json', observations)
+
+
+@pytest.mark.parametrize('contents', [b'', b'unrecognized partial write'])
+def test_unrecognized_partial_file_refuses_recovery_and_preserves_artifacts(tmp_path, contents):
+    from conftest import snapshot
+
+    evidence, request, command = prepare(tmp_path)
+    retained = b.load_evidence(evidence)
+    environment = tmp_path / 'tools/dkify'
+    changed = environment / retained['site_relative'] / '_virtualenv.pth'
+    rel = str(changed.relative_to(environment))
+    assert retained['environment_images'][0][rel]['digest'] != b.digest(contents)
+    # Reproduce create-before-write deterministically, without rewriting a retained image.
+    changed.parent.mkdir(parents=True)
+    changed.write_bytes(contents)
+    changed.chmod(0o644)
+    partial_image = b.environment_image(environment, tmp_path / 'bin')
+    assert partial_image[rel] == {'mode': 0o644, 'digest': b.digest(contents)}
+    assert {name for name, row in partial_image.items()
+            if not any(image.get(name) == row for image in retained['environment_images'])} == {rel}
+    before = snapshot(request.parent, skip=())
+    result = run_helper(command, request)
+    assert result[0] != 0, result
+    diagnostic = 'Runtime recovery conflict; preserve subsequent edit: ' + rel
+    assert diagnostic.encode() in result[2], result
+    assert b'Installing verified runtime offline' not in result[1]
+    assert not (request.parent / 'runtime-state.json').exists()
+    assert changed.read_bytes() == contents
+    assert b.environment_image(environment, tmp_path / 'bin') == partial_image
+    assert snapshot(request.parent, skip=()) == before
+    assert b.load_evidence(evidence) == retained
 
 
 def test_candidate_private_copy_activation_and_old_recovery(tmp_path, monkeypatch):
