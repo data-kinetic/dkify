@@ -27,3 +27,8 @@
 - Scope accounting explicitly adds later packaged schema copies to T010; no runtime files were added or budget gates changed.
 - Actual uv recovery experiment and contract vectors are bounded evidence, not a production updater or real dkify support claim. All four original root drafts match their pre-flight bytes.
 - Stage 1 remains ready for closure under build.autoclose=ask; T004 allocation remains unsigned. Saved build checkpoint and removed this build's auto-nudge marker. Resume after owner decisions; see verification/stage1.md.
+
+## 2026-10-21 — owner unblocked the build
+
+- Nick approved local stage closure and the offered 17,350-line cap (+2,000). Local build.autoclose is now local; no startup/dependency limit or real-upgrade permission changed.
+- Closed Stage 1 locally with its green integration/timing/check evidence; no PR/merge claimed. T004 is unheld and declares the exact budget test change.

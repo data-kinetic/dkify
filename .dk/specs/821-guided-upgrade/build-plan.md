@@ -1,6 +1,6 @@
 # Build execution plan: 821-guided-upgrade
 
-Re-analyzed after Stage 1 tasks on 2026-10-21. T001/T002/T003 landed and independently approved; graph remains clean and Stage 1 awaits configured owner closure. No critical/high findings. Jev is not configured; coverage was checked against all 14 FRs and seven SCs manually. T004 intentionally holds production tasks. Packaged schema copies are explicitly declared in T010 for later runtime validation.
+Re-analyzed after Stage 1 tasks on 2026-10-21. T001/T002/T003 landed and independently approved; graph remains clean and Stage 1 awaits configured owner closure. No critical/high findings. Jev is not configured; coverage was checked against all 14 FRs and seven SCs manually. Nick approved local closure and the exact 17,350-line cap; T004 records/applies that decision. Packaged schema copies are explicitly declared in T010 for later runtime validation.
 
 ## Stage 1 — Setup and feasibility
 
@@ -42,4 +42,4 @@ Re-analyzed after Stage 1 tasks on 2026-10-21. T001/T002/T003 landed and indepen
 
 ## Stop/authorization boundaries
 
-Default autoclose is ask; a pending question may authorize local closure. No push/PR/merge is enabled. No budget increase, new dependency, actual installation or real fleet upgrade is implicitly authorized. T004 requires concrete measured owner allocation even if local stage closure is allowed.
+Nick approved local stage closure on green gates/check and the 17,350 core cap on 2026-10-21. No push/PR/merge is enabled. No additional budget increase, new dependency, actual installation or real fleet upgrade is implicitly authorized. T004 requires concrete measured owner allocation even if local stage closure is allowed.

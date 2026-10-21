@@ -2,19 +2,19 @@
 
 **Branch**: 821-guided-upgrade
 **Feature dir**: .dk/specs/821-guided-upgrade/
-**Pipeline state**: closing
-**Current stage pointer**: Stage 1
-**Last updated by**: dk-stage init, 2026-10-21
+**Pipeline state**: in-progress
+**Current stage pointer**: Stage 2
+**Last updated by**: dkify stage close at 2026-10-21T13:20Z
 
 ## Dashboard
 
-Stage 1 🔄  Stage 2 ⛔  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
+Stage 1 ✅  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 
-## Stage 1 — Setup and feasibility 🔄
+## Stage 1 — Setup and feasibility ✅
 
 **Entry gate**: spec, plan and tasks analyzed; graph clean
 **Exit gate type**: code-only-safe
-**Exit gate**: isolated experiment and contract tests green, full configured gates and dkify check green; local closure only if explicitly authorized, otherwise owner confirmation
+**Exit gate**: isolated experiment and contract tests green, full configured gates and dkify check green; local: gates and check green, not merged (Nick approved local closure)
 **Task range**: T001-T003
 **Delegated via**: dk-build, two-task swarm followed by a serial foundation task
 **PR**: not opened
@@ -24,9 +24,9 @@ Stage 1 🔄  Stage 2 ⛔  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 - ✅ T002 — Prove isolated uv recovery and interruption behavior
 - ✅ T003 — Define data contracts and diagnostic taxonomy
 
-**Verification**: all three task verifies passed first attempt; independent reviews approved T001/T002/T003. Combined-head gates: 3,466 passed in run 20261021T073151-17c4bb; serial timing: 46 passed; dkify check passed. No runtime state changed. Stage is not closed or merged; configured owner confirmation is pending.
+**Verification**: all three task verifies passed first attempt; independent reviews approved T001/T002/T003. Combined-head gates: 3,466 passed in run 20261021T073151-17c4bb; serial timing: 46 passed; dkify check passed. No runtime state changed. Nick approved local closure; no merge is claimed.
 
-## Stage 2 — Owner allocation ⛔
+## Stage 2 — Owner allocation ⏳
 
 **Entry gate**: Stage 1 complete with measured evidence
 **Exit gate type**: code-only-safe
@@ -36,7 +36,7 @@ Stage 1 🔄  Stage 2 ⛔  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 **PR**: not opened
 **Merge sha**: —
 
-- ⛔ T004 — operator-sign-off: measured core allocation and supported install boundary — natural reschedule: after Stage 1 evidence is available
+- ⏳ T004 — Record/apply the approved 17,350 cap and measured support boundary
 
 ## Stage 3 — Read-only preview ⏳
 
@@ -102,6 +102,7 @@ Stage 1 🔄  Stage 2 ⛔  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 
 | Change | Where | Reversal |
 |---|---|---|
+| no runtime state changed | Stage 1 | — |
 
 ## New decisions by stage
 
@@ -112,4 +113,4 @@ Stage 1 🔄  Stage 2 ⛔  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 - 2026-10-21: Split the original milestone outline into six stages so setup/foundation precedes the explicit owner-allocation stage; no approved budget change was inferred.
 - 2026-10-21: T001-T003 landed and independently approved; Stage 1 is ready for closure. T010 now explicitly declares later packaged schema copies; no production files were added.
 
-**Next action**: Owner: authorize local Stage 1 closure and choose T004's measured core allocation/reclaim scope; then resume dk-build 821-guided-upgrade.
+**Next action**: Run dk-implement T004 to record the approved 17,350 cap and support boundary.

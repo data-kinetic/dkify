@@ -1,6 +1,6 @@
 # Tasks: 821-guided-upgrade
 
-All production additions depend on the measured owner-allocation gate T004. The existing core cap remains unchanged. Experiments are maintainer-only and must never be used as a hidden production updater. Every task uses isolated machine/project state in its tests.
+All production additions depend on recording T004. Nick approved local stage closure and a 17,350-line cap (+2,000) on 2026-10-21; T004 applies that exact ruling without changing startup/dependency limits. Experiments are maintainer-only, never a hidden production updater. Tests use isolated machine/project state.
 
 ## Phase 1 — Setup
 
@@ -13,7 +13,7 @@ All production additions depend on the measured owner-allocation gate T004. The 
 
 ## Phase 3 — Operator allocation
 
-- [ ] ⛔ T004 (blocked — operator-sign-off: approve an exact measured core allocation or reclaim scope after T001-T003) [kind:setup] [model:premium] Record the owner's allocation and recovery support decision before any production additions (FR-004) — `.dk/specs/821-guided-upgrade/verification/T004.md`, `.dk/memory/decisions.md`
+- [ ] T004 [kind:setup] [model:premium] Record Nick's approved 17,350-line allocation and bounded recovery support before production additions (FR-004) — `.dk/specs/821-guided-upgrade/verification/T004.md`, `.dk/memory/decisions.md`, `tests/acceptance/test_budgets.py`
 
 ## Phase 4 — US1 read-only discovery and preview
 
