@@ -73,6 +73,11 @@ def dockerfile_problems(text: str, uv_version: str) -> list[str]:
     for line in lines:
         for m in re.finditer(r"apt-get(?! --snapshot \"\$DEBIAN_SNAPSHOT\")\s+(update|install)", line):
             problems.append(f"apt-get {m.group(1)} without --snapshot")
+        for command in line.split(";"):
+            if 'apt-get --snapshot "$DEBIAN_SNAPSHOT" update' in command and "-o Acquire::Check-Valid-Until=false" not in command:
+                problems.append("the fixed snapshot update still expires with Valid-Until")
+        if re.search(r"--allow-unauthenticated|AllowInsecureRepositories|AllowUnauthenticated|trusted=yes|Check-Date=false", line, re.I):
+            problems.append("apt authentication or all date checks are disabled")
         if re.search(r"sources\.list|\bdeb (https?|\[)|deb\.debian\.org|apt-key|add-apt-repository", line):
             problems.append("a live apt source is configured")
     for stage in _stages(text):
@@ -160,6 +165,9 @@ DOCKERFILE_PLANTS = {
     "unpinned FROM": ("FROM ${UV_IMAGE} AS uv", "FROM ghcr.io/astral-sh/uv:latest AS uv", "FROM ghcr.io/astral-sh/uv:latest"),
     "other uv": ("uv:0.12.23@", "uv:0.12.22@", "UV_IMAGE is not uv"),
     "live apt update": ('apt-get --snapshot "$DEBIAN_SNAPSHOT" update', "apt-get update", "without --snapshot"),
+    "expiring snapshot": (" -o Acquire::Check-Valid-Until=false", "", "still expires"),
+    "unauthenticated packages": ("--no-install-recommends git", "--allow-unauthenticated --no-install-recommends git", "authentication"),
+    "all date checks disabled": ("Acquire::Check-Valid-Until=false", "Acquire::Check-Date=false", "all date checks"),
     "live apt source": ("git config --system", "echo 'deb http://deb.debian.org/debian trixie main' > /etc/apt/sources.list; git config --system", "live apt source"),
     "undated snapshot": ("DEBIAN_SNAPSHOT=20261015T000000Z", "DEBIAN_SNAPSHOT=latest", "dated snapshot"),
     "no epoch in os stage": ("ARG DEBIAN_SNAPSHOT=20261015T000000Z\n# useradd writes the shadow date from SOURCE_DATE_EPOCH, so the stage must declare it.\nARG SOURCE_DATE_EPOCH\n", "ARG DEBIAN_SNAPSHOT=20261015T000000Z\n", "without ARG SOURCE_DATE_EPOCH"),
