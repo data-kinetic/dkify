@@ -5,7 +5,7 @@
 # `release_image.py context --release` can refuse anything that is not a tagged commit on main. It proves two
 # cacheless builds give one digest and smoke-tests both platforms before anything is pushed; pushes by digest
 # first and adds the tags `vX.Y.Z` and the commit only after the pushed digest matches; smoke-tests what was
-# pushed; and writes the digest to a notes-only GitHub Release (image.json and the notes, never a wheel).
+# pushed; and writes the digest/notes to the run summary and the 90-day release-image-record artifact.
 # Re-running a tag is safe: a tag that already points at the digest is left alone, one that points elsewhere fails.
 #
 # Every build runs through scripts/release_image.py, the same commands a local rebuild runs. Every action is pinned
@@ -30,7 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
-      contents: write          # the GitHub Release for the tag
+      contents: read           # source checkout; no GitHub Release is created
       packages: write          # push to ghcr.io/data-kinetic/dkify
       id-token: write          # attestations
       attestations: write
@@ -186,11 +186,6 @@ jobs:
             sbom-amd64.spdx.json
             sbom-arm64.spdx.json
           retention-days: 90
-
-      - name: Create the tag's GitHub Release (notes and image.json only)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/release_image.py github-release --record release-out/image.json --notes release-out/notes.md
 
       - name: Remove the builder
         if: always()

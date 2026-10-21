@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.datakinetic.com/dkify/dk.release-image.v1.json",
   "title": "dk.release-image.v1",
-  "description": "The record of one dkify release image: what to pin and how it was proven. Written by scripts/release_image.py record as image.json, the asset of the tag's GitHub Release. A new field is a new schema version, never an edit of v1.",
+  "description": "The record of one dkify release image: what to pin and how it was proven. Written by scripts/release_image.py record as image.json, included with notes in the 90-day release-image-record workflow artifact, with the same digest in the run summary. A new field is a new schema version, never an edit of v1.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "image", "version", "tag", "commit", "digest", "reference", "tags", "platforms", "created", "reproduced", "wheel", "run"],

@@ -9,14 +9,16 @@
 
 ## Pin a release
 
-Every release has a GitHub Release `vX.Y.Z` with one asset, `image.json`, the release record. Pin the `reference` it gives, a digest, not a tag:
+After an image release succeeds, its `release-image` run summary names the digest and the `release-image-record` artifact contains `image.json` and `notes.md`. Choose the successful run for `vX.Y.Z`, replace `RUN_ID` below with its numeric id, and download the artifact within 90 days:
 
 ```bash
-gh release download vX.Y.Z -R data-kinetic/dkify -p image.json -O - | python3 -m json.tool
-REF=$(gh release download vX.Y.Z -R data-kinetic/dkify -p image.json -O - | python3 -c 'import json,sys; print(json.load(sys.stdin)["reference"])')
+gh run list -R data-kinetic/dkify --workflow release-image.yml
+gh run download RUN_ID -R data-kinetic/dkify --name release-image-record --dir release-record
+python3 -m json.tool release-record/image.json
+REF=$(python3 -c 'import json; print(json.load(open("release-record/image.json"))["reference"])')
 ```
 
-The record names the commit, the index digest, each platform's digest, the proof that two builds agreed, and the attestation URLs. The run summary of the `release-image` workflow and its 90-day artifact carry the same record.
+Confirm the record's tag and commit, then retain it with your pin. It names the index digest, each platform digest, the proof that two builds agreed and the attestation URLs. The artifact expires after 90 days; the run summary carries the same digest and notes. GitHub Releases and wheel release assets remain frozen.
 
 ## Run it
 
@@ -115,7 +117,7 @@ It builds the tag's own commit once, with no cache and in a fresh builder, for b
 3. pushes by digest, checks the pushed digest equals the reproduced one, then adds the tags `vX.Y.Z` and the commit, and refuses to move a tag that already exists;
 4. smoke-tests what was pushed;
 5. attests provenance and one SBOM per platform;
-6. writes `image.json` and the notes to the run summary, a 90-day artifact and the tag's GitHub Release. No wheel is attached.
+6. writes `image.json` and `notes.md` into the 90-day `release-image-record` artifact and appends the same digest/notes to the run summary. Consumers retain the downloaded record with their pin.
 
 **Cutting a release.**
 

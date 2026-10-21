@@ -34,8 +34,9 @@ python3 scripts/release_image.py reproduce --tag vX.Y.Z --cpuset 0-1       # nee
 ## 4. Verify a published release (consumer view)
 
 ```bash
-gh release download vX.Y.Z -R data-kinetic/dkify -p image.json -O - | python3 -m json.tool
-D=$(gh release download vX.Y.Z -R data-kinetic/dkify -p image.json -O - | python3 -c 'import json,sys;print(json.load(sys.stdin)["reference"])')
+gh run download RUN_ID -R data-kinetic/dkify --name release-image-record --dir release-record
+python3 -m json.tool release-record/image.json
+D=$(python3 -c 'import json;print(json.load(open("release-record/image.json"))["reference"])')
 echo "$GH_PAT_READ_PACKAGES" | docker login ghcr.io -u <you> --password-stdin   # classic PAT, read:packages
 docker run --rm "$D" --version                        # dkify X.Y.Z (<commit[:12]>)
 gh attestation verify "oci://$D" -R data-kinetic/dkify --source-ref refs/tags/vX.Y.Z
@@ -44,4 +45,4 @@ gh attestation verify "oci://$D" -R data-kinetic/dkify --source-ref refs/tags/vX
 ## 5. What CI shows
 
 - Every PR: check `image / build` — reproducibility (amd64), build + smoke amd64, build + smoke arm64. Nothing logs in to the registry.
-- A release: `tag-version` → "dispatched release-image for vX.Y.Z" → `release-image` run → GitHub Release `vX.Y.Z` with `image.json`; the run summary shows the notes.
+- A release: `tag-version` → "dispatched release-image for vX.Y.Z" → `release-image` run → 90-day `release-image-record` artifact with `image.json` and `notes.md`; the run summary shows the digest and notes. Replace `RUN_ID` with the successful run for the chosen tag and retain the downloaded record with the pin.

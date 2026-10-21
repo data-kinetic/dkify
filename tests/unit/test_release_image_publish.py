@@ -1,6 +1,6 @@
-"""scripts/release_image.py: publish, platforms, record, github-release (FR-003, FR-005, SC-005).
+"""scripts/release_image.py: publish, platforms, record and the release freeze (FR-003, FR-005, SC-005).
 
-A stub `docker` (with a tiny registry) and a stub `gh` (with a tiny release store) stand in for the real tools; a
+A stub `docker` (with a tiny registry) stands in for the real tool; a
 throwaway git repository supplies the commit. No registry, release or network is touched.
 """
 
@@ -65,47 +65,15 @@ DOCKER = textwrap.dedent('''\
     sys.exit(0)
 ''')
 
-GH = textwrap.dedent('''\
-    #!{python}
-    import json, os, sys
-    d = os.environ["STUB_DIR"]
-    args = sys.argv[1:]
-    with open(os.path.join(d, "gh.jsonl"), "a") as fh:
-        fh.write(json.dumps({{"argv": args}}) + "\\n")
-    p = os.path.join(d, "releases.json")
-    store = json.load(open(p)) if os.path.exists(p) else {{}}
-    def save():
-        json.dump(store, open(p, "w"))
-    if args[:2] == ["release", "view"]:
-        tag = args[2]
-        if tag not in store:
-            sys.stderr.write("release not found\\n"); sys.exit(1)
-        print(json.dumps({{"assets": [{{"name": n}} for n in store[tag]["assets"]]}})); sys.exit(0)
-    if args[:2] == ["release", "download"]:
-        print(store[args[2]]["assets"]["image.json"], end=""); sys.exit(0)
-    if args[:2] == ["release", "create"]:
-        tag = args[2]
-        rest = args[3:]
-        files = [a for i, a in enumerate(rest) if os.path.isfile(a) and (i == 0 or rest[i - 1] not in ("--notes-file", "--title"))]
-        store[tag] = {{"assets": {{os.path.basename(f): open(f).read() for f in files}}, "notes": "created"}}
-        save(); sys.exit(0)
-    if args[:2] == ["release", "upload"]:
-        store[args[2]]["assets"][os.path.basename(args[3])] = open(args[3]).read(); save(); sys.exit(0)
-    if args[:2] == ["release", "edit"]:
-        store[args[2]]["notes"] = "edited"; save(); sys.exit(0)
-    sys.exit(0)
-''')
-
-
 @pytest.fixture
 def tools(tmp_path, monkeypatch):
-    """A stub docker and gh first on PATH; returns the stub state directory."""
+    """A stub docker first on PATH; returns the stub state directory."""
     import os
     bin_dir = tmp_path / "pbin"
     bin_dir.mkdir()
     d = tmp_path / "pstub"
     d.mkdir()
-    for name, body in (("docker", DOCKER), ("gh", GH)):
+    for name, body in (("docker", DOCKER),):
         exe = bin_dir / name
         exe.write_text(body.format(python=sys.executable))
         exe.chmod(0o755)
@@ -318,6 +286,13 @@ def test_record_writes_a_valid_record_and_notes(tmp_path, capsys) -> None:
     assert sorted(p.name for p in tmp_path.iterdir()) == ["image.json", "notes.md", "summary.md"], "no temp files"
 
 
+def test_github_release_creation_is_not_a_supported_command() -> None:
+    """Owner Q1: even help must reject the retired release-creation command."""
+    with pytest.raises(SystemExit) as exc:
+        ri.main(["github-release", "--help"])
+    assert exc.value.code == 2
+
+
 def test_the_record_validator_catches_each_kind_of_violation() -> None:
     schema = json.loads(SCHEMA.read_text())
     good = {"schema": "dk.release-image.v1", "image": IMAGE, "version": "3.9.0", "tag": "v3.9.0", "commit": SHA,
@@ -349,72 +324,3 @@ def test_record_needs_both_platforms(tmp_path, capsys) -> None:
             "--reproduced", f"{A},{A}", "--run-url", "https://x/y", "--platform", f"linux/amd64={B}",
             "--out", str(out), "--notes", str(notes)]
     assert call(capsys, *argv)[0] == 2 and not out.exists()
-
-
-# ------------------------------------------------------------------------------------------ github-release
-
-def written_record(tmp_path: Path, capsys, digest: str = A) -> tuple[Path, Path]:
-    out, notes = tmp_path / "rel" / "image.json", tmp_path / "rel" / "notes.md"
-    assert call(capsys, *record_args(out, notes, digest=digest, reproduced=f"{digest},{digest}"))[0] == 0
-    return out, notes
-
-
-def gh_calls(d: Path) -> list[list[str]]:
-    p = d / "gh.jsonl"
-    return [json.loads(line)["argv"] for line in p.read_text().splitlines()] if p.exists() else []
-
-
-def writes(d: Path) -> list[list[str]]:
-    return [a for a in gh_calls(d) if a[:2] in (["release", "create"], ["release", "upload"], ["release", "edit"])]
-
-
-def test_github_release_creates_the_release_with_the_notes_and_only_image_json(tmp_path, tools, capsys) -> None:
-    out, notes = written_record(tmp_path, capsys)
-    code, res, _ = call(capsys, "github-release", "--record", str(out), "--notes", str(notes))
-    assert code == 0 and res["action"] == "created"
-    (create,) = writes(tools)
-    assert create[:3] == ["release", "create", "v3.9.0"] and "--verify-tag" in create
-    assert create[create.index("--title") + 1] == "dkify 3.9.0"
-    assert create[create.index("--notes-file") + 1] == str(notes)
-    assert create[-1] == str(out) and [a for a in create if a.endswith(".json")] == [str(out)]
-    assert list(json.loads((tools / "releases.json").read_text())["v3.9.0"]["assets"]) == ["image.json"]
-
-
-def test_a_second_run_with_the_same_digest_changes_nothing(tmp_path, tools, capsys) -> None:
-    out, notes = written_record(tmp_path, capsys)
-    call(capsys, "github-release", "--record", str(out), "--notes", str(notes))
-    before = len(writes(tools))
-    code, res, _ = call(capsys, "github-release", "--record", str(out), "--notes", str(notes))
-    assert code == 0 and res["action"] == "unchanged" and len(writes(tools)) == before
-
-
-def test_a_release_that_records_another_digest_is_never_changed(tmp_path, tools, capsys) -> None:
-    out, notes = written_record(tmp_path, capsys)
-    call(capsys, "github-release", "--record", str(out), "--notes", str(notes))
-    other = tmp_path / "other"
-    other.mkdir()
-    out2, notes2 = other / "image.json", other / "notes.md"
-    call(capsys, *record_args(out2, notes2, digest=B, reproduced=f"{B},{B}"))
-    before = len(writes(tools))
-    code, _, err = call(capsys, "github-release", "--record", str(out2), "--notes", str(notes2))
-    assert code == 1 and "never changes digest" in err and len(writes(tools)) == before
-
-
-def test_a_release_without_the_record_gets_it_and_the_notes(tmp_path, tools, capsys) -> None:
-    out, notes = written_record(tmp_path, capsys)
-    (tools / "releases.json").write_text(json.dumps({"v3.9.0": {"assets": {}, "notes": "hand written"}}))
-    code, res, _ = call(capsys, "github-release", "--record", str(out), "--notes", str(notes))
-    assert code == 0 and res["action"] == "completed"
-    assert [a[:3] for a in writes(tools)] == [["release", "upload", "v3.9.0"], ["release", "edit", "v3.9.0"]]
-    assert writes(tools)[0][-1] == str(out)
-
-
-def test_github_release_checks_its_inputs(tmp_path, tools, capsys) -> None:
-    out, notes = written_record(tmp_path, capsys)
-    renamed = out.with_name("record.json")
-    renamed.write_text(out.read_text())
-    assert call(capsys, "github-release", "--record", str(renamed), "--notes", str(notes))[0] == 2
-    assert call(capsys, "github-release", "--record", str(out), "--notes", str(tmp_path / "missing.md"))[0] == 2
-    out.write_text('{"schema": "x"}')
-    assert call(capsys, "github-release", "--record", str(out), "--notes", str(notes))[0] == 2
-    assert writes(tools) == []

@@ -91,7 +91,7 @@ A project you have already migrated stays on 3.5's layout. Revert its migration 
 
 From the first release after this change, every release `vX.Y.Z` also publishes `ghcr.io/data-kinetic/dkify`, a private container image of that exact commit (`linux/amd64` and `linux/arm64`). Nothing about installing with `install.sh` changes.
 
-- **Pin by digest.** The release's GitHub Release carries one asset, `image.json`, with the digest to pin (`reference`), each platform's digest and the attestation links. The release has no wheel. Tags `vX.Y.Z` and the full commit point at the same digest and never move; there is no `latest`.
+- **Pin by digest.** The release-image run summary and its 90-day `release-image-record` artifact carry the digest to pin (`reference`), each platform digest and attestation links in `image.json`. Keep that record with your pin. The GitHub Release and wheel-asset freeze remains. Tags `vX.Y.Z` and the full commit point at the same digest and never move; there is no `latest`.
 - **It is reproducible.** Rebuilding the tag with `python3 scripts/release_image.py reproduce --tag vX.Y.Z` gives the same digest. The release workflow checks this before it pushes anything.
 - **It carries proof.** Build provenance on the index and an SBOM per platform: `gh attestation verify oci://ghcr.io/data-kinetic/dkify@sha256:<digest> -R data-kinetic/dkify --source-ref refs/tags/vX.Y.Z`.
 - **Every pull request builds it.** The `image / build` check builds and smoke-tests both platforms and pushes nothing.

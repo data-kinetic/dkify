@@ -1,5 +1,11 @@
 # Changelog: 675-release-image
 
+## 2026-10-21
+
+- T028 records Nick’s artifact-only Q1 answer; its first full task verify passes. The standing GitHub Release/wheel-asset freeze remains.
+- T030 removes release creation, reduces contents permission to read, and keeps the digest/notes in the summary and 90-day artifact. Both policy regressions fail before the fix; 95 focused checks pass afterward. Record fields and image publication/reproducibility/smoke/attestation contracts are preserved. T026 live proof and T027 first owner-requested release remain separate.
+- The first T030 full gate exposed leaked hooks.AGENT state in an unrelated existing test. Its seeded reproduction fails before resetting the global in the shared fixture, with the original assertion retained. The failed attempt is preserved and the declared scope was expanded before starting again; the next verify is the second gate attempt across runs. Another session merged old #748; this work becomes a corrective PR, with publication temporarily paused.
+
 ## 2026-10-16
 
 - **specify** (`/dk-auto`): spec written from DKOSPLAT-43's release-image half. Re-checked `origin/main` `f6212585`: no image workflow (only ci, runner-heartbeat, tag-version); the 3.x `build-runner.yaml` exists only on `release/3.0`/`release/2.x`. 5 stories, 17 FRs, 7 SCs.
