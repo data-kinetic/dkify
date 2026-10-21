@@ -1,13 +1,13 @@
 # Implementation plan: Guided upgrade and repository alignment
 
 **Feature**: `821-guided-upgrade` · **Spec**: [spec.md](spec.md) · **Date**: 2026-10-21
-**Status**: Design and build workflow approved by Nick on 2026-10-21. No additional core allocation or real-machine upgrade is authorized.
+**Status**: Design/build, local stage closure and a 17,350-line core cap approved by Nick on 2026-10-21. No real-machine upgrade is authorized.
 
 ## Summary
 
 Create `dkify upgrade` as a reviewable workflow over the existing installer, registry, configuration, sync and doctor capabilities. Resolve a trusted upstream target to an immutable commit, preview shared-machine and selected-project changes, then apply only approved, ownership-proven migrations with durable recovery evidence. An optional terminal UI uses the same plan engine as automation. Two agent skills handle judgment: `$dk-upgrade` for alignment decisions and `$dk-memory-audit` for recommendations about policy and memory.
 
-**Execution boundary**: Begin with measured size/recovery evidence. The current 15,350-line core allowance is fully occupied. A distinct operator stage records the exact core allocation/reclaim decision before production additions; build approval does not silently raise the cap. Installation experiments use isolated directories, never Nick's installed CLI or registry.
+**Execution boundary**: Stage 1 measured the fully occupied 15,350 baseline. Nick subsequently authorized 17,350 (+2,000 maximum), recorded at T004. Use that explicit headroom; preserve startup/dependency limits and keep installation experiments isolated from Nick's installed CLI and registry.
 
 ## Technical context
 
@@ -63,7 +63,7 @@ tests/unit/test_doctor_hygiene.py      codes and compatible output
 tests/unit/test_sync_check.py          preview/ownership regressions
 tests/acceptance/test_upgrade.py       isolated machine/fleet/CLI failure scenarios
 tests/acceptance/test_upgrade_tui.py   PTY navigation, resize, cancellation/fallbacks
-tests/acceptance/test_budgets.py        run unchanged; no cap increase assumed
+tests/acceptance/test_budgets.py        exact owner-approved 17,350 cap; startup limits unchanged
 scripts/upgrade_footprint.py           maintainer-only baseline/allocation measurement
 scripts/upgrade_recovery_spike.py      isolated actual-uv recovery experiment; not a runtime updater
 tests/unit/test_upgrade_spikes.py      isolation and failure controls for maintainer experiments
@@ -149,7 +149,7 @@ All entries are proposals, not owner rulings. Significant proposals are recorded
 
 ## Risks
 
-- **Core size**: Zero headroom; measured allocation/reclaim is a hard gate. #740 is future reduction work, not completed capacity.
+- **Core size**: Exactly +2,000 approved headroom; keep the implementation small and measure net source growth after every task. #740 remains separate future reduction work.
 - **Self-replacement**: Measure termination/recovery; unknown install methods stay preview/manual instead of receiving false guarantees.
 - **Shared runtime**: Excluded/offline/unregistered consumers cannot be isolated by file selection. Explain machine-wide scope and block known active work. Per-repo runtime pinning is a separate future feature.
 - **External races**: Upgrade locks do not stop editors; recheck fingerprints and refuse ambiguous recovery.

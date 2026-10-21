@@ -1,10 +1,3 @@
 # Active blockers
 
-## T004-B001 — measured core allocation needs the owner (2026-10-21)
-
-**Status**: Active
-**Affects**: T004-T020
-**Needs**: Nick's exact allocation/reclaim decision in verification/T004.md; no new cap was granted by the build instruction.
-**Evidence**: verification/core-allocation.md measures 15,350 lines against the 15,350 cap and 1,369 gross candidate extraction lines, explicitly not net savings. The actual uv mechanism experiment passed 14 synthetic scenarios, with real dkify recovery still gated at T011.
-**Choices offered**: Preserve 15,350 and plan capability-preserving reclaim first, or authorize a hard 17,350 cap for this feature (+2,000 maximum). Both leave dependency/startup constraints intact. Neither has been answered.
-**Stage checkpoint**: Stage 1's three tasks are green and independently approved; build.autoclose=ask also needs a local-closure decision. The command, migrations, TUI and companion skills are not implemented yet.
+> T004-B001 resolved: see memory/archive/blockers-resolved.md

@@ -3,7 +3,7 @@
 ## Key constraints
 
 - Nick approved dk-auto, staging and building on 2026-10-21. Real installation/fleet changes and memory repairs remain separately reviewed operations.
-- Core is exactly 15,350 nonblank Python lines against a 15,350 limit; no new allocation is approved. Existing dependency/startup rules apply.
+- Baseline is 15,350 lines; Nick explicitly approved a 17,350 cap (+2,000 maximum) and local stage closure. Startup/dependency rules are unchanged.
 - No nested agent loop, new dependency, version bump or change to main-based/no-release policy.
 - Preserve user files/config layers; DK-OS ops is read-only and main-checkout-owned.
 
@@ -18,12 +18,11 @@
 - T001-T003 landed and independently approved. Combined-head gate: 3,466 passed; serial timing: 46 passed; dkify check green. No production updater or real installation/fleet changes.
 - Core-allocation evidence confirms zero headroom and 1,369 gross extraction-candidate lines (not proven net savings). Actual uv synthetic recovery passed 14 scenarios; real dkify recovery and uv-internal interruption remain unproven production gates.
 
-## Open questions
+## Open proof gates
 
-- [ ] Owner: after Stage 1 evidence, approve an exact core allocation/reclaim scope at T004. No cap increase is implied by build approval.
-- [ ] Owner: optionally allow local stage closure (asynchronously asked); default build.autoclose remains ask until answered.
-- [ ] Owner: allocation choices offered asynchronously: retain 15,350 and explicitly reclaim capacity first, or authorize a hard 17,350 cap (+2,000 maximum). Neither choice has been answered/recorded.
-- [ ] Milestone 1: which exact installation/uv/platform combinations pass interrupted/offline recovery? Others remain preview/manual.
+- Actual installed dkify/PyYAML offline reconstruction and interrupted replacement must pass T011 before automatic activation is supported. Unknown/editable/pip installs remain preview/manual.
+- Source inspection found legacy uv/PEP610 provenance without _build.json in Nick's installed 3.10.0/Python3.12 environment; T006 must support consistent trusted receipts and preserve that interpreter for recovery.
+- Preview must run the pinned candidate's versioned pure API; old scaffolding against new templates is not equivalent. Missing target protocol blocks apply.
 
 ## Pointers
 

@@ -32,3 +32,10 @@
 
 - Nick approved local stage closure and the offered 17,350-line cap (+2,000). Local build.autoclose is now local; no startup/dependency limit or real-upgrade permission changed.
 - Closed Stage 1 locally with its green integration/timing/check evidence; no PR/merge claimed. T004 is unheld and declares the exact budget test change.
+
+## 2026-10-21 — Stage 2 closed, production work unblocked
+
+- T004 recorded the signed owner ruling and exact 17,350 cap; verification and independent review approved it. Full stage gate run 20261021T082433-3d2a8a and dkify check passed.
+- Closed Stage 2 locally; no PR or merge claimed. Archived T004-B001 verbatim with resolution evidence.
+- Read-only install metadata and primary packaging specifications established the legacy PEP610/uv provenance fallback and actual-distribution recovery approach. contracts/implementation.md records shared seams and proof boundaries.
+- T005 declares the diagnostic catalog; T007 explicitly owns renderer no-hydration support. Next: parallel doctor/discovery, then pure target preview and check/plan CLI.

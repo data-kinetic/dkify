@@ -1,7 +1,7 @@
 # Feature specification: Guided upgrade and repository alignment
 
 **Feature**: `821-guided-upgrade` · **Branch**: `821-guided-upgrade` · **Created**: 2026-10-21
-**Status**: Design and build workflow approved by Nick on 2026-10-21. Existing budget/dependency limits and real-machine upgrade consent remain in force.
+**Status**: Design/build approved by Nick on 2026-10-21, followed by explicit local-closure and 17,350-line cap approval. Startup/dependency limits and real-machine upgrade consent remain in force.
 **Input**: Review a guided upgrade command that discovers the latest upstream tool, installs it, migrates supported formats, offers upgrades of registered projects, aligns configuration and agents using doctor and a skill, and finishes with a separate memory/principles audit. Research and plan before seeking approval.
 
 ## User scenarios
@@ -118,7 +118,7 @@ A maintainer wants help resolving alignment findings and identifying stale or co
 
 ## Assumptions
 
-- Nick approved dk-auto, staging and building this feature on 2026-10-21. Real installation/fleet mutations and source-memory repairs still require their concrete reviewed workflow; no budget increase was granted.
+- Nick approved dk-auto, staging/building, then local closure and the offered 17,350-line cap (+2,000) on 2026-10-21. Real installation/fleet mutations and source-memory repairs still require their concrete reviewed workflow; no further budget increase is granted.
 - The first supported automatic migration scope is modern TOML projects and supported installer-managed installations. Historical YAML adoption is a separately gated bridge.
 - “Latest” follows the repository's current main-based distribution policy. Tags or an exact commit may be selected deliberately; GitHub Releases are not the default channel.
 - “Fast forward” means advancing managed formats and files, not pulling branches or rewriting project Git history.
@@ -134,3 +134,8 @@ A maintainer wants help resolving alignment findings and identifying stale or co
 - Q: May building increase the core cap or add a UI dependency? → A: No; retain existing limits and make any measured allocation decision an explicit owner gate. (source: assumption) — The build approval grants no new numeric budget or dependency exception.
 - Q: Should tests upgrade the real installed CLI or registered repositories? → A: Use isolated tool/bin/home/cache directories and synthetic repositories only. (source: assumption) — End-to-end recovery can be proven without mutating Nick's installation.
 - Q: What if default stage closure asks for confirmation? → A: Keep the configured ask behavior unless Nick explicitly allows local closure. (source: assumption) — A pending asynchronous question offers that choice while planning continues.
+
+### Session 2026-10-21 — owner follow-up
+
+- Q: May green stages close locally? → A: Yes. (source: user) — Nick answered “1 - yes”; no PR merge is claimed.
+- Q: Preserve 15,350 or authorize 17,350 for this feature? → A: Authorize the increase to 17,350 (+2,000 maximum). (source: user) — Nick answered “2 auth increase”; startup/dependency limits remain unchanged.

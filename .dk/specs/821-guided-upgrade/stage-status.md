@@ -3,12 +3,12 @@
 **Branch**: 821-guided-upgrade
 **Feature dir**: .dk/specs/821-guided-upgrade/
 **Pipeline state**: in-progress
-**Current stage pointer**: Stage 2
-**Last updated by**: dkify stage close at 2026-10-21T13:20Z
+**Current stage pointer**: Stage 3
+**Last updated by**: dkify stage close at 2026-10-21T13:28Z
 
 ## Dashboard
 
-Stage 1 ✅  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
+Stage 1 ✅  Stage 2 ✅  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 
 ## Stage 1 — Setup and feasibility ✅
 
@@ -26,7 +26,7 @@ Stage 1 ✅  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 
 **Verification**: all three task verifies passed first attempt; independent reviews approved T001/T002/T003. Combined-head gates: 3,466 passed in run 20261021T073151-17c4bb; serial timing: 46 passed; dkify check passed. No runtime state changed. Nick approved local closure; no merge is claimed.
 
-## Stage 2 — Owner allocation ⏳
+## Stage 2 — Owner allocation ✅
 
 **Entry gate**: Stage 1 complete with measured evidence
 **Exit gate type**: code-only-safe
@@ -36,7 +36,7 @@ Stage 1 ✅  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 **PR**: not opened
 **Merge sha**: —
 
-- ⏳ T004 — Record/apply the approved 17,350 cap and measured support boundary
+- ✅ T004 — Record/apply the approved 17,350 cap and measured support boundary
 
 ## Stage 3 — Read-only preview ⏳
 
@@ -103,6 +103,7 @@ Stage 1 ✅  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 | Change | Where | Reversal |
 |---|---|---|
 | no runtime state changed | Stage 1 | — |
+| no runtime state changed | Stage 2 | — |
 
 ## New decisions by stage
 
@@ -113,4 +114,4 @@ Stage 1 ✅  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 - 2026-10-21: Split the original milestone outline into six stages so setup/foundation precedes the explicit owner-allocation stage; no approved budget change was inferred.
 - 2026-10-21: T001-T003 landed and independently approved; Stage 1 is ready for closure. T010 now explicitly declares later packaged schema copies; no production files were added.
 
-**Next action**: Run dk-implement T004 to record the approved 17,350 cap and support boundary.
+**Next action**: Run dk-build Stage 3: parallel T005 doctor collection and T006 immutable discovery.

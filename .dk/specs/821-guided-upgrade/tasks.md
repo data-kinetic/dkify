@@ -17,9 +17,9 @@ All production additions depend on recording T004. Nick approved local stage clo
 
 ## Phase 4 — US1 read-only discovery and preview
 
-- [ ] T005 [US1] [kind:refactor] [model:premium] Extract typed doctor collection with stable codes while preserving current output and exit behavior (FR-009) — `src/dkify/doctor.py`, `tests/unit/test_doctor_hygiene.py`, `tests/unit/test_upgrade_doctor.py`
+- [ ] T005 [US1] [kind:refactor] [model:premium] Extract typed doctor collection with stable codes while preserving current output and exit behavior (FR-009) — `src/dkify/doctor.py`, `tests/unit/test_doctor_hygiene.py`, `tests/unit/test_upgrade_doctor.py`, `.dk/specs/821-guided-upgrade/contracts/diagnostics.md`
 - [ ] T006 [P] [US1] [kind:code] [model:premium] Resolve trusted immutable upstream commits and installed provenance without touching the installation (FR-001, FR-003) — `src/dkify/upgrade.py`, `tests/unit/test_upgrade.py`
-- [ ] T007 [US1] [needs:T005,T006] [kind:code] [model:premium] Assess registered worktrees and configuration/ownership changes through a pure preview path (FR-002, FR-005, FR-007, FR-008) — `src/dkify/upgrade.py`, `src/dkify/scaffold.py`, `src/dkify/config.py`, `tests/unit/test_upgrade_inventory.py`, `tests/unit/test_sync_check.py`
+- [ ] T007 [US1] [needs:T005,T006] [kind:code] [model:premium] Assess registered worktrees and configuration/ownership changes through a pure target-owned preview path (FR-002, FR-005, FR-007, FR-008) — `src/dkify/upgrade.py`, `src/dkify/scaffold.py`, `src/dkify/config.py`, `src/dkify/render.py`, `tests/unit/test_upgrade_inventory.py`, `tests/unit/test_sync_check.py`
 - [ ] T008 [US1] [needs:T007] [kind:code] [model:mid] Register nonmutating check/plan modes with canonical fingerprints and structured outcomes (FR-001, FR-002, FR-003, FR-010, FR-013, SC-002, SC-005) — `src/dkify/upgrade.py`, `src/dkify/cli.py`, `tests/acceptance/test_upgrade.py`
 
 ## Phase 5 — US2 recoverable shared activation

@@ -1,0 +1,23 @@
+# Implementation seams and proof boundaries
+
+Nick approved exactly 2,000 additional core lines (cap 17,350), local stage closure, and the existing design. Keep source readable and reuse existing APIs; do not compress statements or hide runtime Python in scripts/data to evade the cap. No new dependency, real upgrade, provider execution or push is authorized.
+
+## Discovery and target preview
+
+T006 provides schema-conforming installed/target receipts and a pinned staged checkout for later planning. Keep discovery functions independent of CLI registration until T008. Use trusted dkify upstream, never a consumer app's origin. Full commit IDs and consistent source receipts are required; null/contradictory evidence stays manual. An existing `_build.json` is not the only valid evidence: a noneditable PEP 610 Git commit agreeing with uv's requirement receipt can identify older uv-managed installations. Verify tool/entrypoint paths and refuse contradictions.
+
+The direct-URL standard defines immutable VCS commit identity and editable-directory metadata; this permits a provenance fallback, not trust in an arbitrary URL. [PyPA direct URL specification](https://packaging.python.org/en/latest/specifications/direct-url-data-structure/).
+
+T007 runs the candidate's versioned pure preview API in an isolated process with project event logging disabled. It must use that candidate's config/render/ownership semantics. Do not render new templates with old code and call the result the approved target plan. A target without the protocol can be checked, but apply is unsupported. Preview must neither hydrate missing entry caches nor run project gates; add an explicit no-hydration path to the target scaffolder/renderer and report missing inputs. Honor override layers, server locks and the main-checkout-owned read-only DK-OS connection.
+
+T005 exposes typed doctor collection without printing or logging; retain run() as the compatible human/NDJSON adapter. Pure preview can omit the existing hydration-capable sync leg and use T007's pure assessment instead. Stable codes must be explicit, never slugified from prose. Preserve existing warning/error counts and exit behavior, including manual trust evidence.
+
+## Actual recovery and stable helper
+
+Read-only metadata inspection found the old real installation is uv-managed dkify 3.10.0 / Python 3.12 with PyYAML 6.0.3, no build stamp, but agreeing trusted Git receipts. Its native PyYAML artifact requires the recorded old interpreter/ABI. Do not assume the new candidate's interpreter can reconstruct it.
+
+T011 may retain verified installed distributions as private recovery wheels using their installed WHEEL/METADATA/entry points/RECORD: preserve native extension and compatibility tags, verify source RECORD hashes, omit generated outside-site-packages launchers and installer-only metadata, and recompute wheel RECORD. uv regenerates the console entrypoint. These are private recovery inputs, never published artifacts. The formats and hash requirements are defined by [PyPA wheel format](https://packaging.python.org/en/latest/specifications/binary-distribution-format/) and [installed-project records](https://packaging.python.org/en/latest/specifications/recording-installed-packages/).
+
+Prove old-tool/dependency reconstruction in separate uv tool/bin roots with empty cache, offline/no-index mode, exact old base Python and downloads disabled. Snapshot a stable helper package containing bootstrap, proc and emit plus minimal __init__, launch with the resolved base interpreter outside the replaced tool and isolated Python mode. Explicitly insert only the helper's private absolute root. proc imports emit, so copying only proc is insufficient. Hash the snapshot; no later imports may resolve to the replaced package.
+
+Synthetic helper-boundary tests from T002 are not proof of actual dkify recovery or interruption inside uv. Test actual distributions, failed/partially absent tool state, and a controlled live uv interruption before enabling the corresponding support claim. Missing provenance/artifacts/interpreter or failed proofs blocks automatic activation. Do not weaken that gate to finish a stage.
