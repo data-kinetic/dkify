@@ -39,6 +39,40 @@ def test_harness_new_then_verify_is_green(project):
     assert scaffold.sync(project, check=True) == 0
 
 
+def test_harnesses_directory_is_a_harness_base(project):
+    (project / "harnesses").mkdir()
+    assert _new(project, verbs=("onboard",)) == 0
+    assert (project / "harnesses/dataset/harness.yaml").is_file()
+    assert not (project / "harness").exists()
+    assert scaffold.sync(project) == 0
+    [report] = harness.verify(project)
+    assert report["harness"] == "dataset"
+    assert all(c["status"] in ("pass", "n/a") for c in report["checks"]), report
+
+
+def test_describe_accepts_dk_core_verbs(project):
+    doc = {"contract": "dk.app-harness-cli.v1", "name": "dk-support", "verbs": [{"id": "dk-support-status"}]}
+    assert harness.contract_problems(doc) == []
+    assert [command["name"] for command in harness._commands(doc)] == ["status"]
+
+
+@pytest.mark.parametrize("field", ["commands", "verbs"])
+@pytest.mark.parametrize("value", ["bad", {"name": "status"}, None, 12, ["bad"], [None]])
+def test_describe_rejects_malformed_command_fields(field, value):
+    doc = {"contract": "dk.app-harness-cli.v1", field: value}
+    assert harness.contract_problems(doc)
+
+
+def test_describe_does_not_hide_invalid_commands_behind_valid_verbs():
+    doc = {"contract": "dk.app-harness-cli.v1", "commands": "bad", "verbs": [{"id": "status"}]}
+    assert harness.contract_problems(doc)
+
+
+@pytest.mark.parametrize("verb", [{"name": "status"}, {"id": 12}, {"id": "status", "description": 12}])
+def test_describe_validates_verb_id_and_description(verb):
+    assert harness.contract_problems({"contract": "dk.app-harness-cli.v1", "verbs": [verb]})
+
+
 def test_harness_new_refuses_reserved_names(project):
     assert _new(project, name="dk-x") == 2
     assert _new(project, name="plan") == 2
@@ -273,6 +307,27 @@ def test_plugin_required_by_a_harness_cannot_be_removed(project, market):
 def test_harness_requiring_a_missing_plugin_blocks(project):
     write_tree(project / "harness/ops", harness_files("ops", requires_plugins=("demo",)))
     assert scaffold.sync(project) == 1
+
+
+def test_source_plugin_does_not_satisfy_runtime_requirement(project):
+    write_tree(project / "plugins/demo", plugin_files("demo"))
+    write_tree(project / "harness/ops", harness_files("ops", requires_plugins=("demo",)))
+    assert scaffold.sync(project) == 1
+    [report] = harness.verify(project)
+    assert any("not installed" in failure for check in report["checks"] for failure in check["failures"])
+
+
+@pytest.mark.parametrize("source_version, needs, ok", [("2.0.0", ">=2", False), ("0.1.0", ">=1,<2", True)])
+def test_source_plugin_cannot_shadow_locked_version(project, market, source_version, needs, ok):
+    market.release("demo", "plugin", plugin_files("demo"), "1.0.0")
+    use_sources(project, str(market.root))
+    assert install.add(project, "plugin", "demo") == 0
+    write_tree(project / "plugins/demo", plugin_files("demo", source_version))
+    write_tree(project / "harness/ops", _ranged("ops", '{demo: "' + needs + '"}'))
+    assert scaffold.sync(project) == (0 if ok else 1)
+    [report] = harness.verify(project, "ops")
+    failures = [failure for check in report["checks"] for failure in check["failures"]]
+    assert any("requires plugin demo" in failure for failure in failures) is not ok
 
 
 def test_namespace_overlap_between_owners_blocks(project, market):

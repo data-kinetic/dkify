@@ -863,10 +863,10 @@ def on_stop(root: Path, payload: dict) -> int:
         result = decide(root, fdir, cfg, mode="auto", source="stop-hook",
                         continuation=bool(payload.get("stop_hook_active")))
     except Exception as exc:  # a broken nudge must never trap the agent, but it is a dkify bug (#552)
-        from dkify import feedback
+        from dkify import feedback, hooks
 
         print(f"dkify nudge skipped: {exc!r}", file=sys.stderr)
-        feedback.record("hook_error", "hook stop (nudge)", exc=exc, project=root)
+        feedback.record("hook_error", "hook stop (nudge)", exc=exc, project=root, agent=hooks.AGENT)
         return 0
     # stop_hook_active means this stop already follows a hook continuation; the
     # max_consecutive-without-progress rail inside decide() is what caps that chain.
@@ -884,14 +884,14 @@ def on_stop(root: Path, payload: dict) -> int:
 
 def config_warned(root: Path, exc: Exception) -> int:
     """No nudge and no failed stop: the error and its fix said once per state of the files, and a feedback record."""
-    from dkify import config, feedback, runlog
+    from dkify import config, feedback, hooks, runlog
 
     seen, key = runs(root) / "nudge.config-error.json", {"error": str(exc), "mtimes": [p.stat().st_mtime_ns for _, p in config.layer_files(root) if p.is_file()]}
     with contextlib.suppress(OSError, ValueError):
         if json.loads(seen.read_text()) == key:
             return 0
     print(f"dkify nudge is off until the config is mended (said once): {exc}", file=sys.stderr)
-    feedback.record("friction", "hook stop (nudge)", message=str(exc), project=root)
+    feedback.record("friction", "hook stop (nudge)", message=str(exc), project=root, agent=hooks.AGENT)
     with contextlib.suppress(OSError):
         runlog.write_json(seen, key)
     return 0

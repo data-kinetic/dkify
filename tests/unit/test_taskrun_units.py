@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from dkify import taskrun
 from dkify.taskrun import Changes, RollbackPlan
 
@@ -26,6 +28,13 @@ def test_plugin_runtime_files_are_not_task_work_but_plugin_config_is() -> None:
 def test_declared_touched_handles_directories_and_dotfiles() -> None:
     hit, missed = taskrun.declared_touched(["src/", ".gitignore", "tests/test_a.py"], ["src/a/b.py", ".gitignore"])
     assert hit == ["src/", ".gitignore"] and missed == ["tests/test_a.py"]
+
+
+def test_declared_touched_strips_a_leading_dot_slash() -> None:
+    touched = ["src/a/b.py", ".gitignore", "docs/x.md"]
+    hit, missed = taskrun.declared_touched(["./src/", "./.gitignore", "./docs/x.md", "./lib/", "./nope.py", "src/a/b"], touched)
+    assert hit == ["./src/", "./.gitignore", "./docs/x.md"] and missed == ["./lib/", "./nope.py", "src/a/b"]
+    assert taskrun.declared_touched([], touched) == ([], [])
 
 
 def test_guard_limits() -> None:
@@ -155,3 +164,30 @@ def test_verifying_counts_only_a_dkify_process_never_the_shell_around_the_wait(t
     assert taskrun._verifying(tmp_path, "T001") is True  # a dkify entry point (no /proc entry: lsof says its cwd), in this checkout
     monkeypatch.setattr(taskrun, "_out", lambda *argv: "\n".join(listing.splitlines()[:3]) if argv[0] == "ps" else "")
     assert taskrun._verifying(tmp_path, "T001") is False  # the shell, the wait itself and an editor are not verifies
+
+
+@pytest.mark.parametrize(
+    ("rel", "protected", "expected"),
+    [
+        ("data", ["data/"], True),
+        ("data/a/b.csv", ["data/"], True),
+        ("data/a", ["data"], True),
+        ("database.py", ["data"], False),
+        ("database.py", ["data/"], False),
+        ("a/b/c.txt", ["a/*/"], False),
+        ("a/b", ["a/*/"], False),
+        ("a/*", ["a/*/"], True),
+        ("a/*/z", ["a/*/"], True),
+        ("src/x.py", ["", "  ", "src/x.py"], True),
+        ("src/x.py", ["", "  "], False),
+        ("src/x.py", ["  src/  "], True),
+        ("x/y.parquet", ["*.parquet"], True),
+        ("x/y.parquet", ["z/"], False),
+        ("data/a", ["data//"], True),
+        ("data", ["data//"], True),
+        (".git/config", [], True),
+        (".git", [], True),
+    ],
+)
+def test_is_protected_patterns(rel: str, protected: list[str], expected: bool) -> None:
+    assert taskrun.is_protected(rel, protected) is expected

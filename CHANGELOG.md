@@ -2,6 +2,33 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
+## 3.10.1 (2026-10-21)
+
+- `/dk-specify`, `/dk-plan` and `/dk-auto` read `.dk/ground/` notes through `dkify ground status`, trust only fresh facts and write back what they learn, citing the merge-base when the cited paths are unchanged on the branch. `/dk-auto` commits `.dk/memory/decisions.md` and `.dk/ground/` with the plan. Codex runs `dkify ground status` without a prompt. `scripts/ground_cost.py` measures a planning run's grounding cost from a dkify checkout (Claude Code only).
+
+- docs: reconcile 45 released backlog issues and the remaining delivery queue (#814)
+- fix(feedback): preserve source-agent attribution without changing v1 exports (#798) (#812)
+- planning grounding notes and measured cost (#710) (#802)
+- docs: agent onboarding and handoff for dkify-v3 (#811)
+- docs: how to set up the dkify-updater GitHub App (#810)
+- fix(sync): refuse malformed ownership records before rendering (#813)
+
+## 3.10.0 (2026-10-20)
+
+- dkify app check, PLATFORM_PIN, platform-compat and the pin updater (#792 C8) (#807)
+- only dkify pins count as CI pins, and the block budget leaves out the tag table (#805)
+- docs(runners): slot 4 is shared again (#804)
+
+## 3.9.2 (2026-10-20)
+
+- a central share of another dkify version never renders (#801)
+
+## 3.9.1 (2026-10-20)
+
+- gh in the trinity image and a dedicated dk-alchemy-v3 slot (#793)
+- plan-gate judges a branch as itself, and a quoted '>' is no write (#794)
+- a repeat setup blocker is a no-op, not a failed empty commit (#791)
+
 ## 3.9.0 (2026-10-20)
 
 **3.9.0 consolidation (feature 005, dkify#738).** Core line budget 15,100 (owner rulings; #740 brings it down in 4.0).

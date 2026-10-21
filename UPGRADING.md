@@ -112,6 +112,14 @@ Re-run the installer, then do this once in each project:
 - **Decisions and lessons take date-slug ids** (#706). `/dk-plan`, `/dk-constitution`, `/dk-stage`, `/dk-build` and `/lessons-learned` now write `## D-YYYYMMDD-<slug> — <title>` and `## L-YYYYMMDD-<slug> — <title>` instead of the next number, so two branches never take the same id. Your existing `D###` and `L###` entries keep their ids: never renumber them, and cite either shape by id. `dkify sync` adds `merge=union` lines for `.dk/memory/decisions.md` and `lessons.md` to `.gitattributes` (only the missing lines, the rest is yours): commit it, and parallel appends merge without a conflict.
 - **Merging the default branch is NOT VERIFIED until the full gates pass** (#708, the #666 record). After you merge `main` into a feature branch, `dkify tasks` says NOT VERIFIED and `dkify stage close` refuses, until `dkify gates run` (every gate, no `--only`) is green on that head; a red run names the failing gate. Each full run writes `.dk/runs/full-gates.json` (verdict, failed gate, head), as a swarm merge's full gates do.
 
+### Next release: `dkify feature rename` carries its records
+
+- **Headers follow in the template's form.** The backticked `**Feature**:` value (the form `templates/spec.md` writes) and a first-line title that names the feature are rewritten; the `**Branch**:` value on the same line is left, because that branch still exists.
+- **A number alone renumbers.** `dkify feature rename 003 004` makes `004-<slug>`, and refuses a number another branch, another clone's specs or another worktree already uses, naming the next free one.
+- **The records follow, append-only.** `.dk/runs/tasks.jsonl` keeps every line it had, under the old name. For each task, its latest attempt is appended under the new name with `renamed_from`, so a held task stays held, a task awaiting a merge stays awaiting it, and the next attempt keeps counting. `tasks.jsonl` grows by the number of tasks; `report` and `usage` do not count a carried line as an attempt. When the active feature, or the branch, had the old name, the new name becomes the active feature.
+- **Other checkouts run it once.** After a clone or worktree takes the rename commit, `dkify feature rename <old> <new>` there finds the folder moved and carries only that checkout's records.
+- **It lists what it left.** Every other match of the old name or of `feature <NNN>` is printed as `path:line: text` under `fixtures`, `tests`, `docs` or `code` (and as `matches` in `--json`), with the commit for the staged move and the commands for a new branch. Plugins keep their own records under the old name.
+
 ### 3.7.0: Jev is a connector
 
 Jev left dkify core. To keep it judging tasks:

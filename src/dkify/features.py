@@ -10,6 +10,9 @@ from dkify import emit, paths
 from dkify.paths import current_branch
 
 FEATURE_DIR = re.compile(r"^(?P<num>\d{3,})-(?P<slug>[a-z0-9][a-z0-9-]*)$")
+_GROUPS = {"fixtures": re.compile(r"(^|/)(fixtures?|testdata|__fixtures__|__snapshots__|golden)/|\.snap$"),  # where a match was left, by path
+           "tests": re.compile(r"(^|/)(tests?|__tests__)/|(^|/)(test_[^/]*|[^/]*_test\.[^/]*|[^/]*\.(test|spec)\.[^/]*)$"),
+           "docs": re.compile(r"\.(md|rst|txt|adoc)$|(^|/)docs/")}
 
 
 class FeatureError(Exception):
@@ -32,7 +35,8 @@ ACTIVE = ".dk/runs/active-feature"  # set by `feature new` / `feature use`; giti
 
 def active(project: Path) -> str | None:
     """The feature this checkout is working on: its branch if that is a feature, else the one
-    recorded by `feature new` / `feature use` (repos without git, or work kept on main)."""
+    recorded by `feature new` / `feature use` (repos without git, or work kept on main), while
+    on the branch it was recorded on: after a switch to an unrelated branch it no longer applies."""
     features = all_features(project)
     branch = current_branch(project)
     if branch in features:
@@ -40,10 +44,10 @@ def active(project: Path) -> str | None:
     if branch and branch.startswith("dkify/wt/") and (lane := lane_feature(project, branch)) in features:
         return lane
     try:
-        recorded = (project / ACTIVE).read_text().strip()
+        recorded, _, on = (project / ACTIVE).read_text().strip().partition("\n")
     except OSError:
         return None
-    return recorded if recorded in features else None
+    return recorded if recorded in features and (not on or not branch or on.strip() == branch) else None
 
 
 def lane_feature(worktree: Path, branch: str) -> str | None:
@@ -66,7 +70,8 @@ def lane_feature(worktree: Path, branch: str) -> str | None:
 def set_active(project: Path, name: str) -> None:
     path = project / ACTIVE
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(name + "\n")
+    branch = current_branch(project)  # the pointer holds on this branch only (a one-line pointer: anywhere)
+    path.write_text(name + "\n" + (f"{branch}\n" if branch else ""))
 
 
 def resolve(project: Path, name: str | None = None) -> Path:
@@ -149,15 +154,19 @@ def create(project: Path, short_name: str, *, branch: bool = True) -> dict:
 
 def rename(project: Path, old: str, new: str) -> dict:
     """`feature rename <old> <new>` (#705): <new> is `NNN-slug` (renumber or rename) or a slug (keep the number).
-    Moves the directory and rewrites the references in its own markdown. `.dk/runs/tasks.jsonl` is append-only
-    history and keeps the old name."""
-    import glob
-    import json
+    Moves the directory and rewrites the references in its own markdown. `.dk/runs/tasks.jsonl` keeps its history and
+    gains each task's latest attempt under <new> (`_carry`); a checkout that took the move only carries its records."""
     import os
 
+    if FEATURE_DIR.match(old) and not (specs_dir(project) / old).exists() and new in all_features(project):
+        _rename_idle(project, old)
+        carried = _carry(project, old, new)[0]
+        return {"feature": new, "old": old, "carried": carried, "moved": False}
     src = resolve(project, old)
     name = src.name
-    if not FEATURE_DIR.match(new):
+    if new.isdigit():  # a number keeps the slug
+        new = f"{int(new):03d}-{name.split('-', 1)[1]}"
+    elif not FEATURE_DIR.match(new):
         slug = slugify(new)
         if not slug:
             raise FeatureError(f"{new!r} is not a feature name (NNN-slug) or a slug")
@@ -165,19 +174,12 @@ def rename(project: Path, old: str, new: str) -> dict:
     dst = specs_dir(project) / new
     if new == name or dst.exists():
         raise FeatureError(f"{new} {'is the current name' if new == name else 'already exists'}; nothing was moved")
-    from dkify import taskrun
-
-    if busy := [t for t, snap in taskrun.open_tasks(project).items() if snap.get("feature") == name]:
-        raise FeatureError(f"{', '.join(busy)} is open on {name}; verify or abandon it first")
-    for path in glob.glob(str(project / ".dk" / "runs" / "*" / "swarm.json")):
-        try:
-            m = json.loads(Path(path).read_text())
-        except (OSError, ValueError):
-            continue
-        if isinstance(m, dict) and m.get("feature") == name and m.get("status") in ("prepared", "unverified"):
-            raise FeatureError(f"swarm run {m.get('run')} is open on {name}; merge or abort it first")
+    if (n := int(new.split("-", 1)[0])) != int(name.split("-", 1)[0]) and n in (held := [int(f.split("-", 1)[0]) for f in all_features(project)] + taken_numbers(project)):
+        raise FeatureError(f"number {n:03d} is taken (a branch, the specs on a branch, or another worktree use it); the next free number is {max(held) + 1:03d}")
+    _rename_idle(project, name)
     rel = src.relative_to(project)
-    if paths.git(project, "ls-files", "--error-unmatch", str(rel / "spec.md")) is not None:
+    tracked = bool(paths.git(project, "ls-files", "--", str(rel)))
+    if tracked:
         if paths.git(project, "mv", str(rel), str(dst.relative_to(project))) is None:
             raise FeatureError(f"git mv {rel} failed; nothing was moved")
     else:
@@ -187,7 +189,8 @@ def rename(project: Path, old: str, new: str) -> dict:
     rewritten = []
     for md in sorted(dst.rglob("*.md")):
         text = md.read_text()
-        out = re.sub(r"^(\*\*Feature\*\*:\s*)" + re.escape(name) + r"\b", lambda m: m[1] + new, text, flags=re.M)
+        out = re.sub(r"^(\*\*Feature\*\*:\s*`?)" + re.escape(name) + r"\b", lambda m: m[1] + new, text, flags=re.M)
+        out = re.sub(r"\A(#[^\n]*?)" + re.escape(name) + r"\b", lambda m: m[1] + new, out)
         out = re.sub(r"^(\*\*Feature dir\*\*:\s*`?)" + re.escape(old_dir.rstrip("/")), lambda m: m[1] + new_dir.rstrip("/"), out, flags=re.M)
         out = out.replace(old_dir, new_dir)
         if out != text:
@@ -196,13 +199,41 @@ def rename(project: Path, old: str, new: str) -> dict:
             os.replace(tmp, md)
             rewritten.append(str(md.relative_to(project)))
             emit.event("feature.rewrite", f"rewrote references in {rewritten[-1]}", file=rewritten[-1])
-    pointed = False
+    carried, pointed = _carry(project, name, new)
+    hits = (paths.git(project, "grep", "-n", "-I", "-i", "-F", "--untracked", "-e", name, "-e", f"feature {name.split('-', 1)[0]}", ok=(0, 1)) or "").splitlines()
+    matches = {g: [] for g in (*_GROUPS, "code")}
+    for path, line, text in (h.split(":", 2) for h in hits):
+        matches[next((g for g, p in _GROUPS.items() if p.search(path)), "code")].append({"path": path, "line": int(line), "text": text.strip()})
+    branch = current_branch(project)
+    commit_paths = f"{rel} {dst.relative_to(project)}" if tracked else str(dst.relative_to(project))
+    commands = ([] if tracked else [f"git add -- {commit_paths}"]) + [f'git commit -m "docs({new}): rename feature {name} to {new}" -- {commit_paths}', *([f"git switch -c {new}", f"git push -u origin {new}"] if branch else [])]
+    return {"feature": new, "old": name, "dir": str(dst.relative_to(project)), "rewritten": rewritten, "carried": carried,
+            "active": pointed, "matches": matches, "branch": branch, "commands": commands,
+            "note": f"history in .dk/runs/tasks.jsonl keeps {name}; each task's latest attempt was carried to {new} ({carried})"}
+
+
+def _rename_idle(project: Path, name: str) -> None:
+    from dkify import swarm, taskrun
+
+    if busy := [t for t, snap in taskrun.open_tasks(project).items() if snap.get("feature") == name]:
+        raise FeatureError(f"{', '.join(busy)} is open on {name}; verify or abandon it first")
+    if m := next((m for m in swarm.manifests(project) if m.get("feature") == name and m.get("status") in ("prepared", "unverified")), None):
+        raise FeatureError(f"swarm run {m['run']} is open on {name}; merge or abort it first")
+
+
+def _carry(project: Path, old: str, new: str) -> tuple[int, bool]:
+    """This checkout's records follow a rename, append-only: each task's latest attempt under <old>, unless it has one under
+    <new>, is appended under <new> with `renamed_from`; the active feature follows a recorded <old> or the branch <old>."""
+    from dkify import runlog
+
+    have = runlog.latest_by_task(project, new)
+    carried = [runlog.record_attempt(project, **{**line, "feature": new, "renamed_from": old})
+               for task, line in runlog.latest_by_task(project, old).items() if task not in have]
     try:
-        pointed = (project / ACTIVE).read_text().strip() == name
+        pointed = (project / ACTIVE).read_text().partition("\n")[0].strip() == old
     except OSError:
-        pass
-    if pointed:
+        pointed = False
+    if pointed := pointed or current_branch(project) == old:
         set_active(project, new)
         emit.event("feature.use", f"active feature: {new}", feature=new)
-    return {"feature": new, "old": name, "dir": str(dst.relative_to(project)), "rewritten": rewritten,
-            "active": pointed, "note": "historical attempts in .dk/runs/tasks.jsonl keep the old name"}
+    return len(carried), pointed

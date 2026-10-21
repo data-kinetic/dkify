@@ -72,6 +72,16 @@ def legacy_3x(root: Path) -> str | None:
             "(`python3 scripts/archive/adopt_3x.py` in a dkify checkout)")
 
 
+def harness_base(project: Path) -> Path:
+    """Where app harnesses live: `harness/` (the default, created on demand), or a repo's existing
+    `harnesses/` (the marketplace layout: `harnesses/<category>/harness.yaml`)."""
+    single = project / "harness"
+    if single.is_dir():
+        return single
+    many = project / "harnesses"
+    return many if many.is_dir() else single
+
+
 def no_project() -> str:
     """Why this is no dkify project, and what to run: what legacy_3x says inside dkify 3.x remains, else `dkify init`."""
     here = Path.cwd().resolve()
@@ -126,13 +136,30 @@ def current_branch(root: Path) -> str | None:
     return (git(root, "branch", "--show-current", timeout=5) or "").strip() or None
 
 
+_CENTRAL_OK: dict[Path, bool] = {}
+
+
+def central_current() -> bool:
+    """`dkify setup` copies this dkify's share to ~/.dk/share; one of another version (a `uv tool install` without setup)
+    is stale, and renders from it disagreed with a fresh home's (dk-alchemy-v3, 3.9.1). Read once per process."""
+    from dkify import __version__
+
+    root = central_share()
+    if root not in _CENTRAL_OK:
+        try:
+            _CENTRAL_OK[root] = (root / "VERSION").read_text().strip() == __version__
+        except OSError:
+            _CENTRAL_OK[root] = False
+    return _CENTRAL_OK[root]
+
+
 def layers(project: Path | None) -> list[tuple[str, Path]]:
-    """Shared-file layers, highest precedence first, as (label, root)."""
+    """Shared-file layers, highest precedence first, as (label, root). A stale central share is skipped."""
     found = []
     if project is not None:
         found.append(("project", project / ".dk" / "overrides"))
     found.append(("machine", dk_home() / "overrides"))
-    found.append(("central", central_share()))
+    found += [("central", central_share())] if central_current() else []
     found.append(("packaged", PACKAGE_SHARE))
     return found
 

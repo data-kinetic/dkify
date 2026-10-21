@@ -944,8 +944,17 @@ tests = [
   "tests/unit/test_feature_rename.py::test_renumber_moves_dir_rewrites_headers_and_pointer",
   "tests/unit/test_feature_rename.py::test_a_bare_slug_keeps_the_number_and_git_tracks_the_move",
   "tests/unit/test_feature_rename.py::test_refuses_while_a_task_is_open",
+  "tests/acceptance/test_feature_rename_cli.py::test_quoted_history_stays",
+  "tests/acceptance/test_feature_rename_cli.py::test_headers_follow_in_the_template_form",
+  "tests/acceptance/test_feature_rename_cli.py::test_every_other_match_is_listed_by_group",
+  "tests/acceptance/test_feature_rename_cli.py::test_branch_is_left_alone_and_the_commands_are_printed",
+  "tests/acceptance/test_feature_rename_cli.py::test_a_number_keeps_the_slug",
+  "tests/acceptance/test_feature_rename_cli.py::test_a_taken_number_is_refused_naming_the_next_free",
+  "tests/acceptance/test_feature_rename_records.py::test_done_when_task_verify_works_under_the_new_name",
+  "tests/acceptance/test_feature_rename_records.py::test_held_and_awaiting_merge_survive_and_history_stays",
+  "tests/acceptance/test_feature_rename_records.py::test_a_second_checkout_moves_only_its_records",
 ]
-notes = "feature numbers checked against .dk/specs on every ref (#704); `dkify feature rename` (#705)."
+notes = "feature numbers checked against .dk/specs on every ref (#704); `dkify feature rename` (#705) moves the folder and, on top of that, rewrites the template-form headers, renumbers by number against taken numbers, appends each task's latest attempt under the new name (`renamed_from`), lists every other match by group and prints the commit and branch commands."
 
 [collision-free-ids-and-merged-head]
 status = "green"
@@ -961,9 +970,9 @@ notes = "date-slug decision/lesson ids with merge=union (#706); NOT VERIFIED aft
 status = "green"
 stage = "L13"
 tests = [
-  "tests/unit/test_tags_dictionary.py::test_the_catalog_is_the_eight_tag_dictionary",
+  "tests/unit/test_tags_dictionary.py::test_the_catalog_is_the_tag_dictionary",
   "tests/unit/test_tags_dictionary.py::test_every_dictionary_tag_validates_and_has_fixtures",
-  "tests/unit/test_tags_dictionary.py::test_self_test_passes_for_all_eight_within_two_seconds",
+  "tests/unit/test_tags_dictionary.py::test_self_test_passes_for_every_tag_within_two_seconds",
   "tests/unit/test_tags_dictionary.py::test_self_test_can_fail_when_a_rule_stops_catching_its_violation",
 ]
 notes = "the 8-tag Consolidated Tag Dictionary with control/violation fixtures and `dkify tag check --self-test`."
@@ -1023,6 +1032,22 @@ tests = [
   "tests/unit/test_ground_model.py::test_cross_branch_citation_names_both_branches",
 ]
 notes = "#710 grounding notes (`dkify ground status`) and the mechanical core of #711 (`dkify model`, the check leg); the rest of both is follow-up work."
+
+[grounding-guidance]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_ground_guidance.py::test_planning_bodies_read_and_write_the_notes",
+  "tests/unit/test_ground_guidance.py::test_the_grounding_lint_catches_a_body_that_skips_the_notes",
+  "tests/unit/test_ground_guidance.py::test_a_note_written_before_a_plan_passes_the_plan_gate",
+  "tests/unit/test_codex_guards.py::test_codex_allows_ground_status",
+  "tests/unit/test_ground_cost.py::test_the_window_runs_from_the_first_prompt_to_the_first_spec_write",
+  "tests/unit/test_ground_cost.py::test_a_subagent_or_shell_write_of_the_spec_ends_the_window",
+  "tests/unit/test_ground_cost.py::test_each_reason_it_cannot_measure",
+  "tests/unit/test_ground_cost.py::test_the_record_is_appended_once_unless_recompute",
+  "tests/unit/test_ground_cost.py::test_nothing_from_the_transcript_enters_the_record",
+]
+notes = "#710 planning half: /dk-specify, /dk-plan and /dk-auto read and write `.dk/ground/` notes through `dkify ground status`, and Codex may run it; `scripts/ground_cost.py` measures the grounding cost. The live three-run comparison (the held proof, SC-005) is not run."
 
 [heal]
 status = "green"

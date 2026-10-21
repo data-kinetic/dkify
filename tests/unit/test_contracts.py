@@ -23,13 +23,16 @@ from test_run_v3_contract import canonical
 
 REPO = Path(__file__).resolve().parents[2]
 FIXTURES = REPO / "tests" / "fixtures" / "contracts"
-SCHEMAS = {name: REPO / "schemas" / f"{name}.json" for name in ("dk.telemetry-digest.v1", "dk.incident.v1", "dk.heal.patch.v1")}
-VECTORS = {"dk.telemetry-digest.v1": "digest.v1.json", "dk.incident.v1": "incident.v1.json",
+SCHEMAS = {name: REPO / "schemas" / f"{name}.json" for name in ("dk.telemetry-digest.v1", "dk.incident.v1", "dk.incident.v2", "dk.heal.patch.v1")}
+VECTORS = {"dk.telemetry-digest.v1": "digest.v1.json", "dk.incident.v1": "incident.v1.json", "dk.incident.v2": "incident.v2.json",
            "dk.heal.patch.v1": "heal-patch.v1.json"}
 PULLS = {"usage-export": "dk.run.v3", "usage-digest": "dk.telemetry-digest.v1", "feedback-incidents": "dk.incident.v1"}
 
 #: Never re-pin to an edited file: a changed byte is a new contract version, or a v2 vector file beside it.
 PINNED = {
+    "tests/fixtures/contracts/incident.v2.json": "583d906085bf766f6047413801698fe7022f23172e58dc1eeb72d0313ccac5a3",
+    "schemas/contracts/dk.incident.v2.md": "db0a8861293e47720f61a117fbb433c397ffc1a59eefe11e97f73cdefc29a45d",
+    "schemas/dk.incident.v2.json": "992e9ec98ea11e0a005d8953aaaf256180f95fa15fc7021ad2d8b1f6ea88d039",
     "schemas/dk.telemetry-digest.v1.json": "3c085706fba552a94eee1bdd9df7508e481071cad7e6651168f51b9cf17b0a8e",
     "schemas/dk.incident.v1.json": "c181b94bd44c86b767652f40f0bbfa03f66a36512e3c9dba7e018133d4129a9c",
     "schemas/dk.heal.patch.v1.json": "77cf12afb7bf81478895ce84f7906c9b4a0f3bc0e2aef646eb883c36cc544ac0",
@@ -189,7 +192,7 @@ def test_the_digest_redaction_vector_holds():
     assert doc["workspace"].startswith("hmac-sha256:") and doc["repository"].startswith("hmac-sha256:")
 
 
-@pytest.mark.parametrize("name", ["dk.telemetry-digest.v1", "dk.incident.v1"])
+@pytest.mark.parametrize("name", ["dk.telemetry-digest.v1", "dk.incident.v1", "dk.incident.v2"])
 def test_no_produced_document_is_path_or_secret_shaped(name):
     for vector in vectors(name)["valid"]:
         assert leaks(vector["document"]) == [], vector["name"]
@@ -203,11 +206,13 @@ def test_a_secret_shaped_lane_or_model_is_null(monkeypatch):
     assert usage.problems(doc, schema("dk.telemetry-digest.v1")) == []
 
 
-def test_the_incident_vectors_are_what_the_producer_builds(monkeypatch):
-    data = vectors("dk.incident.v1")
+@pytest.mark.parametrize("version", ["dk.incident.v1", "dk.incident.v2"])
+def test_the_incident_vectors_are_what_the_producer_builds(monkeypatch, version):
+    data = vectors(version)
+    producer = feedback.incident if version == "dk.incident.v1" else feedback.incident_v2
     monkeypatch.setattr(feedback, "HOST", tuple(data["host"]))
     for vector in data["valid"]:
-        assert canonical(feedback.incident(vector["source"])) == vector["canonical"], vector["name"]
+        assert canonical(producer(vector["source"])) == vector["canonical"], vector["name"]
 
 
 def test_the_incident_redaction_vector_holds():

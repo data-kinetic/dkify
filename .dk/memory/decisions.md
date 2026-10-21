@@ -105,6 +105,9 @@ Numbered, dated, never rewritten — supersede an old decision with a new one.
 ## D-20261018-core-budget-15000 — CORE_LINES is 15,000 for 3.9; 4.0 brings it down (2026-10-18)
 Owner ruling: the core line budget (`tests/acceptance/test_budgets.py`) is 15,000 for 3.9.0 (feature 005), superseding the same day's 15,750; reducing it to an efficient target (proposed ≤ 12,000) is the 4.0.0 milestone goal, data-kinetic/dkify#740. Over budget means trim, not raise.
 
+## D-20261020-core-budget-15350 — CORE_LINES is 15,350 for C8, `dkify app check` (2026-10-20)
+Owner ruling: 15,350 so C8 (#792) lives in core — the dkav3.app.v1 keyword-subset validator and `dkify app check` run in every app's CI with no extra install. Core was at 15,099 with no dead code to cut. The 4.0.0 reduction (#740) stands and absorbs it.
+
 ## D-20261019-core-budget-15100 — CORE_LINES is 15,100 for dk-os's #760–#765 (2026-10-19)
 Owner ruling: 15,100 for 3.9.0, for the fixes dk-os is blocked on (#760 check's sync leg on committed renders, #761/#762/#764 doctor, #763/#765 Codex) and the Codex lane pins; no dead code was left to cut. The 4.0.0 reduction (#740) stands.
 
@@ -125,3 +128,80 @@ The Status UI had been built against the intent-sync brief's example `{cohort, b
 
 ## D-20261019-advisories-keyed — dkify reads `advisories.json` as DK-OS's seam defines it (2026-10-19)
 `dk.incident.advisories.v1.advisories` is an object keyed by fingerprint, each value a `dk.incident.advisory.v1` `{fingerprint, status: open|fixed|wontfix, fixed_in, hint, advised_at}`. `fixed_in` is the first dkify **release** that has the fix, not the commit sha that `dk.incident.v1.fixed_in` carries. `dkify doctor` warns about an open local incident only when its advisory is `fixed` in a release newer than the installed dkify (T026). dkify moved because its reader was unmerged, while DK-OS's is a published contract (D165).
+
+## D-20261020-ground-cite-default-branch — planning cites a grounding fact at the merge-base when its paths are unchanged on the branch; no digest pin (2026-10-20)
+**Decision**: feature 741 (#710). `/dk-specify` and `/dk-plan` cite a fact they write to `.dk/ground/<area>.md` at the commit they read its sources at:
+- when `git diff --quiet "$(git merge-base HEAD origin/<default>)" HEAD -- <paths>` succeeds, they cite that merge-base;
+- otherwise they cite HEAD.
+
+The note template (`share/templates/ground.md`) states the rule. There is no `dkify ground pin`, and `src/dkify/ground.py` is unchanged.
+**Why**:
+- The merge-base is on the default branch, so it survives a squash merge as well as a merge commit, and v3.9's rule (`git diff <sha> HEAD`, `ground.py:42-46`) keeps judging the fact.
+- dkify's own `main` now merges with merge commits (36690320 and the four merges before it have two parents).
+- A content digest per source line would cost about 30 core lines, and the budget has 25 free for the whole 739–743 stack (D-20261018-core-budget-15000: trim, not raise).
+**Consequences**:
+- A fact citing a commit made only on a squash-merged branch, typically a `probe:` fixture the branch added, turns unverifiable after the merge. The next planning run that relies on it re-checks and re-cites it, as for any unverifiable fact.
+- If an owner wants that case closed mechanically, pin is the follow-up, and it needs budget.
+
+## D-20261020-no-ground-check-leg — dkify check gets no grounding leg (2026-10-20)
+**Decision**: feature 741 (#710). `dkify check` gets no leg for grounding notes, neither failing nor warning. `dkify ground status` is the report; `/dk-specify` and `/dk-plan` re-verify a stale or unverifiable fact when they rely on it. v3.9 has no such leg either: its only leg in this area is the product model's (`check.py:147-151`).
+**Why**:
+- Grounding notes are a cache, so a stale fact is a miss to re-check on use, not a defect.
+- A failing leg would make every change to cited code also a notes change. That is a maintenance tax #710 does not ask for, and it would push people to cite less.
+- A warning-only leg would always pass and add noise to every CI run.
+- #711's product model is different: its nodes must stay current, and v3.9 checks them (`ground.findings`, `ground.py:88-110`).
+**Consequences**: CI does not see stale notes. If an owner wants a CI signal later, it is a few lines in `check.py` calling `ground.facts`. It goes to Nick in the PR as "Needs your decision".
+
+## D-20261020-ground-cost-measurement — a planning run's grounding cost is measured by repository-only `scripts/ground_cost.py` on core `dkify.usage` (2026-10-20)
+**Decision**: feature 741 (#710). `scripts/ground_cost.py --session <id> --feature <name>`, run from the measured project's root, reads that Claude Code session's transcripts through `dkify.usage` (`session_files`, `read_lines`, `usage`, and the private `_tool_uses` and `_shell_commands`). The window runs from the session's first prompt to the first write of `.dk/specs/<feature>/spec.md`, through `Write`, `Edit`, `MultiEdit` or a shell write named by `hooks.shell_targets`, subagents included. The script appends one `ground.usage` record (`dk.ground-usage.v1`) to the project's `.dk/runs/events.jsonl` through `emit.event`, or the reason it cannot: `transcript-missing`, `prompt-not-found`, `spec-write-not-found` or `window-empty`. `feature.new` is unchanged.
+**Why**:
+- #710 asks that "the run log can record the tokens spent before the spec's first write".
+- Core `dkify usage` measures task attempts only (`usage.py:592-605`), and a core subcommand for planning runs would cost about 35 lines the budget does not have.
+- The runs that prove the saving are headless sessions started by a person, and `claude -p --output-format json` prints their session id. Nothing else needs `feature new` to record it.
+**Consequences**:
+- Only Claude Code runs are measured.
+- The measurement runs from a dkify checkout.
+- The script depends on two private helpers of `dkify.usage`, named in one place and pinned by its fixture tests.
+- The comparison of three live runs (741 T014) is started by a person, because it spends real tokens.
+## D-20261020-rename-lists-matches — feature rename keeps v3.9's rewrite rule and lists every match it leaves (2026-10-20)
+**Decision**: feature 739 (#705), on top of v3.9's `feature rename` (7446f0e5).
+- **The rewrite rule stays v3.9's.** The move is staged, and only the folder's own Markdown is rewritten (`features.py:186-198`). Two additions:
+  - the `**Feature**:` value is also matched in the templates' backticked form;
+  - a first line that starts with `#` and holds the old name is rewritten.
+- **Everything else is listed.** Every other line holding the old name or `feature <NNN>` (any case), in tracked or untracked, non-ignored files, is printed as `path:line: text`. It is grouped by path as `fixtures`, `tests`, `docs` or `code` (739 research R4), and the same appears in `--json` as `matches`.
+- **The rename prints three commands**: the commit of the staged move, then `git switch -c <new>` and `git push -u origin <new>`. The branch is never touched.
+- A digits-only `<new>` keeps the slug. A changed number that `taken_numbers` holds is refused, exit 1, naming the next free one.
+
+**Why**:
+- v3.9 never rewrites a fixture, a quoted string or a record outside the folder, because it rewrites nothing there. The issue's second Done-when bullet asks for the list, not for more rewrites.
+- dkify's own templates write ``**Feature**: `NNN-name` ``, which v3.9's rule misses (739 research R11).
+- A verify before the staged move is committed splits it across two commits (739 research R11, spike 2). The printed commit guards against that at no cost.
+- Supersedes this branch's D-2026-10-20-rename-rewrites-structural-refs, which was never on main.
+
+**Consequences**:
+- A path into the old folder from outside it is listed, not rewritten, so the person fixes it.
+- `git grep -F` also lists a longer name that starts with the old one.
+- Whether `rename` should commit by itself is left to Nick (739 plan § For Nick).
+- About +18 core lines (739 T016, T018, T019).
+
+## D-20261020-rename-carries-latest-attempts — feature rename carries each task's latest attempt to the new name, append-only (2026-10-20)
+**Decision**: feature 739 (#705).
+- **The carry.** After the move, for each task whose latest attempt is under `<old>` and that has no attempt under `<new>`, the latest line is appended once more through `runlog.record_attempt`. It gets `feature` = `<new>` and `renamed_from` = `<old>`, which is an added field of `dk.task-attempt.v1`. Every existing line stays byte for byte.
+- **The attempt number.** `taskrun._record` numbers the next attempt from the highest `attempt` recorded for the task under the feature.
+- **Not an attempt.** `report.attempt_lines` skips a line with `renamed_from`, so `report` and `usage` never count it.
+- **The active feature.** It follows the rename when it was `<old>`, or when the current branch is `<old>`.
+- **Already moved.** With no `.dk/specs/<old>/` and an existing `.dk/specs/<new>/`, the same command only carries this checkout's records. That serves a second checkout, and a run interrupted after the move.
+
+**Why**: on v3.9 a rename turns a `blocked` task and an `awaiting_merge` task `runnable`, and `task begin` starts both again. The attempt count restarts, and the old branch names no feature (739 research R11, spike 1). `state.fold` reads each task's latest line (`state.py:134-199`), so one appended line per task restores the state.
+- Appending keeps v3.9's rule that `tasks.jsonl` is append-only history (`features.py:151-153`).
+- It cannot lose a line written at the same moment.
+- Supersedes this branch's D-2026-10-20-rename-carries-records (rewrite in place), which was never on main.
+
+**Consequences**:
+- `tasks.jsonl` grows by one line per task of a renamed feature.
+- `nudge` sees a carried failure as the task's latest failure, which is true.
+- An older dkify's `report` counts a carried line as one more attempt.
+- Each other checkout runs the command once after taking the rename commit.
+- Plugins keep their own records under the old name.
+- Full-gates records are keyed by head and need nothing; v3.9 refuses while a swarm run of the feature is open.
+- About +11 core lines (739 T017).

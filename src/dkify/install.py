@@ -156,8 +156,8 @@ def add(project: Path, kind: str, request: str, *, source: str | None = None) ->
                          "version": row["version"]}, f"{kind} {name} {row['version']} is already installed")
             return 0
         return _fail(f"{name} is locked at {row['version']}; run `dkify {kind} update {name}@{version}`")
-    if kind == "harness" and (project / "harness" / name).exists():
-        return _fail(f"harness/{name}/ already exists in this repo; a marketplace harness cannot share its name")
+    if kind == "harness" and (paths.harness_base(project) / name).exists():
+        return _fail(f"{paths.harness_base(project).name}/{name}/ already exists in this repo; a marketplace harness cannot share its name")
     problem = None
     try:
         release = gitsrc.resolve(request, gitsrc.configured(project), kind=kind, choose=source, project=project)
@@ -228,7 +228,7 @@ def _dependents(project: Path, name: str, locked: dict) -> list[str]:
     """Harnesses (repo-local or installed) whose requires.plugins names `name`."""
     core = validate.core_names(project)
     found = []
-    base = project / "harness"
+    base = paths.harness_base(project)
     if base.is_dir():
         for child in sorted(base.iterdir()):
             if (child / validate.HARNESS_FILE).is_file():
@@ -297,9 +297,10 @@ def eject(project: Path, name: str) -> int:
     row = locked.get(name)
     if row is None or row["kind"] != "harness":
         return _fail(f"harness {name} is not installed from a marketplace")
-    target = project / "harness" / name
+    base = paths.harness_base(project)
+    target = base / name
     if target.exists():
-        return _fail(f"harness/{name}/ already exists; nothing changed")
+        return _fail(f"{base.name}/{name}/ already exists; nothing changed")
     problem = None
     try:
         files = gitsrc.dir_files(gitsrc.hydrate(project, name, row))
@@ -310,15 +311,15 @@ def eject(project: Path, name: str) -> int:
 
     def copy(tx) -> None:
         for rel, data in files:
-            tx.write(f"harness/{name}/{rel}", data)
+            tx.write(f"{base.name}/{name}/{rel}", data)
 
     new_lock = {n: r for n, r in locked.items() if n != name}
     code, written, _ = _apply(project, "harness", name, new_lock, extra=copy)
     if code:
         return code
-    emit.event("harness.eject", f"ejected harness {name} into harness/{name}/ (owner app:{name})", name=name)
+    emit.event("harness.eject", f"ejected harness {name} into {base.name}/{name}/ (owner app:{name})", name=name)
     emit.result({"schema": RESULT_SCHEMA, "action": "eject", "kind": "harness", "name": name, "written": written},
-                f"harness {name} is now repo-local at harness/{name}/; edit it there and run `dkify sync`")
+                f"harness {name} is now repo-local at {base.name}/{name}/; edit it there and run `dkify sync`")
     return 0
 
 

@@ -569,8 +569,6 @@ def cmd_list(args: argparse.Namespace) -> int:
 
 
 def cmd_add(args: argparse.Namespace) -> int:
-    from dkify import config
-
     project = _project()
     if project is None:
         return 2

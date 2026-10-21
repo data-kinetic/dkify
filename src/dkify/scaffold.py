@@ -140,6 +140,7 @@ def setup(sync_all: bool = False) -> int:
     if target.exists():
         os.replace(target, old)
     os.replace(staging, target)
+    paths._CENTRAL_OK.pop(target, None)  # it is this dkify's now: resolve reads it again
     shutil.rmtree(old, ignore_errors=True)
     emit.event("setup.share", f"central share: {target} ({__version__})", path=str(target), version=__version__)
     shim = write_shim(home)
@@ -389,9 +390,13 @@ def commit_msg_hook(root: Path) -> str | None:
 
 def _load_record(root: Path) -> dict:
     try:
-        return json.loads((root / SYNC_RECORD).read_text())
+        record = json.loads((root / SYNC_RECORD).read_text())
     except (OSError, ValueError):
         return {"files": {}}
+    if not isinstance(record, dict) or any(not isinstance(record.get(key, {}), dict) for key in ("files", "blocks")) \
+            or any(not isinstance(value, dict) for value in record.get("files", {}).values()):
+        raise config.ConfigError(f"{SYNC_RECORD}: invalid ownership record; restore a valid record before syncing")
+    return record
 
 
 def sync(root: Path, *, check: bool = False, force: bool = False, tx: Transaction | None = None,

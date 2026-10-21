@@ -119,7 +119,11 @@ def cmd_feature(args: argparse.Namespace) -> int:
             emit.event("feature.use", f"active feature: {name}", feature=name)
         elif args.action == "rename":
             info = features.rename(project, args.name, args.new)
-            emit.say(info["note"])
+            emit.say(info.get("note") or f"feature {info['old']} was already moved to {info['feature']} here; carried {info['carried']} task record(s)")
+            if any(info.get("matches", {}).values()):
+                emit.say("left as they are; change or keep each one by hand:\n" + "\n".join(f"  {g}\n" + "\n".join(f"    {h['path']}:{h['line']}: {h['text']}" for h in hs) for g, hs in info["matches"].items() if hs))
+            if info.get("commands"):
+                emit.say((f"branch {info['branch']} is unchanged (a pull request's head ref cannot be renamed). " if info["branch"] else "") + "Next:\n" + "\n".join(f"  {c}" for c in info["commands"]))
         else:
             info = {"feature": features.active(project), "features": features.all_features(project)}
             emit.say(f"active: {info['feature'] or '(none)'}   all: {', '.join(info['features']) or '(none)'}")
@@ -132,8 +136,7 @@ def cmd_feature(args: argparse.Namespace) -> int:
 
 def cmd_path(args: argparse.Namespace) -> int:
     found = ("packaged", paths.PACKAGE_SHARE / args.rel) if args.packaged else paths.resolve(args.rel, paths.find_project())
-    found = found if found and found[1].is_file() else None
-    if not found:
+    if not found or not found[1].is_file():
         emit.event("error", f"no layer provides {args.rel}", log=False)
         return 1
     emit.result({"rel": args.rel, "layer": found[0], "path": str(found[1])}, str(found[1]))
@@ -166,6 +169,7 @@ COMMAND_MODULES = (
     "swarm",           # swarm prepare|merge|status
     "tags",            # tag check|list
     "constitution",    # constitution show|recommend|apply
+    "app",             # app check (dkav3.app.v1, #792)
     "report",          # report review|log|issue|prune, dashboard
     "watch",           # watch pr|ci|feature|session
     "nudge",           # nudge

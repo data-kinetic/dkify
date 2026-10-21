@@ -13,7 +13,8 @@ from conftest import REPO, SLACK, agents_block
 
 SRC = REPO / "src" / "dkify"
 VERSION_MEDIAN_MS = 60
-CORE_LINES = 15100  # 8k core + plugins/harness/marketplace + adopt/connect (owner ruling 2026-09-28);
+CORE_LINES = 15350
+# 8k core + plugins/harness/marketplace + adopt/connect (owner ruling 2026-09-28);
 # raised to 11,500 (2026-10-05), 11,700 and 12,000 (2026-10-06) for the 3.5 epic, and 12,100 (2026-10-07) for
 # the gate budget / process-group / teardown stack (#607, #609, #610), and 12,500 (2026-10-13) for the
 # 3.8.0 queue (#646/#651 signals, #658/#661 config, #650 adopt) and its fixes, and 13,000 (2026-10-13) for
@@ -22,7 +23,8 @@ CORE_LINES = 15100  # 8k core + plugins/harness/marketplace + adopt/connect (own
 # shell lexer (#700, #673), and 15,000 (2026-10-18) for v3.9.0 (005: #615 usage capture in core, the
 # constitution, heal, trace, grounding and model, the 7-day backlog; adopt.py retired) (owner rulings), paid back by
 # moving Jev (dkify#546, ~830 lines) and the gh code (#547) to connectors; 4.0 brings it back down (#740);
-# 15,100 (2026-10-19) for dk-os's #760-#765 (check sync leg, doctor CI/AGENTS.md/release checks) and Codex lanes (owner)
+# 15,100 (2026-10-19) for dk-os's #760-#765 (check sync leg, doctor CI/AGENTS.md/release checks) and Codex lanes (owner);
+# 15,350 (2026-10-20) for C8 (#792): `dkify app check`, dkav3.app.v1 in core so every app's CI has it (owner)
 AGENTS_BLOCK_BYTES = 8 * 1024
 
 

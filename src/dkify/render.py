@@ -189,15 +189,7 @@ def owned_globs(cfg: dict) -> list[str]:
     return globs
 
 
-# ----------------------------------------------------------------------------- entries
-# Harnesses and plugins (plan §4.10). One skill layout for all three owner kinds:
-#     app:<name>      harness/<name>/ in this repo (dkify renders FROM it, never writes under it)
-#     harness:<name>  a marketplace harness, from the cache at its locked sha
-#     plugin:<name>   a marketplace plugin, from the cache at its locked sha
-# Each skill renders to every configured agent as `<name>-<verb>`, beside the core skills.
-# A marketplace harness's RULES.md renders to .dk/harnesses/<name>/RULES.md, so the
-# context block can point at a repo path. Labels are `<owner>:<relpath>`, so the owner of
-# every rendered file is recoverable from `.dk/.sync.json`.
+# Owners are app:<name> (source), harness:<name> or plugin:<name> (lock-pinned cache).
 
 ENTRY_OWNER_KINDS = ("app", "harness", "plugin")
 
@@ -224,7 +216,7 @@ def load_entries(project: Path, lock_entries: dict | None = None) -> list[tuple[
     core = validate.core_names(project)
     problems: list[str] = []
     found: list[tuple[str, object, dict]] = []
-    base = project / "harness"
+    base = paths.harness_base(project)
     if base.is_dir():
         for child in sorted(base.iterdir()):
             if not (child.is_dir() and (child / validate.HARNESS_FILE).is_file()):
@@ -233,7 +225,7 @@ def load_entries(project: Path, lock_entries: dict | None = None) -> list[tuple[
             problems += [str(e) for e in errs]
             if entry is not None:
                 try:
-                    digest = gitsrc.content_hash(gitsrc.dir_files(child, what=f"harness/{child.name}"))
+                    digest = gitsrc.content_hash(gitsrc.dir_files(child, what=f"{base.name}/{child.name}"))
                 except gitsrc.SourceError as exc:
                     problems.append(str(exc))
                     continue
@@ -280,18 +272,19 @@ def render_entries(project: Path, skill_dirs: list[tuple[str, str]], lock_entrie
                    agents: list[str] = (), cfg: dict | None = None) -> tuple[dict[str, tuple[str, str]], dict[str, dict]]:
     files: dict[str, tuple[str, str]] = {}
     owners: dict[str, dict] = {}
+    base = paths.harness_base(project)
     for owner, entry, record in load_entries(project, lock_entries):
         files.update(entry_files(owner, entry, skill_dirs, agents=agents, cfg=cfg))
         commands = {s.command_id: s.description for s in entry.skills}
-        rules = rules_path(owner, entry)
+        rules = rules_path(owner, entry, base.name)
         owners[owner] = {**record, "commands": commands, **({"rules": rules} if rules else {})}
     return files, owners
 
 
-def rules_path(owner: str, entry) -> str | None:
+def rules_path(owner: str, entry, base_name: str = "harness") -> str | None:
     if not entry.rules:
         return None
-    return f"harness/{entry.name}/{entry.rules}" if owner.startswith("app:") else f".dk/harnesses/{entry.name}/RULES.md"
+    return f"{base_name}/{entry.name}/{entry.rules}" if owner.startswith("app:") else f".dk/harnesses/{entry.name}/RULES.md"
 
 
 def entry_files(owner: str, entry, skill_dirs: list[tuple[str, str]], *, agents: list[str] = (),

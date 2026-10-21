@@ -1,4 +1,5 @@
-"""The packaged 8-tag dictionary: every tag validates and `tag check --self-test` proves control 0 / violation 1 (FR-022)."""
+"""The packaged tag dictionary (8 tags in 3.9, PLATFORM_PIN for #792): every tag validates and `tag check --self-test`
+proves control 0 / violation 1 (FR-022)."""
 
 from __future__ import annotations
 
@@ -8,10 +9,10 @@ import pytest
 
 from dkify import paths, tags
 
-IDS = sorted(["MEMHY", "NOLOG", "SECRT", "NSHLL", "TYPED", "ZVAL", "IDMPT", "IMMUT"])
+IDS = sorted(["MEMHY", "NOLOG", "SECRT", "NSHLL", "TYPED", "ZVAL", "IDMPT", "IMMUT", "PLATFORM_PIN"])
 
 
-def test_the_catalog_is_the_eight_tag_dictionary():
+def test_the_catalog_is_the_tag_dictionary():
     assert sorted(tags.catalog()) == IDS
 
 
@@ -23,7 +24,7 @@ def test_every_dictionary_tag_validates_and_has_fixtures(tag_id):
         assert any((paths.PACKAGE_SHARE / "data" / "tag-tests" / tag_id / kind).rglob("*")), (tag_id, kind)
 
 
-def test_self_test_passes_for_all_eight_within_two_seconds():
+def test_self_test_passes_for_every_tag_within_two_seconds():
     started = time.perf_counter()
     rows = tags.self_test()
     assert time.perf_counter() - started < 2
