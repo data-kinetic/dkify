@@ -1,6 +1,6 @@
 # Proposed data model
 
-**Status**: Design for approval; schemas below do not exist yet.
+**Status**: Foundation schemas and fixture controls landed in T003. Runtime producers, validation, installation and migrations remain pending. [diagnostics.md](contracts/diagnostics.md) defines the canonical digest and mandatory semantic checks; schema acceptance is not authorization or recovery proof.
 
 ## Installation receipt — `dk.upgrade.install.v1`
 

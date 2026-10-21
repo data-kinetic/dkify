@@ -25,7 +25,7 @@ All production additions depend on the measured owner-allocation gate T004. The 
 ## Phase 5 — US2 recoverable shared activation
 
 - [ ] T009 [P] [US2] [kind:code] [model:premium] Publish additive source/share receipts with same-version commit validation and preserved caches (FR-001, FR-004, FR-006) — `src/dkify/__init__.py`, `src/dkify/paths.py`, `src/dkify/scaffold.py`, `install.sh`, `tests/unit/test_upgrade_receipts.py`
-- [ ] T010 [P] [US2] [kind:code] [model:premium] Implement private durable journal and conflict-aware file restoration with machine/project locks (FR-003, FR-004, FR-006, SC-004) — `src/dkify/upgrade.py`, `tests/unit/test_upgrade_journal.py`
+- [ ] T010 [P] [US2] [kind:code] [model:premium] Implement private durable journal and conflict-aware file restoration with machine/project locks (FR-003, FR-004, FR-006, SC-004) — `src/dkify/upgrade.py`, `src/dkify/share/data/dk.upgrade.plan.v1.json`, `src/dkify/share/data/dk.upgrade.run.v1.json`, `src/dkify/share/data/dk.upgrade.install.v1.json`, `tests/unit/test_upgrade_journal.py`
 - [ ] T011 [US2] [needs:T009,T010] [kind:code] [model:premium] Implement stable external uv handoff and offline reconstruction using the proven support boundary (FR-004) — `src/dkify/upgrade_bootstrap.py`, `tests/unit/test_upgrade_bootstrap.py`, `tests/acceptance/test_upgrade_recovery.py`
 - [ ] T012 [US2] [needs:T011] [kind:code] [model:premium] Wire apply/resume/rollback with exact-plan consent and fresh activity/input validation (FR-003, FR-004, FR-005, FR-010, FR-013) — `src/dkify/upgrade.py`, `tests/acceptance/test_upgrade.py`, `tests/acceptance/test_upgrade_recovery.py`
 

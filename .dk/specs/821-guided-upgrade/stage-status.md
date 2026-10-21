@@ -2,7 +2,7 @@
 
 **Branch**: 821-guided-upgrade
 **Feature dir**: .dk/specs/821-guided-upgrade/
-**Pipeline state**: in-progress
+**Pipeline state**: closing
 **Current stage pointer**: Stage 1
 **Last updated by**: dk-stage init, 2026-10-21
 
@@ -22,7 +22,9 @@ Stage 1 🔄  Stage 2 ⛔  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 
 - ✅ T001 — Measure core allocation/reclaim options
 - ✅ T002 — Prove isolated uv recovery and interruption behavior
-- ⏳ T003 — Define data contracts and diagnostic taxonomy
+- ✅ T003 — Define data contracts and diagnostic taxonomy
+
+**Verification**: all three task verifies passed first attempt; independent reviews approved T001/T002/T003. Combined-head gates: 3,466 passed in run 20261021T073151-17c4bb; serial timing: 46 passed; dkify check passed. No runtime state changed. Stage is not closed or merged; configured owner confirmation is pending.
 
 ## Stage 2 — Owner allocation ⛔
 
@@ -108,5 +110,6 @@ Stage 1 🔄  Stage 2 ⛔  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 ## Replan history
 
 - 2026-10-21: Split the original milestone outline into six stages so setup/foundation precedes the explicit owner-allocation stage; no approved budget change was inferred.
+- 2026-10-21: T001-T003 landed and independently approved; Stage 1 is ready for closure. T010 now explicitly declares later packaged schema copies; no production files were added.
 
-**Next action**: Run dk-build Stage 1: swarm T001/T002, then implement T003 and review the evidence.
+**Next action**: Owner: authorize local Stage 1 closure and choose T004's measured core allocation/reclaim scope; then resume dk-build 821-guided-upgrade.

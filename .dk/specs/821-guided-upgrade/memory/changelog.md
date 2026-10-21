@@ -19,3 +19,11 @@
 - T001 and T002 passed task verification and merged through swarm 20261021T071848-598177; user drafts were restored from the pre-flight stash.
 - T001 independently approved. T002 actual uv experiment passed 14 scenarios; review is in progress. No core/runtime budget or real installation changed.
 - Next: T003 foundation contracts, followed by stage review/gates and the measured allocation decision.
+
+## 2026-10-21 — Stage 1 tasks verified; owner checkpoint
+
+- T003 landed through swarm 20261021T072529-f3d5e8. All three Stage 1 tasks passed first verification and independent review; no escalations or corrective task rows.
+- Combined-head full gate: 3,466 passed (run 20261021T073151-17c4bb). Serial timing: 46 passed. dkify check and graph check passed; later edits are planning/evidence only.
+- Scope accounting explicitly adds later packaged schema copies to T010; no runtime files were added or budget gates changed.
+- Actual uv recovery experiment and contract vectors are bounded evidence, not a production updater or real dkify support claim. All four original root drafts match their pre-flight bytes.
+- Stage 1 remains ready for closure under build.autoclose=ask; T004 allocation remains unsigned. Saved build checkpoint and removed this build's auto-nudge marker. Resume after owner decisions; see verification/stage1.md.

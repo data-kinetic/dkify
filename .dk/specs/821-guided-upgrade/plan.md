@@ -54,6 +54,7 @@ src/dkify/share/commands/dk-memory-audit.md  canonical audit skill
 schemas/dk.upgrade.plan.v1.json         plan/action/result contract
 schemas/dk.upgrade.run.v1.json          recovery journal contract
 schemas/dk.upgrade.install.v1.json      installation/share provenance contract
+src/dkify/share/data/dk.upgrade.*.v1.json  later packaged schema copies for runtime validation
 install.sh                             additive provenance and upgrade-path guidance
 UPGRADING.md                           supported formats, bridges, recovery limits
 docs/development.md                    component boundaries and maintainer checks

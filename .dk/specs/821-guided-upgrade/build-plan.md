@@ -1,6 +1,6 @@
 # Build execution plan: 821-guided-upgrade
 
-Re-analyzed after wave 1 on 2026-10-21. T001/T002 landed; graph remains clean and T003 is the sole runnable task in Stage 1. No critical/high findings. Jev is not configured; coverage was checked against all 14 FRs and seven SCs manually. The graph is clean; the operator gate intentionally holds production tasks.
+Re-analyzed after Stage 1 tasks on 2026-10-21. T001/T002/T003 landed and independently approved; graph remains clean and Stage 1 awaits configured owner closure. No critical/high findings. Jev is not configured; coverage was checked against all 14 FRs and seven SCs manually. T004 intentionally holds production tasks. Packaged schema copies are explicitly declared in T010 for later runtime validation.
 
 ## Stage 1 — Setup and feasibility
 
