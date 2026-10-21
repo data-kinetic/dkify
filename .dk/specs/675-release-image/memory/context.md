@@ -19,14 +19,14 @@ Short-lived context for this feature, read at the start of every session that wo
 - `ghcr.io/data-kinetic/dkify` exists (private, linked to this repo) with 251 versions of the 3.x runner image, each tagged with a 40-hex `release/3.0`/`release/2.x` commit. Leave them alone.
 - Consumers: DK-OS (cluster pull secret `ghcr-secret`, reflected into namespaces) and dk-alchemy-v3 (CI). DK-OS probe B3 accepts only 40-hex commits or `sha256:` digests; its control workflow copies `/dkify/dist/*.whl` out of the image and pip-installs it — keep that path.
 - Spike 2026-10-16 (`research.md` R1, `research/spike.Dockerfile`): bit-for-bit reproducible with apt `--snapshot`, `rewrite-timestamp=true`, `SOURCE_DATE_EPOCH` = commit time, base pip installing into the system site-packages (uv's local installs write a timestamped `uv_cache.json`), pip's checked-hash bytecode. An arbitrary uid needs a writable `HOME`.
-- AGENTS.md says "no wheels and no GitHub releases" (owner, 2026-10-05); this feature assumes an image release may create a notes-only GitHub Release (spec Clarifications Q1). **Owner sign-off before merge.**
+- AGENTS.md's "no wheels and no GitHub releases" rule remains. On 2026-10-21 Nick answered Q1: “Keep the rule: artifact-only fallback (Recommended)”. T030 removes GitHub Release creation; records and notes stay in the 90-day artifact and run summary. Decision: D-20261021-release-image-artifact-only. Merge authorization does not cut a release; T027 stays held for the first owner-requested image release.
 
 - Analyze findings that shape implementation: the release job relies on `fetch-depth: 0` for `origin/main` (no separate fetch: `persist-credentials: false`); `tag-version.yml` keeps its default checkout credentials (its tag push needs them); a builder named by `--builder` is the caller's and only `cleanup` removes it; `oci-mediatypes=true,rewrite-timestamp=true` on every `oci`/push output.
 - Gate on this machine: `PYTEST_XDIST_AUTO_NUM_WORKERS=2 dkify task verify <T>` (the gate is `pytest -n auto`; do not change it).
 
 ## Open questions
 
-- [ ] May an image release create a GitHub Release (notes + `image.json`, no wheel)? — the release owner (Nick); asked in the PR as an operator sign-off. Fallback is in spec Clarifications Q1.
+- [x] Q1 answered by Nick on 2026-10-21: artifact-only fallback. No GitHub Release or wheel release assets; `release-image-record` lasts 90 days and the run summary carries the digest/notes. Preserve a downloaded record with each consumer pin.
 
 ## Pointers
 
