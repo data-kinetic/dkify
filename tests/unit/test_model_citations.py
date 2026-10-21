@@ -110,6 +110,34 @@ def test_the_feature_branch_overlap_still_warns(repo):
     assert warns == ["[model: jobs/digest] is cited by 001-first on 001-first and by 002-second on 002-second"]
 
 
+@pytest.mark.parametrize("count", [2, 3])
+def test_detached_checkout_keeps_every_changed_features_overlap(repo, count):
+    """FR-010, SC-002: every changed pair and every changed/outside pair is reported once."""
+    node(repo, "jobs/digest", "src/a.py")
+    render(repo)
+    base = commit(repo, "model")
+    git(repo, "switch", "-qc", "009-outside")
+    outside = repo / ".dk/specs/009-outside/spec.md"
+    outside.parent.mkdir(parents=True)
+    outside.write_text("Relies on [model: jobs/digest].\n")
+    commit(repo, "outside spec")
+    git(repo, "switch", "-q", "--detach", base)
+    features = [f"{i:03d}-change" for i in range(1, count + 1)]
+    for feature in [*features, "008-control"]:
+        spec = repo / ".dk/specs" / feature / "spec.md"
+        spec.parent.mkdir(parents=True)
+        spec.write_text("[model: jobs/other]\n" if feature == "008-control" else
+                        "[model: jobs/digest] [model: jobs/digest]\n")
+    commit(repo, "several changed specs")
+    fails, warns = ground.findings(repo)
+    expected = {f"[model: jobs/digest] is cited by {first} on HEAD and by {second} on HEAD"
+                for first in features for second in features if first < second}
+    expected |= {f"[model: jobs/digest] is cited by {feature} on HEAD and by 009-outside on 009-outside"
+                 for feature in features}
+    assert fails == []
+    assert set(warns) == expected and len(warns) == len(expected)
+
+
 def test_show_names_the_spec_that_last_changed_a_node(repo, capsys):
     """FR-012, SC-006: a node committed with a spec folder names it; a node committed alone says not recorded."""
     node(repo, "jobs/digest", "src/a.py")

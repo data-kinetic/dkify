@@ -1,16 +1,9 @@
-"""`dkify ground status` (#710, FR-028) and `dkify model init|render|show` (#711, FR-029), mechanical first steps.
-
-Grounding notes, `.dk/ground/<area>.md`: a fact is a bullet whose sources end it in a bracket (other lines are prose),
-  - <fact> [src: path/a.py, path/b/ @ <sha>]     repo-relative paths (a `::symbol` suffix is ignored), checked at <sha>
-  - <fact> [probe: tests/fixtures/x.json @ <sha>]  an external fact, proved by that fixture
-It is stale when `git diff <sha> HEAD -- <paths>` names a file, unverifiable when the sha is missing or unknown.
-
-Product model, `.dk/model/<area>/<name>.md`, id `<area>/<name>`: free text plus `**Cites**: path, path` (the code
-behind the node) and `**Tests**: path::name, ...` (each must be a file that holds `name`). `.dk/model/INDEX.md` is generated between dk:generated markers.
-A spec cites a node as `[model: <area>/<name>]` (the slash is required: `[model:mid]` is a lane). check's model leg (findings) fails on a stale or hand-edited index and
-a node whose cited code changed since the merge-base with the default branch (or in the working tree) while it did not;
-it warns when a spec on another local or remote-tracking `NNN-*` branch cites a node this feature (the active one, or any whose spec the change touches) cites (offline: no fetch). `model show` names the spec that last changed each node.
-"""
+"""ground status reads .dk/ground/<area>.md facts ending [src: paths @ sha] or [probe: fixture @ sha]; ::symbol is ignored.
+Facts are stale when cited paths differ from sha, unverifiable when sha is missing or unknown.
+Model nodes .dk/model/<area>/<name>.md hold prose, **Cites** paths and **Tests** path::name entries that must resolve.
+INDEX.md is generated between dk:generated markers; findings fails stale index or cited-code changes without a node update.
+Specs cite [model: area/name], never a lane; findings warns among touched specs and local/remote NNN-* refs, without fetching.
+model init/render/show seed nodes, regenerate the index and show each node's last commit and originating spec."""
 
 from __future__ import annotations
 
@@ -102,15 +95,17 @@ def findings(project: Path) -> tuple[list[str], list[str]]:
                   if not (f := project / t.split("::")[0]).is_file() or t.partition("::")[2] not in f.read_text(errors="replace")]
     # the active feature, and every feature whose spec this change touches (CI checks out a detached merge ref)
     mine = {features.active(project)} | {c.split("/")[2] for c in changed if re.match(r"\.dk/specs/[^/]+/", c)}
-    ids = {i: f for f in sorted(filter(None, mine)) if (s := project / ".dk" / "specs" / f / "spec.md").is_file()
-           for i in CITE.findall(s.read_text(errors="replace"))}
+    ids = {f: set(CITE.findall(s.read_text(errors="replace"))) for f in sorted(filter(None, mine))
+           if (s := project / ".dk" / "specs" / f / "spec.md").is_file()}
+    warns += [f"[model: {i}] is cited by {f} on {paths.current_branch(project) or 'HEAD'} and by {other} on {paths.current_branch(project) or 'HEAD'}"
+              for f in ids for other in ids if f < other for i in sorted(ids[f] & ids[other])]
     refs = (paths.git(project, "for-each-ref", "--format=%(refname:short)\t%(symref)", "refs/heads", "refs/remotes") or "") if ids else ""
     for ref, sym in (line.split("\t") for line in refs.splitlines()):
         if sym or not re.fullmatch(r"\d{3}-[\w.-]+", feat := ref.rsplit("/", 1)[-1]) or feat in mine:
             continue
         theirs = set(CITE.findall(paths.git(project, "show", f"{ref}:.dk/specs/{feat}/spec.md") or ""))
-        warns += [f"[model: {i}] is cited by {ids[i]} on {paths.current_branch(project) or 'HEAD'} and by {feat} on {ref}"
-                  for i in sorted(ids.keys() & theirs)]
+        warns += [f"[model: {i}] is cited by {f} on {paths.current_branch(project) or 'HEAD'} and by {feat} on {ref}"
+                  for f in ids for i in sorted(ids[f] & theirs)]
     return fails, warns
 
 
