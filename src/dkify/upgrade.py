@@ -1365,6 +1365,123 @@ def migrate_projects(journal):
     return changed
 
 
+def validation_v1(root: str, proven=None) -> dict:
+    """Fixed installed-target proof; redact free text before it leaves the child process."""
+    from dkify import doctor
+
+    project = Path(root)
+    findings = [item.as_dict() for item in doctor.collect(project, include_sync=False)]
+    preview = preview_v1({'root': root, 'proven': proven or {}})
+    sync = (preview.get('supported') and preview.get('format') == 'modern-toml'
+            and preview.get('ownership_valid') and not preview.get('actions')
+            and not any(f['code'] in ('doctor.sync-unchecked', 'upgrade.ownership-conflict',
+                'doctor.config-invalid', 'upgrade.unsupported-format') for f in preview['findings']))
+    if sync:
+        findings = [f for f in findings if f['code'] != 'doctor.sync-unchecked']
+    findings.extend(f for f in preview['findings'] if f['code'] not in
+                    ('upgrade.validation-failed', 'doctor.hook-trust-required'))
+    if not sync:
+        findings.append(_finding('doctor.sync-drift', project, 'Pure target rendering did not prove a clean postimage'))
+    for item in findings:
+        digest = 'sha256:' + hashlib.sha256(_json(item).encode()).hexdigest()
+        item.update(what=item['code'] + ': diagnostic retained as private digest',
+                    fix='Review this diagnostic locally with dkify doctor; resolve before retrying', evidence=[digest])
+    return {'findings': findings, 'validations': [
+        {'id': 'doctor', 'status': 'passed', 'evidence': ['Installed target collected fixed doctor diagnostics; no configured gates ran'], 'findings': findings},
+        {'id': 'sync', 'status': 'passed' if sync else 'not-run',
+         'evidence': ['Installed target pure preview: zero actions and valid ownership' if sync else
+                      'Agent surface freshness remains unproven'], 'findings': []}]}
+
+
+def installed_validation(journal, root: str) -> dict:
+    """Bind child imports and interpreter to the activated, snapshot-verified installation."""
+    from dkify import paths, upgrade_bootstrap as b
+
+    evidence = b.load_evidence(journal.directory / 'recovery/evidence.json')
+    material = evidence['candidate']
+    environment = Path(journal.plan['current']['environment'])
+    site = installed_site(journal.plan['current'])
+    env = {k: v for k, v in os.environ.items() if not k.startswith(('PYTHON', 'DKIFY_', 'GIT_'))}
+    env.update(DKIFY_HOME=str(paths.dk_home()), DKIFY_NO_EVENTS='1')
+    bootstrap = """import sys,json,contextlib,io,dkify.upgrade as u
+from pathlib import Path
+try:
+    assert Path(u.__file__).resolve() == Path(sys.argv[1]).resolve() / 'dkify/upgrade.py'
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        result = u.validation_v1(sys.argv[2], json.loads(sys.argv[3]))
+except Exception:
+    raise SystemExit(1) from None
+print(json.dumps(result))
+"""
+    def verify():
+        if b.environment_image(environment, Path(journal.plan['current']['executable']).parent) != material['environment_image']:
+            raise DiscoveryError('Installed validation runtime identity differs')
+        b.verify_snapshot(site, material['artifacts'])
+        b.probe_runtime(environment, dict(evidence, artifacts=material['artifacts']), env)
+    verify()
+    code, out, _, timed = proc.run([str(environment / 'bin/python'), '-I', '-B', '-c', bootstrap, str(site), root, _json(journal.proven_images().get(root, {}))],
+                                   cwd=journal.directory, env=env, timeout=120)
+    verify()
+    if code or timed:
+        raise DiscoveryError('Installed target validation did not return required proof')
+    return json.loads(out)
+
+
+def validate_projects(journal):
+    """Keep each selected outcome explicit; missing proof never becomes verified."""
+    advisory = {'doctor.ci-missing', 'doctor.ci-pin-mismatch', 'doctor.model-unpinned', 'doctor.model-escalation-flat',
+        'doctor.agents-block-size', 'doctor.agents-doc-size', 'doctor.attempt-refs', 'doctor.attempt-refs-excess',
+        'doctor.verify-timeout', 'doctor.verify-slow', 'doctor.nudge-budget', 'doctor.incident-fixed'}
+    prerequisites = {'doctor.config-invalid', 'doctor.config-unknown', 'doctor.config-locked', 'doctor.agent-missing',
+        'doctor.git-missing', 'doctor.shim-missing', 'doctor.git-project-missing', 'doctor.sync-unchecked',
+        'doctor.sync-drift', 'upgrade.ownership-conflict', 'upgrade.unsupported-format', 'upgrade.validation-failed'}
+    for row in journal.run['projects']:
+        root = row['root']
+        try:
+            result = installed_validation(journal, root)
+            findings, validations = result['findings'], result['validations']
+            actions = [a for a in journal.ordered if a['root'] == root]
+            manual = any(a['kind'] == 'manual' and not settings_preserved(journal.plan, a) for a in actions)
+            postimages = all(a['kind'] == 'manual' or journal._record(a) and
+                journal._record(a)['state'] in ('applied', 'verified') and
+                fingerprint(Path(a['after']['identity'])) == a['after'] for a in actions)
+            trust = any(f['code'] == 'doctor.hook-trust-required' for f in findings)
+            blocking = [f for f in findings if f['severity'] != 'info' and f['code'] not in advisory | {'doctor.hook-trust-required'}]
+            missing = not postimages or {v['id'] for v in validations if v['status'] == 'passed'} != {'doctor', 'sync'}
+            failed = any(v['status'] == 'failed' for v in validations) or any(
+                f['code'] not in prerequisites for f in blocking)
+            status = 'failed' if failed else 'blocked' if missing or blocking else 'deferred' if manual else 'awaiting-trust' if trust else 'verified'
+            for validation in validations:
+                if validation['id'] == 'doctor':
+                    validation['status'] = 'failed' if failed else 'not-run' if blocking else 'awaiting-trust' if trust else 'passed'
+            row.update(status=status, findings=findings, validations=validations)
+            if status == 'verified':
+                for action in actions:
+                    if (record := journal._record(action)) and record['state'] == 'applied':
+                        record.update(state='verified', validations=validations)
+        except (DiscoveryError, OSError, ValueError, KeyError, TypeError, RuntimeError):
+            finding = _finding('upgrade.validation-failed', Path(root), 'Installed target proof unavailable; resolve inputs and resume')
+            row.update(status='blocked', findings=[finding], validations=[
+                {'id': name, 'status': 'not-run', 'evidence': [], 'findings': [finding]} for name in ('doctor', 'sync')])
+        journal.save()
+
+
+def invalidate_project_proof(journal, finding, *, restored=False):
+    """Current proof cannot survive restoration or loss of shared runtime identity."""
+    mutation_event(journal, 'upgrade.proof-invalidated', projects=journal.run.get('projects', []))
+    for row in journal.run.get('projects', []):
+        row.update(status='deferred' if restored else 'failed', findings=[*row['findings'], finding])
+        for validation in row['validations']:
+            validation.update(status='not-run', evidence=['Target proof invalidated; fresh installed validation required'])
+    project_ids = {a['id'] for a in journal.ordered if a['scope'] == 'project'}
+    for record in journal.run.get('actions', []):
+        if record['action_id'] in project_ids:
+            if record['state'] == 'verified':
+                record['state'] = 'applied'
+            for validation in record['validations']:
+                validation.update(status='not-run', evidence=['Target proof invalidated; fresh installed validation required'])
+
+
 def runtime_inputs(current: dict) -> dict:
     """Bind stable dependency/metadata bytes and executable identities before review."""
     from dkify import upgrade_bootstrap as b
@@ -1958,16 +2075,24 @@ def controller_main(directory: str, operation: str) -> int:
                     fresh_plan(journal.plan, journal)
                 changed |= migrate_projects(journal)
                 record_settings_review(journal)
-                deferred = any(a['scope'] == 'project' or a['kind'] == 'manual' and not settings_preserved(journal.plan, a)
+                validate_projects(journal)
+                deferred = any(row['status'] != 'verified' for row in journal.run['projects']) or any(
+                    a['kind'] == 'manual' and not settings_preserved(journal.plan, a)
                                for a in journal.ordered)
                 journal.run['state'] = 'partial' if deferred else 'complete'
                 journal.run['findings'] = [item for item in journal.plan['findings']
-                    if item['code'] != 'upgrade.recovery-unproven']
+                    if item['code'] != 'upgrade.recovery-unproven' and item['root'] not in journal.plan['selected_roots']]
+                journal.run['findings'].extend(f for row in journal.run['projects'] for f in row['findings'])
             else:
                 journal.run['state'] = 'restored'
+                invalidate_project_proof(journal, _finding('upgrade.validation-failed', None,
+                    'Upgrade rolled back; target validation no longer applies'), restored=True)
             journal.run['next_actions'] = [
                 {'kind': 'alignment-skill', 'reference': 'dk-upgrade', 'reason': 'Review deferred settings, projects and trust'},
                 {'kind': 'memory-audit-skill', 'reference': 'dk-memory-audit', 'reason': 'Optional recommendation-only audit'}]
+            journal.run['next_actions'].extend({'kind': 'manual', 'reference': row['root'],
+                'reason': row['status'] + ': review findings with dkify doctor and dk-upgrade; trust current hooks if requested'}
+                for row in journal.run['projects'] if row['status'] != 'verified')
             journal.save()
             mutation_event(journal, 'upgrade.finished', state=journal.run['state'])
             emit.result(dict(journal.run, changed=changed, excluded_roots=journal.plan['excluded_roots'],
@@ -1975,11 +2100,13 @@ def controller_main(directory: str, operation: str) -> int:
             return 1 if journal.run['state'] == 'partial' else 0
     except KeyboardInterrupt as exc:
         changed |= before is not None and mutation_images(journal) != before
+        invalidate_project_proof(journal, _finding('upgrade.validation-failed', None,
+            'Upgrade interrupted; current target proof invalidated'))
         journal.run['state'] = 'recovery-required'
         journal.save()
         status = getattr(exc, 'status', 130)
         mutation_event(journal, 'upgrade.interrupted', status=status)
-        emit.result(dict(journal.run, changed=changed), 'Upgrade interrupted; resume or use the retained recovery command')
+        emit.result(dict(journal.run, changed=changed, excluded_roots=journal.plan['excluded_roots']), 'Upgrade interrupted; resume or use the retained recovery command')
         return status
     except (DiscoveryError, OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
         changed |= before is not None and mutation_images(journal) != before
@@ -1987,12 +2114,13 @@ def controller_main(directory: str, operation: str) -> int:
         precondition = code in ('upgrade.stale-plan', 'upgrade.active-work') and not changed
         finding = _finding(code, None, str(exc))
         if not precondition:
+            invalidate_project_proof(journal, finding)
             journal.run['state'] = 'recovery-required'
             if finding not in journal.run['findings']:
                 journal.run['findings'].append(finding)
             journal.save()
             mutation_event(journal, 'upgrade.failed', reason=str(exc), code=code)
-        result = dict(journal.run, changed=changed, code=code, reason=str(exc))
+        result = dict(journal.run, changed=changed, code=code, reason=str(exc), excluded_roots=journal.plan['excluded_roots'])
         if precondition:
             result.update(status='blocked', findings=[*journal.run['findings'], finding])
         emit.result(result, 'Upgrade stopped: ' + str(exc) +
