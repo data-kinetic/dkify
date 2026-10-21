@@ -1,0 +1,68 @@
+# The release image builds on every pull request and every push to main (feature 675-release-image).
+#
+# This is a check, never a release: it holds `contents: read` and no credentials, logs in to no registry and
+# pushes nothing. It proves what a release would rely on: two cacheless builds of linux/amd64 give one digest,
+# and the image builds and passes its smoke test on linux/amd64 and linux/arm64 (arm64 is emulated). The triggers
+# carry no path filter on purpose: a filtered check never reports on a pull request it skips.
+#
+# Every build runs through scripts/release_image.py, the same commands a release and a local rebuild run.
+# Every action is pinned to a commit; image/README.md says how to move a pin.
+name: image
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    # Docker is needed, and the self-hosted pool (vars.CI_RUNNER) has no Docker socket: GitHub-hosted, always.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Resolve the commit, version and pins
+        id: context
+        run: python3 scripts/release_image.py context
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          image: ${{ steps.context.outputs.binfmt }}
+          platforms: arm64
+          cache-image: false
+
+      - name: Two cacheless builds of linux/amd64 must give one digest
+        run: python3 scripts/release_image.py verify-reproducible --platform linux/amd64 --keep-builder dkify-image-ci
+
+      - name: Build and smoke linux/amd64
+        env:
+          VERSION: ${{ steps.context.outputs.version }}
+          COMMIT: ${{ steps.context.outputs.commit }}
+        run: |
+          set -euo pipefail
+          python3 scripts/release_image.py build --platform linux/amd64 --load dkify:ci-amd64 --builder dkify-image-ci
+          python3 scripts/release_image.py smoke --image dkify:ci-amd64 --platform linux/amd64 --version "$VERSION" --commit "$COMMIT"
+
+      - name: Build and smoke linux/arm64
+        env:
+          VERSION: ${{ steps.context.outputs.version }}
+          COMMIT: ${{ steps.context.outputs.commit }}
+        run: |
+          set -euo pipefail
+          python3 scripts/release_image.py build --platform linux/arm64 --load dkify:ci-arm64 --builder dkify-image-ci
+          python3 scripts/release_image.py smoke --image dkify:ci-arm64 --platform linux/arm64 --version "$VERSION" --commit "$COMMIT"
+
+      - name: Remove the builder
+        if: always()
+        run: python3 scripts/release_image.py cleanup --builder dkify-image-ci

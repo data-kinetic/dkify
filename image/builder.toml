@@ -1,0 +1,6 @@
+# Build inputs that live outside the Dockerfile, pinned by digest (research.md R10).
+# scripts/release_image.py reads this file from the archived tree of the commit it builds, so a newer
+# script rebuilds an old tag with that tag's pins. To move a pin: change the digest here, then run
+# `python3 scripts/release_image.py verify-reproducible --platform linux/arm64` (see image/README.md).
+buildkit = "moby/buildkit:v0.33.1@sha256:cec9f139f45e93c5c69c60f8b07cfad9f43f4ef6b6a6cd917527fea5ff2e3dea"
+binfmt = "tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0"

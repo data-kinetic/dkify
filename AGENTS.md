@@ -22,7 +22,8 @@ This repo is **the dkify tool**, rebuilt from scratch per `_research/plan-lazaru
 ## Versions and releases
 
 - The version is `pyproject.toml`'s, mirrored in `src/dkify/__init__.py` for the `--version` fast path (a test holds them equal); `dkify --version` adds the commit. **Bump it only when asked:** `uv run scripts/bump_version.py patch|minor|major|X.Y.Z --dry-run`, then the same with `--pr`. When that PR merges, `.github/workflows/tag-version.yml` tags `main` `vX.Y.Z`.
-- **No wheels and no GitHub releases** until the PR and issue backlog is clear (owner, 2026-10-05). The `package-release` workflow is disabled. Installs come from `main` (or `DKIFY_REF=vX.Y.Z`) through `install.sh`.
+- **No wheels** until the PR and issue backlog is clear (owner, 2026-10-05). The `package-release` workflow is disabled. Installs come from `main` (or `DKIFY_REF=vX.Y.Z`) through `install.sh`.
+- **A release now produces an image and a notes-only GitHub Release.** When `tag-version` creates `vX.Y.Z` it dispatches `release-image`, which pushes `ghcr.io/data-kinetic/dkify` by digest (tags `vX.Y.Z` and the commit, never moved), attests provenance and SBOMs, and writes the digest to the tag's GitHub Release as `image.json` with the notes. The release has no wheel and no other asset. Every pull request runs `image / build` (build and smoke test, nothing pushed). The one build entry point is `scripts/release_image.py`; `image/README.md` has the owner's steps, retry and how to move each pin. Whether an image release may create a GitHub Release is the owner's sign-off (spec 675, Q1).
 - **3.x is frozen:** `release/3.0` takes security fixes only. Work goes to `main`, under epic #553.
 
 ## Commits
