@@ -16,13 +16,14 @@ never raises: a broken record must not turn a dkify bug into a second one. Text 
     dkify feedback send [--yes]       draft (or, with --yes, file) them on [feedback] repo via gh
 
 Sending is the only network step: the draft holds kind, command, version, sha, exception type,
-dkify frame, summary and count; never project names, paths or occurrence details. Nothing leaves
+dkify frame, summary, count and allowlisted agent counts; never project names, paths or occurrence details. Nothing leaves
 without --yes, and [feedback] share = "never" turns send off.
 """
 
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -35,8 +36,7 @@ from pathlib import Path
 from dkify import __version__, build_sha, emit, paths
 
 SCHEMA = "dk.dkify-incident.v1"
-KINDS = ("exception", "hook_error", "hook_slow", "friction")
-STATUSES = ("open", "fixed", "wontfix")
+AGENTS = ("claude", "codex", "omp", "unknown")
 PACKAGE = Path(__file__).resolve().parent
 HOST = (sys.platform, "%d.%d" % sys.version_info[:2])  # dk.incident.v1 `os` and `python`: this machine's
 _PATH = re.compile(r"(?:~|[A-Za-z]:)?[/\\]\S*")  # an absolute or ~ path, anywhere in a string
@@ -76,13 +76,27 @@ def capture_on(project: Path | None) -> bool:
         return True
 
 
+def agent_counts(rec: dict) -> dict[str, int]:
+    """Keep bounded known counts; legacy/unattributed observations are unknown, never guessed."""
+    remaining = max(0, int(rec.get("count", 0)))
+    stored = rec.get("agent_counts")
+    counts = {}
+    for agent in AGENTS[:-1]:
+        value = stored.get(agent, 0) if isinstance(stored, dict) else 0
+        counts[agent] = min(remaining, max(0, value)) if type(value) is int else 0
+        remaining -= counts[agent]
+    counts["unknown"] = remaining
+    return counts
+
+
 def record(kind: str, command: str, *, exc: BaseException | None = None, message: str = "",
-           project: Path | None = None, **data: object) -> str | None:
+           project: Path | None = None, agent: str | None = None, **data: object) -> str | None:
     """Count one occurrence; returns the fingerprint, or None when capture is off or it failed."""
     try:
         if not capture_on(project):
             return None
         from dkify import report
+        from dkify.taskrun import detect_agent
 
         exc_type = type(exc).__name__ if exc is not None else ""
         frame = _frame(exc)
@@ -92,29 +106,32 @@ def record(kind: str, command: str, *, exc: BaseException | None = None, message
         root = store()
         root.mkdir(parents=True, exist_ok=True)
         path = root / f"{fp}.json"
-        try:
-            rec = json.loads(path.read_text())
-        except (OSError, ValueError):
-            rec = {"schema": SCHEMA, "fp": fp, "kind": kind, "command": command, "exc_type": exc_type,
-                   "frame": frame, "summary": report.normalise_error(text) if exc is not None else text[:300],
-                   "first": now, "count": 0, "status": "open", "projects": []}
-        rec.update(count=int(rec.get("count", 0)) + 1, last=now, version=__version__, sha=build_sha())
-        if rec.get("status") == "fixed":
-            rec["seen_after_fix"] = now  # doctor says whether this install even has the fix
-        detail = _scrub(str(data))[:500] if data else None
-        if exc is not None:  # the last occurrence's traceback, for `feedback show` (never in a send draft)
-            rec["traceback"] = _scrub("".join(traceback.format_exception(exc)))[-4000:]
-        if detail:
-            rec["detail"] = detail
-        if project is not None and project.name not in rec["projects"]:
-            rec["projects"] = [*rec["projects"], project.name][-20:]
-        tmp = root / f".{fp}.{os.getpid()}.tmp"
-        tmp.write_text(json.dumps(rec, indent=2) + "\n")
-        os.replace(tmp, path)
-        occurrence = {"ts": now, "fp": fp, "kind": kind, "command": command, "version": __version__,
-                      "project": project.name if project else None, "detail": detail}
-        with (root / "occurrences.jsonl").open("a") as fh:
-            fh.write(json.dumps(occurrence) + "\n")
+        with (root / "occurrences.jsonl").open("a") as lock:  # one writer per fingerprint; append-only is the lock
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
+                rec = json.loads(path.read_text())
+            except (OSError, ValueError):
+                rec = {"schema": SCHEMA, "fp": fp, "kind": kind, "command": command, "exc_type": exc_type,
+                       "frame": frame, "summary": report.normalise_error(text) if exc is not None else text[:300],
+                       "first": now, "count": 0, "status": "open", "projects": []}
+            who = agent if agent is not None else detect_agent()
+            who = who if who in AGENTS else "unknown"
+            counts = agent_counts(rec)
+            counts[who] += 1
+            rec.update(count=int(rec.get("count", 0)) + 1, last=now, version=__version__, sha=build_sha(),
+                       agent=who, agent_counts=counts)
+            if rec.get("status") == "fixed":
+                rec["seen_after_fix"] = now  # doctor says whether this install even has the fix
+            detail = _scrub(str(data))[:500] if data else None
+            if exc is not None:  # the last occurrence's traceback, for `feedback show` (never in a send draft)
+                rec["traceback"] = _scrub("".join(traceback.format_exception(exc)))[-4000:]
+            if detail:
+                rec["detail"] = detail
+            if project is not None and project.name not in rec["projects"]:
+                rec["projects"] = [*rec["projects"], project.name][-20:]
+            _save(path, rec)
+            lock.write(json.dumps({"ts": now, "fp": fp, "kind": kind, "command": command, "version": __version__,
+                                   "project": project.name if project else None, "detail": detail, "agent": who}) + "\n")
         if project is not None:
             emit._append_event({"ts": now, "event": "incident", "fp": fp, "kind": kind, "command": command})
         return fp
@@ -141,6 +158,10 @@ def incident(rec: dict) -> dict:
             "dkify_version": rec.get("version"), "os": HOST[0], "python": HOST[1], "count": rec.get("count"),
             "first_seen": rec.get("first"), "last_seen": rec.get("last"), "status": rec.get("status", "open"),
             "fixed_in": rec["fixed_in"] if re.fullmatch(r"[0-9a-f]{7,40}", str(rec.get("fixed_in"))) else None}
+
+
+def incident_v2(rec: dict) -> dict:
+    return {**incident(rec), "schema": "dk.incident.v2", "agent_counts": agent_counts(rec)}
 
 
 def _load(fp: str) -> tuple[Path, dict] | None:
@@ -177,8 +198,9 @@ def cmd_feedback(args: argparse.Namespace) -> int:
         return 0
     if args.action == "send":
         return send(project, args.yes)
-    if args.action == "incidents":  # what dkify-ops pulls: dk.incident.v1 lines only (as `usage export`), never emit
-        sys.stdout.write("".join(json.dumps(incident(r), sort_keys=True, separators=(",", ":")) + "\n" for r in incidents()))
+    if args.action == "incidents":  # default DK-OS v1 pull, opt-in attributed v2; records only, never emit
+        project_incident = incident_v2 if args.incident_schema == "dk.incident.v2" else incident
+        sys.stdout.write("".join(json.dumps(project_incident(r), sort_keys=True, separators=(",", ":")) + "\n" for r in incidents()))
         return 0
     if args.action == "list":
         rows = [r for r in incidents() if args.all or r.get("status") == "open"]
@@ -220,7 +242,9 @@ def unsent() -> list[dict]:
 def draft(rec: dict) -> tuple[str, str]:
     title = f"dkify incident: {rec['kind']} in `{rec.get('command') or 'dkify'}`: {rec.get('summary', '')[:80]}"
     rows = [("kind", rec["kind"]), ("command", rec.get("command")), ("version", rec.get("version")),
-            ("build", (rec.get("sha") or "")[:12]), ("exception", rec.get("exc_type")), ("where", rec.get("frame")),
+            ("build", (rec.get("sha") or "")[:12]),
+            ("agents", ", ".join(f"{a}: {n}" for a, n in agent_counts(rec).items() if n)),
+            ("exception", rec.get("exc_type")), ("where", rec.get("frame")),
             ("seen", f"{rec.get('count', 1)}× from {rec.get('first', '')[:10]} to {rec.get('last', '')[:10]}"),
             ("status", rec.get("status") + (f" in {rec['fixed_in'][:12]}" if rec.get("fixed_in") else ""))]
     body = "\n".join([f"Reported by `dkify feedback send` (#552). Fingerprint `dkfp{rec['fp']}`.", "",
@@ -311,6 +335,8 @@ def register(sub: argparse._SubParsersAction) -> None:
     p.add_argument("text", nargs="*", help="for add: what dkify did, and what you expected")
     p.add_argument("--command", dest="command_name", help="for add: the dkify command it concerns")
     p.add_argument("--sha", help="for fix: the dkify commit that fixes it")
+    p.add_argument("--schema", dest="incident_schema", choices=["dk.incident.v1", "dk.incident.v2"],
+                   default="dk.incident.v1", help="for incidents: v1 (default), or v2 with allowlisted agent counts")
     p.add_argument("--all", action="store_true", help="for list: include fixed and wontfix")
     p.add_argument("--yes", action="store_true", help="for send: file them (without it, only the draft is written)")
     p.set_defaults(fn=cmd_feedback)

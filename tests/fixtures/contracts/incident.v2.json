@@ -1,0 +1,231 @@
+{
+  "schema": "dk.contract-vectors.v1",
+  "contract": "dk.incident.v2",
+  "producer": "dkify.feedback.incident_v2",
+  "host": [
+    "linux",
+    "3.14"
+  ],
+  "valid": [
+    {
+      "name": "exception",
+      "about": "one fingerprint aggregates distinct agent observations",
+      "source": {
+        "schema": "dk.dkify-incident.v1",
+        "fp": "0123456789abcdef",
+        "kind": "exception",
+        "command": "tasks",
+        "exc_type": "RuntimeError",
+        "frame": "dkify/tasks_cli.py:cmd_tasks",
+        "summary": "RuntimeError: boom",
+        "first": "2026-10-06T05:03:10Z",
+        "count": 2,
+        "status": "open",
+        "projects": [
+          "acme"
+        ],
+        "last": "2026-10-06T05:03:11Z",
+        "version": "3.9.0",
+        "sha": "0123456789abcdef0123456789abcdef01234567",
+        "traceback": "Traceback (most recent call last): ...",
+        "agent_counts": {
+          "codex": 1,
+          "claude": 1
+        }
+      },
+      "document": {
+        "schema": "dk.incident.v2",
+        "fingerprint": "dkfp0123456789abcdef",
+        "kind": "exception",
+        "command": "tasks",
+        "exc_type": "RuntimeError",
+        "dkify_version": "3.9.0",
+        "os": "linux",
+        "python": "3.14",
+        "count": 2,
+        "first_seen": "2026-10-06T05:03:10Z",
+        "last_seen": "2026-10-06T05:03:11Z",
+        "status": "open",
+        "fixed_in": null,
+        "agent_counts": {
+          "claude": 1,
+          "codex": 1,
+          "omp": 0,
+          "unknown": 0
+        }
+      },
+      "canonical": "{\"agent_counts\":{\"claude\":1,\"codex\":1,\"omp\":0,\"unknown\":0},\"command\":\"tasks\",\"count\":2,\"dkify_version\":\"3.9.0\",\"exc_type\":\"RuntimeError\",\"fingerprint\":\"dkfp0123456789abcdef\",\"first_seen\":\"2026-10-06T05:03:10Z\",\"fixed_in\":null,\"kind\":\"exception\",\"last_seen\":\"2026-10-06T05:03:11Z\",\"os\":\"linux\",\"python\":\"3.14\",\"schema\":\"dk.incident.v2\",\"status\":\"open\"}",
+      "sha256": "sha256:72977331cdfc3a8ee006eec33b26f5bd343ff892c2a09cc1be3df5027f0a194a"
+    },
+    {
+      "name": "redaction",
+      "about": "friction whose command carries a secret-shaped token and an absolute path: redacted to [REDACTED] and <path>; the summary and detail carrying both are dropped",
+      "source": {
+        "schema": "dk.dkify-incident.v1",
+        "fp": "fedcba9876543210",
+        "kind": "friction",
+        "command": "deploy --token sk-ant-FAKE-not-a-real-key-0000 /home/dev/acme/scripts/run.sh",
+        "exc_type": "",
+        "frame": "",
+        "summary": "verify leaked sk-ant-FAKE-not-a-real-key-0000 from /home/dev/acme/.env",
+        "first": "2026-10-05T10:00:00Z",
+        "count": 1,
+        "status": "open",
+        "projects": [
+          "acme"
+        ],
+        "last": "2026-10-05T10:00:00Z",
+        "version": "3.9.0",
+        "sha": null,
+        "detail": "{'path': '/home/dev/acme'}"
+      },
+      "document": {
+        "schema": "dk.incident.v2",
+        "fingerprint": "dkfpfedcba9876543210",
+        "kind": "friction",
+        "command": "deploy --token [REDACTED] <path>",
+        "exc_type": null,
+        "dkify_version": "3.9.0",
+        "os": "linux",
+        "python": "3.14",
+        "count": 1,
+        "first_seen": "2026-10-05T10:00:00Z",
+        "last_seen": "2026-10-05T10:00:00Z",
+        "status": "open",
+        "fixed_in": null,
+        "agent_counts": {
+          "claude": 0,
+          "codex": 0,
+          "omp": 0,
+          "unknown": 1
+        }
+      },
+      "canonical": "{\"agent_counts\":{\"claude\":0,\"codex\":0,\"omp\":0,\"unknown\":1},\"command\":\"deploy --token [REDACTED] <path>\",\"count\":1,\"dkify_version\":\"3.9.0\",\"exc_type\":null,\"fingerprint\":\"dkfpfedcba9876543210\",\"first_seen\":\"2026-10-05T10:00:00Z\",\"fixed_in\":null,\"kind\":\"friction\",\"last_seen\":\"2026-10-05T10:00:00Z\",\"os\":\"linux\",\"python\":\"3.14\",\"schema\":\"dk.incident.v2\",\"status\":\"open\"}",
+      "sha256": "sha256:b1d71c2886824b4dd3dbdf0e78d4f00589e5ca66a2a7e4284344b5567f15e6ad"
+    },
+    {
+      "name": "fixed",
+      "about": "marked fixed: status and the fixing commit",
+      "source": {
+        "schema": "dk.dkify-incident.v1",
+        "fp": "00000000deadbeef",
+        "kind": "hook_slow",
+        "command": "hook tag-gate",
+        "exc_type": "",
+        "frame": "dkify/tasks_cli.py:cmd_tasks",
+        "summary": "RuntimeError: boom",
+        "first": "2026-10-06T05:03:10Z",
+        "count": 2,
+        "status": "fixed",
+        "projects": [
+          "acme"
+        ],
+        "last": "2026-10-06T05:03:11Z",
+        "version": "3.9.0",
+        "sha": "0123456789abcdef0123456789abcdef01234567",
+        "traceback": "Traceback (most recent call last): ...",
+        "fixed_in": "89abcdef0123456789abcdef0123456789abcdef",
+        "seen_after_fix": "2026-10-07T00:00:00Z"
+      },
+      "document": {
+        "schema": "dk.incident.v2",
+        "fingerprint": "dkfp00000000deadbeef",
+        "kind": "hook_slow",
+        "command": "hook tag-gate",
+        "exc_type": null,
+        "dkify_version": "3.9.0",
+        "os": "linux",
+        "python": "3.14",
+        "count": 2,
+        "first_seen": "2026-10-06T05:03:10Z",
+        "last_seen": "2026-10-06T05:03:11Z",
+        "status": "fixed",
+        "fixed_in": "89abcdef0123456789abcdef0123456789abcdef",
+        "agent_counts": {
+          "claude": 0,
+          "codex": 0,
+          "omp": 0,
+          "unknown": 2
+        }
+      },
+      "canonical": "{\"agent_counts\":{\"claude\":0,\"codex\":0,\"omp\":0,\"unknown\":2},\"command\":\"hook tag-gate\",\"count\":2,\"dkify_version\":\"3.9.0\",\"exc_type\":null,\"fingerprint\":\"dkfp00000000deadbeef\",\"first_seen\":\"2026-10-06T05:03:10Z\",\"fixed_in\":\"89abcdef0123456789abcdef0123456789abcdef\",\"kind\":\"hook_slow\",\"last_seen\":\"2026-10-06T05:03:11Z\",\"os\":\"linux\",\"python\":\"3.14\",\"schema\":\"dk.incident.v2\",\"status\":\"fixed\"}",
+      "sha256": "sha256:b4202a868bf4c5f594d3be411571680b3dd11c771529ea87a206d266814cac0d"
+    },
+    {
+      "name": "fixed-in-not-a-sha",
+      "about": "a fixed_in that is no commit sha is null",
+      "source": {
+        "schema": "dk.dkify-incident.v1",
+        "fp": "1111111111111111",
+        "kind": "hook_slow",
+        "command": "hook tag-gate",
+        "exc_type": "",
+        "frame": "dkify/tasks_cli.py:cmd_tasks",
+        "summary": "RuntimeError: boom",
+        "first": "2026-10-06T05:03:10Z",
+        "count": 2,
+        "status": "fixed",
+        "projects": [
+          "acme"
+        ],
+        "last": "2026-10-06T05:03:11Z",
+        "version": "3.9.0",
+        "sha": "0123456789abcdef0123456789abcdef01234567",
+        "traceback": "Traceback (most recent call last): ...",
+        "fixed_in": "main",
+        "seen_after_fix": "2026-10-07T00:00:00Z"
+      },
+      "document": {
+        "schema": "dk.incident.v2",
+        "fingerprint": "dkfp1111111111111111",
+        "kind": "hook_slow",
+        "command": "hook tag-gate",
+        "exc_type": null,
+        "dkify_version": "3.9.0",
+        "os": "linux",
+        "python": "3.14",
+        "count": 2,
+        "first_seen": "2026-10-06T05:03:10Z",
+        "last_seen": "2026-10-06T05:03:11Z",
+        "status": "fixed",
+        "fixed_in": null,
+        "agent_counts": {
+          "claude": 0,
+          "codex": 0,
+          "omp": 0,
+          "unknown": 2
+        }
+      },
+      "canonical": "{\"agent_counts\":{\"claude\":0,\"codex\":0,\"omp\":0,\"unknown\":2},\"command\":\"hook tag-gate\",\"count\":2,\"dkify_version\":\"3.9.0\",\"exc_type\":null,\"fingerprint\":\"dkfp1111111111111111\",\"first_seen\":\"2026-10-06T05:03:10Z\",\"fixed_in\":null,\"kind\":\"hook_slow\",\"last_seen\":\"2026-10-06T05:03:11Z\",\"os\":\"linux\",\"python\":\"3.14\",\"schema\":\"dk.incident.v2\",\"status\":\"fixed\"}",
+      "sha256": "sha256:3a3aa5b2174bc00254236a737194d9424aecf1b17d072b548c4462f7e248b6bd"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "unknown-agent-key",
+      "reason": "only fixed allowlisted attribution labels may leave the machine",
+      "document": {
+        "schema": "dk.incident.v2",
+        "fingerprint": "dkfp0123456789abcdef",
+        "kind": "exception",
+        "command": "tasks",
+        "exc_type": "RuntimeError",
+        "dkify_version": "3.9.0",
+        "os": "linux",
+        "python": "3.14",
+        "count": 2,
+        "first_seen": "2026-10-06T05:03:10Z",
+        "last_seen": "2026-10-06T05:03:11Z",
+        "status": "open",
+        "fixed_in": null,
+        "agent_counts": {
+          "claude": 1,
+          "codex": 1,
+          "omp": 0,
+          "unknown": 0,
+          "private-agent": 1
+        }
+      }
+    }
+  ]
+}

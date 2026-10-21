@@ -159,6 +159,7 @@ def rename(project: Path, old: str, new: str) -> dict:
     import os
 
     if FEATURE_DIR.match(old) and not (specs_dir(project) / old).exists() and new in all_features(project):
+        _rename_idle(project, old)
         carried = _carry(project, old, new)[0]
         return {"feature": new, "old": old, "carried": carried, "moved": False}
     src = resolve(project, old)
@@ -175,14 +176,10 @@ def rename(project: Path, old: str, new: str) -> dict:
         raise FeatureError(f"{new} {'is the current name' if new == name else 'already exists'}; nothing was moved")
     if (n := int(new.split("-", 1)[0])) != int(name.split("-", 1)[0]) and n in (held := [int(f.split("-", 1)[0]) for f in all_features(project)] + taken_numbers(project)):
         raise FeatureError(f"number {n:03d} is taken (a branch, the specs on a branch, or another worktree use it); the next free number is {max(held) + 1:03d}")
-    from dkify import swarm, taskrun
-
-    if busy := [t for t, snap in taskrun.open_tasks(project).items() if snap.get("feature") == name]:
-        raise FeatureError(f"{', '.join(busy)} is open on {name}; verify or abandon it first")
-    if m := next((m for m in swarm.manifests(project) if m.get("feature") == name and m.get("status") in ("prepared", "unverified")), None):
-        raise FeatureError(f"swarm run {m['run']} is open on {name}; merge or abort it first")
+    _rename_idle(project, name)
     rel = src.relative_to(project)
-    if paths.git(project, "ls-files", "--error-unmatch", str(rel / "spec.md")) is not None:
+    tracked = bool(paths.git(project, "ls-files", "--", str(rel)))
+    if tracked:
         if paths.git(project, "mv", str(rel), str(dst.relative_to(project))) is None:
             raise FeatureError(f"git mv {rel} failed; nothing was moved")
     else:
@@ -208,10 +205,20 @@ def rename(project: Path, old: str, new: str) -> dict:
     for path, line, text in (h.split(":", 2) for h in hits):
         matches[next((g for g, p in _GROUPS.items() if p.search(path)), "code")].append({"path": path, "line": int(line), "text": text.strip()})
     branch = current_branch(project)
-    commands = [f'git commit -m "docs({new}): rename feature {name} to {new}" -- {rel} {dst.relative_to(project)}', *([f"git switch -c {new}", f"git push -u origin {new}"] if branch else [])]
+    commit_paths = f"{rel} {dst.relative_to(project)}" if tracked else str(dst.relative_to(project))
+    commands = ([] if tracked else [f"git add -- {commit_paths}"]) + [f'git commit -m "docs({new}): rename feature {name} to {new}" -- {commit_paths}', *([f"git switch -c {new}", f"git push -u origin {new}"] if branch else [])]
     return {"feature": new, "old": name, "dir": str(dst.relative_to(project)), "rewritten": rewritten, "carried": carried,
             "active": pointed, "matches": matches, "branch": branch, "commands": commands,
             "note": f"history in .dk/runs/tasks.jsonl keeps {name}; each task's latest attempt was carried to {new} ({carried})"}
+
+
+def _rename_idle(project: Path, name: str) -> None:
+    from dkify import swarm, taskrun
+
+    if busy := [t for t, snap in taskrun.open_tasks(project).items() if snap.get("feature") == name]:
+        raise FeatureError(f"{', '.join(busy)} is open on {name}; verify or abandon it first")
+    if m := next((m for m in swarm.manifests(project) if m.get("feature") == name and m.get("status") in ("prepared", "unverified")), None):
+        raise FeatureError(f"swarm run {m['run']} is open on {name}; merge or abort it first")
 
 
 def _carry(project: Path, old: str, new: str) -> tuple[int, bool]:

@@ -897,7 +897,7 @@ def _versions(project: Path, cfg: dict) -> dict:
 
     from dkify import __version__, build_sha, config, install, validate
 
-    harness = [{"id": p.parent.name, "verified": None} for p in sorted((project / "harness").glob(f"*/{validate.HARNESS_FILE}"))]
+    harness = [{"id": p.parent.name, "verified": None} for p in sorted(paths.harness_base(project).glob(f"*/{validate.HARNESS_FILE}"))]
     harness += _safe(lambda: [{"id": r["name"], "verified": r["state"] == "ok"} for r in install.list_rows(project, "harness")], [])
     ops = config.ops_dir(project)
     return {"dkify_version": __version__, "dkify_sha": build_sha(), "python_version": platform.python_version(),

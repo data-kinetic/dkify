@@ -13,7 +13,8 @@ from conftest import REPO, SLACK, agents_block
 
 SRC = REPO / "src" / "dkify"
 VERSION_MEDIAN_MS = 60
-CORE_LINES = 15350  # 8k core + plugins/harness/marketplace + adopt/connect (owner ruling 2026-09-28);
+CORE_LINES = 15350
+# 8k core + plugins/harness/marketplace + adopt/connect (owner ruling 2026-09-28);
 # raised to 11,500 (2026-10-05), 11,700 and 12,000 (2026-10-06) for the 3.5 epic, and 12,100 (2026-10-07) for
 # the gate budget / process-group / teardown stack (#607, #609, #610), and 12,500 (2026-10-13) for the
 # 3.8.0 queue (#646/#651 signals, #658/#661 config, #650 adopt) and its fixes, and 13,000 (2026-10-13) for

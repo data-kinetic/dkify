@@ -549,7 +549,8 @@ def load_harness(root: Path, *, core: frozenset[str] = frozenset(), name: str | 
     directory or index entry name; default the directory name)."""
     root = Path(root)
     name = name or root.name
-    file = f"{file_prefix or f'harness/{root.name}'}/{HARNESS_FILE}"
+    family = root.parent.name if root.parent.name in ("harness", "harnesses") else "harness"
+    file = f"{file_prefix or f'{family}/{root.name}'}/{HARNESS_FILE}"
     doc, problems = read_yaml(root / HARNESS_FILE, file)
     if problems:
         return None, problems

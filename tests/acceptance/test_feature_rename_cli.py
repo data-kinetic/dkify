@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 from pathlib import Path
 
 import pytest
@@ -139,6 +140,17 @@ def test_branch_is_left_alone_and_the_commands_are_printed(tmp_path: Path) -> No
     assert all(command in out for command in commands), out
     result = json_result(rename_repo(tmp_path / "again"), "feature", "rename", OLD, NEW)
     assert result.get("branch") == OLD and result.get("commands") == commands
+
+
+def test_printed_commands_commit_an_untracked_feature(tmp_path: Path) -> None:
+    repo = rename_repo(tmp_path, committed=False)
+    result = json_result(repo, "feature", "rename", OLD, NEW)
+    for command in result["commands"]:
+        argv = shlex.split(command)
+        if argv[:2] in (["git", "add"], ["git", "commit"]):
+            repo.git(*argv[1:])
+    assert f"{NEWDIR}/spec.md" in repo.git("ls-files").splitlines()
+    assert not repo.git("status", "--porcelain", "--", DIR, NEWDIR).strip()
 
 
 def test_a_number_keeps_the_slug(tmp_path: Path) -> None:
