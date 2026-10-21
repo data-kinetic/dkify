@@ -331,6 +331,10 @@ def actual_cli(dk, upstream, tmp_path):
 def test_actual_cli_apply_repeat_resume_rollback_and_retained_provenance(actual_cli, dk, tmp_path):
     from dkify import upgrade_bootstrap as b
     invoke, commit, environment = actual_cli
+    dk.home.mkdir(exist_ok=True)
+    machine_config = dk.home / 'config.toml'
+    machine_config.write_text('# Keep explicit choices and comments.\nagents = []\n')
+    settings_before = machine_config.read_bytes(), machine_config.stat().st_mode
     destination = tmp_path / 'private/actual.json'
     reviewed = invoke('--plan', str(destination))
     assert destination.exists(), reviewed.stdout + reviewed.stderr
@@ -339,13 +343,25 @@ def test_actual_cli_apply_repeat_resume_rollback_and_retained_provenance(actual_
     assert any(item.startswith('runtime-inputs:') for item in document['current']['reconstruction']['evidence'])
     assert {'machine-share', 'hook-shim'} <= {a['surface'] for a in document['actions']}
     result = invoke('--apply', str(destination), '--yes')
-    assert result.returncode == 1, result.stdout + result.stderr  # settings deliberately deferred
+    assert result.returncode == 0, result.stdout + result.stderr
     rows = [json.loads(line) for line in result.stdout.splitlines()]
     outcome = rows[-1]
-    assert outcome['state'] == 'partial' and outcome['runtime_status'] == 'verified', result.stdout + result.stderr
+    assert outcome['state'] == 'complete' and outcome['runtime_status'] == 'verified', result.stdout + result.stderr
+    assert outcome['deferred_actions'] == []
     run_id = outcome['run_id']
     journal = dk.home / 'upgrades' / run_id
-    assert read(journal / 'run.json')['state'] == 'partial'
+    persisted = read(journal / 'run.json')
+    assert persisted['state'] == 'complete' and persisted['runtime_status'] == 'verified'
+    settings_action = next(a for a in document['actions'] if a['migration_id'] == 'settings.review.v1')
+    settings_records = [a for a in persisted['actions'] if a['action_id'] == settings_action['id']]
+    assert len(settings_records) == 1
+    record = settings_records[0]
+    assert record['state'] == 'verified'
+    assert record['before'] == record['after'] == settings_action['before'] == settings_action['after']
+    assert record['backup_path'] is None and record['backup_digest'] is None
+    assert record['validations'] == [{'id': 'config-load', 'status': 'passed',
+        'evidence': ['Target classified settings; explicit values and inheritance preserved'], 'findings': []}]
+    assert (machine_config.read_bytes(), machine_config.stat().st_mode) == settings_before
     assert read(dk.home / 'share/.dkify-share.json')['commit'] == commit
     # Recreate the durable boundary after runtime activation and before share rename.
     os.replace(dk.home / 'share', journal / 'machine-share-new')
@@ -353,18 +369,28 @@ def test_actual_cli_apply_repeat_resume_rollback_and_retained_provenance(actual_
     publication['machine-share']['state'] = 'intent'
     b.durable_json(journal / 'publication.json', publication)
     resumed = invoke('--resume', run_id, '--yes')
-    assert resumed.returncode == 1, resumed.stdout + resumed.stderr
-    assert json.loads(resumed.stdout.splitlines()[-1])['changed'] is True
+    assert resumed.returncode == 0, resumed.stdout + resumed.stderr
+    resumed_outcome = json.loads(resumed.stdout.splitlines()[-1])
+    assert resumed_outcome['changed'] is True
+    assert resumed_outcome['state'] == 'complete' and resumed_outcome['runtime_status'] == 'verified'
+    assert resumed_outcome['deferred_actions'] == []
+    assert [a for a in read(journal / 'run.json')['actions'] if a['action_id'] == settings_action['id']] == settings_records
+    assert (machine_config.read_bytes(), machine_config.stat().st_mode) == settings_before
     before = snapshot(dk.home, skip=('upgrades/',))
     for args in [('--apply', str(destination), '--yes'), ('--resume', run_id, '--yes')]:
         repeat = invoke(*args)
-        assert repeat.returncode == 1, repeat.stdout + repeat.stderr
-        assert json.loads(repeat.stdout.splitlines()[-1])['changed'] is False
+        assert repeat.returncode == 0, repeat.stdout + repeat.stderr
+        repeated_outcome = json.loads(repeat.stdout.splitlines()[-1])
+        assert repeated_outcome['changed'] is False
+        assert repeated_outcome['state'] == 'complete' and repeated_outcome['runtime_status'] == 'verified'
+        assert repeated_outcome['deferred_actions'] == []
+        assert [a for a in read(journal / 'run.json')['actions'] if a['action_id'] == settings_action['id']] == settings_records
         assert snapshot(dk.home, skip=('upgrades/',)) == before
     checked = invoke('--check', '--ref', commit)
     assert json.loads(checked.stdout.splitlines()[-1])['current']['source']['commit'] == commit, checked.stdout
     restored = invoke('--rollback', run_id, '--yes')
     assert restored.returncode == 0, restored.stdout + restored.stderr
+    assert (machine_config.read_bytes(), machine_config.stat().st_mode) == settings_before
     checked = invoke('--check', '--ref', commit)
     assert json.loads(checked.stdout.splitlines()[-1])['current']['source']['commit'] == 'a' * 40, checked.stdout
     assert not (dk.home / 'share').exists() and not (dk.home / 'bin/dkify').exists()
@@ -455,11 +481,15 @@ def test_actual_cli_blocks_new_activity_in_excluded_registered_worktree(actual_c
 
 def test_actual_cli_direct_controller_restores_when_cli_is_missing(actual_cli, dk, tmp_path):
     invoke, _, environment = actual_cli
+    dk.home.mkdir(exist_ok=True)
+    (dk.home / 'config.toml').write_text('agents = []\n')
     destination = tmp_path / 'private/missing.json'
     invoke('--plan', str(destination))
     applied = invoke('--apply', str(destination), '--yes')
     outcome = json.loads(applied.stdout.splitlines()[-1])
-    assert outcome['runtime_status'] == 'verified', applied.stdout + applied.stderr
+    assert applied.returncode == 0, applied.stdout + applied.stderr
+    assert outcome['state'] == 'complete' and outcome['runtime_status'] == 'verified', applied.stdout + applied.stderr
+    assert outcome['deferred_actions'] == []
     journal = dk.home / 'upgrades' / outcome['run_id']
     from dkify import upgrade as u
     command = u.controller_command(u.Journal(journal), 'resume')
@@ -472,7 +502,10 @@ def test_actual_cli_direct_controller_restores_when_cli_is_missing(actual_cli, d
     assert read(journal / 'run.json')['state'] == 'recovery-required'
     assert 'upgrade.interrupted' in (journal / 'events.jsonl').read_text()
     resumed = invoke('--resume', outcome['run_id'], '--yes')
-    assert resumed.returncode == 1, resumed.stdout + resumed.stderr
+    assert resumed.returncode == 0, resumed.stdout + resumed.stderr
+    resumed_outcome = json.loads(resumed.stdout.splitlines()[-1])
+    assert resumed_outcome['state'] == 'complete' and resumed_outcome['runtime_status'] == 'verified'
+    assert resumed_outcome['deferred_actions'] == []
     shutil.rmtree(environment)
     result = subprocess.run(['/bin/sh', str(journal / 'recovery-command.txt')], cwd=dk.user_home,
         env=dk.env, text=True, capture_output=True, timeout=180)
@@ -494,14 +527,23 @@ def test_existing_run_review_preconditions_and_partial_rollback(actual_cli, dk, 
     root = make_repo('empty')
     dk.init(root, agents='codex')
     (dk.home / 'bin/dkify').unlink(missing_ok=True)
+    machine_config = dk.home / 'config.toml'
+    machine_config.write_text('unknown_setting = "preserve-private-value"\n')
+    settings_before = machine_config.read_bytes()
     destination = tmp_path / 'private/existing.json'
     invoke('--plan', str(destination))
     plan = read(destination)
     applied = invoke('--apply', str(destination), '--yes')
     original = json.loads(applied.stdout.splitlines()[-1])
-    assert original['state'] == 'partial', applied.stdout + applied.stderr
+    assert applied.returncode == 1, applied.stdout + applied.stderr
+    assert original['state'] == 'partial' and original['runtime_status'] == 'verified', applied.stdout + applied.stderr
+    assert original['deferred_actions'] == ['machine-settings']
+    assert any(f['code'] == 'doctor.config-unknown' and f['root'] is None for f in original['findings'])
+    assert 'preserve-private-value' not in json.dumps(plan) + applied.stdout + applied.stderr
+    assert machine_config.read_bytes() == settings_before
     run_id = original['run_id']
     directory = dk.home / 'upgrades' / run_id
+    assert not any(a['action_id'] == 'machine-settings' for a in read(directory / 'run.json')['actions'])
     before = snapshot(dk.home)
     for operation in ('resume', 'rollback'):
         refused = invoke('--' + operation, run_id)
@@ -519,7 +561,7 @@ def test_existing_run_review_preconditions_and_partial_rollback(actual_cli, dk, 
             assert rows['machine-share']['after'] == next(a['before'] for a in plan['actions'] if a['id'] == 'machine-share')
             assert rows['machine-share']['backup']['valid'] is True
         else:
-            assert any(row['outcome'] == 'deferred' for row in rows.values())
+            assert rows['machine-settings']['outcome'] == 'deferred'
         assert snapshot(dk.home) == before
     # Rejections on an already partially applied run retain prior recovery/findings.
     config = root / '.dk/config.toml'
@@ -563,6 +605,7 @@ def test_existing_run_review_preconditions_and_partial_rollback(actual_cli, dk, 
         assert all(finding in outcome['findings'] for finding in original['findings'])
         assert snapshot(environment) == runtime_before
         assert owned.read_bytes().endswith(b'# user edit\n')
+        assert machine_config.read_bytes() == settings_before
 
 
 def test_operation_consent_cancellation_uses_same_review(monkeypatch, capsys):

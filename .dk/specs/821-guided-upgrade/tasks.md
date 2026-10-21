@@ -41,7 +41,7 @@ All production additions depend on recording T004. Nick approved local stage clo
 
 - [x] T026 [US2] [needs:T025] [kind:test] [model:premium] Observe a proven live installer interruption boundary and prove unrecognized partial-file refusal without weakening recovery checks (FR-004, SC-004) — `tests/acceptance/test_upgrade_recovery.py`
 
-- [ ] T014 [US3] [needs:T013,T025,T026] [kind:code] [model:premium] Align reviewed layered settings and agent surfaces while preserving inheritance and server locks (FR-007, FR-008) — `src/dkify/upgrade.py`, `src/dkify/config.py`, `tests/unit/test_upgrade_settings.py`, `tests/acceptance/test_upgrade_cli.py`
+- [x] T014 [US3] [needs:T013,T025,T026] [kind:code] [model:premium] Align reviewed layered settings and agent surfaces while preserving inheritance and server locks (FR-007, FR-008) — `src/dkify/upgrade.py`, `src/dkify/config.py`, `tests/unit/test_upgrade_settings.py`, `tests/acceptance/test_upgrade_cli.py`
 - [ ] T015 [US3] [needs:T014] [kind:code] [model:mid] Validate selected roots and report verified/manual/trust/partial outcomes with next actions (FR-009, FR-013, SC-001, SC-003) — `src/dkify/upgrade.py`, `tests/acceptance/test_upgrade_fleet.py`
 
 ## Phase 7 — US4 terminal experience

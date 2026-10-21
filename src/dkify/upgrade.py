@@ -577,7 +577,7 @@ def preview_v1(request: dict) -> dict:
     from dkify import config, emit, paths, scaffold
 
     root = Path(request["root"]) if request.get("root") else None
-    result = {"protocol": PREVIEW_PROTOCOL, "supported": True, "settings": [], "values": {}, "choices": {},
+    result = {"protocol": PREVIEW_PROTOCOL, "supported": True, "settings": [], "layer_settings": [], "values": {}, "choices": {},
               "actions": [], "images": {}, "input_fingerprints": [], "findings": [], "ownership_valid": False,
               "configured_agents": [], "available_agents": [], "format": "unknown", "dirty_paths": []}
     result["findings"].append(_finding("upgrade.validation-failed", root,
@@ -590,30 +590,33 @@ def preview_v1(request: dict) -> dict:
             inputs = _inputs(root)
             result["input_fingerprints"] = [fingerprint(path) for path in inputs]
             review = config.review(root, request.get("previous"))
-            for key in ("settings", "values", "choices"):
+            for key in ("settings", "layer_settings", "values", "choices"):
                 result[key] = review[key]
             for key in review["invalid"]:
                 result["findings"].append(_finding("doctor.config-invalid", root, "Unsupported setting value", key=key, severity="error"))
             for key in review["rejected"]:
                 result["findings"].append(_finding("doctor.config-locked", root, "Server lock overrides an explicit setting", key=key))
-            for setting in review["settings"]:
-                if setting["classification"] in ("unknown-review", "deprecated-review"):
-                    result["findings"].append(_finding("doctor.config-unknown", root, "Setting needs target compatibility review", key=setting["key"]))
-            if root is None or review["invalid"]:
+            for key in sorted({row["key"] for row in review["settings"] + review["layer_settings"]
+                               if row["classification"] in ("unknown-review", "deprecated-review")} |
+                              {key for key, value in review["values"].items() if not value["known"]}):
+                result["findings"].append(_finding("doctor.config-unknown", root, "Setting needs target compatibility review", key=key))
+            if review["invalid"]:
                 return result
-            if paths.live_3x(root) or not (root / ".dk/config.toml").is_file():
-                result["format"] = "legacy-yaml" if paths.live_3x(root) else "unknown"
-                result["findings"].append(_finding("upgrade.unsupported-format", root, "Unsupported format; follow UPGRADING.md and the archived 3.x bridge, or migrate manually"))
-                return result
-            result["format"] = "modern-toml"
             agents = config.load(root)[0].get("agents", [])
             result["configured_agents"] = agents
             result["available_agents"] = [agent for agent in config.CHOICES["agents"] if shutil.which(agent)]
             for agent in agents:
                 if agent not in result["available_agents"]:
                     result["findings"].append(_finding("doctor.agent-missing", root, f"Configured {agent} binary is unavailable"))
-            if "codex" in agents:
+            if root is not None and "codex" in agents:
                 result["findings"].append(_finding("doctor.hook-trust-required", root, "Codex hook trust requires user verification", path=".codex/hooks.json"))
+            if root is None:
+                return result
+            if paths.live_3x(root) or not (root / ".dk/config.toml").is_file():
+                result["format"] = "legacy-yaml" if paths.live_3x(root) else "unknown"
+                result["findings"].append(_finding("upgrade.unsupported-format", root, "Unsupported format; follow UPGRADING.md and the archived 3.x bridge, or migrate manually"))
+                return result
+            result["format"] = "modern-toml"
             result["dirty_paths"] = dirty_paths(root)
             git_state = [_read_git(root, *args) for args in (("ls-files", "--stage", "-z"), ("ls-tree", "-rz", "HEAD"), ("rev-parse", "HEAD"))]
             result["input_fingerprints"].append({"identity": str(root) + "#git-state", "state": "runtime",
@@ -834,12 +837,14 @@ def build_plan(current: dict, target: dict, selectors: list[str], select_all: bo
     selected = [str(Path(name).resolve()) for name in selectors]
     if len(set(selected)) != len(selected) or not set(selected) <= registered:
         raise DiscoveryError("Project selectors must be unique registered canonical roots")
-    findings, actions, inputs, choices = [], [], {}, {}
+    findings, actions, inputs, choices, layers = [], [], {}, {}, {}
     def assess(root):
         baseline = preview_v1({'root': str(root) if root else None})
         assessment = target_preview(target, root, baseline.get('values'), proven=(proven or {}).get(str(root), {}))
         if not assessment.get('supported'):
             raise DiscoveryError("Target pure preview protocol is unavailable; manual upgrade required")
+        if not isinstance(assessment.get('layer_settings'), list):
+            assessment['findings'].append(_finding('doctor.config-unknown', root, 'Target cannot review every explicit settings layer; manual review required'))
         for item in assessment['input_fingerprints']:
             if item['identity'] in inputs and inputs[item['identity']] != item:
                 raise DiscoveryError("Preview inputs changed during assessment")
@@ -855,6 +860,7 @@ def build_plan(current: dict, target: dict, selectors: list[str], select_all: bo
         if row['reachable'] and row['common_dir']:
             result = assess(Path(row['root']))
             choices[row['root']] = result['choices']
+            layers[row['root']] = result.get('layer_settings')
             for key in ('settings', 'ownership_valid', 'configured_agents', 'available_agents', 'format', 'dirty_paths'):
                 row[key] = result[key]
             row['findings'].extend(result['findings'])
@@ -890,7 +896,8 @@ def build_plan(current: dict, target: dict, selectors: list[str], select_all: bo
         actions.append({'id': identity, 'scope': 'machine', 'root': root, 'surface': 'manual-review',
             'path': None, 'destination': None, 'kind': 'manual', 'ownership': 'user-owned-review',
             'before': image, 'after': image, 'migration_id': 'settings.review.v1',
-            'reason': _json({'settings': review['settings'], 'choices': review['choices'], 'project_choices': choices}),
+            'reason': _json({'settings': review['settings'], 'layer_settings': review.get('layer_settings'),
+                             'choices': review['choices'], 'project_choices': choices, 'project_layers': layers}),
             'backup_required': False, 'validation_ids': ['config-load'], 'depends_on': []})
     def runtime_image(value):
         return {'identity': value['source']['commit'] or 'unknown-installed-runtime', 'state': 'runtime',
@@ -1494,6 +1501,36 @@ def fresh_plan(plan: dict, journal=None) -> None:
                 raise DiscoveryError('Retained executable differs from reviewed input')
 
 
+def settings_preserved(plan: dict, action: dict) -> bool:
+    """A classified informational review requires no configuration write or provider decision."""
+    if action.get('migration_id') != 'settings.review.v1':
+        return False
+    try:
+        review = json.loads(action['reason'])
+        if not isinstance(review, dict) or not isinstance(review.get('layer_settings'), list):
+            return False
+        rows = review['settings'] + review['layer_settings']
+        return bool(rows) and all(row['classification'] in ('unchanged', 'inherited-change', 'locked')
+            and not row['explicit_change'] for row in rows) and not any(
+                item['root'] is None and (item['code'].startswith('doctor.config-') or item['code'] in
+                ('upgrade.ownership-conflict', 'doctor.agent-missing', 'doctor.hook-trust-required'))
+                for item in plan['findings'])
+    except (ValueError, KeyError, TypeError):
+        return False
+
+
+def record_settings_review(journal):
+    """Record preserved settings after fresh-plan checks; this is validation, never a file mutation."""
+    for action in journal.ordered:
+        if settings_preserved(journal.plan, action) and not journal._record(action):
+            journal.run['actions'].append({'action_id': action['id'], 'state': 'verified',
+                'before': action['before'], 'after': action['after'], 'backup_path': None, 'backup_digest': None,
+                'updated_at': datetime.now(timezone.utc).isoformat(), 'validations': [{'id': 'config-load',
+                    'status': 'passed', 'evidence': ['Target classified settings; explicit values and inheritance preserved'],
+                    'findings': []}]})
+            journal.save()
+
+
 def operation_review(plan: dict, operation: str, journal=None) -> dict:
     """Read-only restoration/remaining-scope review shared by terminal and automation."""
     from dkify import upgrade_bootstrap as b
@@ -1532,7 +1569,7 @@ def operation_review(plan: dict, operation: str, journal=None) -> dict:
                 except (OSError, ValueError) as exc:
                     row.update(outcome='conflict', conflict=str(exc))
         elif action['kind'] == 'manual' or rollback and not state:
-            row['outcome'] = 'untouched' if rollback else 'deferred'
+            row['outcome'] = 'untouched' if rollback else 'preserved' if settings_preserved(plan, action) else 'deferred'
             if rollback:
                 row.update(kind='preserve', reason='No recorded mutation; preserve this surface')
         else:
@@ -1920,7 +1957,9 @@ def controller_main(directory: str, operation: str) -> int:
                 if journal.plan['selected_roots']:
                     fresh_plan(journal.plan, journal)
                 changed |= migrate_projects(journal)
-                deferred = any(a['kind'] == 'manual' or a['scope'] == 'project' for a in journal.ordered)
+                record_settings_review(journal)
+                deferred = any(a['scope'] == 'project' or a['kind'] == 'manual' and not settings_preserved(journal.plan, a)
+                               for a in journal.ordered)
                 journal.run['state'] = 'partial' if deferred else 'complete'
                 journal.run['findings'] = [item for item in journal.plan['findings']
                     if item['code'] != 'upgrade.recovery-unproven']
@@ -1932,7 +1971,7 @@ def controller_main(directory: str, operation: str) -> int:
             journal.save()
             mutation_event(journal, 'upgrade.finished', state=journal.run['state'])
             emit.result(dict(journal.run, changed=changed, excluded_roots=journal.plan['excluded_roots'],
-                deferred_actions=[a['id'] for a in journal.ordered if a['kind'] == 'manual']), 'Upgrade ' + journal.run['state'] + '; optional: dk-memory-audit')
+                deferred_actions=[a['id'] for a in journal.ordered if a['kind'] == 'manual' and not settings_preserved(journal.plan, a)]), 'Upgrade ' + journal.run['state'] + '; optional: dk-memory-audit')
             return 1 if journal.run['state'] == 'partial' else 0
     except KeyboardInterrupt as exc:
         changed |= before is not None and mutation_images(journal) != before
