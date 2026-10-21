@@ -152,6 +152,12 @@ def test_codex_gets_the_read_only_allow_rules(project):
     assert ".codex/rules/dkify.rules" not in render.owned_globs({"agents": ["claude"]})
 
 
+def test_codex_allows_ground_status(project):
+    rules = (project / ".codex" / "rules" / "dkify.rules").read_text()
+    assert '["dkify", "ground", "status"]' in rules and '["dkify", "--json", "ground", "status"]' in rules
+    assert '"model"' not in rules  # `model init` and `model render` write
+
+
 def test_sync_says_to_reapprove_when_codex_hooks_change(project, capsys):
     hooks_json = project / ".codex" / "hooks.json"
     hooks_json.write_text(hooks_json.read_text().replace("--agent codex", ""))  # what pre-#571 dkify wrote

@@ -13,7 +13,8 @@ How to use
 
 What each section becomes
   Outcome                        → the spec's "why" and its top-level success criteria (SC-…)
-  Current state / Evidence       → research.md and plan.md context; stops the agent re-discovering facts
+  Current state / Evidence       → research.md and plan.md context; stops the agent re-discovering facts.
+                                   Facts already in .dk/ground/ are cited as .dk/ground/<area>.md, not restated
   Workstreams                    → one prioritised user story each (P1, P2 …), its FRs and acceptance
                                    scenarios; "Done when" becomes measurable SCs and verification tasks
   Constraints                    → plan constraints and principles; violations are critical findings
@@ -36,7 +37,8 @@ looks like to a user or operator, not which files change.>
 
 ## Current state (verified)
 
-<Facts the agent has checked, each with how it was checked. Unverified beliefs go under Open questions.>
+<Facts the agent has checked, each with how it was checked. Unverified beliefs go under Open questions. A fact that
+.dk/ground/<area>.md already holds fresh (`dkify ground status`) is cited by that file, not restated.>
 
 | | Production | Staging |
 |---|---|---|
