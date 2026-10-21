@@ -1,0 +1,19 @@
+{
+  "feature": "821-guided-upgrade",
+  "phase": "stages",
+  "stage": 1,
+  "wave": 1,
+  "strategy": "swarm",
+  "open_tasks": [
+    "T001",
+    "T002",
+    "T003"
+  ],
+  "escalations": {},
+  "reviews": {},
+  "blocked": [
+    "T004"
+  ],
+  "stopped": null,
+  "updated": "2026-10-21T12:18:48.589941+00:00"
+}
