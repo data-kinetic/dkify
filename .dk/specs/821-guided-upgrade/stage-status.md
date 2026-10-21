@@ -103,7 +103,7 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ✅  Stage 6 ⏳
 **Merge sha**: —
 
 - ✅ T016 — Terminal review/fallbacks
-- ⏳ T027 — Exact dynamic catalog-count diagnostic regression
+- ✅ T027 — Exact dynamic catalog-count diagnostic regression
 - ⏳ T017 — Alignment skill
 - ⏳ T018 — Memory audit skill
 - ⏳ T019 — Upgrade/recovery documentation
@@ -129,4 +129,4 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ✅  Stage 6 ⏳
 - 2026-10-21: Split the original milestone outline into six stages so setup/foundation precedes the explicit owner-allocation stage; no approved budget change was inferred.
 - 2026-10-21: T001-T003 landed and independently approved; Stage 1 is ready for closure. T010 now explicitly declares later packaged schema copies; no production files were added.
 
-**Next action**: Implement T027 catalog-count regression, then restore exact approved T017/T018 in fresh parallel worktrees; T019/T020 follow.
+**Next action**: Restore exact approved T017/T018 in fresh parallel worktrees, then T019/T020.

@@ -244,3 +244,7 @@ T016317b1d13 integrated21fb7ac5/tick4d339f23;firstfull3795passed/3optionallegacy
 T017109focused, finalfreshalignmentreviewall7sourcebytes/modes exact andhiddenoriginscorrect, judge0.95. T018110focused, finalfreshauditall10sourcebytes/modes exact,sixqualifiedfindings/localoverride/history/manualenforcement/redactioncanary andwithheldevidencelimits,judge0.94. Firstalignmentforwardmissedhiddenfiles; memorypreflightfixturelabelremoved andgenericredactionmisses fixedwithtestedrecipebeforefinalfreshproof. Allpriorreports retainedprivately; no actualmemorychanges.
 
 T017firstfullgatefailedstale16skill countafter2364pass3skip264.49s;T018neverfullverified. Wave23archived/stashrestored, exactapprovedsnapshots retained. Addtest-onlyT027(phase8) derivingstrictmissingcountfromrenderedfilesbeforedeletion; thenexactskillsretry. Core18309/18350 unchanged;22/27landed; userdrafts preserved.
+
+## T027 catalog consumer verified (2026-10-21)
+
+Verified2b852945/integrated2b407d77/tick0ede5d5e; 13focused and3795fullpassed/3optionallegacy skips228.19s, judge0.99. Actual positive rendered count replaces stale16literal; hooks/registry/repair assertions unchanged. No core/runtime changes. Next exact skill snapshots.

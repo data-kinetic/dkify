@@ -1,6 +1,6 @@
 # Build execution plan: 821-guided-upgrade
 
-Current: Stages 1–5 closed locally;22/27 tasks landed. Stage6 T027 mid→premium test-only baseline correction, judged; then exact approved T017/T018 mid parallel, thenT019mid/T020premium parallel. Allfive tasks judged. Core18,309/18,350 leaves41; remainingtasksaddno core. No unassignedcritical/highfinding.
+Current: Stages 1–5 closed locally;23/27 tasks landed. Stage6 T027 verified and reviewed; exact approved T017/T018 mid parallel next, thenT019mid/T020premium parallel. Allfive tasks judged. Core18,309/18,350 leaves41; remainingtasksaddno core. No unassignedcritical/highfinding.
 
 
 ## Stage 1 — Setup and feasibility
@@ -125,3 +125,5 @@ T016317b1d13 integrated21fb7ac5/tick4d339f23, firstfull3795pass/3optionalskips20
 T017 revisedcanonical664376d4 passes109focused andfreshforwardall7sourcebytes/modes exact, origins/constraints observed, judge0.95. Firstfullgate run20261021T144406-23bddd failed after2364pass3skip264.49s solelycontexttruth fixed16skill expectation. T018 final8fccb997 passes110focused, newtestedisolated redactingreader/canary; freshauditall10sourcebytes/modes exact, sixqualifiedfindings, hiddenauthority/history/localoverride/enforcement/secrethandling andwithheldevidencelimit observed, judge0.94. NoT018fullverify yet. Earlierforwardreader gaps andfixturelabelpreflight retainedprivately; sourcechanges/readerscorrectedbeforefinalproof.
 
 Wave23 officiallyarchived: T017failedattemptref retained, T018abandonedbeforeverify, both exactapprovedsnapshots/manifests retained ignored run20261021T144345-7338aa/{T017,T018}-approved. AddT027 owns ONLYtest_context_truth.py beforebothskills. Comparemissingcountstrictlywith actualrenderedSKILL.md count capturedbefore deletion, assertpositivecount, retainhook/unregistered/repairassertions; no hardcodedcatalogsize or broad either-count allowance. Testonlybaseline passes withoutnewskills andwithfuturecatalogs. Freshworkersbeginbeforeexactrestore; no production/skillchangesornewsemanticrerununlesshashchanges. No cap/dependency/gatechange, all14FR/sevenSCassigned, Jevnotconfigured; graphcheck/MEMHYbeforeprepare.
+
+T027 verified2b852945/integrated2b407d77, 3795passed/3optionallegacy skips228.19s, judge0.99. A10 resolved; strict catalog consumer now follows rendered count. Restore exact approved skill snapshots next; all14FR/sevenSC remain assigned, no unassignedcritical/highfinding.

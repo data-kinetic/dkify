@@ -52,3 +52,5 @@ T015d9f86447 integratedb2e4ed89/tickc698b2da; secondfull3770pass3skip210.46s, la
 T016317b1d13 integrated21fb7ac5/tick4d339f23 firstfull3795pass3skip209.68s;25PTYgreen,sourcejudge0.91. Core18309/18350 leaves41;22/26landed. NextT017/T018 parallel, thenT019/T020. Private/publicrawforwardfixtures inignored .dk/runs/821-forward-public and821-forward-private; evaluatorreads ONLYpublicskill/rawsources, neverprivateexpected/hashes. Leadcomparesreports/sourcebytesafterward.
 
 Wave23 archived for separateT027 contexttruthcatalogcountbaseline: T017firstfullfailed2364pass3skip264.49s;T018notverified. Bothsourceapprovedandfreshsemanticproofpasses(7/10sourcebytes/modes exact), skillhashes664376d4/8fccb997. Exactfiles/manifests ignored run20261021T144345-7338aa/T017-approved,T018-approved. Rootpublicfinalfixtures .dk/runs/821-forward-public/{alignment,memory}, privatebaselines .dk/runs/821-forward-private; no evaluatorreadprivateanswers.22/27landed;T027test-onlynext, thenfreshworkersrestoreapprovedsnapshots.
+
+T027 landed2b407d77;23/27 tasks complete. Next exact approved T017/T018 snapshots, then docs/end-to-end; no unassigned blocker.
