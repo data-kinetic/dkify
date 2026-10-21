@@ -1,0 +1,50 @@
+# Tasks: 821-guided-upgrade
+
+All production additions depend on the measured owner-allocation gate T004. The existing core cap remains unchanged. Experiments are maintainer-only and must never be used as a hidden production updater. Every task uses isolated machine/project state in its tests.
+
+## Phase 1 — Setup
+
+- [ ] T001 [P] [kind:setup] [model:mid] Measure the current core footprint and document concrete allocation/reclaim options without changing the cap (FR-001, FR-004) — `scripts/upgrade_footprint.py`, `tests/unit/test_upgrade_footprint.py`, `.dk/specs/821-guided-upgrade/verification/core-allocation.md`
+- [ ] T002 [P] [kind:test] [model:premium] Prove actual isolated uv replacement and offline recovery across declared interruption boundaries (FR-004, SC-004) — `scripts/upgrade_recovery_spike.py`, `tests/unit/test_upgrade_spikes.py`, `.dk/specs/821-guided-upgrade/verification/recovery.md`
+
+## Phase 2 — Foundational
+
+- [ ] T003 [kind:setup] [model:mid] Define data-only plan/run/install contracts with fixture controls and typed diagnostic codes (FR-002, FR-003, FR-004, FR-009, FR-013) — `schemas/dk.upgrade.plan.v1.json`, `schemas/dk.upgrade.run.v1.json`, `schemas/dk.upgrade.install.v1.json`, `tests/fixtures/upgrade/`, `tests/unit/test_upgrade_contracts.py`, `.dk/specs/821-guided-upgrade/contracts/diagnostics.md`
+
+## Phase 3 — Operator allocation
+
+- [ ] ⛔ T004 (blocked — operator-sign-off: approve an exact measured core allocation or reclaim scope after T001-T003) [kind:setup] [model:premium] Record the owner's allocation and recovery support decision before any production additions (FR-004) — `.dk/specs/821-guided-upgrade/verification/T004.md`, `.dk/memory/decisions.md`
+
+## Phase 4 — US1 read-only discovery and preview
+
+- [ ] T005 [US1] [kind:refactor] [model:premium] Extract typed doctor collection with stable codes while preserving current output and exit behavior (FR-009) — `src/dkify/doctor.py`, `tests/unit/test_doctor_hygiene.py`, `tests/unit/test_upgrade_doctor.py`
+- [ ] T006 [P] [US1] [kind:code] [model:premium] Resolve trusted immutable upstream commits and installed provenance without touching the installation (FR-001, FR-003) — `src/dkify/upgrade.py`, `tests/unit/test_upgrade.py`
+- [ ] T007 [US1] [needs:T005,T006] [kind:code] [model:premium] Assess registered worktrees and configuration/ownership changes through a pure preview path (FR-002, FR-005, FR-007, FR-008) — `src/dkify/upgrade.py`, `src/dkify/scaffold.py`, `src/dkify/config.py`, `tests/unit/test_upgrade_inventory.py`, `tests/unit/test_sync_check.py`
+- [ ] T008 [US1] [needs:T007] [kind:code] [model:mid] Register nonmutating check/plan modes with canonical fingerprints and structured outcomes (FR-001, FR-002, FR-003, FR-010, FR-013, SC-002, SC-005) — `src/dkify/upgrade.py`, `src/dkify/cli.py`, `tests/acceptance/test_upgrade.py`
+
+## Phase 5 — US2 recoverable shared activation
+
+- [ ] T009 [P] [US2] [kind:code] [model:premium] Publish additive source/share receipts with same-version commit validation and preserved caches (FR-001, FR-004, FR-006) — `src/dkify/__init__.py`, `src/dkify/paths.py`, `src/dkify/scaffold.py`, `install.sh`, `tests/unit/test_upgrade_receipts.py`
+- [ ] T010 [P] [US2] [kind:code] [model:premium] Implement private durable journal and conflict-aware file restoration with machine/project locks (FR-003, FR-004, FR-006, SC-004) — `src/dkify/upgrade.py`, `tests/unit/test_upgrade_journal.py`
+- [ ] T011 [US2] [needs:T009,T010] [kind:code] [model:premium] Implement stable external uv handoff and offline reconstruction using the proven support boundary (FR-004) — `src/dkify/upgrade_bootstrap.py`, `tests/unit/test_upgrade_bootstrap.py`, `tests/acceptance/test_upgrade_recovery.py`
+- [ ] T012 [US2] [needs:T011] [kind:code] [model:premium] Wire apply/resume/rollback with exact-plan consent and fresh activity/input validation (FR-003, FR-004, FR-005, FR-010, FR-013) — `src/dkify/upgrade.py`, `tests/acceptance/test_upgrade.py`, `tests/acceptance/test_upgrade_recovery.py`
+
+## Phase 6 — US3 selected repository alignment
+
+- [ ] T013 [US3] [kind:code] [model:premium] Apply declared modern-format ownership migrations with reversible file actions and legacy refusal (FR-006, FR-014, SC-003, SC-005) — `src/dkify/upgrade.py`, `src/dkify/scaffold.py`, `tests/unit/test_upgrade_migrations.py`
+- [ ] T014 [US3] [needs:T013] [kind:code] [model:premium] Align reviewed layered settings and agent surfaces while preserving inheritance and server locks (FR-007, FR-008) — `src/dkify/upgrade.py`, `src/dkify/config.py`, `tests/unit/test_upgrade_settings.py`
+- [ ] T015 [US3] [needs:T014] [kind:code] [model:mid] Validate selected roots and report verified/manual/trust/partial outcomes with next actions (FR-009, FR-013, SC-001, SC-003) — `src/dkify/upgrade.py`, `tests/acceptance/test_upgrade_fleet.py`
+
+## Phase 7 — US4 terminal experience
+
+- [ ] T016 [US4] [kind:code] [model:mid] Add selectable terminal review with resize/cancel and numbered-prompt fallback over the common plan engine (FR-010, SC-006) — `src/dkify/upgrade_ui.py`, `src/dkify/upgrade.py`, `tests/acceptance/test_upgrade_tui.py`
+
+## Phase 8 — US5 alignment and memory skills
+
+- [ ] T017 [P] [US5] [kind:docs] [model:mid] Ship the current-session alignment skill with scoped approval and doctor verification guidance (FR-011) — `src/dkify/share/commands/dk-upgrade.md`, `tests/unit/test_skill_lint.py`, `tests/unit/test_upgrade_skills.py`
+- [ ] T018 [P] [US5] [kind:docs] [model:mid] Ship the evidence-linked recommendation-only memory audit skill with authority and nonmutation controls (FR-012, SC-007) — `src/dkify/share/commands/dk-memory-audit.md`, `tests/unit/test_upgrade_memory_audit.py`
+
+## Phase 9 — Polish and integration
+
+- [ ] T019 [kind:docs] [model:mid] Document the upgrade/recovery support matrix and current installer/legacy behavior (FR-013, FR-014) — `UPGRADING.md`, `docs/development.md`, `.dk/specs/821-guided-upgrade/quickstart.md`
+- [ ] T020 [kind:test] [model:premium] Prove the complete isolated fleet workflow including preservation, recovery and noninteractive controls (FR-001, FR-002, FR-003, FR-004, FR-005, FR-006, FR-007, FR-008, FR-009, FR-010, FR-011, FR-012, FR-013, FR-014) — `tests/acceptance/test_upgrade_end_to_end.py`, `tests/fixtures/upgrade/`
