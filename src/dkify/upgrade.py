@@ -1,4 +1,4 @@
-"""Read-only upgrade discovery; receipts describe evidence, never activation permission."""
+"""Reviewed upgrades; receipts describe evidence, never activation permission."""
 from __future__ import annotations
 
 from contextlib import nullcontext
@@ -23,6 +23,10 @@ COMMIT = re.compile(r"[0-9a-f]{40}\Z")
 
 class DiscoveryError(ValueError):
     """Unavailable or contradictory evidence; messages contain no upstream credentials."""
+
+    def __init__(self, message, code='upgrade.source-unavailable'):
+        super().__init__(message)
+        self.code = code
 
 
 def receipt(method="unknown") -> dict:
@@ -269,6 +273,17 @@ def installed_receipt(environment: Path | None = None, executable: Path | None =
             if (not _trusted(direct.get("url")) or vcs.get("vcs") != "git"
                     or vcs.get("commit_id") != commit):
                 raise DiscoveryError("Package and uv Git provenance disagree")
+        elif "path" in req:
+            from dkify.upgrade_bootstrap import retained_source, read_private
+
+            wheel = Path(req['path'])
+            evidence = wheel.parent.parent / 'evidence.json'
+            retained = retained_source(evidence, package.parent, req, direct)
+            journal = Journal(evidence.parent.parent)
+            if (evidence != journal.directory / 'recovery/evidence.json' or
+                    retained['source'] not in (journal.plan['current']['source'], journal.plan['target']['source'])):
+                raise DiscoveryError('Retained source is not bound to its reviewed journal')
+            commit, ref = retained['source']['commit'], retained['source']['requested_ref']
         elif stamp.get("repository") and _trusted(stamp["repository"]):
             commit, ref = stamp.get("sha"), stamp.get("ref")
             location = urlsplit(direct.get("url", ""))
@@ -297,6 +312,10 @@ def installed_receipt(environment: Path | None = None, executable: Path | None =
         result["python_version"] = cfg.get("version_info", cfg.get("version"))
         result["uv_version"] = cfg.get("uv")
         result["reconstruction"]["interpreter"] = str((environment / "bin/python").resolve())
+        try:
+            result['reconstruction']['evidence'].append('runtime-inputs:' + _json(runtime_inputs(result)))
+        except (OSError, ValueError, TypeError):
+            result['reconstruction']['evidence'].append('Runtime dependency/executable inputs unavailable; activation requires review')
     except (DiscoveryError, OSError, ValueError, KeyError, TypeError, AttributeError, importlib.metadata.PackageNotFoundError) as exc:
         message = str(exc) if isinstance(exc, DiscoveryError) else "Installation metadata is missing or malformed"
         result["source"].update(repository=None, requested_ref=None, commit=None)
@@ -668,6 +687,7 @@ def target_preview(target: dict, root: Path | None, previous: dict | None = None
     request = json.dumps({"root": str(root) if root else None, "previous": previous})
     bootstrap = """import sys, json, importlib
 sys.path.insert(0, sys.argv[1])
+sys.path.insert(1, sys.argv[3])
 module = importlib.import_module('dkify.upgrade')
 preview = getattr(module, 'preview_v1', None)
 result = preview(json.loads(sys.argv[2])) if preview else {'supported': False}
@@ -677,7 +697,7 @@ print(json.dumps(result))
     from dkify import paths
 
     env.update(DKIFY_HOME=str(paths.dk_home()), DKIFY_NO_EVENTS="1")
-    code, out, _, timed = proc.run([sys.executable, "-I", "-B", "-c", bootstrap, str(source / "src"), request],
+    code, out, _, timed = proc.run([sys.executable, "-I", "-B", "-c", bootstrap, str(source / "src"), request, str(Path(__file__).parent.parent)],
                                   cwd=source, env=env, timeout=120)
     if code or timed:
         return {"supported": False, "findings": [_finding("upgrade.unsupported-format", root, "Target pure preview API unavailable or failed")]}
@@ -840,6 +860,7 @@ def build_plan(current: dict, target: dict, selectors: list[str], select_all: bo
     for path in (paths.dk_home() / 'projects.txt', paths.central_share(), paths.dk_home() / 'bin/dkify'):
         image = fingerprint(path)
         inputs[image['identity']] = image
+    actions.extend(machine_actions(current, target))
     consents = ['shared-activation', 'unverified-consumers', 'validation-commands']
     if selected:
         consents.append('selected-mutations')
@@ -862,7 +883,13 @@ def run(args) -> int:
     try:
         if not args.plan and (args.project or args.all):
             raise DiscoveryError("Project selection requires --plan PATH")
-        current, target = discover(args.ref)
+        if args.apply or args.resume or args.rollback:
+            if args.ref is not None or args.project or args.all:
+                raise DiscoveryError('Mutation modes do not accept target or project selectors')
+            return mutate(args)
+        if args.yes:
+            raise DiscoveryError('--yes requires a mutation mode')
+        current, target = discover(args.ref or 'main')
         available = update_available(current, target)
         if not args.plan:
             status = 'unavailable' if available is None else 'update-available' if available else 'current'
@@ -886,9 +913,9 @@ def run(args) -> int:
                      'next_actions': ['Review the private plan and resolve findings', 'Optional: dk-memory-audit']},
                     f"Private plan: {destination}; review findings before activation. Optional: dk-memory-audit")
         return code
-    except (DiscoveryError, OSError, ValueError, KeyError, TypeError):
-        emit.result({'status': 'unavailable', 'changed': False, 'code': 'upgrade.source-unavailable'},
-                    'upgrade: source, preview or private artifact evidence unavailable; check source access, selectors and artifact permissions')
+    except (DiscoveryError, OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+        emit.result({'status': 'unavailable', 'changed': False, 'code': getattr(exc, 'code', 'upgrade.source-unavailable'), 'reason': str(exc)},
+                    'upgrade: ' + str(exc) + '; source, preview or private artifact evidence unavailable; check source access, selectors and artifact permissions')
         return 2
     finally:
         emit._project = previous
@@ -899,7 +926,10 @@ def register(sub) -> None:
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument('--check', action='store_true', help='compare installed and trusted target identities (default)')
     modes.add_argument('--plan', metavar='PATH', help='write a new private reviewed plan; no installation or project changes')
-    parser.add_argument('--ref', default='main', help='trusted branch, tag or full commit (default: main)')
+    for mode in ('apply', 'resume', 'rollback'):
+        modes.add_argument('--' + mode, metavar='PATH' if mode == 'apply' else 'RUN_ID', help=mode + ' the exact reviewed upgrade; consent required')
+    parser.add_argument('--yes', action='store_true', help='consent to the exact reviewed plan, including shared impact; never waive checks')
+    parser.add_argument('--ref', default=None, help='trusted branch, tag or full commit (default: main)')
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument('--project', action='append', default=[], metavar='PATH', help='select a registered project; repeat for more roots')
     selection.add_argument('--all', action='store_true', help='select eligible registered modern projects; grants no consent')
@@ -939,6 +969,8 @@ def validate_plan(plan: dict) -> list[dict]:
         migration = action['migration_id']
         expected = {'runtime.review.v1': ('runtime', 'tool-install', {'install'}),
                     'settings.review.v1': ('machine', 'manual-review', {'manual'}),
+                    'share.publish.v1': ('machine', 'machine-share', {'write', 'manual'}),
+                    'shim.publish.v1': ('machine', 'hook-shim', {'write', 'manual'}),
                     'sync.preview.v1': ('project', 'project-file', {'write', 'quarantine', 'manual'})}.get(migration)
         if (expected is None or (action['scope'], action['surface']) != expected[:2] or
                 action['kind'] not in expected[2] or action['destination'] is not None or
@@ -1138,3 +1170,468 @@ class Journal:
         self.save()
         self._replace(path, action['after'], value)
         return self._outcome(record, 'restored' if fingerprint(path) == action['before'] else 'conflict')
+
+
+def runtime_inputs(current: dict) -> dict:
+    """Bind stable dependency/metadata bytes and executable identities before review."""
+    from dkify import upgrade_bootstrap as b
+
+    python = Path(current['reconstruction']['interpreter'])
+    uv = Path(shutil.which('uv') or '').resolve()
+    return {'environment': b.digest(_json(b.environment_image(Path(current['environment']),
+                Path(current['executable']).parent)).encode()),
+            'python': [str(python), b.digest(b.installed_bytes(python))],
+            'uv': [str(uv), b.digest(b.installed_bytes(uv))]}
+
+
+def installed_site(current: dict) -> Path:
+    sites = list(Path(current['environment']).glob('lib/python*/site-packages'))
+    if len(sites) != 1:
+        raise DiscoveryError('Installed dependency location is ambiguous')
+    return sites[0]
+
+
+def staged_share(current: dict, target: dict, staging: Path) -> None:
+    from dkify import paths, scaffold
+
+    scaffold.prepare_share(Path(target['environment']) / 'src/dkify/share', staging,
+        version=target['source']['version'], build={'sha': target['source']['commit'],
+        'repository': target['source']['repository']})
+    entries = paths.central_share() / 'entries'
+    if entries.exists():
+        _safe(entries, tree=True)
+        shutil.copytree(entries, staging / 'entries')
+
+
+def shim_value(current: dict) -> tuple[bytes, int]:
+    import shlex
+
+    python = str(Path(current['environment']) / 'bin/python')
+    return (f'#!/bin/sh\nexec {shlex.quote(python)} -m dkify "$@"\n'.encode(), 0o755)
+
+
+def machine_actions(current: dict, target: dict) -> list[dict]:
+    from dkify import paths
+
+    if current['method'] != 'uv-tool' or not current['artifact_digest'] or not current['environment']:
+        return []  # Discovery remains useful for unsupported installations.
+    share, shim = paths.central_share(), paths.dk_home() / 'bin/dkify'
+    before = fingerprint(share)
+    owned = not share.exists() or current['share']['content_digest'] == share_digest(share)
+    if not owned:
+        owned = bool(legacy_share_receipt(share, installed_site(current) / 'dkify/share', current))
+    with tempfile.TemporaryDirectory(dir=Path(target['environment']).parent) as temporary:
+        staging = Path(temporary) / 'share'
+        staging.mkdir(mode=0o700)
+        staged_share(current, target, staging)
+        after = dict(fingerprint(staging), identity=str(share))
+    python = Path(current['environment']) / 'bin/python'
+    legacy_shim = (f'#!/bin/sh\nexec "{python}" -m dkify "$@"\n'.encode(), 0o755)
+    shim_before = fingerprint(shim)
+    shim_after = fingerprint(shim, shim_value(current), proposed=True)
+    known_shim = shim_before == shim_after or not any(c in str(python) for c in '\\$`"') and shim_before == fingerprint(shim, legacy_shim, proposed=True)
+    result = []
+    for name, surface, pre, post, allowed in [('share', 'machine-share', before, after, owned),
+            ('shim', 'hook-shim', shim_before, shim_after, shim_before['state'] == 'absent' or known_shim)]:
+        result.append({'id': 'machine-' + name, 'scope': 'machine', 'root': None, 'surface': surface,
+            'path': None, 'destination': None, 'kind': 'write' if allowed else 'manual',
+            'ownership': 'installed-receipt' if allowed else 'user-owned-review', 'before': pre,
+            'after': post if allowed else pre, 'migration_id': name + '.publish.v1',
+            'reason': 'Publish reviewed shared surface' if allowed else 'Preserve modified shared surface; manual alignment required',
+            'backup_required': allowed and pre['state'] != 'absent', 'validation_ids': ['doctor'],
+            'depends_on': ['shared-runtime']})
+    return result
+
+
+def mutation_event(journal, kind, **data):
+    """Private durable history, including when the CLI has no current project."""
+    from dkify import emit, upgrade_bootstrap as b
+
+    path = journal.directory / 'events.jsonl'
+    previous = b.read_private(path) if path.exists() else b''
+    b.durable_write(path, previous + (_json({'event': kind, **data}) + '\n').encode())
+    emit.event(kind, 'upgrade: ' + kind.removeprefix('upgrade.'), log=False, **data)
+
+
+def fresh_plan(plan: dict, journal=None) -> None:
+    """Regenerate trusted actions; only recorded, proven postimages may replace preimages."""
+    from dkify import paths, upgrade_bootstrap as b
+
+    validate_plan(plan)
+    saved = json.loads(b.read_private(paths.dk_home() / 'cache/upgrade' / (plan['target']['source']['commit'] + '.json')))
+    if any(saved[key] != plan['target'][key] for key in ('environment', 'artifact_digest')) or any(
+            saved['source'][key] != plan['target']['source'][key] for key in ('repository', 'commit', 'version')):
+        raise DiscoveryError('Target differs from trusted discovery cache', 'upgrade.stale-plan')
+    target, _ = stage_target(plan['target'], Path(plan['target']['environment']).parent)
+    changed = {}
+    if journal:
+        publication = journal.directory / 'publication.json'
+        states = json.loads(b.read_private(publication)) if publication.exists() else {}
+        for action in journal.ordered:
+            state = states.get(action['id'])
+            if state:
+                current = fingerprint(Path(action['before']['identity']))
+                backup, staging = [journal.directory / (action['id'] + suffix) for suffix in ('-old', '-new')]
+                interrupted = (state['state'] == 'intent' and current['state'] == 'absent'
+                    and dict(fingerprint(backup), identity=current['identity']) == action['before']
+                    and dict(fingerprint(staging), identity=current['identity']) == action['after'])
+                if current == action['after'] or interrupted:
+                    changed[current['identity']] = action['before']
+                elif current != action['before'] or state['state'] != 'intent':
+                    raise DiscoveryError('Published surface changed; recovery conflict')
+    rows = inventory()
+    if any(row['active_work'] for row in rows):
+        raise DiscoveryError('Known active work blocks shared activation, including excluded worktrees', 'upgrade.active-work')
+    fresh = build_plan(plan['current'], target, plan['selected_roots'])
+    # Regenerated shared actions may see our publication. All other fields/actions must agree.
+    for action in fresh['actions']:
+        if action['before']['identity'] in changed:
+            original = next(a for a in plan['actions'] if a['id'] == action['id'])
+            action.update(original)
+    fresh['input_fingerprints'] = [changed.get(row['identity'], row) for row in fresh['input_fingerprints']]
+    if action_digest(fresh) != plan['action_digest']:
+        raise DiscoveryError('Plan inputs, actions, activity or selection changed; review a new plan', 'upgrade.stale-plan')
+    expected = next((v.removeprefix('runtime-inputs:') for v in plan['current']['reconstruction']['evidence']
+                     if v.startswith('runtime-inputs:')), None)
+    if expected is None:
+        raise DiscoveryError('Reviewed runtime dependency/executable inputs are missing')
+    if not journal or journal.run['runtime_status'] == 'unchanged':
+        if _json(runtime_inputs(plan['current'])) != expected:
+            raise DiscoveryError('Reviewed runtime inputs changed', 'upgrade.stale-plan')
+    else:
+        evidence = b.load_evidence(journal.directory / 'recovery/evidence.json')
+        b.check_environment(evidence)
+        for key in ('python', 'uv'):
+            if [evidence[key]['path'], evidence[key]['digest']] != json.loads(expected)[key]:
+                raise DiscoveryError('Retained executable differs from reviewed input')
+
+
+def consent(plan: dict, yes: bool) -> bool:
+    from dkify import emit
+
+    if yes:
+        return True
+    if emit.JSON or not sys.stdin.isatty() or not sys.stdout.isatty():
+        raise DiscoveryError('Review the exact plan then pass --yes; noninteractive mutation never prompts')
+    emit.say(_json({'target': plan['target']['source'], 'digest': plan['action_digest'],
+        'selected': plan['selected_roots'], 'excluded': plan['excluded_roots'],
+        'shared_impact': plan['shared_impact'], 'consents': plan['required_consents'], 'actions': plan['actions']}))
+    try:
+        return input('Apply this exact shared-machine scope? Type yes: ').strip() == 'yes'
+    except (EOFError, KeyboardInterrupt):
+        return False
+
+
+def controller_command(journal, operation: str) -> list[str]:
+    """Verify the full retained module/native dependency closure before importing it."""
+    from dkify import upgrade_bootstrap as b
+
+    evidence = b.load_evidence(journal.directory / 'recovery/evidence.json')
+    root = journal.directory / 'controller'
+    b.verify_snapshot(root, evidence['artifacts'])
+    manifest_digest = b.digest(b.read_private(journal.directory / 'controller.json'))
+    retained = next((row for row in journal.run['recovery']['artifacts'] if row['path'] == 'controller.json'), None)
+    if retained is None or retained['digest'] != manifest_digest:
+        raise DiscoveryError('Controller manifest differs from retained journal')
+    manifest_digest = manifest_digest.split(':')[1]
+    code = """import hashlib,json,pathlib,sys
+root=pathlib.Path(sys.argv.pop(1)); manifest=(root.parent/'controller.json').read_bytes()
+if hashlib.sha256(manifest).hexdigest()!=sys.argv.pop(1): raise ValueError('Changed controller manifest')
+if any(p.is_symlink() for p in (root,*root.parents)): raise ValueError('Linked controller')
+expected=json.loads(manifest); actual={}
+for path in sorted(root.rglob('*')):
+ if path.is_symlink() or not (path.is_file() or path.is_dir()): raise ValueError('Unsafe controller')
+ actual[str(path.relative_to(root))]=[path.stat().st_mode&4095,hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None]
+if actual!=expected: raise ValueError('Changed retained controller')
+sys.path.insert(0,str(root))
+from dkify.upgrade import controller_main
+raise SystemExit(controller_main(*sys.argv[1:]))
+"""
+    return [evidence['python']['path'], '-I', '-B', '-c', code, str(root), manifest_digest,
+            str(journal.directory), operation]
+
+
+def retain_controller(journal, site: Path) -> None:
+    from dkify import upgrade_bootstrap as b
+
+    root = journal.directory / 'controller'
+    shutil.copytree(site, root, ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+    b.verify_snapshot(root, b.load_evidence(journal.directory / 'recovery/evidence.json')['artifacts'])
+    manifest = {str(path.relative_to(root)): [path.stat().st_mode & 0o7777,
+        hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None] for path in sorted(root.rglob('*'))}
+    for path in root.rglob('*'):
+        if path.is_file():
+            with path.open('rb') as stream:
+                os.fsync(stream.fileno())
+    for directory in [*(p for p in root.rglob('*') if p.is_dir()), root]:
+        b.fsync_directory(directory)
+    b.durable_json(journal.directory / 'controller.json', manifest)
+    journal.run['recovery']['artifacts'] = [row for row in journal.run['recovery']['artifacts'] if row['path'] != 'controller.json'] + [
+        {'path': 'controller.json', 'digest': b.digest(b.read_private(journal.directory / 'controller.json')), 'role': 'source'}]
+    journal.save()
+
+
+def mutate(args) -> int:
+    from dkify import emit, paths, upgrade_bootstrap as b
+
+    home = paths.dk_home()
+    operation = 'rollback' if args.rollback else 'resume' if args.resume else 'apply'
+    if operation == 'apply':
+        plan = json.loads(b.read_private(Path(args.apply).absolute()))
+        validate_plan(plan)
+        run_id = 'upgrade-' + plan['action_digest'].split(':')[1][:24]
+    else:
+        run_id = args.rollback or args.resume
+        if not re.fullmatch(r'[A-Za-z0-9_-]+', run_id):
+            raise DiscoveryError('Invalid upgrade run ID')
+        plan = Journal(home / 'upgrades' / run_id).plan
+    if not consent(plan, args.yes):
+        emit.result({'status': 'cancelled', 'changed': False}, 'Upgrade cancelled before mutation')
+        return 0
+    with b.upgrade_locks(home, plan['selected_roots']):
+        directory = home / 'upgrades' / run_id
+        journal = Journal(directory) if directory.exists() else None
+        preparing = journal is not None and journal.run['state'] == 'planned' and journal.run['runtime_status'] == 'unchanged'
+        if journal is None or preparing:
+            fresh_plan(plan)
+            if plan['current']['method'] != 'uv-tool' or not plan['current']['source']['commit']:
+                raise DiscoveryError('Automatic replacement requires verified uv provenance')
+            current = installed_receipt()
+            compare = dict(plan, current=current)
+            if action_digest(compare) != plan['action_digest']:
+                raise DiscoveryError('Installed provenance changed since review', 'upgrade.stale-plan')
+            if preparing:
+                for name in ('recovery', 'controller'):
+                    location = directory / name
+                    if location.exists():
+                        b.safe_path(location)
+                        shutil.rmtree(location)
+            else:
+                journal = Journal.create(home, run_id, plan)
+            journal.run['consent'] = {'action_digest': plan['action_digest'], 'granted': plan['required_consents'],
+                                      'recorded_at': datetime.now(timezone.utc).isoformat()}
+            journal.save()
+            mutation_event(journal, 'upgrade.preparing')
+            site = installed_site(current)
+            evidence = b.prepare_recovery(directory / 'recovery', current, site,
+                Path(current['reconstruction']['interpreter']), Path(shutil.which('uv')))
+            support = b.activation_support(b.load_evidence(evidence))
+            if not support['supported']:
+                raise DiscoveryError(support['reason'])
+            b.prepare_candidate(evidence, plan['target'])
+            retain_controller(journal, site)
+            b.recovery_request(evidence, home)
+            b.recovery_request(evidence, home, activate=True)
+            fresh_plan(plan)
+            journal.run['preparation'] = dict.fromkeys(journal.run['preparation'], True)
+            journal.run['recovery'].update(available=True, verified=True, receipt_path='recovery/evidence.json',
+                limitations=['Bounded platform support; concurrent edits are preserved as conflicts'])
+            journal.run['state'] = 'prepared'
+            journal.save()
+        else:
+            journal = Journal(directory)
+            if journal.plan['action_digest'] != plan['action_digest']:
+                raise DiscoveryError('Existing run has another reviewed plan')
+        journal.run['consent'] = {'action_digest': plan['action_digest'], 'granted': plan['required_consents'],
+                                  'recorded_at': datetime.now(timezone.utc).isoformat()}
+        journal.run['next_actions'] = [
+            {'kind': 'resume', 'reference': run_id, 'reason': 'Recheck and continue the reviewed plan'},
+            {'kind': 'rollback', 'reference': run_id, 'reason': 'Restore compatible owned surfaces before the old runtime'}]
+        journal.save()
+        command = controller_command(journal, operation)
+        import shlex
+
+        recovery = controller_command(journal, 'rollback')
+        recovery_command = 'DKIFY_HOME=' + shlex.quote(str(home)) + ' ' + shlex.join(recovery)
+        b.durable_write(directory / 'recovery-command.txt', (recovery_command + '\n').encode())
+        mutation_event(journal, 'upgrade.controller-ready', recovery_command=recovery_command)
+    # Controller takes its own locks and repeats all checks; parent never imports after replacement.
+    env = dict(os.environ, DKIFY_NO_EVENTS='1', DKIFY_UPGRADE_JSON='1' if emit.JSON else '0')
+    os.execve(command[0], command, env)
+
+
+def publish_machine(journal, *, rollback=False) -> bool:
+    """Fixed reviewed share/shim operations with durable intent and compare-before-rename."""
+    from dkify import paths, upgrade_bootstrap as b
+
+    changed = False
+    state_path = journal.directory / 'publication.json'
+    states = json.loads(b.read_private(state_path)) if state_path.exists() else {}
+    actions = [a for a in journal.ordered if a['migration_id'] in ('share.publish.v1', 'shim.publish.v1')
+               and a['kind'] == 'write']
+    for action in reversed(actions) if rollback else actions:
+        name = action['id']
+        path = paths.central_share() if action['surface'] == 'machine-share' else paths.dk_home() / 'bin/dkify'
+        if action['before']['identity'] != str(path):
+            raise DiscoveryError('Shared surface path changed')
+        staging, backup = journal.directory / (name + '-new'), journal.directory / (name + '-old')
+        state = states.get(name)
+        if rollback and not state:
+            continue
+        expected = action['before'] if rollback else action['after']
+        current = fingerprint(path)
+        if state and current == expected and state['state'] in ('intent', 'applied', 'restoring', 'restored'):
+            state['state'] = 'restored' if rollback else 'applied'
+            b.durable_json(state_path, states)
+            continue
+        if state and state['state'] == 'restored' and not rollback:
+            raise DiscoveryError('Restored plans require a new review')
+        if not state:
+            if current != action['before']:
+                raise DiscoveryError('Shared preimage changed')
+            if action['surface'] == 'machine-share':
+                staging.mkdir(mode=0o700)
+                staged_share(journal.plan['current'], journal.plan['target'], staging)
+            else:
+                data, mode = shim_value(journal.plan['current'])
+                b.durable_write(staging, data, mode)
+            if dict(fingerprint(staging), identity=str(path)) != action['after']:
+                raise DiscoveryError('Prepared shared postimage changed')
+            for file in staging.rglob('*') if staging.is_dir() else [staging]:
+                if file.is_file():
+                    with file.open('rb') as stream:
+                        os.fsync(stream.fileno())
+            if staging.is_dir():
+                for directory in [*(p for p in staging.rglob('*') if p.is_dir()), staging]:
+                    b.fsync_directory(directory)
+            states[name] = state = {'state': 'intent'}
+            b.durable_json(state_path, states)
+        if rollback:
+            if current != action['after'] and not (current['state'] == 'absent' and backup.exists()):
+                raise DiscoveryError('Shared recovery conflict; preserve subsequent edits')
+            if action['before']['state'] != 'absent' and dict(fingerprint(backup), identity=str(path)) != action['before']:
+                raise DiscoveryError('Shared recovery backup changed')
+            state['state'] = 'restoring'
+            b.durable_json(state_path, states)
+            if fingerprint(path) != current:
+                raise DiscoveryError('Shared path changed before restoration')
+            if path.exists():
+                if staging.exists():
+                    raise DiscoveryError('Ambiguous publication recovery staging')
+                os.replace(path, staging)
+                b.fsync_directory(path.parent)
+                b.fsync_directory(journal.directory)
+            if backup.exists():
+                if fingerprint(path)['state'] != 'absent' or dict(fingerprint(backup), identity=str(path)) != action['before']:
+                    raise DiscoveryError('Shared backup or destination changed before restoration')
+                os.replace(backup, path)
+        else:
+            if fingerprint(path) != current:
+                raise DiscoveryError('Shared path changed before publication')
+            if current == action['before'] and path.exists():
+                if backup.exists():
+                    raise DiscoveryError('Ambiguous shared backup')
+                os.replace(path, backup)
+                b.fsync_directory(path.parent)
+                b.fsync_directory(journal.directory)
+            elif current['state'] != 'absent' or action['before']['state'] != 'absent' and not backup.exists():
+                raise DiscoveryError('Shared publication conflict')
+            if backup.exists() and dict(fingerprint(backup), identity=str(path)) != action['before']:
+                raise DiscoveryError('Shared backup changed')
+            if dict(fingerprint(staging), identity=str(path)) != action['after']:
+                raise DiscoveryError('Shared staging changed')
+            if not path.parent.exists():
+                path.parent.mkdir(mode=0o700)
+            if fingerprint(path)['state'] != 'absent':
+                raise DiscoveryError('Shared destination changed before publication')
+            os.replace(staging, path)
+        changed = True
+        b.fsync_directory(path.parent)
+        b.fsync_directory(journal.directory)
+        if fingerprint(path) != expected:
+            raise DiscoveryError('Shared publication postimage differs')
+        state['state'] = 'restored' if rollback else 'applied'
+        b.durable_json(state_path, states)
+        mutation_event(journal, 'upgrade.surface', surface=name, state=state['state'])
+    return changed
+
+
+def controller_main(directory: str, operation: str) -> int:
+    from dkify import emit, paths, upgrade_bootstrap as b
+
+    emit.JSON = os.environ.get('DKIFY_UPGRADE_JSON') == '1'
+    journal = Journal(Path(directory))
+    changed = False
+    try:
+        if operation not in ('apply', 'resume', 'rollback') or journal.directory.parent != paths.dk_home() / 'upgrades':
+            raise DiscoveryError('Invalid controller request')
+        with proc.interruptible(), b.upgrade_locks(paths.dk_home(), journal.plan['selected_roots']) as descriptor:
+            grant = journal.run['consent']
+            if not grant or grant['action_digest'] != journal.plan['action_digest'] or set(grant['granted']) != set(journal.plan['required_consents']):
+                raise DiscoveryError('Exact-plan consent is missing')
+            if any(row['active_work'] for row in inventory()):
+                raise DiscoveryError('Known active work blocks runtime mutation', 'upgrade.active-work')
+            evidence_path = journal.directory / 'recovery/evidence.json'
+            evidence = b.load_evidence(evidence_path)
+            if (action_digest(dict(journal.plan, current=evidence['installed'])) != journal.plan['action_digest']
+                    or evidence['candidate']['target'] != journal.plan['target']):
+                raise DiscoveryError('Recovery evidence differs from reviewed source')
+            if operation == 'rollback':
+                for action in reversed(journal.ordered):
+                    if action['scope'] == 'project' and journal._record(action):
+                        prior = fingerprint(Path(action['before']['identity']))
+                        if journal.restore_file(action) == 'conflict':
+                            raise DiscoveryError('Project recovery conflict blocks old-runtime restoration')
+                        changed |= prior != fingerprint(Path(action['before']['identity']))
+                changed |= publish_machine(journal, rollback=True)
+                request = evidence_path.parent / 'recover.json'
+                mode = 'recover'
+            else:
+                fresh_plan(journal.plan, journal)
+                if journal.run['state'] == 'restored':
+                    raise DiscoveryError('Restored plans require a new review')
+                request = evidence_path.parent / 'activate.json'
+                mode = 'activate'
+            material = evidence['candidate'] if mode == 'activate' else evidence
+            # A repeat complete/partial application is a no-op only after fresh runtime proof.
+            verified = journal.run['runtime_status'] == ('verified' if mode == 'activate' else 'restored')
+            if verified:
+                actual = b.environment_image(Path(journal.plan['current']['environment']),
+                                             Path(journal.plan['current']['executable']).parent)
+                expected_images = [material['environment_image']] if mode == 'activate' else evidence['environment_images']
+                if actual not in expected_images:
+                    raise DiscoveryError('Verified runtime postimage changed')
+                b.verify_snapshot(installed_site(journal.plan['current']), material['artifacts'])
+                b.probe_runtime(Path(journal.plan['current']['environment']), dict(evidence, artifacts=material['artifacts']),
+                                json.loads(b.read_private(request))['environment'])
+            else:
+                journal.run.update(state='activating' if mode == 'activate' else 'rolling-back', runtime_status='recovery-required')
+                journal.save()
+                mutation_event(journal, 'upgrade.runtime-intent', operation=mode)
+                b.checked(b.helper_command(evidence_path, mode, request), cwd=request.parent,
+                          env=json.loads(b.read_private(request))['environment'], stdin=descriptor)
+                changed = True
+                journal.run['runtime_status'] = 'verified' if mode == 'activate' else 'restored'
+                journal.save()
+                mutation_event(journal, 'upgrade.runtime-verified', operation=mode)
+            if mode == 'activate':
+                changed |= publish_machine(journal)
+                deferred = any(a['kind'] == 'manual' or a['scope'] == 'project' for a in journal.ordered)
+                journal.run['state'] = 'partial' if deferred else 'complete'
+                journal.run['findings'] = [item for item in journal.plan['findings']
+                    if item['code'] != 'upgrade.recovery-unproven']
+            else:
+                journal.run['state'] = 'restored'
+            journal.run['next_actions'] = [
+                {'kind': 'alignment-skill', 'reference': 'dk-upgrade', 'reason': 'Review deferred settings, projects and trust'},
+                {'kind': 'memory-audit-skill', 'reference': 'dk-memory-audit', 'reason': 'Optional recommendation-only audit'}]
+            journal.save()
+            mutation_event(journal, 'upgrade.finished', state=journal.run['state'])
+            emit.result(dict(journal.run, changed=changed, excluded_roots=journal.plan['excluded_roots'],
+                deferred_actions=[a['id'] for a in journal.ordered if a['kind'] == 'manual' or a['scope'] == 'project']), 'Upgrade ' + journal.run['state'] + '; optional: dk-memory-audit')
+            return 1 if journal.run['state'] == 'partial' else 0
+    except KeyboardInterrupt as exc:
+        journal.run['state'] = 'recovery-required'
+        journal.save()
+        status = getattr(exc, 'status', 130)
+        mutation_event(journal, 'upgrade.interrupted', status=status)
+        emit.result(dict(journal.run, changed=changed or journal.run['runtime_status'] == 'recovery-required'), 'Upgrade interrupted; resume or use the retained recovery command')
+        return status
+    except (DiscoveryError, OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+        journal.run['state'] = 'recovery-required'
+        journal.run['findings'] = [_finding('upgrade.recovery-conflict', None, str(exc))]
+        journal.save()
+        mutation_event(journal, 'upgrade.failed', reason=str(exc))
+        emit.result(dict(journal.run, changed=journal.run['runtime_status'] != 'unchanged'),
+                    'Upgrade stopped: ' + str(exc) + '; use the retained recovery command')
+        return 1

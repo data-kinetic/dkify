@@ -30,7 +30,7 @@ All production additions depend on recording T004. Nick approved local stage clo
 - [x] T023 [US2] [needs:T011] [kind:test] [model:premium] Make live installer observation tolerate atomic journal replacement while retaining strict recovery checks (FR-004, SC-004) — `tests/acceptance/test_upgrade_recovery.py`
 - [x] T022 [US2] [needs:T010,T023] [kind:setup] [model:premium] Record/apply Nick's approved additional 1,000-line allocation to 18,350 (FR-004) — `tests/acceptance/test_budgets.py`, `.dk/memory/decisions.md`, `.dk/specs/821-guided-upgrade/verification/T022.md`
 - [x] T011 [US2] [needs:T009,T010] [kind:code] [model:premium] Implement stable external uv handoff and offline reconstruction using the proven support boundary (FR-004) — `src/dkify/upgrade_bootstrap.py`, `tests/unit/test_upgrade_bootstrap.py`, `tests/acceptance/test_upgrade_recovery.py`
-- [ ] T012 [US2] [needs:T011,T022] [kind:code] [model:premium] Wire apply/resume/rollback with exact-plan consent and fresh activity/input validation (FR-003, FR-004, FR-005, FR-010, FR-013) — `src/dkify/upgrade.py`, `tests/acceptance/test_upgrade_cli.py`, `tests/acceptance/test_upgrade_recovery.py`
+- [x] T012 [US2] [needs:T011,T022] [kind:code] [model:premium] Wire apply/resume/rollback with exact-plan consent and fresh activity/input validation (FR-003, FR-004, FR-005, FR-010, FR-013) — `src/dkify/upgrade.py`, `tests/acceptance/test_upgrade_cli.py`, `tests/acceptance/test_upgrade_recovery.py`
 
 ## Phase 6 — US3 selected repository alignment
 
