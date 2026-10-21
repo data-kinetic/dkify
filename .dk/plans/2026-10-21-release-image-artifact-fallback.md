@@ -8,3 +8,9 @@ Nick answered the pending #748 policy question on 2026-10-21: “Keep the rule: 
 4. Run each task's configured gates at two workers, refresh main as needed, require full final head CI and image check, and merge with a merge commit. T027 remains deferred until Nick requests the first actual image release.
 
 No policy reversal, budget raise, extra dependency, consumer pin change or peer-repository write. Local Docker builds are one at a time with cpuset 0-1 and exact-name cleanup.
+
+## Delivery updates
+
+Another session squashed the old #748 proposal onto main as08e1df39 while T030 was running. Its tree is byte-for-byte identical to this branch’s pre-plan integration646ddffb. After the task closes, record that already-incorporated ancestry while preserving the verified artifact-only tree, and open a new correction PR. Release-image workflow391337384 is temporarily disabled to preserve Nick’s freeze; no publication run existed. Re-enable it after the corrected main passes, without dispatching a release.
+
+T030’s first full verify failed on leaked process-global hooks.AGENT (Codex state read by a later Claude-session test). The target passes alone and fails when seeded with AGENT=codex. The failed attempt is retained at refs/dkify/attempts/20261021T003234-339d7c/T030 and backup branch review/748-artifact-attempt1. Abandon closed the task before this scope adjustment. Declare tests/conftest.py for the isolation fix; keep the original assertion and every gate threshold. The next full verify is the second gate attempt across runs, not a reset of the retry budget.
