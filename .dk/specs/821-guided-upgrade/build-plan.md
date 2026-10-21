@@ -73,3 +73,5 @@ Nick approved the concrete 18,350 (+1,000) proposal by instructing continued dk-
 ## T022 gate findings and T023 follow-up
 
 T022 attempt1 exposed an unsupported group-writable Homebrew base interpreter in the root development venv; recreated only that ignored dev venv offline with the already-installed managed3.14.7 and the focused failure passed. Attempt2 exposed an observer-only race reading runtime-state.json during atomic replacement. Add T023 premium/test-only before T022; production read_private remains fail-closed. T023 must retry only the explicit replaced-artifact observation race and retain actual live uv/PGID/overlap/offline proof. No timing sleeps, test skips or weakened assertions. Judge before fullverify. Existing T022 approval remains valid; cap is unapplied pending gates.
+
+T023 is verified/integrated; observerrace resolved with3679tests andjudge0.98. Currentmanageddevinterpreter matches supported secure ancestry. Keep optionallegacyinputs outofswarmmirroring: remove copiedscratchfixtures afterproof beforemerge, retaincompactresults. Rootprivatefixture repaired; T022 exactcap retry next.

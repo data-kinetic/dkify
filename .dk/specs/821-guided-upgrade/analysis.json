@@ -41,13 +41,13 @@
   },
   {
     "id": "A5",
-    "severity": "high",
+    "severity": "info",
     "title": "Live interruption observer treats expected atomic state replacement as test failure",
     "location": {
       "path": "tests/acceptance/test_upgrade_recovery.py",
       "line": 143
     },
     "source": "gate T022 attempt2",
-    "fix": "T023 adds precise observer-only replacement retry and deterministic regression; production checks remain strict. T022 depends on T023."
+    "fix": "Resolved by T023 verified4bb47e42, integrated95a482da, 3679tests, judgeapprove0.98; productionchecksunchanged."
   }
 ]

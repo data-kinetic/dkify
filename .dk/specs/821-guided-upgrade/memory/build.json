@@ -5,7 +5,6 @@
   "wave": 10,
   "strategy": "lane",
   "open_tasks": [
-    "T023",
     "T022",
     "T012"
   ],
@@ -23,11 +22,12 @@
     "T009": "approve",
     "T010": "approve",
     "T011": "approve",
-    "T022": "approve 0.98; verification pending"
+    "T022": "approve 0.98; verification pending",
+    "T023": "approve 0.98"
   },
   "blocked": [],
   "stopped": null,
-  "updated": "2026-10-21T17:18:40.216873+00:00",
+  "updated": "2026-10-21T17:26:05.562879+00:00",
   "verification": {
     "head": "16972a89a533f47fd629c9413f79950a64ef7d9f",
     "gate_commit": "d070df4e85eee8bcd23a4d08620b690e503a36d4",

@@ -66,7 +66,7 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 
 - ✅ T009 — Source/share receipts
 - ✅ T010 — Durable journal and safe restoration
-- ⏳ T023 — Fix atomic replacement race in interruption-test observer
+- ✅ T023 — Observer replacement regression verified and reviewed
 - ⏳ T022 — Record and apply the approved 18,350 core allocation
 - ✅ T011 — Stable installation/recovery helper; actual offline/interruption proof and full gate passed
 - ⏳ T012 — Consent-aware apply/resume/rollback
