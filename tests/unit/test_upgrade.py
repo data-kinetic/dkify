@@ -197,6 +197,7 @@ def test_staged_cache_tampering_is_refused(upstream, tmp_path, tamper):
     elif tamper == "untracked":
         (root / "extra.py").write_text("unreviewed")
     elif tamper == "ignored":
+        (root / ".git/info").mkdir(exist_ok=True)
         (root / ".git/info/exclude").write_text("extra.py\n")
         (root / "extra.py").write_text("unreviewed")
     elif tamper == "mode":
@@ -259,3 +260,107 @@ def test_moved_tag_does_not_change_reviewed_target(upstream, tmp_path):
     upgrade._git("tag", "--force", "v3.10.1", "HEAD", cwd=remote)
     staged, _ = upgrade.stage_target(target, tmp_path / "cache")
     assert staged["source"]["commit"] == first
+
+
+def test_external_symlinked_launcher_is_not_supported(installation, tmp_path):
+    env, executable, _, _, _ = installation
+    outside = tmp_path / "foreign-launcher"
+    outside.write_text("foreign installation")
+    (env / "bin/dkify").unlink()
+    (env / "bin/dkify").symlink_to(outside)
+    assert executable.resolve() == (env / "bin/dkify").resolve()
+    result = inspect_install(installation)
+    assert result["source"]["commit"] is None
+    assert result["reconstruction"]["verified"] is False
+    assert "entrypoint" in result["reconstruction"]["evidence"][0]
+
+
+def test_discovery_ignores_consumer_rewrites_and_helpers(upstream, tmp_path, monkeypatch):
+    remote, first, _, _ = upstream
+    consumer = tmp_path / "consumer"
+    consumer.mkdir()
+    upgrade._git("init", "--quiet", "--template=", cwd=consumer)
+    marker = consumer / "executed"
+    helper = f"!touch {marker}; exit 1"
+    upgrade._git("config", "credential.helper", helper, cwd=consumer)
+    upgrade._git("config", f"url.{tmp_path / 'evil'}.insteadOf", str(remote), cwd=consumer)
+    # Also put the temporary discovery directory below the consumer repository.
+    monkeypatch.chdir(consumer)
+    monkeypatch.setattr(upgrade.tempfile, "tempdir", str(consumer))
+    assert upgrade.resolve_target()["source"]["commit"] == first
+    assert helper not in upgrade._git("config", "--get-all", "credential.helper")
+    assert not marker.exists()
+
+
+def test_only_fixed_github_helper_supplies_private_credentials(tmp_path, monkeypatch):
+    consumer = tmp_path / "consumer"
+    consumer.mkdir()
+    upgrade._git("init", "--quiet", "--template=", cwd=consumer)
+    marker = consumer / "app-helper-executed"
+    upgrade._git("config", "credential.helper", f"!touch {marker}; exit 1", cwd=consumer)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    gh = bin_dir / "gh"
+    gh.write_text('#!/bin/sh\n[ "$1 $2 $3" = "auth git-credential get" ] || exit 1\n'
+                  'printf "username=fixture\\npassword=synthetic\\n"\n')
+    gh.chmod(0o700)
+    monkeypatch.setenv("PATH", str(bin_dir) + ":" + upgrade.os.environ["PATH"])
+    monkeypatch.chdir(consumer)
+    run = proc.run
+
+    def credential_input(argv, **kwargs):
+        return run(argv, input=b"protocol=https\nhost=github.com\n\n", **kwargs)
+
+    monkeypatch.setattr(upgrade.proc, "run", credential_input)
+    assert "password=synthetic" in upgrade._git("credential", "fill")
+    assert not marker.exists()
+
+
+def test_reused_candidate_never_runs_git(upstream, tmp_path, monkeypatch):
+    staged, root = upgrade.stage_target(upgrade.resolve_target(), tmp_path / "cache")
+    monkeypatch.setattr(upgrade, "_git", lambda *a, **kw: pytest.fail("Git executed against reused cache"))
+    assert upgrade.stage_target(staged, tmp_path / "cache") == (staged, root)
+    assert staged["reconstruction"]["verified"] is False
+
+
+def test_cached_clean_filter_is_rejected_without_execution(upstream, tmp_path, monkeypatch):
+    remote, _, _, _ = upstream
+    (remote / ".gitattributes").write_text("README.md filter=evil\n")
+    upgrade._git("add", ".", cwd=remote)
+    upgrade._git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "commit", "--quiet", "-m", "attributes", cwd=remote)
+    staged, root = upgrade.stage_target(upgrade.resolve_target(), tmp_path / "cache")
+    marker = tmp_path / "filter-executed"
+    with (root / ".git/config").open("a") as config:
+        config.write(f'\n[filter "evil"]\n\tclean = "touch {marker}; cat"\n')
+    # Ensure status would inspect the tracked file, even though its bytes did not change.
+    readme = root / "README.md"
+    upgrade.os.utime(readme, (1, 1))
+    monkeypatch.setattr(upgrade, "_git", lambda *a, **kw: pytest.fail("Git executed against reused cache"))
+    with pytest.raises(upgrade.DiscoveryError, match="changed"):
+        upgrade.stage_target(staged, tmp_path / "cache")
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize("tamper", ["config", "index", "head-link", "head-ref", "git-link", "object-link"])
+def test_cached_git_metadata_changes_are_rejected(upstream, tmp_path, monkeypatch, tamper):
+    staged, root = upgrade.stage_target(upgrade.resolve_target(), tmp_path / "cache")
+    if tamper in ("config", "index"):
+        (root / ".git" / tamper).write_text("corrupt metadata")
+    elif tamper == "head-link":
+        head = root / ".git/HEAD"
+        saved = tmp_path / "head"
+        saved.write_bytes(head.read_bytes())
+        head.unlink()
+        head.symlink_to(saved)
+    elif tamper == "head-ref":
+        (root / ".git/HEAD").write_text("ref: refs/heads/main\n")
+    elif tamper == "git-link":
+        saved = tmp_path / "git"
+        (root / ".git").rename(saved)
+        (root / ".git").symlink_to(saved, target_is_directory=True)
+    elif tamper == "object-link":
+        (root / ".git/objects/foreign").symlink_to(tmp_path / "outside")
+    monkeypatch.setattr(upgrade, "_git", lambda *a, **kw: pytest.fail("Git executed against reused cache"))
+    with pytest.raises(upgrade.DiscoveryError):
+        upgrade.stage_target(staged, tmp_path / "cache")
