@@ -1,6 +1,6 @@
 # Build execution plan: 821-guided-upgrade
 
-Current: Stages1–5 closed locally;27/28 tasks landed. Fresh T020 premium without diagnostic warmup and with preliminary review corrections, independently judged. Final Stage6 checks/local closure and checklist follow. Core18,309/18,350 leaves41; no unassigned critical/high finding.
+Current: All28/28 tasks landed and independently reviewed. Stages1–5 closed locally; Stage6 combined gates/check, serial timing, local closure and final checklist remain. Core18,309/18,350 leaves41; no unassigned critical/high finding.
 
 
 ## Stage 1 — Setup and feasibility
@@ -143,3 +143,5 @@ T019b72a3574 integrated30b4c376/tickd442a148, full3816passed/3optionallegacy ski
 T020 actualinstalled first--plan added_virtualenv.pyc/parentdirectory twice,280otherentries unchanged. Separate independent freshvenv .pth/watchdog proof confirmedproc.run watchdog-I ignores PYTHONDONTWRITEBYTECODE and startswithout-B. AddT028 ownsproc.py andunit/CLI regressions: add-B withoutlifecyclechange, proveactualcoldhook andfullcoldinstalledruntimepreservation, keepallwatchdog/signal/timeoutcontrols. T020 dependenciesincludeT028, diagnosticdraft frozena02d66c9 with3actualscenarios passed usingEXPLICITtemporarywarmup, notSC002success/fullverify; remove warmupin freshretry afterT028. Wave28 mergedT019only, T020abandonedbeforeverify andarchived. No cap/dependency/gatechange; all14FR/sevenSCassigned, graph/MEMHYrequired beforeprepare.
 
 T028d243436b integrated201d70ab/ticka5f7dbb4, firstfull3818passed/3optionallegacy skips268.74s;65focused148.26s, actualredbefore/greenaftercoldvenv+installedCLI, landedjudge0.99. A12resolved. FreshT020 restorediagnosticcandidate afterbegin, removeallwarmup, addpreliminaryjudged machineconfig/allselectedAGENTSexterior/actionsettingsaccounting/skillbytes/runtime-share-shimrollback assertions withindeclaredtestscope. No source/gate/capchange.
+
+T0201489ad22 integrated4ffaeafd/tickb778e2b6, firstfull3821passed/3optionallegacy skips483.17s;3freshactualcoldscenarios passed with0skips, judge0.95. Allpreliminarytestreviewcorrections resolved. No warmup/cacheexclusion; exactpreexistingmachinebytes plusonlyrequestednewtargetcacheartifacts, wholectoldruntime nopyc, action/settings/skillbytes/privatepolicy/metadata/index/ops/provenrestoration checks pass. Finalcombinedstageverificationnext.

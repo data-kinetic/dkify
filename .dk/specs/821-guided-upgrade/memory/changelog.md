@@ -270,3 +270,7 @@ T020 actualxterm/dumb/automation diagnostic3passed withtemporaryexplicitwarmup; 
 ## T028 cold-preview watchdog fixed (2026-10-21)
 
 Verifiedd243436b/integrated201d70ab/ticka5f7dbb4;3818fullpassed/3optionalskips268.74s,65focused148.26s, landedjudge0.99. Actualcoldvenv .pth andinstalledfirstplan failures provedbeforefix, strictfullruntimebytes/modes equalitypassedafter-B. Initialtestexitexpectationcorrectedbeforeindependentstrictacceptance redproof. Watchdoglifecycleunchanged; no extra corelines. FreshT020withoutwarmupnext; preliminaryreviewstrengthens machine/user/action/settings/skillbytes/recovery assertions.
+
+## T020 complete cold workflow integrated (2026-10-21)
+
+Verified1489ad22/integrated4ffaeafd/tickb778e2b6, firstfull3821passed/3optionallegacy skips483.17s, judge0.95. Threefreshactualcoldxterm/dumb/automation scenarios passed0skips. Earlierdiagnosticwarmup removed, allfourpreliminaryreviewcorrections proven. Onlydeclarednewtestfile504lines, no production/docs/fixturechanges. All28taskslanded; finalStage6 combinedrootgate/check/serialtiming/localclosure/checklistpending.

@@ -4,9 +4,7 @@
   "stage": 6,
   "wave": 30,
   "strategy": "lane",
-  "open_tasks": [
-    "T020"
-  ],
+  "open_tasks": [],
   "escalations": {
     "T017": "premium after two full failures on catalog consumers/restore permissions"
   },
@@ -37,17 +35,18 @@
     "T018": "approve0.94 semantic +1.0 exact0644/catalog; landedconfirmed",
     "T027": "approve0.99 exact catalog count",
     "T019": "approve0.94",
-    "T028": "approve0.99 landedthreehashesconfirmed"
+    "T028": "approve0.99 landedthreehashesconfirmed",
+    "T020": "approve0.95 coldsource"
   },
   "blocked": [],
   "stopped": null,
-  "updated": "2026-10-21T20:43:34.783324+00:00",
+  "updated": "2026-10-21T20:59:01.696810+00:00",
   "verification": {
-    "gate_run": "20261021T153448-1c7f8c",
-    "outcome": "passed",
-    "passed": 3818,
+    "gate_run": "20261021T154432-4f2109",
+    "outcome": "all28taskslanded; combinedstagegate/check/timingpending",
+    "passed": 3821,
     "skipped": 3,
-    "duration_s": 268.74
+    "duration_s": 483.17
   },
   "autoclose": "local",
   "approved_core_limit": 18350,
