@@ -101,7 +101,7 @@ References: contracts/cli.md, data-model.md, research.md R11–R12, quickstart.m
 
 ## Phase 4 — Records
 
-- [ ] T011 [needs:T019] [kind:docs] [model:fast] [fallback:mid] Record the change in UPGRADING and the capability ledger; on a conflict with #748, which edits both, keep both sides (FR-005, FR-006, FR-009) — `UPGRADING.md`, `capabilities.toml`
+- [x] T011 [needs:T019] [kind:docs] [model:fast] [fallback:mid] Record the change in UPGRADING and the capability ledger; on a conflict with #748, which edits both, keep both sides (FR-005, FR-006, FR-009) — `UPGRADING.md`, `capabilities.toml`
 
   The parts:
   - one UPGRADING bullet for the next release, beside `### 3.9: decision ids and merges of the default branch` (`UPGRADING.md:100-103`), saying that `dkify feature rename`:
