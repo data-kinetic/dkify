@@ -4,7 +4,7 @@ title: "Document the beta first-run path and submit guided upgrade for review"
 version: "1.0.0"
 created: "2026-10-21"
 updated: "2026-10-21"
-status: "in-progress"
+status: "complete"
 owner: "Nick King"
 ---
 
@@ -28,4 +28,4 @@ The documentation checks passed: 48 local link destinations; 13 existing scaffol
 
 All four supplied draft SHA-256 hashes still match their initial bytes. No runtime/test source changed in this follow-up. The completed feature's full integration and timing evidence remains in [stage 6 verification](../specs/821-guided-upgrade/verification/stage6.md): 3,824 functional tests and 46 serial timing tests passed before these documentation changes.
 
-Commit and PR submission remain the final actions.
+Documentation and supplied drafts were committed as `2ce20e04` and pushed on `821-guided-upgrade`. [PR #828](https://github.com/data-kinetic/dkify/pull/828) targets `main` and includes the completed guided-upgrade build. No merge is claimed; hosted CI results remain visible on that PR. The preserved drafts retain their original Markdown hard-break/EOF whitespace; whitespace checks passed for the newly authored documentation.
