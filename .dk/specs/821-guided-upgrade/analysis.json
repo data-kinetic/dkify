@@ -110,13 +110,13 @@
   },
   {
     "id": "A12",
-    "severity": "high",
+    "severity": "info",
     "title": "First installed upgrade preview writes runtime bytecode through isolated watchdog startup",
     "source": "T020 actualcoldpreview and lead independentvenv reproduction",
     "location": {
       "path": "src/dkify/proc.py",
       "line": 202
     },
-    "fix": "Assigned separateT028 actualwatchdog-B plus meaningfulcoldvenv/process andinstalledCLIregressions beforeT020 strictcoldretry; no prewarm/exclusion/gate weakening."
+    "fix": "Resolved T028d243436b/integrated201d70ab, watchdog-I-B, actualcoldvenv/installedCLI redbeforegreenafter,65focused/3818fullpassed; landedjudge0.99, no lifecycle/coreline/gatechange."
   }
 ]

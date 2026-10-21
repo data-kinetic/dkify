@@ -62,3 +62,5 @@ T017 integratedf97a5709;24/27landed. T018 exactsource0644 plus generatedAGENTS n
 T018 integrated1b263303;25/27landed, allskillcatalog/restoremodes resolved. T019docs/T020actualUI-fleet end-to-end nextparallel, no unassignedcritical/highfinding.
 
 T019 integrated30b4c376;26/28landed afterseparateT028 addition. T0203scenario diagnosticcandidate archiveda02d66c9, notverified; explicitwarmup mustberemoved afterT028. Newcoldpreviewruntimebug assignedT028: actualwatchdog-I without-B ignoresPYTHONDONTWRITEBYTECODE, independentlyreproduced. No unassignedcritical/highfinding.
+
+T028 integrated201d70ab;27/28landed. T020freshpremium mustremove diagnosticwarmup andaddresspreliminaryreviewtestassertions. Sourcebugresolved, no unassignedcritical/highfinding.

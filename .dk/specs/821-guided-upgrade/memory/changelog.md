@@ -266,3 +266,7 @@ Both wave25 fullgates stopped after1084passed: AGENTS generated list lacked the 
 T019b72a3574 integrated30b4c376/tickd442a148,3816fullpassed/3optionalskips245.34s,158focused, judge0.94. Ninecurrentdocs updated; AGENTS exactunchanged. Rootignoredlocalrender10surfaces+.sync only, no registry/setup/hydration.
 
 T020 actualxterm/dumb/automation diagnostic3passed withtemporaryexplicitwarmup; candidatea02d66c9 archivedbeforeofficialabandon, nofullverify. Coldfirst--plan separatelyadded_virtualenv.pyc despiteenv1 twice; rootfreshvenvconfirmedwatchdog-I without-B cause. AddT028 separatecode/testrow (no extra corelines), strictcoldCLI+realprocess regressions andjudge beforefreshT020 withoutwarmup. Wave28mergedT019only/stashrestored, unverifiedT020worktreeofficiallyremoved.
+
+## T028 cold-preview watchdog fixed (2026-10-21)
+
+Verifiedd243436b/integrated201d70ab/ticka5f7dbb4;3818fullpassed/3optionalskips268.74s,65focused148.26s, landedjudge0.99. Actualcoldvenv .pth andinstalledfirstplan failures provedbeforefix, strictfullruntimebytes/modes equalitypassedafter-B. Initialtestexitexpectationcorrectedbeforeindependentstrictacceptance redproof. Watchdoglifecycleunchanged; no extra corelines. FreshT020withoutwarmupnext; preliminaryreviewstrengthens machine/user/action/settings/skillbytes/recovery assertions.
