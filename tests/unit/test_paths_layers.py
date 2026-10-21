@@ -31,3 +31,38 @@ def test_a_central_share_of_this_version_still_wins_over_packaged(tmp_path, monk
     monkeypatch.setenv("DKIFY_HOME", str(tmp_path))
     share = _central(tmp_path, __version__)
     assert paths.resolve("commands/dk-plan.md", None) == ("central", share / "commands" / "dk-plan.md")
+
+
+def test_stamped_runtime_requires_same_build_receipt(tmp_path, monkeypatch):
+    import json
+    import dkify
+    from dkify import scaffold
+
+    monkeypatch.setenv("DKIFY_HOME", str(tmp_path))
+    build = {"sha": "a" * 40, "ref": "main", "repository": "https://github.com/data-kinetic/dkify"}
+    monkeypatch.setattr(dkify, "build_receipt", lambda: build)
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "template").write_text("source")
+    share = tmp_path / "share"
+    share.mkdir()
+    receipt = scaffold.prepare_share(source, share, version=__version__, build=build)
+    assert paths.central_current()
+    # Direct central edits stay compatible on the cheap startup path; upgrade checks ownership separately.
+    (share / "template").write_text("central customization")
+    for value, expected in ((receipt, True), ({**receipt, "commit": "b" * 40}, False),
+                            ({**receipt, "repository": "file:///foreign"}, False), ({}, False),
+                            ([], False), (None, False)):
+        stamp = share / paths.SHARE_RECEIPT
+        stamp.write_text(json.dumps(value))
+        paths._CENTRAL_OK.clear()
+        assert paths.central_current() == expected
+    stamp.unlink()
+    paths._CENTRAL_OK.clear()
+    assert not paths.central_current()
+    monkeypatch.setattr(dkify, "build_receipt", lambda: {})
+    paths._CENTRAL_OK.clear()
+    assert not paths.central_current()
+    monkeypatch.setattr(dkify, "build_receipt", lambda: None)
+    paths._CENTRAL_OK.clear()
+    assert paths.central_current()  # unstamped legacy only claims VERSION compatibility

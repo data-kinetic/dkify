@@ -127,22 +127,84 @@ class Transaction:
 # --------------------------------------------------------------------------- setup
 
 
-def setup(sync_all: bool = False) -> int:
-    home = paths.dk_home()
-    home.mkdir(parents=True, exist_ok=True)
-    target = paths.central_share()
-    staging = Path(tempfile.mkdtemp(prefix=".share-", dir=home))
-    shutil.copytree(paths.PACKAGE_SHARE, staging, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
-    (staging / "VERSION").write_text(f"{__version__}\n")
-    old = home / f".share-old-{os.getpid()}"
-    if (target / "entries").is_dir():  # the content-addressed entry cache survives a re-setup
-        os.replace(target / "entries", staging / "entries")
+def prepare_share(source: Path, staging: Path, *, version: str, build: dict | None) -> dict:
+    """Prepare a private, complete publication; callers own its lifetime and recovery journal."""
+    from dkify.upgrade import share_digest
+
+    if not staging.is_dir() or staging.is_symlink() or any(staging.iterdir()):
+        raise ValueError("Share staging must be an empty private directory")
+    share_digest(source, packaged=True)  # reject linked/special source files before copying
+    if build == {}:
+        raise ValueError("Cannot publish a malformed build stamp")
+    def ignored(directory, names):
+        reserved = {"entries", paths.SHARE_RECEIPT} if Path(directory) == source else set()
+        return [name for name in names if name in reserved or name == "__pycache__" or name.endswith(".pyc")]
+    shutil.copytree(source, staging, dirs_exist_ok=True, ignore=ignored)
+    Transaction(staging).write("VERSION", version + "\n")
+    receipt = {"schema": "dk.share.v1", "version": version, "commit": (build or {}).get("sha"),
+               "repository": (build or {}).get("repository"), "content_digest": share_digest(staging)}
+    Transaction(staging).write(paths.SHARE_RECEIPT, json.dumps(receipt, sort_keys=True) + "\n")
+    return receipt
+
+
+def publish_share(staging: Path, target: Path, backup: Path, *, expected_digest: str | None,
+                  require_owned: bool = True, legacy: tuple[Path, dict] | None = None) -> None:
+    """Publish a prepared share, retaining the before-image at backup. Caller holds the machine lock.
+
+    Upgrade must supply the reviewed digest and retain backup through journal completion. Normal setup
+    explicitly opts into its historical overwrite policy. Neither path purges or syncs projects here.
+    """
+    from dkify.upgrade import legacy_share_receipt, share_digest
+
+    if len({p.absolute() for p in (staging, target, backup)}) != 3 or len({p.parent.resolve() for p in (staging, target, backup)}) != 1:
+        raise ValueError("Share publication requires distinct sibling paths")
+    if any(p.resolve() != p.absolute() for p in (staging, target, backup)) or backup.exists():
+        raise ValueError("Share publication paths are linked or backup already exists")
+    if (staging / "entries").exists() or (staging / "entries").is_symlink():
+        raise ValueError("Prepared share contains a reserved entry cache")
+    prepared = paths.share_receipt(staging)
+    if not prepared or prepared["content_digest"] != share_digest(staging):
+        raise ValueError("Prepared share changed")
     if target.exists():
-        os.replace(target, old)
-    os.replace(staging, target)
-    paths._CENTRAL_OK.pop(target, None)  # it is this dkify's now: resolve reads it again
+        owned = paths.share_receipt(target)
+        if owned is None and legacy is not None:
+            owned = legacy_share_receipt(target, *legacy)
+        if require_owned and (not owned or owned["content_digest"] != expected_digest
+                              or share_digest(target) != expected_digest):
+            raise ValueError("Central share ownership conflict; manual review required")
+        if (target / "entries").is_symlink():
+            raise ValueError("Share entry cache cannot be replaced or followed")
+        if (target / "entries").exists():
+            shutil.copytree(target / "entries", staging / "entries", symlinks=True)
+        os.replace(target, backup)
+    elif expected_digest is not None:
+        raise ValueError("Central share disappeared since review")
+    try:
+        os.replace(staging, target)
+    except BaseException:
+        if backup.exists():
+            os.replace(backup, target)
+        raise
+    paths._CENTRAL_OK.pop(target, None)
+    emit.event("setup.share", f"central share: {target} ({prepared['version']})",
+               path=str(target), version=prepared["version"])
+
+
+def setup(sync_all: bool = False) -> int:
+    from dkify import build_receipt
+
+    home = paths.dk_home().resolve()
+    home.mkdir(parents=True, exist_ok=True)
+    target = home / "share"
+    paths._CENTRAL_OK.pop(paths.central_share(), None)
+    staging = Path(tempfile.mkdtemp(prefix=".share-", dir=home))
+    old = home / f".share-old-{os.getpid()}"
+    try:
+        prepare_share(paths.PACKAGE_SHARE, staging, version=__version__, build=build_receipt())
+        publish_share(staging, target, old, expected_digest=None, require_owned=False)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
     shutil.rmtree(old, ignore_errors=True)
-    emit.event("setup.share", f"central share: {target} ({__version__})", path=str(target), version=__version__)
     shim = write_shim(home)
     emit.event("setup.shim", f"hook shim: {shim} (hooks call this dkify, whatever else is on PATH)", path=str(shim))
     machine = home / "config.toml"
