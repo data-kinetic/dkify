@@ -43,7 +43,7 @@ Nick needs an actionable cleanup intent covering publication risks and folder or
 - IDs greater than 999 remain valid. Zero is not a valid intent number.
 - Imported notes use `imported` rather than an unverified completion claim.
 - Metadata and allocation are agent conventions; the guard checks names, not document fields.
-- Planning must not initiate destructive cleanup or change repository visibility.
+- Planning must not initiate broader destructive cleanup or change repository visibility; the owner separately authorized the root briefs removal below.
 
 ## Requirements
 
@@ -53,6 +53,7 @@ Nick needs an actionable cleanup intent covering publication risks and folder or
 - **FR-004**: Task commits MUST include declared intent work and exclude undeclared intents. *(US2)*
 - **FR-005**: The repo's 16 notes MUST migrate with original bodies and path mapping. *(US3)*
 - **FR-006**: A readiness intent MUST specify a clean target layout, dispositions, ordered workstreams, evidence and owner-controlled cutover. *(US3)*
+- **FR-007**: The root `briefs/` folder MUST be removed in this PR, with historical retrieval documented and separate `_research/briefs/` retained. *(US3; owner follow-up)*
 
 ### Key entities
 
@@ -63,7 +64,7 @@ Nick needs an actionable cleanup intent covering publication risks and folder or
 
 - **SC-001**: Template and guidance agree on one convention; feature planning remains unchanged.
 - **SC-002**: Positive, negative and legacy branch/task fixtures pass without a core budget increase.
-- **SC-003**: All 16 original bodies survive and a complete readiness intent exists; cleanup deletion and visibility change have not occurred.
+- **SC-003**: All 16 original bodies survive and a complete readiness intent exists; only the separately authorized root briefs removal occurs, with no broader cleanup or visibility change.
 
 ## Assumptions
 
@@ -74,3 +75,4 @@ Nick needs an actionable cleanup intent covering publication risks and folder or
 ## Clarifications
 
 - 2026-10-21: Numbered intents and feature-local plans requested explicitly (source: user). No blocking clarification.
+- 2026-10-21: “you can delete the briefs/ folder wit this prr” authorizes removing its four tracked files in this PR (source: user). This does not authorize other cleanup or history deletion.

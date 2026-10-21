@@ -82,3 +82,9 @@ New authoring defaults change; consumer repositories are not automatically migra
 - Parallel clones can choose one ID: recheck before merge; no runtime uniqueness guarantee.
 - Migrated history still needs publication review under the cleanup intent.
 - Core budget is nearly full: extend current expressions without raising it.
+
+## Owner-authorized follow-up: root briefs removal (2026-10-21)
+
+Nick explicitly authorized deleting the root `briefs/` folder in this PR. T002 owns its four tracked deletions, plus `docs/intents.md`, readiness intent 017, decisions.md and this feature's changelog. Root-brief references exist only in historical feature specs/checkpoints; preserve those records and document immutable Git retrieval at baseline e8fa348e79eab9cd6c6adf31071e58a026b08289. No runtime, script, test or live installation guide reads these files. Retain `_research/briefs/` and all other pending cleanup material.
+
+Update intent 017 to document this narrow completed preparation without claiming history has been scrubbed. Run task verification and existing context-mode lock checks; do not add tests for document deletion. Source/build identity, other folder reorganization and public cutover remain future work.
