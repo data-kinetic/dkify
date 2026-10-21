@@ -115,7 +115,7 @@ References: contracts/cli.md, data-model.md, research.md R11–R12, quickstart.m
 
 ## Phase 5 — Polish
 
-- [ ] T012 [needs:T011] [kind:code] [model:mid] [fallback:premium] Trim pass on T015–T019's `src/dkify` changes before the final proof. Read every added line for duplicated parsing, for helpers that existing code already covers (`runlog.latest_by_task`, `swarm.manifests`, `features.current_branch`, `create()`'s next-free rule), and for long conditionals. Remove what is avoidable, keep behaviour and tests identical, and record the per-row count against plan § Core budget, with what was looked at and kept (SC-006) — `src/dkify/features.py`, `src/dkify/cli.py`, `src/dkify/taskrun.py`, `src/dkify/report.py`, `.dk/specs/739-feature-rename/research/trim-pass.md`
+- [x] T012 [needs:T011] [kind:code] [model:mid] [fallback:premium] Trim pass on T015–T019's `src/dkify` changes before the final proof. Read every added line for duplicated parsing, for helpers that existing code already covers (`runlog.latest_by_task`, `swarm.manifests`, `features.current_branch`, `create()`'s next-free rule), and for long conditionals. Remove what is avoidable, keep behaviour and tests identical, and record the per-row count against plan § Core budget, with what was looked at and kept (SC-006) — `src/dkify/features.py`, `src/dkify/cli.py`, `src/dkify/taskrun.py`, `src/dkify/report.py`, `.dk/specs/739-feature-rename/research/trim-pass.md`
 - [ ] T013 [needs:T012] [kind:test] [model:mid] [fallback:premium] [intent:verify] Run the final local proof and record its evidence (SC-001–SC-004, SC-006) — `.dk/specs/739-feature-rename/research/local-proof.md`
 
   The parts:
