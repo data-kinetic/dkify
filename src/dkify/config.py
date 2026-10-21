@@ -376,3 +376,39 @@ def _section(lines: list[str], table: str) -> tuple[int | None, int]:
             end = next((j for j in range(i + 1, len(lines)) if lines[j].lstrip().startswith("[")), len(lines))
             return i + 1, end
     return None, len(lines)
+
+
+def review(project: Path | None, previous: dict | None = None) -> dict:
+    """Read-only effective-setting review. Transport/display values are redacted; hashes bind originals."""
+    import hashlib
+
+    cfg, origins = load(project)
+    defaults = {key for key, value in _leaves(read_toml(DEFAULTS)) if not isinstance(value, dict)}
+    rejected = sorted({key for key, *_ in rejected_overrides(project)})
+    values, settings = {}, []
+    for key, value in _leaves(cfg):
+        if isinstance(value, dict):
+            continue
+        raw = json.dumps(value, sort_keys=True, default=str)
+        # User-defined values and free-form strings may contain credentials even under innocent keys.
+        secret = key not in defaults or any(word in key.lower() for word in ("secret", "token", "password", "credential"))
+        secret = secret or isinstance(value, (str, list)) and (key not in CHOICES or bool(wrong(key, value)))
+        shown = json.dumps("[redacted]") if secret else raw
+        origin = origins.get(key, "packaged")
+        values[key] = {"json": shown, "digest": hashlib.sha256(raw.encode()).hexdigest(), "origin": origin,
+                       "known": key in defaults or any(key.startswith(t + ".") for t in FREE_TABLES), "redacted": secret}
+        old = (previous or {}).get(key, values[key])
+        classification = "locked" if "locked" in origin else "unknown-review" if not values[key]["known"] else "unchanged"
+        if classification == "unchanged" and (old["digest"] != values[key]["digest"] or previous is not None and key not in previous):
+            classification = "inherited-change" if origin == "packaged" else "deprecated-review"
+        settings.append({"key": key, "layer": origin.split()[0], "classification": classification,
+                         "old_effective_json": old["json"], "new_effective_json": shown,
+                         "explicit_change": False, "redacted": secret or old["redacted"]})
+    for key in sorted((previous or {}).keys() - values.keys()):
+        old = previous[key]
+        settings.append({"key": key, "layer": old["origin"].split()[0], "classification": "deprecated-review",
+                         "old_effective_json": old["json"], "new_effective_json": "null",
+                         "explicit_change": False, "redacted": old["redacted"]})
+    return {"values": values, "settings": sorted(settings, key=lambda row: row["key"]),
+            "choices": {key: list(value) for key, value in CHOICES.items()}, "rejected": rejected,
+            "invalid": sorted(key for key, value in _leaves(cfg) if wrong(key, value))}

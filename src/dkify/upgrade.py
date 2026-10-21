@@ -258,3 +258,383 @@ def update_available(current: dict, target: dict) -> bool | None:
     if not old.get("commit") or not new.get("commit") or old.get("repository") != new.get("repository"):
         return None
     return old["commit"] != new["commit"]
+
+
+# Versioned, data-only pure preview. CLI selection/consent and mutations are separate callers.
+PREVIEW_PROTOCOL = "dk.upgrade.preview.v1"
+
+
+def _finding(code, root, what, *, key=None, path=None, severity="warning") -> dict:
+    from dkify.doctor import Finding
+
+    return Finding(code, severity, what, "Review this finding before activation; rerun assessment after resolving it",
+                   root=str(root) if root else None, scope="project" if root else "machine", key=key, path=path).as_dict()
+
+
+def _safe(path: Path, *, tree=False) -> None:
+    """Validate ancestors before opening any input, including broken links and hard links."""
+    for item in (*reversed(path.parents), path):
+        try:
+            mode = item.lstat()
+        except FileNotFoundError:
+            continue
+        if stat.S_ISLNK(mode.st_mode) or not (stat.S_ISDIR(mode.st_mode) or stat.S_ISREG(mode.st_mode)):
+            raise DiscoveryError("Linked or special preview input requires manual review")
+        if stat.S_ISREG(mode.st_mode) and mode.st_mode & 0o7000:
+            raise DiscoveryError("Special file modes require manual review")
+        if stat.S_ISREG(mode.st_mode) and mode.st_nlink != 1:
+            raise DiscoveryError("Hard-linked preview input requires manual review")
+    if tree and path.is_dir():
+        for child in path.iterdir():
+            _safe(child, tree=True)
+
+
+def _relative(root: Path, rel: str) -> Path:
+    if not isinstance(rel, str) or not rel or any(c in rel for c in "\\:\x00") or any(p in ("", ".", "..") for p in rel.split("/")):
+        raise DiscoveryError("Invalid relative ownership path")
+    path = root / rel
+    _safe(path)
+    return path
+
+
+def fingerprint(path: Path, value: tuple[bytes, int] | None = None, *, proposed=False) -> dict:
+    _safe(path)
+    if not proposed and path.is_dir():
+        _safe(path, tree=True)
+        return {"identity": str(path), "state": "directory", "digest": _content_digest(path),
+                "mode": f"0{path.stat().st_mode & 0o777:03o}"}
+    if not proposed:
+        value = (path.read_bytes(), path.stat().st_mode & 0o777) if path.is_file() else None
+    return {"identity": str(path), "state": "file" if value is not None else "absent",
+            "digest": "sha256:" + hashlib.sha256(value[0]).hexdigest() if value is not None else None,
+            "mode": f"0{value[1]:03o}" if value is not None else None}
+
+
+def _git_metadata(root: Path) -> Path:
+    if not root.is_absolute():
+        raise DiscoveryError("Project root must be absolute")
+    _safe(root)
+    dot = root / ".git"
+    _safe(dot)
+    gitdir = dot
+    if dot.is_file():
+        pointer = dot.read_text().strip()
+        if not pointer.startswith("gitdir: "):
+            raise DiscoveryError("Malformed Git pointer")
+        gitdir = (root / pointer[8:]).absolute()
+    _safe(gitdir, tree=True)
+    common = gitdir / "commondir"
+    common = (gitdir / common.read_text().strip()).absolute() if common.is_file() else gitdir
+    _safe(common, tree=True)
+    return common.resolve()
+
+
+def _read_git(root: Path, *args: str) -> str:
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env.update(GIT_OPTIONAL_LOCKS="0", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1", GIT_CONFIG_SYSTEM=os.devnull)
+    code, out, _, timed = proc.run(["git", "-c", "core.fsmonitor=false", "-c", "protocol.allow=never", "-c", "core.hooksPath=" + os.devnull, *args],
+                                  cwd=root, env=env, timeout=30, watchdog=False)
+    if code or timed:
+        raise DiscoveryError("Repository metadata could not be assessed")
+    return out.decode("utf-8")
+
+
+def _activity(root: Path) -> bool:
+    runs = root / ".dk/runs"
+    _safe(runs)
+    current = runs / "current"
+    _safe(current, tree=True)
+    # Every extant task pointer means active work; corrupt evidence is equally blocking.
+    if current.exists() and not current.is_dir():
+        return True
+    if current.is_dir():
+        for item in current.iterdir():
+            if not re.fullmatch(r"T\d+(?:[A-Za-z]\w*)?\.reported", item.name) or not item.is_file():
+                return True
+            try:
+                report = json.loads(item.read_text())
+            except ValueError:
+                return True
+            if (not isinstance(report, dict) or report.get("schema") != "dk.task-attempt.v1"
+                    or report.get("task") != item.stem or not report.get("feature") or not report.get("run_id")
+                    or report.get("outcome") not in ("done", "merged", "abandoned")):
+                return True
+    if runs.is_dir():
+        for directory in runs.iterdir():
+            _safe(directory)
+            if not directory.is_dir():
+                continue
+            manifest = directory / "swarm.json"
+            _safe(manifest)
+            if manifest.exists() and not manifest.is_file():
+                return True
+            if manifest.is_file():
+                try:
+                    row = json.loads(manifest.read_text())
+                except ValueError:
+                    return True
+                if not isinstance(row, dict) or row.get("schema") != "dk.swarm-run.v1" or row.get("status") not in ("merged", "aborted"):
+                    return True
+    return False
+
+
+def inventory() -> list[dict]:
+    """Registry-only roots plus Git-known worktrees; retain offline entries and canonical aliases."""
+    from dkify import paths, scaffold
+
+    _safe(paths.dk_home() / "projects.txt")
+    roots = {}
+    for spelling in scaffold.registered_projects():
+        if not spelling.is_absolute():
+            raise DiscoveryError("Registry contains a relative project path")
+        root = str(spelling.resolve())
+        roots.setdefault(root, []).append(str(spelling))
+    result, pending = [], list(roots)
+    for name in pending:
+        root = Path(name)
+        row = {"root": name, "registry_spellings": sorted(roots.get(name, [])), "registered": name in roots,
+               "common_dir": None, "worktree": None, "reachable": root.is_dir(), "format": "unknown",
+               "active_work": False, "ownership_valid": False, "configured_agents": [], "available_agents": [],
+               "dirty_paths": [], "settings": [], "findings": []}
+        try:
+            _safe(root)
+            if not root.is_dir():
+                raise OSError("unreachable")
+            dot = root / ".git"
+            common = str(_git_metadata(root))
+            row["common_dir"] = common
+            row["worktree"] = "scratch" if scaffold._scratch(root) else "linked" if dot.is_file() else "main"
+            for field in _read_git(root, "worktree", "list", "--porcelain", "-z").split("\0"):
+                if field.startswith("worktree "):
+                    child = str(Path(field[9:]).resolve())
+                    if child not in pending:
+                        pending.append(child)
+            row["active_work"] = _activity(root)
+        except (DiscoveryError, OSError, ValueError):
+            row["active_work"] = row["reachable"]  # malformed local evidence blocks; offline roots require acknowledgement
+            row["findings"].append(_finding("upgrade.unreachable-project", root, "Registration or activity evidence is unavailable"))
+        if row["active_work"]:
+            row["findings"].append(_finding("upgrade.active-work", root, "Active or unknown work blocks shared activation", severity="error"))
+        result.append(row)
+    return sorted(result, key=lambda row: row["root"])
+
+
+def dirty_paths(root: Path) -> list[str]:
+    """Compare raw index/tree blobs without status, clean filters, index refresh or external diff."""
+    _git_metadata(root)
+    index, tree, dirty = {}, {}, set()
+    for field in _read_git(root, "ls-files", "--stage", "-z").split("\0"):
+        if not field:
+            continue
+        meta, rel = field.split("\t", 1)
+        mode, digest, stage = meta.split()
+        _relative(root, rel)
+        index[rel] = (mode, digest)
+        if stage != "0":
+            dirty.add(rel)
+    for field in _read_git(root, "ls-tree", "-rz", "HEAD").split("\0"):
+        if field:
+            meta, rel = field.split("\t", 1)
+            mode, _, digest = meta.split()
+            _relative(root, rel)
+            tree[rel] = (mode, digest)
+    for rel in index.keys() | tree.keys():
+        path = _relative(root, rel)
+        if index.get(rel) != tree.get(rel) or not path.is_file():
+            dirty.add(rel)
+            continue
+        data = path.read_bytes()
+        digest = hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
+        mode = "100755" if path.stat().st_mode & 0o111 else "100644"
+        if index[rel] != (mode, digest):
+            dirty.add(rel)
+    return sorted(dirty)
+
+
+def _inputs(root: Path | None) -> list[Path]:
+    from dkify import config, gitsrc, lock, paths, scaffold
+
+    if root is not None:
+        _git_metadata(root)
+    inputs = [path for _, path in config.layer_files(root)]
+    inputs += [paths.dk_home() / "overrides"]
+    if root is not None:
+        inputs += [root / rel for rel in (".dk/config.toml", ".dk/config.local.toml", ".dk/.sync.json", ".dk/dkify.lock",
+                   ".dk/manifest.json", ".dk/overrides", "harness", "harnesses", ".agents", ".claude", ".codex", ".omp",
+                   "AGENTS.md", "CLAUDE.md", ".env.example", ".gitignore", ".gitattributes", "pyproject.toml")]
+        inputs.append(config.ops_dir(root) / "locks.json")
+    for path in inputs:
+        _safe(path, tree=True)
+    if root is not None:
+        locks = config.ops_dir(root) / "locks.json"
+        if locks.is_file():
+            doc = json.loads(locks.read_text())
+            keys = doc.get("keys") if isinstance(doc, dict) else doc
+            if not isinstance(keys, list) or any(not isinstance(key, str) for key in keys):
+                raise DiscoveryError("Malformed server locks")
+        for name, row in lock.load(root).items():
+            inputs += [gitsrc.cache_dir(name, row["sha"]), gitsrc.cache_dir(name, row["sha"]).parent / (row["sha"] + ".json")]
+        record = root / scaffold.SYNC_RECORD
+        if record.exists():
+            doc = json.loads(record.read_text())
+            if not isinstance(doc, dict) or not isinstance(doc.get("files"), dict) or not isinstance(doc.get("blocks", {}), dict):
+                raise DiscoveryError("Malformed ownership record")
+            for rel, value in doc["files"].items():
+                inputs.append(_relative(root, rel))
+                if not isinstance(value, dict) or not re.fullmatch("[0-9a-f]{64}", str(value.get("sha256", ""))):
+                    raise DiscoveryError("Malformed ownership hash")
+            for rel, value in doc.get("blocks", {}).items():
+                _relative(root, rel)
+                if not isinstance(value, str) or not re.fullmatch("[0-9a-f]{64}", value):
+                    raise DiscoveryError("Malformed block hash")
+    for path in inputs:
+        _safe(path, tree=True)
+    return sorted(set(inputs))
+
+
+def preview_v1(request: dict) -> dict:
+    """Target-owned API, run in a fresh process; no gates, provider execution, cache fetch or writes."""
+    import contextlib
+    import io
+    from dkify import config, emit, paths, scaffold
+
+    root = Path(request["root"]) if request.get("root") else None
+    result = {"protocol": PREVIEW_PROTOCOL, "supported": True, "settings": [], "values": {}, "choices": {},
+              "actions": [], "input_fingerprints": [], "findings": [], "ownership_valid": False,
+              "configured_agents": [], "available_agents": [], "format": "unknown", "dirty_paths": []}
+    result["findings"].append(_finding("upgrade.validation-failed", root,
+        "Executable doctor checks, CI/model checks and configured gates were omitted; validation remains required", severity="info"))
+    state, central = (emit.JSON, emit._project), paths._CENTRAL_OK.copy()
+    emit.JSON, emit._project = True, None
+    paths._CENTRAL_OK[paths.central_share()] = False  # a same-version old share is not the candidate's source
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            inputs = _inputs(root)
+            result["input_fingerprints"] = [fingerprint(path) for path in inputs]
+            review = config.review(root, request.get("previous"))
+            for key in ("settings", "values", "choices"):
+                result[key] = review[key]
+            for key in review["invalid"]:
+                result["findings"].append(_finding("doctor.config-invalid", root, "Unsupported setting value", key=key, severity="error"))
+            for key in review["rejected"]:
+                result["findings"].append(_finding("doctor.config-locked", root, "Server lock overrides an explicit setting", key=key))
+            for setting in review["settings"]:
+                if setting["classification"] in ("unknown-review", "deprecated-review"):
+                    result["findings"].append(_finding("doctor.config-unknown", root, "Setting needs target compatibility review", key=setting["key"]))
+            if root is None or review["invalid"]:
+                return result
+            if paths.live_3x(root) or not (root / ".dk/config.toml").is_file():
+                result["format"] = "legacy-yaml" if paths.live_3x(root) else "unknown"
+                result["findings"].append(_finding("upgrade.unsupported-format", root, "No supported modern project migration"))
+                return result
+            result["format"] = "modern-toml"
+            agents = config.load(root)[0].get("agents", [])
+            result["configured_agents"] = agents
+            result["available_agents"] = [agent for agent in config.CHOICES["agents"] if shutil.which(agent)]
+            for agent in agents:
+                if agent not in result["available_agents"]:
+                    result["findings"].append(_finding("doctor.agent-missing", root, f"Configured {agent} binary is unavailable"))
+            if "codex" in agents:
+                result["findings"].append(_finding("doctor.hook-trust-required", root, "Codex hook trust requires user verification", path=".codex/hooks.json"))
+            result["dirty_paths"] = dirty_paths(root)
+            capture, report = _Capture(root), {}
+            scaffold._sync(root, check=True, force=False, tx=capture, quiet=True, listed=False, hydrate=False, preview=report)
+            for rel in report.get("refused", []):
+                result["findings"].append(_finding("upgrade.ownership-conflict", root, "Edited or foreign managed content is preserved", path=rel))
+            if report.get("blocked"):
+                result["findings"].append(_finding("doctor.sync-unchecked", root, "Pinned render inputs are missing or invalid: " + (", ".join(report.get("missing", [])) or "review harness/plugin caches")))
+                return result
+            capture.write(scaffold.SYNC_RECORD, json.dumps(report["record"], indent=2, sort_keys=True) + "\n")
+            result["ownership_valid"] = not report.get("refused")
+            capture.generated = set(scaffold._load_record(root).get("files", {})) | set(report["record"]["files"])
+            result["actions"] = capture.actions()
+    except (DiscoveryError, config.ConfigError, OSError, ValueError, KeyError, TypeError):
+        result["findings"].append(_finding("upgrade.ownership-conflict", root, "Preview inputs are malformed, linked or inaccessible; manual review required"))
+        result["actions"] = []
+    finally:
+        emit.JSON, emit._project = state
+        paths._CENTRAL_OK.clear()
+        paths._CENTRAL_OK.update(central)
+    return result
+
+
+from dkify.scaffold import Transaction
+
+
+class _Capture(Transaction):
+    """Virtual final images collapse delete/write cycles without touching the filesystem."""
+
+    def __init__(self, root):
+        super().__init__(root, dry_run=True)
+        self.final = {}
+        self.generated = set()
+        mask = os.umask(0o077)
+        os.umask(mask)
+        self.new_mode = 0o666 & ~mask
+
+    def validate(self, rel):
+        _relative(self.root, rel)
+
+    def write(self, rel, content, action="write"):
+        path = _relative(self.root, rel)
+        data = content.encode() if isinstance(content, str) else content
+        mode = path.stat().st_mode & 0o777 if path.exists() else self.new_mode
+        self.final[rel] = (data, mode)
+        self._note(action if path.exists() else "create", rel)
+
+    def delete(self, rel):
+        _relative(self.root, rel)
+        self.final[rel] = None
+        self._note("delete", rel)
+
+    def actions(self):
+        result = []
+        for rel, value in sorted(self.final.items()):
+            path = _relative(self.root, rel)
+            before, after = fingerprint(path), fingerprint(path, value, proposed=True)
+            if before == after:
+                continue
+            result.append({"id": hashlib.sha256((str(self.root) + "\0" + rel).encode()).hexdigest(),
+                           "scope": "project", "root": str(self.root), "surface": "project-file", "path": rel,
+                           "destination": None, "kind": "write" if value is not None else "quarantine",
+                           "ownership": "generated-hash" if rel in self.generated else "managed-block-hash" if rel == "AGENTS.md" else "user-owned-review",
+                           "before": before, "after": after, "migration_id": "sync.preview.v1",
+                           "reason": "Target-owned pure sync preview; application requires a declared migration",
+                           "backup_required": before["state"] == "file", "validation_ids": ["sync", "doctor"], "depends_on": []})
+        return result
+
+
+def target_preview(target: dict, root: Path | None, previous: dict | None = None) -> dict:
+    """Execute only the immutable candidate's v1 protocol; absent protocol is unsupported."""
+    source = Path(target["environment"])
+    _safe(source)
+    identity = target.get("source", {})
+    if not _trusted(identity.get("repository")) or not COMMIT.fullmatch(identity.get("commit") or ""):
+        raise DiscoveryError("Target preview requires trusted immutable provenance")
+    if not target.get("artifact_digest") or _content_digest(source) != target["artifact_digest"]:
+        raise DiscoveryError("Candidate content changed before preview")
+    request = json.dumps({"root": str(root) if root else None, "previous": previous})
+    bootstrap = """import sys, json, importlib
+sys.path.insert(0, sys.argv[1])
+module = importlib.import_module('dkify.upgrade')
+preview = getattr(module, 'preview_v1', None)
+result = preview(json.loads(sys.argv[2])) if preview else {'supported': False}
+print(json.dumps(result))
+"""
+    env = {key: value for key, value in os.environ.items() if not key.startswith(("PYTHON", "DKIFY_", "GIT_"))}
+    from dkify import paths
+
+    env.update(DKIFY_HOME=str(paths.dk_home()), DKIFY_NO_EVENTS="1")
+    code, out, _, timed = proc.run([sys.executable, "-I", "-B", "-c", bootstrap, str(source / "src"), request],
+                                  cwd=source, env=env, timeout=120)
+    if code or timed:
+        return {"supported": False, "findings": [_finding("upgrade.unsupported-format", root, "Target pure preview API unavailable or failed")]}
+    try:
+        result = json.loads(out)
+    except ValueError as exc:
+        raise DiscoveryError("Target preview returned invalid protocol data") from exc
+    if result.get("protocol") != PREVIEW_PROTOCOL:
+        return {"supported": False, "findings": [_finding("upgrade.unsupported-format", root, "Target does not support pure preview v1")]}
+    if _content_digest(source) != target["artifact_digest"]:
+        raise DiscoveryError("Candidate content changed during preview")
+    return result

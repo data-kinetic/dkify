@@ -400,16 +400,18 @@ def _load_record(root: Path) -> dict:
 
 
 def sync(root: Path, *, check: bool = False, force: bool = False, tx: Transaction | None = None,
-         quiet: bool = False, lock_entries: dict | None = None, listed: bool = True) -> int:
+         quiet: bool = False, lock_entries: dict | None = None, listed: bool = True, hydrate: bool = True, preview: dict | None = None) -> int:
     """Re-render. With check=True nothing is written; the exit code says whether anything would change.
     A standalone sync is atomic like init: any failure restores every file it touched.
     `lock_entries` renders a pending lock (plugin/harness install writes the lock last). `quiet` drops the
     result line; `listed=False` drops the line per change too, for a caller that lists the transaction itself."""
+    if preview is not None and (not check or force or hydrate or not callable(getattr(tx, "validate", None))):
+        raise config.ConfigError("preview requires check=True, force=False, hydrate=False and a validating capture transaction")
     if tx is not None:  # inside init or an install: the caller owns the rollback
-        return _sync(root, check=check, force=force, tx=tx, quiet=quiet, lock_entries=lock_entries, listed=listed)
+        return _sync(root, check=check, force=force, tx=tx, quiet=quiet, lock_entries=lock_entries, listed=listed, hydrate=hydrate, preview=preview)
     own = Transaction(root, dry_run=check)
     try:
-        return _sync(root, check=check, force=force, tx=own, quiet=quiet, lock_entries=lock_entries, listed=listed)
+        return _sync(root, check=check, force=force, tx=own, quiet=quiet, lock_entries=lock_entries, listed=listed, hydrate=hydrate, preview=preview)
     except Exception as exc:
         own.rollback()
         mine = isinstance(exc, config.ConfigError)  # the project's own file or value: said plainly, a usage error
@@ -426,7 +428,7 @@ def sync(root: Path, *, check: bool = False, force: bool = False, tx: Transactio
 
 
 def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
-          lock_entries: dict | None = None, listed: bool = True) -> int:
+          lock_entries: dict | None = None, listed: bool = True, hydrate: bool = True, preview: dict | None = None) -> int:
     if paths.live_3x(root):  # 3.5 rendered beside 3.x's hooks and skills is a half-migration (an app's own manifest.json is no 3.x)
         emit.event("sync.refused", f"nothing written: {root} still has a dkify 3.x install (.dk/manifest.json). Migrate it "
                    "first: see UPGRADING.md (`python3 scripts/archive/adopt_3x.py` in a dkify checkout)", log=False)
@@ -442,12 +444,18 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
     known: dict[str, dict] = record.get("files", {})
     owners: dict[str, dict] = {}  # per-owner rendered-from record (harnesses, plugins)
     try:
-        desired = render.render_all(root, cfg, lock_entries=lock_entries, owners=owners)
+        desired = render.render_all(root, cfg, lock_entries=lock_entries, owners=owners, hydrate=hydrate)
     except render.BlockedError as exc:
+        if preview is not None:
+            preview["blocked"] = list(exc.problems)
+            preview["missing"] = exc.missing
         for problem in exc.problems:
             emit.event("sync.blocked", f"  blocked: {problem}", problem=problem, log=False)
         emit.event("sync.refused", "nothing written: fix the harness/plugin problems above", log=False)
         return 1
+    if preview is not None:
+        for rel in desired:
+            tx.validate(rel)
     new_record: dict[str, dict] = {}
     refused: list[str] = []
     backup = root / ".dk" / "runs" / "backup" / time.strftime("%Y%m%d-%H%M%S")
@@ -483,6 +491,8 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
             continue
         path = root / rel
         if path.exists() and sha256(path.read_bytes()) != mine.get("sha256") and not force:
+            if preview is not None:
+                refused.append(rel)
             emit.warn(f"{rel} is no longer rendered but was edited; kept", path=rel)
             continue
         own.delete(rel)
@@ -525,6 +535,10 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
             blocks["AGENTS.md"], wanted = recorded, before
             emit.warn("AGENTS.md: the dkify block was edited by hand; kept. Put your version in "
                       ".dk/overrides/templates/agents-block.md, or rerun with --force (backs it up first)", path="AGENTS.md")
+        elif check and preview is not None:
+            refused.append("AGENTS.md")
+            wanted = before
+            blocks["AGENTS.md"] = sha256(block(before))
         elif not check:  # --force, or a record from before block hashes: nothing proves the block unedited
             set_aside("AGENTS.md", "the dkify block differs from the last render")
     merged("AGENTS.md", wanted)
@@ -561,6 +575,8 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
     if context.ENV_3X in lines:  # 3.x's rule hides the template 3.5 commits: un-ignore it, unless that exposes values
         held = [] if context.ENV_KEEP in lines else context.env_values(env_text)  # already un-ignored: nothing to refuse
         if held:
+            if preview is not None:
+                refused.append(".env.example")
             emit.warn(f".env.example holds values ({', '.join(held)}), so dkify left it gitignored: un-ignored, "
                       "`git add -A` would commit them. Move each value to .env.local, leave `NAME=` here, and run "
                       "`dkify sync` again; it then adds `!.env.example` to .gitignore.", path=".env.example")
@@ -577,6 +593,9 @@ def _sync(root: Path, *, check: bool, force: bool, tx: Transaction, quiet: bool,
     changed = [c for c in own.changes if c[1] != SYNC_RECORD]
     if check and owners != record.get("owners", {}):
         changed.append(("rerender", "harness/plugin rendered-from record"))
+    if preview is not None:
+        preview.update(refused=refused, record={"version": __version__, "stack": project_stack,
+                       "files": new_record, "owners": owners, "blocks": blocks})
     if not check:
         own.step = "the sync record"
         own.write(SYNC_RECORD, json.dumps({"version": __version__, "stack": project_stack, "files": new_record,
