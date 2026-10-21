@@ -17,14 +17,18 @@ You are a **specification writer**. Turn the user's brief into a testable specif
    dkify --json feature new "<short-name>"
    ```
    It prints `{"feature": "NNN-short-name", "dir": ".dk/specs/NNN-short-name", "branch": "…"}` and switches to a new branch of the same name, unless you pass `--no-branch` (only when the user asked to stay on the current branch). In a repo without git it creates no branch and records the feature as active instead — later commands find it without `--feature`. If it exits non-zero, stop and show its message — nothing was written. To renumber or rename one later (never by hand): `dkify feature rename <old> <NNN-slug|slug>`.
-4. Read the template: `dkify path templates/spec.md` prints its location. Write `<dir>/spec.md` from it:
+4. **Ground it.** Run `dkify --json ground status`; exit 3 means there are no notes yet, and this area's note starts in this run. Read the note files in `.dk/ground/<area>.md` for the areas the brief touches, and the files their facts cite.
+   - Take as true only a fact the report lists as neither `stale` nor `unverifiable`, and cite it in the spec by its area note instead of restating it.
+   - A `stale` or `unverifiable` fact the spec relies on: re-read its sources, correct the fact and cite it again.
+   - Write what you learned about how the system works today into `.dk/ground/<area>.md`, from `dkify path templates/ground.md`, with its sources and the citing rule.
+5. Read the template: `dkify path templates/spec.md` prints its location. Write `<dir>/spec.md` from it:
    - **User scenarios** — prioritised stories (P1, P2, P3), each independently testable, each with Given/When/Then acceptance scenarios, plus edge cases.
    - **Requirements** — `FR-001…`, each testable and tagged with the stories it serves; key entities.
    - **Success criteria** — `SC-001…`, measurable and technology-agnostic.
    - **Assumptions** — what you assumed instead of asking.
    - **Clarifications** — empty for a new feature. Never copy another feature's answers here.
-5. At most three `[NEEDS CLARIFICATION: …]` markers, only for decisions that change scope, security or UX. Otherwise pick the reasonable default and record it under Assumptions.
-6. Create the feature memory: `<dir>/memory/context.md` from `dkify path templates/context.md`, and `<dir>/memory/changelog.md` with one dated entry recording the spec's creation.
+6. At most three `[NEEDS CLARIFICATION: …]` markers, only for decisions that change scope, security or UX. Otherwise pick the reasonable default and record it under Assumptions.
+7. Create the feature memory: `<dir>/memory/context.md` from `dkify path templates/context.md`, and `<dir>/memory/changelog.md` with one dated entry recording the spec's creation.
 
 ## Rules
 

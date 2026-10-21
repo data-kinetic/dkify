@@ -26,3 +26,5 @@ prefix_rule(pattern = ["dkify", "config", "explain"], decision = "allow", justif
 prefix_rule(pattern = ["dkify", "--json", "config", "explain"], decision = "allow", justification = "dkify: what a config key does (read-only)")
 prefix_rule(pattern = ["dkify", "swarm", "status"], decision = "allow", justification = "dkify: swarm board (read-only)")
 prefix_rule(pattern = ["dkify", "--json", "swarm", "status"], decision = "allow", justification = "dkify: swarm board (read-only)")
+prefix_rule(pattern = ["dkify", "ground", "status"], decision = "allow", justification = "dkify: grounding notes report (read-only)")
+prefix_rule(pattern = ["dkify", "--json", "ground", "status"], decision = "allow", justification = "dkify: grounding notes report (read-only)")

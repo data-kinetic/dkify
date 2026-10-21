@@ -20,6 +20,7 @@ CLI = {
     "setup": None, "clean": None, "init": None, "sync": None, "doctor": None, "check": None, "connect": None,
     "config": {"show", "get", "set", "unset", "explain"},
     "feature": {"new", "use", "rename", "show"},
+    "ground": {"status"},
     "gates": {"list", "run"},
     "path": None,
     "tasks": None,
@@ -48,7 +49,7 @@ KNOWN_DK = (
     ".dk/memory/lessons.md", ".dk/memory/attribution.md", ".dk/memory/constitution.md",
     ".dk/specs/", ".dk/plans/",
 )
-KNOWN_DK_PREFIXES = (".dk/runs/", ".dk/overrides/", ".dk/specs/<", ".dk/specs/NNN-", ".dk/specs/012-")
+KNOWN_DK_PREFIXES = (".dk/ground/", ".dk/runs/", ".dk/overrides/", ".dk/specs/<", ".dk/specs/NNN-", ".dk/specs/012-")
 
 NARRATION = re.compile(r"used to|until v\d|no longer|previously|was renamed", re.I)
 CODE = re.compile(r"```.*?```|`[^`\n]+`", re.S)
