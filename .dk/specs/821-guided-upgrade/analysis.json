@@ -27,5 +27,16 @@
     "title": "Discovery must isolate Git config and reject mutable executable cache metadata/external launchers",
     "source": "dk-judge T006",
     "fix": "Resolved by T021 verified commit30b70d53 and independent approval0.94; integrated8da1ffb8."
+  },
+  {
+    "id": "A4",
+    "severity": "info",
+    "title": "Additional allocation approved in direct response to concrete cap request",
+    "location": {
+      "path": ".dk/specs/821-guided-upgrade/tasks.md",
+      "line": 30
+    },
+    "source": "dk-analyze",
+    "fix": "T022 now runnable; record/apply exact18350 cap through taskverify and judge before T012. No critical/high coverage or dependency gap remains."
   }
 ]
