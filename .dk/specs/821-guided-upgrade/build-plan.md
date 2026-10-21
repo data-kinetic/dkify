@@ -1,6 +1,6 @@
 # Build execution plan: 821-guided-upgrade
 
-Re-analyzed after Stage 1 tasks on 2026-10-21. Stages 1 and 2 closed locally; T001-T004 landed and independently approved. Nick approved the 17,350 cap and local closure; no further operator decision is pending. Discovery review found three high defects, explicitly assigned to T021 before any downstream preview. No unassigned critical/high findings. Jev is not configured; coverage was checked against all 14 FRs and seven SCs manually. Nick approved local closure and the exact 17,350-line cap; T004 recorded/applied that decision. Packaged schema copies are explicitly declared in T010 for later runtime validation.
+Re-analyzed after Stage3 on2026-10-21. T001-T008 and T021 are landed and independently approved; T006 review findings were resolved by T021. Stages1/2 closed locally; Stage3 combined gates/check green, serial timing46 passed. Nick approved cap17350 and local closure. Currentcore16254 leaves1096 lines; startup/dependency limits remain. All14FR/sevenSC manually covered (Jev notconfigured), no unassignedcritical/high findings.
 
 ## Stage 1 — Setup and feasibility
 
@@ -51,3 +51,5 @@ T005 passed and was independently approved. T006 passed its full gate but review
 ## Re-analysis before activation
 
 Stage3 tasks T005-T008/T021 landed and independently approved. T008 acceptance output was renamed test_upgrade_cli.py after an actual pytest basename collision; future T012 references follow the actual path. T008 startup regression was fixed by lazy metadata import, preserving the original budget test. T009/T010 serialize on upgrade.py, with explicit source receipt wiring, declared compatibility fixtures and shared stable durable-writer ownership. No new requirement, dependency, cap or gate change. All14 FR/sevenSC coverage remains; no unassigned critical/high finding.
+
+T019 explicitly owns the repo AGENTS.md generated block, which must list the two new canonical skills after T017/T018. Update through pure rendering/Transaction for this root only; never register/sync real fleet or overwrite maintainer policy. CLAUDE.md is already only @AGENTS.md.

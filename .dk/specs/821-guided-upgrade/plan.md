@@ -61,7 +61,7 @@ docs/development.md                    component boundaries and maintainer check
 tests/unit/test_upgrade.py             discovery/planning/migration/journal units
 tests/unit/test_doctor_hygiene.py      codes and compatible output
 tests/unit/test_sync_check.py          preview/ownership regressions
-tests/acceptance/test_upgrade.py       isolated machine/fleet/CLI failure scenarios
+tests/acceptance/test_upgrade_cli.py       isolated machine/fleet/CLI failure scenarios
 tests/acceptance/test_upgrade_tui.py   PTY navigation, resize, cancellation/fallbacks
 tests/acceptance/test_budgets.py        exact owner-approved 17,350 cap; startup limits unchanged
 scripts/upgrade_footprint.py           maintainer-only baseline/allocation measurement

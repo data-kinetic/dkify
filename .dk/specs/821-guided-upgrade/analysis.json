@@ -8,7 +8,7 @@
       "line": 16
     },
     "source": "dk-analyze",
-    "fix": "Complete T001-T003, then obtain T004's exact owner allocation/reclaim sign-off; do not raise the cap or add unrelated refactors implicitly."
+    "fix": "Resolved by signed T004 exact17350 allocation and retained bounded recovery gate."
   },
   {
     "id": "A2",
@@ -19,7 +19,7 @@
       "line": 136
     },
     "source": "dk-analyze",
-    "fix": "Honor build.autoclose=ask unless the pending question explicitly authorizes local closure; no push/merge is authorized."
+    "fix": "Resolved by explicit Nick approval and local-only build.autoclose; no push/merge authorized."
   },
   {
     "id": "A3",

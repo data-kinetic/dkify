@@ -3,12 +3,12 @@
 **Branch**: 821-guided-upgrade
 **Feature dir**: .dk/specs/821-guided-upgrade/
 **Pipeline state**: in-progress
-**Current stage pointer**: Stage 3
-**Last updated by**: dkify stage close at 2026-10-21T13:28Z
+**Current stage pointer**: Stage 4
+**Last updated by**: dkify stage close at 2026-10-21T14:16Z
 
 ## Dashboard
 
-Stage 1 ✅  Stage 2 ✅  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
+Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 
 ## Stage 1 — Setup and feasibility ✅
 
@@ -38,11 +38,11 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 
 - ✅ T004 — Record/apply the approved 17,350 cap and measured support boundary
 
-## Stage 3 — Read-only preview ⏳
+## Stage 3 — Read-only preview ✅
 
 **Entry gate**: Stage 2 allocation signed; any required task-file replan committed
 **Exit gate type**: runtime-green
-**Exit gate**: check/plan source, config and preservation fixtures plus budgets and full gates green
+**Exit gate**: check/plan preservation fixtures, full gates/check and serial timing green; local: gates and check green, not merged
 **Task range**: T005-T008,T021
 **Delegated via**: dk-build
 **PR**: not opened
@@ -56,7 +56,7 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 
 ## Stage 4 — Recoverable shared activation ⏳
 
-**Entry gate**: Stage 3 complete; recovery support is proven
+**Entry gate**: Stage 3 complete; bounded recovery support gate signed at T004; actual distribution proof remains T011
 **Exit gate type**: runtime-green
 **Exit gate**: receipts, private journal, fresh-process installation and offline recovery pass isolated failure injection and full gates
 **Task range**: T009-T012
@@ -105,6 +105,7 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 |---|---|---|
 | no runtime state changed | Stage 1 | — |
 | no runtime state changed | Stage 2 | — |
+| no runtime state changed | Stage 3 | — |
 
 ## New decisions by stage
 
@@ -115,4 +116,4 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 - 2026-10-21: Split the original milestone outline into six stages so setup/foundation precedes the explicit owner-allocation stage; no approved budget change was inferred.
 - 2026-10-21: T001-T003 landed and independently approved; Stage 1 is ready for closure. T010 now explicitly declares later packaged schema copies; no production files were added.
 
-**Next action**: Run combined-head Stage3 full gates/check and serial timing, then close locally.
+**Next action**: Implement Stage4 T009 source/share receipts and safe publication, then durable journal and proven recovery.

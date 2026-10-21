@@ -49,3 +49,44 @@ T021 landed through swarm20261021T084035-2e5aae:48 focused tests plus configured
 T007 pure inventory/target-owned preview landed af20e4de (integrated b8c1147a), full gates passed and independent review approved0.88. Core16062/17350 (+397task,+712feature),1288 remaining. Read-only protocol runs target -I -B; pure render disables hydration; schema codes synchronized. No real project/runtime changes.
 
 T008 check/plan CLI landed6664be4f (integratedf5179a46); independentreview approved0.95. Third taskverify passed3584 tests/134.01s. Firstred: pytest basename collision, fixedbynew acceptancefilename test_upgrade_cli.py. Secondred: startup budget loaded metadata, fixedbylazy import. Limits/gates unchanged. Core16254/17350,1096 remaining. Userdrafts restored; no realruntime/fleet mutation. OpenStage4 declarations now include actual provenanceproducer and reusable bootstrap durablewriter; tasksremainwithinapprovedfeature.
+
+## 2026-10-21 — Stage3 exit
+
+Full combined gate3584 tests and serial timing46 tests passed; check/graphgreen. Closinglocally perNickapproval; notmerged. No runtime/fleet state changed.
+
+## dkify review — 821-guided-upgrade
+
+- **Tasks**: 9 · **attempts**: 11 (1.22 per task)
+- **First-pass rate**: 89% (8/9)
+- **Median time per task**: 6.0m
+- **Escalations**: 0
+
+### Gate failures
+
+- `pytest` × 2
+
+### Jev vs gates
+
+Agreement: **—** over 0 decisive verdict(s) (0 uncertain, 0 judged in all).
+
+| Jev \ gates | green | red |
+|---|---|---|
+| pass | 0 | 0 |
+| fail | 0 | 0 |
+| uncertain | 0 | 0 |
+
+### Lanes
+
+| lane | attempts | succeeded | rate | median |
+|---|---|---|---|---|
+| mid | 5 | 3 | 60% | 3.6m |
+| premium | 6 | 6 | 100% | 6.7m |
+
+### Nudges
+
+Sent 0, delivered 0, followed by progress 0; named target acted on 0 of 0; handed off 0; held 0; model calls avoided (no change) 0; median generator —.
+
+### Open blockers
+
+- none
+
