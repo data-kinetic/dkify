@@ -1,0 +1,79 @@
+[
+ {
+  "id": "A1",
+  "severity": "info",
+  "title": "graph check: clean (no diagnostics)",
+  "location": {
+   "path": ".dk/specs/822-shared-tree-ownership/tasks.md",
+   "line": 1
+  },
+  "source": "graph",
+  "fix": "none"
+ },
+ {
+  "id": "A2",
+  "severity": "medium",
+  "title": "Every wave is one task wide",
+  "location": {
+   "path": ".dk/specs/822-shared-tree-ownership/tasks.md",
+   "line": 25
+  },
+  "source": "dk-analyze",
+  "fix": "Intended: the two stages are separate PRs and both code rows are premium and high-risk, so the stack lane runs them one at a time. The swarm half (T005-T007) does not depend on the task half in code; if speed matters more than PR order, move Phase 3 beside Phase 2."
+ },
+ {
+  "id": "A3",
+  "severity": "medium",
+  "title": ".dk/memory/decisions.md is appended by features 821, 822 and 823 on separate branches",
+  "location": {
+   "path": ".dk/memory/decisions.md",
+   "line": 228
+  },
+  "source": "dk-analyze",
+  "fix": "Whichever PR merges second rebases and keeps both appended blocks (a union); re-check open PRs for conflicts after each merge."
+ },
+ {
+  "id": "A4",
+  "severity": "low",
+  "title": "T003 declares the whole tests/ tree",
+  "location": {
+   "path": ".dk/specs/822-shared-tree-ownership/tasks.md",
+   "line": 30
+  },
+  "source": "dk-analyze",
+  "fix": "Deliberate: it may have to declare a path in any existing test that relied on an undeclared commit; phases keep it from sharing a wave."
+ },
+ {
+  "id": "A5",
+  "severity": "info",
+  "title": "No test pins that plugin gates now receive owned files only in DK_CHANGED_FILES (applied: T002 asserts it)",
+  "location": {
+   "path": ".dk/specs/822-shared-tree-ownership/plan.md",
+   "line": 30
+  },
+  "source": "dk-analyze",
+  "fix": "applied in T002"
+ },
+ {
+  "id": "A6",
+  "severity": "info",
+  "title": "unowned excludes sync-managed paths, but no test pins the exclusion (applied: T002 asserts it)",
+  "location": {
+   "path": ".dk/specs/822-shared-tree-ownership/plan.md",
+   "line": 59
+  },
+  "source": "dk-analyze",
+  "fix": "applied in T002"
+ },
+ {
+  "id": "A7",
+  "severity": "info",
+  "title": "Coverage: FR-001-FR-013 and SC-001-SC-005 each map to at least one task",
+  "location": {
+   "path": ".dk/specs/822-shared-tree-ownership/spec.md",
+   "line": 1
+  },
+  "source": "dk-analyze",
+  "fix": "none"
+ }
+]
