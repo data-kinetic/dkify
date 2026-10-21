@@ -8,6 +8,19 @@ import select
 import sys
 
 
+def read_line(prompt: str) -> str:
+    """Wait in bounded polls so terminal input cannot indefinitely defer signals."""
+    print(prompt, end='', flush=True)
+    data = bytearray()
+    while not data.endswith(b'\n'):
+        if select.select([sys.stdin], [], [], 0.1)[0]:
+            value = os.read(sys.stdin.fileno(), 1)
+            if not value:
+                raise EOFError
+            data.extend(value)
+    return data.decode(sys.stdin.encoding or 'utf-8').rstrip('\r\n')
+
+
 def review(current: dict, target: dict) -> dict | None:
     from dkify import upgrade
 
@@ -69,7 +82,7 @@ def review(current: dict, target: dict) -> dict | None:
         while True:
             print('\n'.join(clean(line) for line in lines()))
             try:
-                key = input('Number toggle; a all; i inspect; b back; r replan; y continue; q cancel: ').strip()
+                key = read_line('Number toggle; a all; i inspect; b back; r replan; y continue; q cancel: ').strip()
             except EOFError:
                 return None
             outcome = command(key)

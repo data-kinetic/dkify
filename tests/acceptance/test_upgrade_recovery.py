@@ -23,6 +23,10 @@ REPO = Path(__file__).resolve().parents[2]
 
 def actual_distributions(root, package=None):
     """Assemble the actual checkout package and installed native dependency, no fake CLI."""
+    import yaml
+
+    if not yaml.__with_libyaml__:
+        pytest.skip('Actual native recovery requires LibYAML; this interpreter has pure Python PyYAML only')
     site = root / 'lib' / f'python{sys.version_info.major}.{sys.version_info.minor}' / 'site-packages'
     site.mkdir(parents=True)
     shutil.copytree(package or REPO / 'src/dkify', site / 'dkify', ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))

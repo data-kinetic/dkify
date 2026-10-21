@@ -196,11 +196,12 @@ def test_final_consent_refusal_or_eof_is_cancel(terminal, answer):
     t.finish()
 
 
-@pytest.mark.parametrize('sig', [signal.SIGINT, signal.SIGTERM])
-def test_signal_during_common_consent_keeps_signal_status(terminal, sig):
-    t = terminal('upgrade')
+@pytest.mark.parametrize('term', ['xterm', 'dumb'])
+@pytest.mark.parametrize('sig', [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
+def test_signal_during_common_consent_keeps_signal_status(terminal, term, sig):
+    t = terminal('upgrade', term=term)
     t.until('cancel')
-    t.send('i\n')
+    t.send('i\n' if term == 'xterm' else 'i\ny\n')
     t.until('Type yes:')
     os.kill(t.proc.pid, sig)
     t.until('interrupted')

@@ -65,7 +65,9 @@ jobs:
         run: |
           # Preserve normal installed package modes inside the private 0700 runtime root.
           umask 022
-          uv sync --locked
+          uv sync --locked --managed-python
+          # Prove the selected interpreter is job-owned before recovery tests use it.
+          uv run python -c 'import sys; from pathlib import Path; from dkify.upgrade_bootstrap import installed_bytes; installed_bytes(Path(sys._base_executable).resolve())'
 
       - name: Every setup-uv and setup-bun step installs its pinned version
         run: uv run python .github/scripts/check-uv-pinned.py

@@ -1753,8 +1753,10 @@ def consent(review: dict, yes: bool) -> bool:
         return True
     if emit.JSON or not sys.stdin.isatty() or not sys.stdout.isatty():
         raise DiscoveryError('Review this operation scope then pass --yes; noninteractive mutation never prompts')
+    from dkify.upgrade_ui import read_line
+
     try:
-        return input(review['operation'].capitalize() + ' this exact shared-machine scope? Type yes: ').strip() == 'yes'
+        return read_line(review['operation'].capitalize() + ' this exact shared-machine scope? Type yes: ').strip() == 'yes'
     except EOFError:
         return False
 

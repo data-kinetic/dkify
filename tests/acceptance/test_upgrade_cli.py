@@ -633,7 +633,7 @@ def test_operation_consent_cancellation_uses_same_review(monkeypatch, capsys):
     def decline(prompt):
         prompts.append(prompt)
         return 'no'
-    monkeypatch.setattr('builtins.input', decline)
+    monkeypatch.setattr('dkify.upgrade_ui.read_line', decline)
     assert u.consent(review, False) is False
     assert prompts == ['Rollback this exact shared-machine scope? Type yes: ']
     assert json.dumps(review, sort_keys=True, separators=(',', ':')) in capsys.readouterr().out
