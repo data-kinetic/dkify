@@ -105,13 +105,9 @@ def is_sync_managed(rel: str) -> bool:
 def is_protected(rel: str, protected: list[str]) -> bool:
     if is_pipeline(rel) or rel == ".git" or rel.startswith(".git/"):
         return True
-    for pattern in protected:
-        pattern = pattern.strip()
-        if not pattern:
-            continue
-        if pattern.endswith("/") and (rel.startswith(pattern) or rel == pattern.rstrip("/")):
-            return True
-        if rel == pattern or rel.startswith(pattern.rstrip("/") + "/") or fnmatch(rel, pattern):
+    for pattern in map(str.strip, protected):
+        base = pattern.rstrip("/")
+        if pattern and (rel == base or rel.startswith(base + "/") or fnmatch(rel, pattern)):
             return True
     return False
 
@@ -137,8 +133,7 @@ def settings(cfg: dict) -> dict:
 
 
 def detect_agent() -> str:
-    explicit = os.environ.get("DKIFY_AGENT")
-    if explicit:
+    if explicit := os.environ.get("DKIFY_AGENT"):
         return explicit
     if os.environ.get("CLAUDECODE") or os.environ.get("CLAUDE_CODE_ENTRYPOINT"):
         return "claude"
@@ -356,10 +351,8 @@ def changes(project: Path, snap: dict, declared: list[str] | None = None) -> Cha
 def declared_touched(declared: list[str], touched: list[str]) -> tuple[list[str], list[str]]:
     hit, missed = [], []
     for decl in declared:
-        if decl.endswith("/"):
-            ok = any(t.startswith(decl.removeprefix("./")) for t in touched)
-        else:
-            ok = decl.removeprefix("./") in touched
+        bare = decl.removeprefix("./")
+        ok = any(t.startswith(bare) for t in touched) if decl.endswith("/") else bare in touched
         (hit if ok else missed).append(decl)
     return hit, missed
 
@@ -574,7 +567,7 @@ def _close(project: Path, task_id: str) -> None:
 
 
 def _record(project: Path, snap: dict, row, outcome: str, **extra: object) -> dict:
-    prior = sum(1 for a in runlog.attempts(project, snap["feature"]) if a.get("task") == snap["task"])
+    prior = max((a.get("attempt") or 0 for a in runlog.attempts(project, snap["feature"]) if a.get("task") == snap["task"]), default=0)
     fields = {
         "feature": snap["feature"], "task": snap["task"], "attempt": prior + 1, "run_id": snap["run_id"],
         "agent": detect_agent() if detect_agent() != "unknown" else snap.get("agent", "unknown"),
@@ -645,9 +638,8 @@ def _env_failed(v: Verify, spec_dir: Path, results: list, category: str, reason:
                file=str(blockers_file(spec_dir).relative_to(project)))
     v.record("env_failed", diff=diff_text(project, snap, v.ch) if v.ch else None, gates=[r.record() for r in results],
              files=v.ch.files if v.ch else [], blockers=[bid], env_category=category, signature=signature)
-    run_id = snap["run_id"]
     _rotate(project, snap["task"], snap)
-    emit.result({"task": snap["task"], "outcome": "env_failed", "run_id": run_id, "blocker": bid,
+    emit.result({"task": snap["task"], "outcome": "env_failed", "run_id": snap["run_id"], "blocker": bid,
                  "category": category, "reason": reason},
                 f"env_failed: {reason}. Nothing was rolled back — your changes are still in the tree.\n"
                 f"next: fix the environment ({signature}), then `dkify task verify {snap['task']}` again; "
