@@ -17,9 +17,10 @@ MAX_BYTES = 9 * 1024
 
 # plan-lazarus §4.3, plus `feature new`, `path` and `hook`. None = no subcommand grammar.
 CLI = {
-    "setup": None, "init": None, "sync": None, "doctor": None, "check": None, "connect": None,
+    "setup": None, "clean": None, "init": None, "sync": None, "doctor": None, "check": None, "connect": None,
     "config": {"show", "get", "set", "unset", "explain"},
-    "feature": {"new", "use", "show"},
+    "feature": {"new", "use", "rename", "show"},
+    "ground": {"status"},
     "gates": {"list", "run"},
     "path": None,
     "tasks": None,
@@ -28,6 +29,7 @@ CLI = {
     "task": {"begin", "verify", "abandon", "wait"},
     "swarm": {"prepare", "report", "merge", "status", "abort"},
     "tag": {"check", "list", "add"},
+    "constitution": {"show", "recommend", "apply"},
     "jev": {"gate", "coverage", "kinds"},
     "hook": {"plan-gate", "tag-gate", "brief", "stop", "session-end"},
     "report": {"review", "log", "issue", "prune"},
@@ -44,10 +46,10 @@ CLI = {
 KNOWN_DK = (
     ".dk/config.toml", ".dk/config.local.toml", ".dk/dkify.lock",
     ".dk/memory/", ".dk/memory/principles.md", ".dk/memory/decisions.md",
-    ".dk/memory/lessons.md", ".dk/memory/attribution.md",
+    ".dk/memory/lessons.md", ".dk/memory/attribution.md", ".dk/memory/constitution.md",
     ".dk/specs/", ".dk/plans/",
 )
-KNOWN_DK_PREFIXES = (".dk/runs/", ".dk/overrides/", ".dk/specs/<", ".dk/specs/NNN-", ".dk/specs/012-")
+KNOWN_DK_PREFIXES = (".dk/ground/", ".dk/runs/", ".dk/overrides/", ".dk/specs/<", ".dk/specs/NNN-", ".dk/specs/012-")
 
 NARRATION = re.compile(r"used to|until v\d|no longer|previously|was renamed", re.I)
 CODE = re.compile(r"```.*?```|`[^`\n]+`", re.S)
@@ -131,3 +133,14 @@ def test_lint_catches_what_it_claims():
     assert DKIFY_CALL.findall("`dkify implement run`")[0][0] not in CLI
     assert NARRATION.search("this used to be a loop")
     assert not (".dk/scripts/bash/x.sh".startswith(KNOWN_DK_PREFIXES) or ".dk/scripts/bash/x.sh" in KNOWN_DK)
+
+
+def test_resolved_blockers_are_archived_never_kept_live():
+    """674-memory-hygiene (D016): a resolved blocker moves verbatim to the archive; no body says to keep it in place."""
+    implement = (COMMANDS / "dk-implement.md").read_text(encoding="utf-8")
+    assert "memory/archive/blockers-resolved.md" in implement and "verbatim" in implement
+    assert "mark it `Resolved`" not in implement
+    for path in BODIES:
+        assert not re.search(r"(?i)never delete a blocker", path.read_text(encoding="utf-8")), path.name
+    assert "after a wave has merged" in (COMMANDS / "dk-swarm.md").read_text(encoding="utf-8")
+    assert "`MEMHY`" in (COMMANDS / "lessons-learned.md").read_text(encoding="utf-8")

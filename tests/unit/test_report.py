@@ -21,18 +21,16 @@ def red(log: str | None = None) -> list[dict]:
 def seed(root: Path) -> None:
     # T001: first pass. Jev shadow says pass -> agrees.
     attempt(root, task="T001", attempt=1, lane="fast", outcome="done", gates=GREEN, duration_ms=10_000,
-            jev={"mode": "shadow", "verdict": "pass"}, commit="aaa1111")
+            plugin_gates={"jev": {"mode": "shadow", "verdict": "pass"}}, commit="aaa1111")
     # T002: fails once on fast, escalates to mid, passes. Jev said pass on the red one (disagree).
     attempt(root, task="T002", attempt=1, lane="fast", outcome="gate_failed", gates=red(), duration_ms=20_000,
-            jev={"verdict": "pass"}, run_id="r2")
+            plugin_gates={"jev": {"verdict": "pass"}}, run_id="r2")
     attempt(root, task="T002", attempt=2, lane="mid", escalated_from="fast", outcome="done", gates=GREEN,
             duration_ms=30_000, run_id="r2b")
     attempt(root, task="T002", attempt=2, lane="mid", outcome="merged", run_id="r2b")  # lifecycle, not an attempt
-    # T003: Jev uncertain but gates green (flagged, gates passed). Verdict comes from jev.jsonl.
+    # T003: Jev uncertain but gates green (flagged, gates passed). Verdict comes from plugin_gates.
     attempt(root, task="T003", attempt=1, lane="mid", outcome="awaiting_merge", gates=GREEN, duration_ms=40_000,
-            run_id="r3")
-    runs = root / ".dk" / "runs"
-    (runs / "jev.jsonl").write_text(json.dumps({"run_id": "r3", "task": "T003", "verdict": "uncertain"}) + "\n")
+            plugin_gates={"jev": {"verdict": "uncertain"}}, run_id="r3")
     # T006: env failure, twice.
     attempt(root, task="T006", attempt=1, lane="fast", outcome="env_failed", gates=red(), duration_ms=5_000)
     attempt(root, task="T006", attempt=2, lane="fast", outcome="env_failed", gates=red(), duration_ms=5_000)
@@ -242,3 +240,36 @@ def test_prune_reports_a_ref_it_could_not_delete_as_a_failure(project: Path, cap
     assert "could not remove refs/dkify/attempts/r-a/T001" in out and "removed refs/dkify/attempts/r-a/T001" not in out
     assert "1 ref(s) could not be removed" in out
     assert git(project, "for-each-ref", "refs/dkify/attempts", "--format=%(refname)") == "refs/dkify/attempts/r-a/T001"
+
+
+def test_doctor_names_a_dkos_advisory_for_an_open_local_incident(project: Path, capsys) -> None:
+    from dkify import doctor, feedback, paths
+
+    store = paths.dk_home() / "feedback"
+    store.mkdir(parents=True)
+    fps = {"new": "0123456789abcdef", "closed": "fedcba9876543210", "unfixed": "1111111111111111", "installed": "2222222222222222",
+           "wontfix": "3333333333333333"}
+    for name, fp in fps.items():
+        (store / f"{fp}.json").write_text(json.dumps({"schema": feedback.SCHEMA, "fp": fp, "kind": "crash",
+                                                      "status": "fixed" if name == "closed" else "open"}))
+    ops = project / ".dk" / "runs" / "ops"
+    ops.mkdir(parents=True)
+    entry = lambda name, status, fixed_in=None: {"fingerprint": f"dkfp{fps[name]}", "status": status, "hint": "upgrade",  # noqa: E731
+                                                 "advised_at": "2026-10-19T10:00:00Z", **({"fixed_in": fixed_in} if fixed_in else {})}
+    rows = [entry("new", "fixed", "99.0.0"), entry("closed", "fixed", "99.0.0"), entry("unfixed", "open"),
+            entry("installed", "fixed", "0.1.0"), entry("wontfix", "wontfix", "99.0.0")]
+    # Track B's published shape (dkify#738, seam D165): keyed by fingerprint, fixed_in a release, not a sha
+    (ops / "advisories.json").write_text(json.dumps({"schema": "dk.incident.advisories.v1",
+                                                     "advisories": {r["fingerprint"]: r for r in rows}}))
+    capsys.readouterr()
+    doctor.run(project)
+    out = capsys.readouterr().out
+    assert f"incident dkfp{fps['new']} is fixed in 99.0.0: upgrade" in out
+    for name in ("closed", "unfixed", "installed", "wontfix"):  # closed here, no fix yet, already installed, or never fixed
+        assert f"dkfp{fps[name]} is fixed" not in out
+    (ops / "advisories.json").write_text(json.dumps({"schema": "dk.incident.advisories.v1", "advisories": rows}))
+    doctor.run(project)
+    assert "is fixed in 99.0.0" not in capsys.readouterr().out  # an array is not the contract
+    (ops / "advisories.json").write_text("{broken")
+    doctor.run(project)
+    assert "is fixed in 99.0.0" not in capsys.readouterr().out

@@ -512,3 +512,28 @@ def test_red_verify_survives_its_task_pointer_vanishing(tmp_path):
     repo.dk("task", "verify", "T001", expect=1)  # red, not a crash
     pointer = json.loads((repo.root / ".dk/runs/current/T001.json").read_text())
     assert pointer["task"] == "T001" and pointer["run_id"] != first  # still open, on a fresh run
+
+
+def test_red_rolls_back_a_new_file_staged_then_changed_again(tmp_path: Path) -> None:
+    """#726: staged content differing from both HEAD and the working copy made `git rm --cached` fail."""
+    tasks_md = "# Tasks\n\n- [ ] T001 Add — `c.txt`\n"
+    repo = make_repo(tmp_path, tasks_md, config='[gates]\npreset = "none"\nextra = [{ name = "red", run = "false" }]\n')
+    pre = repo.head()
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    repo.write("c.txt", "one\n")
+    repo.git("add", "c.txt")
+    repo.write("c.txt", "two\n")
+    repo.dk("task", "verify", "T001", expect=1)
+    assert not (repo.root / "c.txt").exists() and "c.txt" not in repo.git("ls-files") and repo.head() == pre
+
+
+def test_plugin_logs_are_not_task_work_and_survive_a_rollback(tmp_path: Path) -> None:
+    """#729: a plugin's jev.jsonl is neither the task's file nor rolled back; its jev.yaml config still is."""
+    tasks_md = "# Tasks\n\n- [ ] T001 Add — `c.txt`\n"
+    repo = make_repo(tmp_path, tasks_md, config='[gates]\npreset = "none"\nextra = [{ name = "red", run = "false" }]\n')
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    repo.write("c.txt", "work\n")
+    repo.write(".dk/plugins/jev/jev.jsonl", "{}\n")
+    repo.dk("task", "verify", "T001", expect=1)
+    assert (repo.root / ".dk/plugins/jev/jev.jsonl").exists() and not (repo.root / "c.txt").exists()
+    assert repo.attempts()[-1]["files"] == ["c.txt"]

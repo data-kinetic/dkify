@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import functools
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -52,18 +53,23 @@ def connection_root(project: Path) -> Path:
     return common.parent / project.relative_to(top) if common.name == ".git" else project
 
 
+def live_3x(root: Path) -> bool:
+    """True when `root` holds a dkify 3.x install: .dk/manifest.json parses as a JSON object carrying 3.x's install
+    record (`dkify_version` and an `entries` map). The filename alone proves nothing: an app may own that path (#733)."""
+    try:
+        doc = json.loads((root / ".dk" / "manifest.json").read_text())
+    except (OSError, ValueError):
+        return False
+    return isinstance(doc, dict) and "dkify_version" in doc and isinstance(doc.get("entries"), dict)
+
+
 def legacy_3x(root: Path) -> str | None:
-    """What to do with `root`'s dkify 3.x remains, or None. `dkify adopt` takes a .dk/manifest.json beside a 3.x
-    .dk/config.yaml (or a hand-written .dk/config.toml): init over one makes #608's hybrid. A manifest alone has
-    nothing for adopt to read, so it is named as the stray it is."""
-    dk = root / ".dk"
-    if not (dk / "manifest.json").is_file():
+    """What to do with `root`'s dkify 3.x remains, or None. Init or sync over a live 3.x install makes #608's hybrid;
+    `dkify adopt` is retired (3.9), so the way out is UPGRADING.md's."""
+    if not live_3x(root):
         return None
-    if (dk / "config.yaml").is_file() or (dk / "config.toml").is_file():
-        return (f"{root} has a dkify 3.x install (.dk/manifest.json): run `dkify adopt` there "
-                "(`--dry-run` lists every change first; see UPGRADING.md)")
-    return (f"{root}/.dk/manifest.json is a stray dkify 3.x manifest, with no .dk/config.yaml for `dkify adopt` to "
-            "read: remove it (`rm .dk/manifest.json`), then run `dkify init`")
+    return (f"{root} has a dkify 3.x install (.dk/manifest.json): migrate it first, see UPGRADING.md "
+            "(`python3 scripts/archive/adopt_3x.py` in a dkify checkout)")
 
 
 def no_project() -> str:
@@ -120,13 +126,30 @@ def current_branch(root: Path) -> str | None:
     return (git(root, "branch", "--show-current", timeout=5) or "").strip() or None
 
 
+_CENTRAL_OK: dict[Path, bool] = {}
+
+
+def central_current() -> bool:
+    """`dkify setup` copies this dkify's share to ~/.dk/share; one of another version (a `uv tool install` without setup)
+    is stale, and renders from it disagreed with a fresh home's (dk-alchemy-v3, 3.9.1). Read once per process."""
+    from dkify import __version__
+
+    root = central_share()
+    if root not in _CENTRAL_OK:
+        try:
+            _CENTRAL_OK[root] = (root / "VERSION").read_text().strip() == __version__
+        except OSError:
+            _CENTRAL_OK[root] = False
+    return _CENTRAL_OK[root]
+
+
 def layers(project: Path | None) -> list[tuple[str, Path]]:
-    """Shared-file layers, highest precedence first, as (label, root)."""
+    """Shared-file layers, highest precedence first, as (label, root). A stale central share is skipped."""
     found = []
     if project is not None:
         found.append(("project", project / ".dk" / "overrides"))
     found.append(("machine", dk_home() / "overrides"))
-    found.append(("central", central_share()))
+    found += [("central", central_share())] if central_current() else []
     found.append(("packaged", PACKAGE_SHARE))
     return found
 

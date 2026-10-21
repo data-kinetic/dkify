@@ -55,9 +55,10 @@ PROTOCOL_ONLY_HOLDER = textwrap.dedent(r"""
 @pytest.fixture(autouse=True)
 def _own_dk_home(tmp_path_factory, monkeypatch):
     """Gates take slots under `<dk home>/gate-budget/` (DKOSPLAT-101): never the real ~/.dk. The grant this
-    suite inherited, when it runs as a gate itself, must not count as a "smaller inherited value"."""
+    suite inherited, when it runs as a gate itself, must not count as a "smaller inherited value", nor its holder."""
     monkeypatch.setenv("DKIFY_HOME", str(tmp_path_factory.mktemp("dkhome")))
     monkeypatch.delenv("PYTEST_XDIST_AUTO_NUM_WORKERS", raising=False)
+    monkeypatch.delenv("DK_GATE_SLOT_PID", raising=False)
 
 
 def _wait_for(condition, what: str, limit: float = 60.0) -> None:
@@ -227,3 +228,68 @@ def test_a_gate_with_no_slot_is_unavailable_and_never_ran(tmp_path: Path, holder
     assert (result.outcome, result.env_category, result.exit) == ("unavailable", "gate_budget", None)
     assert f"no slot in the machine's gate budget (1) within 1s; held by pid {other.pid}" in result.reason
     assert not (tmp_path / "ran").exists()
+
+
+#: A waiter of either line that queued first: it holds its ticket until killed.
+TICKET = textwrap.dedent(r"""
+    import fcntl, sys
+    from pathlib import Path
+    ticket = open(sys.argv[1], "a")
+    fcntl.flock(ticket, fcntl.LOCK_EX)
+    Path(sys.argv[2]).write_text("queued")
+    sys.stdin.read()
+""")
+
+
+def test_free_slots_go_to_the_waiter_queued_first(tmp_path: Path, said) -> None:
+    """#734: a 1-slot docs gate waited 600s while full-budget pytest gates took every freed slot in turn. A newcomer
+    now takes nothing while an earlier live ticket waits, though both slots are free; a dead waiter's ticket is no
+    one's turn, and goes."""
+    directory = paths.dk_home() / "gate-budget"
+    directory.mkdir(parents=True)
+    dead = directory / f"wait-{1:020d}-1.lock"
+    dead.touch()
+    with budget.hold(cfg(2), "pytest", None, {}) as got:
+        assert got == 2 and said == [] and not dead.exists()
+    ready = tmp_path / "queued"
+    earlier = subprocess.Popen([sys.executable, "-c", TICKET, str(directory / f"wait-{2:020d}-1.lock"), str(ready)],
+                               stdin=subprocess.PIPE)
+    _wait_for(ready.exists, "the earlier waiter to take its ticket")
+    said.on_slots = lambda: earlier.stdin.close()  # it has said whose turn it is: the earlier waiter is served, and goes
+    with budget.hold(cfg(2, timeout=60), "docs", 1, {}) as got:
+        assert got == 1
+    earlier.wait(timeout=10)
+    assert said == ["waiting for gate budget: docs needs a slot, and an earlier waiter is first in line"]
+    assert not list(directory.glob("wait-*"))  # its own ticket went with the grant
+
+
+def test_a_waiter_that_gives_up_leaves_no_ticket_and_a_3_0_holder_still_shares(holder) -> None:
+    other = holder(1)
+    with pytest.raises(TimeoutError, match=f"held by pid {other.pid}"), budget.hold(cfg(1), "docs", 1, {}):
+        pass
+    assert not list((paths.dk_home() / "gate-budget").glob("wait-*"))
+
+
+def test_a_nested_gate_runs_inside_its_live_holders_grant(tmp_path: Path, said) -> None:
+    """#730: an outer pytest gate held every slot and its tests ran `dkify task verify`, whose gate waited for the
+    slots its own parent held: a deadlock until budget_timeout_s. Its children are told who holds the grant."""
+    with budget.hold(cfg(2), "pytest", None, {}) as outer:
+        env = gates.budget_env({}, outer)
+        assert env["DK_GATE_SLOT_PID"] == str(os.getpid())
+        with budget.hold(cfg(2), "verify", None, env) as inner:
+            assert (inner, inner.holder) == (2, os.getpid())
+            assert gates.budget_env({}, inner)["DK_GATE_SLOT_PID"] == str(os.getpid())  # and theirs, in turn
+        with budget.hold(cfg(2), "lint", 1, env) as one:
+            assert one == 1
+    assert said == [f"gate budget: verify runs inside the grant of pid {os.getpid()} (2 slots) and takes none of its own",
+                    f"gate budget: lint runs inside the grant of pid {os.getpid()} (2 slots) and takes none of its own"]
+
+
+def test_a_stale_slot_pid_never_bypasses_the_budget(holder) -> None:
+    """A dead pid, a live one that holds no slot, and another host's holder: each waits like any gate."""
+    gone = subprocess.Popen([sys.executable, "-c", "pass"])
+    gone.wait()
+    other = holder(1)  # its record names host "other-line"
+    for pid in (gone.pid, os.getpid(), other.pid, "", "x1"):
+        with pytest.raises(TimeoutError), budget.hold(cfg(1), "verify", None, {"DK_GATE_SLOT_PID": str(pid)}):
+            pass

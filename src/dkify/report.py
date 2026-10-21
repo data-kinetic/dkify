@@ -7,7 +7,7 @@
     dkify dashboard     [--feature F] [--serve [--port 8765]] [--open]
 
 Readers only: every number comes from the run record `dkify.runlog` defines
-(tasks.jsonl, jev.jsonl, nudges.jsonl, events.jsonl, run bundles, swarm boards), the
+(tasks.jsonl, nudges.jsonl, events.jsonl, run bundles, swarm boards), the
 task states `dkify.state` folds, and the feature's stage-status.md (`dkify.stage`) and
 memory/blockers.md. `report prune` is the one writer, and only deletes what the
 `[retention]` config says has expired (and, with --landed, attempt refs of landed tasks).
@@ -270,27 +270,19 @@ def not_judged(attempts: list[dict]) -> list[dict]:
     timeout. Left out of the matrix, so said here."""
     rows = []
     for line in attempt_lines(attempts):
-        gates = {"jev": line["jev"]} if isinstance(line.get("jev"), dict) else {}
-        gates.update(line["plugin_gates"] if isinstance(line.get("plugin_gates"), dict) else {})
+        gates = dict(line["plugin_gates"]) if isinstance(line.get("plugin_gates"), dict) else {}
         rows += [{"feature": line.get("feature"), "task": line.get("task"), "attempt": line.get("attempt"),
                   "gate": gate, "verdict": verdict, "why": why}
                  for gate, (verdict, why) in runlog.unjudged(gates).items()]
     return rows
 
 
-def jev_pairs(attempts: list[dict], jev_rows: list[dict]) -> list[dict]:
-    """(verdict, gates_green) per attempt. The attempt's own `jev` field wins, then its `plugin_gates.jev`
-    (the jev connector, #546), else the `kind: gate` jev.jsonl row with the same run_id and task (written
-    by the in-core Jev before #546: history)."""
-    index = {(row.get("run_id"), row.get("task")): row for row in jev_rows
-             if row.get("run_id") and row.get("kind", "gate") == "gate"}
+def jev_pairs(attempts: list[dict]) -> list[dict]:
+    """(verdict, gates_green) per attempt, from its `plugin_gates.jev` (the jev connector, #546) alone."""
     pairs = []
     for line in attempt_lines(attempts):
-        jev = line.get("jev") if isinstance(line.get("jev"), dict) else None
-        if jev is None and isinstance(line.get("plugin_gates"), dict):
-            jev = line["plugin_gates"].get("jev") if isinstance(line["plugin_gates"].get("jev"), dict) else None
-        if jev is None:
-            jev = index.get((line.get("run_id"), line.get("task")))
+        gates = line.get("plugin_gates") if isinstance(line.get("plugin_gates"), dict) else {}
+        jev = gates.get("jev") if isinstance(gates.get("jev"), dict) else None
         verdict = _verdict((jev or {}).get("verdict"))
         if verdict:
             pairs.append({"feature": line.get("feature"), "task": line.get("task"), "attempt": line.get("attempt"),
@@ -333,7 +325,7 @@ def review(project: Path, feature: str | None = None, since: datetime | None = N
 
     task_ms = [sum(r.get("duration_ms") or 0 for r in rows) for rows in by_task.values()
                if any(isinstance(r.get("duration_ms"), (int, float)) for r in rows)]
-    pairs = jev_pairs(attempts, read_jsonl(runs_dir(project) / "jev.jsonl"))
+    pairs = jev_pairs(attempts)
     matrix = {v: {"green": 0, "red": 0} for v in ("pass", "fail", "uncertain")}
     for p in pairs:
         matrix[p["verdict"]]["green" if p["gates_green"] else "red"] += 1
@@ -788,7 +780,10 @@ def build_dashboard_data(project: Path, feature: str | None = None) -> dict:
       "nudge_funnel": {"sent", "delivered", "progress_followed", "held", "handed_off", "calls_avoided",
                        "median_generator_ms", "named_target", "target_acted"},
       "blockers": [{"id", "title", "status", "needs_human"}],
-      "events": [last 20 events.jsonl rows]
+      "events": [last 20 events.jsonl rows],
+      ... and the Status UI's (FR-026), each null / [] when its file is absent or malformed: "versions",
+      "assumptions", "lane_benchmarks": {"local", "baseline"}, "context_hygiene", "healed_runs", "advisories",
+      "tag_dictionary", "constitution_scores" (shapes: `_status` and its readers)
     }
     Additive only: add keys, never rename or remove them.
     """
@@ -844,7 +839,8 @@ def build_dashboard_data(project: Path, feature: str | None = None) -> dict:
         entry["passed"] += a.get("outcome") in SUCCESS
     series = [{"day": d["day"], "tasks": d["tasks"], "rate": _rate(d["passed"], d["tasks"])}
               for d in sorted(by_day.values(), key=lambda d: d["day"])][-14:]
-    events, skipped = read_jsonl(runs / "events.jsonl")[-20:], data["jev"]["not_judged"]
+    all_events, skipped = read_jsonl(runs / "events.jsonl"), data["jev"]["not_judged"]
+    events = all_events[-20:]
     return {
         "schema": "dk.dashboard.v1",
         "generated_at": now().isoformat(timespec="seconds"),
@@ -865,7 +861,118 @@ def build_dashboard_data(project: Path, feature: str | None = None) -> dict:
         "blockers": [{k: b.get(k) for k in ("id", "title", "status", "needs_human")} for b in blockers(fdir)
                      if b["active"]],
         "events": events,
-    }
+    } | _status(project, fdir, runs, all_events)
+
+
+def _safe(fn, default):
+    try:
+        return fn()
+    except Exception:  # noqa: BLE001 — one Status UI reader never breaks the dashboard: its panel shows the gap
+        return default
+
+
+def _json_doc(path: Path, schema: str | None = None) -> dict | None:
+    """A JSON object file, or None when it is absent, malformed or of another schema."""
+    try:
+        doc = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+    return doc if isinstance(doc, dict) and (schema is None or doc.get("schema") == schema) else None
+
+
+def advisories(project: Path) -> list[dict]:
+    """DK-OS's advisories for incident fingerprints, newest first, or []: ops_dir/advisories.json is a
+    `dk.incident.advisories.v1` whose `advisories` maps each fingerprint to one `dk.incident.advisory.v1`
+    `{fingerprint, status: open|fixed|wontfix, fixed_in: the first dkify release with the fix, hint, advised_at}` (seam D165)."""
+    from dkify import config
+
+    rows = (_json_doc(config.ops_dir(project) / "advisories.json", "dk.incident.advisories.v1") or {}).get("advisories")
+    rows = [a for a in rows.values() if isinstance(a, dict) and isinstance(a.get("fingerprint"), str)] if isinstance(rows, dict) else []
+    return sorted(rows, key=lambda a: str(a.get("advised_at") or ""), reverse=True)[:50]
+
+
+def assumptions(fdir: Path | None) -> list[dict]:
+    """The spec's assumptions: `## Clarifications` bullets marked `(source: assumption…)`, every `## Assumptions` bullet."""
+    out = []
+    for section in re.split(r"^## ", (fdir / "spec.md").read_text() if fdir else "", flags=re.M)[1:]:
+        title, _, body = section.partition("\n")
+        kind = title.strip().lower()
+        for item in re.split(r"^\s*[-*] ", body, flags=re.M)[1:] if kind.startswith(("clarifications", "assumptions")) else []:
+            item = " ".join(item.split("\n#")[0].split())
+            if kind.startswith("assumptions") or "(source: assumption" in item:
+                out.append({"text": item[:400], "source": f"spec.md § {title.strip()}"})
+    return out[:20]
+
+
+def _versions(project: Path, cfg: dict) -> dict:
+    import platform
+
+    from dkify import __version__, build_sha, config, install, validate
+
+    harness = [{"id": p.parent.name, "verified": None} for p in sorted((project / "harness").glob(f"*/{validate.HARNESS_FILE}"))]
+    harness += _safe(lambda: [{"id": r["name"], "verified": r["state"] == "ok"} for r in install.list_rows(project, "harness")], [])
+    ops = config.ops_dir(project)
+    return {"dkify_version": __version__, "dkify_sha": build_sha(), "python_version": platform.python_version(),
+            "stack": cfg.get("stack"), "harness": harness, "dkos_connected": ops.is_dir(),
+            "telemetry": _safe(lambda: (_json_doc(ops / "community.json") or {}).get("telemetry"), None)}
+
+
+def _hygiene(events: list[dict]) -> dict:
+    rows = [e for e in events if e.get("event") == "task.usage" and isinstance(e.get("tokens"), dict)]
+    tok = lambda k: sum(r["tokens"].get(k) or 0 for r in rows)  # noqa: E731
+    seen = [r["compactions"] for r in rows if isinstance(r.get("compactions"), list)]
+    return {"measured": len(rows), "cache_hit_rate": _rate(tok("cache_read"), tok("prompt") + tok("cache_read") + tok("cache_write")),
+            "compactions_per_task": round(sum(map(len, seen)) / len(seen), 2) if seen else None,
+            "rereads": sum(c.get("rereads_after") or 0 for s in seen for c in s if isinstance(c, dict))}
+
+
+def _baseline(doc: dict | None, stack: str) -> dict | None:
+    """DK-OS's `dk.benchmarks.v1` for this repo's stack: per lane the cohort with the most contributors, the headline
+    rates weighted by contributors. None when no cohort is of this stack (DK-OS publishes one only above `threshold`)."""
+    rows = [c for c in (doc or {}).get("cohorts") or () if isinstance(c, dict) and c.get("stack") == stack and c.get("lane")]
+    lanes: dict[str, dict] = {}
+    for c in sorted(rows, key=lambda c: -(c.get("contributors") or 0)):
+        lanes.setdefault(c["lane"], {"model": c.get("model"), "contributors": c.get("contributors"), "median_ms": c.get("median_ms"),
+                                     "first_pass_rate": c.get("first_pass_rate"), "cost_usd": c.get("cost_usd_per_task")})
+
+    def mean(key: str) -> float | None:
+        have = [(c[key], c.get("contributors") or 0) for c in rows if isinstance(c.get(key), (int, float))]
+        return round(sum(v * n for v, n in have) / w, 4) if (w := sum(n for _, n in have)) else None
+
+    return {"cohort": stack, "generated_at": doc.get("generated_at"), "window": doc.get("window"), "threshold": doc.get("threshold"),
+            "baseline": {"lanes": lanes, **{k: mean(k) for k in ("first_pass_rate", "cache_hit_rate", "compactions_per_task")}}
+            } if rows else None
+
+
+def _tag_dictionary(cfg: dict) -> list[dict]:
+    from dkify import tags
+
+    shipped, mine = tags.catalog(), {t["id"]: t["active"] for t in tags.load(cfg, strict=False)[0]}
+    return [{"id": i, "title": (shipped.get(i) or (cfg.get("tags") or {}).get(i) or {}).get("title", ""),
+             "active": bool(mine.get(i)), "configured": i in mine, "source": "dictionary" if i in shipped else "custom"}
+            for i in sorted(set(shipped) | set(mine))]
+
+
+def _status(project: Path, fdir: Path | None, runs: Path, events: list[dict]) -> dict:
+    """The Status UI's keys (FR-026). Every reader degrades on its own; no tag self-test (too slow for a poll)."""
+    from dkify import config, constitution, stack
+
+    cfg = _safe(lambda: config.load(project)[0], {})
+    whole = _safe(lambda: review(project), {})
+    heal = _safe(lambda: sorted(runs.glob("*/heal.json"), key=lambda p: -p.stat().st_mtime)[:40], [])
+    keys = ("id", "title", "binding", "active", "score", "fleet_score")
+    return {"versions": _safe(lambda: _versions(project, cfg), None),
+            "assumptions": _safe(lambda: assumptions(fdir), []),
+            "lane_benchmarks": {"local": {"lanes": whole.get("lanes") or [], "first_pass_rate": whole.get("first_pass_rate")},
+                                "baseline": _safe(lambda: _baseline(_json_doc(config.ops_dir(project) / "benchmarks.json",
+                                                                              "dk.benchmarks.v1"), stack.effective(project, cfg.get("stack"))), None)},
+            "context_hygiene": _safe(lambda: _hygiene(events), None),
+            "healed_runs": [{k: v for k, v in d.items() if k != "redacted_patch"}  # up to 64 KB each: the page stays small
+                            for d in (_json_doc(p, "dk.heal.patch.v1") for p in heal) if d][:10],
+            "tag_dictionary": _safe(lambda: _tag_dictionary(cfg), []),
+            "constitution_scores": _safe(lambda: [{k: p.get(k) for k in keys} for p in
+                                                  (constitution.build(project, scores=True) or {}).get("principles") or []], []),
+            "advisories": _safe(lambda: advisories(project), [])}
 
 
 def _json_for_script(data: dict) -> str:

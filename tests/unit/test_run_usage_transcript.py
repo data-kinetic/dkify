@@ -8,16 +8,14 @@ from __future__ import annotations
 
 import builtins
 import json
-import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "scripts"))
+from dkify import usage as transcript  # transcript accounting lives in the packaged usage module (#615)
 
-from run_usage import transcript  # noqa: E402
+REPO = Path(__file__).resolve().parents[2]
 
 FIXTURES = REPO / "tests/fixtures/transcripts"
 EXPECTED = json.loads((FIXTURES / "expected.json").read_text())

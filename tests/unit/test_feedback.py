@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from _entries import env, git, project  # noqa: F401
-from dkify import cli, feedback, hooks, tasks_cli
+from dkify import cli, emit, feedback, hooks, tasks_cli
 
 
 def boom(_args):
@@ -123,6 +123,35 @@ def test_fix_checks_the_commit_in_the_source_checkout(env, tmp_path, monkeypatch
     assert not any("open dkify incident" in f[1] for f in feedback.doctor_findings())
 
 
+def test_a_stale_fix_points_at_its_release_main_or_nothing(env, tmp_path, monkeypatch):
+    """#762: every fixed incident said `DKIFY_SOURCE=<checkout> install.sh`, whatever branch (and dirt) that checkout
+    had. Grouped now, and the fix line names the release tag, else main, else says to wait."""
+    source = tmp_path / "dkify-src"
+    source.mkdir()
+    git(source, "init", "-q", "-b", "main")
+    shas = []
+    for msg in ("installed", "released fix", "main fix", "branch fix"):
+        if msg == "branch fix":
+            git(source, "update-ref", "refs/remotes/origin/main", "HEAD")
+            git(source, "checkout", "-q", "-b", "feature")
+        git(source, "commit", "-q", "--allow-empty", "-m", msg)
+        shas.append(git(source, "rev-parse", "HEAD").strip())
+        if msg == "released fix":
+            git(source, "tag", "v9.9.9")
+    home = Path(__import__("os").environ["DKIFY_HOME"])
+    home.mkdir(parents=True, exist_ok=True)
+    (home / "config.toml").write_text(f'[feedback]\nsource = "{source}"\n')
+    for i, sha in enumerate(shas[1:]):
+        fp = feedback.record("friction", "", message=f"bug {i}")
+        assert cli.main(["feedback", "fix", fp, "--sha", sha]) == 0
+    monkeypatch.setattr(feedback, "build_sha", lambda: shas[0])
+    found = {what.split(" that ")[0]: fix for _, what, fix in feedback.doctor_findings()}
+    assert found == {"1 incident(s) fixed in release v9.9.9": f"DKIFY_REF=v9.9.9 bash {source}/install.sh",
+                     "1 incident(s) fixed in main, unreleased": f"bash {source}/install.sh (it installs main)",
+                     "1 incident(s) fixed in an unmerged branch only":
+                         "wait for it to reach main or a release: a feature branch is not an upgrade"}
+
+
 def test_doctor_counts_open_incidents(env):
     assert feedback.doctor_findings() == []
     feedback.record("friction", "", message="something odd")
@@ -179,3 +208,43 @@ def test_share_never_turns_send_off(env, project, monkeypatch):
     feedback.record("friction", "", message="x", project=project)
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("share = never still sent"))
     assert feedback.send(project, yes=True) == 0 and not (feedback.store() / "outbox.md").exists()
+
+
+@pytest.fixture
+def plain_emit():
+    """`--json` sets emit's mode for the process: put it back, or a later test on this worker sees NDJSON."""
+    yield
+    emit.configure(json_mode=False, project=None)
+
+
+def test_incidents_prints_one_redacted_dk_incident_v1_line_each(env, project, monkeypatch, capsys, plain_emit):
+    """FR-031: what dkify-ops pulls (`dkify --json feedback incidents`): records only, no result line, nothing
+    of the summary, projects or paths, and the schema DK-OS vendors holds every line."""
+    from dkify import usage, validate
+
+    key = "sk-ant-FAKE-not-a-real-key-0000"  # the `sk-` shape of share/data/secret-patterns.json; not a key
+    assert cli.main(["feedback", "add", "--command", f"deploy --token {key} {project}/run.sh",
+                     "leaked", key, "from", str(project / ".env")]) == 0
+    monkeypatch.setattr(tasks_cli, "cmd_tasks", boom)
+    assert cli.main(["tasks"]) == 70
+    capsys.readouterr()
+    assert cli.main(["--json", "feedback", "incidents"]) == 0
+    out, err = capsys.readouterr()
+    assert err == "" and out.endswith("\n")
+    schema = json.loads((Path(__file__).resolve().parents[2] / "schemas" / "dk.incident.v1.json").read_text())
+    rows = [json.loads(line) for line in out.splitlines()]
+    assert {r["kind"] for r in rows} == {"friction", "exception"} and all("event" not in r for r in rows)
+    assert {r["fingerprint"] for r in rows} == {f"dkfp{r['fp']}" for r in feedback.incidents()}
+    for row in rows:
+        assert usage.problems(row, schema) == [], row
+        assert row["os"] == feedback.HOST[0] and row["python"] == feedback.HOST[1] and row["count"] == 1
+    [friction] = [r for r in rows if r["kind"] == "friction"]
+    assert friction["command"] == "deploy --token [REDACTED] <path>"
+    assert not validate.is_secret(out) and str(project) not in out and project.name not in out
+    assert "leaked" not in out and str(Path.home()) not in out
+    assert cli.main(["feedback", "incidents"]) == 0 and capsys.readouterr().out == out  # the same without --json
+
+
+def test_incidents_with_none_prints_nothing(env, capsys, plain_emit):
+    assert cli.main(["--json", "feedback", "incidents"]) == 0
+    assert capsys.readouterr() == ("", "")

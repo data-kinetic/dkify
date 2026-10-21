@@ -216,6 +216,16 @@ def stash_save(project: Path, run: str) -> dict | None:
     return {"sha": sha, "message": message}
 
 
+def _untracked_back(project: Path, sha: str, err: str) -> bool:
+    """#784: `stash apply` restores the tracked part, then fails on untracked files already in the tree. When every
+    one is there byte-identical, nothing is missing: the restore succeeded."""
+    if "could not restore untracked files" not in err:
+        return False
+    blobs = [l.split(None, 3)[2:] for l in git(project, "ls-tree", "-r", f"{sha}^3", check=False).stdout.splitlines()]
+    return bool(blobs) and all((project / p).is_file() and git(project, "hash-object", "--", p).stdout.strip() == b
+                               for b, p in blobs)
+
+
 def stash_restore(project: Path, m: dict) -> bool:
     st = m.get("stash")
     if not st or m.get("stash_restored"):
@@ -226,10 +236,11 @@ def stash_restore(project: Path, m: dict) -> bool:
         m["stash_restored"] = "missing"
         return False
     ref = f"stash@{{{listing.index(st['sha'])}}}"
+    ok = lambda a: a.returncode == 0 or _untracked_back(project, st["sha"], a.stderr)
     applied = git(project, "stash", "apply", "--index", st["sha"], check=False)
-    if applied.returncode != 0:
+    if not ok(applied):
         applied = git(project, "stash", "apply", st["sha"], check=False)
-    if applied.returncode != 0:
+    if not ok(applied):
         emit.warn(f"could not restore your stashed work cleanly: {applied.stderr.strip()}. It is safe in {ref} "
                   f"('{st['message']}'): `git stash apply {st['sha'][:12]}` once the tree allows it", stash=st["sha"])
         return False
@@ -410,14 +421,15 @@ def _blocker(project: Path, m: dict, feature_dir: Path, tid: str, lane: str, rea
     """Setup failed: record the blocker in the lead's blockers.md, commit it alone, log env_failed."""
     from dkify import taskrun
 
-    bid, _ = taskrun.add_blocker(feature_dir, tid, f"worktree setup failed — {reason}",
+    bid, added = taskrun.add_blocker(feature_dir, tid, f"worktree setup failed — {reason}",
                                  detail=f"Swarm run {m['run']}; log `{_rel(project, log)}`. Not dispatched: no model "
                                         "can fix the environment. Fix `[execution] worktree_setup`, then re-run the task.")
     rel = _rel(project, taskrun.blockers_file(feature_dir))
     attrib, env = _attribution(project, cfg)
-    git(project, "add", "--", rel)
-    git(project, "commit", "-q", "-F", "-", "--", rel, input=_message(f"{tid}: blocker {bid} (swarm {m['run']})",
-                                                                      m["run"], attrib), env=env)
+    if added:  # the same blocker again (a re-run whose setup fails the same way) is already committed
+        git(project, "add", "--", rel)
+        git(project, "commit", "-q", "-F", "-", "--", rel, input=_message(f"{tid}: blocker {bid} (swarm {m['run']})",
+                                                                          m["run"], attrib), env=env)
     runlog.record_attempt(project, feature=m["feature"], task=tid, attempt=0, run_id=m["run"], agent="dkify",
                           lane=lane, outcome="env_failed", gates=[], files=[], commit=None, attempt_ref=None,
                           blockers=[bid], env_category="worktree_setup", wave=m["wave"], swarm_run=m["run"])
@@ -587,6 +599,16 @@ def prepare(project: Path, args: argparse.Namespace) -> int:
 # ----------------------------------------------------------------------------- mirror, cleanup
 
 
+def _copy_quiet(src, dst):
+    """`shutil.copy2`, except a file that is already there and cannot be replaced (0444) is left as it is."""
+    try:
+        return shutil.copy2(src, dst)
+    except PermissionError:
+        if Path(dst).exists():
+            return dst
+        raise
+
+
 def mirror(project: Path, m: dict, tid: str, wt: Path) -> None:
     """Copy the lane's `.dk/runs/` into the lead's: new attempt/event lines are appended (an
     offset file makes it idempotent), attempt directories are copied."""
@@ -608,7 +630,11 @@ def mirror(project: Path, m: dict, tid: str, wt: Path) -> None:
         offsets[name] = len(lines)
     for child in src.iterdir():  # never `ops/`: a lane has no connection of its own, the lead's is not replaced
         if child.is_dir() and child.name not in ("current", "ops"):
-            shutil.copytree(child, dst / child.name, dirs_exist_ok=True)
+            try:  # a nested `.git` is a repo of its own; a read-only copy from the last mirror is not an error
+                shutil.copytree(child, dst / child.name, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git"),
+                                copy_function=_copy_quiet)
+            except shutil.Error:
+                pass
     runlog.write_json(marker, offsets)
 
 
@@ -710,6 +736,7 @@ def full_gates(project: Path, m: dict, cfg: dict) -> dict:
         raise
     except Exception as exc:  # a config, git or runner fault is no pass
         verdict.update(reason=f"{type(exc).__name__}: {exc}")
+    gates.save_full(project, verdict)  # it also stands for a merge of the default branch (#708)
     emit.event("swarm.full_gates", f"full gates on the merged head: {verdict['verdict']}"
                + (f" — {verdict['reason'] or verdict['failed']}" if verdict["verdict"] != "pass" else ""),
                run=m["run"], **verdict)
@@ -782,10 +809,12 @@ def merge(project: Path, m: dict) -> int:
                 ticks.append(tid)
                 remove_worktree(project, m, tid, wt)
                 continue
-            if lane["verified"] != "done":
-                row["outcome"] = (lane["outcome"] or "unfinished") + ("" if lane["outcome"] != "done" else " (unverified)")
+            if lane["verified"] != "done" or lane.get("reported") not in (None, "done"):  # a later `blocked` wins (#782)
+                row["outcome"] = lane["reported"] if lane.get("reported") not in (None, "done") else \
+                    (lane["outcome"] or "unfinished") + ("" if lane["outcome"] != "done" else " (unverified)")
                 board_append(project, m["run"], task=tid, status="kept", outcome=lane["outcome"],
-                             summary="not merged: its attempt log does not say done")
+                             summary="not merged: its attempt log does not say done, or its worker reported "
+                             f"{lane.get('reported')}")
                 continue
             ahead = _ahead(project, m["base"], br)
             if not ahead:

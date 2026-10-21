@@ -10,7 +10,7 @@
 Read by `dkify stage status|next|close`. The parser reads these exact lines:
   **Pipeline state**: init | in-progress | closing | done
   **Current stage pointer**: Stage N
-  ## Stage N — Title <glyph>          glyph: ⏳ open, ✅ closed, ⏸ deferred, ⛔ blocked
+  ## Stage N — Title <glyph>          glyph: ⏳ open, 🔄 in progress, ✅ closed, ⏸ deferred, ⛔ blocked
   **Task range**: T001-T009,T040      spans and single ids, comma separated
   **Closed by**: <sha> · CI <url> · <conclusion> · recorded <ts> · source: gh|actions|manual
                                       written by /dk-stage close; `stage status --json` reports it (closed_by)
@@ -60,6 +60,8 @@ Stage 1 ⏳  Stage 2 ⏳
 |---|---|---|
 
 ## New decisions by stage
+
+<!-- cite each by its id in .dk/memory/decisions.md: `D-YYYYMMDD-<slug>` (an old `D###` stays as it is) -->
 
 ## Replan history
 

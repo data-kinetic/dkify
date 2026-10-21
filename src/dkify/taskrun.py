@@ -13,7 +13,8 @@
              ENV   → a missing tool, credentials, quota: outcome env_failed, a blocker, the
                      tree is left as it is. No model can fix the environment.
              PLUGIN→ after the gates (green or red), each `[gates] plugins` judge (dk.plugin-gate.v1:
-                     the jev connector, #546) runs; a non-zero exit turns green into red. Results are the
+                     the jev connector, #546) runs; a non-zero exit turns green into red. The task's own
+                     delta reaches it as a JSON list at `$DK_CHANGED_FILES` (#714, #728). Results are the
                      attempt's `plugin_gates`, and jev's is mirrored into its `jev` field.
     abandon  roll back as above and record `abandoned`.
     wait     block until a running verify records its attempt (`<T>.verifying`, then `<T>.reported`), and print it.
@@ -44,7 +45,7 @@ PIPELINE_PATHS = (".dk/runs/", ".dk/telemetry/", ".dk/specs/", ".dk/graph/", ".d
 # the row did not declare is not evidence of the task's work (a setup task that runs sync must
 # not pass the empty-done check on AGENTS.md alone). tilly-tally: declared .gitignore edits
 # were silently left uncommitted when these sat in PIPELINE_PATHS.
-SYNC_MANAGED = ("AGENTS.md", "CLAUDE.md", ".gitignore", ".env.example", ".claude/settings.json",
+SYNC_MANAGED = ("AGENTS.md", "CLAUDE.md", ".gitignore", ".gitattributes", ".env.example", ".claude/settings.json",
                 ".claude/settings.local.json", ".codex/hooks.json", ".claude/skills/", ".agents/skills/",
                 ".claude/agents/", ".codex/agents/", ".omp/agents/", ".omp/extensions/")
 KIND_LANE = {"setup": "fast", "test": "fast", "docs": "docs", "refactor": "premium", "code": "mid"}
@@ -82,11 +83,19 @@ def head(project: Path) -> str:
 
 
 def untracked(project: Path) -> list[str]:
-    return sorted(_z(str(git(project, "ls-files", "--others", "--exclude-standard", "-z"))))
+    return sorted(r for r in _z(str(git(project, "ls-files", "--others", "--exclude-standard", "-z")))
+                  if not is_plugin_runtime(r))
+
+
+def is_plugin_runtime(rel: str) -> bool:
+    """A plugin's own output under `.dk/plugins/` (jev.jsonl …), never task work (#729). The user's
+    committed config, `.dk/plugins/<name>/<name>.yaml`, is an ordinary file."""
+    parts = rel.split("/")
+    return rel.startswith(".dk/plugins/") and not (len(parts) == 4 and parts[3] == parts[2] + ".yaml")
 
 
 def is_pipeline(rel: str) -> bool:
-    return any(rel.startswith(p) or rel == p.rstrip("/") for p in PIPELINE_PATHS)
+    return is_plugin_runtime(rel) or any(rel.startswith(p) or rel == p.rstrip("/") for p in PIPELINE_PATHS)
 
 
 def is_sync_managed(rel: str) -> bool:
@@ -414,7 +423,7 @@ def apply_rollback(project: Path, snap: dict, plan: RollbackPlan) -> None:
             target.write_bytes(git(project, "cat-file", "blob", blob, binary=True))
     staged = [r for r in plan.remove if r not in set(snap.get("untracked", []))]
     for chunk in _chunks(staged):
-        git(project, "rm", "--cached", "-q", "--ignore-unmatch", "--", *chunk)
+        git(project, "rm", "--cached", "-f", "-q", "--ignore-unmatch", "--", *chunk)
     for rel in plan.remove:
         target = project / rel
         if target.is_symlink() or target.is_file():
@@ -583,6 +592,9 @@ def _record(project: Path, snap: dict, row, outcome: str, **extra: object) -> di
     fields.update(extra)
     line = runlog.record_attempt(project, **fields)
     runlog.write_json(marker(project, snap["task"], "reported"), {**line, "at": time.time()})
+    from dkify import usage
+
+    usage.after_attempt(project, line)  # task.usage, best effort: never a verdict, never a result line (#615)
     return line
 
 
@@ -648,7 +660,9 @@ def _plugin_gates(v: Verify, results: list) -> str | None:
     `plugin exec <name> gate` with the request as JSON on stdin and prints a JSON result as its last
     stdout line ({verdict, reasons, …}). Exit 0 passes; anything else blocks, a listed plugin that is
     not installed included (fail closed), and so does one still running after `[gates] plugin_timeout_s`
-    (verdict `timeout`; its whole group is ended). Results land in the attempt as `plugin_gates`."""
+    (verdict `timeout`; its whole group is ended). Results land in the attempt as `plugin_gates`.
+    The request carries no new key (jev forbids extras); the task's delta against its snapshot, `v.ch.files`,
+    is a JSON list in the run dir whose path is the plugin's env `DK_CHANGED_FILES` (#714, #728)."""
     section = v.cfg.get("gates") or {}
     names = [n for n in section.get("plugins", []) if isinstance(n, str)]
     if not names:
@@ -659,10 +673,13 @@ def _plugin_gates(v: Verify, results: list) -> str | None:
                           "task": v.snap["task"], "description": v.row.description.strip(" —-,"),
                           "files": list(v.row.files), "base": v.snap["pre_sha"], "run_id": v.snap["run_id"]})
     v.plugin_gates, blocks, timeout = {}, [], section.get("plugin_timeout_s") or 300
+    delta = runlog.run_dir(v.project, v.snap["run_id"]) / "changed-files.json"
+    runlog.write_json(delta, list(v.ch.files) if v.ch else [])
     for name in names:
         late = None
         try:
             with v.spans(f"plugin:{name}"):
+                os.environ["DK_CHANGED_FILES"] = str(delta)  # plugin_exec's env is os.environ's
                 got = install.plugin_exec(v.project, name, ["gate"], stdin=request, timeout=timeout)
         except proc.Signalled as exc:
             exc.why = f"plugin gate {name}: interrupted by {exc.name}"
@@ -685,6 +702,7 @@ def _plugin_gates(v: Verify, results: list) -> str | None:
                             "log": None, "reason": why, "outcome": "timeout" if late else "fail",
                             "command": f"dkify plugin exec {name} gate"})
             blocks.append(why)
+    os.environ.pop("DK_CHANGED_FILES", None)
     v.not_judged = {n: verdict + (f" ({why})" if why else "")
                     for n, (verdict, why) in runlog.unjudged(v.plugin_gates).items()}
     for name, why in v.not_judged.items():  # an exit-0 skip used to show only in tasks.jsonl

@@ -1,7 +1,7 @@
 """The run log seam (FR-003, A-10): only dkify.emit and dkify.runlog write the events.
 
-   Part 1: Prove that every *.py under scripts/ writes events.jsonl/tasks.jsonl only
-   through dkify.emit.event() and dkify.runlog.record_attempt(), not directly.
+   Part 1: Prove that every *.py under scripts/, and dkify.usage (where scripts/run_usage moved, #615),
+   writes events.jsonl/tasks.jsonl only through dkify.emit.event() and dkify.runlog.record_attempt(), not directly.
 
    Part 2: Prove that dkify.report and the dashboard read a log holding task.usage
    events and produce the same results as a log without them.
@@ -120,11 +120,11 @@ def _check_scripts_seam(scripts_dir: Path) -> list[tuple[Path, list[int]]]:
 
     Returns: [(offending_file, [line numbers of the namings and the writes]), ...].
     """
-    if not scripts_dir.is_dir():
+    if not scripts_dir.exists():
         return []
 
     violations: list[tuple[Path, list[int]]] = []
-    for py_file in sorted(scripts_dir.rglob("*.py")):
+    for py_file in [scripts_dir] if scripts_dir.is_file() else sorted(scripts_dir.rglob("*.py")):
         if py_file.name.startswith("."):
             continue
         tree = ast.parse(py_file.read_text(encoding="utf-8"))
@@ -160,9 +160,11 @@ def _check_scripts_seam(scripts_dir: Path) -> list[tuple[Path, list[int]]]:
 
 
 def test_scripts_only_write_logs_through_dkify_seam() -> None:
-    """Scripts must write events.jsonl/tasks.jsonl only through dkify.emit.event() or dkify.runlog.record_attempt()."""
-    scripts_dir = REPO / "scripts"
-    violations = _check_scripts_seam(scripts_dir)
+    """Scripts, and the usage capture they moved into (src/dkify/usage.py), must write events.jsonl/tasks.jsonl
+    only through dkify.emit.event() or dkify.runlog.record_attempt()."""
+    usage = REPO / "src" / "dkify" / "usage.py"
+    assert usage.is_file()
+    violations = _check_scripts_seam(REPO / "scripts") + _check_scripts_seam(usage)
     assert violations == [], f"Direct writes to events.jsonl/tasks.jsonl found: {violations}"
 
 

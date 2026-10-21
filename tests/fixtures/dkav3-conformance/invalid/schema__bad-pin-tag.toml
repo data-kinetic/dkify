@@ -1,0 +1,37 @@
+schema = "dkav3.app.v1"
+name = "planted-app"
+environments = ["stage", "prd"]
+secrets = ["DATABASE_URL", "SESSION_KEY"]
+checks = ["smoke"]
+
+[images]
+api = "ghcr.io/data-kinetic/planted-api"
+web = "ghcr.io/data-kinetic/planted-web"
+
+[kustomize]
+path = "k8s/base"
+
+[kustomize.overlays]
+stage = "k8s/overlays/staging"
+prd = "k8s/overlays/prod"
+
+[verdict]
+producer_workflow = ".github/workflows/verdict.yaml"
+artifact = "verdict-<sha>"
+required_workflows = ["ci.yaml"]
+
+[commands]
+migrate = "alembic upgrade head"
+boot = "uvicorn app:api"
+readiness = { path = "/readyz", port = 8080 }
+
+[[database.needs]]
+name = "app"
+extensions = ["vector"]
+
+[platform]
+tag = "latest"
+
+[platform.sha256]
+"platform.json" = "35685fed25c5dff3012f8238261bc3dcafa94b3423168352394d58ce44b0004a"
+"dkav3.app.v1.schema.json" = "99da10566a4de0166d4a7e8afdb886821e039b5fccb9d2f61471062525e19967"

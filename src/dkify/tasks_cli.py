@@ -29,6 +29,8 @@ def register(sub) -> None:
     q = gsub.add_parser("waves", help="parallel waves of pending rows: no shared files, never across a phase")
     _common(q)
     q.add_argument("--max", type=int, default=None, metavar="N", help="at most N rows per wave (default: config swarm.max_workers)")
+    q.add_argument("--stage", nargs="?", type=int, const=0, default=None, metavar="N",
+                   help="only the tasks of stage N in stage-status.md (bare --stage: the current stage)")
     q.set_defaults(fn=cmd_waves)
     q = gsub.add_parser("blast", help="rows touching a file (or directory/) and everything that depends on them")
     q.add_argument("file", help="a path, or a directory ending in /")
@@ -111,12 +113,15 @@ def cmd_tasks(args) -> int:
 
 def _tasks(args, project: Path, feature_dir: Path, view) -> int:
     counts = view.counts()
-    from dkify import swarm
+    from dkify import gates, swarm
 
     held = [(m["run"], m["tasks"], swarm.not_verified(m)[0]) for m in swarm.unverified(project, view.feature)]
+    merged = gates.merge_unverified(project)
     human = "\n".join([f"{view.feature}", *_table(view), "", summary(counts)]
-                      + [f"{', '.join(t)} ticked, but swarm {r} is {line}" for r, t, line in held])
-    emit.result({**view.as_dict(), "unverified": [{"run": r, "tasks": t} for r, t, _ in held]}, human)
+                      + [f"{', '.join(t)} ticked, but swarm {r} is {line}" for r, t, line in held]
+                      + ([merged] if merged else []))
+    emit.result({**view.as_dict(), "unverified": [{"run": r, "tasks": t} for r, t, _ in held],
+                 "merge_unverified": merged}, human)
     return 0
 
 
@@ -151,7 +156,24 @@ def _waves(args, project, feature_dir, view) -> int:
         text = ["cannot plan waves: dependency cycle"] + ["  " + " → ".join(c) for c in cycles]
         emit.result({"feature": view.feature, "waves": [], "stuck": [], "cycles": cycles}, "\n".join(text))
         return 1
-    waves, stuck = view.graph.waves(size, landed=view.landed, pending=view.pending)
+    pending = view.pending
+    if args.stage is not None:
+        from dkify import stage as stage_mod
+
+        sf = stage_mod.load(feature_dir)
+        number = (sf.pointer if sf else None) if args.stage == 0 else args.stage
+        if sf is None or number is None:
+            emit.event("error", f"--stage: {feature_dir.name} has no stage-status.md with a current stage pointer", log=False)
+            return 2
+        try:
+            chosen = sf.stage(number)
+        except stage_mod.StageError:
+            chosen = None
+        if chosen is None:
+            emit.event("error", f"--stage: {feature_dir.name} has no Stage {number}", log=False)
+            return 2
+        pending = {t for t in pending if chosen.contains(t)}
+    waves, stuck = view.graph.waves(size, landed=view.landed, pending=pending)
     payload = {
         "feature": view.feature, "max": size,
         "waves": [{"wave": n, "tasks": [{"id": t, "description": view.tasks[t].row.description,

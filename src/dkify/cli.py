@@ -19,6 +19,17 @@ def cmd_setup(args: argparse.Namespace) -> int:
     return scaffold.setup(sync_all=args.sync_all)
 
 
+def cmd_clean(args: argparse.Namespace) -> int:
+    from dkify import scaffold
+
+    home = paths.dk_home()
+    names = scaffold.purge_legacy(home, dry_run=args.dry_run)
+    verb = "would remove" if args.dry_run else "removed"
+    emit.result({"home": str(home), "dry_run": args.dry_run, "paths": names},
+                f"{verb} {len(names)} dkify 3.0 leftover(s) from {home}" if names else f"no dkify 3.0 leftovers in {home}")
+    return 0
+
+
 def cmd_init(args: argparse.Namespace) -> int:
     from dkify import scaffold
 
@@ -106,6 +117,9 @@ def cmd_feature(args: argparse.Namespace) -> int:
             features.set_active(project, name)
             info = {"feature": name, "active": True}
             emit.event("feature.use", f"active feature: {name}", feature=name)
+        elif args.action == "rename":
+            info = features.rename(project, args.name, args.new)
+            emit.say(info["note"])
         else:
             info = {"feature": features.active(project), "features": features.all_features(project)}
             emit.say(f"active: {info['feature'] or '(none)'}   all: {', '.join(info['features']) or '(none)'}")
@@ -151,6 +165,8 @@ COMMAND_MODULES = (
     "taskrun",         # task begin|verify|abandon
     "swarm",           # swarm prepare|merge|status
     "tags",            # tag check|list
+    "constitution",    # constitution show|recommend|apply
+    "app",             # app check (dkav3.app.v1, #792)
     "report",          # report review|log|issue|prune, dashboard
     "watch",           # watch pr|ci|feature|session
     "nudge",           # nudge
@@ -158,11 +174,16 @@ COMMAND_MODULES = (
     "plugin",          # plugin add|update|remove|list|exec
     "marketplace",     # marketplace new|validate|build|publish
     "check",           # check (CI)
-    "adopt",           # adopt (3.x migration)
     "connect",         # connect|disconnect|ops (dkify-ops)
     "feedback",        # feedback add|list|show|fix|wontfix|reopen (#552)
+    "usage",           # usage capture|export|show (#615)
+    "heal",            # heal <run_id> [--patch] [--apply] (FR-030)
+    "ground",          # ground status, model init|render|show (#710, #711)
 )
 PASSTHROUGH = ("connect", "disconnect", "ops")  # argv goes to the dkify-ops extension untouched
+# Python < 3.13 argparse cannot place an option between optional positionals (`config set --local key value`,
+# `feedback add --command c words…` → "unrecognized arguments"); for these commands the options go first.
+OPTIONS_FIRST = {"config": ({"--local", "--machine"}, set()), "feedback": ({"--all", "--yes"}, {"--command", "--sha"})}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -176,6 +197,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--sync-all", action="store_true", help="then re-sync every registered project")
     p.set_defaults(fn=cmd_setup)
 
+    p = sub.add_parser("clean", help="delete dkify 3.0 leftovers from DKIFY_HOME (setup does this too)")
+    p.add_argument("--legacy", action="store_true", required=True,
+                   help="mesh-cache, mesh-queue, namespace.yaml*, services, sessions.jsonl, dkify-install.json, "
+                        "upgrade.log, credentials.json; nothing else")
+    p.add_argument("--dry-run", action="store_true", help="name what would go, delete nothing")
+    p.set_defaults(fn=cmd_clean)
+
     p = sub.add_parser("init", help="make this repo a dkify project (<1s, offline, atomic)")
     p.add_argument("path", nargs="?", default=".")
     p.add_argument("--agents", help="comma list: claude,codex,omp (default from config)")
@@ -185,7 +213,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(fn=cmd_init)
 
     p = sub.add_parser("sync", help="re-resolve shared files and re-render agent surfaces")
-    p.add_argument("--check", action="store_true", help="write nothing; exit 1 if anything would change")
+    p.add_argument("--check", action="store_true", help="write nothing; exit 1 if anything would change or a hand-edited file would be kept")
     p.add_argument("--force", action="store_true", help="overwrite edited renders (backed up first)")
     p.add_argument("--all", action="store_true", help="every project registered on this machine")
     p.set_defaults(fn=cmd_sync)
@@ -204,9 +232,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="print dkify's own capability ledger (capabilities.toml; source checkouts only)")
     p.set_defaults(fn=cmd_doctor)
 
-    p = sub.add_parser("feature", help="new: create .dk/specs/NNN-name/ (+ branch); use: set the active feature; show")
-    p.add_argument("action", choices=["new", "use", "show"])
-    p.add_argument("name", nargs="?", help="short name for `new`; feature name/number for `use`")
+    p = sub.add_parser("feature", help="new: create .dk/specs/NNN-name/ (+ branch); use: set the active feature; rename: renumber/rename one; show")
+    p.add_argument("action", choices=["new", "use", "rename", "show"])
+    p.add_argument("name", nargs="?", help="short name for `new`; feature name/number for `use` and `rename`")
+    p.add_argument("new", nargs="?", help="`rename` only: NNN-slug, or a slug that keeps the number")
     p.add_argument("--no-branch", action="store_true",
                    help="stay on the current branch (automatic when the repo has no git)")
     p.set_defaults(fn=cmd_feature)
@@ -271,11 +300,13 @@ def _run(argv: list[str]) -> int:
     cut = argv.index("--") if "--" in argv else len(argv)  # what follows `--` is the plugin's, as written
     json_mode = "--json" in argv[:cut]
     argv = [a for a in argv[:cut] if a != "--json"] + argv[cut:]
-    if argv[:1] == ["config"]:
-        # Python < 3.13 argparse cannot place an option between optional positionals
-        # (`config set --local key value` → "unrecognized arguments"); options go first.
-        opts = [a for a in argv[1:] if a in ("--local", "--machine")]
-        argv = ["config", *opts, *[a for a in argv[1:] if a not in ("--local", "--machine")]]
+    if argv[:1] and argv[0] in OPTIONS_FIRST:
+        flags, valued = OPTIONS_FIRST[argv[0]]
+        opts, words, rest = [], [], iter(argv[1:])
+        for a in rest:
+            (opts if a in flags or a.split("=", 1)[0] in valued else words).append(a)
+            opts += [v for v in [next(rest, None)] if v is not None] if a in valued else []
+        argv = [argv[0], *opts, *words]
     parser = build_parser()
     if argv and argv[0] in PASSTHROUGH:  # everything after the command belongs to the extension
         args = parser.parse_args(argv[:1])
@@ -283,8 +314,10 @@ def _run(argv: list[str]) -> int:
     else:
         args = parser.parse_args(argv)
     args.json = json_mode
-    if args.command == "feature" and args.action in ("new", "use") and not args.name:
+    if args.command == "feature" and args.action in ("new", "use", "rename") and not args.name:
         parser.error(f"feature {args.action} needs a name")
+    if args.command == "feature" and args.action == "rename" and not args.new:
+        parser.error("feature rename needs the new name")
     if args.command == "config" and args.action in ("get", "explain", "unset") and not args.key:
         parser.error(f"config {args.action} needs a key")
     if args.command == "config" and args.action == "set" and (not args.key or args.value is None):

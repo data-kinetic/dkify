@@ -1,0 +1,86 @@
+# Tags dkify ships ready to add: `dkify tag add <ID>` copies one into .dk/config.toml, where it is the
+# project's to tune (budgets, scope, messages). `dkify tag list` names those not added yet.
+
+[tags.MEMHY]
+title = "Memory and context files tell the truth: within budget, no resolved blocker, no repeated heading, no dangling path"
+severity = "error"
+scope = { include = [".dk/memory/*.md", ".dk/specs/*/memory/*.md", "AGENTS.md", "NOTES.md"] }
+fix = "Move what is no longer live verbatim to memory/archive/ (a resolved blocker to memory/archive/blockers-resolved.md) and leave one pointer line; merge a repeated heading; point a dangling path at what replaced it, or drop it."
+enforce = [
+  { max_lines = 150, scope = { include = [".dk/specs/*/memory/context.md"] }, message = "feature context is over its budget" },
+  { max_lines = 200, scope = { include = [".dk/specs/*/memory/blockers.md", ".dk/memory/lessons.md"] }, message = "over its budget" },
+  { grep = '(?i)^\*\*Status\*\*:\s*(resolved|closed|fixed|done|superseded)\b|^\s*-\s.*\((resolved|closed|fixed|done|superseded)\b[^)]*\)\s*$', scope = { include = ["**/blockers.md"] }, message = "a resolved blocker is still in blockers.md: move the entry verbatim to memory/archive/blockers-resolved.md and leave one pointer line" },
+  { unique = '^(#{1,2}\s+.+?)\s*$', message = "a heading repeats: merge the two sections" },
+  { paths_exist = '`([^`\s]+)`', scope = { exclude = [".dk/memory/decisions.md", ".dk/memory/lessons.md", ".dk/specs/**"] }, message = "a path named here does not exist" },
+]
+
+[tags.NOLOG]
+title = "No secret, token, password or auth header is passed to a logger, print or console call"
+severity = "error"
+scope = { include = ["**/*.py", "**/*.js", "**/*.ts"] }
+fix = "Log an id or a redacted form (a length, the last four characters), never the value; for a deliberate exception add `dk:allow NOLOG <reason>` on the line."
+enforce = [
+  { grep = '(?i)\b(log(ger)?\.\w+|print|console\.\w+)\(.*\b(password|passwd|secret|token|api_?key|authorization)\b', message = "a secret-named value is passed to a log or print call" },
+]
+
+[tags.SECRT]
+title = "No hardcoded credential: no private key block, cloud key, provider token or JWT in source"
+severity = "error"
+fix = "Read it from the environment or a secret store and rotate the exposed value; shapes come from share/data/secret-patterns.json."
+enforce = [
+  { grep = '-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|\bsk-(?:ant-|proj-|or-)?[A-Za-z0-9_-]{16,}|\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|\bxox[abprs]-[A-Za-z0-9-]{10,}|\bAIza[0-9A-Za-z_-]{35}\b|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}', message = "a hardcoded credential shape" },
+]
+
+[tags.NSHLL]
+title = "No shell string execution: no shell=True in Python, no child_process.exec in JS/TS"
+severity = "error"
+fix = "Pass an argument list (subprocess.run([...]), execFile, spawn without shell) so no input is parsed by a shell."
+enforce = [
+  { grep = '\bshell\s*=\s*True\b', scope = { include = ["**/*.py"] }, message = "shell=True runs a string through a shell" },
+  { grep = '\bchild_process\.exec\(|\bexecSync\(', scope = { include = ["**/*.js", "**/*.ts"] }, message = "child_process exec runs a string through a shell" },
+]
+
+[tags.TYPED]
+title = "Public module-level Python functions carry a return annotation"
+severity = "warn"
+scope = { include = ["src/**/*.py"] }
+fix = "Add `-> <type>` to the def. The check reads single-line defs only: a def split over several lines is not seen."
+enforce = [
+  { grep = '^def [a-z]\w*\([^)]*\)\s*:', message = "a public function has no return annotation (single-line defs only)" },
+]
+
+[tags.ZVAL]
+title = "Route handlers validate their input with a schema before using it"
+severity = "error"
+scope = { include = ["**/routes/**/*.py", "**/routes/**/*.ts", "**/routes/**/*.js"] }
+fix = "Parse the request body and params through a schema (zod, pydantic) at the top of the handler. The check requires some validation call among the route files; it cannot see which handler lacks one."
+enforce = [
+  { grep = '(?i)\b(z\.object|safeParse|BaseModel|model_validate|validate\w*)\b', must = "present", message = "no route file validates its input" },
+]
+
+[tags.IDMPT]
+title = "Mutating handlers are idempotent: they carry an idempotency key or an ON CONFLICT clause"
+severity = "error"
+scope = { include = ["**/handlers/**/*.py", "**/handlers/**/*.ts", "**/handlers/**/*.js", "**/handlers/**/*.sql"] }
+fix = "Take an Idempotency-Key and store it with a unique constraint, or write with ON CONFLICT so a retry changes nothing. The check requires one among the handler files."
+enforce = [
+  { grep = '(?i)idempotency[-_ ]?key|ON\s+CONFLICT', must = "present", message = "no handler carries an idempotency key or ON CONFLICT clause" },
+]
+
+[tags.IMMUT]
+title = "Append-only ledger and audit tables are never updated or deleted from"
+severity = "error"
+scope = { include = ["**/*.sql", "**/*.py", "**/*.ts", "**/*.js"] }
+fix = "Append a correcting row instead of changing history; a reversal is a new entry."
+enforce = [
+  { grep = '(?i)\bUPDATE\s+\w*(ledger|audit)\w*\s+SET\b|\bDELETE\s+FROM\s+\w*(ledger|audit)\w*', message = "UPDATE or DELETE against an append-only ledger/audit table" },
+]
+
+[tags.PLATFORM_PIN]
+title = "The app's platform pin names a published dkav3 release and matches its SHA256SUMS"
+severity = "error"
+scope = { include = [".dk/app.toml", ".dk/platform/**"] }
+fix = "Take the pin bump PR the dkify-updater opens, or re-pin with the platform release's tag and SHA256SUMS; never hand-edit the hashes."
+enforce = [
+  { command = "dkify app check --only pin", message = "the platform pin is not a published release, or its sha256 does not match SHA256SUMS (`dkify app check --only pin`)" },
+]

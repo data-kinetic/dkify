@@ -31,6 +31,36 @@ def test_init_exits_zero_within_budget(dk, repo):
         assert (repo / rel).is_file(), rel
 
 
+def test_codex_lanes_pin_model_and_reasoning_effort(dk, repo):
+    """Codex workers inherited the session model on every lane: no lane could be cheaper or think harder. dkify ships
+    each lane's reasoning effort; the model ids come from DK-OS (the server layer) or the machine, never a guess."""
+    import tomllib
+
+    dk.init(repo, agents="claude,codex")
+    read = lambda: {n: tomllib.loads((repo / f".codex/agents/{n}.toml").read_text())
+                    for n in ("dk-worker-fast", "dk-worker-mid", "dk-worker-premium", "dk-judge")}
+    assert {n: (a.get("model"), a["model_reasoning_effort"]) for n, a in read().items()} == {
+        "dk-worker-fast": (None, "medium"), "dk-worker-mid": (None, "medium"),
+        "dk-worker-premium": (None, "high"), "dk-judge": (None, "high")}
+    ops = repo / ".dk" / "runs" / "ops"  # what dkify-ops writes for an org connected to DK-OS
+    ops.mkdir(parents=True)
+    (ops / "config.toml").write_text("".join(f'[lanes.{lane}]\ncodex = "{m}"\n' for lane, m in (
+        ("fast", "gpt-6-luna"), ("mid", "gpt-6.1-sol"), ("premium", "gpt-6-astra"), ("judge", "gpt-6.1-sol"))))
+    dk.ok("sync", cwd=repo)
+    lanes = read()
+    assert {n: (a["model"], a["model_reasoning_effort"]) for n, a in lanes.items()} == {
+        "dk-worker-fast": ("gpt-6-luna", "medium"), "dk-worker-mid": ("gpt-6.1-sol", "medium"),
+        "dk-worker-premium": ("gpt-6-astra", "high"), "dk-judge": ("gpt-6.1-sol", "high")}
+    assert all(a["developer_instructions"] and "sandbox_mode" not in a for a in lanes.values())  # Codex ignores it
+    dk.ok("config", "set", "--machine", "lanes.mid.codex_effort", "high", cwd=repo)
+    dk.ok("sync", cwd=repo)
+    assert 'model_reasoning_effort = "high"' in (repo / ".codex/agents/dk-worker-mid.toml").read_text()
+    assert "spawn_agent" in (repo / ".agents/skills/dk-swarm/SKILL.md").read_text()
+    assert "spawn_agent" not in (repo / ".claude/skills/dk-swarm/SKILL.md").read_text()
+    assert "codex --sandbox danger-full-access" in (repo / ".agents/skills/dk-build/SKILL.md").read_text()  # build.codex_sandbox
+    assert "danger-full-access" not in (repo / ".claude/skills/dk-build/SKILL.md").read_text()
+
+
 def test_committed_file_budget(dk, repo):
     dk.init(repo)
     files = committable(repo)
@@ -282,7 +312,7 @@ def test_ci_workflow_is_seeded_only_when_asked_or_github_exists(dk, make_repo):
     plain = make_repo("python")
     dk.init(plain)
     assert not (plain / CI).exists()
-    assert "no GitHub Actions workflow running `dkify check`" in dk("doctor", cwd=plain).stdout
+    assert "no workflow runs `dkify check`" in dk("doctor", cwd=plain).stdout
     existing = make_repo("existing")  # has .github/
     dk.init(existing)
     assert (existing / CI).read_text() == template
@@ -290,7 +320,7 @@ def test_ci_workflow_is_seeded_only_when_asked_or_github_exists(dk, make_repo):
     asked = make_repo("empty")
     dk.ok("init", "--ci", "--agents", "claude", cwd=asked)
     assert (asked / CI).read_text() == template
-    assert "no GitHub Actions workflow running `dkify check`" not in dk("doctor", cwd=asked).stdout
+    assert "no workflow runs `dkify check`" not in dk("doctor", cwd=asked).stdout
 
 
 def test_ci_workflow_belongs_to_the_project_after_seeding(dk, make_repo):
@@ -315,6 +345,23 @@ def test_memory_is_seeded_once_and_stays_the_projects(dk, make_repo):
     dk.ok("init", "--force", cwd=repo)
     assert (memory / "lessons.md").read_text() == "# Lessons\n\n- ours\n"
     assert ".dk/memory/principles.md" in agents_block(repo) and ".dk/memory/lessons.md" in agents_block(repo)
+
+
+UNION = [".dk/memory/decisions.md merge=union", ".dk/memory/lessons.md merge=union"]
+
+
+def test_memory_logs_merge_by_union_and_the_users_attributes_stay(dk, make_repo):  # #706
+    repo = make_repo("python")
+    dk.init(repo)
+    assert (repo / ".gitattributes").read_text().splitlines() == UNION
+    assert ".gitattributes" in committable(repo)
+    assert dk.ok("--json", "sync", cwd=repo).result()["changed"] == 0  # written once
+    (repo / ".gitattributes").write_text("*.png binary\n" + UNION[1])  # theirs, one line gone, no final newline
+    dk.ok("sync", cwd=repo)
+    assert (repo / ".gitattributes").read_text().splitlines() == ["*.png binary", UNION[1], UNION[0]]
+    assert dk.ok("--json", "sync", cwd=repo).result()["changed"] == 0
+    attr = git(repo, "check-attr", "merge", "--", ".dk/memory/decisions.md")
+    assert attr.strip().endswith("merge: union")
 
 
 def test_agents_block_tells_the_truth_about_attribution(dk, make_repo):
@@ -356,3 +403,28 @@ def test_sync_all_defers_a_project_with_an_open_task(dk, make_repo):
     assert "T011 is open" in res.stdout
     assert (repo / "AGENTS.md").read_text() == agents
     assert "body" not in (repo / ".claude/skills/dk-specify/SKILL.md").read_text()
+
+
+ACTIONS = ("create", "write", "delete")  # what scaffold.Transaction records
+
+
+def _change_lines(stdout: str) -> list[str]:
+    return [line for line in stdout.splitlines() if line.startswith("  ") and line[2:].split(" ", 1)[0] in ACTIONS]
+
+
+def _change_events(res) -> list[tuple[str, str]]:
+    return [(e["event"].rsplit(".", 1)[1], e["path"]) for e in res.events()
+            if "path" in e and e["event"].rsplit(".", 1)[1] in ACTIONS]
+
+
+def test_init_and_sync_list_each_change_once(dk, tmp_path):
+    """Init's and sync's listings print each change once (adopt, since retired, once printed every one twice)."""
+    (root := tmp_path / "fresh").mkdir()
+    git(root, "init", "-q", "-b", "main")
+    init = dk.ok("--json", "init", "--agents", "claude", cwd=root)
+    listed = _change_events(init)
+    assert len(listed) > 20 and len({rel for _, rel in listed}) == len(listed)
+    (root / "AGENTS.md").unlink()
+    (root / ".claude/skills/dk-plan/SKILL.md").unlink()
+    synced = dk.ok("sync", cwd=root).stdout
+    assert sorted(_change_lines(synced)) == ["  create  .claude/skills/dk-plan/SKILL.md", "  create  AGENTS.md"]

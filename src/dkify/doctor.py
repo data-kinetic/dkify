@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 from pathlib import Path
 
@@ -10,52 +11,37 @@ from dkify import __version__, build_sha, config, emit, paths, runlog
 AGENT_BINARIES = {"claude": "claude", "codex": "codex", "omp": "omp"}
 AGENTS_BLOCK_BUDGET = 8 * 1024
 TOOL_TIMEOUT_S = {"claude": 120}  # an agent's default shell-tool timeout: a longer call is moved to the background
-CODEX_EVENTS = ("pre_tool_use", "post_tool_use", "session_start", "stop")
+CODEX_EVENTS = ("pre_tool_use", "post_tool_use", "session_start", "stop", "session_end", "user_prompt_submit")
+CODEX_DOC_MAX = 32 * 1024  # Codex's project_doc_max_bytes default: AGENTS.md is its only project context (#761)
 LOCKFILES = (("pnpm-lock.yaml", "pnpm install --frozen-lockfile --prefer-offline"),
              ("package-lock.json", "npm ci --prefer-offline"), ("yarn.lock", "yarn install --frozen-lockfile"),
              ("bun.lock", "bun install --frozen-lockfile"), ("bun.lockb", "bun install --frozen-lockfile"))
 
 
-def ci_check_workflows(project: Path) -> list[str]:
-    """Recognize direct check steps in PR workflows, whatever the filename. This is discovery,
-    not proof of branch protection or shell failure propagation; indirect/reusable checks need review."""
+def ci_findings(project: Path) -> list[tuple[str, str, str]]:
+    """Any workflow running `dkify check` is the backstop, not only dk.yml; and a pin (.github/dkify.pin, a
+    dkify-tools.json) naming another commit than this install means CI and the hooks judge differently (#764)."""
     import re
 
-    import yaml
+    github = project / ".github"
+    texts = {p: p.read_text(errors="replace") for p in github.rglob("*") if p.is_file() and p.stat().st_size < 65536} \
+        if github.is_dir() else {}
+    if not any("dkify check" in t for p, t in texts.items() if p.parent.name == "workflows"):
+        return [("warn", "no workflow runs `dkify check`: nothing checks work the hooks never saw (shell edits, "
+                 "untrusted sessions)", "run `dkify init --force --ci`, or add `dkify check` to your own CI")]
+    def dkify_pins(path: Path, text: str) -> set[str]:  # never an action's `uses: …@<sha>` (dk-os, 2026-10-20)
+        if path.suffix == ".json":  # the sha or commit of an object naming data-kinetic/dkify (dkify-tools.json)
+            return {m for o in re.findall(r"\{[^{}]*data-kinetic/dkify[^{}]*\}", text)
+                    for m in re.findall(r'"(?:sha|commit)"\s*:\s*"([0-9a-f]{40})"', o)}
+        return {m for line in text.splitlines() if path.name == "dkify.pin" or re.search(r"data-kinetic/dkify|dkify@", line)
+                for m in re.findall(r"\b([0-9a-f]{40})\b", line)}
 
-    from dkify.hooks import shell_code
-
-    def blocking(row: dict) -> bool:
-        condition = str(row.get("if", "")).strip().removeprefix("${{").removesuffix("}}").strip().lower()
-        return condition not in ("false", "0") and str(row.get("continue-on-error", "false")).lower() == "false"
-
-    found = []
-    directory = project / ".github/workflows"
-    for path in sorted(directory.glob("*")):
-        if path.suffix not in (".yml", ".yaml") or not path.is_file():
-            continue
-        try:
-            # BaseLoader preserves `on` and scalar strings; YAML 1.1 otherwise treats `on` as True.
-            workflow = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
-        except (OSError, UnicodeError, yaml.YAMLError):
-            continue
-        if not isinstance(workflow, dict):
-            continue
-        events = workflow.get("on", [])
-        if isinstance(events, str):
-            events = [events]
-        jobs = workflow.get("jobs", {})
-        if not isinstance(events, (list, dict)) or "pull_request" not in events or not isinstance(jobs, dict):
-            continue
-        for job in jobs.values():
-            if not isinstance(job, dict) or not blocking(job) or not isinstance(job.get("steps"), list):
-                continue
-            if any(isinstance(step, dict) and blocking(step) and isinstance(step.get("run"), str)
-                   and re.search(r"(?m)^[ \t]*dkify[ \t]+(?:--json[ \t]+)?check(?:[ \t;&|]|$)", shell_code(step["run"])[0])
-                   for step in job["steps"]):
-                found.append(str(path.relative_to(project)))
-                break
-    return found
+    pins = {s for p, t in texts.items() if "dkify" in t for s in dkify_pins(p, t)}
+    installed = build_sha() or ""
+    return [("warn", f"CI pins dkify {', '.join(sorted(s[:12] for s in pins))}, this machine runs {installed[:12]}: CI "
+             "and the hooks judge with different dkify builds", "bump the CI pin when you upgrade, or install the "
+             "pinned commit")] if installed and pins and not any(s.startswith(installed) or installed.startswith(s)
+                                                                 for s in pins) else []
 
 
 def lockfile_install(project: Path) -> tuple[str, str] | None:
@@ -212,10 +198,11 @@ def run(project: Path | None) -> int:
     check(share_version.is_file(), "warn", "central share missing (~/.dk/share)", "run `dkify setup`")
     if share_version.is_file():
         found = share_version.read_text().strip()
-        check(found == __version__, "warn", f"central share is {found}, dkify is {__version__}", "run `dkify setup`")
+        check(found == __version__, "warn", f"central share is {found}, dkify is {__version__}: ignored, renders use this "
+              "dkify's own share until it matches", "run `dkify setup`")
 
     try:
-        cfg = config.load(project)[0]
+        cfg, origin = config.load(project)
     except config.ConfigError as exc:  # doctor still runs, so it can say which file, line and column
         cfg = {}  # and skips what reads the config
         findings.append(("error", f"config cannot be read: {exc}", "mend that line in an editor (an agent may: an edit to a config file always passes the guards), or `dkify config unset <the key on it>`"))
@@ -247,35 +234,54 @@ def run(project: Path | None) -> int:
                   f"no model pinned for {agent} on lane(s) {', '.join(unpinned)}: those workers run the session's "
                   "model" + (", so escalation changes nothing" if len(unpinned) == len(lanes) else ""),
                   f"`dkify config set --machine lanes.<lane>.{agent} <model id>` for {', '.join(unpinned)}")
+            rungs = {tuple((cfg.get("lanes", {}).get(r) or {}).get(k) for k in (agent, f"{agent}_effort")) for r in ("fast", "mid", "premium")}
+            check(unpinned or len(rungs) > 1, "warn", f"every {agent} lane (fast, mid, premium) runs {' '.join(filter(None, rungs.pop()))}"
+                  f": escalation changes nothing (#763; set in {', '.join(sorted({origin.get(f'lanes.{r}.{agent}', '?') for r in ('fast', 'mid', 'premium')}))})",
+                  f"pin a cheaper fast and a stronger premium: `dkify config set --machine lanes.<lane>.{agent} <model id>`")
         agents_md = project / "AGENTS.md"
         if agents_md.is_file():
+            import re  # other tools' managed blocks (turbo's BEGIN:turborepo-agent-rules) grow the file too
+
             text = agents_md.read_text()
             if "<!-- dk:generated:start -->" in text:
                 block = text.split("<!-- dk:generated:start -->", 1)[1].split("<!-- dk:generated:end -->", 1)[0]
-                check(len(block.encode()) <= AGENTS_BLOCK_BUDGET, "warn",
-                      f"AGENTS.md dkify block is {len(block.encode())} bytes (budget {AGENTS_BLOCK_BUDGET})",
-                      "trim share/templates/agents-block.md or its override")
+                block = re.sub(r"### Principle tags\n.*?(?=\n### |\Z)", "", block, flags=re.S)  # grows with the project's tags
+                check(len(block.encode()) <= AGENTS_BLOCK_BUDGET, "warn", f"AGENTS.md dkify block is {len(block.encode())} bytes "
+                      f"without its principle-tag table (budget {AGENTS_BLOCK_BUDGET})", "trim share/templates/agents-block.md or its override")
+            foreign = sorted({a or b for a, b in re.findall(r"<!--\s*(?:/|END:)([\w.-]+)\s*-->|<!--\s*([\w.-]+):end\s*-->", text)} - {"generated"})
+            check("codex" not in cfg.get("agents", []) or len(text.encode()) <= CODEX_DOC_MAX, "warn",
+                  f"AGENTS.md is {len(text.encode())} bytes, past Codex's project_doc_max_bytes ({CODEX_DOC_MAX})"
+                  + (f"; other tools' blocks in it: {', '.join(foreign)}" if foreign else ""),
+                  "trim it, or raise project_doc_max_bytes in .codex/config.toml")
         from dkify import scaffold
 
-        live_3x = (project / scaffold.MANIFEST_3X).is_file()  # config.toml beside a 3.x install: only adopt moves it
-        check(not live_3x, "warn", f"a dkify 3.x install is still here ({scaffold.MANIFEST_3X}) beside .dk/config.toml: its "
+        live_3x = paths.live_3x(project)  # a real 3.x install record only: an app-owned manifest.json is none (#733)
+        check(not live_3x, "warn", "a dkify 3.x install is still here (.dk/manifest.json) beside .dk/config.toml: its "
               "hooks, skills and context block stay live, and `dkify sync` renders nothing next to them",
-              "run `dkify adopt` (`--dry-run` lists every change first); it keeps your config.toml")
-        from dkify import adopt
-
-        tops = sorted({"/".join(rel.split("/")[:3]) for rel, _, proof in ([] if live_3x else adopt.legacy_files(project)) if proof})
-        check(not tops, "warn", f"{len(tops)} legacy dk.* render(s) dkify before 2.5.1 wrote (their bytes match its "  # #445
-              f"render), which 3.5 neither renders nor reads: {', '.join(tops)}",
-              "review each and delete it by hand (`git rm -r <path>`) once it holds nothing of yours")
+              "migrate it first: see UPGRADING.md (`python3 scripts/archive/adopt_3x.py` in a dkify checkout)")
         emit_json, emit.JSON = emit.JSON, True  # silence the dry run's own lines
         try:
             import contextlib, io
 
-            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
                 drift = scaffold.sync(project, check=True) if cfg else 0
         finally:
             emit.JSON = emit_json
-        check(drift == 0 or live_3x, "warn", "agent surfaces are out of date", "run `dkify sync`")
+        events = [(e.get("event"), e.get("path")) for e in map(_ndjson, out.getvalue().splitlines()) if e.get("path")]
+        kept, missing = ([p for k, p in events if k == kind] for kind in ("sync.refused", "sync.create"))
+        if kept:  # `dkify sync` would keep these (#731): advising it is a loop
+            check(live_3x, "warn", f"{', '.join(kept)} edited by hand or not written by dkify: sync keeps it",
+                  "restore it, put your version in .dk/overrides/, or `dkify sync --force` (backs it up first)")
+        elif missing:  # "out of date" undersold an empty .claude/: no skills, no agents, no hooks
+            hooks = [p for p in missing if p.endswith(("settings.json", "settings.local.json", "hooks.json"))]
+            check(live_3x, "warn", f"{len(missing)} file(s) dkify renders for the agents are missing ({sum('/skills/' in p for p in missing)} "
+                  f"skill(s){f'; the hooks in {', '.join(hooks)}, so no gate runs' if hooks else ''})", "run `dkify sync`")
+        else:
+            check(drift == 0 or live_3x, "warn", "agent surfaces are out of date", "run `dkify sync`")
+        check(scaffold._scratch(project) or project.resolve() in {p.resolve() for p in scaffold.registered_projects()},
+              "warn", "this project is not in ~/.dk/projects.txt: `dkify setup --sync-all` (install.sh) never "
+              "re-renders it", "run `dkify sync` here (it registers the project)")
         check(not any((project / r).is_symlink() for r in ("AGENTS.md", "CLAUDE.md")), "warn", "AGENTS.md or CLAUDE.md is a symlink: "
               "sync never updates it, so its dkify block can be stale", "update the target by hand, or replace the link with a file")
         if cfg.get("attribution") == "dkify":  # DKOSPLAT-61
@@ -296,6 +302,19 @@ def run(project: Path | None) -> int:
             from dkify import nudge
 
             findings += nudge.doctor_findings(project, cfg)
+        from dkify import report, validate  # DK-OS advisories name the release that fixes an open local incident (FR-026)
+
+        def newer(release: object) -> bool:  # a fix in a release this install does not have yet
+            try:
+                return validate.Version.parse(str(release)).key() > validate.Version.parse(__version__).key()
+            except ValueError:
+                return False
+
+        fixed = {a["fingerprint"].removeprefix("dkfp"): a["fixed_in"] for a in report.advisories(project)
+                 if a.get("status") == "fixed" and newer(a.get("fixed_in"))}
+        findings += [("warn", f"incident dkfp{r['fp']} is fixed in {fixed[r['fp']]}: upgrade",
+                      "re-run install.sh (`DKIFY_REF=<that release's tag>` pins it)")
+                     for r in feedback.incidents() if r.get("status", "open") == "open" and r.get("fp") in fixed]
         lock = lockfile_install(project) if cfg else None
         if lock and config.get(cfg, "execution.worktree_setup") in (None, "", []):  # #605
             what = (f"{lock[0]} but no [execution] worktree_setup: a swarm or spawned worktree starts without its "
@@ -307,11 +326,7 @@ def run(project: Path | None) -> int:
             else:
                 emit.event("doctor.note", f"info   {what} (no worktree used here yet)\n       fix: {fix}",
                            what=what, fix=fix, log=False)
-        check(bool(ci_check_workflows(project)), "warn",
-              "no GitHub Actions workflow running `dkify check` on pull requests was detected: "
-              "work the hooks never saw needs CI coverage",
-              "add a blocking `dkify check` run step to your PR CI (or `dkify init --force --ci`); "
-              "if a script or reusable workflow runs it, review that coverage manually")
+        findings += ci_findings(project)
 
     for level, what, fix in findings:
         emit.event("doctor.finding", f"{level:5}  {what}\n       fix: {fix}", level=level, what=what, fix=fix, log=False)
@@ -342,3 +357,10 @@ def run_self(ledger: Path = LEDGER) -> int:
     emit.result({"ledger": str(ledger), **counts},
                 f"ledger: {counts['green']} green, {counts['red']} red, {counts['planned']} planned")
     return 1 if counts["red"] else 0
+
+
+def _ndjson(line: str) -> dict:
+    try:
+        return json.loads(line)
+    except ValueError:
+        return {}

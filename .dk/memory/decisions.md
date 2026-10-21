@@ -76,3 +76,75 @@ Numbered, dated, never rewritten — supersede an old decision with a new one.
 **Decision**: the branch's vendored copy and its digest test (`tests/unit/test_run_v3_vendored.py`) go; the schema is `main`'s `schemas/dk.run.v3.json` from #617, pinned by `tests/unit/test_run_v3_contract.py`, the same 27421396… bytes. T030 is done by that, and T031 proves the export against #617's golden vectors.
 **Why**: X-A, the `release/3.0` merge commit D010 waited for, will never exist: 3.x is frozen (2026-10-05) and Philipp decided on 2026-10-06 that R0 lives on `main` (#617, merged 2026-10-07). Merging `origin/main` into this branch (port to 3.7.2) brought the file in with identical bytes.
 **Consequences**: supersedes D010. dkify-ops (dk-os #108) keeps its vendored copy; the bytes are equal, so it does not re-pin.
+
+## D015 — The memory-hygiene rule is a tag: general check kinds in core, `MEMHY` as packaged data (2026-10-16)
+**Decision**: feature 674 adds the tag check kinds `max_lines`, `unique` and `paths_exist`, a per-rule `scope`, and `dkify tag check --root DIR` to `tags.py`, and ships the `MEMHY` definition in `share/data/tags.toml` (packaged copy only), which `dkify tag add MEMHY` copies into a project's config. There is no `dkify memory check` command and no `[memory]` config table; the budgets are the tag's own `max_lines` values.
+**Why**: `CORE_LINES = 13500` had 101 lines free at `f6212585`. A dedicated command measured +94 at its most compressed, before its edge cases; the tag-system spike measured +61 and brings the edit hook, `dkify check`, annotations and `dk:allow` with it. No raise was asked (D004, D008).
+**Consequences**: the ledger row `memory-hygiene` turns green with this feature. A stale-blocker check (an Active blocker whose tasks are all done) and git-dated freshness stay out: a per-file rule cannot see task state. If Philipp prefers the command, it needs a ruling of about +110 lines and supersedes this decision.
+
+## D016 — A resolved blocker moves verbatim to `memory/archive/blockers-resolved.md` (2026-10-16)
+**Decision**: a feature's `memory/blockers.md` holds live entries only. When a blocker is resolved, its entry (with the `**Status**: Resolved <date> — <evidence>` line) moves verbatim to the same feature's `memory/archive/blockers-resolved.md`, and `blockers.md` keeps one pointer line to the archive. The move happens in the lead session after a wave merges, never inside a swarm lane.
+**Why**: `MEMHY` fails a resolved entry left in the live file; `/dk-implement` said "never delete a blocker; mark it Resolved", which contradicts it (dk-os X-2). dk-os 010 T030 already used this convention and proved it loses no line.
+**Consequences**: `/dk-implement` and `/dk-swarm` say so; dkify's own `001-dkv3-port` archives its two resolved blockers in this feature. Moving an entry is not an append, so a lane doing it conflicts with a lane appending a blocker, exactly as marking it Resolved in place did.
+
+## D-20261018-core-budget-15000 — CORE_LINES is 15,000 for 3.9; 4.0 brings it down (2026-10-18)
+Owner ruling: the core line budget (`tests/acceptance/test_budgets.py`) is 15,000 for 3.9.0 (feature 005), superseding the same day's 15,750; reducing it to an efficient target (proposed ≤ 12,000) is the 4.0.0 milestone goal, data-kinetic/dkify#740. Over budget means trim, not raise.
+
+## D-20261020-core-budget-15350 — CORE_LINES is 15,350 for C8, `dkify app check` (2026-10-20)
+Owner ruling: 15,350 so C8 (#792) lives in core — the dkav3.app.v1 keyword-subset validator and `dkify app check` run in every app's CI with no extra install. Core was at 15,099 with no dead code to cut. The 4.0.0 reduction (#740) stands and absorbs it.
+
+## D-20261019-core-budget-15100 — CORE_LINES is 15,100 for dk-os's #760–#765 (2026-10-19)
+Owner ruling: 15,100 for 3.9.0, for the fixes dk-os is blocked on (#760 check's sync leg on committed renders, #761/#762/#764 doctor, #763/#765 Codex) and the Codex lane pins; no dead code was left to cut. The 4.0.0 reduction (#740) stands.
+
+## D-20261018-674-squash — 674-memory-hygiene lands as one squashed task commit (2026-10-18)
+`dkify task verify` commits with a pathspec, which git refuses during a merge, so 005's T001 squash-merged `origin/674-memory-hygiene` (421f731) as one verified commit (c290ae8a). PR #712 is superseded by 005's Stage 1 PR.
+
+## D-20261018-plugin-delta-env — plugin gates get the task delta as DK_CHANGED_FILES (2026-10-18)
+`task verify` writes the task's delta against `snapshot.json` to `.dk/runs/<run_id>/changed-files.json` and passes its path as `DK_CHANGED_FILES` to `[gates] plugins` (005 T007, #714/#728). Not a `dk.plugin-gate.v1` request key: jev's request model forbids extra keys, so a new key would turn every jev-gated task red. jev must read the file to judge only the task's changes (dk-harnesses owner).
+
+## D-20261018-cold-cache-fail-closed — a cold cache hydrates lock pins or fails closed (2026-10-18)
+`dkify sync`, `plugin exec`, `eject` and harness check fetch a lock-pinned entry the cache lacks at exactly its ref and sha (a `dir:` source: rebuilt from the folder) and accept it only at the lock's content hash; otherwise they fail closed naming it (005 T018, T022, #725). The old carry-forward from `.sync.json` is gone, so a CI job with an empty DKIFY_HOME needs access to the marketplace.
+
+## D-20261018-dkify-ops-pull — dkify-ops pulls from dkify; dkify never writes under ops/ (2026-10-18)
+Agreed with dk-os 018 (Track B) on dkify#738: dkify-ops, in its detached session-end, runs `dkify --json usage export [--since]`, `dkify --json usage digest` (opted-in only) and `dkify --json feedback incidents`; their output is frozen in `schemas/contracts/dkify-ops-pull.md` with replayed vectors. dkify reads `benchmarks.json`, `advisories.json`, `community.json` (and later `constitution.json`, `heal-recipes.json`) from `<connection root>/.dk/runs/ops/` when present and degrades without them. dkify authors the digest, `dk.incident.v1`, `dk.heal.patch.v1`; dk-os authors `dk.benchmarks.v1`, `dk.community.registration.v1` and the advisory shape.
+
+## D-20261019-benchmarks-cohorts — dkify reads DK-OS's `dk.benchmarks.v1` `cohorts[]`; DK-OS does not change (2026-10-19)
+The Status UI had been built against the intent-sync brief's example `{cohort, baseline: {lanes}}`. Track B froze `dk.benchmarks.v1` as `cohorts[]` with a contributors `threshold`. The owner chose: dkify adapts (T025). No released dkify read either shape, since the reader arrived unmerged in 005. `report.py` matches on (stack, lane), takes the most-contributed cohort per lane, and gives null, never 0, when none matches. Adding `lane` and `stack` to `dk.run.v3` is post-launch (#747).
+
+## D-20261019-advisories-keyed — dkify reads `advisories.json` as DK-OS's seam defines it (2026-10-19)
+`dk.incident.advisories.v1.advisories` is an object keyed by fingerprint, each value a `dk.incident.advisory.v1` `{fingerprint, status: open|fixed|wontfix, fixed_in, hint, advised_at}`. `fixed_in` is the first dkify **release** that has the fix, not the commit sha that `dk.incident.v1.fixed_in` carries. `dkify doctor` warns about an open local incident only when its advisory is `fixed` in a release newer than the installed dkify (T026). dkify moved because its reader was unmerged, while DK-OS's is a published contract (D165).
+
+## D-20261020-ground-cite-default-branch — planning cites a grounding fact at the merge-base when its paths are unchanged on the branch; no digest pin (2026-10-20)
+**Decision**: feature 741 (#710). `/dk-specify` and `/dk-plan` cite a fact they write to `.dk/ground/<area>.md` at the commit they read its sources at:
+- when `git diff --quiet "$(git merge-base HEAD origin/<default>)" HEAD -- <paths>` succeeds, they cite that merge-base;
+- otherwise they cite HEAD.
+
+The note template (`share/templates/ground.md`) states the rule. There is no `dkify ground pin`, and `src/dkify/ground.py` is unchanged.
+**Why**:
+- The merge-base is on the default branch, so it survives a squash merge as well as a merge commit, and v3.9's rule (`git diff <sha> HEAD`, `ground.py:42-46`) keeps judging the fact.
+- dkify's own `main` now merges with merge commits (36690320 and the four merges before it have two parents).
+- A content digest per source line would cost about 30 core lines, and the budget has 25 free for the whole 739–743 stack (D-20261018-core-budget-15000: trim, not raise).
+**Consequences**:
+- A fact citing a commit made only on a squash-merged branch, typically a `probe:` fixture the branch added, turns unverifiable after the merge. The next planning run that relies on it re-checks and re-cites it, as for any unverifiable fact.
+- If an owner wants that case closed mechanically, pin is the follow-up, and it needs budget.
+
+## D-20261020-no-ground-check-leg — dkify check gets no grounding leg (2026-10-20)
+**Decision**: feature 741 (#710). `dkify check` gets no leg for grounding notes, neither failing nor warning. `dkify ground status` is the report; `/dk-specify` and `/dk-plan` re-verify a stale or unverifiable fact when they rely on it. v3.9 has no such leg either: its only leg in this area is the product model's (`check.py:147-151`).
+**Why**:
+- Grounding notes are a cache, so a stale fact is a miss to re-check on use, not a defect.
+- A failing leg would make every change to cited code also a notes change. That is a maintenance tax #710 does not ask for, and it would push people to cite less.
+- A warning-only leg would always pass and add noise to every CI run.
+- #711's product model is different: its nodes must stay current, and v3.9 checks them (`ground.findings`, `ground.py:88-110`).
+**Consequences**: CI does not see stale notes. If an owner wants a CI signal later, it is a few lines in `check.py` calling `ground.facts`. It goes to Nick in the PR as "Needs your decision".
+
+## D-20261020-ground-cost-measurement — a planning run's grounding cost is measured by repository-only `scripts/ground_cost.py` on core `dkify.usage` (2026-10-20)
+**Decision**: feature 741 (#710). `scripts/ground_cost.py --session <id> --feature <name>`, run from the measured project's root, reads that Claude Code session's transcripts through `dkify.usage` (`session_files`, `read_lines`, `usage`, and the private `_tool_uses` and `_shell_commands`). The window runs from the session's first prompt to the first write of `.dk/specs/<feature>/spec.md`, through `Write`, `Edit`, `MultiEdit` or a shell write named by `hooks.shell_targets`, subagents included. The script appends one `ground.usage` record (`dk.ground-usage.v1`) to the project's `.dk/runs/events.jsonl` through `emit.event`, or the reason it cannot: `transcript-missing`, `prompt-not-found`, `spec-write-not-found` or `window-empty`. `feature.new` is unchanged.
+**Why**:
+- #710 asks that "the run log can record the tokens spent before the spec's first write".
+- Core `dkify usage` measures task attempts only (`usage.py:592-605`), and a core subcommand for planning runs would cost about 35 lines the budget does not have.
+- The runs that prove the saving are headless sessions started by a person, and `claude -p --output-format json` prints their session id. Nothing else needs `feature new` to record it.
+**Consequences**:
+- Only Claude Code runs are measured.
+- The measurement runs from a dkify checkout.
+- The script depends on two private helpers of `dkify.usage`, named in one place and pinned by its fixture tests.
+- The comparison of three live runs (741 T014) is started by a person, because it spends real tokens.

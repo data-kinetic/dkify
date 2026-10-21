@@ -283,7 +283,9 @@ def shell_code(s: str, depth: int = 0) -> tuple[str, list, list]:
                     out.append(c)
                     word, i = word + c, i + 1
                     continue
-                keep(lits if kind == "'" and is_data() and not w["<<<"] else [], cur)  # only '…' is inert by definition
+                # a data reader's '…' and the literal text of its "…" are inert: inside quotes `>` redirects nothing,
+                # and a "…" string's $(…) and `…` are already sub-scripts (a commit message's `<n> gives`, 2026-10-20)
+                keep(lits if kind in ("'", '"') and is_data() and not w["<<<"] else [], cur)
                 if want and s[j:j + 1] in ("", " ", "\t", "\r", "\n", ";", "&", "|", ")", "<", ">"):  # one piece: what a shell gets
                     cands.append("".join(s[a:b] for a, b in lits) if kind == '"' else _unquote(s[i:j]))
                 elif want and (got := whole(i, depth)):  # `$(…)` in it runs here; a shell gets its output, not its text

@@ -234,5 +234,8 @@
 {"command": "echo \"$(cat <<'EOF'\na ) echo hi > src/x.py; (\nEOF\n)\"", "targets": ["src/x.py"], "bash_wrote": []},
 {"command": "echo \"$(cat <<'EOF'\n$(echo hi > src/x.py)\nEOF\n)\" | sh", "targets": ["src/x.py"], "bash_wrote": ["src/x.py"]},
 {"command": "echo \"$(cat <<'EOF'\nit's\nEOF\n)\"; echo 'a' > src/x.py; echo 'b'", "targets": ["src/x.py"], "bash_wrote": [], "zsh_wrote": ["src/x.py"]},
-{"command": "echo `cat <<'EOF'\n` > src/x.py `\nEOF\n`", "targets": ["src/x.py"], "bash_wrote": ["src/x.py"]}
+{"command": "echo `cat <<'EOF'\n` > src/x.py `\nEOF\n`", "targets": ["src/x.py"], "bash_wrote": ["src/x.py"]},
+{"command": "git commit -m \"a\" -m \"RUNNER_LABELS_<n> gives slot\"", "targets": [], "bash_wrote": []},
+{"command": "echo \"see $(echo hi > src/x.py) <n> gives\"", "targets": ["src/x.py"], "bash_wrote": ["src/x.py"]},
+{"command": "echo \"a > b\" > out.txt", "targets": ["out.txt"], "bash_wrote": ["out.txt"]}
 ]

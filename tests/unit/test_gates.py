@@ -15,6 +15,7 @@ def _own_dk_home(tmp_path_factory, monkeypatch):
     suite inherited, when it runs as a gate itself, must not count as a "smaller inherited value"."""
     monkeypatch.setenv("DKIFY_HOME", str(tmp_path_factory.mktemp("dkhome")))
     monkeypatch.delenv("PYTEST_XDIST_AUTO_NUM_WORKERS", raising=False)
+    monkeypatch.delenv("DK_GATE_SLOT_PID", raising=False)
 
 
 def names(gs: list[gates.Gate]) -> list[str]:
@@ -44,9 +45,22 @@ def test_uv_workspace_uses_the_projects_toolchain(tmp_path: Path) -> None:
 def test_node_preset_uses_detected_runner_and_tsconfig(tmp_path: Path) -> None:
     (tmp_path / "package.json").write_text("{}")
     (tmp_path / "pnpm-lock.yaml").write_text("")
-    assert [g.run for g in gates.preset(tmp_path, "node")] == ["pnpm run lint --if-present", "pnpm test"]
+    assert [g.run for g in gates.preset(tmp_path, "node")] == ["pnpm run --if-present lint", "pnpm test"]  # #727: after the script, pnpm 10 passes it on
     (tmp_path / "tsconfig.json").write_text("{}")
     assert "pnpm exec tsc --noEmit" in [g.run for g in gates.preset(tmp_path, "node")]
+
+
+def test_preset_gates_ask_for_a_bounded_share_of_the_budget_and_extra_gates_for_their_own(tmp_path: Path) -> None:
+    """#734: a preset gate without `workers` asked for every slot on the machine, so one pytest gate starved a 1-slot
+    docs gate. Lint and typecheck now ask for 1, tests for min(4, budget); an extra gate keeps its own (unset = all)."""
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "x"\n[tool.ruff]\n[tool.mypy]\n')
+    extra = [{"name": "docs", "run": "true", "workers": 2}, {"name": "e2e", "run": "true"}]
+    _, gs = gates.configured(tmp_path, {"gates": {"preset": "python", "budget": 9, "extra": extra}})
+    assert {g.name: g.workers for g in gs} == {"ruff": 1, "mypy": 1, "pytest": 4, "docs": 2, "e2e": None}
+    assert [g.workers for g in gates.configured(tmp_path, {"gates": {"preset": "python", "budget": 2}})[1]] == [1, 1, 2]
+    for stack, serial, tests in (("node", "lint", "test"), ("go", "go-vet", "go-test"), ("rust", "cargo-check", "cargo-test")):
+        by_name = {g.name: g.workers for g in gates.configured(tmp_path, {"gates": {"preset": stack, "budget": 8}})[1]}
+        assert (by_name[serial], by_name[tests]) == (1, 4)
 
 
 def test_go_rust_none_and_unknown(tmp_path: Path) -> None:
@@ -90,6 +104,40 @@ def test_environment_signatures_are_named_only() -> None:
 
 def _run(tmp_path: Path, gate: gates.Gate, changed: list[str] | None = None) -> gates.GateResult:
     return gates.run_one(tmp_path, gate, run_id="r1", changed=changed, env=gates.gate_env(tmp_path, {}), cfg={})
+
+
+def _affected_repo(root: Path) -> Path:
+    for rel in ("src/app/foo.py", "src/app/orphan.py", "tests/test_foo.py", "tests/conftest.py", "web/bar.ts",
+                "web/bar.test.ts", "README.md"):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text("x\n")
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    return root
+
+
+def test_affected_hands_the_test_gate_tests_only_and_runs_whole_when_a_change_has_none(tmp_path: Path) -> None:
+    """#759 C2: `pytest:changed` handed pytest `src/app/foo.py` (0 collected, forbid_output) and failed a correct task."""
+    root = _affected_repo(tmp_path)
+    assert gates.affected(root, ["src/app/foo.py"]) == ["tests/test_foo.py"]
+    assert gates.affected(root, ["tests/test_foo.py", "web/bar.ts"]) == ["tests/test_foo.py", "web/bar.test.ts"]
+    (root / "src/app/new.py").write_text("x\n")
+    (root / "tests/test_new.py").write_text("x\n")  # a task's new module and its new test, both untracked
+    assert gates.affected(root, ["src/app/new.py", "tests/test_new.py"]) == ["tests/test_new.py"]
+    for none_of_its_own in (["tests/conftest.py"], ["README.md"], ["src/app/foo.py", "src/app/orphan.py"], ["src/gone.py"]):
+        assert gates.affected(root, none_of_its_own) is None, none_of_its_own  # the whole gate
+    assert gates.affected(root, ["tests/test_deleted.py"]) == []  # only a deleted test: nothing to check
+    lane = gates.lane_gates({"gates": {"lane": ["t:affected"]}}, [gates.Gate("t", "pytest")])
+    assert lane[0].changed_only == "affected"
+
+
+def test_an_affected_gate_runs_on_its_tests_or_whole(tmp_path: Path) -> None:
+    root = _affected_repo(tmp_path)
+    gate = gates.Gate("t", "echo ran", changed_only="affected")
+    narrow = _run(root, gate, ["src/app/foo.py"])
+    assert narrow.outcome == "pass" and narrow.record()["command"] == "echo ran tests/test_foo.py"
+    assert _run(root, gate, ["tests/conftest.py"]).record()["command"] == "echo ran"  # whole: no file appended
+    assert _run(root, gate, ["tests/test_gone.py"]).reason == "nothing to check"
 
 
 def test_outcomes_are_distinct(tmp_path: Path) -> None:
@@ -155,6 +203,12 @@ def test_run_all_stops_at_first_failure_and_preflights(tmp_path: Path) -> None:
     missing = gates.run_all(tmp_path, [gates.Gate("x", "true"), gates.Gate("y", "no-such-tool-dkify-xyz")],
                             run_id="r", changed=[], context={}, cfg={})
     assert [r.name for r in missing] == ["y"] and gates.verdict(missing) == "unavailable"
+
+
+def test_preflight_never_looks_up_a_shell_builtin(tmp_path: Path) -> None:
+    """`cd sub && pytest` was unavailable on Linux, where no `cd` is on PATH (CI of #744); an empty PATH proves it."""
+    gs = [gates.Gate("g", "cd sub && pytest"), gates.Gate("e", "export X=1; pytest"), gates.Gate("m", "no-such-tool")]
+    assert [r.name for r in gates.preflight(tmp_path, gs, env={"PATH": str(tmp_path)})] == ["m"]
 
 
 def test_working_changes_raises_when_git_fails(tmp_path: Path) -> None:
@@ -241,3 +295,50 @@ def test_verify_timeout_sums_the_gates_and_is_capped_at_the_tool_limit() -> None
     assert gates.verify_timeout_ms({"gates": {"budget_timeout_s": 30}}, two) == 390_000
     assert gates.verify_timeout_ms({}, two, wait=False) == 360_000  # the run alone: under the cap, no warning
     assert gates.verify_timeout_ms({}, two * 3, wait=False) == 960_000  # over it: the brief and doctor say so
+
+
+def _git(root: Path, *argv: str) -> str:
+    env = {**__import__("os").environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null"}
+    return subprocess.run(["git", "-c", "user.name=T", "-c", "user.email=t@e", "-c", "commit.gpgsign=false", *argv],
+                          cwd=root, capture_output=True, text=True, check=True, env=env).stdout.strip()
+
+
+def _commit(root: Path, name: str) -> str:
+    (root / name).write_text(name)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", name)
+    return _git(root, "rev-parse", "HEAD")
+
+
+def _full(root: Path, head: str, verdict: str = "pass", failed: str | None = None) -> None:
+    gates.save_full(root, {"verdict": verdict, "failed": failed, "reason": failed and f"{failed}: exit 1",
+                           "exit": failed and 1, "gates": [], "head": head})
+
+
+def test_a_merge_of_the_default_branch_is_not_verified_until_a_green_full_run_contains_it(tmp_path: Path) -> None:  # #708
+    _git(tmp_path, "init", "-q", "-b", "main")
+    _commit(tmp_path, "base")
+    _git(tmp_path, "switch", "-q", "-c", "feat")
+    before = _commit(tmp_path, "feature")
+    assert gates.merge_unverified(tmp_path) is None  # no merge of main: nothing to say
+    _git(tmp_path, "switch", "-q", "main")
+    _commit(tmp_path, "upstream")
+    _git(tmp_path, "switch", "-q", "feat")
+    _git(tmp_path, "-c", "user.name=T", "merge", "-q", "--no-edit", "main")
+    merge = _git(tmp_path, "rev-parse", "HEAD")
+    line = gates.merge_unverified(tmp_path)
+    assert line and line.startswith(f"NOT VERIFIED: HEAD merges main ({merge[:12]})") and "dkify gates run" in line
+    _full(tmp_path, before)  # green, but before the merge
+    assert "no full gates have passed since" in gates.merge_unverified(tmp_path)
+    _full(tmp_path, merge, "fail", "pytest")
+    assert "are not green (fail): pytest" in gates.merge_unverified(tmp_path)  # a red run names the gate
+    _full(tmp_path, merge)
+    assert gates.merge_unverified(tmp_path) is None
+    record = json.loads((tmp_path / ".dk/runs" / gates.FULL_RECORD).read_text())
+    assert {"verdict", "reason", "failed", "exit", "gates", "head", "ts"} <= set(record)  # #666's shape, plus when
+    _commit(tmp_path, "later")
+    assert gates.merge_unverified(tmp_path) is None  # a green run on an ancestor that holds the merge still counts
+    _git(tmp_path, "switch", "-q", "main")
+    _git(tmp_path, "merge", "-q", "--no-ff", "--no-edit", "feat")  # main merging a feature is not the case
+    (tmp_path / ".dk/runs" / gates.FULL_RECORD).unlink()
+    assert gates.merge_unverified(tmp_path) is None

@@ -85,9 +85,12 @@ def test_shell_targets_stay_linear(name):
     slack = float(os.environ.get("DKIFY_BUDGET_SLACK") or 1.0)  # CI's shared runners: 2.0
     took = []
     for size in (30_000, 60_000, 120_000, 240_000):
-        started = time.perf_counter()
-        hooks.shell_targets(ADVERSARIAL[name][:size])
-        took.append((time.perf_counter() - started) * 1000)
+        runs = []
+        for _ in range(3):  # best of 3: one GC pause or a busy neighbour is no regression
+            started = time.perf_counter()
+            hooks.shell_targets(ADVERSARIAL[name][:size])
+            runs.append((time.perf_counter() - started) * 1000)
+        took.append(min(runs))
         assert took[-1] < 1000 * slack, (name, size, round(took[-1]))  # a 240 KB pathological command, far under the 30 s hook timeout
     assert took[-1] <= 16 * max(took[0], 5), (name, [round(t) for t in took])  # 8x the input, at most 16x the time
 
@@ -140,10 +143,19 @@ def test_rendered_matchers_include_bash(project):
 def test_codex_gets_the_read_only_allow_rules(project):
     rules = (project / ".codex" / "rules" / "dkify.rules").read_text()
     assert 'pattern = ["dkify", "tasks"]' in rules and 'decision = "allow"' in rules
-    for writes in ('"task", "verify"', '"plugin"', '"sync"', '"stage", "close"'):
+    for reads in ('"--json", "tasks"', '"task", "wait"', '"--json", "gates", "list"', '"config", "get"', '"graph", "check"'):
+        assert f'["dkify", {reads}]' in rules, reads  # #765: --json is global, before the command
+    for writes in ('"task", "verify"', '"task", "begin"', '"plugin"', '"sync"', '"stage", "close"', '"swarm", "merge"',
+                   '"swarm", "prepare"', '"config", "set"', '"config"]'):
         assert writes not in rules, writes
     assert ".codex/rules/dkify.rules" in render.owned_globs({"agents": ["codex"]})
     assert ".codex/rules/dkify.rules" not in render.owned_globs({"agents": ["claude"]})
+
+
+def test_codex_allows_ground_status(project):
+    rules = (project / ".codex" / "rules" / "dkify.rules").read_text()
+    assert '["dkify", "ground", "status"]' in rules and '["dkify", "--json", "ground", "status"]' in rules
+    assert '"model"' not in rules  # `model init` and `model render` write
 
 
 def test_sync_says_to_reapprove_when_codex_hooks_change(project, capsys):
@@ -210,11 +222,95 @@ def test_doctor_names_each_unpinned_lane_including_docs_and_judge(project, capsy
 
     cfg = project / ".dk" / "config.toml"
     for lane in ("fast", "mid", "premium"):
-        config.set_value(cfg, f"lanes.{lane}.codex", "gpt-6.1-mini")
+        config.set_value(cfg, f"lanes.{lane}.codex", "gpt-6.1-sol")
+    for lane in ("docs", "judge"):  # codex ships a pin on every lane now: blank is unpinned
+        config.set_value(cfg, f"lanes.{lane}.codex", "")
     capsys.readouterr()
     doctor.run(project)
     out = capsys.readouterr().out
     assert "no model pinned for codex on lane(s) docs, judge" in out and "escalation changes nothing" not in out
+
+
+def test_doctor_says_when_every_codex_lane_runs_one_model(project, capsys):
+    """#763: every codex lane pinned to gpt-6.1-sol (a machine config did) and doctor was silent."""
+    from dkify import config
+
+    cfg = project / ".dk" / "config.toml"
+    capsys.readouterr()
+    doctor.run(project)
+    assert "escalation changes nothing (#763)" not in capsys.readouterr().out  # the shipped lanes differ
+    for lane in ("fast", "docs", "mid", "premium", "judge"):
+        config.set_value(cfg, f"lanes.{lane}.codex", "gpt-6.1-sol")
+        config.set_value(cfg, f"lanes.{lane}.codex_effort", "high")
+    doctor.run(project)
+    assert "every codex lane (fast, mid, premium) runs gpt-6.1-sol high: escalation changes nothing (#763; set in project)" in capsys.readouterr().out
+    config.set_value(cfg, "lanes.premium.codex_effort", "xhigh")  # the same model thinking harder is a rung
+    doctor.run(project)
+    assert "#763" not in capsys.readouterr().out
+
+
+def test_doctor_budgets_the_whole_agents_md_for_codex_and_names_other_blocks(project, capsys):
+    """#761: only the dkify block was budgeted, yet Codex reads AGENTS.md whole, up to project_doc_max_bytes (32 KiB),
+    and turbo appends its own block whenever it runs under an agent."""
+    agents_md = project / "AGENTS.md"
+    capsys.readouterr()
+    doctor.run(project)
+    assert "project_doc_max_bytes" not in capsys.readouterr().out
+    agents_md.write_text(agents_md.read_text() + "<!-- BEGIN:turborepo-agent-rules -->\n" + "x" * 33000
+                         + "\n<!-- END:turborepo-agent-rules -->\n<!-- agent-terminal -->\ny\n<!-- /agent-terminal -->\n")
+    doctor.run(project)
+    out = capsys.readouterr().out
+    assert "past Codex's project_doc_max_bytes (32768); other tools' blocks in it: agent-terminal, turborepo-agent-rules" in out
+
+
+def test_doctor_takes_any_workflow_running_dkify_check_and_compares_its_pin(project, capsys, monkeypatch):
+    """#764: dk-os's ci.yml runs `dkify check` from .github/dkify-tools.json's pin, and doctor still said there was no
+    dk.yml; it never compared the CI's dkify with the installed one either."""
+    capsys.readouterr()
+    doctor.run(project)
+    assert "no workflow runs `dkify check`" in capsys.readouterr().out
+    (project / ".github" / "workflows").mkdir(parents=True)
+    (project / ".github" / "workflows" / "ci.yml").write_text("jobs:\n  t:\n    steps:\n      - run: dkify check --format github\n")
+    (project / ".github" / "dkify-tools.json").write_text(json.dumps({"dkify": {"repo": "data-kinetic/dkify", "sha": "a" * 40}}))
+    monkeypatch.setattr(doctor, "build_sha", lambda: "b" * 40)
+    doctor.run(project)
+    out = capsys.readouterr().out
+    assert "no workflow runs" not in out and f"CI pins dkify {'a' * 12}, this machine runs {'b' * 12}" in out
+    monkeypatch.setattr(doctor, "build_sha", lambda: "a" * 12)  # an install stamps a short sha
+    doctor.run(project)
+    assert "CI pins dkify" not in capsys.readouterr().out
+
+
+def test_an_action_pinned_by_sha_is_no_dkify_pin(project, capsys, monkeypatch):
+    """dk-os pins its actions by sha (`uses: actions/checkout@<sha>`): doctor listed six "dkify pins" where only
+    dkify-tools.json's is one (2026-10-20)."""
+    wf = project / ".github" / "workflows"
+    wf.mkdir(parents=True)
+    (wf / "ci.yml").write_text(f"jobs:\n  t:\n    steps:\n      - uses: actions/checkout@{'c' * 40}\n"
+                               f"      - run: dkify check  # data-kinetic/dkify\n      - uses: astral-sh/setup-uv@{'d' * 40}\n")
+    (project / ".github" / "dkify-tools.json").write_text(json.dumps(
+        {"dkify": {"repo": "data-kinetic/dkify", "sha": "a" * 40}, "other": {"repo": "x/y", "sha": "e" * 40}}))
+    monkeypatch.setattr(doctor, "build_sha", lambda: "a" * 40)
+    capsys.readouterr()
+    doctor.run(project)
+    assert "CI pins dkify" not in capsys.readouterr().out
+    monkeypatch.setattr(doctor, "build_sha", lambda: "b" * 40)
+    doctor.run(project)
+    assert f"CI pins dkify {'a' * 12}, this machine runs" in capsys.readouterr().out
+
+
+def test_the_block_budget_leaves_out_the_principle_tag_table(project, capsys):
+    """dk-os's 30 active tags made the block 9267 B: the table grows with the project, the budget is dkify's prose."""
+    agents_md = project / "AGENTS.md"
+    text = agents_md.read_text()
+    table = "".join(f"| T{i:02d} | a tag rule that is reasonably long to read |\n" for i in range(300))
+    agents_md.write_text(text.replace("### Principle tags\n", "### Principle tags\n\n" + table, 1))
+    capsys.readouterr()
+    doctor.run(project)
+    assert "AGENTS.md dkify block" not in capsys.readouterr().out
+    agents_md.write_text(text.replace("<!-- dk:generated:end -->", "x" * 9000 + "\n<!-- dk:generated:end -->", 1))
+    doctor.run(project)
+    assert "bytes without its principle-tag table (budget 8192)" in capsys.readouterr().out
 
 
 def test_doctor_flags_a_hook_shim_running_another_build(project, capsys):

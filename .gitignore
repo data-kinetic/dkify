@@ -6,10 +6,14 @@ src/dkify/_build.json
 .DS_Store
 
 # dk:generated:start
+.agents/skills/dk-*/
+.agents/skills/lessons-learned/
 .claude/agents/dk-*.md
 .claude/settings.local.json
 .claude/skills/dk-*/
 .claude/skills/lessons-learned/
+.codex/agents/dk-*.toml
+.codex/rules/dkify.rules
 .dk/.sync.json
 .dk/config.local.toml
 .dk/runs/

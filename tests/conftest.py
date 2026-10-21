@@ -40,6 +40,20 @@ def never_a_real_dk_home():
     yield
 
 
+@pytest.fixture(autouse=True)
+def never_in_this_checkout(tmp_path_factory, monkeypatch):
+    """A test starts outside any dkify project: run from the checkout, `cli.main` found this repo and its events
+    (clean.legacy, tag.add, setup.* of temp homes) landed in the real .dk/runs/events.jsonl. Emit forgets the
+    project an earlier test configured."""
+    from dkify import emit, paths
+
+    monkeypatch.chdir(tmp_path_factory.mktemp("cwd"))
+    monkeypatch.setattr(emit, "_project", None)
+    monkeypatch.setattr(emit, "JSON", False)  # an earlier `cli.main(["--json", …])` in this worker must not leak
+    monkeypatch.setattr(paths, "_CENTRAL_OK", {})  # each test's DKIFY_HOME is read afresh
+    yield
+
+
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_call(item):
     if why := _refused():

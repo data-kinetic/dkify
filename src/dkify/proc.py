@@ -24,6 +24,7 @@ from pathlib import Path
 from dkify import emit
 
 GRACE = 5.0  # seconds from the forwarded signal to SIGKILL
+DRAIN = 1.0  # seconds run() reads a pipe a descendant holds once the leader has exited (#720)
 POLL = 0.05  # the longest the main thread sleeps while fan_out's threads run
 SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 _live: set[int] = set()  # the groups run() waits on, in any thread
@@ -148,12 +149,37 @@ _WATCHDOG = ("import os,signal,sys,time\npgid=int(sys.argv[1])\nif not os.read(0
              "  except OSError:break\n  time.sleep(w)\n")
 
 
+def _wait(proc: subprocess.Popen, group: list[int], input: bytes | None, timeout: float | None):
+    """communicate(), but it ends once the leader has: a descendant still holding the pipes then has its group
+    ended, and one that left the group is not waited for past DRAIN (#720). A timeout ends the group too."""
+    end = None if timeout is None else time.monotonic() + timeout
+    while True:
+        try:
+            out, err = proc.communicate(input, timeout=DRAIN if end is None else max(0, min(DRAIN, end - time.monotonic())))
+            return out, err, False
+        except subprocess.TimeoutExpired:
+            input = None  # sent: a retry must not send it again (communicate keeps what it has read)
+        timed_out = end is not None and time.monotonic() >= end
+        if timed_out or proc.poll() is not None:
+            break
+    end_groups(group, grace=0 if timed_out else DRAIN)
+    try:
+        out, err = proc.communicate(timeout=5 if timed_out else DRAIN)
+    except subprocess.TimeoutExpired as late:  # one that left the group holds the pipes
+        out, err = late.stdout, late.stderr
+        for pipe in (proc.stdout, proc.stderr):
+            if pipe:
+                pipe.close()
+    return out, err, timed_out
+
+
 def run(argv: str | list[str], *, cwd: Path | str | None, env: dict | None = None, timeout: float | None = None,
         input: bytes | None = None, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         reap: float | None = None, watchdog: bool = True) -> tuple[int, bytes, bytes, bool]:
     """Run one child (a shell command when `argv` is a string) as a session leader and wait: (exit code,
-    stdout, stderr, timed out). A timeout ends its group (SIGTERM, then SIGKILL) and keeps the output so far;
-    `reap` seconds after it exits, whatever it left running ends too. A signal raises Signalled."""
+    stdout, stderr, timed out). A timeout ends its group (SIGTERM, then SIGKILL) and keeps the output so far,
+    as does a leader that exits while a descendant holds its pipes; `reap` seconds after it exits, whatever it
+    left running ends too. A signal raises Signalled."""
     global _spawning
     group: list[int] = []  # filled inside `interruptible`, whose handlers are in place before the fork
     dog, timed_out, main = None, False, threading.current_thread() is threading.main_thread()
@@ -183,15 +209,7 @@ def run(argv: str | list[str], *, cwd: Path | str | None, env: dict | None = Non
                         raise Signalled(_pending[0])
             if _stopped and not main:
                 raise Signalled(_stopped)
-            try:
-                out, err = proc.communicate(input, timeout=timeout)
-            except subprocess.TimeoutExpired:
-                timed_out = True
-                end_groups(group, grace=0)
-                try:
-                    out, err = proc.communicate(timeout=5)
-                except subprocess.TimeoutExpired as late:  # one that left the group holds the pipes
-                    out, err = late.stdout, late.stderr
+            out, err, timed_out = _wait(proc, group, input, timeout)
             if reap is not None:
                 end_groups(group, grace=reap)
     finally:
