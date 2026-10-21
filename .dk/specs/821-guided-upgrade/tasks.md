@@ -37,7 +37,9 @@ All production additions depend on recording T004. Nick approved local stage clo
 ## Phase 6 — US3 selected repository alignment
 
 - [x] T013 [US3] [kind:code] [model:premium] Apply declared modern-format ownership migrations with reversible file actions and legacy refusal (FR-006, FR-014, SC-003, SC-005) — `src/dkify/upgrade.py`, `src/dkify/scaffold.py`, `tests/unit/test_upgrade_migrations.py`
-- [ ] T014 [US3] [needs:T013] [kind:code] [model:premium] Align reviewed layered settings and agent surfaces while preserving inheritance and server locks (FR-007, FR-008) — `src/dkify/upgrade.py`, `src/dkify/config.py`, `tests/unit/test_upgrade_settings.py`
+- [ ] T025 [US2] [needs:T013] [kind:code] [model:mid] Refuse forward retries of restored upgrade runs without changing recovery state or artifacts (FR-003, FR-004, FR-010, FR-013) — `src/dkify/upgrade.py`, `tests/acceptance/test_upgrade_cli.py`
+
+- [ ] T014 [US3] [needs:T013,T025] [kind:code] [model:premium] Align reviewed layered settings and agent surfaces while preserving inheritance and server locks (FR-007, FR-008) — `src/dkify/upgrade.py`, `src/dkify/config.py`, `tests/unit/test_upgrade_settings.py`
 - [ ] T015 [US3] [needs:T014] [kind:code] [model:mid] Validate selected roots and report verified/manual/trust/partial outcomes with next actions (FR-009, FR-013, SC-001, SC-003) — `src/dkify/upgrade.py`, `tests/acceptance/test_upgrade_fleet.py`
 
 ## Phase 7 — US4 terminal experience

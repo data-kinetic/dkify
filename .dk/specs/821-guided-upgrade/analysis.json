@@ -60,5 +60,16 @@
     },
     "source": "dk-analyze",
     "fix": "Resolved by verified6e65e7e3/integrateda43fa0e8 T024; landedreviewapprove0.97; combined3694passed and46timing green."
+  },
+  {
+    "id": "A7",
+    "severity": "high",
+    "title": "Forward retries overwrite a restored journal with recovery-required instead of a precondition refusal",
+    "location": {
+      "path": "src/dkify/upgrade.py",
+      "line": 1839
+    },
+    "source": "dk-analyze",
+    "fix": "Implement assigned T025 before T014: early read-only mutate guard and controller guard under lock; stale-plan exit2/changedfalse and artifact/state preservation controls."
   }
 ]

@@ -13,10 +13,10 @@
 - Setup purges legacy machine paths unconditionally; do not use it blindly in a recoverable updater.
 - Sync ownership is useful, but in-memory rollback and exit zero do not prove alignment. Render checks may hydrate caches.
 - T009 added build-aware central-share receipts and legacy equality proof. Shared runtime/hooks affect excluded projects too.
-- Stages 1–4 are closed locally. Sixteen of24 tasks landed; T013 is next in Stage5.
+- Stages 1–4 are closed locally. Seventeen of25 tasks landed; T025 is next in Stage5, then T014/T015.
 - Proposed `$dk-upgrade` assists alignment; `$dk-memory-audit` recommends repairs without editing by default. Neither exists yet.
 - T001-T003 established the baseline and contracts. Stage 3 combined gate: 3,584 passed; serial timing: 46 passed; check green. T011's configured full gate passed 3,674 tests; integrated check/graph are green.
-- Core is now17,773/18,350, leaving577. T022 verified the exact approved allocation; T022-B001 is archived resolved. T023 separately fixed the interruption observer race; production checks remain strict.
+- Core is now17,989/18,350, leaving361. T022 verified the exact approved allocation; T022-B001 is archived resolved. T023 separately fixed the interruption observer race; production checks remain strict.
 - T011 proved actual offline dkify/native-PyYAML recovery, controlled live uv interruption, candidate activation and preservation of later tool-environment edits. Its exact measured support matrix is in verification/T011.md. No real installation/fleet state changed.
 
 ## Open proof gates
@@ -33,3 +33,5 @@
 - [Actual recovery verification](../verification/T011.md). The allocation is verified; resume `$dk-build --resume 821-guided-upgrade`; T022 is verified; dispatch T013 in Stage5.
 
 Stage4 combinedhead fcdd9019 gate passed3694tests/188.63s including privatecapturedlegacy;46serialtiming/checkgreen. T012findings resolvedbyT024. Stage4 closedlocally, no productionmutation. Migrationseams/reconciliation handoff retained ignored .dk/runs/20261021T122947-6591bd/T013-migration-notes.md.
+
+T013 verified58ee258e/integrated1a231959,3724pass/3optionalskips/309.39s; landedhashes confirmedjudge0.95. FirstoverallgatefailedleadduplicatechangelogH2, baselinefixedaed2dc16/focusedMEMHYgreen. T025 newfollowup prevents forwardapply/resume fromoverwritingrestoredjournalstate; readonlyreproductionconfirmedexit1wrongstate. ThenT014settings/T015freshinstalledvalidation.

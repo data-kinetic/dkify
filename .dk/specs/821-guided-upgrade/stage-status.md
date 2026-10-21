@@ -79,12 +79,13 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ⏳  Stage 6 ⏳
 **Entry gate**: Stage 4 complete
 **Exit gate type**: runtime-green
 **Exit gate**: migration/config/agent/fleet preservation, complete outcome accounting and full gates green
-**Task range**: T013-T015
+**Task range**: T013-T015,T025
 **Delegated via**: dk-build
 **PR**: not opened
 **Merge sha**: —
 
-- ⏳ T013 — Ownership-proven modern migrations
+- ✅ T013 — Ownership-proven modern migrations; verified/reviewed
+- ⏳ T025 — Restored-run forward retry lifecycle guard
 - ⏳ T014 — Layered settings and agent alignment
 - ⏳ T015 — Validation and fleet outcomes
 
@@ -122,4 +123,4 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ⏳  Stage 6 ⏳
 - 2026-10-21: Split the original milestone outline into six stages so setup/foundation precedes the explicit owner-allocation stage; no approved budget change was inferred.
 - 2026-10-21: T001-T003 landed and independently approved; Stage 1 is ready for closure. T010 now explicitly declares later packaged schema copies; no production files were added.
 
-**Next action**: Implement T013 modern ownership migrations, then T014 settings and T015 fleet validation.
+**Next action**: Implement/review T025 restored-run guards, then T014 settings and T015 fleet validation.

@@ -161,3 +161,8 @@ Sent 0, delivered 0, followed by progress 0; named target acted on 0 of 0; hande
 ## 2026-10-21 — Correct review-log heading baseline
 
 T013 first configured verify failed the own-tree MEMHY test on duplicate raw report H2 headings in this lead-maintained changelog (1,069 passed/3skipped beforestop). Migration source had no failing test; approved frozen source retained in refs/dkify/attempts/20261021T130331-00465e/T013. Rename report headings by stage, keep all report evidence, record lesson and rerun focused MEMHY before fresh T013 retry. No test/gate/source weakening. Wave14 archived failed and worktree removed; no migration code landed.
+
+
+## 2026-10-21 — T013 integrated; T025 lifecycle follow-up
+
+T01358ee258e integrated1a231959/tickb0b12f37;3724pass/3optionalskips/309.39s in20261021T132128-75cbd5. Twooverallverifies:firstleadMEMHYbaselinefailure, secondgreenunchangedsource. Landedjudge0.95 confirmsall3frozenhashes. Core17989/18350 leaves361. NewT025 tracksconfirmedrestoredjournal forwardretry misclassification; thenT014/T015. Stage5open,17of25landed. Fourdrafts matchbaseline; no runtime/fleet mutation.
