@@ -79,7 +79,7 @@ UPGRADING.md, capabilities.toml              T013
 **`ground.py`, T020.** The prototype is in research.md R2. It is 6 lines over v3.9, ruff-clean, and it passes `tests/unit/test_ground_model.py` unchanged.
 - `CITE = re.compile(r"\[model:\s*([\w.-]+/[\w./-]+)\]")` beside `START, END` (`ground.py:25`). Both of v3.9's inline `re.findall(r"\[model:\s*([\w./-]+)\]", …)` calls (`:102`, `:107`) use it.
 - In `findings`, inside the node loop (`:96-99`), one finding per `**Tests**:` entry whose file is missing, or whose `::name` part is not in the file's text: `<node>: **Tests** names <entry>, which is not there`.
-- In `findings`, `mine` becomes a set: the active feature, plus the third path part of every changed file under `.dk/specs/<feature>/` (`tags.changed_files` is already computed at `:95`). `ids` maps each cited id to the feature that cites it. The ref loop skips any feature in `mine`, and the warning names the citing feature (`:100-109`). The warning's words are v3.9's.
+- In `findings`, `mine` becomes a set: the active feature, plus the third path part of every changed file under `.dk/specs/<feature>/` (`tags.changed_files` is already computed at `:95`). Keep each feature's set of cited ids. Compare every distinct changed-feature pair once, then each changed feature against outside refs. The ref loop skips features in `mine`; warnings name both citing features and retain v3.9's wording. T022 corrects the original node-to-feature dictionary, which lost earlier features sharing a node.
 - In `cmd_model`'s `show` branch (`:141-145`), the per-node `git log -1 --format=%h %s` gains `--name-only --full-diff`. The first line is still `last`. `spec` is the first later line matching `\.dk/specs/(\d{3}-[^/]+)/`, or None. The human line gains `spec: <feature>` or `spec: not recorded` after the commit.
 - The module docstring (`:8-12`) and `check.py`'s leg docstring (`:11-12`) are edited in place to say the same: Tests entries resolve, and the touched specs count. No line is added.
 
@@ -108,6 +108,8 @@ UPGRADING.md, capabilities.toml              T013
 - `git log` failing for a node in `show`: v3.9's `or ""` stays (`or "\n"`), so `last` is `uncommitted` and `spec` is None.
 
 ## Testing strategy
+
+T022 adds detached-checkout regressions with several changed specs citing one node: every changed-feature pair must warn once, and an outside feature must warn with each changed feature. An uncited node and duplicate citations are controls. Record the red-before and green results in `research/review-overlap.md`. The private proof T017 remains deferred.
 
 Red-first, as in every dkify feature: each test row commits its new tests as `@pytest.mark.xfail(strict=True, raises=<the failure>, reason="red until T020: …")`, runs them, and records the red run in `research/red-first.md`. Each test cites the FR and SC ids it proves in its docstring, so `dkify check --trace` counts them.
 
