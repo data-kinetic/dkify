@@ -9,7 +9,7 @@ All production additions depend on the measured owner-allocation gate T004. The 
 
 ## Phase 2 — Foundational
 
-- [ ] T003 [kind:setup] [model:mid] Define data-only plan/run/install contracts with fixture controls and typed diagnostic codes (FR-002, FR-003, FR-004, FR-009, FR-013) — `schemas/dk.upgrade.plan.v1.json`, `schemas/dk.upgrade.run.v1.json`, `schemas/dk.upgrade.install.v1.json`, `tests/fixtures/upgrade/`, `tests/unit/test_upgrade_contracts.py`, `.dk/specs/821-guided-upgrade/contracts/diagnostics.md`
+- [x] T003 [kind:setup] [model:mid] Define data-only plan/run/install contracts with fixture controls and typed diagnostic codes (FR-002, FR-003, FR-004, FR-009, FR-013) — `schemas/dk.upgrade.plan.v1.json`, `schemas/dk.upgrade.run.v1.json`, `schemas/dk.upgrade.install.v1.json`, `tests/fixtures/upgrade/`, `tests/unit/test_upgrade_contracts.py`, `.dk/specs/821-guided-upgrade/contracts/diagnostics.md`
 
 ## Phase 3 — Operator allocation
 
