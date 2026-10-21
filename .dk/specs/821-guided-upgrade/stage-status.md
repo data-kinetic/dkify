@@ -67,7 +67,7 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 - ✅ T009 — Source/share receipts
 - ✅ T010 — Durable journal and safe restoration
 - ⛔ T022 — Additional core allocation awaits explicit owner decision
-- ⏳ T011 — Stable installation/recovery helper
+- ✅ T011 — Stable installation/recovery helper; actual offline/interruption proof and full gate passed
 - ⏳ T012 — Consent-aware apply/resume/rollback
 
 ## Stage 5 — Selected repository alignment ⏳
@@ -117,4 +117,4 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 - 2026-10-21: Split the original milestone outline into six stages so setup/foundation precedes the explicit owner-allocation stage; no approved budget change was inferred.
 - 2026-10-21: T001-T003 landed and independently approved; Stage 1 is ready for closure. T010 now explicitly declares later packaged schema copies; no production files were added.
 
-**Next action**: Implement T011 within current cap; T022 allocation pending owner decision before T012.
+**Next action**: Owner decision on the proposed 18,350 cap (T022); then record the ruling and implement T012. Current cap remains 17,350, with 131 lines available. Stage 4 remains open.

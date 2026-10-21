@@ -24,3 +24,9 @@ Exact proposed gate change in tests/acceptance/test_budgets.py:
 If approved, record a new owner decision and dedicated allocation task, apply only this numeric change, run its gates and review it. Startup budgets, dependency rules, no-version-bump and no-real-install/fleet-change boundaries remain. No PR/push/merge is granted by this allocation.
 
 Authority: .dk/memory/principles.md reserves budget authority to the owner; .dk/memory/decisions.md records the previous exact17,350 ruling. The agent cannot grant an additional increase itself. With the current limit retained, continue only while tasks fit and stop before exceeding it.
+
+## Measured update after T011
+
+T011 is now verified and integrated: **17,219 / 17,350**, leaving **131**. It used 504 lines, including whole-environment and launcher conflict protection. The full gate passed 3,674 tests and independent review approved 0.95.
+
+Remaining runtime estimate for T012–T016: **525–955** lines. The proposed 18,350 limit would leave 1,131, a margin of 176 over the upper estimate. Estimates remain provisional and the enforced cap decides. The exact +1,000 proposal is unchanged and still requires an explicit owner decision; no increase has been applied.

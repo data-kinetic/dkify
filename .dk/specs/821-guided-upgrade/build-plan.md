@@ -59,3 +59,9 @@ T009 verified:source/share producer and legacy equality proof implemented;16390 
 ## Re-analysis after durable journal
 
 T010 approved/verified,+325core,16715/17350. Remainingimplementation estimate875–1455 exceeds635headroom; ownerproposal18350(+1000) ispending, neverinferredfromold17350grant. NewheldT022 records exactallocationonlyafterapproval; T012 dependsT022. T011 mayproceedwithinexistinglimit. All14FR/sevenSC coverage remains; oneexplicitoperatorblockerT022-B001,nounassignedcritical/highcodefinding. T011 actualoldpackage muststaybyte-identical; nostampadditionduringrecovery. Candidatebuild usesseparatecopy ofreviewedcache.
+
+## Re-analysis after actual recovery
+
+T011 passed its first full verify (3,674 tests) and independent review (0.95); integrated core is 17,219, leaving 131 under the unchanged cap. Actual legacy/native recovery, both measured interpreter interruption paths, candidate activation, immutable cache and whole-environment preservation are proven within the narrow support matrix in verification/T011.md. All remaining tasks wait on the explicit T022 owner gate; no runnable task remains. Stop at that decision and resume T022/T012 after a ruling. No stage closure is claimed.
+
+T012 must keep orchestration outside the replaced environment: use a fully retained controller/dependency snapshot or a verified target continuation capability. The pure preview protocol alone does not prove target resume support. It also owns explicit reviewed machine-share/shim actions and stale dependency/interpreter binding. These are assigned integration responsibilities, not completed T011 behavior. An ignored detailed handoff is retained at `.dk/runs/20261021T093710-380b2f/T012-integration-notes.md`.

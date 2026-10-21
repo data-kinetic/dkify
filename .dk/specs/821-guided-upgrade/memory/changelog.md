@@ -94,3 +94,11 @@ Sent 0, delivered 0, followed by progress 0; named target acted on 0 of 0; hande
 T009 landed50044001 (integrated3e34d7f0), fullgatepassed/independentreviewapprove0.93. One ownedverify was intentionallyinterrupted beforecommit toallowlegitimate uvhardlinked buildstamp;89focusedtests passedafterfix andfullverifythenpassed. Source/share identity/preservedcache/publicationbackup APIs exposed. Core16390/17350,960remaining; actualinstallation/fleetunchanged.
 
 T010 landed7e4feec7 (integratedd52867a0), fullgatepassed161.0s/independentreviewapprove0.91,30focusedjournaltests. Core16715/17350,635remaining. NewT022 is heldpendingexplicitownerdecision for18350 (+1000); exactunappliedproposal recorded. T011 maycontinuewithincurrentcap; T012 waitsT022. No actualUVinstallation/fleet mutationenabled.
+
+## 2026-10-21 — T011 actual recovery and owner checkpoint
+
+T011 landed `d070df4e` (integrated `8375289d`, tick `16972a89`), first full verify green: **3,674 passed in 186.63s**, run `20261021T093930-ce88b8`. Independent judge approved 0.95 after a broken-root-link regression fix. Actual offline legacy/native reconstruction, both measured live uv interruption variants, actual candidate build/activation/old restoration and whole-environment/launcher edit protection passed. See verification/T011.md for exact support limits and local proof location.
+
+Core **17,219 / 17,350**, +504 this task, 131 remaining. Integrated check and graph are green. Real installed source/package digest and all four pre-existing drafts are unchanged. No PR or remote merge.
+
+Build stopped at the explicit owner decision T022-B001: proposed **18,350 (+1,000)** remains unapplied. Twelve of 22 tasks landed, zero runnable; T012 and downstream tasks await the allocation ruling. Stage 4 remains open. Safe continuation/publication/runtime-input seams are assigned to T012 and recorded in build-plan.md; no full upgrade workflow is claimed complete.

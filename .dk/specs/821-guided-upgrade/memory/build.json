@@ -5,7 +5,6 @@
   "wave": 9,
   "strategy": "lane",
   "open_tasks": [
-    "T011",
     "T022",
     "T012"
   ],
@@ -21,25 +20,30 @@
     "T007": "approve",
     "T008": "approve",
     "T009": "approve",
-    "T010": "approve"
+    "T010": "approve",
+    "T011": "approve"
   },
   "blocked": [
     "T022"
   ],
-  "stopped": null,
-  "updated": "2026-10-21T14:37:09.719519+00:00",
+  "stopped": "T022-B001: explicit owner decision on proposed 18,350 core cap required; no runnable tasks",
+  "updated": "2026-10-21T15:09:25.821743+00:00",
   "verification": {
-    "head": "acdbdcffc9afa8dbb3f3b9c5c9aa9ef6b1591154",
-    "gate_run": "20261021T091253-39716c",
+    "head": "16972a89a533f47fd629c9413f79950a64ef7d9f",
+    "gate_commit": "d070df4e85eee8bcd23a4d08620b690e503a36d4",
+    "gate_run": "20261021T093930-ce88b8",
+    "passed": 3674,
+    "duration_s": 186.63,
     "check": "pass",
-    "timing": "46 passed"
+    "graph": "pass",
+    "timing": "Stage 3: 46 passed; no T011 startup registration change"
   },
   "autoclose": "local",
   "approved_core_limit": 17350,
   "core": {
-    "current": 16715,
+    "current": 17219,
     "limit": 17350,
-    "remaining": 635
+    "remaining": 131
   },
   "allocation_request": {
     "requested_limit": 18350,
