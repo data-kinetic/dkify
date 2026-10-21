@@ -208,3 +208,8 @@ The note template (`share/templates/ground.md`) states the rule. There is no `dk
 
 ## D-20261021-release-image-artifact-only — Keep the GitHub Release freeze
 Owner answer on 2026-10-21 to #748/spec675 Q1: “Keep the rule: artifact-only fallback (Recommended)”. Release-image records and notes go to the workflow summary and the 90-day artifact, without a GitHub Release or wheel release asset. Remove the release-creation CLI/step and contents-write grant; preserve digest publication, reproducibility, smoke and attestations. This authorizes the fallback implementation under the existing merge instruction, not cutting a release, changing hosts, raising budgets or updating consumer pins.
+
+## D-20261021-maintainer-principles-split — keep tool-maintainer rules local (2026-10-21)
+**Decision**: Keep the selected shared constitution as the common baseline and put dkify-specific maintainer principles in this repo's .dk/memory/principles.md. Keep the shared memory seed generic; do not add a repo constitution override or new tags/gates for this documentation change.
+**Why**: Nick requested a lightweight scaffold usable broadly while preserving the constraints needed to maintain the tool. Constitution selection replaces whole documents; init seeds memory from shared sources, so a separate maintainer guide avoids exporting dkify's internal process to consumer apps.
+**Consequences**: AGENTS.md and existing owner decisions remain the detailed convention/limit sources. Runtime behavior, consumer templates and machine policy are unchanged. Consumer-neutral defaults and integration boundaries remain review responsibilities backed by existing tests, with enforcement status stated explicitly.
