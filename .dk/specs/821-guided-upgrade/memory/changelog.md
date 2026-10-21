@@ -114,3 +114,45 @@ T022 verified6ec0dc35:3679passed/160.88s, judgeapproved0.98. Exact18,350 cap is 
 ## 2026-10-21 — T012 integrated; T024 review follow-up
 
 T012 aba054be integrated6e7412c6, tick19f10fde. First configured gate:3685 passed/3optionallegacy skips/211.71s. Focused258 passed/3skipped; actual direct retained-controller/SIGTERM143 proof passed. Core17675/18350 (+456). Judge changes_required0.95 creates T024 for operation-specific consent and existing-run precondition/change semantics. No approval or Stage4 completion claimed. No runtime/fleet mutation; drafts restored with baseline hashes.
+
+## 2026-10-21 — close Stage4 locally
+
+T0246e65e7e3 integrateda43fa0e8/tickfcdd9019; firstverify3691passed/3optionalskips/186.35s. Landedreviewapprove0.97 resolves both T012 findings. Combinedheadfcdd9019 fullgate3694passed/188.63s (20261021T125749-974e11),46serialtiming/checkgreen. Localclosure: gates and check green, not merged. Core17773/18350 leaves577. Sixteenof24landed; nextT013. No runtime statechanged; drafts preserved. No newownerdecision.
+
+### Recorded report review
+
+## dkify review — 821-guided-upgrade
+
+- **Tasks**: 16 · **attempts**: 20 (1.25 per task)
+- **First-pass rate**: 88% (14/16)
+- **Median time per task**: 7.9m
+- **Escalations**: 0
+
+### Gate failures
+
+- `pytest` × 4
+
+### Jev vs gates
+
+Agreement: **—** over 0 decisive verdict(s) (0 uncertain, 0 judged in all).
+
+| Jev \ gates | green | red |
+|---|---|---|
+| pass | 0 | 0 |
+| fail | 0 | 0 |
+| uncertain | 0 | 0 |
+
+### Lanes
+
+| lane | attempts | succeeded | rate | median |
+|---|---|---|---|---|
+| mid | 5 | 3 | 60% | 3.6m |
+| premium | 15 | 13 | 87% | 7.0m |
+
+### Nudges
+
+Sent 0, delivered 0, followed by progress 0; named target acted on 0 of 0; handed off 0; held 0; model calls avoided (no change) 0; median generator —.
+
+### Open blockers
+
+- none

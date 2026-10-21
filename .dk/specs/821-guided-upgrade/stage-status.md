@@ -3,12 +3,12 @@
 **Branch**: 821-guided-upgrade
 **Feature dir**: .dk/specs/821-guided-upgrade/
 **Pipeline state**: in-progress
-**Current stage pointer**: Stage 4
-**Last updated by**: dkify stage close at 2026-10-21T14:16Z
+**Current stage pointer**: Stage 5
+**Last updated by**: dkify stage close at 2026-10-21T18:02Z
 
 ## Dashboard
 
-Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
+Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ⏳  Stage 6 ⏳
 
 ## Stage 1 — Setup and feasibility ✅
 
@@ -54,11 +54,11 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 - ✅ T007 — Pure fleet/settings/ownership assessment
 - ✅ T008 — Check/plan CLI
 
-## Stage 4 — Recoverable shared activation ⏳
+## Stage 4 — Recoverable shared activation ✅
 
 **Entry gate**: Stage 3 complete; bounded recovery support gate signed at T004; actual distribution proof remains T011
 **Exit gate type**: runtime-green
-**Exit gate**: receipts, private journal, fresh-process installation and offline recovery pass isolated failure injection and full gates
+**Exit gate**: receipts, private journal, fresh-process installation and offline recovery pass isolated failure injection and full gates; local: gates and check green, not merged
 **Task range**: T009-T012,T022-T024
 **Delegated via**: dk-build
 **PR**: not opened
@@ -70,7 +70,9 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 - ✅ T022 — Approved 18,350 allocation verified and reviewed
 - ✅ T011 — Stable installation/recovery helper; actual offline/interruption proof and full gate passed
 - ✅ T012 — Consent-aware apply/resume/rollback; full gates green, review requires T024
-- ⏳ T024 — Operation-specific consent and precondition/change reporting review fixes
+- ✅ T024 — Operation-specific consent and precondition/change reporting; verified/reviewed
+
+**Verification**: combined head fcdd9019: 3,694 passed in188.63s (run20261021T125749-974e11), including captured legacy cases; dkify check green,46 serial timing checks passed. T024 first gate3,691passed/3optionallegacy skips/186.35s; landed reviewapprove0.97 resolves T012 findings. No runtime state changed.
 
 ## Stage 5 — Selected repository alignment ⏳
 
@@ -109,6 +111,7 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 | no runtime state changed | Stage 1 | — |
 | no runtime state changed | Stage 2 | — |
 | no runtime state changed | Stage 3 | — |
+| no runtime state changed | Stage 4 | — |
 
 ## New decisions by stage
 
@@ -119,4 +122,4 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
 - 2026-10-21: Split the original milestone outline into six stages so setup/foundation precedes the explicit owner-allocation stage; no approved budget change was inferred.
 - 2026-10-21: T001-T003 landed and independently approved; Stage 1 is ready for closure. T010 now explicitly declares later packaged schema copies; no production files were added.
 
-**Next action**: Implement/review T024, then run Stage 4 exit gates before selected-project alignment.
+**Next action**: Implement T013 modern ownership migrations, then T014 settings and T015 fleet validation.

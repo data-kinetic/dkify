@@ -52,13 +52,13 @@
   },
   {
     "id": "A6",
-    "severity": "high",
+    "severity": "info",
     "title": "T012 operation-specific consent and existing-run precondition/change reporting do not meet CLI contract",
     "location": {
       "path": "src/dkify/upgrade.py",
       "line": 1311
     },
     "source": "dk-analyze",
-    "fix": "Implement assigned T024 in Stage4 before closure; independent review and full gates required."
+    "fix": "Resolved by verified6e65e7e3/integrateda43fa0e8 T024; landedreviewapprove0.97; combined3694passed and46timing green."
   }
 ]

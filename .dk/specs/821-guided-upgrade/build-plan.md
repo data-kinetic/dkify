@@ -1,6 +1,6 @@
 # Build execution plan: 821-guided-upgrade
 
-Current: Stages1–3 closed locally; T009–T012/T022/T023 verified in open Stage4. Fifteen of24 tasks landed; T024 premium review follow-up is next. Core17,675/18,350 leaves675. Sharedfiles serialize T024/T013–T016; original safety/dependency/no-push boundaries remain.
+Current: Stages1–4 closed locally;16/24 tasks landed. Stage5 T013 premium→T014 premium→T015 mid serial, all judged. Core17,773/18,350 leaves577; T016 then skill/docs/integration waves unchanged. No unassigned critical/high finding.
 
 
 ## Stage 1 — Setup and feasibility
@@ -83,3 +83,7 @@ T022 verified6ec0dc35 onthirdattempt afterseparate environment/observer prerequi
 ## T012 review follow-up
 
 T012 verified aba054be (3685 passed,3 optionallegacy skips,211.71s), integrated6e7412c6/tick19f10fde. Judge changes_required0.95: rollback must preview restoration/backups/conflicts and resume remaining scope; existing-run stale/activity refusals must preserve stable diagnostics/exit2 and per-invocation changed. Add T024 premium in Stage4 needsT012, same three owned files, independent re-review required. Stage4 remains open. All14FR/sevenSC assigned; no unassigned coverage/dependency finding. Jev notconfigured. Remaining core675; reuse APIs/readability, no further cap grant.
+
+## Stage4 exit re-analysis
+
+T024 verified6e65e7e3/integrateda43fa0e8; landedjudgeapprove0.97 resolves T012. Combinedgate3694passed/188.63s,46serialtiming/checkgreen, closedlocally. All14FR/sevenSC remainassigned; graphclean, Jevnotconfigured. T013 must reconcile only proven project postimages (including directoryhash/inputmembership/dirty effects), preserve unknownownershipmetadata and safecreatedparents. Use captured targetpreview, no opscopy/hydration/unapprovedwrites. No newscope/cap/dependency.
