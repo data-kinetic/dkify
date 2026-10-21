@@ -32,7 +32,7 @@ All production additions depend on recording T004. Nick approved local stage clo
 - [x] T011 [US2] [needs:T009,T010] [kind:code] [model:premium] Implement stable external uv handoff and offline reconstruction using the proven support boundary (FR-004) — `src/dkify/upgrade_bootstrap.py`, `tests/unit/test_upgrade_bootstrap.py`, `tests/acceptance/test_upgrade_recovery.py`
 - [x] T012 [US2] [needs:T011,T022] [kind:code] [model:premium] Wire apply/resume/rollback with exact-plan consent and fresh activity/input validation (FR-003, FR-004, FR-005, FR-010, FR-013) — `src/dkify/upgrade.py`, `tests/acceptance/test_upgrade_cli.py`, `tests/acceptance/test_upgrade_recovery.py`
 
-- [ ] T024 [US2] [needs:T012] [kind:code] [model:premium] Correct operation-specific restoration/remaining-scope consent and existing-run precondition diagnostics/change accounting (FR-003, FR-004, FR-010, FR-013) — `src/dkify/upgrade.py`, `tests/acceptance/test_upgrade_cli.py`, `tests/acceptance/test_upgrade_recovery.py`
+- [x] T024 [US2] [needs:T012] [kind:code] [model:premium] Correct operation-specific restoration/remaining-scope consent and existing-run precondition diagnostics/change accounting (FR-003, FR-004, FR-010, FR-013) — `src/dkify/upgrade.py`, `tests/acceptance/test_upgrade_cli.py`, `tests/acceptance/test_upgrade_recovery.py`
 
 ## Phase 6 — US3 selected repository alignment
 

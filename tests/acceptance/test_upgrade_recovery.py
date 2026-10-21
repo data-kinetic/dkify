@@ -477,3 +477,82 @@ def test_hook_shim_quotes_installation_paths_without_shell_expansion(tmp_path):
     result = proc.run([str(shim), 'literal argument'], cwd=tmp_path, timeout=5)
     assert result[:2] == (0, b'-m\ndkify\nliteral argument\n')
     assert not (tmp_path / 'injected').exists() and not (tmp_path / 'also-injected').exists()
+
+
+def reviewable_publication(journal):
+    journal.plan.update(action_digest='sha256:' + 'a' * 64, selected_roots=[], excluded_roots=[],
+                        required_consents=[], shared_impact={}, actions=journal.ordered)
+    journal.plan['current']['executable'] = str(journal.directory / 'bin/dkify')
+    journal.run = {'runtime_status': 'verified', 'state': 'partial', 'recovery': {'available': True},
+                   'findings': [], 'consent': {'action_digest': journal.plan['action_digest'], 'granted': []}}
+    journal._record = lambda action: None
+    journal.save = lambda: None
+    return journal
+
+
+def test_rollback_review_checks_backups_and_current_conflicts_read_only(publication):
+    from conftest import snapshot
+    journal, share = publication
+    reviewable_publication(journal)
+    u.publish_machine(journal)
+    before = snapshot(share.parent)
+    row = u.operation_review(journal.plan, 'rollback', journal)['actions'][0]
+    assert row['outcome'] == 'remaining' and row['backup']['valid'] is True
+    assert row['after'] == journal.ordered[0]['before']
+    assert snapshot(share.parent) == before
+    (journal.directory / 'machine-share-old/owned').write_text('damaged backup')
+    before = snapshot(share.parent)
+    row = u.operation_review(journal.plan, 'rollback', journal)['actions'][0]
+    assert row['outcome'] == 'conflict' and row['backup']['valid'] is False
+    assert 'backup' in row['conflict']
+    assert snapshot(share.parent) == before
+
+
+def test_controller_counts_failed_publication_after_first_rename(publication, monkeypatch, capsys):
+    from contextlib import nullcontext
+    journal, share = publication
+    reviewable_publication(journal)
+    u.publish_machine(journal)
+    monkeypatch.setenv('DKIFY_UPGRADE_JSON', '1')
+    monkeypatch.setattr(u, 'Journal', lambda directory: journal)
+    monkeypatch.setattr(u, 'inventory', lambda: [])
+    monkeypatch.setattr(u, 'action_digest', lambda plan: journal.plan['action_digest'])
+    monkeypatch.setattr(b, 'upgrade_locks', lambda *args: nullcontext(0))
+    monkeypatch.setattr(b, 'load_evidence', lambda path: {'installed': journal.plan['current'],
+                                                       'candidate': {'target': journal.plan['target']}})
+    replace = os.replace
+    def fail_after_move(source, destination):
+        replace(source, destination)
+        if source == share:
+            raise OSError('injected failure after moving the published share')
+    monkeypatch.setattr(os, 'replace', fail_after_move)
+    assert u.controller_main(str(journal.directory), 'rollback') == 1
+    result = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert result['changed'] is True and result['state'] == 'recovery-required'
+    assert not share.exists()
+    assert (journal.directory / 'machine-share-old/owned').read_text() == 'old'
+
+
+@pytest.mark.parametrize('operation', ['apply', 'resume'])
+def test_controller_stale_preflight_preserves_concurrent_editor_bytes(publication, monkeypatch, capsys, operation):
+    from contextlib import nullcontext
+    journal, share = publication
+    reviewable_publication(journal)
+    u.publish_machine(journal)
+    monkeypatch.setenv('DKIFY_UPGRADE_JSON', '1')
+    monkeypatch.setattr(u, 'Journal', lambda directory: journal)
+    monkeypatch.setattr(u, 'inventory', lambda: [])
+    monkeypatch.setattr(u, 'action_digest', lambda plan: journal.plan['action_digest'])
+    monkeypatch.setattr(b, 'upgrade_locks', lambda *args: nullcontext(0))
+    monkeypatch.setattr(b, 'load_evidence', lambda path: {'installed': journal.plan['current'],
+                                                       'candidate': {'target': journal.plan['target']}})
+    def edit_during_preflight(*args):
+        (share / 'owned').write_text('concurrent editor bytes')
+        raise u.DiscoveryError('Inputs changed during reassessment', 'upgrade.stale-plan')
+    monkeypatch.setattr(u, 'fresh_plan', edit_during_preflight)
+    assert u.controller_main(str(journal.directory), operation) == 2
+    result = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert result['code'] == 'upgrade.stale-plan' and result['changed'] is False
+    assert result['state'] == 'partial' and result['runtime_status'] == 'verified'
+    assert journal.run['state'] == 'partial' and journal.run['findings'] == []
+    assert (share / 'owned').read_text() == 'concurrent editor bytes'
