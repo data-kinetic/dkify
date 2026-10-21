@@ -6,14 +6,10 @@
     dkify report prune  [--check] [--landed]
     dkify dashboard     [--feature F] [--serve [--port 8765]] [--open]
 
-Readers only: every number comes from the run record `dkify.runlog` defines
-(tasks.jsonl, nudges.jsonl, events.jsonl, run bundles, swarm boards), the
-task states `dkify.state` folds, and the feature's stage-status.md (`dkify.stage`) and
-memory/blockers.md. `report prune` is the one writer, and only deletes what the
-`[retention]` config says has expired (and, with --landed, attempt refs of landed tasks).
-
-The small readers here (durations, stage-status, blockers, task states) are shared
-with `watch` and `nudge`.
+Metrics read tasks.jsonl, nudges.jsonl, events.jsonl, run bundles and swarm boards.
+State comes from dkify.state, stage-status.md and memory/blockers.md.
+Dashboard writes generated HTML/data; prune deletes only expired records per [retention]
+and, with --landed, landed attempt refs. The small readers are shared with watch and nudge.
 """
 
 from __future__ import annotations
@@ -1012,7 +1008,12 @@ def serve_dashboard(project: Path, feature: str | None, port: int, open_browser:
         def log_message(self, *args: object) -> None:
             pass
 
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), functools.partial(Handler, directory=str(runs)))
+    try:
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", port), functools.partial(Handler, directory=str(runs)))
+    except OSError as exc:
+        emit.event("error", f"dashboard: cannot listen on 127.0.0.1:{port}: {exc}; "
+                   "retry with `dkify dashboard --serve --open --port 0` to pick a free port", log=False)
+        return 2
     url = f"http://127.0.0.1:{server.server_address[1]}/dashboard/index.html"
     emit.event("dashboard.serve", f"dashboard at {url} (Ctrl-C stops)", url=url)
     if open_browser:
