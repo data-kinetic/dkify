@@ -39,3 +39,7 @@
 - Closed Stage 2 locally; no PR or merge claimed. Archived T004-B001 verbatim with resolution evidence.
 - Read-only install metadata and primary packaging specifications established the legacy PEP610/uv provenance fallback and actual-distribution recovery approach. contracts/implementation.md records shared seams and proof boundaries.
 - T005 declares the diagnostic catalog; T007 explicitly owns renderer no-hydration support. Next: parallel doctor/discovery, then pure target preview and check/plan CLI.
+
+## 2026-10-21 — Stage 3 discovery wave
+
+T005/T006 landed through verified swarm 20261021T082809-314e0f. T005 independent review approved; T006 review requires T021 before preview/CLI. Three findings are assigned without amending verified commits. Four untracked user drafts restored. No machine runtime or registered project changed.

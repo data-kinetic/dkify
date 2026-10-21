@@ -3,7 +3,10 @@
     "id": "A1",
     "severity": "info",
     "title": "Production additions wait on the explicit measured core-allocation gate",
-    "location": {"path": ".dk/specs/821-guided-upgrade/tasks.md", "line": 16},
+    "location": {
+      "path": ".dk/specs/821-guided-upgrade/tasks.md",
+      "line": 16
+    },
     "source": "dk-analyze",
     "fix": "Complete T001-T003, then obtain T004's exact owner allocation/reclaim sign-off; do not raise the cap or add unrelated refactors implicitly."
   },
@@ -11,8 +14,18 @@
     "id": "A2",
     "severity": "info",
     "title": "Stage closure currently requires the configured owner decision",
-    "location": {"path": ".dk/specs/821-guided-upgrade/spec.md", "line": 136},
+    "location": {
+      "path": ".dk/specs/821-guided-upgrade/spec.md",
+      "line": 136
+    },
     "source": "dk-analyze",
     "fix": "Honor build.autoclose=ask unless the pending question explicitly authorizes local closure; no push/merge is authorized."
+  },
+  {
+    "id": "A3",
+    "severity": "high",
+    "title": "Discovery must isolate Git config and reject mutable executable cache metadata/external launchers",
+    "source": "dk-judge T006",
+    "fix": "T021 explicitly assigned before T007; not resolved until verified/reviewed."
   }
 ]

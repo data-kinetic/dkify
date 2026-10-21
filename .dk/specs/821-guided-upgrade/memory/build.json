@@ -3,10 +3,9 @@
   "phase": "stages",
   "stage": 3,
   "wave": 4,
-  "strategy": "swarm",
+  "strategy": "lane",
   "open_tasks": [
-    "T005",
-    "T006",
+    "T021",
     "T007",
     "T008"
   ],
@@ -15,11 +14,13 @@
     "T001": "approve",
     "T002": "approve",
     "T003": "approve",
-    "T004": "approve"
+    "T004": "approve",
+    "T005": "approve",
+    "T006": "changes_required: T021"
   },
   "blocked": [],
   "stopped": null,
-  "updated": "2026-10-21T13:28:09.422165+00:00",
+  "updated": "2026-10-21T13:40:35.018036+00:00",
   "verification": {
     "head": "285844a6fba0177091b53c4d291ef9c83cf3455b",
     "gate_run": "20261021T082433-3d2a8a",

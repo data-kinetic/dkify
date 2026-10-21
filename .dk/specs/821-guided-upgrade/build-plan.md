@@ -1,6 +1,6 @@
 # Build execution plan: 821-guided-upgrade
 
-Re-analyzed after Stage 1 tasks on 2026-10-21. Stages 1 and 2 closed locally; T001-T004 landed and independently approved. Nick approved the 17,350 cap and local closure; no further operator decision is pending. No critical/high findings. Jev is not configured; coverage was checked against all 14 FRs and seven SCs manually. Nick approved local closure and the exact 17,350-line cap; T004 recorded/applied that decision. Packaged schema copies are explicitly declared in T010 for later runtime validation.
+Re-analyzed after Stage 1 tasks on 2026-10-21. Stages 1 and 2 closed locally; T001-T004 landed and independently approved. Nick approved the 17,350 cap and local closure; no further operator decision is pending. Discovery review found three high defects, explicitly assigned to T021 before any downstream preview. No unassigned critical/high findings. Jev is not configured; coverage was checked against all 14 FRs and seven SCs manually. Nick approved local closure and the exact 17,350-line cap; T004 recorded/applied that decision. Packaged schema copies are explicitly declared in T010 for later runtime validation.
 
 ## Stage 1 — Setup and feasibility
 
@@ -17,8 +17,8 @@ Re-analyzed after Stage 1 tasks on 2026-10-21. Stages 1 and 2 closed locally; T0
 
 ## Stage 3 — Read-only preview
 
-- T005 premium and T006 premium in parallel; T007 premium after both, then T008 mid→premium serial.
-- Judge all four: doctor output compatibility and preview nonmutation are critical-path/hotspot behavior.
+- T005 premium and T006 premium in parallel; T021 premium after T006, T007 premium after all three, then T008 mid→premium serial.
+- Judge all five: doctor output compatibility and preview nonmutation are critical-path/hotspot behavior.
 - Hotspots: doctor/scaffold/config, registry/worktrees, target provenance, render cache hydration and canonical plan inputs.
 - Run the read-only command end to end earliest; no apply mode before Stage 4.
 
@@ -43,3 +43,7 @@ Re-analyzed after Stage 1 tasks on 2026-10-21. Stages 1 and 2 closed locally; T0
 ## Stop/authorization boundaries
 
 Nick approved local stage closure on green gates/check and the 17,350 core cap on 2026-10-21. No push/PR/merge is enabled. No additional budget increase, new dependency, actual installation or real fleet upgrade is implicitly authorized. T004 records the concrete owner allocation; startup/dependency and real-upgrade consent constraints remain.
+
+## Re-analysis after discovery review
+
+T005 passed and was independently approved. T006 passed its full gate but review requires T021: isolate Git lookup from app configuration, reject external launcher symlinks, and validate staged cache through bytes/detached HEAD without executing cached Git metadata. T007 depends on T021 and now owns diagnostic schema synchronization and producer controls. All 14 FRs/seven SCs remain covered; graph check is required before dispatch. T007 must avoid `git status` for pure dirty checks: a synthetic probe proved clean filters execute despite GIT_OPTIONAL_LOCKS=0; use index/tree records and direct blob hashing instead.
