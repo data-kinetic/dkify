@@ -2,7 +2,7 @@
   "feature": "821-guided-upgrade",
   "phase": "stages",
   "stage": 5,
-  "wave": 13,
+  "wave": 15,
   "strategy": "lane",
   "open_tasks": [
     "T013"
@@ -24,11 +24,12 @@
     "T022": "approve 0.98",
     "T023": "approve 0.98",
     "T012": "resolved by approved T024",
-    "T024": "approve 0.97"
+    "T024": "approve 0.97",
+    "T013": "preverify approve0.95; full attempt1 baseline MEMHY; retry after lead doc fix"
   },
   "blocked": [],
   "stopped": null,
-  "updated": "2026-10-21T18:02:46.498628+00:00",
+  "updated": "2026-10-21T18:20:43.352005+00:00",
   "verification": {
     "gate_commit": "fcdd9019be4c6d2dda504c0bd02ca5e1d0b0d1a0",
     "gate_run": "20261021T125749-974e11",
@@ -49,5 +50,11 @@
     "proposal": "verification/allocation-extension.md",
     "status": "approved, applied, verified6ec0dc35",
     "owner_instruction": "continue with $dk-build to complete the work"
+  },
+  "pending_task_core": {
+    "task": "T013",
+    "measured": 17989,
+    "delta": 216,
+    "remaining_if_landed": 361
   }
 }

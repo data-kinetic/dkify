@@ -54,7 +54,7 @@ T008 check/plan CLI landed6664be4f (integratedf5179a46); independentreview appro
 
 Full combined gate3584 tests and serial timing46 tests passed; check/graphgreen. Closinglocally perNickapproval; notmerged. No runtime/fleet state changed.
 
-## dkify review — 821-guided-upgrade
+## Stage 3 review — 821-guided-upgrade
 
 - **Tasks**: 9 · **attempts**: 11 (1.22 per task)
 - **First-pass rate**: 89% (8/9)
@@ -121,7 +121,7 @@ T0246e65e7e3 integrateda43fa0e8/tickfcdd9019; firstverify3691passed/3optionalski
 
 ### Recorded report review
 
-## dkify review — 821-guided-upgrade
+## Stage 4 review — 821-guided-upgrade
 
 - **Tasks**: 16 · **attempts**: 20 (1.25 per task)
 - **First-pass rate**: 88% (14/16)
@@ -156,3 +156,8 @@ Sent 0, delivered 0, followed by progress 0; named target acted on 0 of 0; hande
 ### Open blockers
 
 - none
+
+
+## 2026-10-21 — Correct review-log heading baseline
+
+T013 first configured verify failed the own-tree MEMHY test on duplicate raw report H2 headings in this lead-maintained changelog (1,069 passed/3skipped beforestop). Migration source had no failing test; approved frozen source retained in refs/dkify/attempts/20261021T130331-00465e/T013. Rename report headings by stage, keep all report evidence, record lesson and rerun focused MEMHY before fresh T013 retry. No test/gate/source weakening. Wave14 archived failed and worktree removed; no migration code landed.

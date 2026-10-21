@@ -87,3 +87,5 @@ T012 verified aba054be (3685 passed,3 optionallegacy skips,211.71s), integrated6
 ## Stage4 exit re-analysis
 
 T024 verified6e65e7e3/integrateda43fa0e8; landedjudgeapprove0.97 resolves T012. Combinedgate3694passed/188.63s,46serialtiming/checkgreen, closedlocally. All14FR/sevenSC remainassigned; graphclean, Jevnotconfigured. T013 must reconcile only proven project postimages (including directoryhash/inputmembership/dirty effects), preserve unknownownershipmetadata and safecreatedparents. Use captured targetpreview, no opscopy/hydration/unapprovedwrites. No newscope/cap/dependency.
+
+T013 preverifyapproved0.95, frozenpendingcore17989(+216). Firstfullverify hit leadchangelog repeatedreviewheading baselineMEMHY, not migrationtestfailure. Wave14 archived; stage-specificreportheadings fixbaseline. Retryexactapprovedsource in freshwave15 after focusedown-treecheck. Scope/gates/cap unchanged.

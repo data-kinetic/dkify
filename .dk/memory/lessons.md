@@ -17,3 +17,10 @@ What went wrong, why, and what to do instead. Read before work that resembles so
 **Why**: swarm.mirror copies every child run directory using copytree with its default link dereferencing, including scratch inputs that are not attempt records.
 **Do instead**: Preserve captured input manifests; remove copied scratch fixtures after verification and before swarm report/merge, retaining compact proof and gate logs. Repair private fixture copies from their manifest, never the real installation.
 **Verification**: Local feedback95d8e5564a46c0bf tracks a future archival link-identity regression; production recovery checks stayed strict.
+
+
+## L-20261021-review-log-headings — name appended reports by stage (2026-10-21)
+**What happened**: T013's full gate rejected duplicate H2 headings after the lead appended a second raw report review to the feature changelog.
+**Why**: Each report begins with the same feature heading; the own-tree MEMHY regression checks repeated H1/H2 headings even when no tag is active in this checkout.
+**Do instead**: Give each recorded report a stage-specific heading, preserve its evidence, and run the focused own-tree memory-hygiene test after checkpoint-doc changes before preparing the next wave.
+**Verification**: T013 attempt evidence is retained; the unchanged approved migration source will retry after the baseline documentation correction.
