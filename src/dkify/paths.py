@@ -72,6 +72,16 @@ def legacy_3x(root: Path) -> str | None:
             "(`python3 scripts/archive/adopt_3x.py` in a dkify checkout)")
 
 
+def harness_base(project: Path) -> Path:
+    """Where app harnesses live: `harness/` (the default, created on demand), or a repo's existing
+    `harnesses/` (the marketplace layout: `harnesses/<category>/harness.yaml`)."""
+    single = project / "harness"
+    if single.is_dir():
+        return single
+    many = project / "harnesses"
+    return many if many.is_dir() else single
+
+
 def no_project() -> str:
     """Why this is no dkify project, and what to run: what legacy_3x says inside dkify 3.x remains, else `dkify init`."""
     here = Path.cwd().resolve()

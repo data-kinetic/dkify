@@ -32,7 +32,10 @@ let unjudgedSaid = ""; // the last "plan gate is not judging here" warning shown
 type Payload = Record<string, unknown>;
 type HookSupport = "ok" | "absent" | "no-hook";
 
-const HOOK_TIMEOUT_MS = 15_000;
+// dkify's rendered hooks get `context.HOOK_TIMEOUT_S` (30 s) from every other agent. A tag's
+// `command` check runs inside tag-gate and can take tens of seconds; at 15 s OMP killed the hook
+// and its gate result was dropped.
+const HOOK_TIMEOUT_MS = 30_000;
 // OMP's file-writing tools. VERIFY: "ast_edit" is the tool name in 18.4 (tools/ast-edit.ts).
 // Names that are not tools in a given OMP version simply never match.
 const EDIT_TOOLS = new Set(["edit", "write", "ast_edit", "apply_patch", "multi_edit", "replace", "notebook_edit"]);
@@ -711,6 +714,12 @@ function expandSkill(dir: string, args: string): string {
   return `Base directory for this skill: ${dir}\n\n${expanded}`;
 }
 
+// OMP's shutdown event carries no session id; the manager does. Stop already carries `session_id`.
+function sessionId(ctx: any, event?: any): string | undefined {
+  const id = event?.session_id ?? event?.sessionId ?? ctx?.sessionManager?.getSessionId?.();
+  return typeof id === "string" && id ? id : undefined;
+}
+
 export default function dkify(pi: any) {
   // Commands must be registered during load: registerCommand is allowed there, unlike
   // actions such as sendMessage, which OMP refuses before the session is initialised.
@@ -812,5 +821,31 @@ export default function dkify(pi: any) {
       }
     }
     return;
+  });
+
+  // SessionEnd → dkify-ops, as the other agents' SessionEnd hooks do. OMP gives shutdown handlers a
+  // 2 s budget, so this is one short-lived process and a failure never delays the exit.
+  pi.on("session_shutdown", async (event: any, ctx: any) => {
+    await runHook("session-end", {
+      cwd: ctx.cwd,
+      hook_event_name: "SessionEnd",
+      session_id: sessionId(ctx, event),
+      session_name: ctx.sessionManager?.getSessionName?.(),
+    }, ctx.cwd);
+  });
+
+  // UserPromptSubmit → claim `.dk/runs/nudge.auto` for THIS session when /dk-build starts. OMP runs
+  // `input` before command interpretation, so the raw `/dk-build …` text is still here. dkify's
+  // `hook prompt` decides what to claim; every other prompt exits immediately.
+  pi.on("input", async (event: any, ctx: any) => {
+    const text = String(event?.text ?? event?.content ?? event?.prompt ?? "");
+    if (!/^\s*\/dk-build\b/.test(text)) return;
+    await runHook("prompt", {
+      cwd: ctx.cwd,
+      hook_event_name: "UserPromptSubmit",
+      prompt: text,
+      session_id: sessionId(ctx, event),
+    }, ctx.cwd);
+    return; // never alter the submitted text
   });
 }

@@ -303,8 +303,10 @@ def test_init_with_omp_wires_the_extension(dk, project):
     shipped = Path(__file__).resolve().parents[2] / "src" / "dkify" / "share" / "hooks" / "omp-dkify.ts"
     assert ext.read_text() == shipped.read_text()
     text = ext.read_text()
-    for hook in ("plan-gate", "tag-gate", "brief", "stop"):
+    for hook in ("plan-gate", "tag-gate", "brief", "stop", "session-end", "prompt"):
         assert f'"{hook}"' in text, hook
+    assert "HOOK_TIMEOUT_MS = 30_000" in text  # dkify's own hook budget, not 15 s
+    assert 'pi.on("session_shutdown"' in text and 'pi.on("input"' in text
     # committed, not ignored: OMP skips gitignored extensions (L0 spike 4)
     assert ".omp/extensions/dkify.ts" not in (project / ".gitignore").read_text()
     dk.ok("sync", "--check", cwd=project)

@@ -6,12 +6,12 @@ argument-hint: "<harness name> [add <verb> | --cli \"<argv>\"] [what the skill s
 
 ## Role
 
-You help the app's team **author an app harness**: `harness/<name>/` holds skills written by this team for this app (`/<name>-<verb>` in every agent) and, optionally, the app's own CLI that those skills call. dkify scaffolds and verifies; you write the skill bodies. `dkify sync` renders the harness to every agent and never writes under `harness/`.
+You help the app's team **author an app harness**: `harness/<name>/` — or `harnesses/<name>/` in a repo that already uses the marketplace layout — holds skills written by this team for this app (`/<name>-<verb>` in every agent) and, optionally, the app's own CLI that those skills call. dkify scaffolds and verifies; you write the skill bodies. `dkify sync` renders the harness to every agent and never writes under that base directory.
 
 ## Layout
 
 ```
-harness/<name>/
+harness/<name>/               # or harnesses/<name>/ when that directory already exists
   harness.yaml               # name, version, requires, cli, skills[]
   skills/<verb>/SKILL.md      # frontmatter `description`; the body is the skill
   RULES.md                   # optional: rules linked from the agent context
@@ -24,11 +24,11 @@ harness/<name>/
 
 ## Steps
 
-1. **New harness** (no `harness/<name>/` yet):
+1. **New harness** (no `<base>/<name>/` yet):
    ```bash
    dkify --json harness new <name> --verb <verb> [--cli "<argv>"]
    ```
-   It writes a skeleton that already passes verification, and refuses if the directory exists. With `--cli`, it also prints the `--describe --json` stub the app's CLI must answer.
+   It writes a skeleton that already passes verification, and refuses if the directory exists. `harness new` uses `harnesses/` when the repo already has it, else `harness/` (creating it). With `--cli`, it also prints the `--describe --json` stub the app's CLI must answer.
    **Extend** (it exists): read `harness.yaml` and the existing skills; add the new verb to `skills:` and create `skills/<verb>/SKILL.md`.
 2. **Write each skill body** the way dkify's own skills are written:
    - a `description` that says what it does and when to use it — agents choose skills by it;
@@ -46,20 +46,20 @@ harness/<name>/
    dkify sync
    ```
    `verify` checks the schema, names and collisions, `requires`, that the renders match the source, the CLI's `--describe` against every command the skills name, and CI-skip tokens. It is offline and writes nothing. Exit 0 pass, 1 a failure (each named, with the file), 2 usage, 3 version-pin refusal. Fix everything and re-run until exit 0.
-5. Try the new command in this agent (`/<name>-<verb>`), then commit `harness/<name>/` — the renders are regenerated, not committed.
+5. Try the new command in this agent (`/<name>-<verb>`), then commit `<base>/<name>/` — the renders are regenerated, not committed.
 
 ## Rules
 
 - Skills describe how to operate **this app**; generic workflow belongs in dkify's own skills.
-- Never edit a rendered copy under the agent directories — edit `harness/<name>/` and sync.
-- A harness installed from a marketplace is not edited in place; `dkify harness eject <name>` copies it into `harness/` first.
+- Never edit a rendered copy under the agent directories — edit `<base>/<name>/` and sync.
+- A harness installed from a marketplace is not edited in place; `dkify harness eject <name>` copies it into the repo's base directory first.
 
 ## Output
 
 ```
 Harness <name> <version>: <new|extended> — skills: <name>-<verb>, …
 Verify: <pass | n failures>   CLI: <n commands described | none>
-Next: /<name>-<verb>, then commit harness/<name>/
+Next: /<name>-<verb>, then commit <base>/<name>/
 ```
 
 ## User input

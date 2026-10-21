@@ -345,6 +345,17 @@ def _plugin_needs(requires: dict) -> dict:
             "plugin_ranges": tuple((p, r) for p, r in needs.items() if r) if isinstance(needs, dict) else ()}
 
 
+def local_plugin_versions(project: Path) -> dict[str, str]:
+    """`plugins/<name>/plugin.yaml` in this repo (a marketplace/source repo): name -> version.
+    A repo-local connector satisfies `requires.plugins` without a marketplace install of itself."""
+    found: dict[str, str] = {}
+    for path in (project / "plugins").glob("*/plugin.yaml"):
+        doc, problems = read_yaml(path, str(path))
+        if not problems and isinstance(doc, dict) and isinstance(doc.get("name"), str) and isinstance(doc.get("version"), str):
+            found[doc["name"]] = doc["version"]
+    return found
+
+
 def plugin_requirement_problems(entry: "Entry", installed: dict[str, str]) -> list[str]:
     """`requires.plugins` against the lock (plugin -> locked version): missing, or out of range."""
     ranges, out = dict(entry.plugin_ranges), []
@@ -549,7 +560,8 @@ def load_harness(root: Path, *, core: frozenset[str] = frozenset(), name: str | 
     directory or index entry name; default the directory name)."""
     root = Path(root)
     name = name or root.name
-    file = f"{file_prefix or f'harness/{root.name}'}/{HARNESS_FILE}"
+    family = root.parent.name if root.parent.name in ("harness", "harnesses") else "harness"
+    file = f"{file_prefix or f'{family}/{root.name}'}/{HARNESS_FILE}"
     doc, problems = read_yaml(root / HARNESS_FILE, file)
     if problems:
         return None, problems
