@@ -86,3 +86,24 @@ def test_doctor_warns_when_the_gates_can_outlast_the_longest_shell_call(project:
     _config(project, '[gates]\npreset = "none"\nextra = [{ name = "slow", run = "true", timeout_s = 900 }]\n')
     out = _doctor(capsys)
     assert "the gates' timeouts add up to 960s, past the 600s a shell call can wait" in out and "dkify task wait <T>" in out
+
+
+def test_collected_attempt_info_keeps_size_count_and_warning_separate(project: Path, capsys) -> None:
+    from dkify import doctor, emit
+    import json
+
+    git(project, "update-ref", "refs/dkify/attempts/r1/T001", "HEAD")
+    _config(project, '[retention]\nattempt_refs_warn = 0\n')
+    records = doctor.collect(project)
+    [info] = [f for f in records if f.code == "doctor.attempt-refs"]
+    [warning] = [f for f in records if f.code == "doctor.attempt-refs-excess"]
+    assert info.severity == "info" and warning.severity == "warning"
+    assert info.event["count"] == 1 and info.event["bytes"] == 0
+    assert info.event["oldest_days"] == 0
+    assert capsys.readouterr() == ("", "")
+    emit.configure(json_mode=True, project=project)
+    doctor.run(project)
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    [event] = [e for e in events if e["event"] == "doctor.attempt_refs"]
+    assert event["count"] == 1 and event["bytes"] == 0 and event["oldest_days"] == 0
+    assert event["code"] == "doctor.attempt-refs"
