@@ -7,6 +7,12 @@
 
 No new dependencies, configuration, schema, network behavior, fallback port policy or budget increases.
 
+## Full viewport follow-up
+
+The owner requested the dashboard use the full viewport. Remove the shell's 1,230px width cap, make its minimum height track the viewport (with a vh fallback), and push the footer to the bottom when content is short. Keep existing gutters, responsive breakpoints and natural document scrolling. Render the actual dashboard and inspect wide and narrow viewport layout; run the existing dashboard tests and required task gate. No implementation-mirroring CSS test is needed for this reversible styling change.
+
+Observed in Chrome: at 2,056 × 1,024 the shell starts at x=0 and is 2,056px wide with a 1,024px minimum height; at 375 × 812 it is 375px wide, the three-card row stacks into one 343px content column, and document width remains 375px (no page-level horizontal overflow). The temporary mobile viewport override was reset. All 12 existing dashboard tests and `dkify --json check` passed. The active browser tab now uses the checkout's source server at `http://127.0.0.1:51706/dashboard/index.html`; the installed CLI is unchanged. Native T002 verification records the configured full gate.
+
 ## Verification
 
 - Occupied-port regression reproduced Errno 48 before the fix in human and NDJSON modes.
