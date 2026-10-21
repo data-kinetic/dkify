@@ -1,6 +1,6 @@
 # Build execution plan: 821-guided-upgrade
 
-Current: All28/28 tasks landed and independently reviewed. Stages1–5 closed locally; Stage6 combined gates/check, serial timing, local closure and final checklist remain. Core18,309/18,350 leaves41; no unassigned critical/high finding.
+Complete locally: all 28 tasks are landed and independently reviewed; all six stages are closed. The combined gate passed 3,824 functional tests and 46 serial timing checks with no skips. dkify check and documentation preflight pass. All 32 checklist items have evidence. Core:18,309/18,350. No active feature blocker or critical/high finding.
 
 
 ## Stage 1 — Setup and feasibility

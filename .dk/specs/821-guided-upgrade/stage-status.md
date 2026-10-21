@@ -2,13 +2,13 @@
 
 **Branch**: 821-guided-upgrade
 **Feature dir**: .dk/specs/821-guided-upgrade/
-**Pipeline state**: in-progress
+**Pipeline state**: done
 **Current stage pointer**: Stage 6
-**Last updated by**: dkify stage close at 2026-10-21T19:32Z
+**Last updated by**: dkify stage close at 2026-10-21T21:09Z
 
 ## Dashboard
 
-Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ✅  Stage 6 ⏳
+Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ✅  Stage 6 ✅
 
 ## Stage 1 — Setup and feasibility ✅
 
@@ -92,11 +92,11 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ✅  Stage 6 ⏳
 
 **Verification**: combinedhead c698b2da:3,773passed/218.09s, run20261021T142739-686f36 includingcapturedlegacycases; dkifycheckgreen,46serialtiminggreen. T015landedreview0.98, T0140.97, T0260.97. No runtime statechanged.
 
-## Stage 6 — Terminal, skills and integration ⏳
+## Stage 6 — Terminal, skills and integration ✅
 
 **Entry gate**: Stage 5 complete
 **Exit gate type**: runtime-green
-**Exit gate**: terminal and JSON workflows, both skills, complete isolated fleet integration, budgets and full gates green
+**Exit gate**: terminal and JSON workflows, both skills, complete isolated fleet integration, budgets and full gates green; local: gates and check green, not merged
 **Task range**: T016-T020,T027-T028
 **Delegated via**: dk-build
 **PR**: not opened
@@ -110,6 +110,8 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ✅  Stage 6 ⏳
 - ✅ T028 — Cold-preview watchdog bytecode preservation
 - ✅ T020 — Complete isolated workflow verification
 
+**Verification**: Combined head8256258aa67475eab192ef363f5520307c0ea210: 3,824 passed with no skips in467.80s (run20261021T155904-d128b4), includingcapturedlegacycases. dkifycheckgreen;46serialtimingchecks passed. All28taskslanded/reviewed, no activeblocker/highfinding. Core18,309/18,350. No realruntime/fleetupgradeperformed.
+
 ## Cumulative production state
 
 | Change | Where | Reversal |
@@ -120,6 +122,7 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ✅  Stage 6 ⏳
 | no runtime state changed | Stage 4 | — |
 | no runtime state changed | Stage 5 | — |
 | no runtime state changed | Stage 5 | — |
+| no runtime state changed | Stage 6 | — |
 
 ## New decisions by stage
 
@@ -130,4 +133,4 @@ Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ✅  Stage 6 ⏳
 - 2026-10-21: Split the original milestone outline into six stages so setup/foundation precedes the explicit owner-allocation stage; no approved budget change was inferred.
 - 2026-10-21: T001-T003 landed and independently approved; Stage 1 is ready for closure. T010 now explicitly declares later packaged schema copies; no production files were added.
 
-**Next action**: Run final combined Stage6 gates/check and serial timing, close locally, then complete pre-merge checklist.
+**Next action**: Review checklists/pre-merge.md; build complete locally on 821-guided-upgrade.
