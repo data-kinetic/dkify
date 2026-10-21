@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 
 import pytest
 
@@ -38,3 +39,19 @@ def test_doctor_names_the_kept_file_instead_of_advising_sync(edited, capsys):
     doctor.run(edited)
     out = capsys.readouterr().out
     assert SKILL in out and "dkify sync --force" in out and "agent surfaces are out of date" not in out
+
+
+@pytest.mark.parametrize("record", [None, [], {"files": None}, {"files": []},
+                                    {"files": {SKILL: None}}, {"blocks": None}, {"blocks": []}])
+@pytest.mark.parametrize("check", [False, True])
+def test_malformed_ownership_record_fails_clearly_without_changing_files(edited, capsys, record, check):
+    """#799: a JSON null record/section is a precondition error, never a crash or an ownership reset."""
+    state = edited / scaffold.SYNC_RECORD
+    state.write_text(json.dumps(record))
+    before = {p.relative_to(edited): p.read_bytes() for p in edited.rglob("*")
+              if p.is_file() and ".git" not in p.relative_to(edited).parts}
+    assert scaffold.sync(edited, check=check) == 2
+    output = capsys.readouterr().out
+    assert scaffold.SYNC_RECORD in output and "ownership record" in output
+    assert "AttributeError" not in output
+    assert all((edited / rel).read_bytes() == body for rel, body in before.items())
