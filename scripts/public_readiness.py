@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import datetime
 import hashlib
 import json
 import os
@@ -271,13 +272,165 @@ def identity(value: object) -> object:
 def make_inventory(local: dict, hosted: dict | None) -> dict:
     scope = {"local": local, "hosted": hosted}
     unavailable = hosted["unavailable"] if hosted else []
-    return {"format": FORMAT, "snapshot_id": uuid.uuid4().hex, "baseline": local["baseline"],
+    return {"format": FORMAT, "snapshot_id": uuid.uuid4().hex,
+            "observed_at": datetime.datetime.now(datetime.UTC).isoformat().replace("+00:00", "Z"),
+            "baseline": local["baseline"],
             "scope_digest": digest(identity(scope)), "scope": scope,
             "complete": not unavailable, "unavailable": unavailable,
             "restrictions": ["structural-only", "no-authority", "no-content-clearance"]}
 
 
+def matches(value: object, pattern: str) -> bool:
+    return isinstance(value, str) and re.fullmatch(pattern, value) is not None
+
+
+def integer(value: object, maximum: int | None = None) -> bool:
+    return type(value) is int and value >= 0 and (maximum is None or value <= maximum)
+
+
+def string_list(value: object) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+def validate_inventory(record: object) -> list[str]:
+    """Validate both frozen and current evidence before trusting any identity field.
+
+    No filesystem access or private input is included in failure reasons. Empty
+    trees and ref-less detached repositories are legitimate; missing evidence is not.
+    """
+    def require(condition):
+        if not condition:
+            raise ValueError
+    failures = []
+    if not isinstance(record, dict) or record.get("format") != FORMAT:
+        return ["unsupported_format"]
+    if (matches(record.get("scope_digest"), r"[0-9a-f]{64}")
+            and isinstance(record.get("scope"), dict)):
+        try:
+            if digest(identity(record["scope"])) != record["scope_digest"]:
+                failures.append("invalid_scope_digest")
+        except (TypeError, ValueError, AttributeError, RecursionError):
+            failures.append("invalid_inventory")
+    try:
+        scope = record["scope"]
+        local, hosted = scope["local"], scope["hosted"]
+        oid = r"[0-9a-f]{40}|[0-9a-f]{64}"
+        require(matches(record["snapshot_id"], r"[0-9a-f]{32}"))
+        require(matches(record["observed_at"], r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?Z"))
+        datetime.datetime.fromisoformat(record["observed_at"])
+        require(matches(record["baseline"], oid))
+        require(matches(record["scope_digest"], r"[0-9a-f]{64}"))
+        require(type(record["complete"]) is bool)
+        require(string_list(record["unavailable"]))
+        require(record["restrictions"] == ["structural-only", "no-authority", "no-content-clearance"])
+        require(isinstance(local, dict))
+        require(all(isinstance(local[k], str) and Path(local[k]).is_absolute()
+                   and "\0" not in local[k] for k in ("repository", "common_dir")))
+        require(local["baseline"] == record["baseline"])
+        require(string_list(local["consumer_objects"]) and all(matches(x, oid) for x in local["consumer_objects"]))
+        trees = local["worktrees"]
+        require(isinstance(trees, list) and trees)
+        ids, roots = [], []
+        def refs(value):
+            require(string_list(value))
+            names = []
+            for line in value:
+                name, object_id, symbolic = line.split(" ", 2)
+                for ref in (name, symbolic) if symbolic else (name,):
+                    require(ref.startswith("refs/") and not ref.endswith(("/", ".", ".lock")))
+                    require(not any(c in ref for c in ("..", "@{", "//", "\\")))
+                    require(not re.search(r"[\x00-\x20\x7f~^:?*\[]", ref))
+                require(matches(object_id, oid))
+                names.append(name)
+            require(len(names) == len(set(names)))
+        refs(local["refs"])
+        for tree in trees:
+            require(isinstance(tree, dict))
+            registration = tree["registration"]
+            require(isinstance(registration, dict) and all(isinstance(v, str) for v in registration.values()))
+            root = registration["worktree"]
+            require(Path(root).is_absolute() and "\0" not in root)
+            roots.append(os.path.normpath(root))
+            require(matches(tree["head"], oid) and registration["HEAD"] == tree["head"])
+            require(("branch" in registration) != ("detached" in registration))
+            if "branch" in registration:
+                refs([registration["branch"] + " " + tree["head"] + " "])
+            refs(tree["refs"])
+            if "branch" in registration:
+                require(any(line.split(" ", 2)[:2] == [registration["branch"], tree["head"]] for line in tree["refs"]))
+            require(string_list(tree["reflogs"]) and string_list(tree["reflog_objects"]))
+            for line in tree["reflogs"] + tree["reflog_objects"]:
+                require(matches(line.split(" ", 1)[0], oid) and "\0" not in line)
+            require(tree["index_sha256"] is None or matches(tree["index_sha256"], r"[0-9a-f]{64}"))
+            index = tree["index"]
+            require(isinstance(index, str) and (not index or index.endswith("\0")))
+            tracked, stages = set(), set()
+            for line in index.split("\0"):
+                if line:
+                    metadata, path = line.split("\t", 1)
+                    mode, object_id, stage = metadata.split(" ")
+                    require(mode in {"100644", "100755", "120000", "160000"})
+                    require(matches(object_id, oid) and stage in {"0", "1", "2", "3"})
+                    safe_relative(path)
+                    require((path, stage) not in stages)
+                    stages.add((path, stage))
+                    tracked.add(path)
+            require(tree["index_sha256"] is not None or not index)
+            entries = tree["entries"]
+            require(isinstance(entries, list))
+            paths, tracked_entries = [], set()
+            for entry in entries:
+                require(isinstance(entry, dict) and matches(entry["id"], r"[0-9a-f]{32}"))
+                ids.append(entry["id"])
+                path = entry["path"]
+                safe_relative(path)
+                paths.append(path)
+                require(entry["category"] in {"tracked", "untracked", "ignored"})
+                if entry["category"] == "tracked":
+                    tracked_entries.add(path)
+                kind = entry["kind"]
+                require(kind in {"file", "symlink", "missing", "directory", "special", "boundary"})
+                if kind in {"file", "symlink", "directory", "special"}:
+                    require(integer(entry["mode"], 0o7777) and integer(entry["size"]))
+                if kind == "file":
+                    require(matches(entry["sha256"], r"[0-9a-f]{64}"))
+                if kind == "symlink":
+                    require(isinstance(entry["target"], str) and entry["target"] and "\0" not in entry["target"])
+                if kind in {"directory", "special"}:
+                    require(entry["boundary"] is True)
+                if kind == "boundary":
+                    require(entry["reason"] in {"symlink_parent", "external_connection"})
+            require(len(paths) == len(set(paths)) and tracked == tracked_entries)
+            require(tree["status"]["basis"] == "raw-index-and-files")
+            require(integer(tree["status"]["entries"]) and tree["status"]["entries"] == len(entries))
+        if len(ids) != len(set(ids)):
+            failures.append("duplicate_item")
+        require(len(roots) == len(set(roots)) and os.path.normpath(local["repository"]) in roots)
+        require(any(t["head"] == local["baseline"] and os.path.normpath(t["registration"]["worktree"]) == os.path.normpath(local["repository"]) for t in trees))
+        source_tree = next(t for t in trees if os.path.normpath(t["registration"]["worktree"]) == os.path.normpath(local["repository"]))
+        require(source_tree["refs"] == local["refs"])
+        if hosted is None:
+            require(record["unavailable"] == [] and record["complete"] is True)
+        else:
+            require(isinstance(hosted, dict) and matches(hosted["repository"], r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"))
+            requested, unavailable, records = hosted["requested"], hosted["unavailable"], hosted["records"]
+            require(string_list(requested) and requested and len(requested) == len(set(requested)))
+            require(set(requested) <= HOSTED.keys() and string_list(unavailable))
+            require(len(unavailable) == len(set(unavailable)) and isinstance(records, dict))
+            require(not set(records) & set(unavailable) and set(records) | set(unavailable) == set(requested))
+            require(all(isinstance(pages, list) and pages and all(isinstance(page, (dict, list)) for page in pages) for pages in records.values()))
+            require(hosted["coverage"] == "candidate-metadata-only" and hosted["content_reviewed"] is False)
+            require(record["unavailable"] == unavailable and record["complete"] == (not unavailable))
+    except (KeyError, TypeError, ValueError, AttributeError, RecursionError, Refusal):
+        failures.append("invalid_inventory")
+    if record.get("complete") is not True or record.get("unavailable"):
+        failures.append("incomplete_coverage")
+    return sorted(set(failures))
+
+
 def projection(manifest: dict) -> dict:
+    if set(validate_inventory(manifest)) - {"incomplete_coverage"}:
+        raise Refusal("invalid_inventory")
     counts = {"worktrees": len(manifest["scope"]["local"]["worktrees"]),
               "refs": len(manifest["scope"]["local"]["refs"])}
     for tree in manifest["scope"]["local"]["worktrees"]:
@@ -292,30 +445,32 @@ def projection(manifest: dict) -> dict:
 def verify(manifest: dict, current: dict, dispositions: list[dict] | None = None,
            approval: dict | None = None, purpose: str | None = None) -> list[str]:
     """Fail closed on omissions/drift. Approval authenticity always needs a person."""
-    failures = []
-    if manifest.get("format") != FORMAT or current.get("format") != FORMAT:
-        return ["unsupported_format"]
-    for record in (manifest, current):
-        if record.get("scope_digest") != digest(identity(record.get("scope"))):
-            failures.append("invalid_scope_digest")
-        if not record.get("complete") or record.get("unavailable"):
-            failures.append("incomplete_coverage")
-    if manifest.get("scope_digest") != current.get("scope_digest"):
+    failures = validate_inventory(manifest) + validate_inventory(current)
+    if not isinstance(manifest, dict) or not isinstance(current, dict):
+        return sorted(set(failures))
+    # Comparing a well-formed digest is safe even when other evidence is absent.
+    if (matches(manifest.get("scope_digest"), r"[0-9a-f]{64}")
+            and matches(current.get("scope_digest"), r"[0-9a-f]{64}")
+            and manifest["scope_digest"] != current["scope_digest"]):
         failures.append("source_drift")
+    if failures:
+        return sorted(set(failures))
     items = [entry for tree in manifest["scope"]["local"]["worktrees"] for entry in tree["entries"]]
     ids = [entry["id"] for entry in items]
-    if len(ids) != len(set(ids)):
-        failures.append("duplicate_item")
     if dispositions is not None:
+        if (not isinstance(dispositions, list) or any(not isinstance(row, dict)
+                or not isinstance(row.get("item_id"), str) for row in dispositions)):
+            return ["invalid_disposition"]
         selected = [row.get("item_id") for row in dispositions]
         if len(selected) != len(set(selected)):
             failures.append("duplicate_disposition")
         if set(selected) != set(ids):
             failures.append("disposition_coverage")
-        if any(row.get("action") not in {"retain", "move", "private-archive", "remove"} for row in dispositions):
+        if any(not isinstance(row.get("action"), str) or row["action"] not in
+               {"retain", "move", "private-archive", "remove"} for row in dispositions):
             failures.append("invalid_disposition")
     if purpose is not None:
-        if not approval or approval.get("scope_digest") != manifest["scope_digest"] or approval.get("purpose") != purpose:
+        if not isinstance(approval, dict) or approval.get("scope_digest") != manifest["scope_digest"] or approval.get("purpose") != purpose:
             failures.append("missing_or_stale_authority")
         # No machine field can authenticate an owner instruction. Always require independent review.
         failures.append("manual_authority_required")
@@ -350,7 +505,9 @@ def read_blob(path: Path) -> bytes:
 
 def checked_blob(directory: Path, record: dict) -> bytes:
     name = record["artifact"]
-    if Path(name).name != name or name in {"", ".", ".."}:
+    if (not isinstance(name, str) or not integer(record["size"])
+            or not matches(record["sha256"], r"[0-9a-f]{64}")
+            or Path(name).name != name or name in {"", ".", ".."}):
         raise Refusal("invalid_backup")
     try:
         data = read_blob(directory / name)
@@ -364,6 +521,8 @@ def checked_blob(directory: Path, record: dict) -> bytes:
 def validate_snapshot(project: Path, snapshot: dict) -> dict:
     """Bind recovery to a real, complete local inventory, not self-asserted status."""
     try:
+        if validate_inventory(snapshot):
+            raise Refusal("invalid_snapshot")
         local = snapshot["scope"]["local"]
         required = {"repository", "common_dir", "baseline", "refs", "worktrees", "consumer_objects"}
         if not required <= local.keys() or not local["worktrees"]:
@@ -414,8 +573,11 @@ def all_objects(project: Path, local: dict) -> list[str]:
 
 
 def safe_relative(relative: str) -> Path:
+    if not isinstance(relative, str) or "\0" in relative:
+        raise Refusal("unsafe_source_path")
     path = Path(relative)
-    if path.is_absolute() or not path.parts or any(p in {"..", ".git"} for p in path.parts):
+    if (path.is_absolute() or not path.parts or str(path) != relative
+            or any(p == ".." or p.lower().rstrip(" .") == ".git" for p in path.parts)):
         raise Refusal("unsafe_source_path")
     return path
 
@@ -436,6 +598,60 @@ def safe_link(relative: str, target: str) -> None:
         raise Refusal("unsafe_source_link")
 
 
+def validate_links(entries: list[dict]) -> None:
+    """Resolve the complete selected namespace in memory, never external targets.
+
+    Resolve links before processing the following '..': lexical normalization alone
+    loses the semantics of a link pointing at an ancestor. Explicit leaf/ancestor
+    collisions cannot be materialized safely, regardless of restoration order.
+    """
+    namespace = {tuple(safe_relative(e["path"]).parts): e for e in entries}
+    if len(namespace) != len(entries):
+        raise Refusal("unsafe_source_link")
+    for parts in namespace:
+        if any(parts[:n] in namespace for n in range(1, len(parts))):
+            raise Refusal("unsafe_source_link")
+    remaining = 10000
+    def resolve(parts, active):
+        nonlocal remaining
+        resolved = []
+        for part in parts:
+            remaining -= 1
+            if remaining < 0:
+                raise Refusal("unsafe_source_link")
+            if part in {"", "."}:
+                continue
+            if part == "..":
+                if not resolved:
+                    raise Refusal("unsafe_source_link")
+                resolved.pop()
+                continue
+            if part.lower().rstrip(" .") == ".git":
+                raise Refusal("unsafe_source_link")
+            resolved.append(part)
+            key = tuple(resolved)
+            entry = namespace.get(key)
+            if entry and entry["kind"] == "symlink":
+                target = entry["target"]
+                if (key in active or len(active) >= 128 or not isinstance(target, str)
+                        or not target or "\0" in target or Path(target).is_absolute()):
+                    raise Refusal("unsafe_source_link")
+                resolved = resolve([*resolved[:-1], *target.split("/")], active | {key})
+        return resolved
+    for key, entry in namespace.items():
+        if entry["kind"] == "symlink":
+            resolve(list(key), set())
+
+
+def selected_ids(selection: object) -> set[str]:
+    if not isinstance(selection, list) or any(not matches(x, r"[0-9a-f]{32}") for x in selection):
+        raise Refusal("invalid_selection")
+    result = set(selection)
+    if len(result) != len(selection):
+        raise Refusal("invalid_selection")
+    return result
+
+
 def backup(project: Path, snapshot: dict, destination: Path, selection: list[str] | None = None) -> dict:
     """Capture every local object, exact indexes and explicitly bounded file state.
 
@@ -449,15 +665,15 @@ def backup(project: Path, snapshot: dict, destination: Path, selection: list[str
         raise Refusal("nonempty_destination")
     local = validate_snapshot(project, snapshot)
     objects = all_objects(project, local)
-    selected = set(selection) if selection is not None else None
-    if selected is not None and len(selected) != len(selection):
-        raise Refusal("invalid_selection")
+    selected = selected_ids(selection) if selection is not None else None
     entries = [e for t in local["worktrees"] for e in t["entries"]]
     eligible = {e["id"] for e in entries if e["kind"] in {"file", "symlink", "missing"}}
     mandatory = {e["id"] for e in entries if e["category"] == "tracked" and e["kind"] in {"file", "symlink", "missing"}}
     if selected is not None and (not selected <= eligible or not mandatory <= selected):
         raise Refusal("invalid_selection")
     selected = eligible if selected is None else selected
+    for tree in local["worktrees"]:
+        validate_links([e for e in tree["entries"] if e["id"] in selected])
     saved = {"format": "dk.readiness.backup.v1", "snapshot_id": snapshot["snapshot_id"],
              "scope_digest": snapshot["scope_digest"], "objects": objects, "trees": [],
              "boundaries": len(entries) - len(eligible), "excluded_files": len(eligible - selected),
@@ -520,6 +736,13 @@ def read_source(path: Path) -> bytes:
 
 
 def backup_projection(saved: dict) -> dict:
+    # Project only validated identifiers and actual integer counts, never free text.
+    if (not isinstance(saved, dict) or not matches(saved.get("snapshot_id"), r"[0-9a-f]{32}")
+            or any(not matches(saved.get(k), r"[0-9a-f]{64}") for k in ("scope_digest", "backup_digest"))
+            or any(not integer(saved.get(k)) for k in ("boundaries", "excluded_files"))
+            or not isinstance(saved.get("objects"), list) or not isinstance(saved.get("trees"), list)
+            or any(not isinstance(t, dict) or not isinstance(t.get("files"), list) for t in saved["trees"])):
+        raise Refusal("invalid_backup")
     return {"snapshot_id": saved["snapshot_id"], "scope_digest": saved["scope_digest"],
             "backup_digest": saved["backup_digest"], "objects": len(saved["objects"]),
             "worktrees": len(saved["trees"]), "files": sum(len(t["files"]) for t in saved["trees"]),
@@ -537,17 +760,26 @@ def restore_proof(project: Path, snapshot: dict, source: Path, destination: Path
     local = validate_snapshot(project, snapshot)
     saved = read_private(private / "backup.json")
     try:
+        if not isinstance(saved, dict):
+            raise Refusal("invalid_backup")
         unsigned = {k: v for k, v in saved.items() if k != "backup_digest"}
         if (saved["format"] != "dk.readiness.backup.v1" or digest(unsigned) != saved["backup_digest"]
                 or saved["snapshot_id"] != snapshot["snapshot_id"] or saved["scope_digest"] != snapshot["scope_digest"]
                 or len(saved["trees"]) != len(local["worktrees"])
                 or saved["objects"] != all_objects(project, local)):
             raise Refusal("invalid_backup")
-        eligible = {e["id"] for t in local["worktrees"] for e in t["entries"] if e["kind"] in {"file", "symlink", "missing"}}
-        selected = saved["selection"]
-        if (len(selected) != len(set(selected)) or not set(selected) <= eligible
-                or saved["excluded_files"] != len(eligible - set(selected))):
+        entries = [e for t in local["worktrees"] for e in t["entries"]]
+        eligible = {e["id"] for e in entries if e["kind"] in {"file", "symlink", "missing"}}
+        mandatory = {e["id"] for e in entries if e["category"] == "tracked" and e["id"] in eligible}
+        selected = selected_ids(saved["selection"])
+        if (not selected <= eligible or not mandatory <= selected
+                or not integer(saved["boundaries"]) or saved["boundaries"] != len(entries) - len(eligible)
+                or not integer(saved["excluded_files"]) or saved["excluded_files"] != len(eligible - selected)
+                or saved["object_format"] != git(project, "rev-parse", "--show-object-format").decode().strip()):
             raise Refusal("invalid_backup")
+        backup_projection(saved)
+        for tree in local["worktrees"]:
+            validate_links([e for e in tree["entries"] if e["id"] in selected])
         pack = checked_blob(private, saved["pack"])
         for number, (record, tree) in enumerate(zip(saved["trees"], local["worktrees"])):
             root = scratch / f"tree-{number:04d}"
@@ -581,8 +813,12 @@ def restore_proof(project: Path, snapshot: dict, source: Path, destination: Path
                 if not re.fullmatch(r"sharedindex\.[0-9a-f]{40,64}", item["name"]):
                     raise Refusal("invalid_backup")
                 write_blob(gitdir, item["name"], checked_blob(private, item))
-            if record["index"]:
-                data = checked_blob(private, record["index"])
+            index = record["index"]
+            if ((tree["index_sha256"] is None and index is not None)
+                    or (tree["index_sha256"] is not None and not isinstance(index, dict))):
+                raise Refusal("invalid_backup")
+            if index is not None:
+                data = checked_blob(private, index)
                 algorithm = hashlib.sha1 if saved["object_format"] == "sha1" else hashlib.sha256
                 length = algorithm().digest_size
                 if hashlib.sha256(data).hexdigest() != tree["index_sha256"] or algorithm(data[:-length]).digest() != data[-length:]:
@@ -675,6 +911,8 @@ def main(argv: list[str] | None = None) -> int:
             snapshot = read_private(args.manifest)
             if args.operation == "backup":
                 selected = read_private(args.selection) if args.selection else None
+                if args.selection:
+                    selected_ids(selected)
                 saved = backup(args.project, snapshot, args.private_dir, selected)
                 payload = {**backup_projection(saved), "complete": True, "restoration_proven": False}
             else:
@@ -692,7 +930,7 @@ def main(argv: list[str] | None = None) -> int:
     except Refusal as exc:
         emit.result({"operation": args.operation, "complete": False, "reason": str(exc)}, "Readiness precondition failed")
         return 2
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
         emit.result({"operation": args.operation, "complete": False, "reason": "invalid_or_unavailable_evidence"}, "Readiness evidence unavailable")
         return 2
 
