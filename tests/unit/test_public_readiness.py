@@ -419,3 +419,283 @@ def test_backup_keeps_reflog_only_commit_and_source_refs_unchanged(repo, tmp_pat
     assert pr.restore_proof(repo, frozen, private, scratch)['complete']
     assert git(scratch / 'tree-0000', 'show', abandoned + ':reflog-only') == 'retained before reset'
     assert git(repo, 'for-each-ref', '--format=%(refname) %(objectname)') == before
+
+
+def rehash_inventory(record):
+    record['scope_digest'] = pr.digest(pr.identity(record['scope']))
+    return record
+
+
+@pytest.mark.parametrize('which', [0, 1])
+@pytest.mark.parametrize('damage', ['empty', 'baseline', 'snapshot', 'coverage', 'local', 'worktree', 'entries', 'index', 'duplicate', 'boolean'])
+def test_verify_validates_both_inventories_before_comparison(repo, which, damage):
+    pair = [manifest(repo), manifest(repo)]
+    record = pair[which]
+    local = record['scope']['local']
+    tree = local['worktrees'][0]
+    if damage == 'empty':
+        record['scope'] = {'local': {'worktrees': []}}
+    elif damage == 'baseline':
+        record['baseline'] = 'restricted arbitrary text'
+    elif damage == 'snapshot':
+        del record['snapshot_id']
+    elif damage == 'coverage':
+        del record['unavailable']
+    elif damage == 'local':
+        del local['common_dir']
+    elif damage == 'worktree':
+        local['worktrees'] = []
+    elif damage == 'entries':
+        tree['entries'] = []
+    elif damage == 'index':
+        del tree['index_sha256']
+    elif damage == 'duplicate':
+        tree['entries'][1]['id'] = tree['entries'][0]['id']
+    else:
+        tree['entries'][0]['mode'] = True
+    rehash_inventory(record)
+    assert pr.verify(*pair)
+    if damage == 'duplicate':
+        assert 'duplicate_item' in pr.verify(*pair)
+
+
+def test_valid_empty_tracked_tree_and_detached_no_refs(repo):
+    git(repo, 'rm', '-q', 'tracked', '.gitignore')
+    git(repo, 'commit', '-qm', 'empty tree')
+    git(repo, 'checkout', '--detach', '-q')
+    for ref in git(repo, 'for-each-ref', '--format=%(refname)').splitlines():
+        git(repo, 'update-ref', '-d', ref)
+    current = manifest(repo)
+    assert current['scope']['local']['refs'] == []
+    assert current['scope']['local']['worktrees'][0]['entries'] == []
+    assert pr.verify(current, manifest(repo)) == []
+
+
+@pytest.mark.parametrize('case', ['escape', 'cycle', 'metadata', 'ancestor'])
+def test_selected_link_graph_rejects_indirect_unsafe_targets(repo, tmp_path, case):
+    (repo / 'foo').mkdir()
+    if case == 'escape':
+        (repo / 'foo/bar').symlink_to('..')
+        (repo / 'foo/link').symlink_to('bar/../outside')
+    elif case == 'cycle':
+        (repo / 'foo/a').symlink_to('b')
+        (repo / 'foo/b').symlink_to('a')
+    elif case == 'metadata':
+        (repo / 'foo/bar').symlink_to('..')
+        (repo / 'foo/link').symlink_to('bar/.git/config')
+    else:
+        # Exercise the pure graph validator: source collection won't traverse this.
+        entries = [{'path': 'parent', 'kind': 'symlink', 'target': '.'},
+                   {'path': 'parent/child', 'kind': 'file'}]
+        with pytest.raises(pr.Refusal, match='unsafe_source_link'):
+            pr.validate_links(entries)
+        return
+    private = tmp_path / 'backup'
+    private.mkdir(mode=0o700)
+    with pytest.raises(pr.Refusal, match='unsafe_source_link'):
+        pr.backup(repo, manifest(repo), private)
+    assert not (private / 'backup.json').exists()
+
+
+def test_selected_link_graph_preserves_benign_chains(repo, tmp_path):
+    (repo / 'foo').mkdir()
+    (repo / 'foo/target').write_text('safe')
+    (repo / 'foo/first').symlink_to('target')
+    (repo / 'second').symlink_to('foo/first')
+    frozen, private, saved = backup_fixture(repo, tmp_path)
+    scratch = tmp_path / 'scratch'
+    scratch.mkdir(mode=0o700)
+    assert pr.restore_proof(repo, frozen, private, scratch)['complete']
+    assert (scratch / 'tree-0000/second').read_text() == 'safe'
+
+
+@pytest.mark.parametrize('field,value', [('boundaries', 0), ('boundaries', True),
+                                        ('boundaries', 'private text'), ('excluded_files', False),
+                                        ('selection', {}), ('snapshot_id', 'private text'),
+                                        ('object_format', 'private text')])
+def test_restore_recomputes_typed_coverage_after_rehash(repo, tmp_path, field, value):
+    (repo / 'ignored').mkdir()
+    (repo / 'ignored/private').write_text('boundary')
+    frozen, private, saved = backup_fixture(repo, tmp_path)
+    saved[field] = value
+    saved['backup_digest'] = pr.digest({k: v for k, v in saved.items() if k != 'backup_digest'})
+    (private / 'backup.json').write_text(json.dumps(saved))
+    scratch = tmp_path / 'scratch'
+    scratch.mkdir(mode=0o700)
+    with pytest.raises(pr.Refusal, match='invalid_backup'):
+        pr.restore_proof(repo, frozen, private, scratch)
+
+
+@pytest.mark.parametrize('selection', [{}, 'text', [True], [['nested']]])
+def test_selection_requires_json_array_of_exact_ids(repo, tmp_path, selection):
+    private = tmp_path / 'backup'
+    private.mkdir(mode=0o700)
+    with pytest.raises(pr.Refusal, match='invalid_selection'):
+        pr.backup(repo, manifest(repo), private, selection)
+    assert not (private / 'backup.json').exists()
+
+
+def test_projections_refuse_unchecked_scalars_without_disclosure(repo, tmp_path, capsys):
+    frozen, private, saved = backup_fixture(repo, tmp_path)
+    frozen['snapshot_id'] = 'private path or credential'
+    with pytest.raises(pr.Refusal):
+        pr.projection(frozen)
+    saved['boundaries'] = 'private path or credential'
+    with pytest.raises(pr.Refusal):
+        pr.backup_projection(saved)
+    assert 'private path or credential' not in capsys.readouterr().out
+
+
+def test_inventory_required_fields_and_rehashed_consistency(repo):
+    frozen = manifest(repo)
+    for original, keys in [(frozen, ['snapshot_id', 'observed_at', 'baseline', 'unavailable', 'restrictions', 'complete']),
+                           (frozen['scope']['local'], ['repository', 'common_dir', 'refs', 'consumer_objects']),
+                           (frozen['scope']['local']['worktrees'][0],
+                            ['registration', 'head', 'index', 'index_sha256', 'entries', 'refs', 'status', 'reflogs', 'reflog_objects'])]:
+        for key in keys:
+            damaged = copy.deepcopy(frozen)
+            target = damaged if original is frozen else damaged['scope']['local']
+            if original is frozen['scope']['local']['worktrees'][0]:
+                target = target['worktrees'][0]
+            del target[key]
+            rehash_inventory(damaged)
+            assert pr.verify(damaged, damaged), key
+    omitted = copy.deepcopy(frozen)
+    omitted['scope']['local']['refs'] = []
+    omitted['scope']['local']['worktrees'][0]['refs'] = []
+    rehash_inventory(omitted)
+    assert 'invalid_inventory' in pr.verify(omitted, omitted)
+    for malformed in (None, [], 'restricted text', True, {'format': pr.FORMAT}):
+        assert pr.verify(malformed, frozen)
+        assert pr.verify(frozen, malformed)
+
+
+def test_valid_hosted_incomplete_coverage_projects_only_safe_counts(repo):
+    hosted = {'repository': 'owner/project', 'requested': ['pulls', 'artifacts'],
+              'records': {'pulls': [[]]}, 'unavailable': ['artifacts'],
+              'coverage': 'candidate-metadata-only', 'content_reviewed': False}
+    frozen = pr.make_inventory(pr.local_inventory(repo), hosted)
+    assert pr.verify(frozen, frozen) == ['incomplete_coverage']
+    assert pr.projection(frozen)['unavailable_categories'] == 1
+    hosted['unavailable'] = []
+    forged = pr.make_inventory(pr.local_inventory(repo), hosted)
+    assert 'invalid_inventory' in pr.verify(forged, forged)
+
+
+def test_restore_rechecks_link_graph_even_with_rehashed_metadata(repo, tmp_path):
+    (repo / 'safe').symlink_to('tracked')
+    frozen, private, saved = backup_fixture(repo, tmp_path)
+    saved = copy.deepcopy(saved)
+    # The frozen inventory independently binds link metadata, even if the manifest
+    # attacker updates its own digest along with the unsafe target.
+    entry = next(item['entry'] for item in saved['trees'][0]['files'] if item['entry']['path'] == 'safe')
+    entry['target'] = '../outside'
+    saved['backup_digest'] = pr.digest({k: v for k, v in saved.items() if k != 'backup_digest'})
+    (private / 'backup.json').write_text(json.dumps(saved))
+    scratch = tmp_path / 'scratch'
+    scratch.mkdir(mode=0o700)
+    with pytest.raises(pr.Refusal, match='invalid_backup'):
+        pr.restore_proof(repo, frozen, private, scratch)
+    assert not (scratch / 'tree-0000/safe').exists()
+
+
+@pytest.mark.parametrize('explicit_selection', ['dictionary', None])
+def test_cli_dictionary_selection_and_malformed_verify_are_safe(repo, tmp_path, capsys, explicit_selection):
+    evidence = tmp_path / 'evidence'
+    evidence.mkdir(mode=0o700)
+    frozen = manifest(repo)
+    snapshot = pr.write_private(evidence, 'inventory.json', frozen)
+    selected = {e['id']: True for e in frozen['scope']['local']['worktrees'][0]['entries']} if explicit_selection == 'dictionary' else None
+    selection = pr.write_private(evidence, 'selection.json', selected)
+    private = tmp_path / 'backup'
+    private.mkdir(mode=0o700)
+    assert pr.main(['--json', 'backup', '--project', str(repo), '--manifest', str(snapshot),
+                    '--private-dir', str(private), '--selection', str(selection)]) == 2
+    assert 'invalid_selection' in capsys.readouterr().out
+    bad = pr.write_private(evidence, 'bad.json', {'format': pr.FORMAT, 'scope': {'local': {'worktrees': []}},
+                                               'snapshot_id': 'private credential'})
+    assert pr.main(['--json', 'verify', '--manifest', str(bad), '--current', str(bad)]) == 1
+    output = capsys.readouterr().out
+    assert 'invalid_inventory' in output and 'private credential' not in output
+
+
+def test_observation_time_is_actual_utc_validated_and_outside_scope_identity(repo):
+    first, second = manifest(repo), manifest(repo)
+    assert first['observed_at'].endswith('Z')
+    assert pr.datetime.datetime.fromisoformat(first['observed_at']).tzinfo == pr.datetime.UTC
+    assert pr.verify(first, second) == []
+    for timestamp in ('private credential', '2026-99-99T00:00:00Z', True):
+        forged = copy.deepcopy(first)
+        forged['observed_at'] = timestamp
+        assert 'invalid_inventory' in pr.verify(forged, second)
+
+
+@pytest.mark.parametrize('kind', ['file', 'missing', 'symlink'])
+def test_selected_namespace_refuses_leaf_ancestor_collisions(kind):
+    entries = [{'path': 'a', 'kind': kind, 'target': '.'},
+               {'path': 'a/child', 'kind': 'symlink', 'target': '../a'}]
+    with pytest.raises(pr.Refusal, match='unsafe_source_link'):
+        pr.validate_links(entries)
+
+
+def test_selected_namespace_refuses_overdeep_chains_without_recursion_error():
+    entries = [{'path': f'link{i}', 'kind': 'symlink', 'target': f'link{i+1}'} for i in range(150)]
+    with pytest.raises(pr.Refusal, match='unsafe_source_link'):
+        pr.validate_links(entries)
+
+
+def test_nested_and_wrong_type_evidence_returns_static_failures(repo, tmp_path, capsys, monkeypatch):
+    frozen = manifest(repo)
+    nested = {}
+    for _ in range(1100):
+        nested = {'nested': nested}
+    damaged = copy.deepcopy(frozen)
+    damaged['scope']['additional'] = nested
+    assert 'invalid_inventory' in pr.verify(damaged, frozen)
+    assert pr.verify(frozen, frozen, dispositions=[{'item_id': 'opaque', 'action': []}])
+    private = tmp_path / 'evidence'
+    private.mkdir(mode=0o700)
+    evidence = pr.write_private(private, 'nested.json', {})
+    # JSON decoder recursion behavior differs between supported Python versions.
+    # Explicitly prove the CLI's decoder-failure boundary, without echoing it.
+    def unavailable(_path):
+        raise RecursionError("restricted credential")
+    monkeypatch.setattr(pr, 'read_private', unavailable)
+    assert pr.main(['--json', 'verify', '--manifest', str(evidence), '--current', str(evidence)]) == 2
+    output = capsys.readouterr().out
+    assert 'invalid_or_unavailable_evidence' in output and 'restricted credential' not in output
+
+
+@pytest.mark.parametrize('value', [None, [], False, 'restricted backup data'])
+def test_cli_non_object_backup_is_static_refusal(repo, tmp_path, capsys, value):
+    frozen, private, saved = backup_fixture(repo, tmp_path)
+    (private / 'backup.json').write_text(json.dumps(value))
+    evidence = tmp_path / 'evidence'
+    evidence.mkdir(mode=0o700)
+    snapshot = pr.write_private(evidence, 'inventory.json', frozen)
+    scratch = tmp_path / 'scratch'
+    scratch.mkdir(mode=0o700)
+    assert pr.main(['--json', 'restore-proof', '--project', str(repo), '--manifest', str(snapshot),
+                    '--private-dir', str(private), '--scratch-dir', str(scratch)]) == 2
+    output = capsys.readouterr().out
+    assert 'invalid_backup' in output and 'restricted backup data' not in output
+
+
+@pytest.mark.parametrize('value', [None, False, {}])
+def test_empty_tree_raw_index_cannot_be_omitted_from_rehashed_backup(repo, tmp_path, value):
+    git(repo, 'rm', '-q', 'tracked', '.gitignore')
+    git(repo, 'commit', '-qm', 'empty tree')
+    frozen, private, saved = backup_fixture(repo, tmp_path)
+    tree = frozen['scope']['local']['worktrees'][0]
+    assert tree['index'] == '' and tree['index_sha256'] is not None
+    good = tmp_path / 'good'
+    good.mkdir(mode=0o700)
+    assert pr.restore_proof(repo, frozen, private, good)['complete']
+    assert pr.hashlib.sha256((good / 'tree-0000/.git/index').read_bytes()).hexdigest() == tree['index_sha256']
+    saved['trees'][0]['index'] = value
+    saved['backup_digest'] = pr.digest({k: v for k, v in saved.items() if k != 'backup_digest'})
+    (private / 'backup.json').write_text(json.dumps(saved))
+    bad = tmp_path / 'bad'
+    bad.mkdir(mode=0o700)
+    with pytest.raises(pr.Refusal, match='invalid_backup'):
+        pr.restore_proof(repo, frozen, private, bad)
