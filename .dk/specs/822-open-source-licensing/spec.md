@@ -27,4 +27,4 @@ dkify has an Apache-2.0 default license, an explicit MIT-0 list for reusable sca
 
 - Nick approved the preceding Apache-2.0/scoped MIT-0 proposal and requested implementation, commit and PR.
 - Copyright holder: **Data Kinetic Corp** (2026-10-22).
-- Imported dkav3 schema/corpus rights: a separate question is pending; default to recording the missing confirmation without asserting a grant for those files.
+- Imported dkav3 schema/corpus rights: Nick explicitly confirmed Data Kinetic Corp owns them and authorizes Apache-2.0 on 2026-10-22. Record that authority and preserve source/digest provenance.

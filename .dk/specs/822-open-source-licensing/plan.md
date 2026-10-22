@@ -9,7 +9,7 @@ Add canonical Apache-2.0 and MIT-0 texts, a NOTICE, a human-readable licensing g
 ## Sequence
 
 1. Inventory the shared assets and known imported material; record the owner's authority and outstanding publication questions.
-2. Add licenses, scope map, contribution terms and provenance notes. Align package metadata, Context Mode wrapper metadata, container labels/build inputs and README/development links.
+2. Add licenses, scope map, contribution terms and provenance notes. Align package metadata, Context Mode wrapper metadata, container labels/build inputs and README/development links. Record the owner ruling in decisions.md and the licensing portion of intent 017 without marking publication clearance complete.
 3. Verify exact scope and retained notices, distribution contents and build-context inputs; run the full configured test gate and timing checks.
 4. Commit via the task loop, inspect the final diff and open a PR to main. No version bump, merge, release or visibility change.
 
@@ -26,6 +26,8 @@ Add canonical Apache-2.0 and MIT-0 texts, a NOTICE, a human-readable licensing g
 Primary sources: [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0.txt), [MIT-0](https://opensource.org/license/mit-0), [REUSE 3.3 file-map semantics](https://reuse.software/spec-3.3/), [Hatch metadata](https://hatch.pypa.io/1.16/config/metadata/), [DCO 1.1](https://developercertificate.org/).
 
 Add a focused licensing regression for exact scaffold scope, package metadata/license-file closure, container build-context closure and optional dependency separation. Validate a temporary local build's contents without publishing artifacts. Existing image tests prove pinned build inputs. Then `dkify task verify T001` runs the configured full non-timing gate; timing tests run serially.
+
+The first full run rejected the Context Mode lock's obsolete whole-file digest after its wrapper license changed. Update that digest with an additional byte-level proof that reverting only the root license recreates the original lock. Also include the declared license files in the actual-upgrade source fixture so the copied pyproject remains buildable. Add both consumers to T001 ownership before retrying; do not weaken dependency integrity or build requirements.
 
 ## Risks and boundaries
 

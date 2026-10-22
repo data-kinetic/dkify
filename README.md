@@ -67,3 +67,9 @@ Shortcuts and helpers:
 For the source layout, maintainer setup and checks, see [the development guide](docs/development.md). Standalone work briefs follow the [numbered intent convention](docs/intents.md); implementation plans live with their feature specs.
 
 The [preserved planning drafts](docs/planning-drafts.md) describe proposed directions and are not the supported beta contract.
+
+## License and contributions
+
+Copyright 2026 Data Kinetic Corp. dkify-owned code and documentation use [Apache-2.0](LICENSE); the exact reusable scaffold assets listed in [REUSE.toml](REUSE.toml) use [MIT-0](LICENSES/MIT-0.txt). See [licensing and generated-file scope](LICENSING.md), [third-party notices](THIRD_PARTY_NOTICES.md) and [contribution guidance](CONTRIBUTING.md). Your independently authored application code is yours to license.
+
+The repository remains a private beta. [Outstanding publication and rights checks](docs/licensing-review.md) remain separate from adopting these licenses.

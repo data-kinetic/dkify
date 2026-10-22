@@ -10,6 +10,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tomllib
 
 import pytest
 
@@ -299,6 +300,13 @@ def actual_cli(dk, upstream, tmp_path):
     source, _ = upstream
     for name in ('pyproject.toml', 'README.md'):
         shutil.copyfile(REPO / name, source / name)
+    # Real source installs require the same license payloads as a complete checkout.
+    metadata = tomllib.loads((source / 'pyproject.toml').read_text())['project']
+    for pattern in metadata.get('license-files', []):
+        for original in REPO.glob(pattern):
+            destination = source / original.relative_to(REPO)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(original, destination)
     git(source, 'add', '.')
     git(source, 'commit', '-qm', 'buildable target')
     commit = git(source, 'rev-parse', 'HEAD').strip()

@@ -165,3 +165,9 @@ The fixed snapshot's update query ignores `Valid-Until` freshness, as [Debian do
 - **Reproducibility check red**: something in the build depends on time, order or the host. Compare the two digests it prints; the usual causes are an unpinned input or a file whose timestamp is copied into a layer.
 - **Snapshot archive unreachable** (`snapshot.debian.org` rate limit or outage): re-run the job. There is no fallback mirror on purpose, because a live mirror would break reproducibility.
 - **Push denied**: the package's "Manage Actions access" was edited and no longer lists `data-kinetic/dkify` with Write.
+
+## Licenses and component notices
+
+The image's `org.opencontainers.image.licenses` label is `Apache-2.0 AND MIT-0` for dkify's implementation and explicitly listed scaffold assets. It does not relicense Python, Debian, Git, PyYAML or other independently installed components. Their upstream licenses and installed notices remain applicable.
+
+dkify's license texts, NOTICE, scope guide, third-party notes and REUSE.toml are available in `/usr/share/doc/dkify/` and in the installed Python distribution's license files. Match the image's source/revision labels and retained SBOM to the exact source commit when reviewing component notices and any corresponding-source obligations. Public distribution still needs the [rights and publication review](../docs/licensing-review.md); a successful image build or license label is not that clearance.

@@ -1,0 +1,68 @@
+# File-level licensing; see LICENSING.md. New scaffold files need an explicit review.
+version = 1
+
+[[annotations]]
+path = "**"
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Data Kinetic Corp"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = [
+    "src/dkify/share/agents/dk-judge.md",
+    "src/dkify/share/agents/dk-worker.md",
+    "src/dkify/share/commands/dk-analyze.md",
+    "src/dkify/share/commands/dk-auto.md",
+    "src/dkify/share/commands/dk-build.md",
+    "src/dkify/share/commands/dk-checklist.md",
+    "src/dkify/share/commands/dk-clarify.md",
+    "src/dkify/share/commands/dk-constitution.md",
+    "src/dkify/share/commands/dk-debug.md",
+    "src/dkify/share/commands/dk-harness.md",
+    "src/dkify/share/commands/dk-implement.md",
+    "src/dkify/share/commands/dk-memory-audit.md",
+    "src/dkify/share/commands/dk-plan.md",
+    "src/dkify/share/commands/dk-specify.md",
+    "src/dkify/share/commands/dk-stage.md",
+    "src/dkify/share/commands/dk-swarm.md",
+    "src/dkify/share/commands/dk-tasks.md",
+    "src/dkify/share/commands/dk-taskstoissues.md",
+    "src/dkify/share/commands/dk-upgrade.md",
+    "src/dkify/share/commands/lessons-learned.md",
+    "src/dkify/share/config.defaults.toml",
+    "src/dkify/share/hooks/attribution_fold.py",
+    "src/dkify/share/hooks/codex-dkify.rules",
+    "src/dkify/share/hooks/commit-msg.sh",
+    "src/dkify/share/hooks/omp-dkify.ts",
+    "src/dkify/share/memory/decisions.md",
+    "src/dkify/share/memory/lessons.md",
+    "src/dkify/share/memory/principles.md",
+    "src/dkify/share/scripts/stage-evidence.sh",
+    "src/dkify/share/templates/agents-block.md",
+    "src/dkify/share/templates/attribution.md",
+    "src/dkify/share/templates/checklist.md",
+    "src/dkify/share/templates/constitution.md",
+    "src/dkify/share/templates/context.md",
+    "src/dkify/share/templates/dashboard.html",
+    "src/dkify/share/templates/github-ci.yml",
+    "src/dkify/share/templates/ground.md",
+    "src/dkify/share/templates/intent.md",
+    "src/dkify/share/templates/nudge-prompt.md",
+    "src/dkify/share/templates/plan.md",
+    "src/dkify/share/templates/platform-compat.yml",
+    "src/dkify/share/templates/platform-pin-update.yml",
+    "src/dkify/share/templates/spec.md",
+    "src/dkify/share/templates/stage-status.md",
+    "src/dkify/share/templates/tasks.md",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Data Kinetic Corp"
+SPDX-License-Identifier = "MIT-0"
+
+# Nick confirmed Data Kinetic Corp's ownership and Apache-2.0 permission on 2026-10-22.
+[[annotations]]
+path = ["src/dkify/share/contracts/dkav3.app.v1.schema.json", "tests/fixtures/dkav3-conformance/**"]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Data Kinetic Corp"
+SPDX-License-Identifier = "Apache-2.0"
+SPDX-FileComment = "Owner authorized Apache-2.0 on 2026-10-22; preserve upstream provenance and pinned bytes. See THIRD_PARTY_NOTICES.md and docs/licensing-review.md."

@@ -3,6 +3,12 @@
 !pyproject.toml
 !uv.lock
 !README.md
+!LICENSE
+!LICENSES/
+!NOTICE
+!LICENSING.md
+!THIRD_PARTY_NOTICES.md
+!REUSE.toml
 !image/build-constraints.txt
 !src/
 src/dkify/_build.json
