@@ -10,7 +10,7 @@
 
 Stage 1 ⏳  Stage 2 ⛔  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳  Stage 7 ⛔  Stage 8 ⏳  Stage 9 ⛔  Stage 10 ⏳  Stage 11 ⛔  Stage 12 ⏳  Stage 13 ⏳  Stage 14 ⛔  Stage 15 ⏳
 
-The plan's seven groups are workstream groupings, not seven ready-to-merge PRs. Fifteen stages keep source, distribution and onboarding reviewable, separate post-merge proof from its preparation PR, and isolate all five sequential operator sign-offs. This exceeds the skill's usual 4–7 grouping to preserve its specific operator-stage split rule. Each stage is one coherent PR/evidence change; operator actions are not authorized by merging their preparation PRs. All tasks remain unchecked.
+The plan's seven groups are workstream groupings, not seven ready-to-merge PRs. Fifteen stages keep source, distribution and onboarding reviewable, separate post-merge proof from its preparation PR, and isolate all five sequential operator sign-offs. This exceeds the skill's usual 4–7 grouping to preserve its specific operator-stage split rule. Each stage is one coherent PR/evidence change; operator actions are not authorized by merging their preparation PRs. Task state comes from dkify; independent review corrections must land before real-data proof.
 
 Operator stages stay blocked until their concrete predecessor packet exists and Nick gives the authentic scoped decision. Their verification files deliberately have blank signer lines. A handwritten signer, a local autoclose setting or an agent-created approval receipt cannot grant that authority. Private originals, raw findings and host/worktree details remain outside Git; only sanitized evidence belongs here. PR #806 remains held and protected.
 
@@ -19,13 +19,14 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 **Entry gate**: Spec, plan and tasks analyzed with no critical/high findings; graph clean; choose a restrictive external private evidence directory before real inventory/backup work.
 **Exit gate type**: code-only-safe
 **Exit gate**: Task/configured gates green + PR merged + post-merge validation; helper controls, private recovery proof and reconciled local/hosted decision packet complete. Existing behavior remains available; no removal, scanner acquisition, settings or visibility change. Follow-up authority tracked in Stage 2.
-**Task range**: T001-T005
+**Task range**: T001-T005,T033
 **Delegated via**: $dk-implement
 **PR**: not opened
 **Merge sha**: —
 
-- ⏳ T001 — Inventory and public-safe scope verification with negative controls.
-- ⏳ T002 — Private backup and isolated restoration proof, including dirty/index/mode/link state.
+- ✅ T001 — Inventory and public-safe scope verification with negative controls; review corrections tracked in T033.
+- ✅ T002 — Private backup and isolated restoration proof, including dirty/index/mode/link state; review corrections tracked in T033.
+- ⏳ T033 — Independent review hardening of manifests, selected-link graph and recovery boundary counts before real use.
 - ⏳ T003 — Real private inventory and representative recovery proof.
 - ⏳ T004 — Paginated hosted scope and protected ref/PR purposes.
 - ⏳ T005 — Reconcile observations and prepare the concrete owner decision packet.
@@ -223,6 +224,7 @@ None. Initialization records grouping only; no owner decision, implementation or
 ## Replan history
 
 - 2026-10-22 — Initial staging refines the plan's seven proposed workstream groups into fifteen PR/evidence stages. Five operator gates each receive a blocked stage; safe preparation precedes each. Task IDs, requirements, dependencies and existing deferrals remain unchanged. T007 must still lock exact approved cleanup scope before implementation of those changes.
+- 2026-10-22 — Added Stage 1 T033 after independent T001/T002 review found malformed-inventory, chained-link and recovery-count validation gaps. Real-data T003/T004 wait for that fix and independent review. T004 now follows T003: the inventory observes all worktrees/shared refs, so simultaneous evidence writes/commits are not independent despite different output files. Stage numbers and owner holds remain unchanged.
 
 ## Next action
 

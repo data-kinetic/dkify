@@ -2,19 +2,20 @@
   "feature": "823-public-readiness",
   "phase": "stages",
   "stage": 1,
-  "wave": 1,
+  "wave": 2,
   "strategy": "lane",
   "open_tasks": [
-    "T002",
+    "T033",
     "T003",
     "T004",
     "T005"
   ],
   "escalations": {},
   "reviews": {
-    "T001": "pending"
+    "T001": "changes_required:T033",
+    "T002": "changes_required:T033"
   },
   "blocked": [],
   "stopped": null,
-  "updated": "2026-10-22T20:19:25.190923+00:00"
+  "updated": "2026-10-22T20:45:48.381648+00:00"
 }

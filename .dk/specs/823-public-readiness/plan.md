@@ -124,7 +124,9 @@ Missing identity, inaccessible required surface, invalid backup, unapproved scop
 | FR-016–018; SC-009–010 | Static controls plus actual effective access/required-check proof; final-head and post-merge full tests/image/timing/platforms | T024–029, T031 |
 | FR-019–021; SC-011–012 | Final frozen-scope authorization, no commit before action, real anonymous/fork proof, separate package/release decision | T030–032 |
 
-Implementation uses the configured full non-timing gate (`uv run pytest -n auto -m "not timing" -x --verbosity=-1`, 600s), serial timing checks, targeted unit/acceptance controls and required image CI. No tests now claim live clearance/settings proof. Planning validation is graph/coverage/grounding/analysis plus own-tree memory hygiene and whitespace checks; no production behavior changes in this planning commit.
+Implementation uses the configured full non-timing gate (`uv run pytest -n auto -m "not timing" -x --verbosity=-1`, 600s), serial timing checks, targeted unit/acceptance controls and required image CI. No tests now claim live clearance/settings proof. Planning validation is graph/coverage/grounding/analysis plus own-tree memory hygiene and whitespace checks; no production behavior changes in the initial planning commit.
+
+Build review added T033 before real inventory/recovery proof: validate required fields/types/invariants in both inventory inputs, strict selected item arrays, the whole selected-link graph and independently recomputed typed backup coverage counts. Its malformed, rehashed-count and chained-link controls extend FR-002/003/005 and SC-002/003/007. T003 then T004 run serially because T003 observes every registered worktree/shared ref; another evidence worker's writes or commits would change that snapshot. T005 reconciles later evidence deltas into the actual decision packet.
 
 ## Rollout and proposed stages
 

@@ -12,7 +12,7 @@ Result: critical 0, high 0, medium 0, low 0, info 0. This evaluates the planning
 {"event": "result", "feature": "823-public-readiness", "ok": true, "diagnostics": []}
 ```
 
-`gates.plugins` is an empty list, so Jev is not configured. Full requirement coverage was reviewed directly. A separate check through `dkify.tasks.parse` confirms 32 unique sequential task IDs, all unchecked, all serving at least one FR, with every FR-001 through FR-021 cited. Exactly T006, T020, T022, T025 and T031 remain held. Graph waves expose four executable waves through T005; later work waits on actual owner decisions, rather than silently treating those rows as complete.
+`gates.plugins` is an empty list, so Jev is not configured. Full requirement coverage was reviewed directly. Initial planning had 32 unchecked tasks; build review added T033, giving 33 unique task IDs serving the existing requirements. Every FR-001 through FR-021 remains covered. Exactly T006, T020, T022, T025 and T031 remain held. After T001/T002 landed, the four executable waves through T005 are T033, T003, T004 and T005; later work waits on actual owner decisions rather than treating held rows as complete.
 
 ## Judged passes
 
@@ -33,6 +33,10 @@ Result: critical 0, high 0, medium 0, low 0, info 0. This evaluates the planning
 - PR #806 remains excluded: draft, conflicting with the baseline, deferred private proof, and a new skill outside the current MIT-0 map. Any change to that incoming effort requires refreshed inventory and overlap review.
 
 No critical/high fixes were required. The next planning action is dk-stage init; implementation and irreversible operator actions remain separate.
+
+## Build-plan refresh
+
+Independent implementation review found three high code-validation issues, recorded in verification/reviews.json and assigned to T033; this does not replace the task gates or imply reviewed implementation is already green. The plan now covers strict inventory types/identity/duplicates, chained-link resolution and independently validated recovery coverage counts before real use. T004 follows T003 to prevent concurrent worktree/ref drift. The artifact coverage/dependency/principles passes remain clean; the original planning result is distinct from these outstanding implementation findings.
 
 ## Planning validation
 

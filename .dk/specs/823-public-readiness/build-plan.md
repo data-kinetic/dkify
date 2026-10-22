@@ -12,14 +12,15 @@ The helper and its tests are shared hotspots (T001/T002/T016); read the evidence
 
 ### Stage 1 — Preservation foundation and decision packet
 
-Tasks: T001-T005. Entry/exit: stage-status.md Stage 1.
-Waves: T001 serial → T002 serial → T003/T004 parallel (independent outputs) → T005 serial.
+Tasks: T001-T005,T033. Entry/exit: stage-status.md Stage 1.
+Waves: T001 serial → T002 serial → T033 serial review hardening → T003 serial real proof → T004 serial hosted evidence → T005 serial packet. T003 reads all worktrees/shared refs, so T004 must not write/commit concurrently with it.
 Strategy: lane for serial work, swarm for independent waves; at most four workers. Recompute after each landed wave.
 
 | Task | Start → fallback | Judge review |
 |---|---|---|
 | T001 | mid → premium | required: critical path / hotspot |
 | T002 | premium → premium | required: critical path / hotspot |
+| T033 | premium → premium | required: independent manifest/link/count review fixes |
 | T003 | mid → premium | required: critical path / hotspot |
 | T004 | mid → premium | stage evidence review |
 | T005 | mid → premium | required: critical path / hotspot |
@@ -174,4 +175,4 @@ Risk/order: satisfy the entry gate and actual task dependencies; stop on unavail
 
 ## Current next action
 
-Stage 1 starts with T001; T006 is the first authentic owner sign-off after the complete T005 packet. PR creation is authorized; merging and publication are separate.
+T001 and T002 landed; Stage 1 now runs T033 before T003/T004. Independent judges must confirm the T001/T002 findings resolved before real proof. T006 is the first authentic owner sign-off after the complete T005 packet. PR creation is authorized; merging and publication are separate. Lane worktrees receive the main checkout's existing local gate resource policy (budget14, six workers per full pytest gate); commands, timeout600 and assertions remain unchanged.

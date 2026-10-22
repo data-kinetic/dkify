@@ -1,0 +1,9 @@
+{
+  "reviewed_at": "2026-10-22",
+  "follow_up": "T033",
+  "findings": [
+    {"id": "R-T001-01", "task": "T001", "severity": "high", "status": "open", "location": "scripts/public_readiness.py:292", "title": "Incomplete matching-digest inventories and duplicate current IDs are accepted", "required_fix": "Validate required fields/types/identity/coverage and uniqueness in both inputs; negative controls for malformed/missing/empty-worktree/current-duplicate records", "confidence": 0.96},
+    {"id": "R-T002-01", "task": "T002", "severity": "high", "status": "open", "location": "scripts/public_readiness.py:423", "title": "Individually lexical-safe symlinks can form an escaping chain", "required_fix": "Validate the selected-link graph without external traversal; reject escapes, cycles and metadata access with chained-link controls", "confidence": 0.96},
+    {"id": "R-T002-02", "task": "T002", "severity": "high", "status": "open", "location": "scripts/public_readiness.py:538", "title": "Rehashed backup metadata can under-report uncaptured boundaries", "required_fix": "Recompute and type-check coverage counts against frozen inventory; require JSON-array selections and test rehashed count/type tampering", "confidence": 0.96}
+  ]
+}
