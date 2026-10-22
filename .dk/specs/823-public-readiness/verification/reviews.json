@@ -63,5 +63,25 @@
     "passed": 3921,
     "skipped": 3,
     "seconds": 492.7
+  },
+  "task_reviews": {
+    "T003": {
+      "task": "T003",
+      "verdict": "approve",
+      "confidence": 0.98,
+      "sha256": {
+        ".dk/specs/823-public-readiness/verification/inventory.json": "fe41c0ea3035b0540df62764c4516259cfda2ea38a6e75a05d913d830d80a3e5",
+        ".dk/specs/823-public-readiness/verification/backup-proof.json": "4ac7bf405bcb5d3e4292ae3a5ddbe818fb7b5f3b7dbb398d27b67f0b8cd22d5d"
+      },
+      "independent_checks": {
+        "refs": 7830,
+        "indexes": 18,
+        "sample_files": 129
+      },
+      "review_correction": "Live proof covers regular files only; absent symlink/missing-state controls synthetic only",
+      "full_gate": "passed",
+      "interruption_seconds": 110.3,
+      "commit": "7da9be8f56db9c8fe328253799cbe69468a487f0"
+    }
   }
 }
