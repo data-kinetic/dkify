@@ -82,6 +82,35 @@
       "full_gate": "passed",
       "interruption_seconds": 110.3,
       "commit": "7da9be8f56db9c8fe328253799cbe69468a487f0"
+    },
+    "T004": {
+      "task": "T004",
+      "verdict": "approve",
+      "confidence": 0.94,
+      "sha256": {
+        ".dk/specs/823-public-readiness/verification/hosted-scope.json": "b5f4a4e130e50ee300271b616e1a3ee9d1574c89646ceba36409a453be8a9555",
+        ".dk/specs/823-public-readiness/verification/ref-review.json": "0d2fad3c7544cd8d068459185079d283b426b706eb102095260d2c38ed11eaae"
+      },
+      "verified_raw_responses": 464,
+      "verified_pr_review_parents": 447,
+      "restricted_projection_matches": 0,
+      "scope_digest_note": "Canonical helper digest of hosted/local/purposes after independently verified derived total-summary enrichment; retained collector script reproduces it.",
+      "process_incident": {
+        "category": "private mapping keys in review-tool output",
+        "printed_categories": [
+          "ref identifiers"
+        ],
+        "not_printed_categories": [
+          "private paths",
+          "bodies",
+          "hostnames"
+        ],
+        "files_mutated": false,
+        "public_projection_matches": 0,
+        "status": "recorded; subsequent probes fixed-key and safe-count only"
+      },
+      "full_gate": "passed",
+      "commit": "9b9ea4613e543f39e8f743864bd7a01a3763ef35"
     }
   }
 }

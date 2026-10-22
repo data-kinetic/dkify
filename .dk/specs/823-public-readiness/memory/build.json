@@ -2,10 +2,9 @@
   "feature": "823-public-readiness",
   "phase": "stages",
   "stage": 1,
-  "wave": 4,
+  "wave": 5,
   "strategy": "lane",
   "open_tasks": [
-    "T004",
     "T005"
   ],
   "escalations": {},
@@ -13,9 +12,10 @@
     "T001": "approve",
     "T002": "approve",
     "T033": "approve",
-    "T003": "approve"
+    "T003": "approve",
+    "T004": "approve"
   },
   "blocked": [],
   "stopped": null,
-  "updated": "2026-10-22T21:21:40.188294+00:00"
+  "updated": "2026-10-22T21:41:56.923016+00:00"
 }

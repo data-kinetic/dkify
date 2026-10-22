@@ -52,3 +52,9 @@ What went wrong, why, and what to do instead. Read before work that resembles so
 **Why**: The lane did not inherit the lead checkout’s existing local worker-budget/cap settings and competed under packaged defaults.
 **Do instead**: Compare effective gates and resource budgets before dispatch; carry only the established project resource policy into the ignored lane config, preserving commands, timeouts and assertions. Retry an environmental timeout only after a concrete environment change; retain failed evidence.
 **Verification**: Effective-config equality is mechanically checkable in future swarm setup; no new tag or gate exception is introduced here.
+
+## L-20261022-private-review-projections — private mapping keys are data too
+**What happened**: A T004 reviewer schema probe printed private ref mapping keys into review-tool output; no file was changed and the public evidence/PR did not receive them.
+**Why**: Generic mapping-key introspection treated private identifiers as harmless structure.
+**Do instead**: Review private evidence with fixed-key allowlists, silent membership assertions and safe totals; never dump keys, raw exceptions or routing values. Record a safe incident description without repeating values.
+**Verification**: Public projections require explicit allowlist review; ad-hoc agent probes remain a manual boundary.
