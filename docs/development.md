@@ -2,6 +2,8 @@
 
 dkify is a portable scaffolding and verification tool. Agents do the work in their own sessions; the CLI renders their tools, reports state and verifies results. Core does not run a nested agent loop. Hosted and application-specific integrations remain optional.
 
+Read [CONTRIBUTING.md](../CONTRIBUTING.md) for submission rights and review expectations, [LICENSING.md](../LICENSING.md) for Apache-2.0/MIT-0 scope, and [the licensing review](licensing-review.md) for outstanding publication evidence. Keep exact MIT-0 paths, distribution metadata and notices aligned when adding scaffold assets; imported material retains its own terms.
+
 ## Source layout
 
 | Path | Purpose |

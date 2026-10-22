@@ -1,9 +1,9 @@
 ---
 id: "017"
 title: "Prepare a clean, portable public dkify repository"
-version: "1.1.0"
+version: "1.2.0"
 created: "2026-10-21"
-updated: "2026-10-21"
+updated: "2026-10-22"
 status: "ready"
 owner: "Nick King"
 repository: "data-kinetic/dkify"
@@ -27,6 +27,12 @@ This intent is the execution brief for the cleanup. It records the audit and pro
 Nick separately authorized removing root `briefs/`, `_research/` and local agent/Archify working artifacts from the repository. This PR removes the four tracked briefs, 31 research files and the tracked generated `.codex/hooks.json`; ignores local agent/editor/diagram folders; and replaces live research references with a concise development guide. Existing ignored local outputs are preserved, and sync regenerates hook configuration locally after the tracked deletion. Required packaged templates/fixtures remain in `src/dkify/share/`.
 
 Historical inputs remain retrievable at baseline `e8fa348e79eab9cd6c6adf31071e58a026b08289`; see [the development guide](../../docs/development.md#historical-inputs). This is current-tree preparation only. The dated audit below still describes the pre-cleanup baseline; W1 must refresh it. No history/branch deletion, private archive clearance, runner/security-setting change, release or visibility switch is included. Remaining workstreams are still pending.
+
+## Licensing progress in feature 822 (2026-10-22)
+
+Nick approved Apache-2.0 for dkify-owned work and MIT-0 for the exact reusable scaffold assets, named Data Kinetic Corp as the copyright holder, and confirmed ownership and Apache-2.0 permission for the vendored dkav3 schema/corpus. Feature 822 adds the license texts, NOTICE, contribution terms, file map and matching package/container licensing inputs. See [LICENSING.md](../../LICENSING.md), [the rights/provenance review](../../docs/licensing-review.md) and D-20261022-open-source-license.
+
+This completes the license-policy/text portion of W2 only when its PR is merged. It does not complete contributor/import provenance, transcript/privacy, container component/source obligations, history/hosted-surface review, or the full W2 publication decision. W1–W9 remain governed by their entry/exit criteria. The following table retains its original dated baseline; its MIT/no-LICENSE observation is historical rather than the current licensing state.
 
 ## Current state (verified 2026-10-21)
 

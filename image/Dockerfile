@@ -34,6 +34,8 @@ ARG DKIFY_REF
 ENV UV_PYTHON_DOWNLOADS=never UV_NO_CACHE=1
 WORKDIR /src
 COPY pyproject.toml uv.lock README.md ./
+COPY LICENSE NOTICE LICENSING.md THIRD_PARTY_NOTICES.md REUSE.toml ./
+COPY LICENSES ./LICENSES
 COPY image/build-constraints.txt ./image/build-constraints.txt
 COPY src ./src
 RUN set -eux; \
@@ -49,6 +51,8 @@ ARG DKIFY_SOURCE_SHA
 ARG DKIFY_VERSION
 ARG DKIFY_CREATED
 COPY --from=build /dist/dkify-*.whl /dkify/dist/
+COPY --from=build /src/LICENSE /src/NOTICE /src/LICENSING.md /src/THIRD_PARTY_NOTICES.md /src/REUSE.toml /usr/share/doc/dkify/
+COPY --from=build /src/LICENSES /usr/share/doc/dkify/LICENSES
 RUN --mount=type=bind,from=build,source=/dist/requirements.txt,target=/tmp/requirements.txt \
     set -eux; \
     pip install --no-cache-dir --root-user-action=ignore --disable-pip-version-check --no-deps --require-hashes -r /tmp/requirements.txt; \
@@ -60,7 +64,7 @@ LABEL org.opencontainers.image.source="https://github.com/data-kinetic/dkify" \
       org.opencontainers.image.created="${DKIFY_CREATED}" \
       org.opencontainers.image.title="dkify" \
       org.opencontainers.image.description="dkify: spec-driven development harness — the agent does the work, dkify reports and verifies." \
-      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.licenses="Apache-2.0 AND MIT-0" \
       org.opencontainers.image.url="https://github.com/data-kinetic/dkify" \
       org.opencontainers.image.documentation="https://github.com/data-kinetic/dkify/blob/main/image/README.md"
 USER 10001:10001
