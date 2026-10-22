@@ -2,7 +2,7 @@
 
 ## Key constraints
 
-- Planning only, from `.dk/intents/017-public-readiness-and-repository-cleanup.md` v1.2.0, preserved intact. Main baseline `aa39fae4c051017505a9b9125507b39ca721a2bb`.
+- Source: `.dk/intents/017-public-readiness-and-repository-cleanup.md` v1.2.0. Main baseline `aa39fae4c051017505a9b9125507b39ca721a2bb`. Nick has now requested dk-build end to end, local auto-close, commits and a PR. This authorizes implementation/preparation; the concrete operator decisions remain held.
 - Existing dependency/startup/18,350-line limits, license decisions and release freeze remain. Tests use isolated homes; no new consumer constitution or mandatory private integration.
 - Exact identities, private backups/restoration and actual owner approvals precede removals/settings/history/exposure. No raw matched values or restricted content in committed evidence.
 
