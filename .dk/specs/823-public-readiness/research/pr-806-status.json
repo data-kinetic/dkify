@@ -1,0 +1,20 @@
+{
+  "observed_at": "2026-10-22T17:58:56Z",
+  "url": "https://github.com/data-kinetic/dkify/pull/806",
+  "head": "d89d83d586500506d587c827cf491ecfb86cd53d",
+  "base": "aa39fae4c051017505a9b9125507b39ca721a2bb",
+  "draft": true,
+  "recorded_checks": 5,
+  "recorded_checks_success": 5,
+  "current_main_image_check_present": false,
+  "mergeable": "CONFLICTING",
+  "conflicts": [
+    ".dk/intents/2026-10-21-model-overlap-review.md (directory-location conflict)",
+    "AGENTS.md",
+    "tests/acceptance/test_context_truth.py",
+    "tests/unit/test_skill_lint.py"
+  ],
+  "held_task": "T017 private-repository proof; Philipp controls execution",
+  "licensing_overlap": "New dk-model command needs deliberate MIT-0 scope review",
+  "decision": "Conditional merge ineligible; left open/unchanged; preserve refs/worktree"
+}

@@ -1,0 +1,7 @@
+# Changelog: 823-public-readiness
+
+- 2026-10-22 — Started dk-auto from intent 017 v1.2.0; specified nine stories and refreshed read-only source/settings/worktree observations. PR #806's conditional merge was ineligible due to conflicts/draft/held proof; left unchanged. No cleanup, settings change or publication performed.
+- 2026-10-22 — Completed auto clarification: three reversible assumptions and two known answers from the brief; no unresolved clarification or owner decision was silently approved.
+- 2026-10-22 — Planned seven proposed stages, typed private/public evidence, future operator gates and exact-scope replan. Reproduced unbounded source payload/stamp loss in isolated unpublished builds; reviewed settings and primary documentation. Recorded proposed design without changing source behavior, CI or hosted policy.
+- 2026-10-22 — Declared 32 unchecked tasks and five authentic owner-sign-off holds. Graph check passed with no diagnostics; the four currently executable waves end at the first owner decision. Completed full judged coverage of 21 requirements, 12 success criteria and nine stories because Jev is not configured; analysis found no critical/high issues and needed no fix round.
+- 2026-10-22 — Finished all six dk-auto phases. Own-tree memory hygiene, seven grounding facts, JSON/whitespace validation and source-intent preservation checks passed. Planning is ready for dk-stage init; no implementation, push, PR, cleanup, settings change or public exposure was performed.

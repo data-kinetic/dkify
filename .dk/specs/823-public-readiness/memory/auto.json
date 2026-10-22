@@ -1,0 +1,17 @@
+{
+  "brief": ".dk/intents/017-public-readiness-and-repository-cleanup.md",
+  "brief_version": "1.2.0",
+  "feature": "823-public-readiness",
+  "phases": {
+    "specify": "done",
+    "clarify": "done",
+    "plan": "done",
+    "tasks": "done",
+    "graph": "done",
+    "analyze": "done"
+  },
+  "assumptions": 3,
+  "analyze_rounds": 1,
+  "stopped": null,
+  "updated": "2026-10-22T18:21:24.254068+00:00"
+}
