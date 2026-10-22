@@ -46,3 +46,9 @@ What went wrong, why, and what to do instead. Read before work that resembles so
 **What happened**: Two approved skill sources failed full verification because their tracked AGENTS catalog was stale and atomic snapshot restoration used mkstemp mode0600 instead of source0644.
 **Why**: Hash-only proof missed modes, and parallel rows omitted their shared generated command list. Strict offline reconstruction detected installed-mode differences.
 **Do instead**: Include AGENTS generated-block ownership in each skill task, serialize on it, preserve maintainer text, and confirm source bytes plus explicit0644 modes before focused/full verification.
+
+## L-20261022-lane-resource-policy — compare effective gate resources before dispatch
+**What happened**: Feature823 T002 timed out at600s on one worker in run20261022T151945-1c0f2d; unchanged code passed3865 tests in468s in run20261022T153555-aca701 after resource alignment.
+**Why**: The lane did not inherit the lead checkout’s existing local worker-budget/cap settings and competed under packaged defaults.
+**Do instead**: Compare effective gates and resource budgets before dispatch; carry only the established project resource policy into the ignored lane config, preserving commands, timeouts and assertions. Retry an environmental timeout only after a concrete environment change; retain failed evidence.
+**Verification**: Effective-config equality is mechanically checkable in future swarm setup; no new tag or gate exception is introduced here.

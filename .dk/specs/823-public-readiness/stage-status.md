@@ -2,7 +2,7 @@
 
 **Branch**: 823-public-readiness
 **Feature dir**: .dk/specs/823-public-readiness/
-**Pipeline state**: init
+**Pipeline state**: in-progress
 **Current stage pointer**: Stage 1
 **Last updated by**: $dk-stage init at 2026-10-22
 
@@ -26,7 +26,7 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 
 - ✅ T001 — Inventory and public-safe scope verification with negative controls; review corrections tracked in T033.
 - ✅ T002 — Private backup and isolated restoration proof, including dirty/index/mode/link state; review corrections tracked in T033.
-- ⏳ T033 — Independent review hardening of manifests, selected-link graph and recovery boundary counts before real use.
+- ✅ T033 — Independent review hardening of manifests, selected-link graph and recovery boundary counts before real use.
 - ⏳ T003 — Real private inventory and representative recovery proof.
 - ⏳ T004 — Paginated hosted scope and protected ref/PR purposes.
 - ⏳ T005 — Reconcile observations and prepare the concrete owner decision packet.
