@@ -3,26 +3,27 @@
 **Branch**: 823-public-readiness
 **Feature dir**: .dk/specs/823-public-readiness/
 **Pipeline state**: in-progress
-**Current stage pointer**: Stage 1
-**Last updated by**: $dk-build at 2026-10-22
+**Current stage pointer**: Stage 2
+**Last updated by**: dkify stage close at 2026-10-22T22:10Z
 
 ## Dashboard
 
-Stage 1 ⏳  Stage 2 ⛔  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳  Stage 7 ⛔  Stage 8 ⏳  Stage 9 ⛔  Stage 10 ⏳  Stage 11 ⛔  Stage 12 ⏳  Stage 13 ⏳  Stage 14 ⛔  Stage 15 ⏳
+Stage 1 ✅  Stage 2 ⛔  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳  Stage 7 ⛔  Stage 8 ⏳  Stage 9 ⛔  Stage 10 ⏳  Stage 11 ⛔  Stage 12 ⏳  Stage 13 ⏳  Stage 14 ⛔  Stage 15 ⏳
 
 The plan's seven groups are workstream groupings, not seven ready-to-merge PRs. Fifteen stages keep source, distribution and onboarding reviewable, separate post-merge proof from its preparation PR, and isolate all five sequential operator sign-offs. This exceeds the skill's usual 4–7 grouping to preserve its specific operator-stage split rule. Each stage is one coherent PR/evidence change; operator actions are not authorized by merging their preparation PRs. Task state comes from dkify; independent review corrections must land before real-data proof.
 
 Operator stages stay blocked until their concrete predecessor packet exists and Nick gives the authentic scoped decision. Their verification files deliberately have blank signer lines. A handwritten signer, a local autoclose setting or an agent-created approval receipt cannot grant that authority. Private originals, raw findings and host/worktree details remain outside Git; only sanitized evidence belongs here. PR #806 remains held and protected.
 
-## Stage 1 — Preservation foundation and decision packet ⏳
+## Stage 1 — Preservation foundation and decision packet ✅
 
 **Entry gate**: Spec, plan and tasks analyzed with no critical/high findings; graph clean; choose a restrictive external private evidence directory before real inventory/backup work.
 **Exit gate type**: code-only-safe
 **Exit gate**: Task/configured gates green + PR merged + post-merge validation; helper controls, private recovery proof and reconciled local/hosted decision packet complete. Existing behavior remains available; no removal, scanner acquisition, settings or visibility change. Follow-up authority tracked in Stage 2.
 **Task range**: T001-T005,T033
 **Delegated via**: $dk-implement
-**PR**: not opened
+**PR**: https://github.com/data-kinetic/dkify/pull/830
 **Merge sha**: —
+**Local exit verification**: local: gates and check green, not merged. Full configured gate3924 passed in404.2s and dkify check green at5eed5d752757032f0b8d80380ef0fca8f07a20d1; draft PR830. See verification/stage1-exit.json.
 
 - ✅ T001 — Inventory and public-safe scope verification with negative controls; review corrections tracked in T033.
 - ✅ T002 — Private backup and isolated restoration proof, including dirty/index/mode/link state; review corrections tracked in T033.
@@ -216,16 +217,15 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 
 | Change | Where | Reversal |
 |---|---|---|
+| no runtime state changed | Stage 1 | — |
 
 ## New decisions by stage
 
-None. Initialization records grouping only; no owner decision, implementation or production action is complete.
+Stage1 — Nick authorized local auto-close, commits and a draft PR. Recorded green local verification with no merge or operator approval; see D-20261022-public-readiness-local-stage1.
 
 ## Replan history
 
 - 2026-10-22 — Initial staging refines the plan's seven proposed workstream groups into fifteen PR/evidence stages. Five operator gates each receive a blocked stage; safe preparation precedes each. Task IDs, requirements, dependencies and existing deferrals remain unchanged. T007 must still lock exact approved cleanup scope before implementation of those changes.
 - 2026-10-22 — Added Stage 1 T033 after independent T001/T002 review found malformed-inventory, chained-link and recovery-count validation gaps. Real-data T003/T004 wait for that fix and independent review. T004 now follows T003: the inventory observes all worktrees/shared refs, so simultaneous evidence writes/commits are not independent despite different output files. Stage numbers and owner holds remain unchanged.
 
-## Next action
-
-**Next action**: Run $dk-implement
+**Next action**: Await Nick's review/merge of PR830 and T006 scope/contact approval for the exact packet; then run $dk-build --resume 823-public-readiness.

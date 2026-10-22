@@ -22,3 +22,7 @@
 
 - Spec: `spec.md` · Plan: `plan.md` · Tasks: `tasks.md` · Checkpoint: `memory/auto.json`
 - Ground: `.dk/ground/public-readiness.md`; dated read-only observations: `research/`.
+
+## Build checkpoint — Stage 1 locally closed, 2026-10-22
+
+Six of33 tasks landed with native approvals. Draft PR830 is open; local stage-head verification3924 passed plus dkify check green. This is not a main merge or publication clearance. Stage2 requires the actual T006 packet scope/contact decision and Stage1 merge/validation. Security route and CODEOWNERS remain unanswered; existing license/holder/dkav3 grants are settled. Known delta/rights/hosted/preservation holds remain explicit in the proposal. Build nudge removed; memory/build.json and stage-status.md are the resume sources.
