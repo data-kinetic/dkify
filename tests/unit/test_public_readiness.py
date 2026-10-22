@@ -193,3 +193,229 @@ def test_evidence_input_links_permissions_and_configured_ops_boundary(repo, tmp_
     entries = pr.local_inventory(repo)["worktrees"][0]["entries"]
     row = next(e for e in entries if e["path"] == "custom-connection/restricted")
     assert row["kind"] == "boundary" and "sha256" not in row
+
+
+def backup_fixture(repo, tmp_path):
+    private = tmp_path / 'backup'
+    private.mkdir(mode=0o700)
+    frozen = manifest(repo)
+    return frozen, private, pr.backup(repo, frozen, private)
+
+
+def test_backup_restore_all_objects_indexes_modes_and_links(repo, tmp_path):
+    (repo / 'tracked').write_text('staged version')
+    git(repo, 'add', 'tracked')
+    (repo / 'tracked').write_text('unstaged version')
+    (repo / 'tracked').chmod(0o755)
+    (repo / 'untracked').write_bytes(b'private\x00bytes')
+    (repo / 'link').symlink_to('untracked')
+    # Unreferenced objects are not retained by a normal bundle.
+    orphan = git(repo, 'hash-object', '-w', '--stdin')
+    other = tmp_path / 'detached'
+    git(repo, 'worktree', 'add', '--detach', str(other), 'HEAD')
+    (other / 'detached-only').write_text('unique detached work')
+    git(other, 'add', 'detached-only')
+    git(other, 'commit', '-qm', 'detached fixture')
+    detached_oid = git(other, 'rev-parse', 'HEAD')
+    (other / 'tracked').unlink()
+    git(repo, 'update-ref', 'refs/tags/kept', 'HEAD')
+    frozen, private, saved = backup_fixture(repo, tmp_path)
+    assert orphan in saved['objects']
+    scratch = tmp_path / 'restore'
+    scratch.mkdir(mode=0o700)
+    proof = pr.restore_proof(repo, frozen, private, scratch)
+    assert proof['complete'] and proof['worktrees'] == 2
+    restored = scratch / 'tree-0000'
+    assert (restored / 'tracked').read_text() == 'unstaged version'
+    assert (restored / 'tracked').stat().st_mode & 0o777 == 0o755
+    assert (restored / 'link').readlink() == Path('untracked')
+    assert git(restored, 'show', ':tracked') == 'staged version'
+    assert not (scratch / 'tree-0001' / 'tracked').exists()
+    assert git(scratch / 'tree-0001', 'rev-parse', 'HEAD') == detached_oid
+    assert git(restored, 'cat-file', '-t', orphan) == 'blob'
+    safe = json.dumps(pr.backup_projection(saved)) + json.dumps(proof)
+    assert str(repo) not in safe and 'untracked' not in safe and 'private' not in safe
+    assert (private / 'backup.json').stat().st_mode & 0o777 == 0o600
+
+
+def test_backup_drift_and_destination_controls(repo, tmp_path):
+    private = tmp_path / 'backup'
+    private.mkdir(mode=0o700)
+    frozen = manifest(repo)
+    (repo / 'tracked').write_text('changed')
+    with pytest.raises(pr.Refusal, match='source_drift'):
+        pr.backup(repo, frozen, private)
+    assert not (private / 'backup.json').exists()
+    inside = repo / 'private'
+    inside.mkdir(mode=0o700)
+    with pytest.raises(pr.Refusal, match='unsafe_destination'):
+        pr.backup(repo, manifest(repo), inside)
+
+
+@pytest.mark.parametrize('artifact', ['objects.pack', 'index-0000', 'content'])
+def test_restore_rejects_corrupt_artifacts(repo, tmp_path, artifact):
+    frozen, private, saved = backup_fixture(repo, tmp_path)
+    name = artifact if artifact != 'content' else saved['trees'][0]['files'][0]['artifact']
+    (private / name).write_bytes(b'corrupt private diagnostic')
+    scratch = tmp_path / 'restore'
+    scratch.mkdir(mode=0o700)
+    with pytest.raises(pr.Refusal, match='invalid_backup'):
+        pr.restore_proof(repo, frozen, private, scratch)
+
+
+def test_backup_mid_capture_drift_missing_objects_and_escaping_links(repo, tmp_path, monkeypatch):
+    private = tmp_path / 'backup'
+    private.mkdir(mode=0o700)
+    original = pr.write_blob
+    def mutate(directory, name, data):
+        result = original(directory, name, data)
+        if name == 'objects.pack':
+            (repo / 'tracked').write_text('raced')
+        return result
+    monkeypatch.setattr(pr, 'write_blob', mutate)
+    with pytest.raises(pr.Refusal, match='source_drift'):
+        pr.backup(repo, manifest(repo), private)
+    assert not (private / 'backup.json').exists()
+    monkeypatch.setattr(pr, 'write_blob', original)
+    second = tmp_path / 'second'
+    second.mkdir(mode=0o700)
+    (repo / 'escape').symlink_to('../outside')
+    with pytest.raises(pr.Refusal, match='unsafe_source_link'):
+        pr.backup(repo, manifest(repo), second)
+
+
+def test_restore_refuses_missing_pack_nonempty_scratch_and_scope_drift(repo, tmp_path):
+    frozen, private, saved = backup_fixture(repo, tmp_path)
+    scratch = tmp_path / 'restore'
+    scratch.mkdir(mode=0o700)
+    (scratch / 'existing').write_text('preserve')
+    with pytest.raises(pr.Refusal, match='nonempty_destination'):
+        pr.restore_proof(repo, frozen, private, scratch)
+    assert (scratch / 'existing').read_text() == 'preserve'
+    (scratch / 'existing').unlink()
+    (repo / 'tracked').write_text('drift')
+    with pytest.raises(pr.Refusal, match='source_drift'):
+        pr.restore_proof(repo, frozen, private, scratch)
+    (repo / 'tracked').write_text('original')
+    (private / 'objects.pack').unlink()
+    with pytest.raises(pr.Refusal, match='invalid_backup'):
+        pr.restore_proof(repo, frozen, private, scratch)
+
+
+def test_backup_split_index_and_ignored_boundaries(repo, tmp_path):
+    git(repo, 'update-index', '--split-index')
+    (repo / 'ignored').mkdir()
+    (repo / 'ignored' / 'secret').write_text('do not traverse')
+    frozen, private, saved = backup_fixture(repo, tmp_path)
+    assert saved['trees'][0]['shared_indexes']
+    assert saved['boundaries'] == 1
+    scratch = tmp_path / 'restore'
+    scratch.mkdir(mode=0o700)
+    assert pr.restore_proof(repo, frozen, private, scratch)['complete']
+    assert not (scratch / 'tree-0000' / 'ignored').exists()
+
+
+def test_backup_rejects_unsupported_object_sources_and_missing_objects(repo, tmp_path):
+    private = tmp_path / 'backup'
+    private.mkdir(mode=0o700)
+    (repo / '.git' / 'objects' / 'info' / 'alternates').write_text('/private/elsewhere\n')
+    with pytest.raises(pr.Refusal, match='unsupported_object_source'):
+        pr.backup(repo, manifest(repo), private)
+
+
+def test_backup_detects_missing_staged_only_blob(repo, tmp_path):
+    (repo / 'tracked').write_text('unique staged only blob')
+    git(repo, 'add', 'tracked')
+    oid = git(repo, 'rev-parse', ':tracked')
+    snapshot = manifest(repo)
+    (repo / '.git/objects' / oid[:2] / oid[2:]).unlink()
+    private = tmp_path / 'backup'
+    private.mkdir(mode=0o700)
+    with pytest.raises(pr.Refusal, match='missing_objects'):
+        pr.backup(repo, snapshot, private)
+
+
+def test_explicit_selection_is_exact_and_requires_tracked_files(repo, tmp_path):
+    (repo / 'optional').write_text('preserve only if selected')
+    snapshot = manifest(repo)
+    entries = snapshot['scope']['local']['worktrees'][0]['entries']
+    private = tmp_path / 'backup'
+    private.mkdir(mode=0o700)
+    with pytest.raises(pr.Refusal, match='invalid_selection'):
+        pr.backup(repo, snapshot, private, [])
+    selected = [e['id'] for e in entries if e['category'] == 'tracked']
+    saved = pr.backup(repo, snapshot, private, selected)
+    assert saved['excluded_files'] == 1
+    scratch = tmp_path / 'restore'
+    scratch.mkdir(mode=0o700)
+    assert pr.restore_proof(repo, snapshot, private, scratch)['complete']
+    assert not (scratch / 'tree-0000/optional').exists()
+
+
+def test_backup_cli_keeps_paths_and_diagnostics_private(repo, tmp_path, capsys):
+    evidence = tmp_path / 'evidence'
+    evidence.mkdir(mode=0o700)
+    inventory = pr.write_private(evidence, 'inventory.json', manifest(repo))
+    private = tmp_path / 'backup'
+    private.mkdir(mode=0o700)
+    args = ['--json', 'backup', '--project', str(repo), '--manifest', str(inventory), '--private-dir', str(private)]
+    assert pr.main(args) == 0
+    output = capsys.readouterr().out
+    assert str(repo) not in output and str(private) not in output and 'tracked' not in output
+    scratch = tmp_path / 'restore'
+    scratch.mkdir(mode=0o700)
+    args[1] = 'restore-proof'
+    args.extend(['--scratch-dir', str(scratch)])
+    assert pr.main(args) == 0
+    assert str(repo) not in capsys.readouterr().out
+    (private / 'objects.pack').write_bytes(b'private host and seeded credential')
+    other = tmp_path / 'other-scratch'
+    other.mkdir(mode=0o700)
+    args[-1] = str(other)
+    assert pr.main(args) == 2
+    output = capsys.readouterr().out
+    assert 'invalid_backup' in output and 'seeded credential' not in output and str(other) not in output
+
+
+def test_restore_does_not_execute_source_filters_or_global_git_environment(repo, tmp_path, monkeypatch):
+    marker = tmp_path / 'executed'
+    git(repo, 'config', 'filter.trap.smudge', f'touch {marker}; cat')
+    git(repo, 'config', 'core.fsmonitor', f'touch {marker}')
+    (repo / '.gitattributes').write_text('tracked filter=trap\n')
+    monkeypatch.setenv('GIT_CONFIG_COUNT', '1')
+    monkeypatch.setenv('GIT_CONFIG_KEY_0', 'core.fsmonitor')
+    monkeypatch.setenv('GIT_CONFIG_VALUE_0', f'touch {marker}')
+    frozen, private, saved = backup_fixture(repo, tmp_path)
+    scratch = tmp_path / 'restore'
+    scratch.mkdir(mode=0o700)
+    assert pr.restore_proof(repo, frozen, private, scratch)['complete']
+    assert not marker.exists()
+
+
+def test_backup_rejects_empty_forged_snapshot_and_metadata_paths(repo, tmp_path):
+    private = tmp_path / 'backup'
+    private.mkdir(mode=0o700)
+    scope = {'local': {'worktrees': []}}
+    forged = {'format': pr.FORMAT, 'scope': scope, 'scope_digest': pr.digest(scope), 'complete': True}
+    with pytest.raises(pr.Refusal, match='invalid_snapshot'):
+        pr.backup(repo, forged, private)
+    for value in ('.git/config', 'nested/../.git/HEAD', '../escape', '/absolute'):
+        with pytest.raises(pr.Refusal, match='unsafe_source_path'):
+            pr.safe_relative(value)
+
+
+def test_backup_keeps_reflog_only_commit_and_source_refs_unchanged(repo, tmp_path):
+    start = git(repo, 'rev-parse', 'HEAD')
+    (repo / 'reflog-only').write_text('retained before reset')
+    git(repo, 'add', 'reflog-only')
+    git(repo, 'commit', '-qm', 'reflog-only fixture')
+    abandoned = git(repo, 'rev-parse', 'HEAD')
+    git(repo, 'reset', '--hard', start)
+    before = git(repo, 'for-each-ref', '--format=%(refname) %(objectname)')
+    frozen, private, saved = backup_fixture(repo, tmp_path)
+    assert abandoned in saved['objects']
+    scratch = tmp_path / 'restore'
+    scratch.mkdir(mode=0o700)
+    assert pr.restore_proof(repo, frozen, private, scratch)['complete']
+    assert git(scratch / 'tree-0000', 'show', abandoned + ':reflog-only') == 'retained before reset'
+    assert git(repo, 'for-each-ref', '--format=%(refname) %(objectname)') == before
