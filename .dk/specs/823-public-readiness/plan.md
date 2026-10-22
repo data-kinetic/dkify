@@ -140,7 +140,7 @@ Build review added T033 before real inventory/recovery proof: validate required 
 | 6 Isolation and integration | T024–028 | Owner settings authority; exit with verified boundaries and final-head checks |
 | 7 Post-merge and cutover | T029–032 | Post-merge/delta clearance, frozen final packet and separate operator go-ahead; real smokes/acceptance |
 
-`dk-stage init` creates actual stage records later. This run does not implement, push, open a PR, change settings, delete/archive source or publish. Reversible preparation PRs and irreversible operator actions have distinct authority. Keep previous private backups; reversal of a file move is not reversal of disclosure.
+The table retains the original seven workstream proposals; authoritative execution is now the15-stage grouping in stage-status.md and build-plan.md. The initial planning run did not implement, push, open a PR, change settings, delete/archive source or publish; current build progress is recorded separately. Reversible preparation PRs and irreversible operator actions have distinct authority. Keep previous private backups; reversal of a file move is not reversal of disclosure.
 
 ## Decisions
 

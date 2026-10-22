@@ -32,11 +32,11 @@ Result: critical 0, high 0, medium 0, low 0, info 0. This evaluates the planning
 - T029 must cover later source/ref/log/artifact deltas. Freeze the final packet and obtain T031 authority without an intervening evidence/task commit before conversion.
 - PR #806 remains excluded: draft, conflicting with the baseline, deferred private proof, and a new skill outside the current MIT-0 map. Any change to that incoming effort requires refreshed inventory and overlap review.
 
-No critical/high fixes were required. The next planning action is dk-stage init; implementation and irreversible operator actions remain separate.
+No critical/high fixes were required. At the initial planning checkpoint the next action was dk-stage init; current execution state is authoritative in stage-status.md and memory/build.json.
 
 ## Build-plan refresh
 
-Independent implementation review found three high code-validation issues, recorded in verification/reviews.json and assigned to T033; this does not replace the task gates or imply reviewed implementation is already green. The plan now covers strict inventory types/identity/duplicates, chained-link resolution and independently validated recovery coverage counts before real use. T004 follows T003 to prevent concurrent worktree/ref drift. The artifact coverage/dependency/principles passes remain clean; the original planning result is distinct from these outstanding implementation findings.
+Independent implementation review found three high code-validation issues, recorded in verification/reviews.json and assigned to T033; this does not replace the task gates or imply reviewed implementation is already green. The plan now covers strict inventory types/identity/duplicates, chained-link resolution and independently validated recovery coverage counts before real use. T004 follows T003 to prevent concurrent worktree/ref drift. The artifact coverage/dependency/principles passes remain clean; the original planning result is distinct from implementation review. T033 has since resolved those findings and the final frozen bytes were independently approved.
 
 ## Planning validation
 
@@ -45,3 +45,9 @@ Independent implementation review found three high code-validation issues, recor
 - All six feature JSON files parse; planning files contain no local absolute paths or trailing whitespace.
 - `git diff --check` passes, and the source intent has no diff.
 - Full runtime/image/integration gates were not rerun for this documentation-only plan; they remain explicit implementation obligations.
+
+## Stage 1 execution checkpoint revalidation — 2026-10-22
+
+Re-ran graph check, waves and critical path after the six landed Stage1 tasks. No graph diagnostics or runnable remaining wave; T006 is the first held decision and the remaining dependency path retains all five operator gates. Rechecked all21 FR,12 SC and nine story mappings against the unchanged planned task ownership and actual15-stage grouping. No critical/high planning finding or artifact fix is required; analysis.json remains the planning finding array, not a claim of publication clearance.
+
+Independent task reviews now approve T001/T002/T033/T003/T004/T005; verification/reviews.json carries exact reviewed hashes and the recorded review-output incident. All committed projections passed restricted-identifier checks, but the earlier private-ref-key tool-output mistake is not erased by green tests. The two unexplained entry changes, unavailable/later hosted content, unresolved rights/contacts, stale-for-later-actions preservation and actual operator authority remain explicit holds. No cleanup, tool execution, settings, retirement or conversion is authorized by this checkpoint. Final stage-head check/full gates and local-only closure are next; T006 still needs the concrete owner decision.

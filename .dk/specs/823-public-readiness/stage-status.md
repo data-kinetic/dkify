@@ -4,7 +4,7 @@
 **Feature dir**: .dk/specs/823-public-readiness/
 **Pipeline state**: in-progress
 **Current stage pointer**: Stage 1
-**Last updated by**: $dk-stage init at 2026-10-22
+**Last updated by**: $dk-build at 2026-10-22
 
 ## Dashboard
 
@@ -29,7 +29,7 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 - ✅ T033 — Independent review hardening of manifests, selected-link graph and recovery boundary counts before real use.
 - ✅ T003 — Real private inventory and representative recovery proof.
 - ✅ T004 — Paginated hosted scope and protected ref/PR purposes.
-- ⏳ T005 — Reconcile observations and prepare the concrete owner decision packet.
+- ✅ T005 — Reconcile observations and prepare the concrete owner decision packet.
 
 ## Stage 2 — Preparation scope authorization ⛔
 

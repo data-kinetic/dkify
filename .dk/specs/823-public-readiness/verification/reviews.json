@@ -111,6 +111,43 @@
       },
       "full_gate": "passed",
       "commit": "9b9ea4613e543f39e8f743864bd7a01a3763ef35"
+    },
+    "T005": {
+      "task": "T005",
+      "verdict": "approve",
+      "confidence": 0.97,
+      "sha256": {
+        ".dk/specs/823-public-readiness/verification/publication-proposal.md": "d1e5c8bcbe2a7302c0551c808c260390b532635a4175fc8ba57818d1be7caa0f",
+        ".dk/specs/823-public-readiness/verification/rights-matrix.json": "56f1ebe1c3e73207d7cd97458a3280cb669be93a3738b0c9bf741fd8b226ba65",
+        ".dk/specs/823-public-readiness/verification/maintainer-proposal.md": "66ea6553557a1365e9507ab64b488f055540d9c8de10fb35c44ec2b053f23cb7",
+        ".dk/specs/823-public-readiness/verification/retirement-proposal.json": "77441ca4e431317e29a7758779190f54ba4f176acec6e9c5765cbaa0ab9d07a8"
+      },
+      "verified_counts": {
+        "entries": 11511,
+        "refs": 435,
+        "worktrees": 18,
+        "hosted_records": 7013,
+        "runtime_paths": 141,
+        "sdist_paths": 151,
+        "license_files": 7,
+        "mit0_paths": 45,
+        "scanner_assets": 4
+      },
+      "restricted_projection_matches": 0,
+      "binding": "immutable private packet + pre-binding policy inputs + final public binding receipt validated",
+      "holds": [
+        "contacts",
+        "unresolved rights",
+        "two unexplained entry deltas",
+        "later hosted freshness",
+        "operator authority"
+      ],
+      "full_gate": {
+        "passed": 3921,
+        "skipped": 3
+      },
+      "commit": "5cb94876838a2eab7cfc80fdd3e2c9508efa11a7",
+      "private_packet_sha256": "e879aff4c61ed81948391a573484a9b4b13cf4991d3040a8d046181241df345b"
     }
   }
 }
