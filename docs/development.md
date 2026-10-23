@@ -71,3 +71,27 @@ Historical specs/checkpoints may name those original paths; they record the inpu
 Use [UPGRADING.md](../UPGRADING.md#reviewed-upgrade) for the actual activation allowlist, manual legacy routes, direct recovery-command file and outcome meanings. Automatic migration v1 updates proven modern generated images; settings are reviewed/classified and preserved, with no automatic TOML rewrite or blanket legacy-folder purge. The existing installer still invokes noninteractive `setup --sync-all`; it does not inherit the reviewed workflow’s recovery claims.
 
 Run focused upgrade CLI, migrations, settings, fleet, TUI, bootstrap and recovery tests in isolated temporary homes/tool/bin/cache directories, followed by the configured full gate. Live recovery fixtures exercise measured installer boundaries and explicitly prove refusal of unrecognized partial files; synthetic schema acceptance alone is not recovery evidence. Never run these experiments against the real CLI, registry, fleet or home. Canonical skills render through normal source precedence for Claude/Codex/OMP; do not hand-edit generated skill copies.
+
+## Distribution verification
+
+Local verification builds unpublished wheels and source archives with the existing
+Hatchling backend. The source payload selects `src/dkify/`, project metadata,
+`uv.lock`, `README.md` and the seven license/notice inputs. Its build-only
+`hatch_build.py` hook prevents root or ancestor VCS ignore files from entering
+source archives; the hook is retained for source rebuilds and excluded from wheels.
+Intentional nested `.dk` and `.gitignore` runtime self-test fixtures remain shipped.
+Root project memory, runners, editor output and optional Context Mode dependencies
+are outside both payloads. This payload boundary does not clear repository history
+or settle outstanding publication rights.
+
+`tests/acceptance/test_distribution_payload.py` builds direct wheels and wheels
+from extracted source archives without Git metadata. It checks exact runtime and
+license bytes, synthetic excluded-content controls, both canonical stamp shapes,
+and honest missing/malformed identity. Valid stamps retain their full commit;
+unstamped installs do not invent one. Malformed stamps are detected and setup
+does not publish them. The current CLI classifies this as a software error
+(exit 70); graceful usage-error handling is not implemented. Isolated setup,
+init and agent regeneration prove that
+user memory and overrides survive. Build dependencies and the declared PyYAML
+runtime dependency may be fetched from public PyPI into temporary caches; no
+artifacts are published. These tests do not change the owner’s release restrictions.
