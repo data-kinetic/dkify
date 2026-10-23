@@ -58,3 +58,9 @@ What went wrong, why, and what to do instead. Read before work that resembles so
 **Why**: Generic mapping-key introspection treated private identifiers as harmless structure.
 **Do instead**: Treat original maintained docs as restricted until checked, and never print removed bodies or ordinary deletion diffs. Use fixed-key allowlists, silent byte/mode/identity assertions and safe totals; inspect only added sanitized projections after targeted checks. Never dump private keys, raw exceptions or routing values. Record incidents without repeating values.
 **Verification**: Public projections require explicit allowlist review; ad-hoc agent probes remain a manual boundary.
+
+## L-20261022-proof-journals — retain successful verification evidence upfront
+**What happened**: Feature823 T034 and T012 repeated green focused build matrices because successful child logs, selected-backend metadata and focused XML were not retained initially.
+**Why**: Requested versions and tool transcripts were treated as durable evidence, but an independent review could not bind them to actual successful artifacts and executions.
+**Do instead**: From the first focused run, retain command/exit, stdout/stderr, JUnit, actual tool metadata, archive/installed receipt byte-mode identities and candidate hashes in an owned private journal. Preserve exact run attribution for composed proof; remove fixture/cache scratch only after compact evidence is copied.
+**Enforcement**: Manual today; a proposed PROOF_JOURNAL check could require the evidence fields, while matching actual candidate/tool identities still needs review.

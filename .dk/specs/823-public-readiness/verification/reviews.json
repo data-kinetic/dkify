@@ -410,6 +410,54 @@
         "skipped": 3,
         "seconds": 447.74
       }
+    },
+    "T012": {
+      "task": "T012",
+      "verdict": "approve",
+      "confidence": 0.97,
+      "reviewer": "native-independent-dk-judge",
+      "worker_commit": "1f2617722fd31f06fd1b1f8f699ae8e53bdc00fc",
+      "landed_commit": "e7359599f77ab70cea77380b92dbb889beab91d5",
+      "sha256": {
+        "pyproject.toml": "bc4ec8a21d0a85ed8815d412a0493cb865f2d0af6aab43c3f1a7e8ed83c610fe",
+        "tests/acceptance/test_distribution_payload.py": "9d9e285ff669d8f0201158bf5ed22963dbb6bfe1f96e7a6d0dbd92d2f6864979",
+        "tests/unit/test_licensing.py": "4c422b909d8c5efef08b0a1a63cd557ae9ad2b31c9384352536c8fcc54af2a2f",
+        "docs/development.md": "4e47cfee975ecf475db39403bcc2061f46ffebf924da0c34ffdf85c046d19fb2"
+      },
+      "modes": {
+        "pyproject.toml": 420,
+        "tests/acceptance/test_distribution_payload.py": 420,
+        "tests/unit/test_licensing.py": 420,
+        "docs/development.md": 420
+      },
+      "freeze_sha256": "97863bc0b95e690ceeb048e85abd8daf965b8f93b15eaf6a437409a2195d1463",
+      "focused": {
+        "tests": 25,
+        "failures": 0,
+        "skipped": 0,
+        "actual_archives": 44,
+        "journals": 244,
+        "installs": 8,
+        "installed_file_identities": 1190,
+        "archive_member_identities": 2121
+      },
+      "confirmation5_manifest_sha256": "0b8be3a66a5ec856574df568537adf6929c0f876da8c56860aa3c2e01de8eae1",
+      "cleanup_sha256": "b1a92a47e7cbe7c8453e36b43d9c52fbf6712536790a3da2d4baddadf6f46779",
+      "full_gate": {
+        "name": "pytest",
+        "exit": 0,
+        "passed": true,
+        "ms": 597272,
+        "log": ".dk/runs/20261022T223011-3b7027/gates/pytest.log",
+        "outcome": "pass",
+        "command": "uv run pytest -n auto -m \"not timing\" -x --verbosity=-1",
+        "summary": {
+          "passed": 3994,
+          "skipped": 3,
+          "seconds": 596.8
+        }
+      },
+      "limitation": "Existing malformed stamp setup refusal uses software-error70; exact reason and no effects tested. Runtime classification not repaired. Local feedback f6464db8e27f64ba."
     }
   }
 }
