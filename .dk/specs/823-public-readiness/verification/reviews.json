@@ -275,6 +275,92 @@
         }
       ],
       "run_id": "20261022T210347-5fd9df"
+    },
+    "T010": {
+      "task": "T010",
+      "verdict": "approve",
+      "confidence": 0.96,
+      "worker_commit": "3287d10d12be6d853de72218efdee2a9253240f8",
+      "landed_commit": "25e2e1b270c5ccd189c820de10552396f35fc2cb",
+      "sha256": {
+        "containers/dkify/Dockerfile": "1edb070700ccca89b96b8d76e51791b6cb900ec75583da036e9544aab8de9804",
+        "containers/dkify/Dockerfile.dockerignore": "540c48e07d13f97b56c590d0439dc0c1aa38689d425c418dfa1ed3b1f7c9ee06",
+        "containers/dkify/README.md": "61a5d1225765cd1e5cab1231e17bb6d4b8ef8453601fe013b5f10bac8d0fcbfa",
+        "containers/dkify/build-constraints.txt": "9de1db1726bc70569fa7a932b702902d9ff85fd608c0d02a274e2532c485669a",
+        "containers/dkify/builder.toml": "72a620db94b2d2aa96dc07d2b0b89ed1823efc0824553a0691b67bfe6b3252e0",
+        "scripts/release_image.py": "78557a67b7bdb9bd858a1211025c5c7df1d75bfea2c8b749b2fba2a0006a6955",
+        "scripts/bump_version.py": "b258b636fe1e2ec364c6424c3139ddeec8a76aff71dc9dcb2cf86635b611d189",
+        ".github/workflows/image.yml": "e11c113b4d2d00fa7ebc4438e93ecb2dfceb0cd9161062b3cdd9115c1c283f8a",
+        ".github/workflows/release-image.yml": "dfafdfdd56c9fac43b4abb97cf9631fdaaa70520178a813e853def7bb897c663",
+        "README.md": "96aeb1a4277b42c5c782a7c75a803dba4dcab7eba16c77ff0b687bbee8491ced",
+        "UPGRADING.md": "d99977d9d686e3853393c8aaf1407eadba18a3f4d1d40ba92c533fcae68b4c1d",
+        "AGENTS.md": "fe293b9e638efcb7bf5cb766681db72bc22a655ad60ac4365ebe3aa7bb7aa8da",
+        "docs/development.md": "71b95b3932691bc729d5c5c38e68115137c9d28068e85d77d30591621b3f4114",
+        "tests/unit/test_image_definition.py": "520acb4bc8aa6be18ebd8072d2a6b0ca6279f9a2b7c494e03d07a3bd68ea697f",
+        "tests/unit/test_release_image_script.py": "3a18754646aa14938e397d7bcc9dd3c2d6ee673b28ca53f54ff0de3eabb1c339",
+        "tests/unit/test_release_image_publish.py": "9656e1b02627f1a8fcc70f130d8e507618c85c423506ee5349b2167da9f7f258",
+        "tests/unit/test_licensing.py": "cb40199978d479843a842d9f67ff31ac3a191d87e8ad0d07f28d522fcef05ffb",
+        "capabilities.toml": "fc468e8028faedabd2dba070bcf7dba5c7951a731e0bab02f1a04ae32fe450e1",
+        "tests/unit/test_image_workflows.py": "b810bb1f7f8c102f2f4850c7cfeae8c81c759daa586e16433301c369daeec5ef"
+      },
+      "deleted_paths": [
+        "image/Dockerfile",
+        "image/Dockerfile.dockerignore",
+        "image/README.md",
+        "image/build-constraints.txt",
+        "image/builder.toml"
+      ],
+      "freeze_sha256": "7b4ad58a49e499cca8b0615032e8b4d0a7a1794affb978f0930ee2b05afc8932",
+      "proof_sha256": {
+        "cleanup": "f74dcf9771d86ed70657974873365f985f186aa693c3b29b5c44406e82110b9a",
+        "equivalence": "4afe4a234e43a10e8c3b169a76ab496aba3ebca671ffe2185e4f8bb92dfbcabc",
+        "fixture_manifest": "accc59fe3026897424b097a0b0942699227b5b1b560a6175f69f5038217a2ce5",
+        "live": "22e862cd69c4a5d3ee23a327a0a58d6fdd61ff0e0149b9e6ed00145efb9ea613",
+        "original_preservation": "f146a968f0c7d0c5e53cb6e726b646e0b54032b7d105684c5d57e308a3497911",
+        "restoration": "13400000d0186f93a0dec6b6e6a5a156afe1ee93933999b0e67fdc09083e4da2"
+      },
+      "proof": {
+        "restored_originals": 9,
+        "actual_docker_targets": 2,
+        "actual_docker_helper_commands": 12,
+        "actual_smoke_checks": 24,
+        "final_helper_full_docker_rerun": false,
+        "final_helper_actual_context_release_commands": 4,
+        "intercepted_equivalent_docker_cases": 8,
+        "owned_builders_remaining": 0,
+        "fixture_image_tags_remaining": 0,
+        "fixture_only": true
+      },
+      "full_docker_helper_sha256": "509f26a22ec464213162894ba22c6d55863e1f4207e62ffa195c309cffe45a2e",
+      "final_helper_sha256": "78557a67b7bdb9bd858a1211025c5c7df1d75bfea2c8b749b2fba2a0006a6955",
+      "proof_limit": "Isolated candidate fixtures, not final real-commit/publication proof. Full Docker used the recorded prior helper; final helper differs by one malformed-root presence predicate. Actual context/release and byte/mode checks plus explicitly intercepted argument equivalence supplement that run.",
+      "resolved_before_verification": [
+        "Invalid UTF-8 metadata maps to controlled Fail(2).",
+        "Exact layout-root files/symlinks cannot cause legacy fallback.",
+        "Upgrade guide reference matches sanitized maintainer guidance."
+      ],
+      "focused": {
+        "passed": 228,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "full_gate": [
+        {
+          "name": "pytest",
+          "exit": 0,
+          "passed": true,
+          "ms": 358384,
+          "log": ".dk/runs/20261022T212707-fce81a/gates/pytest.log",
+          "outcome": "pass",
+          "command": "uv run pytest -n auto -m \"not timing\" -x --verbosity=-1"
+        }
+      ],
+      "pytest_summary": {
+        "passed": 3981,
+        "skipped": 3
+      },
+      "run_id": "20261022T212707-fce81a"
     }
   }
 }

@@ -36,4 +36,4 @@ Private originals, receipts, raw API/scanner content and routes remain outside G
 
 ## Next action
 
-Implement T008/T009, review frozen results, verify one at a time, merge wave, then T010. Continue independent stages4–6 automatically on green. Stage7 retains genuine missing-fact/clearance holds. Reconcile every checkpoint and final PR with actual outcomes; do not claim all stages closed if required evidence is unavailable.
+T007–T010 landed and independently approved. Run Stage3 exit verification and local close, then T012 and T013. Continue independent stages4–6 automatically on green. Stage7 retains genuine missing-fact/clearance holds. Reconcile every checkpoint and final PR with actual outcomes; do not claim all stages closed if required evidence is unavailable.

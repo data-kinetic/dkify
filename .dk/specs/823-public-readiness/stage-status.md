@@ -58,7 +58,7 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 - ✅ T007 — Lock exact paths/consumers, current identities and preservation, graph/analysis.
 - ✅ T008 — Actual private restoration/integrity/current-caller proof, scoped database removal and narrow ignore regression.
 - ✅ T009 — Restored ten scoped originals privately; four exact draft removals and five maintained guides independently verified.
-- ⏳ T010 — Coherent container relocation with target-commit legacy/current behavior.
+- ✅ T010 — Container relocated; strict target-commit compatibility, 228 focused tests, bounded two-platform fixture proof and full task gate verified.
 
 ## Stage 4 — Bounded distribution and honest identity ⏳
 
@@ -235,4 +235,4 @@ Stage1 — Nick authorized local auto-close, commits and a draft PR. Recorded gr
 
 - 2026-10-22 — Nick explicitly requested squash830, all-stage build with automatic commits/local closure and one PR at the end, without routine questions. PR830 squash438ef128ed35e5cb63fde078ee1bff789b9cd838 has six successful head checks; updated main passes dkify check. Closed Stage1 block retained as its historical local-close record. Open stages use local predecessor verification until the final integration PR. Genuine post-merge/public cutover proofs remain distinct; unreviewed content, unavailable contacts and effective settings are not approved facts. T006 may record scoped preparation authority and exclusions; later unknown exposure is not cleared.
 
-**Next action**: Implement T008 and T009, then T010; keep T011/T014 and dependent T015 rescheduled to Stage7 with all real holds intact.
+**Next action**: Run Stage3 full exit gates and check, close locally, then implement T012 bounded distribution. Keep Stage7 operational/community/clearance holds intact.
