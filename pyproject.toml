@@ -23,6 +23,14 @@ dev = [
 requires = ["hatchling>=1.27.0"]
 build-backend = "hatchling.build"
 
+# The source rebuild needs this build-only hook; Hatch retains hatch_build.py
+# as source metadata. Wheel selection below remains limited to the package.
+[tool.hatch.build.targets.sdist.force-include]
+"hatch_build.py" = "hatch_build.py"
+
+[tool.hatch.build.targets.sdist.hooks.custom]
+path = "hatch_build.py"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/dkify"]
 # install.sh writes the commit stamp; it is gitignored, so ship it explicitly
