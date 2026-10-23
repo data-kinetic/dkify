@@ -49,6 +49,10 @@ Before multi-step changes, read `.dk/memory/principles.md` and `lessons.md`. Cap
 
 Maintainer principles belong in this repo's memory. The generic principles/constitution/templates shipped to consumer projects remain separate. Change shared defaults deliberately because they affect other repositories.
 
+## Retired planning drafts
+
+The four root design drafts were privately preserved and removed from the current tree. Use [maintainer onboarding](agent-onboarding.md) for current work and [planning draft disposition](planning-drafts.md) for replacement guidance. Retain project memory, numbered intents and active or held feature plans. This cleanup leaves historical Git content intact and does not establish publication clearance.
+
 ## Historical inputs
 
 The retired briefs and research remain retrievable at commit `e8fa348e79eab9cd6c6adf31071e58a026b08289`. For example:

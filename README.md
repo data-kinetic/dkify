@@ -66,7 +66,7 @@ Shortcuts and helpers:
 
 For the source layout, maintainer setup and checks, see [the development guide](docs/development.md). Standalone work briefs follow the [numbered intent convention](docs/intents.md); implementation plans live with their feature specs.
 
-The [preserved planning drafts](docs/planning-drafts.md) describe proposed directions and are not the supported beta contract.
+The [planning draft disposition](docs/planning-drafts.md) records retired design inputs; current implementation, tests and supported contracts define behavior.
 
 ## License and contributions
 
