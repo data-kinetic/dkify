@@ -68,6 +68,7 @@ In Codex, type `$dk-<name>` instead of `/dk-<name>` (Codex runs skills as `$name
 - `/dk-harness` — Author or extend this app's harness — the repo-local skills (and optional CLI) that teach every agent how to operate this app — then verify it renders and its CLI contract holds.
 - `/dk-implement` — Implement a feature's pending tasks in this session, one at a time — begin, do exactly that task, verify. Green commits; red is rolled back and fixed or escalated.
 - `/dk-memory-audit` — Audit project memories, principles, constitution, decisions, lessons, grounding and agent instructions for contradictions, stale claims and enforcement gaps; return evidence-linked recommendations without editing sources.
+- `/dk-model` — Seed the product model of a project from its grounding notes and code (init), or bring the nodes a change touched up to date (update).
 - `/dk-plan` — Turn a feature spec into a technical implementation plan — stack, structure, design, tests and decisions, with research where the answer is not known.
 - `/dk-specify` — Write a feature specification (what and why, not how) from a brief or a description.
 - `/dk-stage` — Group a large tasks.md into PR-sized stages with entry and exit gates, and keep stage-status.md as the checkpoint a cold session resumes from. Modes init, status, next, defer, close, replan, resume.

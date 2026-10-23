@@ -182,6 +182,15 @@ Re-run the installer, then do this once in each project:
 - **Other checkouts run it once.** After a clone or worktree takes the rename commit, `dkify feature rename <old> <new>` there finds the folder moved and carries only that checkout's records.
 - **It lists what it left.** Every other match of the old name or of `feature <NNN>` is printed as `path:line: text` under `fixtures`, `tests`, `docs` or `code` (and as `matches` in `--json`), with the commit for the staged move and the commands for a new branch. Plugins keep their own records under the old name.
 
+### 3.9: the product model
+
+- **`dkify model show` names the spec that last changed each node.** Each node gains `spec`: the feature folder its last commit touched, or `null` (`spec: not recorded` in the human line) when that commit touched none.
+- **A `**Tests**:` entry that names no real test fails the `model` leg** of `dkify check`: `<area>/<name>: **Tests** names <entry>, which is not there`. The entry is `path` or `path::name`; the file must exist and hold `name`. Fix the entry or write the test.
+- **A citation needs a slash.** `[model: <area>/<name>]` cites a node; `[model:mid]`, a task's lane marker quoted in a spec, no longer counts, so two specs that quote lanes do not warn about each other.
+- **Overlaps are found from CI's detached checkout too.** The warning that two open features cite one node now covers the active feature and every feature whose spec the change touches.
+- **Generated lines come from the project's own renderer.** A node may cite a script that writes a table from a config file between its own markers, with a check mode that a `command` tag runs in `dkify check`; a hand edit or an unrendered config change then fails. `tests/fixtures/model-example/` is the pattern.
+- **`/dk-model init` seeds a project's model** from its grounding notes and code, and **`update <area>/<name>`** brings the nodes a change touched up to date. `/dk-specify`, `/dk-plan`, `/dk-tasks`, `/dk-stage` and `/dk-analyze` each gain one step for a project with `.dk/model/`, and Codex may run `dkify model show` without a prompt.
+
 ### 3.7.0: Jev is a connector
 
 Jev left dkify core. To keep it judging tasks:
