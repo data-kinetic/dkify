@@ -1,186 +1,39 @@
 # Build execution plan: 823-public-readiness
 
-Updated 2026-10-22 by dk-analyze --for-build. Graph check is clean; gates.plugins is empty, so all 21 FR/12 SC mappings and owner boundaries were reviewed directly. Existing analysis.json has no critical/high findings. Use the actual 15-stage checkpoint, not the earlier seven workstream proposals.
+Updated after reviewed T007 exact-scope replan, 2026-10-22. Graph/coverage live in verification/scope-lock.json; all21FR/12SC/9stories retained. Planning defects0critical/0high; real operational/contact/rights/exposure holds remain execution blockers.
 
-## Execution settings and risks
+## Authority, resources and integration
 
-Nick requested end-to-end implementation, local auto-close, commits and a PR. Nick's latest instruction overrides per-stage PR creation: build.autoclose=local and build.pr=none during execution, with one explicitly authorized final PR. Local closure records green gates/check, not a merge. Actual operator-sign-off stages remain blocked; no cleanup, rights/security choice or conversion is approved by auto-close. The current session has full filesystem access; commit operations are available here.
+Nick requested squash830, all feasible build stages with automatic task commits/local closure and one PR at the end, without routine questions. PR830 squash438ef128 has green pre/post-merge CI and image checks. Stages1–2 are locally closed; no later evidence or approval is invented. Build.autoclose=local, build.pr=none during execution; final PR separately explicitly authorized. Full filesystem access is active, existing feature selected on continuation branch823-public-readiness-implementation.
 
-The helper and its tests are shared hotspots (T001/T002/T016); read the evidence contract, data model, existing emit/proc and preservation patterns first. Source consolidation touches broad provisional directories: T007 must enumerate exact paths and reanalyze before any cleanup. Container/packaging/licensing/install/CI consumers need cross-workstream proof. Private evidence is external, restricted, and never put in public reports or worker messages. Stage 1 needs paginated GitHub read access and sufficient private backup storage. Missing coverage remains explicit.
+Every prepared lane copies ONLY effective gates.budget and gates.extra into ignored local config and asserts equality: budget14, pytestworkers6, timeout600, full commands/assertions unchanged. Parallelize implementation of disjoint tasks; serialize full task verifications when contention would deny the established grant. Never steal locks, spoof grant identity or weaken gates. Only task verify commits/ticks task implementations. Freeze reviewed bytes before verifying; use native independent judges on all critical/hotspot/premium work.
 
-## Stage strategies
+## Stage execution
 
-### Stage 1 — Preservation foundation and decision packet
-
-Tasks: T001-T005,T033. Entry/exit: stage-status.md Stage 1.
-Waves: T001 serial → T002 serial → T033 serial review hardening → T003 serial real proof → T004 serial hosted evidence → T005 serial packet. T003 reads all worktrees/shared refs, so T004 must not write/commit concurrently with it.
-Strategy: lane for serial work, swarm for independent waves; at most four workers. Recompute after each landed wave.
-
-| Task | Start → fallback | Judge review |
+| Stage | Tasks / strategy | Lane and review / proof |
 |---|---|---|
-| T001 | mid → premium | required: critical path / hotspot |
-| T002 | premium → premium | required: critical path / hotspot |
-| T033 | premium → premium | required: independent manifest/link/count review fixes |
-| T003 | mid → premium | required: critical path / hotspot |
-| T004 | mid → premium | stage evidence review |
-| T005 | mid → premium | required: critical path / hotspot |
+| 1 closed | T001,T002,T033,T003,T004,T005 | All independently approved; original local close and later squash evidence retained. |
+| 2 closed | T006 | Premium, independent approve0.97; actual preparation instruction recorded with exclusions, full task/stage gates green. |
+| 3 current | T007 landed; T008/T009 parallel implementation, serial full verifies, then T010 | T008 mid→premium, T009 mid→premium, T010 premium; independent review all. Exact paths/private preservation lock, SQLite restore/integrity, maintained guidance and coherent old/new target-commit container behavior. |
+| 4 | T012 serial | Mid→premium, independent review; bounded direct/sdist-rebuilt payloads, both valid canonical stamp shapes, complete runtime/license resources and poison controls. |
+| 5 | T013 serial | Mid→premium, independent review; truthful restricted/public onboarding, isolated install/setup/sync/user-file proof; no premature anonymous-live claim. |
+| 6 | T016 and T019 disjoint implementation where graph allows; T017 then T018 serialize coverage.json | Premium throughout, required independent review. Pinned acquisition/binary/config/rules, safe extraction/private output, real review and unavailable coverage explicit. |
+| 7 blocked | T011,T014,T015,T020 | T011/T014 actual facts unavailable; source/heartbeat retained and no contact invented. T015 retains all source/community dependencies. T020 actual reviewed content/rights decision, not synthetic clearance. Resume only on concrete proof. |
+| 8 | T021 serial | Mid→premium, independent review; refresh exact ref/worktree purposes/protection/recovery. |
+| 9 held | T022 | Actual exact-candidate decision; keep-only valid, no blanket deletion authority. |
+| 10 | T023 then T024 | Premium; independent review, exact unchanged approved retirement only, then current effective-settings/workflow proposal. |
+| 11 held | T025 | Actual scoped policy authority against concrete proposal; no host or unrelated changes. |
+| 12 | T026→T027→T028 | Premium policy/effective proof, mid full-head proof; required native reviews. Hosted isolation/minimal privileges, actual live boundaries and protected-branch proof, full tests/images/serial budgets/platforms. |
+| 13 integration-dependent | T029→T030 | Premium reviews; requires final preparation PR actually merged and its current post-merge runs/delta/backup clearance. One-final-PR preference cannot manufacture main evidence before integration. |
+| 14 held | T031 | Actual exact frozen exposure authority/action/smokes; no intervening commit before conversion. Missing coverage/rights/isolation prevents it. |
+| 15 | T032 | Mid review; actual acceptance and separate package/release boundary, never fabricated. |
 
-Risk/order: satisfy the entry gate and actual task dependencies; stop on unavailable tools/authority or task-owned proof failure. Preserve failed attempt evidence and never lower gates.
+## Hotspots and scope
 
-### Stage 2 — Preparation scope authorization
+Use task parser and exact scope-lock rather than provisional directories. T009 precedes T010 due shared docs; T010 precedes T012/T013. Helper/tests shared by T008/T016; licensing test shared T010/T012, coverage.json shared T017/T018; serialize according to graph. Read current source/dependent tests before edits. Earlier declared consumer edits must be rebound to their verified commit, not treated as unexplained drift. New consumers require scoped replan before editing.
 
-Tasks: T006. Entry/exit: stage-status.md Stage 2.
-Strategy: record actual scoped authority when present; never synthesize missing factual evidence or content clearance. T006 uses Nick's explicit continuation instruction for preparation only, with unavailable contacts and unresolved rights/exposure excluded.
+Private originals, receipts, raw API/scanner content and routes remain outside Git and ordinary output. Fixed schema fields, silent membership assertions and safe totals/digests only; never generic private mapping-key probes. T007 preserves46affectedfiles and20candidates, not global clearance. Two unrelated delta holds remain protected. Preserve active/held plans including806, all refs/worktrees and published pins. No release/version/dependency/budget exceptions.
 
-### Stage 3 — Exact source scope and coherent consolidation
+## Next action
 
-Tasks: T007-T011. Entry/exit: stage-status.md Stage 3.
-Waves: T007 serial exact-scope replan → T008/T009/T010/T011 in graph order; shared directories/consumers serialize them.
-Strategy: lane for serial work, swarm for independent waves; at most four workers. Recompute after each landed wave.
-
-| Task | Start → fallback | Judge review |
-|---|---|---|
-| T007 | premium → premium | required: critical path / hotspot |
-| T008 | mid → premium | required: critical path / hotspot |
-| T009 | mid → premium | stage evidence review |
-| T010 | premium → premium | required: critical path / hotspot |
-| T011 | mid → premium | stage evidence review |
-
-Risk/order: satisfy the entry gate and actual task dependencies; stop on unavailable tools/authority or task-owned proof failure. Preserve failed attempt evidence and never lower gates.
-
-### Stage 4 — Bounded distribution and honest identity
-
-Tasks: T012. Entry/exit: stage-status.md Stage 4.
-Waves: T012; serial unless the refreshed graph proves an independent wave.
-Strategy: lane for serial work, swarm for independent waves; at most four workers. Recompute after each landed wave.
-
-| Task | Start → fallback | Judge review |
-|---|---|---|
-| T012 | mid → premium | stage evidence review |
-
-Risk/order: satisfy the entry gate and actual task dependencies; stop on unavailable tools/authority or task-owned proof failure. Preserve failed attempt evidence and never lower gates.
-
-### Stage 5 — Public guidance and cross-workstream proof
-
-Tasks: T013-T015. Entry/exit: stage-status.md Stage 5.
-Waves: T013/T014 in graph order where ownership permits → T015 integrated proof.
-Strategy: lane for serial work, swarm for independent waves; at most four workers. Recompute after each landed wave.
-
-| Task | Start → fallback | Judge review |
-|---|---|---|
-| T013 | mid → premium | stage evidence review |
-| T014 | mid → premium | stage evidence review |
-| T015 | mid → premium | required: critical path / hotspot |
-
-Risk/order: satisfy the entry gate and actual task dependencies; stop on unavailable tools/authority or task-owned proof failure. Preserve failed attempt evidence and never lower gates.
-
-### Stage 6 — History, hosted and rights review
-
-Tasks: T016-T019. Entry/exit: stage-status.md Stage 6.
-Waves: T016 serial → T017/T018 serial on shared coverage.json; T019 parallel only if refreshed graph confirms independence.
-Strategy: lane for serial work, swarm for independent waves; at most four workers. Recompute after each landed wave.
-
-| Task | Start → fallback | Judge review |
-|---|---|---|
-| T016 | premium → premium | required: critical path / hotspot |
-| T017 | premium → premium | required: critical path / hotspot |
-| T018 | premium → premium | required: critical path / hotspot |
-| T019 | premium → premium | required: critical path / hotspot |
-
-Risk/order: satisfy the entry gate and actual task dependencies; stop on unavailable tools/authority or task-owned proof failure. Preserve failed attempt evidence and never lower gates.
-
-### Stage 7 — History and publication-clearance decision
-
-Tasks: T020. Entry/exit: stage-status.md Stage 7.
-Strategy: held owner decision; do not dispatch or synthesize approval. Reschedule only after the concrete predecessor packet and actual scoped decision. Review authority and evidence manually; local autoclose does not override this gate.
-
-### Stage 8 — Exact selective-retirement proposal
-
-Tasks: T021. Entry/exit: stage-status.md Stage 8.
-Waves: T021; serial unless the refreshed graph proves an independent wave.
-Strategy: lane for serial work, swarm for independent waves; at most four workers. Recompute after each landed wave.
-
-| Task | Start → fallback | Judge review |
-|---|---|---|
-| T021 | mid → premium | required: critical path / hotspot |
-
-Risk/order: satisfy the entry gate and actual task dependencies; stop on unavailable tools/authority or task-owned proof failure. Preserve failed attempt evidence and never lower gates.
-
-### Stage 9 — Individual retirement authorization
-
-Tasks: T022. Entry/exit: stage-status.md Stage 9.
-Strategy: held owner decision; do not dispatch or synthesize approval. Reschedule only after the concrete predecessor packet and actual scoped decision. Review authority and evidence manually; local autoclose does not override this gate.
-
-### Stage 10 — Approved retirement evidence and isolation proposal
-
-Tasks: T023-T024. Entry/exit: stage-status.md Stage 10.
-Waves: T023 → T024; serial unless the refreshed graph proves an independent wave.
-Strategy: lane for serial work, swarm for independent waves; at most four workers. Recompute after each landed wave.
-
-| Task | Start → fallback | Judge review |
-|---|---|---|
-| T023 | premium → premium | required: critical path / hotspot |
-| T024 | premium → premium | required: critical path / hotspot |
-
-Risk/order: satisfy the entry gate and actual task dependencies; stop on unavailable tools/authority or task-owned proof failure. Preserve failed attempt evidence and never lower gates.
-
-### Stage 11 — Repository and workflow-policy authorization
-
-Tasks: T025. Entry/exit: stage-status.md Stage 11.
-Strategy: held owner decision; do not dispatch or synthesize approval. Reschedule only after the concrete predecessor packet and actual scoped decision. Review authority and evidence manually; local autoclose does not override this gate.
-
-### Stage 12 — Effective isolation and final preparation head
-
-Tasks: T026-T028. Entry/exit: stage-status.md Stage 12.
-Waves: T026 → T027 → T028; serial unless the refreshed graph proves an independent wave.
-Strategy: lane for serial work, swarm for independent waves; at most four workers. Recompute after each landed wave.
-
-| Task | Start → fallback | Judge review |
-|---|---|---|
-| T026 | premium → premium | required: critical path / hotspot |
-| T027 | premium → premium | required: critical path / hotspot |
-| T028 | mid → premium | required: critical path / hotspot |
-
-Risk/order: satisfy the entry gate and actual task dependencies; stop on unavailable tools/authority or task-owned proof failure. Preserve failed attempt evidence and never lower gates.
-
-### Stage 13 — Post-merge delta clearance and frozen packet
-
-Tasks: T029-T030. Entry/exit: stage-status.md Stage 13.
-Waves: T029 → T030; serial unless the refreshed graph proves an independent wave.
-Strategy: lane for serial work, swarm for independent waves; at most four workers. Recompute after each landed wave.
-
-| Task | Start → fallback | Judge review |
-|---|---|---|
-| T029 | premium → premium | required: critical path / hotspot |
-| T030 | premium → premium | required: critical path / hotspot |
-
-Risk/order: satisfy the entry gate and actual task dependencies; stop on unavailable tools/authority or task-owned proof failure. Preserve failed attempt evidence and never lower gates.
-
-### Stage 14 — Separately authorized public cutover
-
-Tasks: T031. Entry/exit: stage-status.md Stage 14.
-Strategy: held owner decision; do not dispatch or synthesize approval. Reschedule only after the concrete predecessor packet and actual scoped decision. Review authority and evidence manually; local autoclose does not override this gate.
-
-### Stage 15 — Final acceptance and package boundary
-
-Tasks: T032. Entry/exit: stage-status.md Stage 15.
-Waves: T032; serial unless the refreshed graph proves an independent wave.
-Strategy: lane for serial work, swarm for independent waves; at most four workers. Recompute after each landed wave.
-
-| Task | Start → fallback | Judge review |
-|---|---|---|
-| T032 | mid → premium | required: critical path / hotspot |
-
-Risk/order: satisfy the entry gate and actual task dependencies; stop on unavailable tools/authority or task-owned proof failure. Preserve failed attempt evidence and never lower gates.
-
-## Current next action
-
-T001 and T002 landed; Stage 1 now runs T033 before T003/T004. Independent judges must confirm the T001/T002 findings resolved before real proof. T006 is the first authentic owner sign-off after the complete T005 packet. PR creation is authorized; merging and publication are separate. Lane worktrees receive the main checkout's existing local gate resource policy (budget14, six workers per full pytest gate); commands, timeout600 and assertions remain unchanged.
-
-## Stage 1 completion refresh — 2026-10-22
-
-All six serial waves T001,T002,T033,T003,T004,T005 landed with full configured gates and independent approvals. Revalidated full requirement/criterion/story coverage and graph ordering after task ticks; no lane/dependency/ownership change is needed. The private proposal hash is public-bound, and its known holds stay explicit. Run the full stage-head gates plus dkify check, close locally on green, push/open the authorized draft PR, then stop at T006's actual scope/contact decision. Future stage strategies above remain advice under their unchanged entry/owner gates; local closure is not a main merge or an operator approval.
-
-## Continuation instruction and analysis refresh — 2026-10-22
-
-PR830 is squash-merged at438ef128ed35e5cb63fde078ee1bff789b9cd838; all six head checks succeeded and updated main passes dkify check. Nick requested automatic commits, all local stage closes and a PR at the end, with no routine questions. Continue on823-public-readiness-implementation, resolving feature823 explicitly. T006 records preparation authority with conservative exclusions; T007 locks exact source paths before mutation. Human contact/ownership facts, unknown content rights and final publication proofs cannot be fabricated. Retain every ref/worktree by default. Open-stage predecessor gates use local verification until the final PR; post-merge and live cutover tasks retain their real proof requirements. No gate/resource/dependency/release policy is relaxed.
+Implement T008/T009, review frozen results, verify one at a time, merge wave, then T010. Continue independent stages4–6 automatically on green. Stage7 retains genuine missing-fact/clearance holds. Reconcile every checkpoint and final PR with actual outcomes; do not claim all stages closed if required evidence is unavailable.

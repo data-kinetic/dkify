@@ -33,3 +33,7 @@ T006 landed with independent approval0.97 and lead match to the actual instructi
 ## Stage 2 local closure — 2026-10-22
 
 Full configured stage-exit gate passed399.243s in run20261022T203901-746741 at sourceb5d3375, with checkpoint working-tree docs frozen; focused own-memory hygiene and dkify check passed. Closed Stage2 locally, not merged, with missing factual boundaries explicit. Stage3 starts T007 exact-path lock/reanalysis.
+
+## Stage 3 scope lock and open-stage reconciliation — 2026-10-22
+
+T007 independently approved0.96 with60records/46privatebyte-mode-readbacks/20unchangedcandidates; full task verification green. Restored the reviewed non-tick tasks.md replan after swarm warned it retained target task rows, preserving all generated done states. Open stages and build advice now match: independent source/package/onboarding/review work proceeds; genuinely blocked T011/T014 with dependentT015 joins T020 in Stage7. Closed1–2 stage blocks unchanged. All remaining FR/proof obligations retained; no global/content clearance.

@@ -166,6 +166,27 @@
         "seconds": 397.12
       },
       "exclusions_retained": true
+    },
+    "T007": {
+      "task": "T007",
+      "verdict": "approve",
+      "confidence": 0.96,
+      "worker_commit": "d328d9f8dfaf049b26136be90d4b72e1bfaa2c62",
+      "landed_commit": "f4ee51ac760b314f49b6030b53f0d26b469949da",
+      "sha256": {
+        ".dk/specs/823-public-readiness/plan.md": "15ace0b12a3c5c5e1b8f10179b32c2a24448c0eb898eb50a031e5bf1e2394e2e",
+        ".dk/specs/823-public-readiness/tasks.md": "b49d6be00aa7f11305686c5f4a12798d3fda8d2d844904cc547167fab29e289a",
+        ".dk/specs/823-public-readiness/verification/scope-lock.json": "0c2a553f60b0d0d8abb305a68b4fd3b1597db418f665c75ace2ee42b00994f8b"
+      },
+      "private_checks": {
+        "records": 60,
+        "saved_readbacks": 46,
+        "candidates": 20,
+        "new_absent": 14
+      },
+      "full_gate": "passed",
+      "task_rows_reapplied_after_swarm": true,
+      "existing_ticks_preserved": true
     }
   }
 }

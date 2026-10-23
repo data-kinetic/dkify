@@ -2,10 +2,11 @@
   "feature": "823-public-readiness",
   "phase": "stages",
   "stage": 3,
-  "wave": 7,
+  "wave": 8,
   "strategy": "lane",
   "open_tasks": [
-    "T007"
+    "T008",
+    "T009"
   ],
   "escalations": {},
   "reviews": {
@@ -15,14 +16,17 @@
     "T003": "approve",
     "T004": "approve",
     "T005": "approve",
-    "T006": "approve"
+    "T006": "approve",
+    "T007": "approve"
   },
   "blocked": [
     "T011",
-    "T014"
+    "T014",
+    "T015",
+    "T020"
   ],
   "stopped": null,
-  "updated": "2026-10-23T01:45:56.928659+00:00",
+  "updated": "2026-10-23T02:02:26.059937+00:00",
   "pr": {
     "number": 830,
     "url": "https://github.com/data-kinetic/dkify/pull/830",

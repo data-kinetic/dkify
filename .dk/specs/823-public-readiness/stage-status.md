@@ -47,72 +47,72 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 
 ## Stage 3 — Exact source scope and coherent consolidation ⏳
 
-**Entry gate**: Stage 2 locally verified with scoped authority; unchanged scope and valid private recovery proof. T007 must replace provisional directory declarations with exact approved paths and rerun graph/analyze before cleanup begins.
+**Entry gate**: Stage2 locally verified with scoped preparation authority. T007 exact affected-path identities and restrictive private preservation reviewed; no unrelated/private-content clearance implied.
 **Exit gate type**: code-only-safe
-**Exit gate**: Approved tree delta/reference audit and focused/full gates green + local integration verification; private originals recoverable, active/held work and old/current container behavior preserved. Existing supported source/install paths remain available; distribution/onboarding proof follows in Stages 4–5. No host or visibility change.
-**Task range**: T007-T011
-**Delegated via**: $dk-implement
-**PR**: not opened
+**Exit gate**: T007–T010 landed; database restore/integrity/caller proof, draft preservation/reference repairs and current/legacy container controls pass focused/full gates plus check. Local closure, not merged. Runner/community and integrated source proof remain blocked in Stage7; restricted visibility is the fallback.
+**Task range**: T007-T010
+**Delegated via**: $dk-swarm and $dk-implement
+**PR**: final integration PR only
 **Merge sha**: —
 
-- ⏳ T007 — Lock exact approved paths/consumers and recheck the graph and analysis.
-- ⏳ T008 — Approved legacy database removal after restore/integrity/caller proof.
-- ⏳ T009 — Approved prose cleanup while preserving active/held plans.
-- ⏳ T010 — Owner-selected coherent container disposition and target-commit layout proof.
-- ⏳ T011 — Approved runner-source/heartbeat archival, with no host/other-repo mutation.
+- ✅ T007 — Lock exact paths/consumers, current identities and preservation, graph/analysis.
+- ⏳ T008 — Restore/integrity/current-caller proof before the scoped legacy database removal.
+- ⏳ T009 — Privately preserve exact root drafts; repair maintained guidance and live references.
+- ⏳ T010 — Coherent container relocation with target-commit legacy/current behavior.
 
 ## Stage 4 — Bounded distribution and honest identity ⏳
 
-**Entry gate**: Stage 3 locally verified; approved payload and all required licensing/runtime assets known.
+**Entry gate**: Stage3 locally verified; exact payload, runtime resources and licensing closure known.
 **Exit gate type**: runtime-green
-**Exit gate**: Direct and source-rebuilt payload/stamp/install controls and full gates green + local integration verification; valid identity retained, unstamped inputs honest, no artifact published.
+**Exit gate**: Direct and source-rebuilt payload/stamp/install controls and full gates/check green. Canonical identity preserved, unstamped input honest; local closure, no artifact publication.
 **Task range**: T012
 **Delegated via**: $dk-implement
-**PR**: not opened
+**PR**: final integration PR only
 **Merge sha**: —
 
-- ⏳ T012 — Explicit source/wheel payloads, canonical stamp preservation and poison/missing-payload controls.
+- ⏳ T012 — Explicit source/wheel payloads, both canonical stamp shapes, poison/missing-payload controls.
 
-## Stage 5 — Public guidance and cross-workstream proof ⏳
+## Stage 5 — Truthful source onboarding ⏳
 
-**Entry gate**: Stages 3–4 locally verified; actual approved security contacts, maintainers and human-attribution wording available.
+**Entry gate**: Stage4 locally verified; restricted/public access conditions remain explicit.
 **Exit gate type**: runtime-green
-**Exit gate**: Accurate interim/public onboarding, community controls, isolated install/user-file preservation and approved source/distribution/container proof green + local integration verification. Restricted access and package availability described truthfully; no anonymous-live claim before Stage 14.
-**Task range**: T013-T015
+**Exit gate**: No-gh/auth fixture and isolated source install/setup/sync/user-file preservation pass focused/full gates and check. Local closure, not anonymous-live proof. Actual community/security route and integrated proof remain Stage7 prerequisites.
+**Task range**: T013
 **Delegated via**: $dk-implement
-**PR**: not opened
+**PR**: final integration PR only
 **Merge sha**: —
 
-- ⏳ T013 — No-gh/auth fixture and accurate restricted/public source onboarding.
-- ⏳ T014 — Actual approved security/ownership/community and human-attribution guidance.
-- ⏳ T015 — Tree/reference, direct/rebuilt install and retained container verification.
+- ⏳ T013 — Accurate restricted/public source onboarding and supported upgrade limits.
 
 ## Stage 6 — History, hosted and rights review ⏳
 
-**Entry gate**: Stage 5 locally verified; actual acquisition/input scope approval from Stage 2, pinned scanner identity and private destinations verified.
+**Entry gate**: Stage5 locally verified; T006 pinned acquisition/input authority and exact private destinations/identities checked. Source/community holds remain restricted-exposure blockers, not a prohibition on independent review.
 **Exit gate type**: code-only-safe
-**Exit gate**: Scanner/redaction controls and configured gates green + local integration verification; exact history/hosted/rights coverage and reviewed candidates recorded safely. Existing visibility remains restricted; unresolved exposed content stays blocked for Stage 7's decision.
+**Exit gate**: Scanner/redaction controls, actual history/hosted/rights coverage and reviewed findings recorded safely; focused/full gates/check green. Local closure cannot clear unavailable content or authorize exposure. Stage7 retains missing operational/community/integrated proof and actual clearance decisions.
 **Task range**: T016-T019
-**Delegated via**: $dk-implement
-**PR**: not opened
+**Delegated via**: $dk-swarm and $dk-implement
+**PR**: final integration PR only
 **Merge sha**: —
 
-- ⏳ T016 — Approved pinned scanner invocation and report normalization with seeded leak controls.
-- ⏳ T017 — Approved history/ref scan and manual private-content disposition.
-- ⏳ T018 — Hosted log/artifact/attachment review and unavailable-surface records.
-- ⏳ T019 — Contributor/import/transcript/optional-component rights and notice evidence.
+- ⏳ T016 — Pinned scanner/report controls, seeded findings, bounded archives and raw-output exclusion.
+- ⏳ T017 — Approved private history/ref scan and manual disposition with exact coverage.
+- ⏳ T018 — Hosted content review with unavailable-surface blockers.
+- ⏳ T019 — Actual rights/notice/source-obligation evidence, preserving valid grants.
 
-## Stage 7 — History and publication-clearance decision ⛔
+## Stage 7 — Deferred source/community proof and publication clearance ⛔
 
-**Entry gate**: Stage 6 locally verified; exact coverage, rights findings and any history alternatives prepared for Nick.
+**Entry gate**: Stage6 locally verified. T011 requires actual operational/monitoring proof; T014 requires actual usable contact/ownership facts and policy authority. Recheck exact current identities and preservation before their mutations. T015 keeps all T008–T014 dependencies; T020 requires actual reviewed history/hosted/rights evidence.
 **Exit gate type**: code-only-safe
-**Exit gate**: Authentic decision verified and verification/T020.md signed; sanitized clearance/remaining blockers reviewed and locally verified. No history rewrite, new repository or exposure implied. Existing restricted source remains the fallback; unresolved blockers prevent final cutover.
-**Task range**: T020
-**Delegated via**: owner decision, then $dk-implement for evidence
-**PR**: not opened
+**Exit gate**: All T011/T014/T015/T020 requirements satisfied with authentic facts/authority, reviewed source and integrated proofs, full gates/check and explicit clearance/remaining boundaries. Local closure cannot fabricate missing commitments or rights. No history rewrite, new repository, settings or public conversion is implied.
+**Task range**: T011,T014,T015,T020
+**Delegated via**: blocked facts/owner decisions, then $dk-implement
+**PR**: final integration PR only
 **Merge sha**: —
 
-- ⏸ T020 — operator-sign-off: actual reviewed history/hosted/rights clearance or a separate history strategy — natural reschedule: after Stage 6's evidence and alternatives are reviewed — preconditions: verification/T020.md.
+- ⛔ T011 — Actual operational/monitoring dependency and disposition proof before scoped runner/heartbeat archival; keep source until T011-B001 resolves. Natural reschedule: this stage after real proof exists.
+- ⛔ T014 — Actual usable private reporting/ownership facts and contribution authority; no invented contact/availability. Natural reschedule: this stage after T014-B001 resolves.
+- ⏳ T015 — All dependent source/distribution/container/community integration proof, still waiting on T011/T014.
+- ⏸ T020 — operator-sign-off: actual reviewed history/hosted/rights clearance or separate strategy — natural reschedule: after concrete review evidence — preconditions: verification/T020.md.
 
 ## Stage 8 — Exact selective-retirement proposal ⏳
 
@@ -228,9 +228,11 @@ Stage1 — Nick authorized local auto-close, commits and a draft PR. Recorded gr
 
 ## Replan history
 
+- 2026-10-22 — T007 exact identity/preservation lock reviewed and verified. Reapplied its reviewed task-row edits after swarm intentionally retained target tasks.md; existing tool-owned completed states preserved. Open stages3–7 now follow Phase3 independent T007–T010/T012/T013, Phase4 review T016–T019, and blocked T011/T014 with dependent T015 in Stage7 alongside T020. Every requirement/hold remains; no claim overall source/community preparation is complete. One final PR, local predecessor verification.
+
 - 2026-10-22 — Initial staging refines the plan's seven proposed workstream groups into fifteen PR/evidence stages. Five operator gates each receive a blocked stage; safe preparation precedes each. Task IDs, requirements, dependencies and existing deferrals remain unchanged. T007 must still lock exact approved cleanup scope before implementation of those changes.
 - 2026-10-22 — Added Stage 1 T033 after independent T001/T002 review found malformed-inventory, chained-link and recovery-count validation gaps. Real-data T003/T004 wait for that fix and independent review. T004 now follows T003: the inventory observes all worktrees/shared refs, so simultaneous evidence writes/commits are not independent despite different output files. Stage numbers and owner holds remain unchanged.
 
 - 2026-10-22 — Nick explicitly requested squash830, all-stage build with automatic commits/local closure and one PR at the end, without routine questions. PR830 squash438ef128ed35e5cb63fde078ee1bff789b9cd838 has six successful head checks; updated main passes dkify check. Closed Stage1 block retained as its historical local-close record. Open stages use local predecessor verification until the final integration PR. Genuine post-merge/public cutover proofs remain distinct; unreviewed content, unavailable contacts and effective settings are not approved facts. T006 may record scoped preparation authority and exclusions; later unknown exposure is not cleared.
 
-**Next action**: Run T007 exact-path scope lock and reanalysis, then implement approved source tasks with unchanged gates.
+**Next action**: Implement T008 and T009, then T010; keep T011/T014 and dependent T015 rescheduled to Stage7 with all real holds intact.
