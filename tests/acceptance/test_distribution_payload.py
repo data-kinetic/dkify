@@ -206,6 +206,7 @@ PAYLOAD_POISON = (".gitignore", ".dk/memory/private.md", ".dk/runs/private.json"
           ".archify/private.html", "scripts/context_mode/node_modules/private.js",
           "strategic-proposition.md", "LICENSES/unlisted.bin", "unlisted.txt")
 MARKER = b"SYNTHETIC-EXCLUDED-PAYLOAD-823\n"
+HOST_METADATA = ("dkify/.DS_Store", "dkify/share/.DS_Store")
 STAMPS = (
     pytest.param({"sha": SHA, "ref": "v-fixture"}, id="image-ci-stamp"),
     pytest.param({"sha": SHA, "ref": "main", "repository": "https://example.invalid/tool",
@@ -243,6 +244,11 @@ def source_copy(target: Path, stamp: dict | None) -> dict[str, bytes]:
     # Copy only declared product roots, never the checkout's .dk or ignored runs.
     for path in sorted((ROOT / "src/dkify").rglob("*")):
         rel = path.relative_to(ROOT).as_posix()
+        # Finder metadata is an incidental host file, not maintained runtime
+        # source. Keep this rule narrow: nested .dk/.gitignore fixtures and
+        # intentional new runtime files remain required, regardless of ignores.
+        if path.name == ".DS_Store":
+            continue
         if "__pycache__" in path.parts or path.suffix in {".pyc", ".pyo"} or path.name == "_build.json":
             continue
         assert not path.is_symlink(), "runtime closure requires regular source inputs"
@@ -266,6 +272,58 @@ def source_copy(target: Path, stamp: dict | None) -> dict[str, bytes]:
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(MARKER)
     return runtime
+
+
+@pytest.mark.parametrize("stamp", [None, {"sha": SHA, "ref": "main"}],
+                         ids=["unstamped", "stamped"])
+def test_maintained_source_closure_excludes_host_metadata(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stamp: dict | None) -> None:
+    uv = shutil.which("uv")
+    assert uv, "uv is a required developer tool for the existing build backend"
+    env = isolated_environment(tmp_path, uv)
+    maintained = tmp_path / "maintained"
+    maintained.mkdir()
+    for rel in SOURCE_FILES:
+        dest = maintained / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / rel, dest)
+    original = b'__version__ = "0.0.0"\n'
+    required = {"dkify/" + rel: data for rel, data in RUNTIME.items()}
+    required["dkify/__init__.py"] = original
+    for rel, data in required.items():
+        dest = maintained / "src" / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
+    # A real index distinguishes changed working bytes and intentional new
+    # runtime inputs from a tracked-only snapshot. No host checkout is mutated.
+    distribution_run(["git", "init", "-q", str(maintained)], tmp_path, env, git=True)
+    distribution_run(["git", "add", "-f", "."], maintained, env, git=True)
+    required["dkify/__init__.py"] = original + b"# Synthetic working-source edit.\n"
+    required["dkify/new_runtime.py"] = b"SYNTHETIC_RUNTIME = True\n"
+    required["dkify/share/ordinary.txt"] = b"Synthetic ordinary runtime data.\n"
+    for rel, data in required.items():
+        (maintained / "src" / rel).write_bytes(data)
+    (maintained / "src/dkify/new_runtime.py").chmod(0o755)
+    (maintained / ".gitignore").write_text(".DS_Store\n_build.json\n")
+    for rel in HOST_METADATA:
+        (maintained / "src" / rel).write_bytes(MARKER)
+    # An inherited producer stamp must not become an expected input accidentally.
+    (maintained / "src/dkify/_build.json").write_bytes(b"synthetic stale stamp\n")
+    ignored = distribution_run(["git", "check-ignore", *["src/" + rel for rel in HOST_METADATA]],
+                               maintained, env, git=True)
+    assert set(ignored.decode().splitlines()) == {"src/" + rel for rel in HOST_METADATA}
+    monkeypatch.setattr(sys.modules[__name__], "ROOT", maintained)
+    source = tmp_path / "source"
+    runtime = source_copy(source, stamp)
+    if stamp is not None:
+        required["dkify/_build.json"] = (json.dumps(stamp) + "\n").encode()
+    # Expectations come from independent maintained inputs, never built members.
+    assert runtime == required
+    for rel in required:
+        if rel != "dkify/_build.json":
+            assert (source / "src" / rel).stat().st_mode & 0o777 == (
+                maintained / "src" / rel).stat().st_mode & 0o777
+    assert all(not (source / "src" / rel).exists() for rel in HOST_METADATA)
 
 
 def wheel_contents(path: Path, runtime: dict[str, bytes], version: str) -> dict:
@@ -393,6 +451,11 @@ def test_real_direct_and_sdist_rebuilt_payloads(tmp_path: Path, stamp: dict | No
     # Prove both intentional nested dotfile classes are in the required closure.
     assert "dkify/share/data/tag-tests/MEMHY/control/.gitignore" in runtime
     assert "dkify/share/data/tag-tests/PLATFORM_PIN/control/.dk/app.toml" in runtime
+    # Fix expectations before independently poisoning the actual build context.
+    # A fixture-only filter cannot satisfy the archive and installed checks.
+    for rel in HOST_METADATA:
+        assert rel not in runtime
+        (source / "src" / rel).write_bytes(MARKER)
     version = tomllib.loads((source / "pyproject.toml").read_text())["project"]["version"]
     direct = tmp_path / "direct"
     distribution_run([uv, "--no-config", "build", "--no-python-downloads", "--python", sys.executable,
