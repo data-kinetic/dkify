@@ -285,3 +285,7 @@ Nick instructed: “sqaush 830, then proceed to /dk-build with auto commit, all 
 ## D-20261022-public-readiness-local-stage3
 
 Nick’s automatic build/local-close instruction applies to Stage3 exact source preparation. The unchanged full gate passed3984tests/0skips and dkify check at6056ecf2; stage3-exit.json binds run20261022T215518-4fc7c4. Locally closed, not merged. Container proof uses isolated fixtures and explicitly attributed helper/composed evidence; it does not establish final real-head or exposure clearance. Continue bounded distribution/onboarding/review; retain missing operational/community facts, rights/content and later exposure gates. One final integration PR remains authorized.
+
+## D-20261022-source-payload-hook-replan
+
+Real Hatch1.32.4 archive controls disproved selection-only exclusion of root/ancestor Git/Hg ignore files. Within Nick’s authorized reversible build preparation, add scoped T034 before T012: a supported sdist-only custom hook using existing Hatch dependency prevents forced ignore-file inclusion and remains in source rebuild payload as build metadata, excluded from wheel. This technical replan replaces the prior no-hook assumption; no gate/payload exception, runtime/startup/API/dependency/version change, rights waiver or publication authority. Preserve actual failed evidence and pending work; independent review plus actual poisoned-parent/rebuild controls and unchanged full gates decide completion.

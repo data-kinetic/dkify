@@ -15,7 +15,7 @@ Every prepared lane copies ONLY effective gates.budget and gates.extra into igno
 | 1 closed | T001,T002,T033,T003,T004,T005 | All independently approved; original local close and later squash evidence retained. |
 | 2 closed | T006 | Premium, independent approve0.97; actual preparation instruction recorded with exclusions, full task/stage gates green. |
 | 3 closed | T007 landed; T008/T009 parallel implementation, serial full verifies, then T010 | T008 mid→premium, T009 mid→premium, T010 premium; independent review all. Exact paths/private preservation lock, SQLite restore/integrity, maintained guidance and coherent old/new target-commit container behavior. |
-| 4 current | T012 serial | Mid→premium, independent review; bounded direct/sdist-rebuilt payloads, both valid canonical stamp shapes, complete runtime/license resources and poison controls. |
+| 4 current | T034 then T012 serial | Mid→premium, independent review both; T034 build-only hook prevents backend-forced VCS-ignore leakage with actual poison/rebuild controls, then bounded direct/sdist-rebuilt payloads, both valid canonical stamp shapes, complete runtime/license resources and poison controls. |
 | 5 | T013 serial | Mid→premium, independent review; truthful restricted/public onboarding, isolated install/setup/sync/user-file proof; no premature anonymous-live claim. |
 | 6 | T016 and T019 disjoint implementation where graph allows; T017 then T018 serialize coverage.json | Premium throughout, required independent review. Pinned acquisition/binary/config/rules, safe extraction/private output, real review and unavailable coverage explicit. |
 | 7 blocked | T011,T014,T015,T020 | T011/T014 actual facts unavailable; source/heartbeat retained and no contact invented. T015 retains all source/community dependencies. T020 actual reviewed content/rights decision, not synthetic clearance. Resume only on concrete proof. |
@@ -36,4 +36,6 @@ Private originals, receipts, raw API/scanner content and routes remain outside G
 
 ## Next action
 
-T007–T010 landed and independently approved. Stage3 exit verification passed3984tests/0skips and check; locally closed. Implement T012 then T013. Continue independent stages4–6 automatically on green. Stage7 retains genuine missing-fact/clearance holds. Reconcile every checkpoint and final PR with actual outcomes; do not claim all stages closed if required evidence is unavailable.
+T007–T010 landed and independently approved. Stage3 exit verification passed3984tests/0skips and check; locally closed. Implement T034 then resume preserved T012, followed by T013. Continue independent stages4–6 automatically on green. Stage7 retains genuine missing-fact/clearance holds. Reconcile every checkpoint and final PR with actual outcomes; do not claim all stages closed if required evidence is unavailable.
+
+T034 execution replan: source/build metadata hotspot hatch_build.py + pyproject.toml + distribution acceptance test; serial before shared-file T012, native judge required. Real backend injection disproved selection-only approach. Hook source is the sole additional build-metadata payload, absent from wheel, no new dependency/runtime startup import. Old T012 worktree and copied four-file hash/mode manifest remain retained; reapply diagnostic work deliberately against T034, never overwrite its config/hook. Full task gates remain unchanged.

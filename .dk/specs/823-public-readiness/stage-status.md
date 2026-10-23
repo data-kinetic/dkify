@@ -66,11 +66,12 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 **Entry gate**: Stage3 locally verified; exact payload, runtime resources and licensing closure known.
 **Exit gate type**: runtime-green
 **Exit gate**: Direct and source-rebuilt payload/stamp/install controls and full gates/check green. Canonical identity preserved, unstamped input honest; local closure, no artifact publication.
-**Task range**: T012
+**Task range**: T034,T012
 **Delegated via**: $dk-implement
 **PR**: final integration PR only
 **Merge sha**: —
 
+- ⏳ T034 — Build-only Hatch hook and actual root/ancestor poison controls; source rebuild retains hook, wheel excludes it.
 - ⏳ T012 — Explicit source/wheel payloads, both canonical stamp shapes, poison/missing-payload controls.
 
 ## Stage 5 — Truthful source onboarding ⏳
@@ -239,4 +240,6 @@ Stage1 — Nick authorized local auto-close, commits and a draft PR. Recorded gr
 
 - 2026-10-22 — Nick explicitly requested squash830, all-stage build with automatic commits/local closure and one PR at the end, without routine questions. PR830 squash438ef128ed35e5cb63fde078ee1bff789b9cd838 has six successful head checks; updated main passes dkify check. Closed Stage1 block retained as its historical local-close record. Open stages use local predecessor verification until the final integration PR. Genuine post-merge/public cutover proofs remain distinct; unreviewed content, unavailable contacts and effective settings are not approved facts. T006 may record scoped preparation authority and exclusions; later unknown exposure is not cleared.
 
-**Next action**: Implement T012 bounded distributions, then verify and locally close Stage4; retain Stage7 missing-fact and exposure holds.
+- 2026-10-22 — Real Hatch forced root/ancestor VCS-ignore inclusion invalidated the selection-only packaging approach. Added build-only T034 before T012 in Stage4, retaining exact payload/poison checks and adding hook source as required build metadata. No dependency, runtime, gate or publication waiver; earlier closed stages unchanged.
+
+**Next action**: Implement and review T034 to prevent Hatch forced-ignore leakage, then resume preserved T012 bounded distribution; retain all downstream holds.

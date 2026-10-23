@@ -2,9 +2,10 @@
   "feature": "823-public-readiness",
   "phase": "stages",
   "stage": 4,
-  "wave": 10,
+  "wave": 12,
   "strategy": "lane",
   "open_tasks": [
+    "T034",
     "T012"
   ],
   "escalations": {},
@@ -25,10 +26,11 @@
     "T011",
     "T014",
     "T015",
-    "T020"
+    "T020",
+    "T012"
   ],
   "stopped": null,
-  "updated": "2026-10-23T03:03:50.156647+00:00",
+  "updated": "2026-10-23T03:12:31.643310+00:00",
   "pr": {
     "number": 830,
     "url": "https://github.com/data-kinetic/dkify/pull/830",
@@ -68,5 +70,12 @@
       "run": "20261022T220358-8de6c9",
       "reason": "Lead attempted prepare after closure commit stopped on trailing blank line; no worker dispatched, no lane commits, supported abort restored stash. Whitespace corrected before fresh prepare."
     }
-  ]
+  ],
+  "payload_replan": {
+    "task": "T034",
+    "preserved_run": "20261022T220422-048bda",
+    "preserved_manifest_sha256": "6a1646708933b0e1a72f64d09f4688274801f71b84c0a7d5b16beacacb772444",
+    "old_worktree_retained": true,
+    "reason": "Actual Hatch forced VCS-ignore injection; new build-only prevention task, no gate/payload waiver."
+  }
 }

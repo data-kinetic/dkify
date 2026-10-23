@@ -88,3 +88,7 @@ Sent 0, delivered 0, followed by progress 0; named target acted on 0 of 0; hande
 
 - 823-public-readiness: **T014-B001** Monitored private route and ownership availability remain unverified (2026-10-22) (Active)
 - 823-public-readiness: **T011-B001** Runner monitoring disposition remains unverified (2026-10-22) (Active)
+
+### Stage4 backend leakage replan — 2026-10-22
+
+T012 real sdists included synthetic root Git and ancestor Hg ignore poison despite global/target ignore-vcs, explicit exclusion and a Git boundary. No full task gate or payload assertion was waived. Four pending files hash/mode-preserved; manifest6a164670 and original blocked worktree/diagnostics retained. Scoped build-only T034 now precedes T012; hook source is one additional required build metadata input, absent from wheel. Existing Hatch dependency, no runtime startup/API/version change. Full graph/check/waves/path,21FR/12SC/9story manual coverage and focused memory hygiene clean; Jev absent. Native review and unchanged full gates required before implementation can land.
