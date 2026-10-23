@@ -1,0 +1,46 @@
+{
+  "authority_id": "stage6-private-review-2fa75b010bc246728e4bdecf0bc7ce04",
+  "history": {
+    "affected_exposure_blocked": true,
+    "all_candidates_dispositioned": true,
+    "api_known_pr_oid_closure_complete": false,
+    "counts": {
+      "advertised_remote_refs": 630,
+      "archive_originals": 4,
+      "batches": 35,
+      "binary_originals": 6,
+      "coverage_gap_records": 19,
+      "local_refs": 440,
+      "native_invocations": 32,
+      "objects": 29256,
+      "pattern_findings": 1602,
+      "preinvocation_refused_batches": 3,
+      "ref_associations": 1070,
+      "scanner_materialized_leaves": 29369,
+      "scanner_requested_inputs": 29318,
+      "semantic_candidates": 17500,
+      "source_bytes": 219992963,
+      "sqlite_originals": 1,
+      "sqlite_rows": 61,
+      "text_objects": 29246
+    },
+    "coverage_complete": false,
+    "review_of_obtainable_selected_inputs_completed": true,
+    "review_sha256": "be6d8c8cea70d422892a318729fb551a182910deac932e3a8bb2ba523b66d79a",
+    "selected_scope_sha256": "65dcde5b026000ce46a02147fe747a7086212934427a41f54c2cba037317b8f1",
+    "status": "actual_frozen_scope_review_completed_with_exposure_holds"
+  },
+  "hosted": {
+    "affected_exposure_blocked": true,
+    "coverage_complete": false,
+    "status": "pending_actual_T018_review"
+  },
+  "interpretation": "Review completion records actual obtainable-scope work and conservative dispositions; unsupported inputs, unknown scopes and unresolved findings continue to block affected exposure.",
+  "overall": {
+    "affected_exposure_blocked": true,
+    "publication_clearance": false,
+    "rights_cleared": false,
+    "stage6_review_complete": false
+  },
+  "schema": "dk.readiness.exposure-coverage.v1"
+}
