@@ -288,12 +288,7 @@ def _progress_marker(project: Path) -> tuple[int, str | None]:
             if '"source": "watch"' in raw or '"event": "nudge' in raw:
                 continue
             count += 1
-    try:
-        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=project, capture_output=True, text=True,
-                              timeout=10).stdout.strip() or None
-    except (OSError, subprocess.TimeoutExpired):
-        head = None
-    return count, head
+    return count, (paths.git(project, "rev-parse", "HEAD", timeout=10) or "").strip() or None
 
 
 def watch_session(project: Path, idle: float, nudge: bool, interval: float, timeout: float | None,

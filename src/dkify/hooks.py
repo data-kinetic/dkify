@@ -654,11 +654,8 @@ BRIEF_CAP = 2048
 def ops_brief(root: Path) -> str:
     """DK-OS's messages for this session as a quoted block, or "" (#582). Untrusted text: redacted,
     capped, and fenced longer than any backtick run in it, so it cannot close the fence itself."""
-    try:
-        doc = json.loads((paths.connection_root(root) / OPS / "brief.json").read_text())
-    except (OSError, ValueError):
-        return ""
-    items = doc.get("messages", [doc]) if isinstance(doc, dict) else []
+    doc = paths.json_doc(paths.connection_root(root) / OPS / "brief.json")
+    items = doc.get("messages", [doc]) if doc is not None else []
     text = "\n\n".join(str(m.get("text", "")) for m in items if isinstance(m, dict) and m.get("text")).strip()
     if not text:
         return ""
