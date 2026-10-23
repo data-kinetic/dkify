@@ -128,4 +128,4 @@ dkify feedback add "Command and version; actual result; expected result"
 
 Feedback is local until you explicitly send it. Review content before sharing it with maintainers; omit credentials and private project data. For a stale scaffold run `dkify sync`; for legacy `.dk/config.yaml`, use the [3.x migration route](UPGRADING.md#a-project-already-on-dkify-3x-dkconfigyaml-dkmanifestjson) instead of forcing initialization.
 
-For contributors working on dkify itself, use [the development guide](docs/development.md). The [preserved planning drafts](docs/planning-drafts.md) describe proposed directions; use this guide, current contracts and CLI help for supported behavior.
+For contributors working on dkify itself, use [the development guide](docs/development.md). The [planning draft disposition](docs/planning-drafts.md) records retired design inputs; use this guide, current contracts and CLI help for supported behavior.

@@ -1,14 +1,14 @@
-# Preserved planning drafts
+# Planning draft disposition
 
-These owner-supplied root documents are retained byte for byte as design inputs. They contain proposed commands, policies, metrics and integrations; their presence in Git does not establish shipped behavior or make their claims verified.
+The four original root planning drafts have been removed from the current source tree after private preservation and byte-and-mode restoration checks. They were proposed design inputs, not shipped behavior or installed policy. Their original versions remain in Git history; this cleanup does not scrub that history or establish publication clearance.
 
-| Draft | Subject |
+| Retired draft | Current guidance |
 |---|---|
-| [constitution.md](../constitution.md) | Proposed product constitution and enforcement model |
-| [dkos-intent-sync.md](../dkos-intent-sync.md) | Proposed DK-OS intent synchronization |
-| [intent.md](../intent.md) | Product direction and operating model |
-| [strategic-proposition.md](../strategic-proposition.md) | Product positioning and proposed capabilities |
+| constitution.md | [Maintainer principles](../.dk/memory/principles.md) and [AGENTS.md](../AGENTS.md) |
+| dkos-intent-sync.md | Current CLI help and implementation; integrations remain optional |
+| intent.md | [Numbered intents](intents.md) and retained feature plans |
+| strategic-proposition.md | [Getting started](../GETTING_STARTED.md) and supported contracts |
 
-The root `constitution.md` is not the active project override at `.dk/memory/constitution.md` and is not an installed policy. Current behavior is defined by implementation, tests and supported contracts; maintainer instructions and owner rulings live in AGENTS.md and `.dk/memory/`. See [getting started](../GETTING_STARTED.md) for the supported beta workflow and [UPGRADING.md](../UPGRADING.md) for migration limits.
+Use [the development guide](development.md) and [maintainer onboarding](agent-onboarding.md) for current work. Owner rulings remain in [decisions](../.dk/memory/decisions.md); consumer constitution templates remain separate from maintainer principles. All project memory, numbered intents, active feature plans and held plans are retained.
 
-Future standalone work briefs follow the [numbered intent convention](intents.md). These preserved inputs do not close the separate [public-readiness review](../.dk/intents/017-public-readiness-and-repository-cleanup.md) or authorize publishing private material.
+Future standalone briefs follow the [numbered intent convention](intents.md). The separate [public-readiness review](../.dk/intents/017-public-readiness-and-repository-cleanup.md) remains responsible for wider evidence and publication decisions.
