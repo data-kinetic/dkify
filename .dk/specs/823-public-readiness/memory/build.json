@@ -2,11 +2,9 @@
   "feature": "823-public-readiness",
   "phase": "stages",
   "stage": 6,
-  "wave": 19,
+  "wave": 20,
   "strategy": "lane",
-  "open_tasks": [
-    "T018"
-  ],
+  "open_tasks": [],
   "escalations": {
     "T013": "premium"
   },
@@ -29,7 +27,8 @@
     "T036": "approve",
     "T016": "approve",
     "T024": "approve",
-    "T017": "approve"
+    "T017": "approve",
+    "T018": "approve"
   },
   "blocked": [
     "T011",
@@ -39,7 +38,7 @@
     "T020"
   ],
   "stopped": null,
-  "updated": "2026-10-23T08:55:05.352631+00:00",
+  "updated": "2026-10-23T11:51:50.056162+00:00",
   "pr": {
     "number": 830,
     "url": "https://github.com/data-kinetic/dkify/pull/830",
@@ -143,7 +142,7 @@
     "before_read_blocker_sha256": "e9ab68c89c590484c95794eb0813ffbcaaad4a1962ee52af347226ed0a608fb3"
   },
   "final_handoff": {
-    "status": "Stage6 continuation: nineteen of36 tasks landed; T017 actual frozen history review complete with exposure holds, T018 actual hosted review next. Renew same PR858 evidence after local Stage6 closure.",
+    "status": "Twenty of 36 tasks landed. All Stage6 tasks are implemented and independently reviewed; root exit gates/check, local closure and fresh same-PR858 validation remain pending. Exposure remains blocked.",
     "receipt": ".dk/runs/823-public-readiness-final-handoff.json",
     "pr_lookup": {
       "repository": "data-kinetic/dkify",
@@ -170,5 +169,24 @@
     "actual_history_review": true,
     "actual_hosted_review": false,
     "exposure_clearance": false
+  },
+  "wave20": {
+    "run": "20261023T035557-dc308f",
+    "worker_commit": "7b62642d0194d9b306bfd4ba294895ef4f713864",
+    "landed": {
+      "T018": "d0f83ed95f5c4e03b70d526ce5ac354c69b796d7"
+    },
+    "tick": "e34f015dc1d8fae4935de7f1dd6cae17cd81af5c",
+    "completion_sha256": "ec64d799fdf02d602b1ecf46cfc77ad8e03a55cfcb834c2cce614c17623389fe",
+    "source_proof_sha256": "3a607fd08f585ac76a11daede97c2b9c24c968b90426289901247af1567c79de",
+    "source_review_receipt_sha256": "4fb135034fd5c83f62077ee7bceefefaed97e9cfa364030713cf03f12644b0e0",
+    "bounded_hosted_review_completed": true,
+    "exposure_clearance": false
+  },
+  "stage6_exit_pending": true,
+  "fresh_target": {
+    "origin_main": "427a8b4ee2d7dbdf0f5f326e6c879833bddeb643",
+    "already_contained": true,
+    "local_main_moved": false
   }
 }

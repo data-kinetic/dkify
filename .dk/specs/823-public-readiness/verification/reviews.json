@@ -799,6 +799,108 @@
       "credential_candidates_probed": false,
       "held_work_mutated": false,
       "first_full_verify_pass": true,
+      "publication_clearance": false,
+      "post_landed_review": {
+        "reviewer": "independent native judge",
+        "verdict": "approve",
+        "confidence": 0.96,
+        "receipt_sha256": "9f64c01569e8aa95c7188d3ab61148701a44a5793573c97906487eb214581fc0",
+        "artifact_identities": 60428,
+        "native_role_file_bindings": 224,
+        "tree_memberships": 377947,
+        "source_or_native_gate_rerun": false,
+        "original_snapshot_and_transcription_limits_preserved": true
+      }
+    },
+    "T018": {
+      "task": "T018",
+      "reviewer": "independent native judge",
+      "verdict": "approve",
+      "confidence": 0.96,
+      "worker_commit": "7b62642d0194d9b306bfd4ba294895ef4f713864",
+      "landed_commit": "d0f83ed95f5c4e03b70d526ce5ac354c69b796d7",
+      "sha256": {
+        ".dk/specs/823-public-readiness/verification/hosted-review.json": "df439cb778e300fa943a898a31b6bd0c78d2161ce45032d65efb0f08ed1ba93c",
+        ".dk/specs/823-public-readiness/verification/coverage.json": "eee06139892889337ed51f69ea40893201c8f3a425c49dbb963d620064a7d3cf"
+      },
+      "modes": {
+        "hosted-review.json": "0644",
+        "coverage.json": "0644"
+      },
+      "audit": {
+        "selected_candidates": 7934,
+        "native_requested_inputs": 14430,
+        "native_batches": 388,
+        "native_executions": 368,
+        "complete_batches": 253,
+        "partial_batches": 115,
+        "no_input_batches": 20,
+        "unvalidated_pattern_occurrences": 45684,
+        "resource_pending_originals": 5095,
+        "pending_artifacts": 1411,
+        "pending_attempt_archives": 2331,
+        "pending_job_parents": 1353,
+        "incomplete_job_scopes": 2,
+        "known_jobs": 5554,
+        "exact_aggregate_job_contents": 364,
+        "ambiguous_job_associations": 34,
+        "job_contents_pending_archives": 5156,
+        "all_unresolved_scopes_block_affected_exposure": true
+      },
+      "stop": {
+        "reserved_units": 1348,
+        "actual_hop_receipts": 1347,
+        "never_launched_reservations": 1,
+        "logical_resource_records": 1790,
+        "complete_available_responses": 1345,
+        "incomplete_actual_hops": 2,
+        "zero_hop_deadline_refusals": 443,
+        "source_seal_seconds_before_deadline": 455.768116,
+        "interrupted_catalog_finalization_preserved": true,
+        "original_operation_caps_preserved": true
+      },
+      "ingestion_controls": {
+        "scaled_cases_passed": 17,
+        "actual_loopback_requests": 12,
+        "source_bound_independent_review": true,
+        "old_capture_and_os_creation_latency_limits_retained": true,
+        "rule_config_suppression_or_test_waiver": false
+      },
+      "public_projection": {
+        "native_matches": 0,
+        "execution_and_coverage_pass": true,
+        "retained_synthetic_falsepositive_generations": 2
+      },
+      "source_review_receipt_sha256": "4fb135034fd5c83f62077ee7bceefefaed97e9cfa364030713cf03f12644b0e0",
+      "interim_review_receipt_sha256": "0063c875aecc60e73b97d21c083d29510f64cc8243387719f4fc60c08547b4d3",
+      "delta_review_receipt_sha256": "f17828b2f640021e159e4ccd407f759a63e5387150008e238c31395c5b7867a4",
+      "audit_proof_sha256": "3a607fd08f585ac76a11daede97c2b9c24c968b90426289901247af1567c79de",
+      "completion_sha256": "ec64d799fdf02d602b1ecf46cfc77ad8e03a55cfcb834c2cce614c17623389fe",
+      "full_gate": {
+        "name": "pytest",
+        "exit": 0,
+        "passed": true,
+        "ms": 475880,
+        "outcome": "pass",
+        "command": "uv run pytest -n auto -m \"not timing\" -x --verbosity=-1",
+        "summary": {
+          "passed": 4072,
+          "skipped": 3,
+          "seconds": 475.15
+        },
+        "skip_reasons_not_measured": true
+      },
+      "output_deviations": {
+        "private_routing_output_incidents": 2,
+        "synthetic_fixture_sentinel_inspection": true,
+        "configured_or_discovered_credential_body_or_ref_observed": false,
+        "values_repeated_in_public_evidence": false,
+        "original_outputs_retained_privately": true
+      },
+      "first_full_verify_pass": true,
+      "full_obtainable_content_or_prose_clearance": false,
+      "credential_validity_tested": false,
+      "rights_cleared": false,
       "publication_clearance": false
     }
   },

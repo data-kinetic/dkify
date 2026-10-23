@@ -35,3 +35,9 @@
 **Needs**: Reviewed scoped source repair and refreshed exposure evidence. A T024 diagnostic printed an existing internal runner-label comment; no credential was observed, no source/remote setting changed, and the value is not repeated here. This incident is not erased by passing tests.
 
 Before-read evidence: owned private receipt SHA-256 `e9ab68c89c590484c95794eb0813ffbcaaad4a1962ee52af347226ed0a608fb3`; trusted producer/source identities and fixed public projection flags are bound there. No content clearance is granted.
+
+## T020-B003 — Actual Stage6 exposure holds remain unresolved
+
+Stage6 review completion records actual bounded work, not exposure clearance. T017 retains its pattern/semantic/binary/context gaps. T018 retains 45,684 unvalidated pattern occurrences, 5,095 resource-pending originals, two incomplete job scopes and all partial/archive/alias/body/context holds. Resource-pending means unreviewed because the declared operation stopped; it is not intrinsic unavailability or a clean result.
+
+These scopes block T020 and affected later exposure. Resolve them through actual authorized source review and provenance/rights dispositions under T020 criteria; monitoring/contact/rights facts and later policy/publication authority remain separate. No credential candidate was probed, held work retired or settings/exposure changed. The final private proof and sanitized coverage records preserve exact identities and every disposition.

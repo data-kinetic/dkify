@@ -310,3 +310,9 @@ Nick requested automatic commits/local stage closure and one final PR. Stage4 so
 ## D-20261023-public-readiness-local-stage5
 
 Nick's automatic local-close instruction applies after T013 source onboarding proof and unchanged full gate4004passed/0skipped402.31s plus dkify check at eca2c226. Stage5 closes locally, not merged; current restricted access and missing community/security facts remain explicit. Continue bounded scanner, technical-rights and workflow/settings proposal work without inventing final rights, effective isolation or exposure authority.
+
+## D-20261023-stage6-private-review — Scoped private Stage6 review continuation
+
+**Authority**: The owner stated, “continue to proceed, approved to make changes until stage is completed”, after the private-review boundaries were described. The exact statement and scoped interpretation are retained in [the feature authorization](../specs/823-public-readiness/verification/stage6-authority.json).
+
+**Scope**: Actual private within-repository history and repository-hosted review for Stage6 may proceed. External private examples, home/DK-OS/other repositories, held-work mutation, credential probing/rotation, invented rights/contact facts, policy activation, retirement and publication remain outside that continuation. The existing SC-007 rule retains every unresolved or unreviewed affected-exposure hold. Local review-stage closure does not supply later operational facts or clearance.

@@ -102,8 +102,8 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 **Merge sha**: —
 
 - ✅ T016 — Pinned scanner/report controls independently approved;127 focused and16 real native controls,4046passed/3skipped full task verification. No actual repository/hosted scan.
-- ✅ T017 — Actual frozen private history review independently approved;29,256objects,32 native invocations,all finding/candidate/gap exposure holds retained;4072passed/3skipped first full verification.
-- ⏳ T018 — Actual review of obtainable approved repository-hosted content with safe extraction, bounded acquisition and exact unavailable-content dispositions.
+- ✅ T017 — Actual frozen private history review independently approved: 29,256 objects and 32 native invocations; all finding/candidate/gap exposure holds retained. First full verification passed 4,072 tests with three skips.
+- ✅ T018 — Bounded hosted review independently approved: 7,934 catalogued candidates, 388 native batches and 45,684 unvalidated occurrences. The 5,095 resource-pending originals, two incomplete job scopes and all partial/input holds remain exposure blockers. First full verification passed 4,072 tests with three skips.
 - ✅ T036 — Technical rights/notice/use evidence independently reviewed; actual missing rights/contact facts remain held.
 - ✅ T024 — Independently approved read-only workflow/settings proposal;50 GETs, exact private check/App bindings,73 focused and4001passed/3skipped full task verification. No policy change.
 
@@ -255,4 +255,4 @@ Stage1 — Nick authorized local auto-close, commits and a draft PR. Recorded gr
 
 - 2026-10-22 — Real Hatch forced root/ancestor VCS-ignore inclusion invalidated the selection-only packaging approach. Added build-only T034 before T012 in Stage4, retaining exact payload/poison checks and adding hook source as required build metadata. No dependency, runtime, gate or publication waiver; earlier closed stages unchanged.
 
-**Next action**: Run T018 in a fresh premium lane using retained guarded hosted acquisition phases and exact cumulative scope/budget accounting; review obtainable content and reconcile39 API-known PR object identities, retain unavailable/unsupported/external exposure holds, then independent judge and full Stage6 exit/check/local closure. Update the same draft PR858; no merge or publication.
+**Next action**: Run the full root Stage6 exit gates and dkify check, then close locally. Stage7 retains actual monitoring/contact/rights facts and exposure clearance, including the resource-pending and partial hosted content. Update the same draft PR858 and exact-head CI; preserve publication, settings and protected-work holds.
