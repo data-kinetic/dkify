@@ -170,3 +170,55 @@ def test_pr_value_builds_a_url_or_keeps_the_existing_one(tmp_path):  # 005 FR-01
     subprocess.run(["git", "-C", str(tmp_path), "remote", "add", "origin", "git@github.com:Acme/App.git"], check=True)
     assert stage.pr_value("16", None, tmp_path) == url
     assert stage.pr_value("17", url, tmp_path) == "https://github.com/acme/app/pull/17"
+
+
+# ---- operator signals (826, T003): red until T004 adds stage.due_items
+
+
+@pytest.mark.xfail(strict=True, raises=AttributeError, reason="red until T004: stage.due_items does not exist")
+def test_due_lines_open_done_and_unreadable(tmp_path: Path):
+    due_items = getattr(stage, "due_items")
+    (tmp_path / "verification").mkdir()
+    (tmp_path / "verification" / "T002.md").write_text(
+        "# T002\n"
+        "- [ ] Due 2026-10-20T05:40Z — em dash open\n"
+        "- [x] Due 2026-10-19T12:00Z — done lower\n"
+        "- [X] Due 2026-10-19T13:00Z — done upper\n"
+        "- [ ] Due 2026-10-26 — bare date\n"
+        "- [ ] Due 2026-10-21T10:00:00+02:00 – offset en dash\n"
+        "- [ ] Due 2026-10-22T08:30 - naive hyphen\n"
+        "- [ ] Due next-tuesday — garbage time\n"
+        "not a due line\n",
+        encoding="utf-8",
+    )
+    items = due_items(tmp_path, 0.0)
+    assert {i["what"] for i in items} == {
+        "em dash open", "bare date", "offset en dash", "naive hyphen", "garbage time"}
+    assert all(i["task"] == "T002" for i in items)
+    by_what = {i["what"]: i for i in items}
+    assert by_what["em dash open"]["due"] == "2026-10-20T05:40Z"
+    assert by_what["garbage time"]["overdue"] is None
+    assert all(by_what[w]["overdue"] is False for w in ("em dash open", "bare date", "offset en dash", "naive hyphen"))
+    assert due_items(tmp_path / "missing", 0.0) == []
+
+
+@pytest.mark.xfail(strict=True, raises=AttributeError, reason="red until T004: stage.due_items does not exist")
+def test_due_items_are_sorted_and_marked_overdue_against_now(tmp_path: Path):
+    from datetime import datetime, timezone
+
+    due_items = getattr(stage, "due_items")
+    (tmp_path / "verification").mkdir()
+    (tmp_path / "verification" / "T001.md").write_text(
+        "- [ ] Due 2026-10-26 — later\n- [ ] Due 2026-10-20T05:40Z — earlier\n"
+        "- [ ] Due soonish — unreadable\n", encoding="utf-8")
+    (tmp_path / "verification" / "T002.md").write_text(
+        "- [ ] Due 2026-10-22T00:00Z — middle\n", encoding="utf-8")
+    now = datetime(2026, 10, 22, 12, 0, tzinfo=timezone.utc).timestamp()
+    items = due_items(tmp_path, now)
+    assert [i["what"] for i in items] == ["earlier", "middle", "later", "unreadable"]
+    assert [i["overdue"] for i in items] == [True, True, False, None]
+    # a bare date is due at the end of that UTC day
+    just_before = datetime(2026, 10, 26, 23, 59, tzinfo=timezone.utc).timestamp()
+    just_after = datetime(2026, 10, 27, 0, 1, tzinfo=timezone.utc).timestamp()
+    assert {i["what"]: i["overdue"] for i in due_items(tmp_path, just_before)}["later"] is False
+    assert {i["what"]: i["overdue"] for i in due_items(tmp_path, just_after)}["later"] is True
