@@ -37,3 +37,9 @@ Full configured stage-exit gate passed399.243s in run20261022T203901-746741 at s
 ## Stage 3 scope lock and open-stage reconciliation — 2026-10-22
 
 T007 independently approved0.96 with60records/46privatebyte-mode-readbacks/20unchangedcandidates; full task verification green. Restored the reviewed non-tick tasks.md replan after swarm warned it retained target task rows, preserving all generated done states. Open stages and build advice now match: independent source/package/onboarding/review work proceeds; genuinely blocked T011/T014 with dependentT015 joins T020 in Stage7. Closed1–2 stage blocks unchanged. All remaining FR/proof obligations retained; no global/content clearance.
+
+## Stage 3 database and draft wave — 2026-10-22
+
+T008/T009 independently approved0.95/0.94 and passed unchanged full gates serially. T008 actual private SQLite bytes/size/mode restoration and integrity passed,463maintained files had zero callers,82focused tests passed. T009 restored10originals before4draft removals;5maintained guides,13focused checks,53links/0missing. Frozen hashes match landed files, protected plans untouched.
+
+T009 process incident: old internal onboarding excerpt entered worker-tool output (private path/hostname/ref/source-body categories; no credential observed). Stopped original/removed body dumps; targeted identifiers did not recur in added docs, but this does not erase the failure or prove global clearance. Safe receipt retained ignored; lesson strengthened to treat original maintained docs as restricted. T010 follows, rebinding current documentation to reviewed T009 commit.

@@ -187,6 +187,94 @@
       "full_gate": "passed",
       "task_rows_reapplied_after_swarm": true,
       "existing_ticks_preserved": true
+    },
+    "T008": {
+      "confidence": 0.95,
+      "worker_commit": "7016bb283db35bad13b847ab63de038204ed8399",
+      "landed_commit": "84ec6e561dd52dd1efd70fd8cbb22bb4e5c05099",
+      "sha256": {
+        ".gitignore": "f4521e24fe5014306fe59a16712fa0945da12953b916cf2b54f9346c3fcba0b5",
+        "tests/unit/test_public_readiness.py": "6e4a185d3fbcd9628bdd8faddad49da1fb49d81cb3ef5dba0a8e3765c0de3b4b",
+        ".dk/specs/823-public-readiness/verification/cleanup.json": "06859288ab9522d6ae02ec42ee3f356ce6a92555e323af7c62389884e76db13b"
+      },
+      "proof": {
+        "actual_private_restoration": true,
+        "bytes_size_original_mode_match": true,
+        "sqlite_integrity": "ok",
+        "current_callers": 0,
+        "maintained_files_searched": 463,
+        "focused_tests": 82
+      },
+      "task": "T008",
+      "verdict": "approve",
+      "full_gate": [
+        {
+          "name": "pytest",
+          "outcome": "pass",
+          "passed": true,
+          "exit": 0,
+          "ms": 465703,
+          "pytest_summary": [
+            "3923",
+            "3",
+            "465.48"
+          ]
+        }
+      ],
+      "run_id": "20261022T210343-600227"
+    },
+    "T009": {
+      "confidence": 0.94,
+      "worker_commit": "ce166740ffd18ff027e24ee6a192f8e814f9748b",
+      "landed_commit": "8091b637044965bcff6151526bcd0e78f8e79b85",
+      "sha256": {
+        "docs/agent-onboarding.md": "887f3b381d368c64d2a4f8b80adb186d60b76df9cdfeb1e9ca4e5f2310db97df",
+        "docs/development.md": "00073e14c07ed43921a0b421a981ce5928265fcc138e6d4f49cccfa5fce1a2f7",
+        "docs/planning-drafts.md": "541b4e20f59ddf6f903b911ae7da80c082136fbcc95943ae6fc1bbfd1dbfe95f",
+        "README.md": "c2bd790a481b90a51e29ae439f6b4cdd3dc50ecbf3371ee5c095ea71f069b6d1",
+        "GETTING_STARTED.md": "74f5f98ed0fbfc6ee6af5550b2ca35f84dd28d5b1726695decd51313b7a3551a"
+      },
+      "proof": {
+        "restored_originals": 10,
+        "approved_deletions": 4,
+        "maintained_docs": 5,
+        "focused_tests": 13,
+        "local_links": 53,
+        "missing_links": 0,
+        "retired_draft_live_links": 0,
+        "targeted_private_identifier_recurrence": 0,
+        "coverage_limit": "targeted checks only, not whole-history/content clearance"
+      },
+      "process_incident": {
+        "category": "old internal onboarding prose in worker-tool output",
+        "printed_categories": [
+          "private path",
+          "hostname",
+          "ref identifier",
+          "source-body excerpt"
+        ],
+        "credentials_observed": false,
+        "tracked_writes_at_incident": false,
+        "correction": "Stopped original/removed body output; subsequent checks use fixed schema/safe counts and independent review of added sanitized projections only.",
+        "status": "recorded; passing checks do not erase the boundary failure"
+      },
+      "task": "T009",
+      "verdict": "approve",
+      "full_gate": [
+        {
+          "name": "pytest",
+          "outcome": "pass",
+          "passed": true,
+          "exit": 0,
+          "ms": 467700,
+          "pytest_summary": [
+            "3921",
+            "3",
+            "467.26"
+          ]
+        }
+      ],
+      "run_id": "20261022T210347-5fd9df"
     }
   }
 }

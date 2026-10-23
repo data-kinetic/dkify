@@ -56,8 +56,8 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 **Merge sha**: —
 
 - ✅ T007 — Lock exact paths/consumers, current identities and preservation, graph/analysis.
-- ⏳ T008 — Restore/integrity/current-caller proof before the scoped legacy database removal.
-- ⏳ T009 — Privately preserve exact root drafts; repair maintained guidance and live references.
+- ✅ T008 — Actual private restoration/integrity/current-caller proof, scoped database removal and narrow ignore regression.
+- ✅ T009 — Restored ten scoped originals privately; four exact draft removals and five maintained guides independently verified.
 - ⏳ T010 — Coherent container relocation with target-commit legacy/current behavior.
 
 ## Stage 4 — Bounded distribution and honest identity ⏳

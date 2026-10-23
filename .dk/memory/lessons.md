@@ -54,7 +54,7 @@ What went wrong, why, and what to do instead. Read before work that resembles so
 **Verification**: Effective-config equality is mechanically checkable in future swarm setup; no new tag or gate exception is introduced here.
 
 ## L-20261022-private-review-projections — private mapping keys are data too
-**What happened**: A T004 reviewer schema probe printed private ref mapping keys into review-tool output; no file was changed and the public evidence/PR did not receive them.
+**What happened**: T004 review printed private ref mapping keys; T009 later printed old internal onboarding prose containing private path/host/ref context while locating references. No credential was observed in T009; neither incident is erased by green checks.
 **Why**: Generic mapping-key introspection treated private identifiers as harmless structure.
-**Do instead**: Review private evidence with fixed-key allowlists, silent membership assertions and safe totals; never dump keys, raw exceptions or routing values. Record a safe incident description without repeating values.
+**Do instead**: Treat original maintained docs as restricted until checked, and never print removed bodies or ordinary deletion diffs. Use fixed-key allowlists, silent byte/mode/identity assertions and safe totals; inspect only added sanitized projections after targeted checks. Never dump private keys, raw exceptions or routing values. Record incidents without repeating values.
 **Verification**: Public projections require explicit allowlist review; ad-hoc agent probes remain a manual boundary.

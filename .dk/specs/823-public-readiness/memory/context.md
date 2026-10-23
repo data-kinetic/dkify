@@ -30,3 +30,7 @@ Six of33 tasks landed with native approvals. Draft PR830 is open; local stage-he
 ## Active continuation — 2026-10-22
 
 Nick authorized squash830 and automatic local build/commits, all stages and one PR at the end without routine questions. Merge438ef128 is on main; continuation branch823-public-readiness-implementation is clean. T006 records scoped preparation authority against the existing packet, retaining missing contact/ownership and content/rights exclusions. T007 exact-path replan follows. Prior stopped checkpoint above is historical.
+
+## Source wave continuation — 2026-10-22
+
+T007 exact scope/preservation and T008/T009 source cleanup landed with independent approvals and full gates. Stage3 still awaits T010 coherent container move; use reviewed T009 doc hashes as the expected predecessor, not the old pre-cleanup doc hashes. Active/held plans and all refs retained. T009 old-doc tool-output incident is recorded in reviews/changelog/lesson; original bodies remain restricted. T011/T014/T015 remain Stage7 holds.
