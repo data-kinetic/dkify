@@ -748,6 +748,58 @@
         "current_source_exposure_hold_retained": true
       },
       "publication_clearance": false
+    },
+    "T017": {
+      "task": "T017",
+      "reviewer": "independent native judge; original verdict retained as an explicitly new lead-transcribed summary after receipt-pointer recovery gap",
+      "verdict": "approve",
+      "confidence": 0.96,
+      "worker_commit": "b1372165930b235fdcbfc4866e56dcb716f5eaac",
+      "landed_commit": "6f6178f2d533732085bf866cab902cc48ca1ace4",
+      "sha256": {
+        "/Users/nick/Code/dkify-v3/.dk/runs/20261023T031516-1eabd5/worktrees/T017/.dk/specs/823-public-readiness/verification/history-scan.json": "be6d8c8cea70d422892a318729fb551a182910deac932e3a8bb2ba523b66d79a",
+        "/Users/nick/Code/dkify-v3/.dk/runs/20261023T031516-1eabd5/worktrees/T017/.dk/specs/823-public-readiness/verification/coverage.json": "ad9a48b256ab727f537475609c3382e05bea4e3ee73f26d552b45881f459490c"
+      },
+      "modes": {
+        "/Users/nick/Code/dkify-v3/.dk/runs/20261023T031516-1eabd5/worktrees/T017/.dk/specs/823-public-readiness/verification/history-scan.json": "0644",
+        "/Users/nick/Code/dkify-v3/.dk/runs/20261023T031516-1eabd5/worktrees/T017/.dk/specs/823-public-readiness/verification/coverage.json": "0644"
+      },
+      "audit": {
+        "objects": 29256,
+        "source_bytes": 219992963,
+        "ref_associations": 1070,
+        "selected_alias_inputs": 29318,
+        "batches": 35,
+        "native_invocations": 32,
+        "pattern_findings": 1602,
+        "semantic_candidates": 17500,
+        "coverage_gap_records": 19,
+        "sqlite_rows_reviewed": 61,
+        "api_known_pr_oids_for_T018_reconciliation": 39,
+        "all_findings_candidates_and_gaps_block_affected_exposure": true
+      },
+      "full_gate": {
+        "name": "pytest",
+        "outcome": "pass",
+        "exit": 0,
+        "ms": 566849,
+        "command": "uv run pytest -n auto -m \"not timing\" -x --verbosity=-1",
+        "passed_tests": 4072,
+        "skipped_tests": 3
+      },
+      "completion_sha256": "07189241d94aa53dfe86fbd017fbc5ff66a66e9551d84e19ead181cf20ea8328",
+      "private_proof_sha256": "47092a3ed98d6378a4a7f175a748d34938d580899a64b78a62ec687dbdc1c0a7",
+      "retained_artifact_identities": 60428,
+      "review_record_limit": {
+        "original_judge_durable_pointer_recovered": false,
+        "lead_transcription_sha256": "c6191adebd31ae5e8ee5a7b74ff556bf4ef11ca48c96ebd7d77085f782d4ef6e",
+        "transcription_is_not_original_judge_json": true
+      },
+      "producer_limit": "Freeze/acquire source recovered against upfront hash; materialization source recovered from pre-review append-only prefix, with missing original phase-source snapshot explicitly retained. Original execution evidence and source candidate unchanged.",
+      "credential_candidates_probed": false,
+      "held_work_mutated": false,
+      "first_full_verify_pass": true,
+      "publication_clearance": false
     }
   },
   "planning_reviews": [

@@ -2,10 +2,9 @@
   "feature": "823-public-readiness",
   "phase": "stages",
   "stage": 6,
-  "wave": 18,
-  "strategy": "swarm",
+  "wave": 19,
+  "strategy": "lane",
   "open_tasks": [
-    "T017",
     "T018"
   ],
   "escalations": {
@@ -29,7 +28,8 @@
     "T013": "approve",
     "T036": "approve",
     "T016": "approve",
-    "T024": "approve"
+    "T024": "approve",
+    "T017": "approve"
   },
   "blocked": [
     "T011",
@@ -39,7 +39,7 @@
     "T020"
   ],
   "stopped": null,
-  "updated": "2026-10-23T08:03:14.793815+00:00",
+  "updated": "2026-10-23T08:55:05.352631+00:00",
   "pr": {
     "number": 830,
     "url": "https://github.com/data-kinetic/dkify/pull/830",
@@ -143,7 +143,7 @@
     "before_read_blocker_sha256": "e9ab68c89c590484c95794eb0813ffbcaaad4a1962ee52af347226ed0a608fb3"
   },
   "final_handoff": {
-    "status": "Stage6 continuation in progress; previous head10e1c9a4 and PR858 validation remain historical, renewed evidence and same-PR CI update follow local Stage6 closure.",
+    "status": "Stage6 continuation: nineteen of36 tasks landed; T017 actual frozen history review complete with exposure holds, T018 actual hosted review next. Renew same PR858 evidence after local Stage6 closure.",
     "receipt": ".dk/runs/823-public-readiness-final-handoff.json",
     "pr_lookup": {
       "repository": "data-kinetic/dkify",
@@ -159,5 +159,16 @@
     "record": "verification/stage6-authority.json",
     "scope": "actual private within-repo review only",
     "same_pr": 858
+  },
+  "wave19": {
+    "run": "20261023T031516-1eabd5",
+    "landed": {
+      "T017": "6f6178f2d533732085bf866cab902cc48ca1ace4"
+    },
+    "tick": "59d4bda4e9c3132450ddc6bb0a08ff99b5c486dc",
+    "completion_sha256": "07189241d94aa53dfe86fbd017fbc5ff66a66e9551d84e19ead181cf20ea8328",
+    "actual_history_review": true,
+    "actual_hosted_review": false,
+    "exposure_clearance": false
   }
 }
