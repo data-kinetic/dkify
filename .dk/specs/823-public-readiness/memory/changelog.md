@@ -100,3 +100,7 @@ T034 landeddf053f44 (worker7f2dd522), native approve0.97, exact3frozen source by
 ### Stage4 payload and identity verified — 2026-10-22
 
 T012 landede7359599 (worker1f261772), native approve0.97; all4frozen byte/mode identities match. Retained actual44archives/2121member identities,244journals,8installs/1190installed files and25focused tests. Separate confirmation5/cleanup digests bind additional proof without relabeling reviewed focus4. Full unchanged gate3994passed/3skipped in596.8s (597.272s gate), close to600s but no resource/timeout adjustment. Exact payload/stamp/runtime/license/user-file assertions held. Existing malformed-stamp setup returns software-error70; reason and absence of initialization effects asserted, docs disclose it, local feedbackf6464db8e27f64ba retained. Runtime repair remains outside this task. No artifact publication or version/dependency change.
+
+### Stage4 exit failure and scoped fixture repair — 2026-10-23
+
+Run20261022T225043-e19895 at990b12c8 failed502.706s (1failed/1078passed): source fixture incorrectly required ignored host metadata that the build omitted. This is not a timeout and is not a cleared Stage4. T035 retains the failure, changes only fixture selection/controls, and must pass native review and unchanged full gate before another Stage4 exit. No unrelated host files are removed or payload checks loosened.

@@ -4,7 +4,9 @@
   "stage": 4,
   "wave": 14,
   "strategy": "lane",
-  "open_tasks": [],
+  "open_tasks": [
+    "T035"
+  ],
   "escalations": {},
   "reviews": {
     "T001": "approve",
@@ -28,7 +30,7 @@
     "T020"
   ],
   "stopped": null,
-  "updated": "2026-10-23T03:50:30.842047+00:00",
+  "updated": "2026-10-23T04:00:21.841180+00:00",
   "pr": {
     "number": 830,
     "url": "https://github.com/data-kinetic/dkify/pull/830",
@@ -76,5 +78,13 @@
     "old_worktree_retained": true,
     "reason": "Actual Hatch forced VCS-ignore injection; new build-only prevention task, no gate/payload waiver.",
     "resolved_by": "T034 df053f443c811b7046ec6107d451875c0677c172"
+  },
+  "stage4_failed_exit": {
+    "head": "990b12c8e5cbff2a71281a209969b395bf5cebe4",
+    "run": "20261022T225043-e19895",
+    "gate_seconds": 502.706,
+    "passed": 1078,
+    "failed": 1,
+    "reason": "Fixture included ignored host metadata as required payload; repair T035, no gate relaxation."
   }
 }

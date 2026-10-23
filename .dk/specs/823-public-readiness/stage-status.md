@@ -66,13 +66,14 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 **Entry gate**: Stage3 locally verified; exact payload, runtime resources and licensing closure known.
 **Exit gate type**: runtime-green
 **Exit gate**: Direct and source-rebuilt payload/stamp/install controls and full gates/check green. Canonical identity preserved, unstamped input honest; local closure, no artifact publication.
-**Task range**: T034,T012
+**Task range**: T034,T012,T035
 **Delegated via**: $dk-implement
 **PR**: final integration PR only
 **Merge sha**: —
 
 - ✅ T034 — Build-only leakage prevention;32 real builds on minimum/current Hatch, source rebuild and hook-absent wheel controls verified.
 - ✅ T012 — Explicit source/wheel payloads, canonical valid/missing/invalid identity controls, runtime/license closure and isolated installs verified.
+- ⏳ T035 — Repair fixture enumeration of ignored host metadata, retaining exact product/dotfile/stamp closure and poison controls.
 
 ## Stage 5 — Truthful source onboarding ⏳
 
@@ -233,6 +234,8 @@ Stage1 — Nick authorized local auto-close, commits and a draft PR. Recorded gr
 
 ## Replan history
 
+- 2026-10-23 — Stage4 exit run20261022T225043-e19895 exposed fixture enumeration of ignored .DS_Store as required runtime payload although Hatch excluded it. Added T035 scoped test repair and synthetic metadata/dotfile/source-edit controls; no production payload, assertion, gate or dependency waiver. Closed stages1–3 unchanged.
+
 - 2026-10-22 — T007 exact identity/preservation lock reviewed and verified. Reapplied its reviewed task-row edits after swarm intentionally retained target tasks.md; existing tool-owned completed states preserved. Open stages3–7 now follow Phase3 independent T007–T010/T012/T013, Phase4 review T016–T019, and blocked T011/T014 with dependent T015 in Stage7 alongside T020. Every requirement/hold remains; no claim overall source/community preparation is complete. One final PR, local predecessor verification.
 
 - 2026-10-22 — Initial staging refines the plan's seven proposed workstream groups into fifteen PR/evidence stages. Five operator gates each receive a blocked stage; safe preparation precedes each. Task IDs, requirements, dependencies and existing deferrals remain unchanged. T007 must still lock exact approved cleanup scope before implementation of those changes.
@@ -242,4 +245,4 @@ Stage1 — Nick authorized local auto-close, commits and a draft PR. Recorded gr
 
 - 2026-10-22 — Real Hatch forced root/ancestor VCS-ignore inclusion invalidated the selection-only packaging approach. Added build-only T034 before T012 in Stage4, retaining exact payload/poison checks and adding hook source as required build metadata. No dependency, runtime, gate or publication waiver; earlier closed stages unchanged.
 
-**Next action**: Run Stage4 full configured gates and check, then locally close and implement T013 truthful onboarding; genuine downstream holds remain.
+**Next action**: Implement T035 fixture closure repair, then rerun unchanged Stage4 full gates/check and locally close before T013.

@@ -63,3 +63,7 @@ Independent review0.96 and full task gate approved the exact scopes/preservation
 ### T034 packaging implementation replan — 2026-10-22
 
 Observed high implementation gap: Hatch1.32.4 forcibly includes independently discovered root/ancestor Git/Hg ignore files despite declared selection/exclusion. Concrete fix is scoped T034 build-only sdist hook with actual root/ancestor and rebuilt-source controls, plus one required build-metadata source file; T012 remains incomplete and depends on it. No coverage requirement is removed. Existing21FR/12SC/9story mappings and all operator/factual holds remain; T034 adds FR-008/009/021 coverage, no new product contract or dependency. Code must land only after independent review and unchanged full gate. Graph/check evidence follows in verification/t034-replan.json.
+
+### T035 fixture-closure implementation replan — 2026-10-23
+
+Stage4 full-exit run20261022T225043-e19895 stopped at1failed/1078passed after502.706s: independently excluded host metadata had entered the expected runtime set through fixture enumeration. T035 owns only the distribution acceptance test, requires an independently defined maintained source selection and synthetic ignored metadata rejection while retaining intentional nested dotfiles, working source bytes and canonical stamps. Existing payload/runtime/license assertions and full gate remain strict. FR-008/009/021 and all21FR/12SC/9story mappings retained, no source/rights/publication waiver. No closed stage or original obligation removed.
