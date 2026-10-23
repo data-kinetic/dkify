@@ -46,3 +46,15 @@ What went wrong, why, and what to do instead. Read before work that resembles so
 **What happened**: Two approved skill sources failed full verification because their tracked AGENTS catalog was stale and atomic snapshot restoration used mkstemp mode0600 instead of source0644.
 **Why**: Hash-only proof missed modes, and parallel rows omitted their shared generated command list. Strict offline reconstruction detected installed-mode differences.
 **Do instead**: Include AGENTS generated-block ownership in each skill task, serialize on it, preserve maintainer text, and confirm source bytes plus explicit0644 modes before focused/full verification.
+
+## L-20261022-lane-resource-policy — compare effective gate resources before dispatch
+**What happened**: Feature823 T002 timed out at600s on one worker in run20261022T151945-1c0f2d; unchanged code passed3865 tests in468s in run20261022T153555-aca701 after resource alignment.
+**Why**: The lane did not inherit the lead checkout’s existing local worker-budget/cap settings and competed under packaged defaults.
+**Do instead**: Compare effective gates and resource budgets before dispatch; carry only the established project resource policy into the ignored lane config, preserving commands, timeouts and assertions. Retry an environmental timeout only after a concrete environment change; retain failed evidence.
+**Verification**: Effective-config equality is mechanically checkable in future swarm setup; no new tag or gate exception is introduced here.
+
+## L-20261022-private-review-projections — private mapping keys are data too
+**What happened**: A T004 reviewer schema probe printed private ref mapping keys into review-tool output; no file was changed and the public evidence/PR did not receive them.
+**Why**: Generic mapping-key introspection treated private identifiers as harmless structure.
+**Do instead**: Review private evidence with fixed-key allowlists, silent membership assertions and safe totals; never dump keys, raw exceptions or routing values. Record a safe incident description without repeating values.
+**Verification**: Public projections require explicit allowlist review; ad-hoc agent probes remain a manual boundary.

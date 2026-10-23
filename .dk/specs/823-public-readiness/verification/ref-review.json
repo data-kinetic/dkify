@@ -1,0 +1,83 @@
+{
+  "authority": "candidate inventory only; no content, history, rights, settings or publication clearance; no retirement authority",
+  "complete": false,
+  "counts": {
+    "api_branches": 131,
+    "api_tags": 47,
+    "local_protection_categories": {
+      "active-worktree": 18,
+      "held-pr806": 1,
+      "pr-associated": 311,
+      "release-or-security": 5,
+      "tag-or-consumer-pin": 47,
+      "unresolved-purpose": 63
+    },
+    "local_refs": 435,
+    "pr_states": {
+      "closed": 446,
+      "open": 1
+    },
+    "prs": 447,
+    "remote_advertised_pr_refs": 448,
+    "remote_advertised_refs": 665,
+    "retired": 0,
+    "retirement_candidates_approved": 0,
+    "worktrees": 18
+  },
+  "format": "dk.readiness.ref-review.v1",
+  "freshness": {
+    "expected_intervening_delta": "T003 verification/evidence commit, swarm lane registration/branch and T004 local environment/ignored evidence state intervene after T003. Exact private snapshots bind all deltas; subsequent commits/runs require refresh.",
+    "next_required_tasks": [
+      "T005",
+      "T021",
+      "T029"
+    ],
+    "perpetual_freshness_claim": false
+  },
+  "limitations": [
+    "Local remote-tracking refs are distinct from fresh API branches/tags and advertised head/merge PR refs. Advertised tips were not fetched; object obtainability/content is unproved.",
+    "Internal/hidden remote refs and remote-only object closure are unavailable; no universal remote coverage claim.",
+    "Dirty/index/byte observations are retained in the private full local inventory; all worktrees remain protected, without asserting clean state.",
+    "Consumer pin expressions were discovered privately in selected maintained source files; transitive/external consumer pins remain unresolved. All tags are protected conservatively.",
+    "Earlier T003 backup/recovery applies only to its frozen snapshot; this inventory does not back up new or changed objects/files.",
+    "Every purpose/disposition remains proposed or unresolved unless directly supported by recorded registration/API/namespace evidence."
+  ],
+  "observation_started_at": "2026-10-22T21:22:41.437368+00:00",
+  "observed_at": "2026-10-22T21:28:48.099281+00:00",
+  "pr806": {
+    "associated_worktrees_observed": 1,
+    "draft": true,
+    "exact_tips_retained_privately": true,
+    "held": true,
+    "merge_or_retirement_authorized": false,
+    "mergeable_state": "dirty",
+    "preserved": true,
+    "private_example_inspected": false
+  },
+  "prior_t003_delta": {
+    "added_refs": 1,
+    "added_worktrees": 1,
+    "changed_entry_states_in_common_worktrees": 8,
+    "changed_ref_tips": 1,
+    "changed_worktree_heads": 1,
+    "changed_worktree_indexes": 1,
+    "removed_refs": 1,
+    "removed_worktrees": 1,
+    "worktrees_before": 18,
+    "worktrees_now": 18
+  },
+  "prior_t003_scope_digest": "914b1d2b9b6d03790ba10040f1058d6e07cfb434a5eef4ad43f7c52702f7ec41",
+  "prior_t003_snapshot_id": "40cb120a5d06458da13029884d0f98a6",
+  "private_evidence_id": "0967613585d8427aa2ef3e43589fbe95",
+  "protections": [
+    "Preserve every tag/consumer-pin candidate, release/security ref, held PR806, active worktree, potentially unique tip and unresolved purpose.",
+    "All observed refs and PRs are retained pending actual history/backup review and individually approved unchanged-tip decisions.",
+    "PR association is based on observed head ref metadata; titles and names do not establish an owner-approved purpose.",
+    "Reachability against the observed source is recorded privately where objects are local; ancestry or age never authorizes retirement."
+  ],
+  "raw_evidence_sha256": "b00640979c8a577a136571362aade5a17cc39c8318c63a978e8ef16da830e3f5",
+  "remote_advertisement_complete_for_response": true,
+  "scope_digest": "dbfd9f4f41a47cbb32495cdcca75b8fb920994519700bc54ff9ef0b4dd029a2f",
+  "snapshot_id": "0967613585d8427aa2ef3e43589fbe95",
+  "source_sha": "1842cddcf1f2c26f9e757631e66fd71c810955e5"
+}

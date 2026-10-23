@@ -1,0 +1,153 @@
+{
+  "reviewed_at": "2026-10-22",
+  "follow_up": "T033",
+  "findings": [
+    {
+      "id": "R-T001-01",
+      "task": "T001",
+      "severity": "high",
+      "status": "resolved",
+      "location": "scripts/public_readiness.py:292",
+      "title": "Incomplete matching-digest inventories and duplicate current IDs are accepted",
+      "required_fix": "Validate required fields/types/identity/coverage and uniqueness in both inputs; negative controls for malformed/missing/empty-worktree/current-duplicate records",
+      "confidence": 0.96,
+      "resolved_by": "T033",
+      "commit": "9bdfe68a469e7a521440be71514f4151d3b25112"
+    },
+    {
+      "id": "R-T002-01",
+      "task": "T002",
+      "severity": "high",
+      "status": "resolved",
+      "location": "scripts/public_readiness.py:423",
+      "title": "Individually lexical-safe symlinks can form an escaping chain",
+      "required_fix": "Validate the selected-link graph without external traversal; reject escapes, cycles and metadata access with chained-link controls",
+      "confidence": 0.96,
+      "resolved_by": "T033",
+      "commit": "9bdfe68a469e7a521440be71514f4151d3b25112"
+    },
+    {
+      "id": "R-T002-02",
+      "task": "T002",
+      "severity": "high",
+      "status": "resolved",
+      "location": "scripts/public_readiness.py:538",
+      "title": "Rehashed backup metadata can under-report uncaptured boundaries",
+      "required_fix": "Recompute and type-check coverage counts against frozen inventory; require JSON-array selections and test rehashed count/type tampering",
+      "confidence": 0.96,
+      "resolved_by": "T033",
+      "commit": "9bdfe68a469e7a521440be71514f4151d3b25112"
+    }
+  ],
+  "reviews": {
+    "T001": {
+      "verdict": "approve",
+      "confidence": 0.95,
+      "basis": "Original inventory review plus T033 no-regression review"
+    },
+    "T002": {
+      "verdict": "approve",
+      "confidence": 0.97
+    },
+    "T033": {
+      "verdict": "approve",
+      "confidence": 0.95
+    }
+  },
+  "reviewed_sha256": {
+    "scripts/public_readiness.py": "3e8d0dd3bd6c29aeeebdc246f347ef16f1762481f586d61cbeb6d04558c13a2f",
+    "tests/unit/test_public_readiness.py": "564b0749cb6ad64105d265bb9029728e797d145803ddab66f5f745d1b640c54e"
+  },
+  "focused_controls": 80,
+  "full_gate": {
+    "passed": 3921,
+    "skipped": 3,
+    "seconds": 492.7
+  },
+  "task_reviews": {
+    "T003": {
+      "task": "T003",
+      "verdict": "approve",
+      "confidence": 0.98,
+      "sha256": {
+        ".dk/specs/823-public-readiness/verification/inventory.json": "fe41c0ea3035b0540df62764c4516259cfda2ea38a6e75a05d913d830d80a3e5",
+        ".dk/specs/823-public-readiness/verification/backup-proof.json": "4ac7bf405bcb5d3e4292ae3a5ddbe818fb7b5f3b7dbb398d27b67f0b8cd22d5d"
+      },
+      "independent_checks": {
+        "refs": 7830,
+        "indexes": 18,
+        "sample_files": 129
+      },
+      "review_correction": "Live proof covers regular files only; absent symlink/missing-state controls synthetic only",
+      "full_gate": "passed",
+      "interruption_seconds": 110.3,
+      "commit": "7da9be8f56db9c8fe328253799cbe69468a487f0"
+    },
+    "T004": {
+      "task": "T004",
+      "verdict": "approve",
+      "confidence": 0.94,
+      "sha256": {
+        ".dk/specs/823-public-readiness/verification/hosted-scope.json": "b5f4a4e130e50ee300271b616e1a3ee9d1574c89646ceba36409a453be8a9555",
+        ".dk/specs/823-public-readiness/verification/ref-review.json": "0d2fad3c7544cd8d068459185079d283b426b706eb102095260d2c38ed11eaae"
+      },
+      "verified_raw_responses": 464,
+      "verified_pr_review_parents": 447,
+      "restricted_projection_matches": 0,
+      "scope_digest_note": "Canonical helper digest of hosted/local/purposes after independently verified derived total-summary enrichment; retained collector script reproduces it.",
+      "process_incident": {
+        "category": "private mapping keys in review-tool output",
+        "printed_categories": [
+          "ref identifiers"
+        ],
+        "not_printed_categories": [
+          "private paths",
+          "bodies",
+          "hostnames"
+        ],
+        "files_mutated": false,
+        "public_projection_matches": 0,
+        "status": "recorded; subsequent probes fixed-key and safe-count only"
+      },
+      "full_gate": "passed",
+      "commit": "9b9ea4613e543f39e8f743864bd7a01a3763ef35"
+    },
+    "T005": {
+      "task": "T005",
+      "verdict": "approve",
+      "confidence": 0.97,
+      "sha256": {
+        ".dk/specs/823-public-readiness/verification/publication-proposal.md": "d1e5c8bcbe2a7302c0551c808c260390b532635a4175fc8ba57818d1be7caa0f",
+        ".dk/specs/823-public-readiness/verification/rights-matrix.json": "56f1ebe1c3e73207d7cd97458a3280cb669be93a3738b0c9bf741fd8b226ba65",
+        ".dk/specs/823-public-readiness/verification/maintainer-proposal.md": "66ea6553557a1365e9507ab64b488f055540d9c8de10fb35c44ec2b053f23cb7",
+        ".dk/specs/823-public-readiness/verification/retirement-proposal.json": "77441ca4e431317e29a7758779190f54ba4f176acec6e9c5765cbaa0ab9d07a8"
+      },
+      "verified_counts": {
+        "entries": 11511,
+        "refs": 435,
+        "worktrees": 18,
+        "hosted_records": 7013,
+        "runtime_paths": 141,
+        "sdist_paths": 151,
+        "license_files": 7,
+        "mit0_paths": 45,
+        "scanner_assets": 4
+      },
+      "restricted_projection_matches": 0,
+      "binding": "immutable private packet + pre-binding policy inputs + final public binding receipt validated",
+      "holds": [
+        "contacts",
+        "unresolved rights",
+        "two unexplained entry deltas",
+        "later hosted freshness",
+        "operator authority"
+      ],
+      "full_gate": {
+        "passed": 3921,
+        "skipped": 3
+      },
+      "commit": "5cb94876838a2eab7cfc80fdd3e2c9508efa11a7",
+      "private_packet_sha256": "e879aff4c61ed81948391a573484a9b4b13cf4991d3040a8d046181241df345b"
+    }
+  }
+}

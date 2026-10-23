@@ -1,0 +1,50 @@
+{
+  "authority": "structural evidence only; no removal, content clearance, rights approval or publication authority",
+  "category_kinds": {
+    "ignored": {
+      "directory": 216,
+      "file": 53
+    },
+    "tracked": {
+      "file": 11230
+    },
+    "untracked": {
+      "file": 4
+    }
+  },
+  "complete": true,
+  "consumer_objects_explicitly_added": 0,
+  "counts": {
+    "ignored": 269,
+    "refs": 435,
+    "tracked": 11230,
+    "untracked": 4,
+    "worktrees": 18
+  },
+  "coverage": "local observation only; hosted scope and PR purposes are assigned to T004",
+  "entry_kinds": {
+    "directory": 216,
+    "file": 11287
+  },
+  "format": "dk.readiness.local-evidence.v1",
+  "freshness": {
+    "basis": "Stable double local inventory; source revalidated before and after backup and before and after isolated restoration.",
+    "expected_later_delta": "These two public evidence files and the T003 verification/task commit occur after observation and change the observed worktree/ref identities. Subsequent tasks must inventory and reconcile those deltas before any proposed mutation.",
+    "perpetual_freshness_claim": false
+  },
+  "index_snapshots": 18,
+  "limitations": [
+    "Ignored directory contents, connections, submodule contents and special entries are uncaptured boundaries; no all-files recovery claim.",
+    "External link targets, unrelated repositories and machine-wide state are outside capture scope.",
+    "Locally available objects are captured; remote-only and hosted objects/content are not reviewed by this evidence.",
+    "No disposition or approval was recorded; later source drift invalidates identity-bound action authority.",
+    "The live selection contained 11,287 regular files and zero symlink or missing-path states. Symlink/link-metadata and missing-path negative controls are synthetic helper tests only; this capture proves no live restoration for those absent kinds."
+  ],
+  "observed_at": "2026-10-22T21:05:27.548270Z",
+  "proof_completed_at": "2026-10-22T21:09:47.420061Z",
+  "raw_evidence_sha256": "9e73aa66d60f41e09928573254b8916e71cd4501144656f70b21d944200e64e5",
+  "reflog_object_roots": 25564,
+  "scope_digest": "914b1d2b9b6d03790ba10040f1058d6e07cfb434a5eef4ad43f7c52702f7ec41",
+  "snapshot_id": "40cb120a5d06458da13029884d0f98a6",
+  "source_sha": "9c9edcfe53e414f798ee0668ec86d9592cf02bb2"
+}

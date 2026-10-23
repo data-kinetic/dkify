@@ -1,0 +1,150 @@
+{
+  "all_rights_cleared": false,
+  "binding_rule": "scope_digest identifies the local inventory observation; private_packet_sha256 binds the frozen raw decision packet, including its disposition/payload/scanner hashes and archived pre-binding public policy inputs. T006 must name this exact private packet hash; these binding fields confer no authority.",
+  "existing_grants": [
+    {
+      "evidence": [
+        "LICENSING.md",
+        "docs/licensing-review.md",
+        "REUSE.toml"
+      ],
+      "holder": "Data Kinetic Corp",
+      "id": "owned-default",
+      "license": "Apache-2.0",
+      "restriction": "dkify-owned material only; third-party terms take precedence; no publication authority",
+      "status": "existing-owner-approved"
+    },
+    {
+      "exact_paths": [
+        "src/dkify/share/agents/dk-judge.md",
+        "src/dkify/share/agents/dk-worker.md",
+        "src/dkify/share/commands/dk-analyze.md",
+        "src/dkify/share/commands/dk-auto.md",
+        "src/dkify/share/commands/dk-build.md",
+        "src/dkify/share/commands/dk-checklist.md",
+        "src/dkify/share/commands/dk-clarify.md",
+        "src/dkify/share/commands/dk-constitution.md",
+        "src/dkify/share/commands/dk-debug.md",
+        "src/dkify/share/commands/dk-harness.md",
+        "src/dkify/share/commands/dk-implement.md",
+        "src/dkify/share/commands/dk-memory-audit.md",
+        "src/dkify/share/commands/dk-plan.md",
+        "src/dkify/share/commands/dk-specify.md",
+        "src/dkify/share/commands/dk-stage.md",
+        "src/dkify/share/commands/dk-swarm.md",
+        "src/dkify/share/commands/dk-tasks.md",
+        "src/dkify/share/commands/dk-taskstoissues.md",
+        "src/dkify/share/commands/dk-upgrade.md",
+        "src/dkify/share/commands/lessons-learned.md",
+        "src/dkify/share/config.defaults.toml",
+        "src/dkify/share/hooks/attribution_fold.py",
+        "src/dkify/share/hooks/codex-dkify.rules",
+        "src/dkify/share/hooks/commit-msg.sh",
+        "src/dkify/share/hooks/omp-dkify.ts",
+        "src/dkify/share/memory/decisions.md",
+        "src/dkify/share/memory/lessons.md",
+        "src/dkify/share/memory/principles.md",
+        "src/dkify/share/scripts/stage-evidence.sh",
+        "src/dkify/share/templates/agents-block.md",
+        "src/dkify/share/templates/attribution.md",
+        "src/dkify/share/templates/checklist.md",
+        "src/dkify/share/templates/constitution.md",
+        "src/dkify/share/templates/context.md",
+        "src/dkify/share/templates/dashboard.html",
+        "src/dkify/share/templates/github-ci.yml",
+        "src/dkify/share/templates/ground.md",
+        "src/dkify/share/templates/intent.md",
+        "src/dkify/share/templates/nudge-prompt.md",
+        "src/dkify/share/templates/plan.md",
+        "src/dkify/share/templates/platform-compat.yml",
+        "src/dkify/share/templates/platform-pin-update.yml",
+        "src/dkify/share/templates/spec.md",
+        "src/dkify/share/templates/stage-status.md",
+        "src/dkify/share/templates/tasks.md"
+      ],
+      "holder": "Data Kinetic Corp",
+      "id": "scaffold-exact",
+      "license": "MIT-0",
+      "map_sha256": "775eb7b3a2da0639c7136e48da1edbb5143b5038331dd8ab6441ba9a7b5e683b",
+      "restriction": "No directory expansion or license-text change; new assets require review.",
+      "status": "existing-owner-approved"
+    },
+    {
+      "evidence": "Nick explicit ownership and Apache grant, 2026-10-22; docs/licensing-review.md",
+      "holder": "Data Kinetic Corp",
+      "id": "dkav3-import-grant",
+      "license": "Apache-2.0",
+      "restriction": "Preserve provenance, pinned source and bytes; no renewed request for this settled answer.",
+      "scope": [
+        "src/dkify/share/contracts/dkav3.app.v1.schema.json",
+        "tests/fixtures/dkav3-conformance/**"
+      ],
+      "status": "existing-owner-approved"
+    }
+  ],
+  "format": "dk.readiness.rights-matrix.v1",
+  "owner_preparation_approval": null,
+  "private_packet_sha256": "e879aff4c61ed81948391a573484a9b4b13cf4991d3040a8d046181241df345b",
+  "publication_approval": null,
+  "scope_digest": "f74f19e41fa7bc546c0248ee98943e306cdf9fc6cd23af976da479c70bdc3d0f",
+  "source_sha": "0370ab2eefa98393204d67f9cdc13c9bc5fa81b9",
+  "status": "proposal-only",
+  "unresolved": [
+    {
+      "approved": false,
+      "decision_or_proof_required": "T019 records actual contributor authority, preserves valid prior grants and obtains missing permission; no assignment inferred.",
+      "evidence": "Git provenance and prior license records; display authors are not ownership proof",
+      "id": "contributors-and-prior-grants",
+      "scope": "Existing and historical contributions, earlier MIT representations",
+      "status": "unresolved-publication-blocker"
+    },
+    {
+      "approved": false,
+      "decision_or_proof_required": "T019 resolves each import and retained notice/source obligation; dkav3 grant does not extend to other origins.",
+      "evidence": "Source provenance and notices, complete import inventory needed",
+      "id": "other-imports",
+      "scope": "Imports outside the explicit dkav3 grant",
+      "status": "unresolved-publication-blocker"
+    },
+    {
+      "approved": false,
+      "decision_or_proof_required": "Actual confidentiality/privacy/rights disposition or approved exclusion strategy; never relabel wholly synthetic.",
+      "evidence": "tests/fixtures/transcripts/README.md; real timestamps/counters retained",
+      "id": "transcript-fixtures",
+      "scope": "Transcript-derived fixtures and their history",
+      "status": "unresolved-publication-blocker"
+    },
+    {
+      "approved": false,
+      "decision_or_proof_required": "Confirm optional-use/service/distribution terms; wrapper Apache license does not relicense dependency; keep absent from supported Python distribution.",
+      "evidence": "docs/licensing-review.md; Elastic-2.0 1.0.169 and lock records",
+      "id": "optional-context-mode",
+      "scope": "Separately installed Context Mode and transitive packages",
+      "status": "unresolved-publication-blocker"
+    },
+    {
+      "approved": false,
+      "decision_or_proof_required": "Review component notices, licenses and applicable corresponding-source obligations; dkify image label covers dkify only.",
+      "evidence": "image/Dockerfile, build constraints and licensing notices",
+      "id": "container-components",
+      "scope": "Retained image and independently installed components",
+      "status": "unresolved-publication-blocker"
+    },
+    {
+      "approved": false,
+      "decision_or_proof_required": "Owner approves retained human authorship/provenance and automation-scoped attribution; no rewriting historical authors.",
+      "evidence": "CONTRIBUTING.md, AGENTS.md, .dk/memory/attribution.md",
+      "id": "human-incoming-policy",
+      "scope": "Future outside human contributions",
+      "status": "unresolved-publication-blocker"
+    },
+    {
+      "approved": false,
+      "decision_or_proof_required": "T017-T020 actual scanning/manual review/rights decision, refreshed at T029; unavailable exposure blocks clearance.",
+      "evidence": "T003/T004 snapshot summaries; content not cleared",
+      "id": "history-hosted-content",
+      "scope": "Proposed exposed refs/objects/logs/artifacts/attachments",
+      "status": "unresolved-publication-blocker"
+    }
+  ]
+}

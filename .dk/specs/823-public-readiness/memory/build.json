@@ -1,0 +1,36 @@
+{
+  "feature": "823-public-readiness",
+  "phase": "stages",
+  "stage": 2,
+  "wave": 6,
+  "strategy": "lane",
+  "open_tasks": [
+    "T006"
+  ],
+  "escalations": {},
+  "reviews": {
+    "T001": "approve",
+    "T002": "approve",
+    "T033": "approve",
+    "T003": "approve",
+    "T004": "approve",
+    "T005": "approve"
+  },
+  "blocked": [
+    "T006"
+  ],
+  "stopped": "operator-sign-off:T006 requires the actual packet scope/contact decision; Stage1 PR830 also awaits merge and validation.",
+  "updated": "2026-10-22T22:11:10.415676+00:00",
+  "pr": {
+    "number": 830,
+    "url": "https://github.com/data-kinetic/dkify/pull/830",
+    "draft": true
+  },
+  "stage1_exit": {
+    "local": true,
+    "merged": false,
+    "head": "5eed5d752757032f0b8d80380ef0fca8f07a20d1",
+    "tests_passed": 3924,
+    "check": "pass"
+  }
+}
