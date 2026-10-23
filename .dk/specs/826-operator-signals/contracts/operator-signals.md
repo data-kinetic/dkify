@@ -76,11 +76,14 @@ An empty table (header without rows) is never rendered.
 ### `dkify doctor`
 
 ```
+code   doctor.tags-unenforced (warning, requires-choice)
 warn   no active error-severity tag: `dkify check` fails its tags leg (check.require_tags = true)
        fix: /dk-constitution (`dkify constitution recommend` lists the tags), or `dkify config set check.require_tags false` if this project has none on purpose
 ```
 
-One finding, only when unenforced and the config loaded. Doctor's exit rule is unchanged (1 when any finding).
+One finding, only when unenforced and the config loaded, returned by `doctor.collect()` with no output. Doctor's exit rule is unchanged (1 when any finding).
+
+Guided upgrade: the code is newer than any installed upgrade controller, so a guided upgrade must not mark a tag-less project `failed` because of it (N1, Nick's decision: B filters it in `upgrade.validation_v1`; A registers it in the schemas, catalog and advisory list).
 
 ### `dkify check`
 

@@ -1,6 +1,6 @@
 # Feature specification: Operator signals
 
-**Feature**: `823-operator-signals`   **Branch**: `823-operator-signals`   **Created**: 2026-10-21
+**Feature**: `826-operator-signals`   **Branch**: `826-operator-signals`   **Created**: 2026-10-21 (renumbered from 823 on 2026-10-23)
 **Input**: two feedback incidents filed by `dkify feedback send` from dkify 3.8.1, unowned until Philipp took them into the dkify lane on 2026-10-21.
 
 - data-kinetic/dkify#757: `dkify stage status` gives an operator-sign-off stage only its static Next action. It does not surface time-based open items recorded in `verification/*.md` (a 24 h re-check due 2026-10-20 05:40Z), nor that `build-plan.md` is older than `tasks.md`. Expected: list due dates and stale-plan warnings in stage status. Triage (2026-10-21): needs a defined machine-readable reminder and staleness contract, with planted overdue and fresh fixtures.
@@ -92,12 +92,12 @@ A developer who has just run `dkify init`, or has every tag inactive, is told in
 - **FR-005**: Status MUST name every task id in `tasks.md` that no stage's task range contains (`unstaged`), with the fix `/dk-stage replan`. *(US2)*
 - **FR-006**: None of FR-001–FR-005 MAY change `stage status`'s exit code, its existing JSON fields, or make anything but the result the last line of `--json` output. *(US1, US2)*
 - **FR-007**: When no active error-severity tag exists and `check.require_tags` is not false, the AGENTS block's principle-tag section MUST say that `dkify check` fails its tags leg until one is active, and name both fixes (`/dk-constitution` or `dkify constitution recommend`; `dkify config set check.require_tags false` when the project has none on purpose); with tags configured but none active it MUST say so instead of rendering an empty table. *(US3)*
-- **FR-008**: `dkify doctor` MUST report one warning in the FR-007 condition, with the same fixes. *(US3)*
+- **FR-008**: `dkify doctor` MUST report one warning in the FR-007 condition, with the same fixes, as a typed `Finding` with the stable code `doctor.tags-unenforced` (warning, requires-choice). `doctor.collect()` returns it and prints nothing. A guided upgrade must not mark a tag-less consumer project `failed` because of it (handling per N1, Nick's decision). *(US3)*
 - **FR-009**: `dkify check`'s tags leg MUST keep its behaviour (FAIL on zero enforcing tags with `require_tags` true, SKIP with false). *(US3)*
 - **FR-010**: `/dk-stage`'s defer mode MUST tell the agent to record a time-based follow-up of an operator-sign-off as a due line in the FR-001 grammar, and the stage-status template's comment MUST name that grammar. *(US4)*
 - **FR-011**: `/dk-build` MUST, before any code, stop and ask when `dkify --json check`'s tags leg fails for want of a tag; at an operator-sign-off stop, report status's due items and stale signals; and re-run its build plan when status names rows the plan does not. *(US4)*
 - **FR-012**: `/dk-constitution` MUST, when it ends with no active error-severity tag, say that `dkify check` fails its tags leg and offer both fixes. *(US4)*
-- **FR-013**: The feature MUST NOT raise `CORE_LINES` (15,350): every core line it adds is paid back in the same feature, and every skill body stays within 9 KiB. *(all)*
+- **FR-013**: The feature MUST fit `CORE_LINES` = 18,350 at every commit (it nets about +28; funded per N2 of the 2026-10-23 re-baseline: its base carries the shared trim PR, and it has no payback row), and every skill body stays within 9 KiB. *(all)*
 
 ### Key entities
 
@@ -110,7 +110,7 @@ A developer who has just run `dkify init`, or has every tag inactive, is told in
 - **SC-001**: #757's situation (an overdue re-check in `verification/T002.md`, a review row added after `build-plan.md`) is reported by `dkify stage status` in both human and JSON output, pinned by an acceptance test with a planted overdue and a planted future item.
 - **SC-002**: #758's situation (fresh `dkify init`, no tag) gets the failing-leg sentence in AGENTS.md and one doctor warning; adding one error-severity tag or setting `check.require_tags = false` removes both; `dkify check` still fails the fresh project.
 - **SC-003**: The plane plugin's stage-status contract test and the existing stage, check and doctor tests pass unchanged.
-- **SC-004**: `src/dkify`'s non-blank Python line count is at or below the base's (15,350 on `1ea45a55`); every skill body is at most 9,216 bytes.
+- **SC-004**: `src/dkify`'s non-blank Python line count stays at or below `CORE_LINES` = 18,350 (18,324 on `427a8b4e`; record the measured count); every skill body is at most 9,216 bytes.
 
 ## Assumptions
 
@@ -128,4 +128,4 @@ A developer who has just run `dkify init`, or has every tag inactive, is told in
 - Q: Do the signals change `stage status`'s exit code? → A: no (source: assumption) — `/dk-build`, the plane plugin's stage view and its contract test read status and expect exit 0 on a valid file; the signals are information for the reader.
 - Q: Does #758 change `dkify check`? → A: no (source: assumption, matching the 2026-10-21 triage) — zero-tag fail-closed is intended and tested (`tests/unit/test_check.py`); the fix is the context text, a doctor warning and the skill preflights.
 - Q: Is the doctor finding a warning (doctor exits 1) or an info note? → A: a warning (source: assumption) — the condition makes `dkify check` fail, which is at least as serious as doctor's existing "no workflow runs `dkify check`" warning; a project that opted out (`require_tags = false`) never sees it.
-- Q: Does `dkify init`'s closing line change? → A: no (source: assumption) — it already says "Next: /dk-constitution"; the AGENTS block and doctor carry the consequence, and `scaffold.py` is being changed by feature 821.
+- Q: Does `dkify init`'s closing line change? → A: no (source: assumption) — it already says "Next: /dk-constitution"; the AGENTS block and doctor carry the consequence, and `scaffold.py` is being changed by feature 824.

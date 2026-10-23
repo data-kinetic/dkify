@@ -51,7 +51,7 @@ A fresh repository, `dkify init --agents claude`:
 - AGENTS block: the principle-tag section is excluded from `AGENTS_BLOCK_BUDGET` (`doctor.py`, the `### Principle tags` strip), so a longer sentence costs no context budget.
 - Doctor: a `warn` beside the other config findings. A fresh project already gets doctor's "no workflow runs `dkify check`" warning, so doctor exiting 1 there is not new; a project that opted out never sees it.
 - This repository sets `check.require_tags = false` (`.dk/config.toml`), so its own AGENTS block keeps today's text and the dogfood render does not drift.
-- `dkify init`'s closing line (`scaffold.py:348`) is left alone: it already sends the user to `/dk-constitution`, and feature 821 changes `scaffold.py`.
+- `dkify init`'s closing line (`scaffold.py:348`) is left alone: it already sends the user to `/dk-constitution`, and feature 824 changes `scaffold.py`.
 
 ## R5 — Skill bodies and their budget
 
@@ -59,5 +59,5 @@ A fresh repository, `dkify init --agents claude`:
 
 ## R6 — Core lines
 
-**Estimate**: `stage.py` +17 (the due regex and reader 7, the plan and unstaged signals 4, payload and human lines 6); `tags.py` +3; `context.py` +3; `doctor.py` +3. About +26 against 15,350 on `1ea45a55`, with 0 free.
-**Payback**: at least 30, landed before any addition (the budget test runs in every task's gate). First in the files this feature touches (`stage.py`, `tags.py`, `context.py`); then in the pool reserved for this feature, which no open branch or other planned feature changes: `harness.py`, `watch.py`, `feedback.py`. Feature 821 draws on `doctor.py`, `scaffold.py`, `render.py` and its own pool (`usage.py`, `gitsrc.py`, `marketplace.py`); 822 frees lines in `swarm.py` and `nudge.py`; `743-remote-gates` changes `taskrun.py`, `report.py`, `gates.py`, `config.py`, `cli.py`; #806 changes `check.py`, `ground.py`, `validate.py`; #747 will change `check.py`, `install.py`, `taskrun.py`.
+**Estimate**: `stage.py` +17 (the due regex and reader 7, the plan and unstaged signals 4, payload and human lines 6); `tags.py` +3; `context.py` +3; `doctor.py` +3. About +28 (range +24…+34: T004 +17; T006 +10…+11 = `tags.unenforced` 3, `context` 3, doctor `check(...)` 3 + import 1, requires-choice set 0…1) against 18,350 on `427a8b4e`, with 26 free (re-estimated 2026-10-23).
+**Funding**: the 21 Oct payback pool is dropped (no concrete trim was ever identified in `stage.py`, `tags.py`, `context.py`, `harness.py`, `watch.py` or `feedback.py`). 826 is funded per N2: its base carries the shared trim PR (about −30). #806 has merged (a docstring-only change in `check.py`); `check.py` is not touched by 826.
