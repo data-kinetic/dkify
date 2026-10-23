@@ -19,7 +19,7 @@ Preserve and inventory first, obtain concrete owner scope decisions, then prepar
 | Dedicated audit | Proposed pinned Gitleaks v8.30.1 plus manual content/rights review; acquire only after owner approval |
 | Targets | Public source on GitHub; supported macOS/Linux source installs; existing optional two-platform image |
 | Limits | Existing startup/hook/core/dependency limits and no-wheel/no-GitHub-Release publication policy |
-| Current PR | #806 remains held/conflicting; do not merge, retire, waive T017 or read its private example |
+| Current PR | #806 remains held/conflicting; do not merge, retire or waive its held proof obligation; current Stage6 authority permits private within-repo audit, while external private-example references remain outside scope |
 
 ## Principles check
 
@@ -202,3 +202,7 @@ The first Stage4 exit failed because source_copy enumerated ignored host metadat
 ### Independent proposal and rights-evidence scheduling — 2026-10-23
 
 T036 records technical rights/notice/use evidence and precise missing-fact blockers; it cannot satisfy T019 actual permission or final-component/source proof. T019 moves to the blocked Stage7 and retains all original obligations and T020 dependency. T024 only writes a workflow/effective-settings proposal, with no needs on retirement or rights; move it to Phase4/Stage6 so independent read-only preparation proceeds. T025 still requires authentic authority against current exact policy identities; future drift needs an explicit refresh task. T021 still follows actual history/rights strategy, and no remote policy, retirement, exposure or publication occurs. All21FR/12SC/9story requirements and closed1–3 blocks remain.
+
+## Stage6 informed continuation authority (2026-10-23)
+
+The explicit user continuation recorded in verification/stage6-authority.json supersedes the earlier plan-only within-repo body-read exclusion for Stage6 audit. Historical T009 restrictions and prior before-read receipts retain their original attribution. Freeze explicit repository ref/object and hosted-input manifests, then perform actual private pattern/entropy and context/provenance review using existing bounded controls. Preserve held work and never follow external private-example references. Record unavailable/unsupported inputs and unresolved findings as downstream exposure/rights blockers; these are not a requirement that Stage6 falsely declare everything clean. Stage7 and all later factual, policy, retirement, merge and public-exposure boundaries remain unchanged.

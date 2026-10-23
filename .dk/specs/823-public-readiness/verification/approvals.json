@@ -149,5 +149,16 @@
   "publication_approval": null,
   "retirement_approval": null,
   "settings_approval": null,
-  "all_rights_cleared": false
+  "all_rights_cleared": false,
+  "continuations": [
+    {
+      "authority_id": "stage6-private-review-2fa75b010bc246728e4bdecf0bc7ce04",
+      "record": "verification/stage6-authority.json",
+      "record_sha256": "98788251fed30c64badc42941841a6f2310ad861c6a44613f9b29e1ac1eae5a3",
+      "exact_user_statement": "continue to proceed, approved to make changes until stage is completed",
+      "stage6_private_review_authorized": true,
+      "prior_within_repo_body_read_exclusion_superseded": true,
+      "publication_settings_retirement_or_external_scope_authorized": false
+    }
+  ]
 }
