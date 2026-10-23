@@ -2,10 +2,9 @@
   "feature": "823-public-readiness",
   "phase": "stages",
   "stage": 4,
-  "wave": 12,
+  "wave": 13,
   "strategy": "lane",
   "open_tasks": [
-    "T034",
     "T012"
   ],
   "escalations": {},
@@ -20,17 +19,17 @@
     "T007": "approve",
     "T008": "approve",
     "T009": "approve",
-    "T010": "approve"
+    "T010": "approve",
+    "T034": "approve"
   },
   "blocked": [
     "T011",
     "T014",
     "T015",
-    "T020",
-    "T012"
+    "T020"
   ],
   "stopped": null,
-  "updated": "2026-10-23T03:12:31.643310+00:00",
+  "updated": "2026-10-23T03:29:11.810678+00:00",
   "pr": {
     "number": 830,
     "url": "https://github.com/data-kinetic/dkify/pull/830",
@@ -76,6 +75,7 @@
     "preserved_run": "20261022T220422-048bda",
     "preserved_manifest_sha256": "6a1646708933b0e1a72f64d09f4688274801f71b84c0a7d5b16beacacb772444",
     "old_worktree_retained": true,
-    "reason": "Actual Hatch forced VCS-ignore injection; new build-only prevention task, no gate/payload waiver."
+    "reason": "Actual Hatch forced VCS-ignore injection; new build-only prevention task, no gate/payload waiver.",
+    "resolved_by": "T034 df053f443c811b7046ec6107d451875c0677c172"
   }
 }

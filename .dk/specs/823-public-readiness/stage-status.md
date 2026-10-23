@@ -71,7 +71,7 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 **PR**: final integration PR only
 **Merge sha**: —
 
-- ⏳ T034 — Build-only Hatch hook and actual root/ancestor poison controls; source rebuild retains hook, wheel excludes it.
+- ✅ T034 — Build-only leakage prevention;32 real builds on minimum/current Hatch, source rebuild and hook-absent wheel controls verified.
 - ⏳ T012 — Explicit source/wheel payloads, both canonical stamp shapes, poison/missing-payload controls.
 
 ## Stage 5 — Truthful source onboarding ⏳
@@ -242,4 +242,4 @@ Stage1 — Nick authorized local auto-close, commits and a draft PR. Recorded gr
 
 - 2026-10-22 — Real Hatch forced root/ancestor VCS-ignore inclusion invalidated the selection-only packaging approach. Added build-only T034 before T012 in Stage4, retaining exact payload/poison checks and adding hook source as required build metadata. No dependency, runtime, gate or publication waiver; earlier closed stages unchanged.
 
-**Next action**: Implement and review T034 to prevent Hatch forced-ignore leakage, then resume preserved T012 bounded distribution; retain all downstream holds.
+**Next action**: Resume preserved T012 against verified T034, complete exact payload/stamp/install controls and locally close Stage4 on green; retain downstream holds.

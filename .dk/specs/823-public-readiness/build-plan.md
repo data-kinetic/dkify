@@ -36,6 +36,6 @@ Private originals, receipts, raw API/scanner content and routes remain outside G
 
 ## Next action
 
-T007–T010 landed and independently approved. Stage3 exit verification passed3984tests/0skips and check; locally closed. Implement T034 then resume preserved T012, followed by T013. Continue independent stages4–6 automatically on green. Stage7 retains genuine missing-fact/clearance holds. Reconcile every checkpoint and final PR with actual outcomes; do not claim all stages closed if required evidence is unavailable.
+T007–T010 landed and independently approved. Stage3 exit verification passed3984tests/0skips and check; locally closed. T034 landed and independently approved0.97 with unchanged full gate green. Resume preserved T012, followed by T013. Continue independent stages4–6 automatically on green. Stage7 retains genuine missing-fact/clearance holds. Reconcile every checkpoint and final PR with actual outcomes; do not claim all stages closed if required evidence is unavailable.
 
 T034 execution replan: source/build metadata hotspot hatch_build.py + pyproject.toml + distribution acceptance test; serial before shared-file T012, native judge required. Real backend injection disproved selection-only approach. Hook source is the sole additional build-metadata payload, absent from wheel, no new dependency/runtime startup import. Old T012 worktree and copied four-file hash/mode manifest remain retained; reapply diagnostic work deliberately against T034, never overwrite its config/hook. Full task gates remain unchanged.

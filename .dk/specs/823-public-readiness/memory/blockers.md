@@ -15,10 +15,3 @@
 **Affects**: T011
 
 **Needs**: Actual operational/monitoring disposition before archival; code deletion must not claim deployed services or monitoring stopped.
-
-## T012-B001 — Hatch forced VCS-ignore inclusion (2026-10-22)
-**Workaround**: Preserve T012 pending files and diagnostics; implement scoped T034 build-only hook before resuming. Do not allow unexpected payload or weaken poison controls.
-**Status**: Active
-**Affects**: T012
-
-**Needs**: Real backend root/ancestor Git/Hg poison and no-VCS source-rebuild controls green under T034; then refresh T012 against its verified predecessor. No full task gate was attempted.
