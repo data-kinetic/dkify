@@ -3,12 +3,12 @@
 **Branch**: 823-public-readiness-implementation
 **Feature dir**: .dk/specs/823-public-readiness/
 **Pipeline state**: in-progress
-**Current stage pointer**: Stage 4
-**Last updated by**: dkify stage close at 2026-10-23T03:03Z
+**Current stage pointer**: Stage 5
+**Last updated by**: dkify stage close at 2026-10-23T04:24Z
 
 ## Dashboard
 
-Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳  Stage 7 ⛔  Stage 8 ⏳  Stage 9 ⛔  Stage 10 ⏳  Stage 11 ⛔  Stage 12 ⏳  Stage 13 ⏳  Stage 14 ⛔  Stage 15 ⏳
+Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ⏳  Stage 6 ⏳  Stage 7 ⛔  Stage 8 ⏳  Stage 9 ⛔  Stage 10 ⏳  Stage 11 ⛔  Stage 12 ⏳  Stage 13 ⏳  Stage 14 ⛔  Stage 15 ⏳
 
 The plan's seven groups are workstream groupings, not seven ready-to-merge PRs. Fifteen stages keep source, distribution and onboarding reviewable, separate post-merge proof from its preparation PR, and isolate all five sequential operator sign-offs. This exceeds the skill's usual 4–7 grouping to preserve its specific operator-stage split rule. Each stage is one coherent PR/evidence change; operator actions are not authorized by merging their preparation PRs. Task state comes from dkify; independent review corrections must land before real-data proof.
 
@@ -61,7 +61,7 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 - ✅ T009 — Restored ten scoped originals privately; four exact draft removals and five maintained guides independently verified.
 - ✅ T010 — Container relocated; strict target-commit compatibility, 228 focused tests, bounded two-platform fixture proof and full task gate verified.
 
-## Stage 4 — Bounded distribution and honest identity ⏳
+## Stage 4 — Bounded distribution and honest identity ✅
 
 **Entry gate**: Stage3 locally verified; exact payload, runtime resources and licensing closure known.
 **Exit gate type**: runtime-green
@@ -70,6 +70,8 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 **Delegated via**: $dk-implement
 **PR**: final integration PR only
 **Merge sha**: —
+
+**Local exit verification**: local: gates and check green, not merged. Full configured gate3999passed/0skipped in473.27s at3d42cc16; run20261022T231458-125ac1. See verification/stage4-exit.json. Original failed exit preserved; no artifact publication.
 
 - ✅ T034 — Build-only leakage prevention;32 real builds on minimum/current Hatch, source rebuild and hook-absent wheel controls verified.
 - ✅ T012 — Explicit source/wheel payloads, canonical valid/missing/invalid identity controls, runtime/license closure and isolated installs verified.
@@ -166,7 +168,7 @@ T024 proposal preparation is scheduled independently in Stage6; its identities m
 **PR**: not opened
 **Merge sha**: —
 
-- ⏸ T025 — operator-sign-off: actual repository/organization settings and workflow delta — natural reschedule: after Stage 10's concrete policy proposal is reviewed — preconditions: verification/T025.md.
+- ⏸ T025 — operator-sign-off: actual repository/organization settings and workflow delta — natural reschedule: after the Stage6 proposal rechecked at Stage10 is reviewed — preconditions: verification/T025.md.
 
 ## Stage 12 — Effective isolation and final preparation head ⏳
 
@@ -228,6 +230,7 @@ T024 proposal preparation is scheduled independently in Stage6; its identities m
 | no runtime state changed | Stage 2 | — |
 | no runtime state changed | Stage 3 | — |
 | exact source-only database/draft cleanup and container layout consolidation | Stage 3 | Git/private preservation; no publication or active host changes |
+| bounded source and wheel payloads, canonical stamps and build-only metadata protection | Stage4 source | Git; no artifact publication or runtime rollout |
 
 
 ## New decisions by stage
@@ -249,4 +252,4 @@ Stage1 — Nick authorized local auto-close, commits and a draft PR. Recorded gr
 
 - 2026-10-22 — Real Hatch forced root/ancestor VCS-ignore inclusion invalidated the selection-only packaging approach. Added build-only T034 before T012 in Stage4, retaining exact payload/poison checks and adding hook source as required build metadata. No dependency, runtime, gate or publication waiver; earlier closed stages unchanged.
 
-**Next action**: Run unchanged Stage4 full gates/check after T035, locally close on green, then implement T013.
+**Next action**: Implement T013 truthful restricted/public source onboarding and isolated installed-tool preservation proof, then locally close Stage5 on green.

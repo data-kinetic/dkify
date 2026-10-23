@@ -21,7 +21,7 @@ Every prepared lane copies ONLY effective gates.budget and gates.extra into igno
 | 7 blocked | T011,T014,T015,T019,T020 | T011/T014 actual facts unavailable; source/heartbeat retained and no contact invented. T015 retains all source/community dependencies. T019 actual missing rights/final-component proof and T020 actual reviewed content/rights decision, not synthetic clearance. Resume only on concrete proof. |
 | 8 | T021 serial | Mid→premium, independent review; refresh exact ref/worktree purposes/protection/recovery. |
 | 9 held | T022 | Actual exact-candidate decision; keep-only valid, no blanket deletion authority. |
-| 10 | T023; T024 proposal prepared earlier | Premium; independent review, exact unchanged approved retirement only, then current effective-settings/workflow proposal. |
+| 10 | T023; T024 proposal prepared earlier | Premium; independent review, exact unchanged approved retirement only, then review the earlier Stage6 effective-settings/workflow proposal for freshness. |
 | 11 held | T025 | Actual scoped policy authority against concrete proposal; no host or unrelated changes. |
 | 12 | T026→T027→T028 | Premium policy/effective proof, mid full-head proof; required native reviews. Hosted isolation/minimal privileges, actual live boundaries and protected-branch proof, full tests/images/serial budgets/platforms. |
 | 13 integration-dependent | T029→T030 | Premium reviews; requires final preparation PR actually merged and its current post-merge runs/delta/backup clearance. One-final-PR preference cannot manufacture main evidence before integration. |

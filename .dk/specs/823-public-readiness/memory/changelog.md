@@ -110,3 +110,45 @@ Run20261022T225043-e19895 at990b12c8 failed502.706s (1failed/1078passed): source
 T035 landedec90256d (workerd95b59e1), native approve0.96. Exact one-file frozen85a58325/mode0644 matched after merge. Actual focused14passed/0skipped28.699s,44archives/2121member identities,260logs,8fresh metadata poisons,12backend records and1190installed identities reviewed; full unchanged3996passed/3skipped400.62s. Failing Stage4 exit remains retained pending the mandatory new stage-exit run. No gate or payload/assertion relaxation.
 
 Post-wave replan adds bounded technical-rights T036 with genuine missing-fact T019 in Stage7 and moves read-only T024 proposal earlier; original T019/T020/T025/T021 obligations and actual authority/freshness remain. No routine questions, fabricated facts, remote policy, deletion or exposure.
+
+### Stage4 locally verified — 2026-10-23
+
+Mandatory merged-head full exit gate3999passed/0skipped in473.27s (473.582s gate), run20261022T231458-125ac1 at3d42cc16; dkify check green. Original502.706s failed exit remains retained, repaired byT035 without relaxing assertions/gates. Close locally only, no publication. Planning replan independently approved0.95; optional Stage10/11 proposal prose clarified, all36tasks assigned and closed1–3 unchanged. ProceedT013 automatically.
+
+#### Stage4 report — dkify review — 823-public-readiness
+
+- **Tasks**: 14 · **attempts**: 15 (1.07 per task)
+- **First-pass rate**: 93% (13/14)
+- **Median time per task**: 16.7m
+- **Escalations**: 0
+
+#### Stage4 report — Gate failures
+
+- `pytest` × 1
+
+#### Stage4 report — Jev vs gates
+
+Agreement: **—** over 0 decisive verdict(s) (0 uncertain, 0 judged in all).
+
+| Jev \ gates | green | red |
+|---|---|---|
+| pass | 0 | 0 |
+| fail | 0 | 0 |
+| uncertain | 0 | 0 |
+
+#### Stage4 report — Lanes
+
+| lane | attempts | succeeded | rate | median |
+|---|---|---|---|---|
+| mid | 9 | 9 | 100% | 16.5m |
+| premium | 6 | 5 | 83% | 16.4m |
+
+#### Stage4 report — Nudges
+
+Sent 0, delivered 0, followed by progress 0; named target acted on 0 of 0; handed off 0; held 0; model calls avoided (no change) 0; median generator —.
+
+#### Stage4 report — Open blockers
+
+- 823-public-readiness: **T014-B001** Monitored private route and ownership availability remain unverified (2026-10-22) (Active)
+- 823-public-readiness: **T011-B001** Runner monitoring disposition remains unverified (2026-10-22) (Active)
+- 823-public-readiness: **T019-B001** Actual rights and final component/source decisions remain unavailable (2026-10-23) (Active)

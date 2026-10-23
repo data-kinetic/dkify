@@ -1,10 +1,12 @@
 {
   "feature": "823-public-readiness",
   "phase": "stages",
-  "stage": 4,
+  "stage": 5,
   "wave": 15,
   "strategy": "lane",
-  "open_tasks": [],
+  "open_tasks": [
+    "T013"
+  ],
   "escalations": {},
   "reviews": {
     "T001": "approve",
@@ -30,7 +32,7 @@
     "T019"
   ],
   "stopped": null,
-  "updated": "2026-10-23T04:14:41.843924+00:00",
+  "updated": "2026-10-23T04:24:34.183532+00:00",
   "pr": {
     "number": 830,
     "url": "https://github.com/data-kinetic/dkify/pull/830",
@@ -86,5 +88,22 @@
     "passed": 1078,
     "failed": 1,
     "reason": "Fixture included ignored host metadata as required payload; repair T035, no gate relaxation."
+  },
+  "stage4_exit": {
+    "local": true,
+    "source_head": "3d42cc1602747cfad0d828d5d20a3389e260d61c",
+    "gate_run": "20261022T231458-125ac1",
+    "gate": {
+      "name": "pytest",
+      "passed": true,
+      "exit": 0,
+      "ms": 473582,
+      "summary": {
+        "passed": 3999,
+        "skipped": 0,
+        "seconds": 473.27
+      }
+    },
+    "check": "pass"
   }
 }

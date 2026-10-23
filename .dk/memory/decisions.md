@@ -289,3 +289,6 @@ Nick’s automatic build/local-close instruction applies to Stage3 exact source 
 ## D-20261022-source-payload-hook-replan
 
 Real Hatch1.32.4 archive controls disproved selection-only exclusion of root/ancestor Git/Hg ignore files. Within Nick’s authorized reversible build preparation, add scoped T034 before T012: a supported sdist-only custom hook using existing Hatch dependency prevents forced ignore-file inclusion and remains in source rebuild payload as build metadata, excluded from wheel. This technical replan replaces the prior no-hook assumption; no gate/payload exception, runtime/startup/API/dependency/version change, rights waiver or publication authority. Preserve actual failed evidence and pending work; independent review plus actual poisoned-parent/rebuild controls and unchanged full gates decide completion.
+
+## D-20261023-public-readiness-local-stage4
+Nick requested automatic commits/local stage closure and one final PR. Stage4 source at3d42cc16 passed full configured gate and dkify check after T035 repaired a host-metadata fixture failure; see feature823 verification/stage4-exit.json. Close locally without merge/publication evidence. Exact canonical stamp/runtime/license/user-file controls remain; missing operational/security/rights and later authority/post-merge/cutover boundaries stay open.

@@ -500,5 +500,17 @@
       "gate_receipt_sha256": "1616bea405f77e2af424cef980d329d5788a923001b6dc29797867acf08f800f",
       "scope": "One test fixture repair; no production payload or gate/assertion relaxation."
     }
-  }
+  },
+  "planning_reviews": [
+    {
+      "head": "3d42cc1602747cfad0d828d5d20a3389e260d61c",
+      "verdict": "approve",
+      "confidence": 0.95,
+      "reviewer": "native-independent-dk-judge",
+      "tasks": 36,
+      "new_task": "T036",
+      "scope": "T036 bounded technical evidence/T019 actual-rights hold and independent T024 proposal scheduling; no lost/duplicated/unassigned tasks, closed1-3 unchanged.",
+      "optional_prose_polish": "Stage10/11 proposal references clarified at local closure."
+    }
+  ]
 }
