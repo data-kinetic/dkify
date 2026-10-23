@@ -1,10 +1,10 @@
 # Implementation plan: Shared-tree ownership
 
-**Feature**: `822-shared-tree-ownership`   **Spec**: `spec.md`   **Date**: 2026-10-21
+**Feature**: `825-shared-tree-ownership`   **Spec**: `spec.md`   **Date**: 2026-10-21   **Re-baselined**: 2026-10-23 against `427a8b4e` (renumbered from 822; every code anchor holds)
 
 ## Summary
 
-A task owns the paths its row declares, its feature's spec directory and the tick; `task verify` commits and rolls back only those, and names the rest. `swarm prepare` stops stashing: the lanes already start from HEAD in their own worktrees, and git itself refuses a merge that would overwrite uncommitted work or sweep staged changes into the merge commit, so dkify only has to keep such a lane and say why. The merged head's full gates run only on a clean tree. Removing the stash deletes more core lines than the ownership rule adds, so the feature is net negative (about −35).
+A task owns the paths its row declares, its feature's spec directory and the tick; `task verify` commits and rolls back only those, and names the rest. `swarm prepare` stops stashing: the lanes already start from HEAD in their own worktrees, and git itself refuses a merge that would overwrite uncommitted work or sweep staged changes into the merge commit, so dkify only has to keep such a lane and say why. The merged head's full gates run only on a clean tree. Removing the stash deletes more core lines than the ownership rule adds, so the feature is net negative (about −39 on `427a8b4e`; Stage 1 alone about −47).
 
 ## Technical context
 
@@ -16,7 +16,7 @@ A task owns the paths its row declares, its feature's spec directory and the tic
 | Testing | `uv run --frozen pytest`; black-box tests in `tests/acceptance/` with `DKIFY_HOME` in a temp dir |
 | Target platform | the `dkify` CLI on macOS and Linux |
 | Performance goals | none new: no extra git call per changed path (ownership is a string test on paths already listed) |
-| Constraints | `CORE_LINES = 15350` with 0 free on `1ea45a55` (D-20261020-core-budget-15350: trim, not raise); `dk.task-attempt.v1` fields are only added; commits carry `.dk/memory/attribution.md`'s author and trailer |
+| Constraints | `CORE_LINES` = 18,350 with 26 free on `427a8b4e` (18,324 used); the feature ends at or below 18,324 (net about −39); `dk.task-attempt.v1` fields are only added; commits carry `.dk/memory/attribution.md`'s author and trailer |
 
 No `NEEDS RESEARCH` remains: git's merge refusals were checked on 2026-10-21 (research.md R2).
 
@@ -26,7 +26,7 @@ No `NEEDS RESEARCH` remains: git's merge refusals were checked on 2026-10-21 (re
 - **2 Verify before done**: every behaviour change has a red-first test row; the merged head's full gates keep judging integration, and refuse to judge a tree holding foreign work rather than pass it (FR-010). Ownership must not replace integration verification: a green task that left its own undeclared edit uncommitted is reported, not hidden.
 - **3 Portable, agent-native core**: no hook-side edit log (rejected, research.md R1); the declaration clause the agent already writes is the record.
 - **4 Predictable scaffolding**: dkify writes less into the user's tree (no stash, no rollback of unowned paths). Mutations stay scoped: `git commit -- <paths>` already takes a pathspec in verify.
-- **5 Protect consumer contracts**: this changes what `task verify` commits for a row with undeclared edits, and removes `swarm prepare`'s stash. Both go in UPGRADING.md and CHANGELOG.md, and the PR asks Nick (below). JSON output and the attempt record only gain fields (`unowned`); `swarm.json` keeps its `stash`/`stash_restored` keys (null/false for new runs).
+- **5 Protect consumer contracts**: this changes what `task verify` commits for a row with undeclared edits, and removes `swarm prepare`'s stash. Both go in UPGRADING.md and CHANGELOG.md, and the PR asks Nick (below). A swarm run left `unverified` by the dirty-tree refusal blocks `dkify upgrade` activation until `swarm merge --run` passes (`upgrade._activity`, `upgrade.py:420-457`): UPGRADING.md says so. JSON output and the attempt record only gain fields (`unowned`); `swarm.json` keeps its `stash`/`stash_restored` keys (null/false for new runs).
 - **6 Optional integrations**: plugin gates now receive the task's owned files as `DK_CHANGED_FILES` (a narrower, correct delta); no request key changes (D-20261018-plugin-delta-env).
 - **Non-negotiables**: core budget held (net negative); no dependency; enforcement claims are tests.
 - **Tags**: this repository has none active (`check.require_tags = false`); nothing to honour.
@@ -49,7 +49,7 @@ tests/unit/test_ownership_guidance.py    new: the three skill bodies state the r
 .dk/memory/lessons.md                    drop L-20261018-no-tracked-writes-mid-swarm (the code now prevents it)
 capabilities.toml                        the renamed swarm test id; a `[shared-tree-ownership]` row
 UPGRADING.md, CHANGELOG.md               the two behaviour changes
-.dk/specs/822-shared-tree-ownership/research/  baseline.md, red-first.md, consumer-impact.md, local-proof.md
+.dk/specs/825-shared-tree-ownership/research/  baseline.md, red-first.md, consumer-impact.md, local-proof.md
 ```
 
 ## Design
@@ -117,7 +117,7 @@ Gate: this repository's configured gate (`uv run pytest -n auto -m "not timing" 
 - Two stages, one PR each: Stage 1 = Phases 1–2 (swarm, closes #756), Stage 2 = Phases 3–4 (task ownership, closes #754 and #752; stacked on Stage 1). Swarm goes first because the configured gate runs `test_core_line_budget` on every task: the stash removal (≈ −50) must land before the ownership rule (≈ +8) or that row is red.
 - From T006 on, this branch's own `task verify` uses the new rule: every later row declares every file it changes (they do).
 - Reversal: revert the stage's PR. No data migration; attempts written with `unowned` stay readable by older dkify (unknown fields are ignored).
-- Conflicts to expect: `743-remote-gates` edits `taskrun.py` (`detect_agent`, `_env_failed`) and `report.py`, not the hunks here; #806 touches none of these files.
+- Conflicts to expect: 743 changes only `config.py` and `gates.py`; #858 changes `lessons.md` lines 3–11 and 38–66 (not L-20261018 at 15–20) and appends to `decisions.md`; no code conflict. UPGRADING entries go after `UPGRADING.md:175`.
 
 ## Decisions
 

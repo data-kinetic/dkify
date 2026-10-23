@@ -43,5 +43,5 @@ So a merge commit can never absorb a staged foreign change (git refuses while th
 ## R4 — Core line accounting
 
 **Decision**: the feature is net negative; measure per row.
-**Estimate** (non-blank Python lines in `src/dkify`): `taskrun.py` +8 (ownership rule, `unowned` field and list, two warnings, empty-done wording); `swarm.py` −40 (`stash_save`, `_untracked_back`, `stash_restore` and two prepare lines go; `old_stash` +4; dirty-tree refusal in `full_gates` +3; merge-failure wording 0); `nudge.py` −12 (`_stale_stashes` and its filter). Net ≈ −40 to −35 against 15,350 on `1ea45a55`.
-**Note for the owner**: #806 merged into today's `main` measures 15,353 (`git merge-tree`, 2026-10-21), 3 over the budget, so its refresh needs a trim; this feature's surplus is the obvious source once it lands, and so is #747's follow-up work after #806.
+**Estimate** (non-blank Python lines in `src/dkify`): `taskrun.py` +8 (ownership rule, `unowned` field and list, two warnings, empty-done wording); `swarm.py` −40 (`stash_save`, `_untracked_back`, `stash_restore` and two prepare lines go; `old_stash` +4; dirty-tree refusal in `full_gates` +3; merge-failure wording 0); `nudge.py` −12 (`_stale_stashes` and its filter). Net ≈ −39 (range −33…−44) against 18,324 on `427a8b4e` (re-measured 2026-10-23: `swarm.py` stash code 40 + prepare 2, `nudge.py` `_stale_stashes` 11 + 1).
+**Measured 2026-10-23**: #806 has merged and the cap is 18,350 (18,324 used, 26 free); the earlier note about #806 being 3 lines over is obsolete.

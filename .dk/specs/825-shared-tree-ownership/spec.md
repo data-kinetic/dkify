@@ -1,6 +1,6 @@
 # Feature specification: Shared-tree ownership
 
-**Feature**: `822-shared-tree-ownership`   **Branch**: `822-shared-tree-ownership`   **Created**: 2026-10-21
+**Feature**: `825-shared-tree-ownership`   **Branch**: `825-shared-tree-ownership`   **Created**: 2026-10-21 (renumbered from 822 on 2026-10-23)
 **Input**: Three feedback incidents filed on 2026-10-19 by `dkify feedback send`, unowned until Philipp took them on 2026-10-21. They have one cause: dkify treats every uncommitted change in a working tree as its own, while other sessions edit the same tree.
 - data-kinetic/dkify#754: `task verify T072` committed 8 files outside the task's declared paths, because another session had staged them in the shared index.
 - data-kinetic/dkify#752 (the same gap, filed as a follow-up to #754's fingerprint and tracked with it by triage): with the index empty, `task verify T032` committed a file that another session modified between `task begin` and `task verify`.
@@ -76,6 +76,7 @@ People and agents that share a checkout know what dkify treats as a task's or a 
 - Nothing the task owns changed, but undeclared paths did: the empty-done rejection names the undeclared paths instead of saying "changed nothing".
 - A foreign session commits on the branch during the window: unchanged behaviour (verify refuses because HEAD moved).
 - The merged head's full gates (they run only when `[gates] lane` is set) when foreign work is in the tree: they would judge the foreign work too, so the run is recorded as not verified with that reason; `swarm merge --run` re-checks once the tree is clean, as for any unverified run today.
+- An `unverified` swarm run is active work for `dkify upgrade` (`upgrade._activity`, `upgrade.py:420-457`) until `swarm merge --run` passes: the dirty-tree refusal leaves more runs `unverified`, so a guided upgrade waits for that merge. Documented in UPGRADING.md, no code.
 - A foreign file under `.dk/runs/` or another gitignored path: untouched, as today (ignored files were never stashed).
 
 ## Requirements
@@ -94,7 +95,7 @@ People and agents that share a checkout know what dkify treats as a task's or a 
 - **FR-010**: The merged head's full gates MUST judge committed work only: when the lead's tree holds uncommitted or untracked work, they do not run and the run is recorded as not verified with that reason. *(US3)*
 - **FR-011**: `swarm merge`, `swarm abort` and `swarm status` for a run whose manifest records a stash from an older dkify MUST name that stash and the command that restores it. *(US3)*
 - **FR-012**: `/dk-implement`, `/dk-tasks` and `/dk-swarm` MUST state the ownership rule (`/dk-tasks` today says verify does not reject undeclared files, which stays true but no longer means they are committed); guidance and lessons that exist only because of the stash MUST be removed or rewritten. *(US4)*
-- **FR-013**: The feature MUST NOT raise `CORE_LINES` (15,350) and MUST leave `src/dkify` at or below its line count on the base it branched from. *(all)*
+- **FR-013**: The feature MUST NOT raise `CORE_LINES` and MUST leave `src/dkify` at or below its line count on the base it branched from (18,324 on `427a8b4e`); it never exceeds the cap of 18,350. *(all)*
 
 ### Key entities
 
@@ -109,7 +110,7 @@ People and agents that share a checkout know what dkify treats as a task's or a 
 - **SC-002**: In the same reproductions with a failing gate, 0 foreign paths are changed by the rollback, and the task's own declared change is rolled back and saved in its attempt ref.
 - **SC-003**: With a foreign tracked edit and a foreign untracked file in the lead's tree, `swarm prepare` and `swarm merge` of a two-lane wave leave both files byte-identical, `git stash list` empty, and both lanes merged and ticked; a lane touching a foreign path is kept with the path named.
 - **SC-004**: Every existing task-loop and swarm test that encodes a kept behaviour (FR-006, the prepare refusals) passes unchanged; tests that encode the stash are replaced by tests of FR-008 to FR-011.
-- **SC-005**: `src/dkify`'s non-blank Python line count is at or below the base's (15,350 on `1ea45a55`).
+- **SC-005**: `src/dkify`'s non-blank Python line count is at or below the base's (18,324 on `427a8b4e`), and never above 18,350.
 
 ## Assumptions
 

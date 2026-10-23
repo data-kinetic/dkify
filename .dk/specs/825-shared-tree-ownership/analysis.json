@@ -4,7 +4,7 @@
   "severity": "info",
   "title": "graph check: clean (no diagnostics)",
   "location": {
-   "path": ".dk/specs/822-shared-tree-ownership/tasks.md",
+   "path": ".dk/specs/825-shared-tree-ownership/tasks.md",
    "line": 1
   },
   "source": "graph",
@@ -15,7 +15,7 @@
   "severity": "medium",
   "title": "Every wave is one task wide",
   "location": {
-   "path": ".dk/specs/822-shared-tree-ownership/tasks.md",
+   "path": ".dk/specs/825-shared-tree-ownership/tasks.md",
    "line": 25
   },
   "source": "dk-analyze",
@@ -24,7 +24,7 @@
  {
   "id": "A3",
   "severity": "medium",
-  "title": ".dk/memory/decisions.md is appended by features 821, 822 and 823 on separate branches",
+  "title": ".dk/memory/decisions.md is appended by features 824, 825 and 826 on separate branches",
   "location": {
    "path": ".dk/memory/decisions.md",
    "line": 228
@@ -37,7 +37,7 @@
   "severity": "low",
   "title": "T006 declares the whole tests/ tree",
   "location": {
-   "path": ".dk/specs/822-shared-tree-ownership/tasks.md",
+   "path": ".dk/specs/825-shared-tree-ownership/tasks.md",
    "line": 36
   },
   "source": "dk-analyze",
@@ -48,7 +48,7 @@
   "severity": "info",
   "title": "No test pins that plugin gates now receive owned files only in DK_CHANGED_FILES (applied: T005 asserts it)",
   "location": {
-   "path": ".dk/specs/822-shared-tree-ownership/plan.md",
+   "path": ".dk/specs/825-shared-tree-ownership/plan.md",
    "line": 35
   },
   "source": "dk-analyze",
@@ -59,7 +59,7 @@
   "severity": "info",
   "title": "unowned excludes sync-managed paths, but no test pins the exclusion (applied: T005 asserts it)",
   "location": {
-   "path": ".dk/specs/822-shared-tree-ownership/plan.md",
+   "path": ".dk/specs/825-shared-tree-ownership/plan.md",
    "line": 59
   },
   "source": "dk-analyze",
@@ -70,7 +70,7 @@
   "severity": "info",
   "title": "Coverage: FR-001-FR-013 and SC-001-SC-005 each map to at least one task",
   "location": {
-   "path": ".dk/specs/822-shared-tree-ownership/spec.md",
+   "path": ".dk/specs/825-shared-tree-ownership/spec.md",
    "line": 1
   },
   "source": "dk-analyze",
@@ -81,7 +81,7 @@
   "severity": "high",
   "title": "Core budget: the ownership row (+8) would be red before the stash removal (-50) lands, because test_core_line_budget runs in every task's gate",
   "location": {
-   "path": ".dk/specs/822-shared-tree-ownership/tasks.md",
+   "path": ".dk/specs/825-shared-tree-ownership/tasks.md",
    "line": 16
   },
   "source": "dk-analyze",
