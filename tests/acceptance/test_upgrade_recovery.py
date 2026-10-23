@@ -633,3 +633,23 @@ def test_controller_stale_preflight_preserves_concurrent_editor_bytes(publicatio
     assert result['state'] == 'partial' and result['runtime_status'] == 'verified'
     assert journal.run['state'] == 'partial' and journal.run['findings'] == []
     assert (share / 'owned').read_text() == 'concurrent editor bytes'
+
+
+def test_recovery_clears_an_environment_uv_never_finished(tmp_path, monkeypatch):
+    """uv killed before it wrote pyvenv.cfg leaves bin/python and no venv marker; reinstalling over that makes uv
+    take the leftover for a system interpreter and write into the base Python (found 23 Oct, intermittent tests).
+    Deterministic and contained: the installer and probe are stubbed, only the tree at launch time is observed."""
+    evidence, request, command = prepare(tmp_path)
+    assert run_helper(command, request)[0] == 0
+    environment = tmp_path / 'tools/dkify'
+    for leftover in ('pyvenv.cfg', 'lib', 'bin/dkify'):
+        target = environment / leftover
+        shutil.rmtree(target) if target.is_dir() else target.unlink()
+    (tmp_path / 'bin/dkify').unlink()
+    assert (environment / 'bin/python').is_symlink() and not (environment / 'pyvenv.cfg').exists()
+    launched = []
+    monkeypatch.setattr(b, 'checked', lambda *a, **k: launched.append((environment / 'pyvenv.cfg').exists() or not environment.exists()) or b'')
+    monkeypatch.setattr(b, 'probe_runtime', lambda *a: None)
+    monkeypatch.setattr(sys, 'argv', ['helper', 'recover', str(request)])
+    assert b.helper_main() == 0
+    assert launched == [True], 'the installer was launched over an environment without pyvenv.cfg'
