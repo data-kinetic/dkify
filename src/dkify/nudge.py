@@ -104,12 +104,11 @@ def build_packet(project: Path, fdir: Path | None, light: dict | None = None) ->
                          "gate": gate.get("name"), "log": log, "excerpt": excerpt})
         if len(failures) >= 3:
             break
-    stale = _stale_stashes(project)
     events = [{k: v for k, v in e.items() if k in ("ts", "event", "message", "task", "feature")}
               for e in read_runs(project, "events.jsonl", EVENTS_TAIL) if not str(e.get("event", "")).startswith("nudge")
               and not (e.get("event") == "hook.block" and e.get("hook") == "stop")  # its own nudges
               and not (e.get("event") == "incident" and e.get("kind") == "hook_slow")  # its own telemetry
-              and not (e.get("event") == "swarm.stash" and stale(e))][-20:]
+              and e.get("event") != "swarm.stash"][-20:]  # an older dkify's stash advice: dkify never stashes (825)
     findings = []
     watch_dir = runs(project) / "watch"
     for path in sorted(watch_dir.glob("*.jsonl")) if watch_dir.is_dir() else []:
@@ -133,20 +132,6 @@ def build_packet(project: Path, fdir: Path | None, light: dict | None = None) ->
         "_stage_rows": light["_stage_rows"],
         "_signoff_pending": light["_signoff_pending"],
     }
-
-
-def _stale_stashes(project: Path) -> Callable[[dict], bool]:
-    """Is a `swarm.stash` event's advice dead: its run's swarm.json says the stash was restored (or is missing), or
-    `git stash list` no longer holds it? git runs once, and only if such an event is asked about."""
-    held = functools.cache(lambda: set(subprocess.run(
-        ["git", "stash", "list", "--format=%H"], cwd=project, capture_output=True, text=True).stdout.split()))
-
-    def stale(event: dict) -> bool:
-        with contextlib.suppress(OSError, ValueError, AttributeError):
-            if json.loads((runs(project) / str(event.get("run")) / "swarm.json").read_text()).get("stash_restored"):
-                return True
-        return event.get("stash") not in held()
-    return stale
 
 
 def packet_hash(packet: dict) -> str:
