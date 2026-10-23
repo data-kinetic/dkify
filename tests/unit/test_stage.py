@@ -175,7 +175,6 @@ def test_pr_value_builds_a_url_or_keeps_the_existing_one(tmp_path):  # 005 FR-01
 # ---- operator signals (826, T003): red until T004 adds stage.due_items
 
 
-@pytest.mark.xfail(strict=True, raises=AttributeError, reason="red until T004: stage.due_items does not exist")
 def test_due_lines_open_done_and_unreadable(tmp_path: Path):
     due_items = getattr(stage, "due_items")
     (tmp_path / "verification").mkdir()
@@ -202,7 +201,6 @@ def test_due_lines_open_done_and_unreadable(tmp_path: Path):
     assert due_items(tmp_path / "missing", 0.0) == []
 
 
-@pytest.mark.xfail(strict=True, raises=AttributeError, reason="red until T004: stage.due_items does not exist")
 def test_due_items_are_sorted_and_marked_overdue_against_now(tmp_path: Path):
     from datetime import datetime, timezone
 

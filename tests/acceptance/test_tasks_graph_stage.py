@@ -241,16 +241,11 @@ def test_unknown_feature_is_a_usage_error(project):
 
 # ---- operator signals (826, T003): red until T004 adds the three signals to `stage status`
 
-RED = pytest.mark.xfail(strict=True, raises=(AssertionError, KeyError),
-                        reason="red until T004: stage status has no due, build_plan_missing or unstaged")
-
-
 def _note(project, task: str, text: str) -> None:
     (project.feature / "verification").mkdir(exist_ok=True)
     (project.feature / "verification" / f"{task}.md").write_text(text, encoding="utf-8")
 
 
-@RED
 def test_stage_status_lists_due_items_and_stale_signals(project):
     _note(project, "T004", "- [ ] Due 2020-01-01T00:00Z — old re-check\n"
                            "- [ ] Due 2099-01-01 — far numbers\n"
@@ -277,14 +272,12 @@ def test_stage_status_lists_due_items_and_stale_signals(project):
     assert "not in any stage: T009" in human
 
 
-@RED
 def test_a_range_in_the_build_plan_names_every_id_in_it(project):
     (project.feature / "build-plan.md").write_text("# Build plan\n\nT001-T008 in order.\n")
     payload = result(project("stage", "status", "--feature", FEATURE, "--json"))
     assert payload["build_plan_missing"] == []
 
 
-@RED
 def test_stage_status_signals_change_no_exit_code_and_stay_before_the_result(project):
     _note(project, "T004", "- [ ] Due 2020-01-01T00:00Z — old re-check\n")
     (project.feature / "build-plan.md").write_text("T001-T002\n")
@@ -297,7 +290,6 @@ def test_stage_status_signals_change_no_exit_code_and_stay_before_the_result(pro
     assert human.rstrip().splitlines()[-1].startswith("Next action:")
 
 
-@RED
 def test_stage_status_without_notes_or_plan_is_unchanged(project):
     payload = result(project("stage", "status", "--feature", FEATURE, "--json"))
     assert payload["due"] == []
