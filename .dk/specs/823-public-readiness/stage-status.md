@@ -3,12 +3,12 @@
 **Branch**: 823-public-readiness-implementation
 **Feature dir**: .dk/specs/823-public-readiness/
 **Pipeline state**: in-progress
-**Current stage pointer**: Stage 2
-**Last updated by**: dkify stage close at 2026-10-22T22:10Z
+**Current stage pointer**: Stage 3
+**Last updated by**: dkify stage close at 2026-10-23T01:45Z
 
 ## Dashboard
 
-Stage 1 ✅  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳  Stage 7 ⛔  Stage 8 ⏳  Stage 9 ⛔  Stage 10 ⏳  Stage 11 ⛔  Stage 12 ⏳  Stage 13 ⏳  Stage 14 ⛔  Stage 15 ⏳
+Stage 1 ✅  Stage 2 ✅  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳  Stage 7 ⛔  Stage 8 ⏳  Stage 9 ⛔  Stage 10 ⏳  Stage 11 ⛔  Stage 12 ⏳  Stage 13 ⏳  Stage 14 ⛔  Stage 15 ⏳
 
 The plan's seven groups are workstream groupings, not seven ready-to-merge PRs. Fifteen stages keep source, distribution and onboarding reviewable, separate post-merge proof from its preparation PR, and isolate all five sequential operator sign-offs. This exceeds the skill's usual 4–7 grouping to preserve its specific operator-stage split rule. Each stage is one coherent PR/evidence change; operator actions are not authorized by merging their preparation PRs. Task state comes from dkify; independent review corrections must land before real-data proof.
 
@@ -32,7 +32,7 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 - ✅ T004 — Paginated hosted scope and protected ref/PR purposes.
 - ✅ T005 — Reconcile observations and prepare the concrete owner decision packet.
 
-## Stage 2 — Preparation scope authorization ⏳
+## Stage 2 — Preparation scope authorization ✅
 
 **Entry gate**: Stage 1 squash-merged with green PR checks and local post-merge check; complete concrete private packet and public-safe scope digest available for Nick's review.
 **Exit gate type**: code-only-safe
@@ -41,8 +41,9 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 **Delegated via**: owner decision, then $dk-implement for evidence
 **PR**: not opened
 **Merge sha**: —
+**Local exit verification**: local: gates and check green, not merged. Full configured gate passed399.243s in20261022T203901-746741 at sourceb5d3375; checkpoint working-tree docs and focused memory hygiene verified.
 
-- ⏳ T006 — Record actual preparation authority, explicit missing contacts and later content/exposure boundaries; verification/T006.md records the instruction without fabricating a contact or clearance.
+- ✅ T006 — Record actual preparation authority, explicit missing contacts and later content/exposure boundaries; verification/T006.md records the instruction without fabricating a contact or clearance.
 
 ## Stage 3 — Exact source scope and coherent consolidation ⏳
 
@@ -218,6 +219,8 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 | Change | Where | Reversal |
 |---|---|---|
 | no runtime state changed | Stage 1 | — |
+| preparation authority record only; no runtime state changed | Stage 2 | — |
+| no runtime state changed | Stage 2 | — |
 
 ## New decisions by stage
 
@@ -230,4 +233,4 @@ Stage1 — Nick authorized local auto-close, commits and a draft PR. Recorded gr
 
 - 2026-10-22 — Nick explicitly requested squash830, all-stage build with automatic commits/local closure and one PR at the end, without routine questions. PR830 squash438ef128ed35e5cb63fde078ee1bff789b9cd838 has six successful head checks; updated main passes dkify check. Closed Stage1 block retained as its historical local-close record. Open stages use local predecessor verification until the final integration PR. Genuine post-merge/public cutover proofs remain distinct; unreviewed content, unavailable contacts and effective settings are not approved facts. T006 may record scoped preparation authority and exclusions; later unknown exposure is not cleared.
 
-**Next action**: Run T006 to record scoped preparation authority, then T007 exact-path replan; continue locally with one final PR.
+**Next action**: Run T007 exact-path scope lock and reanalysis, then implement approved source tasks with unchanged gates.

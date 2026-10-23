@@ -148,6 +148,24 @@
       },
       "commit": "5cb94876838a2eab7cfc80fdd3e2c9508efa11a7",
       "private_packet_sha256": "e879aff4c61ed81948391a573484a9b4b13cf4991d3040a8d046181241df345b"
+    },
+    "T006": {
+      "task": "T006",
+      "verdict": "approve",
+      "confidence": 0.97,
+      "sha256": {
+        ".dk/specs/823-public-readiness/verification/approvals.json": "2a768743ce9ae6bfb59a4cee1ba771393e06478574f41bc8cf0eafbbf6e1c367",
+        ".dk/specs/823-public-readiness/verification/T006.md": "6037ef4cd54fbdb45abfa58a57b3fd404c5567e591e94fbc1dc7b900474dc5d0"
+      },
+      "actual_instruction_matched_by_lead": true,
+      "worker_commit": "51bce10fcd79d1259b33b6791ea67aee6aedc9f2",
+      "landed_commit": "685f7d91051681ac1bec9909990f4e39a411f087",
+      "full_gate": {
+        "passed": 3921,
+        "skipped": 3,
+        "seconds": 397.12
+      },
+      "exclusions_retained": true
     }
   }
 }

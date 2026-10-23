@@ -1,0 +1,19 @@
+{
+  "format": "dk.readiness.stage-merge.v1",
+  "stage": 1,
+  "pr": 830,
+  "merge_method": "squash",
+  "merge_sha": "438ef128ed35e5cb63fde078ee1bff789b9cd838",
+  "head_sha": "c22acde5e84fb7a4ffa056b009edefa4d17a4e75",
+  "head_checks": {
+    "success": 6,
+    "other": 0
+  },
+  "post_merge": {
+    "check": "pass",
+    "ci": "success",
+    "image": "success"
+  },
+  "closed_stage_block_preserved": true,
+  "publication_clearance": false
+}

@@ -1,11 +1,11 @@
 {
   "feature": "823-public-readiness",
   "phase": "stages",
-  "stage": 2,
-  "wave": 6,
+  "stage": 3,
+  "wave": 7,
   "strategy": "lane",
   "open_tasks": [
-    "T006"
+    "T007"
   ],
   "escalations": {},
   "reviews": {
@@ -14,11 +14,15 @@
     "T033": "approve",
     "T003": "approve",
     "T004": "approve",
-    "T005": "approve"
+    "T005": "approve",
+    "T006": "approve"
   },
-  "blocked": [],
+  "blocked": [
+    "T011",
+    "T014"
+  ],
   "stopped": null,
-  "updated": "2026-10-23T01:20:12.077470+00:00",
+  "updated": "2026-10-23T01:45:56.928659+00:00",
   "pr": {
     "number": 830,
     "url": "https://github.com/data-kinetic/dkify/pull/830",
@@ -35,5 +39,13 @@
     "post_merge_check": "pass"
   },
   "branch": "823-public-readiness-implementation",
-  "final_pr_only": true
+  "final_pr_only": true,
+  "stage2_exit": {
+    "local": true,
+    "source_head": "b5d3375ed4e02911813e6dad90ea8324b08335e9",
+    "gate_run": "20261022T203901-746741",
+    "gate_seconds": 399.243,
+    "check": "pass",
+    "checkpoint_docs_tested_as_working_tree": true
+  }
 }
