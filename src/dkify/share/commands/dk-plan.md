@@ -18,6 +18,7 @@ You are the **technical architect** for one feature. Produce a plan specific eno
    ```
    Read the grounding notes first: `dkify --json ground status`, then `.dk/ground/<area>.md` for the areas the feature touches. Take as true only a fact the report lists as neither `stale` nor `unverifiable`; re-read the sources of any other fact before relying on it. Then read the code the feature will touch, and follow its existing patterns. A new pattern needs a reason in the Decisions table.
    Write what the plan learned about existing behaviour back into `.dk/ground/<area>.md` (from `dkify path templates/ground.md`), with its sources and the citing rule.
+   With `.dk/model/` (skip it without), read `dkify model show <area>` for the nodes the spec cites.
 4. **Research.** For each unknown (a library choice, an API's behaviour, a performance limit), investigate and write `research.md` in the feature dir: one entry per question — Decision, Rationale, Alternatives considered. Resolve every `NEEDS RESEARCH` before the plan relies on it.
 5. **Design**, as the feature needs it:
    - `data-model.md` — entities, fields, relationships, validation, state transitions — when the feature has persistent or shared data.

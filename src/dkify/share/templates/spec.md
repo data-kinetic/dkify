@@ -2,6 +2,7 @@
 
 **Feature**: `<NNN-short-name>`   **Branch**: `<branch>`   **Created**: <YYYY-MM-DD>
 **Input**: <the brief, quoted or summarised in one paragraph>
+<!-- With .dk/model/: cite each node this feature changes or relies on as [model: <area>/<name>], or write "no product change". -->
 
 ## User scenarios
 

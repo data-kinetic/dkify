@@ -22,7 +22,7 @@ The feature is the current branch's (`.dk/specs/<branch>/`) unless the input nam
 
 **init** — `tasks.md` exists, `stage-status.md` does not (refuse otherwise; suggest `replan`).
 1. Read `spec.md`, `plan.md`, `tasks.md` and `dkify --json graph waves`.
-2. Group phases into 4–7 stages: Setup + Foundational are always Stage 1; stories that share foundational code bundle; tasks blocked by hardware, procurement or an operator get their own ⛔ stage; operator sign-off splits into stage N+1 with stage N marked `code-only-safe`; hardening and polish are the last stages.
+2. With `.dk/model/` (skip it without), a stage whose code changes a node's cited code also takes that node's update row, because its exit runs `dkify check`. Group phases into 4–7 stages: Setup + Foundational are always Stage 1; stories that share foundational code bundle; tasks blocked by hardware, procurement or an operator get their own ⛔ stage; operator sign-off splits into stage N+1 with stage N marked `code-only-safe`; hardening and polish are the last stages.
 3. Write `stage-status.md` from `dkify path templates/stage-status.md`: header fields, the dashboard line, one `## Stage N — <title> ⏳` block per stage (entry gate, exit gate type `runtime-green` or `code-only-safe`, exit gate, task range, rows), the production-state table, and Next action `Run /dk-implement` for Stage 1.
 
 **status** — run `dkify --json stage status` and report: pipeline state, current stage, its rows (✅/⏳/⏸/⛔), deferrals, blockers, and the Next action verbatim.

@@ -15,6 +15,7 @@ You are the **cross-artifact auditor**. You read `spec.md`, `plan.md` and `tasks
    ```bash
    dkify --json graph check
    ```
+   With `.dk/model/` (skip it without), also run `dkify --json check` and read its `model` leg: each failure is **high**, each warning **medium**; and each `[model: <id>]` the spec cites that `dkify --json model show` does not list is **medium**. Give these findings `"source": "model"`.
    A cycle, a `[needs:]` to a missing task, or a duplicate id is **critical**. Declaration warnings (a code row with no test, a new package with no manifest) are **low** unless they hide a real gap.
 3. **Jev coverage** — only when `dkify config get gates.plugins` lists `jev` (the jev connector):
    ```bash
@@ -34,7 +35,7 @@ You are the **cross-artifact auditor**. You read `spec.md`, `plan.md` and `tasks
      "location": {"path": ".dk/specs/012-auth/spec.md", "line": 42},
      "source": "dk-analyze", "fix": "Add a task in Phase 3 declaring `src/auth/refresh.py`"}]
    ```
-   `source` is `graph`, `jev` or `dk-analyze`. Cite a deterministic finding's own id in `title`.
+   `source` is `graph`, `jev`, `model` or `dk-analyze`. Cite a deterministic finding's own id in `title`.
 7. **`--fix`**: apply the fixes for critical and high findings — edit `tasks.md`, `plan.md` or `spec.md` minimally — then re-run steps 2–6. At most **two** fix rounds; whatever is still high after that goes to the user. Without `--fix`, change nothing but `analysis.json`.
 
 ## `--for-build`: optimise the execution plan

@@ -12,6 +12,8 @@ prefix_rule(pattern = ["dkify", "graph", "waves"], decision = "allow", justifica
 prefix_rule(pattern = ["dkify", "--json", "graph", "waves"], decision = "allow", justification = "dkify: task waves (read-only)")
 prefix_rule(pattern = ["dkify", "graph", "check"], decision = "allow", justification = "dkify: task graph check (read-only)")
 prefix_rule(pattern = ["dkify", "--json", "graph", "check"], decision = "allow", justification = "dkify: task graph check (read-only)")
+prefix_rule(pattern = ["dkify", "model", "show"], decision = "allow", justification = "dkify: product model nodes (read-only)")
+prefix_rule(pattern = ["dkify", "--json", "model", "show"], decision = "allow", justification = "dkify: product model nodes (read-only)")
 prefix_rule(pattern = ["dkify", "tag", "list"], decision = "allow", justification = "dkify: principle tags (read-only)")
 prefix_rule(pattern = ["dkify", "--json", "tag", "list"], decision = "allow", justification = "dkify: principle tags (read-only)")
 prefix_rule(pattern = ["dkify", "doctor"], decision = "allow", justification = "dkify: health check (read-only)")

@@ -1,0 +1,426 @@
+{
+  "schema": 1,
+  "removed": [
+    "removed-a",
+    "removed-b",
+    "removed-c",
+    "removed-d",
+    "removed-e",
+    "removed-f"
+  ],
+  "jobs": [
+    {
+      "name": "job-a",
+      "enabled": true,
+      "schedule": {
+        "kind": "cron",
+        "expr": "0 6 * * *",
+        "tz": "UTC"
+      },
+      "run": {
+        "kind": "command",
+        "argv": [
+          "python3",
+          "src/job_a.py"
+        ]
+      },
+      "report": {
+        "mode": "post",
+        "channel": "channel-a"
+      }
+    },
+    {
+      "name": "job-b",
+      "enabled": true,
+      "schedule": {
+        "kind": "cron",
+        "expr": "1 7 * * *",
+        "tz": "UTC"
+      },
+      "run": {
+        "kind": "command",
+        "argv": [
+          "python3",
+          "src/job_b.py"
+        ]
+      },
+      "report": {
+        "mode": "post",
+        "channel": "channel-a"
+      }
+    },
+    {
+      "name": "job-c",
+      "enabled": true,
+      "schedule": {
+        "kind": "cron",
+        "expr": "2 8 * * *",
+        "tz": "UTC"
+      },
+      "run": {
+        "kind": "agent",
+        "prompt": "prompts/job-c.md"
+      },
+      "report": {
+        "mode": "off",
+        "default": "previous"
+      }
+    },
+    {
+      "name": "job-d",
+      "enabled": false,
+      "schedule": {
+        "kind": "cron",
+        "expr": "3 9 * * *",
+        "tz": "UTC"
+      },
+      "run": {
+        "kind": "command",
+        "argv": [
+          "python3",
+          "src/job_d.py"
+        ]
+      },
+      "report": {
+        "mode": "off"
+      }
+    },
+    {
+      "name": "job-e",
+      "enabled": true,
+      "schedule": {
+        "kind": "cron",
+        "expr": "4 10 * * *",
+        "tz": "UTC"
+      },
+      "run": {
+        "kind": "agent",
+        "prompt": "prompts/job-e.md"
+      },
+      "report": {
+        "mode": "off"
+      }
+    },
+    {
+      "name": "job-f",
+      "enabled": true,
+      "schedule": {
+        "kind": "cron",
+        "expr": "5 11 * * *",
+        "tz": "UTC"
+      },
+      "run": {
+        "kind": "agent",
+        "prompt": "prompts/job-f.md"
+      },
+      "report": {
+        "mode": "off"
+      }
+    },
+    {
+      "name": "job-g",
+      "enabled": true,
+      "schedule": {
+        "kind": "cron",
+        "expr": "6 12 * * *",
+        "tz": "UTC"
+      },
+      "run": {
+        "kind": "command",
+        "argv": [
+          "python3",
+          "src/job_g.py"
+        ]
+      },
+      "report": {
+        "mode": "post",
+        "channel": "channel-a"
+      }
+    },
+    {
+      "name": "job-h",
+      "enabled": true,
+      "schedule": {
+        "kind": "cron",
+        "expr": "7 13 * * *",
+        "tz": "UTC"
+      },
+      "run": {
+        "kind": "agent",
+        "prompt": "prompts/job-h.md"
+      },
+      "report": {
+        "mode": "off",
+        "default": "previous"
+      }
+    },
+    {
+      "name": "job-i",
+      "enabled": true,
+      "schedule": {
+        "kind": "cron",
+        "expr": "8 14 * * *",
+        "tz": "UTC"
+      },
+      "run": {
+        "kind": "command",
+        "argv": [
+          "python3",
+          "src/job_i.py"
+        ]
+      },
+      "report": {
+        "mode": "off",
+        "default": "previous"
+      }
+    },
+    {
+      "name": "job-j",
+      "enabled": true,
+      "schedule": {
+        "kind": "cron",
+        "expr": "9 15 * * *",
+        "tz": "UTC"
+      },
+      "run": {
+        "kind": "command",
+        "argv": [
+          "python3",
+          "src/job_j.py"
+        ]
+      },
+      "report": {
+        "mode": "post",
+        "channel": "channel-a"
+      }
+    },
+    {
+      "name": "job-k",
+      "enabled": true,
+      "schedule": {
+        "kind": "interval",
+        "interval_s": 14400,
+        "jitter_s": 300
+      },
+      "run": {
+        "kind": "agent",
+        "prompt": "prompts/job-k.md"
+      },
+      "report": {
+        "mode": "off",
+        "default": "previous"
+      }
+    },
+    {
+      "name": "job-l",
+      "enabled": true,
+      "schedule": {
+        "kind": "cron",
+        "expr": "11 17 * * *",
+        "tz": "UTC"
+      },
+      "run": {
+        "kind": "command",
+        "argv": [
+          "python3",
+          "src/job_l.py"
+        ]
+      },
+      "report": {
+        "mode": "off",
+        "default": "previous"
+      }
+    },
+    {
+      "name": "job-m",
+      "enabled": true,
+      "schedule": {
+        "kind": "cron",
+        "expr": "12 6 * * *",
+        "tz": "UTC"
+      },
+      "run": {
+        "kind": "agent",
+        "prompt": "prompts/job-m.md"
+      },
+      "report": {
+        "mode": "off"
+      }
+    },
+    {
+      "name": "job-n",
+      "enabled": true,
+      "schedule": {
+        "kind": "cron",
+        "expr": "13 7 * * *",
+        "tz": "UTC"
+      },
+      "run": {
+        "kind": "agent",
+        "prompt": "prompts/job-n.md"
+      },
+      "report": {
+        "mode": "off",
+        "default": "previous"
+      }
+    },
+    {
+      "name": "job-o",
+      "enabled": true,
+      "schedule": {
+        "kind": "cron",
+        "expr": "14 8 * * *",
+        "tz": "UTC"
+      },
+      "run": {
+        "kind": "command",
+        "argv": [
+          "python3",
+          "src/job_o.py"
+        ]
+      },
+      "report": {
+        "mode": "off",
+        "default": "previous"
+      }
+    },
+    {
+      "name": "job-p",
+      "enabled": false,
+      "schedule": {
+        "kind": "cron",
+        "expr": "15 9 * * *",
+        "tz": "UTC"
+      },
+      "run": {
+        "kind": "command",
+        "argv": [
+          "python3",
+          "src/job_p.py"
+        ]
+      },
+      "report": {
+        "mode": "off",
+        "default": "previous"
+      }
+    },
+    {
+      "name": "job-q",
+      "enabled": true,
+      "schedule": {
+        "kind": "interval",
+        "interval_s": 3600
+      },
+      "run": {
+        "kind": "command",
+        "argv": [
+          "python3",
+          "src/job_q.py"
+        ]
+      },
+      "report": {
+        "mode": "off",
+        "default": "previous"
+      }
+    },
+    {
+      "name": "job-r",
+      "enabled": true,
+      "schedule": {
+        "kind": "cron",
+        "expr": "17 11 * * *",
+        "tz": "UTC"
+      },
+      "run": {
+        "kind": "command",
+        "argv": [
+          "python3",
+          "src/job_r.py"
+        ]
+      },
+      "report": {
+        "mode": "post",
+        "channel": "channel-a"
+      }
+    },
+    {
+      "name": "job-s",
+      "enabled": true,
+      "schedule": {
+        "kind": "cron",
+        "expr": "18 12 * * *",
+        "tz": "UTC"
+      },
+      "run": {
+        "kind": "command",
+        "argv": [
+          "python3",
+          "src/job_s.py"
+        ]
+      },
+      "report": {
+        "mode": "off",
+        "default": "previous"
+      }
+    },
+    {
+      "name": "job-t",
+      "enabled": true,
+      "schedule": {
+        "kind": "cron",
+        "expr": "19 13 * * *",
+        "tz": "UTC"
+      },
+      "run": {
+        "kind": "command",
+        "argv": [
+          "python3",
+          "src/job_t.py"
+        ]
+      },
+      "report": {
+        "mode": "off",
+        "default": "previous"
+      }
+    },
+    {
+      "name": "job-u",
+      "enabled": true,
+      "schedule": {
+        "kind": "cron",
+        "expr": "20 14 * * *",
+        "tz": "UTC"
+      },
+      "run": {
+        "kind": "command",
+        "argv": [
+          "python3",
+          "src/job_u.py"
+        ]
+      },
+      "report": {
+        "mode": "off",
+        "default": "previous"
+      }
+    },
+    {
+      "name": "job-v",
+      "enabled": false,
+      "schedule": {
+        "kind": "cron",
+        "expr": "21 15 * * *",
+        "tz": "UTC"
+      },
+      "run": {
+        "kind": "command",
+        "argv": [
+          "python3",
+          "src/job_v.py"
+        ]
+      },
+      "report": {
+        "mode": "off"
+      }
+    }
+  ]
+}
