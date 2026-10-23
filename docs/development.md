@@ -15,7 +15,7 @@ Read [CONTRIBUTING.md](../CONTRIBUTING.md) for submission rights and review expe
 | `tests/` | Unit/acceptance tests and synthetic fixtures |
 | `schemas/` | Public data contracts |
 | `scripts/` | Maintainer build, release and verification helpers |
-| `image/` | Optional container build and documentation |
+| `containers/dkify/` | Optional container build and documentation |
 | `.dk/memory/` | Maintainer principles, lessons and owner decisions |
 | `.dk/intents/` | Numbered work briefs; dates/version/status belong inside |
 | `.dk/specs/` | Feature specs, implementation plans and scoped tasks |

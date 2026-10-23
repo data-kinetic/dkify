@@ -324,3 +324,22 @@ def test_record_needs_both_platforms(tmp_path, capsys) -> None:
             "--reproduced", f"{A},{A}", "--run-url", "https://x/y", "--platform", f"linux/amd64={B}",
             "--out", str(out), "--notes", str(notes)]
     assert call(capsys, *argv)[0] == 2 and not out.exists()
+
+
+def test_record_is_standalone_without_git_or_local_objects(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PATH", "")
+    out, notes = tmp_path / "image.json", tmp_path / "notes.md"
+    assert call(capsys, *record_args(out, notes))[0] == 0
+    assert f"/blob/v3.9.0/README.md" in notes.read_text()
+    assert check(json.loads(out.read_text()), json.loads(SCHEMA.read_text())) == []
+
+
+def test_publish_build_uses_modern_target_layout(repo, tools, capsys):
+    from test_release_image_script import modernize, opt, PIN2
+    modernize(repo)
+    assert publish(capsys)[0] == 0
+    built = next(a for a in docker_calls(tools) if a[:2] == ["buildx", "build"])
+    assert opt(built, "-f").endswith("/containers/dkify/Dockerfile")
+    create = next(a for a in docker_calls(tools) if a[:2] == ["buildx", "create"])
+    assert "image=" + PIN2 in create

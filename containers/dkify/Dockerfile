@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.27.1@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
 # The dkify release image (contracts/image.md). Build it only through scripts/release_image.py: it supplies the
 # build context (git archive of one commit), SOURCE_DATE_EPOCH and the DKIFY_* arguments, and checks that two
-# cacheless builds give the same digest. Every input is pinned (image/README.md says how to move each one) and no
+# cacheless builds give the same digest. Every input is pinned (containers/dkify/README.md says how to move each one) and no
 # timestamp comes from the build host, so the digest depends on the commit alone.
 ARG PYTHON_IMAGE=python:3.14-slim@sha256:a2b82f3c48559aa0a8446d9af49826b6e2b2016f4cd2afabfe6013ec53729170
 ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.12.23@sha256:61d393e44e249f2e4b526b6c7ddcecce245946826e608e11c93ad4f5bba55b21
@@ -36,11 +36,11 @@ WORKDIR /src
 COPY pyproject.toml uv.lock README.md ./
 COPY LICENSE NOTICE LICENSING.md THIRD_PARTY_NOTICES.md REUSE.toml ./
 COPY LICENSES ./LICENSES
-COPY image/build-constraints.txt ./image/build-constraints.txt
+COPY containers/dkify/build-constraints.txt ./containers/dkify/build-constraints.txt
 COPY src ./src
 RUN set -eux; \
     printf '{"sha": "%s", "ref": "%s"}\n' "$DKIFY_SOURCE_SHA" "$DKIFY_REF" > src/dkify/_build.json; \
-    uv build --wheel --out-dir /dist --build-constraint image/build-constraints.txt --require-hashes; \
+    uv build --wheel --out-dir /dist --build-constraint containers/dkify/build-constraints.txt --require-hashes; \
     uv export --frozen --no-dev --no-emit-project --format requirements-txt -o /dist/requirements.txt
 
 # Final image. pip installs into the system site-packages (uv writes a timestamped uv_cache.json for local wheels
@@ -66,7 +66,7 @@ LABEL org.opencontainers.image.source="https://github.com/data-kinetic/dkify" \
       org.opencontainers.image.description="dkify: spec-driven development harness — the agent does the work, dkify reports and verifies." \
       org.opencontainers.image.licenses="Apache-2.0 AND MIT-0" \
       org.opencontainers.image.url="https://github.com/data-kinetic/dkify" \
-      org.opencontainers.image.documentation="https://github.com/data-kinetic/dkify/blob/main/image/README.md"
+      org.opencontainers.image.documentation="https://github.com/data-kinetic/dkify/blob/main/containers/dkify/README.md"
 USER 10001:10001
 WORKDIR /workspace
 ENTRYPOINT ["dkify"]

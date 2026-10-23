@@ -35,6 +35,9 @@ DESCRIPTION = "dkify: spec-driven development harness — the agent does the wor
 TAG = re.compile(r"^(?:refs/tags/)?(v(\d+\.\d+\.\d+))$")
 EXPORTER_OPTS = "oci-mediatypes=true,rewrite-timestamp=true"
 _counter = itertools.count(1)
+LAYOUTS = ("containers/dkify", "image")
+IMAGE_INPUTS = ("Dockerfile", "Dockerfile.dockerignore", "README.md", "build-constraints.txt", "builder.toml")
+PIN_RE = re.compile(r"[^\s@]+@sha256:[0-9a-f]{64}")
 
 
 class Fail(Exception):
@@ -96,6 +99,7 @@ class Context:
     tag: str | None
     buildkit: str | None
     binfmt: str | None
+    layout: str
 
     def result(self) -> dict:
         return {"image": IMAGE, "version": self.version, "commit": self.commit, "epoch": self.epoch,
@@ -104,8 +108,44 @@ class Context:
 
 
 def _show(rev: str, path: str) -> str | None:
-    proc = run(["git", "show", f"{rev}:{path}"], check=False)
+    try:
+        proc = run(["git", "show", f"{rev}:{path}"], check=False, capture_stderr=True)
+    except UnicodeError as exc:
+        raise Fail(2, "committed metadata is not valid UTF-8") from exc
     return proc.stdout if proc.returncode == 0 else None
+
+
+def _toml(text: str, what: str) -> dict:
+    try:
+        return tomllib.loads(text)
+    except (tomllib.TOMLDecodeError, TypeError) as exc:
+        raise Fail(2, f"{what}: malformed TOML") from exc
+
+
+def _pins(text: str) -> dict:
+    pins = _toml(text, "builder.toml")
+    for key in ("buildkit", "binfmt"):
+        value = pins.get(key)
+        if not isinstance(value, str) or not PIN_RE.fullmatch(value):
+            raise Fail(2, f"builder.toml: {key} is not pinned by digest")
+    return pins
+
+
+def _layout_at(commit: str) -> str:
+    """Select exactly once, from committed regular blobs, never the executing checkout."""
+    entries = {}
+    for row in git("ls-tree", "-r", commit, "--", *LAYOUTS).splitlines():
+        meta, path = row.split("\t", 1)
+        mode, kind, _ = meta.split()
+        entries[path] = (mode, kind)
+    present = [layout for layout in LAYOUTS if any(p == layout or p.startswith(layout + "/") for p in entries)]
+    if len(present) != 1:
+        raise Fail(2, "no image definition or ambiguous container layouts at target commit")
+    layout = present[0]
+    for name in IMAGE_INPUTS:
+        if entries.get(f"{layout}/{name}") not in (("100644", "blob"), ("100755", "blob")):
+            raise Fail(2, f"no image definition: missing or malformed {layout}/{name}")
+    return layout
 
 
 def resolve_context(rev: str = "HEAD", ref: str | None = None, *, release: bool = False) -> Context:
@@ -117,18 +157,19 @@ def resolve_context(rev: str = "HEAD", ref: str | None = None, *, release: bool 
     pyproject = _show(commit, "pyproject.toml")
     if pyproject is None:
         raise Fail(2, f"no pyproject.toml at {commit[:12]}")
-    version = tomllib.loads(pyproject)["project"]["version"]
+    project = _toml(pyproject, "pyproject.toml").get("project")
+    version = project.get("version") if isinstance(project, dict) else None
+    if not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        raise Fail(2, "pyproject.toml: project.version must be X.Y.Z")
     ref = ref or os.environ.get("GITHUB_REF") or None
     if not ref:
         tags = [t for t in git("tag", "--points-at", commit).splitlines() if TAG.match(t)]
         ref = tags[0] if len(tags) == 1 else commit
     m = TAG.match(ref)
     tag = m.group(1) if m else None
-    pins = {}
-    builder = _show(commit, "image/builder.toml")
-    if builder is not None:
-        pins = tomllib.loads(builder)
-    ctx = Context(commit, version, epoch, created, ref, tag, pins.get("buildkit"), pins.get("binfmt"))
+    layout = _layout_at(commit)
+    pins = _pins(_show(commit, f"{layout}/builder.toml"))
+    ctx = Context(commit, version, epoch, created, ref, tag, pins["buildkit"], pins["binfmt"], layout)
     if release:
         _check_release(ctx, commit)
     return ctx
@@ -147,10 +188,6 @@ def _check_release(ctx: Context, commit: str) -> None:
         raise Fail(2, "origin/main is not present: fetch it (actions/checkout fetch-depth: 0) before a release")
     if run(["git", "merge-base", "--is-ancestor", commit, "origin/main"], check=False).returncode != 0:
         raise Fail(2, f"{commit[:12]} is not on main: only a commit on main is released")
-    if run(["git", "cat-file", "-e", f"{commit}:image/Dockerfile"], check=False).returncode != 0:
-        raise Fail(2, f"{commit[:12]} has no image/Dockerfile: v3.8.1 and earlier have no image definition")
-    if not ctx.buildkit or not ctx.binfmt:
-        raise Fail(2, f"{commit[:12]} has no image/builder.toml pins")
 
 
 @contextlib.contextmanager
@@ -176,14 +213,18 @@ def archived(commit: str):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def pins_of(tree: Path) -> dict:
-    path = tree / "image" / "builder.toml"
-    if not (tree / "image" / "Dockerfile").is_file() or not path.is_file():
-        raise Fail(2, "this commit has no image definition (image/Dockerfile and image/builder.toml)")
-    pins = tomllib.loads(path.read_text())
-    for key in ("buildkit", "binfmt"):
-        if "@sha256:" not in str(pins.get(key, "")):
-            raise Fail(2, f"image/builder.toml: {key} is not pinned by digest")
+def pins_of(tree: Path, ctx: Context) -> dict:
+    """Validate the archive against the selection already made from its target commit."""
+    for name in IMAGE_INPUTS:
+        path = tree / ctx.layout / name
+        if path.is_symlink() or not path.is_file():
+            raise Fail(2, "the archive has an incomplete image definition")
+    try:
+        pins = _pins((tree / ctx.layout / "builder.toml").read_text())
+    except (OSError, UnicodeError) as exc:
+        raise Fail(2, "the archive has an unreadable builder.toml") from exc
+    if (pins["buildkit"], pins["binfmt"]) != (ctx.buildkit, ctx.binfmt):
+        raise Fail(2, "the archive builder pins differ from the target commit")
     return pins
 
 
@@ -240,7 +281,7 @@ def build_image(ctx: Context, tree: Path, pins: dict, platforms: list[str], outp
     Returns containerimage.digest from the metadata file."""
     meta = tree.parent / f"metadata-{next(_counter)}.json"
     cmd = ["docker", "buildx", "build", "--builder", builder_name, "--platform", ",".join(platforms),
-           "-f", str(tree / "image" / "Dockerfile"), "--provenance=false", "--sbom=false", "--progress=plain",
+           "-f", str(tree / ctx.layout / "Dockerfile"), "--provenance=false", "--sbom=false", "--progress=plain",
            "--build-arg", f"SOURCE_DATE_EPOCH={ctx.epoch}",
            "--build-arg", f"DKIFY_SOURCE_SHA={ctx.commit}",
            "--build-arg", f"DKIFY_REF={ctx.tag or ctx.commit}",
@@ -298,7 +339,7 @@ def cmd_build(args: argparse.Namespace) -> int:
         raise Fail(2, "--load takes exactly one platform")
     ctx = resolve_context(args.commit, args.ref)
     with archived(ctx.commit) as tree:
-        pins = pins_of(tree)
+        pins = pins_of(tree, ctx)
         with builder(args.builder, pins, args.cpuset) as name:
             if args.load:
                 digest = build_image(ctx, tree, pins, platforms, "load", args.load, name, args.no_cache)
@@ -318,7 +359,7 @@ def cmd_verify_reproducible(args: argparse.Namespace) -> int:
     ctx = resolve_context(args.commit, args.ref)
     digests: list[str] = []
     with archived(ctx.commit) as tree:
-        pins = pins_of(tree)
+        pins = pins_of(tree, ctx)
         out = tree.parent / "repro"
         out.mkdir()
         first = own_builder_name()
@@ -456,7 +497,7 @@ def cmd_publish(args: argparse.Namespace) -> int:
         return 0
     ctx = resolve_context(args.commit, args.ref)
     with archived(ctx.commit) as tree:
-        pins = pins_of(tree)
+        pins = pins_of(tree, ctx)
         with builder(args.builder, pins, None) as name:
             pushed = build_image(ctx, tree, pins, ["linux/amd64", "linux/arm64"], "push", None, name, False)
     if pushed != expect:
@@ -600,7 +641,7 @@ gh attestation verify oci://{ref} -R data-kinetic/dkify --source-ref refs/tags/{
 
 - Commit: {REPO_URL}/commit/{rec['commit']}
 - Run: {rec['run']}
-- Guide: {REPO_URL}/blob/{tag}/image/README.md
+- Guide: {REPO_URL}/blob/{tag}/README.md
 - Changelog: {REPO_URL}/blob/{tag}/CHANGELOG.md
 """
 
@@ -666,7 +707,7 @@ def cmd_reproduce(args: argparse.Namespace) -> int:
             raise Fail(2, f"{IMAGE}:{tag} does not exist in the registry: pass --expect DIGEST")
     ctx = resolve_context(commit, tag)
     with archived(ctx.commit) as tree:
-        pins = pins_of(tree)
+        pins = pins_of(tree, ctx)
         out = tree.parent / "reproduce"
         out.mkdir()
         with builder(None, pins, args.cpuset) as name:

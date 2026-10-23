@@ -147,7 +147,7 @@ From the first release after this change, every release `vX.Y.Z` also publishes 
 - **It is reproducible.** Rebuilding the tag with `python3 scripts/release_image.py reproduce --tag vX.Y.Z` gives the same digest. The release workflow checks this before it pushes anything.
 - **It carries proof.** Build provenance on the index and an SBOM per platform: `gh attestation verify oci://ghcr.io/data-kinetic/dkify@sha256:<digest> -R data-kinetic/dkify --source-ref refs/tags/vX.Y.Z`.
 - **Every pull request builds it.** The `image / build` check builds and smoke-tests both platforms and pushes nothing.
-- **Getting access** (dk-alchemy-v3 CI, the DK-OS cluster) and the release owner's steps are in [image/README.md](image/README.md).
+- **Container availability and owner steps** are described in [the container guide](containers/dkify/README.md).
 
 ## Upgrading to 3.8.0
 
