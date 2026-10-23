@@ -1,10 +1,16 @@
 {
   "feature": "823-public-readiness",
   "phase": "stages",
-  "stage": 6,
+  "stage": 7,
   "wave": 20,
   "strategy": "lane",
-  "open_tasks": [],
+  "open_tasks": [
+    "T011",
+    "T014",
+    "T015",
+    "T019",
+    "T020"
+  ],
   "escalations": {
     "T013": "premium"
   },
@@ -37,14 +43,18 @@
     "T019",
     "T020"
   ],
-  "stopped": null,
-  "updated": "2026-10-23T11:51:50.056162+00:00",
+  "stopped": {
+    "stage": 7,
+    "reason": "Stage6 locally completed. Stage7 has four held tasks and one dependency-waiting task, with no runnable task; actual monitoring/contact/rights and exposure-clearance evidence remain unresolved.",
+    "at": "2026-10-23T12:06:49.555505+00:00",
+    "resume": "$dk-build --resume 823-public-readiness"
+  },
+  "updated": "2026-10-23T12:06:49.555505+00:00",
   "pr": {
-    "number": 830,
-    "url": "https://github.com/data-kinetic/dkify/pull/830",
-    "draft": false,
-    "merged": true,
-    "merge_sha": "438ef128ed35e5cb63fde078ee1bff789b9cd838"
+    "number": 858,
+    "url": "https://github.com/data-kinetic/dkify/pull/858",
+    "draft": true,
+    "merged": false
   },
   "stage1_exit": {
     "local": true,
@@ -142,7 +152,7 @@
     "before_read_blocker_sha256": "e9ab68c89c590484c95794eb0813ffbcaaad4a1962ee52af347226ed0a608fb3"
   },
   "final_handoff": {
-    "status": "Twenty of 36 tasks landed. All Stage6 tasks are implemented and independently reviewed; root exit gates/check, local closure and fresh same-PR858 validation remain pending. Exposure remains blocked.",
+    "status": "Stage6 locally closed. Exact final-head focused checks and CI evidence belong to the separate machine-local handoff receipt; exposure remains blocked.",
     "receipt": ".dk/runs/823-public-readiness-final-handoff.json",
     "pr_lookup": {
       "repository": "data-kinetic/dkify",
@@ -151,7 +161,15 @@
       "draft": true
     },
     "no_final_pr_merge": true,
-    "publication_clearance": false
+    "publication_clearance": false,
+    "pr": {
+      "number": 858,
+      "url": "https://github.com/data-kinetic/dkify/pull/858",
+      "draft": true,
+      "merged": false
+    },
+    "local_full_gate_head": "9fd6ec948e2033c36b2264e7dcb52b3b4b4de82f",
+    "closure_metadata_checks_and_exact_head_ci_required": true
   },
   "stage6_continuation": {
     "authority_id": "stage6-private-review-2fa75b010bc246728e4bdecf0bc7ce04",
@@ -183,10 +201,38 @@
     "bounded_hosted_review_completed": true,
     "exposure_clearance": false
   },
-  "stage6_exit_pending": true,
   "fresh_target": {
     "origin_main": "427a8b4ee2d7dbdf0f5f326e6c879833bddeb643",
     "already_contained": true,
     "local_main_moved": false
+  },
+  "stage6_exit": {
+    "local": true,
+    "merged": false,
+    "source_head": "9fd6ec948e2033c36b2264e7dcb52b3b4b4de82f",
+    "gate_run": "20261023T065343-e63e57",
+    "gate": {
+      "name": "pytest",
+      "exit": 0,
+      "passed": true,
+      "ms": 450965,
+      "outcome": "pass",
+      "command": "uv run pytest -n auto -m \"not timing\" -x --verbosity=-1",
+      "summary": {
+        "passed": 4075,
+        "skipped": 0
+      }
+    },
+    "check": "pass",
+    "receipt_sha256": "625cc591528697bade8ebc2d60bea8a26f19528bdf8cb733a5896f8deb10b153",
+    "publication_clearance": false,
+    "runtime_state_changed": false
+  },
+  "stage1_planning_pr": {
+    "number": 830,
+    "url": "https://github.com/data-kinetic/dkify/pull/830",
+    "draft": false,
+    "merged": true,
+    "merge_sha": "438ef128ed35e5cb63fde078ee1bff789b9cd838"
   }
 }

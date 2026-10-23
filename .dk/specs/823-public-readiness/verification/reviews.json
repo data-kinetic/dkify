@@ -915,5 +915,29 @@
       "scope": "T036 bounded technical evidence/T019 actual-rights hold and independent T024 proposal scheduling; no lost/duplicated/unassigned tasks, closed1-3 unchanged.",
       "optional_prose_polish": "Stage10/11 proposal references clarified at local closure."
     }
-  ]
+  ],
+  "stage_exits": {
+    "6": {
+      "local": true,
+      "merged": false,
+      "root_gate_head": "9fd6ec948e2033c36b2264e7dcb52b3b4b4de82f",
+      "run": "20261023T065343-e63e57",
+      "gate": {
+        "name": "pytest",
+        "exit": 0,
+        "passed": true,
+        "ms": 450965,
+        "summary": {
+          "passed": 4075,
+          "skipped": 0
+        }
+      },
+      "check": "pass",
+      "receipt_sha256": "625cc591528697bade8ebc2d60bea8a26f19528bdf8cb733a5896f8deb10b153",
+      "task_native_reviews": "approved; exact source identities retained",
+      "exposure_holds_preserved": true,
+      "publication_clearance": false,
+      "closure_metadata_validation": "focused consistency/memory hygiene/check and exact-head CI are recorded at final handoff"
+    }
+  }
 }

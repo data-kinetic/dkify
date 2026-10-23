@@ -2,13 +2,13 @@
 
 **Branch**: 823-public-readiness-implementation
 **Feature dir**: .dk/specs/823-public-readiness/
-**Pipeline state**: in-progress
-**Current stage pointer**: Stage 6
-**Last updated by**: dk-build informed continuation at 2026-10-23T08:03:14.793815+00:00
+**Pipeline state**: blocked
+**Current stage pointer**: Stage 7
+**Last updated by**: dkify stage close at 2026-10-23T12:04Z
 
 ## Dashboard
 
-Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ✅  Stage 6 ⏳  Stage 7 ⛔  Stage 8 ⏳  Stage 9 ⛔  Stage 10 ⏳  Stage 11 ⛔  Stage 12 ⏳  Stage 13 ⏳  Stage 14 ⛔  Stage 15 ⏳
+Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ✅  Stage 6 ✅  Stage 7 ⛔  Stage 8 ⏳  Stage 9 ⛔  Stage 10 ⏳  Stage 11 ⛔  Stage 12 ⏳  Stage 13 ⏳  Stage 14 ⛔  Stage 15 ⏳
 
 The plan's seven groups are workstream groupings, not seven ready-to-merge PRs. Fifteen stages keep source, distribution and onboarding reviewable, separate post-merge proof from its preparation PR, and isolate all five sequential operator sign-offs. This exceeds the skill's usual 4–7 grouping to preserve its specific operator-stage split rule. Each stage is one coherent PR/evidence change; operator actions are not authorized by merging their preparation PRs. Task state comes from dkify; independent review corrections must land before real-data proof.
 
@@ -91,15 +91,16 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 
 **Local exit verification**: local: gates and check green, not merged. Full configured gate4004passed/0skipped in402.31s at eca2c226; run20261022T235008-3503a1. See verification/stage5-exit.json. No anonymous live or publication clearance.
 
-## Stage 6 — History, hosted and rights review ⏳
+## Stage 6 — History, hosted and rights review ✅
 
 **Entry gate**: Stage5 locally verified; T006 pinned acquisition/input authority and exact private destinations/identities checked. Source/community holds remain restricted-exposure blockers, not a prohibition on independent review.
 **Exit gate type**: code-only-safe
 **Exit gate**: Scanner/redaction controls, actual history/hosted/rights coverage and reviewed findings recorded safely; focused/full gates/check green. Local closure cannot clear unavailable content or authorize exposure. Stage7 retains missing operational/community/integrated proof and actual clearance decisions.
 **Task range**: T016-T018,T036,T024
 **Delegated via**: $dk-swarm and $dk-implement
-**PR**: final integration PR only
+**PR**: https://github.com/data-kinetic/dkify/pull/858
 **Merge sha**: —
+**Local exit verification**: local: gates and check green, not merged. Head 9fd6ec948e2033c36b2264e7dcb52b3b4b4de82f; run 20261023T065343-e63e57; 4,075 passed, zero skipped; gate 450,965 ms. All exposure holds remain.
 
 - ✅ T016 — Pinned scanner/report controls independently approved;127 focused and16 real native controls,4046passed/3skipped full task verification. No actual repository/hosted scan.
 - ✅ T017 — Actual frozen private history review independently approved: 29,256 objects and 32 native invocations; all finding/candidate/gap exposure holds retained. First full verification passed 4,072 tests with three skips.
@@ -234,6 +235,7 @@ T024 proposal preparation is scheduled independently in Stage6; its identities m
 | exact source-only database/draft cleanup and container layout consolidation | Stage 3 | Git/private preservation; no publication or active host changes |
 | bounded source and wheel payloads, canonical stamps and build-only metadata protection | Stage4 source | Git; no artifact publication or runtime rollout |
 | conditional source onboarding documentation and isolated fixture proof | Stage5 source | Git; no live access or publication change |
+| no runtime state changed | Stage 6 | — |
 
 
 ## New decisions by stage
@@ -255,4 +257,4 @@ Stage1 — Nick authorized local auto-close, commits and a draft PR. Recorded gr
 
 - 2026-10-22 — Real Hatch forced root/ancestor VCS-ignore inclusion invalidated the selection-only packaging approach. Added build-only T034 before T012 in Stage4, retaining exact payload/poison checks and adding hook source as required build metadata. No dependency, runtime, gate or publication waiver; earlier closed stages unchanged.
 
-**Next action**: Run the full root Stage6 exit gates and dkify check, then close locally. Stage7 retains actual monitoring/contact/rights facts and exposure clearance, including the resource-pending and partial hosted content. Update the same draft PR858 and exact-head CI; preserve publication, settings and protected-work holds.
+**Next action**: Stage7 is blocked on actual monitoring/contact/rights evidence and exposure clearance, including 5,095 resource-pending originals and two incomplete job scopes. Resume with $dk-build --resume 823-public-readiness when those facts/review outcomes are available; preserve protected work, settings and publication holds.
