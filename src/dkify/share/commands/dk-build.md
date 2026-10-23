@@ -20,7 +20,7 @@ Four lines you never cross: **the gates decide done** (only `dkify task verify` 
 
 ## Phase 1 — Execution plan (optimise before you code)
 
-Run `/dk-analyze --for-build`. It fixes critical and high findings as usual, then writes `build-plan.md` in the feature dir: per stage and wave, serial or parallel; each task's starting lane and fallback; which tasks get a judge review; hotspots (critical path, largest blast radius, shared files); and the order that gets a runnable slice earliest. Re-run it whenever `tasks.md` is newer than `build-plan.md`.
+Run `/dk-analyze --for-build`. It fixes critical and high findings as usual, then writes `build-plan.md` in the feature dir: per stage and wave, serial or parallel; each task's starting lane and fallback; which tasks get a judge review; hotspots (critical path, largest blast radius, shared files); and the order that gets a runnable slice earliest. Re-run it when `dkify stage status` says it does not name a task.
 
 If `stage-status.md` does not exist, run `/dk-stage init`, using `build-plan.md`'s grouping.
 
@@ -63,7 +63,7 @@ After every task, wave, review and close, write `memory/build.json` (temp file, 
 
 - a decision is irreversible or outside the spec: data deletion, a production migration, a public contract change, spending money, security or legal policy, anything needing credentials you do not have;
 - every remaining task in the stage is blocked, or the same task fails on `premium`;
-- an exit gate needs a person (`autoclose = "ask"`, or an `operator-sign-off` deferral);
+- an exit gate needs a person (`autoclose = "ask"`, or an `operator-sign-off` deferral; then report `dkify stage status`'s due items and stale signals with it);
 - `dkify check` fails for a reason no task in the stage owns.
 
 ## Output
