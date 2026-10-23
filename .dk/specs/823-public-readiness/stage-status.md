@@ -1,14 +1,14 @@
-# Feature 823-public-readiness — Stage Status (as of 2026-10-22)
+# Feature 823-public-readiness — Stage Status (as of 2026-10-23)
 
 **Branch**: 823-public-readiness-implementation
 **Feature dir**: .dk/specs/823-public-readiness/
-**Pipeline state**: in-progress
+**Pipeline state**: blocked
 **Current stage pointer**: Stage 6
-**Last updated by**: dkify stage close at 2026-10-23T05:01Z
+**Last updated by**: dk-build blocked checkpoint at 2026-10-23T06:39:57.814292+00:00
 
 ## Dashboard
 
-Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ✅  Stage 6 ⏳  Stage 7 ⛔  Stage 8 ⏳  Stage 9 ⛔  Stage 10 ⏳  Stage 11 ⛔  Stage 12 ⏳  Stage 13 ⏳  Stage 14 ⛔  Stage 15 ⏳
+Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ✅  Stage 6 ⛔  Stage 7 ⛔  Stage 8 ⏳  Stage 9 ⛔  Stage 10 ⏳  Stage 11 ⛔  Stage 12 ⏳  Stage 13 ⏳  Stage 14 ⛔  Stage 15 ⏳
 
 The plan's seven groups are workstream groupings, not seven ready-to-merge PRs. Fifteen stages keep source, distribution and onboarding reviewable, separate post-merge proof from its preparation PR, and isolate all five sequential operator sign-offs. This exceeds the skill's usual 4–7 grouping to preserve its specific operator-stage split rule. Each stage is one coherent PR/evidence change; operator actions are not authorized by merging their preparation PRs. Task state comes from dkify; independent review corrections must land before real-data proof.
 
@@ -91,7 +91,7 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 
 **Local exit verification**: local: gates and check green, not merged. Full configured gate4004passed/0skipped in402.31s at eca2c226; run20261022T235008-3503a1. See verification/stage5-exit.json. No anonymous live or publication clearance.
 
-## Stage 6 — History, hosted and rights review ⏳
+## Stage 6 — History, hosted and rights review ⛔
 
 **Entry gate**: Stage5 locally verified; T006 pinned acquisition/input authority and exact private destinations/identities checked. Source/community holds remain restricted-exposure blockers, not a prohibition on independent review.
 **Exit gate type**: code-only-safe
@@ -101,11 +101,11 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 **PR**: final integration PR only
 **Merge sha**: —
 
-- ⏳ T016 — Pinned scanner/report controls, seeded findings, bounded archives and raw-output exclusion.
-- ⏳ T017 — Approved private history/ref scan and manual disposition with exact coverage.
-- ⏳ T018 — Hosted content review with unavailable-surface blockers.
+- ✅ T016 — Pinned scanner/report controls independently approved;127 focused and16 real native controls,4046passed/3skipped full task verification. No actual repository/hosted scan.
+- ⛔ T017 — T017-B001: exact metadata-only protected-content exclusions and fresh mirror binding missing; no actual history/ref body scan. Resume after that precondition is proven.
+- ⛔ T018 — T018-B001: protected-content exclusions and actual hosted availability/coverage remain unproven; no content acquisition or body scan. Resume after safe scope reconciliation.
 - ✅ T036 — Technical rights/notice/use evidence independently reviewed; actual missing rights/contact facts remain held.
-- ⏳ T024 — Independent read-only exact workflow/effective-settings proposal; no policy change.
+- ✅ T024 — Independently approved read-only workflow/settings proposal;50 GETs, exact private check/App bindings,73 focused and4001passed/3skipped full task verification. No policy change.
 
 ## Stage 7 — Deferred source/community proof and publication clearance ⛔
 
@@ -255,4 +255,4 @@ Stage1 — Nick authorized local auto-close, commits and a draft PR. Recorded gr
 
 - 2026-10-22 — Real Hatch forced root/ancestor VCS-ignore inclusion invalidated the selection-only packaging approach. Added build-only T034 before T012 in Stage4, retaining exact payload/poison checks and adding hook source as required build metadata. No dependency, runtime, gate or publication waiver; earlier closed stages unchanged.
 
-**Next action**: Prepare Stage6 T016,T024 together; serialize full verifies, then perform T017 and T018 with honest actual coverage and unavailable-content blockers.
+**Next action**: Review the final preparation PR; keep Stage6 open until reliable metadata-only protected-content exclusions and fresh approved input bindings unblock T017/T018. Retain all later factual, policy, rights and exposure holds; resume with $dk-build --resume 823-public-readiness.

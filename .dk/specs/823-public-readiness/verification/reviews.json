@@ -1,5 +1,5 @@
 {
-  "reviewed_at": "2026-10-22",
+  "reviewed_at": "2026-10-23T06:39:57.814292+00:00",
   "follow_up": "T033",
   "findings": [
     {
@@ -637,6 +637,116 @@
       "completion_sha256": "a3649cdeafcc306f6e7820d08033ede9b45a8b4e348ff917e7e0e8dd5d62bfc8",
       "proof_inventory_sha256": "7605a340a8b2971e38350198b0535962f09451064e75f0c2c9fa8e06b6adfa47",
       "retained_proof_files": 108,
+      "publication_clearance": false
+    },
+    "T016": {
+      "task": "T016",
+      "reviewer": "independent native judge before restart; immutable proof and source revalidated after recovery",
+      "verdict": "approve",
+      "confidence": 0.95,
+      "worker_commit": "043becb44b2118390347c6ce79dbab7c1b551789",
+      "landed_commit": "b4eb7fff6c8969c8f66c2aa885b7cb55c3a87dbf",
+      "sha256": {
+        "scripts/public_readiness.py": "f6a1a614a55bb038448dad4e9c4a5c980c663cddefbba8491a469b2d36e8077e",
+        ".gitleaks.toml": "85accba77738bb48f5849b030add990bbff2758c74dd647e9a04a14ff14e563d",
+        "tests/unit/test_public_readiness.py": "976eb4c464eeb8423f245ce416de8f562ab1d130b89586ffaa362063d4ce4910",
+        ".dk/specs/823-public-readiness/verification/scanner-inputs.json": "9921fc6fd80cc01b7a42c65fcd9d39a66e4091bf33bf077f1ef51ffeff31608e"
+      },
+      "modes": {
+        "scripts/public_readiness.py": "0644",
+        ".gitleaks.toml": "0644",
+        "tests/unit/test_public_readiness.py": "0644",
+        ".dk/specs/823-public-readiness/verification/scanner-inputs.json": "0644"
+      },
+      "focused": {
+        "passed": 127,
+        "skipped": 0
+      },
+      "native": {
+        "controls_passed": 16,
+        "controls_total": 16,
+        "findings": 38,
+        "rule_ids_observed": 10,
+        "corpus_rules": 222,
+        "all_five_filename_rules_proven": true,
+        "matching_fingerprint_and_inline_marker_proven": true,
+        "first_pass": false
+      },
+      "full_gate": {
+        "name": "pytest",
+        "exit": 0,
+        "passed": true,
+        "ms": 455957,
+        "log": ".dk/runs/20261023T002809-8fd9c3/gates/pytest.log",
+        "outcome": "pass",
+        "command": "uv run pytest -n auto -m \"not timing\" -x --verbosity=-1",
+        "summary": {
+          "passed": 4046,
+          "skipped": 3,
+          "seconds": 455.46
+        }
+      },
+      "recovery": {
+        "completion_sha256": "8f8cbcb550cfd49f8a19d08055a489aa94c337ec1a7450cb158edb69fc33246f",
+        "index_sha256": "f7f29cfe757b1e13c0bfc0d586fc786a1e0c904c03d99e390c0d0c7a51b0a4da",
+        "fixed_role_bindings": 34,
+        "artifact_identities": 185,
+        "original_proof_modified": false,
+        "matrix_rerun": false,
+        "first_full_verify_started_after_restart": true,
+        "short_wait_grace_was_not_process_evidence": true
+      },
+      "actual_repository_scanned": false,
+      "hosted_content_scanned": false,
+      "publication_clearance": false
+    },
+    "T024": {
+      "task": "T024",
+      "reviewer": "independent native judge",
+      "verdict": "approve",
+      "confidence": 0.96,
+      "worker_commit": "b53824292b67ca0b592c57b01624bcac5e047ddf",
+      "landed_commit": "d06536e387c8823ea758f5d085a3b5073a8bce0c",
+      "sha256": {
+        ".dk/specs/823-public-readiness/verification/ci-settings-proposal.md": "780c61339f58c2031451e72ae4c822b56a7780a885d047427bff2338274fde4d"
+      },
+      "modes": {
+        ".dk/specs/823-public-readiness/verification/ci-settings-proposal.md": "0644"
+      },
+      "focused": {
+        "passed": 73,
+        "skipped": 0
+      },
+      "api_evidence": {
+        "requests": 50,
+        "pagination_families": 21,
+        "private_check_app_bindings": 6,
+        "required_proposed_checks": 5,
+        "python315_canary_advisory": true,
+        "source_and_effective_facts_distinguished": true,
+        "remote_settings_changed": false
+      },
+      "full_gate": {
+        "name": "pytest",
+        "exit": 0,
+        "passed": true,
+        "ms": 486482,
+        "log": ".dk/runs/20261023T002835-d604fe/gates/pytest.log",
+        "outcome": "pass",
+        "command": "uv run pytest -n auto -m \"not timing\" -x --verbosity=-1",
+        "summary": {
+          "passed": 4001,
+          "skipped": 3,
+          "seconds": 486.16
+        }
+      },
+      "process_incident": {
+        "receipt_sha256": "3e79382668569cb0041fd2049e005620def01644224957fab8e03d756ded9677",
+        "kind": "existing internal runner-label comment printed during review",
+        "credential_observed": false,
+        "source_or_remote_state_changed": false,
+        "current_source_exposure_hold_retained": true
+      },
       "publication_clearance": false
     }
   },

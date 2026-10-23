@@ -2,11 +2,9 @@
   "feature": "823-public-readiness",
   "phase": "stages",
   "stage": 6,
-  "wave": 17,
+  "wave": 18,
   "strategy": "swarm",
   "open_tasks": [
-    "T016",
-    "T024",
     "T017",
     "T018"
   ],
@@ -29,17 +27,21 @@
     "T012": "approve",
     "T035": "approve",
     "T013": "approve",
-    "T036": "approve"
+    "T036": "approve",
+    "T016": "approve",
+    "T024": "approve"
   },
   "blocked": [
     "T011",
     "T014",
     "T015",
-    "T020",
-    "T019"
+    "T017",
+    "T018",
+    "T019",
+    "T020"
   ],
-  "stopped": null,
-  "updated": "2026-10-23T05:27:02.958487+00:00",
+  "stopped": "Every remaining task in Stage6 is blocked before body reads: protected-content exclusion mapping and fresh approved input bindings are missing. Final preparation PR handoff pending validation.",
+  "updated": "2026-10-23T06:39:57.814292+00:00",
   "pr": {
     "number": 830,
     "url": "https://github.com/data-kinetic/dkify/pull/830",
@@ -129,5 +131,22 @@
     },
     "check": "pass",
     "local": true
+  },
+  "wave18": {
+    "run": "20261023T002730-728d1d",
+    "landed": {
+      "T016": "b4eb7fff6c8969c8f66c2aa885b7cb55c3a87dbf",
+      "T024": "d06536e387c8823ea758f5d085a3b5073a8bce0c"
+    },
+    "tick": "d89b5a276e7952e39e0fd97fce7c618c4d4450ec",
+    "main_integrated": "3fa71eb5feff04576ff5a7af79fd7806ebbd2a56",
+    "upstream_main": "427a8b4ee2d7dbdf0f5f326e6c879833bddeb643",
+    "actual_history_or_hosted_scan": false,
+    "before_read_blocker_sha256": "e9ab68c89c590484c95794eb0813ffbcaaad4a1962ee52af347226ed0a608fb3"
+  },
+  "final_handoff": {
+    "status": "pending exact-head full gates/check and one draft PR",
+    "no_final_pr_merge": true,
+    "publication_clearance": false
   }
 }
