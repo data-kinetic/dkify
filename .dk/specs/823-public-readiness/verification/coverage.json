@@ -1,5 +1,4 @@
 {
-  "authority_id": "stage6-private-review-2fa75b010bc246728e4bdecf0bc7ce04",
   "history": {
     "affected_exposure_blocked": true,
     "all_candidates_dispositioned": true,
@@ -32,15 +31,97 @@
   },
   "hosted": {
     "affected_exposure_blocked": true,
+    "all_obtainable_content_reviewed": false,
+    "canonical_supplement": {
+      "affected_exposure_blocked": true,
+      "new_basename_associations": 5,
+      "new_objects": 43,
+      "requested_OIDs_obtained": 39,
+      "separate_from_immutable_history_result": true
+    },
+    "counts": {
+      "JSON_decoded_bytes": 41745056,
+      "SQLite_view_bytes": 20524,
+      "accounted_request_or_hop_units": 4134,
+      "acquisition_stop_reason": "acquisition_subdeadline_reached",
+      "all_obtainable_content_reviewed": false,
+      "candidate_count": 7934,
+      "canonical_supplement_new_basename_associations": 5,
+      "canonical_supplement_new_objects": 43,
+      "canonical_supplement_requested_obtained": 39,
+      "charged_payload_bytes": 351249569,
+      "controller_finalization_reason": "collector_exception",
+      "core_remaining_last_observed": 4529,
+      "coverage_complete": false,
+      "credential_validity_tests": 0,
+      "current_phase_actual_hop_receipts": 1347,
+      "current_phase_reserved_units": 1348,
+      "decoded_field_aliases": 4345,
+      "decoded_field_values": 16081,
+      "decoded_filename_associations": 16257,
+      "exposure_blocked_finding_dispositions": 45684,
+      "full_prose_clearance": false,
+      "history_result_preserved": true,
+      "known_job_descendants": 5554,
+      "native_batches": 388,
+      "native_complete_batches": 253,
+      "native_executed_batches": 368,
+      "native_materialized_leaves": 22879,
+      "native_no_input_batches": 20,
+      "native_partial_executed_batches": 115,
+      "native_unique_requested_inputs": 14430,
+      "native_unique_source_SHA256": 14207,
+      "old_capture_and_guard_qualifications_retained": true,
+      "output_privacy_deviations": 2,
+      "publication_clearance": false,
+      "raw_JSON_original_records": 2494,
+      "reported_unvalidated_pattern_matches": 45684,
+      "reserved_never_launched_units": 1,
+      "snapshot_is_not_atomic_current_hosted_state": true,
+      "unique_derived_native_inputs": 11912
+    },
     "coverage_complete": false,
-    "status": "pending_actual_T018_review"
+    "review_of_selected_available_inputs_completed_with_explicit_limits": true,
+    "review_sha256": "df439cb778e300fa943a898a31b6bd0c78d2161ce45032d65efb0f08ed1ba93c",
+    "selected_candidate_statuses": {
+      "artifacts_binary": {
+        "original_acquired_native_status_separately_bound": 144,
+        "resource_pending_unreviewed": 1411
+      },
+      "pull_commits": {
+        "API_scope_acquired_with_exposure_holds": 449
+      },
+      "pull_files": {
+        "API_scope_acquired_with_exposure_holds": 449
+      },
+      "pull_reviews": {
+        "API_scope_acquired_with_exposure_holds": 449
+      },
+      "release_assets_binary": {
+        "original_acquired_native_status_separately_bound": 107
+      },
+      "run_attempt_logs": {
+        "original_acquired_native_status_separately_bound": 145,
+        "resource_pending_unreviewed": 2331
+      },
+      "run_jobs_all_attempts": {
+        "API_partial_or_capped_scope_unreviewed_tail": 2,
+        "API_scope_acquired_with_exposure_holds": 1094,
+        "resource_pending_unreviewed": 1353
+      }
+    },
+    "status": "review_completed_with_affected_exposure_holds",
+    "unresolved_inputs_remain_exposure_held": true
   },
   "interpretation": "Review completion records actual obtainable-scope work and conservative dispositions; unsupported inputs, unknown scopes and unresolved findings continue to block affected exposure.",
   "overall": {
     "affected_exposure_blocked": true,
+    "coverage_complete": false,
+    "history_result_preserved_sha256": "f00750fb09ffa70d32f54aae865125542071bb7e259873f7090c13cb190b4d61",
     "publication_clearance": false,
-    "rights_cleared": false,
-    "stage6_review_complete": false
+    "rights_and_clearance_remain_later_stage_requirements": true,
+    "status": "stage6_review_completed_with_downstream_exposure_holds"
   },
-  "schema": "dk.readiness.exposure-coverage.v1"
+  "schema": "dk.readiness.exposure-coverage.v1",
+  "scope_review": "stage6"
 }
