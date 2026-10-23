@@ -15,3 +15,10 @@
 **Affects**: T011
 
 **Needs**: Actual operational/monitoring disposition before archival; code deletion must not claim deployed services or monitoring stopped.
+
+## T019-B001 — Actual rights and final component/source decisions remain unavailable (2026-10-23)
+**Workaround**: Complete independent T036 technical evidence and record exact blocking dispositions; do not invent permissions, label transcript-derived material wholly synthetic, infer ownership from commit authors, or claim final-image notice/source closure from a source definition.
+**Status**: Active
+**Affects**: T019,T020
+
+**Needs**: Actual contributor/import/transcript authority and usage/distribution facts plus exact final component/notice/corresponding-source evidence. Existing Data Kinetic Corp and dkav3 grants stay settled.

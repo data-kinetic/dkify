@@ -67,3 +67,7 @@ Observed high implementation gap: Hatch1.32.4 forcibly includes independently di
 ### T035 fixture-closure implementation replan — 2026-10-23
 
 Stage4 full-exit run20261022T225043-e19895 stopped at1failed/1078passed after502.706s: independently excluded host metadata had entered the expected runtime set through fixture enumeration. T035 owns only the distribution acceptance test, requires an independently defined maintained source selection and synthetic ignored metadata rejection while retaining intentional nested dotfiles, working source bytes and canonical stamps. Existing payload/runtime/license assertions and full gate remain strict. FR-008/009/021 and all21FR/12SC/9story mappings retained, no source/rights/publication waiver. No closed stage or original obligation removed.
+
+### Independent review scheduling revalidation — 2026-10-23
+
+T036 owns only four evidence/notice guides and preserves settled grants; missing actual rights remain T019/Stage7, with T020 still depending on T019. T024 proposal has no declared needs and makes no policy mutation, so its former Phase6 placement was a scheduling barrier rather than a factual prerequisite; moving it earlier preserves actual T025 authority/freshness and T021 history-strategy requirements. Review retains all21FR/12SC/9story mappings, unchanged gates and publication boundaries. Graph/check/focused memory validation required before next wave; no claim rights are resolved or protected-branch settings proven.

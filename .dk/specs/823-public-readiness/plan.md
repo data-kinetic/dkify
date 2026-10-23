@@ -198,3 +198,7 @@ Prove actual backend builds with synthetic root and ancestor Git/Hg poisons, wit
 ### T035 fixture host-metadata repair — 2026-10-23
 
 The first Stage4 exit failed because source_copy enumerated ignored host metadata as expected runtime members while the backend excluded it. Define the maintained package fixture independently of environmental host files; retain changed working bytes, generated stamp and required nested .dk/.gitignore controls. A synthetic metadata poison must prove exclusion without broadly excluding runtime dotfiles or mirroring wheel output to generate expectations. T035 changes tests only; exact product/runtime/license/identity and unchanged full integration gates still decide done.
+
+### Independent proposal and rights-evidence scheduling — 2026-10-23
+
+T036 records technical rights/notice/use evidence and precise missing-fact blockers; it cannot satisfy T019 actual permission or final-component/source proof. T019 moves to the blocked Stage7 and retains all original obligations and T020 dependency. T024 only writes a workflow/effective-settings proposal, with no needs on retirement or rights; move it to Phase4/Stage6 so independent read-only preparation proceeds. T025 still requires authentic authority against current exact policy identities; future drift needs an explicit refresh task. T021 still follows actual history/rights strategy, and no remote policy, retirement, exposure or publication occurs. All21FR/12SC/9story requirements and closed1–3 blocks remain.

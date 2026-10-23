@@ -458,6 +458,47 @@
         }
       },
       "limitation": "Existing malformed stamp setup refusal uses software-error70; exact reason and no effects tested. Runtime classification not repaired. Local feedback f6464db8e27f64ba."
+    },
+    "T035": {
+      "task": "T035",
+      "verdict": "approve",
+      "confidence": 0.96,
+      "reviewer": "native-independent-dk-judge",
+      "worker_commit": "d95b59e1a9cec251ab604d87e151e3a036c0aaa3",
+      "landed_commit": "ec90256dd0d8f2eca9ea23e14ef1f7d60e2098dc",
+      "sha256": {
+        "tests/acceptance/test_distribution_payload.py": "85a5832561132b70e6cb97bf17736e5491cbb32b32ee5c218fc6b6a486844651"
+      },
+      "modes": {
+        "tests/acceptance/test_distribution_payload.py": 420
+      },
+      "freeze_sha256": "e54da5d01192a242696b049cdf6e0b7b661ce53134494929cd4797b524e25337",
+      "focused": {
+        "tests": 14,
+        "failed": 0,
+        "skipped": 0,
+        "seconds": 28.699,
+        "archives": 44,
+        "member_identities": 2121,
+        "child_logs": 260,
+        "metadata_poisons": 8,
+        "backend_records": 12,
+        "installed_identities": 1190
+      },
+      "full_gate": {
+        "name": "pytest",
+        "exit": 0,
+        "passed": true,
+        "ms": 400941,
+        "log": ".dk/runs/20261022T230112-6ee44c/gates/pytest.log",
+        "outcome": "pass",
+        "command": "uv run pytest -n auto -m \"not timing\" -x --verbosity=-1",
+        "passed_tests": 3996,
+        "skipped_tests": 3,
+        "seconds": 400.62
+      },
+      "gate_receipt_sha256": "1616bea405f77e2af424cef980d329d5788a923001b6dc29797867acf08f800f",
+      "scope": "One test fixture repair; no production payload or gate/assertion relaxation."
     }
   }
 }

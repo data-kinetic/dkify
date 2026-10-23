@@ -73,7 +73,7 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 
 - ✅ T034 — Build-only leakage prevention;32 real builds on minimum/current Hatch, source rebuild and hook-absent wheel controls verified.
 - ✅ T012 — Explicit source/wheel payloads, canonical valid/missing/invalid identity controls, runtime/license closure and isolated installs verified.
-- ⏳ T035 — Repair fixture enumeration of ignored host metadata, retaining exact product/dotfile/stamp closure and poison controls.
+- ✅ T035 — Narrow host-metadata fixture repair independently approved; actual poison/dotfile/source/stamp controls and unchanged full gate verified.
 
 ## Stage 5 — Truthful source onboarding ⏳
 
@@ -92,7 +92,7 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 **Entry gate**: Stage5 locally verified; T006 pinned acquisition/input authority and exact private destinations/identities checked. Source/community holds remain restricted-exposure blockers, not a prohibition on independent review.
 **Exit gate type**: code-only-safe
 **Exit gate**: Scanner/redaction controls, actual history/hosted/rights coverage and reviewed findings recorded safely; focused/full gates/check green. Local closure cannot clear unavailable content or authorize exposure. Stage7 retains missing operational/community/integrated proof and actual clearance decisions.
-**Task range**: T016-T019
+**Task range**: T016-T018,T036,T024
 **Delegated via**: $dk-swarm and $dk-implement
 **PR**: final integration PR only
 **Merge sha**: —
@@ -100,14 +100,15 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 - ⏳ T016 — Pinned scanner/report controls, seeded findings, bounded archives and raw-output exclusion.
 - ⏳ T017 — Approved private history/ref scan and manual disposition with exact coverage.
 - ⏳ T018 — Hosted content review with unavailable-surface blockers.
-- ⏳ T019 — Actual rights/notice/source-obligation evidence, preserving valid grants.
+- ⏳ T036 — Technical rights/notice/use evidence and exact missing-fact blockers, preserving settled grants.
+- ⏳ T024 — Independent read-only exact workflow/effective-settings proposal; no policy change.
 
 ## Stage 7 — Deferred source/community proof and publication clearance ⛔
 
 **Entry gate**: Stage6 locally verified. T011 requires actual operational/monitoring proof; T014 requires actual usable contact/ownership facts and policy authority. Recheck exact current identities and preservation before their mutations. T015 keeps all T008–T014 dependencies; T020 requires actual reviewed history/hosted/rights evidence.
 **Exit gate type**: code-only-safe
 **Exit gate**: All T011/T014/T015/T020 requirements satisfied with authentic facts/authority, reviewed source and integrated proofs, full gates/check and explicit clearance/remaining boundaries. Local closure cannot fabricate missing commitments or rights. No history rewrite, new repository, settings or public conversion is implied.
-**Task range**: T011,T014,T015,T020
+**Task range**: T011,T014,T015,T019,T020
 **Delegated via**: blocked facts/owner decisions, then $dk-implement
 **PR**: final integration PR only
 **Merge sha**: —
@@ -115,6 +116,7 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 - ⛔ T011 — Actual operational/monitoring dependency and disposition proof before scoped runner/heartbeat archival; keep source until T011-B001 resolves. Natural reschedule: this stage after real proof exists.
 - ⛔ T014 — Actual usable private reporting/ownership facts and contribution authority; no invented contact/availability. Natural reschedule: this stage after T014-B001 resolves.
 - ⏳ T015 — All dependent source/distribution/container/community integration proof, still waiting on T011/T014.
+- ⛔ T019 — Actual missing contributor/import/transcript/use/distribution decisions and final component/source proof; technical evidence atT036 cannot supply rights. Natural reschedule: after genuine facts/proof exist.
 - ⏸ T020 — operator-sign-off: actual reviewed history/hosted/rights clearance or separate strategy — natural reschedule: after concrete review evidence — preconditions: verification/T020.md.
 
 ## Stage 8 — Exact selective-retirement proposal ⏳
@@ -146,13 +148,13 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 **Entry gate**: Stage 9 locally verified; actual candidate authority and fresh identity/cleanliness/recovery checks pass. Keep changed/dirty/unapproved candidates.
 **Exit gate type**: code-only-safe
 **Exit gate**: Only individually authorized unchanged clean candidates retired; protected work/pins retained and recovery evidence verified. Sanitized result and concrete CI/settings proposal pass checks and merge. Visibility/access policy remains unchanged; Stage 11 tracks settings authority.
-**Task range**: T023-T024
+**Task range**: T023
 **Delegated via**: $dk-implement
 **PR**: not opened
 **Merge sha**: —
 
 - ⏳ T023 — Reviewed selective Git operations and sanitized result; never blanket pruning.
-- ⏳ T024 — Exact effective-settings/workflow proposal with required-check and isolation proof procedure.
+T024 proposal preparation is scheduled independently in Stage6; its identities must still be current before any later T025 authority. Any intervening policy/source drift requires an explicit refresh task, not an approval fast-forward.
 
 ## Stage 11 — Repository and workflow-policy authorization ⛔
 
@@ -234,6 +236,8 @@ Stage1 — Nick authorized local auto-close, commits and a draft PR. Recorded gr
 
 ## Replan history
 
+- 2026-10-23 — Added T036 bounded technical rights-evidence review to Stage6; actual missing-rights T019 remains blocked in Stage7, retaining T020 dependency and FR004 resolution obligations. Moved existing read-only T024 proposal from Phase6/Stage10 into Phase4/Stage6 because it has no actual retirement/rights dependency; T025 exact authority/freshness remains held and T021 still follows actual history/rights strategy. Closed1–3 immutable. No factual or authority waiver.
+
 - 2026-10-23 — Stage4 exit run20261022T225043-e19895 exposed fixture enumeration of ignored .DS_Store as required runtime payload although Hatch excluded it. Added T035 scoped test repair and synthetic metadata/dotfile/source-edit controls; no production payload, assertion, gate or dependency waiver. Closed stages1–3 unchanged.
 
 - 2026-10-22 — T007 exact identity/preservation lock reviewed and verified. Reapplied its reviewed task-row edits after swarm intentionally retained target tasks.md; existing tool-owned completed states preserved. Open stages3–7 now follow Phase3 independent T007–T010/T012/T013, Phase4 review T016–T019, and blocked T011/T014 with dependent T015 in Stage7 alongside T020. Every requirement/hold remains; no claim overall source/community preparation is complete. One final PR, local predecessor verification.
@@ -245,4 +249,4 @@ Stage1 — Nick authorized local auto-close, commits and a draft PR. Recorded gr
 
 - 2026-10-22 — Real Hatch forced root/ancestor VCS-ignore inclusion invalidated the selection-only packaging approach. Added build-only T034 before T012 in Stage4, retaining exact payload/poison checks and adding hook source as required build metadata. No dependency, runtime, gate or publication waiver; earlier closed stages unchanged.
 
-**Next action**: Implement T035 fixture closure repair, then rerun unchanged Stage4 full gates/check and locally close before T013.
+**Next action**: Run unchanged Stage4 full gates/check after T035, locally close on green, then implement T013.

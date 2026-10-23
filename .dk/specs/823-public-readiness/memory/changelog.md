@@ -104,3 +104,9 @@ T012 landede7359599 (worker1f261772), native approve0.97; all4frozen byte/mode i
 ### Stage4 exit failure and scoped fixture repair — 2026-10-23
 
 Run20261022T225043-e19895 at990b12c8 failed502.706s (1failed/1078passed): source fixture incorrectly required ignored host metadata that the build omitted. This is not a timeout and is not a cleared Stage4. T035 retains the failure, changes only fixture selection/controls, and must pass native review and unchanged full gate before another Stage4 exit. No unrelated host files are removed or payload checks loosened.
+
+### Stage4 fixture repair verified and independent review plan — 2026-10-23
+
+T035 landedec90256d (workerd95b59e1), native approve0.96. Exact one-file frozen85a58325/mode0644 matched after merge. Actual focused14passed/0skipped28.699s,44archives/2121member identities,260logs,8fresh metadata poisons,12backend records and1190installed identities reviewed; full unchanged3996passed/3skipped400.62s. Failing Stage4 exit remains retained pending the mandatory new stage-exit run. No gate or payload/assertion relaxation.
+
+Post-wave replan adds bounded technical-rights T036 with genuine missing-fact T019 in Stage7 and moves read-only T024 proposal earlier; original T019/T020/T025/T021 obligations and actual authority/freshness remain. No routine questions, fabricated facts, remote policy, deletion or exposure.
