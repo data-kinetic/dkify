@@ -1,0 +1,1484 @@
+{
+  "analysis": {
+    "commands": {
+      "check": {
+        "diagnostics": [],
+        "exit_code": 0,
+        "output_sha256": "a899fd83e4a5b8744f2727123bce8e06c272048f4f53eb2e20e59821ce846534"
+      },
+      "path": {
+        "exit_code": 0,
+        "length": 19,
+        "output_sha256": "37dd7f7579d754b559df7d0f62c9deece3c25c65ade3ba9f7f755f9b0ccd9b83",
+        "path": [
+          "T007",
+          "T009",
+          "T010",
+          "T012",
+          "T016",
+          "T017",
+          "T020",
+          "T021",
+          "T022",
+          "T023",
+          "T024",
+          "T025",
+          "T026",
+          "T027",
+          "T028",
+          "T029",
+          "T030",
+          "T031",
+          "T032"
+        ]
+      },
+      "waves": {
+        "exit_code": 0,
+        "held": [
+          "T011",
+          "T014",
+          "T020",
+          "T022",
+          "T025",
+          "T031"
+        ],
+        "output_sha256": "8b3d876b273c0b3ea290701c080dbc19e4147f617b61aaeb52346e4aa23362c9",
+        "stuck": [
+          "T015",
+          "T021",
+          "T023",
+          "T024",
+          "T026",
+          "T027",
+          "T028",
+          "T029",
+          "T030",
+          "T032"
+        ],
+        "waves": [
+          [
+            "T007"
+          ],
+          [
+            "T008",
+            "T009"
+          ],
+          [
+            "T010"
+          ],
+          [
+            "T012",
+            "T013"
+          ],
+          [
+            "T016",
+            "T019"
+          ],
+          [
+            "T017"
+          ],
+          [
+            "T018"
+          ]
+        ]
+      }
+    },
+    "coverage_gaps": [],
+    "findings": [
+      {
+        "finding": "Task phase movement requires matching open-stage metadata before later dispatch.",
+        "id": "T007-A1",
+        "location": "stage-status.md and build-plan.md (lead-owned)",
+        "resolution": "Lead updates after T007 merge: retainStage3 T007\u2013010, Stage4 T012, Stage5 T013, Stage6 T016\u2013019, reschedule heldT011/T014 and dependentT015 to Stage7 withT020.",
+        "severity": "medium",
+        "status": "pending-lead-reconciliation"
+      },
+      {
+        "finding": "Actual operational and monitoring disposition is not proved; archival cannot proceed.",
+        "id": "T007-A2",
+        "location": "tasks.md T011; memory/blockers.md T011-B001",
+        "resolution": "Blocked row retains source/heartbeat. Obtain actual evidence, rebind identities/preservation and review before unblocking.",
+        "severity": "high",
+        "status": "explicit-existing-execution-hold"
+      },
+      {
+        "finding": "Monitored private reporting and human ownership/availability are unverified.",
+        "id": "T007-A3",
+        "location": "tasks.md T014; memory/blockers.md T014-B001",
+        "resolution": "Blocked row; authenticated admin and general contact facts cannot supply missing commitments or contribution-policy authority.",
+        "severity": "high",
+        "status": "explicit-existing-execution-hold"
+      },
+      {
+        "finding": "Integrated source/community proof and separate history/retirement/settings/exposure decisions remain prerequisites.",
+        "id": "T007-A4",
+        "location": "tasks.md T015,T020,T022,T025,T031",
+        "resolution": "All dependency/held gates retained; independent work may proceed without claiming overall readiness.",
+        "severity": "info",
+        "status": "retained"
+      }
+    ],
+    "functional_coverage": {
+      "FR-001": [
+        "T001",
+        "T003",
+        "T004",
+        "T021",
+        "T029"
+      ],
+      "FR-002": [
+        "T002",
+        "T033",
+        "T003",
+        "T008",
+        "T022",
+        "T023"
+      ],
+      "FR-003": [
+        "T001",
+        "T002",
+        "T033",
+        "T003",
+        "T005",
+        "T006",
+        "T007",
+        "T017",
+        "T020",
+        "T021",
+        "T022",
+        "T023",
+        "T025",
+        "T027",
+        "T029",
+        "T030",
+        "T031"
+      ],
+      "FR-004": [
+        "T005",
+        "T006",
+        "T014",
+        "T019",
+        "T020"
+      ],
+      "FR-005": [
+        "T001",
+        "T002",
+        "T033",
+        "T004",
+        "T009",
+        "T011",
+        "T016",
+        "T017",
+        "T018",
+        "T019",
+        "T029",
+        "T030"
+      ],
+      "FR-006": [
+        "T007",
+        "T008",
+        "T009",
+        "T011",
+        "T015"
+      ],
+      "FR-007": [
+        "T007",
+        "T009",
+        "T010",
+        "T011",
+        "T015"
+      ],
+      "FR-008": [
+        "T012",
+        "T015"
+      ],
+      "FR-009": [
+        "T012",
+        "T015"
+      ],
+      "FR-010": [
+        "T012",
+        "T013",
+        "T015",
+        "T028"
+      ],
+      "FR-011": [
+        "T013",
+        "T015"
+      ],
+      "FR-012": [
+        "T005",
+        "T006",
+        "T014",
+        "T015"
+      ],
+      "FR-013": [
+        "T016",
+        "T017",
+        "T019",
+        "T020",
+        "T029"
+      ],
+      "FR-014": [
+        "T004",
+        "T016",
+        "T018",
+        "T019",
+        "T020",
+        "T029"
+      ],
+      "FR-015": [
+        "T004",
+        "T021",
+        "T022",
+        "T023"
+      ],
+      "FR-016": [
+        "T024",
+        "T025",
+        "T026",
+        "T027",
+        "T030",
+        "T031"
+      ],
+      "FR-017": [
+        "T024",
+        "T025",
+        "T026",
+        "T027",
+        "T030",
+        "T031"
+      ],
+      "FR-018": [
+        "T015",
+        "T028",
+        "T029"
+      ],
+      "FR-019": [
+        "T029",
+        "T030",
+        "T031",
+        "T032"
+      ],
+      "FR-020": [
+        "T030",
+        "T031",
+        "T032"
+      ],
+      "FR-021": [
+        "T001",
+        "T005",
+        "T006",
+        "T010",
+        "T011",
+        "T014",
+        "T015",
+        "T019",
+        "T020",
+        "T023",
+        "T024",
+        "T025",
+        "T026",
+        "T028",
+        "T031",
+        "T032"
+      ]
+    },
+    "method": "dk-analyze deterministic graph then full manual coverage, consistency, measurable proof, dependencies and principles; Jev not configured.",
+    "scope_replan_critical_or_high_defects": [],
+    "stories_reviewed": [
+      "US1",
+      "US2",
+      "US3",
+      "US4",
+      "US5",
+      "US6",
+      "US7",
+      "US8",
+      "US9"
+    ],
+    "success_criteria_coverage": {
+      "SC-001": [
+        "T003",
+        "T004",
+        "T007",
+        "T021",
+        "T029"
+      ],
+      "SC-002": [
+        "T002",
+        "T003",
+        "T008",
+        "T023"
+      ],
+      "SC-003": [
+        "T001",
+        "T002",
+        "T033",
+        "T006",
+        "T007",
+        "T020",
+        "T022",
+        "T025",
+        "T031"
+      ],
+      "SC-004": [
+        "T007",
+        "T008",
+        "T009",
+        "T010",
+        "T011",
+        "T012",
+        "T015"
+      ],
+      "SC-005": [
+        "T012",
+        "T013",
+        "T015"
+      ],
+      "SC-006": [
+        "T013",
+        "T014",
+        "T015",
+        "T031"
+      ],
+      "SC-007": [
+        "T016",
+        "T017",
+        "T018",
+        "T019",
+        "T020",
+        "T029"
+      ],
+      "SC-008": [
+        "T021",
+        "T022",
+        "T023"
+      ],
+      "SC-009": [
+        "T026",
+        "T027",
+        "T031"
+      ],
+      "SC-010": [
+        "T028",
+        "T029",
+        "T031"
+      ],
+      "SC-011": [
+        "T030",
+        "T031",
+        "T032"
+      ],
+      "SC-012": [
+        "T005",
+        "T006",
+        "T007",
+        "T014",
+        "T019",
+        "T028",
+        "T032"
+      ]
+    },
+    "undeclared_artifacts_written": false
+  },
+  "binding": {
+    "approvals_sha256": "2a768743ce9ae6bfb59a4cee1ba771393e06478574f41bc8cf0eafbbf6e1c367",
+    "candidate_preservation_sha256": "e1e08581419820f6e86b0a7f1434be625379d936716b943a2f7f6acbdcea6cbc",
+    "dispositions_sha256": "cc46b33dd5331a7ba6bbd7564361f5803105112033c5a207a547ebce423cebba",
+    "inventory_typed_validation": true,
+    "packet_inventory_sha256": "c2603af6c948477d5a6ceadd4a6d7b7da4291ad2523c4ceb3a005eb13279e05b",
+    "packet_scope_digest": "f74f19e41fa7bc546c0248ee98943e306cdf9fc6cd23af976da479c70bdc3d0f",
+    "packet_snapshot_id": "c1d9b0ca922e40d38cc31a7ab0d134c1",
+    "private_packet_sha256": "e879aff4c61ed81948391a573484a9b4b13cf4991d3040a8d046181241df345b",
+    "source_sha": "820c5e7c65222631d3c05df5dbc4af916b628514"
+  },
+  "candidate_count": 20,
+  "candidate_packet_identity_matches": 20,
+  "files": [
+    {
+      "git_index": "100644 76b8c4b60d54366c770ad1fea359393f3c1f5186 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "cec5724a0c5bd75554f927896f644f76dc71ad8d4c83aed995350ac25ff99996",
+        "size": 159744
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "78088df981154d11977521ece6f29836",
+      "packet_proposed_disposition": "propose-private-archive-remove-after-proof",
+      "path": ".dk/dkify.sqlite",
+      "role": "candidate",
+      "tasks": [
+        "T008"
+      ]
+    },
+    {
+      "git_index": "100644 b6aac30e2970eb7a5bccb2db7ea4d9e5ded18dfd 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "cacf0626e1865f2afc9624e1daeb03f6ab3a49985fd043cbf48420b80c464e01",
+        "size": 802
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "1ae74b85f2e4480faea882dd6497d192",
+      "packet_proposed_disposition": "retain-protected-planning-or-guidance-pending-review",
+      "path": ".dk/memory/attribution.md",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T014"
+      ]
+    },
+    {
+      "git_index": null,
+      "identity": {
+        "kind": "missing"
+      },
+      "packet_identity_match": false,
+      "path": ".github/CODEOWNERS",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T014"
+      ]
+    },
+    {
+      "git_index": null,
+      "identity": {
+        "kind": "missing"
+      },
+      "packet_identity_match": false,
+      "path": ".github/ISSUE_TEMPLATE/bug_report.yml",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T014"
+      ]
+    },
+    {
+      "git_index": null,
+      "identity": {
+        "kind": "missing"
+      },
+      "packet_identity_match": false,
+      "path": ".github/ISSUE_TEMPLATE/feature_request.yml",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T014"
+      ]
+    },
+    {
+      "git_index": null,
+      "identity": {
+        "kind": "missing"
+      },
+      "packet_identity_match": false,
+      "path": ".github/PULL_REQUEST_TEMPLATE.md",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T014"
+      ]
+    },
+    {
+      "git_index": "100644 9b12ac1ae25dca1ba073851be630737731f3243f 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "8342092a01a48261b9bfd74c53e3dd0116c775feacc60943146c43dbcfbac0c7",
+        "size": 1709
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "52015085a4cd4a7e8332fcb2f58d90bc",
+      "packet_proposed_disposition": "propose-private-operations-archive",
+      "path": ".github/runners/Dockerfile",
+      "role": "candidate",
+      "tasks": [
+        "T011"
+      ]
+    },
+    {
+      "git_index": "100644 b45ec712950621253d140f95ba982a70b1480079 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "aaa643d6c1b6223fad28f82c0c755b572fbdb6e60987138704c6d1a19238e639",
+        "size": 4553
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "bd31d18d44954f008cd7863fc41048c1",
+      "packet_proposed_disposition": "propose-private-operations-archive",
+      "path": ".github/runners/README.md",
+      "role": "candidate",
+      "tasks": [
+        "T011"
+      ]
+    },
+    {
+      "git_index": "100755 c3984744979b227cc2bd8e0a4d664492b8f9c5ba 0",
+      "identity": {
+        "kind": "file",
+        "mode": 493,
+        "sha256": "8706be02ad533142a8d89916f8c68d02c0f1fb5932b29d807aa7042863d7bf01",
+        "size": 1296
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "05d5242f013e49bba63a023797b8fa45",
+      "packet_proposed_disposition": "propose-private-operations-archive",
+      "path": ".github/runners/dk-runner-net.sh",
+      "role": "candidate",
+      "tasks": [
+        "T011"
+      ]
+    },
+    {
+      "git_index": "100644 61cb2f6ae8a457102586bb298eefbe66fc0735e1 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "fa0d6517d8042b423146297d6d0d5074732932f4cebc8c9b1c65c8e4e4dcdeef",
+        "size": 226
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "76ca882b30ff4f4db4d2d35d76c2fe03",
+      "packet_proposed_disposition": "propose-private-operations-archive",
+      "path": ".github/runners/dk-runner-update.service",
+      "role": "candidate",
+      "tasks": [
+        "T011"
+      ]
+    },
+    {
+      "git_index": "100755 08574e987920b5cd550510f90868d47a2f2ccc8e 0",
+      "identity": {
+        "kind": "file",
+        "mode": 493,
+        "sha256": "9ac1efd599f32967522853b67aebc9be1d3f15a14539ee1bf1b64af60e82d473",
+        "size": 1077
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "c88ccc5862ab4f72af5f8cbded38bd61",
+      "packet_proposed_disposition": "propose-private-operations-archive",
+      "path": ".github/runners/dk-runner-update.sh",
+      "role": "candidate",
+      "tasks": [
+        "T011"
+      ]
+    },
+    {
+      "git_index": "100644 343478269da21a89f63052375ddb7cc0f678ecf5 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "65af2026e958fdfbef1d11fadc43a7c4279a87ff19053afee82e1c059a62e294",
+        "size": 146
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "bdd0e7126a7b483981cc5451667bcd04",
+      "packet_proposed_disposition": "propose-private-operations-archive",
+      "path": ".github/runners/dk-runner-update.timer",
+      "role": "candidate",
+      "tasks": [
+        "T011"
+      ]
+    },
+    {
+      "git_index": "100755 4f1eeba4b506ae776487b41c3190bec1d2a18f2a 0",
+      "identity": {
+        "kind": "file",
+        "mode": 493,
+        "sha256": "7c64127bf05520e68a10c3653194466fbebd5f1410aee7c94ffbb0e6ddee58ae",
+        "size": 4401
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "d2c379d0c0fe4b6bbc060eebd36840e4",
+      "packet_proposed_disposition": "propose-private-operations-archive",
+      "path": ".github/runners/dk-runner.sh",
+      "role": "candidate",
+      "tasks": [
+        "T011"
+      ]
+    },
+    {
+      "git_index": "100644 4b6a9e41fa90ebf438fbcc112653c76f0dbb6b08 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "c52746a9dd308f296f1771b5fbf32922cd4133d7312d0992a4659e790cea8ea8",
+        "size": 534
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "ddcfe0e593f04946b013674238ac84c0",
+      "packet_proposed_disposition": "propose-private-operations-archive",
+      "path": ".github/runners/dk-runner@.service",
+      "role": "candidate",
+      "tasks": [
+        "T011"
+      ]
+    },
+    {
+      "git_index": "100755 feae6e9fd482cd5fbc13759a8b3dafb994bd9cd8 0",
+      "identity": {
+        "kind": "file",
+        "mode": 493,
+        "sha256": "4d91ee17ebf6ef7a98a7c76d2b5a7fb01854a9a215a96132f5801e346aecccbd",
+        "size": 3828
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "e41b16f3136344ac85f3ffa35aed018a",
+      "packet_proposed_disposition": "propose-private-operations-archive",
+      "path": ".github/runners/install.sh",
+      "role": "candidate",
+      "tasks": [
+        "T011"
+      ]
+    },
+    {
+      "git_index": "100644 e4e08e3f645c9d2b984e6437284f98ee48e57f69 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "49281fff40704707784ac30447cc6043d1a4001dd8f1593110a61f9d19711d94",
+        "size": 5668
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "dc3b106aad58417bbadad9fc12288841",
+      "packet_proposed_disposition": "retain-supported-source-pending-clearance",
+      "path": ".github/workflows/ci.yml",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T011"
+      ]
+    },
+    {
+      "git_index": "100644 7f5f7680c56560986f9e61aead2de90c0b6c6971 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "d0e6b98acc52825d0db31d42de06489536dcbe420a7bd20cc72694dd07816f99",
+        "size": 2875
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "bede6ffa97ad4c08a890820b0e896b5e",
+      "packet_proposed_disposition": "retain-supported-source-pending-clearance",
+      "path": ".github/workflows/image.yml",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T010"
+      ]
+    },
+    {
+      "git_index": "100644 ebf88d4c427c56ddf752a1214918ddfebe84bbd8 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "1a1a993585247264ff46986ef4689b874f129a30dec95c50dfc94801dcc6d7b1",
+        "size": 8805
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "e027ce768a8b4c409740ef91836ca01b",
+      "packet_proposed_disposition": "retain-supported-source-pending-clearance",
+      "path": ".github/workflows/release-image.yml",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T010"
+      ]
+    },
+    {
+      "git_index": "100644 35076dec79f60c3119e1459461c21ffb5c25a7d9 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "00ba846cfffbc9f2008e9c8c15becbcad639bbc8389820c8e0911f97e65541d4",
+        "size": 2264
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "656448dff04c4b70be9c1dce3aae792d",
+      "packet_proposed_disposition": "propose-private-operations-archive",
+      "path": ".github/workflows/runner-heartbeat.yml",
+      "role": "candidate",
+      "tasks": [
+        "T011"
+      ]
+    },
+    {
+      "git_index": "100644 769309709eb417cf529033f11cf3486ddbd4035d 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "0436170e122c02f8e2f6e594405fd5cb2c4b87fc29ebcdc1dac7c687beae48ad",
+        "size": 2717
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "36da31e8cf9c44d4a6bf721a1b4bda5f",
+      "packet_proposed_disposition": "retain-supported-source-pending-clearance",
+      "path": ".github/workflows/tag-version.yml",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T011"
+      ]
+    },
+    {
+      "git_index": "100644 646af60092a4090abb297b4acbf04286a9a99c44 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "c2d89c02838e0f3950a34b5a7caf141808df0c7ea160bd3473756e2efe53d08f",
+        "size": 527
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "36b60b7d9bc445049bc34373905563c3",
+      "packet_proposed_disposition": "retain-supported-source-pending-clearance",
+      "path": ".gitignore",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T008"
+      ]
+    },
+    {
+      "git_index": "100644 d19fb36957f9e5091c6799b60983f0d490391ebd 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "e1d01a317deb9f11ef3ee2a5e785a0e956b4600ff3266df5bae3514421fe5e81",
+        "size": 10150
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "6e92ccf539c9428db39a4c098712d925",
+      "packet_proposed_disposition": "retain-supported-source-pending-clearance",
+      "path": "AGENTS.md",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T010",
+        "T014"
+      ]
+    },
+    {
+      "git_index": "100644 74b752c97d051eb99692f669066b1d9524204fcc 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "2a14cc1672583e7710b4050f566ce93e74de23f9e710109d78dfb813451f73f4",
+        "size": 2971
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "38b58bf5c00d4c5cb9c7661d14129915",
+      "packet_proposed_disposition": "retain-supported-source-pending-clearance",
+      "path": "CONTRIBUTING.md",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T014"
+      ]
+    },
+    {
+      "git_index": "100644 8e2a19f047602bbb86bfeeaa3b630d81608ece1b 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "967947135e3de7bee02c137916a66b198320c061bf8aeda62c0c44a5aebf4ee3",
+        "size": 9011
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "0d9d8e5bf07d45a2b9f13f4c549f0cd3",
+      "packet_proposed_disposition": "retain-supported-source-pending-clearance",
+      "path": "GETTING_STARTED.md",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T009",
+        "T013"
+      ]
+    },
+    {
+      "git_index": "100644 089bb72b075ea56ad387562ec75aba24a5377d48 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "3619307468ec16845a881d3bc5bde2d65e6e001962c040d12f093f56af3ed6f0",
+        "size": 6515
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "8a657a920f514805899ddd0fb2c43188",
+      "packet_proposed_disposition": "retain-supported-source-pending-clearance",
+      "path": "README.md",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T009",
+        "T010",
+        "T013"
+      ]
+    },
+    {
+      "git_index": null,
+      "identity": {
+        "kind": "missing"
+      },
+      "packet_identity_match": false,
+      "path": "SECURITY.md",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T014"
+      ]
+    },
+    {
+      "git_index": "100644 0b0af175a9d9ccf7c3f0fdda1d1249e68aeebae3 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "885cb9162e798b0d301ae483015aa0d940f661124d80fdd495daf8ab9c69d1c8",
+        "size": 30794
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "695e8ae38422404f9f82592b982792d5",
+      "packet_proposed_disposition": "retain-supported-source-pending-clearance",
+      "path": "UPGRADING.md",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T010",
+        "T013"
+      ]
+    },
+    {
+      "git_index": "100644 e46667b8904eb200707e21bb276194b666dd8d3a 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "3083d0e57e9095747541e02e8dd45487c9aee379a33031cb9c9b18e9e9470d66",
+        "size": 77492
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "e1e878267c554102883c235b5920d30e",
+      "packet_proposed_disposition": "retain-supported-source-pending-clearance",
+      "path": "capabilities.toml",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T010"
+      ]
+    },
+    {
+      "git_index": "100644 f85451bc559d9ea27cde407fcb1eef0255b0c100 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "b2d3b3a8a04884f117630f474be7471e052110527c1ef54980efa0ff4b0efc1c",
+        "size": 11424
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "5db26a752658430b9cc904be48a2ad63",
+      "packet_proposed_disposition": "propose-private-original-durable-guidance-extraction",
+      "path": "constitution.md",
+      "role": "candidate",
+      "tasks": [
+        "T009"
+      ]
+    },
+    {
+      "git_index": null,
+      "identity": {
+        "kind": "missing"
+      },
+      "packet_identity_match": false,
+      "path": "containers/dkify/Dockerfile",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T010"
+      ]
+    },
+    {
+      "git_index": null,
+      "identity": {
+        "kind": "missing"
+      },
+      "packet_identity_match": false,
+      "path": "containers/dkify/Dockerfile.dockerignore",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T010"
+      ]
+    },
+    {
+      "git_index": null,
+      "identity": {
+        "kind": "missing"
+      },
+      "packet_identity_match": false,
+      "path": "containers/dkify/README.md",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T010"
+      ]
+    },
+    {
+      "git_index": null,
+      "identity": {
+        "kind": "missing"
+      },
+      "packet_identity_match": false,
+      "path": "containers/dkify/build-constraints.txt",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T010"
+      ]
+    },
+    {
+      "git_index": null,
+      "identity": {
+        "kind": "missing"
+      },
+      "packet_identity_match": false,
+      "path": "containers/dkify/builder.toml",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T010"
+      ]
+    },
+    {
+      "git_index": "100644 4a917fd6bd6ee2cd5ece5554df47d9f932f9bfda 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "47d56a950ecbdfcb6890912c58f68de3b57655ecb52f0b6441c38f3579d9d371",
+        "size": 19833
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "d7cd9d01760543779ad3a999bd728728",
+      "packet_proposed_disposition": "propose-private-original-durable-guidance-extraction",
+      "path": "dkos-intent-sync.md",
+      "role": "candidate",
+      "tasks": [
+        "T009"
+      ]
+    },
+    {
+      "git_index": "100644 74cb0fb57cdf0a2a9d032b8a9947587327a3ade1 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "d5f315ebb71c2e54c3a22adc146083c8fe8120feb33c68bace7acdc48170b8be",
+        "size": 14308
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "bd2dbe760567491b9b4fd6ea08a2c852",
+      "packet_proposed_disposition": "retain-supported-source-pending-clearance",
+      "path": "docs/agent-onboarding.md",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T009"
+      ]
+    },
+    {
+      "git_index": "100644 94d57f3a9ee1959dc6951ded9fec913505221bc8 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "8140c0c067429c9ef2e4ea4b1647ddef03f4ee763bac8a4b051b49721fc41f77",
+        "size": 6560
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "6e79559f13d74d998c1db1998a8cef10",
+      "packet_proposed_disposition": "retain-supported-source-pending-clearance",
+      "path": "docs/development.md",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T009",
+        "T010",
+        "T011",
+        "T012"
+      ]
+    },
+    {
+      "git_index": "100644 00a7bbefbff6466c8e7d38025512ed19541a8e38 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "a9abf8a10c9136cacd1872ef2772f5589c6cdd2130a1c8a4cb02d555a2066820",
+        "size": 1345
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "c9ecb9d8f872446bab560c3df416b19f",
+      "packet_proposed_disposition": "retain-supported-source-pending-clearance",
+      "path": "docs/planning-drafts.md",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T009"
+      ]
+    },
+    {
+      "git_index": "100644 4da997abe7d4f717e434bbbf97e89ef0a9e6e073 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "473b56547114dc75e75b78be4c1ff02673ffcc293499c6b672d2be101d866a22",
+        "size": 4438
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "87f08b9b34a4474aa10d7238e1eb3b0e",
+      "packet_proposed_disposition": "propose-retained-container-move",
+      "path": "image/Dockerfile",
+      "role": "candidate",
+      "tasks": [
+        "T010"
+      ]
+    },
+    {
+      "git_index": "100644 509a938871133166c5b79023d8cea45656005bd4 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "4df7d0fcb83bbc214d831e52619139fc11afc56cd5da6ea288a81ff0b6e1aa72",
+        "size": 292
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "7d42b4c5bf814b4989f928bbd69b3720",
+      "packet_proposed_disposition": "propose-retained-container-move",
+      "path": "image/Dockerfile.dockerignore",
+      "role": "candidate",
+      "tasks": [
+        "T010"
+      ]
+    },
+    {
+      "git_index": "100644 313b69826bc2d1c92897c87c0720db4b5b0c0431 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "6b3bddab79b7c49888d242fd248799f0463989ee38020862a7728c9a4732e9e2",
+        "size": 11823
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "d1bc26c86741413c901bfa50483fb5c6",
+      "packet_proposed_disposition": "propose-retained-container-move",
+      "path": "image/README.md",
+      "role": "candidate",
+      "tasks": [
+        "T010"
+      ]
+    },
+    {
+      "git_index": "100644 43efa6d5f89a042688636dccdebee6f08c275592 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "c59a24dec1ce933fe7826ada4d06cab98eb9223f3f0832a54f303bd45b59d2a4",
+        "size": 1540
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "2c151252d27841428b27c2ce142db206",
+      "packet_proposed_disposition": "propose-retained-container-move",
+      "path": "image/build-constraints.txt",
+      "role": "candidate",
+      "tasks": [
+        "T010"
+      ]
+    },
+    {
+      "git_index": "100644 f8a5759354a38c637f5e81986fdc5dd35242036b 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "32db8f081f7aedbef1f3504b3a0ba81fa8c74f2c15dbbec7fa7427227c6e594a",
+        "size": 610
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "baa183ac8ad345a69d6e3750761ded53",
+      "packet_proposed_disposition": "propose-retained-container-move",
+      "path": "image/builder.toml",
+      "role": "candidate",
+      "tasks": [
+        "T010"
+      ]
+    },
+    {
+      "git_index": "100755 99e1dbbd4aea65a4d4116210193497096ff040bb 0",
+      "identity": {
+        "kind": "file",
+        "mode": 493,
+        "sha256": "890dcf132ccfb7dd3c28532eb9dd4a643c961dd6da7ab9ee8a1b84f5af75bbb6",
+        "size": 2910
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "b46eb0678757489a919004d2fa3d4aaa",
+      "packet_proposed_disposition": "retain-supported-source-pending-clearance",
+      "path": "install.sh",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T013"
+      ]
+    },
+    {
+      "git_index": "100644 a60d765afcf764a08c37835cb47bfdd5bfc15069 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "a09dbadb65fd0e15d70ec8a78ca3108c0edf5584f7ff4e655228a7f44a1e1ba4",
+        "size": 37268
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "cb7e7e1557974f60acf5c97c5c750f33",
+      "packet_proposed_disposition": "propose-private-original-durable-guidance-extraction",
+      "path": "intent.md",
+      "role": "candidate",
+      "tasks": [
+        "T009"
+      ]
+    },
+    {
+      "git_index": "100644 0885653c8bc37f96f7dff25e5f11cd8601f67700 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "32d22ee34d0e6113cdf5cb9904c1b45451ebf8de606c0718182ce245e09c9276",
+        "size": 1229
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "128d0e0925ff45ffaf51006e2f122151",
+      "packet_proposed_disposition": "retain-supported-source-pending-clearance",
+      "path": "pyproject.toml",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T012"
+      ]
+    },
+    {
+      "git_index": "100755 06d273633bb4a4d909453cf21e08845c941beee1 0",
+      "identity": {
+        "kind": "file",
+        "mode": 493,
+        "sha256": "14f8aa7e812df83151f01d6abd32f6dc2da31003be702d1bbdb4f3f9487bd3cf",
+        "size": 8108
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "8b482a0bff5047ad9d3ef695680a0eda",
+      "packet_proposed_disposition": "retain-supported-source-pending-clearance",
+      "path": "scripts/bump_version.py",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T010"
+      ]
+    },
+    {
+      "git_index": "100644 8096b68de0be3024a302fd8018dafe1e6c6f057b 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "ae8ce6b3ff403b7f914608d3011f3c7996d9a9f67438cb92df2de42527fdd8a4",
+        "size": 34876
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "b5d93c8b3491452588dbab762d7be4ed",
+      "packet_proposed_disposition": "retain-supported-source-pending-clearance",
+      "path": "scripts/release_image.py",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T010"
+      ]
+    },
+    {
+      "git_index": "100644 eb96a381302322c7edb9edaa0469381991697acf 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "971a5b247fcc69a002fd5915e7c98f07f9c34d92f64a251e707db5de458a1d1a",
+        "size": 16877
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "1df871f329e84932ad1aee993d583028",
+      "packet_proposed_disposition": "propose-private-original-durable-guidance-extraction",
+      "path": "strategic-proposition.md",
+      "role": "candidate",
+      "tasks": [
+        "T009"
+      ]
+    },
+    {
+      "git_index": null,
+      "identity": {
+        "kind": "missing"
+      },
+      "packet_identity_match": false,
+      "path": "tests/acceptance/test_distribution_payload.py",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T012"
+      ]
+    },
+    {
+      "git_index": "100644 fdb11ec0117dac2467d3c60c2f90bbaeefed8414 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "e309b2395bb4b21c39fc354a804fff8c89332ed9866e4ffc39859278dcc3dcbe",
+        "size": 8853
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "acea29f84e494dfc9738deaa82e26fb6",
+      "packet_proposed_disposition": "retain-supported-source-pending-clearance",
+      "path": "tests/acceptance/test_memory_hygiene.py",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T009"
+      ]
+    },
+    {
+      "git_index": null,
+      "identity": {
+        "kind": "missing"
+      },
+      "packet_identity_match": false,
+      "path": "tests/acceptance/test_public_install.py",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T013"
+      ]
+    },
+    {
+      "git_index": null,
+      "identity": {
+        "kind": "missing"
+      },
+      "packet_identity_match": false,
+      "path": "tests/unit/test_community_files.py",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T014"
+      ]
+    },
+    {
+      "git_index": "100644 3e328675e91acd2c307a6f591b5cfbfb0bdb96bf 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "f25c277fb239325062380d009ec60d0b5074c184a9b7f0fbb1a55dcff482ae3b",
+        "size": 10363
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "fa3e177aeb8547fab2732e1633e08931",
+      "packet_proposed_disposition": "retain-supported-source-pending-clearance",
+      "path": "tests/unit/test_image_definition.py",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T010"
+      ]
+    },
+    {
+      "git_index": "100644 1e9833f7aa182c4363d086a7ecd3b8b52202dc8c 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "2f1f07a90c666d7e08bcf74415b67394c505dde1b707110f6151fea6dff76875",
+        "size": 25626
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "80de645316514ceaabcf3067bdad4635",
+      "packet_proposed_disposition": "retain-supported-source-pending-clearance",
+      "path": "tests/unit/test_image_workflows.py",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T010",
+        "T011"
+      ]
+    },
+    {
+      "git_index": "100644 3a2b9fa84d8f844af539b7a81f730df1b5671504 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "0c286b3d0ecdab29dc557980d133b686afeb2454c52442be6d00d68fb49b285a",
+        "size": 8065
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "a6d7f2c246354a2091f728a8d6bd298f",
+      "packet_proposed_disposition": "retain-supported-source-pending-clearance",
+      "path": "tests/unit/test_licensing.py",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T010",
+        "T012"
+      ]
+    },
+    {
+      "git_index": "100644 daff824cc8e7925beee5a17c31380597b6f6dc35 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "564b0749cb6ad64105d265bb9029728e797d145803ddab66f5f745d1b640c54e",
+        "size": 32764
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "2703ebd858094949b25410f9218697fd",
+      "packet_proposed_disposition": "retain-supported-source-pending-clearance",
+      "path": "tests/unit/test_public_readiness.py",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T008"
+      ]
+    },
+    {
+      "git_index": null,
+      "identity": {
+        "kind": "missing"
+      },
+      "packet_identity_match": false,
+      "path": "tests/unit/test_public_workflows.py",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T011"
+      ]
+    },
+    {
+      "git_index": "100644 433cb0c70722f1f8f43b80077b7f6d803eb60bbc 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "3bc9eda57771930fcac735e4a0bbf26e6d546942ed3af316af3a68a484a3c3a7",
+        "size": 15952
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "8f3952e015b44cd4a24aaca939743896",
+      "packet_proposed_disposition": "retain-supported-source-pending-clearance",
+      "path": "tests/unit/test_release_image_publish.py",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T010"
+      ]
+    },
+    {
+      "git_index": "100644 2ae18b29e7bdc1a079946039ffc0d3e0ef8f553a 0",
+      "identity": {
+        "kind": "file",
+        "mode": 420,
+        "sha256": "ad732fd93a46650a12ed43605941c0cb678711fb26cfda14e88d31e6b5c7a3d1",
+        "size": 23369
+      },
+      "packet_identity_match": true,
+      "packet_item_id": "650f2b1cb92c4027800db409a30f5068",
+      "packet_proposed_disposition": "retain-supported-source-pending-clearance",
+      "path": "tests/unit/test_release_image_script.py",
+      "role": "consumer-or-new-output",
+      "tasks": [
+        "T010"
+      ]
+    }
+  ],
+  "format": "dk.readiness.scope-lock.v1",
+  "holds": [
+    "T011-B001: source and heartbeat retained until operational/monitoring disposition is proved.",
+    "T014-B001: monitored private reporting and ownership scope/availability not established.",
+    "Two unexplained packet entry changes remain protected; candidate equality does not clear them.",
+    "Unrelated worktrees, refs, indexes and hosted deltas are not refreshed or cleared by this lock.",
+    "Rights/content/history, retirement, settings, repository and package exposure remain separately gated."
+  ],
+  "invalidation": "Before each action compare exact path, kind, bytes, size, filesystem mode and index identity. New consumers or changed candidates stop affected work for reconciliation, preservation and replan; changed decisions require fresh authority. Expected earlier-task consumer edits require their committed provenance and refreshed identities before later tasks; no automatic content clearance.",
+  "no_source_mutation": true,
+  "preservation": {
+    "byte_readback": true,
+    "captured_files": 46,
+    "external_owned_no_symlinks": true,
+    "full_inventory_refreshed": false,
+    "original_modes_recorded": true,
+    "private_parent_mode": "0700",
+    "private_storage_mode": "0600",
+    "restore_integrity_proof": "Task-specific restoration and SQLite integrity still required before removal."
+  },
+  "reconciliation": {
+    "current_worktree_and_main_candidate_equality": true,
+    "existing_affected_files": 46,
+    "existing_affected_packet_matches": 46,
+    "new_absent_outputs": 14,
+    "scope": "Candidate/consumer equality only. Later foundation, evidence, squash, continuation and lane changes do not renew global inventory, preservation, hosted review or content clearance. All unrelated work remains protected.",
+    "unexplained_changes_intersect_affected_paths": false,
+    "unexplained_packet_entry_changes": 2
+  },
+  "retained": [
+    "All memory, numbered intents and feature plans, including active823 and held806.",
+    "All refs/worktrees, unique/dirty work and published pins.",
+    "Runtime assets, useful tests, manifest support, optional Context Mode SQLite dependency and neutral consumer seeds."
+  ],
+  "scope": {
+    "T008": [
+      ".dk/dkify.sqlite",
+      ".gitignore",
+      "tests/unit/test_public_readiness.py",
+      ".dk/specs/823-public-readiness/verification/cleanup.json"
+    ],
+    "T009": [
+      "constitution.md",
+      "dkos-intent-sync.md",
+      "intent.md",
+      "strategic-proposition.md",
+      "docs/agent-onboarding.md",
+      "docs/development.md",
+      "docs/planning-drafts.md",
+      "README.md",
+      "GETTING_STARTED.md",
+      "tests/acceptance/test_memory_hygiene.py"
+    ],
+    "T010": [
+      "image/Dockerfile",
+      "image/Dockerfile.dockerignore",
+      "image/README.md",
+      "image/build-constraints.txt",
+      "image/builder.toml",
+      "containers/dkify/Dockerfile",
+      "containers/dkify/Dockerfile.dockerignore",
+      "containers/dkify/README.md",
+      "containers/dkify/build-constraints.txt",
+      "containers/dkify/builder.toml",
+      "scripts/release_image.py",
+      "scripts/bump_version.py",
+      ".github/workflows/image.yml",
+      ".github/workflows/release-image.yml",
+      "README.md",
+      "UPGRADING.md",
+      "AGENTS.md",
+      "docs/development.md",
+      "tests/unit/test_image_definition.py",
+      "tests/unit/test_release_image_script.py",
+      "tests/unit/test_release_image_publish.py",
+      "tests/unit/test_licensing.py",
+      "capabilities.toml",
+      "tests/unit/test_image_workflows.py"
+    ],
+    "T011": [
+      ".github/runners/Dockerfile",
+      ".github/runners/README.md",
+      ".github/runners/dk-runner-net.sh",
+      ".github/runners/dk-runner-update.service",
+      ".github/runners/dk-runner-update.sh",
+      ".github/runners/dk-runner-update.timer",
+      ".github/runners/dk-runner.sh",
+      ".github/runners/dk-runner@.service",
+      ".github/runners/install.sh",
+      ".github/workflows/runner-heartbeat.yml",
+      ".github/workflows/ci.yml",
+      ".github/workflows/tag-version.yml",
+      "docs/development.md",
+      "tests/unit/test_public_workflows.py",
+      ".dk/specs/823-public-readiness/verification/cleanup.json",
+      "tests/unit/test_image_workflows.py"
+    ],
+    "T012": [
+      "pyproject.toml",
+      "tests/acceptance/test_distribution_payload.py",
+      "tests/unit/test_licensing.py",
+      "docs/development.md"
+    ],
+    "T013": [
+      "README.md",
+      "GETTING_STARTED.md",
+      "UPGRADING.md",
+      "install.sh",
+      "tests/acceptance/test_public_install.py"
+    ],
+    "T014": [
+      "SECURITY.md",
+      ".github/CODEOWNERS",
+      ".github/ISSUE_TEMPLATE/bug_report.yml",
+      ".github/ISSUE_TEMPLATE/feature_request.yml",
+      ".github/PULL_REQUEST_TEMPLATE.md",
+      "CONTRIBUTING.md",
+      "AGENTS.md",
+      ".dk/memory/attribution.md",
+      "tests/unit/test_community_files.py"
+    ]
+  },
+  "status": "exact-preparation-scope-locked-with-conditional-actions",
+  "task": "T007"
+}

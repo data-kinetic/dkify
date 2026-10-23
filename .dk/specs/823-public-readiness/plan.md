@@ -1,7 +1,7 @@
 # Implementation plan: Public readiness
 
 **Feature**: `823-public-readiness` · **Spec**: `spec.md` · **Date**: 2026-10-22
-**Source**: intent 017 v1.2.0, preserved intact by this planning run. Proposed implementation only; no owner execution gate is approved here.
+**Source**: intent 017 v1.2.0, preserved intact. T006 records actual continuation authority for scoped preparation; separate operator and missing-fact gates remain held. T007 locks the source scope below without mutating it.
 
 ## Summary
 
@@ -62,7 +62,7 @@ LICENSING.md, THIRD_PARTY_NOTICES.md, REUSE.toml, docs/licensing-review.md
 .dk/specs/823-public-readiness/verification/     public-safe digests/counts/decisions/proofs
 ```
 
-Current `.dk/intents/`, `.dk/specs/` and `.dk/memory/` may contain both useful and restricted prose. Directory declarations are conservative planning bounds only: **T007 replaces them with the exact approved file list before any cleanup task begins**, reruns graph/analyze, and preserves active feature 823 and held work. New discovered consumers are added through that replan, not silently edited. Old documents with pinned historical paths are distinct from live links.
+T007 has replaced the provisional source directory declarations with exact file ownership in tasks.md and verification/scope-lock.json. All `.dk/intents/`, `.dk/specs/` and `.dk/memory/` remain retained, including active feature823 and held806; T014 owns only its already-declared attribution file, conditional on actual policy authority. New consumers require a scoped replan. Historical pinned paths in numbered intents and decisions remain historical evidence.
 
 ## Design
 
@@ -76,19 +76,41 @@ See `data-model.md` and `contracts/readiness-evidence.md`. Public reports carry 
 
 ### Scope decisions and cleanup
 
-T005 prepares a concrete packet: complete private manifest and public summary; rights matrix; exact supported distribution payload; contact/maintainer/attribution options; retained-container move; internal runner/heartbeat/archive disposition; pinned scanner acquisition proposal. Already approved Apache/MIT-0/holder/dkav3 answers are reused. T006 is held for the owner's actual scoped decision. No guessed email/team, automatic rights waiver or scanner install.
+T005 prepares a concrete packet: complete private manifest and public summary; rights matrix; exact supported distribution payload; contact/maintainer/attribution options; retained-container move; internal runner/heartbeat/archive disposition; pinned scanner acquisition proposal. Already approved Apache/MIT-0/holder/dkav3 answers are reused. T006 now records the actual continuation instruction against the packet, with explicit missing-fact and operator exclusions. No guessed email/team, automatic rights waiver or inferred monitoring commitment.
 
-After T006, T007 expands exact task paths/deltas and stops on source/approval drift. Database removal follows restore/integrity proof and caller review. Prose cleanup archives originals privately, extracts durable guidance and updates live links. Preserve current contracts/tests, required shared templates, active/held plans and all published pins. Internal runner definitions/heartbeat retire only under their approved monitoring disposition; no host/other-repo edits are performed here.
+T007 binds the exact paths and identities below and stops affected work on source/approval drift. Database removal follows restore/integrity proof and caller review. Prose cleanup archives originals privately, extracts durable guidance and updates live links. Preserve current contracts/tests, required shared templates, active/held plans and all published pins. Internal runner definitions/heartbeat retire only under their approved monitoring disposition; no host/other-repo edits are performed here.
+
+
+### T007 exact scope and preservation lock — 2026-10-22
+
+The execution lock is [verification/scope-lock.json](verification/scope-lock.json), bound to T006's packet SHA-256 `e879aff4c61ed81948391a573484a9b4b13cf4991d3040a8d046181241df345b`. Typed packet inventory validation and per-item disposition equality pass. All46 existing affected files match the original packet's bytes, kind, size and modes; the14 planned new source/test outputs are absent. All20 removal/relocation candidates match. The current main checkout and task lane agree on these affected identities. This is candidate-specific reconciliation, not a new global snapshot or clearance.
+
+Fresh private preservation captures all46 existing affected files, verifies byte readback and records original modes under an owned external0700 parent with atomic0600 files and no symlink ancestors. The public lock binds its private receipt digest without exposing its route. Task-specific restoration, SQLite integrity and operational proof remain mandatory. The two unexplained packet entry changes do not intersect affected paths; retain them and all unrelated work without asserting their contents, current state or rights are cleared. Foundation/evidence commits, squash, continuation and lane changes do not automatically renew inventory or hosted/content coverage. T021/T029 still refresh their wider scopes.
+
+| Task | Exact source scope and required evidence |
+|---|---|
+| T008 | Only `.dk/dkify.sqlite` is a database removal candidate. `.gitignore`, `tests/unit/test_public_readiness.py` and `verification/cleanup.json` are its consumers/proof outputs. Restore the saved database and prove SQLite integrity/current caller absence before removal. The only known historical caller is the archive migration script; keep current `.dk/manifest.json` behavior and optional Context Mode SQLite dependency. |
+| T009 | Four original root drafts: `constitution.md`, `dkos-intent-sync.md`, `intent.md`, `strategic-proposition.md`; maintained consumers: `docs/agent-onboarding.md`, `docs/development.md`, `docs/planning-drafts.md`, `README.md`, `GETTING_STARTED.md`, `tests/acceptance/test_memory_hygiene.py`. Preserve exact originals privately, take durable guidance from maintained principles/docs/tests, and correct current claims that archived drafts are still preserved in-tree. No memory/intents/specs purge or held private-example reading. |
+| T010 | Five exact pairs from `image/` to `containers/dkify/`: `Dockerfile`, `Dockerfile.dockerignore`, `README.md`, `build-constraints.txt`, `builder.toml`. The row declares every old/new path plus release/version helpers, both image workflows, README/UPGRADING/AGENTS/development docs, capabilities and image/release/licensing tests. `capabilities.toml` and `tests/unit/test_image_workflows.py` are live consumers. Resolve every input from the target commit's old/new layout; refuse missing/malformed inputs; prove supported older refs and current two-platform builds without push. Never execute the version bump or rewrite old refs. |
+| T011 | Exact runner files: `.github/runners/Dockerfile`, `.github/runners/README.md`, `.github/runners/dk-runner-net.sh`, `.github/runners/dk-runner-update.service`, `.github/runners/dk-runner-update.sh`, `.github/runners/dk-runner-update.timer`, `.github/runners/dk-runner.sh`, `.github/runners/dk-runner@.service`, `.github/runners/install.sh`; plus `.github/workflows/runner-heartbeat.yml`. Four shell scripts are tracked100755; other candidates100644. CI/tag-version consume the shared CI_RUNNER variable, not the heartbeat name. Scheduled/manual systemd maintenance and monitoring require actual operational dependency/disposition evidence. T011-B001 blocks archival: keep source/heartbeat until resolved. No host/service/credential/other-repository/settings changes. |
+| T012–013 | Existing exact distribution/install scopes retained, now ordered after T010 and shared T009 documentation. Both valid canonical stamp shapes remain supported, licenses/runtime fixtures stay complete, and real source onboarding remains truthful about restricted access. No artifact publication. |
+| T014 | Existing exact community scope retained, after T010's shared AGENTS edit. T014-B001 remains blocked: authenticated repository-admin access does not establish ownership availability, and the company's general contact page does not promise monitored private security reporting. No invented mailbox, owner scope, human-contribution authority or availability. |
+
+All mutations recheck the exact path/type/bytes/size/filesystem mode and Git index identity. New paths must still be absent. Drift stops the affected mutation for reconciliation, preservation and replan; changed decision scope needs actual authority. Shared consumer changes from an earlier declared task must be rebound to that task's verified commit before a later edit; the initial lock is not blanket approval for different content. Retain every runtime asset, useful test, neutral consumer seed, active/held plan, ref/worktree and published pin outside these exact actions.
+
+T009 precedes T010; T010 precedes T012/T013 and held T011/T014; T008 precedes T011's shared cleanup receipt. Graph conflicts additionally serialize shared docs/tests, including T011/T012 development docs. T011/T014 and dependent T015 move to Phase4 beside clearance work so their real blockers do not prevent independent T012/T013/T016–019. T015 retains every T008–T014 dependency and cannot claim integrated source/community completion until all are satisfied. Lead-owned stage metadata must reschedule T011/T014/T015 to Stage7 with T020 after merge: Stage3 remains T007–010, Stage4 T012, Stage5 T013, Stage6 T016–019. This task does not alter undeclared stage or analysis artifacts.
+
+T007 reran graph check/waves/path: zero diagnostics; independent work reaches T018 while genuine holds block T015 and later phases. Jev is not configured, so the manual analysis covers every FR-001–021, SC-001–012 and US1–9 against the traceability table, original scenarios and task rows. No requirement or proof is removed. Missing contacts, monitoring, rights/hosted clearance and separate operator decisions remain explicit blockers, not completed checks. The scope lock records the coverage mapping, findings and command results; the lead updates analysis/build/stage artifacts after merge. Full task verification still uses the unchanged integration gate, budget14, pytestworkers6 and600s timeout; resource alignment does not relax assertions.
 
 ### Container path proposal
 
-On owner approval, move all image inputs to `containers/dkify/` together. Resolve Dockerfile/ignore/builder/constraints from the target commit's layout; choose legacy `image/` for older supported refs, fail on malformed/missing required input, and do not rewrite old refs. Update both workflows, release helper, version-helper reference, docs and declared tests. Prove current two-platform builds and supported old-ref reproduction without registry push. Owner choice to retain in place or retire triggers T007 replan before execution, not a silent skip.
+T006 authorizes preparing the coherent container move; move the five exact image inputs to `containers/dkify/` together after T007 identity and preservation checks. Resolve Dockerfile/ignore/builder/constraints from the target commit's layout; choose legacy `image/` for older supported refs, fail on malformed/missing required input, and do not rewrite old refs. Update both workflows, release helper, version-helper reference, docs and declared tests. Prove current two-platform builds and supported old-ref reproduction without registry push. Owner choice to retain in place or retire triggers T007 replan before execution, not a silent skip.
 
 ### Distribution selection and build identity
 
 Use existing Hatch target selection. Proposed source payload: `src/dkify/`, pyproject.toml, uv.lock, README.md and all seven declared licensing payloads. Keep the wheel package selection and license closure; explicitly retain `_build.json` as an artifact in both targets when canonical input supplies it. Exclude internal state, `.dk/`, runner definitions, local agent outputs, Context Mode packages and private maintainer material. Retain runtime contracts and all tag self-test assets, including intentional fixture dotfiles. Synthetic poison files prove exclusion without copying real restricted data into tests.
 
-The canonical installer/image builder already stamps immutable source. Preserve its full validated stamp through source rebuild rather than adding a build hook or startup Git lookup. Valid stamped controls must preserve version/SHA/ref/repository; unstamped input stays honest. Packaging tests install in isolated homes/tool/bin/cache paths and prove init/setup/sync and user memory/override preservation. No artifact is published by these checks.
+The canonical installer/image builder already stamps immutable source. Preserve its full validated stamp through source rebuild rather than adding a build hook or startup Git lookup. Both existing valid canonical stamp shapes (sha/ref and sha/ref/repository) must survive with the source version and full SHA unchanged; repository remains optional when the producer omits it. Unstamped input stays honest. Packaging tests install in isolated homes/tool/bin/cache paths and prove init/setup/sync and user memory/override preservation. No artifact is published by these checks.
 
 ### Public guidance and incoming rights
 
@@ -133,7 +155,7 @@ Build review added T033 before real inventory/recovery proof: validate required 
 | Stage | Tasks | Entry / exit |
 |---|---|---|
 | 1 Preservation | T001–004 | No destructive authority needed; exit with complete private inventory + restored backup proof |
-| 2 Publication scope | T005–006 | Concrete packet then actual owner decision; T006 is held |
+| 2 Publication scope | T005–006 | Concrete packet and recorded T006 preparation authority; exclusions remain |
 | 3 Source/distribution/onboarding | T007–015 | Approved exact scope; exit with clean tree, bounded builds, accurate guidance and local smokes |
 | 4 History and hosted review | T016–020 | Approved scanner/input scope; exit with actual reviewed clearance or remain blocked |
 | 5 Selective retirement | T021–023 | Backup/history decisions; exact owner-approved clean candidates only |
@@ -161,6 +183,6 @@ Record the proposal in D-20261022-public-readiness-plan; it is not an owner ruli
 - Dirty worktrees and held #806 remain active; inventory and recheck rather than retire by age/ancestry alone.
 - Repo/organization/enterprise permissions and public-only controls can be unavailable; unknown is not protection or clearance.
 - Owner contacts, outside-human policy, scanner acquisition and container/heartbeat scope are future gates; no placeholder ships.
-- Broad provisional cleanup bounds must become exact at T007; stop/replan if the manifest or #806 changes.
+- Exact T007 candidate/consumer identities must be rechecked before action; new consumers or changed candidates stop affected work. Unrelated or unexplained changes remain protected and need separate reconciliation, never inferred clearance.
 - Build/package changes affect actual upgrade fixtures and licensing payloads; include those consumers in proof.
 - A final approval can stale immediately on ref/hosted drift; freeze/recheck and do not commit between authorization and action.
