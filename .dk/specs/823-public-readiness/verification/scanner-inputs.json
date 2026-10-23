@@ -1,0 +1,129 @@
+{
+  "clearance": false,
+  "coverage_policy": {
+    "git": "All explicit refs plus all stored blob, commit, tag and tree contents. Every stored tree supplies blob basenames; orphan blobs with no recoverable basename are coverage blockers.",
+    "hosted": "Explicit private UTF-8 files, bounded TAR/TAR.GZ/ZIP expansion and nested extraction; validated basenames retained within opaque isolated namespaces.",
+    "input_scope": "Explicit frozen private input manifest and self-contained bare mirror only; before/after identity checks; no ambient traversal.",
+    "result_semantics": "Execution, report validity and bounded input coverage are separate. Findings exit7 differs from error exit1. All findings block clearance; incomplete processing and unsupported inputs remain blockers.",
+    "suppression": "Explicit pinned config and nonempty path to an empty ignore file; source-root ignores absent; inline gitleaks:allow disabled; original ignore/config content scanned separately."
+  },
+  "format": "dk.readiness.scanner-inputs.v1",
+  "full_gate_run": false,
+  "hosted_content_scanned": false,
+  "limits": {
+    "archive_depth": 3,
+    "compressed_bytes": 33554432,
+    "decode_depth": 5,
+    "expanded_bytes": 100663296,
+    "input_bytes": 8388608,
+    "input_total_bytes": 67108864,
+    "member_bytes": 67108864,
+    "members": 4096,
+    "path_depth": 16,
+    "report_bytes": 8388608,
+    "report_findings": 10000,
+    "tar_bytes": 100663296,
+    "timeout_seconds": 120
+  },
+  "normalization": {
+    "clearance_always_false": true,
+    "fixed_schema_only": true,
+    "format": "dk.readiness.scanner.v1",
+    "opaque_ids_random": true,
+    "raw_reports_private": true,
+    "redaction": "Redaction100 is defense in depth; arbitrary keys, paths, authors, refs, messages, fingerprints, fragments, matches and secrets never enter normalized output.",
+    "rule_ids_fixed_to_pinned_corpus": true
+  },
+  "proof": {
+    "focused": {
+      "claims_real_detection": false,
+      "exit_code": 0,
+      "journal_id": "focused-da24e17d69994b5baff09aabe415d04c",
+      "junit_sha256": "d48ed111c2ff6924a93d0ba9818ad2283d6e86c6b42220980b26bd4ae00b0446",
+      "protocol_fixture_only": true,
+      "tests": 127,
+      "timed_out": false
+    },
+    "mode_probe": {
+      "child_mode": "0644",
+      "inherited_umask": "022",
+      "journal_mode": "0600",
+      "same_runner": true
+    },
+    "native": {
+      "actual_approved_binary": true,
+      "cases": [
+        "removed-history",
+        "separate-ref",
+        "orphan-object-content",
+        "hosted-plain",
+        "encoded",
+        "nested-archive",
+        "inline-allow-suppression",
+        "fingerprint-ignore-suppression",
+        "config-suppression",
+        "all-five-filename-contexts",
+        "unknown-object-context-blocker"
+      ],
+      "controls_passed": 16,
+      "controls_total": 16,
+      "filename_rule_families": [
+        "freemius-secret-key",
+        "hashicorp-tf-password",
+        "kubernetes-secret-yaml",
+        "nuget-config-password",
+        "pkcs12-file"
+      ],
+      "findings": 38,
+      "first_pass": false,
+      "journal_id": "native-fea67a46b58840e09d8c0b5caa6b16ac",
+      "proof_sha256": "8971fcad3f68fc5fe9fea942e89da6ce4acc7e95eeda189b6db865f57b814bf0",
+      "retained_failed_attempts": "Initial evaluator selection error, invalid AWS alphabet, synthetic path fixture generation and initial NuGet fixture were retained; corrected actual executions are separately bound.",
+      "standard_rule_families": [
+        "aws-access-token",
+        "gcp-api-key",
+        "generic-api-key",
+        "github-pat",
+        "stripe-access-token"
+      ]
+    },
+    "schema_sha256": "5689d1b03e8cf51e21aeb01c3870d8dc8eb6d554d70842f1f5ca7b06b65ee657"
+  },
+  "publication_authorized": false,
+  "real_repository_scanned": false,
+  "remaining_limits": [
+    "Pattern and entropy scanning does not establish private-prose absence, rights clearance or coverage of unknown provider families.",
+    "Decode depth5 is explicit; arbitrary encodings and deeper encoded content require separate review. Archive depth3, binary/non-UTF8 input, size limits and unavailable inputs cannot be silently cleared.",
+    "Bare mirrors with external alternates, promisor/shallow objects, replacement refs, unsafe local config or symlinks are refused.",
+    "Real binary PKCS12 payloads are unsupported content; native proof covers the filename-only rule with inert text and retains the binary coverage blocker.",
+    "Frozen fixture evidence does not cover subsequent source/ref/hosted changes. T017/T018/T020/T029 remain separate review and refresh work."
+  ],
+  "rules": {
+    "allowlist_sections_removed": 14,
+    "count": 222,
+    "entropy_rules": 130,
+    "license_sha256": "e3884b252b3bfc045e55be43a34d1e80da070bc6f804ac95bf4660e97d62ebc6",
+    "materialization": "Original corpus, transformed corpus and complete upstream MIT notice remain private. Tracked policy requires the verified private corpus; missing or changed bytes refuse.",
+    "other_matching_fields_preserved": true,
+    "private_corpus_sha256": "4c8c6a90ea46cfbb1732c3883968f389c3857ea569ec230f1adfe94a3c404865",
+    "tracked_policy_sha256": "85accba77738bb48f5849b030add990bbff2758c74dd647e9a04a14ff14e563d",
+    "upstream_commit": "83d9cd684c87d95d656c1458ef04895a7f1cbd8e",
+    "upstream_corpus_distributed": false,
+    "upstream_source_sha256": "e163e53b9e7e8a8511e77271e2b323ed057759542a6d988258afe3a1fa329caf"
+  },
+  "scanner": {
+    "approved_host": "darwin-arm64",
+    "asset": "gitleaks_8.30.1_darwin_arm64.tar.gz",
+    "asset_sha256": "b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5",
+    "binary_sha256": "ba52fb1bfabbcde42f032afad3d6e0b19dff8ed105229a16e7caa338bbc0e84f",
+    "corpus_sha256": "4c8c6a90ea46cfbb1732c3883968f389c3857ea569ec230f1adfe94a3c404865",
+    "name": "Gitleaks",
+    "policy_sha256": "85accba77738bb48f5849b030add990bbff2758c74dd647e9a04a14ff14e563d",
+    "rule_count": 222,
+    "rules_sha256": "a9658f4a8415de198728c0acf252261fc5f86f59e6992e5f9321fc79c0a4a9cf",
+    "source_sha256": "e163e53b9e7e8a8511e77271e2b323ed057759542a6d988258afe3a1fa329caf",
+    "version": "8.30.1"
+  },
+  "status": "focused-and-native-proof-complete-awaiting-review-and-full-gate",
+  "task": "T016"
+}

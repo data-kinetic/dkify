@@ -1,22 +1,33 @@
 #!/usr/bin/env python3
-"""Read-only readiness inventory; raw evidence belongs in an external private directory.
+"""Read-only readiness observations; evidence and approved scanner stay private.
 
 This maintainer helper establishes structural identity, never approval, legal clearance,
 secret absence or permission to mutate. Hosted metadata is an inventory of candidates,
-not a claim that downloadable content has been reviewed. No installation or deletion.
+not a claim that downloadable content has been reviewed. Scanner acquisition is
+limited to the approved private asset; no global installation or deletion.
 """
 from __future__ import annotations
 
 import argparse
 import copy
 import datetime
+import gzip
 import hashlib
+import io
 import json
 import os
+import platform
 import re
 import stat
+import sys
+import tarfile
 import tempfile
+import time
+import tomllib
+import unicodedata
+import urllib.request
 import uuid
+import zipfile
 from pathlib import Path
 
 from dkify import config, emit, proc
@@ -868,8 +879,617 @@ def restore_proof(project: Path, snapshot: dict, source: Path, destination: Path
         raise Refusal("invalid_backup") from None
 
 
+
+# Upstream v8.30.1 corpus with every allowlist removed; matching fields retained.
+# Configuration bytes and the full rule-ID closure are pinned independently.
+# Pattern coverage never substitutes for manual content/rights review.
+SCANNER_VERSION = "8.30.1"
+SCANNER_ASSET_SHA = "b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5"
+SCANNER_URL = "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_darwin_arm64.tar.gz"
+SCANNER_CONFIG_SHA = "85accba77738bb48f5849b030add990bbff2758c74dd647e9a04a14ff14e563d"
+SCANNER_CORPUS_SHA = "4c8c6a90ea46cfbb1732c3883968f389c3857ea569ec230f1adfe94a3c404865"
+SCANNER_SOURCE_SHA = "e163e53b9e7e8a8511e77271e2b323ed057759542a6d988258afe3a1fa329caf"
+SCANNER_SOURCE_COMMIT = "83d9cd684c87d95d656c1458ef04895a7f1cbd8e"
+SCANNER_LICENSE_SHA = "e3884b252b3bfc045e55be43a34d1e80da070bc6f804ac95bf4660e97d62ebc6"
+SCANNER_RULES = ('1password-secret-key', '1password-service-account-token', 'adafruit-api-key', 'adobe-client-id', 'adobe-client-secret', 'age-secret-key', 'airtable-api-key', 'airtable-personnal-access-token', 'algolia-api-key', 'alibaba-access-key-id', 'alibaba-secret-key', 'anthropic-admin-api-key', 'anthropic-api-key', 'artifactory-api-key', 'artifactory-reference-token', 'asana-client-id', 'asana-client-secret', 'atlassian-api-token', 'authress-service-client-access-key', 'aws-access-token', 'aws-amazon-bedrock-api-key-long-lived', 'aws-amazon-bedrock-api-key-short-lived', 'azure-ad-client-secret', 'beamer-api-token', 'bitbucket-client-id', 'bitbucket-client-secret', 'bittrex-access-key', 'bittrex-secret-key', 'cisco-meraki-api-key', 'clickhouse-cloud-api-secret-key', 'clojars-api-token', 'cloudflare-api-key', 'cloudflare-global-api-key', 'cloudflare-origin-ca-key', 'codecov-access-token', 'cohere-api-token', 'coinbase-access-token', 'confluent-access-token', 'confluent-secret-key', 'contentful-delivery-api-token', 'curl-auth-header', 'curl-auth-user', 'databricks-api-token', 'datadog-access-token', 'defined-networking-api-token', 'digitalocean-access-token', 'digitalocean-pat', 'digitalocean-refresh-token', 'discord-api-token', 'discord-client-id', 'discord-client-secret', 'doppler-api-token', 'droneci-access-token', 'dropbox-api-token', 'dropbox-long-lived-api-token', 'dropbox-short-lived-api-token', 'duffel-api-token', 'dynatrace-api-token', 'easypost-api-token', 'easypost-test-api-token', 'etsy-access-token', 'facebook-access-token', 'facebook-page-access-token', 'facebook-secret', 'fastly-api-token', 'finicity-api-token', 'finicity-client-secret', 'finnhub-access-token', 'flickr-access-token', 'flutterwave-encryption-key', 'flutterwave-public-key', 'flutterwave-secret-key', 'flyio-access-token', 'frameio-api-token', 'freemius-secret-key', 'freshbooks-access-token', 'gcp-api-key', 'generic-api-key', 'github-app-token', 'github-fine-grained-pat', 'github-oauth', 'github-pat', 'github-refresh-token', 'gitlab-cicd-job-token', 'gitlab-deploy-token', 'gitlab-feature-flag-client-token', 'gitlab-feed-token', 'gitlab-incoming-mail-token', 'gitlab-kubernetes-agent-token', 'gitlab-oauth-app-secret', 'gitlab-pat', 'gitlab-pat-routable', 'gitlab-ptt', 'gitlab-rrt', 'gitlab-runner-authentication-token', 'gitlab-runner-authentication-token-routable', 'gitlab-scim-token', 'gitlab-session-cookie', 'gitter-access-token', 'gocardless-api-token', 'grafana-api-key', 'grafana-cloud-api-token', 'grafana-service-account-token', 'harness-api-key', 'hashicorp-tf-api-token', 'hashicorp-tf-password', 'heroku-api-key', 'heroku-api-key-v2', 'hubspot-api-key', 'huggingface-access-token', 'huggingface-organization-api-token', 'infracost-api-token', 'intercom-api-key', 'intra42-client-secret', 'jfrog-api-key', 'jfrog-identity-token', 'jwt', 'jwt-base64', 'kraken-access-token', 'kubernetes-secret-yaml', 'kucoin-access-token', 'kucoin-secret-key', 'launchdarkly-access-token', 'linear-api-key', 'linear-client-secret', 'linkedin-client-id', 'linkedin-client-secret', 'lob-api-key', 'lob-pub-api-key', 'looker-client-id', 'looker-client-secret', 'mailchimp-api-key', 'mailgun-private-api-token', 'mailgun-pub-key', 'mailgun-signing-key', 'mapbox-api-token', 'mattermost-access-token', 'maxmind-license-key', 'messagebird-api-token', 'messagebird-client-id', 'microsoft-teams-webhook', 'netlify-access-token', 'new-relic-browser-api-token', 'new-relic-insert-key', 'new-relic-user-api-id', 'new-relic-user-api-key', 'notion-api-token', 'npm-access-token', 'nuget-config-password', 'nytimes-access-token', 'octopus-deploy-api-key', 'okta-access-token', 'openai-api-key', 'openshift-user-token', 'perplexity-api-key', 'pkcs12-file', 'plaid-api-token', 'plaid-client-id', 'plaid-secret-key', 'planetscale-api-token', 'planetscale-oauth-token', 'planetscale-password', 'postman-api-token', 'prefect-api-token', 'private-key', 'privateai-api-token', 'pulumi-api-token', 'pypi-upload-token', 'rapidapi-access-token', 'readme-api-token', 'rubygems-api-token', 'scalingo-api-token', 'sendbird-access-id', 'sendbird-access-token', 'sendgrid-api-token', 'sendinblue-api-token', 'sentry-access-token', 'sentry-org-token', 'sentry-user-token', 'settlemint-application-access-token', 'settlemint-personal-access-token', 'settlemint-service-access-token', 'shippo-api-token', 'shopify-access-token', 'shopify-custom-access-token', 'shopify-private-app-access-token', 'shopify-shared-secret', 'sidekiq-secret', 'sidekiq-sensitive-url', 'slack-app-token', 'slack-bot-token', 'slack-config-access-token', 'slack-config-refresh-token', 'slack-legacy-bot-token', 'slack-legacy-token', 'slack-legacy-workspace-token', 'slack-user-token', 'slack-webhook-url', 'snyk-api-token', 'sonar-api-token', 'sourcegraph-access-token', 'square-access-token', 'squarespace-access-token', 'stripe-access-token', 'sumologic-access-id', 'sumologic-access-token', 'telegram-bot-api-token', 'travisci-access-token', 'twilio-api-key', 'twitch-api-token', 'twitter-access-secret', 'twitter-access-token', 'twitter-api-key', 'twitter-api-secret', 'twitter-bearer-token', 'typeform-api-token', 'vault-batch-token', 'vault-service-token', 'yandex-access-token', 'yandex-api-key', 'yandex-aws-access-token', 'zendesk-secret-key')
+SCANNER_LIMITS = {"compressed_bytes": 32 * 1024 * 1024, "tar_bytes": 96 * 1024 * 1024,
+                  "member_bytes": 64 * 1024 * 1024, "expanded_bytes": 96 * 1024 * 1024,
+                  "members": 4096, "path_depth": 16, "archive_depth": 3,
+                  "input_bytes": 8 * 1024 * 1024, "input_total_bytes": 64 * 1024 * 1024,
+                  "report_bytes": 8 * 1024 * 1024, "report_findings": 10000,
+                  "decode_depth": 5, "timeout_seconds": 120}
+SCANNER_BLOCKERS = frozenset({"execution_failed", "timed_out", "report_missing", "report_invalid",
+                            "report_oversize", "unknown_rule", "exit_report_mismatch", "input_missing",
+                            "input_unreadable", "input_oversize", "input_binary", "input_drift",
+                            "archive_invalid", "archive_limit", "archive_unsupported", "coverage_missing",
+                            "git_unsafe", "objects_missing", "refs_missing", "object_path_context", "findings_present"})
+SCANNER_FORMAT = "dk.readiness.scanner.v1"
+
+
+def bounded_read(path: Path, maximum: int) -> bytes:
+    """Read only regular owned private files, bounded before allocating/parser use."""
+    info = path.lstat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+            or info.st_mode & 0o077 or info.st_size > maximum):
+        raise Refusal("bounded_input_refused")
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), "rb") as stream:
+        data = stream.read(maximum + 1)
+    after = path.lstat()
+    if (len(data) > maximum or any(getattr(info, k) != getattr(after, k)
+            for k in ("st_dev", "st_ino", "st_size", "st_mode", "st_mtime_ns", "st_ctime_ns"))):
+        raise Refusal("bounded_input_refused")
+    return data
+
+
+def private_child(parent: Path, prefix: str) -> Path:
+    child = parent / (prefix + uuid.uuid4().hex)
+    child.mkdir(mode=0o700)
+    child.chmod(0o700)
+    return child
+
+
+def archive_name(name: str) -> str:
+    """Portable namespace, rejecting aliases before any extraction."""
+    if (not isinstance(name, str) or not name or len(name) > 1024 or "\\" in name
+            or ":" in name or "\x00" in name or name.startswith("/")
+            or any(ord(c) < 32 or ord(c) == 127 for c in name)):
+        raise Refusal("archive_invalid")
+    name = name.removesuffix("/")
+    parts = name.split("/")
+    if (len(parts) > SCANNER_LIMITS["path_depth"] or any(p in {"", ".", ".."}
+            or p != p.rstrip(" .") or p.casefold() == ".git" for p in parts)
+            or unicodedata.normalize("NFC", name) != name):
+        raise Refusal("archive_invalid")
+    return name
+
+
+def archive_payloads(data: bytes, kind: str) -> list[tuple[str, bytes]]:
+    """Fully preflight a bounded archive; never call extract/extractall.
+
+    Gzip is expanded with a hard limit BEFORE tarfile sees any header, including
+    PAX/GNU metadata. ZIP uses declared AND observed bounds. Sparse/link/special
+    members and ambiguous namespaces fail closed.
+    """
+    if len(data) > SCANNER_LIMITS["compressed_bytes"]:
+        raise Refusal("archive_limit")
+    payloads, namespace, total = [], {}, 0
+
+    def reserve(name, size, directory):
+        nonlocal total
+        name = archive_name(name)
+        key = unicodedata.normalize("NFC", name).casefold()
+        if (key in namespace or len(namespace) >= SCANNER_LIMITS["members"]
+                or not integer(size, SCANNER_LIMITS["member_bytes"])):
+            raise Refusal("archive_invalid")
+        parts = key.split("/")
+        if any(namespace.get("/".join(parts[:n])) is False for n in range(1, len(parts))):
+            raise Refusal("archive_invalid")
+        if not directory and any(k.startswith(key + "/") for k in namespace):
+            raise Refusal("archive_invalid")
+        namespace[key] = directory
+        total += size
+        if total > SCANNER_LIMITS["expanded_bytes"]:
+            raise Refusal("archive_limit")
+        return name
+
+    try:
+        if kind in {"tar", "tar.gz"}:
+            if kind == "tar.gz":
+                with gzip.GzipFile(fileobj=io.BytesIO(data)) as stream:
+                    unpacked = stream.read(SCANNER_LIMITS["tar_bytes"] + 1)
+            else:
+                unpacked = data
+            if len(unpacked) > SCANNER_LIMITS["tar_bytes"]:
+                raise Refusal("archive_limit")
+            with tarfile.open(fileobj=io.BytesIO(unpacked), mode="r:") as archive:
+                for member in archive:
+                    if (not (member.isreg() or member.isdir()) or member.sparse is not None
+                            or any(k.startswith("GNU.sparse") for k in member.pax_headers)):
+                        raise Refusal("archive_invalid")
+                    name = reserve(member.name, member.size, member.isdir())
+                    if member.isdir():
+                        if member.size:
+                            raise Refusal("archive_invalid")
+                        continue
+                    with archive.extractfile(member) as stream:
+                        content = stream.read(SCANNER_LIMITS["member_bytes"] + 1)
+                    if len(content) != member.size:
+                        raise Refusal("archive_invalid")
+                    payloads.append((name, content))
+        elif kind == "zip":
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                for member in archive.infolist():
+                    mode = member.external_attr >> 16
+                    if (member.flag_bits & 1 or stat.S_IFMT(mode) not in {0, stat.S_IFREG, stat.S_IFDIR}
+                            or member.compress_type not in {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED}):
+                        raise Refusal("archive_invalid")
+                    name = reserve(member.filename, member.file_size, member.is_dir())
+                    if member.is_dir():
+                        if member.file_size:
+                            raise Refusal("archive_invalid")
+                        continue
+                    with archive.open(member) as stream:
+                        content = stream.read(SCANNER_LIMITS["member_bytes"] + 1)
+                    if len(content) != member.file_size:
+                        raise Refusal("archive_invalid")
+                    payloads.append((name, content))
+        else:
+            raise Refusal("archive_unsupported")
+    except (OSError, ValueError, EOFError, tarfile.TarError, zipfile.BadZipFile, RuntimeError):
+        raise Refusal("archive_invalid") from None
+    return payloads
+
+
+def scanner_environment(home: Path) -> dict:
+    # Gitleaks spawns Git itself: the sanitized environment must reach that child.
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "GITLEAKS_"))}
+    env.update(HOME=str(home), XDG_CONFIG_HOME=str(home), GIT_CONFIG_NOSYSTEM="1",
+               GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull,
+               GIT_CONFIG_COUNT="4", GIT_CONFIG_KEY_0="core.hooksPath", GIT_CONFIG_VALUE_0=os.devnull,
+               GIT_CONFIG_KEY_1="core.fsmonitor", GIT_CONFIG_VALUE_1="false",
+               GIT_CONFIG_KEY_2="protocol.allow", GIT_CONFIG_VALUE_2="never",
+               GIT_CONFIG_KEY_3="diff.external", GIT_CONFIG_VALUE_3="",
+               GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0",
+               GIT_NO_LAZY_FETCH="1", GIT_NO_REPLACE_OBJECTS="1")
+    return env
+
+
+# Exec in the same proc.run-owned process group. Limits affect only this child,
+# never the agent/test process or its inherited umask. Both supported hosts are POSIX.
+_SCANNER_EXEC = ("import os,resource,sys; "
+                 "resource.setrlimit(resource.RLIMIT_FSIZE,(int(sys.argv[1]),int(sys.argv[1]))); "
+                 "os.execv(sys.argv[2],sys.argv[2:])")
+
+
+def scanner_process(argv: list[str], journal: Path, *, timeout: float = 120) -> tuple[int, bool]:
+    """Retain actual invocation/results privately; no raw data in return/exception."""
+    started = time.monotonic()
+    write_private(journal, "invocation.json", {"argv": argv, "timeout": timeout,
+                  "started_at": datetime.datetime.now(datetime.UTC).isoformat()})
+    streams = []
+    try:
+        for name in ("stdout", "stderr"):
+            fd = os.open(journal / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            os.fchmod(fd, 0o600)
+            streams.append(os.fdopen(fd, "wb"))
+        rc, _out, _err, timed = proc.run(
+            [sys.executable, "-I", "-B", "-c", _SCANNER_EXEC,
+             str(SCANNER_LIMITS["report_bytes"]), *argv], cwd=journal,
+            env=scanner_environment(journal), timeout=timeout, stdout=streams[0], stderr=streams[1])
+    except OSError:
+        rc, timed = 1, False
+    finally:
+        for stream in streams:
+            stream.close()
+    # A scanner-created report inherits the ordinary child mask, but the parent
+    # is private and we tighten its mode before reading or retaining it.
+    report = journal / "report.json"
+    if report.exists() and not report.is_symlink() and report.is_file():
+        report.chmod(0o600)
+    write_private(journal, "execution.json", {"exit_code": rc, "timed_out": timed,
+                  "finished_at": datetime.datetime.now(datetime.UTC).isoformat(),
+                  "duration_seconds": time.monotonic() - started})
+    return rc, timed
+
+
+def scanner_config(path: Path) -> bytes:
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_size > 32768:
+        raise Refusal("scanner_config_mismatch")
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), "rb") as stream:
+        data = stream.read(32769)
+    if hashlib.sha256(data).hexdigest() != SCANNER_CONFIG_SHA:
+        raise Refusal("scanner_config_mismatch")
+    if tomllib.loads(data.decode()).get("extend") != {"path": "upstream-unsuppressed.toml"}:
+        raise Refusal("scanner_config_mismatch")
+    return data
+
+
+def scanner_corpus(original: bytes) -> bytes:
+    """Remove suppression sections from the immutable upstream corpus only."""
+    if hashlib.sha256(original).hexdigest() != SCANNER_SOURCE_SHA:
+        raise Refusal("scanner_corpus_mismatch")
+    lines, suppressed = [], False
+    for line in original.decode().splitlines(keepends=True):
+        if re.match(r"^\s*\[", line):
+            header = line.strip().strip("[]").split(".")
+            suppressed = any(part in {"allowlist", "allowlists"} for part in header)
+        if not suppressed:
+            lines.append(line)
+    corpus = "".join(lines).encode()
+    before, after = tomllib.loads(original.decode()), tomllib.loads(corpus.decode())
+    if (hashlib.sha256(corpus).hexdigest() != SCANNER_CORPUS_SHA
+            or tuple(sorted(r["id"] for r in after["rules"])) != SCANNER_RULES
+            or len(before["rules"]) != len(after["rules"])
+            or any({k: v for k, v in left.items() if k not in {"allowlist", "allowlists"}} != right
+                   for left, right in zip(before["rules"], after["rules"]))
+            or "allowlist" in after or "allowlists" in after):
+        raise Refusal("scanner_corpus_mismatch")
+    return corpus
+
+
+def acquire_scanner_corpus(target: Path) -> None:
+    for remote, local, expected in (("config/gitleaks.toml", "upstream-config.toml", SCANNER_SOURCE_SHA),
+                                    ("LICENSE", "upstream-license.txt", SCANNER_LICENSE_SHA)):
+        try:
+            url = "https://raw.githubusercontent.com/gitleaks/gitleaks/" + SCANNER_SOURCE_COMMIT + "/" + remote
+            with urllib.request.urlopen(url, timeout=30) as response:
+                data = response.read(2 * 1024 * 1024 + 1)
+        except (OSError, ValueError):
+            raise Refusal("scanner_corpus_unavailable") from None
+        if hashlib.sha256(data).hexdigest() != expected:
+            raise Refusal("scanner_corpus_mismatch")
+        write_blob(target, local, data)
+    write_blob(target, "upstream-unsuppressed.toml", scanner_corpus(bounded_read(target / "upstream-config.toml", 2 * 1024 * 1024)))
+
+
+def acquire_scanner(project: Path, destination: Path) -> dict:
+    """Acquire exactly the owner-approved host asset; no global installation."""
+    if platform.system() != "Darwin" or platform.machine() != "arm64":
+        raise Refusal("unapproved_scanner_host")
+    private = private_directory(destination, project)
+    target = private_child(private, "scanner-")
+    try:
+        with urllib.request.urlopen(SCANNER_URL, timeout=30) as response:
+            data = response.read(SCANNER_LIMITS["compressed_bytes"] + 1)
+    except (OSError, ValueError):
+        raise Refusal("scanner_acquisition_failed") from None
+    identity = install_scanner_archive(data, target)
+    acquire_scanner_corpus(target)
+    return identity
+
+
+def install_scanner_archive(data: bytes, target: Path) -> dict:
+    """Digest verification precedes even archive header interpretation."""
+    if (len(data) > SCANNER_LIMITS["compressed_bytes"]
+            or hashlib.sha256(data).hexdigest() != SCANNER_ASSET_SHA):
+        raise Refusal("scanner_archive_mismatch")
+    write_blob(target, "approved-asset.tar.gz", data)
+    payloads = archive_payloads(data, "tar.gz")
+    names = [name for name, _ in payloads]
+    if names.count("gitleaks") != 1 or set(names) - {"gitleaks", "LICENSE", "README.md"}:
+        raise Refusal("scanner_archive_invalid")
+    for name, body in payloads:
+        write_blob(target, name, body)
+    binary = target / "gitleaks"
+    binary.chmod(0o700)
+    version_journal = private_child(target, "version-")
+    rc, timed = scanner_process([str(binary), "version"], version_journal)
+    version = bounded_read(version_journal / "stdout", 1024).strip()
+    if rc or timed or version != SCANNER_VERSION.encode():
+        raise Refusal("scanner_version_mismatch")
+    identity = {"format": "dk.readiness.scanner-tool.v1", "version": SCANNER_VERSION,
+                "asset_sha256": SCANNER_ASSET_SHA,
+                "binary_sha256": hashlib.sha256(bounded_read(binary, SCANNER_LIMITS["member_bytes"])).hexdigest(),
+                "binary_mode": 0o700}
+    write_private(target, "tool.json", identity)
+    return identity
+
+
+def validate_scanner(tool: Path) -> dict:
+    record = read_private(tool / "tool.json")
+    binary = bounded_read(tool / "gitleaks", SCANNER_LIMITS["member_bytes"])
+    # Recheck the pinned archive as the trust root, not a self-asserted receipt.
+    asset = bounded_read(tool / "approved-asset.tar.gz", SCANNER_LIMITS["compressed_bytes"])
+    if hashlib.sha256(asset).hexdigest() != SCANNER_ASSET_SHA:
+        raise Refusal("scanner_identity_mismatch")
+    originals = dict(archive_payloads(asset, "tar.gz"))
+    if (not isinstance(record, dict) or record.get("version") != SCANNER_VERSION
+            or record.get("asset_sha256") != SCANNER_ASSET_SHA or originals.get("gitleaks") != binary
+            or record.get("binary_sha256") != hashlib.sha256(binary).hexdigest()
+            or stat.S_IMODE((tool / "gitleaks").stat().st_mode) != 0o700):
+        raise Refusal("scanner_identity_mismatch")
+    original = bounded_read(tool / "upstream-config.toml", 2 * 1024 * 1024)
+    if (scanner_corpus(original) != bounded_read(tool / "upstream-unsuppressed.toml", 2 * 1024 * 1024)
+            or hashlib.sha256(bounded_read(tool / "upstream-license.txt", 32768)).hexdigest() != SCANNER_LICENSE_SHA):
+        raise Refusal("scanner_corpus_mismatch")
+    return record
+
+
+def scanner_report(path: Path, rc: int, timed: bool) -> tuple[list[dict], list[str], bool]:
+    blockers = ["timed_out"] if timed else []
+    if rc not in {0, 7}:
+        blockers.append("execution_failed")
+    try:
+        if path.lstat().st_size > SCANNER_LIMITS["report_bytes"]:
+            return [], sorted(set(blockers + ["report_oversize"])), False
+        raw = bounded_read(path, SCANNER_LIMITS["report_bytes"])
+        report = json.loads(raw)
+    except FileNotFoundError:
+        return [], sorted(set(blockers + ["report_missing"])), False
+    except (OSError, ValueError, Refusal, RecursionError):
+        return [], sorted(set(blockers + ["report_invalid"])), False
+    if not isinstance(report, list) or len(report) > SCANNER_LIMITS["report_findings"]:
+        return [], sorted(set(blockers + ["report_invalid"])), False
+    normalized = []
+    for finding in report:
+        if not isinstance(finding, dict):
+            return [], sorted(set(blockers + ["report_invalid"])), False
+        rule = finding.get("RuleID")
+        if not isinstance(rule, str) or rule not in SCANNER_RULES:
+            return [], sorted(set(blockers + ["unknown_rule"])), False
+        # Required fields establish the actual Gitleaks JSON shape. Values remain
+        # private; arbitrary additional fields/keys are never projected.
+        if (any(not isinstance(finding.get(k), str) for k in ("File", "Secret", "Match"))
+                or not integer(finding.get("StartLine")) or not integer(finding.get("EndLine"))
+                or finding["EndLine"] < finding["StartLine"]):
+            return [], sorted(set(blockers + ["report_invalid"])), False
+        normalized.append({"finding_id": uuid.uuid4().hex, "rule_id": rule})
+    if (rc == 0 and normalized) or (rc == 7 and not normalized):
+        blockers.append("exit_report_mismatch")
+    return normalized, sorted(set(blockers)), True
+
+
+def archive_kind(data: bytes) -> str | None:
+    if data.startswith(b"PK\x03\x04") or data.startswith(b"PK\x05\x06"):
+        return "zip"
+    if data.startswith(b"\x1f\x8b"):
+        return "tar.gz"
+    if len(data) > 262 and data[257:262] == b"ustar":
+        return "tar"
+    return None
+
+
+def materialize_scanner_inputs(entries: list[dict], destination: Path) -> tuple[list[dict], list[str]]:
+    """Scan every explicit input in isolated namespaces, including ignore/config files.
+
+    Sources must already be private regular files. Archive expansion is shared
+    across every nested input; explicit policy prevents ignore suppression while
+    validated basenames preserve upstream filename-aware rules.
+    Originals and the mapping remain private and unchanged.
+    """
+    mapping, blockers, expanded = [], [], 0
+    if not isinstance(entries, list) or not entries or len(entries) > SCANNER_LIMITS["members"]:
+        raise Refusal("invalid_scanner_inputs")
+    seen = set()
+    for entry in entries:
+        if (not isinstance(entry, dict) or not {"input_id", "path", "sha256", "surface"} <= set(entry)
+                or set(entry) - {"input_id", "path", "sha256", "surface", "logical_name"}
+                or not matches(entry["input_id"], r"[0-9a-f]{32}") or entry["input_id"] in seen
+                or not matches(entry["sha256"], r"[0-9a-f]{64}") or not isinstance(entry["path"], str)
+                or entry["surface"] not in {"history", "hosted", "object"}):
+            raise Refusal("invalid_scanner_inputs")
+        seen.add(entry["input_id"])
+
+    def add(data, entry, depth, member):
+        nonlocal expanded
+        expanded += len(data)
+        if expanded > SCANNER_LIMITS["input_total_bytes"] or len(mapping) >= SCANNER_LIMITS["members"]:
+            raise Refusal("archive_limit")
+        kind = archive_kind(data)
+        if kind:
+            if depth >= SCANNER_LIMITS["archive_depth"]:
+                raise Refusal("archive_limit")
+            for name, content in archive_payloads(data, kind):
+                add(content, entry, depth + 1, member + [name])
+            return
+        if len(data) > SCANNER_LIMITS["input_bytes"]:
+            raise Refusal("input_oversize")
+        # Gitleaks silently skips binary/unsupported encodings. Make that gap explicit.
+        try:
+            data.decode("utf-8")
+        except UnicodeDecodeError:
+            raise Refusal("input_binary") from None
+        if b"\0" in data:
+            raise Refusal("input_binary")
+        # Keep the original basename for the five upstream filename-aware rules.
+        # An opaque parent isolates each namespace: an original .gitleaksignore
+        # can never occupy the scan root, and the explicit empty-ignore FILE wins.
+        name = archive_name(Path(member[-1] if member else entry.get("logical_name", entry["path"])).name)
+        parent = private_child(destination, "")
+        saved = write_blob(parent, name, data)
+        saved["artifact"] = parent.name + "/" + name
+        mapping.append({"input_id": entry["input_id"], "surface": entry["surface"],
+                        "original_path": entry["path"], "members": member, **saved})
+
+    for entry in entries:
+        try:
+            path = Path(entry["path"])
+            # Restrictive ancestry, no links/external traversal, no repository input.
+            for part in [path, *path.parents]:
+                if part.is_symlink():
+                    raise Refusal("input_unreadable")
+                info = part.stat()
+                if (info.st_uid not in {0, os.getuid()}
+                        or (info.st_mode & 0o022 and not info.st_mode & stat.S_ISVTX)):
+                    raise Refusal("input_unreadable")
+            if any((p / ".git").exists() for p in path.parents):
+                raise Refusal("input_unreadable")
+            if path.parent.stat().st_mode & 0o077:
+                raise Refusal("input_unreadable")
+            if path.lstat().st_size > SCANNER_LIMITS["input_bytes"]:
+                raise Refusal("input_oversize")
+            data = bounded_read(path, SCANNER_LIMITS["input_bytes"])
+            if hashlib.sha256(data).hexdigest() != entry["sha256"]:
+                raise Refusal("input_drift")
+            add(data, entry, 0, [])
+        except FileNotFoundError:
+            blockers.append("input_missing")
+        except (OSError, Refusal) as exc:
+            code = str(exc) if isinstance(exc, Refusal) and str(exc) in SCANNER_BLOCKERS else "input_unreadable"
+            blockers.append(code)
+    return mapping, sorted(set(blockers))
+
+
+def scanner_git_identity(source: Path) -> dict:
+    """Accept only self-contained bare mirrors with inert, known configuration."""
+    try:
+        for root, directories, files in os.walk(source, followlinks=False):
+            if len(directories) + len(files) > SCANNER_LIMITS["members"] * 8:
+                raise Refusal("git_unsafe")
+            if any((Path(root) / name).is_symlink() for name in directories + files):
+                raise Refusal("git_unsafe")
+        if any((source / name).exists() for name in
+               ("shallow", "objects/info/alternates", "objects/info/http-alternates", ".gitleaksignore")):
+            raise Refusal("git_unsafe")
+        if any((source / "objects/pack").glob("*.promisor")):
+            raise Refusal("git_unsafe")
+        allowed = {"core.repositoryformatversion=0", "core.repositoryformatversion=1", "core.filemode=true",
+                   "core.filemode=false", "core.bare=true", "core.ignorecase=true", "core.precomposeunicode=true",
+                   "extensions.objectformat=sha256"}
+        # Inspect without expanding include directives before running any command
+        # that consumes repository-local configuration.
+        settings = git(source, "config", "--no-includes", "--file", str(source / "config"), "--list").decode().splitlines()
+        if not set(settings) <= allowed:
+            raise Refusal("git_unsafe")
+        if git(source, "rev-parse", "--is-bare-repository").strip() != b"true":
+            raise Refusal("git_unsafe")
+        if git(source, "rev-parse", "--absolute-git-dir").strip() != os.fsencode(source.resolve()):
+            raise Refusal("git_unsafe")
+        refs = git(source, "for-each-ref", "--format=%(refname) %(objectname)").decode().splitlines()
+        if not refs or any(line.startswith("refs/replace/") for line in refs):
+            raise Refusal("refs_missing")
+        objects = git(source, "cat-file", "--batch-all-objects", "--batch-check=%(objectname) %(objecttype) %(objectsize)").decode().splitlines()
+        if not objects or len(objects) > SCANNER_LIMITS["members"]:
+            raise Refusal("objects_missing")
+        git(source, "fsck", "--full", "--strict", "--no-reflogs", "--no-dangling")
+        return {"refs": refs, "objects": objects}
+    except (OSError, ValueError, Refusal) as exc:
+        if isinstance(exc, Refusal) and str(exc) in {"git_unsafe", "objects_missing", "refs_missing"}:
+            raise
+        raise Refusal("git_unsafe") from None
+
+
+def scanner_git_entries(source: Path, expected: dict, destination: Path) -> list[dict]:
+    actual = scanner_git_identity(source)
+    if actual != expected:
+        raise Refusal("input_drift")
+    entries, object_mapping, total, names = [], [], 0, {}
+    # Every stored tree supplies blob basenames, including unreachable trees.
+    # Do not assume one rev-list display name covers every historical alias.
+    name_count = 0
+    for line in actual["objects"]:
+        oid, kind, _size = line.split(" ")
+        if kind == "tree":
+            for row in git(source, "ls-tree", "-z", oid).split(b"\0"):
+                if row:
+                    header, name = row.split(b"\t", 1)
+                    _mode, member_kind, member_oid = header.decode().split(" ")
+                    if member_kind == "blob":
+                        names.setdefault(member_oid, set()).add(os.fsdecode(name))
+                        name_count += 1
+                        if name_count > SCANNER_LIMITS["members"]:
+                            raise Refusal("input_oversize")
+    for line in actual["objects"]:
+        oid, kind, size_text = line.split(" ")
+        if not matches(oid, r"[0-9a-f]{40}|[0-9a-f]{64}") or kind not in {"blob", "tree", "commit", "tag"}:
+            raise Refusal("objects_missing")
+        size = int(size_text)
+        total += size
+        if size > SCANNER_LIMITS["input_bytes"] or total > SCANNER_LIMITS["input_total_bytes"]:
+            raise Refusal("input_oversize")
+        # Tree names are scanned in Git's printable representation, never checked out.
+        data = git(source, "cat-file", "-p", oid)
+        name = uuid.uuid4().hex
+        saved = write_blob(destination, name, data)
+        for logical_name in sorted(names.get(oid, {name})):
+            entries.append({"input_id": uuid.uuid4().hex, "path": str(destination / name),
+                            "sha256": saved["sha256"], "surface": "object", "logical_name": logical_name})
+            object_mapping.append({"input_id": entries[-1]["input_id"], "oid": oid, "type": kind,
+                                   "path_context_known": kind != "blob" or oid in names, **saved})
+    write_private(destination, "object-mapping.json", object_mapping)
+    return entries
+
+
+def run_scanner(project: Path, tool: Path, config_path: Path, destination: Path,
+                entries: list[dict], *, expected_inputs: int, unavailable_inputs: int = 0,
+                bare: Path | None = None, expected_git: dict | None = None) -> dict:
+    """Invoke only the verified tool, on explicit private inputs; return safe metadata."""
+    private_directory(tool, project)
+    private = private_directory(destination, project)
+    tool_identity = validate_scanner(tool)
+    configuration = scanner_config(config_path)
+    if (not integer(expected_inputs, SCANNER_LIMITS["members"]) or not integer(unavailable_inputs)
+            or not isinstance(entries, list)):
+        raise Refusal("invalid_scanner_inputs")
+    run = private_child(private, "scan-")
+    write_private(run, "inputs.json", {"entries": entries, "expected_inputs": expected_inputs,
+                                       "unavailable_inputs": unavailable_inputs, "git": expected_git})
+    write_blob(run, "rules.toml", configuration)
+    write_blob(run, "empty.ignore", b"")
+    materialized = private_child(run, "materialized-")
+    blockers = []
+    if len(entries) != expected_inputs or unavailable_inputs:
+        blockers.append("coverage_missing")
+    requested_entries = list(entries)
+    git_ok = False
+    if bare is not None:
+        try:
+            private_directory(bare, project)
+            objects = private_child(run, "objects-")
+            requested_entries += scanner_git_entries(bare, expected_git, objects)
+            if any(not row["path_context_known"] for row in read_private(objects / "object-mapping.json")):
+                blockers.append("object_path_context")
+            git_ok = True
+        except (OSError, ValueError, Refusal) as exc:
+            blockers.append(str(exc) if isinstance(exc, Refusal) and str(exc) in SCANNER_BLOCKERS else "git_unsafe")
+    if requested_entries:
+        mapping, errors = materialize_scanner_inputs(requested_entries, materialized)
+        blockers.extend(errors)
+    else:
+        mapping = []
+        blockers.append("coverage_missing")
+    write_private(run, "mapping.json", mapping)
+    findings, reports, executions = [], [], []
+    for mode, source in ([("git", bare)] if git_ok else []) + ([("dir", materialized)] if mapping else []):
+        journal = private_child(run, "invocation-")
+        # Both config-relative and cwd-relative extension resolution select the
+        # same verified corpus. No absolute private path enters tracked policy.
+        write_blob(journal, "rules.toml", configuration)
+        write_blob(journal, "upstream-unsuppressed.toml", bounded_read(tool / "upstream-unsuppressed.toml", 2 * 1024 * 1024))
+        argv = [str(tool / "gitleaks"), mode, str(source), "--config", str(journal / "rules.toml"),
+                "--gitleaks-ignore-path", str(run / "empty.ignore"), "--ignore-gitleaks-allow",
+                "--redact=100", "--no-banner", "--no-color", "--log-level=error", "--exit-code=7",
+                "--report-format=json", "--report-path", str(journal / "report.json"),
+                "--max-decode-depth=" + str(SCANNER_LIMITS["decode_depth"]), "--max-archive-depth=0",
+                "--max-target-megabytes=8", "--timeout=120"]
+        if mode == "git":
+            argv.append("--log-opts=--all --full-history --no-ext-diff --no-textconv")
+        rc, timed = scanner_process(argv, journal, timeout=SCANNER_LIMITS["timeout_seconds"])
+        rows, errors, valid = scanner_report(journal / "report.json", rc, timed)
+        findings.extend({**row, "surface": "history" if mode == "git" else "materialized"} for row in rows)
+        blockers.extend(errors)
+        executions.append(rc in {0, 7} and not timed)
+        reports.append(valid)
+    if git_ok:
+        try:
+            if scanner_git_identity(bare) != expected_git:
+                blockers.append("input_drift")
+        except Refusal:
+            blockers.append("input_drift")
+    for entry in entries:
+        try:
+            if hashlib.sha256(bounded_read(Path(entry["path"]), SCANNER_LIMITS["input_bytes"])).hexdigest() != entry["sha256"]:
+                blockers.append("input_drift")
+        except (OSError, Refusal):
+            blockers.append("input_drift")
+    if findings:
+        blockers.append("findings_present")
+    blockers = sorted(set(blockers))
+    result = {"format": SCANNER_FORMAT, "run_id": uuid.uuid4().hex, "version": SCANNER_VERSION,
+              "asset_sha256": SCANNER_ASSET_SHA, "binary_sha256": tool_identity["binary_sha256"],
+              "config_sha256": SCANNER_CONFIG_SHA, "rules_sha256": digest(SCANNER_RULES),
+              "corpus_source_sha256": SCANNER_SOURCE_SHA, "corpus_sha256": SCANNER_CORPUS_SHA,
+              "input_digest": digest({"entries": entries, "git": expected_git}),
+              "requested_inputs": expected_inputs, "materialized_inputs": len(mapping),
+              "unavailable_inputs": unavailable_inputs, "invocations": len(executions),
+              "execution_ok": bool(executions) and all(executions),
+              "reports_valid": bool(reports) and all(reports),
+              "coverage_complete": bool(executions) and not (set(blockers) - {"findings_present"}),
+              "findings_count": len(findings), "findings": findings, "blockers": blockers,
+              "clearance": False,
+              "limits": dict(SCANNER_LIMITS),
+              "manual_review_required": True}
+    write_private(run, "normalized.json", result)
+    return result
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    class SafeParser(argparse.ArgumentParser):
+        def error(self, message):
+            # argparse's default error repeats raw arguments and private routes.
+            self.exit(2, "Invalid readiness arguments\n")
+    parser = SafeParser(description=__doc__)
     parser.add_argument("--json", action="store_true", help="Emit public-safe NDJSON")
     sub = parser.add_subparsers(dest="operation", required=True)
     inventory = sub.add_parser("inventory", help="Capture private local and optional hosted metadata")
@@ -882,6 +1502,15 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("--manifest", type=Path, required=True, help="Frozen private inventory JSON")
     check.add_argument("--current", type=Path, required=True, help="Fresh private inventory JSON")
     check.add_argument("--dispositions", type=Path, help="Private exact item dispositions JSON")
+    acquire = sub.add_parser("scanner-acquire", help="Acquire only the approved pinned host scanner privately")
+    acquire.add_argument("--project", type=Path, required=True, help="Explicit repository checkout")
+    acquire.add_argument("--private-dir", type=Path, required=True, help="Owned 0700 external private directory")
+    scan = sub.add_parser("scanner-run", help="Scan frozen explicit private inputs; never establish clearance")
+    scan.add_argument("--project", type=Path, required=True, help="Explicit repository checkout")
+    scan.add_argument("--private-dir", type=Path, required=True, help="Owned 0700 external evidence directory")
+    scan.add_argument("--tool-dir", type=Path, required=True, help="Private verified approved scanner directory")
+    scan.add_argument("--config", type=Path, required=True, help="Pinned audit configuration")
+    scan.add_argument("--inputs", type=Path, required=True, help="Frozen private input manifest")
     for operation in ("backup", "restore-proof"):
         action = sub.add_parser(operation, help="Capture private recovery state" if operation == "backup" else "Prove recovery in empty private scratch")
         action.add_argument("--project", type=Path, required=True, help="Explicit unchanged source checkout")
@@ -894,7 +1523,20 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     emit.configure(json_mode=args.json, project=None)
     try:
-        if args.operation == "inventory":
+        if args.operation == "scanner-acquire":
+            payload = acquire_scanner(args.project, args.private_dir)
+            emit.event("scanner_acquired", "Verified scanner retained privately", **payload)
+            code = 0
+        elif args.operation == "scanner-run":
+            record = read_private(args.inputs)
+            payload = run_scanner(args.project, args.tool_dir, args.config, args.private_dir,
+                                  record["entries"], expected_inputs=record["expected_inputs"],
+                                  unavailable_inputs=record["unavailable_inputs"],
+                                  bare=Path(record["bare"]) if record.get("bare") else None,
+                                  expected_git=record.get("git"))
+            code = int(bool(payload["blockers"]))
+            emit.event("scanner_finished", "Private scan evidence retained", **payload)
+        elif args.operation == "inventory":
             if bool(args.hosted) != bool(args.repository):
                 raise Refusal("hosted_scope_required")
             private = private_directory(args.private_dir, args.project)
