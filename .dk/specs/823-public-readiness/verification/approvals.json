@@ -1,0 +1,153 @@
+{
+  "format": "dk.readiness.approvals.v1",
+  "task": "T006",
+  "recorded_at": "2026-10-23T01:21:57.257811+00:00",
+  "status": "preparation-authority-recorded-with-exclusions",
+  "authority": {
+    "owner": "Nick",
+    "instruction_verbatim": "sqaush 830, then proceed to /dk-build with auto commit, all stages and pr at the end autoclose dont ask",
+    "reference": "Owner continuation instruction in the active conversation, reproduced in the lead-issued T006 brief.",
+    "provenance": "Worker records the exact instruction supplied by the lead; independent lead review matches it to the original conversation before task verification.",
+    "instruction_timestamp": null,
+    "signature": null,
+    "interpretation": "Continue previously presented reversible preparation, automatic task commits and preparation PR completion within the bound proposal and its proof requirements. This is not a new rights grant or blanket approval of missing facts and separately held operator decisions."
+  },
+  "binding": {
+    "private_packet_sha256": "e879aff4c61ed81948391a573484a9b4b13cf4991d3040a8d046181241df345b",
+    "snapshot_id": "c1d9b0ca922e40d38cc31a7ab0d134c1",
+    "source_sha": "0370ab2eefa98393204d67f9cdc13c9bc5fa81b9",
+    "observed_at": "2026-10-22T21:43:52.806030Z",
+    "scope_digest": "f74f19e41fa7bc546c0248ee98943e306cdf9fc6cd23af976da479c70bdc3d0f",
+    "record_preparation_head": "4a3eefa9b3c3cc84a765685890950399f598fcd1",
+    "public_proposal_sha256": {
+      "publication-proposal.md": "d1e5c8bcbe2a7302c0551c808c260390b532635a4175fc8ba57818d1be7caa0f",
+      "rights-matrix.json": "56f1ebe1c3e73207d7cd97458a3280cb669be93a3738b0c9bf741fd8b226ba65",
+      "maintainer-proposal.md": "66ea6553557a1365e9507ab64b488f055540d9c8de10fb35c44ec2b053f23cb7",
+      "retirement-proposal.json": "77441ca4e431317e29a7758779190f54ba4f176acec6e9c5765cbaa0ab9d07a8"
+    },
+    "rule": "The packet hash binds the frozen decision scope; the scope digest binds only its inventory observation. The preparation head is context, not a refreshed inventory, backup or exposure approval."
+  },
+  "approved_preparation": [
+    {
+      "category": "exact-source-cleanup",
+      "scope": "Previously proposed reversible database, draft and prose cleanup only.",
+      "conditions": "T007 must refresh affected identities and preservation, reconcile unexplained changes, lock exact approved paths and consumers, update plan/tasks and rerun graph/analyze. T008 requires actual database restoration, SQLite integrity and no-caller proof. Preserve active and held work and durable guidance."
+    },
+    {
+      "category": "container-relocation",
+      "scope": "Coherent image/ to containers/dkify/ relocation of the proposed inputs and declared consumers.",
+      "conditions": "T007 exact scope; T010 target-commit current/legacy layout selection, all consumers and old/current two-platform proof without publishing. Component notices/source obligations remain unresolved until reviewed."
+    },
+    {
+      "category": "bounded-distribution-and-onboarding",
+      "scope": "The packet payload allowlist, canonical stamp preservation and truthful isolated source onboarding.",
+      "conditions": "Retain required runtime resources, fixture dotfiles and license closure; prove direct and rebuilt identities, poison exclusion and user-file preservation. No artifact publication or dependency/startup exception."
+    },
+    {
+      "category": "runner-and-heartbeat-source-preparation",
+      "scope": "The proposed narrowly scoped source archival preparation.",
+      "conditions": "Exact preservation and current operational/monitoring dependency proof are mandatory before archival. Any unresolved actual monitoring disposition stays blocked; source deletion cannot imply disabled services or monitoring. No host, other-repository or remote-policy change."
+    },
+    {
+      "category": "pinned-scanner-acquisition-and-execution",
+      "scope": "Only the selected host asset and bounded inputs below.",
+      "conditions": "Verify publisher checksum before safe extraction and execution; retain raw output privately; no tool installation or scan is performed by T006."
+    }
+  ],
+  "scanner": {
+    "tool": "Gitleaks",
+    "version": "8.30.1",
+    "selected_host": "darwin-arm64",
+    "asset": "gitleaks_8.30.1_darwin_arm64.tar.gz",
+    "asset_url": "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_darwin_arm64.tar.gz",
+    "publisher_sha256": "b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5",
+    "acquisition": "Acquire only this pinned host asset into an owned restrictive external private directory. Verify checksum before safe extraction and execution. No package manager, global PATH change, floating version or additional tool.",
+    "inputs": "Frozen explicit private mirror of proposed exposed local/remote/PR object closure and explicit safely acquired hosted logs/artifacts/attachments and unpacked files; exact inputs and current identities must be bound before execution.",
+    "execution_controls": [
+      "Pin verified binary, config and rule digests.",
+      "Keep stdout, stderr and raw findings private; publish only allowlisted metadata.",
+      "Bound archive extraction, decoding and size; refuse traversal or external symlink targets.",
+      "Do not scan machine home, DK-OS or other repositories.",
+      "Prove seeded history/ref/hosted findings and redaction; do not suppress unexplained real matches.",
+      "Unavailable inputs remain blockers; checksum integrity is not independent attestation or content clearance."
+    ],
+    "acquired_in_T006": false,
+    "executed_in_T006": false
+  },
+  "existing_grants_retained": {
+    "default": "Apache-2.0 for dkify-owned material",
+    "scaffold": "MIT-0 only for the existing exact REUSE.toml paths recorded in rights-matrix.json",
+    "holder": "Data Kinetic Corp",
+    "dkav3": "Existing explicit Apache-2.0 schema/corpus grant, with provenance and pinned bytes retained",
+    "new_grant": false,
+    "restriction": "No license-text change, scope expansion, assignment, rights waiver or reopening of settled grants; independent third-party terms remain effective."
+  },
+  "excluded_decisions": [
+    {
+      "category": "security-contact",
+      "status": "unknown",
+      "approved_value": null,
+      "blocks": "T014 security reporting completion until an actual monitored private route and publication consent are approved and usable; no placeholder.",
+      "verified_limit": "Lead reports no usable monitored private route verified; current private-reporting availability is unverified."
+    },
+    {
+      "category": "maintainer-ownership",
+      "status": "unknown",
+      "approved_value": null,
+      "blocks": "T014 CODEOWNERS completion until actual handles, scopes, access and availability are approved; no invented identity.",
+      "verified_limit": "Lead verified repository-admin access, but no explicit human ownership scope or availability decision was supplied; CODEOWNERS cannot be inferred from access alone."
+    },
+    {
+      "category": "human-contribution-policy",
+      "status": "proposal-only",
+      "blocks": "Any new policy claim requires actual authority; retain outside human authorship, provenance and existing rights without fabricated authors or historical rewrite."
+    },
+    {
+      "category": "rights-and-content-clearance",
+      "status": "unresolved",
+      "blocks": "Contributor/import, transcript, optional Context Mode, container-component and historical/hosted content findings remain unresolved. T019 evidence and T020 actual reviewed decision are required; unknown exposure is not cleared."
+    },
+    {
+      "category": "retirement",
+      "status": "not-authorized",
+      "blocks": "Keep all refs and worktrees, published pins, unique/dirty work and held PR806; no candidates approved. T021 refresh and T022 exact decision remain separate."
+    },
+    {
+      "category": "remote-settings",
+      "status": "not-authorized",
+      "blocks": "T024 proposal, T025 actual scoped settings authority and T027 effective proof remain separate; no repository/organization policy or access changes."
+    },
+    {
+      "category": "repository-exposure",
+      "status": "not-authorized",
+      "blocks": "T029 fresh post-merge/delta proof, T030 frozen final packet and T031 fresh exact-scope go-ahead remain required; no intervening task/evidence commit between that go-ahead and conversion."
+    },
+    {
+      "category": "package-image-release-exposure",
+      "status": "not-authorized",
+      "blocks": "Keep the no-wheel/no-GitHub-Release publication freeze and separate GHCR visibility boundary."
+    }
+  ],
+  "invalidation": {
+    "rule": "Stop the affected action on source, ref, worktree, index, payload, hosted or decision drift. Refresh reconciliation and necessary preservation, rebind proofs, and obtain fresh authority for changed decision scope; do not fast-forward approval.",
+    "known_limits": [
+      "Two unexplained entry changes in the T005 proposal remain blockers for affected actions.",
+      "T003 preservation covers only its frozen snapshot; new objects/files/indexes are not covered automatically.",
+      "T004 metadata coverage is not content clearance, and hosted deltas since T004 remain unknown.",
+      "Later edits, task commits, lanes, merges and hosted runs need reconciliation at T007/T021/T029."
+    ],
+    "independent_preparation": "Missing contacts and later exposure decisions do not block preparation whose own exact scope, preservation and operational prerequisites are satisfied."
+  },
+  "restrictions": [
+    "No host changes or other-repository writes.",
+    "No credential rotation, history rewrite or rights waiver.",
+    "No automatic retirement, blanket prune or forced dirty-work removal.",
+    "No remote settings changes, repository conversion, publication or release.",
+    "Preserve existing stdlib/lazy-PyYAML dependency, startup/hook/core limits and configured gates.",
+    "No private paths, ref names, mapping keys, raw findings or restricted evidence are included."
+  ],
+  "publication_approval": null,
+  "retirement_approval": null,
+  "settings_approval": null,
+  "all_rights_cleared": false
+}
