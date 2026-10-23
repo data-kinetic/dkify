@@ -568,6 +568,76 @@
         "receipt_sha256": "32edee70ebcd7e84ab69bef7bc6d9b06e2c37872a06e2c8c96e34ccc0d5da967",
         "mitigation": "Stopped raw journal/argv/routing output; fixed receipt schemas and silent allowlisted projections used. No broader privacy clearance implied."
       }
+    },
+    "T036": {
+      "task": "T036",
+      "verdict": "approve",
+      "confidence": 0.95,
+      "reviewer": "native-independent-dk-judge",
+      "worker_commit": "f899c0daa86aae9a0a5baea763883f7a40ee9953",
+      "landed_commit": "6e8f10a09ebf184817d8167a217f9a4f9b429a62",
+      "sha256": {
+        ".dk/specs/823-public-readiness/verification/rights-matrix.json": "72910071b6af6fc3264850494dc34ee1a43f1749461cfa205394bab44791415c",
+        "docs/licensing-review.md": "a43f1526442a9ccb90230b20ca4cef7df5617095ca4bbffc214b918ce766e1dc",
+        "THIRD_PARTY_NOTICES.md": "c2579ab8893dff632d001df16f38b6f7f84ccf8a1969518f9f6b5d89b3df607b",
+        "LICENSING.md": "82f414d29a759ed5c7d74aa55a39c99ae40bd0f2dec72cd0bdba388b76066ea5"
+      },
+      "modes": {
+        ".dk/specs/823-public-readiness/verification/rights-matrix.json": 420,
+        "docs/licensing-review.md": 420,
+        "THIRD_PARTY_NOTICES.md": 420,
+        "LICENSING.md": 420
+      },
+      "freeze_sha256": "a389089acaca1a3af988a8f8d91de4bc244464e662ce74990758b9f412fae254",
+      "focused": {
+        "passed": 45,
+        "failed": 0,
+        "skipped": 0,
+        "source_records": 25,
+        "selected_primary_snapshots": 6,
+        "unapproved_exposure_rows": 8,
+        "source_freeze": "post-focused only; no independent pre-focused hash manifest"
+      },
+      "limits": [
+        "No independently retained full source archive or download byte-count/response-cap receipt",
+        "Selected NOTICE-name search is partial",
+        "Mutable/current guidance is not installed-version/final-image closure",
+        "Actual T019 rights/use/component/source decisions and T014 contact facts remain held"
+      ],
+      "failed_gate": {
+        "run": "20261023T000247-f94c4e",
+        "ms": 143506,
+        "passed": 1834,
+        "failed": 2,
+        "cause": "Ignored proof runner leaked journal umask077 to verifier; runtime files0600 instead of0644 and chmod0600 control became a no-op",
+        "product_or_test_change": false
+      },
+      "environment_repair": {
+        "inherited_mask": "022",
+        "journal_mode": "0600",
+        "journal_parent_mode": "0700",
+        "actual_child_probe_mode": "0644",
+        "original_runner_and_failed_probe_retained": true,
+        "pre_full_retry_candidate_binding": true
+      },
+      "full_gate": {
+        "name": "pytest",
+        "exit": 0,
+        "passed": true,
+        "ms": 393819,
+        "log": ".dk/runs/20261023T001532-6356f8/gates/pytest.log",
+        "outcome": "pass",
+        "command": "uv run pytest -n auto -m \"not timing\" -x --verbosity=-1",
+        "summary": {
+          "passed": 4001,
+          "skipped": 3,
+          "seconds": 393.58
+        }
+      },
+      "completion_sha256": "a3649cdeafcc306f6e7820d08033ede9b45a8b4e348ff917e7e0e8dd5d62bfc8",
+      "proof_inventory_sha256": "7605a340a8b2971e38350198b0535962f09451064e75f0c2c9fa8e06b6adfa47",
+      "retained_proof_files": 108,
+      "publication_clearance": false
     }
   },
   "planning_reviews": [

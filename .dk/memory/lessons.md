@@ -3,9 +3,9 @@
 What went wrong, why, and what to do instead. Read before work that resembles something already attempted. Keep it under ~200 lines: merge duplicates, drop lessons the code now enforces.
 
 ## L-20261021-private-runtime-modes — protect parents while retaining package modes
-**What happened**: PR 828's Linux recovery proof first refused shared-runner executable ancestry, then refused package directory differences after CI sync used umask077 (runs39682136410 and39683083620).
+**What happened**: PR 828's Linux recovery proof first refused shared-runner executable ancestry, then refused package directory differences after CI sync used umask077 (runs39682136410 and39683083620). Feature823 T036 later leaked its private-journal umask077 into verifier children, causing two real mode-control failures.
 **Why**: Private parent ownership and exact installed package modes are separate requirements; a restrictive install mask changed the source image the installer had to reconstruct.
-**Do instead**: Create a job-owned0700 runtime root outside shared writable ancestry, copy the pinned tool there, and install dependencies with their normal022 mask. Keep exact byte/mode checks strict and prove real offline reconstruction before the full matrix.
+**Do instead**: Create a job-owned0700 runtime root outside shared writable ancestry, copy the pinned tool there, and install dependencies with their normal022 mask. Set private journal modes explicitly and preserve the inherited mask for verifier/install children; bind an actual child-file mode probe before verification. Keep exact byte/mode checks strict and prove real offline reconstruction before the full matrix.
 
 <!-- ## <short title> (YYYY-MM-DD)
 **What happened**: …

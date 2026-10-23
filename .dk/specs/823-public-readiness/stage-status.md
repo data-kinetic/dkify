@@ -104,7 +104,7 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 - ⏳ T016 — Pinned scanner/report controls, seeded findings, bounded archives and raw-output exclusion.
 - ⏳ T017 — Approved private history/ref scan and manual disposition with exact coverage.
 - ⏳ T018 — Hosted content review with unavailable-surface blockers.
-- ⏳ T036 — Technical rights/notice/use evidence and exact missing-fact blockers, preserving settled grants.
+- ✅ T036 — Technical rights/notice/use evidence independently reviewed; actual missing rights/contact facts remain held.
 - ⏳ T024 — Independent read-only exact workflow/effective-settings proposal; no policy change.
 
 ## Stage 7 — Deferred source/community proof and publication clearance ⛔
@@ -255,4 +255,4 @@ Stage1 — Nick authorized local auto-close, commits and a draft PR. Recorded gr
 
 - 2026-10-22 — Real Hatch forced root/ancestor VCS-ignore inclusion invalidated the selection-only packaging approach. Added build-only T034 before T012 in Stage4, retaining exact payload/poison checks and adding hook source as required build metadata. No dependency, runtime, gate or publication waiver; earlier closed stages unchanged.
 
-**Next action**: Prepare independent Stage6 T016/T036, then T024 before actual T017/T018 shared-ref and hosted observations.
+**Next action**: Prepare Stage6 T016,T024 together; serialize full verifies, then perform T017 and T018 with honest actual coverage and unavailable-content blockers.
