@@ -699,3 +699,56 @@ def test_empty_tree_raw_index_cannot_be_omitted_from_rehashed_backup(repo, tmp_p
     bad.mkdir(mode=0o700)
     with pytest.raises(pr.Refusal, match='invalid_backup'):
         pr.restore_proof(repo, frozen, private, bad)
+
+
+def test_legacy_database_ignore_is_root_anchored_and_keeps_nearby_files(repo):
+    source = Path(__file__).resolve().parents[2]
+    (repo / '.gitignore').write_bytes((source / '.gitignore').read_bytes())
+    ignored = {'.dk/dkify.sqlite', '.dk/dkify.sqlite-wal', '.dk/dkify.sqlite-shm'}
+    visible = {'.dk/manifest.json', '.dk/current.sqlite', '.dk/dkify.sqlite.backup',
+               '.dk/dkify.sqlite-journal', '.dk/.fixture', 'dkify.sqlite',
+               'nested/.dk/dkify.sqlite', 'tests/fixtures/.dk/dkify.sqlite',
+               'tests/fixtures/.fixture', 'tests/fixtures/current.sqlite'}
+    for relative in ignored | visible:
+        target = repo / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b'synthetic fixture')
+    # Git itself evaluates the complete maintained ignore file against real files.
+    listed = set(git(repo, 'ls-files', '--others', '--exclude-standard').splitlines())
+    assert visible <= listed
+    assert ignored.isdisjoint(listed)
+    for relative in ignored:
+        code, out, err, _ = proc.run(['git', 'check-ignore', relative], cwd=repo,
+                                     timeout=20, watchdog=False)
+        assert code == 0 and out.decode().strip() == relative, err
+
+
+def test_legacy_database_has_no_maintained_runtime_callers():
+    source = Path(__file__).resolve().parents[2]
+    callers = []
+    for directory in ('src', 'scripts', '.github'):
+        for file in (source / directory).rglob('*'):
+            if not file.is_file() or file.is_symlink():
+                continue
+            relative = file.relative_to(source)
+            if relative.is_relative_to('scripts/archive') or '__pycache__' in relative.parts:
+                continue
+            if b'dkify.sqlite' in file.read_bytes():
+                callers.append(relative.as_posix())
+    assert callers == []
+    assert not (source / '.dk/dkify.sqlite').exists()
+    evidence = source / '.dk/specs/823-public-readiness/verification'
+    cleanup = json.loads((evidence / 'cleanup.json').read_bytes())
+    lock_bytes = (evidence / 'scope-lock.json').read_bytes()
+    lock = json.loads(lock_bytes)
+    bound = next(row for row in lock['files'] if row['path'] == '.dk/dkify.sqlite')
+    assert cleanup['binding']['scope_lock_sha256'] == pr.hashlib.sha256(lock_bytes).hexdigest()
+    assert cleanup['binding']['private_preservation_sha256'] == lock['binding']['candidate_preservation_sha256']
+    assert cleanup['source']['sha256'] == bound['identity']['sha256']
+    assert cleanup['source']['mode'] == bound['identity']['mode']
+    assert cleanup['recovery']['actual_saved_database_restored'] is True
+    assert cleanup['recovery']['original_mode_match'] is True
+    assert cleanup['recovery']['sqlite_integrity'] == 'ok'
+    assert cleanup['current_callers']['matches'] == 0
+    assert cleanup['approved_tree_delta']['removed'] == ['.dk/dkify.sqlite']
+    assert cleanup['global_clearance'] is False
