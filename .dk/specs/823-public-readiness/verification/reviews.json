@@ -499,6 +499,75 @@
       },
       "gate_receipt_sha256": "1616bea405f77e2af424cef980d329d5788a923001b6dc29797867acf08f800f",
       "scope": "One test fixture repair; no production payload or gate/assertion relaxation."
+    },
+    "T013": {
+      "task": "T013",
+      "verdict": "approve",
+      "confidence": 0.97,
+      "reviewer": "native-independent-dk-judge",
+      "execution": "premium fallback after three retained focused acceptance-assumption failures; first full task verification passed",
+      "worker_commit": "583a301b84af70c812553d2b197b6bd30bf20706",
+      "landed_commit": "311c5736333e894fb737513fa73c5fa0db8d9865",
+      "sha256": {
+        "GETTING_STARTED.md": "e08b872986f7f330606682ce5a3997429aec24b3ac93af3bc5b09c4f862454ad",
+        "README.md": "4a6b82ae4af89961b08af12e1f1c9d04157ed5aa99b969cb88b2c0d25167b7e1",
+        "UPGRADING.md": "5f31efc8297b2e0a58a827be2c09801d4e0df7707bf50eba79ab88b25f909f8b",
+        "install.sh": "6757adb4e1e6c8ebc6a59e59c8ffb7bac7fd1e7bf8adb0689f536c39a19490c2",
+        "tests/acceptance/test_public_install.py": "332efe6020c7b3f61c33133d5cfda977926aecc9684e9f9e9a4c3b16f86950df"
+      },
+      "modes": {
+        "GETTING_STARTED.md": 420,
+        "README.md": 420,
+        "UPGRADING.md": 420,
+        "install.sh": 493,
+        "tests/acceptance/test_public_install.py": 420
+      },
+      "original_freeze_sha256": "884c94b3929b2e3cf90732ef9a1c56339d960b524213fa060d65d793e7b5c4ee",
+      "final_freeze_sha256": "7da988ec9e4e413cbb78745b42a6273dc527a1db7012b72599a82f3da6ede8ac",
+      "doc_addendum_sha256": "0bcd4ad0e7a5a6c947d2649e83400a727a3d8366f68905e5fa01f3c03c423044",
+      "focused": {
+        "tests": 5,
+        "failed": 0,
+        "skipped": 0,
+        "evidence_files": 110,
+        "runtime_files": 141,
+        "source_input_identities": 152,
+        "installed_licenses": 7,
+        "child_command_receipts": 22,
+        "hatchling": "1.32.4",
+        "uv": "0.12.6",
+        "actual_new_installed_import": true,
+        "actual_python": "3.14",
+        "actual_local_stamp": true,
+        "actual_upstream_anonymous_access": false
+      },
+      "composed_proof": "Original focus-4 installation and separate one-sentence GETTING_STARTED CI-policy correction; no claim the installation reran after that doc-only change. GETTING_STARTED is outside the installed/source payload. Full task verification binds final sources.",
+      "cleanup": {
+        "owned_roots_removed": 4,
+        "additional_compact_files": 321,
+        "receipt_sha256": "dfb2fade64a581ca6853236f61a1e707175af018f7e35598d3e8021fcfef8a58"
+      },
+      "full_gate": {
+        "name": "pytest",
+        "exit": 0,
+        "passed": true,
+        "ms": 403586,
+        "log": ".dk/runs/20261022T232534-83d3c0/gates/pytest.log",
+        "outcome": "pass",
+        "command": "uv run pytest -n auto -m \"not timing\" -x --verbosity=-1",
+        "summary": {
+          "passed": 4001,
+          "skipped": 3,
+          "seconds": 403.27
+        }
+      },
+      "process_incident": {
+        "category": "synthetic-fixture-temporary-pathname-in-tool-output",
+        "credential_observed": false,
+        "real_project_data_observed": false,
+        "receipt_sha256": "32edee70ebcd7e84ab69bef7bc6d9b06e2c37872a06e2c8c96e34ccc0d5da967",
+        "mitigation": "Stopped raw journal/argv/routing output; fixed receipt schemas and silent allowlisted projections used. No broader privacy clearance implied."
+      }
     }
   },
   "planning_reviews": [

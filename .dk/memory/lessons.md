@@ -38,9 +38,9 @@ What went wrong, why, and what to do instead. Read before work that resembles so
 
 
 ## L-20261021-completion-consumers — include completion-state consumers in task scope (2026-10-21)
-**What happened**: T014 correctly changed known settings from deferred to verified, but a CLI integration test still required partial/exit1 and was outside the task row. Full verification stopped and ownership had to be replanned before retry.
+**What happened**: T014 correctly changed known settings from deferred to verified, but a CLI integration test still required partial/exit1 and was outside the task row. Full verification stopped and ownership had to be replanned before retry. Feature823 T013 later assumed internal sync exit1 while the public legacy-layout CLI correctly refused with exit2.
 **Why**: Focused config tests covered the new classification but omitted the public workflow consuming its completion state.
-**Do instead**: Declare affected CLI integration tests before dispatch when changing completion semantics. Require strict complete controls plus explicit unknown/manual controls, rather than accepting either result.
+**Do instead**: Declare affected CLI integration tests before dispatch when changing completion semantics. Require strict complete controls plus explicit unknown/manual controls, rather than accepting either result. Derive acceptance expectations from the public command entrypoint before using internal helper outcomes.
 
 ## L-20261021-skill-catalog-and-modes — skill additions own generated catalog and file modes (2026-10-21)
 **What happened**: Two approved skill sources failed full verification because their tracked AGENTS catalog was stale and atomic snapshot restoration used mkstemp mode0600 instead of source0644.
@@ -54,9 +54,9 @@ What went wrong, why, and what to do instead. Read before work that resembles so
 **Verification**: Effective-config equality is mechanically checkable in future swarm setup; no new tag or gate exception is introduced here.
 
 ## L-20261022-private-review-projections — private mapping keys are data too
-**What happened**: T004 review printed private ref mapping keys; T009 later printed old internal onboarding prose containing private path/host/ref context while locating references. No credential was observed in T009; neither incident is erased by green checks.
+**What happened**: T004 review printed private ref mapping keys; T009 later printed old internal onboarding prose containing private path/host/ref context while locating references. No credential was observed in T009; neither incident is erased by green checks. T013 also printed a synthetic fixture temporary pathname; no real-project or credential data was observed in that incident.
 **Why**: Generic mapping-key introspection treated private identifiers as harmless structure.
-**Do instead**: Treat original maintained docs as restricted until checked, and never print removed bodies or ordinary deletion diffs. Use fixed-key allowlists, silent byte/mode/identity assertions and safe totals; inspect only added sanitized projections after targeted checks. Never dump private keys, raw exceptions or routing values. Record incidents without repeating values.
+**Do instead**: Treat original maintained docs as restricted until checked, and never print removed bodies or ordinary deletion diffs. Use fixed-key allowlists, silent byte/mode/identity assertions and safe totals; inspect only added sanitized projections after targeted checks. Never dump private keys, raw exceptions or routing values. Record incidents without repeating values. Supply fixed receipt schemas with new evidence and inspect journals silently; this includes synthetic fixture routes and command arguments.
 **Verification**: Public projections require explicit allowlist review; ad-hoc agent probes remain a manual boundary.
 
 ## L-20261022-proof-journals — retain successful verification evidence upfront

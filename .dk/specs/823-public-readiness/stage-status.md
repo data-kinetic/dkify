@@ -87,7 +87,7 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 **PR**: final integration PR only
 **Merge sha**: —
 
-- ⏳ T013 — Accurate restricted/public source onboarding and supported upgrade limits.
+- ✅ T013 — Conditional restricted/public source routes, optional gh, canonical/local provenance, actual isolated installed-tool and user-file preservation proof verified.
 
 ## Stage 6 — History, hosted and rights review ⏳
 
@@ -252,4 +252,4 @@ Stage1 — Nick authorized local auto-close, commits and a draft PR. Recorded gr
 
 - 2026-10-22 — Real Hatch forced root/ancestor VCS-ignore inclusion invalidated the selection-only packaging approach. Added build-only T034 before T012 in Stage4, retaining exact payload/poison checks and adding hook source as required build metadata. No dependency, runtime, gate or publication waiver; earlier closed stages unchanged.
 
-**Next action**: Implement T013 truthful restricted/public source onboarding and isolated installed-tool preservation proof, then locally close Stage5 on green.
+**Next action**: Run Stage5 full configured gates and check, then locally close and begin independent Stage6 T016/T036, T024 before real T017/T018 ref/content observations.
