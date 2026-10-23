@@ -1080,3 +1080,17 @@ tests = [
   "tests/unit/test_heal.py::test_an_unknown_run_or_a_missing_attempt_ref_is_exit_2",
 ]
 notes = "`dkify heal`: an isolated-worktree repair validated by the full gates before dk.heal.patch.v1 is written or the commit lands."
+
+[operator-signals]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_stage.py::test_due_lines_open_done_and_unreadable",
+  "tests/unit/test_stage.py::test_due_items_are_sorted_and_marked_overdue_against_now",
+  "tests/acceptance/test_tasks_graph_stage.py::test_stage_status_lists_due_items_and_stale_signals",
+  "tests/acceptance/test_tasks_graph_stage.py::test_a_range_in_the_build_plan_names_every_id_in_it",
+  "tests/acceptance/test_tasks_graph_stage.py::test_stage_status_signals_change_no_exit_code_and_stay_before_the_result",
+  "tests/acceptance/test_tasks_graph_stage.py::test_stage_status_without_notes_or_plan_is_unchanged",
+  "tests/unit/test_operator_signal_guidance.py::test_skills_name_the_stage_signals",
+]
+notes = "`dkify stage status` reads due lines from verification notes and names the tasks the build plan or no stage covers; the stage, defer and build skills name these signals."

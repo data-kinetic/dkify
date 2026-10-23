@@ -2,6 +2,10 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
+## Unreleased
+
+- `dkify stage status` lists open due lines from verification notes, and the tasks the build plan or no stage names (#757).
+
 ## 3.10.1 (2026-10-21)
 
 - `/dk-specify`, `/dk-plan` and `/dk-auto` read `.dk/ground/` notes through `dkify ground status`, trust only fresh facts and write back what they learn, citing the merge-base when the cited paths are unchanged on the branch. `/dk-auto` commits `.dk/memory/decisions.md` and `.dk/ground/` with the plan. Codex runs `dkify ground status` without a prompt. `scripts/ground_cost.py` measures a planning run's grounding cost from a dkify checkout (Claude Code only).
