@@ -145,8 +145,8 @@ def context_problems(dockerfile: str, ignore: str, inputs: set[str]) -> list[str
 
 
 def test_container_label_and_build_context_match_package() -> None:
-    dockerfile = (ROOT / "image/Dockerfile").read_text()
-    ignore = (ROOT / "image/Dockerfile.dockerignore").read_text()
+    dockerfile = (ROOT / "containers/dkify/Dockerfile").read_text()
+    ignore = (ROOT / "containers/dkify/Dockerfile.dockerignore").read_text()
     inputs = {p.relative_to(ROOT).as_posix() for glob in project()["license-files"] for p in ROOT.glob(glob)}
     assert f'org.opencontainers.image.licenses="{project()["license"]}"' in dockerfile
     assert context_problems(dockerfile, ignore, inputs) == []

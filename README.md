@@ -2,7 +2,7 @@
 
 Spec-driven development for **Claude Code, Codex and OMP**. The agent does the work, natively, in its own session. `dkify` **reports and verifies**: what is true about your tasks, which can run in parallel, whether the gates pass, and what happened.
 
-**Current beta: 3.10.1.** Start with [the getting-started guide](GETTING_STARTED.md) for access, installation, agent setup and your first verified feature. Install from `main`; `dkify --version` identifies the version and commit. Versions are git tags (`vX.Y.Z`); see [CHANGELOG.md](CHANGELOG.md). There are no published wheels or GitHub Releases. Container instructions are in [image/README.md](image/README.md).
+**Current beta: 3.10.1.** Start with [the getting-started guide](GETTING_STARTED.md) for access, installation, agent setup and your first verified feature. Install from `main`; `dkify --version` identifies the version and commit. Versions are git tags (`vX.Y.Z`); see [CHANGELOG.md](CHANGELOG.md). There are no published wheels or GitHub Releases. Container instructions are in [containers/dkify/README.md](containers/dkify/README.md).
 
 ## Install, update, pin
 
@@ -24,7 +24,7 @@ dkify doctor
 - **Install from a checkout:** add `DKIFY_SOURCE=~/Code/dkify`.
 - **Needs:** `uv`, `git` and `gh` (the repo is internal). uv supplies Python 3.14; 3.12 is the minimum.
 - **Check it:** `dkify --version` prints the version and commit, and `dkify doctor` checks the install.
-- **Container option:** use the digest and proof from a successful release-image workflow, when available; retain its `release-image-record` artifact with your pin. Availability and owner steps: [image/README.md](image/README.md).
+- **Container option:** use the digest and proof from a successful release-image workflow, when available; retain its `release-image-record` artifact with your pin. Availability and owner steps: [containers/dkify/README.md](containers/dkify/README.md).
 
 The installer writes machine-wide shared files and syncs registered projects. Existing users should review [its effects](UPGRADING.md#install-or-update) before re-running it.
 

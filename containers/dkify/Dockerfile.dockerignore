@@ -9,7 +9,7 @@
 !LICENSING.md
 !THIRD_PARTY_NOTICES.md
 !REUSE.toml
-!image/build-constraints.txt
+!containers/dkify/build-constraints.txt
 !src/
 src/dkify/_build.json
 **/__pycache__

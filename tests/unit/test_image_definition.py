@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-IMAGE = ROOT / "image"
+IMAGE = ROOT / "containers" / "dkify"
 DIGEST = r"@sha256:[0-9a-f]{64}"
 LABELS = (
     "source", "revision", "version", "created", "title", "description", "licenses", "url", "documentation",
@@ -171,7 +171,7 @@ DOCKERFILE_PLANTS = {
     "live apt source": ("git config --system", "echo 'deb http://deb.debian.org/debian trixie main' > /etc/apt/sources.list; git config --system", "live apt source"),
     "undated snapshot": ("DEBIAN_SNAPSHOT=20261015T000000Z", "DEBIAN_SNAPSHOT=latest", "dated snapshot"),
     "no epoch in os stage": ("ARG DEBIAN_SNAPSHOT=20261015T000000Z\n# useradd writes the shadow date from SOURCE_DATE_EPOCH, so the stage must declare it.\nARG SOURCE_DATE_EPOCH\n", "ARG DEBIAN_SNAPSHOT=20261015T000000Z\n", "without ARG SOURCE_DATE_EPOCH"),
-    "unhashed build": ("--build-constraint image/build-constraints.txt --require-hashes", "--build-constraint image/build-constraints.txt", "uv build is not run"),
+    "unhashed build": ("--build-constraint containers/dkify/build-constraints.txt --require-hashes", "--build-constraint containers/dkify/build-constraints.txt", "uv build is not run"),
     "unhashed pip": ("--no-deps --require-hashes -r /tmp/requirements.txt", "--no-deps -r /tmp/requirements.txt", "neither hash-checked"),
     "root user": ("USER 10001:10001", "USER root", "runs as root"),
     "missing label": ('org.opencontainers.image.licenses="Apache-2.0 AND MIT-0" \\\n', "", "licenses is missing"),
