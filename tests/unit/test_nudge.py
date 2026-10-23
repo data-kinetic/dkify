@@ -1048,3 +1048,12 @@ def test_the_stop_hooks_own_work_fits_the_hook_budget(project: Path, agents, mon
         assert nudge.on_stop(project, PAYLOAD) == 2
         times.append((time.perf_counter() - started - (nudge.generator_seconds - model)) * 1000)
     assert min(times[1:]) < hooks.HOOK_BUDGET_MS * slack, f"stop hook {sorted(times)} ms"
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T003: nudge keeps a swarm.stash event while git holds the stash")
+def test_swarm_stash_events_never_reach_the_packet(project: Path) -> None:
+    """825 FR-011: dkify no longer stashes, so no `swarm.stash` event is advice; one from an older run is dropped even
+    while git still holds its stash and swarm.json has not marked it restored."""
+    _stash_event(project, _stash(project))
+    _hook_event(project, event="incident", kind="gate_crash", fp="def")
+    assert [e["event"] for e in nudge.build_packet(project, fdir(project))["events"]] == ["incident"]
