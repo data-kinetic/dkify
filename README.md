@@ -2,29 +2,38 @@
 
 Spec-driven development for **Claude Code, Codex and OMP**. The agent does the work, natively, in its own session. `dkify` **reports and verifies**: what is true about your tasks, which can run in parallel, whether the gates pass, and what happened.
 
-**Current beta: 3.10.1.** Start with [the getting-started guide](GETTING_STARTED.md) for access, installation, agent setup and your first verified feature. Install from `main`; `dkify --version` identifies the version and commit. Versions are git tags (`vX.Y.Z`); see [CHANGELOG.md](CHANGELOG.md). There are no published wheels or GitHub Releases. Container instructions are in [image/README.md](image/README.md).
+**Current beta: 3.10.1.** Start with [the getting-started guide](GETTING_STARTED.md) for access, installation, agent setup and your first verified feature. Install from `main`; `dkify --version` identifies the version and commit. Versions are git tags (`vX.Y.Z`); see [CHANGELOG.md](CHANGELOG.md). There are no published wheels or GitHub Releases. Container instructions are in [containers/dkify/README.md](containers/dkify/README.md).
 
 ## Install, update, pin
 
-Accept your GitHub invitation to the private `data-kinetic/dkify` repository first. Have Git, uv, the GitHub CLI and your chosen agent installed. If needed, authenticate with `gh auth login`.
+The repository is currently an internal, restricted beta: your Git credentials must have repository access. Git and [uv](https://docs.astral.sh/uv/getting-started/installation/) are required; `gh` is an optional way to authenticate and fetch the installer. Install your chosen agent separately to use its skills.
+
+With an authorized GitHub account, you can use:
 
 ```bash
 gh auth status
-gh repo view data-kinetic/dkify
 gh api -H 'Accept: application/vnd.github.raw' repos/data-kinetic/dkify/contents/install.sh | bash
+```
+
+Git works without `gh` when your credentials already permit access. Once the repository is public, the same clone needs no GitHub account or authentication; anonymous access is not available merely because these instructions exist. This route needs neither `curl` nor `gh`:
+
+```bash
+git clone https://github.com/data-kinetic/dkify.git
+cd dkify
+bash install.sh
 export PATH="$(uv tool dir --bin):$PATH"
 dkify --version
-cd your-repo
+cd /path/to/your-repo
 dkify init --agents codex             # choose claude, codex, omp or a comma-separated list
 dkify doctor
 ```
 
-- **Review an update:** `dkify upgrade --check`, then `dkify upgrade --plan /private/path/upgrade.json --all`. Review before applying; see [support, recovery and legacy routes](UPGRADING.md#reviewed-upgrade). Re-running the installer retains its noninteractive fleet sync behavior.
-- **Pin a version:** download `install.sh`, then run `DKIFY_REF='<approved-tag>' bash install.sh`, replacing the placeholder.
-- **Install from a checkout:** add `DKIFY_SOURCE=~/Code/dkify`.
-- **Needs:** `uv`, `git` and `gh` (the repo is internal). uv supplies Python 3.14; 3.12 is the minimum.
-- **Check it:** `dkify --version` prints the version and commit, and `dkify doctor` checks the install.
-- **Container option:** use the digest and proof from a successful release-image workflow, when available; retain its `release-image-record` artifact with your pin. Availability and owner steps: [image/README.md](image/README.md).
+- **Review an update:** `dkify upgrade --check`, then `dkify upgrade --plan /private/path/upgrade.json --all`. Review before applying; see [support, recovery and legacy routes](UPGRADING.md#reviewed-upgrade). A local `DKIFY_SOURCE` stamp is not trusted upstream provenance for automatic activation.
+- **Use local source:** `DKIFY_SOURCE="$PWD" bash install.sh` from a local Git checkout. This deliberately records local provenance; it does not qualify for reviewed automatic activation.
+- **Choose a branch or tag:** run `DKIFY_REF='<approved-tag>' bash install.sh` from the downloaded checkout. The installer does not accept arbitrary commit SHAs; reviewed upgrade and CI pins have separate contracts.
+- **Runtime:** uv supplies Python 3.14; dkify requires Python 3.12 or newer.
+- **Check it:** `dkify --version` prints the version and commit, and `dkify doctor` checks the install. Ordinary setup/init/sync needs no DK-OS, Context Mode or private integration.
+- **Container option:** image visibility is separate from repository visibility. Use the digest and proof from a successful release-image workflow, when available; retain its `release-image-record` artifact with your pin. Availability and owner steps: [containers/dkify/README.md](containers/dkify/README.md).
 
 The installer writes machine-wide shared files and syncs registered projects. Existing users should review [its effects](UPGRADING.md#install-or-update) before re-running it.
 
@@ -66,7 +75,7 @@ Shortcuts and helpers:
 
 For the source layout, maintainer setup and checks, see [the development guide](docs/development.md). Standalone work briefs follow the [numbered intent convention](docs/intents.md); implementation plans live with their feature specs.
 
-The [preserved planning drafts](docs/planning-drafts.md) describe proposed directions and are not the supported beta contract.
+The [planning draft disposition](docs/planning-drafts.md) records retired design inputs; current implementation, tests and supported contracts define behavior.
 
 ## License and contributions
 

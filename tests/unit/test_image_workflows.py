@@ -424,3 +424,11 @@ def test_each_attestation_rule_fails_on_a_plant(name: str, release_text: str) ->
     mutate, expect = ATTEST_PLANTS[name]
     problems = attest_problems(mutate(release_text))
     assert any(expect in p for p in problems), problems
+
+
+@pytest.mark.parametrize("name", IMAGE_WORKFLOWS)
+def test_workflow_guides_follow_the_current_container_layout(name):
+    text = (WORKFLOWS / name).read_text()
+    assert "containers/dkify/README.md" in text
+    assert " image/README.md" not in text
+    assert (WORKFLOWS.parents[1] / "containers/dkify/README.md").is_file()

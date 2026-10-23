@@ -1,6 +1,6 @@
 # Installing and upgrading dkify
 
-There are no published wheels or GitHub Releases while the owner’s release freeze remains. **Versions are git tags** (`vX.Y.Z`, listed in [CHANGELOG.md](CHANGELOG.md)), and `main` is always installable. Installing and updating are the same command; `DKIFY_REF=vX.Y.Z` pins a machine to a version. A project's CI has its own pin: it runs the dkify commit in `.github/dkify.pin` (see [CI](#ci)).
+There are no published wheels or GitHub Releases while the owner’s release freeze remains. **Versions are git tags** (`vX.Y.Z`, listed in [CHANGELOG.md](CHANGELOG.md)), and `main` is the default source for authorized installations. The repository is currently internal and restricted. The installer accepts branch/tag names (`DKIFY_REF=vX.Y.Z`), not arbitrary commit SHAs. A project's CI has its own pin: it runs the dkify commit in `.github/dkify.pin` (see [CI](#ci)).
 
 ## Install, or update
 
@@ -8,23 +8,33 @@ There are no published wheels or GitHub Releases while the owner’s release fre
 gh api -H 'Accept: application/vnd.github.raw' repos/data-kinetic/dkify/contents/install.sh | bash
 ```
 
-The repo is internal, so the one-liner goes through `gh`'s auth; run `gh auth login` first if it asks. The installer:
+That one-liner uses optional `gh` authentication; the account must currently have repository access. Git and uv are required. Ordinary Git credentials also work, without `gh` or `curl`:
+
+```bash
+git clone https://github.com/data-kinetic/dkify.git
+cd dkify
+bash install.sh
+```
+
+Once the repository is public, the same route needs no GitHub account or authentication. These instructions do not claim current anonymous access. The installer:
 
 1. clones `main` (or `DKIFY_REF`) and stamps the build with its commit, so `dkify --version` shows `<version> (<sha>)`, e.g. `3.8.0 (8cd2f750abcd)`;
 2. force-installs it with `uv tool install`, using Python 3.14 from uv; this existing installer path has no guided-upgrade recovery guarantee;
 3. runs `dkify setup --sync-all`, which:
-   - writes the central share (`~/.dk/share`) and the hook shim (`~/.dk/bin/dkify`);
+   - replaces the central share (`~/.dk/share`) and writes the hook shim (`~/.dk/bin/dkify`), preserving existing machine `config.toml` and `constitution.md`;
    - deletes dkify 3.0's leftovers from `~/.dk` (`mesh-cache/`, `mesh-queue/`, `namespace.yaml*`, `services/`, `sessions.jsonl`, `dkify-install.json`, `upgrade.log`, `credentials.json`) and names each one. Nothing since 3.5 reads them; a dkify 3.0 CLI on the same machine loses its registry and DK-OS token. `dkify clean --legacy --dry-run` lists them first, and `dkify clean --legacy` deletes them on its own;
    - re-renders every project registered on this machine (`~/.dk/projects.txt`; `init` registers one). A project with a task open is skipped, and says so. An entry is dropped from the registry only when it is certainly no project: its directory is there without a `.dk/`, or it is under the temp directory. Each dropped path is named. One that cannot be reached (an unmounted volume, a share that is down) or has no `.dk/config.toml` for now is kept, listed and skipped. `dkify sync` in a project registers it again.
 
-Needs `uv` and `git`; `gh` for the private repo. Re-running this line keeps the existing noninteractive `setup --sync-all` behavior. For a reviewed update, use the guided path below.
+`gh` is only an optional credential helper for remote GitHub installs; local-checkout installs never consult it. Re-running this line keeps the existing noninteractive `setup --sync-all` behavior. For a reviewed update, use the guided path below.
 
 | Variable | Effect |
 |---|---|
 | `DKIFY_REF=<branch or tag>` | install a version tag (e.g. `v3.8.0`) or another branch (`release/3.0`, the frozen 3.x line) |
-| `DKIFY_SOURCE=~/Code/dkify` | install from a local checkout instead of GitHub |
+| `DKIFY_SOURCE=~/Code/dkify` | clone a local Git checkout instead of GitHub; the selected branch/tag must exist there |
 
-`init` and `sync` never register a project under the temp directory (`$TMPDIR`) or a `pytest-of-*` directory, and say so: they are throwaways. Set `DKIFY_REGISTER_TEMP=1` in the environment to register one anyway.
+The default installer clones the canonical remote and records HTTPS provenance. To use a local Git checkout instead, run `DKIFY_SOURCE="$PWD" bash install.sh` there. A `DKIFY_SOURCE` installation records a `file://` build stamp. That local stamp is intentionally not trusted upstream provenance for reviewed automatic activation. Re-running the installer does not confer reviewed upgrade/recovery guarantees. Ordinary setup/init/sync needs no private integration or agent executable.
+
+`init` and `sync` normally exclude projects under the temp directory (`$TMPDIR`) or a `pytest-of-*` directory from registration, and say so: they are throwaways. Set `DKIFY_REGISTER_TEMP=1` in the environment to register one anyway. Worktrees under `.dk/runs/` are always excluded, including with that override.
 
 Check it: `dkify --version` and `dkify doctor`. Doctor flags a missing hook shim, or a different `dkify` earlier on your PATH.
 
@@ -141,13 +151,13 @@ A project you have already migrated stays on 3.5's layout. Revert its migration 
 
 ## The release image
 
-From the first release after this change, every release `vX.Y.Z` also publishes `ghcr.io/data-kinetic/dkify`, a private container image of that exact commit (`linux/amd64` and `linux/arm64`). Nothing about installing with `install.sh` changes.
+From the first release after this change, every release `vX.Y.Z` also publishes `ghcr.io/data-kinetic/dkify`, a private container image of that exact commit (`linux/amd64` and `linux/arm64`). Image visibility remains separate from any future repository publication. Nothing about installing with `install.sh` changes.
 
 - **Pin by digest.** The release-image run summary and its 90-day `release-image-record` artifact carry the digest to pin (`reference`), each platform digest and attestation links in `image.json`. Keep that record with your pin. The GitHub Release and wheel-asset freeze remains. Tags `vX.Y.Z` and the full commit point at the same digest and never move; there is no `latest`.
 - **It is reproducible.** Rebuilding the tag with `python3 scripts/release_image.py reproduce --tag vX.Y.Z` gives the same digest. The release workflow checks this before it pushes anything.
 - **It carries proof.** Build provenance on the index and an SBOM per platform: `gh attestation verify oci://ghcr.io/data-kinetic/dkify@sha256:<digest> -R data-kinetic/dkify --source-ref refs/tags/vX.Y.Z`.
 - **Every pull request builds it.** The `image / build` check builds and smoke-tests both platforms and pushes nothing.
-- **Getting access** (dk-alchemy-v3 CI, the DK-OS cluster) and the release owner's steps are in [image/README.md](image/README.md).
+- **Container availability and owner steps** are described in [the container guide](containers/dkify/README.md).
 
 ## Upgrading to 3.8.0
 

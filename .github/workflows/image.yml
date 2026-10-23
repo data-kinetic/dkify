@@ -6,7 +6,7 @@
 # carry no path filter on purpose: a filtered check never reports on a pull request it skips.
 #
 # Every build runs through scripts/release_image.py, the same commands a release and a local rebuild run.
-# Every action is pinned to a commit; image/README.md says how to move a pin.
+# Every action is pinned to a commit; containers/dkify/README.md says how to move a pin.
 name: image
 
 on:

@@ -1,7 +1,7 @@
 """Keep the file-level license grants and actual distribution inputs consistent.
 
-No network or real home is used. Artifact contents are also inspected in the
-feature's temporary build verification; the normal gate needs no build backend.
+These metadata checks use no network or real home. The distribution acceptance
+tests separately build real unpublished artifacts and check their exact bytes.
 """
 
 from __future__ import annotations
@@ -145,8 +145,8 @@ def context_problems(dockerfile: str, ignore: str, inputs: set[str]) -> list[str
 
 
 def test_container_label_and_build_context_match_package() -> None:
-    dockerfile = (ROOT / "image/Dockerfile").read_text()
-    ignore = (ROOT / "image/Dockerfile.dockerignore").read_text()
+    dockerfile = (ROOT / "containers/dkify/Dockerfile").read_text()
+    ignore = (ROOT / "containers/dkify/Dockerfile.dockerignore").read_text()
     inputs = {p.relative_to(ROOT).as_posix() for glob in project()["license-files"] for p in ROOT.glob(glob)}
     assert f'org.opencontainers.image.licenses="{project()["license"]}"' in dockerfile
     assert context_problems(dockerfile, ignore, inputs) == []
@@ -163,3 +163,17 @@ def test_context_mode_wrapper_does_not_relicense_its_dependency() -> None:
     assert wrapper["dependencies"]["context-mode"] == lock["node_modules/context-mode"]["version"] == "1.0.169"
     assert lock["node_modules/context-mode"]["license"] == "Elastic-2.0"
     assert project()["dependencies"] == ["PyYAML>=6.0"]
+
+
+def test_distribution_selection_retains_license_inputs_and_optional_stamp() -> None:
+    build = tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["hatch"]["build"]
+    assert build["ignore-vcs"] is True  # intentional nested .dk/.gitignore fixtures
+    assert build["targets"]["wheel"]["packages"] == ["src/dkify"]
+    selected = set(build["targets"]["sdist"]["only-include"])
+    assert {"src/dkify", "pyproject.toml", "uv.lock", "README.md"} <= selected
+    for pattern in project()["license-files"]:
+        for path in ROOT.glob(pattern):
+            rel = path.relative_to(ROOT)
+            assert rel.as_posix() in selected or rel.parts[0] in selected
+    for target in ("wheel", "sdist"):
+        assert build["targets"][target]["artifacts"] == ["src/dkify/_build.json"]

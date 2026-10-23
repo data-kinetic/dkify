@@ -291,3 +291,28 @@ Owner answer on 2026-10-21 to #748/spec675 Q1: “Keep the rule: artifact-only f
 **Owner instruction**: Nick requested "$dk-build end to end this spec thru all stages, enable auto close, commit, and pr" for feature823. This authorizes the existing local-closure and draft-PR workflow, not the held concrete operator choices.
 **Decision**: Stage1 closed as "local: gates and check green, not merged" after six landed/reviewed tasks,3924 passing configured tests and dkify check green on5eed5d752757032f0b8d80380ef0fca8f07a20d1. Draft PR830 targets main. No runtime state changed, merge SHA or remote CI success is claimed.
 **Boundary**: T006 needs actual scoped packet/contact authority and Stage1 merge/validation. All later owner gates, unknown rights/hosted/delta/preservation holds and the release/core/dependency policy remain. The recorded review-output incident does not become an assertion that every process output was private.
+
+## D-20261022-public-readiness-final-pr — automatic continuation
+
+Nick instructed: “sqaush 830, then proceed to /dk-build with auto commit, all stages and pr at the end autoclose dont ask”. Squash830 is authorized and completed after green checks. Continue preparation with automatic task commits, green local stage closure and one final PR; this overrides routine per-stage questions/PRs. Record real evidence and unavailable contact/content/rights facts honestly. Retain unapproved refs/worktrees and preserve separate package/release limits. No invented signer, monitored contact or content clearance follows from automatic execution.
+
+## D-20261022-public-readiness-local-stage3
+
+Nick’s automatic build/local-close instruction applies to Stage3 exact source preparation. The unchanged full gate passed3984tests/0skips and dkify check at6056ecf2; stage3-exit.json binds run20261022T215518-4fc7c4. Locally closed, not merged. Container proof uses isolated fixtures and explicitly attributed helper/composed evidence; it does not establish final real-head or exposure clearance. Continue bounded distribution/onboarding/review; retain missing operational/community facts, rights/content and later exposure gates. One final integration PR remains authorized.
+
+## D-20261022-source-payload-hook-replan
+
+Real Hatch1.32.4 archive controls disproved selection-only exclusion of root/ancestor Git/Hg ignore files. Within Nick’s authorized reversible build preparation, add scoped T034 before T012: a supported sdist-only custom hook using existing Hatch dependency prevents forced ignore-file inclusion and remains in source rebuild payload as build metadata, excluded from wheel. This technical replan replaces the prior no-hook assumption; no gate/payload exception, runtime/startup/API/dependency/version change, rights waiver or publication authority. Preserve actual failed evidence and pending work; independent review plus actual poisoned-parent/rebuild controls and unchanged full gates decide completion.
+
+## D-20261023-public-readiness-local-stage4
+Nick requested automatic commits/local stage closure and one final PR. Stage4 source at3d42cc16 passed full configured gate and dkify check after T035 repaired a host-metadata fixture failure; see feature823 verification/stage4-exit.json. Close locally without merge/publication evidence. Exact canonical stamp/runtime/license/user-file controls remain; missing operational/security/rights and later authority/post-merge/cutover boundaries stay open.
+
+## D-20261023-public-readiness-local-stage5
+
+Nick's automatic local-close instruction applies after T013 source onboarding proof and unchanged full gate4004passed/0skipped402.31s plus dkify check at eca2c226. Stage5 closes locally, not merged; current restricted access and missing community/security facts remain explicit. Continue bounded scanner, technical-rights and workflow/settings proposal work without inventing final rights, effective isolation or exposure authority.
+
+## D-20261023-stage6-private-review — Scoped private Stage6 review continuation
+
+**Authority**: The owner stated, “continue to proceed, approved to make changes until stage is completed”, after the private-review boundaries were described. The exact statement and scoped interpretation are retained in [the feature authorization](../specs/823-public-readiness/verification/stage6-authority.json).
+
+**Scope**: Actual private within-repository history and repository-hosted review for Stage6 may proceed. External private examples, home/DK-OS/other repositories, held-work mutation, credential probing/rotation, invented rights/contact facts, policy activation, retirement and publication remain outside that continuation. The existing SC-007 rule retains every unresolved or unreviewed affected-exposure hold. Local review-stage closure does not supply later operational facts or clearance.

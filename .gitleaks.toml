@@ -1,0 +1,8 @@
+# Authored audit policy. The upstream MIT rule corpus is acquired and retained privately.
+# This file runs only beside the verified private corpus; missing or changed bytes refuse.
+# Gitleaks v8.30.1 commit 83d9cd684c87d95d656c1458ef04895a7f1cbd8e, 222 rules.
+# Global/rule allowlists are removed; all other matching fields remain identical.
+# Private materialization retains the upstream license and original/transformed digests.
+title = "dkify pinned readiness audit"
+[extend]
+path = "upstream-unsuppressed.toml"

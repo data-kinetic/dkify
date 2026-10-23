@@ -9,7 +9,7 @@
 # Re-running a tag is safe: a tag that already points at the digest is left alone, one that points elsewhere fails.
 #
 # Every build runs through scripts/release_image.py, the same commands a local rebuild runs. Every action is pinned
-# to a commit; image/README.md says how to move a pin and how the release owner retries.
+# to a commit; containers/dkify/README.md says how to move a pin and how the release owner retries.
 name: release-image
 
 on:

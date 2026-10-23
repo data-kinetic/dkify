@@ -23,6 +23,24 @@ dev = [
 requires = ["hatchling>=1.27.0"]
 build-backend = "hatchling.build"
 
+# Runtime self-tests intentionally contain nested .dk and .gitignore fixtures.
+# Select product roots independently of checkout ignores; omit Python caches.
+[tool.hatch.build]
+ignore-vcs = true
+exclude = ["**/__pycache__", "**/*.pyc", "**/*.pyo"]
+
+[tool.hatch.build.targets.sdist]
+only-include = ["src/dkify", "pyproject.toml", "uv.lock", "README.md", "LICENSE", "LICENSES/Apache-2.0.txt", "LICENSES/MIT-0.txt", "NOTICE", "LICENSING.md", "THIRD_PARTY_NOTICES.md", "REUSE.toml"]
+artifacts = ["src/dkify/_build.json"]
+
+# The source rebuild needs this build-only hook; Hatch retains hatch_build.py
+# as source metadata. Wheel selection below remains limited to the package.
+[tool.hatch.build.targets.sdist.force-include]
+"hatch_build.py" = "hatch_build.py"
+
+[tool.hatch.build.targets.sdist.hooks.custom]
+path = "hatch_build.py"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/dkify"]
 # install.sh writes the commit stamp; it is gitignored, so ship it explicitly

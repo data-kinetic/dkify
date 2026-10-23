@@ -1,0 +1,30 @@
+{
+  "schema": "dk.readiness.stage6-continuation-authority.v1",
+  "authority_id": "stage6-private-review-2fa75b010bc246728e4bdecf0bc7ce04",
+  "recorded_at": "2026-10-23T08:03:14.793815+00:00",
+  "source": "Explicit latest user continuation instruction, relayed by the primary agent in this session",
+  "exact_user_statement": "continue to proceed, approved to make changes until stage is completed",
+  "scope_interpretation": "Authorize private within-this-repository history/ref/object and obtainable repository-hosted content review needed to complete Stage6, including scoped evidence changes. Supersede the earlier plan-only prohibition on body reads for this within-repo audit.",
+  "stage": 6,
+  "allowed": [
+    "Freeze explicit current within-repo/proposed-exposure input manifests before body reads",
+    "Reuse the already approved pinned scanner, full rule corpus and bounded report/extraction controls",
+    "Privately inspect repository-stored held content for audit while preserving its refs/worktree/pins against mutation",
+    "Review obtainable repository-hosted logs/artifacts/attachments and PR surfaces; record unavailable/unsupported coverage and unresolved findings honestly",
+    "Complete task gates, independent reviews, Stage6 full exit/check and local auto-close; update existing draft PR858 and recheck CI"
+  ],
+  "excluded": [
+    "No home,DK-OS or other-repository audit traversal",
+    "Do not follow external private-example references outside this repository; record such unavailable scope without opening it",
+    "No merge or retirement of PR806 or protected refs/worktrees/pins",
+    "No credential rotation, history rewrite, new public repository, visibility conversion or package/image publication",
+    "No invented rights, monitoring, contact or ownership commitments",
+    "No new repository/organization workflow-policy activation or later-stage authority"
+  ],
+  "clearance_granted": false,
+  "later_stages_authorized": false,
+  "publication_approval": false,
+  "remote_settings_approval": false,
+  "prior_before_read_record_sha256": "e9ab68c89c590484c95794eb0813ffbcaaad4a1962ee52af347226ed0a608fb3",
+  "interpretation_limits": "Stage6 may close with actual reviewed findings and explicit unavailable-content blockers; it does not supply Stage7 actual rights/clearance or later operator/post-merge/cutover proof."
+}

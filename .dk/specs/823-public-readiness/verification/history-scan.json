@@ -1,0 +1,115 @@
+{
+  "affected_exposure_blocked": true,
+  "authority_id": "stage6-private-review-2fa75b010bc246728e4bdecf0bc7ce04",
+  "clearance": false,
+  "counts": {
+    "advertised_remote_refs": 630,
+    "archive_originals": 4,
+    "batches": 35,
+    "binary_originals": 6,
+    "coverage_gap_records": 19,
+    "local_refs": 440,
+    "native_invocations": 32,
+    "objects": 29256,
+    "pattern_findings": 1602,
+    "preinvocation_refused_batches": 3,
+    "ref_associations": 1070,
+    "scanner_materialized_leaves": 29369,
+    "scanner_requested_inputs": 29318,
+    "semantic_candidates": 17500,
+    "source_bytes": 219992963,
+    "sqlite_originals": 1,
+    "sqlite_rows": 61,
+    "text_objects": 29246
+  },
+  "coverage": {
+    "advertised_remote_identity_equal_after": true,
+    "all_known_basename_aliases_accounted": true,
+    "all_selected_object_identities_accounted": true,
+    "api_known_pr_reconciliation": {
+      "closure_complete": false,
+      "missing_oid_associations": 39,
+      "missing_unique_oids": 39,
+      "oid_associations": 1343,
+      "pull_requests": 449,
+      "source_sha256": "dd0b96fdaa3794883cea3fbb1f1b1a549624e5e96877667383e2a51438922a99"
+    },
+    "boundaries": [
+      "nonadvertised_api_known_pr_objects_require_hosted_reconciliation",
+      "hidden_or_unobtainable_remote_objects_unknown",
+      "external_private_example_not_traversed",
+      "unsupported_binary_and_invalid_archive_content_not_cleared",
+      "missing_filename_context_not_cleared",
+      "current_review_does_not_clear_future_repository_changes"
+    ],
+    "frozen_local_and_mirror_identity_equal_after": true,
+    "full_repository_exposure_clearance": false,
+    "full_scanner_coverage": false,
+    "gaps": {
+      "archive_invalid": 3,
+      "input_binary": 6,
+      "input_not_materialized": 3,
+      "missing_filename_context": 7
+    },
+    "sqlite_binary_original_remains_unsupported": true,
+    "sqlite_text_and_schema_actually_reviewed": true
+  },
+  "held_refs_or_worktrees_mutated": false,
+  "later_stage_obligations": [
+    "T018_hosted_and_pr_surface_review",
+    "T019_actual_rights_review",
+    "T020_exposure_clearance"
+  ],
+  "manual_review": {
+    "context_counts": {
+      "credential_context": 1239,
+      "operations_context": 6159,
+      "private_locator": 534,
+      "restricted_prose": 317,
+      "rights_context": 3191,
+      "transcript_or_personal_context": 6060
+    },
+    "credential_validity_tested": false,
+    "every_finding_and_candidate_has_explicit_exposure_hold": true,
+    "false_positives_claimed": 0,
+    "individual_full_prose_clearance": false,
+    "method": "agent_reviewed_typed_contexts_and_conservatively_dispositioned_each_candidate",
+    "rights_cleared": false,
+    "semantic_absence_established": false
+  },
+  "private_evidence": {
+    "acquired_sha256": "eb0eb15973aac7396caa28f1fdb5a83842280b4ba1a8c3eee115dff383e52461",
+    "dispositions_sha256": "02353288c6f9919b317b4de3b179912c5a5519fd3dccb317721c4bada8a8d12d",
+    "pr_reconciliation_sha256": "1124d74d61eca765c08b00bff1f59f9415d1496792839438d0db64d8a8e6a5b4",
+    "scan_receipts_sha256": "c860f413691c11613ba7be5d2bb29bc668cca074b98dba9d8256f4c37cbe0516",
+    "scope_sha256": "7bcbbde30c78532a1c479a37d30f861884f1177cce7c6657eb8e1946642306f3",
+    "selected_manifest_sha256": "65dcde5b026000ce46a02147fe747a7086212934427a41f54c2cba037317b8f1",
+    "source_after_sha256": "495be6b7f76c4b2b5b413bac149078a554bdb5356208ba3c151a6f3d3eaf4fdc"
+  },
+  "publication_approval": false,
+  "scanner": {
+    "all_batches_scanned": false,
+    "archive_refusals_retained": true,
+    "asset_sha256": "b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5",
+    "configuration_sha256": "85accba77738bb48f5849b030add990bbff2758c74dd647e9a04a14ff14e563d",
+    "corpus_rule_count": 222,
+    "corpus_sha256": "4c8c6a90ea46cfbb1732c3883968f389c3857ea569ec230f1adfe94a3c404865",
+    "filename_context_gaps_retained": true,
+    "native_execution_ok": true,
+    "native_reports_valid": true,
+    "rule_counts": {
+      "aws-access-token": 9,
+      "curl-auth-header": 5,
+      "gcp-api-key": 5,
+      "generic-api-key": 1570,
+      "jwt": 5,
+      "private-key": 1,
+      "sourcegraph-access-token": 1,
+      "stripe-access-token": 6
+    },
+    "version": "8.30.1"
+  },
+  "schema": "dk.readiness.history-review.v1",
+  "scope": "explicit_this_repository_local_stored_objects_and_advertised_remote_ref_closure",
+  "status": "actual_frozen_scope_review_completed_with_exposure_holds"
+}

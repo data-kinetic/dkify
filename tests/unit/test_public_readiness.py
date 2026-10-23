@@ -699,3 +699,431 @@ def test_empty_tree_raw_index_cannot_be_omitted_from_rehashed_backup(repo, tmp_p
     bad.mkdir(mode=0o700)
     with pytest.raises(pr.Refusal, match='invalid_backup'):
         pr.restore_proof(repo, frozen, private, bad)
+
+
+def test_legacy_database_ignore_is_root_anchored_and_keeps_nearby_files(repo):
+    source = Path(__file__).resolve().parents[2]
+    (repo / '.gitignore').write_bytes((source / '.gitignore').read_bytes())
+    ignored = {'.dk/dkify.sqlite', '.dk/dkify.sqlite-wal', '.dk/dkify.sqlite-shm'}
+    visible = {'.dk/manifest.json', '.dk/current.sqlite', '.dk/dkify.sqlite.backup',
+               '.dk/dkify.sqlite-journal', '.dk/.fixture', 'dkify.sqlite',
+               'nested/.dk/dkify.sqlite', 'tests/fixtures/.dk/dkify.sqlite',
+               'tests/fixtures/.fixture', 'tests/fixtures/current.sqlite'}
+    for relative in ignored | visible:
+        target = repo / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b'synthetic fixture')
+    # Git itself evaluates the complete maintained ignore file against real files.
+    listed = set(git(repo, 'ls-files', '--others', '--exclude-standard').splitlines())
+    assert visible <= listed
+    assert ignored.isdisjoint(listed)
+    for relative in ignored:
+        code, out, err, _ = proc.run(['git', 'check-ignore', relative], cwd=repo,
+                                     timeout=20, watchdog=False)
+        assert code == 0 and out.decode().strip() == relative, err
+
+
+def test_legacy_database_has_no_maintained_runtime_callers():
+    source = Path(__file__).resolve().parents[2]
+    callers = []
+    for directory in ('src', 'scripts', '.github'):
+        for file in (source / directory).rglob('*'):
+            if not file.is_file() or file.is_symlink():
+                continue
+            relative = file.relative_to(source)
+            if relative.is_relative_to('scripts/archive') or '__pycache__' in relative.parts:
+                continue
+            if b'dkify.sqlite' in file.read_bytes():
+                callers.append(relative.as_posix())
+    assert callers == []
+    assert not (source / '.dk/dkify.sqlite').exists()
+    evidence = source / '.dk/specs/823-public-readiness/verification'
+    cleanup = json.loads((evidence / 'cleanup.json').read_bytes())
+    lock_bytes = (evidence / 'scope-lock.json').read_bytes()
+    lock = json.loads(lock_bytes)
+    bound = next(row for row in lock['files'] if row['path'] == '.dk/dkify.sqlite')
+    assert cleanup['binding']['scope_lock_sha256'] == pr.hashlib.sha256(lock_bytes).hexdigest()
+    assert cleanup['binding']['private_preservation_sha256'] == lock['binding']['candidate_preservation_sha256']
+    assert cleanup['source']['sha256'] == bound['identity']['sha256']
+    assert cleanup['source']['mode'] == bound['identity']['mode']
+    assert cleanup['recovery']['actual_saved_database_restored'] is True
+    assert cleanup['recovery']['original_mode_match'] is True
+    assert cleanup['recovery']['sqlite_integrity'] == 'ok'
+    assert cleanup['current_callers']['matches'] == 0
+    assert cleanup['approved_tree_delta']['removed'] == ['.dk/dkify.sqlite']
+    assert cleanup['global_clearance'] is False
+
+
+# Scanner protocol tests deliberately use controlled executable fixtures. They do
+# not claim to prove real Gitleaks detection; native seeded evidence is separate.
+def archive_bytes(members, *, kind="tar.gz"):
+    import io
+    import tarfile
+    stream = io.BytesIO()
+    with tarfile.open(fileobj=stream, mode="w:gz" if kind == "tar.gz" else "w", format=tarfile.PAX_FORMAT) as archive:
+        for name, data, member_type in members:
+            item = tarfile.TarInfo(name)
+            item.type = member_type
+            item.size = len(data) if member_type == tarfile.REGTYPE else 0
+            if member_type == tarfile.SYMTYPE:
+                item.linkname = "../../escape"
+            archive.addfile(item, io.BytesIO(data) if item.size else None)
+    return stream.getvalue()
+
+
+def scanner_entry(private, data=b"ordinary text", name="input", surface="hosted"):
+    saved = pr.write_blob(private, name, data)
+    return {"input_id": pr.uuid.uuid4().hex, "path": str(private / name),
+            "sha256": saved["sha256"], "surface": surface}
+
+
+def report_row(**changes):
+    return {"RuleID": "generic-api-key", "File": "private route", "Secret": "private secret",
+            "Match": "private match", "StartLine": 1, "EndLine": 1,
+            "Author": "private author", "Commit": "private ref", "Fingerprint": "private fingerprint",
+            "Message": "private message", "Fragment": {"private key": "private fragment"}, **changes}
+
+
+@pytest.fixture
+def protocol_tool(repo, tmp_path, monkeypatch):
+    import sys
+    private = tmp_path / "scanner-private"
+    private.mkdir(mode=0o700)
+    tool = private / "tool"
+    tool.mkdir(mode=0o700)
+    script = ("#!" + sys.executable + "\nimport json,sys,pathlib\n"
+              "args=sys.argv\n"
+              "print('PRIVATE_PROTOCOL_STDOUT')\n"
+              "print('PRIVATE_PROTOCOL_STDERR',file=sys.stderr)\n"
+              "p=pathlib.Path(args[args.index('--report-path')+1])\n"
+              "p.write_text(json.dumps(" + repr([report_row()]) + "))\n"
+              "sys.exit(7)\n")
+    pr.write_blob(tool, "gitleaks", script.encode())
+    (tool / "gitleaks").chmod(0o700)
+    pr.write_blob(tool, "upstream-unsuppressed.toml", b"protocol fixture, not real corpus")
+    monkeypatch.setattr(pr, "validate_scanner", lambda _tool: {"binary_sha256": "a" * 64})
+    return private, tool
+
+
+def test_scanner_config_is_pinned_full_corpus_policy(tmp_path):
+    source = Path(__file__).resolve().parents[2] / ".gitleaks.toml"
+    assert pr.scanner_config(source)
+    assert len(pr.SCANNER_RULES) == len(set(pr.SCANNER_RULES)) == 222
+    assert {"generic-api-key", "github-pat", "aws-access-token", "stripe-access-token"} <= set(pr.SCANNER_RULES)
+    changed = tmp_path / "changed.toml"
+    changed.write_bytes(source.read_bytes() + b"\n")
+    with pytest.raises(pr.Refusal, match="scanner_config_mismatch"):
+        pr.scanner_config(changed)
+    with pytest.raises(pr.Refusal, match="scanner_corpus_mismatch"):
+        pr.scanner_corpus(b"private poison corpus")
+
+
+def test_scanner_wrong_archive_hash_precedes_parser_or_execution(tmp_path, monkeypatch):
+    monkeypatch.setattr(pr, "archive_payloads", lambda *_a: pytest.fail("unverified archive parsed"))
+    monkeypatch.setattr(pr, "scanner_process", lambda *_a, **_k: pytest.fail("unverified executable ran"))
+    with pytest.raises(pr.Refusal, match="scanner_archive_mismatch"):
+        pr.install_scanner_archive(b"invalid", tmp_path)
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("name", ["../outside", "/absolute", "a/../b", "a\\b", "C:drive", "a//b", "a/./b", "trailing.", "e\u0301", ".git/config"])
+def test_scanner_archive_rejects_unsafe_names(name):
+    with pytest.raises(pr.Refusal, match="archive_invalid"):
+        pr.archive_payloads(archive_bytes([(name, b"x", pr.tarfile.REGTYPE)]), "tar.gz")
+
+
+@pytest.mark.parametrize("members", [
+    [("a", b"x", pr.tarfile.SYMTYPE)], [("a", b"", pr.tarfile.LNKTYPE)],
+    [("a", b"", pr.tarfile.FIFOTYPE)], [("a", b"", pr.tarfile.CHRTYPE)],
+    [("a", b"x", pr.tarfile.REGTYPE), ("a", b"y", pr.tarfile.REGTYPE)],
+    [("A", b"x", pr.tarfile.REGTYPE), ("a", b"y", pr.tarfile.REGTYPE)],
+    [("a", b"x", pr.tarfile.REGTYPE), ("a/b", b"y", pr.tarfile.REGTYPE)],
+])
+def test_scanner_archive_rejects_types_duplicates_aliases(members):
+    with pytest.raises(pr.Refusal, match="archive_invalid"):
+        pr.archive_payloads(archive_bytes(members), "tar.gz")
+
+
+def test_scanner_bounds_decompression_before_tar_pax_parser(monkeypatch):
+    monkeypatch.setitem(pr.SCANNER_LIMITS, "tar_bytes", 1024)
+    data = pr.gzip.compress(b"\0" * 2048)
+    monkeypatch.setattr(pr.tarfile, "open", lambda **_kw: pytest.fail("oversize TAR reached parser"))
+    with pytest.raises(pr.Refusal, match="archive_limit"):
+        pr.archive_payloads(data, "tar.gz")
+
+
+def test_scanner_archive_size_count_and_zip_controls(monkeypatch):
+    import io
+    import zipfile
+    data = archive_bytes([("a", b"12345", pr.tarfile.REGTYPE)])
+    monkeypatch.setitem(pr.SCANNER_LIMITS, "member_bytes", 4)
+    with pytest.raises(pr.Refusal):
+        pr.archive_payloads(data, "tar.gz")
+    monkeypatch.setitem(pr.SCANNER_LIMITS, "member_bytes", 64)
+    monkeypatch.setitem(pr.SCANNER_LIMITS, "members", 1)
+    data = archive_bytes([("a", b"1", pr.tarfile.REGTYPE), ("b", b"2", pr.tarfile.REGTYPE)])
+    with pytest.raises(pr.Refusal):
+        pr.archive_payloads(data, "tar.gz")
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w") as z:
+        z.writestr("../escape", b"bad")
+    with pytest.raises(pr.Refusal):
+        pr.archive_payloads(stream.getvalue(), "zip")
+
+
+@pytest.mark.parametrize("rows,rc,expected", [
+    ([], 0, []), ([report_row()], 7, []), ([report_row()], 1, ["execution_failed"]),
+    ([report_row()], 0, ["exit_report_mismatch"]), ([], 7, ["exit_report_mismatch"]),
+    ([report_row(RuleID="private unknown rule")], 7, ["unknown_rule"]),
+    ([report_row(StartLine="private line")], 7, ["report_invalid"]),
+    ({"private key": "private value"}, 7, ["report_invalid"]),
+    ([None], 7, ["report_invalid"]),
+])
+def test_scanner_report_fixed_projection(tmp_path, rows, rc, expected):
+    path = pr.write_private(tmp_path, "report.json", rows)
+    findings, blockers, valid = pr.scanner_report(path, rc, False)
+    assert blockers == expected
+    safe = json.dumps(findings)
+    assert "private" not in safe
+    assert all(set(row) == {"finding_id", "rule_id"} for row in findings)
+    assert valid == (expected not in [["unknown_rule"], ["report_invalid"]])
+
+
+def test_scanner_report_absent_partial_timeout_and_bounds(tmp_path, monkeypatch):
+    missing = tmp_path / "absent"
+    assert pr.scanner_report(missing, 1, True)[1] == ["execution_failed", "report_missing", "timed_out"]
+    pr.write_blob(tmp_path, "partial", b'[{"Secret":"private')
+    assert pr.scanner_report(tmp_path / "partial", 7, False)[1] == ["report_invalid"]
+    monkeypatch.setitem(pr.SCANNER_LIMITS, "report_bytes", 4)
+    assert pr.scanner_report(tmp_path / "partial", 7, False)[1] == ["report_oversize"]
+
+
+def test_scanner_materialization_ignores_input_names_and_keeps_suppression_content(tmp_path):
+    private = tmp_path / "private"
+    private.mkdir(mode=0o700)
+    target = pr.private_child(private, "target-")
+    nested = archive_bytes([(".gitleaksignore", b"private fingerprint", pr.tarfile.REGTYPE)])
+    archive = archive_bytes([("nested.tar.gz", nested, pr.tarfile.REGTYPE)])
+    entries = [scanner_entry(private, b"secret = token # gitleaks:allow", ".gitleaks.toml"),
+               scanner_entry(private, archive, "hosted.tar.gz")]
+    mapping, errors = pr.materialize_scanner_inputs(entries, target)
+    assert not errors and len(mapping) == 2
+    assert all(pr.matches(row["artifact"].split("/")[0], r"[0-9a-f]{32}") for row in mapping)
+    assert {p.read_bytes() for p in target.rglob("*") if p.is_file()} == {b"private fingerprint", b"secret = token # gitleaks:allow"}
+
+
+def test_scanner_missing_binary_unreadable_drift_and_archive_depth_block(tmp_path, monkeypatch):
+    private = tmp_path / "private"
+    private.mkdir(mode=0o700)
+    entries = [scanner_entry(private, b"\0binary", "binary"), scanner_entry(private, b"x", "drift"),
+               scanner_entry(private, b"x", "missing"), scanner_entry(private, b"x", "mode")]
+    Path(entries[1]["path"]).write_bytes(b"y")
+    Path(entries[2]["path"]).unlink()
+    Path(entries[3]["path"]).chmod(0o644)
+    target = pr.private_child(private, "target-")
+    assert pr.materialize_scanner_inputs(entries, target)[1] == ["input_binary", "input_drift", "input_missing", "input_unreadable"]
+    nested = archive_bytes([("a", b"text", pr.tarfile.REGTYPE)])
+    entry = scanner_entry(private, nested, "nested")
+    monkeypatch.setitem(pr.SCANNER_LIMITS, "archive_depth", 0)
+    assert pr.materialize_scanner_inputs([entry], target)[1] == ["archive_limit"]
+
+
+def test_scanner_protocol_real_process_keeps_all_raw_fields_and_streams_private(protocol_tool, repo, capsys):
+    private, tool = protocol_tool
+    entry = scanner_entry(private)
+    result = pr.run_scanner(repo, tool, Path(__file__).resolve().parents[2] / ".gitleaks.toml", private,
+                            [entry], expected_inputs=1)
+    assert result["execution_ok"] and result["reports_valid"] and result["coverage_complete"]
+    assert result["blockers"] == ["findings_present"] and not result["clearance"]
+    serialized = json.dumps(result)
+    assert "private" not in serialized and "PRIVATE_PROTOCOL" not in serialized
+    assert capsys.readouterr() == ("", "")
+    run = next(private.glob("scan-*"))
+    journal = next(run.glob("invocation-*"))
+    assert b"PRIVATE_PROTOCOL_STDOUT" in (journal / "stdout").read_bytes()
+    assert b"PRIVATE_PROTOCOL_STDERR" in (journal / "stderr").read_bytes()
+    assert (journal / "report.json").stat().st_mode & 0o777 == 0o600
+    argv = json.loads((journal / "invocation.json").read_text())["argv"]
+    assert "--ignore-gitleaks-allow" in argv and "--max-archive-depth=0" in argv and "--exit-code=7" in argv
+    assert argv[argv.index("--gitleaks-ignore-path") + 1]
+    assert len(result["findings"]) == 1
+
+
+def test_scanner_protocol_missing_coverage_cannot_be_clean(protocol_tool, repo):
+    private, tool = protocol_tool
+    entry = scanner_entry(private)
+    result = pr.run_scanner(repo, tool, Path(__file__).resolve().parents[2] / ".gitleaks.toml", private,
+                            [entry], expected_inputs=2, unavailable_inputs=1)
+    assert not result["coverage_complete"] and "coverage_missing" in result["blockers"]
+
+
+def test_scanner_process_timeout_and_output_bound(tmp_path, monkeypatch):
+    import sys
+    tmp_path.chmod(0o700)
+    binary = tmp_path / "fixture"
+    binary.write_text("#!" + sys.executable + "\nimport time\ntime.sleep(10)\n")
+    binary.chmod(0o700)
+    journal = pr.private_child(tmp_path, "journal-")
+    rc, timed = pr.scanner_process([str(binary)], journal, timeout=0.1)
+    assert timed and rc != 0
+    binary.write_text("#!" + sys.executable + "\nimport os\nos.write(1,b'x'*100000)\nos.write(1,b'x'*100000)\n")
+    monkeypatch.setitem(pr.SCANNER_LIMITS, "report_bytes", 4096)
+    journal = pr.private_child(tmp_path, "journal-")
+    rc, timed = pr.scanner_process([str(binary)], journal, timeout=5)
+    assert rc != 0 and (journal / "stdout").stat().st_size <= 4096
+
+
+def test_scanner_git_bare_exact_objects_ref_and_suppression_controls(repo, tmp_path):
+    private = tmp_path / "private"
+    private.mkdir(mode=0o700)
+    bare = private / "bare"
+    bare.mkdir(mode=0o700)
+    git(bare, "init", "--bare", "--template=", "-q")
+    git(bare, "fetch", str(repo), "HEAD:refs/heads/seed")
+    expected = pr.scanner_git_identity(bare)
+    target = pr.private_child(private, "objects-")
+    entries = pr.scanner_git_entries(bare, expected, target)
+    assert len(entries) == len(expected["objects"])
+    assert {line.split()[1] for line in expected["objects"]} >= {"blob", "tree", "commit"}
+    git(bare, "update-ref", "refs/heads/extra", "refs/heads/seed")
+    with pytest.raises(pr.Refusal, match="input_drift"):
+        pr.scanner_git_entries(bare, expected, target)
+    (bare / ".gitleaksignore").write_text("private fingerprint")
+    with pytest.raises(pr.Refusal, match="git_unsafe"):
+        pr.scanner_git_identity(bare)
+    (bare / ".gitleaksignore").unlink()
+    (bare / "objects/info/alternates").write_text("/private/elsewhere")
+    with pytest.raises(pr.Refusal, match="git_unsafe"):
+        pr.scanner_git_identity(bare)
+
+
+def test_scanner_environment_and_argument_errors_never_expose_private_input(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("GIT_ALTERNATE_OBJECT_DIRECTORIES", "PRIVATE_ENV")
+    monkeypatch.setenv("GITLEAKS_CONFIG", "PRIVATE_ENV")
+    env = pr.scanner_environment(tmp_path)
+    assert "GIT_ALTERNATE_OBJECT_DIRECTORIES" not in env and "GITLEAKS_CONFIG" not in env
+    assert env["GIT_NO_LAZY_FETCH"] == env["GIT_NO_REPLACE_OBJECTS"] == "1"
+    with pytest.raises(SystemExit):
+        pr.main(["scanner-run", "--private-invalid-PRIVATE_ROUTE"])
+    output = capsys.readouterr()
+    assert "PRIVATE_ROUTE" not in output.out + output.err
+
+
+def test_scanner_corpus_removes_all_suppression_preserves_matching_fields(monkeypatch):
+    original = b'''title = "fixture"
+[allowlist]
+paths = ['.*']
+[[rules]]
+id = "fixture-rule"
+regex = 'credential[0-9]+'
+entropy = 3.5
+secretGroup = 1
+keywords = ['credential']
+[[rules.allowlists]]
+regexes = ['.*']
+[[rules.allowlists]]
+stopwords = ['credential']
+'''
+    corpus = b'''title = "fixture"
+[[rules]]
+id = "fixture-rule"
+regex = 'credential[0-9]+'
+entropy = 3.5
+secretGroup = 1
+keywords = ['credential']
+'''
+    monkeypatch.setattr(pr, "SCANNER_SOURCE_SHA", pr.hashlib.sha256(original).hexdigest())
+    monkeypatch.setattr(pr, "SCANNER_CORPUS_SHA", pr.hashlib.sha256(corpus).hexdigest())
+    monkeypatch.setattr(pr, "SCANNER_RULES", ("fixture-rule",))
+    assert pr.scanner_corpus(original) == corpus
+    monkeypatch.setattr(pr, "SCANNER_CORPUS_SHA", "a" * 64)
+    with pytest.raises(pr.Refusal, match="scanner_corpus_mismatch"):
+        pr.scanner_corpus(original)
+
+
+def test_scanner_wrong_version_refuses_after_verified_archive(tmp_path, monkeypatch):
+    data = archive_bytes([("gitleaks", b"synthetic executable", pr.tarfile.REGTYPE)])
+    monkeypatch.setattr(pr, "SCANNER_ASSET_SHA", pr.hashlib.sha256(data).hexdigest())
+    def fake_version(argv, journal):
+        pr.write_blob(journal, "stdout", b"wrong-private-version")
+        return 0, False
+    monkeypatch.setattr(pr, "scanner_process", fake_version)
+    with pytest.raises(pr.Refusal, match="scanner_version_mismatch"):
+        pr.install_scanner_archive(data, tmp_path)
+    assert not (tmp_path / "tool.json").exists()
+
+
+def test_scanner_identity_tamper_and_missing_corpus_refuse(tmp_path, monkeypatch):
+    binary = b"synthetic fixture executable"
+    data = archive_bytes([("gitleaks", binary, pr.tarfile.REGTYPE)])
+    monkeypatch.setattr(pr, "SCANNER_ASSET_SHA", pr.hashlib.sha256(data).hexdigest())
+    pr.write_blob(tmp_path, "approved-asset.tar.gz", data)
+    pr.write_blob(tmp_path, "gitleaks", binary)
+    (tmp_path / "gitleaks").chmod(0o700)
+    pr.write_private(tmp_path, "tool.json", {"version": pr.SCANNER_VERSION, "asset_sha256": pr.SCANNER_ASSET_SHA,
+                                           "binary_sha256": pr.hashlib.sha256(binary).hexdigest()})
+    with pytest.raises(FileNotFoundError):
+        pr.validate_scanner(tmp_path)
+    (tmp_path / "gitleaks").write_bytes(b"changed binary")
+    with pytest.raises(pr.Refusal, match="scanner_identity_mismatch"):
+        pr.validate_scanner(tmp_path)
+
+
+def test_scanner_git_rejects_config_include_and_link_before_observation(repo, tmp_path):
+    bare = tmp_path / "bare"
+    bare.mkdir(mode=0o700)
+    git(bare, "init", "--bare", "--template=", "-q")
+    git(bare, "config", "include.path", "/private/unavailable")
+    with pytest.raises(pr.Refusal, match="git_unsafe"):
+        pr.scanner_git_identity(bare)
+    (bare / "config").unlink()
+    (bare / "config").symlink_to(tmp_path / "outside")
+    with pytest.raises(pr.Refusal, match="git_unsafe"):
+        pr.scanner_git_identity(bare)
+
+
+def test_scanner_oversize_and_unreadable_inputs_preserve_blockers(tmp_path, monkeypatch):
+    private = tmp_path / "private"
+    private.mkdir(mode=0o700)
+    target = pr.private_child(private, "target-")
+    entry = scanner_entry(private, b"too many bytes")
+    monkeypatch.setitem(pr.SCANNER_LIMITS, "input_bytes", 4)
+    assert pr.materialize_scanner_inputs([entry], target)[1] == ["input_oversize"]
+    Path(entry["path"]).unlink()
+    Path(entry["path"]).symlink_to(private / "missing")
+    assert pr.materialize_scanner_inputs([entry], target)[1] == ["input_unreadable"]
+
+
+def test_scanner_isolated_basenames_retain_filename_rule_context(tmp_path):
+    private = tmp_path / "private"
+    private.mkdir(mode=0o700)
+    target = pr.private_child(private, "target-")
+    names = ["fixture.php", "fixture.tf", "fixture.yaml", "nuget.config", "fixture.p12", ".gitleaksignore"]
+    entries = [scanner_entry(private, b"synthetic text", name) for name in names]
+    mapping, errors = pr.materialize_scanner_inputs(entries, target)
+    assert not errors
+    assert {Path(row["artifact"]).name for row in mapping} == set(names)
+    assert not (target / ".gitleaksignore").exists()
+    assert all((target / row["artifact"]).parent.stat().st_mode & 0o777 == 0o700 for row in mapping)
+
+
+def test_scanner_git_retains_all_blob_aliases_and_marks_unknown_context(repo, tmp_path):
+    (repo / "same.php").write_bytes((repo / "tracked").read_bytes())
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "synthetic alias")
+    private = tmp_path / "private"
+    private.mkdir(mode=0o700)
+    bare = private / "bare"
+    bare.mkdir(mode=0o700)
+    git(bare, "init", "--bare", "--template=", "-q")
+    git(bare, "fetch", str(repo), "HEAD:refs/heads/seed")
+    blob = git(bare, "rev-parse", "refs/heads/seed:tracked")
+    orphan = private / "orphan"
+    orphan.write_text("synthetic orphan content")
+    unknown = git(bare, "hash-object", "-w", str(orphan))
+    destination = pr.private_child(private, "objects-")
+    entries = pr.scanner_git_entries(bare, pr.scanner_git_identity(bare), destination)
+    mapping = pr.read_private(destination / "object-mapping.json")
+    aliases = {row["input_id"] for row in mapping if row["oid"] == blob}
+    assert {row["logical_name"] for row in entries if row["input_id"] in aliases} == {"same.php", "tracked"}
+    assert all(not row["path_context_known"] for row in mapping if row["oid"] == unknown)

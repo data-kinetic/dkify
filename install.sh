@@ -5,8 +5,9 @@
 #   gh api -H 'Accept: application/vnd.github.raw' repos/data-kinetic/dkify/contents/install.sh | bash
 #   DKIFY_SOURCE=~/Code/dkify-v3 bash install.sh      # from a local checkout
 #
-# Main is the release: there are no channels and no pins. Re-run this to update; every
-# project picks the update up through `dkify setup --sync-all`.
+# main is the default; DKIFY_REF selects a branch or tag (not an arbitrary commit).
+# Re-running installs noninteractively and syncs registered projects; it does not
+# provide the reviewed upgrade workflow or its recovery guarantees.
 # The body is functions and the last line calls main, so a truncated download runs nothing.
 set -euo pipefail
 
@@ -34,7 +35,7 @@ main() {
     git_cmd=(git -c credential.helper= -c 'credential.helper=!gh auth git-credential')
   fi
   "${git_cmd[@]}" clone --quiet --depth 1 --branch "$ref" "$url" "$checkout" \
-    || die "could not fetch '$ref' from ${DKIFY_SOURCE:-$DKIFY_REPO} (internal repo? run 'gh auth login')"
+    || die "could not fetch '$ref' from ${DKIFY_SOURCE:-$DKIFY_REPO} (check ref and repository access; gh auth login is optional for GitHub credentials)"
 
   sha="$(git -C "$checkout" rev-parse HEAD)"
   uv run --no-project --python 3.14 python - "$checkout/src/dkify/_build.json" "$sha" "$ref" "$url" <<'PYTHON'

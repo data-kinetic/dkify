@@ -9,7 +9,7 @@ on it like any other PR. When it merges, .github/workflows/tag-version.yml tags 
 
 A release produces the container image ghcr.io/data-kinetic/dkify (pinned by digest, with provenance and an
 SBOM), plus image.json and notes in the workflow summary and 90-day record artifact: tag-version.yml starts
-release-image on the new tag (image/README.md has the owner's steps). GitHub Releases and wheel release
+release-image on the new tag (containers/dkify/README.md has the owner's steps). GitHub Releases and wheel release
 assets stay frozen until the backlog is clear (owner, 2026-10-05 and 2026-10-21). Install a tagged version with
 DKIFY_REF=vX.Y.Z.
 

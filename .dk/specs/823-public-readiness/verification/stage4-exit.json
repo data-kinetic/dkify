@@ -1,0 +1,22 @@
+{
+  "format": "dk.readiness.local-stage-exit.v1",
+  "stage": 4,
+  "source_head": "3d42cc1602747cfad0d828d5d20a3389e260d61c",
+  "gate_run": "20261022T231458-125ac1",
+  "gate": {
+    "name": "pytest",
+    "passed": true,
+    "exit": 0,
+    "ms": 473582,
+    "summary": {
+      "passed": 3999,
+      "skipped": 0,
+      "seconds": 473.27
+    }
+  },
+  "check": "pass",
+  "local": true,
+  "merged": false,
+  "publication_clearance": false,
+  "proof_scope": "T034/T012/T035 bounded unpublished distribution selection, source rebuild, identity/license/user-file preservation and fixture-host-metadata controls; original failed exit retained."
+}

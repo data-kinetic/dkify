@@ -1,0 +1,350 @@
+{
+  "format": "dk.readiness.payload-replan.v1",
+  "task": "T034",
+  "source_head": "642db4be0475fbe2a213a17b7b72ae84134fbd38",
+  "backend_observed": "hatchling 1.32.4",
+  "observed_failure": "Forced root/ancestor Git/Hg ignore entries bypass supported selection/exclusion; synthetic poison included in real sdists.",
+  "preserved_T012_manifest_sha256": "6a1646708933b0e1a72f64d09f4688274801f71b84c0a7d5b16beacacb772444",
+  "preserved_files": 4,
+  "old_worktree_and_diagnostics_retained": true,
+  "new_scope": [
+    "hatch_build.py",
+    "pyproject.toml",
+    "tests/acceptance/test_distribution_payload.py"
+  ],
+  "source_payload_addition": "hatch_build.py, required build-only metadata for source rebuilds; absent from wheel.",
+  "dependency_change": false,
+  "gate_change": false,
+  "runtime_startup_change": false,
+  "publication_clearance": false,
+  "required_controls": [
+    "Actual root Git/Hg poison exclusion",
+    "Actual ancestor Git/Hg poison exclusion with/without VCS boundaries",
+    "No-VCS extracted source rebuild under poisoned parent",
+    "Hook retained in source archive, absent from wheel",
+    "Intentional nested runtime fixture dotfiles preserved",
+    "Preserve other default build data, licensing and canonical stamps"
+  ],
+  "analysis": {
+    "graph_check": {
+      "ok": true,
+      "diagnostics": []
+    },
+    "waves": [
+      [
+        "T013",
+        "T034"
+      ],
+      [
+        "T012"
+      ],
+      [
+        "T016",
+        "T019"
+      ],
+      [
+        "T017"
+      ],
+      [
+        "T018"
+      ]
+    ],
+    "staged_order": [
+      "T034",
+      "T012",
+      "T013"
+    ],
+    "critical_path": [
+      "T034",
+      "T012",
+      "T016",
+      "T017",
+      "T020",
+      "T021",
+      "T022",
+      "T023",
+      "T024",
+      "T025",
+      "T026",
+      "T027",
+      "T028",
+      "T029",
+      "T030",
+      "T031",
+      "T032"
+    ],
+    "jev_configured": false,
+    "functional_coverage": {
+      "FR-001": [
+        "T001",
+        "T003",
+        "T004",
+        "T021",
+        "T029"
+      ],
+      "FR-002": [
+        "T002",
+        "T033",
+        "T003",
+        "T008",
+        "T022",
+        "T023"
+      ],
+      "FR-003": [
+        "T001",
+        "T002",
+        "T033",
+        "T003",
+        "T005",
+        "T006",
+        "T007",
+        "T017",
+        "T020",
+        "T021",
+        "T022",
+        "T023",
+        "T025",
+        "T027",
+        "T029",
+        "T030",
+        "T031"
+      ],
+      "FR-004": [
+        "T005",
+        "T006",
+        "T014",
+        "T019",
+        "T020"
+      ],
+      "FR-005": [
+        "T001",
+        "T002",
+        "T033",
+        "T004",
+        "T009",
+        "T011",
+        "T016",
+        "T017",
+        "T018",
+        "T019",
+        "T029",
+        "T030"
+      ],
+      "FR-006": [
+        "T007",
+        "T008",
+        "T009",
+        "T011",
+        "T015"
+      ],
+      "FR-007": [
+        "T007",
+        "T009",
+        "T010",
+        "T011",
+        "T015"
+      ],
+      "FR-008": [
+        "T012",
+        "T015",
+        "T034"
+      ],
+      "FR-009": [
+        "T012",
+        "T015",
+        "T034"
+      ],
+      "FR-010": [
+        "T012",
+        "T013",
+        "T015",
+        "T028"
+      ],
+      "FR-011": [
+        "T013",
+        "T015"
+      ],
+      "FR-012": [
+        "T005",
+        "T006",
+        "T014",
+        "T015"
+      ],
+      "FR-013": [
+        "T016",
+        "T017",
+        "T019",
+        "T020",
+        "T029"
+      ],
+      "FR-014": [
+        "T004",
+        "T016",
+        "T018",
+        "T019",
+        "T020",
+        "T029"
+      ],
+      "FR-015": [
+        "T004",
+        "T021",
+        "T022",
+        "T023"
+      ],
+      "FR-016": [
+        "T024",
+        "T025",
+        "T026",
+        "T027",
+        "T030",
+        "T031"
+      ],
+      "FR-017": [
+        "T024",
+        "T025",
+        "T026",
+        "T027",
+        "T030",
+        "T031"
+      ],
+      "FR-018": [
+        "T015",
+        "T028",
+        "T029"
+      ],
+      "FR-019": [
+        "T029",
+        "T030",
+        "T031",
+        "T032"
+      ],
+      "FR-020": [
+        "T030",
+        "T031",
+        "T032"
+      ],
+      "FR-021": [
+        "T001",
+        "T005",
+        "T006",
+        "T010",
+        "T011",
+        "T014",
+        "T015",
+        "T019",
+        "T020",
+        "T023",
+        "T024",
+        "T025",
+        "T026",
+        "T028",
+        "T031",
+        "T032",
+        "T034"
+      ]
+    },
+    "success_criteria_coverage": {
+      "SC-001": [
+        "T003",
+        "T004",
+        "T007",
+        "T021",
+        "T029"
+      ],
+      "SC-002": [
+        "T002",
+        "T003",
+        "T008",
+        "T023"
+      ],
+      "SC-003": [
+        "T001",
+        "T002",
+        "T033",
+        "T006",
+        "T007",
+        "T020",
+        "T022",
+        "T025",
+        "T031"
+      ],
+      "SC-004": [
+        "T007",
+        "T008",
+        "T009",
+        "T010",
+        "T011",
+        "T012",
+        "T015"
+      ],
+      "SC-005": [
+        "T012",
+        "T013",
+        "T015"
+      ],
+      "SC-006": [
+        "T013",
+        "T014",
+        "T015",
+        "T031"
+      ],
+      "SC-007": [
+        "T016",
+        "T017",
+        "T018",
+        "T019",
+        "T020",
+        "T029"
+      ],
+      "SC-008": [
+        "T021",
+        "T022",
+        "T023"
+      ],
+      "SC-009": [
+        "T026",
+        "T027",
+        "T031"
+      ],
+      "SC-010": [
+        "T028",
+        "T029",
+        "T031"
+      ],
+      "SC-011": [
+        "T030",
+        "T031",
+        "T032"
+      ],
+      "SC-012": [
+        "T005",
+        "T006",
+        "T007",
+        "T014",
+        "T019",
+        "T028",
+        "T032"
+      ]
+    },
+    "stories_reviewed": [
+      "US1",
+      "US2",
+      "US3",
+      "US4",
+      "US5",
+      "US6",
+      "US7",
+      "US8",
+      "US9"
+    ],
+    "planning_critical_high_findings": [],
+    "execution_gap_owned_by": "T034 then T012; no complete-payload claim before actual evidence",
+    "principles": "Planned scoped repair, unchanged dependency/startup/core/gate constraints, actual backend controls, isolated homes and no new publication authority."
+  },
+  "primary_source_links": [
+    "https://raw.githubusercontent.com/pypa/hatch/master/backend/src/hatchling/builders/sdist.py",
+    "https://raw.githubusercontent.com/pypa/hatch/master/backend/src/hatchling/builders/config.py",
+    "https://raw.githubusercontent.com/pypa/hatch/master/backend/src/hatchling/builders/plugin/interface.py"
+  ],
+  "source_limit": "Master sources explain behavior; actual isolated installed backend1.32.4 and real archive observations provide tested-version evidence."
+}

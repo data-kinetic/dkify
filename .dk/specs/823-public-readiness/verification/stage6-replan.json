@@ -1,0 +1,48 @@
+{
+  "schema": "dk.readiness.stage-replan.v1",
+  "observed_at": "2026-10-23T06:43:34.729414+00:00",
+  "stage": 6,
+  "native_review": {
+    "verdict": "approve",
+    "confidence": 0.97,
+    "critical": 0,
+    "high": 0,
+    "medium": 0,
+    "low_unresolved": 0,
+    "fixed_low": "Distinguish222-rule corpus binding from native detection of10observed rule IDs."
+  },
+  "coverage": {
+    "functional_requirements": 21,
+    "success_criteria": 12,
+    "stories_with_acceptance": 9,
+    "tasks": 36,
+    "landed": 18,
+    "native_task_approvals": 18,
+    "unwaived": true
+  },
+  "preservation": {
+    "closed_stage_blocks_unchanged": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "T017_T018_original_requirements_files_dependencies_and_unchecked_state_preserved": true,
+    "protected_content_read": false,
+    "actual_history_or_hosted_scan": false,
+    "new_authority": false
+  },
+  "deterministic": {
+    "graph_check": "PASS",
+    "runnable_waves": 0,
+    "held": 9,
+    "dependent_waiting": 9,
+    "check": "PASS with configured tag/model SKIPs",
+    "focused_memory_hygiene": "PASS",
+    "jev_configured": false
+  },
+  "before_read_blocker_sha256": "e9ab68c89c590484c95794eb0813ffbcaaad4a1962ee52af347226ed0a608fb3",
+  "main_integration": "3fa71eb5feff04576ff5a7af79fd7806ebbd2a56",
+  "final_head_integration_check_and_pr_ci": "pending"
+}

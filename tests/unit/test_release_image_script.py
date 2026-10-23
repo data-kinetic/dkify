@@ -132,7 +132,9 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     r.mkdir()
     g(r, "init", "-q", "-b", "main")
     commit(r, "first", {"pyproject.toml": pyproject("1.2.3"), "image/Dockerfile": "FROM scratch\n",
-                        "image/builder.toml": builder_toml(), "README.md": "r\n"})
+                        "image/builder.toml": builder_toml(), "README.md": "r\n",
+                        "image/Dockerfile.dockerignore": "*\n", "image/build-constraints.txt": "build==1\n",
+                        "image/README.md": "Container guide\n"})
     monkeypatch.chdir(r)
     for var in ("GITHUB_REF", "GITHUB_OUTPUT", "GITHUB_REPOSITORY"):  # a GitHub runner sets these
         monkeypatch.delenv(var, raising=False)
@@ -240,7 +242,7 @@ def test_release_refuses_a_commit_without_an_image_definition(repo, capsys) -> N
     commit(repo, "no image", {"image/Dockerfile": None})
     release_ready(repo)
     code, _, err = call(capsys, "context", "--release", "--ref", "refs/tags/v1.2.3")
-    assert code == 2 and "no image/Dockerfile" in err
+    assert code == 2 and "missing or malformed image/Dockerfile" in err
 
 
 # ------------------------------------------------------------------------------------------------ build
@@ -481,3 +483,181 @@ def test_reproduce_removes_its_builder_when_the_build_fails(repo, stub, monkeypa
     monkeypatch.setenv("STUB_BUILD_FAILS", "1")
     code, _, _ = call(capsys, "reproduce", "--tag", "v1.2.3", "--expect", A)
     assert code == 1 and builders(stub) == []
+
+
+# Both layouts remain supported; HEAD and checkout bytes cannot select an older target's inputs.
+def modernize(repo: Path) -> str:
+    changes = {}
+    for name in ri.IMAGE_INPUTS:
+        changes[f"containers/dkify/{name}"] = (repo / "image" / name).read_text()
+        changes[f"image/{name}"] = None
+    changes["containers/dkify/builder.toml"] = builder_toml(PIN2)
+    return commit(repo, "relocate container", changes)
+
+
+@pytest.mark.parametrize("historical", [False, True])
+def test_target_commit_controls_context_release_and_build_layout(repo, stub, capsys, historical):
+    old = g(repo, "rev-parse", "HEAD")
+    new = modernize(repo)
+    target, layout, pin = (old, "image", PIN1) if historical else (new, "containers/dkify", PIN2)
+    g(repo, "tag", "v1.2.3", target)
+    g(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    # A dirty modern pin and an untracked legacy directory must not enter either target.
+    (repo / "containers/dkify/builder.toml").write_text("broken = [")
+    (repo / "image").mkdir(exist_ok=True)
+    (repo / "image/builder.toml").write_text("broken = [")
+    code, res, _ = call(capsys, "context", "--release", "--commit", target, "--ref", "v1.2.3")
+    assert code == 0 and res["buildkit"] == pin and "layout" not in res
+    assert set(res) == {"image", "version", "commit", "epoch", "created", "ref", "tag", "buildkit", "binfmt"}
+    code, _, _ = call(capsys, "build", "--commit", target, "--platform", "linux/amd64,linux/arm64",
+                      "--oci", str(repo / "out.tar"))
+    assert code == 0
+    (built,) = build_calls(stub)
+    assert opt(built["argv"], "-f") == str(Path(built["argv"][-1]) / layout / "Dockerfile")
+    assert f"{layout}/Dockerfile.dockerignore" in built["context_files"]
+    create = next(c["argv"] for c in calls(stub) if c["argv"][:2] == ["buildx", "create"])
+    assert "image=" + pin in create
+    assert builders(stub) == []
+
+
+@pytest.mark.parametrize("historical", [False, True])
+def test_reproduce_both_layouts_uses_two_platforms_without_cache(repo, stub, capsys, historical):
+    old = g(repo, "rev-parse", "HEAD")
+    new = modernize(repo)
+    g(repo, "tag", "v1.2.3", old if historical else new)
+    code, result, _ = call(capsys, "reproduce", "--tag", "v1.2.3", "--expect", A)
+    assert code == 0 and result["equal"] is True
+    (built,) = build_calls(stub)
+    assert "--no-cache" in built["argv"]
+    assert opt(built["argv"], "--platform") == "linux/amd64,linux/arm64"
+    layout = "image" if historical else "containers/dkify"
+    assert opt(built["argv"], "-f").endswith(f"/{layout}/Dockerfile")
+    assert builders(stub) == []
+
+
+@pytest.mark.parametrize("layout", ri.LAYOUTS)
+@pytest.mark.parametrize("missing", ri.IMAGE_INPUTS)
+def test_each_missing_input_refuses_context_and_build_before_docker(repo, stub, capsys, layout, missing):
+    if layout == "containers/dkify":
+        modernize(repo)
+    commit(repo, "remove input", {f"{layout}/{missing}": None})
+    assert call(capsys, "context")[0] == 2
+    assert call(capsys, "build", "--platform", "linux/arm64", "--load", "x")[0] == 2
+    assert calls(stub) == []
+
+
+@pytest.mark.parametrize("extra", ["partial", "complete"])
+def test_modern_layout_never_falls_back_to_legacy(repo, stub, capsys, extra):
+    changes = {"containers/dkify/Dockerfile": "FROM scratch\n"}
+    if extra == "complete":
+        changes.update({f"containers/dkify/{n}": (repo / "image" / n).read_text() for n in ri.IMAGE_INPUTS})
+    commit(repo, "ambiguous", changes)
+    assert call(capsys, "context")[0] == 2
+    assert call(capsys, "build", "--platform", "linux/arm64", "--load", "x")[0] == 2
+    assert calls(stub) == []
+
+
+@pytest.mark.parametrize("layout", ri.LAYOUTS)
+@pytest.mark.parametrize("bad", ['buildkit = [', 'buildkit = 42', 'buildkit = ["x"]',
+                                  'buildkit = "moby/buildkit@sha256:123"',
+                                  'buildkit = "moby/buildkit@sha256:' + '1' * 64 + 'trailing"',
+                                  'binfmt = true'])
+def test_malformed_builder_refused_before_docker(repo, stub, capsys, layout, bad):
+    if layout == "containers/dkify":
+        modernize(repo)
+    commit(repo, "bad builder", {f"{layout}/builder.toml": bad})
+    assert call(capsys, "context")[0] == 2
+    assert call(capsys, "build", "--platform", "linux/arm64", "--load", "x")[0] == 2
+    assert calls(stub) == []
+
+
+@pytest.mark.parametrize("bad", ['[project', 'project = 1', '[project]\nversion = 123', '[project]\nname="dkify"'])
+def test_malformed_project_metadata_is_precondition_failure(repo, stub, capsys, bad):
+    commit(repo, "bad version", {"pyproject.toml": bad})
+    assert call(capsys, "context")[0] == 2
+    assert calls(stub) == []
+
+
+def test_symlink_definition_is_refused_before_docker(repo, stub, capsys):
+    target = repo / "image/Dockerfile"
+    target.unlink()
+    target.symlink_to("README.md")
+    g(repo, "add", "-A")
+    g(repo, "commit", "-q", "-m", "invalid symlink")
+    assert call(capsys, "build", "--platform", "linux/arm64", "--load", "x")[0] == 2
+    assert calls(stub) == []
+
+
+def test_modern_reproducibility_uses_selected_layout_and_pins(repo, stub, capsys):
+    modernize(repo)
+    assert call(capsys, "verify-reproducible", "--platform", "linux/amd64,linux/arm64")[0] == 0
+    bs = build_calls(stub)
+    assert len(bs) == 2
+    assert all(opt(b["argv"], "-f").endswith("/containers/dkify/Dockerfile") for b in bs)
+    assert all("--no-cache" in b["argv"] for b in bs)
+    assert builders(stub) == []
+
+
+def test_archive_pins_cannot_diverge_from_selected_context(repo):
+    ctx = ri.resolve_context()
+    with ri.archived(ctx.commit) as tree:
+        (tree / ctx.layout / "builder.toml").write_text(builder_toml(PIN2))
+        with pytest.raises(ri.Fail) as exc:
+            ri.pins_of(tree, ctx)
+        assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("key", ["buildkit", "binfmt"])
+@pytest.mark.parametrize("value", ['true', '42', '["invalid"]', '"unpinned:latest"',
+                                    '"repo@sha256:' + '1' * 63 + '"'])
+def test_each_builder_pin_requires_a_string_and_full_digest(repo, stub, capsys, key, value):
+    other = f'binfmt = "{BINFMT}"' if key == "buildkit" else f'buildkit = "{PIN1}"'
+    commit(repo, "bad individual pin", {"image/builder.toml": f"{key} = {value}\n{other}\n"})
+    assert call(capsys, "build", "--platform", "linux/arm64", "--load", "x")[0] == 2
+    assert calls(stub) == []
+
+
+@pytest.mark.parametrize("layout", ri.LAYOUTS)
+def test_no_supported_definition_refuses_before_docker(repo, stub, capsys, layout):
+    if layout == "containers/dkify":
+        modernize(repo)
+    commit(repo, "remove definition", {f"{layout}/{name}": None for name in ri.IMAGE_INPUTS})
+    assert call(capsys, "context")[0] == 2
+    assert call(capsys, "build", "--platform", "linux/arm64", "--load", "x")[0] == 2
+    assert calls(stub) == []
+
+
+@pytest.mark.parametrize("metadata", ["image/builder.toml", "containers/dkify/builder.toml", "pyproject.toml"])
+def test_committed_non_utf8_metadata_refuses_before_docker(repo, stub, capsys, metadata):
+    if metadata.startswith("containers/"):
+        modernize(repo)
+    (repo / metadata).write_bytes(b"\xff\xfeinvalid TOML\n")
+    g(repo, "add", "-A")
+    g(repo, "commit", "-q", "-m", "invalid encoding")
+    for args in [("context",), ("build", "--platform", "linux/arm64", "--load", "x")]:
+        code, _, err = call(capsys, *args)
+        assert code == 2 and "metadata is not valid UTF-8" in err
+    assert calls(stub) == []
+
+
+@pytest.mark.parametrize("valid_layout", ri.LAYOUTS)
+@pytest.mark.parametrize("malformed_kind", ["blob", "symlink"])
+def test_exact_alternate_layout_root_refuses_fallback(repo, stub, capsys, valid_layout, malformed_kind):
+    if valid_layout == "containers/dkify":
+        modernize(repo)
+    alternate = "image" if valid_layout == "containers/dkify" else "containers/dkify"
+    path = repo / alternate
+    if path.is_dir():
+        path.rmdir()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if malformed_kind == "symlink":
+        path.symlink_to(os.path.relpath(repo / valid_layout, path.parent), target_is_directory=True)
+    else:
+        path.write_text("malformed layout root\n")
+    g(repo, "add", "-A")
+    g(repo, "commit", "-q", "-m", "malformed alternate layout root")
+    mode = g(repo, "ls-tree", "HEAD", "--", alternate).split()[0]
+    assert mode == ("120000" if malformed_kind == "symlink" else "100644")
+    assert call(capsys, "context")[0] == 2
+    assert call(capsys, "build", "--platform", "linux/arm64", "--load", "x")[0] == 2
+    assert calls(stub) == []

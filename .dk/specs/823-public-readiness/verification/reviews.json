@@ -1,5 +1,5 @@
 {
-  "reviewed_at": "2026-10-22",
+  "reviewed_at": "2026-10-23T06:39:57.814292+00:00",
   "follow_up": "T033",
   "findings": [
     {
@@ -148,6 +148,796 @@
       },
       "commit": "5cb94876838a2eab7cfc80fdd3e2c9508efa11a7",
       "private_packet_sha256": "e879aff4c61ed81948391a573484a9b4b13cf4991d3040a8d046181241df345b"
+    },
+    "T006": {
+      "task": "T006",
+      "verdict": "approve",
+      "confidence": 0.97,
+      "sha256": {
+        ".dk/specs/823-public-readiness/verification/approvals.json": "2a768743ce9ae6bfb59a4cee1ba771393e06478574f41bc8cf0eafbbf6e1c367",
+        ".dk/specs/823-public-readiness/verification/T006.md": "6037ef4cd54fbdb45abfa58a57b3fd404c5567e591e94fbc1dc7b900474dc5d0"
+      },
+      "actual_instruction_matched_by_lead": true,
+      "worker_commit": "51bce10fcd79d1259b33b6791ea67aee6aedc9f2",
+      "landed_commit": "685f7d91051681ac1bec9909990f4e39a411f087",
+      "full_gate": {
+        "passed": 3921,
+        "skipped": 3,
+        "seconds": 397.12
+      },
+      "exclusions_retained": true
+    },
+    "T007": {
+      "task": "T007",
+      "verdict": "approve",
+      "confidence": 0.96,
+      "worker_commit": "d328d9f8dfaf049b26136be90d4b72e1bfaa2c62",
+      "landed_commit": "f4ee51ac760b314f49b6030b53f0d26b469949da",
+      "sha256": {
+        ".dk/specs/823-public-readiness/plan.md": "15ace0b12a3c5c5e1b8f10179b32c2a24448c0eb898eb50a031e5bf1e2394e2e",
+        ".dk/specs/823-public-readiness/tasks.md": "b49d6be00aa7f11305686c5f4a12798d3fda8d2d844904cc547167fab29e289a",
+        ".dk/specs/823-public-readiness/verification/scope-lock.json": "0c2a553f60b0d0d8abb305a68b4fd3b1597db418f665c75ace2ee42b00994f8b"
+      },
+      "private_checks": {
+        "records": 60,
+        "saved_readbacks": 46,
+        "candidates": 20,
+        "new_absent": 14
+      },
+      "full_gate": "passed",
+      "task_rows_reapplied_after_swarm": true,
+      "existing_ticks_preserved": true
+    },
+    "T008": {
+      "confidence": 0.95,
+      "worker_commit": "7016bb283db35bad13b847ab63de038204ed8399",
+      "landed_commit": "84ec6e561dd52dd1efd70fd8cbb22bb4e5c05099",
+      "sha256": {
+        ".gitignore": "f4521e24fe5014306fe59a16712fa0945da12953b916cf2b54f9346c3fcba0b5",
+        "tests/unit/test_public_readiness.py": "6e4a185d3fbcd9628bdd8faddad49da1fb49d81cb3ef5dba0a8e3765c0de3b4b",
+        ".dk/specs/823-public-readiness/verification/cleanup.json": "06859288ab9522d6ae02ec42ee3f356ce6a92555e323af7c62389884e76db13b"
+      },
+      "proof": {
+        "actual_private_restoration": true,
+        "bytes_size_original_mode_match": true,
+        "sqlite_integrity": "ok",
+        "current_callers": 0,
+        "maintained_files_searched": 463,
+        "focused_tests": 82
+      },
+      "task": "T008",
+      "verdict": "approve",
+      "full_gate": [
+        {
+          "name": "pytest",
+          "outcome": "pass",
+          "passed": true,
+          "exit": 0,
+          "ms": 465703,
+          "pytest_summary": [
+            "3923",
+            "3",
+            "465.48"
+          ]
+        }
+      ],
+      "run_id": "20261022T210343-600227"
+    },
+    "T009": {
+      "confidence": 0.94,
+      "worker_commit": "ce166740ffd18ff027e24ee6a192f8e814f9748b",
+      "landed_commit": "8091b637044965bcff6151526bcd0e78f8e79b85",
+      "sha256": {
+        "docs/agent-onboarding.md": "887f3b381d368c64d2a4f8b80adb186d60b76df9cdfeb1e9ca4e5f2310db97df",
+        "docs/development.md": "00073e14c07ed43921a0b421a981ce5928265fcc138e6d4f49cccfa5fce1a2f7",
+        "docs/planning-drafts.md": "541b4e20f59ddf6f903b911ae7da80c082136fbcc95943ae6fc1bbfd1dbfe95f",
+        "README.md": "c2bd790a481b90a51e29ae439f6b4cdd3dc50ecbf3371ee5c095ea71f069b6d1",
+        "GETTING_STARTED.md": "74f5f98ed0fbfc6ee6af5550b2ca35f84dd28d5b1726695decd51313b7a3551a"
+      },
+      "proof": {
+        "restored_originals": 10,
+        "approved_deletions": 4,
+        "maintained_docs": 5,
+        "focused_tests": 13,
+        "local_links": 53,
+        "missing_links": 0,
+        "retired_draft_live_links": 0,
+        "targeted_private_identifier_recurrence": 0,
+        "coverage_limit": "targeted checks only, not whole-history/content clearance"
+      },
+      "process_incident": {
+        "category": "old internal onboarding prose in worker-tool output",
+        "printed_categories": [
+          "private path",
+          "hostname",
+          "ref identifier",
+          "source-body excerpt"
+        ],
+        "credentials_observed": false,
+        "tracked_writes_at_incident": false,
+        "correction": "Stopped original/removed body output; subsequent checks use fixed schema/safe counts and independent review of added sanitized projections only.",
+        "status": "recorded; passing checks do not erase the boundary failure"
+      },
+      "task": "T009",
+      "verdict": "approve",
+      "full_gate": [
+        {
+          "name": "pytest",
+          "outcome": "pass",
+          "passed": true,
+          "exit": 0,
+          "ms": 467700,
+          "pytest_summary": [
+            "3921",
+            "3",
+            "467.26"
+          ]
+        }
+      ],
+      "run_id": "20261022T210347-5fd9df"
+    },
+    "T010": {
+      "task": "T010",
+      "verdict": "approve",
+      "confidence": 0.96,
+      "worker_commit": "3287d10d12be6d853de72218efdee2a9253240f8",
+      "landed_commit": "25e2e1b270c5ccd189c820de10552396f35fc2cb",
+      "sha256": {
+        "containers/dkify/Dockerfile": "1edb070700ccca89b96b8d76e51791b6cb900ec75583da036e9544aab8de9804",
+        "containers/dkify/Dockerfile.dockerignore": "540c48e07d13f97b56c590d0439dc0c1aa38689d425c418dfa1ed3b1f7c9ee06",
+        "containers/dkify/README.md": "61a5d1225765cd1e5cab1231e17bb6d4b8ef8453601fe013b5f10bac8d0fcbfa",
+        "containers/dkify/build-constraints.txt": "9de1db1726bc70569fa7a932b702902d9ff85fd608c0d02a274e2532c485669a",
+        "containers/dkify/builder.toml": "72a620db94b2d2aa96dc07d2b0b89ed1823efc0824553a0691b67bfe6b3252e0",
+        "scripts/release_image.py": "78557a67b7bdb9bd858a1211025c5c7df1d75bfea2c8b749b2fba2a0006a6955",
+        "scripts/bump_version.py": "b258b636fe1e2ec364c6424c3139ddeec8a76aff71dc9dcb2cf86635b611d189",
+        ".github/workflows/image.yml": "e11c113b4d2d00fa7ebc4438e93ecb2dfceb0cd9161062b3cdd9115c1c283f8a",
+        ".github/workflows/release-image.yml": "dfafdfdd56c9fac43b4abb97cf9631fdaaa70520178a813e853def7bb897c663",
+        "README.md": "96aeb1a4277b42c5c782a7c75a803dba4dcab7eba16c77ff0b687bbee8491ced",
+        "UPGRADING.md": "d99977d9d686e3853393c8aaf1407eadba18a3f4d1d40ba92c533fcae68b4c1d",
+        "AGENTS.md": "fe293b9e638efcb7bf5cb766681db72bc22a655ad60ac4365ebe3aa7bb7aa8da",
+        "docs/development.md": "71b95b3932691bc729d5c5c38e68115137c9d28068e85d77d30591621b3f4114",
+        "tests/unit/test_image_definition.py": "520acb4bc8aa6be18ebd8072d2a6b0ca6279f9a2b7c494e03d07a3bd68ea697f",
+        "tests/unit/test_release_image_script.py": "3a18754646aa14938e397d7bcc9dd3c2d6ee673b28ca53f54ff0de3eabb1c339",
+        "tests/unit/test_release_image_publish.py": "9656e1b02627f1a8fcc70f130d8e507618c85c423506ee5349b2167da9f7f258",
+        "tests/unit/test_licensing.py": "cb40199978d479843a842d9f67ff31ac3a191d87e8ad0d07f28d522fcef05ffb",
+        "capabilities.toml": "fc468e8028faedabd2dba070bcf7dba5c7951a731e0bab02f1a04ae32fe450e1",
+        "tests/unit/test_image_workflows.py": "b810bb1f7f8c102f2f4850c7cfeae8c81c759daa586e16433301c369daeec5ef"
+      },
+      "deleted_paths": [
+        "image/Dockerfile",
+        "image/Dockerfile.dockerignore",
+        "image/README.md",
+        "image/build-constraints.txt",
+        "image/builder.toml"
+      ],
+      "freeze_sha256": "7b4ad58a49e499cca8b0615032e8b4d0a7a1794affb978f0930ee2b05afc8932",
+      "proof_sha256": {
+        "cleanup": "f74dcf9771d86ed70657974873365f985f186aa693c3b29b5c44406e82110b9a",
+        "equivalence": "4afe4a234e43a10e8c3b169a76ab496aba3ebca671ffe2185e4f8bb92dfbcabc",
+        "fixture_manifest": "accc59fe3026897424b097a0b0942699227b5b1b560a6175f69f5038217a2ce5",
+        "live": "22e862cd69c4a5d3ee23a327a0a58d6fdd61ff0e0149b9e6ed00145efb9ea613",
+        "original_preservation": "f146a968f0c7d0c5e53cb6e726b646e0b54032b7d105684c5d57e308a3497911",
+        "restoration": "13400000d0186f93a0dec6b6e6a5a156afe1ee93933999b0e67fdc09083e4da2"
+      },
+      "proof": {
+        "restored_originals": 9,
+        "actual_docker_targets": 2,
+        "actual_docker_helper_commands": 12,
+        "actual_smoke_checks": 24,
+        "final_helper_full_docker_rerun": false,
+        "final_helper_actual_context_release_commands": 4,
+        "intercepted_equivalent_docker_cases": 8,
+        "owned_builders_remaining": 0,
+        "fixture_image_tags_remaining": 0,
+        "fixture_only": true
+      },
+      "full_docker_helper_sha256": "509f26a22ec464213162894ba22c6d55863e1f4207e62ffa195c309cffe45a2e",
+      "final_helper_sha256": "78557a67b7bdb9bd858a1211025c5c7df1d75bfea2c8b749b2fba2a0006a6955",
+      "proof_limit": "Isolated candidate fixtures, not final real-commit/publication proof. Full Docker used the recorded prior helper; final helper differs by one malformed-root presence predicate. Actual context/release and byte/mode checks plus explicitly intercepted argument equivalence supplement that run.",
+      "resolved_before_verification": [
+        "Invalid UTF-8 metadata maps to controlled Fail(2).",
+        "Exact layout-root files/symlinks cannot cause legacy fallback.",
+        "Upgrade guide reference matches sanitized maintainer guidance."
+      ],
+      "focused": {
+        "passed": 228,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "full_gate": [
+        {
+          "name": "pytest",
+          "exit": 0,
+          "passed": true,
+          "ms": 358384,
+          "log": ".dk/runs/20261022T212707-fce81a/gates/pytest.log",
+          "outcome": "pass",
+          "command": "uv run pytest -n auto -m \"not timing\" -x --verbosity=-1"
+        }
+      ],
+      "pytest_summary": {
+        "passed": 3981,
+        "skipped": 3
+      },
+      "run_id": "20261022T212707-fce81a"
+    },
+    "T034": {
+      "task": "T034",
+      "verdict": "approve",
+      "confidence": 0.97,
+      "worker_commit": "7f2dd522150ae6d32c68bdc7d947658ef78a5c88",
+      "landed_commit": "df053f443c811b7046ec6107d451875c0677c172",
+      "sha256": {
+        "hatch_build.py": "14050f4bd5715f22863f4607366f281b43a696fccdb735057fb1526ca9c2609f",
+        "pyproject.toml": "bc86ea1bd8499948ab00812679fd39c25c7c0e40d41d6fd2f414d2090b1d0d9a",
+        "tests/acceptance/test_distribution_payload.py": "5da58736556a1528fcc17f580c89e7ce8f67bee40e77383708142945dc7f4704"
+      },
+      "proof_sha256": "bd34478abcdf2b773a0709c9f345203490a03b8e486e7b628b88a120c4e38fb3",
+      "journal_sha256": "586bf7771cd283e43122c876191256aa2291e33e0ca0621858498dee0cfbb1a4",
+      "proof": {
+        "backend_versions": [
+          "1.27.0",
+          "1.32.4"
+        ],
+        "actual_builds": 32,
+        "focused_passed": 8,
+        "baseline_poison_rejections": 6,
+        "matching_boundary_clean_controls": 2,
+        "fixed_sdists": 8,
+        "no_VCS_rebuilt_sdists": 8,
+        "rebuilt_wheels_with_hook_absent": 8,
+        "nested_runtime_dotfiles_preserved": true,
+        "other_forced_data_readme_and_license_preserved": true,
+        "hook_retained_in_sdist_absent_from_wheel": true,
+        "actual_backend_METADATA_and_minimum_factory_API_verified": true
+      },
+      "proof_limit": "Build-only forced-ignore prevention, not complete production payload/stamp/installed-CLI or publication clearance; T012 remains pending.",
+      "run_id": "20261022T221415-215a70",
+      "full_gate": [
+        {
+          "name": "pytest",
+          "exit": 0,
+          "passed": true,
+          "ms": 448092,
+          "log": ".dk/runs/20261022T221415-215a70/gates/pytest.log",
+          "outcome": "pass",
+          "command": "uv run pytest -n auto -m \"not timing\" -x --verbosity=-1"
+        }
+      ],
+      "pytest_summary": {
+        "passed": 3989,
+        "skipped": 3,
+        "seconds": 447.74
+      }
+    },
+    "T012": {
+      "task": "T012",
+      "verdict": "approve",
+      "confidence": 0.97,
+      "reviewer": "native-independent-dk-judge",
+      "worker_commit": "1f2617722fd31f06fd1b1f8f699ae8e53bdc00fc",
+      "landed_commit": "e7359599f77ab70cea77380b92dbb889beab91d5",
+      "sha256": {
+        "pyproject.toml": "bc4ec8a21d0a85ed8815d412a0493cb865f2d0af6aab43c3f1a7e8ed83c610fe",
+        "tests/acceptance/test_distribution_payload.py": "9d9e285ff669d8f0201158bf5ed22963dbb6bfe1f96e7a6d0dbd92d2f6864979",
+        "tests/unit/test_licensing.py": "4c422b909d8c5efef08b0a1a63cd557ae9ad2b31c9384352536c8fcc54af2a2f",
+        "docs/development.md": "4e47cfee975ecf475db39403bcc2061f46ffebf924da0c34ffdf85c046d19fb2"
+      },
+      "modes": {
+        "pyproject.toml": 420,
+        "tests/acceptance/test_distribution_payload.py": 420,
+        "tests/unit/test_licensing.py": 420,
+        "docs/development.md": 420
+      },
+      "freeze_sha256": "97863bc0b95e690ceeb048e85abd8daf965b8f93b15eaf6a437409a2195d1463",
+      "focused": {
+        "tests": 25,
+        "failures": 0,
+        "skipped": 0,
+        "actual_archives": 44,
+        "journals": 244,
+        "installs": 8,
+        "installed_file_identities": 1190,
+        "archive_member_identities": 2121
+      },
+      "confirmation5_manifest_sha256": "0b8be3a66a5ec856574df568537adf6929c0f876da8c56860aa3c2e01de8eae1",
+      "cleanup_sha256": "b1a92a47e7cbe7c8453e36b43d9c52fbf6712536790a3da2d4baddadf6f46779",
+      "full_gate": {
+        "name": "pytest",
+        "exit": 0,
+        "passed": true,
+        "ms": 597272,
+        "log": ".dk/runs/20261022T223011-3b7027/gates/pytest.log",
+        "outcome": "pass",
+        "command": "uv run pytest -n auto -m \"not timing\" -x --verbosity=-1",
+        "summary": {
+          "passed": 3994,
+          "skipped": 3,
+          "seconds": 596.8
+        }
+      },
+      "limitation": "Existing malformed stamp setup refusal uses software-error70; exact reason and no effects tested. Runtime classification not repaired. Local feedback f6464db8e27f64ba."
+    },
+    "T035": {
+      "task": "T035",
+      "verdict": "approve",
+      "confidence": 0.96,
+      "reviewer": "native-independent-dk-judge",
+      "worker_commit": "d95b59e1a9cec251ab604d87e151e3a036c0aaa3",
+      "landed_commit": "ec90256dd0d8f2eca9ea23e14ef1f7d60e2098dc",
+      "sha256": {
+        "tests/acceptance/test_distribution_payload.py": "85a5832561132b70e6cb97bf17736e5491cbb32b32ee5c218fc6b6a486844651"
+      },
+      "modes": {
+        "tests/acceptance/test_distribution_payload.py": 420
+      },
+      "freeze_sha256": "e54da5d01192a242696b049cdf6e0b7b661ce53134494929cd4797b524e25337",
+      "focused": {
+        "tests": 14,
+        "failed": 0,
+        "skipped": 0,
+        "seconds": 28.699,
+        "archives": 44,
+        "member_identities": 2121,
+        "child_logs": 260,
+        "metadata_poisons": 8,
+        "backend_records": 12,
+        "installed_identities": 1190
+      },
+      "full_gate": {
+        "name": "pytest",
+        "exit": 0,
+        "passed": true,
+        "ms": 400941,
+        "log": ".dk/runs/20261022T230112-6ee44c/gates/pytest.log",
+        "outcome": "pass",
+        "command": "uv run pytest -n auto -m \"not timing\" -x --verbosity=-1",
+        "passed_tests": 3996,
+        "skipped_tests": 3,
+        "seconds": 400.62
+      },
+      "gate_receipt_sha256": "1616bea405f77e2af424cef980d329d5788a923001b6dc29797867acf08f800f",
+      "scope": "One test fixture repair; no production payload or gate/assertion relaxation."
+    },
+    "T013": {
+      "task": "T013",
+      "verdict": "approve",
+      "confidence": 0.97,
+      "reviewer": "native-independent-dk-judge",
+      "execution": "premium fallback after three retained focused acceptance-assumption failures; first full task verification passed",
+      "worker_commit": "583a301b84af70c812553d2b197b6bd30bf20706",
+      "landed_commit": "311c5736333e894fb737513fa73c5fa0db8d9865",
+      "sha256": {
+        "GETTING_STARTED.md": "e08b872986f7f330606682ce5a3997429aec24b3ac93af3bc5b09c4f862454ad",
+        "README.md": "4a6b82ae4af89961b08af12e1f1c9d04157ed5aa99b969cb88b2c0d25167b7e1",
+        "UPGRADING.md": "5f31efc8297b2e0a58a827be2c09801d4e0df7707bf50eba79ab88b25f909f8b",
+        "install.sh": "6757adb4e1e6c8ebc6a59e59c8ffb7bac7fd1e7bf8adb0689f536c39a19490c2",
+        "tests/acceptance/test_public_install.py": "332efe6020c7b3f61c33133d5cfda977926aecc9684e9f9e9a4c3b16f86950df"
+      },
+      "modes": {
+        "GETTING_STARTED.md": 420,
+        "README.md": 420,
+        "UPGRADING.md": 420,
+        "install.sh": 493,
+        "tests/acceptance/test_public_install.py": 420
+      },
+      "original_freeze_sha256": "884c94b3929b2e3cf90732ef9a1c56339d960b524213fa060d65d793e7b5c4ee",
+      "final_freeze_sha256": "7da988ec9e4e413cbb78745b42a6273dc527a1db7012b72599a82f3da6ede8ac",
+      "doc_addendum_sha256": "0bcd4ad0e7a5a6c947d2649e83400a727a3d8366f68905e5fa01f3c03c423044",
+      "focused": {
+        "tests": 5,
+        "failed": 0,
+        "skipped": 0,
+        "evidence_files": 110,
+        "runtime_files": 141,
+        "source_input_identities": 152,
+        "installed_licenses": 7,
+        "child_command_receipts": 22,
+        "hatchling": "1.32.4",
+        "uv": "0.12.6",
+        "actual_new_installed_import": true,
+        "actual_python": "3.14",
+        "actual_local_stamp": true,
+        "actual_upstream_anonymous_access": false
+      },
+      "composed_proof": "Original focus-4 installation and separate one-sentence GETTING_STARTED CI-policy correction; no claim the installation reran after that doc-only change. GETTING_STARTED is outside the installed/source payload. Full task verification binds final sources.",
+      "cleanup": {
+        "owned_roots_removed": 4,
+        "additional_compact_files": 321,
+        "receipt_sha256": "dfb2fade64a581ca6853236f61a1e707175af018f7e35598d3e8021fcfef8a58"
+      },
+      "full_gate": {
+        "name": "pytest",
+        "exit": 0,
+        "passed": true,
+        "ms": 403586,
+        "log": ".dk/runs/20261022T232534-83d3c0/gates/pytest.log",
+        "outcome": "pass",
+        "command": "uv run pytest -n auto -m \"not timing\" -x --verbosity=-1",
+        "summary": {
+          "passed": 4001,
+          "skipped": 3,
+          "seconds": 403.27
+        }
+      },
+      "process_incident": {
+        "category": "synthetic-fixture-temporary-pathname-in-tool-output",
+        "credential_observed": false,
+        "real_project_data_observed": false,
+        "receipt_sha256": "32edee70ebcd7e84ab69bef7bc6d9b06e2c37872a06e2c8c96e34ccc0d5da967",
+        "mitigation": "Stopped raw journal/argv/routing output; fixed receipt schemas and silent allowlisted projections used. No broader privacy clearance implied."
+      }
+    },
+    "T036": {
+      "task": "T036",
+      "verdict": "approve",
+      "confidence": 0.95,
+      "reviewer": "native-independent-dk-judge",
+      "worker_commit": "f899c0daa86aae9a0a5baea763883f7a40ee9953",
+      "landed_commit": "6e8f10a09ebf184817d8167a217f9a4f9b429a62",
+      "sha256": {
+        ".dk/specs/823-public-readiness/verification/rights-matrix.json": "72910071b6af6fc3264850494dc34ee1a43f1749461cfa205394bab44791415c",
+        "docs/licensing-review.md": "a43f1526442a9ccb90230b20ca4cef7df5617095ca4bbffc214b918ce766e1dc",
+        "THIRD_PARTY_NOTICES.md": "c2579ab8893dff632d001df16f38b6f7f84ccf8a1969518f9f6b5d89b3df607b",
+        "LICENSING.md": "82f414d29a759ed5c7d74aa55a39c99ae40bd0f2dec72cd0bdba388b76066ea5"
+      },
+      "modes": {
+        ".dk/specs/823-public-readiness/verification/rights-matrix.json": 420,
+        "docs/licensing-review.md": 420,
+        "THIRD_PARTY_NOTICES.md": 420,
+        "LICENSING.md": 420
+      },
+      "freeze_sha256": "a389089acaca1a3af988a8f8d91de4bc244464e662ce74990758b9f412fae254",
+      "focused": {
+        "passed": 45,
+        "failed": 0,
+        "skipped": 0,
+        "source_records": 25,
+        "selected_primary_snapshots": 6,
+        "unapproved_exposure_rows": 8,
+        "source_freeze": "post-focused only; no independent pre-focused hash manifest"
+      },
+      "limits": [
+        "No independently retained full source archive or download byte-count/response-cap receipt",
+        "Selected NOTICE-name search is partial",
+        "Mutable/current guidance is not installed-version/final-image closure",
+        "Actual T019 rights/use/component/source decisions and T014 contact facts remain held"
+      ],
+      "failed_gate": {
+        "run": "20261023T000247-f94c4e",
+        "ms": 143506,
+        "passed": 1834,
+        "failed": 2,
+        "cause": "Ignored proof runner leaked journal umask077 to verifier; runtime files0600 instead of0644 and chmod0600 control became a no-op",
+        "product_or_test_change": false
+      },
+      "environment_repair": {
+        "inherited_mask": "022",
+        "journal_mode": "0600",
+        "journal_parent_mode": "0700",
+        "actual_child_probe_mode": "0644",
+        "original_runner_and_failed_probe_retained": true,
+        "pre_full_retry_candidate_binding": true
+      },
+      "full_gate": {
+        "name": "pytest",
+        "exit": 0,
+        "passed": true,
+        "ms": 393819,
+        "log": ".dk/runs/20261023T001532-6356f8/gates/pytest.log",
+        "outcome": "pass",
+        "command": "uv run pytest -n auto -m \"not timing\" -x --verbosity=-1",
+        "summary": {
+          "passed": 4001,
+          "skipped": 3,
+          "seconds": 393.58
+        }
+      },
+      "completion_sha256": "a3649cdeafcc306f6e7820d08033ede9b45a8b4e348ff917e7e0e8dd5d62bfc8",
+      "proof_inventory_sha256": "7605a340a8b2971e38350198b0535962f09451064e75f0c2c9fa8e06b6adfa47",
+      "retained_proof_files": 108,
+      "publication_clearance": false
+    },
+    "T016": {
+      "task": "T016",
+      "reviewer": "independent native judge before restart; immutable proof and source revalidated after recovery",
+      "verdict": "approve",
+      "confidence": 0.95,
+      "worker_commit": "043becb44b2118390347c6ce79dbab7c1b551789",
+      "landed_commit": "b4eb7fff6c8969c8f66c2aa885b7cb55c3a87dbf",
+      "sha256": {
+        "scripts/public_readiness.py": "f6a1a614a55bb038448dad4e9c4a5c980c663cddefbba8491a469b2d36e8077e",
+        ".gitleaks.toml": "85accba77738bb48f5849b030add990bbff2758c74dd647e9a04a14ff14e563d",
+        "tests/unit/test_public_readiness.py": "976eb4c464eeb8423f245ce416de8f562ab1d130b89586ffaa362063d4ce4910",
+        ".dk/specs/823-public-readiness/verification/scanner-inputs.json": "9921fc6fd80cc01b7a42c65fcd9d39a66e4091bf33bf077f1ef51ffeff31608e"
+      },
+      "modes": {
+        "scripts/public_readiness.py": "0644",
+        ".gitleaks.toml": "0644",
+        "tests/unit/test_public_readiness.py": "0644",
+        ".dk/specs/823-public-readiness/verification/scanner-inputs.json": "0644"
+      },
+      "focused": {
+        "passed": 127,
+        "skipped": 0
+      },
+      "native": {
+        "controls_passed": 16,
+        "controls_total": 16,
+        "findings": 38,
+        "rule_ids_observed": 10,
+        "corpus_rules": 222,
+        "all_five_filename_rules_proven": true,
+        "matching_fingerprint_and_inline_marker_proven": true,
+        "first_pass": false
+      },
+      "full_gate": {
+        "name": "pytest",
+        "exit": 0,
+        "passed": true,
+        "ms": 455957,
+        "log": ".dk/runs/20261023T002809-8fd9c3/gates/pytest.log",
+        "outcome": "pass",
+        "command": "uv run pytest -n auto -m \"not timing\" -x --verbosity=-1",
+        "summary": {
+          "passed": 4046,
+          "skipped": 3,
+          "seconds": 455.46
+        }
+      },
+      "recovery": {
+        "completion_sha256": "8f8cbcb550cfd49f8a19d08055a489aa94c337ec1a7450cb158edb69fc33246f",
+        "index_sha256": "f7f29cfe757b1e13c0bfc0d586fc786a1e0c904c03d99e390c0d0c7a51b0a4da",
+        "fixed_role_bindings": 34,
+        "artifact_identities": 185,
+        "original_proof_modified": false,
+        "matrix_rerun": false,
+        "first_full_verify_started_after_restart": true,
+        "short_wait_grace_was_not_process_evidence": true
+      },
+      "actual_repository_scanned": false,
+      "hosted_content_scanned": false,
+      "publication_clearance": false
+    },
+    "T024": {
+      "task": "T024",
+      "reviewer": "independent native judge",
+      "verdict": "approve",
+      "confidence": 0.96,
+      "worker_commit": "b53824292b67ca0b592c57b01624bcac5e047ddf",
+      "landed_commit": "d06536e387c8823ea758f5d085a3b5073a8bce0c",
+      "sha256": {
+        ".dk/specs/823-public-readiness/verification/ci-settings-proposal.md": "780c61339f58c2031451e72ae4c822b56a7780a885d047427bff2338274fde4d"
+      },
+      "modes": {
+        ".dk/specs/823-public-readiness/verification/ci-settings-proposal.md": "0644"
+      },
+      "focused": {
+        "passed": 73,
+        "skipped": 0
+      },
+      "api_evidence": {
+        "requests": 50,
+        "pagination_families": 21,
+        "private_check_app_bindings": 6,
+        "required_proposed_checks": 5,
+        "python315_canary_advisory": true,
+        "source_and_effective_facts_distinguished": true,
+        "remote_settings_changed": false
+      },
+      "full_gate": {
+        "name": "pytest",
+        "exit": 0,
+        "passed": true,
+        "ms": 486482,
+        "log": ".dk/runs/20261023T002835-d604fe/gates/pytest.log",
+        "outcome": "pass",
+        "command": "uv run pytest -n auto -m \"not timing\" -x --verbosity=-1",
+        "summary": {
+          "passed": 4001,
+          "skipped": 3,
+          "seconds": 486.16
+        }
+      },
+      "process_incident": {
+        "receipt_sha256": "3e79382668569cb0041fd2049e005620def01644224957fab8e03d756ded9677",
+        "kind": "existing internal runner-label comment printed during review",
+        "credential_observed": false,
+        "source_or_remote_state_changed": false,
+        "current_source_exposure_hold_retained": true
+      },
+      "publication_clearance": false
+    },
+    "T017": {
+      "task": "T017",
+      "reviewer": "independent native judge; original verdict retained as an explicitly new lead-transcribed summary after receipt-pointer recovery gap",
+      "verdict": "approve",
+      "confidence": 0.96,
+      "worker_commit": "b1372165930b235fdcbfc4866e56dcb716f5eaac",
+      "landed_commit": "6f6178f2d533732085bf866cab902cc48ca1ace4",
+      "sha256": {
+        "/Users/nick/Code/dkify-v3/.dk/runs/20261023T031516-1eabd5/worktrees/T017/.dk/specs/823-public-readiness/verification/history-scan.json": "be6d8c8cea70d422892a318729fb551a182910deac932e3a8bb2ba523b66d79a",
+        "/Users/nick/Code/dkify-v3/.dk/runs/20261023T031516-1eabd5/worktrees/T017/.dk/specs/823-public-readiness/verification/coverage.json": "ad9a48b256ab727f537475609c3382e05bea4e3ee73f26d552b45881f459490c"
+      },
+      "modes": {
+        "/Users/nick/Code/dkify-v3/.dk/runs/20261023T031516-1eabd5/worktrees/T017/.dk/specs/823-public-readiness/verification/history-scan.json": "0644",
+        "/Users/nick/Code/dkify-v3/.dk/runs/20261023T031516-1eabd5/worktrees/T017/.dk/specs/823-public-readiness/verification/coverage.json": "0644"
+      },
+      "audit": {
+        "objects": 29256,
+        "source_bytes": 219992963,
+        "ref_associations": 1070,
+        "selected_alias_inputs": 29318,
+        "batches": 35,
+        "native_invocations": 32,
+        "pattern_findings": 1602,
+        "semantic_candidates": 17500,
+        "coverage_gap_records": 19,
+        "sqlite_rows_reviewed": 61,
+        "api_known_pr_oids_for_T018_reconciliation": 39,
+        "all_findings_candidates_and_gaps_block_affected_exposure": true
+      },
+      "full_gate": {
+        "name": "pytest",
+        "outcome": "pass",
+        "exit": 0,
+        "ms": 566849,
+        "command": "uv run pytest -n auto -m \"not timing\" -x --verbosity=-1",
+        "passed_tests": 4072,
+        "skipped_tests": 3
+      },
+      "completion_sha256": "07189241d94aa53dfe86fbd017fbc5ff66a66e9551d84e19ead181cf20ea8328",
+      "private_proof_sha256": "47092a3ed98d6378a4a7f175a748d34938d580899a64b78a62ec687dbdc1c0a7",
+      "retained_artifact_identities": 60428,
+      "review_record_limit": {
+        "original_judge_durable_pointer_recovered": false,
+        "lead_transcription_sha256": "c6191adebd31ae5e8ee5a7b74ff556bf4ef11ca48c96ebd7d77085f782d4ef6e",
+        "transcription_is_not_original_judge_json": true
+      },
+      "producer_limit": "Freeze/acquire source recovered against upfront hash; materialization source recovered from pre-review append-only prefix, with missing original phase-source snapshot explicitly retained. Original execution evidence and source candidate unchanged.",
+      "credential_candidates_probed": false,
+      "held_work_mutated": false,
+      "first_full_verify_pass": true,
+      "publication_clearance": false,
+      "post_landed_review": {
+        "reviewer": "independent native judge",
+        "verdict": "approve",
+        "confidence": 0.96,
+        "receipt_sha256": "9f64c01569e8aa95c7188d3ab61148701a44a5793573c97906487eb214581fc0",
+        "artifact_identities": 60428,
+        "native_role_file_bindings": 224,
+        "tree_memberships": 377947,
+        "source_or_native_gate_rerun": false,
+        "original_snapshot_and_transcription_limits_preserved": true
+      }
+    },
+    "T018": {
+      "task": "T018",
+      "reviewer": "independent native judge",
+      "verdict": "approve",
+      "confidence": 0.96,
+      "worker_commit": "7b62642d0194d9b306bfd4ba294895ef4f713864",
+      "landed_commit": "d0f83ed95f5c4e03b70d526ce5ac354c69b796d7",
+      "sha256": {
+        ".dk/specs/823-public-readiness/verification/hosted-review.json": "df439cb778e300fa943a898a31b6bd0c78d2161ce45032d65efb0f08ed1ba93c",
+        ".dk/specs/823-public-readiness/verification/coverage.json": "eee06139892889337ed51f69ea40893201c8f3a425c49dbb963d620064a7d3cf"
+      },
+      "modes": {
+        "hosted-review.json": "0644",
+        "coverage.json": "0644"
+      },
+      "audit": {
+        "selected_candidates": 7934,
+        "native_requested_inputs": 14430,
+        "native_batches": 388,
+        "native_executions": 368,
+        "complete_batches": 253,
+        "partial_batches": 115,
+        "no_input_batches": 20,
+        "unvalidated_pattern_occurrences": 45684,
+        "resource_pending_originals": 5095,
+        "pending_artifacts": 1411,
+        "pending_attempt_archives": 2331,
+        "pending_job_parents": 1353,
+        "incomplete_job_scopes": 2,
+        "known_jobs": 5554,
+        "exact_aggregate_job_contents": 364,
+        "ambiguous_job_associations": 34,
+        "job_contents_pending_archives": 5156,
+        "all_unresolved_scopes_block_affected_exposure": true
+      },
+      "stop": {
+        "reserved_units": 1348,
+        "actual_hop_receipts": 1347,
+        "never_launched_reservations": 1,
+        "logical_resource_records": 1790,
+        "complete_available_responses": 1345,
+        "incomplete_actual_hops": 2,
+        "zero_hop_deadline_refusals": 443,
+        "source_seal_seconds_before_deadline": 455.768116,
+        "interrupted_catalog_finalization_preserved": true,
+        "original_operation_caps_preserved": true
+      },
+      "ingestion_controls": {
+        "scaled_cases_passed": 17,
+        "actual_loopback_requests": 12,
+        "source_bound_independent_review": true,
+        "old_capture_and_os_creation_latency_limits_retained": true,
+        "rule_config_suppression_or_test_waiver": false
+      },
+      "public_projection": {
+        "native_matches": 0,
+        "execution_and_coverage_pass": true,
+        "retained_synthetic_falsepositive_generations": 2
+      },
+      "source_review_receipt_sha256": "4fb135034fd5c83f62077ee7bceefefaed97e9cfa364030713cf03f12644b0e0",
+      "interim_review_receipt_sha256": "0063c875aecc60e73b97d21c083d29510f64cc8243387719f4fc60c08547b4d3",
+      "delta_review_receipt_sha256": "f17828b2f640021e159e4ccd407f759a63e5387150008e238c31395c5b7867a4",
+      "audit_proof_sha256": "3a607fd08f585ac76a11daede97c2b9c24c968b90426289901247af1567c79de",
+      "completion_sha256": "ec64d799fdf02d602b1ecf46cfc77ad8e03a55cfcb834c2cce614c17623389fe",
+      "full_gate": {
+        "name": "pytest",
+        "exit": 0,
+        "passed": true,
+        "ms": 475880,
+        "outcome": "pass",
+        "command": "uv run pytest -n auto -m \"not timing\" -x --verbosity=-1",
+        "summary": {
+          "passed": 4072,
+          "skipped": 3,
+          "seconds": 475.15
+        },
+        "skip_reasons_not_measured": true
+      },
+      "output_deviations": {
+        "private_routing_output_incidents": 2,
+        "synthetic_fixture_sentinel_inspection": true,
+        "configured_or_discovered_credential_body_or_ref_observed": false,
+        "values_repeated_in_public_evidence": false,
+        "original_outputs_retained_privately": true
+      },
+      "first_full_verify_pass": true,
+      "full_obtainable_content_or_prose_clearance": false,
+      "credential_validity_tested": false,
+      "rights_cleared": false,
+      "publication_clearance": false
+    }
+  },
+  "planning_reviews": [
+    {
+      "head": "3d42cc1602747cfad0d828d5d20a3389e260d61c",
+      "verdict": "approve",
+      "confidence": 0.95,
+      "reviewer": "native-independent-dk-judge",
+      "tasks": 36,
+      "new_task": "T036",
+      "scope": "T036 bounded technical evidence/T019 actual-rights hold and independent T024 proposal scheduling; no lost/duplicated/unassigned tasks, closed1-3 unchanged.",
+      "optional_prose_polish": "Stage10/11 proposal references clarified at local closure."
+    }
+  ],
+  "stage_exits": {
+    "6": {
+      "local": true,
+      "merged": false,
+      "root_gate_head": "9fd6ec948e2033c36b2264e7dcb52b3b4b4de82f",
+      "run": "20261023T065343-e63e57",
+      "gate": {
+        "name": "pytest",
+        "exit": 0,
+        "passed": true,
+        "ms": 450965,
+        "summary": {
+          "passed": 4075,
+          "skipped": 0
+        }
+      },
+      "check": "pass",
+      "receipt_sha256": "625cc591528697bade8ebc2d60bea8a26f19528bdf8cb733a5896f8deb10b153",
+      "task_native_reviews": "approved; exact source identities retained",
+      "exposure_holds_preserved": true,
+      "publication_clearance": false,
+      "closure_metadata_validation": "focused consistency/memory hygiene/check and exact-head CI are recorded at final handoff"
     }
   }
 }
