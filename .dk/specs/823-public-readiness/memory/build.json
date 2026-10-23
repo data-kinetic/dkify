@@ -40,7 +40,7 @@
     "T019",
     "T020"
   ],
-  "stopped": "Every remaining task in Stage6 is blocked before body reads: protected-content exclusion mapping and fresh approved input bindings are missing. Final preparation PR handoff pending validation.",
+  "stopped": "Every remaining task in Stage6 is blocked before body reads: protected-content exclusion mapping and fresh approved input bindings are missing. Final handoff results are recorded externally for the frozen preparation head.",
   "updated": "2026-10-23T06:39:57.814292+00:00",
   "pr": {
     "number": 830,
@@ -145,7 +145,14 @@
     "before_read_blocker_sha256": "e9ab68c89c590484c95794eb0813ffbcaaad4a1962ee52af347226ed0a608fb3"
   },
   "final_handoff": {
-    "status": "pending exact-head full gates/check and one draft PR",
+    "status": "Build execution stopped; final-head validation and draft PR/CI outcomes are not asserted by this checkpoint. Use the declared receipt and branch lookup.",
+    "receipt": ".dk/runs/823-public-readiness-final-handoff.json",
+    "pr_lookup": {
+      "repository": "data-kinetic/dkify",
+      "head": "823-public-readiness-implementation",
+      "base": "main",
+      "draft": true
+    },
     "no_final_pr_merge": true,
     "publication_clearance": false
   }
