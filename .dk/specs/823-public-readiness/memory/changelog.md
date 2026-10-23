@@ -47,3 +47,44 @@ T009 process incident: old internal onboarding excerpt entered worker-tool outpu
 ### Stage3 container task verified — 2026-10-22
 
 T010 landed25e2e1b (worker3287d10d), native independent approve0.96. Exact24-path frozen byte/mode/deletion scope checked before and after merge. Nine originals privately reconstructed with original modes;228 focused tests and full gate3981 passed/3skipped (358.384s). Two fixture layouts reproduced matching two-platform digests,12 actual helper commands/24smoke checks; no owned builders/tags remain. Actual full Docker helper509f26a2 differs from final78557a67 by one malformed-root validation predicate. Four actual final context/release calls,312 archive byte/mode comparisons and8 explicitly intercepted argument comparisons supplement that run; final helper full Docker rerun=false. Private proof digests and limits retained in reviews.json. Invalid UTF-8 and exact-root fallback findings fixed before verification. This is source/fixture preparation, not final real-commit or exposure clearance. Stage3 exit verification follows; no per-stage PR.
+
+### Stage3 locally closed — 2026-10-22
+
+Full merged-head configured gate3984passed/0skipped in426.5s at6056ecf2; check green. Run20261022T215518-4fc7c4 and stage3-exit.json retained. Local closure only; no new integration PR or publication. Native reviews11 approved; Jev not configured. ProceedT012 automatically; genuine Stage7 holds unchanged.
+
+#### Stage3 report — dkify review — 823-public-readiness
+
+- **Tasks**: 11 · **attempts**: 12 (1.09 per task)
+- **First-pass rate**: 91% (10/11)
+- **Median time per task**: 16.8m
+- **Escalations**: 0
+
+#### Stage3 report — Gate failures
+
+- `pytest` × 1
+
+#### Stage3 report — Jev vs gates
+
+Agreement: **—** over 0 decisive verdict(s) (0 uncertain, 0 judged in all).
+
+| Jev \ gates | green | red |
+|---|---|---|
+| pass | 0 | 0 |
+| fail | 0 | 0 |
+| uncertain | 0 | 0 |
+
+#### Stage3 report — Lanes
+
+| lane | attempts | succeeded | rate | median |
+|---|---|---|---|---|
+| mid | 6 | 6 | 100% | 17.1m |
+| premium | 6 | 5 | 83% | 16.4m |
+
+#### Stage3 report — Nudges
+
+Sent 0, delivered 0, followed by progress 0; named target acted on 0 of 0; handed off 0; held 0; model calls avoided (no change) 0; median generator —.
+
+#### Stage3 report — Open blockers
+
+- 823-public-readiness: **T014-B001** Monitored private route and ownership availability remain unverified (2026-10-22) (Active)
+- 823-public-readiness: **T011-B001** Runner monitoring disposition remains unverified (2026-10-22) (Active)

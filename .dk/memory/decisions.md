@@ -281,3 +281,7 @@ Owner answer on 2026-10-21 to #748/spec675 Q1: “Keep the rule: artifact-only f
 ## D-20261022-public-readiness-final-pr — automatic continuation
 
 Nick instructed: “sqaush 830, then proceed to /dk-build with auto commit, all stages and pr at the end autoclose dont ask”. Squash830 is authorized and completed after green checks. Continue preparation with automatic task commits, green local stage closure and one final PR; this overrides routine per-stage questions/PRs. Record real evidence and unavailable contact/content/rights facts honestly. Retain unapproved refs/worktrees and preserve separate package/release limits. No invented signer, monitored contact or content clearance follows from automatic execution.
+
+## D-20261022-public-readiness-local-stage3
+
+Nick’s automatic build/local-close instruction applies to Stage3 exact source preparation. The unchanged full gate passed3984tests/0skips and dkify check at6056ecf2; stage3-exit.json binds run20261022T215518-4fc7c4. Locally closed, not merged. Container proof uses isolated fixtures and explicitly attributed helper/composed evidence; it does not establish final real-head or exposure clearance. Continue bounded distribution/onboarding/review; retain missing operational/community facts, rights/content and later exposure gates. One final integration PR remains authorized.

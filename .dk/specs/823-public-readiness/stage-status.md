@@ -3,12 +3,12 @@
 **Branch**: 823-public-readiness-implementation
 **Feature dir**: .dk/specs/823-public-readiness/
 **Pipeline state**: in-progress
-**Current stage pointer**: Stage 3
-**Last updated by**: dkify stage close at 2026-10-23T01:45Z
+**Current stage pointer**: Stage 4
+**Last updated by**: dkify stage close at 2026-10-23T03:03Z
 
 ## Dashboard
 
-Stage 1 ✅  Stage 2 ✅  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳  Stage 7 ⛔  Stage 8 ⏳  Stage 9 ⛔  Stage 10 ⏳  Stage 11 ⛔  Stage 12 ⏳  Stage 13 ⏳  Stage 14 ⛔  Stage 15 ⏳
+Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳  Stage 7 ⛔  Stage 8 ⏳  Stage 9 ⛔  Stage 10 ⏳  Stage 11 ⛔  Stage 12 ⏳  Stage 13 ⏳  Stage 14 ⛔  Stage 15 ⏳
 
 The plan's seven groups are workstream groupings, not seven ready-to-merge PRs. Fifteen stages keep source, distribution and onboarding reviewable, separate post-merge proof from its preparation PR, and isolate all five sequential operator sign-offs. This exceeds the skill's usual 4–7 grouping to preserve its specific operator-stage split rule. Each stage is one coherent PR/evidence change; operator actions are not authorized by merging their preparation PRs. Task state comes from dkify; independent review corrections must land before real-data proof.
 
@@ -45,7 +45,7 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 
 - ✅ T006 — Record actual preparation authority, explicit missing contacts and later content/exposure boundaries; verification/T006.md records the instruction without fabricating a contact or clearance.
 
-## Stage 3 — Exact source scope and coherent consolidation ⏳
+## Stage 3 — Exact source scope and coherent consolidation ✅
 
 **Entry gate**: Stage2 locally verified with scoped preparation authority. T007 exact affected-path identities and restrictive private preservation reviewed; no unrelated/private-content clearance implied.
 **Exit gate type**: code-only-safe
@@ -54,6 +54,7 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 **Delegated via**: $dk-swarm and $dk-implement
 **PR**: final integration PR only
 **Merge sha**: —
+**Local exit verification**: local: gates and check green, not merged. Full configured gate3984 passed/0skipped in426.5s at6056ecf2; run20261022T215518-4fc7c4. See verification/stage3-exit.json. Closure/checkpoint docs receive focused memory-hygiene and check validation.
 
 - ✅ T007 — Lock exact paths/consumers, current identities and preservation, graph/analysis.
 - ✅ T008 — Actual private restoration/integrity/current-caller proof, scoped database removal and narrow ignore regression.
@@ -221,6 +222,9 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 | no runtime state changed | Stage 1 | — |
 | preparation authority record only; no runtime state changed | Stage 2 | — |
 | no runtime state changed | Stage 2 | — |
+| no runtime state changed | Stage 3 | — |
+| exact source-only database/draft cleanup and container layout consolidation | Stage 3 | Git/private preservation; no publication or active host changes |
+
 
 ## New decisions by stage
 
@@ -235,4 +239,4 @@ Stage1 — Nick authorized local auto-close, commits and a draft PR. Recorded gr
 
 - 2026-10-22 — Nick explicitly requested squash830, all-stage build with automatic commits/local closure and one PR at the end, without routine questions. PR830 squash438ef128ed35e5cb63fde078ee1bff789b9cd838 has six successful head checks; updated main passes dkify check. Closed Stage1 block retained as its historical local-close record. Open stages use local predecessor verification until the final integration PR. Genuine post-merge/public cutover proofs remain distinct; unreviewed content, unavailable contacts and effective settings are not approved facts. T006 may record scoped preparation authority and exclusions; later unknown exposure is not cleared.
 
-**Next action**: Run Stage3 full exit gates and check, close locally, then implement T012 bounded distribution. Keep Stage7 operational/community/clearance holds intact.
+**Next action**: Implement T012 bounded distributions, then verify and locally close Stage4; retain Stage7 missing-fact and exposure holds.

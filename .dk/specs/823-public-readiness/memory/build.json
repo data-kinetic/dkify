@@ -1,10 +1,12 @@
 {
   "feature": "823-public-readiness",
   "phase": "stages",
-  "stage": 3,
+  "stage": 4,
   "wave": 10,
   "strategy": "lane",
-  "open_tasks": [],
+  "open_tasks": [
+    "T012"
+  ],
   "escalations": {},
   "reviews": {
     "T001": "approve",
@@ -26,7 +28,7 @@
     "T020"
   ],
   "stopped": null,
-  "updated": "2026-10-23T02:55:06.322211+00:00",
+  "updated": "2026-10-23T03:03:50.156647+00:00",
   "pr": {
     "number": 830,
     "url": "https://github.com/data-kinetic/dkify/pull/830",
@@ -51,5 +53,20 @@
     "gate_seconds": 399.243,
     "check": "pass",
     "checkpoint_docs_tested_as_working_tree": true
-  }
+  },
+  "stage3_exit": {
+    "local": true,
+    "source_head": "6056ecf2dc97a9b6d272c38b891a7905f43d08a7",
+    "gate_run": "20261022T215518-4fc7c4",
+    "gate_seconds": 426.785,
+    "passed": 3984,
+    "skipped": 0,
+    "check": "pass"
+  },
+  "aborted_prepares": [
+    {
+      "run": "20261022T220358-8de6c9",
+      "reason": "Lead attempted prepare after closure commit stopped on trailing blank line; no worker dispatched, no lane commits, supported abort restored stash. Whitespace corrected before fresh prepare."
+    }
+  ]
 }
