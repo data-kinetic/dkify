@@ -15,6 +15,11 @@ src/dkify/_build.json
 /.cursor/
 /.archify/
 
+# Retired legacy state; keep other SQLite files and consumer fixtures visible.
+/.dk/dkify.sqlite
+/.dk/dkify.sqlite-wal
+/.dk/dkify.sqlite-shm
+
 # dk:generated:start
 .agents/skills/dk-*/
 .agents/skills/lessons-learned/
