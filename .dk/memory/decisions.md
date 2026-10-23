@@ -277,3 +277,7 @@ Owner answer on 2026-10-21 to #748/spec675 Q1: “Keep the rule: artifact-only f
 **Owner instruction**: Nick requested "$dk-build end to end this spec thru all stages, enable auto close, commit, and pr" for feature823. This authorizes the existing local-closure and draft-PR workflow, not the held concrete operator choices.
 **Decision**: Stage1 closed as "local: gates and check green, not merged" after six landed/reviewed tasks,3924 passing configured tests and dkify check green on5eed5d752757032f0b8d80380ef0fca8f07a20d1. Draft PR830 targets main. No runtime state changed, merge SHA or remote CI success is claimed.
 **Boundary**: T006 needs actual scoped packet/contact authority and Stage1 merge/validation. All later owner gates, unknown rights/hosted/delta/preservation holds and the release/core/dependency policy remain. The recorded review-output incident does not become an assertion that every process output was private.
+
+## D-20261022-public-readiness-final-pr — automatic continuation
+
+Nick instructed: “sqaush 830, then proceed to /dk-build with auto commit, all stages and pr at the end autoclose dont ask”. Squash830 is authorized and completed after green checks. Continue preparation with automatic task commits, green local stage closure and one final PR; this overrides routine per-stage questions/PRs. Record real evidence and unavailable contact/content/rights facts honestly. Retain unapproved refs/worktrees and preserve separate package/release limits. No invented signer, monitored contact or content clearance follows from automatic execution.

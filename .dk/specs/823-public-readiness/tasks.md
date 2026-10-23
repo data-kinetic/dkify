@@ -13,7 +13,7 @@ Source: intent 017 v1.2.0. These are future implementation tasks, not authorizat
 ## Phase 2 — Concrete publication scope
 
 - [x] T005 [US2] [kind:docs] [model:mid] Prepare the complete private disposition packet and public-safe rights, payload, contact, container, heartbeat and pinned-scanner proposals while reusing existing license approvals (FR-003, FR-004, FR-012, FR-021) — `.dk/specs/823-public-readiness/verification/publication-proposal.md`, `.dk/specs/823-public-readiness/verification/rights-matrix.json`, `.dk/specs/823-public-readiness/verification/maintainer-proposal.md`, `.dk/specs/823-public-readiness/verification/retirement-proposal.json`
-- [ ] ⏸ T006 (deferred — operator-sign-off: Nick must approve the actual content/rights/contact/container/ops/tool-acquisition scope; no approval is inferred) [US2] [needs:T005] [kind:docs] [model:premium] [intent:verify] Record the authentic scoped owner decision and restrictions for preparation (FR-003, FR-004, FR-012, FR-021) — `.dk/specs/823-public-readiness/verification/approvals.json`
+- [ ] T006 [US2] [needs:T005] [kind:docs] [model:premium] Record the authentic preparation authority and exclusions from Nick's continuation instruction against the bound packet, preserving missing contacts and later exposure boundaries (FR-003, FR-004, FR-012, FR-021) — `.dk/specs/823-public-readiness/verification/approvals.json`, `.dk/specs/823-public-readiness/verification/T006.md`
 
 ## Phase 3 — Approved source, distribution and onboarding
 

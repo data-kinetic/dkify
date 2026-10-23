@@ -1,6 +1,6 @@
 # Feature 823-public-readiness — Stage Status (as of 2026-10-22)
 
-**Branch**: 823-public-readiness
+**Branch**: 823-public-readiness-implementation
 **Feature dir**: .dk/specs/823-public-readiness/
 **Pipeline state**: in-progress
 **Current stage pointer**: Stage 2
@@ -8,7 +8,7 @@
 
 ## Dashboard
 
-Stage 1 ✅  Stage 2 ⛔  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳  Stage 7 ⛔  Stage 8 ⏳  Stage 9 ⛔  Stage 10 ⏳  Stage 11 ⛔  Stage 12 ⏳  Stage 13 ⏳  Stage 14 ⛔  Stage 15 ⏳
+Stage 1 ✅  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳  Stage 7 ⛔  Stage 8 ⏳  Stage 9 ⛔  Stage 10 ⏳  Stage 11 ⛔  Stage 12 ⏳  Stage 13 ⏳  Stage 14 ⛔  Stage 15 ⏳
 
 The plan's seven groups are workstream groupings, not seven ready-to-merge PRs. Fifteen stages keep source, distribution and onboarding reviewable, separate post-merge proof from its preparation PR, and isolate all five sequential operator sign-offs. This exceeds the skill's usual 4–7 grouping to preserve its specific operator-stage split rule. Each stage is one coherent PR/evidence change; operator actions are not authorized by merging their preparation PRs. Task state comes from dkify; independent review corrections must land before real-data proof.
 
@@ -32,23 +32,23 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 - ✅ T004 — Paginated hosted scope and protected ref/PR purposes.
 - ✅ T005 — Reconcile observations and prepare the concrete owner decision packet.
 
-## Stage 2 — Preparation scope authorization ⛔
+## Stage 2 — Preparation scope authorization ⏳
 
-**Entry gate**: Stage 1 merged and validated; complete concrete private packet and public-safe scope digest available for Nick's review.
+**Entry gate**: Stage 1 squash-merged with green PR checks and local post-merge check; complete concrete private packet and public-safe scope digest available for Nick's review.
 **Exit gate type**: code-only-safe
-**Exit gate**: Authentic scoped decision verified and verification/T006.md signed; sanitized authority evidence reviewed/merged. No mutation from the decision is performed in this stage; exact cleanup replan follows in Stage 3.
+**Exit gate**: Actual continuation instruction recorded with exact packet binding and exclusions; sanitized evidence reviewed and locally verified. No mutation from the decision is performed in this stage; exact cleanup replan follows in Stage 3.
 **Task range**: T006
 **Delegated via**: owner decision, then $dk-implement for evidence
 **PR**: not opened
 **Merge sha**: —
 
-- ⏸ T006 — operator-sign-off: actual content/rights/contact/container/ops/tool-acquisition scope — natural reschedule: after Stage 1's packet is reviewed and Nick supplies the scoped decision — preconditions: verification/T006.md.
+- ⏳ T006 — Record actual preparation authority, explicit missing contacts and later content/exposure boundaries; verification/T006.md records the instruction without fabricating a contact or clearance.
 
 ## Stage 3 — Exact source scope and coherent consolidation ⏳
 
-**Entry gate**: Stage 2 merged with authentic authority; unchanged scope and valid private recovery proof. T007 must replace provisional directory declarations with exact approved paths and rerun graph/analyze before cleanup begins.
+**Entry gate**: Stage 2 locally verified with scoped authority; unchanged scope and valid private recovery proof. T007 must replace provisional directory declarations with exact approved paths and rerun graph/analyze before cleanup begins.
 **Exit gate type**: code-only-safe
-**Exit gate**: Approved tree delta/reference audit and focused/full gates green + PR merged + post-merge validation; private originals recoverable, active/held work and old/current container behavior preserved. Existing supported source/install paths remain available; distribution/onboarding proof follows in Stages 4–5. No host or visibility change.
+**Exit gate**: Approved tree delta/reference audit and focused/full gates green + local integration verification; private originals recoverable, active/held work and old/current container behavior preserved. Existing supported source/install paths remain available; distribution/onboarding proof follows in Stages 4–5. No host or visibility change.
 **Task range**: T007-T011
 **Delegated via**: $dk-implement
 **PR**: not opened
@@ -62,9 +62,9 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 
 ## Stage 4 — Bounded distribution and honest identity ⏳
 
-**Entry gate**: Stage 3 merged and validated; approved payload and all required licensing/runtime assets known.
+**Entry gate**: Stage 3 locally verified; approved payload and all required licensing/runtime assets known.
 **Exit gate type**: runtime-green
-**Exit gate**: Direct and source-rebuilt payload/stamp/install controls and full gates green + PR merged + post-merge validation; valid identity retained, unstamped inputs honest, no artifact published.
+**Exit gate**: Direct and source-rebuilt payload/stamp/install controls and full gates green + local integration verification; valid identity retained, unstamped inputs honest, no artifact published.
 **Task range**: T012
 **Delegated via**: $dk-implement
 **PR**: not opened
@@ -74,9 +74,9 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 
 ## Stage 5 — Public guidance and cross-workstream proof ⏳
 
-**Entry gate**: Stages 3–4 merged and validated; actual approved security contacts, maintainers and human-attribution wording available.
+**Entry gate**: Stages 3–4 locally verified; actual approved security contacts, maintainers and human-attribution wording available.
 **Exit gate type**: runtime-green
-**Exit gate**: Accurate interim/public onboarding, community controls, isolated install/user-file preservation and approved source/distribution/container proof green + PR merged + post-merge validation. Restricted access and package availability described truthfully; no anonymous-live claim before Stage 14.
+**Exit gate**: Accurate interim/public onboarding, community controls, isolated install/user-file preservation and approved source/distribution/container proof green + local integration verification. Restricted access and package availability described truthfully; no anonymous-live claim before Stage 14.
 **Task range**: T013-T015
 **Delegated via**: $dk-implement
 **PR**: not opened
@@ -88,9 +88,9 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 
 ## Stage 6 — History, hosted and rights review ⏳
 
-**Entry gate**: Stage 5 merged and validated; actual acquisition/input scope approval from Stage 2, pinned scanner identity and private destinations verified.
+**Entry gate**: Stage 5 locally verified; actual acquisition/input scope approval from Stage 2, pinned scanner identity and private destinations verified.
 **Exit gate type**: code-only-safe
-**Exit gate**: Scanner/redaction controls and configured gates green + PR merged + post-merge validation; exact history/hosted/rights coverage and reviewed candidates recorded safely. Existing visibility remains restricted; unresolved exposed content stays blocked for Stage 7's decision.
+**Exit gate**: Scanner/redaction controls and configured gates green + local integration verification; exact history/hosted/rights coverage and reviewed candidates recorded safely. Existing visibility remains restricted; unresolved exposed content stays blocked for Stage 7's decision.
 **Task range**: T016-T019
 **Delegated via**: $dk-implement
 **PR**: not opened
@@ -103,9 +103,9 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 
 ## Stage 7 — History and publication-clearance decision ⛔
 
-**Entry gate**: Stage 6 merged and validated; exact coverage, rights findings and any history alternatives prepared for Nick.
+**Entry gate**: Stage 6 locally verified; exact coverage, rights findings and any history alternatives prepared for Nick.
 **Exit gate type**: code-only-safe
-**Exit gate**: Authentic decision verified and verification/T020.md signed; sanitized clearance/remaining blockers reviewed and merged. No history rewrite, new repository or exposure implied. Existing restricted source remains the fallback; unresolved blockers prevent final cutover.
+**Exit gate**: Authentic decision verified and verification/T020.md signed; sanitized clearance/remaining blockers reviewed and locally verified. No history rewrite, new repository or exposure implied. Existing restricted source remains the fallback; unresolved blockers prevent final cutover.
 **Task range**: T020
 **Delegated via**: owner decision, then $dk-implement for evidence
 **PR**: not opened
@@ -115,9 +115,9 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 
 ## Stage 8 — Exact selective-retirement proposal ⏳
 
-**Entry gate**: Stage 7 merged; history decision and current recovery evidence available, with no strategy change requiring a separate feature.
+**Entry gate**: Stage 7 locally verified; history decision and current recovery evidence available, with no strategy change requiring a separate feature.
 **Exit gate type**: code-only-safe
-**Exit gate**: Ref/worktree purposes, exact tips, protected pins and recovery evidence refreshed + checks green + proposal PR merged. Nothing retired; unchanged refs/worktrees remain the fallback pending Stage 9.
+**Exit gate**: Ref/worktree purposes, exact tips, protected pins and recovery evidence refreshed + checks green + proposal locally verified. Nothing retired; unchanged refs/worktrees remain the fallback pending Stage 9.
 **Task range**: T021
 **Delegated via**: $dk-implement
 **PR**: not opened
@@ -127,9 +127,9 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 
 ## Stage 9 — Individual retirement authorization ⛔
 
-**Entry gate**: Stage 8 merged and validated; exact-tip candidate list and unchanged valid recovery evidence ready for Nick.
+**Entry gate**: Stage 8 locally verified; exact-tip candidate list and unchanged valid recovery evidence ready for Nick.
 **Exit gate type**: code-only-safe
-**Exit gate**: Authentic per-candidate or keep-only decision verified and verification/T022.md signed; sanitized authority evidence reviewed/merged. No retirement in this stage; unchanged refs/worktrees remain the fallback until Stage 10.
+**Exit gate**: Authentic per-candidate or keep-only decision verified and verification/T022.md signed; sanitized authority evidence reviewed and locally verified. No retirement in this stage; unchanged refs/worktrees remain the fallback until Stage 10.
 **Task range**: T022
 **Delegated via**: owner decision, then $dk-implement for evidence
 **PR**: not opened
@@ -139,7 +139,7 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 
 ## Stage 10 — Approved retirement evidence and isolation proposal ⏳
 
-**Entry gate**: Stage 9 merged; actual candidate authority and fresh identity/cleanliness/recovery checks pass. Keep changed/dirty/unapproved candidates.
+**Entry gate**: Stage 9 locally verified; actual candidate authority and fresh identity/cleanliness/recovery checks pass. Keep changed/dirty/unapproved candidates.
 **Exit gate type**: code-only-safe
 **Exit gate**: Only individually authorized unchanged clean candidates retired; protected work/pins retained and recovery evidence verified. Sanitized result and concrete CI/settings proposal pass checks and merge. Visibility/access policy remains unchanged; Stage 11 tracks settings authority.
 **Task range**: T023-T024
@@ -152,9 +152,9 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 
 ## Stage 11 — Repository and workflow-policy authorization ⛔
 
-**Entry gate**: Stage 10 merged and validated; exact workflow/settings delta and effective permission boundaries ready for Nick.
+**Entry gate**: Stage 10 locally verified; exact workflow/settings delta and effective permission boundaries ready for Nick.
 **Exit gate type**: code-only-safe
-**Exit gate**: Authentic security/settings authority verified and verification/T025.md signed; evidence reviewed/merged. No host changes or visibility action; existing restricted policy remains until approved Stage 12 changes.
+**Exit gate**: Authentic security/settings authority verified and verification/T025.md signed; evidence reviewed and locally verified. No host changes or visibility action; existing restricted policy remains until approved Stage 12 changes.
 **Task range**: T025
 **Delegated via**: owner decision, then $dk-implement for evidence
 **PR**: not opened
@@ -164,7 +164,7 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 
 ## Stage 12 — Effective isolation and final preparation head ⏳
 
-**Entry gate**: Stage 11 merged; authentic settings authority current and workflow consumers declared.
+**Entry gate**: Stage 11 locally verified; authentic settings authority current and workflow consumers declared.
 **Exit gate type**: runtime-green
 **Exit gate**: Approved routing/privilege controls, effective live settings and protected-branch failure proof recorded; full integration/image/serial-budget/supported-platform proof green + preparation PR merged. Public-only limits retain the approved restricted-execution fallback; no public conversion.
 **Task range**: T026-T028
@@ -180,7 +180,7 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 
 **Entry gate**: Stage 12 merged; actual merged preparation SHA and post-merge runs available.
 **Exit gate type**: code-only-safe
-**Exit gate**: Post-merge full integration/image checks and later ref/content/hosted delta clearance complete; backups current, zero unresolved exposed-content blockers, exact cutover/containment packet reviewed and merged. Restricted visibility/execution remains the fallback; Stage 14 owns final authority/action.
+**Exit gate**: Post-merge full integration/image checks and later ref/content/hosted delta clearance complete; backups current, zero unresolved exposed-content blockers, exact cutover/containment packet reviewed and locally verified. Restricted visibility/execution remains the fallback; Stage 14 owns final authority/action.
 **Task range**: T029-T030
 **Delegated via**: $dk-implement
 **PR**: not opened
@@ -228,4 +228,6 @@ Stage1 — Nick authorized local auto-close, commits and a draft PR. Recorded gr
 - 2026-10-22 — Initial staging refines the plan's seven proposed workstream groups into fifteen PR/evidence stages. Five operator gates each receive a blocked stage; safe preparation precedes each. Task IDs, requirements, dependencies and existing deferrals remain unchanged. T007 must still lock exact approved cleanup scope before implementation of those changes.
 - 2026-10-22 — Added Stage 1 T033 after independent T001/T002 review found malformed-inventory, chained-link and recovery-count validation gaps. Real-data T003/T004 wait for that fix and independent review. T004 now follows T003: the inventory observes all worktrees/shared refs, so simultaneous evidence writes/commits are not independent despite different output files. Stage numbers and owner holds remain unchanged.
 
-**Next action**: Await Nick's review/merge of PR830 and T006 scope/contact approval for the exact packet; then run $dk-build --resume 823-public-readiness.
+- 2026-10-22 — Nick explicitly requested squash830, all-stage build with automatic commits/local closure and one PR at the end, without routine questions. PR830 squash438ef128ed35e5cb63fde078ee1bff789b9cd838 has six successful head checks; updated main passes dkify check. Closed Stage1 block retained as its historical local-close record. Open stages use local predecessor verification until the final integration PR. Genuine post-merge/public cutover proofs remain distinct; unreviewed content, unavailable contacts and effective settings are not approved facts. T006 may record scoped preparation authority and exclusions; later unknown exposure is not cleared.
+
+**Next action**: Run T006 to record scoped preparation authority, then T007 exact-path replan; continue locally with one final PR.

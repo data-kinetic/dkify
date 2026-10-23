@@ -26,3 +26,7 @@
 ## Build checkpoint — Stage 1 locally closed, 2026-10-22
 
 Six of33 tasks landed with native approvals. Draft PR830 is open; local stage-head verification3924 passed plus dkify check green. This is not a main merge or publication clearance. Stage2 requires the actual T006 packet scope/contact decision and Stage1 merge/validation. Security route and CODEOWNERS remain unanswered; existing license/holder/dkav3 grants are settled. Known delta/rights/hosted/preservation holds remain explicit in the proposal. Build nudge removed; memory/build.json and stage-status.md are the resume sources.
+
+## Active continuation — 2026-10-22
+
+Nick authorized squash830 and automatic local build/commits, all stages and one PR at the end without routine questions. Merge438ef128 is on main; continuation branch823-public-readiness-implementation is clean. T006 records scoped preparation authority against the existing packet, retaining missing contact/ownership and content/rights exclusions. T007 exact-path replan follows. Prior stopped checkpoint above is historical.

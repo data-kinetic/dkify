@@ -4,7 +4,7 @@ Updated 2026-10-22 by dk-analyze --for-build. Graph check is clean; gates.plugin
 
 ## Execution settings and risks
 
-Nick requested end-to-end implementation, local auto-close, commits and a PR. Local build.autoclose=local and build.pr=stage apply. Local closure records green gates/check, not a merge. Actual operator-sign-off stages remain blocked; no cleanup, rights/security choice or conversion is approved by auto-close. The current session has full filesystem access; commit operations are available here.
+Nick requested end-to-end implementation, local auto-close, commits and a PR. Nick's latest instruction overrides per-stage PR creation: build.autoclose=local and build.pr=none during execution, with one explicitly authorized final PR. Local closure records green gates/check, not a merge. Actual operator-sign-off stages remain blocked; no cleanup, rights/security choice or conversion is approved by auto-close. The current session has full filesystem access; commit operations are available here.
 
 The helper and its tests are shared hotspots (T001/T002/T016); read the evidence contract, data model, existing emit/proc and preservation patterns first. Source consolidation touches broad provisional directories: T007 must enumerate exact paths and reanalyze before any cleanup. Container/packaging/licensing/install/CI consumers need cross-workstream proof. Private evidence is external, restricted, and never put in public reports or worker messages. Stage 1 needs paginated GitHub read access and sufficient private backup storage. Missing coverage remains explicit.
 
@@ -30,7 +30,7 @@ Risk/order: satisfy the entry gate and actual task dependencies; stop on unavail
 ### Stage 2 — Preparation scope authorization
 
 Tasks: T006. Entry/exit: stage-status.md Stage 2.
-Strategy: held owner decision; do not dispatch or synthesize approval. Reschedule only after the concrete predecessor packet and actual scoped decision. Review authority and evidence manually; local autoclose does not override this gate.
+Strategy: record actual scoped authority when present; never synthesize missing factual evidence or content clearance. T006 uses Nick's explicit continuation instruction for preparation only, with unavailable contacts and unresolved rights/exposure excluded.
 
 ### Stage 3 — Exact source scope and coherent consolidation
 
@@ -180,3 +180,7 @@ T001 and T002 landed; Stage 1 now runs T033 before T003/T004. Independent judges
 ## Stage 1 completion refresh — 2026-10-22
 
 All six serial waves T001,T002,T033,T003,T004,T005 landed with full configured gates and independent approvals. Revalidated full requirement/criterion/story coverage and graph ordering after task ticks; no lane/dependency/ownership change is needed. The private proposal hash is public-bound, and its known holds stay explicit. Run the full stage-head gates plus dkify check, close locally on green, push/open the authorized draft PR, then stop at T006's actual scope/contact decision. Future stage strategies above remain advice under their unchanged entry/owner gates; local closure is not a main merge or an operator approval.
+
+## Continuation instruction and analysis refresh — 2026-10-22
+
+PR830 is squash-merged at438ef128ed35e5cb63fde078ee1bff789b9cd838; all six head checks succeeded and updated main passes dkify check. Nick requested automatic commits, all local stage closes and a PR at the end, with no routine questions. Continue on823-public-readiness-implementation, resolving feature823 explicitly. T006 records preparation authority with conservative exclusions; T007 locks exact source paths before mutation. Human contact/ownership facts, unknown content rights and final publication proofs cannot be fabricated. Retain every ref/worktree by default. Open-stage predecessor gates use local verification until the final PR; post-merge and live cutover tasks retain their real proof requirements. No gate/resource/dependency/release policy is relaxed.
