@@ -141,7 +141,7 @@ def skill_dirs_for(agents: list[str]) -> list[tuple[str, str]]:
 
 
 def render_all(project: Path, cfg: dict, *, lock_entries: dict | None = None,
-               owners: dict | None = None) -> dict[str, tuple[str, str]]:
+               owners: dict | None = None, hydrate: bool = True) -> dict[str, tuple[str, str]]:
     """Every dkify-owned agent file: rel path -> (content, source label).
 
     Harnesses and plugins render too (see the entries section below): `lock_entries`
@@ -159,7 +159,7 @@ def render_all(project: Path, cfg: dict, *, lock_entries: dict | None = None,
         for src in workers:
             for rel, content in worker_files(src, agent, cfg).items():
                 files[rel] = (content, src.label)
-    entry_files, entry_owners = render_entries(project, skill_dirs, lock_entries, agents=agents, cfg=cfg)
+    entry_files, entry_owners = render_entries(project, skill_dirs, lock_entries, agents=agents, cfg=cfg, hydrate=hydrate)
     files.update(entry_files)
     if owners is not None:
         owners.update(entry_owners)
@@ -197,7 +197,8 @@ ENTRY_OWNER_KINDS = ("app", "harness", "plugin")
 class BlockedError(ValueError):
     """Invalid harness/plugin input: blocks sync before any write, for every owner."""
 
-    def __init__(self, problems: list[str]):
+    def __init__(self, problems: list[str], *, missing: list[str] = ()):
+        self.missing = list(missing)
         self.problems = problems
         super().__init__("; ".join(problems))
 
@@ -207,7 +208,7 @@ def owner_of(label: str) -> str:
     return f"{kind}:{rest.partition(':')[0]}" if kind in ENTRY_OWNER_KINDS else "core"
 
 
-def load_entries(project: Path, lock_entries: dict | None = None) -> list[tuple[str, object, dict]]:
+def load_entries(project: Path, lock_entries: dict | None = None, *, hydrate: bool = True) -> list[tuple[str, object, dict]]:
     """[(owner, validate.Entry, rendered-from record)] for every harness and installed entry.
     Raises BlockedError listing every problem. A locked entry missing from the cache is
     fetched at its pin (`gitsrc.hydrate`); one that cannot be is a problem naming it."""
@@ -216,6 +217,7 @@ def load_entries(project: Path, lock_entries: dict | None = None) -> list[tuple[
     core = validate.core_names(project)
     problems: list[str] = []
     found: list[tuple[str, object, dict]] = []
+    missing: list[str] = []
     base = paths.harness_base(project)
     if base.is_dir():
         for child in sorted(base.iterdir()):
@@ -238,7 +240,10 @@ def load_entries(project: Path, lock_entries: dict | None = None) -> list[tuple[
     for name, row in sorted(locked.items()):
         owner = f"{row['kind']}:{name}"
         try:
-            cache = gitsrc.hydrate(project, name, row)
+            cache = gitsrc.hydrate(project, name, row) if hydrate else gitsrc.cached(name, row["sha"], row["content_hash"])
+            if cache is None:
+                missing.append(owner)
+                raise gitsrc.SourceError("pinned cache is missing; preview cannot fetch it")
         except gitsrc.SourceError as exc:
             problems.append(f"{owner}: {exc}")
             continue
@@ -264,16 +269,16 @@ def load_entries(project: Path, lock_entries: dict | None = None) -> list[tuple[
               for owner, e, rec in found}
     problems += validate.namespace_problems(spaces, core)
     if problems:
-        raise BlockedError(problems)
+        raise BlockedError(problems, missing=missing)
     return found
 
 
 def render_entries(project: Path, skill_dirs: list[tuple[str, str]], lock_entries: dict | None = None, *,
-                   agents: list[str] = (), cfg: dict | None = None) -> tuple[dict[str, tuple[str, str]], dict[str, dict]]:
+                   agents: list[str] = (), cfg: dict | None = None, hydrate: bool = True) -> tuple[dict[str, tuple[str, str]], dict[str, dict]]:
     files: dict[str, tuple[str, str]] = {}
     owners: dict[str, dict] = {}
     base = paths.harness_base(project)
-    for owner, entry, record in load_entries(project, lock_entries):
+    for owner, entry, record in load_entries(project, lock_entries, hydrate=hydrate):
         files.update(entry_files(owner, entry, skill_dirs, agents=agents, cfg=cfg))
         commands = {s.command_id: s.description for s in entry.skills}
         rules = rules_path(owner, entry, base.name)

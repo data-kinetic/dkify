@@ -7,8 +7,11 @@ new version to both, refreshes uv.lock, and adds a CHANGELOG.md section listing 
 since the last v* tag. With --pr it commits on chore/release-vX.Y.Z and opens the PR, so CI runs
 on it like any other PR. When it merges, .github/workflows/tag-version.yml tags main vX.Y.Z.
 
-No wheel and no GitHub release are built: releases are frozen until the PR and issue backlog is
-clear (owner, 2026-10-05). Install a tagged version with DKIFY_REF=vX.Y.Z.
+A release produces the container image ghcr.io/data-kinetic/dkify (pinned by digest, with provenance and an
+SBOM), plus image.json and notes in the workflow summary and 90-day record artifact: tag-version.yml starts
+release-image on the new tag (image/README.md has the owner's steps). GitHub Releases and wheel release
+assets stay frozen until the backlog is clear (owner, 2026-10-05 and 2026-10-21). Install a tagged version with
+DKIFY_REF=vX.Y.Z.
 
     scripts/bump_version.py patch|minor|major|X.Y.Z [--dry-run] [--pr]
 """

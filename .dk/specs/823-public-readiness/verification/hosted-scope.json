@@ -1,0 +1,230 @@
+{
+  "all_candidate_surfaces_complete": false,
+  "authority": "candidate inventory only; no content, history, rights, settings or publication clearance; no retirement authority",
+  "categories": {
+    "artifacts": {
+      "complete": true,
+      "count": 1555,
+      "evidence_sha256": "23a284d6fcc91110e1008b9e88824f3461f7a16e3aa5e5ecdac37d4d382b5441",
+      "observed_at": "2026-10-22T21:24:29.841000+00:00",
+      "pages": 16,
+      "reported_total_matches_count": true,
+      "reported_totals_stable": true
+    },
+    "branches": {
+      "complete": true,
+      "count": 131,
+      "evidence_sha256": "0129ee49c2830ba1a0cb1d293ee317ca6759196ec9963dfe29ec1d217f3320b2",
+      "observed_at": "2026-10-22T21:24:39.829950+00:00",
+      "pages": 2
+    },
+    "deployments": {
+      "complete": true,
+      "count": 0,
+      "evidence_sha256": "cf1cbb66a638b4860a516671fb74850e6ccf787fe6c4c8d29e9c04efe880bd05",
+      "observed_at": "2026-10-22T21:24:38.404352+00:00",
+      "pages": 1
+    },
+    "environments": {
+      "complete": true,
+      "count": 1,
+      "evidence_sha256": "2848378cf02cc11ea990ca1851f5ea4b3a90801b0fbf69f2edd17dbf66cff0b6",
+      "observed_at": "2026-10-22T21:24:39.108973+00:00",
+      "pages": 1,
+      "reported_total_matches_count": true,
+      "reported_totals_stable": true
+    },
+    "git_refs": {
+      "complete": true,
+      "count": 626,
+      "evidence_sha256": "1b38fbee9dabb711942865a1c0c8fcf023fe4a3fb5137092bb3e9134b80f0528",
+      "observed_at": "2026-10-22T21:24:41.147244+00:00",
+      "pages": 1
+    },
+    "hooks": {
+      "complete": true,
+      "count": 0,
+      "evidence_sha256": "cf1cbb66a638b4860a516671fb74850e6ccf787fe6c4c8d29e9c04efe880bd05",
+      "observed_at": "2026-10-22T21:24:37.623306+00:00",
+      "pages": 1
+    },
+    "issue_comments": {
+      "complete": true,
+      "count": 682,
+      "evidence_sha256": "746b6b30cc06b33c9b8704f91469bd4a7b4ce55049fb98c7d5162c0d9c956a18",
+      "observed_at": "2026-10-22T21:22:52.865006+00:00",
+      "pages": 7
+    },
+    "issues": {
+      "complete": true,
+      "count": 823,
+      "evidence_sha256": "60d0a16a7e1d558c6cd4fa9c8d43c903aa4524e145e5e128652b15bc5be5eea3",
+      "observed_at": "2026-10-22T21:22:45.544860+00:00",
+      "pages": 9
+    },
+    "pr806": {
+      "complete": true,
+      "count": 1,
+      "evidence_sha256": "9964e530c49652e479feee24e54e3ed2a74a3862f63936c4a7fa681e95f1c2e5",
+      "observed_at": "2026-10-22T21:24:41.805477+00:00",
+      "pages": 1
+    },
+    "pr_review_submissions": {
+      "complete": true,
+      "count": 103,
+      "pages": 447,
+      "parents_observed": 447,
+      "parents_requested": 447,
+      "unavailable_parents": 0
+    },
+    "pulls": {
+      "complete": true,
+      "count": 447,
+      "evidence_sha256": "c19d585e74bcb22c1048f2e673d59c861add091e442df0d5fd7668fde682922f",
+      "observed_at": "2026-10-22T21:22:42.137130+00:00",
+      "pages": 5
+    },
+    "releases": {
+      "complete": true,
+      "count": 21,
+      "evidence_sha256": "95f2077bac04b58081c73eb5fe01dff2afc5b7c9f0446d3ba3fc9bf291e9f705",
+      "observed_at": "2026-10-22T21:22:57.991331+00:00",
+      "pages": 1
+    },
+    "repository": {
+      "complete": true,
+      "count": 1,
+      "evidence_sha256": "4bda40846c81b16d408d848b564e417947e06b87be4c76131af4898e200926c2",
+      "observed_at": "2026-10-22T21:22:41.437518+00:00",
+      "pages": 1
+    },
+    "review_comments": {
+      "complete": true,
+      "count": 138,
+      "evidence_sha256": "225786e53c7099176267761444adbb3cce4e7328c63f261ea1779a796ff88908",
+      "observed_at": "2026-10-22T21:22:56.494658+00:00",
+      "pages": 2
+    },
+    "rulesets": {
+      "complete": true,
+      "count": 1,
+      "evidence_sha256": "b590866b0c1dba418bed380c6c322326e3f74342bb984ca937c95c4d25b70bf7",
+      "observed_at": "2026-10-22T21:24:37.192038+00:00",
+      "pages": 1
+    },
+    "runs": {
+      "complete": true,
+      "count": 2426,
+      "evidence_sha256": "e0a13501d61d65c32952bf2f885eedf67f09307e439f42ca1d4432dd19794726",
+      "observed_at": "2026-10-22T21:22:58.663679+00:00",
+      "pages": 25,
+      "reported_total_matches_count": true,
+      "reported_totals_stable": true
+    },
+    "tags": {
+      "complete": true,
+      "count": 47,
+      "evidence_sha256": "d0e3edcab2a29300bed799764f639b6fef05918fbe35a4fe482cd1d675c19857",
+      "observed_at": "2026-10-22T21:24:40.657219+00:00",
+      "pages": 1
+    },
+    "workflows": {
+      "complete": true,
+      "count": 10,
+      "evidence_sha256": "d925281db20acfafc8a1f3e946a5a8d5827808d9ff41a282d37242dd324e2389",
+      "observed_at": "2026-10-22T21:24:39.491539+00:00",
+      "pages": 1,
+      "reported_total_matches_count": true,
+      "reported_totals_stable": true
+    }
+  },
+  "complete": false,
+  "content_reviewed": false,
+  "format": "dk.readiness.hosted-scope.v1",
+  "freshness": {
+    "expected_later_delta": "T004 evidence writes, task verify/commit and later hosted runs change observed source/ref/worktree/hosted state; T005 and later clearance tasks must refresh and reconcile them.",
+    "perpetual_freshness_claim": false
+  },
+  "limitations": [
+    "Full pagination was requested for every listed API category; a failed request invalidates its entire category. Counts are observed candidates, not clearance.",
+    "Issue API totals include PR issue entries. Review comments and submitted reviews are separate categories.",
+    "API response metadata and original errors are retained privately. PR bodies and attachment payloads were not manually reviewed.",
+    "Nested surfaces listed as unreviewed or unenumerated remain blockers for T016\u2013T020; no binary, log or archive was downloaded.",
+    "Hosted observation spans multiple requests and is not an atomic snapshot; live mutations require refresh.",
+    "No visibility, settings, remote ref or source mutation was performed."
+  ],
+  "observation_started_at": "2026-10-22T21:22:41.437368+00:00",
+  "observed_at": "2026-10-22T21:28:48.099281+00:00",
+  "private_evidence_id": "0967613585d8427aa2ef3e43589fbe95",
+  "raw_evidence_sha256": "a3a13a52ae5fdceffc9bd313fe9758f49b63777fcfde30ddb2c4fffc2953802e",
+  "requested_api_candidate_metadata_complete": true,
+  "scope_digest": "dbfd9f4f41a47cbb32495cdcca75b8fb920994519700bc54ff9ef0b4dd029a2f",
+  "snapshot_id": "0967613585d8427aa2ef3e43589fbe95",
+  "source_sha": "1842cddcf1f2c26f9e757631e66fd71c810955e5",
+  "unavailable_categories": [],
+  "unreviewed_or_unenumerated_surfaces": [
+    {
+      "blocks_clearance": true,
+      "category": "attachment-discovery-and-access",
+      "complete": false,
+      "followup": "T016-T020; T029 refresh",
+      "status": "not-enumerated-or-reviewed-in-T004"
+    },
+    {
+      "blocks_clearance": true,
+      "category": "actions-job-and-log-enumeration",
+      "complete": false,
+      "followup": "T016-T020; T029 refresh",
+      "status": "not-enumerated-or-reviewed-in-T004"
+    },
+    {
+      "blocks_clearance": true,
+      "category": "artifact-archive-access-and-content",
+      "complete": false,
+      "followup": "T016-T020; T029 refresh",
+      "status": "not-enumerated-or-reviewed-in-T004"
+    },
+    {
+      "blocks_clearance": true,
+      "category": "release-asset-content",
+      "complete": false,
+      "followup": "T016-T020; T029 refresh",
+      "status": "not-enumerated-or-reviewed-in-T004"
+    },
+    {
+      "blocks_clearance": true,
+      "category": "nested-deployment-statuses",
+      "complete": false,
+      "followup": "T016-T020; T029 refresh",
+      "status": "not-enumerated-or-reviewed-in-T004"
+    },
+    {
+      "blocks_clearance": true,
+      "category": "nested-environment-protection-details",
+      "complete": false,
+      "followup": "T016-T020; T029 refresh",
+      "status": "not-enumerated-or-reviewed-in-T004"
+    },
+    {
+      "blocks_clearance": true,
+      "category": "per-pr-commits-files-checks-timeline",
+      "complete": false,
+      "followup": "T016-T020; T029 refresh",
+      "status": "not-enumerated-or-reviewed-in-T004"
+    },
+    {
+      "blocks_clearance": true,
+      "category": "internal-hidden-remote-refs",
+      "complete": false,
+      "followup": "T016-T020; T029 refresh",
+      "status": "not-exposed-by-available-read-only-listing"
+    },
+    {
+      "blocks_clearance": true,
+      "category": "remote-only-object-closure",
+      "complete": false,
+      "followup": "T016-T020; T029 refresh",
+      "status": "unavailable-without-ref-fetch"
+    }
+  ]
+}

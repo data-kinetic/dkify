@@ -1,13 +1,38 @@
+---
+id: "001"
+title: "<clear outcome in a few words>"
+version: "1.0.0"
+created: "<YYYY-MM-DD>"
+updated: "<YYYY-MM-DD>"
+status: "draft"
+owner: "<name or team>"
+repository: "<org/repo>"
+---
+
 <!--
-intent.md — the brief that drives /dk-auto (spec → clarify → plan → tasks → graph → analyze) and then
+.dk/intents/NNN-descriptive-slug.md — the brief that drives /dk-auto (spec → clarify → plan → tasks → graph → analyze) and then
 /dk-stage and /dk-build.
 
 How to use
-  1. Copy this file into the repo root as intent.md:   cp "$(dkify path templates/intent.md)" intent.md
+  1. Create .dk/intents/ if needed. Inspect existing intent filenames there AND in known local/remote
+     branch trees (git for-each-ref, then git ls-tree -r --name-only <ref> -- .dk/intents). Fetch current
+     refs when available; report unavailable refs. Choose the highest known numeric ID +1, starting
+     at 001, padded to at least three digits. Use a meaningful lowercase kebab-case name, e.g.
+     .dk/intents/001-public-readiness.md. No date/version in the filename. Never overwrite an existing
+     file or reuse an ID; create exclusively. Recheck IDs against the target branch before merge;
+     resolve a concurrent collision by renumbering the unmerged intent, its metadata and references.
+     Copy this template from `dkify path templates/intent.md`; do not create standalone .dk/plans/.
+     Feature implementation plans stay at .dk/specs/<feature>/plan.md and use /dk-plan.
   2. Have the agent investigate first and fill in "Current state" with facts it has checked (commands,
      URLs, versions, issue/PR numbers). Correct anything wrong before going on.
-  3. Write the outcome, the workstreams, the constraints and the person-only decisions in your own words.
-  4. Run:  /dk-auto intent.md   then review the Clarifications it recorded as assumptions in spec.md,
+  3. Fill the frontmatter: id matches filename; title describes the outcome; version is the document
+     revision (initially 1.0.0), separate from any tool/release version. Keep created fixed and update
+     updated/version when revising the brief. Status: draft, ready, in-progress, complete, deferred,
+     or imported for unverified migrated notes. Optional: baseline, feature, sources, legacy_path.
+     These fields and number allocation are authoring conventions, not runtime-validated metadata.
+     Write the outcome, workstreams, constraints and person-only decisions in your own words.
+  4. Run:  /dk-auto .dk/intents/001-public-readiness.md (substitute your path), then review the
+           Clarifications it recorded as assumptions in spec.md,
            /dk-stage init        then
            /dk-build stages 1-N  (it stops for anything listed under "Decisions only a person makes").
 
@@ -28,7 +53,7 @@ Write facts and outcomes. Leave the "how" to planning. Delete these comments whe
 
 # Intent: <one line — the outcome, not the activity>
 
-Recorded <YYYY-MM-DD> by <name>. Repo: <org/repo>. Brief for `/dk-auto`.
+Brief for `/dk-auto`; metadata is recorded above. Keep this intent as the source when creating a feature.
 
 ## Outcome
 

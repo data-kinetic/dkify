@@ -1,6 +1,6 @@
-# dkify 3.5 (Plan Lazarus) — working in this repo
+# dkify — working in this repo
 
-This repo is **the dkify tool**, rebuilt from scratch per `_research/plan-lazarus.md` (approved 2026-09-28; read §2 principles and the section for your module before writing code). Research that backs every decision is in `_research/` — `_research/native/features.md` has the exact behaviour to port.
+This repo is **the dkify tool**. Start with [the development guide](docs/development.md), `.dk/memory/principles.md` and `.dk/memory/lessons.md`. Current behavior is defined by the implementation, tests and supported contracts; owner rulings live in `.dk/memory/decisions.md`. Historical research and briefs are retained in Git, outside the current source tree. Local agent/editor/diagram output is ignored; required distributable templates remain in `src/dkify/share/`.
 
 ## Conventions (every module)
 
@@ -22,7 +22,9 @@ This repo is **the dkify tool**, rebuilt from scratch per `_research/plan-lazaru
 ## Versions and releases
 
 - The version is `pyproject.toml`'s, mirrored in `src/dkify/__init__.py` for the `--version` fast path (a test holds them equal); `dkify --version` adds the commit. **Bump it only when asked:** `uv run scripts/bump_version.py patch|minor|major|X.Y.Z --dry-run`, then the same with `--pr`. When that PR merges, `.github/workflows/tag-version.yml` tags `main` `vX.Y.Z`.
+- **No wheels** until the PR and issue backlog is clear (owner, 2026-10-05). The `package-release` workflow is disabled. Installs come from `main` (or `DKIFY_REF=vX.Y.Z`) through `install.sh`.
 - **No wheels and no GitHub releases** until the PR and issue backlog is clear (owner, 2026-10-05). The `package-release` workflow is disabled. Installs come from `main` (or `DKIFY_REF=vX.Y.Z`) through `install.sh`.
+- **Release images.** From the first release after feature 675, tag-version dispatches release-image to publish a digest-pinned GHCR image with provenance and SBOMs. The digest and notes go to the run summary and the 90-day release-image-record artifact. Every PR builds and smoke-tests both platforms. See `image/README.md` for the owner’s release steps and consumer pins.
 - **3.x is frozen:** `release/3.0` takes security fixes only. Work goes to `main`, under epic #553.
 
 ## Commits
@@ -65,6 +67,7 @@ In Codex, type `$dk-<name>` instead of `/dk-<name>` (Codex runs skills as `$name
 - `/dk-debug` — Find and fix problems — a reported bug, a failed dkify run, or a whole-app audit — by reproducing first, fixing the cause, proving the fix, and drafting issues for what is left.
 - `/dk-harness` — Author or extend this app's harness — the repo-local skills (and optional CLI) that teach every agent how to operate this app — then verify it renders and its CLI contract holds.
 - `/dk-implement` — Implement a feature's pending tasks in this session, one at a time — begin, do exactly that task, verify. Green commits; red is rolled back and fixed or escalated.
+- `/dk-memory-audit` — Audit project memories, principles, constitution, decisions, lessons, grounding and agent instructions for contradictions, stale claims and enforcement gaps; return evidence-linked recommendations without editing sources.
 - `/dk-model` — Seed the product model of a project from its grounding notes and code (init), or bring the nodes a change touched up to date (update).
 - `/dk-plan` — Turn a feature spec into a technical implementation plan — stack, structure, design, tests and decisions, with research where the answer is not known.
 - `/dk-specify` — Write a feature specification (what and why, not how) from a brief or a description.
@@ -72,6 +75,7 @@ In Codex, type `$dk-<name>` instead of `/dk-<name>` (Codex runs skills as `$name
 - `/dk-swarm` — Lead a coordinated swarm — run a feature's tasks in parallel waves, one dk-worker subagent per task in its own git worktree, then merge each wave back in order. Conflicts are never auto-resolved.
 - `/dk-tasks` — Break a feature's plan into a dependency-ordered tasks.md that declares every file each task touches, then check it with the graph.
 - `/dk-taskstoissues` — Turn a feature's open tasks into GitHub issues with their files, dependencies and acceptance criteria, linked in dependency order. Idempotent.
+- `/dk-upgrade` — Review unresolved dkify upgrade alignment findings in the current session, propose scoped repairs, and verify approved changes while preserving user choices and trust requirements.
 - `/lessons-learned` — Record a lesson after something went wrong or a tricky task finished, or consult past lessons before work that resembles something already attempted.
 
 ### What is enforced, and where

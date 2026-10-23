@@ -1,0 +1,86 @@
+{
+  "feature": "821-guided-upgrade",
+  "phase": "done",
+  "stage": 6,
+  "wave": 30,
+  "strategy": "complete",
+  "open_tasks": [],
+  "escalations": {
+    "T017": "premium after two full failures on catalog consumers/restore permissions"
+  },
+  "reviews": {
+    "T001": "approve",
+    "T002": "approve",
+    "T003": "approve",
+    "T004": "approve",
+    "T005": "approve",
+    "T006": "resolved by approved T021",
+    "T021": "approve",
+    "T007": "approve",
+    "T008": "approve",
+    "T009": "approve",
+    "T010": "approve",
+    "T011": "approve",
+    "T022": "approve 0.98",
+    "T023": "approve 0.98",
+    "T012": "resolved by approved T024",
+    "T024": "approve 0.97",
+    "T013": "approve0.98 landed hashes confirmed",
+    "T025": "approve0.98 landed hashes confirmed",
+    "T014": "approve0.97 landed four hashes confirmed",
+    "T026": "approve0.97 landed blob confirmed",
+    "T015": "approve0.98 landed blob confirmed",
+    "T016": "approve0.94 landed three blobs confirmed",
+    "T017": "approve0.95 semantic +1.0 exact0644/catalog; landedconfirmed",
+    "T018": "approve0.94 semantic +1.0 exact0644/catalog; landedconfirmed",
+    "T027": "approve1.0 landedhashconfirmed",
+    "T019": "approve0.98 landedhashesconfirmed",
+    "T028": "approve0.99 landedthreehashesconfirmed",
+    "T020": "approve0.99 landedhash/scopeconfirmed; source0.95"
+  },
+  "blocked": [],
+  "stopped": null,
+  "updated": "2026-10-21T21:11:05.995664+00:00",
+  "verification": {
+    "head": "8256258aa67475eab192ef363f5520307c0ea210",
+    "gate_run": "20261021T155904-d128b4",
+    "outcome": "pass",
+    "passed": 3824,
+    "skipped": 0,
+    "duration_s": 467.8,
+    "serial_timing_passed": 46,
+    "check": "pass",
+    "stages_closed_locally": 6,
+    "checklist_verified": 32,
+    "documentation_preflight": "pass"
+  },
+  "autoclose": "local",
+  "approved_core_limit": 18350,
+  "core": {
+    "current": 18309,
+    "limit": 18350,
+    "remaining": 41
+  },
+  "allocation_request": {
+    "requested_limit": 18350,
+    "approved": true,
+    "proposal": "verification/allocation-extension.md",
+    "status": "approved, applied, verified6ec0dc35",
+    "owner_instruction": "continue with $dk-build to complete the work"
+  },
+  "completion": {
+    "tasks_landed": 28,
+    "stages_closed_locally": 6,
+    "checklist_verified": 32,
+    "attempts": 38,
+    "first_pass_rate_percent": 75,
+    "automatic_runlog_escalations": 0,
+    "lead_recorded_escalations": [
+      "T017 premium"
+    ],
+    "feedback_draft_incidents": 12,
+    "feedback_sent": false,
+    "real_tool_or_fleet_upgraded": false,
+    "pr_mode": "none"
+  }
+}

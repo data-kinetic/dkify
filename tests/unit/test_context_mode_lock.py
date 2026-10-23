@@ -1,8 +1,10 @@
 """The Context Mode pin and lock (feature 004, P-1 and the lock half of P-2; FR-017).
 
-Reused from 017's T025 attempt (the saved lock patch, byte for byte): `scripts/context_mode/package.json` pins
+Dependency resolution reused from 017's T025 attempt: `scripts/context_mode/package.json` pins
 exactly `context-mode` 1.0.169 and `package-lock.json` fixes every package's integrity, so `npm ci` installs
-nothing unverified. The package itself never enters the repository (T018).
+nothing unverified. Feature 822 changes only the repository-owned wrapper's license metadata;
+the original lock is recoverable byte for byte by reverting that single value.
+The package itself never enters the repository (T018).
 
 [NOSECRET] the npm integrity below is a public digest, not a credential.
 """
@@ -19,8 +21,9 @@ DATA = REPO / "scripts" / "context_mode"
 VERSION = "1.0.169"
 # The brief's digest (P-1). Changing the pin is its own PR that re-verifies every pinned internal.
 INTEGRITY = "sha512-94JIaFuLjF9SO2BsGTrbGtyT44K95+9OC8BdbaL/UT76xOkanJLfUR5CzmNw+GELXZQqH4nBrKg9wjBnSFkVnQ=="
-# The lock resolved for 1.0.169 on 2026-10-05 (017 T025): 140 packages. A new lock is a deliberate change.
-LOCK_SHA256 = "799f1fa1581fb0807295525771760c777b41d8bef971ab9ea2fc253660de1ba0"
+# The lock resolved for 1.0.169 on 2026-10-05 (017 T025): 140 packages; only root license metadata changes in 822.
+ORIGINAL_LOCK_SHA256 = "799f1fa1581fb0807295525771760c777b41d8bef971ab9ea2fc253660de1ba0"
+LOCK_SHA256 = "6f3f5cc5633735af81b6441748d4694428457abf1e77b6ab869d5a62d2aa1276"
 # Only these two run install scripts (P-2): better-sqlite3 is rebuilt on purpose, context-mode's postinstall never runs.
 INSTALL_SCRIPTS = {"better-sqlite3", "context-mode"}
 
@@ -68,3 +71,9 @@ def test_only_better_sqlite3_and_context_mode_have_install_scripts() -> None:
 
 def test_the_lock_is_the_pinned_one() -> None:
     assert hashlib.sha256((DATA / "package-lock.json").read_bytes()).hexdigest() == LOCK_SHA256
+
+
+def test_only_wrapper_license_changed_since_the_original_resolution() -> None:
+    raw = (DATA / "package-lock.json").read_bytes()
+    original = raw.replace(b'"license": "Apache-2.0"', b'"license": "UNLICENSED"', 1)
+    assert hashlib.sha256(original).hexdigest() == ORIGINAL_LOCK_SHA256

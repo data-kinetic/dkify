@@ -42,14 +42,32 @@ jobs:
       # bun runs the OMP extension fixtures (tests/unit/test_omp_extension.py), which skip
       # without it. Neither ubuntu-latest nor our runner image (.github/runners/Dockerfile)
       # ships bun, so until DKOSPLAT-100 they never ran in CI.
-      # Pinned at OMP's own minimum (Bun >= 1.3.14, _research/native/omp.md): the oldest bun
+      # Pinned at OMP's supported minimum (Bun >= 1.3.14): the oldest bun
       # a user's OMP can load the extension with.
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .github/.bun-version
 
+      # Recovery proof rejects executables under writable ancestors. Shared runner homes may
+      # be group-writable; use job-owned tools under /tmp without changing the host's modes.
+      - name: Private runtime for upgrade recovery tests
+        run: |
+          set -euo pipefail
+          runtime_root=$(mktemp -d /tmp/dkify-ci-runtime.XXXXXXXX)
+          mkdir -m 700 "$runtime_root/bin"
+          cp "$(command -v uv)" "$runtime_root/bin/uv"
+          chmod 755 "$runtime_root/bin/uv"
+          echo "$runtime_root/bin" >> "$GITHUB_PATH"
+          echo "UV_PYTHON_INSTALL_DIR=$runtime_root/python" >> "$GITHUB_ENV"
+          echo "DKIFY_CI_RUNTIME=$runtime_root" >> "$GITHUB_ENV"
+
       - name: Sync
-        run: uv sync --locked
+        run: |
+          # Preserve normal installed package modes inside the private 0700 runtime root.
+          umask 022
+          uv sync --locked --managed-python
+          # Prove the selected interpreter is job-owned before recovery tests use it.
+          uv run python -c 'import sys; from pathlib import Path; from dkify.upgrade_bootstrap import installed_bytes; installed_bytes(Path(sys._base_executable).resolve())'
 
       - name: Every setup-uv and setup-bun step installs its pinned version
         run: uv run python .github/scripts/check-uv-pinned.py
@@ -74,6 +92,13 @@ jobs:
           done
           echo "dkify --version: best of 5 = ${best} ms (budget 60 ms)"
           [ "$best" -lt 60 ] || { echo "::error title=budget::dkify --version took ${best} ms (budget 60 ms)"; exit 1; }
+
+      - name: Remove private test runtime
+        if: always()
+        run: |
+          case "${DKIFY_CI_RUNTIME:-}" in
+            /tmp/dkify-ci-runtime.*) rm -rf -- "$DKIFY_CI_RUNTIME" ;;
+          esac
 
   # dkify dogfoods its own attribution check (DKOSPLAT-61): the same step the dk.yml template seeds
   # (tests/acceptance/test_attribution_hook.py keeps the two `run:` blocks identical). Mode, rule and

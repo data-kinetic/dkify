@@ -17,8 +17,8 @@ def branch(dk, make_repo):
     """fix/foo off main, with a plan for some OTHER work already committed on main."""
     repo = make_repo("python")
     dk.init(repo)
-    (repo / ".dk" / "plans").mkdir(parents=True)
-    (repo / ".dk" / "plans" / "2026-01-01-old-work.md").write_text("# an old plan\n")
+    (repo / ".dk" / "intents").mkdir(parents=True)
+    (repo / ".dk" / "intents" / "001-old-work.md").write_text("# an old intent\n")
     git(repo, "add", "-A")
     git(repo, "commit", "-qm", "old plan on main")
     git(repo, "switch", "-qc", "fix/foo")
@@ -29,12 +29,15 @@ def branch(dk, make_repo):
 def test_code_edit_without_a_plan_for_this_branch_is_blocked(dk, branch, agent):  # planted violation
     res = dk("hook", "plan-gate", cwd=branch, stdin=edit(agent, branch, "src/x.py"))
     assert res.returncode == 2, res.stdout + res.stderr
-    assert "no plan for this branch (fix/foo)" in res.stderr and ".dk/plans/" in res.stderr
+    assert "no plan for this branch (fix/foo)" in res.stderr and ".dk/intents/NNN-descriptive-slug.md" in res.stderr
 
 
 @pytest.mark.parametrize("state", ["untracked", "committed"])
-def test_a_plan_added_on_this_branch_unblocks(dk, branch, state):  # positive control
-    (branch / ".dk" / "plans" / "2026-09-30-foo.md").write_text("# fix foo\n")
+@pytest.mark.parametrize("rel", [".dk/intents/002-fix-foo.md", ".dk/intents/1000-fix-foo.md", ".dk/plans/2026-09-30-foo.md"])
+def test_a_plan_added_on_this_branch_unblocks(dk, branch, state, rel):  # new and legacy positive controls
+    target = branch / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("# fix foo\n")
     if state == "committed":
         git(branch, "add", "-A")
         git(branch, "commit", "-qm", "plan")
@@ -43,15 +46,28 @@ def test_a_plan_added_on_this_branch_unblocks(dk, branch, state):  # positive co
 
 
 def test_a_bug_report_counts_and_a_readme_does_not(dk, branch):
-    (branch / ".dk" / "plans" / "README.md").write_text("# plans\n")
+    (branch / ".dk" / "intents" / "README.md").write_text("# intents\n")
+    (branch / ".dk" / "plans").mkdir()
+    (branch / ".dk" / "plans" / "README.md").write_text("# legacy plans\n")
     assert dk("hook", "plan-gate", cwd=branch, stdin=edit("claude", branch, "src/x.py")).returncode == 2
     (branch / ".dk" / "bugs" / "042-crash").mkdir(parents=True)
     (branch / ".dk" / "bugs" / "042-crash" / "report.md").write_text("# crash\n")
     assert dk("hook", "plan-gate", cwd=branch, stdin=edit("claude", branch, "src/x.py")).returncode == 0
 
 
+@pytest.mark.parametrize("name", ["work.md", "01-work.md", "000-work.md", "0000-work.md", "002-.md", "002-Bad-name.md", "002-bad--name.md"])
+def test_malformed_intent_names_do_not_count(dk, branch, name):
+    (branch / ".dk" / "intents" / name).write_text("# work\n")
+    assert dk("hook", "plan-gate", cwd=branch, stdin=edit("claude", branch, "src/x.py")).returncode == 2
+
+
+def test_a_deleted_intent_does_not_count(dk, branch):
+    (branch / ".dk" / "intents" / "001-old-work.md").unlink()
+    assert dk("hook", "plan-gate", cwd=branch, stdin=edit("claude", branch, "src/x.py")).returncode == 2
+
+
 def test_planning_files_stay_exempt(dk, branch):
-    res = dk("hook", "plan-gate", cwd=branch, stdin=edit("claude", branch, ".dk/plans/2026-09-30-foo.md"))
+    res = dk("hook", "plan-gate", cwd=branch, stdin=edit("claude", branch, ".dk/intents/002-fix-foo.md"))
     assert res.returncode == 0, res.stderr
 
 
@@ -86,8 +102,8 @@ def test_on_main_a_committed_plan_keeps_counting(dk, make_repo):
     to stop counting and the next edit was blocked again."""
     repo = make_repo("python")
     dk.init(repo)
-    (repo / ".dk" / "plans").mkdir(parents=True)
-    (repo / ".dk" / "plans" / "2026-09-30-x.md").write_text("# x\n")
+    (repo / ".dk" / "intents").mkdir(parents=True)
+    (repo / ".dk" / "intents" / "001-fix-x.md").write_text("# x\n")
     assert dk("hook", "plan-gate", cwd=repo, stdin=edit("claude", repo, "src/x.py")).returncode == 0
     git(repo, "add", "-A")
     git(repo, "commit", "-qm", "plan")
@@ -104,8 +120,8 @@ def test_on_main_with_an_upstream_unpushed_plans_count_and_pushed_ones_do_not(dk
     git(repo, "add", "-A")
     git(repo, "commit", "-qm", "init")
     git(repo, "push", "-q", "-u", "origin", "main")
-    (repo / ".dk" / "plans").mkdir(parents=True)
-    (repo / ".dk" / "plans" / "2026-09-30-x.md").write_text("# x\n")
+    (repo / ".dk" / "intents").mkdir(parents=True)
+    (repo / ".dk" / "intents" / "001-fix-x.md").write_text("# x\n")
     git(repo, "add", "-A")
     git(repo, "commit", "-qm", "plan")
     assert dk("hook", "plan-gate", cwd=repo, stdin=edit("claude", repo, "src/x.py")).returncode == 0  # unpushed
@@ -174,7 +190,7 @@ def test_what_the_gate_can_judge_it_still_judges_there(dk, unjudgeable):
     """Only the branch rule has nothing to go on: planning files stay exempt without a word, a feature
     without plan.md still blocks, and `feature` mode says nothing because it never asks the question."""
     repo, _ = unjudgeable
-    res = dk("hook", "plan-gate", cwd=repo, stdin=edit("claude", repo, ".dk/plans/2026-10-09-x.md"))
+    res = dk("hook", "plan-gate", cwd=repo, stdin=edit("claude", repo, ".dk/intents/001-fix-x.md"))
     assert (res.returncode, res.stdout) == (0, "")
     spec = dk("hook", "plan-gate", cwd=repo, stdin=edit("claude", repo, ".dk/specs/001-demo/tasks.md"))
     assert spec.returncode == 2 and "has no plan.md" in spec.stderr

@@ -1,6 +1,6 @@
 # Installing and upgrading dkify
 
-There are no wheels. **Versions are git tags** (`vX.Y.Z`, listed in [CHANGELOG.md](CHANGELOG.md)), and `main` is always installable. Installing and updating are the same command; `DKIFY_REF=vX.Y.Z` pins a machine to a version. A project's CI has its own pin: it runs the dkify commit in `.github/dkify.pin` (see [CI](#ci)).
+There are no published wheels or GitHub Releases while the owner’s release freeze remains. **Versions are git tags** (`vX.Y.Z`, listed in [CHANGELOG.md](CHANGELOG.md)), and `main` is always installable. Installing and updating are the same command; `DKIFY_REF=vX.Y.Z` pins a machine to a version. A project's CI has its own pin: it runs the dkify commit in `.github/dkify.pin` (see [CI](#ci)).
 
 ## Install, or update
 
@@ -11,13 +11,13 @@ gh api -H 'Accept: application/vnd.github.raw' repos/data-kinetic/dkify/contents
 The repo is internal, so the one-liner goes through `gh`'s auth; run `gh auth login` first if it asks. The installer:
 
 1. clones `main` (or `DKIFY_REF`) and stamps the build with its commit, so `dkify --version` shows `<version> (<sha>)`, e.g. `3.8.0 (8cd2f750abcd)`;
-2. `uv tool install`s it, with Python 3.14 from uv, and fails without touching an existing install;
+2. force-installs it with `uv tool install`, using Python 3.14 from uv; this existing installer path has no guided-upgrade recovery guarantee;
 3. runs `dkify setup --sync-all`, which:
    - writes the central share (`~/.dk/share`) and the hook shim (`~/.dk/bin/dkify`);
    - deletes dkify 3.0's leftovers from `~/.dk` (`mesh-cache/`, `mesh-queue/`, `namespace.yaml*`, `services/`, `sessions.jsonl`, `dkify-install.json`, `upgrade.log`, `credentials.json`) and names each one. Nothing since 3.5 reads them; a dkify 3.0 CLI on the same machine loses its registry and DK-OS token. `dkify clean --legacy --dry-run` lists them first, and `dkify clean --legacy` deletes them on its own;
    - re-renders every project registered on this machine (`~/.dk/projects.txt`; `init` registers one). A project with a task open is skipped, and says so. An entry is dropped from the registry only when it is certainly no project: its directory is there without a `.dk/`, or it is under the temp directory. Each dropped path is named. One that cannot be reached (an unmounted volume, a share that is down) or has no `.dk/config.toml` for now is kept, listed and skipped. `dkify sync` in a project registers it again.
 
-Needs `uv` and `git`; `gh` for the private repo. Re-run the same line to update.
+Needs `uv` and `git`; `gh` for the private repo. Re-running this line keeps the existing noninteractive `setup --sync-all` behavior. For a reviewed update, use the guided path below.
 
 | Variable | Effect |
 |---|---|
@@ -32,6 +32,58 @@ A `sync` that fails on a dkify bug restores the tree and records an incident wit
 
 **A second dkify beside the default one.** `DKIFY_HOME` moves dkify's home (share, shim, project registry) away from `~/.dk`. A hooks file that git may track (`.codex/hooks.json`, and `.claude/settings.json` when `commit_renders = true`) then still holds no path of your machine. Its commands read `PATH="${DKIFY_HOME:-$HOME/.dk}/bin:$PATH" dkify hook …`, so the file works for everyone who has it: the shim of the session's `DKIFY_HOME` answers, else the one in `~/.dk`, else the `dkify` on `PATH`. Start your agent with the same `DKIFY_HOME`, or keep a `dkify` on `PATH` that reaches that install; if neither is true, a hook reaches another dkify or none. `.claude/settings.local.json` is yours alone and keeps the shim's full path. With dkify in `~/.dk` nothing changes: the hooks stay `"$HOME/.dk/bin/dkify" hook …`.
 
+## Reviewed upgrade
+
+`dkify upgrade --check` compares the installed and trusted upstream identities, including a new commit with the same version. The default target is `main`; `--ref` accepts a branch, tag or full commit. Discovery requires trusted source evidence; cached staging is not a general offline discovery guarantee. Unknown provenance or missing source evidence is a precondition failure, never “up to date.”
+
+```bash
+dkify upgrade --check
+dkify upgrade --plan /private/path/upgrade.json --all
+# Review the private plan, findings, excluded roots and action_digest first.
+dkify upgrade --apply /private/path/upgrade.json --yes
+```
+
+Use repeated `--project /absolute/registered/root` instead of `--all` to select roots. Omitting both selects no project migrations. Selection does not isolate the shared runtime: excluded, unreachable and unregistered consumers still use the changed installation, with compatibility unverified. Known active tasks, swarms and worktrees block activation; stop external agent sessions before the fresh check. No registry entry is silently pruned by this workflow.
+
+On a terminal, `dkify upgrade` offers project selection, review, back/cancel and explicit consent; curses has a numbered-prompt fallback. With redirected input/output or global `--json`, it defaults to check and never waits for a decision. Mutations require `--yes` in automation. That flag records consent to the exact immutable target, actions and shared impact; it bypasses no ownership, activity, stale-input or recovery check. Do not edit the original plan: changed inputs need a fresh plan and review.
+
+### Support matrix
+
+| Surface | Reviewed automatic support | Preserved/manual route |
+|---|---|---|
+| Shared activation | Verified noneditable `uv-tool` source install with complete artifact/ownership evidence; exact measured environment below | Editable, unknown-provenance, foreign/modified environments or unmeasured platforms: preview and manual installation after backup/review |
+| Modern `.dk/config.toml` project | Target-supported, ownership-proven generated files and managed AGENTS block; reversible `sync.preview.v1` actions | Edited/foreign files, dirty overlapping paths and malformed ownership stay unchanged for review |
+| TOML settings | Classify all layers/origins, inherited default changes, explicit choices and server locks; preserved known values can be verified | No automatic TOML key/value conversion in v1. Unknown/deprecated/unsupported choices require a reviewed `config set`/`unset` or manual patch and fresh plan |
+| Machine share and shim | Owned publication with additive build/share receipts; same-version commit changes are recognized; caches retained | Modified share/shim and unknown global folders remain for manual review; upgrade does not run setup’s legacy purge |
+| Agents, hooks, CI and policy | Render selected configured supported adapters; retain explicit agent/model choices | Missing binaries, exact hook trust, CI pins/workflows and memory repairs need separate action; no provider/credential installation |
+| Historical 3.x/YAML | No automatic conversion | Use the 3.8.x adoption bridge or manual route below; unrelated application manifests are ordinary files |
+
+Automatic activation is deliberately restricted to **macOS 26.5.1 arm64**, **uv 0.12.6 (`7938ca5d5`, aarch64-apple-darwin)**, **Python 3.12.14 or 3.14.7**, and **PyYAML 6.0.3**. Preparation must also prove the actual old installation reconstructs offline and matches its reviewed bytes/modes. A successful reconstruction on another combination does not expand this measured activation allowlist. Retained private reconstruction wheels are recovery artifacts, not published distribution wheels.
+
+### Recovery and completion
+
+Plans and run material are private: `$DKIFY_HOME/upgrades/<run-id>/` (default `~/.dk/upgrades/`), directories 0700 and sensitive files 0600. Keep the original plan, `run.json`, backups, recovery evidence/artifacts and controller until recovery is no longer needed. Preparation verifies offline reconstruction before activation and retains an external base-Python controller outside the replaced tool environment.
+
+If the CLI still runs, inspect the run’s findings, then use `dkify upgrade --resume RUN_ID --yes` to continue the pinned remaining scope, or `dkify upgrade --rollback RUN_ID --yes` to review/restore compatible surfaces in reverse order. Both require fresh operation-specific consent/checks. Reapplying a completed plan verifies postimages and reports no further changes; a restored run rejects forward apply/resume and needs a fresh plan.
+
+If `dkify` is unavailable, read the **run-root `recovery-command.txt`** and execute its exact retained command from a trusted shell after reviewing the paths. It includes the quoted `DKIFY_HOME` assignment and absolute base-Python invocation for the retained rollback controller; it does not require importing the failed tool environment. Keep its quoting intact. The nested `recovery/recovery-command.txt` is a lower-level runtime helper; prefer the run-root controller so project/share restoration precedes old-runtime restoration. Do not invent a recovery CLI command on a missing binary.
+
+Recovery automatically handles measured, image-compatible installer interruptions. It refuses an unrecognized existing zero-byte/partial file, a subsequent edit, a missing/corrupt artifact or incompatible restoration rather than overwriting it. This is not universal power-loss recovery. For a refusal: stop work, preserve/copy the private run and affected environment, compare the named path and recorded images/modes with recovery evidence, and resolve only the identified conflict after review. If ownership cannot be established, manually reinstall the reviewed prior source/runtime into a separately backed-up installation, restore only reviewed project/share backups in compatible order, then run doctor/sync checks. Never delete the environment or force a helper merely to bypass image checks; report recovery as unverified until fresh proof passes.
+
+Completion lists every selected root and retains exclusions, warnings, validation and next actions:
+
+| Outcome | Meaning / next action |
+|---|---|
+| `verified` | Required target postimages and doctor/sync proof passed; advisory CI/model warnings can remain visible |
+| `deferred` | A manual action remains; review it with `$dk-upgrade` and create a fresh plan for new repairs |
+| `blocked` | Prerequisite or proof is unavailable; repair the named issue, then resume after review |
+| `awaiting-trust` | Approve the current hooks in the agent UI (Codex `/hooks`), then revalidate |
+| `failed` | Required validation failed; inspect evidence, repair/review or roll back |
+
+Exit 0 means current/successful plan/verified selected scope or restoration; exit 1 means update available, actionable findings, partial completion or recovery conflict; exit 2 means usage/precondition/missing consent/stale or unsupported evidence. A plan with findings is still useful. Excluded-root uncertainty and advisory warnings can coexist with completion of the selected scope. Global `--json` emits NDJSON. Signals follow the process-group contract and leave durable evidence; inspect the journal before retrying.
+
+Use `$dk-upgrade <plan-or-run-path>` in the current agent session for scoped alignment repairs. Optionally use `$dk-memory-audit <scope and report destination>` for evidence-linked recommendations. The audit leaves source memories and policy unchanged; applying its recommendations needs separate authorization. In Claude use `/dk-upgrade` and `/dk-memory-audit`.
+
 ## A new project
 
 ```bash
@@ -40,7 +92,7 @@ dkify init                              # agents from ~/.dk/config.toml (default
 dkify init --agents claude,codex,omp    # or choose; add --ci for .github/workflows/dk.yml
 ```
 
-Then, in your agent: `/dk-constitution`, and `/dk-specify <brief>`, or `/dk-auto <brief>` then `/dk-build`.
+Follow [the beta getting-started guide](GETTING_STARTED.md) to configure gates and tags, approve agent hooks and build a first feature. In Codex use `$dk-constitution` and `$dk-auto <brief>` then `$dk-build`; in Claude use `/dk-constitution` and `/dk-auto <brief>` then `/dk-build`.
 
 ### CI
 
@@ -51,10 +103,10 @@ yours from then on; `sync` never rewrites them. The workflow never passes withou
   change what checks your project without a change to it. Bump the pin (a 40-hex commit) to upgrade CI's dkify; a pin
   that is not one fails the job. A dkify not installed by `install.sh` has no commit to write: `init` says so, and the
   job fails until you write one.
-- `dkify check` fails when no error-severity tag is active: a run that enforced no tag is not a pass. Add or activate a
-  tag, or set `check.require_tags = false` in `.dk/config.toml` if the project has none on purpose. The workflow also
-  requires a `PASS` for the tags leg, so a pinned dkify older than this rule (3.7.2 and before reported no tag as
-  `SKIP` and passed) cannot pass it either.
+- `dkify check` fails by default when no error-severity tag is active. Add or activate an appropriate tag. Setting
+  `check.require_tags = false` permits an intentional tagless local check, but the seeded workflow still requires
+  a `PASS` for the tags leg; a tagless project must also deliberately review its CI policy. A pinned dkify older
+  than this rule (3.7.2 and before reported no tag as `SKIP` and passed) cannot pass the seeded workflow either.
 
 A `dk.yml` seeded before the pin installs `main`'s tip and passes with no tag. To take the new one, delete it and run
 `dkify init --force --ci`.
@@ -86,6 +138,16 @@ gh api -H 'Accept: application/vnd.github.raw' 'repos/data-kinetic/dkify/content
 ```
 
 A project you have already migrated stays on 3.5's layout. Revert its migration commit to go back.
+
+## The release image
+
+From the first release after this change, every release `vX.Y.Z` also publishes `ghcr.io/data-kinetic/dkify`, a private container image of that exact commit (`linux/amd64` and `linux/arm64`). Nothing about installing with `install.sh` changes.
+
+- **Pin by digest.** The release-image run summary and its 90-day `release-image-record` artifact carry the digest to pin (`reference`), each platform digest and attestation links in `image.json`. Keep that record with your pin. The GitHub Release and wheel-asset freeze remains. Tags `vX.Y.Z` and the full commit point at the same digest and never move; there is no `latest`.
+- **It is reproducible.** Rebuilding the tag with `python3 scripts/release_image.py reproduce --tag vX.Y.Z` gives the same digest. The release workflow checks this before it pushes anything.
+- **It carries proof.** Build provenance on the index and an SBOM per platform: `gh attestation verify oci://ghcr.io/data-kinetic/dkify@sha256:<digest> -R data-kinetic/dkify --source-ref refs/tags/vX.Y.Z`.
+- **Every pull request builds it.** The `image / build` check builds and smoke-tests both platforms and pushes nothing.
+- **Getting access** (dk-alchemy-v3 CI, the DK-OS cluster) and the release owner's steps are in [image/README.md](image/README.md).
 
 ## Upgrading to 3.8.0
 

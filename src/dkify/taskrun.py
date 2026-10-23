@@ -38,7 +38,7 @@ from dkify import emit, gates, paths, proc, runlog
 
 # Never committed as task work, never saved to an attempt ref, never rolled back.
 LOCAL_ONLY = (".dk/runs/", ".dk/config.local.toml", ".dk/.sync.json")  # this machine's, never committed
-PIPELINE_PATHS = (".dk/runs/", ".dk/telemetry/", ".dk/specs/", ".dk/graph/", ".dk/memory/", ".dk/plans/",
+PIPELINE_PATHS = (".dk/runs/", ".dk/telemetry/", ".dk/specs/", ".dk/graph/", ".dk/memory/", ".dk/intents/", ".dk/plans/",
                   ".dk/bugs/", ".dk/packs/", ".dk/overrides/", ".dk/config.local.toml", ".dk/.sync.json")
 # Files `dkify sync` also writes (its marked block, hook entries, ignore lines, renders). They
 # are ordinary task files — committed on green, rolled back on red — but a change to one that
@@ -340,7 +340,7 @@ def changes(project: Path, snap: dict, declared: list[str] | None = None) -> Cha
     touched = sorted(tracked | new | early)
 
     def owned(r: str) -> bool:  # pipeline and sync-managed files are the task's only when its row declares them
-        if is_pipeline(r):  # a declared .dk/plans/ edit commits too; machine-local paths never do
+        if is_pipeline(r):  # a declared intent/legacy plan commits too; machine-local paths never do
             return not r.startswith(LOCAL_ONLY) and bool(declared_touched(declared, [r])[0])
         return not is_sync_managed(r) or bool(declared_touched(declared, [r])[0])
 
@@ -852,7 +852,7 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
     tasks_rel = str(tasks_md.relative_to(project))
     protected = settings(cfg)["protected"]
     # Pipeline paths are protected from rollback, not from this commit: ch.files holds one only when
-    # the row declares it (a .dk/plans/ work order), and then it lands with the task's code.
+    # the row declares it (an intent/work order), and then it lands with the task's code.
     kept = [r for r in ch.files if is_protected(r, protected) and not is_pipeline(r)]
     early = [r for r in ch.files if r in snap.get("untracked", []) and r not in ch.new_untracked
              or r in snap.get("dirty", {}) and _hash(project, r) == snap["dirty"][r]]

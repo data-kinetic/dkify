@@ -1,0 +1,122 @@
+[
+  {
+    "id": "A1",
+    "severity": "info",
+    "title": "Production additions wait on the explicit measured core-allocation gate",
+    "location": {
+      "path": ".dk/specs/821-guided-upgrade/tasks.md",
+      "line": 16
+    },
+    "source": "dk-analyze",
+    "fix": "Resolved by signed T004 exact17350 allocation and retained bounded recovery gate."
+  },
+  {
+    "id": "A2",
+    "severity": "info",
+    "title": "Stage closure currently requires the configured owner decision",
+    "location": {
+      "path": ".dk/specs/821-guided-upgrade/spec.md",
+      "line": 136
+    },
+    "source": "dk-analyze",
+    "fix": "Resolved by explicit Nick approval and local-only build.autoclose; no push/merge authorized."
+  },
+  {
+    "id": "A3",
+    "severity": "info",
+    "title": "Discovery must isolate Git config and reject mutable executable cache metadata/external launchers",
+    "source": "dk-judge T006",
+    "fix": "Resolved by T021 verified commit30b70d53 and independent approval0.94; integrated8da1ffb8."
+  },
+  {
+    "id": "A4",
+    "severity": "info",
+    "title": "Additional allocation approved in direct response to concrete cap request",
+    "location": {
+      "path": ".dk/specs/821-guided-upgrade/tasks.md",
+      "line": 30
+    },
+    "source": "dk-analyze",
+    "fix": "Resolved: T022 verified6ec0dc35, exact18350cap, judgeapproval0.98,3679tests. No other gate/dependency/real-upgrade exception."
+  },
+  {
+    "id": "A5",
+    "severity": "info",
+    "title": "Live interruption observer treats expected atomic state replacement as test failure",
+    "location": {
+      "path": "tests/acceptance/test_upgrade_recovery.py",
+      "line": 143
+    },
+    "source": "gate T022 attempt2",
+    "fix": "Resolved by T023 verified4bb47e42, integrated95a482da, 3679tests, judgeapprove0.98; productionchecksunchanged."
+  },
+  {
+    "id": "A6",
+    "severity": "info",
+    "title": "T012 operation-specific consent and existing-run precondition/change reporting do not meet CLI contract",
+    "location": {
+      "path": "src/dkify/upgrade.py",
+      "line": 1311
+    },
+    "source": "dk-analyze",
+    "fix": "Resolved by verified6e65e7e3/integrateda43fa0e8 T024; landedreviewapprove0.97; combined3694passed and46timing green."
+  },
+  {
+    "id": "A7",
+    "severity": "info",
+    "title": "Forward retries overwrite a restored journal with recovery-required instead of a precondition refusal",
+    "location": {
+      "path": "src/dkify/upgrade.py",
+      "line": 1839
+    },
+    "source": "dk-analyze",
+    "fix": "Resolved by T025 verified4e6c8940/integratedaafcf206;3724pass/3optionalskips257.39s, landedreviewapprove0.98 with artifact/state-preservation and repeatrollback controls."
+  },
+  {
+    "id": "A8",
+    "severity": "info",
+    "title": "Live interruption test assumes pyvenv.cfg proves all existing runtime files are complete",
+    "location": {
+      "path": "tests/acceptance/test_upgrade_recovery.py",
+      "line": 190
+    },
+    "source": "T014 focused regression",
+    "fix": "Resolved T026 verifiedf00c243b/integrated45b94ec2; sourceapprove0.93, firstfullgate3726passed/3optionalskips258.50s. Actual incomplete image-compatible recovery and explicit unknown partial refusal proven; productionchecksunchanged."
+  },
+  {
+    "id": "A9",
+    "severity": "info",
+    "title": "Feature contracts retain foundation-only status and unshipped proposed migration capabilities",
+    "source": "stage5 documentation review",
+    "fix": "Resolved T019b72a3574/integrated30b4c376; actual implemented support/status and bounded manualroutes documented; judge0.94,3816fulltests."
+  },
+  {
+    "id": "A10",
+    "severity": "info",
+    "title": "Context-truth acceptance hardcodes an obsolete canonical skill count, blocking any catalog extension",
+    "location": {
+      "path": "tests/acceptance/test_context_truth.py",
+      "line": 88
+    },
+    "source": "T017 firstfullgate",
+    "fix": "Resolved T027 verified2b852945/integrated2b407d77, strict rendered count with all existing assertions preserved; judge0.99,3795tests."
+  },
+  {
+    "id": "A11",
+    "severity": "info",
+    "title": "Skill task catalog additions need generated AGENTS ownership and exact restore modes",
+    "source": "wave25 full gates",
+    "fix": "Resolved T01755e37d97/T018980d3b16 integrated; each generatedcatalogowned, exact0644 sources, offline/dogfood andfullgates green; judge1.0 exactconfirmation."
+  },
+  {
+    "id": "A12",
+    "severity": "info",
+    "title": "First installed upgrade preview writes runtime bytecode through isolated watchdog startup",
+    "source": "T020 actualcoldpreview and lead independentvenv reproduction",
+    "location": {
+      "path": "src/dkify/proc.py",
+      "line": 202
+    },
+    "fix": "Resolved T028d243436b/integrated201d70ab, watchdog-I-B, actualcoldvenv/installedCLI redbeforegreenafter,65focused/3818fullpassed; landedjudge0.99, no lifecycle/coreline/gatechange."
+  }
+]

@@ -137,7 +137,7 @@ def git_env(user_home: Path) -> dict:
 
 
 def git(repo: Path, *args: str) -> str:
-    out = subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True,
+    out = subprocess.run(["git", "-c", "gc.auto=0", "-c", "maintenance.auto=false", *args], cwd=repo, capture_output=True, text=True,
                          env=git_env(repo.parent), check=True)
     return out.stdout
 

@@ -13,7 +13,7 @@ from conftest import REPO, SLACK, agents_block
 
 SRC = REPO / "src" / "dkify"
 VERSION_MEDIAN_MS = 60
-CORE_LINES = 15350
+CORE_LINES = 18350
 # 8k core + plugins/harness/marketplace + adopt/connect (owner ruling 2026-09-28);
 # raised to 11,500 (2026-10-05), 11,700 and 12,000 (2026-10-06) for the 3.5 epic, and 12,100 (2026-10-07) for
 # the gate budget / process-group / teardown stack (#607, #609, #610), and 12,500 (2026-10-13) for the
@@ -25,6 +25,8 @@ CORE_LINES = 15350
 # moving Jev (dkify#546, ~830 lines) and the gh code (#547) to connectors; 4.0 brings it back down (#740);
 # 15,100 (2026-10-19) for dk-os's #760-#765 (check sync leg, doctor CI/AGENTS.md/release checks) and Codex lanes (owner);
 # 15,350 (2026-10-20) for C8 (#792): `dkify app check`, dkav3.app.v1 in core so every app's CI has it (owner)
+# 17,350 (2026-10-21) for guided upgrade 821, at most +2,000 lines; explicitly approved by Nick after Stage 1 evidence.
+# 18,350 (2026-10-21) for the remaining guided upgrade work, +1,000 approved by Nick on the concrete T022 proposal.
 AGENTS_BLOCK_BYTES = 8 * 1024
 
 

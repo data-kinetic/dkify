@@ -84,6 +84,8 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (fdir / "plan.md").write_text("# plan\n")
     (fdir / "stage-status.md").write_text(STAGE_STATUS)
     git(root, "init", "-q", "-b", FEATURE)
+    git(root, "config", "maintenance.auto", "false")
+    git(root, "config", "gc.auto", "0")
     git(root, "add", "-A")
     git(root, "commit", "-qm", "init")
     monkeypatch.chdir(root)

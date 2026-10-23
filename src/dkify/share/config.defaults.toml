@@ -27,7 +27,8 @@ require_tags = true
 
 [guards]
 # plan-gate: branch (a feature branch needs that feature's plan.md; any other branch needs a plan
-# added on it: .dk/plans/*.md or .dk/bugs/*/report.md changed since the merge-base, or untracked),
+# added on it: .dk/intents/NNN-slug.md, legacy .dk/plans/*.md or .dk/bugs/*/report.md;
+# uncommitted or committed since the default branch, or its upstream on the default branch),
 # feature (only feature branches are gated: the 3.5.0 behaviour), or off.
 plan_gate = "branch"
 

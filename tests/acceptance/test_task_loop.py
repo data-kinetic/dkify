@@ -380,20 +380,22 @@ def test_a_listed_plugin_gate_that_is_not_installed_fails_closed(tmp_path: Path)
     assert last["outcome"] == "gate_failed" and last["plugin_gates"]["ghost"]["exit"] == 2
 
 
-def test_a_declared_plans_file_is_committed_with_the_task(tmp_path: Path) -> None:
+@pytest.mark.parametrize("work_dir,name", [("plans", "work-order.md"), ("intents", "001-work-order.md")])
+def test_a_declared_plans_file_is_committed_with_the_task(tmp_path: Path, work_dir: str, name: str) -> None:
     """Reported through `dkify feedback` (dk-os 014 T011): a row declaring a .dk/plans/ file got
     only its other files committed, and the plan edit was left behind with no warning."""
-    tasks_md = "# Tasks\n\n- [ ] T001 Runbook and work order — `docs/runbook.md`, `.dk/plans/work-order.md`\n"
+    work_path, scratch_path = f".dk/{work_dir}/{name}", f".dk/{work_dir}/002-not-declared.md"
+    tasks_md = f"# Tasks\n\n- [ ] T001 Runbook and work order — `docs/runbook.md`, `{work_path}`\n"
     repo = make_repo(tmp_path, tasks_md, config='[gates]\npreset = "none"\nextra = [{ name = "ok", run = "true" }]\n',
-                     files={".dk/plans/work-order.md": "v1\n"})
+                     files={work_path: "v1\n"})
     repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
     repo.write("docs/runbook.md", "# runbook\n")
-    repo.write(".dk/plans/work-order.md", "v2\n")
-    repo.write(".dk/plans/not-declared.md", "scratch\n")
+    repo.write(work_path, "v2\n")
+    repo.write(scratch_path, "scratch\n")
     repo.dk("task", "verify", "T001", expect=0)
     committed = repo.git("show", "--name-only", "--format=", "HEAD")
-    assert "docs/runbook.md" in committed and ".dk/plans/work-order.md" in committed
-    assert ".dk/plans/not-declared.md" not in committed  # undeclared pipeline files stay out, as before
+    assert "docs/runbook.md" in committed and work_path in committed
+    assert scratch_path not in committed  # undeclared pipeline files stay out, as before
 
 
 def test_a_declared_file_already_changed_at_begin_is_committed(tmp_path: Path) -> None:

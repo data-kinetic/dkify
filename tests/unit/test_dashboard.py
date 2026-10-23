@@ -13,6 +13,8 @@ import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
 
+import pytest
+
 from obs_fixtures import FEATURE, attempt, git, project  # noqa: F401
 
 from dkify import __version__, cli, report, tags
@@ -153,6 +155,54 @@ def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+@pytest.mark.parametrize("json_mode", [False, True])
+def test_dashboard_busy_port_is_a_precondition(project, monkeypatch, capsys, json_mode):
+    """FR-001: a real bind conflict is actionable, never a dkify bug or browser launch."""
+    import webbrowser
+
+    from dkify import feedback
+
+    monkeypatch.setattr(webbrowser, "open", lambda url: pytest.fail("opened browser after bind failure"))
+    monkeypatch.setattr(feedback, "record", lambda *a, **kw: pytest.fail("recorded bind failure as a bug"))
+    with socket.socket() as occupied:
+        occupied.bind(("127.0.0.1", 0))
+        occupied.listen()
+        port = occupied.getsockname()[1]
+        argv = ["dashboard", "--serve", "--open", "--port", str(port)]
+        assert cli.main((["--json"] if json_mode else []) + argv) == 2
+    out, err = capsys.readouterr()
+    assert "Traceback" not in out + err and "this is a bug" not in out + err
+    assert f"127.0.0.1:{port}" in out and "--port 0" in out
+    assert (project / ".dk/runs/dashboard/index.html").is_file()
+    if json_mode:
+        events = [json.loads(line) for line in out.splitlines()]
+        assert events[-1]["event"] == "error"
+        assert not any(event["event"] == "dashboard.serve" for event in events)
+
+
+def test_dashboard_port_zero_opens_bound_url_and_closes(project, monkeypatch, capsys):
+    """FR-001: --port 0 binds a real free socket; Ctrl-C releases it."""
+    import http.server
+    import webbrowser
+
+    opened = []
+    ports = []
+
+    def stop(server):
+        host, port = server.socket.getsockname()
+        assert host == "127.0.0.1" and port > 0
+        ports.append(port)
+        assert opened == [f"http://127.0.0.1:{port}/dashboard/index.html"]
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(http.server.ThreadingHTTPServer, "serve_forever", stop)
+    monkeypatch.setattr(webbrowser, "open", opened.append)
+    assert cli.main(["dashboard", "--serve", "--open", "--port", "0"]) == 0
+    assert opened[0] in capsys.readouterr().out
+    with socket.socket() as reused:
+        reused.bind(("127.0.0.1", ports[0]))
 
 
 def test_dashboard_serve_refreshes_data(project: Path) -> None:

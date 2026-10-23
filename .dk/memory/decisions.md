@@ -77,6 +77,21 @@ Numbered, dated, never rewritten — supersede an old decision with a new one.
 **Why**: X-A, the `release/3.0` merge commit D010 waited for, will never exist: 3.x is frozen (2026-10-05) and Philipp decided on 2026-10-06 that R0 lives on `main` (#617, merged 2026-10-07). Merging `origin/main` into this branch (port to 3.7.2) brought the file in with identical bytes.
 **Consequences**: supersedes D010. dkify-ops (dk-os #108) keeps its vendored copy; the bytes are equal, so it does not re-pin.
 
+## D-20261016-image-outside-core — The release image is built outside core (2026-10-16)
+**Decision**: Feature 675's image lives in `image/` (Dockerfile, dockerignore, build constraints, builder pins, consumer and operator guide), `scripts/release_image.py` (the one build entry point for CI and for a person rebuilding a tag), `schemas/dk.release-image.v1.json` and the workflows `image.yml` and `release-image.yml`; `tag-version.yml` only dispatches. No line of `src/dkify` changes.
+**Why**: CORE_LINES = 13,500 has 101 lines free on 2026-10-16 and feature 674 needs up to 95 of them (D004's ruling: no raise); building and publishing an image is release tooling, not dkify's runtime, and the script must run on a runner that has not installed dkify.
+**Consequences**: the image's behaviour is proven by `tests/unit/test_image_*.py`, `test_release_image_*.py` and the PR job, not by core tests. D015–D016 are feature 674's (`674-memory-hygiene`).
+
+## D-20261016-image-reproducible — The release image is bit-for-bit reproducible, checked before it is published (2026-10-16)
+**Decision**: every build input is pinned in the tag's tree (frontend, base, uv, BuildKit and binfmt by digest; Debian packages by snapshot date; build backend and runtime dependencies by hash); timestamps come from the commit (`SOURCE_DATE_EPOCH`, `rewrite-timestamp=true`); dkify is installed by the base image's pip into the system site-packages. A release builds the tag twice without cache and publishes only an equal digest; every PR does the same for linux/amd64.
+**Why**: the brief's "reproducible from the tag" is checkable only as a digest comparison. A spike on `f6212585` got `sha256:f6ced4f2…` from two cacheless builds once uv's timestamped `uv_cache.json` and the venv's timestamp-mode `.pyc` were removed (`.dk/specs/675-release-image/research.md` R1).
+**Consequences**: no BuildKit SBOM or provenance in the index (they carry run data); attestations go through `actions/attest` as registry referrers. Moving any pin is a commit, and a build that is not reproducible is red on the PR.
+
+## D-20261016-image-starts-from-tag — A release image starts from the tag, by dispatch, and its tags never move (2026-10-16)
+**Decision**: `tag-version.yml` runs `gh workflow run release-image.yml --ref vX.Y.Z` after it pushes a new tag; `release-image.yml` also runs on a pushed `v*` tag. The image is pushed by digest, then tagged `vX.Y.Z` and the full commit, never `latest`; a tag that already points elsewhere is refused. The digest goes to a notes-only GitHub Release (`image.json`, never a wheel), the run summary and a run artifact — the GitHub Release subject to the release owner's sign-off, since AGENTS.md records "no GitHub releases" (owner, 2026-10-05).
+**Why**: a `GITHUB_TOKEN` tag push starts no workflow except a dispatch; running on the tag ref makes the provenance name `refs/tags/vX.Y.Z`. DK-OS's B3 probe and the 3.x image's DA-15 rule accept only immutable references. PR #565's owner decision freezes wheels; DKOSPLAT-43 (same owner, later) asks for release notes.
+**Consequences**: a release is retried with `gh workflow run release-image.yml --ref vX.Y.Z`; if the owner refuses the GitHub Release, the `github-release` step goes and the rest stands.
+
 ## D015 — The memory-hygiene rule is a tag: general check kinds in core, `MEMHY` as packaged data (2026-10-16)
 **Decision**: feature 674 adds the tag check kinds `max_lines`, `unique` and `paths_exist`, a per-rule `scope`, and `dkify tag check --root DIR` to `tags.py`, and ships the `MEMHY` definition in `share/data/tags.toml` (packaged copy only), which `dkify tag add MEMHY` copies into a project's config. There is no `dkify memory check` command and no `[memory]` config table; the budgets are the tag's own `max_lines` values.
 **Why**: `CORE_LINES = 13500` had 101 lines free at `f6212585`. A dedicated command measured +94 at its most compressed, before its edge cases; the tag-system spike measured +61 and brings the edit hook, `dkify check`, annotations and `dk:allow` with it. No raise was asked (D004, D008).
@@ -204,3 +219,75 @@ The note template (`share/templates/ground.md`) states the rule. There is no `dk
 **Decision**: `share/commands/dk-model.md` carries `/dk-model init` and `/dk-model update <area>/<name>…`. They are not core commands. `init` runs `dkify model init` when `.dk/model/` is missing. It reads `dkify --json ground status`, re-checks stale or unverifiable facts against the code, drafts one node per user-visible behaviour with `**Cites**:` and `**Tests**:`, runs `dkify model render` and `dkify --json check`, commits nothing, and ends with a review list. `update` reads the node against the committed code, edits it, renders and commits it. The body also teaches the generated-lines pattern (D-20261020-model-generated-by-project).
 **Why**: dkify's rule is that the agent does the work and dkify reports and verifies. v3.9's `dkify model init` writes a skeleton. Seeding needs judgement about what a user-visible behaviour is, and a core command that starts an agent with write tools would be new ground for core.
 **Consequences**: the body is linted like the others (≤ 9 KiB, its `dkify` calls in the lint's CLI map). `dk-model` joins `validate.CORE_COMMANDS` on an existing line. The AGENTS block gains one line and stays under its 8 KiB budget. `AGENTS.md` is re-rendered with the guarded two-line sync. Codex allows `dkify model show` without a prompt, and not `init` or `render`.
+
+## D-20261021-release-image-artifact-only — Keep the GitHub Release freeze
+Owner answer on 2026-10-21 to #748/spec675 Q1: “Keep the rule: artifact-only fallback (Recommended)”. Release-image records and notes go to the workflow summary and the 90-day artifact, without a GitHub Release or wheel release asset. Remove the release-creation CLI/step and contents-write grant; preserve digest publication, reproducibility, smoke and attestations. This authorizes the fallback implementation under the existing merge instruction, not cutting a release, changing hosts, raising budgets or updating consumer pins.
+
+## D-20261021-maintainer-principles-split — keep tool-maintainer rules local (2026-10-21)
+**Decision**: Keep the selected shared constitution as the common baseline and put dkify-specific maintainer principles in this repo's .dk/memory/principles.md. Keep the shared memory seed generic; do not add a repo constitution override or new tags/gates for this documentation change.
+**Why**: Nick requested a lightweight scaffold usable broadly while preserving the constraints needed to maintain the tool. Constitution selection replaces whole documents; init seeds memory from shared sources, so a separate maintainer guide avoids exporting dkify's internal process to consumer apps.
+**Consequences**: AGENTS.md and existing owner decisions remain the detailed convention/limit sources. Runtime behavior, consumer templates and machine policy are unchanged. Consumer-neutral defaults and integration boundaries remain review responsibilities backed by existing tests, with enforcement status stated explicitly.
+
+## D-20261021-numbered-intents — standalone briefs are intents; plans belong to specs
+
+**Decision**: Nick requested `.dk/intents/NNN-descriptive-slug.md` for standalone briefs, with date, version and other metadata inside each document. Feature implementation plans remain `.dk/specs/<feature>/plan.md`. The shared intent template and authoring guidance adopt this convention; this repo's 16 old standalone notes migrate with unchanged bodies and recorded legacy paths.
+**Compatibility**: Branch guards and task ownership recognize intents while retaining legacy `.dk/plans/` input for existing consumers. Number allocation/collision review and metadata are agent authoring conventions, not a new CLI, lock or runtime schema validator. The runtime guard checks canonical names and branch provenance.
+**Scope**: The readiness intent describes scrubbing and reorganizing this repository. It does not approve branch/history deletion, runner changes, a release or public visibility. Machine constitution and untracked root drafts remain untouched.
+
+## D-20261021-working-artifacts — keep development inputs out of current public source
+
+**Owner instruction**: Nick authorized deleting root `briefs/` in PR #821 and requested excluding `_research/`, agent folders and Archify working artifacts. Remove the tracked briefs/research and generated `.codex/hooks.json`; ignore repo-local agent/editor/diagram output. Keep useful maintainer guidance in docs and preserve packaged agent templates, renderers and synthetic fixtures as product inputs.
+**Boundaries**: Keep local ignored outputs available and regenerate hooks with sync; do not delete user drafts. Historical inputs remain in Git at e8fa348e79eab9cd6c6adf31071e58a026b08289. This approves current-tree removal, not history rewriting, branch retirement, public visibility, releases or runner changes. Intent 017 records the remaining review.
+
+## D-20261021-upgrade-source — proposed upstream identity for guided upgrade (2026-10-21)
+
+**Status: PROPOSED, not an owner ruling.** Feature 821 is research/planning only, awaiting approval.
+**Proposal**: Default discovery to trusted dkify main under the existing distribution policy; resolve once to an immutable commit, compare version and SHA, and preserve source provenance. Never use a consumer app's origin as the tool upstream. Explicit tags/commits remain selectable after review.
+**Reason**: Installer updates already follow main and version-only comparisons miss same-version changes. See `.dk/specs/821-guided-upgrade/research.md` and `plan.md`. No publication policy change is proposed.
+
+## D-20261021-upgrade-boundary — proposed deterministic migrations and two skills (2026-10-21)
+
+**Status: PROPOSED, not an owner ruling.**
+**Proposal**: Keep known ownership-proven migrations, layered settings, previews and recovery in the CLI. Offer `$dk-upgrade` in the current agent session for alignment decisions and a separate `$dk-memory-audit` for evidence-linked recommendations. Preserve user policy/overrides; source-memory edits require separate approval. No nested agent execution, blanket force scrub or automatic provider/model changes.
+**Reason**: Deterministic file migration and policy judgment need different evidence and authority. Both proposed skills are currently unimplemented; see feature 821's migration/skill contract.
+
+## D-20261021-upgrade-approval-gates — proposed size and recovery gates (2026-10-21)
+
+**Status: PROPOSED, not an owner ruling.**
+**Proposal**: Approve feasibility/preview first: measure an exact core allocation and prove interrupted/offline installation recovery in isolated tool directories. Require explicit owner allocation approval before production additions and proven recovery before activation support. Shared-runtime impact must be reviewed even for projects excluded from file migration.
+**Reason**: Current core is 15,350 lines against a 15,350 limit. Existing uv installation and sync are not a durable fleet transaction. This proposal authorizes no budget/dependency increase, real upgrade, PR/merge or later milestone implementation.
+
+## D-20261021-upgrade-build-authorized — execute the approved design under existing limits (2026-10-21)
+
+**Owner instruction**: Nick: “this looks good, proceed to dk-auto, stage, build this”. This approves the guided-upgrade design and execution workflow, superseding the research-only restriction in feature 821's initial proposals.
+**Boundaries**: The existing 15,350-line core cap, dependency policy, no-push build setting and consent for actual installation/fleet changes remain. Stage 1 measures size and proves isolated recovery; T004 records an exact allocation/reclaim decision before production additions. Stage closure uses the configured ask policy unless Nick explicitly allows local closure. Preserve untracked root drafts.
+
+## D-20261021-upgrade-allocation-approved — 17,350 core cap and local stage closure
+
+**Owner instruction**: Nick answered “1 - yes, 2 auth increase” to the explicit choices of local stage closure and a 17,350-line cap for feature 821 (+2,000 maximum). This supersedes the allocation/closure restrictions in D-20261021-upgrade-build-authorized; it grants no further numeric increase.
+**Decision**: Set CORE_LINES to 17,350. Build may close stages locally after green configured gates and dkify check, recording local verification without claiming PR merge. Dependency, startup and consumer-contract constraints remain. No push, PR, merge, provider installation, real CLI replacement or real registered-project migration is granted by this approval.
+**Support evidence**: Stage 1 has 3,466 integration tests, 46 timing tests, check green and three independent approvals. The synthetic recovery experiment supports designing the uv helper; actual dkify/PyYAML recovery and interrupted replacement remain T011 proof gates. Unsupported or unverifiable installations stay preview/manual.
+
+## D-20261021-upgrade-allocation-extension — 18,350 core cap
+
+**Owner instruction**: Nick replied “continue with $dk-build to complete the work” directly after the request to approve the concrete 18,350 cap (+1,000 beyond the previously approved 17,350). This approves that exact proposal, recorded in feature 821 verification/allocation-extension.md.
+**Decision**: Set CORE_LINES to 18,350. T011 measured 17,219 lines, leaving 1,131 under this cap for the remaining implementation. The remaining 525–955 estimate is provisional; the enforced cap still decides.
+**Boundaries**: No further numeric increase, dependency exception, startup-budget change, actual CLI/fleet mutation, provider installation, version bump, PR, push or remote merge is authorized. Existing local stage closure remains approved. T011's actual recovery proof applies only to its explicitly measured support matrix; unsupported variants stay manual.
+
+## D-20261022-open-source-license — Apache-2.0 and scoped MIT-0
+
+**Owner instruction**: Nick approved the licensing proposal, requested implementation, commit and PR to main, and supplied **Data Kinetic Corp** as the copyright-holder name. He separately confirmed "Yes, Data Kinetic Corp owns them and authorizes Apache-2.0" for the vendored dkav3 schema and conformance corpus on 2026-10-22.
+**Decision**: Apache-2.0 for dkify-owned implementation/documentation and the authorized dkav3 imports; MIT-0 for the exact reviewed scaffold files enumerated in REUSE.toml. The combined distribution expression is Apache-2.0 AND MIT-0, not a license choice for the entire project. Preserve source pins, contract bytes, existing third-party notices and valid previous grants. The repository-owned Context Mode wrapper becomes Apache-2.0; its separately installed Elastic-2.0 dependency retains its terms.
+**Boundaries**: No version bump, release, merge, repository visibility switch or waiver of third-party/contributor rights and confidentiality review. Intent 017 and docs/licensing-review.md retain the remaining publication work. File licensing and commit attribution are separate; the attribution identity is not a contributor's rights certification.
+
+## D-20261022-public-readiness-plan — preparation before owner-gated exposure
+
+**Status: PROPOSED implementation design, not an owner publication/security ruling.** Nick requested dk-auto from intent 017 v1.2.0 after conditionally merging #806 if green/nonconflicting. #806 remains draft/conflicting with T017 held, so no merge was eligible or performed.
+**Proposal**: Preserve/inventory privately, prove recovery, obtain scoped decisions, bound source/distribution content and keep existing canonical stamps, review history/hosted surfaces and rights, then prepare isolation and a separately approved frozen-scope cutover. Use repo-only stdlib tooling, existing licensing answers and no new runtime dependency/budget. Optional container relocation and pinned audit-tool acquisition remain owner-gated proposals.
+**Authority**: This planning request authorizes neither cleanup/retirement, settings/runner/host changes, history or consumer-pin migration, legal waivers, scanner installation, release/package exposure nor public conversion. Actual approvals bind exact scope and cannot be inferred from a skill, a passing gate, an agent's receipt or elapsed time. No task/evidence commit occurs between final owner authorization and the visibility action; sanitized evidence follows the transaction.
+
+## D-20261022-public-readiness-local-stage1 — local close and preparation PR
+
+**Owner instruction**: Nick requested "$dk-build end to end this spec thru all stages, enable auto close, commit, and pr" for feature823. This authorizes the existing local-closure and draft-PR workflow, not the held concrete operator choices.
+**Decision**: Stage1 closed as "local: gates and check green, not merged" after six landed/reviewed tasks,3924 passing configured tests and dkify check green on5eed5d752757032f0b8d80380ef0fca8f07a20d1. Draft PR830 targets main. No runtime state changed, merge SHA or remote CI success is claimed.
+**Boundary**: T006 needs actual scoped packet/contact authority and Stage1 merge/validation. All later owner gates, unknown rights/hosted/delta/preservation holds and the release/core/dependency policy remain. The recorded review-output incident does not become an assertion that every process output was private.

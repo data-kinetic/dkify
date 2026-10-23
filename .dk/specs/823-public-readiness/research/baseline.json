@@ -1,0 +1,19 @@
+{
+  "observed_at": "2026-10-22T18:01:42.268437+00:00",
+  "base": "aa39fae4c051017505a9b9125507b39ca721a2bb",
+  "tracked_files": 742,
+  "tracked_bytes": 5980323,
+  "local_branches": 104,
+  "remote_tracking_refs": 263,
+  "tags": 47,
+  "worktrees": 17,
+  "dirty_worktrees": 5,
+  "legacy_database_tracked": true,
+  "security_policy_tracked": false,
+  "codeowners_tracked": false,
+  "root_private_beta_docs": true,
+  "notes": [
+    "Counts are planning observations, not a W1 manifest, backup or publication clearance.",
+    "Dirty worktree records include newly written planning checkpoints; exact work must be inventoried privately before retirement."
+  ]
+}
