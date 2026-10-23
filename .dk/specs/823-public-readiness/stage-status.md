@@ -3,12 +3,12 @@
 **Branch**: 823-public-readiness-implementation
 **Feature dir**: .dk/specs/823-public-readiness/
 **Pipeline state**: in-progress
-**Current stage pointer**: Stage 5
-**Last updated by**: dkify stage close at 2026-10-23T04:24Z
+**Current stage pointer**: Stage 6
+**Last updated by**: dkify stage close at 2026-10-23T05:01Z
 
 ## Dashboard
 
-Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ⏳  Stage 6 ⏳  Stage 7 ⛔  Stage 8 ⏳  Stage 9 ⛔  Stage 10 ⏳  Stage 11 ⛔  Stage 12 ⏳  Stage 13 ⏳  Stage 14 ⛔  Stage 15 ⏳
+Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ✅  Stage 6 ⏳  Stage 7 ⛔  Stage 8 ⏳  Stage 9 ⛔  Stage 10 ⏳  Stage 11 ⛔  Stage 12 ⏳  Stage 13 ⏳  Stage 14 ⛔  Stage 15 ⏳
 
 The plan's seven groups are workstream groupings, not seven ready-to-merge PRs. Fifteen stages keep source, distribution and onboarding reviewable, separate post-merge proof from its preparation PR, and isolate all five sequential operator sign-offs. This exceeds the skill's usual 4–7 grouping to preserve its specific operator-stage split rule. Each stage is one coherent PR/evidence change; operator actions are not authorized by merging their preparation PRs. Task state comes from dkify; independent review corrections must land before real-data proof.
 
@@ -77,7 +77,7 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 - ✅ T012 — Explicit source/wheel payloads, canonical valid/missing/invalid identity controls, runtime/license closure and isolated installs verified.
 - ✅ T035 — Narrow host-metadata fixture repair independently approved; actual poison/dotfile/source/stamp controls and unchanged full gate verified.
 
-## Stage 5 — Truthful source onboarding ⏳
+## Stage 5 — Truthful source onboarding ✅
 
 **Entry gate**: Stage4 locally verified; restricted/public access conditions remain explicit.
 **Exit gate type**: runtime-green
@@ -88,6 +88,8 @@ Operator stages stay blocked until their concrete predecessor packet exists and 
 **Merge sha**: —
 
 - ✅ T013 — Conditional restricted/public source routes, optional gh, canonical/local provenance, actual isolated installed-tool and user-file preservation proof verified.
+
+**Local exit verification**: local: gates and check green, not merged. Full configured gate4004passed/0skipped in402.31s at eca2c226; run20261022T235008-3503a1. See verification/stage5-exit.json. No anonymous live or publication clearance.
 
 ## Stage 6 — History, hosted and rights review ⏳
 
@@ -231,6 +233,7 @@ T024 proposal preparation is scheduled independently in Stage6; its identities m
 | no runtime state changed | Stage 3 | — |
 | exact source-only database/draft cleanup and container layout consolidation | Stage 3 | Git/private preservation; no publication or active host changes |
 | bounded source and wheel payloads, canonical stamps and build-only metadata protection | Stage4 source | Git; no artifact publication or runtime rollout |
+| conditional source onboarding documentation and isolated fixture proof | Stage5 source | Git; no live access or publication change |
 
 
 ## New decisions by stage
@@ -252,4 +255,4 @@ Stage1 — Nick authorized local auto-close, commits and a draft PR. Recorded gr
 
 - 2026-10-22 — Real Hatch forced root/ancestor VCS-ignore inclusion invalidated the selection-only packaging approach. Added build-only T034 before T012 in Stage4, retaining exact payload/poison checks and adding hook source as required build metadata. No dependency, runtime, gate or publication waiver; earlier closed stages unchanged.
 
-**Next action**: Run Stage5 full configured gates and check, then locally close and begin independent Stage6 T016/T036, T024 before real T017/T018 ref/content observations.
+**Next action**: Prepare independent Stage6 T016/T036, then T024 before actual T017/T018 shared-ref and hosted observations.

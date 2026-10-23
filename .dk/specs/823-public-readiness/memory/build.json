@@ -1,10 +1,16 @@
 {
   "feature": "823-public-readiness",
   "phase": "stages",
-  "stage": 5,
+  "stage": 6,
   "wave": 16,
-  "strategy": "lane",
-  "open_tasks": [],
+  "strategy": "swarm",
+  "open_tasks": [
+    "T016",
+    "T036",
+    "T024",
+    "T017",
+    "T018"
+  ],
   "escalations": {
     "T013": "premium"
   },
@@ -33,7 +39,7 @@
     "T019"
   ],
   "stopped": null,
-  "updated": "2026-10-23T04:49:49.146339+00:00",
+  "updated": "2026-10-23T05:01:39.922083+00:00",
   "pr": {
     "number": 830,
     "url": "https://github.com/data-kinetic/dkify/pull/830",
@@ -106,5 +112,22 @@
       }
     },
     "check": "pass"
+  },
+  "stage5_exit": {
+    "source_head": "eca2c226e43fa2f57af3eaa02be772571810bf1d",
+    "gate_run": "20261022T235008-3503a1",
+    "gate": {
+      "name": "pytest",
+      "passed": true,
+      "exit": 0,
+      "ms": 402531,
+      "summary": {
+        "passed": 4004,
+        "skipped": 0,
+        "seconds": 402.31
+      }
+    },
+    "check": "pass",
+    "local": true
   }
 }

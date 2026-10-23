@@ -292,3 +292,7 @@ Real Hatch1.32.4 archive controls disproved selection-only exclusion of root/anc
 
 ## D-20261023-public-readiness-local-stage4
 Nick requested automatic commits/local stage closure and one final PR. Stage4 source at3d42cc16 passed full configured gate and dkify check after T035 repaired a host-metadata fixture failure; see feature823 verification/stage4-exit.json. Close locally without merge/publication evidence. Exact canonical stamp/runtime/license/user-file controls remain; missing operational/security/rights and later authority/post-merge/cutover boundaries stay open.
+
+## D-20261023-public-readiness-local-stage5
+
+Nick's automatic local-close instruction applies after T013 source onboarding proof and unchanged full gate4004passed/0skipped402.31s plus dkify check at eca2c226. Stage5 closes locally, not merged; current restricted access and missing community/security facts remain explicit. Continue bounded scanner, technical-rights and workflow/settings proposal work without inventing final rights, effective isolation or exposure authority.
