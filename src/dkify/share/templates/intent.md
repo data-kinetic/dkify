@@ -13,7 +13,7 @@ features: []
 
 <!--
 .dk/intents/NNN-descriptive-slug.md: the brief for /dk-auto or /dk-specify. How to number, fill and run it:
-docs/intents.md (or `dkify path templates/intent.md` for this file). kind: feature | bugfix | refactor | ops | spike.
+.dk/intents/README.md (`dkify init` writes it). kind: feature | bugfix | refactor | ops | spike.
 Keep the sections for your kind from the appendix at the end and delete the rest, with every comment.
 Write facts and outcomes; leave the "how" to planning. Progress belongs in the feature's memory, not here.
 -->

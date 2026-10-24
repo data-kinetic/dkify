@@ -19,6 +19,8 @@ You run every planning phase **yourself, in this session**, deciding what a user
 | 5 | graph | `dkify --json graph check` | exit 0 |
 | 6 | analyze | `/dk-analyze --fix` | no critical or high finding in `analysis.json` |
 
+A `kind: spike` intent runs phases 1–3 only, with `plan` done when `research.md` answers the intent's Question: mark tasks, graph and analyze `skipped` unless the user asks for tasks.
+
 Carry out each phase by following that skill's instructions in this session (read its body if it is not already loaded). Do not start another agent for a phase. Nudges run in `auto` mode here: if you stall, the Stop hook hands you the next instruction — follow it, or state why it is wrong.
 
 ## Checkpoint
@@ -32,7 +34,7 @@ After every phase, write `memory/auto.json` in the feature dir (write a temp fil
  "assumptions": 4, "analyze_rounds": 0, "stopped": null, "updated": "2026-01-31T10:00:00Z"}
 ```
 
-Phase status is one of `pending`, `running`, `done`, `stopped`. Before phase 1 finishes there is no feature dir yet — create the checkpoint as soon as `dkify feature new` has run.
+Phase status is one of `pending`, `running`, `done`, `skipped`, `stopped`. Before phase 1 finishes there is no feature dir yet — create the checkpoint as soon as `dkify feature new` has run.
 
 ## Steps
 
@@ -44,7 +46,7 @@ Phase status is one of `pending`, `running`, `done`, `stopped`. Before phase 1 f
 3. **Clarify without asking.** Take the recommended option for every ordinary, reversible question, and record it in `spec.md` under `## Clarifications` with `(source: assumption)` and a one-line rationale. Count them in the checkpoint.
 4. **Graph.** Fix what `graph check` reports in `tasks.md` and re-run it; after two attempts that still fail, stop.
 5. **Analyze loop.** Run `/dk-analyze --fix` until `analysis.json` has no critical or high finding — at most **two** rounds (`analyze_rounds`). Still high after two: stop and hand the findings to the user.
-6. **Commit the plan.** When the phases are done, commit the feature's planning docs and decisions on their own: `git add .dk/specs/<feature>/ .dk/memory/decisions.md && git commit -m "docs(<feature>): spec, plan and tasks"`. When the run wrote grounding notes, add `.dk/ground/` to the `git add` (git refuses a path that matches nothing). Use the author and trailer from `.dk/memory/attribution.md` when it exists. Never push.
+6. **Commit the plan.** When the phases are done, commit the feature's planning docs and decisions on their own: `git add .dk/specs/<feature>/ .dk/memory/decisions.md && git commit -m "docs(<feature>): spec, plan and tasks"`. When the brief is an intent, add its file (it now lists the feature); when the run wrote grounding notes, add `.dk/ground/` (git refuses a path that matches nothing). Use the author and trailer from `.dk/memory/attribution.md` when it exists. Never push.
 7. **Stop — set `stopped` to the reason, mark the phase `stopped`, and report — when:**
    - a decision is irreversible or outside the brief: data deletion, a migration of production data, a public contract change, spending money, security or legal policy, anything needing credentials;
    - a clarification needs facts only a person has (it stays `Pending`);
