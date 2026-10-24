@@ -296,13 +296,16 @@ def register(project: Path, quiet: bool = False) -> None:
 def sync_registered() -> int:
     """Re-render every registered project. An entry is dropped only when it is certainly no project: its directory
     is there without a .dk/, or it is a temp directory. One that cannot be reached (an unmounted volume, a share)
-    or whose config.toml is missing for now is kept, said, and skipped. `dkify sync` there registers it again."""
-    worst, live, dropped, held = 0, [], [], []
+    or whose config.toml is missing for now is kept, said, and skipped. `dkify sync` there registers it again. A 3.x
+    install is kept and named but not synced, and it does not fail the run."""
+    worst, live, dropped, held, legacy = 0, [], [], [], []
     with _registry() as registry:
         known = registered_projects()
         for p in known:
             if _scratch(p) or (p.is_dir() and not (p / ".dk").exists()):
                 dropped.append(p)
+            elif paths.live_3x(p):  # a 3.x install is the owner's to migrate; it must not fail every install (#853)
+                legacy.append(p)
             elif (p / ".dk" / "config.toml").is_file():
                 live.append(p)
             else:
@@ -318,6 +321,9 @@ def sync_registered() -> int:
     if held:
         emit.event("registry.unreachable", f"{len(held)} registered project(s) unreachable or without .dk/config.toml "
                    "right now, kept:" + "".join(f"\n  {p}" for p in held), kept=[str(p) for p in held])
+    if legacy:
+        emit.event("registry.legacy", f"{len(legacy)} registered project(s) still on dkify 3.x, not synced (see "
+                   "UPGRADING.md to migrate):" + "".join(f"\n  {p}" for p in legacy), legacy=[str(p) for p in legacy])
     for project in live:
         open_tasks = sorted(p.stem for p in (project / ".dk" / "runs" / "current").glob("*.json"))
         if open_tasks:  # never re-render under an agent mid-task: its verify would see the change

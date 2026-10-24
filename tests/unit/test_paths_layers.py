@@ -66,3 +66,18 @@ def test_stamped_runtime_requires_same_build_receipt(tmp_path, monkeypatch):
     monkeypatch.setattr(dkify, "build_receipt", lambda: None)
     paths._CENTRAL_OK.clear()
     assert paths.central_current()  # unstamped legacy only claims VERSION compatibility
+
+
+def test_find_project_never_takes_dkify_home_for_a_project(tmp_path, monkeypatch):
+    """#855: under ~, the machine config ~/.dk/config.toml made ~ itself a project."""
+    user = tmp_path / "user"
+    (user / ".dk").mkdir(parents=True)
+    (user / ".dk" / "config.toml").write_text('agents = ["claude"]\n')
+    monkeypatch.setenv("DKIFY_HOME", str(user / ".dk"))
+    (user / "notes").mkdir()
+    assert paths.find_project(user / "notes") is None
+    app = user / "code" / "app"
+    (app / ".dk").mkdir(parents=True)
+    (app / ".dk" / "config.toml").write_text("")
+    (app / "src").mkdir()
+    assert paths.find_project(app / "src") == app.resolve()
