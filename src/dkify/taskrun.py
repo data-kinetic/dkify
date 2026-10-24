@@ -316,6 +316,7 @@ class Changes:
     tracked: list[str] = field(default_factory=list)
     new_untracked: list[str] = field(default_factory=list)
     foreign: list[str] = field(default_factory=list)  # changed, undeclared: not this task's to commit or roll back
+    kept_new: list[str] = field(default_factory=list)  # new, undeclared: committed on green, never removed on red
 
 
 def changes(project: Path, snap: dict, declared: list[str] | None = None, undeclared: str = "commit") -> Changes:
@@ -323,7 +324,7 @@ def changes(project: Path, snap: dict, declared: list[str] | None = None, undecl
     the task only when its row declares it; otherwise its change came from `dkify sync` (often
     a background `setup --sync-all`) or an earlier task, and is neither committed nor rolled
     back here (tilly-tally). With declared files, `undeclared="leave"` makes any other change `foreign` (#754);
-    "new" spares a new unstaged file: verify owns `git add`, so only an edit or a staged file can be someone else's."""
+    "new" commits a new unstaged file but never removes it on red: it may still be another session's."""
     pre = snap["pre_sha"]
     dirty: dict[str, str | None] = snap.get("dirty", {})
     diff = set(_z(str(git(project, "diff", "--name-only", "-z", "--no-renames", pre))))
@@ -348,8 +349,9 @@ def changes(project: Path, snap: dict, declared: list[str] | None = None, undecl
 
     foreign = {r for r in touched if undeclared != "commit" and declared and owned(r) and not is_pipeline(r)
                and not (undeclared == "new" and r in new) and not declared_touched(declared, [r])[0]}  # #752
-    return Changes(files=[r for r in touched if owned(r) and r not in foreign], touched=touched,
-                   tracked=sorted(tracked - foreign), new_untracked=sorted(new - foreign), foreign=sorted(foreign))
+    kept = {r for r in new - foreign if undeclared == "new" and declared and not declared_touched(declared, [r])[0]}
+    return Changes(files=[r for r in touched if owned(r) and r not in foreign], touched=touched, tracked=sorted(tracked - foreign),
+                   new_untracked=sorted(new - foreign - kept), foreign=sorted(foreign), kept_new=sorted(kept))
 
 
 def declared_touched(declared: list[str], touched: list[str]) -> tuple[list[str], list[str]]:
@@ -716,6 +718,12 @@ def _interrupted(v: Verify, why: str, status: int) -> int:
     return status
 
 
+def kept_new_warning(ch: Changes) -> None:
+    if ch.kept_new:
+        emit.warn(f"{len(ch.kept_new)} new file(s) the row does not declare are kept, not removed (another session may "
+                  f"own them; the attempt ref has a copy): {', '.join(ch.kept_new[:5])}", kept=ch.kept_new)
+
+
 def _red(v: Verify, why: str, results: list, extra: dict | None = None) -> int:
     """Save the attempt, roll back what the task changed, record gate_failed."""
     project, snap, ch = v.project, v.snap, v.ch
@@ -734,6 +742,7 @@ def _red(v: Verify, why: str, results: list, extra: dict | None = None) -> int:
             saveable = [r for r in ch.files if not is_protected(r, limits["protected"])]
             attempt_ref = save_attempt(project, snap, run_id, task_id, saveable, "gate_failed")
             apply_rollback(project, snap, plan)
+        kept_new_warning(ch)
         emit.event("task.rollback", f"  rolled back {len(plan.restore) + len(plan.rewrite)} restored, "
                    f"{len(plan.remove)} removed" + (f", {len(plan.skipped)} protected kept" if plan.skipped else "")
                    + (f"; attempt saved at {attempt_ref}" if attempt_ref else ""),
@@ -990,6 +999,7 @@ def abandon(project: Path, task_id: str, feature: str | None, forget: bool = Fal
     saveable = [r for r in ch.files if not is_protected(r, limits["protected"])]
     attempt_ref = save_attempt(project, snap, snap["run_id"], task_id, saveable, "abandoned")
     apply_rollback(project, snap, plan)
+    kept_new_warning(ch)
     _record(project, snap, row, "abandoned", files=ch.files, attempt_ref=attempt_ref, rollback="done")
     _close(project, task_id)
     emit.event("task.abandoned", f"{task_id} abandoned: {len(plan.restore) + len(plan.rewrite)} restored, "

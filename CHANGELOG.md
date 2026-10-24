@@ -4,7 +4,7 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
 
 ## Unreleased
 
-- `task verify` no longer takes another session's work: an undeclared edit to an existing file, or any undeclared staged file, changed since `task begin` is named and left alone, neither committed nor rolled back (#752, #754). A new, unstaged undeclared file (a helper or test the task wrote) is still the task's. `[verify] undeclared` is `new` (default), `leave` (every undeclared change left alone) or `commit` (the old sweep); a row with no declared files and a swarm lane's own worktree commit everything.
+- `task verify` no longer takes another session's work: an undeclared edit to an existing file, or any undeclared staged file, changed since `task begin` is named and left alone, neither committed nor rolled back (#752, #754). A new, unstaged undeclared file (a helper or test the task wrote) is committed with the task, but a red verify or abandon never removes it, since it may be another session's. `[verify] undeclared` is `new` (default), `leave` (every undeclared change left alone) or `commit` (the old sweep); a row with no declared files and a swarm lane's own worktree commit everything.
 - `dkify task rebegin <id>` adopts commits that landed since `task begin` without touching a file, replacing the `git reset --soft` hint that agents' permissions block and that pulled staged bookkeeping into the task commit (#874, #875).
 
 ## 3.10.1 (2026-10-21)

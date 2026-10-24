@@ -490,11 +490,8 @@ def test_a_foreign_edit_after_begin_is_neither_committed_nor_rolled_back(pyrepo:
     red = pyrepo.dk("task", "verify", "T001", expect=1)
     assert "theirs.py" in red.stdout + red.stderr  # named as left alone
     assert (pyrepo.root / "theirs.py").read_text() == "THEIRS = 2\n"
-    assert (pyrepo.root / "their_new.py").is_file() is staged  # a new unstaged file is the task's: rolled back
-    assert not (pyrepo.root / "calc.py").exists()  # the task's own work is still rolled back
-    pyrepo.write("their_new.py", "NEW = 1\n")
-    if staged:
-        pyrepo.git("add", "their_new.py")
+    assert (pyrepo.root / "their_new.py").read_text() == "NEW = 1\n"  # never removed, staged or not
+    assert not (pyrepo.root / "calc.py").exists()  # the task's own declared work is still rolled back
     pyrepo.write("calc.py", "def add(a, b):\n    return a + b\n")
     pyrepo.write("test_calc.py", "from calc import add\n\ndef test_add():\n    assert add(2, 2) == 4\n")
     pyrepo.dk("task", "verify", "T001", expect=0)

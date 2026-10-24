@@ -6,7 +6,7 @@ status: "complete"
 owner: "Nick King"
 created: "2026-10-24"
 updated: "2026-10-24"
-version: "1.1.0"
+version: "1.2.0"
 appetite: "one PR"
 features: []
 ---
@@ -15,7 +15,7 @@ features: []
 
 ## Outcome
 
-In a shared working tree, `task verify` never takes another session's work. An undeclared edit to an existing file, or any undeclared staged file, changed since `task begin` is named and left alone, on green and on red. A new, unstaged undeclared file (a helper or test the task wrote) is still the task's. An agent whose HEAD moved mid-task has a supported way to carry on: `dkify task rebegin`, not `git reset --soft`.
+In a shared working tree, `task verify` never takes another session's work. An undeclared edit to an existing file, or any undeclared staged file, changed since `task begin` is named and left alone, on green and on red. A new, unstaged undeclared file (a helper or test the task wrote) is committed with the task, but never removed by a red verify or abandon. An agent whose HEAD moved mid-task has a supported way to carry on: `dkify task rebegin`, not `git reset --soft`.
 
 ## Users and situation
 
@@ -29,7 +29,7 @@ When two agent sessions share one checkout, the maintainer wants each task's com
 ## Behaviour (kind: bugfix)
 
 - **Current:** a foreign edit after begin is committed on green and rolled back on red; HEAD moved → `git reset --soft`.
-- **Expected:** a foreign edit or staged file is named in a warning and left exactly as it is; a new unstaged file is committed with the task; `task rebegin` adopts the new HEAD and verify judges only the uncommitted work.
+- **Expected:** a foreign edit or staged file is named in a warning and left exactly as it is; a new unstaged file is committed with the task on green and never removed on red or abandon (it may be another session's; the attempt ref keeps a copy); `task rebegin` adopts the new HEAD and verify judges only the uncommitted work.
 - **Unchanged:** declared early writes and dirty-at-begin rules; feature docs commit with the task; undeclared sync-managed files stay out; a row with no declared files and a swarm lane's own worktree commit every change; `[verify] undeclared` is `new` (default), `leave` (every undeclared change left alone) or `commit` (the old sweep).
 
 ## Workstreams

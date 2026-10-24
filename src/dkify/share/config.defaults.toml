@@ -140,11 +140,12 @@ max_files = 100
 max_mb = 100
 
 [verify]
-# What `task verify` does with a changed file its row does not declare. new: a new, unstaged file is the task's
-# (a helper or test it wrote); an edit to an existing file, or anything staged, is left alone: never committed or
-# rolled back, only named, since verify owns `git add` and it can be another session's. leave: every undeclared
-# change is left alone. commit: the old sweep of every change since `task begin`. A row with no declared files,
-# and a swarm lane's own worktree, always commit.
+# What `task verify` does with a changed file its row does not declare. new: a new, unstaged file is committed
+# with the task (a helper or test it wrote) but never removed by a red verify or abandon; an edit to an existing
+# file, or anything staged, is left alone: never committed or rolled back, only named, since verify owns `git add`
+# and it can be another session's. leave: every undeclared change is left alone; use it when sessions share a
+# checkout. commit: the old sweep of every change since `task begin`. A row with no declared files, and a swarm
+# lane's own worktree, always commit.
 undeclared = "new"
 
 [capture]
