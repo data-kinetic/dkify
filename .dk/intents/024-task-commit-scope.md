@@ -6,7 +6,7 @@ status: "complete"
 owner: "Nick King"
 created: "2026-10-24"
 updated: "2026-10-24"
-version: "1.0.0"
+version: "1.1.0"
 appetite: "one PR"
 features: []
 ---
@@ -15,7 +15,7 @@ features: []
 
 ## Outcome
 
-In a shared working tree, `task verify` commits only the files a task's row declares, plus the feature's docs and the tick. Any other change made since `task begin`, staged or not, is named and left alone, on green and on red. An agent whose HEAD moved mid-task has a supported way to carry on: `dkify task rebegin`, not `git reset --soft`.
+In a shared working tree, `task verify` never takes another session's work. An undeclared edit to an existing file, or any undeclared staged file, changed since `task begin` is named and left alone, on green and on red. A new, unstaged undeclared file (a helper or test the task wrote) is still the task's. An agent whose HEAD moved mid-task has a supported way to carry on: `dkify task rebegin`, not `git reset --soft`.
 
 ## Users and situation
 
@@ -29,19 +29,19 @@ When two agent sessions share one checkout, the maintainer wants each task's com
 ## Behaviour (kind: bugfix)
 
 - **Current:** a foreign edit after begin is committed on green and rolled back on red; HEAD moved → `git reset --soft`.
-- **Expected:** a foreign edit is named in a warning and left exactly as it is; `task rebegin` adopts the new HEAD and verify judges only the uncommitted work.
-- **Unchanged:** declared early writes and dirty-at-begin rules; feature docs commit with the task; undeclared sync-managed files stay out; a row with no declared files and a swarm lane's own worktree commit every change; `[verify] undeclared = "commit"` restores the old sweep.
+- **Expected:** a foreign edit or staged file is named in a warning and left exactly as it is; a new unstaged file is committed with the task; `task rebegin` adopts the new HEAD and verify judges only the uncommitted work.
+- **Unchanged:** declared early writes and dirty-at-begin rules; feature docs commit with the task; undeclared sync-managed files stay out; a row with no declared files and a swarm lane's own worktree commit every change; `[verify] undeclared` is `new` (default), `leave` (every undeclared change left alone) or `commit` (the old sweep).
 
 ## Workstreams
 
 ### W1. Declared-only commit scope, and task rebegin (P1)
 
 - **Done when:** `test_a_foreign_edit_after_begin_is_neither_committed_nor_rolled_back[staged|unstaged]`, `test_only_foreign_changes_is_an_empty_done_that_keeps_them`, `test_rebegin_adopts_the_new_head_and_verifies_only_uncommitted_work` and `test_rebegin_refuses_rewritten_history` fail on f4af66f9 and pass after; the tests that need the old sweep run with `undeclared = "commit"`.
-- **Risk:** medium: it changes the default commit scope. An agent that edits an undeclared file now sees a warning and must declare it.
+- **Risk:** medium: it changes the default commit scope. An agent that edits an undeclared existing file now sees a warning and must declare it.
 
 ## Decisions only a person makes
 
 | Decision | Who | When it comes up |
 |---|---|---|
-| Default `undeclared = "leave"` (strict) rather than `"commit"` | Nick King | PR review |
-| Raise the core line budget from 18,350 to 18,400 (#740) | Nick King | PR review |
+| Default `undeclared = "new"`: decided by Nick King, 2026-10-24 (over strict `leave` and the old `commit`) | Nick King | done |
+| Core line budget: raised to 20,000 by Nick King, 2026-10-24 (D-20261024-core-line-budget-20000) | Nick King | done |

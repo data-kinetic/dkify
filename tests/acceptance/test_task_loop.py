@@ -489,17 +489,36 @@ def test_a_foreign_edit_after_begin_is_neither_committed_nor_rolled_back(pyrepo:
     pyrepo.write("test_calc.py", "from calc import add\n\ndef test_add():\n    assert add(2, 2) == 4\n")
     red = pyrepo.dk("task", "verify", "T001", expect=1)
     assert "theirs.py" in red.stdout + red.stderr  # named as left alone
-    assert (pyrepo.root / "theirs.py").read_text() == "THEIRS = 2\n" and (pyrepo.root / "their_new.py").is_file()
+    assert (pyrepo.root / "theirs.py").read_text() == "THEIRS = 2\n"
+    assert (pyrepo.root / "their_new.py").is_file() is staged  # a new unstaged file is the task's: rolled back
     assert not (pyrepo.root / "calc.py").exists()  # the task's own work is still rolled back
+    pyrepo.write("their_new.py", "NEW = 1\n")
+    if staged:
+        pyrepo.git("add", "their_new.py")
     pyrepo.write("calc.py", "def add(a, b):\n    return a + b\n")
     pyrepo.write("test_calc.py", "from calc import add\n\ndef test_add():\n    assert add(2, 2) == 4\n")
     pyrepo.dk("task", "verify", "T001", expect=0)
     committed = pyrepo.git("show", "--name-only", "--format=", "HEAD").split()
-    assert "calc.py" in committed and "theirs.py" not in committed and "their_new.py" not in committed
+    assert "calc.py" in committed and "theirs.py" not in committed and ("their_new.py" in committed) is not staged
     assert (pyrepo.root / "theirs.py").read_text() == "THEIRS = 2\n" and (pyrepo.root / "their_new.py").is_file()
 
 
+def test_undeclared_leave_keeps_new_files_out_too(pyrepo: Repo) -> None:
+    cfg = pyrepo.root / ".dk/config.toml"
+    cfg.write_text(cfg.read_text() + '\n[verify]\nundeclared = "leave"\n')
+    pyrepo.git("commit", "-q", "-m", "strict", "--", ".dk/config.toml")
+    pyrepo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    pyrepo.write("helper.py", "H = 1\n")
+    pyrepo.write("calc.py", "def add(a, b):\n    return a + b\n")
+    pyrepo.write("test_calc.py", "from calc import add\n\ndef test_add():\n    assert add(2, 2) == 4\n")
+    pyrepo.dk("task", "verify", "T001", expect=0)
+    assert "helper.py" not in pyrepo.git("show", "--name-only", "--format=", "HEAD").split()
+    assert (pyrepo.root / "helper.py").read_text() == "H = 1\n"
+
+
 def test_only_foreign_changes_is_an_empty_done_that_keeps_them(pyrepo: Repo) -> None:
+    pyrepo.write("other.py", "x = 0\n")
+    pyrepo.commit_all("other")
     pyrepo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
     pyrepo.write("other.py", "x = 1\n")
     out = pyrepo.dk("task", "verify", "T001", expect=1)

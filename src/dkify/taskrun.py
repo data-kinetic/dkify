@@ -322,7 +322,8 @@ def changes(project: Path, snap: dict, declared: list[str] | None = None, undecl
     """What this task changed. A sync-managed file (AGENTS.md, .gitignore, renders …) belongs to
     the task only when its row declares it; otherwise its change came from `dkify sync` (often
     a background `setup --sync-all`) or an earlier task, and is neither committed nor rolled
-    back here (tilly-tally). With `undeclared="leave"` and declared files, any other change is `foreign` (#754)."""
+    back here (tilly-tally). With declared files, `undeclared="leave"` makes any other change `foreign` (#754);
+    "new" spares a new unstaged file: verify owns `git add`, so only an edit or a staged file can be someone else's."""
     pre = snap["pre_sha"]
     dirty: dict[str, str | None] = snap.get("dirty", {})
     diff = set(_z(str(git(project, "diff", "--name-only", "-z", "--no-renames", pre))))
@@ -345,8 +346,8 @@ def changes(project: Path, snap: dict, declared: list[str] | None = None, undecl
             return not r.startswith(LOCAL_ONLY) and bool(declared_touched(declared, [r])[0])
         return not is_sync_managed(r) or bool(declared_touched(declared, [r])[0])
 
-    foreign = {r for r in touched if undeclared == "leave" and declared and owned(r) and not is_pipeline(r)
-               and not declared_touched(declared, [r])[0]}  # another session's edit in a shared tree (#752)
+    foreign = {r for r in touched if undeclared != "commit" and declared and owned(r) and not is_pipeline(r)
+               and not (undeclared == "new" and r in new) and not declared_touched(declared, [r])[0]}  # #752
     return Changes(files=[r for r in touched if owned(r) and r not in foreign], touched=touched,
                    tracked=sorted(tracked - foreign), new_untracked=sorted(new - foreign), foreign=sorted(foreign))
 
@@ -788,7 +789,7 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
         raise TaskError(f"HEAD moved from {snap['pre_sha'][:12]} to {current[:12]} since `task begin`; the agent must "
                         f"not commit. `dkify task rebegin {task_id}` keeps those commits and verifies only the "
                         "uncommitted work from the new HEAD")
-    scope = "commit" if in_lane(project, task_id) else config.choice(cfg, "verify.undeclared", "leave")  # lane: its own tree
+    scope = "commit" if in_lane(project, task_id) else config.choice(cfg, "verify.undeclared", "new")  # lane: its own tree
     try:
         with v.spans("changes"):
             ch = v.ch = changes(project, snap, v.row.files, str(scope))
@@ -977,7 +978,7 @@ def abandon(project: Path, task_id: str, feature: str | None, forget: bool = Fal
         raise TaskError(f"HEAD moved since `task begin`; abandon rolls back to {snap['pre_sha'][:12]} only when "
                         f"HEAD is still there. `dkify task rebegin {task_id}` adopts the new HEAD first, or `--forget` "
                         "closes the task without touching the tree")
-    ch = changes(project, snap, row.files if row else [], str(config.choice(cfg, "verify.undeclared", "leave")))
+    ch = changes(project, snap, row.files if row else [], str(config.choice(cfg, "verify.undeclared", "new")))
     plan = plan_rollback(project, snap, ch, limits["protected"])
     refused = guard(plan, limits)
     if refused:

@@ -76,11 +76,9 @@ def test_done_when_task_verify_works_under_the_new_name(tmp_path: Path) -> None:
     repo = feature_repo(tmp_path)
     verify(repo, "T001", "a.py", feature=OLD)
     repo.dk("task", "begin", "T002", "--feature", OLD, expect=0)
-    repo.write("b.py", "x = 0\n")
     repo.write("bad.txt", "red\n")
     repo.dk("task", "verify", "T002", expect=1)  # a red gate: attempt 1 is recorded, the tree is rolled back
     repo.dk("task", "abandon", "T002", expect=0)  # the rename refuses while a task of the feature is open
-    (repo.root / "bad.txt").unlink()  # undeclared, so verify left it alone (#754)
     before = max(json.loads(line)["attempt"] for line in lines(repo) if '"T002"' in line)
     repo.dk("feature", "rename", OLD, NEW, expect=0)
     repo.git(*COMMIT[1:])  # the commit the rename leaves staged
