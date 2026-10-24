@@ -347,7 +347,8 @@ def changes(project: Path, snap: dict, declared: list[str] | None = None, undecl
             return not r.startswith(LOCAL_ONLY) and bool(declared_touched(declared, [r])[0])
         return not is_sync_managed(r) or bool(declared_touched(declared, [r])[0])
 
-    foreign = {r for r in touched if undeclared != "commit" and declared and owned(r) and not is_pipeline(r)
+    # Sync-managed files too: not this task's to commit, so not its to roll back either (#881 review)
+    foreign = {r for r in touched if undeclared != "commit" and declared and not is_pipeline(r)
                and not (undeclared == "new" and r in new) and not declared_touched(declared, [r])[0]}  # #752
     kept = {r for r in new - foreign if undeclared == "new" and declared and not declared_touched(declared, [r])[0]}
     return Changes(files=[r for r in touched if owned(r) and r not in foreign], touched=touched, tracked=sorted(tracked - foreign),

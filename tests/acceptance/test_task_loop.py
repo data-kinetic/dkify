@@ -500,6 +500,22 @@ def test_a_foreign_edit_after_begin_is_neither_committed_nor_rolled_back(pyrepo:
     assert (pyrepo.root / "theirs.py").read_text() == "THEIRS = 2\n" and (pyrepo.root / "their_new.py").is_file()
 
 
+@pytest.mark.parametrize("mode", ["new", "leave"])
+def test_an_undeclared_sync_managed_edit_survives_a_red_verify(pyrepo: Repo, mode: str) -> None:
+    """#881 review: a background sync's .gitignore edit was not foreign, so a red verify restored it."""
+    cfg = pyrepo.root / ".dk/config.toml"
+    cfg.write_text(cfg.read_text() + f'\n[verify]\nundeclared = "{mode}"\n')
+    pyrepo.commit_all("mode")
+    pyrepo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    gi = pyrepo.root / ".gitignore"
+    theirs = gi.read_text() + "theirs/\n"
+    gi.write_text(theirs)  # a background `dkify sync`, mid-task
+    pyrepo.write("calc.py", "def add(a, b):\n    return a - b\n")
+    pyrepo.write("test_calc.py", "from calc import add\n\ndef test_add():\n    assert add(2, 2) == 4\n")
+    pyrepo.dk("task", "verify", "T001", expect=1)
+    assert gi.read_text() == theirs and not (pyrepo.root / "calc.py").exists()
+
+
 def test_undeclared_leave_keeps_new_files_out_too(pyrepo: Repo) -> None:
     cfg = pyrepo.root / ".dk/config.toml"
     cfg.write_text(cfg.read_text() + '\n[verify]\nundeclared = "leave"\n')
