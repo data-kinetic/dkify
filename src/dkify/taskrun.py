@@ -315,13 +315,14 @@ class Changes:
     touched: list[str]                            # everything that changed, pipeline included
     tracked: list[str] = field(default_factory=list)
     new_untracked: list[str] = field(default_factory=list)
+    foreign: list[str] = field(default_factory=list)  # changed, undeclared: not this task's to commit or roll back
 
 
-def changes(project: Path, snap: dict, declared: list[str] | None = None) -> Changes:
+def changes(project: Path, snap: dict, declared: list[str] | None = None, undeclared: str = "commit") -> Changes:
     """What this task changed. A sync-managed file (AGENTS.md, .gitignore, renders …) belongs to
     the task only when its row declares it; otherwise its change came from `dkify sync` (often
     a background `setup --sync-all`) or an earlier task, and is neither committed nor rolled
-    back here (tilly-tally: undeclared AGENTS.md and .gitignore landed in unrelated commits)."""
+    back here (tilly-tally). With `undeclared="leave"` and declared files, any other change is `foreign` (#754)."""
     pre = snap["pre_sha"]
     dirty: dict[str, str | None] = snap.get("dirty", {})
     diff = set(_z(str(git(project, "diff", "--name-only", "-z", "--no-renames", pre))))
@@ -344,8 +345,10 @@ def changes(project: Path, snap: dict, declared: list[str] | None = None) -> Cha
             return not r.startswith(LOCAL_ONLY) and bool(declared_touched(declared, [r])[0])
         return not is_sync_managed(r) or bool(declared_touched(declared, [r])[0])
 
-    return Changes(files=[r for r in touched if owned(r)], touched=touched,
-                   tracked=sorted(tracked), new_untracked=sorted(new))
+    foreign = {r for r in touched if undeclared == "leave" and declared and owned(r) and not is_pipeline(r)
+               and not declared_touched(declared, [r])[0]}  # another session's edit in a shared tree (#752)
+    return Changes(files=[r for r in touched if owned(r) and r not in foreign], touched=touched,
+                   tracked=sorted(tracked - foreign), new_untracked=sorted(new - foreign), foreign=sorted(foreign))
 
 
 def declared_touched(declared: list[str], touched: list[str]) -> tuple[list[str], list[str]]:
@@ -783,14 +786,20 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
     current = head(project)
     if current != snap["pre_sha"]:
         raise TaskError(f"HEAD moved from {snap['pre_sha'][:12]} to {current[:12]} since `task begin`; the agent must "
-                        f"not commit. `git reset --soft {snap['pre_sha'][:12]}` hands the changes back to verify")
+                        f"not commit. `dkify task rebegin {task_id}` keeps those commits and verifies only the "
+                        "uncommitted work from the new HEAD")
+    scope = "commit" if in_lane(project, task_id) else config.choice(cfg, "verify.undeclared", "leave")  # lane: its own tree
     try:
         with v.spans("changes"):
-            ch = v.ch = changes(project, snap, v.row.files)
+            ch = v.ch = changes(project, snap, v.row.files, str(scope))
     except gates.GitError as exc:
         raise TaskError(f"git could not list what {task_id} changed ({exc}); refusing green") from None
     emit.event("task.verify", f"{task_id} verify (run {run_id}): {len(ch.files)} changed file(s)",
                task=task_id, run_id=run_id, files=ch.files)
+    if ch.foreign:
+        emit.warn(f"{len(ch.foreign)} changed file(s) outside {task_id}'s declared paths are left as they are, neither "
+                  f"committed nor rolled back: {', '.join(ch.foreign[:5])}{' …' if len(ch.foreign) > 5 else ''}. If they "
+                  "are this task's, add them to its row in tasks.md and verify again", task=task_id, foreign=ch.foreign)
 
     # G3: an empty done, or a change row that touched none of its declared outputs, is not done.
     exempt = row.intent == "verify" or row.kind == "docs"
@@ -800,7 +809,8 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
                  "log": None, "reason": "no change outside .dk/"}], rejected="empty_done")
         _rotate(project, task_id, snap)
         emit.result({"task": task_id, "outcome": "gate_failed", "reason": "empty_done"},
-                    f"rejected: {task_id} changed nothing. next: do the work, then `dkify task verify {task_id}`; "
+                    f"rejected: {task_id} changed nothing" + (" it declares" if ch.foreign else "") +
+                    f". next: do the work, then `dkify task verify {task_id}`; "
                     f"if it truly needs no change, mark the row [intent:verify]")
         return 1
     untouched: list[str] = []
@@ -920,6 +930,32 @@ def features_name(project: Path, feature: str) -> str:
         raise TaskError(str(exc)) from None
 
 
+def rebegin(project: Path, task_id: str, feature: str | None) -> int:
+    """Adopt the current HEAD as an open task's base without touching a file (#874). The commits made since
+    `task begin` stay; verify then judges only what is still uncommitted. HEAD must descend from the old base."""
+    pointer, snap = _open(project, task_id)
+    if feature and features_name(project, feature) != snap["feature"]:
+        raise TaskError(f"{task_id} was opened in {snap['feature']}, not {feature}")
+    old, current = snap["pre_sha"], head(project)
+    if current == old:
+        emit.result({"task": task_id, "pre_sha": old, "adopted": []}, f"{task_id}: HEAD has not moved; nothing to do")
+        return 0
+    if str(git(project, "merge-base", old, current, check=False)).strip() != old:
+        raise TaskError(f"HEAD {current[:12]} does not descend from {task_id}'s base {old[:12]} (history was rewritten); "
+                        f"`dkify task abandon {task_id} --forget`, then `dkify task begin {task_id}`")
+    adopted = [line for line in str(git(project, "log", "--format=%h %s", f"{old}..{current}")).splitlines() if line]
+    still = set(_z(str(git(project, "diff", "--name-only", "-z", "--no-renames", current))))
+    dirty = {rel: blob for rel, blob in snap.get("dirty", {}).items() if rel in still}  # committed since: no longer dirt
+    fresh = {**snap, "pre_sha": current, "dirty": dirty, "rebegun_from": [*snap.get("rebegun_from", []), old]}
+    runlog.write_json(runlog.run_dir(project, snap["run_id"]) / "snapshot.json", fresh)
+    runlog.write_json(current_dir(project) / f"{task_id}.json", {**pointer, "pre_sha": current})
+    emit.event("task.rebegin", f"{task_id} rebased from {old[:12]} to {current[:12]}, adopting:" + "".join(
+               f"\n  {line}" for line in adopted), task=task_id, old=old, new=current, adopted=adopted)
+    emit.result({"task": task_id, "pre_sha": current, "adopted": adopted},
+                f"next: `dkify task verify {task_id}` (it judges only the uncommitted work from {current[:12]})")
+    return 0
+
+
 def abandon(project: Path, task_id: str, feature: str | None, forget: bool = False) -> int:
     from dkify import config
 
@@ -939,8 +975,9 @@ def abandon(project: Path, task_id: str, feature: str | None, forget: bool = Fal
         row = None
     if head(project) != snap["pre_sha"]:
         raise TaskError(f"HEAD moved since `task begin`; abandon rolls back to {snap['pre_sha'][:12]} only when "
-                        "HEAD is still there. Reset it first, or `--forget` to close without touching the tree")
-    ch = changes(project, snap, row.files if row else [])
+                        f"HEAD is still there. `dkify task rebegin {task_id}` adopts the new HEAD first, or `--forget` "
+                        "closes the task without touching the tree")
+    ch = changes(project, snap, row.files if row else [], str(config.choice(cfg, "verify.undeclared", "leave")))
     plan = plan_rollback(project, snap, ch, limits["protected"])
     refused = guard(plan, limits)
     if refused:
@@ -1100,6 +1137,8 @@ def _handler(action: str):
                 marker(project, task_id, "reported").unlink(missing_ok=True)
             if action == "begin":
                 return begin(project, task_id, args.feature)
+            if action == "rebegin":
+                return rebegin(project, task_id, args.feature)
             if action == "wait":
                 return wait(project, task_id, args.timeout)
             if action == "abandon" and args.forget:
@@ -1125,6 +1164,7 @@ def register(sub) -> None:
         "begin": "snapshot the tree and open a task (refuses held rows and unmet [needs:])",
         "verify": "check the change, run the gates; green commits + ticks, red saves the attempt and rolls back",
         "abandon": "roll back what the task changed (the attempt is kept under refs/dkify/attempts/)",
+        "rebegin": "adopt the current HEAD as an open task's base when commits landed since begin; touches no file",
         "wait": "block until a running `task verify` records its attempt, then print it: exit 0 done, 1 not done, "
                 "2 no verify running or recorded (or it died), 4 timed out (run it again)",
     }

@@ -139,6 +139,13 @@ max_files = 100
 # Refuse the whole rollback when the files it would remove total more megabytes than this.
 max_mb = 100
 
+[verify]
+# What a green `task verify` does with a changed file its row does not declare: leave (never commit or roll it
+# back; it is named, so a file that is the task's can be added to the row) or commit (the old sweep of every
+# change since `task begin`, which took other sessions' edits in a shared tree). A row with no declared files,
+# and a swarm lane's own worktree, always commit.
+undeclared = "leave"
+
 [capture]
 # The run bundle `task verify` writes (.dk/runs/<run_id>/): failures (invocation, diff and
 # timings for a non-green attempt; gate logs always), all (for every attempt), or off (nothing).

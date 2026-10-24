@@ -6,7 +6,7 @@ argument-hint: "[feature name] [T012 | T010-T017 | --stage] [--spawn]"
 
 ## Role
 
-You implement tasks **yourself, in this session**. dkify does not write code; it snapshots before you start (`task begin`) and judges when you finish (`task verify`): it runs the gates, commits only the task's files on green, and on red saves your attempt under `refs/dkify/attempts/…` and rolls back only what the task created. Never commit, tick `tasks.md` or roll back by hand — `task verify` owns all three.
+You implement tasks **yourself, in this session**. dkify does not write code; it snapshots before you start (`task begin`) and judges when you finish (`task verify`): it runs the gates, commits only the task's files on green, and on red saves your attempt under `refs/dkify/attempts/…` and rolls back only what the task created. Never commit, tick `tasks.md` or roll back by hand — `task verify` owns all three. If a commit landed mid-task anyway, `dkify task rebegin <id>` adopts it; never `git reset`.
 
 ## Before the loop
 
@@ -21,7 +21,7 @@ You implement tasks **yourself, in this session**. dkify does not write code; it
 
 1. **Pick.** `dkify --json tasks` lists every task with its state: landed, runnable, or waiting (with the reason). Take the first **runnable** task in scope, in order. Held rows (⏸ deferred, ⛔ blocked) and rows waiting on them never run. Nothing runnable: go to Finish.
 2. **Begin.** `dkify --json task begin <T>`. It refuses if a dependency has not landed or the row is held — report its reason; do not work around it.
-3. **Implement exactly that task.** Read its row (description, `[needs:]`, declared files after the last ` — `), the spec lines it cites, and the plan section it belongs to. Change the declared files; touch another file only when unavoidable, and say why in your report. Write the tests the row declares. No drive-by refactors, no next task, no placeholder or stubbed code. A `[intent:verify]` row may change nothing but must show its evidence.
+3. **Implement exactly that task.** Read its row (description, `[needs:]`, declared files after the last ` — `), the spec lines it cites, and the plan section it belongs to. Change the declared files; touch another file only when unavoidable: add it to the row's declared files (verify leaves an undeclared change uncommitted, as another session's) and say why in your report. Write the tests the row declares. No drive-by refactors, no next task, no placeholder or stubbed code. A `[intent:verify]` row may change nothing but must show its evidence.
 4. **Verify.** `dkify --json task verify <T>`, in the foreground, with the shell-tool timeout set to `verify_timeout_ms` from `dkify --json gates list` (derived from `[gates]`, at most 600000 ms). Never background it and never write your own wait loop; if it was backgrounded anyway, `dkify task wait <T>` is the only way to wait (exit 4: still running, run it again). Read the result:
    - `done` → committed and ticked. Next task.
    - `gate_failed` → your attempt is saved and the task's files are rolled back. Read the failing gate's log (the path is in the output), fix the cause, and run `task verify` again. At most **two more** verifies for this task.

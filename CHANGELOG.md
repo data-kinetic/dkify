@@ -2,6 +2,11 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
+## Unreleased
+
+- `task verify` commits only what a row declares: any other file changed since `task begin`, staged or not, is named and left alone, neither committed nor rolled back, so another session's edits in a shared tree stay theirs (#752, #754). `[verify] undeclared = "commit"` restores the old sweep; a row with no declared files and a swarm lane's own worktree still commit everything.
+- `dkify task rebegin <id>` adopts commits that landed since `task begin` without touching a file, replacing the `git reset --soft` hint that agents' permissions block and that pulled staged bookkeeping into the task commit (#874, #875).
+
 ## 3.10.1 (2026-10-21)
 
 - `/dk-specify`, `/dk-plan` and `/dk-auto` read `.dk/ground/` notes through `dkify ground status`, trust only fresh facts and write back what they learn, citing the merge-base when the cited paths are unchanged on the branch. `/dk-auto` commits `.dk/memory/decisions.md` and `.dk/ground/` with the plan. Codex runs `dkify ground status` without a prompt. `scripts/ground_cost.py` measures a planning run's grounding cost from a dkify checkout (Claude Code only).
