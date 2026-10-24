@@ -393,6 +393,9 @@ def init(root: Path, agents: list[str] | None, force: bool = False, ci: bool = F
             if seed:
                 tx.write(".dk/memory/attribution.md", seed[1].read_bytes())
         tx.mkdir(".dk/specs")
+        intents_readme = paths.resolve("templates/intents-readme.md", root)
+        if intents_readme and not (root / ".dk" / "intents" / "README.md").exists():
+            tx.write(".dk/intents/README.md", intents_readme[1].read_bytes())
         seed_ci(root, tx, ci)
         code = sync(root, tx=tx, quiet=True)
         if code:
