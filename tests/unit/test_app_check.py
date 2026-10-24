@@ -161,3 +161,26 @@ def test_the_cli_reads_committed_platform_assets_and_checks_the_pin_only(project
     (project / ".dk" / "app.toml").write_text((CORPUS / "invalid" / "pin-published__sha256-mismatch.toml").read_text())
     assert cli.main(["--json", "app", "check", "--only", "pin"]) == 1
     assert '"rule": "pin-published"' in capsys.readouterr().out
+
+
+def test_a_bare_list_release_index_is_read_and_a_malformed_one_is_a_usage_error(project, tmp_path, capsys):
+    """#848: dkav3's recorded index is a list or {"releases": [...]}, assets as text or {"base64": ...}; anything else,
+    such as `gh api .../releases` (assets a list of objects), exits 2 with a message, never a traceback."""
+    import base64
+
+    (project / ".dk" / "app.toml").write_text((CORPUS / "valid" / "dk-os.toml").read_text())
+    rows = json.loads((CORPUS / "releases.json").read_text())["releases"]
+    bare, encoded = tmp_path / "bare.json", tmp_path / "encoded.json"
+    bare.write_text(json.dumps(rows))
+    encoded.write_text(json.dumps([{**r, "assets": {n: {"base64": base64.b64encode(t.encode()).decode()}
+                                                     for n, t in r["assets"].items()}} for r in rows]))
+    assert app.release_index(project, str(bare)) == RELEASES == app.release_index(project, str(encoded))
+    assert cli.main(["app", "check", "--releases", str(bare)]) == 0
+    gh = tmp_path / "gh.json"
+    for planted in ('[{"tag_name": "platform-v1.0.0", "assets": []}]', '{"releases": 1}', "not json",
+                    '[{"tag_name": "platform-v1.0.0", "assets": {"SHA256SUMS": 1}}]'):
+        gh.write_text(planted)
+        capsys.readouterr()
+        assert cli.main(["app", "check", "--releases", str(gh)]) == 2
+        assert "Traceback" not in capsys.readouterr().err
+    assert cli.main(["app", "check", "--releases", str(tmp_path / "missing.json")]) == 2
