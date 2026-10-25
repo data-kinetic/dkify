@@ -29,6 +29,12 @@ const cases: [string, string[]][] = [
   ["git commit -m \"$(cat <<'EOF'\nfix: a > b, it's done\nEOF\n)\"", []],
   ["bash -c 'cd sub && echo > f.txt'; echo > g.txt", ["sub/f.txt", "g.txt"]],
   ["echo \"$(cd /tmp)\" > f.txt", ["f.txt"]],
+  // 027: a gh jq filter or Go template is data for gh, like --body; a redirect after it still writes
+  ["gh issue view 1 --jq '.body | capture(\"> (?<q>x)\")'", []],
+  ["gh api x -q '.a > 1 | .b'", []],
+  ["gh pr list --template '{{.n}} > y {{.m}}'", []],
+  ["gh api x --jq '.a' > out.json", ["out.json"]],
+  ["git log -q 'a > b c'", ["b"]],
   // shell_targets.json (#673's adversarial review) holds what bash itself did with each command
   ...(await Bun.file(new URL("./shell_targets.json", import.meta.url)).json()).map(
     (row: { command: string; targets: string[] }) => [row.command, row.targets] as [string, string[]]),

@@ -49,6 +49,10 @@ SHELL_CASES = [
     ("git commit -m \"$(cat <<'EOF'\nfix: a > b, it's done\nEOF\n)\"", []),
     ("bash -c 'cd sub && echo > f.txt'; echo > g.txt", ["sub/f.txt", "g.txt"]),
     ('echo "$(cd /tmp)" > f.txt', ["f.txt"]),
+    # 027: a gh jq filter or Go template is data for gh, like --body; a redirect after it still writes
+    ("gh issue view 1 --jq '.body | capture(\"> (?<q>x)\")'", []), ("gh api x -q '.a > 1 | .b'", []),
+    ("gh pr list --template '{{.n}} > y {{.m}}'", []), ("gh api x --jq '.a' > out.json", ["out.json"]),
+    ("git log -q 'a > b c'", ["b"]),
 ] + [(row["command"], row["targets"]) for row in SHELL_JSON]
 
 
