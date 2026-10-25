@@ -4,7 +4,9 @@
 # prints the comment above a key. A key takes a value of its default's type (seconds,
 # megabytes and days also take a fraction): `dkify config set`, `check` and `doctor` refuse any other.
 
-# Agents dkify renders skills, workers and hooks for: claude, codex, omp.
+# Agents dkify renders skills and workers for: claude, codex, omp, agy.
+# claude, codex, and omp also get hooks. agy is Antigravity: /dk-<name> skills in
+# .agents/skills and workers in .agents/agents. No agy hooks; its payload differs.
 agents = ["claude", "codex"]
 
 # Project stack. "auto" re-detects on every `dkify sync`: python, uv-workspace, node, go, rust, none.

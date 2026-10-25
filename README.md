@@ -1,6 +1,6 @@
 # dkify
 
-Spec-driven development for **Claude Code, Codex and OMP**. The agent does the work, natively, in its own session. `dkify` **reports and verifies**: what is true about your tasks, which can run in parallel, whether the gates pass, and what happened.
+Spec-driven development for **Claude Code, Codex, OMP, and Antigravity**. The agent does the work, natively, in its own session. `dkify` **reports and verifies**: what is true about your tasks, which can run in parallel, whether the gates pass, and what happened.
 
 **Current beta: 3.10.1.** Start with [the getting-started guide](GETTING_STARTED.md) for access, installation, agent setup and your first verified feature. Install from `main`; `dkify --version` identifies the version and commit. Versions are git tags (`vX.Y.Z`); see [CHANGELOG.md](CHANGELOG.md). There are no published wheels or GitHub Releases. Container instructions are in [containers/dkify/README.md](containers/dkify/README.md).
 
@@ -24,7 +24,7 @@ bash install.sh
 export PATH="$(uv tool dir --bin):$PATH"
 dkify --version
 cd /path/to/your-repo
-dkify init --agents codex             # choose claude, codex, omp or a comma-separated list
+dkify init --agents codex             # choose claude, codex, omp, agy or a comma-separated list
 dkify doctor
 ```
 

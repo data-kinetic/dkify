@@ -28,6 +28,9 @@ You are the **lead**. You plan the waves, dispatch workers, watch the board, re-
 <!-- only:omp -->
    Use the `task` tool with one batch: one entry per task, `agent: "dk-worker-<lane>"`, the prompt above as the task text. Do not set `isolated`: the worktree already exists.
 <!-- /only -->
+<!-- only:agy -->
+   Call `invoke_subagent` once, with every worker in the `Subagents` array: `TypeName` `dk-worker-<lane>`, `Prompt` the task text above, `Workspace` that task's worktree. The definitions live in `.agents/agents/`.
+<!-- /only -->
 3. **Board.** Each worker runs the commands in its brief (`task begin`, the work, `task verify`, all inside its worktree) and ends with one JSON line: `{"task", "outcome", "commit", "summary", "blocker"}`. As each returns, put that line on the board: `dkify swarm report --run <run> --from-json '<line>'`. A worker sends it once; a repeat report of the same line changes nothing. `dkify --json swarm status` shows the board: every lane, its outcome, log paths, and `next`.
 4. **Coordinate.**
    - A worker asking a question or going quiet: message it natively with the answer or a nudge. Never answer a scope question by inventing scope — ask the user.

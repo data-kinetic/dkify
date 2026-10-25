@@ -70,6 +70,7 @@ def agents_block(project: Path, cfg: dict, stack: str, owners: dict | None = Non
         "claude": "Claude Code: hooks block (exit 2) edits without a plan and feed tag violations back.",
         "codex": "Codex: the same hooks, after you approve them once in `/hooks` (untrusted projects skip them).",
         "omp": "OMP: the `.omp/extensions/dkify.ts` extension blocks and feeds back the same way.",
+        "agy": "Antigravity (`agy`): `/dk-<name>` skills live in `.agents/skills` and workers in `.agents/agents`. No agy hooks are installed; its hook payload is not the Claude or Codex one.",
     }
     enforcement = "\n".join(f"- {rows[a]}" for a in agents)
     enforcement += "\n- CI (`dkify check`) runs the same gates on every PR, whoever wrote it; it fails closed."

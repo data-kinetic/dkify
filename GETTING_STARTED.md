@@ -51,7 +51,7 @@ dkify doctor
 git status --short
 ```
 
-Choose `--agents claude` or `--agents omp` instead, or a comma-separated list for clients you actually use. Initialization writes `.dk/config.toml`, project memory, agent skills/hooks and managed instruction blocks. It registers this checkout for machine-wide sync; temporary-directory projects are intentionally excluded. Once installed, ordinary init/sync does not require a DK-OS connection.
+Choose `--agents claude`, `--agents omp`, or `--agents agy` (Antigravity) instead, or a comma-separated list for clients you actually use. Initialization writes `.dk/config.toml`, project memory, agent skills/hooks and managed instruction blocks. It registers this checkout for machine-wide sync; temporary-directory projects are intentionally excluded. Once installed, ordinary init/sync does not require a DK-OS connection.
 
 Read doctor's findings and fix the named prerequisite. Missing agent binaries, an unexpected CLI on PATH, stale renders and hook trust are distinct findings. Review the generated project files before committing them. Project configuration is layered over machine defaults; `dkify config` shows each effective value and its origin.
 

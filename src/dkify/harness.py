@@ -345,7 +345,7 @@ def verify(project: Path, name: str | None = None) -> list[dict]:
     if not known:
         return []
     if not agents:
-        raise UsageError("config `agents` names no supported agent (claude, codex, omp), so there are no renders "
+        raise UsageError("config `agents` names no supported agent (claude, codex, omp, agy), so there are no renders "
                          "to verify; set one with `dkify config set agents '[\"claude\"]'`")
     renders_na = None
     if sync is None:

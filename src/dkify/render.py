@@ -4,6 +4,7 @@ One canonical body per command (`share/commands/<name>.md`) becomes:
     claude  .claude/skills/<name>/SKILL.md   + .claude/agents/dk-*.md
     codex   .agents/skills/<name>/SKILL.md   + .codex/agents/dk-*.toml
     omp     reads .claude/skills and .agents/skills itself; gets .omp/agents/dk-*.md
+    agy     .agents/skills/<name>/SKILL.md   + .agents/agents/dk-*/agent.md
 
 The override is exact because it is resolved HERE (paths.resolve), not by agent
 precedence: Claude lets a user skill beat a project one, Codex shows both copies of a
@@ -22,7 +23,7 @@ from pathlib import Path
 
 from dkify import paths
 
-AGENTS = ("claude", "codex", "omp")
+AGENTS = ("claude", "codex", "omp", "agy")
 _ONLY = re.compile(r"<!-- only:([a-z,]+) -->\n?(.*?)<!-- /only -->\n?", re.S)
 
 
@@ -88,7 +89,7 @@ def _frontmatter(fields: dict) -> str:
 
 def skill(src: Source, agent: str) -> str:
     fields = {"name": src.name, "description": src.meta.get("description", "")}
-    if agent in ("claude", "omp") and src.meta.get("argument-hint"):
+    if agent in ("claude", "omp", "agy") and src.meta.get("argument-hint"):
         fields["argument-hint"] = src.meta["argument-hint"]
     return _frontmatter(fields) + for_agent(src.body, agent).lstrip("\n")
 
@@ -127,16 +128,32 @@ def worker_files(src: Source, agent: str, cfg: dict) -> dict[str, str]:
             out[f".codex/agents/{name}.toml"] = "\n".join(toml) + "\n"
         elif agent == "omp":
             out[f".omp/agents/{name}.md"] = _frontmatter({"name": name, "description": desc, "model": model}) + body
+        elif agent == "agy":
+            # Antigravity discovers workspace agents at .agents/agents/<name>/agent.md.
+            out[f".agents/agents/{name}/agent.md"] = _frontmatter({
+                "name": name, "description": desc, "model": model, "subagent": True, "mainAgent": False,
+            }) + body
     return out
 
 
 def skill_dirs_for(agents: list[str]) -> list[tuple[str, str]]:
-    """(skills dir, agent flavour) pairs: OMP reads .claude/skills and .agents/skills itself."""
+    """(skills dir, agent flavour) pairs.
+
+    OMP reads .claude/skills and .agents/skills itself. Antigravity (agy) reads
+    .agents/skills and invokes skills as /name. Codex rewrites those commands to
+    $name, so it keeps that directory when it is selected too.
+    """
     dirs = []
     if "claude" in agents:
         dirs.append((".claude/skills", "claude"))
-    if "codex" in agents or ("omp" in agents and "claude" not in agents):
-        dirs.append((".agents/skills", "codex" if "codex" in agents else "omp"))
+    if "codex" in agents or "agy" in agents or ("omp" in agents and "claude" not in agents):
+        if "codex" in agents:
+            flavour = "codex"
+        elif "agy" in agents:
+            flavour = "agy"
+        else:
+            flavour = "omp"
+        dirs.append((".agents/skills", flavour))
     return dirs
 
 
@@ -180,10 +197,12 @@ def owned_globs(cfg: dict) -> list[str]:
     globs = [".dk/runs/", ".dk/config.local.toml", ".dk/.sync.json"]
     if "claude" in agents:
         globs += [".claude/skills/dk-*/", ".claude/skills/lessons-learned/", ".claude/agents/dk-*.md"]
-    if "codex" in agents or "omp" in agents:
+    if "codex" in agents or "omp" in agents or "agy" in agents:
         globs += [".agents/skills/dk-*/", ".agents/skills/lessons-learned/"]
     if "codex" in agents:
         globs += [".codex/agents/dk-*.toml", ".codex/rules/dkify.rules"]
+    if "agy" in agents:
+        globs += [".agents/agents/dk-*/"]
     if "omp" in agents:
         pass  # nothing under .omp/ is ignored: OMP skips gitignored extensions (L0 spike 4)
     return globs

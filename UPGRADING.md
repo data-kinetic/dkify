@@ -99,7 +99,7 @@ Use `$dk-upgrade <plan-or-run-path>` in the current agent session for scoped ali
 ```bash
 cd your-repo
 dkify init                              # agents from ~/.dk/config.toml (default claude, codex)
-dkify init --agents claude,codex,omp    # or choose; add --ci for .github/workflows/dk.yml
+dkify init --agents claude,codex,omp,agy    # or choose; add --ci for .github/workflows/dk.yml
 ```
 
 Follow [the beta getting-started guide](GETTING_STARTED.md) to configure gates and tags, approve agent hooks and build a first feature. In Codex use `$dk-constitution` and `$dk-auto <brief>` then `$dk-build`; in Claude use `/dk-constitution` and `/dk-auto <brief>` then `/dk-build`.
