@@ -1,0 +1,25 @@
+# origin/main f87126ed, 2026-10-25T10:12:17Z: uv run --frozen pytest -rA tests/acceptance/test_repro_787.py
+>       assert out.returncode == 2 and "T001" in out.stderr, (out.returncode, out.stderr)  # main: 0, silent
+E       AssertionError: (0, '')
+E       assert (0 == 2)
+E        +  where 0 = CompletedProcess(args=['<repo>/.venv/bin/python', '-m', 'dkify', 'hook', 'plan-gate'], returncode=0, stdout='', stderr='').returncode
+<repo>/tests/acceptance/test_repro_787.py:33: AssertionError
+>       assert out.returncode == 0 and prepared["run"] in out.stdout, (out.returncode, out.stdout)  # main: 0, no output
+E       AssertionError: (0, '')
+E       assert (0 == 0 and '20261025T111218-dd446f' in '')
+E        +  where 0 = CompletedProcess(args=['<repo>/.venv/bin/python', '-m', 'dkify', 'hook', 'plan-gate'], returncode=0, stdout='', stderr='').returncode
+E        +  and   '' = CompletedProcess(args=['<repo>/.venv/bin/python', '-m', 'dkify', 'hook', 'plan-gate'], returncode=0, stdout='', stderr='').stdout
+<repo>/tests/acceptance/test_repro_787.py:39: AssertionError
+>           assert out.returncode == expect, f"dkify {' '.join(argv)} -> {out.returncode}\n{out.stdout}\n{out.stderr}"
+E           AssertionError: dkify swarm amend --run 20261025T111219-b25c89 --task T001 --add-file tests/test_a.py -> 2
+E             
+E             usage: dkify swarm [-h] <action> ...
+E             dkify swarm: error: argument <action>: invalid choice: 'amend' (choose from 'prepare', 'report', 'merge', 'status', 'abort')
+E             
+E           assert 2 == 0
+E            +  where 2 = CompletedProcess(args=['<repo>/.venv/bin/pyth...rm: error: argument <action>: invalid choice: 'amend' (choose from 'prepare', 'report', 'merge', 'status', 'abort')\n").returncode
+<repo>/tests/acceptance/test_swarm.py:57: AssertionError
+PASSED tests/acceptance/test_repro_787.py::test_main_today_merges_a_tick_plus_lead_edit_but_drops_the_lanes_declaration
+FAILED tests/acceptance/test_repro_787.py::test_a_lead_edit_to_a_file_a_live_lane_owns_is_blocked
+FAILED tests/acceptance/test_repro_787.py::test_a_lead_commit_on_the_feature_branch_mid_wave_is_warned
+FAILED tests/acceptance/test_repro_787.py::test_an_amended_declaration_and_a_lead_tasks_edit_both_survive_the_merge

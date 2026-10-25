@@ -1,0 +1,90 @@
+[
+ {
+  "id": "A1",
+  "severity": "info",
+  "title": "graph check: clean (no diagnostics)",
+  "location": {
+   "path": ".dk/specs/828-swarm-wave-integrity/tasks.md",
+   "line": 1
+  },
+  "source": "graph",
+  "fix": "none"
+ },
+ {
+  "id": "A2",
+  "severity": "medium",
+  "title": "Test rows could not share a wave: all three declared research/red-first.md",
+  "location": {
+   "path": ".dk/specs/828-swarm-wave-integrity/tasks.md",
+   "line": 26
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 1: one red-first-T0NN.md per test row; waves are now T001 | T002 T003 T004 | T005 | T006 | T007 | T008 T009 | T010 | T011 | T012 | T013 | T014."
+ },
+ {
+  "id": "A3",
+  "severity": "medium",
+  "title": "A subagent worker's shell write could be judged as a lead edit when its hook payload carries the lead's cwd",
+  "location": {
+   "path": ".dk/specs/828-swarm-wave-integrity/plan.md",
+   "line": 1
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 1: T004 tests a worker's `cd <lane> && echo x > a.py` with the lead's cwd (the shell lexer follows `cd`); plan.md Risks names the residual case (a relative shell write with no `cd`)."
+ },
+ {
+  "id": "A4",
+  "severity": "medium",
+  "title": "`guards.plan_gate = \"off\"` did not say whether the wave guard is off too",
+  "location": {
+   "path": ".dk/specs/828-swarm-wave-integrity/plan.md",
+   "line": 1
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 1: the guard honours `off` (config read only where it would act); T004 adds `test_plan_gate_off_turns_the_guard_off`, T007 implements it."
+ },
+ {
+  "id": "A5",
+  "severity": "low",
+  "title": "Spec edge cases 'two features each with a wave' and 'amended after the lane finished' had no test",
+  "location": {
+   "path": ".dk/specs/828-swarm-wave-integrity/spec.md",
+   "line": 1
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 1: `test_two_runs_are_guarded_independently` (T004), `test_an_amendment_after_the_lane_finished_still_lands` (T003)."
+ },
+ {
+  "id": "A6",
+  "severity": "low",
+  "title": "FR-013 (no doctor code, no config key) had no mechanical check",
+  "location": {
+   "path": ".dk/specs/828-swarm-wave-integrity/spec.md",
+   "line": 1
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 1: T010 and T014 record an empty `git diff f87126ed -- src/dkify/doctor.py src/dkify/config.py`."
+ },
+ {
+  "id": "A7",
+  "severity": "low",
+  "title": "dk-swarm.md has 884 bytes left under the 9 KiB lint cap",
+  "location": {
+   "path": "src/dkify/share/commands/dk-swarm.md",
+   "line": 1
+  },
+  "source": "dk-analyze",
+  "fix": "T008 replaces wording rather than adding paragraphs and may trim elsewhere; test_skill_lint enforces the cap."
+ },
+ {
+  "id": "A8",
+  "severity": "info",
+  "title": "Stage 2 is a stacked PR on Stage 1; Stage 2's files (nudge.py, test_nudge.py) do not overlap Stage 1's code files",
+  "location": {
+   "path": ".dk/specs/828-swarm-wave-integrity/tasks.md",
+   "line": 5
+  },
+  "source": "dk-analyze",
+  "fix": "none; if Nick prefers, Stage 2 can be rebased onto main and merged first: only CHANGELOG.md and capabilities.toml would conflict."
+ }
+]

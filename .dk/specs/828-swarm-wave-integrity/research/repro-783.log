@@ -1,0 +1,7 @@
+# origin/main f87126ed, 2026-10-25T10:12:20Z: uv run --frozen pytest -rA tests/unit/test_repro_783.py
+E       AssertionError: ('handoff', '3 nudges or no-change holds in a row without progress (max_consecutive=3)', 'stalled')
+E       assert (('handoff', '3 nudges or no-change holds in a row without progress (max_consecutive=3)', 'stalled') is None or 'handoff' != 'handoff')
+E       AssertionError: {'T002': {'id': 'T002', 'description': 'Add the token table', 'files': ['src/app/tokens.py'], 'status': 'runnable', ..... {'id': 'T003', 'description': 'Add the refresh endpoint', 'files': ['src/app/refresh.py'], 'status': 'runnable', ...}}
+E       assert ('T002' not in {'T002': {'id': 'T002', 'description': 'Add the token table', 'files': ['src/app/tokens.py'], 'status': 'runnable', ..... {'id': 'T003', 'description': 'Add the refresh endpoint', 'files': ['src/app/refresh.py'], 'status': 'runnable', ...}})
+FAILED tests/unit/test_repro_783.py::test_a_live_wave_is_not_a_stall - Assert...
+FAILED tests/unit/test_repro_783.py::test_the_packet_does_not_call_a_lane_runnable_with_no_attempts

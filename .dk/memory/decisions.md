@@ -345,3 +345,28 @@ Nick ruled on 2026-10-24, reviewing PR #881: "increase budget to 20000". `CORE_L
 **Decision**: feature 826 (#758). `dkify check`'s tags leg is unchanged. When no active error-severity tag exists and `check.require_tags` is not false, the AGENTS block says `dkify check` fails its tags leg until one is active and names both fixes, doctor reports one warning, `/dk-build` stops before any code when check's tags leg fails for want of a tag, and `/dk-constitution` says it when it ends with none. With every tag inactive the block says no tag is active instead of rendering an empty table.
 **Why**: the zero-tag failure is intended and tested (triage of 2026-10-21), but the context presented it as a normal state and a build ran six stages before CI said otherwise.
 **Consequences**: doctor exits 1 on such a project where it may have exited 0 (UPGRADING.md). A project that opted out (`require_tags = false`) sees no change.
+
+## D-20261025-rocksteady-grouping — five incidents, five features (2026-10-25)
+**Decision**: the incidents routed on 2026-10-24 are planned as 828-swarm-wave-integrity (#787 and #873, then #783; two stacked stages), 829 (#785, gate budget), 830 (#824, stage status), 831 (#825, the CI template) and 832 (#823, CLI-only A2A, Stage 0 only). #796 is closed by #902 (`taskrun.py:272-284`) and gets no plan.
+**Why**: #787, #873 and #783 share the swarm's state (manifests, lanes) and test fixtures; the other three touch disjoint code (`budget.py`, `stage.py`, the CI template) and merge in any order as separate PRs. One feature with stacked stages would make each wait on the others for no code reason.
+**Consequences**: five planning sets and five numbers exposed to collision with numbers taken elsewhere (`dkify feature rename` fixes a collision). Every branch appends here; `.gitattributes` gives this file `merge=union`.
+
+## D-20261025-swarm-active-record — one record tells the hook which wave is live (2026-10-25)
+**Decision**: feature 828 (#787). `swarm prepare` writes `.dk/runs/swarm-active.json` (per prepared run: feature, lead branch, base, `tasks.md` path, each lane's declared paths); `swarm amend` extends it; merge and abort remove the run's entry. The plan-gate hook reads only this file, and checks `swarm.json` only on the path where it would block or warn.
+**Why**: the hook budget is 80 ms; globbing every run's manifest scales with the number of waves (over fifty on Nick's 008). The manifests stay the truth; the record is derived and safe to lose.
+**Consequences**: a run prepared by an older dkify has no record and no guard.
+
+## D-20261025-lead-guard-scope — block lead edits to lane files; warn once about lead commits (2026-10-25)
+**Decision**: feature 828 (#787). While a wave is live, plan-gate blocks (exit 2) an edit in the lead checkout, on the lead branch, to a path a lane declares or was amended to, naming the task and the way out; it tells the agent once per session per run, without blocking, about history-changing git commands (commit, merge, cherry-pick, rebase, reset, revert, am, pull) and edits of the feature's `tasks.md`. `guards.plan_gate = "off"` turns it off.
+**Why**: an edit to a lane's file always becomes a merge conflict or a lane verified against another base; a lead commit to unrelated files (a deferral, a lesson) is often legitimate.
+**Consequences**: new plan-gate block text (a consumer-visible message); shell-write detection stays best effort, as plan-gate's.
+
+## D-20261025-own-row-merge — the merge adopts a lane's own-row edit the lead left alone (2026-10-25)
+**Decision**: feature 828 (#787, #873). `dkify swarm amend --run R --task T --add-file P` records an approved declaration in `swarm.json` (`amendments`) and the lane's row. At merge, recorded amendments are always added to the target's row, and a lane's edit of its own row is adopted when the target's copy of that row is unchanged since the wave's base; both land in the tick commit. Other lane edits to `tasks.md` are still named and dropped.
+**Why**: git's three-way rule applied per row; amendments are additions and never conflict. Nick restores the dropped row by hand after every single-task wave of dk-alchemy-v3 (39 waves, comment on #873).
+**Consequences**: `swarm.json` gains an optional key; the merge's `--json` result gains `adopted` and `amended`.
+
+## D-20261025-nudge-wave-rail — the nudge holds while a lane is alive (2026-10-25)
+**Decision**: feature 828 (#783). While a prepared wave of the active feature has an unfinished lane whose last sign of life (manifest creation, board line, lane attempt) is under an hour old, the stop-hook nudge holds with rail `wave`: no model call, no history row (so not counted toward `max_consecutive`), no human notice. The packet leaves the wave's rows out of `runnable` and shows each lane.
+**Why**: the lead is woken by its workers' completion; a nudge or handoff during the wave is noise, and the false handoff of #783 stopped a working build. The hour bounds a dead worker.
+**Consequences**: a fixed constant, no configuration key; packet gains `wave` and `counts.in_wave`.
