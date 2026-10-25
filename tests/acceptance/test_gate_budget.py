@@ -15,8 +15,6 @@ import textwrap
 import time
 from pathlib import Path
 
-import pytest
-
 from test_task_loop import FEATURE, GEN_TASKS, Repo, make_repo
 
 #: A second dkify line (3.0) holding slots: the `dk.gate-budget.v1` protocol only, no dkify import.
@@ -157,6 +155,7 @@ def test_a_second_session_waits_visibly_until_the_first_gives_the_budget_back(tm
 def test_a_task_with_no_slot_is_env_failed_and_keeps_its_work(tmp_path: Path) -> None:
     """A dkify 3.0 gate (the protocol-only holder) has the whole budget: the 3.6 gate never runs."""
     repo = make_repo(tmp_path, GEN_TASKS, config=_gates("true", 1) + "budget_timeout_s = 1\n")
+    repo.env.pop("DK_GATE_SLOT_PID", None)  # a real gate's grant is its ancestor's here (#785): this suite is no nested gate
     ready = tmp_path / "ready"
     holder = subprocess.Popen([sys.executable, "-c", PROTOCOL_ONLY_HOLDER, "1", str(ready)], env=repo.env)
     try:
@@ -213,7 +212,6 @@ def test_a_dkify_run_inside_a_gate_runs_inside_that_gates_grant(tmp_path: Path) 
     assert "inner got 2" in next((inner.root / ".dk/runs").glob("*/gates/g.log")).read_text()
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T004: a live ancestor's grant does not yet cover a nested gate in another budget")
 def test_a_dkify_run_inside_a_gate_with_another_home_runs_inside_that_gates_grant(tmp_path: Path) -> None:
     """#785: the inner dkify has another DKIFY_HOME whose single slot another process keeps. Its parent, the outer
     gate's dkify, holds no slot there, yet its process tree is already inside the outer grant: no queueing."""

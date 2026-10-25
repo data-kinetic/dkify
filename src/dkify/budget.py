@@ -8,8 +8,8 @@ one JSON record naming its holder, and `{}` once given back. The kernel frees a 
 Waiters queue (#734): one that finds no slot takes a ticket, `wait-<ns>-<pid>.lock`, flocked while it waits, and only
 the oldest live ticket may take slots, so a 1-slot gate is not starved by repeated large grants. A ticket whose
 waiter died is unlocked, and the next waiter deletes it. A 3.0 holder takes no ticket: it still takes free slots.
-A gate's children get DK_GATE_SLOT_PID, the pid holding its slots: a nested `dkify task verify` runs inside that
-grant instead of waiting for slots its own parent holds (#730), but only while that pid is alive and holds slots.
+A gate's children get DK_GATE_SLOT_PID, the pid holding its slots: a nested `dkify task verify` runs inside that grant
+(#730) while that pid is alive and holds slots here, or is a proper ancestor (its grant elsewhere counts it, #785).
 """
 
 from __future__ import annotations
@@ -17,8 +17,9 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import subprocess
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 from dkify import emit, paths
@@ -90,6 +91,28 @@ def _alive(pid: int) -> bool:
     return True
 
 
+def _parents() -> dict[int, int]:
+    """pid -> parent pid of every process: each /proc/<n>/stat on Linux, else one `ps` (5 s); {} when that fails."""
+    try:
+        if os.path.isdir("/proc/self"):
+            rows = []
+            for n in filter(str.isdigit, os.listdir("/proc")):
+                with suppress(OSError, IndexError):  # gone meanwhile: nobody's ancestor now
+                    rows.append((n, Path(f"/proc/{n}/stat").read_text().rsplit(")", 1)[1].split()[1]))
+        else:
+            ps = subprocess.run(["ps", "-axo", "pid=,ppid="], capture_output=True, text=True, timeout=5)
+            rows = [line.split() for line in ps.stdout.splitlines()] if ps.returncode == 0 else []
+        return {int(pid): int(ppid) for pid, ppid in rows}
+    except (OSError, ValueError, subprocess.SubprocessError):  # no `ps` (a minimal container), slow or unreadable
+        return {}
+
+
+def _ancestor(pid: int) -> bool:
+    """Whether `pid` is on this process's chain of parents (itself excluded), at most 64 steps up."""
+    parents, at = _parents(), os.getpid()
+    return any((at := parents.get(at)) == pid for _ in range(64))
+
+
 def _granted(directory: Path, pid: int) -> int:
     """Under the turnstile: how many held slots name live holder `pid` of this host (0: a stale DK_GATE_SLOT_PID)."""
     count = 0
@@ -159,13 +182,17 @@ def hold(cfg: dict, gate: str, want: int | None, context: dict):
     directory.mkdir(parents=True, exist_ok=True)
     late = f"no slot in the machine's gate budget ({total}) within {limit}s; "
     started, said, ticket = time.monotonic(), False, None
-    holder = str(context.get("DK_GATE_SLOT_PID") or "")
+    holder, n = str(context.get("DK_GATE_SLOT_PID") or ""), str(context.get("DK_GATE_WORKERS") or "")
     if holder.isdigit() and int(holder) > 0 and _alive(int(holder)):
         with _turnstile(directory, gate, started + limit, late):
             reused = _granted(directory, int(holder))
+        where = f"pid {holder} ({reused} slots)"
+        if ancestor := not reused and _ancestor(int(holder)):  # its slots are in another budget directory (#785)
+            reused = max(1, int(n) if n.isdecimal() else 1)
+            where = f"its ancestor pid {holder} ({reused} workers, held in another gate budget)"
         if reused:
-            emit.event("gate.reuse", f"  gate budget: {gate} runs inside the grant of pid {holder} ({reused} slots) "
-                       "and takes none of its own", gate=gate, holder=int(holder), workers=min(want, reused))
+            emit.event("gate.reuse", f"  gate budget: {gate} runs inside the grant of {where} and takes none of"
+                       " its own", gate=gate, holder=int(holder), workers=min(want, reused), ancestor=ancestor)
             yield Grant(min(want, reused), int(holder))
             return
     record = json.dumps({"format": FORMAT, "pid": os.getpid(), "host": os.uname().nodename, "gate": gate,
