@@ -4,7 +4,7 @@ Short-lived context for this feature, read at the start of every session that wo
 
 ## Key constraints
 
-- Stage 0 (this plan) only is done. Stage 1 waits for T001: Nick's merge of the planning PR (O1, ≈170 core lines) or his ruling, signed by Philipp in `verification/T001.md`.
+- Stage 0 (this plan) only is done. Stage 1 waits for T001: the merge of the planning PR (O1, ≈170 core lines) or Philipp's ruling, signed by Philipp in `verification/T001.md`.
 - Principles that bind it: 2 (refusals prove nothing was written; interop against the real script), 3 (stdlib, polling), 5 (dk-os's on-disk format unchanged). No principle tags active.
 - Core: 18,397 of 20,000 on f87126ed; ≈1,100 left after 827 and 828–831. Estimate S1 ≈150, S2 ≈20; stop at +20% over a stage's estimate. No doctor code, no configuration key.
 - No dk-os code in this repository (its history becomes public): hand-written fixture; the real script via `DK_A2A_SCRIPT`.
@@ -17,8 +17,8 @@ Short-lived context for this feature, read at the start of every session that wo
 
 ## Open questions
 
-- [ ] Nick: O1 (recommended) or O2/O3 — the Stage 0 PR asks.
-- [ ] Nick: release after launch per #879 K6 (assumed).
+- [x] Philipp: O1 (ruled 2026-10-25); the Stage 0 PR states it.
+- [ ] Philipp: release after launch per #879 K6 (assumed).
 
 ## Pointers
 

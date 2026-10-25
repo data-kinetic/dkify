@@ -7,7 +7,7 @@ Planned on 2026-10-25 against origin/main f87126ed (dkify 3.10.1). Row grammar: 
 
 Stages (stage-status.md): S0 this plan (no rows); S1 the mailbox (T001–T008, one PR); S2 wait, brief and guidance (T009–T013, one PR stacked on S1). Phase headings are wave barriers.
 
-The gate T001. Nothing in Stage 1 or later starts before it: phase order makes every later row depend on it. When Nick has merged the Stage 0 PR (accepting O1, plan.md "The budget question") or ruled otherwise, Philipp writes the ruling (its words, date and where it was given) on the **Signed-off-by** line of `verification/T001.md` and removes T001's ⏸ and its parenthesis (a `/dk-stage replan` entry). A ruling for O2 or O3 replans Stages 1–2 before T001 runs. An agent never fills a Signed-off-by line.
+The gate T001. Nothing in Stage 1 or later starts before it: phase order makes every later row depend on it. When the Stage 0 PR is merged (accepting O1, plan.md "The budget question") or Philipp has ruled otherwise, Philipp writes the ruling (its words, date and where it was given) on the **Signed-off-by** line of `verification/T001.md` and removes T001's ⏸ and its parenthesis (a `/dk-stage replan` entry). A ruling for O2 or O3 replans Stages 1–2 before T001 runs. An agent never fills a Signed-off-by line.
 
 Lanes: the store's refusal and write-once rules (T005) and the session-brief hook every session runs (T011) on premium with no fallback; other code and every test row on mid with premium as the fallback; setup, the ruling record and docs on fast with mid as the fallback; proof rows on mid.
 
@@ -20,7 +20,7 @@ Gate: `uv run --frozen dkify task verify <T>` (this checkout's dkify), through t
 
 ## Phase 1 — The ruling
 
-- [ ] ⏸ T001 (deferred — operator-sign-off: Nick merges the Stage 0 PR, accepting O1's ≈170 core lines, or rules O2/O3; Philipp records it in verification/T001.md, then removes the hold) [kind:setup] [model:fast] [fallback:mid] Record the ruling: quote `verification/T001.md`'s Ruling, Given and Signed-off-by lines under "Key constraints" in `memory/context.md` and tick its open question; if the ruling is not O1, stop and run `/dk-stage replan` instead — `.dk/specs/832-cli-a2a-mailbox/memory/context.md`
+- [ ] ⏸ T001 (deferred — operator-sign-off: the Stage 0 PR is merged, accepting O1's ≈170 core lines, or Philipp rules O2/O3; Philipp records it in verification/T001.md, then removes the hold) [kind:setup] [model:fast] [fallback:mid] Record the ruling: quote `verification/T001.md`'s Ruling, Given and Signed-off-by lines under "Key constraints" in `memory/context.md` and tick its open question; if the ruling is not O1, stop and run `/dk-stage replan` instead — `.dk/specs/832-cli-a2a-mailbox/memory/context.md`
 
 ## Phase 2 — Stage 1 setup
 

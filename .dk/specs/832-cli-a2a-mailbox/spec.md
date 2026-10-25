@@ -88,7 +88,7 @@ Sessions still on `a2a.mjs` and sessions on `dkify a2a` read and write the same 
 
 ## Assumptions
 
-- Stage 0 is this planning PR only. Stages 1–2 are planned as rows behind a hold until Nick merges the planning PR, which records the core-line choice (plan.md, The budget question). A Stage 3 HTTP transport to `/v1/messages` is named, not planned: it waits for a reachable dk-os instance.
+- Stage 0 is this planning PR only. Stages 1–2 are planned as rows behind a hold until the planning PR is merged, which records the core-line choice (plan.md, The budget question). A Stage 3 HTTP transport to `/v1/messages` is named, not planned: it waits for a reachable dk-os instance.
 - The file transport is same-machine, as the script: the sessions that use it today share one Mac.
 - The release follows #879 K6 (after launch); building on main is not a release.
 
@@ -96,7 +96,7 @@ Sessions still on `a2a.mjs` and sessions on `dkify a2a` read and write the same 
 
 ### Session 2026-10-25
 
-- Q: Where does the code live: core, a plugin, or a separate package? → A: Core, lean (`src/dkify/a2a.py`, ≈170 lines, within the 20,000 cap with the queued features), recorded as D-20261025-a2a-in-core with all three costed; Nick's merge of the planning PR confirms it or rules another. (source: assumption) #879 K6 asks for "built-in A2A", and only core can surface unread messages in the session brief.
+- Q: Where does the code live: core, a plugin, or a separate package? → A: Core, lean (`src/dkify/a2a.py`, ≈170 lines, within the 20,000 cap with the queued features), recorded as D-20261025-a2a-in-core with all three costed; the merge of the planning PR confirms it, unless Philipp rules another. (source: assumption) #879 K6 asks for "built-in A2A", and only core can surface unread messages in the session brief.
 - Q: New envelope or the script's? → A: The script's `dkos.a2a.v1`, byte-compatible on disk. (source: assumption) Three repositories' sessions use it today; the API's envelope is the same fields, so a later HTTP transport changes how a message travels, not what it says.
 - Q: Which credential patterns? → A: dkify's packaged `secret-patterns.json` (14, shared with gates and validate) plus the script's URL-with-password shape, kept in the module. (source: assumption) One list to maintain; the extra shape is a2a-specific.
 - Q: How does a session learn of a message? → A: A bounded `inbox --wait` and an unread count in the session brief for the addresses registered with this project as their `repo` (the script's `register --repo`); no daemon, no configuration key. (source: assumption) The issue asks for bounded waiting and start checks; a daemon is an agent loop the issue excludes; the registration already says which project an address works in.

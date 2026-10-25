@@ -347,7 +347,7 @@ Nick ruled on 2026-10-24, reviewing PR #881: "increase budget to 20000". `CORE_L
 **Consequences**: doctor exits 1 on such a project where it may have exited 0 (UPGRADING.md). A project that opted out (`require_tags = false`) sees no change.
 
 ## D-20261025-a2a-in-core — `dkify a2a` lives in core, lean (2026-10-25)
-**Decision**: feature 832 (#823). The CLI-only mailbox is one core module, `src/dkify/a2a.py`, about 170 lines with its session-brief line, not a dkify plugin and not a separate package. It fits the 20,000 cap with 827 and 828–831 queued; no raise is asked. Nick's merge of the Stage 0 PR confirms it; a ruling for a plugin or a package replans Stages 1–2.
+**Decision**: feature 832 (#823). The CLI-only mailbox is one core module, `src/dkify/a2a.py`, about 170 lines with its session-brief line, not a dkify plugin and not a separate package. It fits the 20,000 cap with 827 and 828–831 queued; no raise is asked. Philipp chose it on 2026-10-25 and the merge of the Stage 0 PR confirms it; a ruling for a plugin or a package replans Stages 1–2.
 **Why**: only core can surface unread messages at session start (plugins have skills, no hooks), which is the issue's "replies do not reach an idle session"; #879 K6 names "built-in A2A". A plugin costs a private marketplace and per-project installs; a package is a second tool to version.
 **Consequences**: ≈11% of what is left under the cap after the queue; it adds to #740's 4.0 reduction target. A second top-level package in the wheel was rejected: it would hide real lines from `test_core_line_budget`.
 

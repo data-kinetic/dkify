@@ -96,7 +96,7 @@
    "line": 1
   },
   "source": "dk-analyze",
-  "fix": "none; Nick's merge of Stage 0 confirms it (T001)."
+  "fix": "none; the merge of Stage 0 confirms it (T001)."
  },
  {
   "id": "A10",

@@ -19,7 +19,7 @@ the release follows #879 K6 (after launch).
 
 **Entry gate**: the planner brief of 2026-10-25; 832 free on main, on the remote and in every local ref
 **Exit gate type**: code-only-safe
-**Exit gate**: spec, plan, contracts, stage-status and tasks committed on the local branch; graph check clean; analysis.json with no open critical or high finding; Philipp opens the planning PR and Nick merges it, which accepts O1 (≈170 core lines) or rules O2/O3
+**Exit gate**: spec, plan, contracts, stage-status and tasks committed on the local branch; graph check clean; analysis.json with no open critical or high finding; Philipp opens the planning PR and it is merged, which accepts O1 (≈170 core lines) unless Philipp rules O2/O3
 **Task range**: none (planning artefacts only; `dkify stage close` needs rows, so the pointer moves to Stage 1 by a Replan history entry once the planning PR merges)
 **Delegated via**: planner session (spec, clarify, plan, tasks, graph check, analyze)
 **PR**: not opened
@@ -27,7 +27,7 @@ the release follows #879 K6 (after launch).
 
 ## Stage 1 — The mailbox ⏳
 
-**Entry gate**: Stage 0 merged; Nick's ruling recorded on verification/T001.md's Signed-off-by line by Philipp, and T001's hold removed by a Replan history entry
+**Entry gate**: Stage 0 merged; Philipp's ruling recorded on verification/T001.md's Signed-off-by line by Philipp, and T001's hold removed by a Replan history entry
 **Exit gate type**: code-only-safe
 **Exit gate**: T001–T008 landed + full gate green + PR merged; interop with dk-os `a2a.mjs` proven both ways (T008, not skipped); `src/dkify` delta ≤ ≈150 + 20%
 **Task range**: T001-T008
@@ -35,7 +35,7 @@ the release follows #879 K6 (after launch).
 **PR**: not opened
 **Merge sha**: —
 
-- ⏸ T001 — Record Nick's ruling on the core-line choice
+- ⏸ T001 — Record the ruling on the core-line choice
 - ⏳ T002 — Baseline: core lines, `--version`, brief time, the script's last commit, node
 - ⏳ T003 — Store tests, red first
 - ⏳ T004 — CLI and interop tests, red first
@@ -45,7 +45,7 @@ the release follows #879 K6 (after launch).
 - ⏳ T008 — Stage 1 proof
 
 **Deferred from Stage 1** (with explicit reason + natural reschedule):
-- ⏸ T001 — operator-sign-off: Nick's merge of the Stage 0 PR (O1) or his ruling for O2/O3 — natural reschedule: the day the planning PR merges; Philipp signs and removes the hold, then T001 runs first — preconditions doc: verification/T001.md
+- ⏸ T001 — operator-sign-off: the merge of the Stage 0 PR (O1) or Philipp's ruling for O2/O3 — natural reschedule: the day the planning PR merges; Philipp signs and removes the hold, then T001 runs first — preconditions doc: verification/T001.md
 
 ## Stage 2 — Wait, session brief, guidance ⏳
 
@@ -71,4 +71,4 @@ the release follows #879 K6 (after launch).
 
 (none)
 
-**Next action**: Philipp opens the Stage 0 planning PR (spec, plan, contracts, tasks) with the core-line choice up front; after Nick merges it, sign verification/T001.md, remove T001's hold with a Replan entry, and run Stage 1 with /dk-implement.
+**Next action**: Philipp opens the Stage 0 planning PR (spec, plan, contracts, tasks) with the core-line choice up front; after it is merged, sign verification/T001.md, remove T001's hold with a Replan entry, and run Stage 1 with /dk-implement.

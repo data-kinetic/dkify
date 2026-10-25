@@ -94,7 +94,7 @@ Red-first: tests import the module inside each test, `xfail(strict=True, raises=
 
 | Stage | Rows | PR | Gate |
 |---|---|---|---|
-| 0 — spec and plan | none | this PR | Nick merges it (accepts O1, or rules O2/O3 → replan) |
+| 0 — spec and plan | none | this PR | merged (accepts O1, unless Philipp rules O2/O3 → replan) |
 | 1 — the mailbox | T001 (held: the ruling), T002–T008 | one PR | interop both ways; refusals write nothing; core within estimate |
 | 2 — wait, brief, guidance | T009–T013 | one PR, stacked | wait and brief tests; brief time; docs |
 | 3 — HTTP transport to `/v1/messages` | not planned | — | a reachable dk-os instance |
@@ -111,10 +111,10 @@ Additive command; nothing changes for projects that do not use it. The interim s
 | 2 | D-20261025-a2a-script-format: the on-disk format and arguments are `a2a.mjs`'s, byte for byte | three repositories use it now; the API envelope is the same fields | a dkify envelope (a flag day) |
 | 3 | D-20261025-a2a-brief-by-registration: the brief counts unread for addresses registered with this project as `repo` | no configuration key; the registration already says where an address works | an `a2a.address` key; an env var per session |
 
-## For Nick (the planning PR asks)
+## Decisions (the planning PR states them)
 
-- **The core-line choice**: O1 (≈170 lines, recommended) or O2/O3 (0 lines, lose the session-start count). Merging this PR accepts O1.
-- **Release timing**: per #879 K6, after launch; Stages 1–2 can land on main before.
+- **The core-line choice**: Philipp chose O1 (≈170 lines) over O2/O3 (0 lines, lose the session-start count), 2026-10-25. Merging this PR accepts it.
+- **Release timing**: per #879 K6, after launch; Stages 1–2 can land on main before (Philipp decides).
 - **dk-os's script**: keep it as the reference until Stage 1 is installed in dk-os, then point its guidance at `dkify a2a` (a dk-os change, not this feature).
 
 ## Risks

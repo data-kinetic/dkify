@@ -36,7 +36,7 @@ Planned 2026-10-25 against origin/main f87126ed (dkify 3.10.1). dk-os references
 | O3. A separate package (`dk-a2a`, installed beside dkify) | 0 | the commands as their own CLI | a second tool to version, install and pin in CI images; no brief hook unless dkify learns to call it (core lines again) | the single install; the session-start count |
 | (rejected) A second top-level package in the same wheel (`src/dkify_a2a`) | 0 measured | as O1 | games the measure: `test_core_line_budget` counts `src/dkify/**` only, so the lines are real and uncounted | the budget's honesty |
 
-O1 is chosen: it is the only option that delivers US4's session-start count without core lines anyway, and it is what #879 K6 names. It fits the current cap with the queue (no raise asked). The planning PR states the cost; Nick's merge of it is the confirmation, and a ruling for O2 or O3 replans Stages 1–2 (T001).
+O1 is chosen: it is the only option that delivers US4's session-start count without core lines anyway, and it is what #879 K6 names. It fits the current cap with the queue (no raise asked). The planning PR states the cost; its merge is the confirmation, and a ruling by Philipp for O2 or O3 replans Stages 1–2 (T001).
 
 ## R4 — Security
 
