@@ -9,7 +9,7 @@ updated: "2026-10-25"
 version: "1.0.0"
 appetite: "one stage, two or three PRs"
 issues: [901]
-features: []
+features: ["849-project-dkify-pins"]
 ---
 
 # Intent: each repo runs the dkify it pins, and an upgrade says what it changes first

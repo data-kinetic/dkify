@@ -1,0 +1,57 @@
+[
+ {
+  "id": "A2",
+  "severity": "medium",
+  "title": "Pending clarification: does an install with listed changes need DKIFY_YES?",
+  "location": {
+   "path": ".dk/specs/849-project-dkify-pins/spec.md",
+   "line": 187
+  },
+  "source": "dk-analyze",
+  "fix": "Owner decides before T010. The plan builds consent as required (plan Risks); print-only is a one-line default change"
+ },
+ {
+  "id": "A3",
+  "severity": "medium",
+  "title": "FR-003's add path cannot run end to end offline; T005's test covers list, remove and the refusals only",
+  "location": {
+   "path": ".dk/specs/849-project-dkify-pins/tasks.md",
+   "line": 5
+  },
+  "source": "dk-analyze",
+  "fix": "T005 runs the upgrade build tests it shares through T004, and skips a network add without network, saying so in the test output"
+ },
+ {
+  "id": "A4",
+  "severity": "low",
+  "title": "The plan lists tests/acceptance/test_doctor.py; T003 declares tests/unit/test_upgrade_doctor.py, where ci_findings is tested today",
+  "location": {
+   "path": ".dk/specs/849-project-dkify-pins/plan.md",
+   "line": 67
+  },
+  "source": "dk-analyze",
+  "fix": "Change the plan's Project structure line to tests/unit/test_upgrade_doctor.py"
+ },
+ {
+  "id": "A5",
+  "severity": "low",
+  "title": "T009 and T010 share tests/acceptance/test_install_impact.py; the graph serialises them (correct), so T010 extends T009's file",
+  "location": {
+   "path": ".dk/specs/849-project-dkify-pins/tasks.md",
+   "line": 24
+  },
+  "source": "dk-analyze",
+  "fix": "None needed; T010 extends T009's test file"
+ },
+ {
+  "id": "A6",
+  "severity": "info",
+  "title": "No jev in gates.plugins; dk-analyze did the coverage pass itself: every FR-001..FR-012 and SC-001..SC-005 maps to at least one task",
+  "location": {
+   "path": ".dk/specs/849-project-dkify-pins/tasks.md",
+   "line": 1
+  },
+  "source": "dk-analyze",
+  "fix": "None"
+ }
+]
