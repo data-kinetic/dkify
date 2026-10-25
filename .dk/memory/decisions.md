@@ -345,3 +345,12 @@ Nick ruled on 2026-10-24, reviewing PR #881: "increase budget to 20000". `CORE_L
 **Decision**: feature 826 (#758). `dkify check`'s tags leg is unchanged. When no active error-severity tag exists and `check.require_tags` is not false, the AGENTS block says `dkify check` fails its tags leg until one is active and names both fixes, doctor reports one warning, `/dk-build` stops before any code when check's tags leg fails for want of a tag, and `/dk-constitution` says it when it ends with none. With every tag inactive the block says no tag is active instead of rendering an empty table.
 **Why**: the zero-tag failure is intended and tested (triage of 2026-10-21), but the context presented it as a normal state and a build ran six stages before CI said otherwise.
 **Consequences**: doctor exits 1 on such a project where it may have exited 0 (UPGRADING.md). A project that opted out (`require_tags = false`) sees no change.
+
+## D-20261026-headless-plan-assumes — headless /dk-plan records assumptions and plans (2026-10-26)
+**Decision**: feature 834 (#802, DKOSPLAT-122). Philipp chose on 2026-10-25 (K2, question UI) that `/dk-plan` with no person to answer answers each open ordinary `[NEEDS CLARIFICATION]` marker as a recorded assumption under `## Clarifications` (`(source: assumption)`, one-line rationale) and writes `plan.md`, as `/dk-auto` does. A marker that needs facts only a person has stays `Pending`, is a risk in the plan and counts in `Open:`. Interactive runs still stop and name the markers. dkify #809 (the feature rename) stays as merged.
+**Why**: six of six note-writing runs in #802 ended "successfully" with no `plan.md`; a success with no plan is a silent failure.
+**Consequences**: skill text only, 0 core lines; the rendered `dk-plan` body stays within 9 KiB.
+
+## D-20261026-headless-plan-proof — a script proves it with a headless run (2026-10-26)
+**Decision**: feature 834. `scripts/headless_plan_check.py` has a pure `check()` under unit test and a live runner (`claude -p`, capped cost) used once on f87126ed's skill and once on the branch's. It is a manual proof, not a gate.
+**Why**: a model run is too slow and costly for the gate, and the failure cannot be shown by words alone.
