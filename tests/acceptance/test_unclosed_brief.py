@@ -11,8 +11,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 sys.path.insert(0, str(Path(__file__).parent))
 from test_tasks_graph_stage import DKIFY, FEATURE, project  # noqa: E402,F401
 
@@ -27,8 +25,6 @@ def _context(out: subprocess.CompletedProcess) -> str:
     return json.loads(out.stdout)["hookSpecificOutput"]["additionalContext"]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="red until T005: the brief does not yet name an unclosed stage (#824)")
 def test_the_session_brief_names_an_unclosed_stage(project) -> None:
     # Stage 1's tasks (T001 ticked, T002 landed) are done; the pointer has moved on to Stage 2.
     path = project.feature / "stage-status.md"

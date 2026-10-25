@@ -694,6 +694,24 @@ def session_end(root: Path, payload: dict) -> int:
     return 0
 
 
+def unclosed_brief(root: Path, feature_dir: Path, text: str) -> list[str]:
+    """One line naming the stages whose every task landed or is deferred but are not closed (#824), or none. Task
+    state (and its one git call) is read only when stage-status.md alone shows a candidate; never fails the brief."""
+    try:
+        from dkify import stage
+
+        sf = stage.parse_text(text)
+        if not stage.candidates(sf):
+            return []
+        from dkify import state
+
+        found = stage.unclosed(sf, state.view(root, feature_dir), feature_dir)
+    except Exception:
+        return []
+    names = ", ".join(f"Stage {u['number']}" for u in found)
+    return [f"dkify: not closed, every task landed or deferred: {names}. dkify stage status says what each waits on."] if found else []
+
+
 def brief(root: Path, payload: dict) -> int:
     if AGENT == "codex":
         note_codex_hooks(root)
@@ -704,9 +722,11 @@ def brief(root: Path, payload: dict) -> int:
         lines.append(f"dkify: working on feature {feature} (.dk/specs/{feature}/).")
         status = root / ".dk" / "specs" / feature / "stage-status.md"
         if status.is_file():
-            nxt = [l for l in status.read_text().splitlines() if l.startswith("**Next action**")]
+            text = status.read_text(encoding="utf-8", errors="replace")
+            nxt = [l for l in text.splitlines() if l.startswith("**Next action**")]
             if nxt:
                 lines.append(nxt[-1])
+            lines += unclosed_brief(root, status.parent, text)
     else:
         lines.append(f"dkify: no active feature on this branch. {cmd('dk-specify')} starts one.")
     lines.append("Read .dk/memory/principles.md and lessons.md before non-trivial work.")
