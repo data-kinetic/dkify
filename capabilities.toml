@@ -1092,5 +1092,15 @@ tests = [
   "tests/acceptance/test_tasks_graph_stage.py::test_stage_status_signals_change_no_exit_code_and_stay_before_the_result",
   "tests/acceptance/test_tasks_graph_stage.py::test_stage_status_without_notes_or_plan_is_unchanged",
   "tests/unit/test_operator_signal_guidance.py::test_skills_name_the_stage_signals",
+  "tests/acceptance/test_tasks_graph_stage.py::test_stage_status_names_a_stage_whose_tasks_all_landed_but_never_closed",
+  "tests/acceptance/test_tasks_graph_stage.py::test_an_unclosed_stage_with_evidence_is_ready",
+  "tests/acceptance/test_tasks_graph_stage.py::test_an_unsigned_sign_off_is_what_it_waits_on",
+  "tests/acceptance/test_tasks_graph_stage.py::test_open_stages_with_unlanded_tasks_are_not_unclosed",
+  "tests/acceptance/test_unclosed_brief.py::test_the_session_brief_names_an_unclosed_stage",
+  "tests/acceptance/test_unclosed_brief.py::test_the_brief_reads_no_task_state_without_a_candidate",
+  "tests/unit/test_stage.py::test_close_and_unclosed_share_one_rule",
+  "tests/unit/test_stage.py::test_candidates_from_stage_status_alone",
+  "tests/unit/test_unclosed_stage_guidance.py::test_stage_skills_name_the_unclosed_signal",
+  "tests/unit/test_unclosed_stage_guidance.py::test_a_body_without_the_signal_fails_the_helper",
 ]
-notes = "`dkify stage status` reads due lines from verification notes and names the tasks the build plan or no stage covers; the stage, defer and build skills name these signals."
+notes = "`dkify stage status` and the session brief name stages whose tasks all landed but are not closed, and what each waits on (#824); `dkify stage status` reads due lines from verification notes and names the tasks the build plan or no stage covers; the stage, defer and build skills name these signals."
