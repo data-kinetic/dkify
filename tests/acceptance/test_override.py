@@ -132,6 +132,22 @@ def test_hand_made_file_at_render_path_is_never_adopted(dk, make_repo):
     assert mine.is_file() and mine.read_text().endswith("My own skill.\n")
 
 
+def test_setup_sync_all_names_a_3x_project_and_still_exits_zero(dk, make_repo):
+    """#853: one registered project still on 3.x made `setup --sync-all` exit 1, and install.sh died after a good install."""
+    dk.env["DKIFY_REGISTER_TEMP"] = "1"
+    current, legacy = make_repo("python"), make_repo("go")
+    dk.init(current)
+    dk.init(legacy)
+    (legacy / ".dk" / "manifest.json").write_text('{"dkify_version": "3.4.2", "entries": {}}\n')
+    before = (legacy / "AGENTS.md").read_bytes()
+    put(dk.home / "overrides", SKILL, body("MACHINE"))
+    res = dk.ok("--json", "setup", "--sync-all", cwd=dk.user_home)
+    [named] = [e for e in res.events() if e["event"] == "registry.legacy"]
+    assert named["legacy"] == [str(legacy.resolve())]
+    assert all("MACHINE BODY" in t for t in surfaces(current).values())
+    assert (legacy / "AGENTS.md").read_bytes() == before  # never rendered beside 3.x's install
+
+
 def test_setup_sync_all_reaches_every_registered_project(dk, make_repo):
     dk.env["DKIFY_REGISTER_TEMP"] = "1"  # a temp repo is never registered otherwise (#608)
     first, second = make_repo("python"), make_repo("go")
