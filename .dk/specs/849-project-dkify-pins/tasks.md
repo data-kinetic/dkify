@@ -9,7 +9,7 @@ Rows that share a file (`src/dkify/cli.py`, `src/dkify/scaffold.py`, `src/dkify/
 
 ## Phase 1 — Foundational
 
-- [ ] T001 [kind:code] [model:mid] [fallback:premium] Add the pin resolver: config key, `.github/dkify.pin`, `dkify-tools.json` order, the source reported, branch and malformed values rejected, worktrees resolved from their own checkout (FR-001, FR-002) — `src/dkify/pins.py`, `tests/unit/test_pins.py`
+- [x] T001 [kind:code] [model:mid] [fallback:premium] Add the pin resolver: config key, `.github/dkify.pin`, `dkify-tools.json` order, the source reported, branch and malformed values rejected, worktrees resolved from their own checkout (FR-001, FR-002) — `src/dkify/pins.py`, `tests/unit/test_pins.py`
 - [ ] T002 [P] [kind:docs] [model:fast] [fallback:mid] Add `[dkify] pin = ""` to the packaged defaults, with the comment `dkify config explain` prints (FR-001) — `src/dkify/share/config.defaults.toml`
 - [ ] T004 [P] [kind:refactor] [model:premium] Factor the build-and-install steps of `upgrade_bootstrap.prepare_candidate` into one function that takes a staged target and a destination; the upgrade tests pass unchanged (R2) — `src/dkify/upgrade_bootstrap.py`
 
