@@ -24,7 +24,7 @@ MISSPELT = [("agents", '["cluade", "codex"]'), ("stack", '"pyton"'), ("attributi
             ("guards.plan_gate", '"brnch"'), ("gates.preset", '"pyton"'), ("nudge.mode", '"of"'),
             ("nudge.via", '"claud"'), ("nudge.allowed_via", '["claude", "openruter"]'), ("capture.mode", '"al"'), ("marketplace.dk_names", '"yes"'),
             ("build.autoclose", '"locl"'), ("build.pr", '"stge"'), ("build.mode", '"swam"'), ("build.codex_sandbox", '"danger"'),
-            ("feedback.share", '"nevr"')]
+            ("feedback.share", '"nevr"'), ("verify.undeclared", '"comit"')]
 
 
 def plant(repo: Path, key: str, toml: str) -> str:

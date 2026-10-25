@@ -122,7 +122,15 @@ def test_green_commits_only_task_paths_and_ticks(pyrepo: Repo) -> None:
     assert not (pyrepo.root / ".dk/runs/current/T001.json").exists()
 
 
+def sweep(repo: Repo) -> None:
+    """`[verify] undeclared = "commit"`: the pre-#754 sweep, where an undeclared change is the task's."""
+    cfg = repo.root / ".dk/config.toml"
+    cfg.write_text(cfg.read_text() + '\n[verify]\nundeclared = "commit"\n')
+    repo.git("commit", "-q", "-m", "sweep undeclared", "--", ".dk/config.toml")
+
+
 def test_red_rolls_back_keeps_attempt_untracked_and_protected(pyrepo: Repo) -> None:
+    sweep(pyrepo)
     pyrepo.write("existing.py", "ORIGINAL = 1\n")
     pyrepo.commit_all("existing")
     before = pyrepo.head()
@@ -195,6 +203,7 @@ def test_begin_waits_while_a_dependency_awaits_merge(pyrepo: Repo) -> None:
 
 
 def test_empty_done_and_untouched_declared_outputs_rejected(pyrepo: Repo) -> None:
+    sweep(pyrepo)
     pyrepo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
     out = pyrepo.dk("task", "verify", "T001", expect=1)
     assert "changed nothing" in out.stdout
@@ -436,7 +445,97 @@ def test_verify_refuses_when_agent_committed(tmp_path: Path) -> None:
     repo.write("gen/a.txt", "x\n")
     repo.commit_all("agent committed")
     out = repo.dk("task", "verify", "T001", expect=2)
-    assert "HEAD moved" in out.stdout + out.stderr and "git reset --soft" in out.stdout + out.stderr
+    assert "HEAD moved" in out.stdout + out.stderr and "dkify task rebegin T001" in out.stdout + out.stderr
+
+
+def test_rebegin_adopts_the_new_head_and_verifies_only_uncommitted_work(tmp_path: Path) -> None:
+    """#874: the HEAD-moved hint was `git reset --soft`, which agents' permissions block, and after it staged
+    bookkeeping from the reset-away commits landed in the task's commit (#875)."""
+    repo = make_repo(tmp_path, GEN_TASKS, config=GREEN)
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    repo.write(f".dk/specs/{FEATURE}/memory/blockers.md", "# Blockers\n")
+    repo.commit_all("docs: bookkeeping mid-task")
+    adopted = repo.head()
+    repo.write("gen/a.txt", "x\n")
+    res = repo.dk("--json", "task", "rebegin", "T001", expect=0)
+    assert "bookkeeping mid-task" in res.stdout
+    snap = json.loads((repo.root / ".dk/runs/current/T001.json").read_text())
+    assert snap["pre_sha"] == adopted
+    repo.dk("task", "verify", "T001", expect=0)
+    assert repo.git("rev-parse", "HEAD~1").strip() == adopted  # the adopted commit stays, the task's follows it
+    committed = repo.git("show", "--name-only", "--format=", "HEAD").split()
+    assert "gen/a.txt" in committed and not any("blockers.md" in c for c in committed)
+
+
+def test_rebegin_refuses_rewritten_history(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path, GEN_TASKS, config=GREEN)
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    repo.git("commit", "-q", "--amend", "-m", "rewritten", "--allow-empty")
+    out = repo.dk("task", "rebegin", "T001", expect=2)
+    assert "does not descend" in out.stdout + out.stderr
+
+
+@pytest.mark.parametrize("staged", [True, False])
+def test_a_foreign_edit_after_begin_is_neither_committed_nor_rolled_back(pyrepo: Repo, staged: bool) -> None:
+    """#754 (staged by another session) and #752 (unstaged): verify swept every change since begin."""
+    pyrepo.write("theirs.py", "THEIRS = 1\n")
+    pyrepo.commit_all("theirs")
+    pyrepo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    pyrepo.write("theirs.py", "THEIRS = 2\n")  # another session, mid-task
+    pyrepo.write("their_new.py", "NEW = 1\n")
+    if staged:
+        pyrepo.git("add", "theirs.py", "their_new.py")
+    pyrepo.write("calc.py", "def add(a, b):\n    return a - b\n")
+    pyrepo.write("test_calc.py", "from calc import add\n\ndef test_add():\n    assert add(2, 2) == 4\n")
+    red = pyrepo.dk("task", "verify", "T001", expect=1)
+    assert "theirs.py" in red.stdout + red.stderr  # named as left alone
+    assert (pyrepo.root / "theirs.py").read_text() == "THEIRS = 2\n"
+    assert (pyrepo.root / "their_new.py").read_text() == "NEW = 1\n"  # never removed, staged or not
+    assert not (pyrepo.root / "calc.py").exists()  # the task's own declared work is still rolled back
+    pyrepo.write("calc.py", "def add(a, b):\n    return a + b\n")
+    pyrepo.write("test_calc.py", "from calc import add\n\ndef test_add():\n    assert add(2, 2) == 4\n")
+    pyrepo.dk("task", "verify", "T001", expect=0)
+    committed = pyrepo.git("show", "--name-only", "--format=", "HEAD").split()
+    assert "calc.py" in committed and "theirs.py" not in committed and ("their_new.py" in committed) is not staged
+    assert (pyrepo.root / "theirs.py").read_text() == "THEIRS = 2\n" and (pyrepo.root / "their_new.py").is_file()
+
+
+@pytest.mark.parametrize("mode", ["new", "leave"])
+def test_an_undeclared_sync_managed_edit_survives_a_red_verify(pyrepo: Repo, mode: str) -> None:
+    """#881 review: a background sync's .gitignore edit was not foreign, so a red verify restored it."""
+    cfg = pyrepo.root / ".dk/config.toml"
+    cfg.write_text(cfg.read_text() + f'\n[verify]\nundeclared = "{mode}"\n')
+    pyrepo.commit_all("mode")
+    pyrepo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    gi = pyrepo.root / ".gitignore"
+    theirs = gi.read_text() + "theirs/\n"
+    gi.write_text(theirs)  # a background `dkify sync`, mid-task
+    pyrepo.write("calc.py", "def add(a, b):\n    return a - b\n")
+    pyrepo.write("test_calc.py", "from calc import add\n\ndef test_add():\n    assert add(2, 2) == 4\n")
+    pyrepo.dk("task", "verify", "T001", expect=1)
+    assert gi.read_text() == theirs and not (pyrepo.root / "calc.py").exists()
+
+
+def test_undeclared_leave_keeps_new_files_out_too(pyrepo: Repo) -> None:
+    cfg = pyrepo.root / ".dk/config.toml"
+    cfg.write_text(cfg.read_text() + '\n[verify]\nundeclared = "leave"\n')
+    pyrepo.git("commit", "-q", "-m", "strict", "--", ".dk/config.toml")
+    pyrepo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    pyrepo.write("helper.py", "H = 1\n")
+    pyrepo.write("calc.py", "def add(a, b):\n    return a + b\n")
+    pyrepo.write("test_calc.py", "from calc import add\n\ndef test_add():\n    assert add(2, 2) == 4\n")
+    pyrepo.dk("task", "verify", "T001", expect=0)
+    assert "helper.py" not in pyrepo.git("show", "--name-only", "--format=", "HEAD").split()
+    assert (pyrepo.root / "helper.py").read_text() == "H = 1\n"
+
+
+def test_only_foreign_changes_is_an_empty_done_that_keeps_them(pyrepo: Repo) -> None:
+    pyrepo.write("other.py", "x = 0\n")
+    pyrepo.commit_all("other")
+    pyrepo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    pyrepo.write("other.py", "x = 1\n")
+    out = pyrepo.dk("task", "verify", "T001", expect=1)
+    assert "changed nothing it declares" in out.stdout and (pyrepo.root / "other.py").read_text() == "x = 1\n"
 
 
 GREEN = '[gates]\npreset = "none"\nextra = [{ name = "ok", run = "true" }]\n'

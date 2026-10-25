@@ -28,10 +28,12 @@ def central_share() -> Path:
 
 
 def find_project(start: Path | None = None) -> Path | None:
-    """The nearest ancestor holding `.dk/config.toml`, else None."""
+    """The nearest ancestor holding `.dk/config.toml`, else None. dkify's home is never a project: under `~`, the
+    machine config `~/.dk/config.toml` would otherwise make `~` one (#855)."""
     here = (start or Path.cwd()).resolve()
+    home = dk_home().resolve()
     for candidate in (here, *here.parents):
-        if (candidate / ".dk" / "config.toml").is_file():
+        if (candidate / ".dk" / "config.toml").is_file() and candidate / ".dk" != home:
             return candidate
     return None
 
