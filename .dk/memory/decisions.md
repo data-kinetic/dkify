@@ -345,3 +345,18 @@ Nick ruled on 2026-10-24, reviewing PR #881: "increase budget to 20000". `CORE_L
 **Decision**: feature 826 (#758). `dkify check`'s tags leg is unchanged. When no active error-severity tag exists and `check.require_tags` is not false, the AGENTS block says `dkify check` fails its tags leg until one is active and names both fixes, doctor reports one warning, `/dk-build` stops before any code when check's tags leg fails for want of a tag, and `/dk-constitution` says it when it ends with none. With every tag inactive the block says no tag is active instead of rendering an empty table.
 **Why**: the zero-tag failure is intended and tested (triage of 2026-10-21), but the context presented it as a normal state and a build ran six stages before CI said otherwise.
 **Consequences**: doctor exits 1 on such a project where it may have exited 0 (UPGRADING.md). A project that opted out (`require_tags = false`) sees no change.
+
+## D-20261025-a2a-in-core — `dkify a2a` lives in core, lean (2026-10-25)
+**Decision**: feature 832 (#823). The CLI-only mailbox is one core module, `src/dkify/a2a.py`, about 170 lines with its session-brief line, not a dkify plugin and not a separate package. It fits the 20,000 cap with 827 and 828–831 queued; no raise is asked. Nick's merge of the Stage 0 PR confirms it; a ruling for a plugin or a package replans Stages 1–2.
+**Why**: only core can surface unread messages at session start (plugins have skills, no hooks), which is the issue's "replies do not reach an idle session"; #879 K6 names "built-in A2A". A plugin costs a private marketplace and per-project installs; a package is a second tool to version.
+**Consequences**: ≈11% of what is left under the cap after the queue; it adds to #740's 4.0 reduction target. A second top-level package in the wheel was rejected: it would hide real lines from `test_core_line_budget`.
+
+## D-20261025-a2a-script-format — the mailbox's files and arguments are dk-os's `a2a.mjs`'s (2026-10-25)
+**Decision**: feature 832 (#823). `dkify a2a` reads and writes the `dkos.a2a.v1` layout under `$DK_A2A_DIR` or `~/.dk/a2a` byte for byte as dk-os `scripts/a2a/a2a.mjs` (e1dc604b) does, with the same arguments and exit codes, adding `--wait` (exit 4) and dkify's NDJSON `--json`. No dk-os code is copied into dkify; interop is tested against the real script.
+**Why**: dk-os, dkify and dkav3 sessions use the script today; a shared root avoids a flag day. The dk-os API envelope has the same fields, so a later HTTP transport changes how a message travels, not what it says.
+**Consequences**: a change to the script's format breaks interop; the proof rows compare dk-os origin/main's script with the pinned commit.
+
+## D-20261025-a2a-brief-by-registration — the session brief counts unread messages for addresses registered to the project (2026-10-25)
+**Decision**: feature 832 (#823). At session start the brief adds one line per address whose registration `repo` is this project's root and that has unread messages, from listings and registration files only.
+**Why**: the registration already records where an address works (`register --repo`), so no configuration key is needed; a count costs 0.61 ms at 1,000 messages.
+**Consequences**: an address registered without `--repo` is never surfaced; the guidance says to register with it.

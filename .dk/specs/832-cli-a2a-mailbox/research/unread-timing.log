@@ -1,0 +1,5 @@
+# 2026-10-25, macOS arm64, python 3.14: the brief's unread count as FR-007 plans it, over a scratch root with three
+# registrations and one inbox of 1,000 message files (script naming `<15-digit ms>-<uuid>.json`), 500 of them acked.
+# For each agents/<name>/registration.json whose "repo" is the project root: listdir(acks) as a set, then count
+# listdir(inbox) names ending ".json" whose id (name[16:-5]) is not in it. No message file is opened.
+{'agent:dkify-v3': 500} best 0.61 ms over 50 runs (1000 messages, 500 acked, 3 registrations)

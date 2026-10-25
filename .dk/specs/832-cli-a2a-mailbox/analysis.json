@@ -1,0 +1,123 @@
+[
+ {
+  "id": "A1",
+  "severity": "info",
+  "title": "graph check: clean (13 rows, 0 errors, 0 warnings); every row waits behind the held gate T001 by phase order, as designed",
+  "location": {
+   "path": ".dk/specs/832-cli-a2a-mailbox/tasks.md",
+   "line": 1
+  },
+  "source": "graph",
+  "fix": "none"
+ },
+ {
+  "id": "A2",
+  "severity": "high",
+  "title": "The plan copied dk-os's a2a.mjs into this repository as a test fixture; dkify's history becomes public (823) and dk-os is private",
+  "location": {
+   "path": ".dk/specs/832-cli-a2a-mailbox/plan.md",
+   "line": 1
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 1: a hand-written fixture in the contract's format; the interop test runs the real script named by DK_A2A_SCRIPT, skipping in the gate and required in the proof rows."
+ },
+ {
+  "id": "A3",
+  "severity": "medium",
+  "title": "A config key (a2a.address) for the brief contradicted the no-config-key rule and cost lines",
+  "location": {
+   "path": ".dk/specs/832-cli-a2a-mailbox/spec.md",
+   "line": 1
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 1: the brief counts unread for addresses registered with this project as repo (D-20261025-a2a-brief-by-registration)."
+ },
+ {
+  "id": "A4",
+  "severity": "medium",
+  "title": "A drop-in replacement needs the script's trailing --json (a JSON array), not only dkify's NDJSON",
+  "location": {
+   "path": ".dk/specs/832-cli-a2a-mailbox/contracts/cli-a2a.md",
+   "line": 1
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 1: both forms in the contract, FR-001 and T004."
+ },
+ {
+  "id": "A5",
+  "severity": "medium",
+  "title": "The --version test assumed command modules load at parse time; --version has a fast path, but every other command imports every command module (cli.py:252-254)",
+  "location": {
+   "path": ".dk/specs/832-cli-a2a-mailbox/tasks.md",
+   "line": 1
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 1: test_a2a_imports_lightly checks the fast path and light module-level imports."
+ },
+ {
+  "id": "A6",
+  "severity": "medium",
+  "title": "plan.md's stage table, red-first rule and interop row ids disagreed with tasks.md",
+  "location": {
+   "path": ".dk/specs/832-cli-a2a-mailbox/plan.md",
+   "line": 1
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 1: T001-T008 and T009-T013; one red-first file per test row; T008 and T013."
+ },
+ {
+  "id": "A7",
+  "severity": "low",
+  "title": "Spec said a waiting inbox returns within a second; the test allows 1.5 s",
+  "location": {
+   "path": ".dk/specs/832-cli-a2a-mailbox/spec.md",
+   "line": 1
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 1: spec says 1.5 s (0.5 s polling)."
+ },
+ {
+  "id": "A8",
+  "severity": "low",
+  "title": "No hook-time test exists for the brief; T002 measures `dkify hook brief` directly and T011/T013 compare with it",
+  "location": {
+   "path": ".dk/specs/832-cli-a2a-mailbox/tasks.md",
+   "line": 1
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 1."
+ },
+ {
+  "id": "A9",
+  "severity": "info",
+  "title": "The budget question is answered up front with three costed options (research R3); O1 fits the current cap with the queued features, so no raise is asked",
+  "location": {
+   "path": ".dk/specs/832-cli-a2a-mailbox/research.md",
+   "line": 1
+  },
+  "source": "dk-analyze",
+  "fix": "none; Nick's merge of Stage 0 confirms it (T001)."
+ },
+ {
+  "id": "A10",
+  "severity": "info",
+  "title": "Every FR and SC maps to a task: FR-001 T004/T006, FR-002-005 T003/T005, FR-006 T009/T010, FR-007 T009/T011, FR-008 T003/T004, FR-009 every code row, SC-001-004 T008/T013",
+  "location": {
+   "path": ".dk/specs/832-cli-a2a-mailbox/tasks.md",
+   "line": 1
+  },
+  "source": "dk-analyze",
+  "fix": "none"
+ },
+ {
+  "id": "A11",
+  "severity": "info",
+  "title": "Stage 3 (HTTP transport to /v1/messages) is named, not planned: no dk-os instance is reachable from local agents",
+  "location": {
+   "path": ".dk/specs/832-cli-a2a-mailbox/plan.md",
+   "line": 1
+  },
+  "source": "dk-analyze",
+  "fix": "none"
+ }
+]
