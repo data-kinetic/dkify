@@ -566,27 +566,12 @@ def _stash(project: Path) -> str:
     return git(project, "rev-parse", "stash@{0}")
 
 
-def _stash_event(project: Path, sha: str, restored: object = False) -> None:
+def _stash_event(project: Path, sha: str) -> None:
+    """A `swarm.stash` event an older dkify wrote, for a run whose swarm.json has not marked the stash restored."""
     rdir = project / ".dk" / "runs" / "R9"
     rdir.mkdir(parents=True, exist_ok=True)
-    (rdir / "swarm.json").write_text(json.dumps({"run": "R9", "status": "merged", "stash_restored": restored}))
+    (rdir / "swarm.json").write_text(json.dumps({"run": "R9", "status": "merged", "stash_restored": False}))
     _hook_event(project, event="swarm.stash", message="stashed your uncommitted work", run="R9", stash=sha)
-
-
-def test_the_packet_keeps_a_stash_git_still_holds(project: Path) -> None:
-    _stash_event(project, _stash(project))
-    assert [e["event"] for e in nudge.build_packet(project, fdir(project))["events"]] == ["swarm.stash"]
-
-
-@pytest.mark.parametrize("restored", [True, "missing"])
-def test_the_packet_leaves_out_a_stash_swarm_json_marks_restored(project: Path, restored: object) -> None:
-    _stash_event(project, _stash(project), restored)
-    assert nudge.build_packet(project, fdir(project))["events"] == []
-
-
-def test_the_packet_leaves_out_a_stash_git_no_longer_holds(project: Path) -> None:
-    _stash_event(project, "0" * 40)
-    assert nudge.build_packet(project, fdir(project))["events"] == []
 
 
 @pytest.mark.timing
@@ -1048,3 +1033,11 @@ def test_the_stop_hooks_own_work_fits_the_hook_budget(project: Path, agents, mon
         assert nudge.on_stop(project, PAYLOAD) == 2
         times.append((time.perf_counter() - started - (nudge.generator_seconds - model)) * 1000)
     assert min(times[1:]) < hooks.HOOK_BUDGET_MS * slack, f"stop hook {sorted(times)} ms"
+
+
+def test_swarm_stash_events_never_reach_the_packet(project: Path) -> None:
+    """825 FR-011: dkify no longer stashes, so no `swarm.stash` event is advice; one from an older run is dropped even
+    while git still holds its stash and swarm.json has not marked it restored."""
+    _stash_event(project, _stash(project))
+    _hook_event(project, event="incident", kind="gate_crash", fp="def")
+    assert [e["event"] for e in nudge.build_packet(project, fdir(project))["events"]] == ["incident"]

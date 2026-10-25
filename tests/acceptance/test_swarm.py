@@ -134,8 +134,8 @@ def test_two_waves_happy_path(repo: Repo) -> None:
         run = prepared["run"]
         assert [l["task"] for l in prepared["lanes"]] == [first, second]
         assert {l["agent"] for l in prepared["lanes"]} == {"dk-worker-mid"}
-        # the user's work is stashed, never committed
-        assert "my uncommitted edit" not in (repo.root / "README.md").read_text()
+        # the user's work stays in the tree, never stashed or committed (825)
+        _assert_user_change(repo)
         assert repo.git("log", "--format=%s", f"{base}..HEAD").count("stash") == 0
         brief = Path(prepared["lanes"][0]["brief"]).read_text()
         assert f"dkify task begin {first} --feature {FEATURE}" in brief and prepared["lanes"][0]["worktree"] in brief
@@ -231,27 +231,17 @@ def test_setup_that_dirties_tracked_files_is_a_blocker(tmp_path: Path) -> None:
     assert sum(s.startswith("T002: blocker") for s in repo.git("log", "--format=%s").splitlines()) == 1
 
 
-def test_merge_waits_for_unfinished_lanes_and_abort_restores_the_stash(repo: Repo) -> None:
+def test_merge_waits_for_unfinished_lanes_and_abort_leaves_the_tree_alone(repo: Repo) -> None:
     _user_change(repo)
     prepared = repo.result("swarm", "prepare", "--max-workers", "1")
     assert [l["task"] for l in prepared["lanes"]] == ["T001"]
+    _assert_user_change(repo)
     out = repo.dk("swarm", "merge", expect=2)
     assert "T001 not finished" in out.stdout + out.stderr
     assert repo.dk("swarm", "prepare", expect=2).returncode == 2  # one open run per feature
     repo.result("swarm", "abort", "--run", prepared["run"])
     assert not Path(prepared["lanes"][0]["worktree"]).exists()
     assert "dkify/wt/" not in repo.git("branch", "--list")
-    _assert_user_change(repo)
-
-
-def test_an_untracked_file_already_back_byte_identical_is_restored(repo: Repo) -> None:
-    """#784 (#781): the stash's untracked notes were back in the tree, identical, and abort/merge said it
-    'could not restore' and left the stash; the tracked edit was in fact restored."""
-    _user_change(repo)
-    prepared = repo.result("swarm", "prepare", "--max-workers", "1")
-    repo.write("scratch.txt", "my untracked notes\n")  # back before the restore, as an editor or a tool puts it
-    out = repo.dk("swarm", "abort", "--run", prepared["run"], expect=0)
-    assert "could not restore" not in out.stdout + out.stderr
     _assert_user_change(repo)
 
 
@@ -450,6 +440,7 @@ def test_an_unverified_wave_blocks_the_next_until_merge_passes_again(tmp_path: P
 def test_a_merge_killed_in_its_full_gates_recovers_on_a_re_run(tmp_path: Path) -> None:  # #666
     repo, run = _lane_wave(tmp_path)
     _fix_full_gate(repo, "sleep 60")
+    repo.git("commit", "-qam", "the full gate sleeps")  # the full gates judge the committed head only (825)
     merge = subprocess.Popen([sys.executable, "-m", "dkify", "swarm", "merge", "--run", run], cwd=repo.root,
                              env=repo.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     manifest = repo.root / ".dk/runs" / run / "swarm.json"
@@ -463,6 +454,7 @@ def test_a_merge_killed_in_its_full_gates_recovers_on_a_re_run(tmp_path: Path) -
     assert json.loads(manifest.read_text())["full_gates"]["verdict"] == "error"  # never green
     cfg = repo.root / ".dk/config.toml"
     cfg.write_text(cfg.read_text().replace('run = "sleep 60"', 'run = "true"'))
+    repo.git("commit", "-qam", "the full gate passes")
     merged = repo.result("swarm", "merge", "--run", run, expect=0)
     assert [(l["task"], l["outcome"]) for l in merged["lanes"]] == [("T001", "merged")]  # not "not merged"
     assert merged["full_gates"]["verdict"] == "pass" and "- [x] T001" in (repo.root / TASKS_REL).read_text()
@@ -523,7 +515,7 @@ def test_prepare_refuses_an_uncommitted_tasks_row_and_stashes_nothing(repo: Repo
     assert repo.git("stash", "list").strip() == "" and repo.git("worktree", "list").count("\n") == 1
     assert not list((repo.root / ".dk/runs").glob("*/swarm.json"))
     assert "T005" in (repo.root / TASKS_REL).read_text()
-    # a declared file of the wave counts too; unrelated dirty files are still stashed as before
+    # a declared file of the wave counts too; unrelated dirty files stay where they are
     repo.git("add", TASKS_REL)
     repo.git("commit", "-q", "-m", "add T005")
     repo.write("e.py", "draft\n")
@@ -532,6 +524,187 @@ def test_prepare_refuses_an_uncommitted_tasks_row_and_stashes_nothing(repo: Repo
     (repo.root / "e.py").unlink()
     prepared = repo.result("swarm", "prepare", "--task", "T005")
     assert "T005 Follow-up e" in (Path(prepared["lanes"][0]["worktree"]) / TASKS_REL).read_text()
-    assert "my uncommitted edit" not in (repo.root / "README.md").read_text()
+    _assert_user_change(repo)
     repo.result("swarm", "abort", "--run", prepared["run"])
     _assert_user_change(repo)
+
+
+# ----------------------------------------------------------------------------- 825: the lead's tree is never touched
+
+P_ROWS = """# Tasks
+
+## Phase 1 — Core
+
+- [ ] T001 [P] Add a (FR-001) — `src/a.py`
+- [ ] T002 [P] Add b — `src/b.py`
+"""
+FOREIGN = {"notes.md": "# notes\n\nanother session's unfinished edit\n", "draft.md": "another session's new file\n"}
+
+
+def foreign_repo(tmp_path: Path, config: str = GATES, committed: dict[str, str] | None = None) -> Repo:
+    """A two-lane repo whose tree holds another session's work: a tracked edit (`notes.md`) and a new file (`draft.md`)."""
+    repo = make_repo(tmp_path, P_ROWS, config)
+    repo.write("notes.md", "# notes\n")
+    for rel, text in (committed or {}).items():
+        repo.write(rel, text)
+    repo.git("add", "-A")
+    repo.git("commit", "-q", "-m", "notes")
+    return repo
+
+
+def plant_foreign(repo: Repo) -> dict[str, bytes]:
+    for rel, text in FOREIGN.items():
+        repo.write(rel, text)
+    return {rel: (repo.root / rel).read_bytes() for rel in FOREIGN}
+
+
+def assert_foreign(repo: Repo, planted: dict[str, bytes]) -> None:
+    for rel, data in planted.items():
+        assert (repo.root / rel).read_bytes() == data, f"{rel} changed"
+    assert repo.git("stash", "list").strip() == ""
+
+
+def merged_files(repo: Repo, base: str) -> set[str]:
+    return set(repo.git("log", "--name-only", "--format=", f"{base}..HEAD").split())
+
+
+def test_prepare_leaves_foreign_work_in_place(tmp_path: Path) -> None:
+    repo = foreign_repo(tmp_path)
+    planted = plant_foreign(repo)
+    status_before = repo.git("status", "--porcelain", "--untracked-files=all")
+    prepared = repo.result("swarm", "prepare", "--wave", "1")
+    assert [l["task"] for l in prepared["lanes"]] == ["T001", "T002"]
+    assert_foreign(repo, planted)
+    assert repo.git("status", "--porcelain", "--untracked-files=all") == status_before
+    events = [e["event"] for e in repo.lines(".dk/runs/events.jsonl")]
+    assert "swarm.stash" not in events and prepared["stash"] is None
+
+
+def test_merge_lands_lanes_beside_foreign_work_and_commits_none_of_it(tmp_path: Path) -> None:
+    repo = foreign_repo(tmp_path)
+    planted = plant_foreign(repo)
+    base = repo.git("rev-parse", "HEAD").strip()
+    prepared = repo.result("swarm", "prepare", "--wave", "1")
+    run = prepared["run"]
+    assert_foreign(repo, planted)  # still there while the lanes work
+    for lane, name in zip(prepared["lanes"], "ab"):
+        assert repo.work(lane, run, 1, {f"src/{name}.py": f"{name} = 1\n"})["outcome"] == "done"
+    merged = repo.result("swarm", "merge", "--run", run)
+    assert [(l["task"], l["outcome"]) for l in merged["lanes"]] == [("T001", "merged"), ("T002", "merged")]
+    assert_foreign(repo, planted)
+    files = merged_files(repo, base)
+    assert {"src/a.py", "src/b.py", TASKS_REL} <= files and not files & set(FOREIGN)
+    text = (repo.root / TASKS_REL).read_text()
+    assert "- [x] T001" in text and "- [x] T002" in text
+
+
+OVERWRITE = [
+    # (committed at HEAD, foreign work planted after prepare, lane T002 outcome)
+    pytest.param({"src/a.py": "a = 0\n"}, lambda r: r.write("src/a.py", "a = 'mine'\n"), "merged", id="unstaged-edit-to-a-lane-path"),
+    pytest.param({}, lambda r: r.write("src/a.py", "# mine, untracked\n"), "merged", id="untracked-at-a-path-a-lane-adds"),
+    pytest.param({}, lambda r: (r.write("README.md", "# fixture\n\nstaged\n"), r.git("add", "README.md")), "merge_failed",
+                 id="staged-change-elsewhere"),
+]
+
+
+@pytest.mark.parametrize(("committed", "plant", "second"), OVERWRITE)
+def test_a_lane_that_would_overwrite_foreign_work_is_kept(tmp_path: Path, committed: dict, plant, second: str) -> None:
+    repo = foreign_repo(tmp_path, committed=committed)
+    prepared = repo.result("swarm", "prepare", "--wave", "1")
+    run = prepared["run"]
+    one, two = prepared["lanes"]
+    repo.work(one, run, 1, {"src/a.py": "a = 1\n"})
+    repo.work(two, run, 1, {"src/b.py": "b = 1\n"})
+    plant(repo)
+    held = {rel: (repo.root / rel).read_bytes() for rel in ("src/a.py", "README.md") if (repo.root / rel).is_file()}
+    staged = repo.git("diff", "--cached", "--name-only")
+    merged = repo.result("swarm", "merge", "--run", run, expect=1)
+    outcomes = {l["task"]: l for l in merged["lanes"]}
+    assert outcomes["T001"]["outcome"] == "merge_failed" or second == "merge_failed"  # the staged index refuses both lanes
+    kept = [t for t, l in outcomes.items() if l["outcome"] == "merge_failed"]
+    assert kept == (["T001", "T002"] if second == "merge_failed" else ["T001"])
+    assert outcomes["T002"]["outcome"] == second
+    for task in kept:
+        assert f"dkify/wt/{run}-{task}" in repo.git("branch", "--list")
+        assert "- [ ] " + task in (repo.root / TASKS_REL).read_text()
+    reason = " ".join(outcomes["T001"]["paths"])
+    assert ("README.md" if second == "merge_failed" else "src/a.py") in reason
+    assert "left alone" in reason  # the outcome says the named paths are uncommitted work, not a merge fault
+    assert {rel: (repo.root / rel).read_bytes() for rel in held} == held
+    assert repo.git("diff", "--cached", "--name-only") == staged
+    assert repo.git("stash", "list").strip() == ""
+    assert sh(repo.root, "git", "rev-parse", "-q", "--verify", "MERGE_HEAD", check=False).returncode != 0
+
+
+def test_a_conflict_abort_keeps_unrelated_foreign_edits(tmp_path: Path) -> None:
+    repo = foreign_repo(tmp_path)
+    planted = plant_foreign(repo)
+    prepared = repo.result("swarm", "prepare", "--wave", "1")
+    run = prepared["run"]
+    one, two = prepared["lanes"]
+    assert_foreign(repo, planted)
+    repo.work(one, run, 1, {"src/a.py": "a = 1\n"})
+    repo.work(two, run, 1, {"src/b.py": "b = 1\n", "src/a.py": "a = 2\n"})  # T002 strays onto T001's file
+    merged = repo.result("swarm", "merge", "--run", run, expect=1)
+    assert [(l["task"], l["outcome"]) for l in merged["lanes"]] == [("T001", "merged"), ("T002", "conflict")]
+    assert (repo.root / "src/a.py").read_text() == "a = 1\n"
+    assert sh(repo.root, "git", "rev-parse", "-q", "--verify", "MERGE_HEAD", check=False).returncode != 0
+    assert_foreign(repo, planted)
+    repo.result("swarm", "abort", "--run", run)
+    assert_foreign(repo, planted)
+
+
+FULL_GATES = ('[gates]\npreset = "none"\nbudget_timeout_s = 10\nlane = ["ok"]\n'
+              'extra = [{ name = "ok", run = "true", timeout_s = 20 }, { name = "full", run = "touch build.out" }]\n')
+
+
+def test_full_gates_refuse_a_dirty_tree(tmp_path: Path) -> None:
+    repo = foreign_repo(tmp_path, config=FULL_GATES)
+    prepared = repo.result("swarm", "prepare", "--task", "T001", "--max-workers", "1")
+    run = prepared["run"]
+    assert repo.work(prepared["lanes"][0], run, 1, {"src/a.py": "a = 1\n"})["outcome"] == "done"
+    plant_foreign(repo)
+    merged = repo.result("swarm", "merge", "--run", run, expect=1)
+    assert [(l["task"], l["outcome"]) for l in merged["lanes"]] == [("T001", "merged")]
+    assert not (repo.root / "build.out").exists()  # the `full` gate never ran
+    verdict = merged["full_gates"]
+    assert verdict["verdict"] == "error" and "uncommitted" in verdict["reason"] and verdict["gates"] == []
+    manifest = json.loads((repo.root / ".dk/runs" / run / "swarm.json").read_text())
+    assert manifest["status"] == "unverified"
+    assert "NOT VERIFIED" in repo.dk("swarm", "status", "--run", run).stdout
+    (repo.root / "draft.md").unlink()
+    repo.git("checkout", "--", "notes.md")
+    passed = repo.result("swarm", "merge", "--run", run, expect=0)
+    assert passed["status"] == "merged" and passed["full_gates"]["verdict"] == "pass"
+    assert (repo.root / "build.out").exists()
+
+
+def _older_run(tmp_path: Path, finish: bool) -> tuple[Repo, str, dict]:
+    """A run whose manifest records the stash an older dkify made: a real stash, on a tree that is clean again."""
+    repo = foreign_repo(tmp_path)
+    prepared = repo.result("swarm", "prepare", "--task", "T001", "--max-workers", "1")
+    run = prepared["run"]
+    if finish:
+        assert repo.work(prepared["lanes"][0], run, 1, {"src/a.py": "a = 1\n"})["outcome"] == "done"
+    repo.write("old.txt", "older dkify stashed this\n")
+    message = f"dkify swarm pre-flight {run}"
+    repo.git("stash", "push", "--include-untracked", "-m", message)
+    sha = repo.git("rev-parse", "stash@{0}").strip()
+    path = repo.root / ".dk/runs" / run / "swarm.json"
+    manifest = json.loads(path.read_text())
+    manifest.update(stash={"sha": sha, "message": message}, stash_restored=False)
+    path.write_text(json.dumps(manifest))
+    return repo, run, {"sha": sha, "message": message}
+
+
+@pytest.mark.parametrize("command", ["merge", "abort", "status"])
+def test_an_older_runs_stash_is_named_not_restored(tmp_path: Path, command: str) -> None:
+    repo, run, stash = _older_run(tmp_path, finish=command == "merge")
+    before = repo.git("stash", "list")
+    assert stash["sha"] in repo.git("stash", "list", "--format=%H")
+    out = repo.dk("swarm", command, "--run", run, expect=0)
+    said = out.stdout + out.stderr
+    assert f"git stash apply {stash['sha'][:12]}" in said and stash["message"] in said
+    assert repo.git("stash", "list") == before  # named, never applied or dropped
+    assert not (repo.root / "old.txt").exists()
+    assert json.loads((repo.root / ".dk/runs" / run / "swarm.json").read_text())["stash_restored"] is False
