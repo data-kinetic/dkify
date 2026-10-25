@@ -16,7 +16,7 @@ Gate: `uv run --frozen dkify task verify <T>` (this checkout's dkify), through t
 
 ## Phase 1 — Setup
 
-- [ ] T001 [kind:setup] [model:fast] [fallback:mid] [intent:verify] Record the baseline: `src/dkify`'s non-blank Python line count on this branch's head (18,397 on f87126ed); that `uv run --frozen pytest tests/acceptance/test_ci_template.py tests/acceptance/test_init_sync.py tests/acceptance/test_attribution_hook.py tests/test_capabilities.py -q` passes; that `research/repro_825.py`, copied to `tests/acceptance/test_repro_825.py`, run and deleted by exact name, still fails its four tests as `research/repro-825.log` shows; and that `git cat-file -e "$(git merge-base HEAD origin/main)":containers/dkify/build-constraints.txt` succeeds (the template commit T003 will use has the build inputs) — `.dk/specs/831-ci-pinned-install/research/baseline.md`
+- [x] T001 [kind:setup] [model:fast] [fallback:mid] [intent:verify] Record the baseline: `src/dkify`'s non-blank Python line count on this branch's head (18,397 on f87126ed); that `uv run --frozen pytest tests/acceptance/test_ci_template.py tests/acceptance/test_init_sync.py tests/acceptance/test_attribution_hook.py tests/test_capabilities.py -q` passes; that `research/repro_825.py`, copied to `tests/acceptance/test_repro_825.py`, run and deleted by exact name, still fails its four tests as `research/repro-825.log` shows; and that `git cat-file -e "$(git merge-base HEAD origin/main)":containers/dkify/build-constraints.txt` succeeds (the template commit T003 will use has the build inputs) — `.dk/specs/831-ci-pinned-install/research/baseline.md`
 
 ## Phase 2 — Red-first tests
 
