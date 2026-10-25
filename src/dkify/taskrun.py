@@ -268,6 +268,43 @@ def add_blocker(spec_dir: Path, task_id: str, title: str, *, workaround: str = "
     return bid, True
 
 
+def archive_env_blockers(spec_dir: Path, task_id: str, run_id: str) -> list[str]:
+    """On green, move this task's Active `environment failure (…)` blockers, the ones verify wrote (#796), verbatim
+    to memory/archive/blockers-resolved.md, leaving the `>` pointer line /dk-implement asks for. Others stay."""
+    path, archive = blockers_file(spec_dir), spec_dir / "memory" / "archive" / "blockers-resolved.md"
+    lines = path.read_text(encoding="utf-8").split("\n") if path.is_file() else []
+    keep, moved, ids, i = [], [], [], 0
+    while i < len(lines):
+        m = BLOCKER_HEAD.match(lines[i])
+        end = next((j for j in range(i + 1, len(lines)) if lines[j].startswith(("## ", "> "))), len(lines))
+        if (m and m["id"].startswith(task_id + "-") and m["title"].startswith("environment failure (")
+                and "**Status**: Active" in lines[i:end]):
+            block = "\n".join(lines[i:end]).rstrip("\n")
+            moved.append(f"{block}\n**Resolved**: green verify, run {run_id} ({time.strftime('%Y-%m-%d')})\n")
+            keep += [f"> {m['id']} resolved: see memory/archive/blockers-resolved.md", ""]
+            ids.append(m["id"])
+            i = end
+            continue
+        keep.append(lines[i])
+        i += 1
+    if ids:
+        old = archive.read_text(encoding="utf-8") if archive.is_file() else "# Resolved blockers\n"
+        archive.parent.mkdir(parents=True, exist_ok=True)
+        for target, text in ((archive, old.rstrip("\n") + "\n\n" + "\n".join(moved)), (path, "\n".join(keep))):
+            tmp = target.with_name(f".{target.name}.tmp")
+            tmp.write_text(text, encoding="utf-8")
+            os.replace(tmp, target)
+    return ids
+
+
+def _restore(saved: dict[Path, bytes | None]) -> None:
+    for path, data in saved.items():
+        if data is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_bytes(data)
+
+
 # ----------------------------------------------------------------------------- state
 
 
@@ -430,14 +467,15 @@ def apply_rollback(project: Path, snap: dict, plan: RollbackPlan) -> None:
             target.unlink()
 
 
-def _addable(project: Path, rels: list[str]) -> list[str]:
-    """`git add -A -- p` refuses a path in neither the working tree nor the index: a deletion the
-    task already staged (git rm, git apply --index). That deletion is staged; `commit --` takes it."""
-    gone = [r for r in rels if not (project / r).exists() and not (project / r).is_symlink()]
-    if not gone:
-        return rels
-    indexed = set(filter(None, str(git(project, "ls-files", "-z", "--", *gone)).split("\0")))
-    return [r for r in rels if r not in gone or r in indexed]
+def _stage(project: Path, rels: list[str], env: dict | None = None) -> None:
+    """Stage the task's paths. A path gone from the tree is a deletion: `git rm --cached` stages it, since
+    `git add -A` refuses one in neither tree nor index (a deletion already staged) and exits 1 on one under an
+    ignored directory, `__pycache__/`, after staging it (#888)."""
+    gone = {r for r in rels if not (project / r).exists() and not (project / r).is_symlink()}
+    for chunk in _chunks([r for r in rels if r not in gone]):
+        git(project, "add", "-A", "--", *chunk, env=env)
+    for chunk in _chunks(sorted(gone)):
+        git(project, "rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", *chunk, env=env)
 
 
 def _chunks(items: list[str], size: int = 200):
@@ -454,8 +492,7 @@ def save_attempt(project: Path, snap: dict, run_id: str, task_id: str, files: li
     env = {"GIT_INDEX_FILE": str(index)}
     try:
         git(project, "read-tree", snap["pre_sha"], env=env)
-        for chunk in _chunks(files):
-            git(project, "add", "-A", "--", *chunk, env=env)
+        _stage(project, files, env)
         tree = str(git(project, "write-tree", env=env)).strip()
         message = f"{task_id}: preserve {why} attempt {run_id} — never merged\n\nRun-Id: {run_id}\n"
         commit = str(git(project, "commit-tree", tree, "-p", snap["pre_sha"], "-m", message, env=env)).strip()
@@ -742,6 +779,8 @@ def _red(v: Verify, why: str, results: list, extra: dict | None = None) -> int:
         with v.spans("rollback"):
             saveable = [r for r in ch.files if not is_protected(r, limits["protected"])]
             attempt_ref = save_attempt(project, snap, run_id, task_id, saveable, "gate_failed")
+            if attempt_ref:  # #872: new files with their content, so applying the patch brings all of it back
+                diff = str(git(project, "diff", "--no-renames", snap["pre_sha"], attempt_ref))
             apply_rollback(project, snap, plan)
         kept_new_warning(ch)
         emit.event("task.rollback", f"  rolled back {len(plan.restore) + len(plan.rewrite)} restored, "
@@ -886,6 +925,12 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
     # changelog, blockers) land in the same commit as the code that follows them.
     feature_rel = f".dk/specs/{snap['feature']}/"
     spec_changes = {r for r in ch.touched if r.startswith(feature_rel)}
+    blocker_bytes = {f: f.read_bytes() if f.is_file() else None  # put back with the tick if the commit fails
+                     for f in (blockers_file(spec_dir), spec_dir / "memory" / "archive" / "blockers-resolved.md")}
+    if resolved := archive_env_blockers(spec_dir, task_id, run_id):
+        spec_changes |= {feature_rel + "memory/blockers.md", feature_rel + "memory/archive/blockers-resolved.md"}
+        emit.event("blocker.resolve", f"  blocker {', '.join(resolved)} archived: the environment is fixed",
+                   task=task_id, blockers=resolved)
     for rel in [r for r in spec_changes if r.endswith("/memory/blockers.md") and (project / r).is_file()]:
         for old, new in renumber_blockers(project / rel, task_id, str(git(project, "show", f"{snap['pre_sha']}:{rel}", check=False))):
             emit.warn(f"{rel}: blocker {old} renumbered to {new} (ids are task-scoped; never allocate them by hand)")
@@ -894,8 +939,7 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
     message = commit_message(task_id, row.description, run_id, attrib)
     try:
         with v.spans("commit"):
-            for chunk in _chunks(_addable(project, commit_paths)):
-                git(project, "add", "-A", "--", *chunk)
+            _stage(project, commit_paths)
             argv = ["commit", "-q", "-F", "-"]
             if attrib.author:
                 argv.append(f"--author={attrib.author}")
@@ -904,10 +948,12 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
     except proc.Signalled as exc:  # git and its hooks are gone; untick unless the commit landed first
         if (sha := head(project)) == snap["pre_sha"]:
             tasks_md.write_bytes(original)
+            _restore(blocker_bytes)
             return _interrupted(v, f"the commit: interrupted by {exc.name}", exc.status)
         stopped = exc  # it landed (a post-commit hook was running): the task is done, and the exit says what stopped
     except gates.GitError as exc:
         tasks_md.write_bytes(original)
+        _restore(blocker_bytes)
         v.record("gate_failed", diff=diff_text(project, snap, ch), gates=[r.record() for r in results]
                  + [{"name": "git-commit", "exit": 1, "passed": False, "ms": 0, "log": None, "reason": str(exc)}],
                  files=ch.files, **extra)
