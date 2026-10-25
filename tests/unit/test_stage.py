@@ -220,3 +220,76 @@ def test_due_items_are_sorted_and_marked_overdue_against_now(tmp_path: Path):
     just_after = datetime(2026, 10, 27, 0, 1, tzinfo=timezone.utc).timestamp()
     assert {i["what"]: i["overdue"] for i in due_items(tmp_path, just_before)}["later"] is False
     assert {i["what"]: i["overdue"] for i in due_items(tmp_path, just_after)}["later"] is True
+
+
+# ---- unclosed stage signal (830, T002): red until T004 adds stage.blocking, unclosed and candidates
+
+RED_830 = "red until T004: stage.blocking, stage.unclosed and stage.candidates do not exist yet"
+
+THREE = """\
+**Pipeline state**: in-progress
+**Current stage pointer**: Stage 1
+
+## Stage 1 — A ⏳
+
+**Exit gate type**: code-only-safe
+**Task range**: T001-T003
+
+## Cumulative production state
+
+**Next action**: go
+"""
+
+
+def _row(task_id: str, state: str, held: str | None = None, raw: str = "", reasons=()):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(id=task_id, state=state, reasons=list(reasons),
+                           row=SimpleNamespace(id=task_id, held=held, raw=raw, description=task_id))
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=RED_830)
+def test_close_and_unclosed_share_one_rule(tmp_path: Path):
+    assert hasattr(stage, "blocking") and hasattr(stage, "unclosed")
+    from types import SimpleNamespace
+
+    sf = stage.parse_text(THREE)
+    st = sf.stage(1)
+    sign_off = "- [ ] ⏸ T002 (deferred — operator-sign-off: ops) x"
+    rows = [_row("T001", "landed"), _row("T002", "held", "deferred", sign_off), _row("T003", "landed")]
+    view = SimpleNamespace(tasks={r.id: r for r in rows})
+
+    # unsigned sign-off: close refuses on it, and unclosed reports the stage waiting on exactly that reason
+    problems, deferred = stage.blocking(st, rows, tmp_path)
+    assert problems == [("T002", "operator-sign-off: verification/T002.md has no **Signed-off-by** line")]
+    assert deferred == []
+    entry = stage.unclosed(sf, view, tmp_path)
+    assert [e["number"] for e in entry] == [1] and entry[0]["evidence"] is False
+    assert problems[0][1] in entry[0]["waits"] or any("T002" in w for w in entry[0]["waits"])
+
+    # signed: no problem, the deferral is recorded, and only the exit-gate evidence is left
+    (tmp_path / "verification").mkdir()
+    (tmp_path / "verification" / "T002.md").write_text("**Signed-off-by**: ops lead\n")
+    assert stage.blocking(st, rows, tmp_path) == ([], [{"id": "T002", "tag": "operator-sign-off"}])
+    assert stage.unclosed(sf, view, tmp_path)[0]["waits"] == ["exit-gate evidence"]
+
+    # an unlanded row: close's problem list names it, and unclosed does not list the stage at all
+    rows[2] = _row("T003", "runnable")
+    view = SimpleNamespace(tasks={r.id: r for r in rows})
+    problems, _ = stage.blocking(st, rows, tmp_path)
+    assert [i for i, _ in problems] == ["T003"]
+    assert stage.unclosed(sf, view, tmp_path) == []
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=RED_830)
+def test_candidates_from_stage_status_alone():
+    assert hasattr(stage, "candidates")
+    head = "**Pipeline state**: in-progress\n**Current stage pointer**: Stage {p}\n\n"
+    below = head.format(p=2) + "## Stage 1 — A ⏳\n\n**Task range**: T001\n\n## Stage 2 — B ⏳\n\n**Task range**: T002\n"
+    landed = head.format(p=1) + ("## Stage 1 — A ⏳\n\n**Task range**: T001-T002\n\n- ✅ T001 — a\n- ⏸ T002 — scope-split: b\n\n"
+                                 "## Stage 2 — B ⏳\n\n**Task range**: T003\n")
+    neither = head.format(p=1) + ("## Stage 1 — A ⏳\n\n**Task range**: T001-T002\n\n- ✅ T001 — a\n- ⏳ T002 — b\n\n"
+                                  "## Stage 2 — B ⏳\n\n**Task range**: T003\n")
+    assert stage.candidates(stage.parse_text(below)) is True  # a non-✅ stage below the pointer
+    assert stage.candidates(stage.parse_text(landed)) is True  # a non-✅ stage whose rows are all ✅ or ⏸
+    assert stage.candidates(stage.parse_text(neither)) is False

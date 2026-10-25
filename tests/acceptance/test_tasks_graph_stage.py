@@ -298,3 +298,83 @@ def test_stage_status_without_notes_or_plan_is_unchanged(project):
     human = project("stage", "status", "--feature", FEATURE).stdout
     assert "Due:" not in human and "build-plan.md" not in human and "not in any stage" not in human
     assert human.rstrip().splitlines()[-1] == "Next action: Run `/dk-implement` for Stage 1."
+
+
+# ---- unclosed stage signal (830, T002): red until T004 adds `unclosed` to `stage status`
+
+RED_830 = "red until T004: stage status has no `unclosed` key or line"
+CLOSED_BY = "a" * 40 + " · CI https://ci.example/run/1 · success · recorded 2026-10-25T10:00Z"
+
+
+def _past_stage_1(project) -> None:
+    """The #824 shape: Stage 1's rows all landed (T001 ticked, T002 landed but unticked), heading still ⏳,
+    pointer on Stage 2."""
+    path = project.feature / "stage-status.md"
+    text = path.read_text().replace("**Current stage pointer**: Stage 1", "**Current stage pointer**: Stage 2")
+    path.write_text(text.replace("Run `/dk-implement` for Stage 1.", "Run `/dk-swarm` for Stage 2."))
+
+
+def _closed_by(project) -> None:
+    path = project.feature / "stage-status.md"
+    path.write_text(path.read_text().replace("**Task range**: T001-T002\n",
+                                             f"**Task range**: T001-T002\n**Closed by**: {CLOSED_BY}\n"))
+
+
+def _unclosed_lines(human: str) -> tuple[list[str], int]:
+    lines = human.splitlines()
+    nxt = next(i for i, line in enumerate(lines) if line.startswith("Next action:"))
+    return [line for line in lines[:nxt] if "Stage 1" in line and "not closed" in line], nxt
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=RED_830)
+def test_stage_status_names_a_stage_whose_tasks_all_landed_but_never_closed(project):
+    _past_stage_1(project)
+    payload = result(project("stage", "status", "--feature", FEATURE, "--json"))
+    assert payload.get("unclosed") == [{"number": 1, "title": "Setup", "exit_gate_type": "code-only-safe",
+                                        "evidence": False, "waits": ["exit-gate evidence"]}], payload
+    human = project("stage", "status", "--feature", FEATURE, code=0).stdout
+    found, nxt = _unclosed_lines(human)
+    assert len(found) == 1 and "every task landed" in found[0], human
+    assert human.splitlines()[nxt] == "Next action: Run `/dk-swarm` for Stage 2."
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=RED_830)
+def test_an_unclosed_stage_with_evidence_is_ready(project):
+    _past_stage_1(project)
+    _closed_by(project)
+    payload = result(project("stage", "status", "--feature", FEATURE, "--json"))
+    entries = payload.get("unclosed")
+    assert entries and entries[0]["number"] == 1, payload
+    assert entries[0]["evidence"] is True and entries[0]["waits"] == []
+    found, _ = _unclosed_lines(project("stage", "status", "--feature", FEATURE).stdout)
+    assert len(found) == 1 and "ready" in found[0] and "dkify stage close --stage 1" in found[0], found
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=RED_830)
+def test_an_unsigned_sign_off_is_what_it_waits_on(project):
+    _past_stage_1(project)
+    _closed_by(project)  # evidence present: the sign-off is the only thing left
+    tasks_md = project.feature / "tasks.md"
+    tasks_md.write_text(tasks_md.read_text().replace(
+        "- [ ] T002 [P] Add the lint config", "- [ ] ⏸ T002 (deferred — operator-sign-off: ops approves) Add the lint config"))
+    log = project.repo / ".dk" / "runs" / "tasks.jsonl"  # T002 is held, not landed
+    log.write_text("".join(line + "\n" for line in log.read_text().splitlines() if '"T002"' not in line))
+    (project.feature / "verification").mkdir(exist_ok=True)
+    (project.feature / "verification" / "T002.md").write_text("")
+    payload = result(project("stage", "status", "--feature", FEATURE, "--json"))
+    entries = payload.get("unclosed")
+    assert entries and entries[0]["number"] == 1, payload
+    assert len(entries[0]["waits"]) == 1 and "T002" in entries[0]["waits"][0], entries
+    found, _ = _unclosed_lines(project("stage", "status", "--feature", FEATURE).stdout)
+    assert len(found) == 1 and "T002" in found[0], found
+
+
+def test_open_stages_with_unlanded_tasks_are_not_unclosed(project):
+    # Stage 1 has an unlanded task (T001 unticked, no attempt) and Stage 2 has several: nothing is unclosed.
+    tasks_md = project.feature / "tasks.md"
+    tasks_md.write_text(tasks_md.read_text().replace("- [x] T001", "- [ ] T001"))
+    payload = result(project("stage", "status", "--feature", FEATURE, "--json"))
+    assert payload.get("unclosed", []) == []
+    human = project("stage", "status", "--feature", FEATURE).stdout
+    assert "not closed" not in human
+    assert human.rstrip().splitlines()[-1] == "Next action: Run `/dk-implement` for Stage 1."
