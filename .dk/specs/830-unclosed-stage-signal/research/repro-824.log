@@ -1,0 +1,12 @@
+# origin/main f87126ed, 2026-10-25T10:32:41Z: uv run --frozen pytest -rA tests/acceptance/test_repro_824.py
+E       AssertionError: {'event': 'result', 'feature': '001-demo', 'stage_status_exists': True, 'pipeline_state': 'in-progress', ...}
+E       assert [] == [1]
+E         
+E         Right contains one more item: 1
+E         Use -v to get more diff
+E       AssertionError: dkify: working on feature 001-demo (.dk/specs/001-demo/).
+E         **Next action**: Run `/dk-swarm` for Stage 2.
+E         Read .dk/memory/principles.md and lessons.md before non-trivial work.
+E       assert 'Stage 1' in 'dkify: working on feature 001-demo (.dk/specs/001-demo/).\n**Next action**: Run `/dk-swarm` for Stage 2.\nRead .dk/memory/principles.md and lessons.md before non-trivial work.'
+FAILED tests/acceptance/test_repro_824.py::test_stage_status_names_a_stage_whose_tasks_all_landed_but_never_closed
+FAILED tests/acceptance/test_repro_824.py::test_the_session_brief_names_it_too

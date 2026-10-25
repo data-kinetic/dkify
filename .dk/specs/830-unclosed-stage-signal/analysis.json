@@ -1,0 +1,46 @@
+[
+ {
+  "id": "A1",
+  "severity": "info",
+  "title": "graph check: clean (no diagnostics)",
+  "location": {
+   "path": ".dk/specs/830-unclosed-stage-signal/tasks.md",
+   "line": 1
+  },
+  "source": "graph",
+  "fix": "none"
+ },
+ {
+  "id": "A2",
+  "severity": "medium",
+  "title": "The no-git brief control would break if the brief already runs git for another reason",
+  "location": {
+   "path": ".dk/specs/830-unclosed-stage-signal/tasks.md",
+   "line": 22
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 1: the control uses a logging git shim and asserts no `rev-list`, instead of removing git from PATH (spec SC-003, plan testing table)."
+ },
+ {
+  "id": "A3",
+  "severity": "low",
+  "title": "The brief flags the current stage only through its row glyphs, while status flags it from task state",
+  "location": {
+   "path": ".dk/specs/830-unclosed-stage-signal/spec.md",
+   "line": 1
+  },
+  "source": "dk-analyze",
+  "fix": "Intended (FR-006, hook budget); the Stop hook already holds for the current stage's close and status reports it."
+ },
+ {
+  "id": "A4",
+  "severity": "low",
+  "title": "dk-build.md has 221 bytes left under the lint cap",
+  "location": {
+   "path": "src/dkify/share/commands/dk-build.md",
+   "line": 46
+  },
+  "source": "dk-analyze",
+  "fix": "T006 replaces words in the close bullet; test_skill_lint enforces the cap."
+ }
+]
