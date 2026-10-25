@@ -1045,6 +1045,23 @@ tests = [
 ]
 notes = "#710 planning half: /dk-specify, /dk-plan and /dk-auto read and write `.dk/ground/` notes through `dkify ground status`, and Codex may run it; `scripts/ground_cost.py` measures the grounding cost. The live three-run comparison (the held proof, SC-005) is not run."
 
+[nested-gate-budget]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_budget.py::test_a_nested_gate_inside_a_live_ancestors_grant_never_queues",
+  "tests/unit/test_budget.py::test_an_ancestor_grant_caps_workers",
+  "tests/unit/test_budget.py::test_the_parent_map_knows_this_process",
+  "tests/unit/test_budget.py::test_unknown_parents_wait",
+  "tests/unit/test_budget.py::test_the_common_path_never_lists_processes",
+  "tests/acceptance/test_gate_budget.py::test_a_dkify_run_inside_a_gate_with_another_home_runs_inside_that_gates_grant",
+  "tests/unit/test_budget_snapshot.py::test_snapshot_lists_holders_and_waiters",
+  "tests/unit/test_budget_snapshot.py::test_snapshot_of_an_unreadable_directory_is_one_line",
+  "tests/unit/test_budget_snapshot.py::test_a_timed_out_gate_logs_the_budget",
+  "tests/unit/test_budget_snapshot.py::test_a_failing_gate_logs_no_budget_block",
+]
+notes = "a gate inside another gate's process tree runs inside that ancestor's grant (DK_GATE_SLOT_PID, a live proper ancestor), whatever its DKIFY_HOME; a gate timeout's log names the budget's holders and waiters (#785)."
+
 [product-model]
 status = "green"
 stage = "L13"

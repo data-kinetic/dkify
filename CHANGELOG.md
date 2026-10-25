@@ -9,6 +9,8 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
 - `task verify`'s red path keeps the whole attempt: `diff-at-failure.patch` carries new files with their content, so `git apply` brings them back (#872). A green verify archives the `environment failure` blockers verify recorded for that task to `memory/archive/blockers-resolved.md`, leaving a pointer line (#796). A deleted tracked file under an ignored directory (`__pycache__/`) commits instead of failing `git add` (#888).
 - plan-gate judges a Codex shell call's relative writes in its `workdir` when the hook payload carries one (#889), and a `gh … --jq`/`-q`/`--template` filter is data, so a `>` in it is no write; a redirect after it still is.
 - `dkify stage status` lists open due lines from verification notes, and the tasks the build plan or no stage names (#757).
+- A gate inside another gate's process tree runs inside that ancestor's grant, whatever its `DKIFY_HOME`, instead of queueing for a slot its own ancestor holds (#785).
+- A gate timeout's log names the budget directory's holders and waiters (#785).
 
 ## 3.10.1 (2026-10-21)
 
