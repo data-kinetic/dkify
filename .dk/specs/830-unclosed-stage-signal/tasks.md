@@ -16,7 +16,7 @@ Gate: `uv run --frozen dkify task verify <T>` (this checkout's dkify), through t
 
 ## Phase 1 — Setup
 
-- [ ] T001 [kind:setup] [model:fast] [fallback:mid] [intent:verify] Record the baseline: `src/dkify`'s non-blank Python line count (18,397 on f87126ed); that `uv run --frozen pytest tests/unit/test_stage.py tests/unit/test_stage_contract.py tests/unit/test_stage_evidence.py tests/acceptance/test_tasks_graph_stage.py tests/acceptance/test_hooks.py tests/unit/test_skill_lint.py -q` passes; that `research/repro_824.py`, copied into `tests/acceptance/`, run and deleted by exact name, still fails as `research/repro-824.log` shows; the byte sizes of the rendered `dk-stage` and `dk-build` bodies; and the wall time of `dkify hook brief` on the reproduction's fixture with and without a candidate (10 runs each, median) — `.dk/specs/830-unclosed-stage-signal/research/baseline.md`
+- [x] T001 [kind:setup] [model:fast] [fallback:mid] [intent:verify] Record the baseline: `src/dkify`'s non-blank Python line count (18,397 on f87126ed); that `uv run --frozen pytest tests/unit/test_stage.py tests/unit/test_stage_contract.py tests/unit/test_stage_evidence.py tests/acceptance/test_tasks_graph_stage.py tests/acceptance/test_hooks.py tests/unit/test_skill_lint.py -q` passes; that `research/repro_824.py`, copied into `tests/acceptance/`, run and deleted by exact name, still fails as `research/repro-824.log` shows; the byte sizes of the rendered `dk-stage` and `dk-build` bodies; and the wall time of `dkify hook brief` on the reproduction's fixture with and without a candidate (10 runs each, median) — `.dk/specs/830-unclosed-stage-signal/research/baseline.md`
 
 ## Phase 2 — Red-first tests
 
