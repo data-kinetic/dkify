@@ -16,7 +16,7 @@ Gate: `uv run --frozen dkify task verify <T>` (this checkout's dkify), through t
 
 ## Phase 1 — Setup
 
-- [ ] T001 [kind:setup] [model:fast] [fallback:mid] [intent:verify] Record the baseline: `src/dkify`'s non-blank Python line count on this branch's head (18,397 on f87126ed); that `uv run --frozen pytest tests/unit/test_budget.py tests/acceptance/test_gate_budget.py -q` passes; and that `research/repro_785.py`, copied into `tests/unit/`, run and deleted by exact name, still raises the `TimeoutError` of `research/repro-785.log` — `.dk/specs/829-nested-gate-budget/research/baseline.md`
+- [x] T001 [kind:setup] [model:fast] [fallback:mid] [intent:verify] Record the baseline: `src/dkify`'s non-blank Python line count on this branch's head (18,397 on f87126ed); that `uv run --frozen pytest tests/unit/test_budget.py tests/acceptance/test_gate_budget.py -q` passes; and that `research/repro_785.py`, copied into `tests/unit/`, run and deleted by exact name, still raises the `TimeoutError` of `research/repro-785.log` — `.dk/specs/829-nested-gate-budget/research/baseline.md`
 
 ## Phase 2 — Red-first tests
 
