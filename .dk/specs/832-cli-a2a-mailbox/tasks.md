@@ -20,7 +20,7 @@ Gate: `uv run --frozen dkify task verify <T>` (this checkout's dkify), through t
 
 ## Phase 1 — The ruling
 
-- [ ] ⏸ T001 (deferred — operator-sign-off: the Stage 0 PR is merged, accepting O1's ≈170 core lines, or Philipp rules O2/O3; Philipp records it in verification/T001.md, then removes the hold) [kind:setup] [model:fast] [fallback:mid] Record the ruling: quote `verification/T001.md`'s Ruling, Given and Signed-off-by lines under "Key constraints" in `memory/context.md` and tick its open question; if the ruling is not O1, stop and run `/dk-stage replan` instead — `.dk/specs/832-cli-a2a-mailbox/memory/context.md`
+- [ ] T001 [kind:setup] [model:fast] [fallback:mid] Record the ruling: quote `verification/T001.md`'s Ruling, Given and Signed-off-by lines under "Key constraints" in `memory/context.md` and tick its open question; if the ruling is not O1, stop and run `/dk-stage replan` instead — `.dk/specs/832-cli-a2a-mailbox/memory/context.md`
 
 ## Phase 2 — Stage 1 setup
 

@@ -35,7 +35,7 @@ the release follows #879 K6 (after launch).
 **PR**: not opened
 **Merge sha**: —
 
-- ⏸ T001 — Record the ruling on the core-line choice
+- ⏳ T001 — Record the ruling on the core-line choice
 - ⏳ T002 — Baseline: core lines, `--version`, brief time, the script's last commit, node
 - ⏳ T003 — Store tests, red first
 - ⏳ T004 — CLI and interop tests, red first
@@ -43,9 +43,6 @@ the release follows #879 K6 (after launch).
 - ⏳ T006 — The CLI wiring
 - ⏳ T007 — CHANGELOG and capability row
 - ⏳ T008 — Stage 1 proof
-
-**Deferred from Stage 1** (with explicit reason + natural reschedule):
-- ⏸ T001 — operator-sign-off: the merge of the Stage 0 PR (O1) or Philipp's ruling for O2/O3 — natural reschedule: the day the planning PR merges; Philipp signs and removes the hold, then T001 runs first — preconditions doc: verification/T001.md
 
 ## Stage 2 — Wait, session brief, guidance ⏳
 
@@ -69,6 +66,6 @@ the release follows #879 K6 (after launch).
 
 ## Replan history
 
-(none)
+- 2026-10-25 — T001 hold lifted: Philipp signed verification/T001.md (O1 in core, via the question UI). T001 is runnable; Stage 1 still starts only after the Stage 0 PR is merged and 828–831, the uncapped-gate share and the queued features ahead of it have landed.
 
-**Next action**: Philipp opens the Stage 0 planning PR (spec, plan, contracts, tasks) with the core-line choice up front; after it is merged, sign verification/T001.md, remove T001's hold with a Replan entry, and run Stage 1 with /dk-implement.
+**Next action**: the Stage 0 planning PR is merged; then move the pointer to Stage 1 with a Replan entry and run Stage 1 with /dk-implement (T001's sign-off is done: verification/T001.md).
