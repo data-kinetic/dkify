@@ -300,9 +300,8 @@ def test_stage_status_without_notes_or_plan_is_unchanged(project):
     assert human.rstrip().splitlines()[-1] == "Next action: Run `/dk-implement` for Stage 1."
 
 
-# ---- unclosed stage signal (830, T002): red until T004 adds `unclosed` to `stage status`
+# ---- unclosed stage signal (830): `stage status` names stages done but not closed
 
-RED_830 = "red until T004: stage status has no `unclosed` key or line"
 CLOSED_BY = "a" * 40 + " · CI https://ci.example/run/1 · success · recorded 2026-10-25T10:00Z"
 
 
@@ -326,7 +325,6 @@ def _unclosed_lines(human: str) -> tuple[list[str], int]:
     return [line for line in lines[:nxt] if "Stage 1" in line and "not closed" in line], nxt
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=RED_830)
 def test_stage_status_names_a_stage_whose_tasks_all_landed_but_never_closed(project):
     _past_stage_1(project)
     payload = result(project("stage", "status", "--feature", FEATURE, "--json"))
@@ -338,7 +336,6 @@ def test_stage_status_names_a_stage_whose_tasks_all_landed_but_never_closed(proj
     assert human.splitlines()[nxt] == "Next action: Run `/dk-swarm` for Stage 2."
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=RED_830)
 def test_an_unclosed_stage_with_evidence_is_ready(project):
     _past_stage_1(project)
     _closed_by(project)
@@ -350,7 +347,6 @@ def test_an_unclosed_stage_with_evidence_is_ready(project):
     assert len(found) == 1 and "ready" in found[0] and "dkify stage close --stage 1" in found[0], found
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=RED_830)
 def test_an_unsigned_sign_off_is_what_it_waits_on(project):
     _past_stage_1(project)
     _closed_by(project)  # evidence present: the sign-off is the only thing left

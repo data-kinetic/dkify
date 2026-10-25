@@ -42,6 +42,7 @@ NEXT_HEADING = re.compile(r"^##\s+Next action\s*$", re.I)
 PROD_HEADING = re.compile(r"^##\s+Cumulative production state\s*$", re.I)
 RANGE_PART = re.compile(r"T(?P<lo>\d+)(?:\s*[-–—]\s*T?(?P<hi>\d+))?")
 DEFER_TAGS = ("hardware-block", "operator-sign-off", "dependent-task", "scope-split", "risk-defer")
+CLOSED_BY = re.compile(r"[0-9a-f]{40} · CI https://\S+ · success · recorded ")  # close's exit-gate evidence
 DUE = re.compile(r"^-[ \t]*\[ \][ \t]*Due[ \t]+(?P<at>\S+)[ \t]*[—–-][ \t]*(?P<what>.+)$", re.M)
 SENTINEL = "no runtime state changed"
 FIELD_KEYS = {"Entry gate": "entry_gate", "Exit gate type": "exit_gate_type", "Exit gate": "exit_gate",
@@ -61,6 +62,7 @@ class Stage:
     end: int              # exclusive
     fields: dict[str, str] = field(default_factory=dict)
     deferred: dict[str, str] = field(default_factory=dict)  # id -> tag
+    rows: list[str] = field(default_factory=list)  # the glyphs of its `- ✅ T001` lines, in memory only
 
     @property
     def closed(self) -> bool:
@@ -137,6 +139,8 @@ def parse_text(text: str, path: Path = Path(FILE)) -> StageFile:
                 stages[-1].fields[FIELD_KEYS[m.group("k")]] = m.group("v").strip()
             elif (m := DEFERRED_ROW.match(s)):
                 stages[-1].deferred[m.group("id")] = m.group("tag")
+            if (m := STAGE_ROW.match(s)):
+                stages[-1].rows.append(m.group("glyph"))
     last_content = max((i for i, l in enumerate(lines) if l.strip()), default=None)
     return StageFile(path, lines, pipeline, pointer, stages, next_action,
                      next_index is not None and next_index == last_content and bool(next_action))
@@ -173,6 +177,42 @@ def signed_off(feature_dir: Path, task_id: str) -> bool:
         return False
     m = re.search(r"^\*\*Signed-off-by\*\*:[ \t]*(\S.*)$", doc.read_text(encoding="utf-8"), re.M)
     return bool(m)
+
+
+def blocking(stage: Stage, rows: list, feature_dir: Path) -> tuple[list[tuple[str, str]], list[dict]]:
+    """Close's per-row rule, shared with `unclosed`: (problems, tagged deferrals) for a stage's rows."""
+    problems, deferred = [], []
+    for s in rows:
+        if s.state == "landed":
+            continue
+        if s.state == "held" and s.row.held == "deferred":
+            tag = deferral_tag(s.row, stage)
+            if tag is None:
+                problems.append((s.id, f"deferred without a tag ({', '.join(DEFER_TAGS)})"))
+            elif tag == "operator-sign-off" and not signed_off(feature_dir, s.id):
+                problems.append((s.id, f"operator-sign-off: verification/{s.id}.md has no **Signed-off-by** line"))
+            else:
+                deferred.append({"id": s.id, "tag": tag})
+            continue
+        problems.append((s.id, s.state + (f" — {'; '.join(s.reasons)}" if s.reasons else "")))
+    return problems, deferred
+
+
+def unclosed(sf: StageFile, view, feature_dir: Path) -> list[dict]:
+    """Stages not ✅ whose rows pass close's rule but for unsigned sign-offs (#824), with what each waits on."""
+    found = []
+    for st in sf.stages:
+        rows = [] if st.closed else _stage_tasks(st, view)
+        problems, evidence = blocking(st, rows, feature_dir)[0], bool(CLOSED_BY.match(st.fields.get("closed_by", "")))
+        if rows and all(r.startswith("operator-sign-off:") for _, r in problems):
+            found.append({"number": st.number, "title": st.title, "exit_gate_type": st.fields.get("exit_gate_type"),
+                          "evidence": evidence, "waits": [f"{i}: {r}" for i, r in problems] + ([] if evidence else ["exit-gate evidence"])})
+    return found
+
+
+def candidates(sf: StageFile) -> bool:
+    """From stage-status.md alone (no task state, no git): a non-✅ stage before the pointer, or one whose rows are all ✅/⏸."""
+    return any(not s.closed and (s.number < (sf.pointer or 0) or s.rows and set(s.rows) <= {"✅", "⏸"}) for s in sf.stages)
 
 
 def due_items(feature_dir: Path, now: float) -> list[dict]:
@@ -277,7 +317,7 @@ def cmd_status(args) -> int:
         "tasks": [{"id": s.id, "state": s.state, "reasons": s.reasons, "description": s.row.description} for s in rows],
         "counts": counts, "next_action": sf.next_action or None, "next_action_ok": sf.next_action_last,
         "due": due_items(feature_dir, time.time()), "build_plan_missing": None,
-        "unstaged": [t for t in ids if not any(x.contains(t) for x in sf.stages)],
+        "unstaged": [t for t in ids if not any(x.contains(t) for x in sf.stages)], "unclosed": unclosed(sf, view, feature_dir),
     }
     if (plan := feature_dir / "build-plan.md").is_file():
         named = parse_range(plan.read_text(encoding="utf-8", errors="replace"))
@@ -290,6 +330,10 @@ def cmd_status(args) -> int:
               f" — {d['what']}" for d in payload["due"]]
     lines += [f"build-plan.md does not name {t}: re-run /dk-analyze --for-build" for t in payload["build_plan_missing"] or []]
     lines += [f"not in any stage: {t} — /dk-stage replan" for t in payload["unstaged"]]
+    lines += [f"Stage {u['number']} — {u['title']}: every task landed or deferred, not closed — " + (
+        f"waits on: {'; '.join(u['waits'])}" + ("" if u["evidence"] else " (no **Closed by** line; --no-evidence closes it as a claim)")
+        if u["waits"] else f'ready: dkify stage close --stage {u["number"]} --pr <N> --merge-sha <sha> --next-action "<…>"')
+        for u in payload["unclosed"]]
     lines.append(f"Next action: {sf.next_action or '(missing)'}")
     emit.result(payload, "\n".join(lines))
     if not sf.next_action_last:
@@ -352,21 +396,7 @@ def cmd_close(args) -> int:
         emit.event("error", f"Stage {stage.number} task range {stage.fields.get('task_range', '(none)')!r} "
                             "matches no rows of tasks.md", log=False)
         return 2
-    problems = []
-    deferred = []
-    for s in rows:
-        if s.state == "landed":
-            continue
-        if s.state == "held" and s.row.held == "deferred":
-            tag = deferral_tag(s.row, stage)
-            if tag is None:
-                problems.append((s.id, f"deferred without a tag ({', '.join(DEFER_TAGS)})"))
-            elif tag == "operator-sign-off" and not signed_off(feature_dir, s.id):
-                problems.append((s.id, f"operator-sign-off: verification/{s.id}.md has no **Signed-off-by** line"))
-            else:
-                deferred.append({"id": s.id, "tag": tag})
-            continue
-        problems.append((s.id, s.state + (f" — {'; '.join(s.reasons)}" if s.reasons else "")))
+    problems, deferred = blocking(stage, rows, feature_dir)
     if problems:
         emit.result({"feature": feature_dir.name, "stage": stage.number, "closed": False,
                      "blocking": [{"id": i, "reason": r} for i, r in problems]},
@@ -374,7 +404,7 @@ def cmd_close(args) -> int:
                               + [f"  {i}: {r}" for i, r in problems]))
         return 1
 
-    if not (args.no_evidence or re.match(r"[0-9a-f]{40} · CI https://\S+ · success · recorded ", stage.fields.get("closed_by", ""))):
+    if not (args.no_evidence or CLOSED_BY.match(stage.fields.get("closed_by", ""))):
         emit.event("error", f"Stage {stage.number} has no **Closed by** line with CI success (/dk-stage close records it); "
                             "a ✅ without it is a claim: pass --no-evidence to close it as one", log=False)
         return 2

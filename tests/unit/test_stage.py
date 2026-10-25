@@ -222,9 +222,7 @@ def test_due_items_are_sorted_and_marked_overdue_against_now(tmp_path: Path):
     assert {i["what"]: i["overdue"] for i in due_items(tmp_path, just_after)}["later"] is True
 
 
-# ---- unclosed stage signal (830, T002): red until T004 adds stage.blocking, unclosed and candidates
-
-RED_830 = "red until T004: stage.blocking, stage.unclosed and stage.candidates do not exist yet"
+# ---- unclosed stage signal (830): stage.blocking, unclosed and candidates
 
 THREE = """\
 **Pipeline state**: in-progress
@@ -248,7 +246,6 @@ def _row(task_id: str, state: str, held: str | None = None, raw: str = "", reaso
                            row=SimpleNamespace(id=task_id, held=held, raw=raw, description=task_id))
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=RED_830)
 def test_close_and_unclosed_share_one_rule(tmp_path: Path):
     assert hasattr(stage, "blocking") and hasattr(stage, "unclosed")
     from types import SimpleNamespace
@@ -281,7 +278,6 @@ def test_close_and_unclosed_share_one_rule(tmp_path: Path):
     assert stage.unclosed(sf, view, tmp_path) == []
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=RED_830)
 def test_candidates_from_stage_status_alone():
     assert hasattr(stage, "candidates")
     head = "**Pipeline state**: in-progress\n**Current stage pointer**: Stage {p}\n\n"
