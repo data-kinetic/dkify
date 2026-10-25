@@ -91,8 +91,8 @@ adds it. In a repo pinned to a present build, it reports the pin as active.
 
 1. **Given** a repo pinned to an absent build, **When** doctor runs, **Then** it warns, naming the pin and the
    command that makes it present.
-2. **Given** a repo pinned to a present build, **When** doctor runs, **Then** it reports the pin as active, with no
-   mismatch warning.
+2. **Given** a repo pinned to a present build, **When** doctor runs, **Then** it raises no pin warning; `dkify
+   versions list` shows the repo and its pin.
 
 ### Edge cases
 
@@ -137,8 +137,10 @@ adds it. In a repo pinned to a present build, it reports the pin as active.
   MUST proceed with today's install and say that no reviewed record was kept. *(US3)*
 - **FR-009**: The listing MUST also be available as structured data. *(US3)*
 - **FR-010**: A first install on a machine with no dkify MUST behave as today. *(US3)*
-- **FR-011**: Doctor MUST report a repo's pin, its source, whether the build is present, and whether hooks run it.
-  This replaces the plain CI-and-machine mismatch warning for pinned repos. *(US4)*
+- **FR-011**: Doctor MUST report a pinned repo whose pin is not active (its build is absent, its sources
+  disagree, or the value is malformed), naming the pin, its source and the fix, using the finding codes the upgrade
+  schemas already list. An active pin raises no finding; `dkify versions list` shows which repos pin which build.
+  *(US4)*
 - **FR-012**: Pin resolution on the hook path MUST keep hooks within their existing latency budget, and the
   `--version` fast path within its budget. *(US1)*
 

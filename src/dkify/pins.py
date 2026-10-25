@@ -93,6 +93,37 @@ def resolve(project: Path) -> Pin | None:
     return _from_config(project) or _from_pin_file(project) or _from_tools(project)
 
 
+def versions_dir() -> Path:
+    """Where `dkify versions add` keeps builds beside the machine install: <DKIFY_HOME>/versions/<commit>/."""
+    from dkify import paths
+
+    return paths.dk_home() / "versions"
+
+
+def kept(pin: Pin) -> Path | None:
+    """The kept build's directory for a pin (a commit, or a tag a receipt names), or None when it is not kept."""
+    if pin.commit:
+        home = versions_dir() / pin.commit
+        return home if (home / "receipt.json").is_file() else None
+    for receipt in sorted(versions_dir().glob("*/receipt.json")):
+        try:
+            if json.loads(receipt.read_text(encoding="utf-8")).get("tag") == pin.value:
+                return receipt.parent
+        except (OSError, ValueError, AttributeError):
+            continue
+    return None
+
+
+def active(pin: Pin, installed: str | None = None) -> bool:
+    """Whether a run in the pinned repo uses the pinned build: it is this install (`installed`, default its own
+    build sha; an install may stamp a short one), or a kept build."""
+    from dkify import build_sha
+
+    installed = (build_sha() if installed is None else installed) or ""
+    this = bool(installed and pin.commit and (pin.commit.startswith(installed) or installed.startswith(pin.commit)))
+    return this or kept(pin) is not None
+
+
 def declared(project: Path) -> list[Pin]:
     """Every source that names a pin, in order, for doctor to report a disagreement; unusable ones are skipped."""
     found = []
