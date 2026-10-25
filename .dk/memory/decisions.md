@@ -316,3 +316,7 @@ Nick's automatic local-close instruction applies after T013 source onboarding pr
 **Authority**: The owner stated, “continue to proceed, approved to make changes until stage is completed”, after the private-review boundaries were described. The exact statement and scoped interpretation are retained in [the feature authorization](../specs/823-public-readiness/verification/stage6-authority.json).
 
 **Scope**: Actual private within-repository history and repository-hosted review for Stage6 may proceed. External private examples, home/DK-OS/other repositories, held-work mutation, credential probing/rotation, invented rights/contact facts, policy activation, retirement and publication remain outside that continuation. The existing SC-007 rule retains every unresolved or unreviewed affected-exposure hold. Local review-stage closure does not supply later operational facts or clearance.
+
+## D-20261024-core-line-budget-20000 — Core line budget raised to 20,000
+
+Nick ruled on 2026-10-24, reviewing PR #881: "increase budget to 20000". `CORE_LINES` in `tests/acceptance/test_budgets.py` goes from 18,350 to 20,000 non-blank Python lines in `src/dkify`. Main was at 18,338, and the batched fixes from the 2026-10-24 issue review (task rebegin and declared-only verify first) need room. This supersedes the 18,350 figure. #740's proposal to bring the budget down to 12,000 or less stays an open 4.0 question.
