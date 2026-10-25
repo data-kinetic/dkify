@@ -1,0 +1,5 @@
+# origin/main f87126ed (dkify 3.10.1), 2026-10-25, private DKIFY_HOME
+configured: e2e workers=None, docs workers=1, budget=4
+e2e (no workers) holds 4 of 4 slots
+  waiting for gate budget: docs needs a slot, and all 4 are held by pid 8950 (e2e)
+docs (workers = 1): TimeoutError: no slot in the machine's gate budget (4) within 2s; held by pid 8950 (e2e)

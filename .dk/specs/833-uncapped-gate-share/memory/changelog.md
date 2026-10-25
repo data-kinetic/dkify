@@ -1,0 +1,7 @@
+# Changelog: 833-uncapped-gate-share
+
+- 2026-10-25 — Feature created with `dkify feature new` from origin/main f87126ed (833 was the next free number: 828-832 taken by local and remote branches and open PRs). Grounding note `.dk/ground/gate-budget.md` written (11 facts, none stale).
+- 2026-10-25 — Spec written from Philipp's ruling ("Cap it, own PR") on #870, #846, #832; reproduction on f87126ed (`research/repro-uncapped.log`). Five clarifications answered as recorded assumptions (the share rule, the preset test gate, the nested budget, existing configurations, a declared whole-budget request).
+- 2026-10-25 — Plan and research after reading #906 (829-nested-gate-budget); decision D-20261025-uncapped-gate-share; based on main, no code dependency on 829.
+- 2026-10-25 — tasks.md: 7 rows in 5 phases, one stage; graph check clean; analyze round 1 serialized the docs row after the list row, made the red-run tests reap their processes and named the JSON change in the changelog row.
+- 2026-10-25 — analyze round 2 from an independent review (no critical or high): `gates list` shows min(request, budget) and its JSON gains `budget`; T007's checks survive merging main with #906 (`origin/main..HEAD` log, merge-base core delta); an other-home nested test runs once #906 is on the branch; the two-session test reaps only started processes and asserts no "needs a slot"; T006 re-grounds `.dk/ground/gate-budget.md`; wording and line ranges aligned. 16 findings in `analysis.json`, all fixed or info.

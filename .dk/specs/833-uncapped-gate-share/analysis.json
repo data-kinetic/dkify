@@ -1,0 +1,178 @@
+[
+ {
+  "id": "A1",
+  "severity": "info",
+  "title": "graph check: clean (no diagnostics); 6 waves, critical path T001-T002-T004-T005-T006-T007 (rounds 1 and 2)",
+  "location": {
+   "path": ".dk/specs/833-uncapped-gate-share/tasks.md",
+   "line": 1
+  },
+  "source": "graph",
+  "fix": "none"
+ },
+ {
+  "id": "A2",
+  "severity": "high",
+  "title": "The capability row listed T003's gates-list test as proof while T006 could land before T005 made it pass",
+  "location": {
+   "path": ".dk/specs/833-uncapped-gate-share/tasks.md",
+   "line": 40
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 1: T006 moved to Phase 5 after T005, and T007 needs T006, so the row and the upgrade text describe built behaviour."
+ },
+ {
+  "id": "A3",
+  "severity": "medium",
+  "title": "A red run of the two-session test could leave session a's gate looping on its release mark",
+  "location": {
+   "path": ".dk/specs/833-uncapped-gate-share/tasks.md",
+   "line": 28
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 1: T003 releases both marks and reaps both processes in a `finally`; the header comment says so for every concurrent test."
+ },
+ {
+  "id": "A4",
+  "severity": "medium",
+  "title": "`gates list --json` turns an undeclared gate's `workers` from null into a number (a consumer contract, principle 5) and no row recorded it",
+  "location": {
+   "path": ".dk/specs/833-uncapped-gate-share/tasks.md",
+   "line": 40
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 1: T006's CHANGELOG bullet names it."
+ },
+ {
+  "id": "A5",
+  "severity": "info",
+  "title": "Only tests/acceptance/test_gate_budget.py (lines 89, 143, 202-211) and tests/unit/test_gates.py:53-63 rely on the old default; the concurrent verify tests elsewhere (test_task_wait, test_swarm, test_signals) run one gate at a time",
+  "location": {
+   "path": "tests/acceptance/test_gate_budget.py",
+   "line": 83
+  },
+  "source": "dk-analyze",
+  "fix": "none; T004 makes those tests explicit."
+ },
+ {
+  "id": "A6",
+  "severity": "info",
+  "title": "#846/#832 (lane gate settings) and #870 (load-aware grants) keep open parts; the PR refs them and does not close them",
+  "location": {
+   "path": ".dk/specs/833-uncapped-gate-share/research.md",
+   "line": 1
+  },
+  "source": "dk-analyze",
+  "fix": "none; named in plan.md For Philipp."
+ },
+ {
+  "id": "A7",
+  "severity": "medium",
+  "title": "`gates list` would print a request above the budget (\"9 of 4 slots\") though the budget caps the grant",
+  "location": {
+   "path": ".dk/specs/833-uncapped-gate-share/tasks.md",
+   "line": 36
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 2: T005 prints min(workers, budget); T003's list test adds `big` with `workers = 9` (text `4 of 4 slots`, JSON `workers` 9)."
+ },
+ {
+  "id": "A8",
+  "severity": "medium",
+  "title": "T007's `git diff f87126ed -- budget.py …` and the fixed 18,397 baseline go falsely red once main with #906 is merged in",
+  "location": {
+   "path": ".dk/specs/833-uncapped-gate-share/tasks.md",
+   "line": 42
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 2: T007 checks `git log --oneline origin/main..HEAD -- src/dkify/budget.py src/dkify/doctor.py src/dkify/config.py` is empty and reports the core delta from `git merge-base HEAD origin/main`; T001 and the code rows record that count too."
+ },
+ {
+  "id": "A9",
+  "severity": "low",
+  "title": "No test shows FR-005 through #906's ancestor grant; #906's own other-home test cannot tell (budgets 2 and 1)",
+  "location": {
+   "path": ".dk/specs/833-uncapped-gate-share/tasks.md",
+   "line": 28
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 2: T003 adds `test_an_undeclared_gate_in_another_home_runs_with_its_share_inside_its_ancestors_grant`, skipped until `budget._ancestor` exists, so it runs on whichever branch first holds both changes."
+ },
+ {
+  "id": "A10",
+  "severity": "low",
+  "title": "FR-006 asks for the budget size in the listing, but only the text line carried it",
+  "location": {
+   "path": ".dk/specs/833-uncapped-gate-share/spec.md",
+   "line": 67
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 2: FR-006 and T005 add `\"budget\"` to the `gates list --json` result; T003's list test asserts it."
+ },
+ {
+  "id": "A11",
+  "severity": "low",
+  "title": "The two-session test's `finally` could raise on a session that never started, and \"waiting for gate budget\" also matches the turnstile notice",
+  "location": {
+   "path": ".dk/specs/833-uncapped-gate-share/tasks.md",
+   "line": 28
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 2: the `finally` reaps only the processes that started; the test asserts no \"needs a slot\"."
+ },
+ {
+  "id": "A12",
+  "severity": "low",
+  "title": "T004 cited test_gate_budget.py line numbers that T003's insertions move",
+  "location": {
+   "path": ".dk/specs/833-uncapped-gate-share/tasks.md",
+   "line": 32
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 2: rows say line numbers are f87126ed's and find their place by function and test name."
+ },
+ {
+  "id": "A13",
+  "severity": "low",
+  "title": "T007 asked for the gate's DK_GATE_WORKERS, which nothing logs at --verbosity=-1",
+  "location": {
+   "path": ".dk/specs/833-uncapped-gate-share/tasks.md",
+   "line": 42
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 2: T007 records the request from `gates list --json`; under `solo-run` the grant equals it."
+ },
+ {
+  "id": "A14",
+  "severity": "low",
+  "title": "Wording: the preset test gate did not take every slot on budgets 5-6; budget 1 does not change",
+  "location": {
+   "path": ".dk/specs/833-uncapped-gate-share/spec.md",
+   "line": 99
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 2: clarification Q2, FR-007 and T006 say 2-4 took every slot, 5-6 asked for 4, and undeclared extra gates change on every budget of two or more."
+ },
+ {
+  "id": "A15",
+  "severity": "low",
+  "title": "Line ranges disagreed between documents (cmd_list ends at 657, configured() at 220; insertion point after line 139)",
+  "location": {
+   "path": ".dk/specs/833-uncapped-gate-share/plan.md",
+   "line": 57
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 2: plan.md, research.md and tasks.md use the same f87126ed ranges."
+ },
+ {
+  "id": "A16",
+  "severity": "low",
+  "title": "No row re-grounds .dk/ground/gate-budget.md, whose facts on configured(), Gate.workers, the list line and the config text go stale",
+  "location": {
+   "path": ".dk/specs/833-uncapped-gate-share/tasks.md",
+   "line": 40
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 2: T006 re-grounds the note and declares it."
+ }
+]
