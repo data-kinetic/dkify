@@ -667,6 +667,8 @@ def helper_main() -> int:
         if tool / 'dkify' != Path(evidence['installed']['environment']):
             raise ValueError('Recovery tool location differs from the retained receipt')
         check_environment(recovery_evidence)
+        if (tool / 'dkify').exists() and not (tool / 'dkify/pyvenv.cfg').is_file():  # uv would take it for a system Python
+            shutil.rmtree(tool / 'dkify')
         if any(cache.iterdir()):
             shutil.rmtree(cache)
             private_directory(cache)
