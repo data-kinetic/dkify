@@ -57,7 +57,7 @@ src/dkify/cli.py                        CHG  _run: pins.dispatch(argv) before th
 src/dkify/scaffold.py                   CHG  sync_registered: hold pinned repos (registry.pinned event); `--plan` read-only listing
 src/dkify/doctor.py                     CHG  ci_findings: pin-aware findings (doctor.pin-missing, doctor.pin-active, doctor.pin-conflict)
 src/dkify/share/config.defaults.toml    CHG  [dkify] pin = "" with its explanatory comment
-install.sh                              CHG  existing install: show the impact, ask consent (DKIFY_YES), apply via `dkify upgrade` or fall back
+install.sh                              CHG  existing install: warn with the impact, then apply via `dkify upgrade` or fall back
 CHANGELOG.md, UPGRADING.md              CHG  user-visible behaviour
 tests/unit/test_pins.py                 NEW  FR-001, FR-002, edge cases (conflict, malformed, branch rejected, worktree)
 tests/acceptance/test_pinned_dispatch.py NEW FR-004, FR-005, SC-001, SC-005 (two projects, one temp DKIFY_HOME, a fake kept build)
@@ -105,7 +105,7 @@ tests/acceptance/test_hooks.py          CHG  SC-004 timing case for a pinned rep
   - With a trusted ref, it runs `dkify upgrade --plan` and summarises the plan.
   - Without that, it runs the candidate's `setup --sync-all --plan --previous <json>`, where the json comes from the
     installed build's `dkify --json config` per project.
-  - Any inherited change without `DKIFY_YES=1` exits 2 with the listing. Otherwise it applies through
+  - Any inherited change is printed as a warning first; it then applies through
     `dkify upgrade --apply` (trusted) or today's path (fallback).
 
 ### Data model
@@ -126,7 +126,7 @@ tests/acceptance/test_hooks.py          CHG  SC-004 timing case for a pinned rep
   pin exists. It emits a `dk.upgrade-impact.v1` result.
 - Event `registry.pinned` with `{pinned: [{root, pin, source, present}]}`.
 - Config key `[dkify] pin`, documented in `config.defaults.toml`.
-- Environment: `DKIFY_PIN_EXEC` (internal), and `DKIFY_YES` (install.sh consent).
+- Environment: `DKIFY_PIN_EXEC` (internal).
 
 ### Error handling
 
@@ -145,7 +145,7 @@ tests/acceptance/test_hooks.py          CHG  SC-004 timing case for a pinned rep
 | `tests/acceptance/test_pinned_dispatch.py`: a fake kept build is a tiny Python package whose `dkify --version` prints a marker, installed under the temp `DKIFY_HOME` | FR-004, FR-005, SC-001, SC-005 | pytest |
 | `tests/acceptance/test_sync_all_pins.py` | FR-006, SC-002 | pytest |
 | `tests/acceptance/test_versions_cli.py`: list, remove, refusals; `add` against the trusted network is skipped offline | FR-003 | pytest |
-| `tests/acceptance/test_install_impact.py`: install.sh with `DKIFY_SOURCE` pointing at this checkout and a stub installed dkify, asserting the listing and exit 2 without `DKIFY_YES` | FR-007–FR-010, SC-003 | pytest |
+| `tests/acceptance/test_install_impact.py`: install.sh with `DKIFY_SOURCE` pointing at this checkout and a stub installed dkify, asserting the warning precedes any write and the install proceeds | FR-007–FR-010, SC-003 | pytest |
 | doctor cases | FR-011 | pytest |
 | a timing case for dispatch in a pinned repo | FR-012, SC-004 | `pytest -m timing` |
 
@@ -170,8 +170,9 @@ tests/acceptance/test_hooks.py          CHG  SC-004 timing case for a pinned rep
 
 ## Risks
 
-- **The pending consent decision** (does an install with changes need `DKIFY_YES`?). Stage 3 builds it as required.
-  If the owner prefers print-only, that is a one-line default change.
+- **The install warns, then proceeds** (owner, 2026-10-25), so someone who skips the warning still upgrades
+  unpinned repos. Mitigations: the warning prints before anything is written, `--plan` gives a dry look, and pins
+  protect repos that opt in.
 - **Kept builds older than this feature cannot dispatch further.** Harmless: `DKIFY_PIN_EXEC` prevents loops, and an
   old build ignores pins.
 - **Exec doubles startup in pinned repos.** Measured headroom: about 15 ms against a 60 ms budget. The timing test

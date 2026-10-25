@@ -40,8 +40,8 @@
   - `shared_impact.affected_roots`.
 
   It then prints the impact summary, adding the pin status per root. With no inherited change, it continues as
-  today. Otherwise it stops unless consent is given (`DKIFY_YES=1`, the recommended answer to the pending
-  clarification), and then runs `dkify upgrade --apply <plan> --yes`.
+  today. Otherwise it prints the listing as a warning and then proceeds (owner, 2026-10-25), running
+  `dkify upgrade --apply <plan> --yes`.
 
   For `DKIFY_SOURCE` (a local checkout, which the reviewed upgrade does not trust), it prints the same summary from
   a new read-only `dkify setup --sync-all --plan`, run by the candidate checkout, and keeps today's install. That
@@ -58,7 +58,7 @@
     settings and drifts by hand.
   - **Teaching `dkify upgrade` to trust local paths.** That is a security policy change, out of scope.
 - **Open (pending clarification):** whether consent is required when changes exist. The plan builds the
-  `DKIFY_YES` gate, defaulting to required, and lists the decision as a risk.
+  warning only, with no gate.
 
 ## R4. "How to keep the old behaviour" for an inherited change
 

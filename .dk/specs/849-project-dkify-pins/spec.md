@@ -56,22 +56,22 @@ are byte-identical afterwards, and it is named in the output.
 
 Before a newer dkify replaces the machine install, the person installing sees, for every registered repo: whether it
 is pinned (and so unaffected), and for each unpinned repo, the settings whose effective value changes because a
-default changed, each with how to keep the old behaviour. Nothing is installed or re-rendered until they agree.
+default changed, each with how to keep the old behaviour. The warning comes before anything is installed or
+re-rendered; the install then proceeds.
 
 **Why this priority**: pins protect repos that opt in. Unpinned repos still change on upgrade, and their owners
 need to be told precisely. The 2026-10-25 notice was written by hand and missed the behaviour change.
 
-**Independent test**: with a repo that relies on a default the new build changes, asking for the upgrade without
-consent lists that setting for that repo, with its old and new values and how to keep the old one, and changes
-nothing.
+**Independent test**: with a repo that relies on a default the new build changes, the install prints that setting
+for that repo as a warning, with its old and new values and how to keep the old one, before it changes anything.
 
 **Acceptance scenarios**:
 
 1. **Given** an existing machine install and registered repos, **When** an install of a newer build is requested
-   without consent, **Then** it lists each repo's pin status and inherited setting changes, with old value, new
-   value and how to keep the old one, and installs nothing.
-2. **Given** the same, **When** the person consents, **Then** the install proceeds through dkify's reviewed upgrade
-   path, which keeps a recoverable record.
+   **Then** it first prints, as a warning, each repo's pin status and inherited setting changes, with old value,
+   new value and how to keep the old one.
+2. **Given** the same, **When** the warning has been printed, **Then** the install proceeds, through dkify's
+   reviewed upgrade path where it can, which keeps a recoverable record.
 3. **Given** a first install on a machine with no dkify, **When** the install runs, **Then** it installs as today;
    there is nothing to review.
 4. **Given** the listing, **When** another tool reads it, **Then** the same content is available as structured data,
@@ -130,7 +130,8 @@ adds it. In a repo pinned to a present build, it reports the pin as active.
   - for unpinned repos, every setting whose effective value changes because a packaged default changed, with old
     value, new value and how to keep the old one.
   *(US3)*
-- **FR-008**: The install MUST NOT proceed past that listing without the person's consent. For a trusted source,
+- **FR-008**: The install MUST print that listing as a clear warning before it changes anything, and then proceed;
+  no consent is required (owner, 2026-10-25). For a trusted source,
   when the installed build has the reviewed upgrade, it MUST then apply through that path rather than a separate
   one. For a developer source (a local checkout), or an installed build without the reviewed upgrade (3.10.0), it
   MUST proceed with today's install and say that no reviewed record was kept. *(US3)*
@@ -154,8 +155,8 @@ adds it. In a repo pinned to a present build, it reports the pin as active.
   100% in the unpinned repo report the machine build.
 - **SC-002**: Re-rendering all projects changes 0 tracked files in a pinned repo.
 - **SC-003**: For an upgrade that changes a packaged default (#881's `verify.undeclared`), the pre-install listing
-  names that setting for every unpinned repo that relies on it, with a keep-old-behaviour instruction. Nothing is
-  written before consent.
+  names that setting for every unpinned repo that relies on it, with a keep-old-behaviour instruction, printed
+  before anything is written.
 - **SC-004**: Hook p95 stays under 80 ms, and `dkify --version` under 60 ms, as budgeted today.
 - **SC-005**: A pinned repo whose build is absent produces a visible hook failure naming the fix in 100% of runs;
   none silently use the machine install.
@@ -184,4 +185,4 @@ adds it. In a repo pinned to a present build, it reports the pin as active.
 - Q: What may a pin name? → A: A full commit or a release tag, never a branch. (source: assumption) — A branch moves, so a pinned repo would change without a commit, which is the problem being fixed.
 - Q: When re-rendering all projects, should a pinned repo be rendered by its own build or held? → A: Held and listed; the repo's own `dkify sync` (through the shim, so its pinned build) renders it. (source: assumption) — Holding is the simplest way to guarantee FR-006, and a pinned repo's renders already come from its build.
 - Q: Where may a kept build come from? → A: Only the trusted sources and integrity checks `dkify upgrade` already uses. (source: assumption) — It adds no new trust path; security policy stays as it is.
-- Q: Over an existing install, does `install.sh` need explicit consent (`--yes` or an environment flag) before installing when the listing shows changes, or is printing the listing enough? → Pending — recommended: consent is required whenever any unpinned repo has an inherited change (the person decision in intent 029); with no changes, install as today.
+- Q: Over an existing install, does `install.sh` need explicit consent (`--yes` or an environment flag) before installing when the listing shows changes, or is printing the listing enough? → A: Warn clearly with the full listing, then proceed; no consent gate. (source: user, 2026-10-25: "Warn and make clear … but proceed anyway")

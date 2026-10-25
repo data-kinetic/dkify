@@ -8,3 +8,4 @@
 - tasks: 11 tasks in 3 phases; graph check clean; 6 waves (widest 3).
 - analyze (--fix, 1 round): A1 [high] FR-008 vs the plan fallback fixed in spec.md; open: medium 2 (pending consent, offline add), low 2, info 1.
 - /dk-stage init: 4 stages (T001-T004, T005-T008, T009-T010, T011); Stage 3 entry waits on the consent answer.
+- Owner answered consent on 2026-10-25: warn, then proceed (FR-008 and docs updated; A2 resolved). PRs must state potential overlap.

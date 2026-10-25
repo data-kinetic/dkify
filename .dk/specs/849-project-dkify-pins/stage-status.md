@@ -56,17 +56,17 @@ a temp `DKIFY_HOME` with two repos shows the pinned one running its kept build.
 
 ## Stage 3 — An install shows its impact first ⏳
 
-**Entry gate**: Stage 2 merged; the owner has answered the pending consent question (spec Clarifications)
+**Entry gate**: Stage 2 merged (consent answered 2026-10-25: warn, then proceed)
 **Exit gate type**: runtime-green
 **Exit gate**: all tests pass + `dkify check` + PR merged + reachable end to end. A dry install over this machine's
-install prints the per-repo impact and writes nothing without consent.
+install prints the per-repo impact as a warning before it writes anything.
 **Task range**: T009-T010
 **Delegated via**: /dk-implement
 **PR**: not opened
 **Merge sha**: —
 
 - ⏳ T009 — Read-only `setup --sync-all --plan` impact listing (FR-007, FR-009)
-- ⏳ T010 — `install.sh` impact, consent gate and reviewed apply (FR-007, FR-008, FR-010)
+- ⏳ T010 — `install.sh` impact warning, then the reviewed apply (FR-007, FR-008, FR-010)
 
 ## Stage 4 — Docs and the capability ledger ⏳
 

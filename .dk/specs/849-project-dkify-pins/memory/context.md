@@ -9,6 +9,8 @@ Short-lived context for this feature, read at the start of every session that wo
 
 ## Important context
 
+- Owner, 2026-10-25: every PR for this feature states potential overlap with other open work (other PRs, dk-mega's B3 run, peer repos) plainly in its body, and proceeds anyway.
+
 - Source: intent `.dk/intents/029-project-pinned-dkify.md` (version 1.0.0), issue #901.
 - `dkify upgrade` (upgrade.py) already gives a reviewed, consented, journaled machine upgrade, and `config.review`
   classifies a changed packaged default as `inherited-change`. `install.sh` bypasses it (force install, then
@@ -17,8 +19,7 @@ Short-lived context for this feature, read at the start of every session that wo
 
 ## Open questions
 
-- [ ] The intent's person decision: does an install with listed changes require `--yes`, or is a printed plan
-  enough? The spec takes "consent required" (FR-008). Owner to confirm (Nick King).
+- None open. Consent was answered on 2026-10-25: the install warns with the listing, then proceeds (FR-008).
 
 ## Pointers
 

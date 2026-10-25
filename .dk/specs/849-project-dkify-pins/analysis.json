@@ -1,16 +1,5 @@
 [
  {
-  "id": "A2",
-  "severity": "medium",
-  "title": "Pending clarification: does an install with listed changes need DKIFY_YES?",
-  "location": {
-   "path": ".dk/specs/849-project-dkify-pins/spec.md",
-   "line": 187
-  },
-  "source": "dk-analyze",
-  "fix": "Owner decides before T010. The plan builds consent as required (plan Risks); print-only is a one-line default change"
- },
- {
   "id": "A3",
   "severity": "medium",
   "title": "FR-003's add path cannot run end to end offline; T005's test covers list, remove and the refusals only",
