@@ -89,7 +89,7 @@ The install builds dkify from the pinned commit with its hash-locked build backe
 
 - A pinned ref "resolved at render time" means `dkify init` writes the commit into the workflow text; `.github/dkify.pin` stays as the shared pin the platform templates read (`platform-compat.yml`, `platform-pin-update.yml`, docs/dkify-updater-app.md), and the job refuses a disagreement instead of trusting either silently.
 - Actions are pinned to the same commits dk-alchemy pins (checkout v7.0.1 `3d3c42e5…`, setup-python v7.0.0 `5fda3b95…`, setup-uv v10.3.0 `1c37ad07…`), checked against the GitHub tags on 2026-10-25; uv 0.12.23 (the version `.github/uv-version.toml` pins) with the release's sha256 for `uv-x86_64-unknown-linux-gnu.tar.gz`.
-- The GitHub App alternative named in #825 is not built here: the `dkify-updater` App exists for the platform templates, but using it for `dk.yml` means installing it on every consumer repository and on the dkify repository. It is a decision for Nick (plan.md, For Nick).
+- The GitHub App alternative named in #825 is not built here: the `dkify-updater` App exists for the platform templates, but using it for `dk.yml` means installing it on every consumer repository and on the dkify repository. Philipp ruled on 2026-10-25 to keep `DKIFY_TOKEN`, one read-only token per client (plan.md).
 - The same unpinned pattern in the platform templates is #859 (open, not routed here); this feature does not change them.
 
 ## Clarifications

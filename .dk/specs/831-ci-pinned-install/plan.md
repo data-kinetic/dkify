@@ -90,7 +90,7 @@ One PR, closes #825. A consumer adopts by removing `dk.yml` (and `.github/dkify.
 
 ## For Nick (the PR asks)
 
-- **GitHub App instead of a PAT** (#825 suggests one). The `dkify-updater` App exists for the platform templates; using it for `dk.yml` means installing it on every consumer repository and on dkify, plus an App-token step. Options: (a) keep `DKIFY_TOKEN` (this PR; cost: one secret per org or repo); (b) add an optional App-token step later (one more pinned action; cost: an App install per consumer). Recommend (a) now.
+- **GitHub App instead of a PAT** (#825 suggests one). The `dkify-updater` App exists for the platform templates; using it for `dk.yml` means installing it on every consumer repository and on dkify, plus an App-token step. Options: (a) keep `DKIFY_TOKEN` (this PR; cost: one secret per org or repo); (b) add an optional App-token step later (one more pinned action; cost: an App install per consumer). **Ruled 2026-10-25 by Philipp (question UI): (a).** Consumers outside data-kinetic get their own read-only dkify token, one per client, revocable on its own. An App does not help outside organisations without a broker, and none is planned.
 - **#859, the platform templates' same unpinned install**: both read `.github/dkify.pin` at run time and install with `uv tool install` (nothing writes the pin automatically, so no conflict with this PR). (a) A follow-up PR reusing this recipe (recommended: they are copied by hand, not seeded, and need their own owner review); (b) one more row here (bigger PR, one review).
 
 ## Risks

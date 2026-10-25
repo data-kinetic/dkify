@@ -119,6 +119,10 @@ yours from then on; `sync` never rewrites them. The workflow never passes withou
   75c944f1 has no build constraints and cannot be installed this way; the job says to pin a newer one.
 - While `data-kinetic/dkify` is private, a repository outside data-kinetic needs the secret `DKIFY_TOKEN`: a
   fine-grained token with Contents: read on it. Without it the checkout fails and the job names the token used.
+  Each client gets its own read-only token, so one can be revoked without touching the others. To create one: GitHub,
+  Settings, Developer settings, Fine-grained personal access tokens; resource owner `data-kinetic`; repository access
+  only `data-kinetic/dkify`; permission Contents read-only and nothing else; the longest expiry the organisation allows.
+  Store it as the `DKIFY_TOKEN` secret of the client's repository or organisation, and renew it before it expires.
 - `dkify check` fails by default when no error-severity tag is active. Add or activate an appropriate tag. Setting
   `check.require_tags = false` permits an intentional tagless local check, but the seeded workflow still requires
   a `PASS` for the tags leg; a tagless project must also deliberately review its CI policy. A pinned dkify older
