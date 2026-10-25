@@ -1,0 +1,57 @@
+[
+ {
+  "id": "A1",
+  "severity": "info",
+  "title": "graph check: clean (no diagnostics)",
+  "location": {
+   "path": ".dk/specs/829-nested-gate-budget/tasks.md",
+   "line": 1
+  },
+  "source": "graph",
+  "fix": "none"
+ },
+ {
+  "id": "A2",
+  "severity": "medium",
+  "title": "The no-ps test depended on patching a platform check the plan did not name",
+  "location": {
+   "path": ".dk/specs/829-nested-gate-budget/tasks.md",
+   "line": 20
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 1: T004 defines `_parents()` (pid \u2192 parent map) and `_ancestor()`; T002 tests the map against this process and an empty map (no `ps`) waiting as today."
+ },
+ {
+  "id": "A3",
+  "severity": "low",
+  "title": "No capability row lists the gate-budget tests",
+  "location": {
+   "path": "capabilities.toml",
+   "line": 1
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 1: T006 adds a `[nested-gate-budget]` row."
+ },
+ {
+  "id": "A4",
+  "severity": "info",
+  "title": "The remaining #785 path is reproduced at protocol level and black-box (T002's acceptance test with a second DKIFY_HOME)",
+  "location": {
+   "path": ".dk/specs/829-nested-gate-budget/research.md",
+   "line": 5
+  },
+  "source": "dk-analyze",
+  "fix": "none"
+ },
+ {
+  "id": "A5",
+  "severity": "info",
+  "title": "Uncapped gates and lane gate concurrency (#870, #846, #832) stay out of scope",
+  "location": {
+   "path": ".dk/specs/829-nested-gate-budget/spec.md",
+   "line": 1
+  },
+  "source": "dk-analyze",
+  "fix": "none; named under For Nick."
+ }
+]

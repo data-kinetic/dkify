@@ -1,0 +1,3 @@
+# origin/main f87126ed, 2026-10-25T10:28:20Z: uv run --frozen pytest -rA tests/unit/test_repro_785.py
+E                   TimeoutError: no slot in the machine's gate budget (1) within 2s; held by pid 70256 (T9 vitest)
+FAILED tests/unit/test_repro_785.py::test_a_nested_gate_inside_a_live_ancestors_grant_never_queues

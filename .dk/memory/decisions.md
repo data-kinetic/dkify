@@ -345,3 +345,13 @@ Nick ruled on 2026-10-24, reviewing PR #881: "increase budget to 20000". `CORE_L
 **Decision**: feature 826 (#758). `dkify check`'s tags leg is unchanged. When no active error-severity tag exists and `check.require_tags` is not false, the AGENTS block says `dkify check` fails its tags leg until one is active and names both fixes, doctor reports one warning, `/dk-build` stops before any code when check's tags leg fails for want of a tag, and `/dk-constitution` says it when it ends with none. With every tag inactive the block says no tag is active instead of rendering an empty table.
 **Why**: the zero-tag failure is intended and tested (triage of 2026-10-21), but the context presented it as a normal state and a build ran six stages before CI said otherwise.
 **Consequences**: doctor exits 1 on such a project where it may have exited 0 (UPGRADING.md). A project that opted out (`require_tags = false`) sees no change.
+
+## D-20261025-ancestor-grant — a live ancestor's grant covers a nested gate in any budget directory (2026-10-25)
+**Decision**: feature 829 (#785). When `DK_GATE_SLOT_PID` names a live proper ancestor of the asking process that holds no slot in this gate-budget directory, the gate runs inside that grant (at most `DK_GATE_WORKERS` workers, one when unset) without taking or waiting for a slot. The parent chain comes from `/proc` on Linux and one `ps` listing elsewhere, only on that path; without it the gate waits as before.
+**Why**: #730 (b6835a05) covered a holder in the same directory only. A side-by-side install or wrapper with its own `DKIFY_HOME` still queued the nested gate behind other repositories' gates while the outer gate's timeout ran, which is how #785's suite timed out with no output. The ancestor's tree is already inside its grant, so the machine-wide bound holds.
+**Consequences**: the stale-pid guarantee is unchanged (a dead pid, the process itself, a non-ancestor and another host's holder still wait). `gate.reuse` gains `ancestor: true`.
+
+## D-20261025-timeout-budget-block — a gate timeout logs the budget (2026-10-25)
+**Decision**: feature 829 (#785). A gate that times out appends to its log the gate-budget directory, its held slots with their holders and its queued waiters.
+**Why**: a starved gate and a slow suite end in the same `TIMEOUT` line today.
+**Consequences**: additive log text; nothing on pass or fail.
