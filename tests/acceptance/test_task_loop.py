@@ -165,7 +165,7 @@ def test_red_rolls_back_keeps_attempt_untracked_and_protected(pyrepo: Repo) -> N
     assert invocation["config_diff"]["rollback.protected_paths"] == {"value": ["evidence/"], "layer": "project"}
     assert line["diff"] == f".dk/runs/{line['run_id']}/diff-at-failure.patch"
     patch = (bundle / "diff-at-failure.patch").read_text()
-    assert "ORIGINAL = 2" in patch and "#   calc.py" in patch
+    assert "ORIGINAL = 2" in patch and "+++ b/calc.py" in patch and "a - b" in patch  # #872: new files with content
     phases = [json.loads(l)["phase"] for l in (bundle / "spans.jsonl").read_text().splitlines()]
     assert phases == ["work", "changes", "gates", "rollback"]
     issue = pyrepo.dk("report", "issue", line["run_id"], expect=0).stdout
