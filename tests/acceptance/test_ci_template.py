@@ -67,7 +67,6 @@ def stub(bin_dir: Path, body: str) -> Path:
     return bin_dir
 
 
-RED_T004 = pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T004: seed_ci renders the commit")
 
 DKIFY_REF = re.compile(r"data-kinetic/dkify(?:\.git)?(?:([@:])(sha256:[0-9a-f]{64}|[A-Za-z0-9._/-]+))?(?![A-Za-z0-9_-])")
 IMMUTABLE = re.compile(r"(?:[0-9a-f]{40}|sha256:[0-9a-f]{64})")
@@ -263,7 +262,6 @@ def init_repo(tmp_path, monkeypatch, sha):
     return scaffold, repo
 
 
-@RED_T004
 def test_init_writes_the_pin_or_says_why_not(dk, make_repo):
     commit = template_commit()
     repo = make_repo("empty")
@@ -274,7 +272,6 @@ def test_init_writes_the_pin_or_says_why_not(dk, make_repo):
     assert commit[:12] in res.stderr
 
 
-@RED_T004
 def test_init_pins_ci_to_its_own_commit(tmp_path, monkeypatch):
     """An installed dkify (install.sh stamps its commit) writes that commit into dk.yml and the pin file."""
     commit = template_commit()
@@ -290,7 +287,6 @@ def test_init_pins_ci_to_its_own_commit(tmp_path, monkeypatch):
     assert r.returncode == 0, (r.stdout, r.stderr)
 
 
-@RED_T004
 def test_init_warns_when_the_pin_disagrees(tmp_path, monkeypatch, capfd):
     template_commit()
     other = "f" * 40
@@ -303,7 +299,6 @@ def test_init_warns_when_the_pin_disagrees(tmp_path, monkeypatch, capfd):
     assert SHA[:12] in err and other[:12] in err, err
 
 
-@RED_T004
 def test_init_says_ci_needs_the_token(tmp_path, monkeypatch, capfd):
     template_commit()
     scaffold, repo = init_repo(tmp_path, monkeypatch, SHA)
@@ -314,7 +309,6 @@ def test_init_says_ci_needs_the_token(tmp_path, monkeypatch, capfd):
     assert "DKIFY_TOKEN" not in capfd.readouterr().err
 
 
-@RED_T004
 def test_doctor_reads_the_rendered_commit(tmp_path, monkeypatch):
     from dkify import doctor
 
