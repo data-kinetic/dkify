@@ -169,6 +169,24 @@ def _who(busy: list[str]) -> str:
     return ", ".join(dict.fromkeys(names)) or "another process"
 
 
+def snapshot(cfg: dict) -> str:
+    """The budget directory as text, read without the turnstile: who holds slots, who waits. One line on OSError."""
+    directory = paths.dk_home() / "gate-budget"
+    held, waiting = [], []
+    try:
+        for path in sorted(directory.iterdir()):
+            if path.name.startswith(("slot-", "wait-")) and path.suffix == ".lock":
+                with path.open("a+") as fh:
+                    if _lock(fh):  # free, or a waiter that is gone
+                        continue
+                    fh.seek(0)
+                    (held.append(fh.read()) if path.name.startswith("slot-") else waiting.append(path.stem.rsplit("-", 1)[1]))
+    except OSError as exc:
+        return f"gate budget {directory}: unreadable ({exc})"
+    return (f"gate budget {directory} ({size(cfg)} slots): {len(held)} held by {_who(held) if held else 'nobody'}; "
+            f"{len(waiting)} waiting" + (f" (pid {', '.join(waiting)})" if waiting else ""))
+
+
 @contextmanager
 def hold(cfg: dict, gate: str, want: int | None, context: dict):
     """Yield how many workers `gate` got (a Grant): at least 1, at most `want` (the whole budget when unset), or

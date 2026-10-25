@@ -499,7 +499,7 @@ def run_one(project: Path, gate: Gate, *, run_id: str, changed: list[str] | None
     combined = out + ("\n" if out and err else "") + err
     if timed_out:
         code = -1
-        err += f"\nTIMEOUT after {gate.timeout_s}s"
+        err += f"\nTIMEOUT after {gate.timeout_s}s\n{budget.snapshot(cfg)}"
     log = _write_log(project, run_id, gate, command, code, ms, out, err, cfg)
     tail = redact(ANSI.sub("", combined))[-1500:]
     if timed_out:
