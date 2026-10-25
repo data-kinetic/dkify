@@ -5,7 +5,7 @@ per task; dkify does what must not be left to a model:
 
     prepare  the next runnable wave (graph + state, `--stage` scopes it), capped at
              min(swarm.max_workers, --max-workers). Refuse a dirty tasks.md or declared file
-             (#669); stash the rest of the tree — never commit it. Worktrees are created ONE AT A TIME (`git worktree add` races on .git
+             (#669); never stash, commit or revert the rest of the tree. Worktrees are created ONE AT A TIME (`git worktree add` races on .git
              metadata) at .dk/runs/<run>/worktrees/<task> on dkify/wt/<run>-<task>, then
              `[execution] worktree_setup` runs in each: a failure, a timeout or ANY change
              to tracked state is an environment blocker and that lane gets no worker.
@@ -14,8 +14,9 @@ per task; dkify does what must not be left to a model:
     merge    serially, in wave order, every lane whose own attempt log says `done`:
              `git merge --no-ff`, keeping the target's tasks.md (lanes branch from one tip,
              so their ticks would conflict). Any other conflict → `git merge --abort`, keep
-             the branch, report the paths — never resolved automatically. The ticks go in
-             ONE tasks.md-only commit; the stash is restored in a `finally`.
+             the branch, report the paths — never resolved automatically. git refuses a merge
+             over uncommitted work: that lane is kept, the work left alone. The ticks go in ONE
+             tasks.md-only commit; `[gates] lane`'s full gates run only on a clean tree (825).
     abort    remove unmerged lanes (branches with commits are kept unless --force).
 
 Workers record attempts in their worktree's `.dk/runs/`; that content is mirrored into the
@@ -82,6 +83,10 @@ def _rel(project: Path, path: Path) -> str:
         return str(path.relative_to(project))
     except ValueError:
         return str(path)
+
+
+def _dirty(project: Path) -> bool:
+    return bool(git(project, "status", "--porcelain", "--untracked-files=all").stdout.strip())
 
 
 @contextlib.contextmanager
@@ -195,59 +200,6 @@ def lanes(project: Path, m: dict) -> dict[str, dict]:
         failed = next((g for g in (attempt or {}).get("gates") or [] if not g.get("passed")), None)
         entry["log"] = (failed or {}).get("log") or entry.get("setup_log")
     return folded
-
-
-# ----------------------------------------------------------------------------- stash
-
-
-def _dirty(project: Path) -> bool:
-    return bool(git(project, "status", "--porcelain", "--untracked-files=all").stdout.strip())
-
-
-def stash_save(project: Path, run: str) -> dict | None:
-    """Stash (never commit) the user's uncommitted work, untracked files included."""
-    if not _dirty(project):
-        return None
-    message = f"dkify swarm pre-flight {run}"
-    git(project, "stash", "push", "--include-untracked", "-m", message)
-    sha = git(project, "rev-parse", "stash@{0}").stdout.strip()
-    emit.event("swarm.stash", f"stashed your uncommitted work as '{message}' ({sha[:12]}); "
-               "merge or abort restores it", run=run, stash=sha)
-    return {"sha": sha, "message": message}
-
-
-def _untracked_back(project: Path, sha: str, err: str) -> bool:
-    """#784: `stash apply` restores the tracked part, then fails on untracked files already in the tree. When every
-    one is there byte-identical, nothing is missing: the restore succeeded."""
-    if "could not restore untracked files" not in err:
-        return False
-    blobs = [l.split(None, 3)[2:] for l in git(project, "ls-tree", "-r", f"{sha}^3", check=False).stdout.splitlines()]
-    return bool(blobs) and all((project / p).is_file() and git(project, "hash-object", "--", p).stdout.strip() == b
-                               for b, p in blobs)
-
-
-def stash_restore(project: Path, m: dict) -> bool:
-    st = m.get("stash")
-    if not st or m.get("stash_restored"):
-        return True
-    listing = git(project, "stash", "list", "--format=%H").stdout.split()
-    if st["sha"] not in listing:
-        emit.warn(f"stash {st['sha'][:12]} ('{st['message']}') is no longer in `git stash list`; nothing restored")
-        m["stash_restored"] = "missing"
-        return False
-    ref = f"stash@{{{listing.index(st['sha'])}}}"
-    ok = lambda a: a.returncode == 0 or _untracked_back(project, st["sha"], a.stderr)
-    applied = git(project, "stash", "apply", "--index", st["sha"], check=False)
-    if not ok(applied):
-        applied = git(project, "stash", "apply", st["sha"], check=False)
-    if not ok(applied):
-        emit.warn(f"could not restore your stashed work cleanly: {applied.stderr.strip()}. It is safe in {ref} "
-                  f"('{st['message']}'): `git stash apply {st['sha'][:12]}` once the tree allows it", stash=st["sha"])
-        return False
-    git(project, "stash", "drop", ref)
-    m["stash_restored"] = True
-    emit.event("swarm.stash.restore", f"restored your uncommitted work ({st['sha'][:12]})", run=m["run"])
-    return True
 
 
 # ----------------------------------------------------------------------------- worktree setup
@@ -459,7 +411,7 @@ def prepare(project: Path, args: argparse.Namespace) -> int:
     if taskrun.open_tasks(project):
         raise SwarmError(f"{', '.join(taskrun.open_tasks(project))} is open in this tree; verify or abandon it first")
     if git(project, "check-ignore", "-q", ".dk/runs/x", check=False).returncode != 0:
-        raise SwarmError(".dk/runs/ is not gitignored, so the stash would sweep up the worktrees; "
+        raise SwarmError(".dk/runs/ is not gitignored, so the lanes' worktrees would show as untracked work; "
                          "add `.dk/runs/` to .gitignore (`dkify sync` does)")
     cfg, _ = config.load(project)
     cap = config.choice(cfg, "swarm.max_workers", 4) or 4  # "many" and true are no width: a ConfigError
@@ -516,13 +468,12 @@ def prepare(project: Path, args: argparse.Namespace) -> int:
                     f"{view.feature}: nothing runnable" + (" in the current stage" if args.stage else "")
                     + " — `dkify tasks` says why")
         return 3
-    # #672: every lane starts at HEAD; an untracked marker would be hidden by the stash,
-    # leaving both the lead and the lanes outside a dkify project.
+    # #672: every lane starts at HEAD; an untracked marker would leave the lanes outside a dkify project.
     if git(project, "cat-file", "-e", "HEAD:.dk/config.toml", check=False).returncode != 0:
         raise SwarmError(".dk/config.toml is not committed in HEAD; swarm lanes need this project marker. "
                          "Nothing was stashed or created. Commit first: "
                          "git add -- .dk/config.toml && git commit -m 'Commit project marker'")
-    # #669: lanes start from HEAD and the stash would hide the rows they run, so refuse rather than stash those
+    # #669: lanes start from HEAD, so an uncommitted row or declared file of the wave would be missing from them
     declared = [_rel(project, state.tasks_path(feature_dir))] + [f for t in wave for f in view.tasks[t].row.files]
     dirty = sorted({p for p in git(project, "diff", "HEAD", "--name-only", "--no-renames", "-z").stdout.split("\0")
                     + git(project, "ls-files", "--others", "--exclude-standard", "-z").stdout.split("\0")
@@ -542,8 +493,6 @@ def prepare(project: Path, args: argparse.Namespace) -> int:
     m = {"schema": "dk.swarm-run.v1", "run": run, "feature": view.feature, "wave": label, "base": base,
          "lead_branch": branch, "tasks": wave, "cap": cap, "created": time.time(), "status": "prepared",
          "stash": None, "stash_restored": False, "stage": bool(args.stage)}
-    save_manifest(project, m)
-    m["stash"] = stash_save(project, run)
     save_manifest(project, m)
     emit.event("swarm.prepare", f"swarm {run}: wave {label}: {', '.join(wave)} (at most {cap} per wave)",
                run=run, feature=view.feature, wave=label, tasks=wave, base=base)
@@ -671,8 +620,11 @@ def merge_lane(project: Path, m: dict, tid: str, branch: str, tasks_rel: str, at
     wins: the tick goes in its own commit afterwards."""
     attempt = git(project, "merge", "--no-ff", "--no-commit", branch, check=False, env=env)
     in_merge = git(project, "rev-parse", "-q", "--verify", "MERGE_HEAD", check=False).returncode == 0
-    if not in_merge:
-        return "merge_failed", None, [(attempt.stderr or attempt.stdout).strip() or "git merge made no merge"]
+    if not in_merge:  # git lists, indented, the uncommitted paths it will not merge over (staged, or in the way)
+        said = (attempt.stderr or attempt.stdout).strip() or "git merge made no merge"
+        held = [line.strip() for line in said.splitlines() if line[:1] in (" ", "\t") and line.strip()]
+        return "merge_failed", None, [f"{', '.join(held)}: uncommitted work in the tree, left alone (git will not "
+                                      "merge over it)" if held else said]
     conflicted = [p for p in git(project, "diff", "--name-only", "--diff-filter=U").stdout.splitlines() if p]
     other = [p for p in conflicted if p != tasks_rel and not _append_merge(project, p)]
     base = git(project, "merge-base", "HEAD", "MERGE_HEAD", check=False).stdout.strip()
@@ -711,8 +663,9 @@ def lane_gated(project: Path, m: dict) -> bool:
 
 
 def full_gates(project: Path, m: dict, cfg: dict) -> dict:
-    """Every configured gate on the merged head (#666), before the stash returns. The verdict is the manifest's
-    `full_gates`: `error` until the gates finish, `interrupted` on a signal, so nothing short of a pass is green."""
+    """Every configured gate on the merged head (#666), on a clean tree only: uncommitted or untracked work that is not
+    the swarm's is never judged with it (825). The verdict is the manifest's `full_gates`: `error` until the gates
+    finish, or when they cannot run, `interrupted` on a signal, so nothing short of a pass is green."""
     from dkify import gates
 
     m["full_gates"] = verdict = {"verdict": "error", "reason": "the full gates did not finish", "failed": None,
@@ -721,6 +674,9 @@ def full_gates(project: Path, m: dict, cfg: dict) -> dict:
     context = {"DK_RUN_ID": m["run"], "DK_PRE_SHA": m["base"], "DK_TASK_ID": "", "DK_FEATURE": m["feature"],
                "DK_WORKTREE": str(project)}
     try:
+        if _dirty(project):
+            raise SwarmError("not run: the tree holds uncommitted or untracked work that is not the swarm's "
+                             "(commit or move it)")
         try:
             changed: list[str] | None = gates.working_changes(project, m["base"])
         except gates.GitError:
@@ -734,8 +690,8 @@ def full_gates(project: Path, m: dict, cfg: dict) -> dict:
     except proc.Signalled:
         verdict["verdict"] = "interrupted"
         raise
-    except Exception as exc:  # a config, git or runner fault is no pass
-        verdict.update(reason=f"{type(exc).__name__}: {exc}")
+    except Exception as exc:  # a dirty tree, a config, git or runner fault is no pass
+        verdict.update(reason=str(exc) if isinstance(exc, SwarmError) else f"{type(exc).__name__}: {exc}")
     gates.save_full(project, verdict)  # it also stands for a merge of the default branch (#708)
     emit.event("swarm.full_gates", f"full gates on the merged head: {verdict['verdict']}"
                + (f" — {verdict['reason'] or verdict['failed']}" if verdict["verdict"] != "pass" else ""),
@@ -756,6 +712,14 @@ def not_verified(m: dict) -> tuple[str | None, int]:
     return (f"NOT VERIFIED: the full gates on the merged head: {got.get('reason') or got.get('failed') or got['verdict']}; "
             f"fix it on {m['lead_branch']}, commit, then `dkify swarm merge --run {m['run']}` re-runs them (the next "
             "wave waits)", 128 - got["exit"] if got["verdict"] == "interrupted" and got.get("exit") else 1)
+
+
+def old_stash(m: dict) -> str | None:
+    """The restore note for a run an older dkify prepared with a stash it has not restored: named, never applied."""
+    st = m.get("stash")
+    return (f"an older dkify stashed your work for swarm {m['run']} as '{st['message']}' ({st['sha'][:12]}); nothing "
+            f"restores it automatically: `git stash apply {st['sha'][:12]}` once the tree allows it"
+            ) if st and not m.get("stash_restored") else None
 
 
 def merge(project: Path, m: dict) -> int:
@@ -849,8 +813,9 @@ def merge(project: Path, m: dict) -> int:
             emit.event("swarm.tick", f"ticked {', '.join(ticked)} in {tick_sha[:12]}", run=m["run"], tasks=ticked)
         m["status"] = "unverified" if needs and (m.get("full_gates") or {}).get("verdict") != "pass" else "merged"
         m["tick_commit"] = tick_sha
-        stash_restore(project, m)
         save_manifest(project, m)
+        if note := old_stash(m):
+            emit.warn(note)
     kept = [r for r in rows if r["outcome"] != "merged"]
     lines = [f"swarm {m['run']} — wave {m['wave']}: {len(rows) - len(kept)} merged, {len(kept)} not",
              f"{'TASK':<6} {'LANE':<8} {'OUTCOME':<22} SHA"]
@@ -898,8 +863,8 @@ def status(project: Path, m: dict | None) -> int:
         note = o.get("summary") or o.get("blocker") or o.get("log") or ""
         lines.append(f"{o['task']:<6} {o['lane'] or '':<8} {o['status'] or '':<12} {o['outcome'] or '…':<12} "
                      f"{(o['commit'] or '')[:12]:<12} {note}".rstrip())
-    if m.get("stash") and not m.get("stash_restored"):
-        lines.append(f"your work is stashed as '{m['stash']['message']}' until merge or abort")
+    if note := old_stash(m):
+        emit.warn(note)
     lines.append(f"next: {nxt}")
     emit.result({"run": m["run"], "feature": m["feature"], "wave": m["wave"], "status": m.get("status"),
                  "stash": m.get("stash"), "stash_restored": m.get("stash_restored"), "lanes": out, "next": nxt},
@@ -929,8 +894,9 @@ def abort(project: Path, m: dict, force: bool) -> int:
                    "--force deletes it)" if kept else ""), run=m["run"], task=tid, kept_branch=kept)
     if m.get("status") == "prepared":
         m["status"] = "aborted"
-    stash_restore(project, m)
     save_manifest(project, m)
+    if note := old_stash(m):
+        emit.warn(note)
     emit.result({"run": m["run"], "lanes": rows, "stash_restored": m.get("stash_restored")},
                 f"swarm {m['run']} aborted: {len(rows)} lane(s) cleaned up"
                 + (f"; kept {', '.join(r['branch'] for r in rows if r['kept_branch'])}" if any(r["kept_branch"] for r in rows) else ""))
@@ -996,8 +962,8 @@ def register(sub) -> None:
             q.add_argument("--run", help=run_help)
         q.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="emit NDJSON")
 
-    q = ssub.add_parser("prepare", help="stash your tree, create one worktree per task of the next runnable wave "
-                                        "(one at a time), run worktree_setup, write each worker's brief")
+    q = ssub.add_parser("prepare", help="create one worktree per task of the next runnable wave from HEAD (one at a "
+                                        "time), run worktree_setup, write each worker's brief; your tree is left alone")
     q.add_argument("--feature", help="feature name, number or slug (default: the current branch's feature)")
     which = q.add_mutually_exclusive_group()
     which.add_argument("--wave", type=int, help="number this wave N (the tasks are always the next runnable wave; "
@@ -1020,8 +986,8 @@ def register(sub) -> None:
     q.add_argument("--from-json", metavar="LINE", help="the worker's final JSON line; flags override its fields")
     q.set_defaults(fn=_handler("report"))
 
-    q = ssub.add_parser("merge", help="merge done lanes one at a time in wave order, tick them in one commit, "
-                                      "restore your stash; a conflict aborts that lane and keeps its branch")
+    q = ssub.add_parser("merge", help="merge done lanes one at a time in wave order, tick them in one commit; a "
+                                      "conflict, or uncommitted work in the way, keeps that lane's branch")
     common(q)
     q.add_argument("--wave", help="the latest run with this wave number (instead of --run)")
     q.set_defaults(fn=_handler("merge"))
@@ -1030,7 +996,7 @@ def register(sub) -> None:
     common(q)
     q.set_defaults(fn=_handler("status"))
 
-    q = ssub.add_parser("abort", help="remove unmerged lanes' worktrees and branches, restore your stash")
+    q = ssub.add_parser("abort", help="remove unmerged lanes' worktrees and branches")
     common(q)
     q.add_argument("--force", action="store_true", help="also delete lane branches that hold commits")
     q.set_defaults(fn=_handler("abort"))
