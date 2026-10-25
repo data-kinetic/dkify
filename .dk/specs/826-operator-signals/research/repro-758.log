@@ -1,0 +1,33 @@
+== init
+dkify 3.10.1: repo ready for claude — 31 files, 0.03s.
+Next: /dk-constitution, then /dk-specify <brief>.
+== AGENTS.md principle-tag section
+### Principle tags
+
+No principle tags are active. `dkify tag list` shows what can be added.
+
+== session brief (hook) mentions of tags
+(none)
+== doctor
+exit=1
+(doctor says nothing about tags)
+== check
+exit=1
+PASS  config   
+PASS  sync     
+FAIL  tags     no active error-severity tag, so no tag ran: add or activate one (`dkify tag list`), or set check.require_tags = false if this project has none on purpose
+SKIP  graph    no features
+PASS  harness  
+SKIP  model    no .dk/model/
+dkify check: FAIL — tags
+== check.require_tags
+true
+== a tag present but inactive
+### Principle tags
+
+| Tag | Rule | Severity |
+|---|---|---|
+
+check exit=1
+FAIL  tags     no active error-severity tag, so no tag ran: add or activate one (`dkify tag list`), or set check.require_tags = false if this project has none on purpose
+dkify check: FAIL — tags

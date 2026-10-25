@@ -1,0 +1,79 @@
+[
+ {
+  "id": "A1",
+  "severity": "info",
+  "title": "graph check: clean (9 rows, 0 errors, 0 warnings; 9 waves, each one task wide)",
+  "location": {
+   "path": ".dk/specs/826-operator-signals/tasks.md",
+   "line": 1
+  },
+  "source": "graph",
+  "fix": "none"
+ },
+ {
+  "id": "A2",
+  "severity": "medium",
+  "title": "CHANGELOG.md, UPGRADING.md and capabilities.toml are edited by the polish rows of 821, 822 and 823, and .dk/memory/decisions.md by all three planning commits",
+  "location": {
+   "path": ".dk/specs/826-operator-signals/tasks.md",
+   "line": 47
+  },
+  "source": "dk-analyze",
+  "fix": "Whichever PR merges second rebases and keeps every entry (a union); re-check open PRs for conflicts after each merge"
+ },
+ {
+  "id": "A3",
+  "severity": "medium",
+  "title": "doctor.run gains one finding here (T006) and one in 821 (T005), and 821's payback trims doctor.py",
+  "location": {
+   "path": ".dk/specs/826-operator-signals/tasks.md",
+   "line": 39
+  },
+  "source": "dk-analyze",
+  "fix": "T002 leaves doctor.py to 821 (applied); T006 adds one check() call next to the config findings, a hunk 821 does not plan to touch"
+ },
+ {
+  "id": "A4",
+  "severity": "medium",
+  "title": "dk-build.md has 298 bytes free under the 9 KiB lint and T007 adds about 190",
+  "location": {
+   "path": ".dk/specs/826-operator-signals/tasks.md",
+   "line": 43
+  },
+  "source": "dk-analyze",
+  "fix": "applied: T007 measures the body and trims within it; test_skill_lint.py is in its gate"
+ },
+ {
+  "id": "A5",
+  "severity": "low",
+  "title": "The stale-plan signal misses an edit to an existing row (a new dependency or lane)",
+  "location": {
+   "path": ".dk/specs/826-operator-signals/research.md",
+   "line": 40
+  },
+  "source": "dk-analyze",
+  "fix": "Accepted and recorded (research.md R3): time comparison is wrong after every tick; /dk-build keeps the judgement to re-run after such edits"
+ },
+ {
+  "id": "A6",
+  "severity": "info",
+  "title": "An orphan verification note (its id no longer in tasks.md) was an edge case with no test (applied: T003 plants one)",
+  "location": {
+   "path": ".dk/specs/826-operator-signals/spec.md",
+   "line": 1
+  },
+  "source": "dk-analyze",
+  "fix": "applied in T003"
+ },
+ {
+  "id": "A7",
+  "severity": "info",
+  "title": "Coverage: FR-001-FR-013 and SC-001-SC-004 each map to at least one task; every behaviour row has a red-first test row before it; the plane plugin's contract test runs in T004's gate",
+  "location": {
+   "path": ".dk/specs/826-operator-signals/spec.md",
+   "line": 1
+  },
+  "source": "dk-analyze",
+  "fix": "none"
+ }
+]

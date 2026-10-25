@@ -15,6 +15,7 @@ Read by `dkify stage status|next|close`. The parser reads these exact lines:
   **Closed by**: <sha> · CI <url> · <conclusion> · recorded <ts> · source: gh|actions|manual
                                       written by /dk-stage close; `stage status --json` reports it (closed_by)
   - ⏸ T043 — <tag>: reason — natural reschedule: …   (a deferral, under its stage)
+  verification/<TID>.md lines `- [ ] Due <ISO time> — <what>` are listed by `stage status` (due, overdue)
 Invariants: stage numbers never change; a ✅ stage is immutable; the production-state
 table is append-only (each close adds a row, or the sentinel "no runtime state changed");
 a deferral's tag is one of hardware-block, operator-sign-off, dependent-task, scope-split,

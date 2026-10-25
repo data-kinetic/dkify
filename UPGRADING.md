@@ -191,6 +191,10 @@ Re-run the installer, then do this once in each project:
 - **Generated lines come from the project's own renderer.** A node may cite a script that writes a table from a config file between its own markers, with a check mode that a `command` tag runs in `dkify check`; a hand edit or an unrendered config change then fails. `tests/fixtures/model-example/` is the pattern.
 - **`/dk-model init` seeds a project's model** from its grounding notes and code, and **`update <area>/<name>`** brings the nodes a change touched up to date. `/dk-specify`, `/dk-plan`, `/dk-tasks`, `/dk-stage` and `/dk-analyze` each gain one step for a project with `.dk/model/`, and Codex may run `dkify model show` without a prompt.
 
+### Next release: due lines in verification notes
+
+- **Write a due line in a verification note.** `- [ ] Due <time> — <what>` in `verification/<TID>.md` (anywhere in the note) is listed by `dkify stage status` until it is ticked (`[x]`). `<time>` is ISO 8601 UTC (`2026-10-26T09:00Z`), with an offset, a naive date-time (read as UTC) or a bare date (due at the end of that day). A time dkify cannot read is listed as `UNREADABLE TIME`, so check it. Tasks the build plan or no stage names are reported under the same status command.
+
 ### 3.7.0: Jev is a connector
 
 Jev left dkify core. To keep it judging tasks:
