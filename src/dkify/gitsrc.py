@@ -56,6 +56,9 @@ LOCAL_ENV = (
     "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE",
     "GIT_COMMON_DIR",
 )
+# LOCAL_ENV without the config injections: the variables that say WHICH repository git works in. A child that is
+# not meant to work in the caller's repository (a gate, a test) must not inherit them.
+LOCATING_ENV = tuple(k for k in LOCAL_ENV if not k.startswith("GIT_CONFIG"))
 _ASKPASS = ("GIT_ASKPASS", "SSH_ASKPASS")
 _CONFIG_PAIRS = ("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")
 CONFIG = (
