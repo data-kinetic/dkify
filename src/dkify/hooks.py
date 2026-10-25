@@ -64,6 +64,7 @@ _OPT_VALUE = {"sudo": "ugCD", "doas": "u", "timeout": "sk", "env": "uCS", "xargs
 _DATA = re.compile(r"cat|echo|printf|[ef]?grep|rg|jq|python[\d.]*|node|ruby|perl|:|true|wc|sort|head|tail", re.A)
 _DATA_PIPE = re.compile(_DATA.pattern + r"|tee|less|more|uniq|cut|tr", re.A)  # may read a data command's output
 _MSG = {"-m", "--message", "-b", "--body", "-t", "--title"}  # `git commit -m`, `gh pr create --body`
+_GH_DATA = {"--jq", "-q", "--template"}  # `gh … --jq '<filter>'`: a jq filter or Go template gh reads, never code
 _MAY_WRITE = re.compile(r"[>`$\\]|\b(?:tee|cp|mv|install|ln|dd|g?sed|perl|su|sh|bash|zsh|dash|ksh|eval)\b", re.A)  # else no target
 _HINT = re.compile(r"[>\x01]|\b(?:cd|pushd|tee|cp|mv|install|ln|dd|g?sed|perl)\b", re.A)  # else a part writes nothing
 _DASH_C, _PARENS, _NOT_NL = re.compile(r"-[a-zA-Z]*c[a-zA-Z]*"), re.compile(r"[()]"), re.compile(r"[^\n]")
@@ -207,7 +208,8 @@ def shell_code(s: str, depth: int = 0) -> tuple[str, list, list]:
             w["last"], w["<<<"], piped = word, False, False
 
         def is_data() -> bool:  # what this command is handed is data it reads, never code
-            return bool(_DATA.fullmatch(w["head"])) or w["head"] in ("git", "gh") and w["last"] in _MSG
+            return (bool(_DATA.fullmatch(w["head"])) or w["head"] in ("git", "gh") and w["last"] in _MSG
+                    or w["head"] == "gh" and w["last"] in _GH_DATA)
 
         def keep(spans: list, rec: dict) -> None:  # spans of data for rec: spared if rec stays data to the end
             while isinstance(rec["v"], dict):  # its output went into another command: that one decides
@@ -572,6 +574,9 @@ def plan_gate(root: Path, payload: dict) -> int:
     if mode == "off":
         return 0
     cwd, why, unjudged = Path(payload.get("cwd") or "."), "", []
+    tool_input = payload.get("tool_input") or {}
+    if isinstance(workdir := tool_input.get("workdir") or tool_input.get("cwd"), str):
+        cwd = cwd / workdir  # a Codex shell call's own directory (#889), joined onto the session's as Codex does
     for raw in edited_paths(payload):
         path = (cwd / raw).resolve()  # Codex patch paths are relative to the session's cwd
         # Judge the file against the project that owns it: a swarm worktree nested under

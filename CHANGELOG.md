@@ -6,6 +6,7 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
 
 - `task verify` no longer takes another session's work: an undeclared edit to an existing file, or any undeclared staged file, changed since `task begin` is named and left alone, neither committed nor rolled back (#752, #754). A new, unstaged undeclared file (a helper or test the task wrote) is committed with the task, but a red verify or abandon never removes it, since it may be another session's. `[verify] undeclared` is `new` (default), `leave` (every undeclared change left alone) or `commit` (the old sweep); a row with no declared files and a swarm lane's own worktree commit everything.
 - `dkify task rebegin <id>` adopts commits that landed since `task begin` without touching a file, replacing the `git reset --soft` hint that agents' permissions block and that pulled staged bookkeeping into the task commit (#874, #875).
+- plan-gate judges a Codex shell call's relative writes in its `workdir` when the hook payload carries one (#889), and a `gh … --jq`/`-q`/`--template` filter is data, so a `>` in it is no write; a redirect after it still is.
 - `dkify stage status` lists open due lines from verification notes, and the tasks the build plan or no stage names (#757).
 
 ## 3.10.1 (2026-10-21)

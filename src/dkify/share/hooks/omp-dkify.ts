@@ -78,6 +78,7 @@ const DATA_RE = "cat|echo|printf|[ef]?grep|rg|jq|python[\\d.]*|node|ruby|perl|:|
 const DATA = new RegExp(`^(?:${DATA_RE})$`);
 const DATA_PIPE = new RegExp(`^(?:${DATA_RE}|tee|less|more|uniq|cut|tr)$`); // may read a data command's output
 const MSG = new Set(["-m", "--message", "-b", "--body", "-t", "--title"]); // `git commit -m`, `gh pr create --body`
+const GH_DATA = new Set(["--jq", "-q", "--template"]); // `gh … --jq '<filter>'`: a jq filter or Go template gh reads, never code
 const MAY_WRITE = /[>`$\\]|\b(?:tee|cp|mv|install|ln|dd|g?sed|perl|su|sh|bash|zsh|dash|ksh|eval)\b/; // else no target
 const HINT = /[>\x01]|\b(?:cd|pushd|tee|cp|mv|install|ln|dd|g?sed|perl)\b/; // else a part writes nothing
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "su"]);
@@ -238,7 +239,8 @@ export function shellCode(s: string, depth = 0): Code {
       w.here = false;
       piped = false;
     };
-    const isData = () => DATA.test(w.head) || ((w.head === "git" || w.head === "gh") && MSG.has(w.last)); // what it is handed is data it reads
+    const isData = () => DATA.test(w.head) || ((w.head === "git" || w.head === "gh") && MSG.has(w.last))
+      || (w.head === "gh" && GH_DATA.has(w.last)); // what it is handed is data it reads
     const keep = (spans: [number, number][], rec: Rec) => { // spans of data for rec: spared if rec stays data to the end
       while (typeof rec.v === "object" && rec.v !== null) rec = rec.v; // its output went into another command: that one decides
       if (rec.v !== false) (rec.v ? data : rec.spans).push(...spans);
