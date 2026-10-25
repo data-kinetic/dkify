@@ -170,6 +170,8 @@ tests/acceptance/test_hooks.py          CHG  SC-004 timing case for a pinned rep
 
 ## Risks
 
+- **Repos that already pin in CI** (midnight and mega-surgeo have `.github/dkify.pin`) would exit 2 on every dkify call once dispatch ships, until their builds are added. T012 makes `setup --sync-all` add them, and UPGRADING says so.
+
 - **The install warns, then proceeds** (owner, 2026-10-25), so someone who skips the warning still upgrades
   unpinned repos. Mitigations: the warning prints before anything is written, `--plan` gives a dry look, and pins
   protect repos that opt in.

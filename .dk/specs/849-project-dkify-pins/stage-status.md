@@ -44,7 +44,7 @@ Stage 1 ⏳  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳
 **Exit gate type**: runtime-green
 **Exit gate**: all tests pass (full and timing) + `dkify check` + PR merged + reachable end to end. On this machine,
 a temp `DKIFY_HOME` with two repos shows the pinned one running its kept build.
-**Task range**: T005-T008
+**Task range**: T005-T008,T012
 **Delegated via**: /dk-implement
 **PR**: not opened
 **Merge sha**: —
@@ -53,6 +53,7 @@ a temp `DKIFY_HOME` with two repos shows the pinned one running its kept build.
 - ⏳ T006 — Dispatch to a pinned kept build in `cli._run` (FR-004, FR-005)
 - ⏳ T007 — Timing case for dispatch (FR-012, SC-004)
 - ⏳ T008 — `setup --sync-all` holds pinned repos (FR-006)
+- ⏳ T012 — `setup --sync-all` adds each registered repo's pinned build (FR-003, FR-005)
 
 ## Stage 3 — An install shows its impact first ⏳
 
@@ -90,5 +91,7 @@ install prints the per-repo impact as a warning before it writes anything.
 - Planning: `D-20261025-pin-dispatch-in-cli`, `D-20261025-install-impact-reuses-upgrade`
 
 ## Replan history
+
+- 2026-10-25: added T012 to Stage 2. Existing `.github/dkify.pin` files (midnight, mega-surgeo) would make every dkify call there exit 2 once dispatch ships unless setup adds their builds; the intent's W2 had this step, and the plan had dropped it.
 
 **Next action**: Run `/dk-implement` for Stage 1 (T001, T002 and T004 can run first; T003 needs T001)
