@@ -490,11 +490,7 @@ def log_markdown(data: dict) -> str:
 
 
 def _invocation(bundle: Path) -> dict:
-    try:
-        data = json.loads((bundle / runlog.INVOCATION).read_text())
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
+    return paths.json_doc(bundle / runlog.INVOCATION) or {}
 
 
 def _gate_logs(bundle: Path) -> dict[str, Path]:
@@ -709,13 +705,9 @@ def _run_time(path: Path) -> datetime:
 
 
 def _old_attempt_refs(project: Path, cutoff: datetime) -> list[str]:
-    try:
-        out = subprocess.run(["git", "for-each-ref", "refs/dkify/attempts", "--format=%(refname) %(committerdate:unix)"],
-                             cwd=project, capture_output=True, text=True, timeout=30)
-    except (OSError, subprocess.TimeoutExpired):
-        return []
+    out = paths.git(project, "for-each-ref", "refs/dkify/attempts", "--format=%(refname) %(committerdate:unix)")
     found = []
-    for line in out.stdout.splitlines() if out.returncode == 0 else []:
+    for line in (out or "").splitlines():
         ref, _, stamp = line.rpartition(" ")
         if stamp.isdigit() and datetime.fromtimestamp(int(stamp), timezone.utc) < cutoff:
             found.append(ref)
@@ -789,10 +781,7 @@ def build_dashboard_data(project: Path, feature: str | None = None) -> dict:
         for row in read_jsonl(path):
             latest[str(row.get("task") or row.get("worker") or len(latest))] = row
         if latest:
-            try:  # #666: a merged wave that is not green on the full gates says so
-                manifest = json.loads((path.parent / "swarm.json").read_text())
-            except (OSError, ValueError):
-                manifest = {}
+            manifest = paths.json_doc(path.parent / "swarm.json") or {}  # #666: a merged wave that is not green on the full gates says so
             board.append({"run": path.parent.name, "mtime": path.stat().st_mtime, "rows": list(latest.values()),
                           "unverified": manifest.get("status") == "unverified", "full_gates": manifest.get("full_gates")})
     board.sort(key=lambda b: -b.pop("mtime"))
@@ -855,22 +844,13 @@ def _safe(fn, default):
         return default
 
 
-def _json_doc(path: Path, schema: str | None = None) -> dict | None:
-    """A JSON object file, or None when it is absent, malformed or of another schema."""
-    try:
-        doc = json.loads(path.read_text())
-    except (OSError, ValueError):
-        return None
-    return doc if isinstance(doc, dict) and (schema is None or doc.get("schema") == schema) else None
-
-
 def advisories(project: Path) -> list[dict]:
     """DK-OS's advisories for incident fingerprints, newest first, or []: ops_dir/advisories.json is a
     `dk.incident.advisories.v1` whose `advisories` maps each fingerprint to one `dk.incident.advisory.v1`
     `{fingerprint, status: open|fixed|wontfix, fixed_in: the first dkify release with the fix, hint, advised_at}` (seam D165)."""
     from dkify import config
 
-    rows = (_json_doc(config.ops_dir(project) / "advisories.json", "dk.incident.advisories.v1") or {}).get("advisories")
+    rows = (paths.json_doc(config.ops_dir(project) / "advisories.json", "dk.incident.advisories.v1") or {}).get("advisories")
     rows = [a for a in rows.values() if isinstance(a, dict) and isinstance(a.get("fingerprint"), str)] if isinstance(rows, dict) else []
     return sorted(rows, key=lambda a: str(a.get("advised_at") or ""), reverse=True)[:50]
 
@@ -898,7 +878,7 @@ def _versions(project: Path, cfg: dict) -> dict:
     ops = config.ops_dir(project)
     return {"dkify_version": __version__, "dkify_sha": build_sha(), "python_version": platform.python_version(),
             "stack": cfg.get("stack"), "harness": harness, "dkos_connected": ops.is_dir(),
-            "telemetry": _safe(lambda: (_json_doc(ops / "community.json") or {}).get("telemetry"), None)}
+            "telemetry": _safe(lambda: (paths.json_doc(ops / "community.json") or {}).get("telemetry"), None)}
 
 
 def _hygiene(events: list[dict]) -> dict:
@@ -948,11 +928,11 @@ def _status(project: Path, fdir: Path | None, runs: Path, events: list[dict]) ->
     return {"versions": _safe(lambda: _versions(project, cfg), None),
             "assumptions": _safe(lambda: assumptions(fdir), []),
             "lane_benchmarks": {"local": {"lanes": whole.get("lanes") or [], "first_pass_rate": whole.get("first_pass_rate")},
-                                "baseline": _safe(lambda: _baseline(_json_doc(config.ops_dir(project) / "benchmarks.json",
+                                "baseline": _safe(lambda: _baseline(paths.json_doc(config.ops_dir(project) / "benchmarks.json",
                                                                               "dk.benchmarks.v1"), stack.effective(project, cfg.get("stack"))), None)},
             "context_hygiene": _safe(lambda: _hygiene(events), None),
             "healed_runs": [{k: v for k, v in d.items() if k != "redacted_patch"}  # up to 64 KB each: the page stays small
-                            for d in (_json_doc(p, "dk.heal.patch.v1") for p in heal) if d][:10],
+                            for d in (paths.json_doc(p, "dk.heal.patch.v1") for p in heal) if d][:10],
             "tag_dictionary": _safe(lambda: _tag_dictionary(cfg), []),
             "constitution_scores": _safe(lambda: [{k: p.get(k) for k in keys} for p in
                                                   (constitution.build(project, scores=True) or {}).get("principles") or []], []),

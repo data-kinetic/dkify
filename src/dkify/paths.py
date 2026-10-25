@@ -221,3 +221,12 @@ def list_shared(subdir: str, project: Path | None, suffix: str = "") -> dict[str
             if path.is_file() and path.name.endswith(suffix) and not path.name.startswith("."):
                 merged[path.name] = (label, path)
     return merged
+
+
+def json_doc(path: Path, schema: str | None = None) -> dict | None:
+    """A JSON object file, or None when it is absent, malformed or of another schema."""
+    try:
+        doc = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+    return doc if isinstance(doc, dict) and (schema is None or doc.get("schema") == schema) else None
