@@ -54,16 +54,11 @@ def lane_feature(worktree: Path, branch: str) -> str | None:
     """A swarm lane's feature. Its branch is dkify/wt/<run>-<task> and its worktree sits at
     <main>/.dk/runs/<run>/worktrees/<task>, so the run's manifest (gitignored, so only in the main
     checkout) is two levels up. One small read: plan-gate runs this inside the 80 ms hook budget."""
-    import json
-
     run = branch.removeprefix("dkify/wt/").rsplit("-", 1)[0]
     here = worktree.resolve()
     if here.parent.name != "worktrees" or here.parent.parent.name != run:
         return None
-    try:
-        feature = json.loads((here.parent.parent / "swarm.json").read_text()).get("feature")
-    except (OSError, ValueError, AttributeError):
-        return None
+    feature = (paths.json_doc(here.parent.parent / "swarm.json") or {}).get("feature")
     return feature if isinstance(feature, str) else None
 
 

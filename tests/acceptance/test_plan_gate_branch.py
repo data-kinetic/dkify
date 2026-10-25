@@ -17,7 +17,7 @@ def branch(dk, make_repo):
     """fix/foo off main, with a plan for some OTHER work already committed on main."""
     repo = make_repo("python")
     dk.init(repo)
-    (repo / ".dk" / "intents").mkdir(parents=True)
+    (repo / ".dk" / "intents").mkdir(parents=True, exist_ok=True)  # init seeds its README
     (repo / ".dk" / "intents" / "001-old-work.md").write_text("# an old intent\n")
     git(repo, "add", "-A")
     git(repo, "commit", "-qm", "old plan on main")
@@ -102,7 +102,7 @@ def test_on_main_a_committed_plan_keeps_counting(dk, make_repo):
     to stop counting and the next edit was blocked again."""
     repo = make_repo("python")
     dk.init(repo)
-    (repo / ".dk" / "intents").mkdir(parents=True)
+    (repo / ".dk" / "intents").mkdir(parents=True, exist_ok=True)  # init seeds its README
     (repo / ".dk" / "intents" / "001-fix-x.md").write_text("# x\n")
     assert dk("hook", "plan-gate", cwd=repo, stdin=edit("claude", repo, "src/x.py")).returncode == 0
     git(repo, "add", "-A")
@@ -120,7 +120,7 @@ def test_on_main_with_an_upstream_unpushed_plans_count_and_pushed_ones_do_not(dk
     git(repo, "add", "-A")
     git(repo, "commit", "-qm", "init")
     git(repo, "push", "-q", "-u", "origin", "main")
-    (repo / ".dk" / "intents").mkdir(parents=True)
+    (repo / ".dk" / "intents").mkdir(parents=True, exist_ok=True)  # init seeds its README
     (repo / ".dk" / "intents" / "001-fix-x.md").write_text("# x\n")
     git(repo, "add", "-A")
     git(repo, "commit", "-qm", "plan")

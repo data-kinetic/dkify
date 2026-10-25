@@ -14,7 +14,6 @@ outbound path cannot appear without someone deciding whether the leak rule appli
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -74,12 +73,9 @@ def allowed(record_source: object, destination: str) -> Verdict:
 def classify(project: Path, *, command_id: str | None = None, rel: str | None = None) -> object:
     """The provenance of a record, decided now from the rendered-from record: "core", an
     owner record, or None (unknown, fails closed)."""
-    from dkify import render, validate
+    from dkify import paths, render, validate
 
-    try:
-        sync = json.loads((project / ".dk" / ".sync.json").read_text())
-    except (OSError, ValueError):
-        sync = {}
+    sync = paths.json_doc(project / ".dk" / ".sync.json") or {}
     owners = sync.get("owners", {})
     if command_id is not None:
         if command_id in validate.core_names(project):

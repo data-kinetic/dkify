@@ -70,6 +70,17 @@ def test_committed_file_budget(dk, repo):
     assert not any(f.startswith((".claude/skills/", ".agents/skills/", ".dk/runs/")) for f in files), files
 
 
+def test_init_seeds_intents_readme_and_keeps_an_existing_one(dk, make_repo):
+    repo = make_repo("python")
+    dk.init(repo)
+    readme = repo / ".dk/intents/README.md"
+    assert "templates/intent.md" in readme.read_text()
+    assert ".dk/intents/README.md" in committable(repo)
+    readme.write_text("ours\n")
+    dk.ok("init", "--force", cwd=repo)
+    assert readme.read_text() == "ours\n"
+
+
 def test_init_force_and_second_sync_change_nothing(dk, repo):
     dk.init(repo)
     before = snapshot(repo)

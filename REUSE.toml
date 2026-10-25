@@ -47,6 +47,7 @@ path = [
     "src/dkify/share/templates/github-ci.yml",
     "src/dkify/share/templates/ground.md",
     "src/dkify/share/templates/intent.md",
+    "src/dkify/share/templates/intents-readme.md",
     "src/dkify/share/templates/nudge-prompt.md",
     "src/dkify/share/templates/plan.md",
     "src/dkify/share/templates/platform-compat.yml",

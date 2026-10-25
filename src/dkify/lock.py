@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from dkify import paths
 from dkify.validate import CONTENT_HASH, SEMVER, SHA, name_problem
 
 LOCK_REL = ".dk/dkify.lock"
@@ -116,10 +117,7 @@ def row(kind: str, source: str, name: str, version: str, sha: str, content_hash:
 
 def owners_record(project: Path) -> dict[str, dict]:
     """The per-owner rendered-from record `dkify sync` last wrote (`.sync.json` "owners")."""
-    try:
-        return json.loads((project / ".dk" / ".sync.json").read_text()).get("owners", {}) or {}
-    except (OSError, ValueError):
-        return {}
+    return (paths.json_doc(project / ".dk" / ".sync.json") or {}).get("owners") or {}
 
 
 def state(name: str, locked: dict, owners: dict[str, dict]) -> str:
