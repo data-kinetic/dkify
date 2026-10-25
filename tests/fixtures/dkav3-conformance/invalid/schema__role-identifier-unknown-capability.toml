@@ -1,0 +1,38 @@
+schema = "dkav3.app.v1"
+name = "dk-os"
+environments = ["stage", "prd"]
+secrets = ["DATABASE_URL", "SESSION_KEY"]
+checks = ["smoke"]
+
+[images]
+api = "ghcr.io/data-kinetic/dk-os-api"
+mcp = "ghcr.io/data-kinetic/dk-os-mcp"
+
+[kustomize]
+path = "k8s/base"
+
+[kustomize.overlays]
+stage = "k8s/overlays/staging"
+prd = "k8s/overlays/prod"
+
+[verdict]
+producer_workflow = ".github/workflows/verdict.yaml"
+artifact = "verdict-<sha>"
+required_workflows = ["ci.yaml"]
+
+[commands]
+migrate = "alembic upgrade head"
+boot = "uvicorn app:api"
+readiness = { path = "/readyz", port = 8080 }
+
+[[database.needs]]
+name = "dkos"
+extensions = ["vector"]
+role_identifiers = { runtime = "dkos", reader = "dkos_reader" }
+
+[platform]
+tag = "platform-v1.1.0"
+
+[platform.sha256]
+"platform.json" = "35685fed25c5dff3012f8238261bc3dcafa94b3423168352394d58ce44b0004a"
+"dkav3.app.v1.schema.json" = "b36fbcc8ea06358108047402bf726fe699d5bc7b630ceebe6ae4e71b326c83e9"

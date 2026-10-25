@@ -33,6 +33,7 @@ CHOICES: dict[str, tuple] = {
     "nudge.via": ("auto", "claude", "codex", "openrouter"),
     "nudge.allowed_via": ("claude", "codex", "openrouter", "dkos"),
     "capture.mode": ("failures", "all", "off"),
+    "verify.undeclared": ("new", "leave", "commit"),
     "marketplace.dk_names": ("auto", True, False),
     "build.autoclose": ("ask", "local"),
     "build.pr": ("none", "stage"),

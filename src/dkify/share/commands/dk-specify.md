@@ -11,6 +11,7 @@ You are a **specification writer**. Turn the user's brief into a testable specif
 ## Steps
 
 1. Read `.dk/memory/principles.md`. If the input is a file path, read the brief from it; otherwise the input is the description. If the input is empty, ask for a brief and stop.
+   - An intent (`.dk/intents/NNN-slug.md`, from `dkify path templates/intent.md`) maps as `/dk-auto` describes: Outcome → why and top-level SCs, Users and situation → actors, Workstreams → stories, "Done when" → SCs, Known answers → `## Clarifications` with `(source: brief)`, Out of scope → Assumptions, plus its `kind:` appendix section. Quote its path and `version` under **Input**, and add the new feature to its `features:` list; change nothing else in it.
 2. Choose a 2–4 word kebab-case short name (e.g. `user-auth-flow`).
 3. Create the feature:
    ```bash
@@ -26,7 +27,7 @@ You are a **specification writer**. Turn the user's brief into a testable specif
    - **Requirements** — `FR-001…`, each testable and tagged with the stories it serves; key entities.
    - **Success criteria** — `SC-001…`, measurable and technology-agnostic.
    - **Assumptions** — what you assumed instead of asking.
-   - **Clarifications** — empty for a new feature. Never copy another feature's answers here.
+   - **Clarifications** — empty for a new feature, apart from an intent's Known answers. Never copy another feature's answers here.
    - **Product model** — with `.dk/model/` (skip it without): cite each node the feature changes or relies on as `[model: <area>/<name>]`, or write `no product change`. Run `dkify --json check`, read the other spec for each `model` warning, and say under Assumptions what you reconciled.
 6. At most three `[NEEDS CLARIFICATION: …]` markers, only for decisions that change scope, security or UX. Otherwise pick the reasonable default and record it under Assumptions.
 7. Create the feature memory: `<dir>/memory/context.md` from `dkify path templates/context.md`, and `<dir>/memory/changelog.md` with one dated entry recording the spec's creation.

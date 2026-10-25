@@ -1,11 +1,14 @@
 """`dkify app check` against dkav3's conformance corpus (#792, C8): every valid/ case passes, every invalid/ case is
 refused with exactly its .expect rule and pointer. The corpus and schema are dkav3's, copied from dk-alchemy-v3
-`platform/` (007, pre-release) and re-vendored at the published platform-v1.0.0."""
+`platform/` (007, pre-release) and re-vendored at the published platform-v1.1.0 (52b0a247). Each case is checked
+against the schema of the release it pins, as the corpus README says: a platform-v1.0.0 pin against the packaged
+v1.0.0 schema, any other against the platform-v1.1.0 release asset in `releases/`, which dkify adds beside the corpus."""
 
 from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -15,24 +18,48 @@ from dkify import app, cli, paths
 
 CORPUS = Path(__file__).resolve().parents[1] / "fixtures" / "dkav3-conformance"
 SCHEMA = json.loads((paths.PACKAGE_SHARE / "contracts" / app.SCHEMA_FILE).read_text())
+SCHEMA_V1_1 = CORPUS / "releases" / "platform-v1.1.0" / app.SCHEMA_FILE
+SCHEMA_V1_1_SHA256 = "2c9be4e5957da3e8951ee0f5d18c513618334f911f83126a6cd50ff85b38862b"  # platform-v1.1.0 asset
 RELEASES = app.release_index(Path("."), str(CORPUS / "releases.json"))
+
+
+def schema_for(data: bytes) -> dict:
+    """The schema of the release a case pins: v1.0.0's for a platform-v1.0.0 pin, else v1.1.0's (also for a case that
+    never reaches a pin, such as one that is not TOML)."""
+    pin = re.search(rb'^\[platform\]\s*\ntag\s*=\s*"([^"]*)"', data, re.M)
+    return SCHEMA if pin and pin[1] == b"platform-v1.0.0" else json.loads(SCHEMA_V1_1.read_text())
 
 
 def test_the_vendored_schema_is_the_pinned_one():
     assert hashlib.sha256((paths.PACKAGE_SHARE / "contracts" / app.SCHEMA_FILE).read_bytes()).hexdigest() == app.SCHEMA_SHA256
+    assert hashlib.sha256(SCHEMA_V1_1.read_bytes()).hexdigest() == SCHEMA_V1_1_SHA256
 
 
 @pytest.mark.parametrize("case", sorted((CORPUS / "valid").glob("*.toml")), ids=lambda p: p.stem)
 def test_every_valid_case_passes(case):
-    assert app.check(case.read_bytes(), SCHEMA, RELEASES) == []
+    assert app.check(case.read_bytes(), schema_for(case.read_bytes()), RELEASES) == []
 
 
 @pytest.mark.parametrize("case", sorted((CORPUS / "invalid").glob("*.toml")), ids=lambda p: p.stem)
 def test_every_invalid_case_is_refused_with_its_rule_and_pointer(case):
     expect = json.loads(case.with_suffix(".expect").read_text())
-    found = app.check(case.read_bytes(), SCHEMA, RELEASES)
+    found = app.check(case.read_bytes(), schema_for(case.read_bytes()), RELEASES)
     assert found and {rule for rule, _, _ in found} == {expect["rule"]}, found
     assert expect["pointer"] in [pointer for _, pointer, _ in found], found
+
+
+def test_role_identifiers_validate_on_a_v1_1_0_pin_and_are_refused_on_a_v1_0_0_pin():
+    """platform-v1.1.0 adds the optional database.needs[].role_identifiers. The same declaration (dk-os's roles) is
+    valid pinned to v1.1.0 and refused by schema pinned to v1.0.0, whose schema has no such field."""
+    v11 = (CORPUS / "valid" / "dk-os-v1.1.toml").read_bytes()
+    assert b'role_identifiers = { runtime = "dkos", owner = "dkos_migrator" }' in v11
+    assert app.check(v11, schema_for(v11), RELEASES) == []
+    v10 = re.sub(rb'(?m)^tag = "platform-v1.1.0"$', b'tag = "platform-v1.0.0"', v11)
+    assert v10 != v11 and schema_for(v10) is SCHEMA
+    assert app.check(v10, schema_for(v10), RELEASES) == [
+        ("schema", "/database/needs/0/role_identifiers", "is not allowed here")]
+    planted = (CORPUS / "invalid" / "schema__role-identifiers-v1-0-0-pin.toml").read_bytes()
+    assert app.check(planted, schema_for(v11), RELEASES) == []  # one schema for every case: why per pin is needed
 
 
 def test_the_corpus_is_whole():
@@ -134,3 +161,26 @@ def test_the_cli_reads_committed_platform_assets_and_checks_the_pin_only(project
     (project / ".dk" / "app.toml").write_text((CORPUS / "invalid" / "pin-published__sha256-mismatch.toml").read_text())
     assert cli.main(["--json", "app", "check", "--only", "pin"]) == 1
     assert '"rule": "pin-published"' in capsys.readouterr().out
+
+
+def test_a_bare_list_release_index_is_read_and_a_malformed_one_is_a_usage_error(project, tmp_path, capsys):
+    """#848: dkav3's recorded index is a list or {"releases": [...]}, assets as text or {"base64": ...}; anything else,
+    such as `gh api .../releases` (assets a list of objects), exits 2 with a message, never a traceback."""
+    import base64
+
+    (project / ".dk" / "app.toml").write_text((CORPUS / "valid" / "dk-os.toml").read_text())
+    rows = json.loads((CORPUS / "releases.json").read_text())["releases"]
+    bare, encoded = tmp_path / "bare.json", tmp_path / "encoded.json"
+    bare.write_text(json.dumps(rows))
+    encoded.write_text(json.dumps([{**r, "assets": {n: {"base64": base64.b64encode(t.encode()).decode()}
+                                                     for n, t in r["assets"].items()}} for r in rows]))
+    assert app.release_index(project, str(bare)) == RELEASES == app.release_index(project, str(encoded))
+    assert cli.main(["app", "check", "--releases", str(bare)]) == 0
+    gh = tmp_path / "gh.json"
+    for planted in ('[{"tag_name": "platform-v1.0.0", "assets": []}]', '{"releases": 1}', "not json",
+                    '[{"tag_name": "platform-v1.0.0", "assets": {"SHA256SUMS": 1}}]'):
+        gh.write_text(planted)
+        capsys.readouterr()
+        assert cli.main(["app", "check", "--releases", str(gh)]) == 2
+        assert "Traceback" not in capsys.readouterr().err
+    assert cli.main(["app", "check", "--releases", str(tmp_path / "missing.json")]) == 2

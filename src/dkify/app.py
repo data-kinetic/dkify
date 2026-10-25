@@ -116,12 +116,23 @@ def check(data: bytes, schema: dict, releases: dict | None) -> list[tuple[str, s
 
 
 def release_index(project: Path, releases: str | None) -> dict | None:
-    """--releases (dkav3's `{"releases": [...]}` format), else the pin updater's committed `.dk/platform/`: its
-    RELEASE tag and SHA256SUMS, kept only when the committed assets hash to it. None: nothing to check against."""
+    """--releases (dkav3's recorded index: a list, or `{"releases": [...]}`, of entries whose assets map each name to
+    its text or `{"base64": ...}`; anything else is a ValueError), else the pin updater's committed `.dk/platform/`:
+    its RELEASE tag and SHA256SUMS, kept only when the committed assets hash to it. None: nothing to check against."""
     if releases:
+        import base64
+
         doc = json.loads(Path(releases).read_text())
-        return {r["tag_name"]: r["assets"] for r in doc["releases"]
-                if not r.get("draft") and not r.get("prerelease") and re.fullmatch(r"platform-v\d+\.\d+\.\d+", r["tag_name"])}
+        rows = doc.get("releases") if isinstance(doc, dict) else doc
+        if not isinstance(rows, list) or not all(isinstance(r, dict) and isinstance(r.get("tag_name"), str)
+                                                 and isinstance(r.get("assets"), dict) for r in rows):
+            raise ValueError("not a release index: a list, or {\"releases\": [...]}, of entries with tag_name and an assets map")
+        text = lambda v: base64.b64decode(v["base64"], validate=True).decode() if isinstance(v, dict) else v
+        index = {r["tag_name"]: {n: text(v) for n, v in r["assets"].items()} for r in rows if not r.get("draft")
+                 and not r.get("prerelease") and re.fullmatch(r"platform-v\d+\.\d+\.\d+", r["tag_name"])}
+        if not all(isinstance(v, str) for assets in index.values() for v in assets.values()):
+            raise ValueError("an asset is neither text nor {\"base64\": ...}")
+        return index
     pinned = project / ".dk" / "platform"
     if not (pinned / "RELEASE").is_file() or not (pinned / "SHA256SUMS").is_file():
         return None
@@ -144,7 +155,11 @@ def cmd_check(args: argparse.Namespace) -> int:
     if source != committed and hashlib.sha256(raw).hexdigest() != SCHEMA_SHA256:
         emit.event("error", f"vendored {SCHEMA_FILE} is not sha256 {SCHEMA_SHA256[:12]}", log=False)
         return 2
-    releases = release_index(project, args.releases)
+    try:
+        releases = release_index(project, args.releases)
+    except (OSError, ValueError, KeyError, TypeError) as exc:  # a usage error, never a traceback
+        emit.event("error", f"--releases {args.releases}: {exc}", log=False)
+        return 2
     found = check(target.read_bytes(), json.loads(raw), releases)
     found = [f for f in found if f[0] == "pin-published"] if args.only == "pin" else found
     if args.only == "pin" and releases is None:

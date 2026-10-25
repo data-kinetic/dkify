@@ -47,10 +47,7 @@ def summary_of(patch: str) -> str | None:
 
 def recipe(project: Path, sig: str) -> dict | None:
     found = list(BUILTIN_RECIPES)
-    try:
-        found += json.loads((config.ops_dir(project) / "heal-recipes.json").read_text()).get("recipes") or []
-    except (OSError, ValueError, AttributeError):
-        pass  # optional: dkify-ops writes it when DK-OS has recipes
+    found += (paths.json_doc(config.ops_dir(project) / "heal-recipes.json") or {}).get("recipes") or []  # optional: dkify-ops writes it
     return next((r for r in found if isinstance(r, dict) and r.get("signature") == sig
                  and isinstance(r.get("patch"), str)), None)
 

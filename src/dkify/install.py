@@ -11,7 +11,6 @@ leaves lock != rendered-from record, which `plugin list` / `sync --check` report
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import shutil
 import sys
@@ -37,10 +36,7 @@ def _locked(project: Path) -> dict[str, dict] | None:
 
 
 def _record_files(project: Path) -> dict[str, dict]:
-    try:
-        return json.loads((project / ".dk" / ".sync.json").read_text()).get("files", {})
-    except (OSError, ValueError):
-        return {}
+    return (paths.json_doc(project / ".dk" / ".sync.json") or {}).get("files", {})
 
 
 def owner_files(project: Path, owner: str) -> dict[str, str]:
