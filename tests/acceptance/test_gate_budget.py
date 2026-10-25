@@ -15,6 +15,8 @@ import textwrap
 import time
 from pathlib import Path
 
+import pytest
+
 from test_task_loop import FEATURE, GEN_TASKS, Repo, make_repo
 
 #: A second dkify line (3.0) holding slots: the `dk.gate-budget.v1` protocol only, no dkify import.
@@ -209,3 +211,30 @@ def test_a_dkify_run_inside_a_gate_runs_inside_that_gates_grant(tmp_path: Path) 
     assert "g runs inside the grant of pid" in log and "(2 slots) and takes none of its own" in log
     assert "waiting for gate budget" not in log  # the nested dkify has the outer's DKIFY_HOME: one machine budget
     assert "inner got 2" in next((inner.root / ".dk/runs").glob("*/gates/g.log")).read_text()
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T004: a live ancestor's grant does not yet cover a nested gate in another budget")
+def test_a_dkify_run_inside_a_gate_with_another_home_runs_inside_that_gates_grant(tmp_path: Path) -> None:
+    """#785: the inner dkify has another DKIFY_HOME whose single slot another process keeps. Its parent, the outer
+    gate's dkify, holds no slot there, yet its process tree is already inside the outer grant: no queueing."""
+    (tmp_path / "inner").mkdir()
+    (tmp_path / "outer").mkdir()
+    other_home = tmp_path / "other-home"
+    ready = tmp_path / "other.ready"
+    inner = make_repo(tmp_path / "inner", GEN_TASKS, config=_gates("echo inner got $DK_GATE_WORKERS", 1))
+    outer = make_repo(tmp_path / "outer", GEN_TASKS,
+                      config=_gates(f"cd {inner.root} && DKIFY_HOME={other_home} {sys.executable} -m dkify gates run", 2)
+                      + "budget_timeout_s = 5\n")
+    holder = subprocess.Popen([sys.executable, "-c", PROTOCOL_ONLY_HOLDER, "1", str(ready)],
+                              env={**outer.env, "DKIFY_HOME": str(other_home)})
+    try:
+        _wait_for(ready.exists, "the holder to take the second home's only slot")
+        gate = _start(outer, "gates", "run")
+        out, err = gate.communicate(timeout=120)
+    finally:
+        holder.kill()
+        holder.wait()
+    assert gate.returncode == 0 and "gates: pass" in out, out + err
+    log = next((outer.root / ".dk/runs").glob("*/gates/g.log")).read_text()
+    assert "ancestor" in log and "another gate budget" in log, log
+    assert "waiting for gate budget" not in log

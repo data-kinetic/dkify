@@ -293,3 +293,77 @@ def test_a_stale_slot_pid_never_bypasses_the_budget(holder) -> None:
     for pid in (gone.pid, os.getpid(), other.pid, "", "x1"):
         with pytest.raises(TimeoutError), budget.hold(cfg(1), "verify", None, {"DK_GATE_SLOT_PID": str(pid)}):
             pass
+
+
+# --- #785 / feature 829: a live proper ancestor's grant covers a nested gate in any budget directory ---------------
+
+RED_829 = "red until T004: a live ancestor's grant does not yet cover a nested gate in another budget"
+
+
+def _grant_of_ancestor(config: dict, context: dict, want: int | None = None) -> tuple[int, int]:
+    """(workers, holder) of the grant, or an AssertionError when the wait times out (the red, not an error)."""
+    try:
+        with budget.hold(config, "pytest", want, context) as got:
+            return int(got), got.holder
+    except TimeoutError as err:
+        raise AssertionError(f"queued instead of running inside the ancestor's grant: {err}") from err
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=RED_829)
+def test_a_nested_gate_inside_a_live_ancestors_grant_never_queues(holder, said) -> None:
+    """#785 (research/repro_785.py): another repository's gate holds this DKIFY_HOME's whole budget; the asking
+    process's parent stands in for the outer gate's dkify: alive, an ancestor, holding no slot here."""
+    holder(1)
+    outer = os.getppid()
+    context = {"DK_GATE_SLOT_PID": str(outer), "DK_GATE_WORKERS": "2"}
+    workers, owner = _grant_of_ancestor(cfg(1, timeout=2), context)
+    assert owner == outer and 1 <= workers <= 2
+    text = " ".join(said)
+    assert "ancestor" in text and str(outer) in text and "another gate budget" in text, said
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=RED_829)
+@pytest.mark.parametrize("workers,expected", [(None, 1), ("x", 1), ("0", 1), ("3", 2)])
+def test_an_ancestor_grant_caps_workers(holder, workers, expected) -> None:
+    """The ancestor's grant size is DK_GATE_WORKERS when a positive integer, else 1; never more than asked for."""
+    holder(2)
+    context = {"DK_GATE_SLOT_PID": str(os.getppid())}
+    if workers is not None:
+        context["DK_GATE_WORKERS"] = workers
+    got, owner = _grant_of_ancestor(cfg(2, timeout=2), context, want=2)
+    assert (got, owner) == (expected, os.getppid())
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=RED_829)
+def test_the_parent_map_knows_this_process() -> None:
+    assert hasattr(budget, "_parents"), "budget._parents does not exist yet"
+    assert budget._parents()[os.getpid()] == os.getppid()
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=RED_829)
+def test_unknown_parents_wait(holder, monkeypatch) -> None:
+    """Without `ps` (or an unreadable /proc) no pid is a known ancestor: the gate waits as today, never bypasses."""
+    assert hasattr(budget, "_parents"), "budget._parents does not exist yet"
+    holder(1)
+    monkeypatch.setattr(budget, "_parents", lambda: {})
+    context = {"DK_GATE_SLOT_PID": str(os.getppid()), "DK_GATE_WORKERS": "2"}
+    with pytest.raises(TimeoutError):
+        with budget.hold(cfg(1), "pytest", None, context):
+            pass
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=RED_829)
+def test_the_common_path_never_lists_processes(monkeypatch) -> None:
+    """No DK_GATE_SLOT_PID, and a holder whose slots are in this directory, both get their grant without the
+    process listing."""
+    assert hasattr(budget, "_ancestor"), "budget._ancestor does not exist yet"
+
+    def listed(*args, **kwargs):
+        raise AssertionError("the common path listed processes")
+
+    monkeypatch.setattr(budget, "_ancestor", listed)
+    with budget.hold(cfg(2), "pytest", None, {}) as outer:
+        assert outer >= 1
+        env = gates.budget_env({}, outer)
+        with budget.hold(cfg(2), "verify", None, env) as inner:
+            assert (inner, inner.holder) == (outer, os.getpid())
