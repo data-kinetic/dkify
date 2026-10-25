@@ -1,6 +1,7 @@
 """The seeded .github/workflows/dk.yml never passes without having checked (dk-os 011, probe B3 `tags-ci`).
 
-dkify is installed from the data-kinetic/dkify commit `.github/dkify.pin` names, never from a branch, and the
+dkify is installed from the data-kinetic/dkify commit written into dk.yml (`DKIFY_COMMIT`, which `.github/dkify.pin`
+must agree with), hash-checked, never from a branch, and the
 "dkify check" step fails unless its tags leg is a PASS (or the project opted out with check.require_tags = false):
 a pinned dkify older than this file reports zero active tags as SKIP and exits 0. Each step runs here under
 GitHub's `bash -e`, with a PATH that holds no real dkify, as the probe runs it."""
@@ -66,7 +67,6 @@ def stub(bin_dir: Path, body: str) -> Path:
     return bin_dir
 
 
-RED_T003 = pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T003: the template is rewritten to the contract")
 RED_T004 = pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T004: seed_ci renders the commit")
 
 DKIFY_REF = re.compile(r"data-kinetic/dkify(?:\.git)?(?:([@:])(sha256:[0-9a-f]{64}|[A-Za-z0-9._/-]+))?(?![A-Za-z0-9_-])")
@@ -78,7 +78,6 @@ def uncommented(run_text: str) -> str:
     return "\n".join(l for l in run_text.splitlines() if not l.strip().startswith("#"))
 
 
-@RED_T003
 def test_every_dkify_reference_before_the_check_is_immutable():
     """dk-os probe B3 `pinned-install`, read statically (research/repro_825.py), and stricter: no earlier run mentions dkify at all."""
     assert "DKIFY_COMMIT" in job_env()
@@ -99,7 +98,6 @@ def test_every_dkify_reference_before_the_check_is_immutable():
     assert not moving, moving
 
 
-@RED_T003
 def test_every_action_is_pinned_to_a_commit():
     assert "DKIFY_COMMIT" in job_env()
     lines = [l for l in TEMPLATE.read_text().splitlines() if re.match(r"\s*-?\s*uses:", l)]
@@ -109,25 +107,23 @@ def test_every_action_is_pinned_to_a_commit():
         assert m, f"not pinned to a commit with a tag comment: {l!r}"
 
 
-@RED_T003
 def test_nothing_is_installed_without_a_hash():
     assert "DKIFY_COMMIT" in job_env()
     text = TEMPLATE.read_text()
     code = uncommented(text)
     assert "uv tool install" not in code
-    pips = re.findall(r"pip install[^\n]*", code)
+    pips = re.findall(r"pip\"? +install[^\n]*", code)  # `pip install` and the template's `"$venv/bin/pip" install`
     assert pips
     for line in pips:
         assert "--require-hashes" in line or "--no-index" in line, line
-    build = next(l for l in code.splitlines() if "uv build" in l)
-    # the flags may continue on the next lines of the same command
-    cmd = code[code.index(build):].split("&&")[0]
+    assert "uv build" in code
+    # from `uv build` to the next `&&`: the flags may continue on the next lines of the same command
+    cmd = code[code.index("uv build"):].split("&&")[0]
     assert "--build-constraint containers/dkify/build-constraints.txt" in cmd and "--require-hashes" in cmd, cmd
     install = named("Install dkify (pinned, hash-checked)")
     assert (install.get("env") or {}).get("UV_PYTHON_DOWNLOADS") == "never"
 
 
-@RED_T003
 def test_the_template_installs_the_repositorys_uv():
     assert "DKIFY_COMMIT" in job_env()
     uv = next(s for s in steps() if str(s.get("uses", "")).startswith("astral-sh/setup-uv@"))
@@ -147,7 +143,6 @@ PIN_CASES = [
 ]
 
 
-@RED_T003
 @pytest.mark.parametrize("case, commit, pin, code, said", PIN_CASES, ids=[c[0] for c in PIN_CASES])
 def test_the_pin_step_refuses_a_disagreement(tmp_path, case, commit, pin, code, said):
     assert "DKIFY_COMMIT" in job_env()
@@ -163,7 +158,6 @@ def test_the_pin_step_refuses_a_disagreement(tmp_path, case, commit, pin, code, 
             assert s in r.stdout, (s, r.stdout)
 
 
-@RED_T003
 def test_a_failed_checkout_names_the_token(tmp_path):
     assert "DKIFY_COMMIT" in job_env()
     s = named("dkify could not be checked out")
@@ -177,7 +171,6 @@ def test_a_failed_checkout_names_the_token(tmp_path):
         assert "DKIFY_TOKEN" in r.stdout and "Contents: read" in r.stdout and value in r.stdout, r.stdout
 
 
-@RED_T003
 def test_the_install_refuses_an_unbuildable_commit(tmp_path):
     assert "DKIFY_COMMIT" in job_env()
     script = named("Install dkify (pinned, hash-checked)")["run"]
@@ -201,7 +194,6 @@ def test_the_install_refuses_an_unbuildable_commit(tmp_path):
     assert not calls.exists(), calls.read_text()
 
 
-@RED_T003
 def test_the_template_commit_has_build_inputs():
     commit = template_commit()
     for path in ("containers/dkify/build-constraints.txt", "uv.lock"):
@@ -209,7 +201,6 @@ def test_the_template_commit_has_build_inputs():
         assert r.returncode == 0, (commit, path, r.stderr)
 
 
-@RED_T003
 def test_dkify_comes_from_the_pinned_commit():
     commit = template_commit()
     checkout = named("Check out dkify at the pinned commit")
@@ -278,6 +269,7 @@ def test_init_writes_the_pin_or_says_why_not(dk, make_repo):
     repo = make_repo("empty")
     res = dk.ok("init", "--ci", "--agents", "claude", cwd=repo)  # this dkify runs from a checkout: no build commit
     assert (repo / ".github" / "workflows" / "dk.yml").read_text() == TEMPLATE.read_text()
+    assert (repo / ".github" / "dkify.pin").is_file(), "no .github/dkify.pin written"
     assert (repo / ".github" / "dkify.pin").read_text().splitlines()[-1] == commit
     assert commit[:12] in res.stderr
 
