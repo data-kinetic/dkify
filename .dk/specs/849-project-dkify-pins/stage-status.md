@@ -94,4 +94,4 @@ install prints the per-repo impact as a warning before it writes anything.
 
 - 2026-10-25: added T012 to Stage 2. Existing `.github/dkify.pin` files (midnight, mega-surgeo) would make every dkify call there exit 2 once dispatch ships unless setup adds their builds; the intent's W2 had this step, and the plan had dropped it.
 
-**Next action**: Run `/dk-implement` for Stage 1 (T001, T002 and T004 can run first; T003 needs T001)
+**Next action**: Stage 1 tasks have all landed. Open the Stage 1 PR (dkify account), then `/dk-stage close` once it is merged.
