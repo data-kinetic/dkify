@@ -237,3 +237,64 @@ def test_stage_status_flags_a_missing_next_action(project):
 
 def test_unknown_feature_is_a_usage_error(project):
     project("tasks", "--feature", "999", code=2)
+
+
+# ---- operator signals (826, T003): red until T004 adds the three signals to `stage status`
+
+def _note(project, task: str, text: str) -> None:
+    (project.feature / "verification").mkdir(exist_ok=True)
+    (project.feature / "verification" / f"{task}.md").write_text(text, encoding="utf-8")
+
+
+def test_stage_status_lists_due_items_and_stale_signals(project):
+    _note(project, "T004", "- [ ] Due 2020-01-01T00:00Z — old re-check\n"
+                           "- [ ] Due 2099-01-01 — far numbers\n"
+                           "- [x] Due 2020-01-02T00:00Z — already done\n")
+    _note(project, "T099", "- [ ] Due 2020-02-01T00:00Z — orphan note\n")  # T099 is not in tasks.md
+    (project.feature / "build-plan.md").write_text("# Build plan\n\nStage 1: T001, T002. Stage 2: T004-T008.\n")
+    with (project.feature / "tasks.md").open("a") as fh:
+        fh.write("- [ ] T009 Add a new row no stage holds — `src/app/new.py`\n")
+
+    payload = result(project("stage", "status", "--feature", FEATURE, "--json"))
+    due = [(d["task"], d["due"], d["what"], d["overdue"]) for d in payload["due"]]
+    assert due == [("T004", "2020-01-01T00:00Z", "old re-check", True),
+                   ("T099", "2020-02-01T00:00Z", "orphan note", True),
+                   ("T004", "2099-01-01", "far numbers", False)]
+    assert payload["build_plan_missing"] == ["T003", "T009"]
+    assert payload["unstaged"] == ["T009"]
+
+    human = project("stage", "status", "--feature", FEATURE).stdout
+    assert "Due: T004 2020-01-01T00:00Z OVERDUE — old re-check" in human
+    assert "Due: T099 2020-02-01T00:00Z OVERDUE — orphan note" in human
+    assert "Due: T004 2099-01-01 — far numbers" in human
+    assert "already done" not in human
+    assert "build-plan.md does not name T003" in human and "re-run /dk-analyze --for-build" in human
+    assert "not in any stage: T009" in human
+
+
+def test_a_range_in_the_build_plan_names_every_id_in_it(project):
+    (project.feature / "build-plan.md").write_text("# Build plan\n\nT001-T008 in order.\n")
+    payload = result(project("stage", "status", "--feature", FEATURE, "--json"))
+    assert payload["build_plan_missing"] == []
+
+
+def test_stage_status_signals_change_no_exit_code_and_stay_before_the_result(project):
+    _note(project, "T004", "- [ ] Due 2020-01-01T00:00Z — old re-check\n")
+    (project.feature / "build-plan.md").write_text("T001-T002\n")
+    out = project("stage", "status", "--feature", FEATURE, "--json", code=0)
+    lines = [json.loads(line) for line in out.stdout.splitlines() if line.strip()]
+    assert lines[-1].get("event") == "result"
+    assert lines[-1]["due"] and lines[-1]["build_plan_missing"]
+    human = project("stage", "status", "--feature", FEATURE, code=0).stdout
+    assert "OVERDUE" in human
+    assert human.rstrip().splitlines()[-1].startswith("Next action:")
+
+
+def test_stage_status_without_notes_or_plan_is_unchanged(project):
+    payload = result(project("stage", "status", "--feature", FEATURE, "--json"))
+    assert payload["due"] == []
+    assert payload["build_plan_missing"] is None
+    assert payload["unstaged"] == []
+    human = project("stage", "status", "--feature", FEATURE).stdout
+    assert "Due:" not in human and "build-plan.md" not in human and "not in any stage" not in human
+    assert human.rstrip().splitlines()[-1] == "Next action: Run `/dk-implement` for Stage 1."

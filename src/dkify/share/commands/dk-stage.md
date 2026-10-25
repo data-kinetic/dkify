@@ -31,7 +31,7 @@ The feature is the current branch's (`.dk/specs/<branch>/`) unless the input nam
 
 **defer `<TID>` "`<tag>: reason`"** — the tag is one of this closed list; refuse any other:
 - `hardware-block:` — waits on hardware or procurement;
-- `operator-sign-off:` — a person must approve; also create `verification/<TID>.md` in the feature dir with a `**Signed-off-by**:` line left blank — the stage cannot close until it is filled;
+- `operator-sign-off:` — a person must approve; also create `verification/<TID>.md` in the feature dir with a `**Signed-off-by**:` line left blank — the stage cannot close until it is filled. A time-based follow-up goes in that note as `- [ ] Due <UTC time> — <what>`; tick it when done; `dkify stage status` lists the open ones;
 - `dependent-task:` — waits on another task or feature (name it);
 - `scope-split:` — moved to a later stage or feature (name where);
 - `risk-defer:` — deliberately postponed (name the risk).

@@ -42,6 +42,7 @@ NEXT_HEADING = re.compile(r"^##\s+Next action\s*$", re.I)
 PROD_HEADING = re.compile(r"^##\s+Cumulative production state\s*$", re.I)
 RANGE_PART = re.compile(r"T(?P<lo>\d+)(?:\s*[-–—]\s*T?(?P<hi>\d+))?")
 DEFER_TAGS = ("hardware-block", "operator-sign-off", "dependent-task", "scope-split", "risk-defer")
+DUE = re.compile(r"^-[ \t]*\[ \][ \t]*Due[ \t]+(?P<at>\S+)[ \t]*[—–-][ \t]*(?P<what>.+)$", re.M)
 SENTINEL = "no runtime state changed"
 FIELD_KEYS = {"Entry gate": "entry_gate", "Exit gate type": "exit_gate_type", "Exit gate": "exit_gate",
               "Task range": "task_range", "Delegated via": "delegated_via", "PR": "pr", "Merge sha": "merge_sha", "Closed by": "closed_by"}
@@ -174,6 +175,23 @@ def signed_off(feature_dir: Path, task_id: str) -> bool:
     return bool(m)
 
 
+def due_items(feature_dir: Path, now: float) -> list[dict]:
+    from contextlib import suppress
+    from datetime import datetime, timezone
+
+    found = []
+    for doc in sorted((feature_dir / "verification").glob("*.md")):
+        with suppress(OSError):
+            for m in DUE.finditer(doc.read_text(encoding="utf-8", errors="replace")):
+                ts = float("inf")
+                with suppress(ValueError):
+                    t = datetime.fromisoformat(m["at"].replace("Z", "+00:00"))
+                    ts = t.replace(tzinfo=t.tzinfo or timezone.utc).timestamp() + (86400 if len(m["at"]) == 10 else 0)
+                found.append((ts, {"task": doc.stem, "due": m["at"], "what": m["what"].strip(),
+                                   "overdue": None if ts == float("inf") else ts <= now}))
+    return [d for _, d in sorted(found, key=lambda f: f[0])]
+
+
 # ----------------------------------------------------------------------------- cli
 
 
@@ -245,6 +263,9 @@ def cmd_status(args) -> int:
     if isinstance(ctx, int):
         return ctx
     project, feature_dir, sf, stage, view = ctx
+    from dkify.graph import id_key
+
+    ids = sorted(view.tasks, key=id_key)
     rows = _stage_tasks(stage, view)
     counts: dict[str, int] = {}
     for s in rows:
@@ -255,11 +276,20 @@ def cmd_status(args) -> int:
         "dashboard": [{"number": s.number, "title": s.title, "glyph": s.glyph} for s in sf.stages],
         "tasks": [{"id": s.id, "state": s.state, "reasons": s.reasons, "description": s.row.description} for s in rows],
         "counts": counts, "next_action": sf.next_action or None, "next_action_ok": sf.next_action_last,
+        "due": due_items(feature_dir, time.time()), "build_plan_missing": None,
+        "unstaged": [t for t in ids if not any(x.contains(t) for x in sf.stages)],
     }
+    if (plan := feature_dir / "build-plan.md").is_file():
+        named = parse_range(plan.read_text(encoding="utf-8", errors="replace"))
+        payload["build_plan_missing"] = [t for t in ids if not any(lo <= int(t[1:]) <= hi for lo, hi in named)]
     lines = [f"{feature_dir.name} — pipeline {sf.pipeline_state or '?'}, pointer Stage {sf.pointer}",
              "  ".join(f"Stage {s.number} {s.glyph}" for s in sf.stages),
              f"Stage {stage.number} — {stage.title} {stage.glyph}  [{stage.fields.get('task_range', 'no task range')}]"]
     lines += [f"  {s.id:<6} {s.state:<15} {'; '.join(s.reasons)}".rstrip() for s in rows]
+    lines += [f"Due: {d['task']} {d['due']}{ {True: ' OVERDUE', None: ' UNREADABLE TIME'}.get(d['overdue'], '')}"
+              f" — {d['what']}" for d in payload["due"]]
+    lines += [f"build-plan.md does not name {t}: re-run /dk-analyze --for-build" for t in payload["build_plan_missing"] or []]
+    lines += [f"not in any stage: {t} — /dk-stage replan" for t in payload["unstaged"]]
     lines.append(f"Next action: {sf.next_action or '(missing)'}")
     emit.result(payload, "\n".join(lines))
     if not sf.next_action_last:
