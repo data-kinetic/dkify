@@ -1045,6 +1045,17 @@ tests = [
 ]
 notes = "#710 planning half: /dk-specify, /dk-plan and /dk-auto read and write `.dk/ground/` notes through `dkify ground status`, and Codex may run it; `scripts/ground_cost.py` measures the grounding cost. The live three-run comparison (the held proof, SC-005) is not run."
 
+[declared-notice-bun-tsc]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_graph.py::test_notice_is_a_declared_bare_file",
+  "tests/unit/test_graph.py::test_a_leading_dot_slash_is_dropped_from_a_declared_path",
+  "tests/unit/test_graph.py::test_commands_options_and_absolute_paths_are_still_not_declared",
+  "tests/unit/test_gates.py::test_node_preset_typecheck_per_runner",
+]
+notes = "a task row can declare NOTICE and ./path (#838); the node preset typechecks with bun x tsc for bun (#839)."
+
 [product-model]
 status = "green"
 stage = "L13"

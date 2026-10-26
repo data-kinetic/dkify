@@ -26,5 +26,5 @@ Gate: `uv run --frozen dkify task verify <T>` through the verify-slot wrapper. N
 
 ## Phase 4 — Docs and proof
 
-- [ ] T004 [kind:docs] [model:fast] [fallback:mid] Record the change: `CHANGELOG.md` `## Unreleased` two bullets (a row can declare `NOTICE` and a path with a leading `./`, #838; the node preset's typecheck gate is `bun x tsc --noEmit` for bun, #839); `capabilities.toml` a `[declared-notice-bun-tsc]` row (status green, stage L13) with T002's test ids — `CHANGELOG.md`, `capabilities.toml`
+- [x] T004 [kind:docs] [model:fast] [fallback:mid] Record the change: `CHANGELOG.md` `## Unreleased` two bullets (a row can declare `NOTICE` and a path with a leading `./`, #838; the node preset's typecheck gate is `bun x tsc --noEmit` for bun, #839); `capabilities.toml` a `[declared-notice-bun-tsc]` row (status green, stage L13) with T002's test ids — `CHANGELOG.md`, `capabilities.toml`
 - [ ] T005 [needs:T003,T004] [kind:test] [model:mid] [fallback:premium] [intent:verify] Local proof: `uv run --frozen dkify gates run` once through the verify-slot wrapper (the row's own verify is that run); `test_core_line_budget` and the measured delta; `git diff origin/main -- src/dkify/doctor.py src/dkify/config.py` empty; T002's tests fail on a scratch extract of f87126ed (markers removed) and pass here — `.dk/specs/836-notice-and-bun-tsc/research/local-proof.md`
