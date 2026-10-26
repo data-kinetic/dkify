@@ -11,12 +11,12 @@ A planning run started with `claude -p "/dk-plan"` (or any run with no person to
 
 **Why this priority**: a successful exit with no plan is a silent failure for every automated planning run (#802 saw it six times of six).
 
-**Independent test**: a scratch project with a spec holding one open marker; run `/dk-plan` headless; read the directory.
+**Independent test**: a scratch project with a spec holding one open marker; run `/dk-plan` headless; read the directory and the last output line.
 
 **Acceptance scenarios**:
 
 1. **Given** a spec with an open marker that is ordinary and reversible and a run with no person to answer, **When** `/dk-plan` runs, **Then** `plan.md` exists, the marker is gone from `spec.md`, and `## Clarifications` holds an entry for it ending `(source: assumption)` with a one-line rationale.
-2. **Given** an open marker that needs facts only a person has (scope, security or UX that cannot be reversed cheaply), **When** it runs headless, **Then** it is not answered: `plan.md` is still written, the item stays `Pending` in `## Clarifications`, appears in the plan's Risks and in the `Open:` count of the output, and the run does not claim the plan is final.
+2. **Given** an open marker that needs facts only a person has (scope, security or UX that cannot be reversed cheaply, or a decision that is irreversible or outside the spec), **When** it runs headless, **Then** it does not answer it and does not write `plan.md`: the item stays `Pending` in `## Clarifications`, and the output ends with a `Stopped:` line naming the marker and why a person is needed, exactly as `/dk-auto` step 7 stops. Ordinary markers answered earlier in the same run stay recorded.
 3. **Given** an interactive run (a person can answer), **When** a marker is open, **Then** the behaviour is unchanged: it stops and names them for `/dk-clarify`.
 4. **Given** any headless run that answered markers, **When** it ends, **Then** its output says how many assumptions it made and where they are listed.
 
@@ -27,7 +27,7 @@ A planning run started with `claude -p "/dk-plan"` (or any run with no person to
 **Acceptance scenarios**:
 
 1. **Given** `scripts/headless_plan_check.py`, **When** it runs `claude -p "/dk-plan"` in a fresh scratch project with an open marker, **Then** it exits 0 only if `plan.md` exists, no open marker remains answered-away unrecorded, and every answered marker has an assumption entry; on main's `dk-plan` it exits 1 with "no plan.md".
-2. **Given** planted failures (no plan, plan without the assumption record, marker still open and plan written, a Pending item answered as an assumption), **When** the check's `check()` runs on them, **Then** each fails with its own message.
+2. **Given** planted failures (no plan with no `Stopped:` reason, plan without the assumption record, marker still open and plan written, a Pending item answered as an assumption, a plan written while a person-only item is Pending), **When** the check's `check()` runs on them, **Then** each fails with its own message.
 
 ### Edge cases
 
@@ -41,7 +41,7 @@ A planning run started with `claude -p "/dk-plan"` (or any run with no person to
 ### Functional requirements
 
 - **FR-001**: `/dk-plan` step 2 MUST, when no person can answer, answer each open ordinary `[NEEDS CLARIFICATION]` marker with the recommended reversible option, record it under `## Clarifications` with `(source: assumption)` and a one-line rationale, remove the marker, and continue. *(US1)*
-- **FR-002**: It MUST leave a marker that needs facts only a person has as `Pending`, list it as a risk in `plan.md` and in `Open:`, and still write `plan.md`. *(US1)*
+- **FR-002**: It MUST NOT answer a marker that needs facts only a person has: it leaves it `Pending`, writes no `plan.md`, and ends its output with a `Stopped: <the marker and why a person is needed>` line, the way `/dk-auto` step 7 and `/dk-plan` step 2 stop today. *(US1)*
 - **FR-003**: Interactive behaviour (stop, name the markers, `/dk-clarify` first) MUST be unchanged. *(US1)*
 - **FR-004**: `/dk-plan`'s output MUST report the assumption count when it made any, and the Rules MUST allow `## Clarifications` entries as the one `spec.md` edit. *(US1)*
 - **FR-005**: `scripts/headless_plan_check.py` MUST provide a pure `check(project_dir) -> list[str]` and a live runner that refuses to start without `--live` and a cost cap, and MUST read only counts and file presence from the run's output. *(US2)*
@@ -68,5 +68,5 @@ A planning run started with `claude -p "/dk-plan"` (or any run with no person to
 ### Session 2026-10-26
 
 - Q: Answer, or exit non-zero, when headless `/dk-plan` meets open markers? → A: Answer them as recorded assumptions, as `/dk-auto` does (Philipp, K2, 2026-10-25). (source: owner)
-- Q: Which markers does it not answer? → A: Those needing facts only a person has, as `/dk-auto` leaves them `Pending`; the plan is still written with the item as a risk. (source: assumption) A plan with a visible open item beats no plan, and it matches the `/dk-auto` stop list without stopping the run.
+- Q: Which markers does it not answer, and what then? → A: Those needing facts only a person has, as `/dk-auto` leaves them `Pending`; the run stops with an explicit `Stopped:` line and no plan, as `/dk-auto` step 7 does. (source: owner) Philipp's ruling was "like `/dk-auto`"; `/dk-auto` stops for these, so a plan built around an unanswered person-only question would drift from it. The silent "success" with no plan is what changes: the stop is now named.
 - Q: Where does the proof live? → A: A script outside `src/dkify` (like `scripts/ground_cost.py`) with a pure `check()` under unit test and a live runner used once before and once after in the proof row. (source: assumption) A headless model run is too slow and costly for the gate.
