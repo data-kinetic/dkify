@@ -1,0 +1,6 @@
+# Stage 2 local proof (T014), 2026-10-26, head 94babc63 (T011-T013 landed on Stage 1's head)
+
+- Gates: `dkify task verify T014` runs the project's gate (`pytest -n auto -m "not timing"`) on this head through the verify-slot wrapper; its result is this row's commit. Rows T011-T013 passed the same gate.
+- Core lines (SC-004): 18555 non-blank Python lines in `src/dkify` (18,397 on f87126ed): Stage 2 added +21 (T012) on Stage 1's 18534, against the estimate of about +22; the feature total is +158. `CORE_LINES` 20,000 unchanged.
+- `git diff f87126ed -- src/dkify/doctor.py src/dkify/config.py` (FR-013): empty.
+- `research/repro_783.py` copied to `tests/unit/test_repro_783.py` with one change to the copy, `"created": time.time() - 20 * 60` added to its hand-written `swarm.json` (and `import time`), run, deleted by name: 2 passed (before: 2 failed, `research/repro-783.log`). The original fixture has no `created`, which `swarm.prepare` always writes (`swarm.py`); without it the lane has no sign of life under the plan's definition (newest of the manifest's `created`, the lane's board `ts` and its attempt `ts`), so the handoff is the intended result for that fixture. The repro file itself is unchanged.
