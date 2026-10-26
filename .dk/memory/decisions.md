@@ -345,3 +345,8 @@ Nick ruled on 2026-10-24, reviewing PR #881: "increase budget to 20000". `CORE_L
 **Decision**: feature 826 (#758). `dkify check`'s tags leg is unchanged. When no active error-severity tag exists and `check.require_tags` is not false, the AGENTS block says `dkify check` fails its tags leg until one is active and names both fixes, doctor reports one warning, `/dk-build` stops before any code when check's tags leg fails for want of a tag, and `/dk-constitution` says it when it ends with none. With every tag inactive the block says no tag is active instead of rendering an empty table.
 **Why**: the zero-tag failure is intended and tested (triage of 2026-10-21), but the context presented it as a normal state and a build ran six stages before CI said otherwise.
 **Consequences**: doctor exits 1 on such a project where it may have exited 0 (UPGRADING.md). A project that opted out (`require_tags = false`) sees no change.
+
+## D-20261026-notice-dotslash-bun-x — NOTICE is a bare file, ./path is a path, bun typechecks with bun x (2026-10-26)
+**Decision**: feature 836 (#838, #839). `NOTICE` joins the bare file names a declaration clause accepts; a leading `./` on a backticked declared path is accepted and dropped; the node preset's typecheck gate for bun is `bun x tsc --noEmit` (`bun exec` runs a shell script, not a package binary).
+**Why**: the reported failures: a silent omission of NOTICE, a rejected `./NOTICE`, and a gate that fails with `command not found: tsc`.
+**Consequences**: about +5 core lines; a declared path never carries a leading `./`.
