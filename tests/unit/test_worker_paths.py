@@ -56,7 +56,6 @@ def test_the_absolute_worktree_path_is_not_blocked(repo: Repo) -> None:
     assert out.returncode == 0, (out.returncode, out.stderr)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T004: report does not compare the checkouts")
 def test_report_warns_when_the_edit_landed_in_the_lead_checkout(repo: Repo) -> None:
     prepared = wave(repo)
     worktree = lane_of(prepared)["worktree"]
@@ -86,7 +85,6 @@ def test_no_warning_without_a_lead_change(repo: Repo) -> None:
     assert warned_texts(out) == [], out.stderr
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T004: the brief states no path rule")
 def test_the_brief_states_the_absolute_path_rule(repo: Repo) -> None:
     prepared = wave(repo)
     brief = Path(lane_of(prepared)["brief"]).read_text(encoding="utf-8")

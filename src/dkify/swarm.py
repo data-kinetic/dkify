@@ -334,6 +334,7 @@ def brief_text(m: dict, feature_dir: Path, row, lane: str, wt: Path, verify_ms: 
         f"- Feature: `{feature}`",
         f"- Lane: `{lane}` (worker agent `dk-worker-{lane}`)",
         f"- Worktree: `{wt}` — work ONLY inside this path",
+        "- Give file tools the absolute path inside the worktree; a relative path or bare file name resolves against the lead's checkout",
         f"- Branch: `dkify/wt/{run}-{task}` (dkify merges it; you never do)",
         "",
         "## Task",
@@ -972,8 +973,27 @@ def report(project: Path, args: argparse.Namespace) -> int:
                         blocker=null(args.blocker or fields.get("blocker")))
     emit.event("swarm.report", f"{task}: {outcome}" + (f" — {line['summary']}" if line.get("summary") else ""),
                run=m["run"], task=task, outcome=outcome)
-    emit.result({"run": m["run"], **line})
+    warnings = _leak_warnings(project, m, task) if outcome == "done" else []
+    for w in warnings:
+        emit.warn(w)
+    emit.result({"run": m["run"], **line, **({"warnings": warnings} if warnings else {})})
     return 0
+
+
+def _leak_warnings(project: Path, m: dict, task: str) -> list[str]:
+    """Advisory: a `done` lane with no change whose declared files changed in the lead checkout (edit went to the wrong tree)."""
+    try:
+        wt = runlog.runs_dir(project) / m["run"] / "worktrees" / task
+        status = lambda root: [e[3:] for e in git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all",  # noqa: E731
+                                                  "--no-renames").stdout.split("\0") if e]
+        if not wt.is_dir() or status(wt):
+            return []
+        declared = _entry(project, m)["lanes"][task]
+        hit = sorted(p for p in status(project) if any(graph_mod.overlaps(p, d) for d in declared))
+        return [f"{task} reported done but its worktree `{wt}` has no change, while the lead checkout changed "
+                f"{_spans(hit)}; the edit likely landed in the wrong tree (use absolute paths inside the worktree)"] if hit else []
+    except Exception:  # noqa: BLE001 - advisory only
+        return []
 
 
 def _spans(paths: list[str]) -> str:
