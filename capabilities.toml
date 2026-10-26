@@ -1078,6 +1078,11 @@ tests = [
   "tests/acceptance/test_hooks.py::test_plan_gate_p95_latency_with_an_active_wave",
   "tests/unit/test_wave_guidance.py::test_swarm_guidance_states_the_wave_rules",
   "tests/unit/test_wave_guidance.py::test_a_body_without_the_wave_rules_fails_the_helper",
+  "tests/unit/test_nudge.py::test_a_live_wave_is_not_a_stall",
+  "tests/unit/test_nudge.py::test_the_packet_leaves_wave_rows_out_of_runnable_and_shows_the_wave",
+  "tests/unit/test_nudge.py::test_a_finished_wave_does_not_hold",
+  "tests/unit/test_nudge.py::test_a_silent_lane_past_the_quiet_limit_does_not_hold",
+  "tests/unit/test_nudge.py::test_no_swarm_run_keeps_the_rails",
 ]
 notes = "a lead can amend a lane's declared files mid-wave (`swarm amend`); the plan gate blocks lead edits to live lane files and tells once about lead commits and tasks.md edits; the merge applies amendments and adopts a lane's own-row edit (#787, #873)."
 

@@ -12,6 +12,7 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
 - `dkify swarm amend --run <run> --task <T> --add-file <path>` lets a lead approve a lane's undeclared file mid-wave; the merge applies recorded amendments to the target's `tasks.md` (#787).
 - The plan gate blocks a lead's edit to a file a live swarm lane declares, and tells once per session about a lead commit on the wave's branch or an edit of `tasks.md` (#787).
 - The swarm merge adopts a lane's edit to its own `tasks.md` row when the lead left that row alone, and names other lane edits instead of dropping them silently (#873).
+- The stop-hook nudge holds, without a model call or a notice, while a swarm lane is alive, and wave rows are no longer shown as runnable (#783).
 
 ## 3.10.1 (2026-10-21)
 
