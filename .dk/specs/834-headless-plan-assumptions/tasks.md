@@ -16,7 +16,7 @@ Gate: `uv run --frozen dkify task verify <T>`, through the machine's verify-slot
 
 ## Phase 1 — Setup
 
-- [ ] T001 [kind:setup] [model:fast] [fallback:mid] [intent:verify] Record the baseline: `src/dkify`'s non-blank Python line count (18,397 on f87126ed); the byte size of the rendered `dk-plan` body for claude and codex (via `render.for_agent`); that `uv run --frozen pytest tests/unit/test_ground_guidance.py tests/unit/test_skill_lint.py -q` passes; and the text of step 2 and the Rules on this head — `.dk/specs/834-headless-plan-assumptions/research/baseline.md`
+- [x] T001 [kind:setup] [model:fast] [fallback:mid] [intent:verify] Record the baseline: `src/dkify`'s non-blank Python line count (18,397 on f87126ed); the byte size of the rendered `dk-plan` body for claude and codex (via `render.for_agent`); that `uv run --frozen pytest tests/unit/test_ground_guidance.py tests/unit/test_skill_lint.py -q` passes; and the text of step 2 and the Rules on this head — `.dk/specs/834-headless-plan-assumptions/research/baseline.md`
 
 ## Phase 2 — Red-first tests
 
