@@ -345,3 +345,8 @@ Nick ruled on 2026-10-24, reviewing PR #881: "increase budget to 20000". `CORE_L
 **Decision**: feature 826 (#758). `dkify check`'s tags leg is unchanged. When no active error-severity tag exists and `check.require_tags` is not false, the AGENTS block says `dkify check` fails its tags leg until one is active and names both fixes, doctor reports one warning, `/dk-build` stops before any code when check's tags leg fails for want of a tag, and `/dk-constitution` says it when it ends with none. With every tag inactive the block says no tag is active instead of rendering an empty table.
 **Why**: the zero-tag failure is intended and tested (triage of 2026-10-21), but the context presented it as a normal state and a build ran six stages before CI said otherwise.
 **Consequences**: doctor exits 1 on such a project where it may have exited 0 (UPGRADING.md). A project that opted out (`require_tags = false`) sees no change.
+
+## D-20261026-hook-slow-numbers — a hook_slow report carries its milliseconds, budget and load (2026-10-26)
+**Decision**: feature 837 (#836, #837, #842). The `hook_slow` incident's message reads `hook <name> took <ms> ms (budget <budget> ms), 1-minute load <load>` (`load unknown` when unreadable) and its data holds `ms`, `budget_ms` and `load1`. The fingerprint is unchanged.
+**Why**: the three reports said only "took over 80 ms"; a regression and a loaded machine looked the same.
+**Consequences**: about +4 core lines, read only when the budget is exceeded; the hooks are not made faster.
