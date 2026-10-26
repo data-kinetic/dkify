@@ -1081,6 +1081,20 @@ tests = [
 ]
 notes = "a lead can amend a lane's declared files mid-wave (`swarm amend`); the plan gate blocks lead edits to live lane files and tells once about lead commits and tasks.md edits; the merge applies amendments and adopts a lane's own-row edit (#787, #873)."
 
+[worker-path-anchoring]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_worker_paths.py::test_a_blocked_relative_path_names_the_worker_worktree_path",
+  "tests/unit/test_worker_paths.py::test_the_absolute_worktree_path_is_not_blocked",
+  "tests/unit/test_worker_paths.py::test_report_warns_when_the_edit_landed_in_the_lead_checkout",
+  "tests/unit/test_worker_paths.py::test_no_warning_when_the_lane_changed_files",
+  "tests/unit/test_worker_paths.py::test_no_warning_without_a_lead_change",
+  "tests/unit/test_worker_paths.py::test_the_brief_states_the_absolute_path_rule",
+  "tests/unit/test_worker_paths.py::test_worker_and_swarm_texts_state_the_absolute_path_rule",
+]
+notes = "a swarm worker's relative path resolves against the lead's checkout: the guard names the worker's worktree path, `swarm report` warns when an edit landed in the lead checkout, and the brief and skills state the absolute-path rule (#840)."
+
 [product-model]
 status = "green"
 stage = "L13"

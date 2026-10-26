@@ -91,7 +91,6 @@ def test_the_brief_states_the_absolute_path_rule(repo: Repo) -> None:
     assert "absolute path" in brief and "relative" in brief, brief
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T005: the skill texts state no path rule")
 def test_worker_and_swarm_texts_state_the_absolute_path_rule() -> None:
     gaps = []
     for source in (SHARE / "agents" / "dk-worker.md", SHARE / "commands" / "dk-swarm.md"):
