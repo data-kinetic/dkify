@@ -35,7 +35,7 @@ PHASE = re.compile(r"^##\s+Phase\s+(?P<num>\d+)\s*(?:[—\-–:]\s*)?(?P<label>.
 DECLARATION = re.compile(r"\s+(?:—|–|--)\s+(?=`)")
 BACKTICK = re.compile(r"`([^`\n]+)`")
 DEFERRAL = re.compile(r"^\((?:deferred|blocked)\b[^)\n]*\)\s*")
-BARE_FILES = {"Makefile", "Dockerfile", "Justfile", "LICENSE", "CODEOWNERS", "Procfile", "Gemfile", "Rakefile"}
+BARE_FILES = {"Makefile", "Dockerfile", "Justfile", "LICENSE", "CODEOWNERS", "Procfile", "Gemfile", "Rakefile", "NOTICE"}
 _NOT_PATH = re.compile(r"^(?:[A-Z_]+=|\$|/|-|\./)|[\s|;&<>]")
 _NOT_PATH_SPACED = re.compile(r"^(?:[A-Z_]+=|\$|/|-|\./)|[\t\r\n|;&<>]")  # plain spaces are allowed
 _PATHISH = re.compile(r"/|\w\.\w{1,6}\b")
@@ -99,8 +99,13 @@ def _outside_backticks(text: str) -> str:
     return BACKTICK.sub(lambda m: " " * len(m.group(0)), text)
 
 
-def looks_like_path(span: str) -> bool:
+def _dedot(span: str) -> str:
     span = span.strip()
+    return span[2:] if span.startswith("./") and len(span) > 2 else span
+
+
+def looks_like_path(span: str) -> bool:
+    span = _dedot(span)
     if not span:
         return False
     if " " in span and "/" in span and (span.endswith("/") or re.search(r"\.\w+$", span.rsplit("/", 1)[-1])):
@@ -134,7 +139,7 @@ def declared_files(rest: str, rejected: list[str] | None = None) -> tuple[str, l
         return rest, []
     cut = matches[-1]
     clause = rest[cut.end():]
-    files = [s.strip() for s in BACKTICK.findall(clause) if looks_like_path(s)]
+    files = [_dedot(s) for s in BACKTICK.findall(clause) if looks_like_path(s)]
     if rejected is not None:
         rejected += [s.strip() for s in BACKTICK.findall(clause)
                      if not looks_like_path(s) and not s.strip().startswith(("$", "-")) and _PATHISH.search(s)]

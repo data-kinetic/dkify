@@ -344,7 +344,6 @@ def test_a_merge_of_the_default_branch_is_not_verified_until_a_green_full_run_co
     assert gates.merge_unverified(tmp_path) is None
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T003: the node preset emits `bun exec tsc`, bun needs `bun x tsc` (#839)")
 def test_node_preset_typecheck_per_runner(tmp_path: Path) -> None:
     (tmp_path / "package.json").write_text("{}")
     (tmp_path / "tsconfig.json").write_text("{}")

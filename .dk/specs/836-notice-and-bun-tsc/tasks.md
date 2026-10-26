@@ -22,7 +22,7 @@ Gate: `uv run --frozen dkify task verify <T>` through the verify-slot wrapper. N
 
 ## Phase 3 — Code
 
-- [ ] T003 [US1] [US2] [needs:T002] [kind:code] [model:mid] [fallback:premium] Make the three changes (plan.md, Design): `NOTICE` in `tasks.BARE_FILES`; `looks_like_path` drops one leading `./` before judging and `declared_files` returns the dropped form; `gates.preset` node tsc command uses `bun x` for bun. Remove T002's markers. Record the core count in the commit message (FR-001–FR-004) — `src/dkify/tasks.py`, `src/dkify/gates.py`, `tests/unit/test_graph.py`, `tests/unit/test_gates.py`
+- [x] T003 [US1] [US2] [needs:T002] [kind:code] [model:mid] [fallback:premium] Make the three changes (plan.md, Design): `NOTICE` in `tasks.BARE_FILES`; `looks_like_path` drops one leading `./` before judging and `declared_files` returns the dropped form; `gates.preset` node tsc command uses `bun x` for bun. Remove T002's markers. Record the core count in the commit message (FR-001–FR-004) — `src/dkify/tasks.py`, `src/dkify/gates.py`, `tests/unit/test_graph.py`, `tests/unit/test_gates.py`
 
 ## Phase 4 — Docs and proof
 

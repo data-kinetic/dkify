@@ -159,7 +159,7 @@ def preset(root: Path, name: str) -> list[Gate]:
         runner = stack.node_runner(root)
         gates = [Gate("lint", f"{runner} run --if-present lint", 60)]
         if (root / "tsconfig.json").is_file():
-            gates.append(Gate("tsc", f"{runner} exec tsc --noEmit", 120))
+            gates.append(Gate("tsc", f"{'bun x' if runner == 'bun' else runner + ' exec'} tsc --noEmit", 120))
         gates.append(Gate("test", f"{runner} test", 180))
         return gates
     if name == "go":
