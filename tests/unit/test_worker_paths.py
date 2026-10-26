@@ -40,7 +40,6 @@ def warned_texts(out) -> list[str]:
     return [line for line in out.stderr.splitlines() if "warning" in line.lower()]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T003: the guard names no worker path")
 def test_a_blocked_relative_path_names_the_worker_worktree_path(repo: Repo) -> None:
     prepared = wave(repo)
     worktree = lane_of(prepared)["worktree"]

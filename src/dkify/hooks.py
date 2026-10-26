@@ -606,7 +606,9 @@ def wave_guard(root: Path, payload: dict) -> int | None:
                 print(f"BLOCKED by dkify swarm guard: {hit[1]} is declared by {hit[0]} of swarm run {run} (wave {m['wave']}), which "
                       f"is in flight; a lead edit here conflicts at merge. Wait for `dkify swarm merge --run {run}`; to take the task "
                       f"back, `dkify swarm report --run {run} --task {hit[0]} --outcome abandoned`, then merge or "
-                      f"`dkify swarm abort --run {run}`.", file=sys.stderr)
+                      f"`dkify swarm abort --run {run}`. If you are {hit[0]}'s worker, edit "
+                      f"{told.with_name('worktrees') / hit[0] / hit[1]} instead: give file tools that absolute path, as a "
+                      "relative path or bare file name resolves against the lead's checkout.", file=sys.stderr)
                 return BLOCK
             elif not (sid and told.is_file() and sid in told.read_text().split()):
                 say(f"dkify: swarm run {run} (wave {m['wave']}) is in flight on {branch} from base {e['base'][:12]}. Lanes do not "
