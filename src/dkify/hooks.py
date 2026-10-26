@@ -559,33 +559,75 @@ def not_judged(root: Path, payload: dict, why: str, rels: list[str]) -> None:
         told.write_text(key)
     except OSError:
         pass  # then it is said again next time: never a failed hook
-    text = (f"dkify plan-gate is not judging code edits here: {why}, so only feature branches are gated. "
-            "Said once a session; every such edit is recorded in .dk/runs/events.jsonl.")
+    say(f"dkify plan-gate is not judging code edits here: {why}, so only feature branches are gated. "
+        "Said once a session; every such edit is recorded in .dk/runs/events.jsonl.")
+
+
+def say(text: str) -> None:  # an exit-0 note the host shows: stderr, and the JSON line for the person and the agent
     print(text, file=sys.stderr)
     print(json.dumps({"systemMessage": text, "hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": text}}))
 
 
+def owned(root: Path, payload: dict) -> list[tuple[Path, str]]:
+    """Each edited path inside a project, relative to the project that owns it: a swarm worktree nested under
+    .dk/runs/ is its own checkout with its own branch (L0 spike 5). Outside every project: not this gate's business."""
+    cwd, tool_input = Path(payload.get("cwd") or "."), payload.get("tool_input") or {}
+    if isinstance(workdir := tool_input.get("workdir") or tool_input.get("cwd"), str):
+        cwd = cwd / workdir  # a Codex shell call's own directory (#889), joined onto the session's as Codex does
+    return [(o, str(p.relative_to(o))) for p in ((cwd / raw).resolve() for raw in edited_paths(payload))
+            if p.is_relative_to(o := paths.find_project(p.parent) or root)]  # Codex patch paths are relative to the cwd
+
+
+_HISTORY = re.compile(r"\bgit\b(?:\s+-{1,2}[\w-]+(?:[= ]\S+)?)*\s+(?:commit|merge|cherry-pick|rebase|reset|revert|am|pull)(?![\w-])")
+
+
+def wave_guard(root: Path, payload: dict) -> int | None:
+    """Block a lead's edit to a live swarm lane's file; tell its git history or tasks.md edit once (contracts/hook-messages.md)."""
+    if not (record := root / ".dk" / "runs" / "swarm-active.json").exists():
+        return None
+    try:  # a broken guard stays silent (another schema too): the plan gate goes on, the merge still refuses a conflict
+        data, branch = json.loads(record.read_text()), paths.current_branch(root)
+        history = is_shell(payload) and _HISTORY.search(str((payload.get("tool_input") or {}).get("command", "")))
+        for run, e in [(r, e) for r, e in data["runs"].items() if data["schema"] == "dk.swarm-active.v1" and e["lead_branch"] == branch]:
+            from dkify import config, graph
+
+            rels = [rel for owner, rel in owned(root, payload) if owner == root]  # a lane's worktree is not judged
+            hit = next(((t, r) for r in rels for t, ps in e["lanes"].items() if any(graph.overlaps(r, p) for p in ps)), None)
+            if not (hit or history or e["tasks_rel"] in rels) or config.choice(config.load(root)[0], "guards.plan_gate", "branch") == "off":
+                continue
+            told, sid = root / ".dk" / "runs" / run / "lead-told", payload.get("session_id")
+            m = json.loads(told.with_name("swarm.json").read_text()) if told.with_name("swarm.json").is_file() else {}
+            if m.get("status") != "prepared":  # the record outlived its run: drop the entry, atomically as swarm writes it
+                from dkify import runlog
+
+                del data["runs"][run]
+                runlog.write_json(record, data) if data["runs"] else record.unlink()
+            elif hit:
+                print(f"BLOCKED by dkify swarm guard: {hit[1]} is declared by {hit[0]} of swarm run {run} (wave {m['wave']}), which "
+                      f"is in flight; a lead edit here conflicts at merge. Wait for `dkify swarm merge --run {run}`; to take the task "
+                      f"back, `dkify swarm report --run {run} --task {hit[0]} --outcome abandoned`, then merge or "
+                      f"`dkify swarm abort --run {run}`.", file=sys.stderr)
+                return BLOCK
+            elif not (sid and told.is_file() and sid in told.read_text().split()):
+                say(f"dkify: swarm run {run} (wave {m['wave']}) is in flight on {branch} from base {e['base'][:12]}. Lanes do not "
+                    "see commits made now; edits to their files are blocked; the merge keeps this tasks.md and adopts a lane's own-row "
+                    "edit only where you left that row alone. Change a lane's declaration with `dkify swarm amend`. Said once a session.")
+                with told.open("a") as fh:  # after the note: a failed write only means it is said again
+                    fh.write(f"{sid or ''}\n")
+    except Exception:
+        return None
+
+
 def plan_gate(root: Path, payload: dict) -> int:
-    if not edited_paths(payload):
-        return 0  # nothing written (most shell calls): no config, no git, within the hook budget
+    if (code := wave_guard(root, payload)) or not edited_paths(payload):
+        return code or 0  # a lane's file, or nothing written (most shell calls): no config, no git, within the budget
     from dkify import config  # tomllib only
 
     mode = config.choice(config.load(root)[0], "guards.plan_gate", "branch")  # a misspelt one: config_stop blocks
     if mode == "off":
         return 0
-    cwd, why, unjudged = Path(payload.get("cwd") or "."), "", []
-    tool_input = payload.get("tool_input") or {}
-    if isinstance(workdir := tool_input.get("workdir") or tool_input.get("cwd"), str):
-        cwd = cwd / workdir  # a Codex shell call's own directory (#889), joined onto the session's as Codex does
-    for raw in edited_paths(payload):
-        path = (cwd / raw).resolve()  # Codex patch paths are relative to the session's cwd
-        # Judge the file against the project that owns it: a swarm worktree nested under
-        # .dk/runs/ is its own checkout with its own branch (L0 spike 5).
-        owner = paths.find_project(path.parent) or root
-        try:
-            rel = str(path.relative_to(owner))
-        except ValueError:
-            continue  # outside the project: not this gate's business
+    why, unjudged = "", []
+    for owner, rel in owned(root, payload):
         reason = plan_gate_reason(owner, rel, mode)
         if isinstance(reason, Unjudged):
             why, unjudged = why or str(reason), [*unjudged, rel]

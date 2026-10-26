@@ -1,7 +1,7 @@
 """The plan-gate wave guard (#787, FR-001–FR-004): while a swarm wave is prepared, a lead edit to a file a live lane
 declares is blocked, and a lead commit or `tasks.md` edit is told once per session. Black-box through
 `python -m dkify hook plan-gate`, on a real throwaway repository with a prepared wave (`make_repo` from the swarm
-acceptance tests). Red until T007; each test reaches its failing point through an assertion.
+acceptance tests).
 """
 
 from __future__ import annotations
@@ -16,8 +16,6 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "acceptance"))
 from test_swarm import FEATURE, TASKS_REL, TWO_WAVES, Repo, make_repo  # noqa: E402
 
-RED_T007 = pytest.mark.xfail(strict=True, raises=AssertionError,
-                             reason="red until T007: wave_guard in plan_gate, fed by the active-wave record (T006)")
 ACTIVE = ".dk/runs/swarm-active.json"
 OTHER = "002-other"
 OTHER_TASKS = "# Tasks\n\n## Phase 1 — Core\n\n- [ ] T001 Add x — `x.py`\n- [ ] T002 Add y — `y.py`\n"
@@ -69,7 +67,6 @@ def record(repo: Repo) -> dict:
     return json.loads(path.read_text()) if path.is_file() else {}
 
 
-@RED_T007
 @pytest.mark.parametrize("agent", ["edit", "write", "multiedit", "bash", "apply_patch"])
 def test_a_lead_edit_to_a_lane_file_is_blocked(repo: Repo, agent: str) -> None:
     prepared = wave(repo)
@@ -81,7 +78,6 @@ def test_a_lead_edit_to_a_lane_file_is_blocked(repo: Repo, agent: str) -> None:
     assert "T001" in out.stderr and prepared["run"] in out.stderr, out.stderr
 
 
-@RED_T007
 def test_an_amended_path_is_guarded(repo: Repo) -> None:
     prepared = wave(repo)
     repo.dk("swarm", "amend", "--run", prepared["run"], "--task", "T001", "--add-file", "tests/test_a.py", expect=0)
@@ -89,7 +85,6 @@ def test_an_amended_path_is_guarded(repo: Repo) -> None:
     assert out.returncode == 2 and "T001" in out.stderr, (out.returncode, out.stderr)
 
 
-@RED_T007
 def test_lane_worktree_edits_pass(repo: Repo) -> None:
     prepared = wave(repo)
     assert_guarded(repo)
@@ -101,7 +96,6 @@ def test_lane_worktree_edits_pass(repo: Repo) -> None:
     assert via_cd.returncode == 0, (via_cd.returncode, via_cd.stderr)
 
 
-@RED_T007
 def test_an_undeclared_path_passes(repo: Repo) -> None:
     wave(repo)
     assert_guarded(repo)
@@ -111,17 +105,16 @@ def test_an_undeclared_path_passes(repo: Repo) -> None:
     assert out.returncode == 0, (out.returncode, out.stderr)
 
 
-@RED_T007
 def test_another_branch_passes(repo: Repo) -> None:
     wave(repo)
     assert_guarded(repo)
     repo.git("branch", "main")
     repo.git("switch", "-q", "main")
+    repo.write(".dk/intents/001-lead-fix.md", "# A fix on main\n")  # off a feature branch the plan gate wants an intent
     out = hook(repo, edit_tool("Edit", repo.root / "a.py"))
     assert out.returncode == 0 and "swarm" not in out.stderr, (out.returncode, out.stderr)
 
 
-@RED_T007
 @pytest.mark.parametrize("ending", ["merge", "abort"])
 def test_after_merge_or_abort_nothing_is_blocked(repo: Repo, ending: str) -> None:
     prepared = wave(repo)
@@ -139,7 +132,6 @@ def test_after_merge_or_abort_nothing_is_blocked(repo: Repo, ending: str) -> Non
         assert out.returncode == 0, (rel, out.returncode, out.stderr)
 
 
-@RED_T007
 def test_a_stale_entry_is_dropped(repo: Repo) -> None:
     prepared = wave(repo)
     run = prepared["run"]
@@ -153,7 +145,6 @@ def test_a_stale_entry_is_dropped(repo: Repo) -> None:
     assert run not in record(repo).get("runs", {}), record(repo)
 
 
-@RED_T007
 def test_a_lead_commit_mid_wave_is_told_once_per_session(repo: Repo) -> None:
     run = wave(repo)["run"]
     first = hook(repo, bash("git commit -am x"), "s1")
@@ -165,7 +156,6 @@ def test_a_lead_commit_mid_wave_is_told_once_per_session(repo: Repo) -> None:
     assert other.returncode == 0 and run in other.stdout, (other.returncode, other.stdout)
 
 
-@RED_T007
 def test_a_lead_tasks_edit_is_told_once(repo: Repo) -> None:
     run = wave(repo)["run"]
     first = hook(repo, edit_tool("Edit", repo.root / TASKS_REL), "s1")
@@ -174,7 +164,6 @@ def test_a_lead_tasks_edit_is_told_once(repo: Repo) -> None:
     assert again.returncode == 0 and run not in again.stdout + again.stderr, (again.stdout, again.stderr)
 
 
-@RED_T007
 def test_two_runs_are_guarded_independently(repo: Repo) -> None:
     first = wave(repo)
     repo.git("switch", "-q", "-c", OTHER)
@@ -198,7 +187,6 @@ def test_two_runs_are_guarded_independently(repo: Repo) -> None:
     assert theirs.returncode == 0, (theirs.returncode, theirs.stderr)
 
 
-@RED_T007
 def test_plan_gate_off_turns_the_guard_off(repo: Repo) -> None:
     run = wave(repo)["run"]
     assert_guarded(repo)
