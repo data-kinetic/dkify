@@ -16,6 +16,7 @@ Rules, each learned from a production bug:
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -246,3 +247,39 @@ def tick(path: Path, task_id: str) -> bool:
             path.write_text("".join(lines), encoding="utf-8")
             return True
     return False
+
+
+def _rewrite_row(path: Path, task_id: str, change) -> list:
+    """Apply change(rest) -> (new_rest, result) to one row's text after its checkbox and held prefix; write atomically."""
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    for i, line in enumerate(lines):
+        m = TASK_LINE.match(line.strip())
+        tid = TASK_ID.match(m.group("rest").strip()) if m else None
+        if tid and tid.group("id") == task_id:
+            rest, result = change(m.group("rest"))
+            if rest == m.group("rest"):
+                return result
+            body = line.rstrip("\r\n")
+            lines[i] = body[: body.index(m.group("rest"))] + rest + line[len(body) :]
+            tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+            tmp.write_text("".join(lines), encoding="utf-8")
+            os.replace(tmp, path)
+            return result
+    return []
+
+
+def set_row(path: Path, task_id: str, text: str) -> bool:
+    """Replace one row's text (starting at its id), keeping the checkbox and held glyph. False if the row is unknown."""
+    return bool(_rewrite_row(path, task_id, lambda rest: (text, [True])))
+
+
+def add_files(path: Path, task_id: str, files: list[str]) -> list[str]:
+    """Declare paths on a row (clause after the last ' — '); returns those added, in input order."""
+    def change(rest: str):
+        _, sep, clause = rest.rpartition(" — ")
+        have = set(re.findall(r"`([^`]+)`", clause if sep else ""))
+        new = list(dict.fromkeys(f for f in files if f not in have))
+        spans = ", ".join(f"`{f}`" for f in new)
+        return (rest if not new else f"{rest.rstrip()}, {spans}" if sep else f"{rest.rstrip()} — {spans}"), new
+
+    return _rewrite_row(path, task_id, change)

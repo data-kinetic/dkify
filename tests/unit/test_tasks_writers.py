@@ -1,6 +1,6 @@
 """Row writers in tasks.py: set_row and add_files (828-swarm-wave-integrity, FR-006, FR-007).
 
-Red until T005. Each test first asserts the writer exists, so its red is an AssertionError, never an AttributeError.
+Each test first asserts the writer exists.
 `text` given to set_row starts at the task id: the checkbox and a held glyph before it are kept.
 """
 
@@ -9,12 +9,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-import pytest
-
 from dkify import tasks
-
-RED = "red until T005: tasks.set_row / tasks.add_files are not written yet"
-red = pytest.mark.xfail(strict=True, raises=AssertionError, reason=RED)
 
 PLAIN = "- [ ] T001 [P] Write the thing — `src/a.py`, `tests/test_a.py`\n"
 DONE = "- [x] T002 Old text — `src/b.py`\n"
@@ -33,7 +28,6 @@ def _line(path: Path, task_id: str) -> str:
     return next(x for x in path.read_text(encoding="utf-8").splitlines() if f" {task_id} " in x)
 
 
-@red
 def test_set_row_replaces_the_text_and_keeps_the_checkbox(tmp_path):
     assert hasattr(tasks, "set_row")
     path = _tasks(tmp_path, PLAIN, DONE, HELD)
@@ -45,7 +39,6 @@ def test_set_row_replaces_the_text_and_keeps_the_checkbox(tmp_path):
     assert tasks.parse(path).by_id()["T002"].files == ["src/b.py", "src/b2.py"]
 
 
-@red
 def test_set_row_refuses_an_unknown_id(tmp_path):
     assert hasattr(tasks, "set_row")
     path = _tasks(tmp_path, PLAIN, DONE)
@@ -54,7 +47,6 @@ def test_set_row_refuses_an_unknown_id(tmp_path):
     assert path.read_bytes() == before
 
 
-@red
 def test_add_files_appends_to_the_last_clause_and_skips_declared_paths(tmp_path):
     assert hasattr(tasks, "add_files")
     path = _tasks(tmp_path, PLAIN, DONE)
@@ -69,7 +61,6 @@ def test_add_files_appends_to_the_last_clause_and_skips_declared_paths(tmp_path)
     assert _line(path, "T002") == DONE.rstrip("\n")
 
 
-@red
 def test_add_files_adds_a_clause_to_a_row_without_one(tmp_path):
     assert hasattr(tasks, "add_files")
     path = _tasks(tmp_path, NOCLAUSE, PLAIN)
@@ -78,7 +69,6 @@ def test_add_files_adds_a_clause_to_a_row_without_one(tmp_path):
     assert tasks.parse(path).by_id()["T004"].files == ["docs/a.md", "docs/b.md"]
 
 
-@red
 def test_add_files_keeps_a_trailing_slash_path_and_a_description_that_quotes_a_marker(tmp_path):
     assert hasattr(tasks, "add_files")
     path = _tasks(tmp_path, SLASH)
@@ -89,7 +79,6 @@ def test_add_files_keeps_a_trailing_slash_path_and_a_description_that_quotes_a_m
     assert row.model is None
 
 
-@red
 def test_writers_are_atomic(tmp_path, monkeypatch):
     assert hasattr(tasks, "set_row") and hasattr(tasks, "add_files")
     path = _tasks(tmp_path, PLAIN, DONE)
