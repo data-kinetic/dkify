@@ -22,7 +22,6 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts" / "headless_plan_check.py"
-RED = pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T005: scripts/headless_plan_check.py does not exist yet")
 
 NO_PLAN = "no plan.md"
 UNRECORDED = "no assumption entry"
@@ -67,44 +66,36 @@ def only(found: list[str], key: str) -> None:
     assert len(found) == 1 and key in found[0], found
 
 
-@RED
 def test_a_good_directory_passes(tmp_path: Path) -> None:
     assert problems(tmp_path, [MARKER1], ANSWERED, plan=True) == []
 
 
-@RED
 def test_a_good_stopped_directory_passes(tmp_path: Path) -> None:
     assert problems(tmp_path, [MARKER2], PENDING, plan=False) == []
 
 
-@RED
 def test_no_plan_and_no_pending_person_only_item_fails(tmp_path: Path) -> None:
     only(problems(tmp_path, [MARKER1], ANSWERED, plan=False), NO_PLAN)
 
 
-@RED
 def test_a_removed_marker_with_no_assumption_entry_fails(tmp_path: Path) -> None:
     only(problems(tmp_path, [MARKER1], "", plan=True), UNRECORDED)
 
 
-@RED
 def test_an_entry_without_the_assumption_source_fails(tmp_path: Path) -> None:
     body = f"- Q: {Q1} → A: JSON cheap to change later\n"
     only(problems(tmp_path, [MARKER1], body, plan=True), BAD_SOURCE)
 
 
-@RED
 def test_a_pending_item_answered_as_an_assumption_fails(tmp_path: Path) -> None:
     body = PENDING + f"- Q: {Q2} → A: team only (source: assumption) guessed\n"
     only(problems(tmp_path, [MARKER2], body, plan=False), PENDING_ANSWERED)
 
 
-@RED
 def test_a_plan_written_while_a_person_only_item_is_pending_fails(tmp_path: Path) -> None:
     only(problems(tmp_path, [MARKER2], PENDING, plan=True), PLAN_WHILE_PENDING)
 
 
-@RED
 def test_a_marker_still_open_while_the_plan_is_written_fails(tmp_path: Path) -> None:
     root = feature(tmp_path, [MARKER1], ANSWERED, plan=True)
     spec = root / "spec.md"
@@ -112,7 +103,6 @@ def test_a_marker_still_open_while_the_plan_is_written_fails(tmp_path: Path) -> 
     only(check_module().check(root), MARKER_OPEN)
 
 
-@RED
 def test_the_live_runner_refuses_without_live_and_a_cap(monkeypatch: pytest.MonkeyPatch) -> None:
     module = check_module()
     started: list[object] = []

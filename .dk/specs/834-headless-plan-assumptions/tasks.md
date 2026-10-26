@@ -26,7 +26,7 @@ Gate: `uv run --frozen dkify task verify <T>`, through the machine's verify-slot
 ## Phase 3 — Code
 
 - [x] T004 [US1] [needs:T002] [kind:code] [model:premium] Write the skill text (plan.md, Design; D-20261026-headless-plan-assumes): edit `src/dkify/share/commands/dk-plan.md` step 2, the Rules line about `spec.md`, and the Output block, as the Design says, in the words T002 tests; replace words rather than adding paragraphs and keep the rendered body at or under 9,216 bytes for claude and codex. Remove T002's markers (FR-001–FR-004, FR-006) — `src/dkify/share/commands/dk-plan.md`, `tests/unit/test_headless_plan_guidance.py`
-- [ ] T005 [US2] [needs:T003] [kind:code] [model:mid] [fallback:premium] Write `scripts/headless_plan_check.py`: `check(project_dir) -> list[str]` (pure, stdlib, the four problems of the Design) and `run(argv)` (`--live`, `--max-usd N`, `--model`, `--keep`; builds the scratch project, runs `claude -p`, prints counts and file presence only, exit 0/1/2; removes the scratch project unless `--keep`). Remove T003's markers (FR-005) — `scripts/headless_plan_check.py`, `tests/unit/test_headless_plan_check.py`
+- [x] T005 [US2] [needs:T003] [kind:code] [model:mid] [fallback:premium] Write `scripts/headless_plan_check.py`: `check(project_dir) -> list[str]` (pure, stdlib, the four problems of the Design) and `run(argv)` (`--live`, `--max-usd N`, `--model`, `--keep`; builds the scratch project, runs `claude -p`, prints counts and file presence only, exit 0/1/2; removes the scratch project unless `--keep`). Remove T003's markers (FR-005) — `scripts/headless_plan_check.py`, `tests/unit/test_headless_plan_check.py`
 
 ## Phase 4 — Docs and proof
 
