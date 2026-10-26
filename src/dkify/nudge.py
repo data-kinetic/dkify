@@ -12,6 +12,7 @@
    - an exit gate needs sign-off (an operator-sign-off deferral with no signed
      verification/<T>.md) or a stage close is pending (pipeline state `closing`, or every
      row of the current stage is ✅/⏸);
+   - a prepared swarm wave of the feature has a lane at work, seen within WAVE_QUIET_S (no notice, not counted);
    - `max_consecutive` nudges (or no-change holds) in a row were followed by no progress
      (progress = a commit that is not only `docs(...)` checkpoints, a change to tasks.md,
      blockers.md, stage-status.md or memory/build.json, or a passing gate or judge verdict)
@@ -20,7 +21,7 @@
    - less than `min_interval_s` since the last nudge, doubled for each nudge in a row
      without progress (120, 240, 480 s ...);
    - the packet is the last nudge's and nothing progressed since (`no change`: no model call).
-   During a swarm wave the packet and progress also read the active run's worker worktrees.
+   During a swarm wave the packet and progress also read its worker worktrees; the packet lists its lanes, not its rows.
 3. Generate with `[nudge] via` (auto = the first configured agent CLI on PATH):
    claude -p, text only (fast lane; Claude Code 2.1.101 or newer, else refused), codex exec
    --json, or OpenRouter. Text only; the prompt is `templates/nudge-prompt.md` (versioned,
@@ -66,6 +67,7 @@ DOCS_ONLY = re.compile(r"docs(\(.*\))?!?:")
 TASK_ID, VERB = re.compile(r"\bT\d{3,}\b"), re.compile(r"(?:dkify |/dk-)([a-z]+)")
 STAMP = re.compile(r"(^|_)(ts|at|time|timestamp|updated|date)$")
 EVENTS_TAIL = 128 * 1024  # the packet's last 20 events come from the end of events.jsonl, never all of it
+WAVE_QUIET_S = 3600  # a swarm lane silent this long is a stall, not a wave in flight (D-20261025-nudge-wave-rail)
 generator_seconds = 0.0  # time in the model call, which the hook budget leaves out (hooks.run)
 
 
@@ -73,11 +75,11 @@ generator_seconds = 0.0  # time in the model call, which the hook budget leaves 
 
 
 def gate_state(project: Path, fdir: Path | None) -> dict:
-    """What the rails read before any packet: stage-status.md and blockers.md, no git."""
+    """What the rails read before any packet: stage-status.md, blockers.md and a prepared swarm wave, no git."""
     from dkify import report
 
     stage = report.stage_status(fdir)
-    return {"feature": fdir.name if fdir else None,
+    return {"feature": fdir.name if fdir else None, "wave": live_wave(project, fdir.name) if fdir else None,
             "stage": {k: stage[k] for k in ("pipeline_state", "current_stage", "stage_title", "exit_gate_type")},
             "next_action": stage["next_action"], "blockers": [b for b in report.blockers(fdir) if b["active"]],
             "_stage_rows": stage["rows"], "_signoff_pending": stage["signoff_pending"]}
@@ -87,8 +89,9 @@ def build_packet(project: Path, fdir: Path | None, light: dict | None = None) ->
     from dkify import report
 
     light = light or gate_state(project, fdir)
-    feature = light["feature"]
-    states = report.task_states(project, fdir)
+    feature, wave = light["feature"], light.get("wave")
+    in_wave = {lane["task"] for lane in wave["lanes"]} if wave else set()  # a prepared wave's rows are not runnable
+    states = [dict(t, status="in_wave") if t["id"] in in_wave else t for t in report.task_states(project, fdir)]
     attempts = [a for a in read_runs(project, "tasks.jsonl") if a.get("feature") == feature]
     latest = {a.get("task"): a.get("outcome") for a in attempts}
     landed = {t["id"] for t in states if t["status"] == "landed"} | {
@@ -129,6 +132,7 @@ def build_packet(project: Path, fdir: Path | None, light: dict | None = None) ->
         "events": events,
         "findings": findings[-10:],
         "history": history,
+        **({"wave": wave} if wave else {}),
         "_stage_rows": light["_stage_rows"],
         "_signoff_pending": light["_signoff_pending"],
     }
@@ -158,6 +162,24 @@ def read_runs(project: Path, name: str, tail: int | None = None) -> list[dict]:
     seen = {json.dumps(r, sort_keys=True) for r in rows}
     return sorted(rows + [r for r in lanes if json.dumps({k: v for k, v in r.items() if k != "_root"}, sort_keys=True)
                           not in seen], key=lambda r: str(r.get("ts") or ""))
+
+
+def live_wave(project: Path, feature: str) -> dict | None:
+    """The feature's prepared swarm wave, from read_runs' manifests: {run, wave, lanes: [{task, state, attempts}], live:
+    [unfinished lanes seen within WAVE_QUIET_S, by manifest `created`, board or attempt `ts`]}. Any error: None."""
+    for path in runs(project).glob("*/swarm.json"):
+        with contextlib.suppress(Exception):
+            m = json.loads(path.read_text())
+            if m.get("status") == "prepared" and m.get("feature") == feature:
+                from dkify import report, swarm
+
+                lanes, now = swarm.lanes(project, m), time.time()
+                seen = {t: max([m.get("created") or 0, *(s.timestamp() for s in map(report.parse_ts, (
+                    e.get("ts"), (e["attempt"] or {}).get("ts"))) if s)]) for t, e in lanes.items()}
+                return {"run": m["run"], "wave": m.get("wave"), "lanes": [{"task": t, "state": e["outcome"] or e.get(
+                    "status"), "attempts": (e["attempt"] or {}).get("attempt", 0)} for t, e in lanes.items()],
+                        "live": [t for t, e in lanes.items() if not e["finished"] and now - seen[t] < WAVE_QUIET_S]}
+    return None
 
 
 # ----------------------------------------------------------------------------- history and progress
@@ -296,6 +318,8 @@ def rails(project: Path, packet: dict, cfg: dict, history: list[dict], state: di
     if str(stage.get("pipeline_state") or "").startswith("closing") or (
             rows and all(r["glyph"] in ("✅", "⏸") for r in rows) and stage.get("pipeline_state") != "done"):
         return "hold", f"stage {stage.get('current_stage')} close is pending (needs the exit-gate answer)", "close"
+    if (wave := packet.get("wave")) and wave["live"]:  # no model call, no history line, no notice (decide)
+        return "hold", f"swarm run {wave['run']} (wave {wave['wave']}) in flight: {', '.join(wave['live'])} working", "wave"
     per_hour, cap = int(config.get(cfg, "nudge.max_per_hour", 6)), int(config.get(cfg, "nudge.max_consecutive", 3))
     hour_ago = report.now() - timedelta(hours=1)
     recent = [n for n in history if n.get("delivered") and (report.parse_ts(n.get("ts")) or hour_ago) > hour_ago]
@@ -662,7 +686,7 @@ def decide(project: Path, fdir: Path | None, cfg: dict, *, mode: str, source: st
                        "progress): no model call", "no_change")
     if blocked:
         kind, reason, rail = blocked
-        tell = kind == "handoff" or (source == "stop-hook" and rail != "stop")
+        tell = kind == "handoff" or (source == "stop-hook" and rail not in ("stop", "wave"))
         first = tell and escalate_once(project, feature, state)
         emit.event(f"nudge.{kind}", (f"nudge: handing back to a human — {reason}" if kind == "handoff" else
                    f"nudge held: {reason}") + (" (already told; quiet until progress)" if tell and not first else ""),

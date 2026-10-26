@@ -1045,10 +1045,6 @@ def test_swarm_stash_events_never_reach_the_packet(project: Path) -> None:
 
 # ----------------------------------------------------------------------------- #783: the nudge sees the wave
 
-RED_T012 = pytest.mark.xfail(strict=True, raises=AssertionError,
-                             reason="red until T012: the nudge does not know a swarm wave is in flight")
-
-
 def _wave(root: Path, *, created: float = 45, t2_done: float = 40, t3_seen: float = 20, finished: bool = False) -> None:
     """Run R1 (prepared) with T002 and T003. T002's lane verified `done` `t2_done` minutes ago; T003's lane is still at
     work, last seen `t3_seen` minutes ago (`finished`: its lane is done too). Three nudges have gone out without progress."""
@@ -1071,7 +1067,6 @@ def _wave(root: Path, *, created: float = 45, t2_done: float = 40, t3_seen: floa
     _stalled(root)
 
 
-@RED_T012
 def test_a_live_wave_is_not_a_stall(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from dkify import config
 
@@ -1090,7 +1085,6 @@ def test_a_live_wave_is_not_a_stall(project: Path, monkeypatch: pytest.MonkeyPat
     assert '"event": "nudge.handoff"' not in (events.read_text() if events.is_file() else "")
 
 
-@RED_T012
 def test_the_packet_leaves_wave_rows_out_of_runnable_and_shows_the_wave(project: Path) -> None:
     _wave(project)
     packet = nudge.build_packet(project, fdir(project))
