@@ -342,3 +342,19 @@ def test_a_merge_of_the_default_branch_is_not_verified_until_a_green_full_run_co
     _git(tmp_path, "merge", "-q", "--no-ff", "--no-edit", "feat")  # main merging a feature is not the case
     (tmp_path / ".dk/runs" / gates.FULL_RECORD).unlink()
     assert gates.merge_unverified(tmp_path) is None
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T003: the node preset emits `bun exec tsc`, bun needs `bun x tsc` (#839)")
+def test_node_preset_typecheck_per_runner(tmp_path: Path) -> None:
+    (tmp_path / "package.json").write_text("{}")
+    (tmp_path / "tsconfig.json").write_text("{}")
+    for lock, runner, tsc in (("pnpm-lock.yaml", "pnpm", "pnpm exec tsc --noEmit"), ("yarn.lock", "yarn", "yarn exec tsc --noEmit"),
+                              ("package-lock.json", "npm", "npm exec tsc --noEmit")):
+        for other in tmp_path.glob("*lock*"):
+            other.unlink()
+        (tmp_path / lock).write_text("")
+        assert [g.run for g in gates.preset(tmp_path, "node")] == [f"{runner} run --if-present lint", tsc, f"{runner} test"]
+    for other in tmp_path.glob("*lock*"):
+        other.unlink()
+    (tmp_path / "bun.lock").write_text("")
+    assert [g.run for g in gates.preset(tmp_path, "node")] == ["bun run --if-present lint", "bun x tsc --noEmit", "bun test"]

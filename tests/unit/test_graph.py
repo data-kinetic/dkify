@@ -3,6 +3,8 @@ declaration lint. Built from `tasks.parse_text` on every call."""
 
 from __future__ import annotations
 
+import pytest
+
 from dkify import tasks
 from dkify.graph import Graph, overlaps
 
@@ -169,3 +171,26 @@ def test_backticked_path_with_spaces_is_a_file_and_a_rejected_span_is_reported()
     found = [d for d in bad.check() if d.code == "TASK-PATH"]
     assert len(found) == 1 and "docs/a|b.md" in found[0].message and found[0].line == 1
     assert not any(d.code == "TASK-PATH" for d in graph("- [ ] T001 Run — `pytest -q`\n").check())
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T003: NOTICE is not in tasks.BARE_FILES (#838)")
+def test_notice_is_a_declared_bare_file():
+    rejected: list[str] = []
+    _, files = tasks.declared_files("Do x — `NOTICE`", rejected)
+    assert files == ["NOTICE"]
+    assert rejected == []
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T003: looks_like_path does not drop a leading ./ (#838)")
+def test_a_leading_dot_slash_is_dropped_from_a_declared_path():
+    rejected: list[str] = []
+    _, files = tasks.declared_files("Do x — `./NOTICE`, `./src/a.py`", rejected)
+    assert files == ["NOTICE", "src/a.py"]
+    assert rejected == []
+
+
+def test_commands_options_and_absolute_paths_are_still_not_declared():
+    """Control: the ./ and NOTICE changes must not make commands, options, variables or absolute paths declarable."""
+    for span in ("./gradlew test", "-v", "$HOME/x", "VAR=1", "/abs/p"):
+        _, files = tasks.declared_files(f"Do x — `{span}`", [])
+        assert files == [], span
