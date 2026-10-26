@@ -1,0 +1,7 @@
+# Stage 1 local proof (T010), 2026-10-26, head 388a472c (T001-T009 landed)
+
+- Gates: `dkify task verify T010` runs the project's gate (`pytest -n auto -m "not timing"`) on this head through the verify-slot wrapper; its result is this row's commit. Rows T001-T009 passed the same gate.
+- The `timing` leg, which this repository's gate leaves to CI: `pytest -m timing` run alone through solo-run on this head: 12 passed (45 s, load 2.3), including `test_plan_gate_p95_latency_with_an_active_wave` (T007 measured p95 37.8 ms idle and 43.0 ms with an active wave against the 80 ms budget).
+- Core lines (SC-004): 18534 non-blank Python lines in `src/dkify` (18,397 on f87126ed): delta +137 (T005 +30, T006 +75, T007 +32) against the Stage 1 estimate of about +95; `CORE_LINES` 20,000 unchanged. The estimate was low: the active-wave record, `swarm amend` with its refusals and the own-row merge rule in `swarm.py` took +75 against research R4's about 54.
+- `git diff f87126ed -- src/dkify/doctor.py src/dkify/config.py` (FR-013): empty. No configuration key.
+- `research/repro_787.py` copied to `tests/acceptance/test_repro_787.py`, run, deleted by name: the edit-block and the lead-commit tests pass; `test_main_today_merges_a_tick_plus_lead_edit_but_drops_the_lanes_declaration` fails on its "beyond ticks are not merged" assertion, which is the intended change: the lane's declaration is now applied (before: 3 failed, `research/repro-787.log`).
