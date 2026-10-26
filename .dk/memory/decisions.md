@@ -347,7 +347,7 @@ Nick ruled on 2026-10-24, reviewing PR #881: "increase budget to 20000". `CORE_L
 **Consequences**: doctor exits 1 on such a project where it may have exited 0 (UPGRADING.md). A project that opted out (`require_tags = false`) sees no change.
 
 ## D-20261026-headless-plan-assumes — headless /dk-plan records assumptions and plans (2026-10-26)
-**Decision**: feature 834 (#802, DKOSPLAT-122). Philipp chose on 2026-10-25 (K2, question UI) that `/dk-plan` with no person to answer answers each open ordinary `[NEEDS CLARIFICATION]` marker as a recorded assumption under `## Clarifications` (`(source: assumption)`, one-line rationale) and writes `plan.md`, as `/dk-auto` does. A marker that needs facts only a person has stays `Pending`, is a risk in the plan and counts in `Open:`. Interactive runs still stop and name the markers. dkify #809 (the feature rename) stays as merged.
+**Decision**: feature 834 (#802, DKOSPLAT-122). Philipp chose on 2026-10-25 (K2, question UI) that `/dk-plan` with no person to answer answers each open ordinary `[NEEDS CLARIFICATION]` marker as a recorded assumption under `## Clarifications` (`(source: assumption)`, one-line rationale) and writes `plan.md`, as `/dk-auto` does. A marker that needs facts only a person has stays `Pending`: the run writes no plan and ends with a `Stopped: <reason>` line, as `/dk-auto` step 7 does. Interactive runs still stop and name the markers. dkify #809 (the feature rename) stays as merged.
 **Why**: six of six note-writing runs in #802 ended "successfully" with no `plan.md`; a success with no plan is a silent failure.
 **Consequences**: skill text only, 0 core lines; the rendered `dk-plan` body stays within 9 KiB.
 
