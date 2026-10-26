@@ -116,3 +116,15 @@ def test_the_live_runner_refuses_without_live_and_a_cap(monkeypatch: pytest.Monk
     for argv in ([], ["--live"], ["--max-usd", "3"], ["--max-usd", "3", "--model", "sonnet"]):
         assert module.run(argv) == 2, argv
     assert started == []
+
+
+def test_a_reworded_question_still_counts_as_recorded(tmp_path):
+    """The model may reword the question when it records the assumption; the entry still counts for its marker."""
+    mod = check_module()
+    spec = ("# Spec\n\n## Clarifications\n\n- Q: Which export format does the report use? → A: CSV "
+            "(source: assumption) the one every consumer reads\n")
+    (tmp_path / "spec.md").write_text(spec, encoding="utf-8")
+    (tmp_path / "spec.orig.md").write_text("# Spec\n\n[NEEDS CLARIFICATION: which export format the report uses?]\n",
+                                           encoding="utf-8")
+    (tmp_path / "plan.md").write_text("# Plan\n", encoding="utf-8")
+    assert mod.check(tmp_path) == []

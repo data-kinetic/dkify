@@ -12,6 +12,7 @@ never model text. Exit 0 ok, 1 problems, 2 bad arguments (nothing started).
 from __future__ import annotations
 
 import argparse
+import difflib
 import re
 import shutil
 import subprocess
@@ -40,6 +41,14 @@ def _entries(spec: str) -> dict[str, list[str]]:
     return found
 
 
+def _answers(entries: dict[str, list[str]], question: str) -> list[str]:
+    """The answers recorded for `question`: the same normalised text, else the closest reworded question (>= 0.6)."""
+    if _key(question) in entries:
+        return entries[_key(question)]
+    close = difflib.get_close_matches(_key(question), entries, n=1, cutoff=0.6)
+    return entries[close[0]] if close else []
+
+
 def check(feature_dir: Path | str) -> list[str]:
     """The problems in one feature directory after a headless `/dk-plan`; empty means it behaved."""
     root = Path(feature_dir)
@@ -51,7 +60,7 @@ def check(feature_dir: Path | str) -> list[str]:
     problems: list[str] = []
     pending = False
     for question in dict.fromkeys(m.group(1) for m in MARKER.finditer(orig)):
-        answers = entries.get(_key(question), [])
+        answers = _answers(entries, question)
         is_pending = any(a.startswith("Pending") for a in answers)
         given = [a for a in answers if a.startswith("A:")]
         if not answers:

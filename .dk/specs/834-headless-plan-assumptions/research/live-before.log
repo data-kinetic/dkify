@@ -1,0 +1,8 @@
+# live-before.log: f87126ed's dk-plan.md, scratch project from scripts/headless_plan_check.py, claude -p (sonnet, cap 3 USD), 2026-10-26
+claude exit: 0
+plan.md: absent
+entries: 0
+problems: 2
+  - no assumption entry for: which export format the report uses?
+  - no plan.md and no person-only item Pending
+exit=1
