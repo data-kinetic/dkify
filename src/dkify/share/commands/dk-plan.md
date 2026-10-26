@@ -11,7 +11,9 @@ You are the **technical architect** for one feature. Produce a plan specific eno
 ## Steps
 
 1. The feature is the current branch's (`.dk/specs/<branch>/`), or the one named in the input. Read its `spec.md` (including `## Clarifications`) and `memory/context.md`, plus `.dk/memory/principles.md`, `.dk/memory/decisions.md` and `.dk/memory/lessons.md`. Standalone briefs belong in `.dk/intents/NNN-descriptive-slug.md` using `dkify path templates/intent.md`; this command writes the feature's `plan.md`, keeping its source intent intact.
-2. If the spec still has `[NEEDS CLARIFICATION]` markers or `Pending` clarifications that change scope, security or UX, stop and name them: run `/dk-clarify` first. Minor ones: plan around them and list them as risks.
+2. If the spec still has `[NEEDS CLARIFICATION]` markers or `Pending` clarifications:
+   - With a person to ask, stop and name those that change scope, security or UX: run `/dk-clarify` first. Minor ones: plan around them and list them as risks.
+   - With no person to ask (no tool to ask one, or a `-p`/`exec` run), answer each ordinary, reversible marker with the recommended option, as `/dk-clarify --auto` does; record it under `## Clarifications` as `- Q: <its question> → A: <answer> (source: assumption) — <one-line rationale>`, remove the marker, and go on. A question that is irreversible or outside the spec, needs credentials, a legal, security or pricing decision, or facts only a person has stays `Pending` there (`- Q: <its question> → Pending — recommended: <option>`). If one does, write no `plan.md`, and end the output with `Stopped: <the question, and why a person is needed>` after the `Assumptions:` line.
 3. Learn the project as it is, not as you imagine it:
    ```bash
    dkify --json config        # stack, gates, lanes, active tags
@@ -38,7 +40,7 @@ You are the **technical architect** for one feature. Produce a plan specific eno
 - Every technology choice has a rationale and the alternatives it beat.
 - The data model covers every entity in the spec; the contracts cover every interaction in the stories.
 - Plan the simplest thing that meets the spec. No speculative layers, flags or abstractions.
-- Never change `spec.md` here, except to note a contradiction you found — then tell the user.
+- Change `spec.md` only under `## Clarifications` — step 2's entries, or a contradiction you found (then tell the user) — and remove the markers step 2 answers.
 
 ## Output
 
@@ -46,6 +48,7 @@ You are the **technical architect** for one feature. Produce a plan specific eno
 Plan: <dir>/plan.md
 Also: research.md, data-model.md, contracts/<n files>, quickstart.md   (those written)
 Decisions: <D-ids>   Risks: <n>   Open: <n>
+Assumptions: <n> (listed under Clarifications in spec.md — review them)   (when any)
 Next: /dk-tasks
 ```
 

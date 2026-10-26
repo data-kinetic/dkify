@@ -1,6 +1,6 @@
 """A headless `/dk-plan` (no person to ask) answers ordinary open markers as recorded assumptions and writes the plan;
 a fact only a person has stops the run with a `Stopped:` line and no plan (#802). The body is prose, so the test
-holds it to the words it must contain. The behaviour tests are red until T004 rewrites step 2, the Rules and the Output."""
+holds step 2, the Rules and the Output to the words they must contain."""
 
 from __future__ import annotations
 
@@ -19,7 +19,6 @@ UNCHANGED = {
     "dk-auto": "e1b226c3f0229efb92b767dbc948cdd399252920f7acbd183da93fe55b1909be",
     "dk-clarify": "5975cbe5fccd23396d759d339b59cd0b2f3e5d131c9b7b7f2f9f6917fa4d7dd7",
 }
-RED = "red until T004: dk-plan.md still stops on open markers when no person can answer them"
 
 
 def _body(agent: str) -> str:
@@ -34,7 +33,6 @@ def _block(body: str, start: str, end: str) -> str:
     return "\n".join(lines[first:last])
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=RED)
 @pytest.mark.parametrize("agent", AGENTS)
 def test_dk_plan_answers_open_markers_when_no_one_can_ask(agent: str) -> None:
     step = _block(_body(agent), "2. ", "3. ")
@@ -47,7 +45,6 @@ def test_dk_plan_answers_open_markers_when_no_one_can_ask(agent: str) -> None:
     assert "plan.md" in step, "step 2 does not say that no plan is written when it stops"
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=RED)
 @pytest.mark.parametrize("agent", AGENTS)
 def test_dk_plan_reports_its_assumptions(agent: str) -> None:
     body = _body(agent)
