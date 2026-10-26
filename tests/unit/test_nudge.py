@@ -1041,3 +1041,86 @@ def test_swarm_stash_events_never_reach_the_packet(project: Path) -> None:
     _stash_event(project, _stash(project))
     _hook_event(project, event="incident", kind="gate_crash", fp="def")
     assert [e["event"] for e in nudge.build_packet(project, fdir(project))["events"]] == ["incident"]
+
+
+# ----------------------------------------------------------------------------- #783: the nudge sees the wave
+
+RED_T012 = pytest.mark.xfail(strict=True, raises=AssertionError,
+                             reason="red until T012: the nudge does not know a swarm wave is in flight")
+
+
+def _wave(root: Path, *, created: float = 45, t2_done: float = 40, t3_seen: float = 20, finished: bool = False) -> None:
+    """Run R1 (prepared) with T002 and T003. T002's lane verified `done` `t2_done` minutes ago; T003's lane is still at
+    work, last seen `t3_seen` minutes ago (`finished`: its lane is done too). Three nudges have gone out without progress."""
+    rdir = root / ".dk" / "runs" / "R1"
+    rdir.mkdir(parents=True, exist_ok=True)
+    (rdir / "swarm.json").write_text(json.dumps({
+        "run": "R1", "feature": FEATURE, "wave": 2, "base": "x", "lead_branch": FEATURE, "tasks": ["T002", "T003"],
+        "created": time.time() - created * 60, "status": "prepared"}))
+    seen = {"T002": t2_done, "T003": t3_seen}
+    lines = []
+    for tid in ("T002", "T003"):
+        wt = rdir / "worktrees" / tid
+        (wt / ".dk" / "runs").mkdir(parents=True, exist_ok=True)
+        lines.append({"ts": ts(seen[tid]), "task": tid, "lane": "mid", "worktree": str(wt), "status": "prepared"})
+    (rdir / "board.jsonl").write_text("".join(json.dumps(l) + "\n" for l in lines))
+    for tid, ago in (("T002", t2_done), *((("T003", t3_seen),) if finished else ())):
+        row = {"ts": ts(ago), "feature": FEATURE, "task": tid, "attempt": 1, "outcome": "done",
+               "gates": [{"name": "pytest", "passed": True}]}
+        (rdir / "worktrees" / tid / ".dk" / "runs" / "tasks.jsonl").write_text(json.dumps(row) + "\n")
+    _stalled(root)
+
+
+@RED_T012
+def test_a_live_wave_is_not_a_stall(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from dkify import config
+
+    _wave(project)
+    told = []
+    monkeypatch.setattr(nudge, "notify", lambda message, title="dkify": told.append(message) or True)
+    got = check(project)
+    assert got is not None and got[0] == "hold" and got[2] == "wave", got
+    before = (project / ".dk" / "runs" / "nudges.jsonl").read_text()
+    cfg = config.load(project)[0]
+    result = nudge.decide(project, fdir(project), cfg, mode="auto", source="stop-hook")
+    assert result["status"] == "hold", result
+    assert (project / ".dk" / "runs" / "nudges.jsonl").read_text() == before  # no history line: a hold is not a stall
+    assert told == []
+    events = (project / ".dk" / "runs" / "events.jsonl")
+    assert '"event": "nudge.handoff"' not in (events.read_text() if events.is_file() else "")
+
+
+@RED_T012
+def test_the_packet_leaves_wave_rows_out_of_runnable_and_shows_the_wave(project: Path) -> None:
+    _wave(project)
+    packet = nudge.build_packet(project, fdir(project))
+    runnable = {r["id"] for r in packet["runnable"]}
+    assert not runnable & {"T002", "T003"}, runnable
+    assert packet["counts"].get("in_wave") == 2, packet["counts"]
+    wave = packet.get("wave")
+    assert isinstance(wave, dict), wave
+    lanes = {l.get("task"): l for l in wave.get("lanes") or []}
+    assert set(lanes) == {"T002", "T003"}, lanes
+    assert lanes["T002"].get("state") == "done" and lanes["T002"].get("attempts") == 1, lanes
+    assert lanes["T003"].get("state") != "done" and lanes["T003"].get("attempts") == 0, lanes
+
+
+def test_a_finished_wave_does_not_hold(project: Path) -> None:
+    """Control (passes on main): both lanes done, the run still `prepared` and waiting for the lead's merge."""
+    _wave(project, finished=True, t3_seen=10)
+    got = check(project)
+    assert got is None or got[2] != "wave", got
+
+
+def test_a_silent_lane_past_the_quiet_limit_does_not_hold(project: Path) -> None:
+    """Control (passes on main, and must keep passing once T012 holds): a lane silent for over an hour is a stall."""
+    _wave(project, created=90, t2_done=75, t3_seen=61)
+    got = check(project)
+    assert got is not None and got[0] == "handoff" and got[2] == "stalled", got
+
+
+def test_no_swarm_run_keeps_the_rails(project: Path) -> None:
+    """Control (passes on main): the stalled handoff with no swarm manifest at all."""
+    _stalled(project)
+    got = check(project)
+    assert got is not None and got[0] == "handoff" and got[2] == "stalled", got
