@@ -1045,6 +1045,42 @@ tests = [
 ]
 notes = "#710 planning half: /dk-specify, /dk-plan and /dk-auto read and write `.dk/ground/` notes through `dkify ground status`, and Codex may run it; `scripts/ground_cost.py` measures the grounding cost. The live three-run comparison (the held proof, SC-005) is not run."
 
+[swarm-wave-integrity]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_tasks_writers.py::test_set_row_replaces_the_text_and_keeps_the_checkbox",
+  "tests/unit/test_tasks_writers.py::test_set_row_refuses_an_unknown_id",
+  "tests/unit/test_tasks_writers.py::test_add_files_appends_to_the_last_clause_and_skips_declared_paths",
+  "tests/unit/test_tasks_writers.py::test_add_files_adds_a_clause_to_a_row_without_one",
+  "tests/unit/test_tasks_writers.py::test_add_files_keeps_a_trailing_slash_path_and_a_description_that_quotes_a_marker",
+  "tests/unit/test_tasks_writers.py::test_writers_are_atomic",
+  "tests/acceptance/test_swarm.py::test_amend_extends_the_lane_row_the_run_and_the_record",
+  "tests/acceptance/test_swarm.py::test_amend_refuses",
+  "tests/acceptance/test_swarm.py::test_amend_of_a_declared_path_changes_nothing",
+  "tests/acceptance/test_swarm.py::test_an_amendment_after_the_lane_finished_still_lands",
+  "tests/acceptance/test_swarm.py::test_an_amended_declaration_and_a_lead_tasks_edit_both_survive_the_merge",
+  "tests/acceptance/test_swarm.py::test_a_lane_own_row_edit_is_adopted_when_the_lead_left_it_alone",
+  "tests/acceptance/test_swarm.py::test_both_sides_changed_the_row_keeps_the_target_and_applies_amendments",
+  "tests/acceptance/test_swarm.py::test_prepare_writes_and_merge_and_abort_clear_the_active_record",
+  "tests/acceptance/test_swarm.py::test_lane_edits_to_other_rows_are_still_dropped",
+  "tests/unit/test_wave_guard.py::test_a_lead_edit_to_a_lane_file_is_blocked",
+  "tests/unit/test_wave_guard.py::test_an_amended_path_is_guarded",
+  "tests/unit/test_wave_guard.py::test_lane_worktree_edits_pass",
+  "tests/unit/test_wave_guard.py::test_an_undeclared_path_passes",
+  "tests/unit/test_wave_guard.py::test_another_branch_passes",
+  "tests/unit/test_wave_guard.py::test_after_merge_or_abort_nothing_is_blocked",
+  "tests/unit/test_wave_guard.py::test_a_stale_entry_is_dropped",
+  "tests/unit/test_wave_guard.py::test_a_lead_commit_mid_wave_is_told_once_per_session",
+  "tests/unit/test_wave_guard.py::test_a_lead_tasks_edit_is_told_once",
+  "tests/unit/test_wave_guard.py::test_two_runs_are_guarded_independently",
+  "tests/unit/test_wave_guard.py::test_plan_gate_off_turns_the_guard_off",
+  "tests/acceptance/test_hooks.py::test_plan_gate_p95_latency_with_an_active_wave",
+  "tests/unit/test_wave_guidance.py::test_swarm_guidance_states_the_wave_rules",
+  "tests/unit/test_wave_guidance.py::test_a_body_without_the_wave_rules_fails_the_helper",
+]
+notes = "a lead can amend a lane's declared files mid-wave (`swarm amend`); the plan gate blocks lead edits to live lane files and tells once about lead commits and tasks.md edits; the merge applies amendments and adopts a lane's own-row edit (#787, #873)."
+
 [product-model]
 status = "green"
 stage = "L13"

@@ -9,6 +9,9 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
 - `task verify`'s red path keeps the whole attempt: `diff-at-failure.patch` carries new files with their content, so `git apply` brings them back (#872). A green verify archives the `environment failure` blockers verify recorded for that task to `memory/archive/blockers-resolved.md`, leaving a pointer line (#796). A deleted tracked file under an ignored directory (`__pycache__/`) commits instead of failing `git add` (#888).
 - plan-gate judges a Codex shell call's relative writes in its `workdir` when the hook payload carries one (#889), and a `gh … --jq`/`-q`/`--template` filter is data, so a `>` in it is no write; a redirect after it still is.
 - `dkify stage status` lists open due lines from verification notes, and the tasks the build plan or no stage names (#757).
+- `dkify swarm amend --run <run> --task <T> --add-file <path>` lets a lead approve a lane's undeclared file mid-wave; the merge applies recorded amendments to the target's `tasks.md` (#787).
+- The plan gate blocks a lead's edit to a file a live swarm lane declares, and tells once per session about a lead commit on the wave's branch or an edit of `tasks.md` (#787).
+- The swarm merge adopts a lane's edit to its own `tasks.md` row when the lead left that row alone, and names other lane edits instead of dropping them silently (#873).
 
 ## 3.10.1 (2026-10-21)
 

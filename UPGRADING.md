@@ -195,6 +195,10 @@ Re-run the installer, then do this once in each project:
 
 - **Write a due line in a verification note.** `- [ ] Due <time> — <what>` in `verification/<TID>.md` (anywhere in the note) is listed by `dkify stage status` until it is ticked (`[x]`). `<time>` is ISO 8601 UTC (`2026-10-26T09:00Z`), with an offset, a naive date-time (read as UTC) or a bare date (due at the end of that day). A time dkify cannot read is listed as `UNREADABLE TIME`, so check it. Tasks the build plan or no stage names are reported under the same status command.
 
+### Next release: swarm waves are guarded
+
+`dkify swarm amend --run <run> --task <T> --add-file <path>` is new: a lead who approves a lane's undeclared file adds it to the lane's row, the run and the record. While a wave is prepared, the plan gate blocks the lead's edits to files a lane declares and says once per session when the lead commits to the wave's branch or edits `tasks.md`; to get past the block, amend the lane or merge or abort the run. `.dk/runs/swarm-active.json` is local state (it lists the prepared runs); delete it only if no run is prepared. The merge now applies recorded amendments and adopts a lane's edit to its own row where you left that row alone.
+
 ### 3.7.0: Jev is a connector
 
 Jev left dkify core. To keep it judging tasks:
