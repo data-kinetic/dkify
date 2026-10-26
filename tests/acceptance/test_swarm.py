@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -708,3 +709,226 @@ def test_an_older_runs_stash_is_named_not_restored(tmp_path: Path, command: str)
     assert repo.git("stash", "list") == before  # named, never applied or dropped
     assert not (repo.root / "old.txt").exists()
     assert json.loads((repo.root / ".dk/runs" / run / "swarm.json").read_text())["stash_restored"] is False
+
+
+# --- #787 / #873: amend, the active-wave record and the own-row merge rule (feature 828, T003) ---------------------
+
+RED_T006 = pytest.mark.xfail(strict=True, raises=AssertionError,
+                             reason="red until T006: swarm amend, the active-wave record and the own-row merge rule")
+ACTIVE_REL = ".dk/runs/swarm-active.json"
+
+
+def _manifest(repo: Repo, run: str) -> dict:
+    return json.loads((repo.root / ".dk/runs" / run / "swarm.json").read_text())
+
+
+def _active(repo: Repo) -> dict | None:
+    path = repo.root / ACTIVE_REL
+    return json.loads(path.read_text()) if path.is_file() else None
+
+
+def _amend(repo: Repo, run: str, task: str, *files: str, expect: int | None = None) -> subprocess.CompletedProcess:
+    argv = ["swarm", "amend", "--run", run, "--task", task]
+    for rel in files:
+        argv += ["--add-file", rel]
+    return repo.dk(*argv, expect=expect)
+
+
+def _row(repo: Repo, task: str) -> str:
+    return next(line for line in (repo.root / TASKS_REL).read_text().splitlines() if f" {task} " in line)
+
+
+def _said(out: subprocess.CompletedProcess) -> str:
+    return out.stdout + out.stderr
+
+
+@RED_T006
+def test_amend_extends_the_lane_row_the_run_and_the_record(repo: Repo) -> None:
+    prepared = repo.result("swarm", "prepare")
+    run = prepared["run"]
+    one = prepared["lanes"][0]
+    out = repo.dk("--json", "swarm", "amend", "--run", run, "--task", "T001", "--add-file", "tests/test_a.py", expect=0)
+    result = [json.loads(l) for l in out.stdout.splitlines() if l.startswith("{") and '"result"' in l]
+    assert result and result[-1]["added"] == ["tests/test_a.py"] and result[-1]["already"] == [], out.stdout
+    lane_row = next(l for l in (Path(one["worktree"]) / TASKS_REL).read_text().splitlines() if " T001 " in l)
+    assert "`a.py`" in lane_row and "`tests/test_a.py`" in lane_row, lane_row
+    assert _manifest(repo, run).get("amendments") == {"T001": ["tests/test_a.py"]}
+    active = _active(repo)
+    assert active is not None and "tests/test_a.py" in active["runs"][run]["lanes"]["T001"], active
+    assert "a.py" in active["runs"][run]["lanes"]["T001"] and active["runs"][run]["lanes"]["T002"] == ["b.py"]
+    events = [e for e in repo.lines(".dk/runs/events.jsonl") if e.get("event") == "swarm.amend"]
+    assert events and events[-1]["run"] == run and events[-1]["task"] == "T001" and events[-1]["added"] == ["tests/test_a.py"]
+    assert (repo.root / TASKS_REL).read_text() == TWO_WAVES  # the lead's tasks.md is untouched until the merge
+
+
+# (id, task, files, any of these words in the message, extra words that must all be there)
+REFUSALS = [
+    ("unknown-task", "T099", ["x.py"], ["T099"], []),
+    ("aborted-run", "T001", ["x.py"], ["prepared", "aborted"], []),
+    ("removed-worktree", "T001", ["x.py"], ["worktree"], []),
+    ("absolute-path", "T001", ["/etc/x.py"], ["absolute", "relative"], []),
+    ("dotdot-path", "T001", ["../x"], ["outside", "relative", "parent", ".."], ["../x"]),
+    ("overlap", "T001", ["b.py"], ["b.py"], ["T002"]),
+]
+
+
+@RED_T006
+@pytest.mark.parametrize(("case", "task", "files", "words", "also"), REFUSALS, ids=[r[0] for r in REFUSALS])
+def test_amend_refuses(repo: Repo, case: str, task: str, files: list[str], words: list[str], also: list[str]) -> None:
+    prepared = repo.result("swarm", "prepare")
+    run = prepared["run"]
+    one = prepared["lanes"][0]
+    if case == "aborted-run":
+        repo.result("swarm", "abort", "--run", run)
+    if case == "removed-worktree":
+        shutil.rmtree(one["worktree"])
+    lane_tasks = Path(one["worktree"]) / TASKS_REL
+    before = (lane_tasks.read_text() if lane_tasks.is_file() else None, _manifest(repo, run), _active(repo),
+              (repo.root / TASKS_REL).read_text())
+    out = _amend(repo, run, task, *files)
+    said = _said(out).lower()
+    assert any(w.lower() in said for w in words) and all(w.lower() in said for w in also), said  # names the cause
+    assert out.returncode == 2, (out.returncode, said)
+    after = (lane_tasks.read_text() if lane_tasks.is_file() else None, _manifest(repo, run), _active(repo),
+             (repo.root / TASKS_REL).read_text())
+    assert after == before  # nothing written
+    assert not [e for e in repo.lines(".dk/runs/events.jsonl") if e.get("event") == "swarm.amend"]
+
+
+@RED_T006
+def test_amend_of_a_declared_path_changes_nothing(repo: Repo) -> None:
+    prepared = repo.result("swarm", "prepare")
+    run = prepared["run"]
+    lane_tasks = Path(prepared["lanes"][0]["worktree"]) / TASKS_REL
+    before = (lane_tasks.read_text(), _manifest(repo, run), _active(repo))
+    out = repo.dk("--json", "swarm", "amend", "--run", run, "--task", "T001", "--add-file", "a.py", expect=0)
+    result = [json.loads(l) for l in out.stdout.splitlines() if l.startswith("{") and '"result"' in l]
+    assert result and result[-1]["added"] == [] and result[-1]["already"] == ["a.py"], out.stdout
+    assert (lane_tasks.read_text(), _manifest(repo, run), _active(repo)) == before
+    assert "amendments" not in _manifest(repo, run) or _manifest(repo, run)["amendments"] in ({}, {"T001": []})
+
+
+@RED_T006
+def test_an_amendment_after_the_lane_finished_still_lands(repo: Repo) -> None:
+    prepared = repo.result("swarm", "prepare")
+    run = prepared["run"]
+    one, two = prepared["lanes"]
+    assert repo.work(one, run, 1, {"a.py": "a = 1\n"})["outcome"] == "done"  # T001's lane is verified and reported
+    _amend(repo, run, "T001", "tests/test_a.py", expect=0)
+    repo.work(two, run, 1, {"b.py": "b = 1\n"})
+    repo.dk("swarm", "merge", "--run", run, expect=0)
+    row = _row(repo, "T001")
+    assert row.startswith("- [x]") and "`tests/test_a.py`" in row and "`a.py`" in row, row  # from the run's record
+
+
+@RED_T006
+def test_an_amended_declaration_and_a_lead_tasks_edit_both_survive_the_merge(repo: Repo) -> None:
+    prepared = repo.result("swarm", "prepare")
+    run = prepared["run"]
+    one, two = prepared["lanes"]
+    _amend(repo, run, "T001", "tests/test_a.py", expect=0)
+    text = (repo.root / TASKS_REL).read_text()  # the lead defers T004 mid-wave, committed
+    repo.write(TASKS_REL, text.replace("- [ ] T004 Add d", "- [ ] ⏸ T004 (deferred — scope-split: later) Add d"))
+    repo.git("commit", "-qam", "defer T004")
+    repo.work(one, run, 1, {"a.py": "a = 1\n", "tests/test_a.py": "def test_a():\n    assert True\n"})
+    repo.work(two, run, 1, {"b.py": "b = 1\n"})
+    repo.dk("swarm", "merge", "--run", run, expect=0)
+    row = _row(repo, "T001")
+    assert row.startswith("- [x]") and "`tests/test_a.py`" in row, row
+    assert "⏸ T004 (deferred" in (repo.root / TASKS_REL).read_text() and repo.git("status", "--porcelain").strip() == ""
+
+
+@RED_T006
+def test_a_lane_own_row_edit_is_adopted_when_the_lead_left_it_alone(repo: Repo) -> None:
+    prepared = repo.result("swarm", "prepare")
+    run = prepared["run"]
+    one, two = prepared["lanes"]
+    text = (repo.root / TASKS_REL).read_text()
+    repo.write(TASKS_REL, text.replace("- [ ] T004 Add d", "- [ ] ⏸ T004 (deferred — scope-split: later) Add d"))
+    repo.git("commit", "-qam", "defer T004")
+    lane_tasks = Path(one["worktree"]) / TASKS_REL
+    lane_tasks.write_text(lane_tasks.read_text().replace("— `a.py`", "— `a.py`, `tests/test_a.py`"))
+    repo.work(one, run, 1, {"a.py": "a = 1\n", "tests/test_a.py": "def test_a():\n    assert True\n"})
+    repo.work(two, run, 1, {"b.py": "b = 1\n"})
+    merged = repo.dk("swarm", "merge", "--run", run, expect=0)
+    out = _said(merged)
+    row = _row(repo, "T001")
+    assert row.startswith("- [x]") and "`tests/test_a.py`" in row, row
+    assert "⏸ T004 (deferred" in (repo.root / TASKS_REL).read_text()
+    assert "adopted" in out, out
+    assert "T001 Add a" not in out, out  # not named among the rows dropped "beyond ticks"
+
+
+@RED_T006
+def test_both_sides_changed_the_row_keeps_the_target_and_applies_amendments(repo: Repo) -> None:
+    prepared = repo.result("swarm", "prepare")
+    run = prepared["run"]
+    one, two = prepared["lanes"]
+    _amend(repo, run, "T001", "tests/test_a.py", expect=0)
+    text = (repo.root / TASKS_REL).read_text()
+    repo.write(TASKS_REL, text.replace("T001 Add a (FR-001)", "T001 Add a, reworded by the lead (FR-001)"))
+    repo.git("commit", "-qam", "reword T001")
+    lane_tasks = Path(one["worktree"]) / TASKS_REL
+    lane_tasks.write_text(lane_tasks.read_text().replace("T001 Add a (FR-001)", "T001 Add a the lane-way (FR-001)"))
+    repo.work(one, run, 1, {"a.py": "a = 1\n", "tests/test_a.py": "def test_a():\n    assert True\n"})
+    repo.work(two, run, 1, {"b.py": "b = 1\n"})
+    merged = repo.dk("swarm", "merge", "--run", run, expect=0)
+    out = _said(merged)
+    row = _row(repo, "T001")
+    assert row.startswith("- [x]") and "reworded by the lead" in row and "lane-way" not in row, row
+    assert "`tests/test_a.py`" in row, row
+    assert "beyond ticks are not merged" in out and "lane-way" in out, out  # the warning names the lane's change
+
+
+@RED_T006
+def test_prepare_writes_and_merge_and_abort_clear_the_active_record(tmp_path: Path) -> None:
+    # merged
+    one_dir = tmp_path / "merged"
+    one_dir.mkdir()
+    repo = make_repo(one_dir, TWO_WAVES)
+    assert _active(repo) is None
+    prepared = repo.result("swarm", "prepare")
+    run = prepared["run"]
+    active = _active(repo)
+    assert active is not None and set(active["runs"]) == {run}, active
+    entry = active["runs"][run]
+    assert entry["feature"] == FEATURE and entry["lead_branch"] == FEATURE and entry["tasks_rel"] == TASKS_REL
+    assert entry["base"] == repo.git("rev-parse", "HEAD").strip() and entry["lanes"] == {"T001": ["a.py"], "T002": ["b.py"]}
+    for lane, name in zip(prepared["lanes"], "ab"):
+        repo.work(lane, run, 1, {f"{name}.py": f"{name} = 1\n"})
+    repo.dk("swarm", "merge", "--run", run, expect=0)
+    assert _active(repo) is None and not (repo.root / ACTIVE_REL).exists()  # the file goes when no entry is left
+    # merged but unverified: the run leaves `prepared`, so the entry goes
+    two_dir = tmp_path / "unverified"
+    two_dir.mkdir()
+    repo2, run2 = _lane_wave(two_dir)
+    active2 = _active(repo2)
+    assert active2 is not None and run2 in active2["runs"], active2
+    repo2.result("swarm", "merge", "--run", run2, expect=1)
+    assert _manifest(repo2, run2)["status"] == "unverified"
+    assert _active(repo2) is None and not (repo2.root / ACTIVE_REL).exists()
+    # aborted
+    three_dir = tmp_path / "aborted"
+    three_dir.mkdir()
+    repo3 = make_repo(three_dir, TWO_WAVES)
+    run3 = repo3.result("swarm", "prepare")["run"]
+    active3 = _active(repo3)
+    assert active3 is not None and run3 in active3["runs"], active3
+    repo3.result("swarm", "abort", "--run", run3)
+    assert _active(repo3) is None and not (repo3.root / ACTIVE_REL).exists()
+
+
+def test_lane_edits_to_other_rows_are_still_dropped(repo: Repo) -> None:
+    """Control: the own-row rule adopts a lane's edit to its OWN row only; any other row stays the target's."""
+    prepared = repo.result("swarm", "prepare")
+    run = prepared["run"]
+    one, two = prepared["lanes"]
+    repo.work(one, run, 1, {"a.py": "a = 1\n"})
+    repo.work(two, run, 1, {"b.py": "b = 1\n"})
+    tasks = Path(one["worktree"]) / TASKS_REL
+    tasks.write_text(tasks.read_text().replace("T004 Add d", "T004 Add d, reworded by a lane"))
+    _lane_commit(one, "true")
+    out = _said(repo.dk("swarm", "merge", "--run", run, expect=0))
+    assert "beyond ticks are not merged" in out and "reworded by a lane" in out, out
+    text = (repo.root / TASKS_REL).read_text()
+    assert "reworded by a lane" not in text and "- [x] T001" in text and "- [ ] T004 Add d —" in text, text
