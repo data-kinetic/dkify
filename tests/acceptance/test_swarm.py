@@ -713,8 +713,6 @@ def test_an_older_runs_stash_is_named_not_restored(tmp_path: Path, command: str)
 
 # --- #787 / #873: amend, the active-wave record and the own-row merge rule (feature 828, T003) ---------------------
 
-RED_T006 = pytest.mark.xfail(strict=True, raises=AssertionError,
-                             reason="red until T006: swarm amend, the active-wave record and the own-row merge rule")
 ACTIVE_REL = ".dk/runs/swarm-active.json"
 
 
@@ -742,7 +740,6 @@ def _said(out: subprocess.CompletedProcess) -> str:
     return out.stdout + out.stderr
 
 
-@RED_T006
 def test_amend_extends_the_lane_row_the_run_and_the_record(repo: Repo) -> None:
     prepared = repo.result("swarm", "prepare")
     run = prepared["run"]
@@ -772,7 +769,6 @@ REFUSALS = [
 ]
 
 
-@RED_T006
 @pytest.mark.parametrize(("case", "task", "files", "words", "also"), REFUSALS, ids=[r[0] for r in REFUSALS])
 def test_amend_refuses(repo: Repo, case: str, task: str, files: list[str], words: list[str], also: list[str]) -> None:
     prepared = repo.result("swarm", "prepare")
@@ -795,7 +791,6 @@ def test_amend_refuses(repo: Repo, case: str, task: str, files: list[str], words
     assert not [e for e in repo.lines(".dk/runs/events.jsonl") if e.get("event") == "swarm.amend"]
 
 
-@RED_T006
 def test_amend_of_a_declared_path_changes_nothing(repo: Repo) -> None:
     prepared = repo.result("swarm", "prepare")
     run = prepared["run"]
@@ -808,7 +803,6 @@ def test_amend_of_a_declared_path_changes_nothing(repo: Repo) -> None:
     assert "amendments" not in _manifest(repo, run) or _manifest(repo, run)["amendments"] in ({}, {"T001": []})
 
 
-@RED_T006
 def test_an_amendment_after_the_lane_finished_still_lands(repo: Repo) -> None:
     prepared = repo.result("swarm", "prepare")
     run = prepared["run"]
@@ -821,7 +815,6 @@ def test_an_amendment_after_the_lane_finished_still_lands(repo: Repo) -> None:
     assert row.startswith("- [x]") and "`tests/test_a.py`" in row and "`a.py`" in row, row  # from the run's record
 
 
-@RED_T006
 def test_an_amended_declaration_and_a_lead_tasks_edit_both_survive_the_merge(repo: Repo) -> None:
     prepared = repo.result("swarm", "prepare")
     run = prepared["run"]
@@ -838,7 +831,6 @@ def test_an_amended_declaration_and_a_lead_tasks_edit_both_survive_the_merge(rep
     assert "⏸ T004 (deferred" in (repo.root / TASKS_REL).read_text() and repo.git("status", "--porcelain").strip() == ""
 
 
-@RED_T006
 def test_a_lane_own_row_edit_is_adopted_when_the_lead_left_it_alone(repo: Repo) -> None:
     prepared = repo.result("swarm", "prepare")
     run = prepared["run"]
@@ -859,7 +851,6 @@ def test_a_lane_own_row_edit_is_adopted_when_the_lead_left_it_alone(repo: Repo) 
     assert "T001 Add a" not in out, out  # not named among the rows dropped "beyond ticks"
 
 
-@RED_T006
 def test_both_sides_changed_the_row_keeps_the_target_and_applies_amendments(repo: Repo) -> None:
     prepared = repo.result("swarm", "prepare")
     run = prepared["run"]
@@ -880,7 +871,6 @@ def test_both_sides_changed_the_row_keeps_the_target_and_applies_amendments(repo
     assert "beyond ticks are not merged" in out and "lane-way" in out, out  # the warning names the lane's change
 
 
-@RED_T006
 def test_prepare_writes_and_merge_and_abort_clear_the_active_record(tmp_path: Path) -> None:
     # merged
     one_dir = tmp_path / "merged"

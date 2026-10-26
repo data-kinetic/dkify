@@ -1,4 +1,4 @@
-"""The coordinated swarm's deterministic half: `dkify swarm prepare|report|merge|status|abort`.
+"""The coordinated swarm's deterministic half: `dkify swarm prepare|report|amend|merge|status|abort`.
 
 The lead (the `dk-swarm` skill, in the user's own agent session) dispatches one `dk-worker`
 per task; dkify does what must not be left to a model:
@@ -11,12 +11,15 @@ per task; dkify does what must not be left to a model:
              to tracked state is an environment blocker and that lane gets no worker.
              Each lane gets a brief; the board (.dk/runs/<run>/board.jsonl) gets a line.
     report   the lead appends a worker's final JSON line to the board.
+    amend    a path the lead approved for a lane: its row, `amendments` and the active-wave record
+             (.dk/runs/swarm-active.json: a prepared run's lane paths, for the plan-gate hook).
     merge    serially, in wave order, every lane whose own attempt log says `done`:
              `git merge --no-ff`, keeping the target's tasks.md (lanes branch from one tip,
              so their ticks would conflict). Any other conflict → `git merge --abort`, keep
              the branch, report the paths — never resolved automatically. git refuses a merge
              over uncommitted work: that lane is kept, the work left alone. The ticks go in ONE
-             tasks.md-only commit; `[gates] lane`'s full gates run only on a clean tree (825).
+             tasks.md-only commit, with the amendments and any own-row edit only the lane made (other
+             lane edits are named, not merged); `[gates] lane`'s full gates run only on a clean tree (825).
     abort    remove unmerged lanes (branches with commits are kept unless --force).
 
 Workers record attempts in their worktree's `.dk/runs/`; that content is mirrored into the
@@ -39,13 +42,14 @@ import time
 from pathlib import Path
 
 from dkify import graph as graph_mod
-from dkify import emit, paths, proc, runlog
+from dkify import emit, paths, proc, runlog, tasks
 
 LANES = ("fast", "mid", "premium")
 OUTCOMES = ("done", "gate_failed", "blocked", "env_failed", "timeout", "abandoned")
 MERGE_STATES = ("merged", "conflict", "merge_failed", "aborted", "kept")
 REQ_ID = re.compile(r"\b(?:FR|SC|NFR)-\d+\b")
 ACCEPTANCE_LINES, ACCEPTANCE_BYTES = 20, 4096
+ACTIVE, ACTIVE_SCHEMA = "swarm-active.json", "dk.swarm-active.v1"
 
 
 class SwarmError(Exception):
@@ -147,7 +151,33 @@ def pick_run(project: Path, run: str | None = None, wave: str | None = None) -> 
 
 
 def save_manifest(project: Path, m: dict) -> None:
+    """swarm.json, then its mirror in the active-wave record: an entry while the run is prepared, none after."""
     runlog.write_json(manifest_path(project, m["run"]), m)
+    _active_put(project, m["run"], _entry(project, m) if m.get("status") == "prepared" else None)
+
+
+def _entry(project: Path, m: dict) -> dict:
+    """The run's active-wave entry (contracts/active-wave-record.md): lanes' paths at the base plus the amendments."""
+    rel, extra = f".dk/specs/{m['feature']}/tasks.md", m.get("amendments") or {}
+    rows = tasks.parse_text(git(project, "show", f"{m['base']}:{rel}", check=False).stdout).by_id()
+    return {"feature": m["feature"], "lead_branch": m["lead_branch"], "base": m["base"], "tasks_rel": rel, "lanes":
+            {t: list(dict.fromkeys([*(rows[t].files if t in rows else []), *extra.get(t, [])])) for t in m["tasks"]}}
+
+
+def _active(project: Path) -> dict:
+    """The record's runs; {} when it is absent, unreadable or of another schema."""
+    try:
+        data = json.loads((runlog.runs_dir(project) / ACTIVE).read_text())
+        return dict(data["runs"]) if data.get("schema") == ACTIVE_SCHEMA else {}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def _active_put(project: Path, run: str, entry: dict | None) -> None:
+    """Set (None: drop) one run's entry atomically; the file goes with its last entry."""
+    if runs := {r: e for r, e in _active(project).items() if r != run} | ({run: entry} if entry else {}):
+        return runlog.write_json(runlog.runs_dir(project) / ACTIVE, {"schema": ACTIVE_SCHEMA, "runs": runs})
+    (runlog.runs_dir(project) / ACTIVE).unlink(missing_ok=True)
 
 
 def board_path(project: Path, run: str) -> Path:
@@ -614,10 +644,10 @@ def _append_merge(project: Path, rel: str) -> bool:
     return git(project, "add", "--", rel).returncode == 0
 
 
-def merge_lane(project: Path, m: dict, tid: str, branch: str, tasks_rel: str, attrib, env: dict
-               ) -> tuple[str, str | None, list[str]]:
-    """(merged|conflict|merge_failed, merge sha, paths or reason). The target's tasks.md always
-    wins: the tick goes in its own commit afterwards."""
+def merge_lane(project: Path, m: dict, tid: str, branch: str, tasks_rel: str, attrib, env: dict,
+               adopt: dict | None = None) -> tuple[str, str | None, list[str]]:
+    """(merged|conflict|merge_failed, merge sha, paths or reason). The target's tasks.md always wins: the tick goes
+    in its own commit afterwards, with `adopt[tid]`, the lane's own row, when only the lane changed that row."""
     attempt = git(project, "merge", "--no-ff", "--no-commit", branch, check=False, env=env)
     in_merge = git(project, "rev-parse", "-q", "--verify", "MERGE_HEAD", check=False).returncode == 0
     if not in_merge:  # git lists, indented, the uncommitted paths it will not merge over (staged, or in the way)
@@ -634,7 +664,10 @@ def merge_lane(project: Path, m: dict, tid: str, branch: str, tasks_rel: str, at
     if other:
         git(project, "merge", "--abort", check=False)
         return "conflict", None, other
-    if dropped := _lane_task_edits(project, base, tasks_rel):
+    was, lane_row, target = _row_texts(project, (base, "MERGE_HEAD", "HEAD"), tasks_rel, tid)
+    if adopt is not None and None not in (was, lane_row, target) and lane_row != was == target:
+        adopt[tid] = lane_row  # three-way per row; only a merged lane's entry is ever used
+    if dropped := _lane_task_edits(project, base, tasks_rel, (was, lane_row) if tid in (adopt or {}) else ()):
         emit.warn(f"{tid}: the lane's edits to {tasks_rel} beyond ticks are not merged (the target's copy wins); "
                   f"re-apply them on the target: {'; '.join(dropped[:3])}{' …' if len(dropped) > 3 else ''}",
                   task=tid, dropped=dropped)
@@ -647,11 +680,18 @@ def merge_lane(project: Path, m: dict, tid: str, branch: str, tasks_rel: str, at
     return "merged", git(project, "rev-parse", "HEAD").stdout.strip(), []
 
 
-def _lane_task_edits(project: Path, base: str, tasks_rel: str) -> list[str]:
-    """Rows the lane added, removed or reworded in tasks.md since it branched: checkbox state ignored."""
+def _row_texts(project: Path, refs: tuple[str, ...], tasks_rel: str, tid: str) -> list[str | None]:
+    """The row's text after its checkbox and held glyph at each ref (`tasks.parse_text`); None where it is missing."""
+    rows = (tasks.parse_text(git(project, "show", f"{r}:{tasks_rel}", check=False).stdout).by_id().get(tid) for r in refs)
+    return [tasks.TASK_LINE.match(r.raw.strip()).group("rest").strip() if r else None for r in rows]
+
+
+def _lane_task_edits(project: Path, base: str, tasks_rel: str, adopted: tuple[str, ...] = ()) -> list[str]:
+    """Rows the lane added, removed or reworded in tasks.md since it branched, but `adopted`: checkbox state ignored."""
     def rows(ref: str) -> list[str]:
         text = git(project, "show", f"{ref}:{tasks_rel}", check=False).stdout
-        return [re.sub(r"^(\s*- )\[[ xX]\]", r"\1[ ]", line) for line in text.splitlines() if line.strip()]
+        return [re.sub(r"^(\s*- )\[[ xX]\]", r"\1[ ]", line) for line in text.splitlines()
+                if line.strip() and not line.rstrip().endswith(adopted)]
 
     before, after = rows(base), rows("MERGE_HEAD")
     return [f"+ {r.strip()}" for r in after if r not in before] + [f"- {r.strip()}" for r in before if r not in after]
@@ -758,6 +798,7 @@ def merge(project: Path, m: dict) -> int:
     attrib, env = _attribution(project, cfg)
     rows: list[dict] = []
     ticks: list[str] = []
+    adopt: dict[str, str] = {}
     for tid in m["tasks"]:  # every lane's attempts reach the lead's log before anything merges
         if state[tid].get("worktree") and Path(state[tid]["worktree"]).is_dir():
             mirror(project, m, tid, Path(state[tid]["worktree"]))
@@ -784,7 +825,7 @@ def merge(project: Path, m: dict) -> int:
             if not ahead:
                 outcome, sha, found = "merged", None, []
             else:
-                outcome, sha, found = merge_lane(project, m, tid, br, tasks_rel, attrib, env)
+                outcome, sha, found = merge_lane(project, m, tid, br, tasks_rel, attrib, env, adopt)
             row.update(outcome=outcome, sha=sha, paths=found)
             if outcome != "merged":
                 board_append(project, m["run"], task=tid, status=outcome, paths=found, branch=br)
@@ -803,14 +844,18 @@ def merge(project: Path, m: dict) -> int:
             git(project, "branch", "-d", br, check=False)
         verified = full_gates(project, m, cfg) if needs else None
     finally:
-        tick_sha = None
+        tick_sha = None  # adopted rows, then the run's amendments, then the ticks: one commit
+        adopted = [t for t in ticks if t in adopt and tasks.set_row(tasks_md, t, adopt[t])]
+        amended = {t: new for t in ticks if (new := tasks.add_files(tasks_md, t, m.get("amendments", {}).get(t, [])))}
         ticked = [t for t in ticks if tasks.tick(tasks_md, t)]
-        if ticked:
-            message = _message(f"Swarm: tick {', '.join(ticked)} (wave {m['wave']})", m["run"], attrib)
+        if ticked or adopted or amended:
+            notes = "".join([f"; {t} adopted the lane's row" for t in adopted]
+                            + [f"; {t} + {_spans(p)}" for t, p in amended.items()])
+            message = _message(f"Swarm: tick {', '.join(ticked)} (wave {m['wave']}){notes}", m["run"], attrib)
             git(project, "add", "--", tasks_rel)
             git(project, "commit", "-q", "-F", "-", "--", tasks_rel, input=message, env=env)
             tick_sha = git(project, "rev-parse", "HEAD").stdout.strip()
-            emit.event("swarm.tick", f"ticked {', '.join(ticked)} in {tick_sha[:12]}", run=m["run"], tasks=ticked)
+            emit.event("swarm.tick", f"ticked {', '.join(ticked)} in {tick_sha[:12]}{notes}", run=m["run"], tasks=ticked)
         m["status"] = "unverified" if needs and (m.get("full_gates") or {}).get("verdict") != "pass" else "merged"
         m["tick_commit"] = tick_sha
         save_manifest(project, m)
@@ -820,6 +865,7 @@ def merge(project: Path, m: dict) -> int:
     lines = [f"swarm {m['run']} — wave {m['wave']}: {len(rows) - len(kept)} merged, {len(kept)} not",
              f"{'TASK':<6} {'LANE':<8} {'OUTCOME':<22} SHA"]
     for r in rows:
+        r.update(adopted=r["task"] in adopted, amended=amended.get(r["task"], []))
         lines.append(f"{r['task']:<6} {r['lane'] or '':<8} {r['outcome']:<22} {(r['sha'] or '')[:12]}"
                      + (f"  {', '.join(r['paths'])}" if r["paths"] else ""))
     red, code = not_verified(m)
@@ -930,6 +976,39 @@ def report(project: Path, args: argparse.Namespace) -> int:
     return 0
 
 
+def _spans(paths: list[str]) -> str:
+    return ", ".join(f"`{p}`" for p in paths)
+
+
+def amend(project: Path, m: dict, task: str, files: list[str]) -> int:
+    """Declare more paths on one lane's task while its wave is prepared (contracts/cli-swarm-amend.md)."""
+    run = m["run"]
+    if m.get("status") != "prepared":
+        raise SwarmError(f"swarm {run} is {m.get('status')}, not prepared: only a running wave can be amended")
+    if task not in m["tasks"]:
+        raise SwarmError(f"{task} is not a lane of swarm {run} ({', '.join(m['tasks'])})")
+    wt = runlog.runs_dir(project) / run / "worktrees" / task
+    if not wt.is_dir():
+        raise SwarmError(f"{task}'s worktree {_rel(project, wt)} does not exist; there is no lane to amend")
+    entry = _entry(project, m)
+    for f in files:
+        if not f.strip() or Path(f).is_absolute() or ".." in Path(f).parts:
+            raise SwarmError(f"`{f}`: give a path relative to the repository root, with no `..`")
+        if clash := [t for t, have in entry["lanes"].items() if t != task and any(graph_mod.overlaps(f, p) for p in have)]:
+            raise SwarmError(f"`{f}` overlaps a path {clash[0]} declares in swarm {run}; two lanes never share a file")
+    already = [f for f in dict.fromkeys(files) if f in entry["lanes"][task]]
+    added = [f for f in dict.fromkeys(files) if f not in already]
+    if added:
+        tasks.add_files(wt / entry["tasks_rel"], task, added)
+        m.setdefault("amendments", {}).setdefault(task, []).extend(added)
+        save_manifest(project, m)
+    said = ([f"swarm {run}: {task} now declares {_spans(added)} (recorded; applied at merge)"] if added else []) + \
+           ([f"{task} already declares {_spans(already)}"] if already else [])
+    emit.event("swarm.amend", "\n".join(said), run=run, task=task, added=added, already=already)
+    emit.result({"run": run, "task": task, "added": added, "already": already})
+    return 0
+
+
 # ----------------------------------------------------------------------------- CLI
 
 
@@ -946,6 +1025,8 @@ def _handler(action: str):
                 if action == "prepare":
                     return prepare(project, args)
                 m = pick_run(project, args.run, getattr(args, "wave", None))
+                if action == "amend":
+                    return amend(project, m, args.task.upper(), args.add_file)
                 return merge(project, m) if action == "merge" else abort(project, m, args.force)
         except SwarmError as exc:
             emit.event("error", str(exc), log=False)
@@ -985,6 +1066,13 @@ def register(sub) -> None:
     q.add_argument("--blocker", help="why it is blocked")
     q.add_argument("--from-json", metavar="LINE", help="the worker's final JSON line; flags override its fields")
     q.set_defaults(fn=_handler("report"))
+
+    q = ssub.add_parser("amend", help="declare more files on a lane's task mid-wave (lead-approved); merge applies them")
+    common(q, None)
+    q.add_argument("--run", required=True, help="swarm run id")
+    q.add_argument("--task", required=True, help="the lane's task id, e.g. T012")
+    q.add_argument("--add-file", action="append", required=True, metavar="PATH", help="a path to declare (repeatable)")
+    q.set_defaults(fn=_handler("amend"))
 
     q = ssub.add_parser("merge", help="merge done lanes one at a time in wave order, tick them in one commit; a "
                                       "conflict, or uncommitted work in the way, keeps that lane's branch")
