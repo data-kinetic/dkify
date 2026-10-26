@@ -1045,6 +1045,26 @@ tests = [
 ]
 notes = "#710 planning half: /dk-specify, /dk-plan and /dk-auto read and write `.dk/ground/` notes through `dkify ground status`, and Codex may run it; `scripts/ground_cost.py` measures the grounding cost. The live three-run comparison (the held proof, SC-005) is not run."
 
+[headless-plan]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_headless_plan_guidance.py::test_dk_plan_answers_open_markers_when_no_one_can_ask",
+  "tests/unit/test_headless_plan_guidance.py::test_dk_plan_reports_its_assumptions",
+  "tests/unit/test_headless_plan_guidance.py::test_dk_plan_body_stays_within_the_command_budget",
+  "tests/unit/test_headless_plan_guidance.py::test_dk_auto_and_dk_clarify_are_unchanged",
+  "tests/unit/test_headless_plan_check.py::test_a_good_directory_passes",
+  "tests/unit/test_headless_plan_check.py::test_a_good_stopped_directory_passes",
+  "tests/unit/test_headless_plan_check.py::test_no_plan_and_no_pending_person_only_item_fails",
+  "tests/unit/test_headless_plan_check.py::test_a_removed_marker_with_no_assumption_entry_fails",
+  "tests/unit/test_headless_plan_check.py::test_an_entry_without_the_assumption_source_fails",
+  "tests/unit/test_headless_plan_check.py::test_a_pending_item_answered_as_an_assumption_fails",
+  "tests/unit/test_headless_plan_check.py::test_a_plan_written_while_a_person_only_item_is_pending_fails",
+  "tests/unit/test_headless_plan_check.py::test_a_marker_still_open_while_the_plan_is_written_fails",
+  "tests/unit/test_headless_plan_check.py::test_the_live_runner_refuses_without_live_and_a_cap",
+]
+notes = "headless `/dk-plan` answers ordinary open markers as recorded assumptions and writes the plan, and stops with a Stopped line on a person-only question (#802); scripts/headless_plan_check.py is the manual live proof."
+
 [product-model]
 status = "green"
 stage = "L13"
