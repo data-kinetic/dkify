@@ -14,7 +14,7 @@ Gate: `uv run --frozen dkify task verify <T>` through the verify-slot wrapper. N
 
 ## Phase 1 — Setup
 
-- [ ] T001 [kind:setup] [model:fast] [fallback:mid] [intent:verify] Record the baseline: `src/dkify`'s non-blank Python line count on this head (18,534); that `uv run --frozen pytest tests/unit/test_wave_guard.py tests/acceptance/test_swarm.py tests/unit/test_skill_lint.py -q` passes; the byte sizes of the rendered `dk-worker` and `dk-swarm` bodies for claude and codex; and what the wave guard's block message says today for a relative path into a declared file (run it with a hand-made payload as `tests/unit/test_wave_guard.py` does and paste the message) — `.dk/specs/835-worker-path-anchoring/research/baseline.md`
+- [x] T001 [kind:setup] [model:fast] [fallback:mid] [intent:verify] Record the baseline: `src/dkify`'s non-blank Python line count on this head (18,534); that `uv run --frozen pytest tests/unit/test_wave_guard.py tests/acceptance/test_swarm.py tests/unit/test_skill_lint.py -q` passes; the byte sizes of the rendered `dk-worker` and `dk-swarm` bodies for claude and codex; and what the wave guard's block message says today for a relative path into a declared file (run it with a hand-made payload as `tests/unit/test_wave_guard.py` does and paste the message) — `.dk/specs/835-worker-path-anchoring/research/baseline.md`
 
 ## Phase 2 — Red-first tests
 
