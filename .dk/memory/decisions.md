@@ -370,3 +370,8 @@ Nick ruled on 2026-10-24, reviewing PR #881: "increase budget to 20000". `CORE_L
 **Decision**: feature 828 (#783). While a prepared wave of the active feature has an unfinished lane whose last sign of life (manifest creation, board line, lane attempt) is under an hour old, the stop-hook nudge holds with rail `wave`: no model call, no history row (so not counted toward `max_consecutive`), no human notice. The packet leaves the wave's rows out of `runnable` and shows each lane.
 **Why**: the lead is woken by its workers' completion; a nudge or handoff during the wave is noise, and the false handoff of #783 stopped a working build. The hour bounds a dead worker.
 **Consequences**: a fixed constant, no configuration key; packet gains `wave` and `counts.in_wave`.
+
+## D-20261026-worker-path-hint — the guard speaks to the worker, the report notices a leak (2026-10-26)
+**Decision**: feature 835 (#840). The wave guard's block message also names the lane worktree path for the blocked file and says a relative path resolves against the lead's checkout; `swarm report` warns when a lane's diff is empty and the lead's tree changed a file that lane declares; the brief and the two skills state the absolute-path rule. The hook cannot tell worker from lead, so nothing is blocked beyond #910's guard.
+**Why**: dkify does not own the file tools' path resolution; the failure shows as a block aimed at a lead or, for an undeclared file, as nothing at all.
+**Consequences**: about +12 core lines; the leak is detected and explained, not prevented in the tool.
