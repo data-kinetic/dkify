@@ -237,6 +237,32 @@ def test_plan_gate_p95_latency(dk, project):
 
 
 @pytest.mark.timing
+def test_plan_gate_p95_latency_with_an_active_wave(dk, project):
+    """FR-004: the wave guard reads one record (4 lanes of 5 declared paths) and judges an undeclared edit inside
+    the same budget as an idle repository. A control: it passes with and without the guard."""
+    branch = subprocess.run(["git", "branch", "--show-current"], cwd=project, capture_output=True, text=True).stdout.strip()
+    run = "20261026T120000-aaaaaa"
+    rdir = project / ".dk" / "runs" / run
+    rdir.mkdir(parents=True)
+    (rdir / "swarm.json").write_text(json.dumps({"schema": "dk.swarm-run.v1", "run": run, "feature": FEATURE, "wave": 1,
+                                                 "lead_branch": branch, "status": "prepared", "tasks": ["T001", "T002", "T003", "T004"]}))
+    lanes = {f"T00{n}": [f"lane{n}/f{i}.py" for i in range(5)] for n in range(1, 5)}
+    (project / ".dk" / "runs" / "swarm-active.json").write_text(json.dumps({
+        "schema": "dk.swarm-active.v1",
+        "runs": {run: {"feature": FEATURE, "lead_branch": branch, "base": "0" * 40,
+                       "tasks_rel": f".dk/specs/{FEATURE}/tasks.md", "lanes": lanes}}}))
+    stdin = edit("claude", project, "src/x.py")  # undeclared: the guard looks, finds nothing, the plan gate blocks as usual
+    dk("hook", "plan-gate", cwd=project, stdin=stdin)  # warm the page cache
+    times = []
+    for _ in range(20):
+        res = dk("hook", "plan-gate", cwd=project, stdin=stdin)
+        assert res.returncode == 2
+        times.append(res.elapsed * 1000)
+    p95 = statistics.quantiles(times, n=20)[-1]
+    assert p95 < HOOK_P95_MS * SLACK, f"plan-gate p95 {p95:.1f} ms with an active wave (budget {HOOK_P95_MS} ms × {SLACK}); runs: {sorted(times)}"
+
+
+@pytest.mark.timing
 def test_plan_gate_stays_in_budget_on_a_10_mb_events_log(dk, project):
     line = json.dumps({"ts": "2026-10-18T10:00:00+0000", "event": "task.verify", "task": "T002", "message": "x" * 120}) + "\n"
     (project / ".dk" / "runs").mkdir(parents=True, exist_ok=True)
