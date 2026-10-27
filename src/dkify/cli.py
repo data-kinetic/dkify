@@ -190,8 +190,20 @@ PASSTHROUGH = ("connect", "disconnect", "ops")  # argv goes to the dkify-ops ext
 OPTIONS_FIRST = {"config": ({"--local", "--machine"}, set()), "feedback": ({"--all", "--yes"}, {"--command", "--sha"})}
 
 
+class _Parser(argparse.ArgumentParser):
+    """argparse drops its own output when the write fails (`_print_message` catches OSError), so `dkify --help`
+    with a reader that left said nothing and exited 0. The write is left to fail here, and `main()` ends the
+    command the way it ends every other one: quietly, by SIGPIPE (status 141)."""
+
+    def _print_message(self, message: str, file=None) -> None:  # type: ignore[override]
+        if message:
+            (file or sys.stderr).write(message)
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="dkify", description="The agent does the work; dkify reports and verifies.")
+    # Subparsers take this class too (`add_subparsers` defaults to `type(self)`), so `dkify feature --help` is
+    # covered as well.
+    parser = _Parser(prog="dkify", description="The agent does the work; dkify reports and verifies.")
     sha = build_sha()
     parser.add_argument("--version", action="version", version=f"dkify {__version__}" + (f" ({sha[:12]})" if sha else ""))
     parser.add_argument("--json", action="store_true", help="emit NDJSON events instead of human lines")
