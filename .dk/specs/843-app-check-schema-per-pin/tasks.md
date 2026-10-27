@@ -14,7 +14,7 @@ Gate: `uv run --frozen dkify task verify <T>` through the verify-slot wrapper. N
 
 ## Phase 1 — Setup
 
-- [ ] T001 [kind:setup] [model:fast] [fallback:mid] [intent:verify] Record the baseline: `src/dkify`'s non-blank Python line count (18,542); that `uv run --frozen pytest -q -p no:cacheprovider tests/unit/test_app_check.py tests/unit/test_licensing.py` passes; and the reproduction on main (in a temporary project made with the `project` fixture idiom or a scratch directory outside the repo: `valid/dk-os-v1.1.toml` with no `.dk/platform/`, `dkify app check` exits 1 with `/database/needs/0/role_identifiers`; the same bytes with tag `platform-v9.9.9` exit 1; and the sha256 of the corpus v1.1.0 schema file `2c9be4e5…` against the `b36fbcc8…` the corpus `releases.json` lists for it) — `.dk/specs/843-app-check-schema-per-pin/research/baseline.md`
+- [x] T001 [kind:setup] [model:fast] [fallback:mid] [intent:verify] Record the baseline: `src/dkify`'s non-blank Python line count (18,542); that `uv run --frozen pytest -q -p no:cacheprovider tests/unit/test_app_check.py tests/unit/test_licensing.py` passes; and the reproduction on main (in a temporary project made with the `project` fixture idiom or a scratch directory outside the repo: `valid/dk-os-v1.1.toml` with no `.dk/platform/`, `dkify app check` exits 1 with `/database/needs/0/role_identifiers`; the same bytes with tag `platform-v9.9.9` exit 1; and the sha256 of the corpus v1.1.0 schema file `2c9be4e5…` against the `b36fbcc8…` the corpus `releases.json` lists for it) — `.dk/specs/843-app-check-schema-per-pin/research/baseline.md`
 
 ## Phase 2 — Red-first tests
 
