@@ -14,7 +14,7 @@ Gate: `uv run --frozen dkify task verify <T>` through the verify-slot wrapper. N
 
 ## Phase 1 — Setup
 
-- [ ] T001 [kind:setup] [model:fast] [fallback:mid] [intent:verify] Record the baseline: `src/dkify`'s non-blank Python line count (18,542 expected); that `uv run --frozen pytest -q -p no:cacheprovider tests/acceptance/test_swarm.py` passes (or which tests fail on main); and the reproduction on main: a scratch repo built like `make_repo` in `tests/acceptance/test_swarm.py` whose `.dk/config.local.toml` sets `[gates] lane = ["ok"]` and `budget = 3`, `swarm prepare --task T001`, then `dkify --json config get gates.lane` and `gates.budget` inside the lane (expect `[]` and `0`), and the lane's `verify_timeout_ms` against `gates.verify_timeout_ms` for the lane's own config; delete the scratch directory by its exact name — `.dk/specs/841-lane-config-carry/research/baseline.md`
+- [x] T001 [kind:setup] [model:fast] [fallback:mid] [intent:verify] Record the baseline: `src/dkify`'s non-blank Python line count (18,542 expected); that `uv run --frozen pytest -q -p no:cacheprovider tests/acceptance/test_swarm.py` passes (or which tests fail on main); and the reproduction on main: a scratch repo built like `make_repo` in `tests/acceptance/test_swarm.py` whose `.dk/config.local.toml` sets `[gates] lane = ["ok"]` and `budget = 3`, `swarm prepare --task T001`, then `dkify --json config get gates.lane` and `gates.budget` inside the lane (expect `[]` and `0`), and the lane's `verify_timeout_ms` against `gates.verify_timeout_ms` for the lane's own config; delete the scratch directory by its exact name — `.dk/specs/841-lane-config-carry/research/baseline.md`
 
 ## Phase 2 — Red-first tests
 
