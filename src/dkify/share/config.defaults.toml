@@ -39,6 +39,7 @@ require_tags = true
 plan_gate = "branch"
 
 [gates]
+# Gates run with turbo's and nx's caches off (`TURBO_FORCE=true`, `NX_SKIP_NX_CACHE=true`), so a cache replay cannot pass a gate; a gate that wants its cache sets the variable to `false` in its `run`.
 # Gate preset: auto (from the stack), python, uv-workspace, node, go, rust, or none.
 preset = "auto"
 # Extra gates appended after the preset: [{ name = "e2e", run = "pnpm e2e", timeout_s = 600 }]. `workers = 1` asks for one slot of the gate budget below; an extra gate without `workers` asks for all of it. The preset's gates ask for 1 (lint, typecheck) or min(4, budget) (tests); to change that, set preset = "none" and list them here with your own `workers`. forbid_output substrings, and the min_tests/max_skips counts, match the output ignoring case, as in 3.x.

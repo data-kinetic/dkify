@@ -1106,3 +1106,14 @@ tests = [
   "tests/unit/test_operator_signal_guidance.py::test_skills_name_the_stage_signals",
 ]
 notes = "`dkify stage status` reads due lines from verification notes and names the tasks the build plan or no stage covers; the stage, defer and build skills name these signals."
+
+[gate-caches-off]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_gates.py::test_a_turbo_gate_does_not_pass_on_a_cache_replay",
+  "tests/unit/test_gates.py::test_an_nx_gate_does_not_pass_on_a_cache_replay",
+  "tests/unit/test_gates.py::test_an_inherited_cache_setting_is_overridden",
+  "tests/unit/test_gates.py::test_a_gate_can_turn_its_own_cache_back_on",
+]
+notes = "Gates run with turbo's and nx's caches off (`TURBO_FORCE=true`, `NX_SKIP_NX_CACHE=true`); a gate turns its own cache back on in its `run` (#877 part 1; #834)."
