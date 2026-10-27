@@ -1,0 +1,17 @@
+{
+ "brief": ".dk/intents/029-project-pinned-dkify.md",
+ "intent_version": "1.0.0",
+ "feature": "849-project-dkify-pins",
+ "phases": {
+  "specify": "done",
+  "clarify": "done",
+  "plan": "done",
+  "tasks": "done",
+  "graph": "done",
+  "analyze": "done"
+ },
+ "assumptions": 3,
+ "analyze_rounds": 1,
+ "stopped": null,
+ "updated": "2026-10-25T15:46:31Z"
+}

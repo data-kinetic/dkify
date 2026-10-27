@@ -15,4 +15,6 @@
 # unmerged on 2026-10-08, when release/3.0 (3.x, security fixes only) stopped being a target,
 # and its setup-uv steps still install the newest uv. Move the version in its own PR, and let
 # CI going green on the new version be the evidence.
+# The CI template (src/dkify/share/templates/github-ci.yml) installs this same uv with a checksum;
+# tests/acceptance/test_ci_template.py fails until both move.
 required-version = "==0.12.23"

@@ -1,0 +1,19 @@
+# 2026-10-25: contracts/ci-template.md's "Install dkify (pinned, hash-checked)" step, its `run:` text read from the
+# target template and run under `bash -e` (as GitHub runs it) on macOS arm64, with PATH = python3 -> Homebrew 3.14 and
+# uv 0.12.23 only, RUNNER_TEMP and GITHUB_PATH in scratch, and .dkify-src a clone of this repository at f87126ed:
+#   python research/install_step_trial.py <target template> <workspace> <bin> <runner>
+exit 0
+Successfully installed pyyaml-6.0.3            # --require-hashes, from uv.lock's export
+Successfully installed dkify-3.10.1            # --no-index, the wheel built with the hashed build constraints
+No broken requirements found.                  # pip check
+GITHUB_PATH <runner>/dkify-venv/bin
+dkify 3.10.1 (f87126edc81f)                    # the stamped build commit
+source moved out of the workspace: True True
+# wall time 8.5 s.
+#
+# The step's guards, and the pin and token steps, run the same way (scratch script, cases -> exit, first error text):
+#   pin: no .github/dkify.pin -> 0; DKIFY_COMMIT=main -> 1 "DKIFY_COMMIT in dk.yml is not a 40-hex"; pin agrees -> 0;
+#        pin names 1111… -> 1 ".github/dkify.pin names 1111… but dk.yml installs f871…"; pin `main` -> 1 "names no 40-hex commit"
+#   token step (WHICH = the default GITHUB_TOKEN…) -> 1 "could not check out the dkify repository of data-kinetic at f871…"
+#   install: checkout HEAD != DKIFY_COMMIT -> 1 "not the pinned commit"; a commit without build constraints -> 1
+#        "has no containers/dkify/build-constraints.txt, so it cannot be built with every download hash-checked"
