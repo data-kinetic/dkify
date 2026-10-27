@@ -715,7 +715,6 @@ def test_an_older_runs_stash_is_named_not_restored(tmp_path: Path, command: str)
 LOCAL = ".dk/config.local.toml"
 LOCAL_GATES = '[gates]\nlane = ["ok"]\nbudget = 3\nbudget_timeout_s = 7\n'
 CARRY_CONFIG = '[gates]\npreset = "none"\nextra = [{ name = "ok", run = "true", timeout_s = 20 }]\n'
-RED = pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T003: swarm prepare does not copy the lead's .dk/config.local.toml into a lane")
 
 
 def _config_get(repo: Repo, root: Path, key: str):
@@ -737,7 +736,6 @@ def _prepare(repo: Repo, expect: int | None = 0) -> tuple[dict | None, list[dict
     return (results[-1] if results else None), [e for e in events if e.get("event") == "warning"], out
 
 
-@RED
 def test_a_lane_reads_the_leads_local_gate_settings(tmp_path: Path) -> None:
     repo = make_repo(tmp_path, TWO_WAVES, config=CARRY_CONFIG)
     (repo.root / LOCAL).write_text(LOCAL_GATES)
@@ -772,7 +770,6 @@ def test_a_lane_without_a_local_file_is_unchanged(tmp_path: Path) -> None:  # th
     assert _lane_verify_ms(repo, wt) == lane["verify_timeout_ms"]  # no local file: the two already agree
 
 
-@RED
 def test_the_carried_file_is_a_copy_never_a_link(tmp_path: Path) -> None:
     # case 1: the lead's file is a link to a file outside the repository
     outside = tmp_path / "outside"
@@ -789,7 +786,6 @@ def test_the_carried_file_is_a_copy_never_a_link(tmp_path: Path) -> None:
     assert target.read_text() == LOCAL_GATES and (repo.root / LOCAL).is_symlink() and (repo.root / LOCAL).resolve() == target.resolve()
 
 
-@RED
 def test_a_link_tracked_in_head_is_replaced_by_the_copy_not_written_through(tmp_path: Path) -> None:
     # HEAD itself tracks a link at that path; the lane's copy replaces it and writes nothing through it
     (tmp_path / "outside").mkdir()
@@ -809,7 +805,6 @@ def test_a_link_tracked_in_head_is_replaced_by_the_copy_not_written_through(tmp_
     assert guarded.read_text() == "# not the lead's settings\n"  # nothing written through the link
 
 
-@RED
 def test_an_unreadable_local_file_skips_the_carry_and_warns(tmp_path: Path) -> None:
     # a dangling link: not a file, so there is nothing to carry; prepare still succeeds
     (tmp_path / "d").mkdir()
@@ -821,7 +816,6 @@ def test_an_unreadable_local_file_skips_the_carry_and_warns(tmp_path: Path) -> N
     assert lane.get("local_config") == "absent" or str(lane.get("local_config")).startswith("skipped")  # main: no key
 
 
-@RED
 def test_verify_and_merge_never_commit_the_carried_file(tmp_path: Path) -> None:
     repo = make_repo(tmp_path, TWO_WAVES, config=CARRY_CONFIG)
     local = repo.root / LOCAL
@@ -841,7 +835,6 @@ def test_verify_and_merge_never_commit_the_carried_file(tmp_path: Path) -> None:
     assert local.read_bytes() == before
 
 
-@RED
 def test_a_later_edit_in_the_lead_does_not_reach_a_prepared_lane(tmp_path: Path) -> None:
     repo = make_repo(tmp_path, TWO_WAVES, config=CARRY_CONFIG)
     local = repo.root / LOCAL

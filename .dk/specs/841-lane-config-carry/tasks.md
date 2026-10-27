@@ -22,7 +22,7 @@ Gate: `uv run --frozen dkify task verify <T>` through the verify-slot wrapper. N
 
 ## Phase 3 — Code
 
-- [ ] T003 [US1] [US2] [US3] [needs:T002] [kind:code] [model:mid] [fallback:premium] Add the carry (plan.md, Design): `_carry_local_config` after `_write_text` in `swarm.py`; in `prepare` the manifest field, the call right after `git worktree add`, the `brief_text` argument and the `local_config` key in the lane's result entry; in `brief_text` the bullet. Remove T002's markers. Record the core count in the commit message (FR-001–FR-007) — `src/dkify/swarm.py`, `tests/acceptance/test_swarm.py`
+- [x] T003 [US1] [US2] [US3] [needs:T002] [kind:code] [model:mid] [fallback:premium] Add the carry (plan.md, Design): `_carry_local_config` after `_write_text` in `swarm.py`; in `prepare` the manifest field, the call right after `git worktree add`, the `brief_text` argument and the `local_config` key in the lane's result entry; in `brief_text` the bullet. Remove T002's markers. Record the core count in the commit message (FR-001–FR-007) — `src/dkify/swarm.py`, `tests/acceptance/test_swarm.py`
 
 ## Phase 4 — Docs and proof
 

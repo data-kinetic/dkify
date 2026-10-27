@@ -78,6 +78,21 @@ def _write_text(path: Path, text: str) -> None:
     os.replace(tmp, path)
 
 
+def _carry_local_config(project: Path, wt: Path) -> str:
+    """The lead's `.dk/config.local.toml` into a lane (#846, #832): content, never a link, once. `copied|absent|skipped: why`."""
+    src = project / ".dk" / "config.local.toml"
+    if not src.is_file():  # follows a link; a dangling one is not a file
+        return "absent"
+    try:
+        if (wt / ".dk").is_symlink():
+            return "skipped: the lane's .dk is a link"
+        _write_text(wt / ".dk" / "config.local.toml", src.read_text(encoding="utf-8"))  # temp + replace: a link at the path is replaced
+    except (OSError, UnicodeError) as exc:
+        emit.warn(f"{wt.name}: lead's .dk/config.local.toml not carried into the lane: {exc}")
+        return f"skipped: {exc}"
+    return "copied"
+
+
 def _rel(project: Path, path: Path) -> str:
     try:
         return str(path.relative_to(project))
@@ -291,7 +306,16 @@ def plan_pointer(feature_dir: Path, row) -> str:
                           else " — read the approach section")
 
 
-def brief_text(m: dict, feature_dir: Path, row, lane: str, wt: Path, verify_ms: int = 600_000, over: bool = False) -> str:
+def _local_config_bullet(carried: str) -> list[str]:
+    if carried == "copied":
+        return ["- Local config: `.dk/config.local.toml` copied from the lead at prepare (a snapshot: later edits in the lead's tree do not reach this lane)"]
+    if carried == "absent":
+        return ["- Local config: none (the lead has no `.dk/config.local.toml`)"]
+    return [f"- Local config: NOT carried ({carried.removeprefix('skipped: ')}): this lane reads the packaged, machine, server and project settings only"]
+
+
+def brief_text(m: dict, feature_dir: Path, row, lane: str, wt: Path, verify_ms: int = 600_000, over: bool = False,
+               carried: str = "absent") -> str:
     feature, run, wave, task = m["feature"], m["run"], m["wave"], row.id
     lines = acceptance(feature_dir, row)
     cited = ", ".join(sorted(set(REQ_ID.findall(row.raw)))) or "none"
@@ -305,6 +329,7 @@ def brief_text(m: dict, feature_dir: Path, row, lane: str, wt: Path, verify_ms: 
         f"- Lane: `{lane}` (worker agent `dk-worker-{lane}`)",
         f"- Worktree: `{wt}` — work ONLY inside this path",
         f"- Branch: `dkify/wt/{run}-{task}` (dkify merges it; you never do)",
+        *_local_config_bullet(carried),
         "",
         "## Task",
         "",
@@ -492,7 +517,8 @@ def prepare(project: Path, args: argparse.Namespace) -> int:
     base = git(project, "rev-parse", "HEAD").stdout.strip()
     m = {"schema": "dk.swarm-run.v1", "run": run, "feature": view.feature, "wave": label, "base": base,
          "lead_branch": branch, "tasks": wave, "cap": cap, "created": time.time(), "status": "prepared",
-         "stash": None, "stash_restored": False, "stage": bool(args.stage)}
+         "stash": None, "stash_restored": False, "stage": bool(args.stage),
+         "local_config": (project / ".dk" / "config.local.toml").is_file()}
     save_manifest(project, m)
     emit.event("swarm.prepare", f"swarm {run}: wave {label}: {', '.join(wave)} (at most {cap} per wave)",
                run=run, feature=view.feature, wave=label, tasks=wave, base=base)
@@ -504,14 +530,15 @@ def prepare(project: Path, args: argparse.Namespace) -> int:
         br = f"dkify/wt/{run}-{tid}"
         started = time.time()
         git(project, "worktree", "add", "-q", "-b", br, str(wt), base)
+        carried = _carry_local_config(project, wt)
         brief = rdir / tid / "brief.md"
-        _write_text(brief, brief_text(m, feature_dir, row, lane, wt, verify_ms, over))
+        _write_text(brief, brief_text(m, feature_dir, row, lane, wt, verify_ms, over, carried))
         board_append(project, run, task=tid, lane=lane, worktree=str(wt), branch=br, brief=str(brief),
                      status="prepared", wave=label, created_start=started, created_end=time.time())
         emit.event("swarm.worktree", f"  {tid}: worktree {_rel(project, wt)} on {br}", run=run, task=tid,
                    worktree=str(wt), branch=br)
         out.append({"task": tid, "lane": lane, "agent": f"dk-worker-{lane}", "worktree": str(wt),
-                    "brief": str(brief), "branch": br, "status": "ready", "verify_timeout_ms": verify_ms})
+                    "brief": str(brief), "branch": br, "status": "ready", "verify_timeout_ms": verify_ms, "local_config": carried})
     if commands:
         def setup(entry: dict) -> str | None:
             env = {**os.environ, "DKIFY_SWARM_RUN": run, "DKIFY_WAVE": str(label), "DK_TASK_ID": entry["task"],
