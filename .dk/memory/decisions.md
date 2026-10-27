@@ -369,3 +369,18 @@ Feature 849 (#901, intent 029). `cli._run` resolves the repo's dkify pin (`[dkif
 Feature 849 (#901). Over an existing install, `install.sh` shows each repo's pin status and the settings that change because a packaged default changed (`config.review`'s `inherited-change`), each with the `.dk/config.local.toml` line that keeps the old value. It applies through `dkify upgrade --apply` for trusted refs. For `DKIFY_SOURCE`, or an installed build without `upgrade` (3.10.0), it uses a read-only `setup --sync-all --plan` from the candidate. The intent's hand-kept behaviour-changes register is dropped.
 **Why**: default changes are already detected, and consent, journal and rollback already exist; a register would duplicate them and drift.
 **Consequences**: behaviour changes that are not settings (a patch format, for example) are still the job of UPGRADING.md and CHANGELOG. The owner ruled on 2026-10-25 ("Warn and make clear … but proceed anyway"): the install warns clearly with the listing, then proceeds, with no consent gate.
+
+## D-20261027-id-follows-the-file — a new decision or lesson id follows the format the file's existing headings use (2026-10-27)
+**Decision**: feature 844 (#878, #850). `/dk-plan`, `/dk-constitution`, `/dk-stage`, `/dk-build`, `/lessons-learned`, the two memory seeds and the stage-status template tell an agent to give a new id the format the file's existing headings use (`D###`/`L###` with the next free number); a file with no ids, or with date ids, takes `D-YYYYMMDD-<slug>` (`L-YYYYMMDD-<slug>`). The seeds keep the date form in their example.
+**Why**: a tool must not tell agents to break a project's own gate (dkav3's `memory_entries` refused date ids, 23 Oct). No dkify code parses ids, so the fix is guidance only; #706's collision-free ids stay the default where no project chose otherwise.
+**Consequences**: a numbered project renumbers on merge, as dk-web-v3 and dkav3 already do. An existing id is never renumbered.
+
+## D-20261027-build-prompt-pattern-in-hooks — the `/dk-build` pattern is one constant in `hooks.py` (2026-10-27)
+**Decision**: feature 844 (#826). `hooks.BUILD_PROMPT` holds the pattern; `hooks.prompt` tests it before importing `dkify.nudge`, and `nudge.on_prompt` reads the same constant.
+**Why**: importing `dkify.nudge` costs 27-38 ms warm and 174 ms cold and only `/dk-build` prompts need it. One definition cannot drift; a copy per module needs a pinning test.
+**Consequences**: +4 core lines. `hook prompt` output and exit codes are unchanged.
+
+## D-20261027-prompt-red-first-is-sys-modules — the red-first proof for #826 is the import, not the clock (2026-10-27)
+**Decision**: feature 844. The red-first test runs `hooks.prompt` in a subprocess and asserts `dkify.nudge` is not in `sys.modules`; `test_prompt_p95_latency` is a guard next to the plan-gate and tag-gate p95 tests.
+**Why**: a module-import fact does not depend on machine load; a p95 over 20 runs may pass on main on a warm machine.
+**Consequences**: the p95 test is not claimed as red on main.
