@@ -77,7 +77,6 @@ def _slow_brief(project, monkeypatch):
     return rec, detail
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T003: hook_slow carries no ms, budget or load (#836, #837, #842)")
 def test_hook_slow_message_and_detail_carry_ms_budget_and_load(project, monkeypatch):
     monkeypatch.setattr("os.getloadavg", lambda: (3.14, 2.0, 1.0))
     rec, detail = _slow_brief(project, monkeypatch)
@@ -88,7 +87,6 @@ def test_hook_slow_message_and_detail_carry_ms_budget_and_load(project, monkeypa
     assert "'budget_ms': -1" in detail and "'load1': 3.1" in detail
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T003: hook_slow carries no ms, budget or load (#836, #837, #842)")
 def test_hook_slow_without_a_load_average_says_unknown(project, monkeypatch):
     def no_load():
         raise OSError("no load average here")

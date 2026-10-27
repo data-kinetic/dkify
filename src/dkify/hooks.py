@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import functools
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -793,9 +794,14 @@ def run(name: str, agent: str | None = None) -> int:
     if elapsed > HOOK_BUDGET_MS:  # over budget in the handler alone (startup comes on top): record it
         from dkify import feedback
 
-        feedback.record("hook_slow", f"hook {name}", message=f"hook {name} took over {HOOK_BUDGET_MS} ms",
-                        project=root, ms=round(elapsed), tag_commands_ms=round(theirs), generator_ms=round(model),
-                        agent=agent)
+        try:
+            load = f"{os.getloadavg()[0]:.1f}"
+        except (AttributeError, OSError):
+            load = ""
+        feedback.record("hook_slow", f"hook {name}", project=root, ms=round(elapsed), tag_commands_ms=round(theirs),
+                        generator_ms=round(model), agent=agent, budget_ms=HOOK_BUDGET_MS, **({"load1": float(load)} if load else {}),
+                        message=f"hook {name} took {round(elapsed)} ms (budget {HOOK_BUDGET_MS} ms), "
+                        + (f"1-minute load {load}" if load else "load unknown"))
     if code:
         emit._append_event({"ts": emit._now(), "event": "hook.block" if code == BLOCK else "hook.fail",
                             "hook": name, "code": code, "paths": edited_paths(payload)})

@@ -22,7 +22,7 @@ Gate: `uv run --frozen dkify task verify <T>` through the verify-slot wrapper. N
 
 ## Phase 3 — Code
 
-- [ ] T003 [US1] [needs:T002] [kind:code] [model:mid] [fallback:premium] Add the numbers (plan.md, Design): in `hooks.py` where `hook_slow` is recorded, read the 1-minute load average (guarded), build the message and add `budget_ms` and `load1` to the data. Remove T002's markers. Record the core count in the commit message (FR-001–FR-004) — `src/dkify/hooks.py`, `tests/unit/test_feedback.py`
+- [x] T003 [US1] [needs:T002] [kind:code] [model:mid] [fallback:premium] Add the numbers (plan.md, Design): in `hooks.py` where `hook_slow` is recorded, read the 1-minute load average (guarded), build the message and add `budget_ms` and `load1` to the data. Remove T002's markers. Record the core count in the commit message (FR-001–FR-004) — `src/dkify/hooks.py`, `tests/unit/test_feedback.py`
 
 ## Phase 4 — Docs and proof
 
