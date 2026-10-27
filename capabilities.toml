@@ -1081,6 +1081,16 @@ tests = [
 ]
 notes = "`dkify heal`: an isolated-worktree repair validated by the full gates before dk.heal.patch.v1 is written or the commit lands."
 
+[hook-slow-numbers]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_feedback.py::test_hook_slow_message_and_detail_carry_ms_budget_and_load",
+  "tests/unit/test_feedback.py::test_hook_slow_without_a_load_average_says_unknown",
+  "tests/unit/test_feedback.py::test_hook_slow_fingerprint_is_unchanged",
+]
+notes = "A hook_slow report carries the measured milliseconds, the budget and the 1-minute load average (or says load unknown); the fingerprint is unchanged."
+
 [operator-signals]
 status = "green"
 stage = "L13"
