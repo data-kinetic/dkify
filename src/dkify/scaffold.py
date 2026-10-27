@@ -13,6 +13,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import shutil
 import tempfile
 import time
@@ -22,7 +23,7 @@ from dkify import __version__, build_sha, config, context, emit, paths, render, 
 
 SYNC_RECORD = ".dk/.sync.json"
 CI_WORKFLOW = ".github/workflows/dk.yml"
-CI_PIN = ".github/dkify.pin"  # the data-kinetic/dkify commit CI_WORKFLOW installs
+CI_PIN = ".github/dkify.pin"  # the data-kinetic/dkify commit CI_WORKFLOW installs (written with the commit dk.yml names)
 UNION_MERGE = (".dk/memory/decisions.md merge=union", ".dk/memory/lessons.md merge=union")  # .gitattributes (#706)
 PROJECT_CONFIG = """\
 # dkify project config. `dkify config` shows every value and which layer set it;
@@ -351,16 +352,24 @@ def _permission_hint(exc: BaseException) -> str:
 def seed_ci(root: Path, tx: Transaction, ci: bool = False) -> None:
     """CI is the backstop for what hooks cannot see. Seeded once, then the project's own: sync
     never rewrites it. Written with --ci, `ci = true`, or when the repo already has .github/.
-    It installs the commit CI_PIN names, this dkify's own: a branch would change CI under the project."""
+    The template's commit is replaced by this dkify's own build commit (the packaged one when unstamped),
+    in dk.yml and CI_PIN: a branch would change CI under the project."""
     wants = ci or config.get(config.load(root)[0], "ci") is True or (root / ".github").is_dir()
     if wants and not (root / CI_WORKFLOW).exists():
-        tx.write(CI_WORKFLOW, paths.resolve("templates/github-ci.yml", root)[1].read_bytes())
-        sha = build_sha()
-        if sha and not (root / CI_PIN).exists():
+        text = paths.resolve("templates/github-ci.yml", root)[1].read_text()
+        packaged = re.search(r"DKIFY_COMMIT:\s*([0-9a-f]{40})", text)[1]
+        stamped = build_sha()
+        sha = stamped or packaged
+        tx.write(CI_WORKFLOW, text.replace(packaged, sha))
+        old = re.search(r"^[0-9a-f]{40}$", (root / CI_PIN).read_text() if (root / CI_PIN).exists() else "", re.M)
+        if not (root / CI_PIN).exists():
             tx.write(CI_PIN, f"# The data-kinetic/dkify commit {CI_WORKFLOW} installs; bump it to upgrade.\n{sha}\n")
-        elif not sha:
-            emit.warn(f"this dkify has no build commit (install.sh stamps one), so {CI_PIN} is not written and "
-                      f"{CI_WORKFLOW} fails until that file names the data-kinetic/dkify commit CI should run")
+        elif not old or old[0] != sha:
+            emit.warn(f"{CI_PIN} names {old[0][:12] if old else 'no commit'}, {CI_WORKFLOW} installs {sha[:12]}: the job fails until they agree")
+        if not stamped:
+            emit.warn(f"this dkify has no build commit (install.sh stamps one), so {CI_WORKFLOW} installs {sha[:12]}, the packaged template's commit")
+        emit.warn(f"{CI_WORKFLOW} checks out dkify's private repository: set a repository or organisation secret DKIFY_TOKEN "
+                  "(a fine-grained token with Contents: read on data-kinetic/dkify); without it the first run fails and names the secret")
 
 
 def init(root: Path, agents: list[str] | None, force: bool = False, ci: bool = False) -> int:
