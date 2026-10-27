@@ -1,0 +1,123 @@
+[
+ {
+  "id": "A1",
+  "severity": "info",
+  "title": "graph check: clean (6 rows, 0 errors, 0 warnings; 5 waves)",
+  "location": {
+   "path": ".dk/specs/831-ci-pinned-install/tasks.md",
+   "line": 1
+  },
+  "source": "graph",
+  "fix": "none"
+ },
+ {
+  "id": "A2",
+  "severity": "medium",
+  "title": "Red tests would have raised StopIteration or KeyError on the old template, which strict xfail(raises=AssertionError) reports as a failure",
+  "location": {
+   "path": ".dk/specs/831-ci-pinned-install/tasks.md",
+   "line": 23
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 1: T002 reaches every new step, env key and line through an assertion first."
+ },
+ {
+  "id": "A3",
+  "severity": "medium",
+  "title": "The docs row sat behind both code rows: phase headings are wave barriers and [P] is decoration (graph.py:7-9)",
+  "location": {
+   "path": ".dk/specs/831-ci-pinned-install/tasks.md",
+   "line": 25
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 1: T005 moved into Phase 3 with [needs:T002]; it shares wave 3 with T003."
+ },
+ {
+  "id": "A4",
+  "severity": "medium",
+  "title": "A fork PR gets no secrets, so the token error would say no DKIFY_TOKEN is set when one is",
+  "location": {
+   "path": ".dk/specs/831-ci-pinned-install/contracts/ci-template.md",
+   "line": 1
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 1: WHICH says no DKIFY_TOKEN is available to this run (a fork PR gets none); B3 re-run on the changed text: proven."
+ },
+ {
+  "id": "A5",
+  "severity": "medium",
+  "title": "plan.md named a red-first-T003.md and put the doctor test in T003; neither exists",
+  "location": {
+   "path": ".dk/specs/831-ci-pinned-install/plan.md",
+   "line": 1
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 1: the doctor test is T002's test_doctor_reads_the_rendered_commit; one red-first file."
+ },
+ {
+  "id": "A6",
+  "severity": "low",
+  "title": "Contract invariant 7 (three steps unchanged) was called a test; it is checked by T003's diff and the existing step tests",
+  "location": {
+   "path": ".dk/specs/831-ci-pinned-install/contracts/ci-template.md",
+   "line": 1
+  },
+  "source": "dk-analyze",
+  "fix": "Fixed in round 1: the contract says how 7 is checked."
+ },
+ {
+  "id": "A7",
+  "severity": "info",
+  "title": "The target text is proven by B3 before any build (research/b3-draft.log); its install step ran end to end on f87126ed (research/install-step-trial.log); a tampered build-constraint hash is refused (research/recipe-trial.log)",
+  "location": {
+   "path": ".dk/specs/831-ci-pinned-install/research.md",
+   "line": 1
+  },
+  "source": "dk-analyze",
+  "fix": "none"
+ },
+ {
+  "id": "A8",
+  "severity": "info",
+  "title": "The pinned actions accept every input the template uses (setup-uv version/checksum/enable-cache, setup-python python-version, checkout repository/ref/token/path/persist-credentials/fetch-depth), read from each action.yml at its pinned commit on 2026-10-25",
+  "location": {
+   "path": ".dk/specs/831-ci-pinned-install/research.md",
+   "line": 1
+  },
+  "source": "dk-analyze",
+  "fix": "none"
+ },
+ {
+  "id": "A9",
+  "severity": "low",
+  "title": "setup-python's interpreter download is not hash-checked by the workflow",
+  "location": {
+   "path": ".dk/specs/831-ci-pinned-install/plan.md",
+   "line": 1
+  },
+  "source": "dk-analyze",
+  "fix": "Accepted residual: same trust as the pinned action and as B3's own control; named under Risks."
+ },
+ {
+  "id": "A10",
+  "severity": "info",
+  "title": "GitHub App credentials and the platform templates' install (#859) stay out of scope",
+  "location": {
+   "path": ".dk/specs/831-ci-pinned-install/plan.md",
+   "line": 1
+  },
+  "source": "dk-analyze",
+  "fix": "none; named under For Nick with options and costs."
+ },
+ {
+  "id": "A11",
+  "severity": "info",
+  "title": "Every FR and SC maps to a task: FR-001/005-010 T002+T003, FR-002/004 T002+T004, FR-011 T004+T006, SC-001-004 T006",
+  "location": {
+   "path": ".dk/specs/831-ci-pinned-install/tasks.md",
+   "line": 1
+  },
+  "source": "dk-analyze",
+  "fix": "none"
+ }
+]
