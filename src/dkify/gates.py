@@ -629,7 +629,7 @@ def merge_unverified(project: Path) -> str | None:
 
 
 def cmd_list(args) -> int:
-    from dkify import config
+    from dkify import budget, config
 
     project = paths.require_project()
     cfg, _ = config.load(project)
@@ -638,6 +638,7 @@ def cmd_list(args) -> int:
     except GateConfigError as exc:
         emit.event("error", str(exc), log=False)
         return 2
+    size = budget.size(cfg)
     if not emit.JSON:
         emit.say(f"preset: {chosen}" + ("" if gates else " — no gates: `dkify task verify` checks the diff only"))
         for gate in gates:
@@ -653,8 +654,9 @@ def cmd_list(args) -> int:
             if gate.forbid_output:
                 policy.append(f"forbid={gate.forbid_output}")
             emit.say(f"  {gate.name:<12} {gate.run}  (timeout {gate.timeout_s}s){scope}"
-                     + (f"  {' '.join(policy)}" if policy else "") + f"  [{gate.source}]")
-    emit.result({"preset": chosen, "gates": [g.as_dict() for g in gates], "verify_timeout_ms": verify_timeout_ms(cfg, gates)})
+                     + (f"  {' '.join(policy)}" if policy else "") + f"  [{gate.source}]"
+                     + f"  {min(gate.workers, size)} of {size} slots")
+    emit.result({"preset": chosen, "gates": [g.as_dict() for g in gates], "budget": size, "verify_timeout_ms": verify_timeout_ms(cfg, gates)})
     return 0
 
 

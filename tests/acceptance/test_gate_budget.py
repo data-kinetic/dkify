@@ -217,7 +217,6 @@ def test_an_undeclared_gate_in_another_home_runs_with_its_share_inside_its_ances
     assert "inner got 2" in inner_log, inner_log  # without T004: "inner got 4", the ancestor's whole grant
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T005: gates list names no gate's slots")
 def test_gates_list_names_each_gates_slot_request(tmp_path: Path) -> None:
     """#870: `gates list` did not say what a gate asks of the budget, and `--json` gave `null` for an undeclared gate.
     Each line now ends with its slots, a request above the budget showing all the budget can grant; `--json` gives

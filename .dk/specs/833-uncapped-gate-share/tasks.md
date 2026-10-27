@@ -33,7 +33,7 @@ Gate: `uv run --frozen dkify task verify <T>` (this checkout's dkify), with the 
 
 ## Phase 4 — US3: what each gate asks for
 
-- [ ] T005 [US3] [needs:T004] [kind:code] [model:mid] [fallback:premium] Show each gate's slots in `dkify gates list` (plan.md, Components: `cmd_list`): each text line ends with `  <min(workers, budget)> of <budget> slots` after `[<source>]`, so a request above the budget shows what the budget can grant, and the JSON result gains `"budget": budget.size(cfg)` beside `gates`, whose `workers` stay each gate's request (f87126ed `gates.py:630-657`). Remove the marker of T003's list test. Record the core count in the commit message (FR-006) — `src/dkify/gates.py`, `tests/acceptance/test_gate_budget.py`
+- [x] T005 [US3] [needs:T004] [kind:code] [model:mid] [fallback:premium] Show each gate's slots in `dkify gates list` (plan.md, Components: `cmd_list`): each text line ends with `  <min(workers, budget)> of <budget> slots` after `[<source>]`, so a request above the budget shows what the budget can grant, and the JSON result gains `"budget": budget.size(cfg)` beside `gates`, whose `workers` stay each gate's request (f87126ed `gates.py:630-657`). Remove the marker of T003's list test. Record the core count in the commit message (FR-006) — `src/dkify/gates.py`, `tests/acceptance/test_gate_budget.py`
 
 ## Phase 5 — Polish
 
