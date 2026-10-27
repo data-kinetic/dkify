@@ -345,3 +345,13 @@ Nick ruled on 2026-10-24, reviewing PR #881: "increase budget to 20000". `CORE_L
 **Decision**: feature 826 (#758). `dkify check`'s tags leg is unchanged. When no active error-severity tag exists and `check.require_tags` is not false, the AGENTS block says `dkify check` fails its tags leg until one is active and names both fixes, doctor reports one warning, `/dk-build` stops before any code when check's tags leg fails for want of a tag, and `/dk-constitution` says it when it ends with none. With every tag inactive the block says no tag is active instead of rendering an empty table.
 **Why**: the zero-tag failure is intended and tested (triage of 2026-10-21), but the context presented it as a normal state and a build ran six stages before CI said otherwise.
 **Consequences**: doctor exits 1 on such a project where it may have exited 0 (UPGRADING.md). A project that opted out (`require_tags = false`) sees no change.
+
+## D-20261025-pin-dispatch-in-cli — a pinned repo's build is chosen in `cli._run`, not in the hook shim
+Feature 849 (#901, intent 029). `cli._run` resolves the repo's dkify pin (`[dkify] pin`, then `.github/dkify.pin`, then `dkify-tools.json`) and execs a kept build under `<DKIFY_HOME>/versions/<sha>/` when the pin is another build. `versions`, `setup`, `upgrade` and `doctor` stay on the machine build.
+**Why**: TOML, JSON and worktree reading are reliable in Python and fragile in sh. Measured startup through the shim is 10–20 ms, so one extra exec stays inside the 60 ms and 80 ms budgets, and only pinned repos pay it.
+**Consequences**: a pinned build that is absent makes every dkify call there exit 2 with `dkify versions add <pin>`, never a silent fallback.
+
+## D-20261025-install-impact-reuses-upgrade — install-time impact comes from `dkify upgrade` and `inherited-change`
+Feature 849 (#901). Over an existing install, `install.sh` shows each repo's pin status and the settings that change because a packaged default changed (`config.review`'s `inherited-change`), each with the `.dk/config.local.toml` line that keeps the old value. It applies through `dkify upgrade --apply` for trusted refs. For `DKIFY_SOURCE`, or an installed build without `upgrade` (3.10.0), it uses a read-only `setup --sync-all --plan` from the candidate. The intent's hand-kept behaviour-changes register is dropped.
+**Why**: default changes are already detected, and consent, journal and rollback already exist; a register would duplicate them and drift.
+**Consequences**: behaviour changes that are not settings (a patch format, for example) are still the job of UPGRADING.md and CHANGELOG. The owner ruled on 2026-10-25 ("Warn and make clear … but proceed anyway"): the install warns clearly with the listing, then proceeds, with no consent gate.
