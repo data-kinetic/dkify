@@ -384,3 +384,8 @@ Feature 849 (#901). Over an existing install, `install.sh` shows each repo's pin
 **Decision**: feature 844. The red-first test runs `hooks.prompt` in a subprocess and asserts `dkify.nudge` is not in `sys.modules`; `test_prompt_p95_latency` is a guard next to the plan-gate and tag-gate p95 tests.
 **Why**: a module-import fact does not depend on machine load; a p95 over 20 runs may pass on main on a warm machine.
 **Consequences**: the p95 test is not claimed as red on main.
+
+## D-20261027-heal-tests-bound-silence — the heal tests bound a subprocess by its silence, not its total time (2026-10-27)
+**Decision**: feature 844 (the `test_heal.py:45` flake, coordinator ruling 27 Oct). The `red` fixture's `dk()` runs dkify through `run_bounded`, which kills a child and raises `TimeoutExpired` only after `SILENT_S = 300` s without new output, instead of `timeout=120` on the total run. Test-side only; `src/dkify` is untouched.
+**Why**: a heal runs the full `task verify` twice, so a loaded machine passes 120 s on a healthy run. The cap only guarded against a hang, and a hang is silence; the one user command (the fixture gate) ends at its own `timeout_s = 60`. The red-first test plants slowness with stubs that sleep, so it does not depend on load.
+**Consequences**: no core lines. A hung dkify is caught after 5 minutes of silence instead of 2 minutes of total time. Other tests with a fixed `timeout=` are not changed here.

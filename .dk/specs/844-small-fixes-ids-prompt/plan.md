@@ -4,7 +4,7 @@
 
 ## Summary
 
-Guidance: one sentence, the same stable phrase, in eight bodies. Code: `hooks.prompt` tests a shared `/dk-build` pattern before importing `dkify.nudge`. About +4 core lines.
+Guidance: one sentence, the same stable phrase, in eight bodies. Code: `hooks.prompt` tests a shared `/dk-build` pattern before importing `dkify.nudge`. About +4 core lines. Third item: the `test_heal.py` flake (data-kinetic coordinator ruling, 27 Oct), test-side only.
 
 ## The budget question
 
@@ -68,6 +68,17 @@ and in `nudge.on_prompt`: `from dkify import hooks` (it already does this at lin
 | 1 | D-20261027-id-follows-the-file: a new decision or lesson id follows the format the file's existing headings use; date ids only for a file with no ids or with date ids; the seeds keep the date example | a tool must not tell agents to break the project's own gate (#878); #706's collision-free ids stay the default where no project chose otherwise | detect the format in code (nothing parses ids; the agent reads the file it appends to); revert to numbers everywhere (reopens #706's collisions) |
 | 2 | D-20261027-build-prompt-pattern-in-hooks: the `/dk-build` pattern is one constant in `hooks.py`, tested in `hooks.prompt` before `nudge` is imported; `nudge.on_prompt` reads the same constant | `dkify.nudge` costs 27-38 ms warm and 174 ms cold to import and only `/dk-build` prompts need it (#826); one definition cannot drift | a copy in each module with an equality test (two definitions to keep); moving the pattern to a new light module (a file for one line) |
 | 3 | D-20261027-prompt-red-first-is-sys-modules: the red-first proof for #826 is a subprocess check that `dkify.nudge` is not in `sys.modules` after an ordinary prompt; `test_prompt_p95_latency` is a guard | a module-import fact does not depend on machine load; a p95 over 20 runs may pass on main on a warm machine | a monkeypatched slow import as the proof (same fact, more machinery) |
+| 4 | D-20261027-heal-tests-bound-silence: the heal tests' subprocess helper bounds a run by its silence, not its total time (`run_bounded`, `SILENT_S = 300`), test-side only | the fixed 120 s total cap fails a healthy run on a loaded machine (the flake at `test_heal.py:45`) while only guarding against a hang; silence is what a hang looks like, and the gate's own `timeout_s = 60` bounds the one silent phase | a bigger fixed cap (still load-dependent, hides a hang for longer); scaling the cap by `os.getloadavg()` (the outcome still depends on load); a `src/dkify` change (nothing in dkify is slow: it is the test that is impatient) |
+
+**The heal flake** (`tests/unit/test_heal.py:45`, `dk()` inside the `red` fixture): every heal test runs `python -m dkify task begin`/`verify`/`heal` as subprocesses with a total cap `timeout=120`. A heal runs the full `task verify` twice (the red attempt, then in the heal worktree), each with interpreter start, git and the gate subprocess, so under machine load (load 40+ on the shared Mac) a healthy run passes 120 s and the test errors with `TimeoutExpired`, which says nothing about heal. The 120 only protects against a hung child: the only user command, the fixture gate, already ends at its own `timeout_s = 60`, and `[gates] budget_timeout_s` ends a budget wait. The fixture's `DKIFY_HOME` is per test, so no cross-test slot contention is involved.
+
+Fix, in `test_heal.py` only: a module function
+
+```python
+def run_bounded(argv, *, silent_s, **kw) -> CompletedProcess  # Popen, output to two temp files, poll 0.1 s
+```
+
+kills the child and raises `subprocess.TimeoutExpired` only when its stdout+stderr size has not grown for `silent_s`; it returns `CompletedProcess` like `subprocess.run`. `dk()` calls it with `SILENT_S = 300` (5 x the gate's 60 s timeout). A slow but progressing run is no failure; a hang is still caught. The red-first test plants the slowness with stubs (`python -c` loops that sleep 0.2 s and print for 3 s, and one that sleeps silently), with a 1 s guard, so it does not depend on machine load. On this head `run_bounded` does not exist, so the test fails by assertion (`hasattr`). Rejected alternatives are in Decisions.
 
 ## Risks
 

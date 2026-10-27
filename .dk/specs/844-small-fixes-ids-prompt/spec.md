@@ -20,6 +20,13 @@
 1. **Given** a UserPromptSubmit payload whose prompt is not `/dk-build` or `$dk-build`, **When** `hook prompt` runs, **Then** it returns 0 without `dkify.nudge` being imported.
 2. **Given** a `/dk-build` or `$dk-build` prompt with a session id, **Then** behaviour is unchanged: `.dk/runs/nudge.auto` is claimed for the session.
 
+### US3 — The heal tests do not fail on a loaded machine (P2)
+
+**Acceptance scenarios**:
+
+1. **Given** a `dkify` subprocess that keeps emitting events for longer than the old fixed 120 s, **When** the `red` fixture or a heal test runs it, **Then** the test waits for it and does not raise `TimeoutExpired`.
+2. **Given** a subprocess that is silent for longer than the guard, **Then** the helper still kills it and raises `TimeoutExpired`: a real hang is still caught.
+
 ### Edge cases
 
 - A decision log with mixed ids (old `D###`, new date ids) follows the form of its newest heading; an existing id is never renumbered.
@@ -31,6 +38,7 @@
 - **FR-002**: The memory seeds' example heading stays on the date form. *(US1)*
 - **FR-003**: `hooks.prompt` MUST test the `/dk-build` pattern before importing `dkify.nudge`, and the pattern MUST be one definition shared with `nudge.on_prompt`. *(US2)*
 - **FR-004**: No code parses decision or lesson ids; no doctor code, no configuration key, no dependency; `src/dkify` within `CORE_LINES` (estimate +4). Every skill body stays within the 9 KiB lint budget. *(all)*
+- **FR-005**: The `tests/unit/test_heal.py` subprocess helper bounds a run by the time it is silent (no new output), not by its total duration; the guard is larger than the longest silent phase dkify bounds itself (the fixture gate's `timeout_s = 60`). Test-side only: no `src/dkify` change, no core lines. *(US3)*
 
 ## Success criteria
 
@@ -38,6 +46,7 @@
 - **SC-002**: A test shows `dkify.nudge` absent from `sys.modules` after an ordinary prompt, and present after a `/dk-build` prompt; the first part fails on main.
 - **SC-003**: `test_prompt_p95_latency` holds the 80 ms budget with `SLACK`; it may pass on main on a warm machine (it guards the budget, the `sys.modules` test is the red-first proof).
 - **SC-004**: The full gate passes.
+- **SC-005**: A test with a stub that emits for 3 s against a 1 s silence guard passes through the helper, and a silent stub is killed at the guard; the first part fails by assertion on main (no such helper). The `test_heal.py` tests no longer hold a 120 s total cap.
 
 ## Clarifications
 
