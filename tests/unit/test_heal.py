@@ -144,3 +144,28 @@ def test_categories_and_redaction():
         "tag_violation", "lint_failure", "typecheck_failure", "test_failure", "harness_failure", "dkify_incident"]
     assert heal.scrub("--- /dev/null\n+++ b/x\n+p = '/Users/me/x' or '~/y'") == "--- /dev/null\n+++ b/x\n+p = '<path>' or '<path>'"
     assert heal.gate_name("my gate!") == "my-gate-"
+
+
+# The heal flake (844 FR-005): a run is bounded by its silence, not its total time. The stubs plant the slowness, so
+# the outcome does not depend on machine load.
+_THIS = sys.modules[__name__]
+_EMITTING = "import time\nfor i in range(15):\n    print('tick', i, flush=True)\n    time.sleep(0.2)\n"
+_SILENT = "import time\ntime.sleep(5)\n"
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T005: run_bounded does not exist yet")
+def test_a_slow_run_that_keeps_emitting_is_no_failure():
+    assert hasattr(_THIS, "run_bounded"), "run_bounded is the silence-bounded runner the heal tests use"
+    done = _THIS.run_bounded([sys.executable, "-c", _EMITTING], silent_s=1, capture_output=True, text=True)
+    assert done.returncode == 0 and "tick 14" in done.stdout
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T005: run_bounded does not exist yet")
+def test_a_silent_run_is_still_killed():
+    import time
+
+    assert hasattr(_THIS, "run_bounded"), "run_bounded is the silence-bounded runner the heal tests use"
+    start = time.monotonic()
+    with pytest.raises(subprocess.TimeoutExpired):
+        _THIS.run_bounded([sys.executable, "-c", _SILENT], silent_s=1, capture_output=True, text=True)
+    assert time.monotonic() - start < 4
