@@ -346,7 +346,31 @@ Nick ruled on 2026-10-24, reviewing PR #881: "increase budget to 20000". `CORE_L
 **Why**: the zero-tag failure is intended and tested (triage of 2026-10-21), but the context presented it as a normal state and a build ran six stages before CI said otherwise.
 **Consequences**: doctor exits 1 on such a project where it may have exited 0 (UPGRADING.md). A project that opted out (`require_tags = false`) sees no change.
 
+## D-20261025-ci-pin-at-render — `dkify init` writes the CI's dkify commit into `dk.yml` (2026-10-25)
+**Decision**: feature 831 (#825). The seeded workflow names the dkify commit it installs as a literal 40-hex in `jobs.check.env.DKIFY_COMMIT` and on the dkify checkout's `ref`; `dkify init` replaces the packaged template's commit with its own build commit (unstamped, it keeps the template's, a real commit with build inputs, and says so). `.github/dkify.pin` is still written and the job fails when it disagrees.
+**Why**: a ref read from `.github/dkify.pin` at run time is a step output no reader, reviewer or dk-os probe B3 can see; B3 was disproven on f87126ed for exactly that ("moving ref: data-kinetic/dkify@${{ steps.pin.outputs.sha }}"). The platform templates read the pin file, so it stays.
+**Consequences**: upgrading CI's dkify edits `DKIFY_COMMIT`, the checkout's ref and the pin file (or delete both files and re-run `init --ci`). Existing `dk.yml` files are untouched. Doctor's `ci-pin-mismatch` reads the new line unchanged.
+
+## D-20261025-ci-hash-locked-install — CI installs dkify with every download hash-checked (2026-10-25)
+**Decision**: feature 831 (#825). The seeded workflow pins every action to a commit and uv to a version with its checksum, builds the wheel with the pinned commit's `containers/dkify/build-constraints.txt --require-hashes`, installs runtime dependencies from its `uv.lock` export with `pip --no-deps --require-hashes` and the wheel with `--no-index`, as the release image does. A commit without the build constraints (before 75c944f1) is refused with a message.
+**Why**: dk-alchemy's direction (no unpinned network install); `uv tool install ./.dkify-src` resolved the build backend and PyYAML unhashed. The hashes already live in every pinned commit since 75c944f1.
+**Consequences**: CI cannot install a dkify older than 75c944f1. Moving `.github/uv-version.toml` also moves the template's uv version and checksum (a test fails until both move).
+
+## D-20261025-ci-token-diagnosis — a failed dkify checkout names DKIFY_TOKEN (2026-10-25)
+**Decision**: feature 831 (#825). A step that runs only when the dkify checkout failed prints an `::error` naming `DKIFY_TOKEN`, the token that was used and the access it needs; `dkify init` always says, when it writes `dk.yml`, that CI needs the secret while dkify's repository is private.
+**Why**: git's "Repository not found" named nothing to fix (#825). The default token reads only its own repository, inside data-kinetic too (dk-web-v3's `dk.yml`, DKMKTG-44), so the note is not limited by origin. Diagnosing after the fact keeps the repository name out of `run:` lines (B3) and adds no request to a passing run.
+**Consequences**: one more `init` line; no pre-check request. A GitHub App token path is left to the owner (feature 831 plan, For Nick).
+## D-20261025-pin-dispatch-in-cli — a pinned repo's build is chosen in `cli._run`, not in the hook shim
+Feature 849 (#901, intent 029). `cli._run` resolves the repo's dkify pin (`[dkify] pin`, then `.github/dkify.pin`, then `dkify-tools.json`) and execs a kept build under `<DKIFY_HOME>/versions/<sha>/` when the pin is another build. `versions`, `setup`, `upgrade` and `doctor` stay on the machine build.
+**Why**: TOML, JSON and worktree reading are reliable in Python and fragile in sh. Measured startup through the shim is 10–20 ms, so one extra exec stays inside the 60 ms and 80 ms budgets, and only pinned repos pay it.
+**Consequences**: a pinned build that is absent makes every dkify call there exit 2 with `dkify versions add <pin>`, never a silent fallback.
+
+## D-20261025-install-impact-reuses-upgrade — install-time impact comes from `dkify upgrade` and `inherited-change`
+Feature 849 (#901). Over an existing install, `install.sh` shows each repo's pin status and the settings that change because a packaged default changed (`config.review`'s `inherited-change`), each with the `.dk/config.local.toml` line that keeps the old value. It applies through `dkify upgrade --apply` for trusted refs. For `DKIFY_SOURCE`, or an installed build without `upgrade` (3.10.0), it uses a read-only `setup --sync-all --plan` from the candidate. The intent's hand-kept behaviour-changes register is dropped.
+**Why**: default changes are already detected, and consent, journal and rollback already exist; a register would duplicate them and drift.
+**Consequences**: behaviour changes that are not settings (a patch format, for example) are still the job of UPGRADING.md and CHANGELOG. The owner ruled on 2026-10-25 ("Warn and make clear … but proceed anyway"): the install warns clearly with the listing, then proceeds, with no consent gate.
+
 ## D-20261026-hook-slow-numbers — a hook_slow report carries its milliseconds, budget and load (2026-10-26)
 **Decision**: feature 837 (#836, #837, #842). The `hook_slow` incident's message reads `hook <name> took <ms> ms (budget <budget> ms), 1-minute load <load>` (`load unknown` when unreadable) and its data holds `ms`, `budget_ms` and `load1`. The fingerprint is unchanged.
 **Why**: the three reports said only "took over 80 ms"; a regression and a loaded machine looked the same.
-**Consequences**: about +4 core lines, read only when the budget is exceeded; the hooks are not made faster.
+**Consequences**: +6 core lines (estimated +4), read only when the budget is exceeded; the hooks are not made faster.
