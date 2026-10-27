@@ -68,6 +68,42 @@ def test_a_hook_over_budget_is_recorded(project, monkeypatch):
     assert rec["kind"] == "hook_slow" and rec["command"] == "hook brief"
 
 
+def _slow_brief(project, monkeypatch):
+    monkeypatch.setattr(hooks, "HOOK_BUDGET_MS", -1)
+    monkeypatch.setattr("sys.stdin", __import__("io").StringIO(json.dumps({"cwd": str(project)})))
+    hooks.run("brief")
+    [rec] = feedback.incidents()
+    detail = json.loads((feedback.store() / "occurrences.jsonl").read_text().splitlines()[-1])["detail"]
+    return rec, detail
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T003: hook_slow carries no ms, budget or load (#836, #837, #842)")
+def test_hook_slow_message_and_detail_carry_ms_budget_and_load(project, monkeypatch):
+    monkeypatch.setattr("os.getloadavg", lambda: (3.14, 2.0, 1.0))
+    rec, detail = _slow_brief(project, monkeypatch)
+    assert rec["kind"] == "hook_slow"
+    assert re.search(r"took \d+ ms \(budget -1 ms\), 1-minute load 3\.1$", rec["summary"]), rec["summary"]
+    for key in ("ms", "budget_ms", "load1"):
+        assert f"'{key}':" in detail, detail
+    assert "'budget_ms': -1" in detail and "'load1': 3.1" in detail
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T003: hook_slow carries no ms, budget or load (#836, #837, #842)")
+def test_hook_slow_without_a_load_average_says_unknown(project, monkeypatch):
+    def no_load():
+        raise OSError("no load average here")
+
+    monkeypatch.setattr("os.getloadavg", no_load)
+    rec, detail = _slow_brief(project, monkeypatch)
+    assert rec["kind"] == "hook_slow" and "load unknown" in rec["summary"], rec["summary"]
+    assert "load1" not in detail
+
+
+def test_hook_slow_fingerprint_is_unchanged(project, monkeypatch):
+    rec, _ = _slow_brief(project, monkeypatch)
+    assert rec["fp"] == feedback.fingerprint("hook_slow", "hook brief", "", "", "")
+
+
 def test_a_tags_own_command_is_not_dkifys_slow_hook(project, monkeypatch):
     """dk-web-v3 (3.7.2 adoption, defect 5): a scoped tag's `command` (typecheck and lint, seconds) runs inside
     tag-gate, and the hook counted all of it against its own 80 ms: one edit left an open hook_slow incident for
