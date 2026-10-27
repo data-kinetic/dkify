@@ -96,22 +96,49 @@ def ci_findings(project: Path) -> list[tuple[str, str, str]]:
     github = project / ".github"
     texts = {p: p.read_text(errors="replace") for p in github.rglob("*") if p.is_file() and p.stat().st_size < 65536} \
         if github.is_dir() else {}
-    if not any("dkify check" in t for p, t in texts.items() if p.parent.name == "workflows"):
-        return [Finding("doctor.ci-missing", "warn", "no workflow runs `dkify check`: nothing checks work the hooks never saw (shell edits, "
-                 "untrusted sessions)", "run `dkify init --force --ci`, or add `dkify check` to your own CI")]
-    def dkify_pins(path: Path, text: str) -> set[str]:  # never an action's `uses: …@<sha>` (dk-os, 2026-10-20)
-        if path.suffix == ".json":  # the sha or commit of an object naming data-kinetic/dkify (dkify-tools.json)
-            return {m for o in re.findall(r"\{[^{}]*data-kinetic/dkify[^{}]*\}", text)
-                    for m in re.findall(r'"(?:sha|commit)"\s*:\s*"([0-9a-f]{40})"', o)}
-        return {m for line in text.splitlines() if path.name == "dkify.pin" or re.search(r"data-kinetic/dkify|dkify@", line)
-                for m in re.findall(r"\b([0-9a-f]{40})\b", line)}
+    found = pin_findings(project)
+    if found is None:  # no repo pin: any other CI file naming a dkify commit, as before
+        def dkify_pins(path: Path, text: str) -> set[str]:  # never an action's `uses: …@<sha>` (dk-os, 2026-10-20)
+            if path.suffix == ".json":  # the sha or commit of an object naming data-kinetic/dkify
+                return {m for o in re.findall(r"\{[^{}]*data-kinetic/dkify[^{}]*\}", text)
+                        for m in re.findall(r'"(?:sha|commit)"\s*:\s*"([0-9a-f]{40})"', o)}
+            return {m for line in text.splitlines() if re.search(r"data-kinetic/dkify|dkify@", line)
+                    for m in re.findall(r"\b([0-9a-f]{40})\b", line)}
 
-    pins = {s for p, t in texts.items() if "dkify" in t for s in dkify_pins(p, t)}
+        shas = {s for p, t in texts.items() if "dkify" in t for s in dkify_pins(p, t)}
+        installed = build_sha() or ""
+        found = [Finding("doctor.ci-pin-mismatch", "warn", f"CI pins dkify {', '.join(sorted(s[:12] for s in shas))}, this machine runs "
+                 f"{installed[:12]}: CI and the hooks judge with different dkify builds", "bump the CI pin when you upgrade, or "
+                 "install the pinned commit")] if installed and shas and not any(s.startswith(installed) or installed.startswith(s)
+                                                                                for s in shas) else []
+    if not any("dkify check" in t for p, t in texts.items() if p.parent.name == "workflows"):
+        found = [Finding("doctor.ci-missing", "warn", "no workflow runs `dkify check`: nothing checks work the hooks never saw (shell edits, "
+                 "untrusted sessions)", "run `dkify init --force --ci`, or add `dkify check` to your own CI")] + found
+    return found
+
+
+def pin_findings(project: Path) -> list[Finding] | None:
+    """The repo's dkify pin (#901): None when it has none; [] when its build is the one that runs here. The codes are
+    the ones the upgrade v1 schemas list: a pin that is not active, or sources that disagree, is ci-pin-mismatch."""
+    from dkify import pins
+
+    try:
+        pin = pins.resolve(project)
+    except pins.PinError as exc:
+        return [Finding("doctor.config-invalid", "error", str(exc), "set a full commit or a vX.Y.Z tag there, or remove it")]
+    if pin is None:
+        return None
+    found = []
+    if others := sorted({f"{p.source} ({p.value[:12]})" for p in pins.declared(project) if p.value != pin.value}):
+        found.append(Finding("doctor.ci-pin-mismatch", "warn", f"{pin.source} pins dkify {pin.value[:12]}, but {', '.join(others)} "
+                             f"name another build; {pin.source} wins", "make every pin name the same build"))
     installed = build_sha() or ""
-    return [Finding("doctor.ci-pin-mismatch", "warn", f"CI pins dkify {', '.join(sorted(s[:12] for s in pins))}, this machine runs {installed[:12]}: CI "
-             "and the hooks judge with different dkify builds", "bump the CI pin when you upgrade, or install the "
-             "pinned commit")] if installed and pins and not any(s.startswith(installed) or installed.startswith(s)
-                                                                 for s in pins) else []
+    if not pins.active(pin, installed):
+        who = "CI" if pin.source.startswith(".github/") else pin.source
+        found.append(Finding("doctor.ci-pin-mismatch", "warn", f"{who} pins dkify {pin.value[:12]}, this machine runs "
+                             f"{installed[:12] or '?'}: CI and the hooks judge with different dkify builds ({pin.source}; "
+                             "no kept copy of the pinned build here)", f"`dkify versions add {pin.value}`, or change the pin"))
+    return found
 
 
 def lockfile_install(project: Path) -> tuple[str, str] | None:
