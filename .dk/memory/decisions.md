@@ -369,3 +369,15 @@ Feature 849 (#901, intent 029). `cli._run` resolves the repo's dkify pin (`[dkif
 Feature 849 (#901). Over an existing install, `install.sh` shows each repo's pin status and the settings that change because a packaged default changed (`config.review`'s `inherited-change`), each with the `.dk/config.local.toml` line that keeps the old value. It applies through `dkify upgrade --apply` for trusted refs. For `DKIFY_SOURCE`, or an installed build without `upgrade` (3.10.0), it uses a read-only `setup --sync-all --plan` from the candidate. The intent's hand-kept behaviour-changes register is dropped.
 **Why**: default changes are already detected, and consent, journal and rollback already exist; a register would duplicate them and drift.
 **Consequences**: behaviour changes that are not settings (a patch format, for example) are still the job of UPGRADING.md and CHANGELOG. The owner ruled on 2026-10-25 ("Warn and make clear … but proceed anyway"): the install warns clearly with the listing, then proceeds, with no consent gate.
+
+## D-20261027-gate-caches-off — dkify gates run with the turbo and nx caches off (2026-10-27)
+Feature 845 (#877 part 1, #834). `gates.gate_env` sets `TURBO_FORCE=true` and `NX_SKIP_NX_CACHE=true` in the environment of every gate.
+**Decision**: caches off in gates, per the owner's ruling of 27 Oct ("Caches off").
+**Why**: a gate that passes on a replayed result says nothing about the tree: FULL TURBO passed after 39k lines were deleted (#877), and turbo's cache hid 538 typecheck errors (#834).
+**Consequences**: monorepo gates that relied on the cache get slower. `TURBO_CACHE` and `NX_NO_CLOUD` are not used (values undocumented; leaves the local cache). Part 2 of #877 (verify proves the declared tests ran) is spec 846.
+
+## D-20261027-gate-caches-override — an inherited cache setting is overridden; a gate opts back in inline (2026-10-27)
+Feature 845.
+**Decision**: dkify sets the two variables over whatever the shell had; a project that wants its cache writes `TURBO_FORCE=false` (or `NX_SKIP_NX_CACHE=false`) in that gate's `run`.
+**Why**: an exported variable is invisible to review; a line in the gate's `run` is not, and a command's own assignment wins over the environment without any new key.
+**Consequences**: no configuration key; the opt-in is per gate and visible in `.dk/config.toml`.
