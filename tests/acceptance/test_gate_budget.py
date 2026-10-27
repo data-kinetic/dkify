@@ -9,12 +9,16 @@ writes it.
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import textwrap
 import time
 from pathlib import Path
 
+import pytest
+
+import dkify.budget
 from test_task_loop import FEATURE, GEN_TASKS, Repo, make_repo
 
 #: A second dkify line (3.0) holding slots: the `dk.gate-budget.v1` protocol only, no dkify import.
@@ -137,6 +141,106 @@ def test_two_sessions_share_the_budget(tmp_path: Path) -> None:
     assert (got_a, got_b) == ("3", "1")  # 3 + 1: the machine's 4, not 3 + 3
     _finish(a, mark_a)
     _finish(b, mark_b)
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T004: a gate without workers takes every slot")
+def test_two_sessions_whose_gates_declare_no_workers_run_side_by_side(tmp_path: Path) -> None:
+    """#870, #846, #832: a gate that declares no `workers` held the whole budget for its run, and the next session's
+    gate waited for all of it. Each now holds the default share, 2 of 4, so b runs and ends while a still holds. A busy
+    machine may keep b at the turnstile for a second, which it may say; it never needs a slot."""
+    (repo_a, mark_a), (repo_b, mark_b) = _session(tmp_path, "a", ""), _session(tmp_path, "b", "")
+    a: subprocess.Popen | None = None
+    b: subprocess.Popen | None = None
+    try:
+        a = _start(repo_a, "gates", "run")
+        assert _grant(mark_a, "gate a to write its grant") == "2"  # f87126ed: "4", every slot
+        b = _start(repo_b, "gates", "run")
+        assert _grant(mark_b, "gate b to write its grant while a holds its share") == "2"
+        assert "needs a slot" not in _finish(b, mark_b)
+        _finish(a, mark_a)
+    finally:  # a red run stops at a's grant: release both, reap whichever started, and let its assertion stand
+        for mark in (mark_a, mark_b):
+            mark.with_suffix(".release").touch()
+        for proc in (p for p in (a, b) if p is not None and p.returncode is None):
+            try:
+                proc.communicate(timeout=60)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.communicate()
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="red until T004: a nested gate without workers runs with the whole grant")
+def test_an_undeclared_gate_inside_a_larger_grant_runs_with_its_share(tmp_path: Path) -> None:
+    """#730 with the default share: the outer gate declares the whole 4-slot budget and runs `dkify gates run` in a
+    project whose gate declares no `workers`. That gate takes no slot and runs with the lesser of its share and the
+    grant."""
+    (tmp_path / "inner").mkdir()
+    (tmp_path / "outer").mkdir()
+    inner = make_repo(tmp_path / "inner", GEN_TASKS, config=_gates("echo inner got $DK_GATE_WORKERS", 4))
+    outer = make_repo(tmp_path / "outer", GEN_TASKS, config=_gates(
+        f"cd {inner.root} && {sys.executable} -m dkify gates run", 4, ", workers = 4") + "budget_timeout_s = 5\n")
+    gate = _start(outer, "gates", "run")
+    out, err = gate.communicate(timeout=120)
+    assert gate.returncode == 0 and "gates: pass" in out, out + err
+    log = next((outer.root / ".dk/runs").glob("*/gates/g.log")).read_text()
+    assert "g runs inside the grant of pid" in log and "(4 slots) and takes none of its own" in log, log
+    assert "waiting for gate budget" not in out + log  # one home: the inner gate is inside the outer grant
+    inner_log = next((inner.root / ".dk/runs").glob("*/gates/g.log")).read_text()
+    assert "inner got 2" in inner_log, inner_log  # f87126ed: "inner got 4", the whole grant
+
+
+@pytest.mark.skipif(not hasattr(dkify.budget, "_ancestor"), reason="needs #906's ancestor grant")
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="red until T004: a nested gate without workers runs with the whole grant")
+def test_an_undeclared_gate_in_another_home_runs_with_its_share_inside_its_ancestors_grant(tmp_path: Path) -> None:
+    """#785 with the default share: the inner dkify has another DKIFY_HOME, all four of whose slots another process
+    keeps. Its gate declares no `workers`; it takes none of those slots and runs with the lesser of its share and the
+    grant of its ancestor, the outer gate, which declares the whole 4-slot budget of its own home."""
+    (tmp_path / "inner").mkdir()
+    (tmp_path / "outer").mkdir()
+    other_home = tmp_path / "other-home"
+    ready = tmp_path / "other.ready"
+    inner = make_repo(tmp_path / "inner", GEN_TASKS, config=_gates("echo inner got $DK_GATE_WORKERS", 4))
+    outer = make_repo(tmp_path / "outer", GEN_TASKS,
+                      config=_gates(f"cd {inner.root} && DKIFY_HOME={other_home} {sys.executable} -m dkify gates run",
+                                    4, ", workers = 4") + "budget_timeout_s = 5\n")
+    holder = subprocess.Popen([sys.executable, "-c", PROTOCOL_ONLY_HOLDER, "4", str(ready)],
+                              env={**outer.env, "DKIFY_HOME": str(other_home)})
+    try:
+        _wait_for(ready.exists, "the holder to take all four of the second home's slots")
+        gate = _start(outer, "gates", "run")
+        out, err = gate.communicate(timeout=120)
+    finally:
+        holder.kill()
+        holder.wait()
+    assert gate.returncode == 0 and "gates: pass" in out, out + err
+    log = next((outer.root / ".dk/runs").glob("*/gates/g.log")).read_text()
+    assert "ancestor" in log and "another gate budget" in log, log
+    assert "waiting for gate budget" not in out + log
+    inner_log = next((inner.root / ".dk/runs").glob("*/gates/g.log")).read_text()
+    assert "inner got 2" in inner_log, inner_log  # without T004: "inner got 4", the ancestor's whole grant
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T005: gates list names no gate's slots")
+def test_gates_list_names_each_gates_slot_request(tmp_path: Path) -> None:
+    """#870: `gates list` did not say what a gate asks of the budget, and `--json` gave `null` for an undeclared gate.
+    Each line now ends with its slots, a request above the budget showing all the budget can grant; `--json` gives
+    every gate's request as a number and the budget's size."""
+    repo = make_repo(tmp_path, GEN_TASKS, config=(
+        '[gates]\npreset = "none"\nbudget = 4\nextra = [{ name = "docs", run = "true", workers = 1 }, '
+        '{ name = "e2e", run = "true" }, { name = "big", run = "true", workers = 9 }]\n'))
+    names = ("docs", "e2e", "big")
+    lines = {line.split()[0]: line.rstrip() for line in repo.dk("gates", "list", expect=0).stdout.splitlines()
+             if line.split() and line.split()[0] in names}
+    assert set(lines) == set(names), lines
+    for name, slots in zip(names, (1, 2, 4)):  # big asks for 9: the budget can grant 4
+        assert lines[name].endswith(f"  {slots} of 4 slots"), lines[name]
+    rows = [json.loads(line) for line in repo.dk("--json", "gates", "list", expect=0).stdout.splitlines()
+            if line.startswith("{")]
+    result = next(row for row in rows if row.get("event") == "result")
+    assert {g["name"]: g["workers"] for g in result["gates"]} == {"docs": 1, "e2e": 2, "big": 9}, result["gates"]
+    assert result.get("budget") == 4, result
 
 
 def test_a_second_session_waits_visibly_until_the_first_gives_the_budget_back(tmp_path: Path) -> None:
