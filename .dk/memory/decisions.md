@@ -369,3 +369,23 @@ Feature 849 (#901, intent 029). `cli._run` resolves the repo's dkify pin (`[dkif
 Feature 849 (#901). Over an existing install, `install.sh` shows each repo's pin status and the settings that change because a packaged default changed (`config.review`'s `inherited-change`), each with the `.dk/config.local.toml` line that keeps the old value. It applies through `dkify upgrade --apply` for trusted refs. For `DKIFY_SOURCE`, or an installed build without `upgrade` (3.10.0), it uses a read-only `setup --sync-all --plan` from the candidate. The intent's hand-kept behaviour-changes register is dropped.
 **Why**: default changes are already detected, and consent, journal and rollback already exist; a register would duplicate them and drift.
 **Consequences**: behaviour changes that are not settings (a patch format, for example) are still the job of UPGRADING.md and CHANGELOG. The owner ruled on 2026-10-25 ("Warn and make clear … but proceed anyway"): the install warns clearly with the listing, then proceeds, with no consent gate.
+
+## D-20261027-lane-config-whole-file — a lane gets the whole local config, not only `[gates]` (2026-10-27)
+**Decision**: feature 841 (#846, #832). `swarm prepare` copies the lead's whole `.dk/config.local.toml` into each lane.
+**Why**: the lane must read the lead's effective config, or the verify timeout and the brief that `prepare` computes from it disagree with what the lane runs. Keys outside `[gates]` change lane behaviour too (`verify.undeclared` picks what `task verify` commits). A subset needs a TOML writer and a table of lane keys. The file is the lead's own, ignored, on this machine; dkify keeps no credentials in config (API keys come from the environment); the copy goes with the lane's worktree.
+**Consequences**: a user who keeps something private in the local file must know a lane worktree holds a copy while the wave runs; the dk-swarm command body says so.
+
+## D-20261027-lane-config-copy-not-link — the copy is content, written without following a link (2026-10-27)
+**Decision**: feature 841. The lane's file is written through write-temp-then-replace from the content of the lead's file; a link in the lead's tree is read through, a link at the lane's path is replaced; an unreadable file, or a lane whose `.dk/` is a link, is skipped with a warning and `skipped: <why>` instead of failing `prepare`.
+**Why**: writing through a link reaches outside the repository (#847, spec 840), and a link to the lead's file would let a lane change the lead's settings.
+**Consequences**: a lane without the file runs on the project layer, as before this feature; the skip is visible in the result, the brief and the log.
+
+## D-20261027-lane-config-at-prepare-only — the carry happens once, at prepare (2026-10-27)
+**Decision**: feature 841. The file is copied when the lane is created and never refreshed; the brief says it is a snapshot.
+**Why**: the verify timeout and the gate grants in the brief were computed from the settings at prepare; changing them under a running lane would make the brief untrue.
+**Consequences**: edit the local file before `swarm prepare`, not during a wave; the next wave copies the file again.
+
+## D-20261027-lane-config-recorded — the carry is recorded in the manifest, the result and the brief (2026-10-27)
+**Decision**: feature 841. The run manifest gets `local_config` (did the lead have the file), each lane's result entry gets `local_config` (`copied|absent|skipped: <why>`), and the brief gets a bullet.
+**Why**: a reader of a run must be able to tell why a lane ran the gates it ran. Fields are added, none renamed.
+**Consequences**: none for consumers that ignore unknown fields.
