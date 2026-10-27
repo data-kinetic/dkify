@@ -1106,3 +1106,17 @@ tests = [
   "tests/unit/test_operator_signal_guidance.py::test_skills_name_the_stage_signals",
 ]
 notes = "`dkify stage status` reads due lines from verification notes and names the tasks the build plan or no stage covers; the stage, defer and build skills name these signals."
+
+[lane-config-carry]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/acceptance/test_swarm.py::test_a_lane_reads_the_leads_local_gate_settings",
+  "tests/acceptance/test_swarm.py::test_a_lane_without_a_local_file_is_unchanged",
+  "tests/acceptance/test_swarm.py::test_the_carried_file_is_a_copy_never_a_link",
+  "tests/acceptance/test_swarm.py::test_a_link_tracked_in_head_is_replaced_by_the_copy_not_written_through",
+  "tests/acceptance/test_swarm.py::test_an_unreadable_local_file_skips_the_carry_and_warns",
+  "tests/acceptance/test_swarm.py::test_verify_and_merge_never_commit_the_carried_file",
+  "tests/acceptance/test_swarm.py::test_a_later_edit_in_the_lead_does_not_reach_a_prepared_lane",
+]
+notes = "`swarm prepare` copies the lead's `.dk/config.local.toml` into each lane once (a copy, never a link; a snapshot at prepare), so a lane reads the lead's [gates] lane, budget and worker settings and its verify timeout matches the brief; a lane without the file is unchanged (#846, #832)."
