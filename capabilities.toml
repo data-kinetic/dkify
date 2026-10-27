@@ -1106,3 +1106,13 @@ tests = [
   "tests/unit/test_operator_signal_guidance.py::test_skills_name_the_stage_signals",
 ]
 notes = "`dkify stage status` reads due lines from verification notes and names the tasks the build plan or no stage covers; the stage, defer and build skills name these signals."
+
+[swarm-mirror-links]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_swarm_units.py::test_mirror_keeps_a_lane_link_a_link",
+  "tests/unit/test_swarm_units.py::test_mirror_never_writes_through_a_lead_link",
+  "tests/unit/test_swarm_units.py::test_mirror_copies_run_ids_only",
+]
+notes = "#847 swarm mirror: a lane's links come back as links, nothing writes through a link in the lead's `.dk/runs/`, and only run-id directories are brought back."
