@@ -63,6 +63,33 @@ def test_preset_gates_ask_for_a_bounded_share_of_the_budget_and_extra_gates_for_
         assert (by_name[serial], by_name[tests]) == (1, 4)
 
 
+@pytest.mark.parametrize("b", range(1, 17))
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T004: a gate without workers asks for the default share")
+def test_a_gate_without_workers_asks_for_a_bounded_share(tmp_path: Path, b: int) -> None:
+    """#870: a gate that declares no `workers` asked for the whole budget (the preset's test gate min(4, budget), an extra
+    gate every slot). Both now ask for the default share, half the budget rounded up and at most 4; lint and typecheck 1."""
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "x"\n[tool.ruff]\n[tool.mypy]\n')
+    extra = [{"name": "e2e", "run": "true"}]
+    _, gs = gates.configured(tmp_path, {"gates": {"preset": "python", "budget": b, "extra": extra}})
+    by_name = {g.name: g.workers for g in gs}
+    share = min(4, (b + 1) // 2)
+    for name in ("pytest", "e2e"):
+        workers = by_name[name]
+        assert isinstance(workers, int), f"{name} asks for {workers!r} on budget {b}"
+        assert workers == share, f"{name} asks for {workers} on budget {b}, want {share}"
+        assert 1 <= workers <= 4
+        if b >= 2:
+            assert workers < b, f"{name} asks for {workers} of {b} slots"
+    assert by_name["ruff"] == 1 and by_name["mypy"] == 1
+
+
+def test_a_declared_request_is_kept_even_above_the_share(tmp_path: Path) -> None:
+    """A gate that declares `workers` keeps it, above the default share and above nothing else: 9 on budget 9, 1 on 9."""
+    extra = [{"name": "big", "run": "true", "workers": 9}, {"name": "docs", "run": "true", "workers": 1}]
+    _, gs = gates.configured(tmp_path, {"gates": {"preset": "none", "budget": 9, "extra": extra}})
+    assert {g.name: g.workers for g in gs} == {"big": 9, "docs": 1}
+
+
 def test_go_rust_none_and_unknown(tmp_path: Path) -> None:
     assert [g.run for g in gates.preset(tmp_path, "go")] == ["go vet ./...", "go test ./..."]
     assert names(gates.preset(tmp_path, "rust")) == ["cargo-check", "cargo-test"]
