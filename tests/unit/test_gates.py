@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -233,6 +234,58 @@ def test_a_gate_can_turn_its_own_cache_back_on(tmp_path: Path, monkeypatch: pyte
     """The control: a command's own assignment beats the environment, so a project opts back in where review sees it."""
     _fake_cache_tool(tmp_path, monkeypatch, "turbo", "TURBO_FORCE")
     assert _run(tmp_path, gates.Gate("test", "TURBO_FORCE=false turbo run test")).outcome == "pass"
+
+
+def _fake_go(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """#877, Go's side: `go test` replays a cached pass ("(cached)", exit 0) unless GOFLAGS holds `-count=1` as an
+    entry, then really runs and finds an error. An inherited GOFLAGS is removed first, so the gate decides it."""
+    bin_dir = tmp_path / "fakebin"
+    bin_dir.mkdir()
+    script = bin_dir / "go"
+    script.write_text('#!/bin/sh\ncase " $GOFLAGS " in *" -count=1 "*) echo "FAIL: a real run found an error"; exit 1;; esac\n'
+                      'echo "ok  probe (cached)"; exit 0\n')
+    script.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.delenv("GOFLAGS", raising=False)
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T006: gate_env does not add -count=1 to GOFLAGS")
+def test_a_go_gate_does_not_pass_on_a_cached_test_result(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _fake_go(tmp_path, monkeypatch)
+    result = _run(tmp_path, gates.Gate("test", "go test ./..."))
+    assert (result.outcome, result.exit) == ("fail", 1)
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T006: gate_env does not add -count=1 to GOFLAGS")
+def test_a_projects_own_goflags_are_kept(tmp_path: Path) -> None:
+    env = gates.gate_env(tmp_path, {}, base={"GOFLAGS": "-mod=vendor"})
+    assert env["GOFLAGS"] == "-mod=vendor -count=1"
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T006: gate_env does not add -count=1 to GOFLAGS")
+def test_a_real_go_test_is_not_replayed_from_its_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The real tool, with its caches under tmp_path: one plain run warms Go's test cache, then the gate must rerun."""
+    if shutil.which("go") is None:
+        pytest.skip("go is not on PATH")
+    module = tmp_path / "mod"
+    module.mkdir()
+    (module / "go.mod").write_text("module probe\n\ngo 1.21\n")
+    (module / "probe_test.go").write_text('package probe\n\nimport "testing"\n\nfunc TestProbe(t *testing.T) {}\n')
+    monkeypatch.delenv("GOFLAGS", raising=False)
+    monkeypatch.setenv("GOCACHE", str(tmp_path / "gocache"))
+    monkeypatch.setenv("GOPATH", str(tmp_path / "gopath"))
+    monkeypatch.setenv("GOTOOLCHAIN", "local")
+    warm = subprocess.run(["go", "test", "./..."], cwd=module, capture_output=True, text=True, timeout=600)
+    assert warm.returncode == 0, warm.stdout + warm.stderr
+    result = _run(module, gates.Gate("test", "go test ./..."))
+    assert result.passed, result.tail
+    assert "(cached)" not in (module / result.log).read_text()
+
+
+def test_a_go_gate_can_turn_its_own_test_cache_back_on(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The control: `GOFLAGS=` in the command beats the environment, so a project opts back in where review sees it."""
+    _fake_go(tmp_path, monkeypatch)
+    assert _run(tmp_path, gates.Gate("test", "GOFLAGS= go test ./...")).outcome == "pass"
 
 
 def test_run_all_stops_at_first_failure_and_preflights(tmp_path: Path) -> None:
