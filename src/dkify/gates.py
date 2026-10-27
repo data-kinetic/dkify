@@ -457,6 +457,7 @@ def gate_env(project: Path, context: dict[str, str], base: dict | None = None) -
     for key in SCRUBBED_ENV:
         env.pop(key, None)
     env.update(CACHE_OFF)
+    env["GOFLAGS"] = f"{env.get('GOFLAGS', '')} -count=1".strip()  # go test never replays a cached result
     env.update({k: v for k, v in context.items() if v is not None})
     return env
 

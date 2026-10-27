@@ -1115,5 +1115,9 @@ tests = [
   "tests/unit/test_gates.py::test_an_nx_gate_does_not_pass_on_a_cache_replay",
   "tests/unit/test_gates.py::test_an_inherited_cache_setting_is_overridden",
   "tests/unit/test_gates.py::test_a_gate_can_turn_its_own_cache_back_on",
+  "tests/unit/test_gates.py::test_a_go_gate_does_not_pass_on_a_cached_test_result",
+  "tests/unit/test_gates.py::test_a_projects_own_goflags_are_kept",
+  "tests/unit/test_gates.py::test_a_real_go_test_is_not_replayed_from_its_cache",
+  "tests/unit/test_gates.py::test_a_go_gate_can_turn_its_own_test_cache_back_on",
 ]
-notes = "Gates run with turbo's and nx's caches off (`TURBO_FORCE=true`, `NX_SKIP_NX_CACHE=true`); a gate turns its own cache back on in its `run` (#877 part 1; #834)."
+notes = "Gates run with turbo's, nx's and Go's test caches off (`TURBO_FORCE=true`, `NX_SKIP_NX_CACHE=true`, `-count=1` appended to `GOFLAGS`, a project's own entries kept); a gate turns its own cache back on in its `run` (`GOFLAGS=` for Go) (#877 part 1; #834)."

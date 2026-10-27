@@ -249,20 +249,17 @@ def _fake_go(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("GOFLAGS", raising=False)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T006: gate_env does not add -count=1 to GOFLAGS")
 def test_a_go_gate_does_not_pass_on_a_cached_test_result(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _fake_go(tmp_path, monkeypatch)
     result = _run(tmp_path, gates.Gate("test", "go test ./..."))
     assert (result.outcome, result.exit) == ("fail", 1)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T006: gate_env does not add -count=1 to GOFLAGS")
 def test_a_projects_own_goflags_are_kept(tmp_path: Path) -> None:
     env = gates.gate_env(tmp_path, {}, base={"GOFLAGS": "-mod=vendor"})
     assert env["GOFLAGS"] == "-mod=vendor -count=1"
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T006: gate_env does not add -count=1 to GOFLAGS")
 def test_a_real_go_test_is_not_replayed_from_its_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The real tool, with its caches under tmp_path: one plain run warms Go's test cache, then the gate must rerun."""
     if shutil.which("go") is None:
