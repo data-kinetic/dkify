@@ -124,9 +124,9 @@ def test_a_lane_mirror_never_copies_connection_state_into_the_lead(tmp_path):
     lead, lane = tmp_path / "lead", tmp_path / "lane"
     connect(lead, **{"config.toml": '[nudge]\nmode = "off"\n'})
     connect(lane, **{"egress.json": '{"stale": true}', "config.toml": '[nudge]\nmode = "suggest"\n'})
-    (lane / ".dk/runs/r1-T001").mkdir(parents=True)
-    (lane / ".dk/runs/r1-T001/spans.jsonl").write_text("{}\n")
+    (lane / ".dk/runs/20261027T100000-abc123").mkdir(parents=True)
+    (lane / ".dk/runs/20261027T100000-abc123/spans.jsonl").write_text("{}\n")
     swarm.mirror(lead, {"run": "r1"}, "T001", lane)
-    assert (lead / ".dk/runs/r1-T001/spans.jsonl").is_file()  # the lane's run bundles still come back
+    assert (lead / ".dk/runs/20261027T100000-abc123/spans.jsonl").is_file()  # the lane's run bundles still come back
     assert (lead / config.OPS_DIR / "egress.json").read_text() == "{}"
     assert (lead / config.OPS_DIR / "config.toml").read_text() == '[nudge]\nmode = "off"\n'

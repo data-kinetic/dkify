@@ -12,6 +12,8 @@ import pytest
 
 from dkify import swarm, tasks
 
+RUN = "20261027T100000-abc123"  # runlog.new_run_id()'s form: mirror copies run directories
+
 
 def _row(line: str):
     return tasks.parse_text("# Tasks\n\n" + line + "\n").rows[0]
@@ -105,7 +107,7 @@ def test_mirror_skips_nested_git_and_tolerates_read_only_files(tmp_path: Path) -
     import os
 
     project, wt = tmp_path / "lead", tmp_path / "lane"
-    scratch = wt / ".dk" / "runs" / "att" / "scratch"
+    scratch = wt / ".dk" / "runs" / RUN / "scratch"
     (scratch / ".git" / "objects").mkdir(parents=True)
     obj = scratch / ".git" / "objects" / "ab"
     obj.write_text("x")
@@ -116,5 +118,68 @@ def test_mirror_skips_nested_git_and_tolerates_read_only_files(tmp_path: Path) -
     m = {"run": "r1"}
     swarm.mirror(project, m, "T001", wt)
     swarm.mirror(project, m, "T001", wt)  # the second copy lands on read-only files: no PermissionError
-    out = project / ".dk" / "runs" / "att" / "scratch"
+    out = project / ".dk" / "runs" / RUN / "scratch"
     assert (out / "ok.txt").read_text() == "1" and not (out / ".git").exists()
+
+
+RED_847 = pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T002: mirror dereferences links (#847)")
+
+
+def _lane_and_lead(tmp_path: Path) -> tuple[Path, Path, Path]:
+    """A lead and a lane, both with `.dk/runs/`; returns them and the lane's T001 directory of run RUN."""
+    lead, wt = tmp_path / "lead", tmp_path / "lane"
+    (lead / ".dk" / "runs").mkdir(parents=True)
+    lane_task = wt / ".dk" / "runs" / RUN / "T001"
+    lane_task.mkdir(parents=True)
+    return lead, wt, lane_task
+
+
+@RED_847
+def test_mirror_keeps_a_lane_link_a_link(tmp_path: Path) -> None:
+    import os
+
+    lead, wt, lane_task = _lane_and_lead(tmp_path)
+    (lane_task / "bin").mkdir()
+    (lane_task / "bin" / "python3.14").write_text("interpreter\n")
+    os.symlink("python3.14", lane_task / "bin" / "python")
+    os.symlink("gone", lane_task / "bin" / "dangling")
+    swarm.mirror(lead, {"run": RUN}, "T001", wt)
+    out = lead / ".dk" / "runs" / RUN / "T001" / "bin"
+    assert out.joinpath("python").is_symlink() and os.readlink(out / "python") == "python3.14"
+    assert out.joinpath("dangling").is_symlink() and os.readlink(out / "dangling") == "gone"
+
+
+@RED_847
+def test_mirror_never_writes_through_a_lead_link(tmp_path: Path) -> None:
+    import os
+
+    lead, wt, lane_task = _lane_and_lead(tmp_path)
+    (lane_task / "logs").mkdir()
+    (lane_task / "logs" / "gate.log").write_text("lane log\n")
+    (lane_task / "python3.14").write_bytes(b"lane bytes\n")
+    outside, outside_dir = tmp_path / "outside" / "python3.14", tmp_path / "outside-dir"
+    outside.parent.mkdir()
+    outside.write_bytes(b"the user's interpreter\n")
+    outside_dir.mkdir()
+    lead_task = lead / ".dk" / "runs" / RUN / "T001"
+    lead_task.mkdir(parents=True)
+    os.symlink(outside, lead_task / "python3.14")  # a lead-side link at a path the lane also has
+    os.symlink(outside_dir, lead_task / "logs")
+    swarm.mirror(lead, {"run": RUN}, "T001", wt)
+    assert outside.read_bytes() == b"the user's interpreter\n"
+    assert list(outside_dir.iterdir()) == []
+    assert not (lead_task / "python3.14").is_symlink() and (lead_task / "python3.14").read_bytes() == b"lane bytes\n"
+    assert (lead_task / "logs" / "gate.log").read_text() == "lane log\n"
+
+
+@RED_847
+def test_mirror_copies_run_ids_only(tmp_path: Path) -> None:
+    lead, wt, lane_task = _lane_and_lead(tmp_path)
+    (lane_task / "attempt.json").write_text("{}")
+    for name in ("scratch-fixture", "watch"):
+        (wt / ".dk" / "runs" / name).mkdir()
+        (wt / ".dk" / "runs" / name / "x.jsonl").write_text("{}\n")
+    swarm.mirror(lead, {"run": RUN}, "T001", wt)
+    runs = lead / ".dk" / "runs"
+    assert (runs / RUN / "T001" / "attempt.json").is_file()
+    assert not (runs / "scratch-fixture").exists() and not (runs / "watch").exists()
