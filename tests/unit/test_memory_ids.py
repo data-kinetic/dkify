@@ -39,3 +39,21 @@ def test_old_and_new_ids_split_alike() -> None:
     """Readers that split the log on `\\n## D` (test_plane_plugin_home) see both shapes as entries."""
     log = "# Decisions\n\n## D005 — old\nx\n\n## D-20261014-slack-ids-once — new\ny\n"
     assert [e.split(" — ")[0] for e in log.split("\n## ")[1:]] == ["D005", "D-20261014-slack-ids-once"]
+
+
+RULE = "the format the file's existing headings use"
+RULE_BODIES = [*WRITERS, "commands/lessons-learned.md", "memory/decisions.md", "memory/lessons.md", "templates/stage-status.md"]
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T002: the bodies still prescribe date ids for every project (#878)")
+@pytest.mark.parametrize("rel", RULE_BODIES)
+def test_every_id_writer_states_the_format_rule(rel: str) -> None:
+    """#878: a new id follows the format the file's existing headings use; the date form is the fallback."""
+    text = (SHARE / rel).read_text()
+    assert RULE in text, rel
+    assert "D-YYYYMMDD-<slug>" in text or "L-YYYYMMDD-<slug>" in text, rel
+
+
+def test_the_seeds_keep_the_date_example() -> None:
+    assert "## D-YYYYMMDD-<slug> — <title>" in (SHARE / "memory/decisions.md").read_text()
+    assert "## L-YYYYMMDD-<slug> — <short title>" in (SHARE / "memory/lessons.md").read_text()

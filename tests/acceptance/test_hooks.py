@@ -12,6 +12,7 @@ import json
 import re
 import statistics
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -250,6 +251,46 @@ def test_plan_gate_stays_in_budget_on_a_10_mb_events_log(dk, project):
         times.append(res.elapsed * 1000)
     p95 = statistics.quantiles(times, n=20)[-1]
     assert p95 < HOOK_P95_MS * SLACK, f"plan-gate p95 {p95:.1f} ms on 10 MB events.jsonl; runs: {sorted(times)}"
+
+
+PROMPT_PROBE = (
+    "import json, sys\nfrom pathlib import Path\nfrom dkify import hooks\n"
+    "rc = hooks.prompt(Path(sys.argv[1]), json.loads(sys.argv[2]))\n"
+    "print(rc, 'dkify.nudge' in sys.modules)\n"
+)
+
+
+def _prompt_probe(root: Path, prompt: str) -> tuple[str, bool]:
+    """Run `hooks.prompt` in a fresh interpreter: its return code, and whether `dkify.nudge` got imported."""
+    out = subprocess.run([sys.executable, "-c", PROMPT_PROBE, str(root), json.dumps({"session_id": "s-1", "prompt": prompt})],
+                         capture_output=True, text=True, check=True).stdout.split()
+    return out[0], out[1] == "True"
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T002: hooks.prompt imports dkify.nudge for every prompt (#826)")
+def test_an_ordinary_prompt_never_imports_nudge(tmp_path):
+    assert _prompt_probe(tmp_path, "fix the tests") == ("0", False)
+    assert not (tmp_path / ".dk/runs/nudge.auto").exists()
+
+
+@pytest.mark.parametrize("prompt", ["/dk-build 012-x", "  $dk-build"])
+def test_a_dk_build_prompt_still_claims_the_session(tmp_path, prompt):
+    assert _prompt_probe(tmp_path, prompt) == ("0", True)
+    assert (tmp_path / ".dk/runs/nudge.auto").read_text() == "s-1"
+
+
+@pytest.mark.timing
+def test_prompt_p95_latency(dk, project):
+    """A guard: on a warm machine this can pass before the fix; `test_an_ordinary_prompt_never_imports_nudge` is the red-first proof."""
+    stdin = json.dumps({"hook_event_name": "UserPromptSubmit", "session_id": "s-1", "prompt": "fix the tests", "cwd": str(project)})
+    dk("hook", "prompt", cwd=project, stdin=stdin)  # warm the page cache
+    times = []
+    for _ in range(20):
+        res = dk("hook", "prompt", cwd=project, stdin=stdin)
+        assert res.returncode == 0
+        times.append(res.elapsed * 1000)
+    p95 = statistics.quantiles(times, n=20)[-1]
+    assert p95 < HOOK_P95_MS * SLACK, f"prompt p95 {p95:.1f} ms (budget {HOOK_P95_MS} ms × {SLACK}); runs: {sorted(times)}"
 
 
 BLOCKERS = f".dk/specs/{FEATURE}/memory/blockers.md"
