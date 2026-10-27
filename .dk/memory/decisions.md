@@ -369,3 +369,18 @@ Feature 849 (#901, intent 029). `cli._run` resolves the repo's dkify pin (`[dkif
 Feature 849 (#901). Over an existing install, `install.sh` shows each repo's pin status and the settings that change because a packaged default changed (`config.review`'s `inherited-change`), each with the `.dk/config.local.toml` line that keeps the old value. It applies through `dkify upgrade --apply` for trusted refs. For `DKIFY_SOURCE`, or an installed build without `upgrade` (3.10.0), it uses a read-only `setup --sync-all --plan` from the candidate. The intent's hand-kept behaviour-changes register is dropped.
 **Why**: default changes are already detected, and consent, journal and rollback already exist; a register would duplicate them and drift.
 **Consequences**: behaviour changes that are not settings (a patch format, for example) are still the job of UPGRADING.md and CHANGELOG. The owner ruled on 2026-10-25 ("Warn and make clear … but proceed anyway"): the install warns clearly with the listing, then proceeds, with no consent gate.
+
+## D-20261027-app-check-schema-by-tag — `app check` picks the schema the pinned tag names (2026-10-27)
+**Decision**: feature 843 (#871). `dkify app check` reads `[platform].tag` and takes the schema from, in order: the committed `.dk/platform/` schema, the `--releases` asset for that tag when it hashes to its `SHA256SUMS` entry, the packaged schema for that tag (platform-v1.0.0, platform-v1.1.0). When none answers it exits 2 and says to run `dkify app pin` or upgrade dkify.
+**Why**: with no committed assets, every app was checked against the packaged v1.0.0 schema, so a platform-v1.1.0 app using `role_identifiers` was falsely refused (#871). The lead ruled exit 2 over a fallback that yields false findings.
+**Consequences**: an app pinned to a release newer than the dkify's packaged ones needs `dkify app pin` (or `--releases`) to be checked; before, it got a possibly false finding. A document with no readable tag is checked against the newest packaged schema.
+
+## D-20261027-packaged-schemas-by-tag — v1.0.0 keeps its path, v1.1.0 sits beside it, a table holds the hashes (2026-10-27)
+**Decision**: feature 843 (#871). `contracts/dkav3.app.v1.schema.json` stays the platform-v1.0.0 schema (sha 192b87b1…). The platform-v1.1.0 schema ships at `contracts/platform-v1.1.0/dkav3.app.v1.schema.json` (sha 2c9be4e5…). `app.PACKAGED` maps each tag to its path and sha256; the REUSE grant names both files.
+**Why**: the REUSE grant, the licensing test and the `app pin` tests name the v1.0.0 path. The v1.1.0 hash is that of the real asset; the corpus `releases.json` lists planted stubs for it.
+**Consequences**: each dkav3 release that changes the schema adds a file, a table row and a grant line, and a dkify release to carry them.
+
+## D-20261027-unlisted-tag-is-pin-finding — a tag a supplied index does not list is a pin finding, not exit 2 (2026-10-27)
+**Decision**: feature 843 (#871). When no schema can be chosen for the pinned tag and a release index (`--releases` or the committed `RELEASE`) is present but does not list the tag, `app check` reports `pin-published` at `/platform/tag` and exits 1. With no index, or an index that lists the tag but whose asset fails its `SHA256SUMS`, it exits 2.
+**Why**: "the tag is not a published release" is what the rule exists to say, and today's answer to `pin-published__unknown-tag`. Exit 2 is for "cannot choose a schema".
+**Consequences**: the unknown-tag corpus case keeps its rule through the CLI.
