@@ -381,3 +381,9 @@ Feature 845.
 **Decision**: dkify sets the two variables over whatever the shell had; a project that wants its cache writes `TURBO_FORCE=false` (or `NX_SKIP_NX_CACHE=false`) in that gate's `run`.
 **Why**: an exported variable is invisible to review; a line in the gate's `run` is not, and a command's own assignment wins over the environment without any new key.
 **Consequences**: no configuration key; the opt-in is per gate and visible in `.dk/config.toml`.
+
+## D-20261027-go-test-cache-off — gates run go test with its test cache off (2026-10-27)
+Feature 845.
+**Decision**: `gates.gate_env` appends `-count=1` to `GOFLAGS`, keeping the entries the environment already had, so a gate's `go test` reruns every test instead of replaying `(cached)`. A gate opts back in with `GOFLAGS=` (and its own entries) in its `run`.
+**Why**: Philipp's #877 ruling "Caches off" covers every preset's test runner; a replayed pass proves nothing about the tree. `-count=1` is the idiom `go help test` names, and go commands that do not know `-count` ignore it (probe on go1.27.3).
+**Consequences**: Go test gates get slower on large projects; Python and Rust have no result cache and are unchanged; `GOCACHE` is untouched (Go 1.12+ requires the build cache).
