@@ -1106,3 +1106,18 @@ tests = [
   "tests/unit/test_operator_signal_guidance.py::test_skills_name_the_stage_signals",
 ]
 notes = "`dkify stage status` reads due lines from verification notes and names the tasks the build plan or no stage covers; the stage, defer and build skills name these signals."
+
+[app-check-schema-per-pin]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_app_check.py::test_a_v1_1_0_app_is_accepted_without_committed_assets",
+  "tests/unit/test_app_check.py::test_the_same_bytes_pinned_to_v1_0_0_are_still_refused",
+  "tests/unit/test_app_check.py::test_an_unpackaged_tag_exits_2_and_says_how_to_pin",
+  "tests/unit/test_app_check.py::test_a_releases_asset_is_the_schema_after_its_sha256sums_check",
+  "tests/unit/test_app_check.py::test_an_asset_that_misses_its_sha256sums_is_not_used",
+  "tests/unit/test_app_check.py::test_a_committed_schema_still_wins",
+  "tests/unit/test_app_check.py::test_only_pin_needs_no_schema_for_a_published_unpackaged_tag",
+  "tests/unit/test_app_check.py::test_the_packaged_schemas_are_their_pinned_ones",
+]
+notes = "#871: `dkify app check` picks the schema by the pin (committed `.dk/platform/`, then a verified `--releases` asset, then the packaged v1.0.0 or v1.1.0); a tag none of them supplies exits 2 with the `dkify app pin` hint; `--only pin` needs no schema."
