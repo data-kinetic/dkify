@@ -708,3 +708,148 @@ def test_an_older_runs_stash_is_named_not_restored(tmp_path: Path, command: str)
     assert repo.git("stash", "list") == before  # named, never applied or dropped
     assert not (repo.root / "old.txt").exists()
     assert json.loads((repo.root / ".dk/runs" / run / "swarm.json").read_text())["stash_restored"] is False
+
+
+# ----------------------------------------------------------------------------- 841: a lane reads the lead's local settings (#846, #832)
+
+LOCAL = ".dk/config.local.toml"
+LOCAL_GATES = '[gates]\nlane = ["ok"]\nbudget = 3\nbudget_timeout_s = 7\n'
+CARRY_CONFIG = '[gates]\npreset = "none"\nextra = [{ name = "ok", run = "true", timeout_s = 20 }]\n'
+RED = pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T003: swarm prepare does not copy the lead's .dk/config.local.toml into a lane")
+
+
+def _config_get(repo: Repo, root: Path, key: str):
+    return json.loads(repo.dk("--json", "config", "get", key, cwd=root, expect=0).stdout.strip().splitlines()[-1])["value"]
+
+
+def _lane_verify_ms(repo: Repo, wt: Path) -> int:
+    """What `dkify task verify` computes inside the lane for its own shell-call timeout, from the settings the lane reads."""
+    code = ("from pathlib import Path; from dkify import config, gates; wt = Path('.'); cfg, _ = config.load(wt); "
+            "full = gates.configured(wt, cfg)[1]; print(gates.verify_timeout_ms(cfg, gates.lane_gates(cfg, full)))")
+    out = subprocess.run([sys.executable, "-c", code], cwd=wt, env=repo.env, capture_output=True, text=True, check=True)
+    return int(out.stdout.split()[-1])
+
+
+def _prepare(repo: Repo, expect: int | None = 0) -> tuple[dict | None, list[dict], subprocess.CompletedProcess]:
+    out = repo.dk("--json", "swarm", "prepare", "--task", "T001", "--max-workers", "1", expect=expect)
+    events = [json.loads(l) for l in out.stdout.splitlines() if l.startswith("{")]
+    results = [e for e in events if '"result"' in json.dumps(e)]
+    return (results[-1] if results else None), [e for e in events if e.get("event") == "warning"], out
+
+
+@RED
+def test_a_lane_reads_the_leads_local_gate_settings(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path, TWO_WAVES, config=CARRY_CONFIG)
+    (repo.root / LOCAL).write_text(LOCAL_GATES)
+    prepared = repo.result("swarm", "prepare", "--task", "T001", "--max-workers", "1")
+    lane = prepared["lanes"][0]
+    wt = Path(lane["worktree"])
+    assert _config_get(repo, repo.root, "gates.lane") == ["ok"]  # the lead, as the prepare computed from it
+    assert _config_get(repo, wt, "gates.lane") == ["ok"]  # main: [] (#846)
+    assert _config_get(repo, wt, "gates.budget") == 3  # main: 0 (#832)
+    assert _config_get(repo, wt, "gates.budget_timeout_s") == 7  # main: 3600
+    assert lane["verify_timeout_ms"] == (20 + 60 + 7) * 1000  # the brief's figure, from the lead's settings
+    assert _lane_verify_ms(repo, wt) == lane["verify_timeout_ms"]  # main: 600000, the cap (FR-006)
+    manifest = json.loads((repo.root / ".dk/runs" / prepared["run"] / "swarm.json").read_text())
+    assert manifest.get("local_config") is True
+    assert lane.get("local_config") == "copied"
+    brief = Path(lane["brief"]).read_text()
+    assert ".dk/config.local.toml" in brief and "snapshot" in brief
+
+
+def test_a_lane_without_a_local_file_is_unchanged(tmp_path: Path) -> None:  # the control: green before and after
+    repo = make_repo(tmp_path, TWO_WAVES, config=CARRY_CONFIG)
+    assert not (repo.root / LOCAL).exists()
+    prepared = repo.result("swarm", "prepare", "--task", "T001", "--max-workers", "1")
+    lane = prepared["lanes"][0]
+    wt = Path(lane["worktree"])
+    assert _config_get(repo, wt, "gates.lane") == []
+    assert _config_get(repo, wt, "gates.budget") == 0
+    assert not (wt / LOCAL).exists() and not (wt / LOCAL).is_symlink()
+    assert lane.get("local_config", "absent") == "absent"  # the key is new in T003; absent either way
+    manifest = json.loads((repo.root / ".dk/runs" / prepared["run"] / "swarm.json").read_text())
+    assert manifest.get("local_config", False) is False
+    assert _lane_verify_ms(repo, wt) == lane["verify_timeout_ms"]  # no local file: the two already agree
+
+
+@RED
+def test_the_carried_file_is_a_copy_never_a_link(tmp_path: Path) -> None:
+    # case 1: the lead's file is a link to a file outside the repository
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    target = outside / "shared.toml"
+    target.write_text(LOCAL_GATES)
+    (tmp_path / "one").mkdir()
+    repo = make_repo(tmp_path / "one", TWO_WAVES, config=CARRY_CONFIG)
+    (repo.root / LOCAL).symlink_to(target)
+    lane = repo.result("swarm", "prepare", "--task", "T001", "--max-workers", "1")["lanes"][0]
+    copy = Path(lane["worktree"]) / LOCAL
+    assert copy.is_file() and not copy.is_symlink()  # main: no file at all
+    assert copy.read_text() == LOCAL_GATES
+    assert target.read_text() == LOCAL_GATES and (repo.root / LOCAL).is_symlink() and (repo.root / LOCAL).resolve() == target.resolve()
+
+
+@RED
+def test_a_link_tracked_in_head_is_replaced_by_the_copy_not_written_through(tmp_path: Path) -> None:
+    # HEAD itself tracks a link at that path; the lane's copy replaces it and writes nothing through it
+    (tmp_path / "outside").mkdir()
+    guarded = tmp_path / "outside" / "guarded.toml"
+    guarded.write_text("# not the lead's settings\n")
+    (tmp_path / "two").mkdir()
+    repo2 = make_repo(tmp_path / "two", TWO_WAVES, config=CARRY_CONFIG)
+    (repo2.root / LOCAL).symlink_to(guarded)
+    repo2.git("add", "-f", LOCAL)
+    repo2.git("commit", "-q", "-m", "track a link at the local config path")
+    (repo2.root / LOCAL).unlink()
+    (repo2.root / LOCAL).write_text(LOCAL_GATES)  # the lead's working file is a regular file now
+    lane2 = repo2.result("swarm", "prepare", "--task", "T001", "--max-workers", "1")["lanes"][0]
+    copy2 = Path(lane2["worktree"]) / LOCAL
+    assert copy2.is_file() and not copy2.is_symlink()  # main: the checked-out link
+    assert copy2.read_text() == LOCAL_GATES
+    assert guarded.read_text() == "# not the lead's settings\n"  # nothing written through the link
+
+
+@RED
+def test_an_unreadable_local_file_skips_the_carry_and_warns(tmp_path: Path) -> None:
+    # a dangling link: not a file, so there is nothing to carry; prepare still succeeds
+    (tmp_path / "d").mkdir()
+    repo = make_repo(tmp_path / "d", TWO_WAVES, config=CARRY_CONFIG)
+    (repo.root / LOCAL).symlink_to(tmp_path / "does-not-exist.toml")
+    prepared, _, _ = _prepare(repo, expect=0)
+    lane = prepared["lanes"][0]
+    assert not (Path(lane["worktree"]) / LOCAL).exists() and not (Path(lane["worktree"]) / LOCAL).is_symlink()
+    assert lane.get("local_config") == "absent" or str(lane.get("local_config")).startswith("skipped")  # main: no key
+
+
+@RED
+def test_verify_and_merge_never_commit_the_carried_file(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path, TWO_WAVES, config=CARRY_CONFIG)
+    local = repo.root / LOCAL
+    local.write_text(LOCAL_GATES)
+    before = local.read_bytes()
+    prepared = repo.result("swarm", "prepare", "--task", "T001", "--max-workers", "1")
+    lane = prepared["lanes"][0]
+    wt = Path(lane["worktree"])
+    assert (wt / LOCAL).is_file()  # main: the lane has none
+    assert repo.work(lane, prepared["run"], 1, {"a.py": "a = 1\n"})["outcome"] == "done"
+    assert (wt / LOCAL).is_file()
+    assert LOCAL not in repo.git("ls-files", cwd=wt).splitlines()
+    repo.result("swarm", "merge", "--run", prepared["run"])
+    touched = repo.git("log", "--all", "--name-only", "--format=").splitlines()
+    assert LOCAL not in touched  # no commit of either branch carries it
+    assert LOCAL not in repo.git("ls-files").splitlines()
+    assert local.read_bytes() == before
+
+
+@RED
+def test_a_later_edit_in_the_lead_does_not_reach_a_prepared_lane(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path, TWO_WAVES, config=CARRY_CONFIG)
+    local = repo.root / LOCAL
+    local.write_text(LOCAL_GATES)
+    lane = repo.result("swarm", "prepare", "--task", "T001", "--max-workers", "1")["lanes"][0]
+    wt = Path(lane["worktree"])
+    assert (wt / LOCAL).is_file()  # main: no copy
+    local.write_text('[gates]\nlane = []\nbudget = 9\n')  # the lead edits after prepare
+    assert _config_get(repo, wt, "gates.budget") == 3  # the lane keeps what it copied (main: 0)
+    assert _config_get(repo, wt, "gates.lane") == ["ok"]
+    assert (wt / LOCAL).read_text() == LOCAL_GATES
