@@ -31,7 +31,7 @@ You keep `.dk/memory/lessons.md` useful: short, specific lessons a future sessio
    **Do instead**: <the concrete rule for next time>
    **Tags**: <principle tags or areas, optional>
    ```
-   The id is the date and a short kebab slug, so lessons from parallel branches never collide; an existing `L###` keeps its id. Cite lessons by id.
+   A new id follows the format the file's existing headings use (`L###`, the next free number); a file with no ids or date ids takes `L-YYYYMMDD-<slug>`, the date and a short kebab slug, so lessons from parallel branches never collide; an existing `L###` keeps its id. Cite lessons by id.
 4. If the lesson can be enforced mechanically (a grep, a test, a check), say so and suggest the tag — `/dk-constitution` adds it. A lesson a check enforces can later be dropped from this file.
 5. Keep the file under about 200 lines: merge duplicates and remove lessons the code now enforces, noting the removal in your reply. The 200-line cap is what the `MEMHY` tag enforces when the project has it (`dkify tag add MEMHY`).
 

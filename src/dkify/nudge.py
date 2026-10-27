@@ -740,8 +740,10 @@ def auto_marker(project: Path, cfg: dict, session: str | None = None) -> str | N
 
 def on_prompt(root: Path, payload: dict) -> int:
     """UserPromptSubmit (Claude Code, Codex): `/dk-build` (`$dk-build`) claims `.dk/runs/nudge.auto` for this session."""
+    from dkify import hooks
+
     sid = payload.get("session_id")
-    if not sid or not re.match(r"\s*[/$]dk-build\b", str(payload.get("prompt") or "")):
+    if not sid or not hooks.BUILD_PROMPT.match(str(payload.get("prompt") or "")):
         return 0
     path = runs(root) / "nudge.auto"
     tmp = path.with_name(f".nudge.auto.{os.getpid()}.{time.time_ns()}.tmp")

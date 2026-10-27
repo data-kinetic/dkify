@@ -46,7 +46,7 @@ You are establishing the **project constitution**: the principles every later co
    ```
    Each `enforce` rule has exactly one check key: `grep = "<regex>"` (`must = "absent"` or `"present"`), `command = "<shell>"` (`must_exit = 0`, `timeout_s`), `file_exists = "<path>"` (`must = true` or `false`), `manual = "<why>"`, `max_lines = <n>`, `unique = "<regex>"` or `paths_exist = "<regex>"`. A `manual` rule always reports SKIP, so say it is not enforced. To change a principle for one repo, copy the machine constitution to `.dk/memory/constitution.md` and edit that.
 6. Prove the tags work: `dkify --json tag check`. Exit 0 = pass, 1 = a violation (fix the rule or report the existing violation to the user — never weaken the rule silently), 3 = no checks ran.
-7. Record each significant choice in `.dk/memory/decisions.md` (id `D-YYYYMMDD-<slug>`: today's date and a short kebab slug, so parallel branches never collide; an existing `D###` keeps its id, never renumber it; Decision / Why / Consequences).
+7. Record each significant choice in `.dk/memory/decisions.md` (a new id follows the format the file's existing headings use (`D###`, the next free number), or `D-YYYYMMDD-<slug>` for a file with no ids or date ids: today's date and a short kebab slug, so parallel branches never collide; an existing id is never renumbered; Decision / Why / Consequences).
 8. Run `dkify sync` so the agent context (the AGENTS block and rules) picks up the new principles and tags.
 
 ## Rules

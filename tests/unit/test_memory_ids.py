@@ -31,7 +31,7 @@ def test_the_decisions_seed_shows_the_date_slug_form_and_keeps_old_ids() -> None
     assert "## D-YYYYMMDD-<slug> — <title>" in seed and "D001" not in seed and "Numbered" not in seed
     assert "an existing `D###` keeps its id and is never renumbered" in seed
     for rel in ("commands/dk-plan.md", "commands/dk-constitution.md"):
-        assert "an existing `D###` keeps its id, never renumber it" in (SHARE / rel).read_text()
+        assert "an existing id is never renumbered" in (SHARE / rel).read_text()
     assert "D-YYYYMMDD-<slug>" in (SHARE / "templates/stage-status.md").read_text()
 
 
@@ -45,7 +45,6 @@ RULE = "the format the file's existing headings use"
 RULE_BODIES = [*WRITERS, "commands/lessons-learned.md", "memory/decisions.md", "memory/lessons.md", "templates/stage-status.md"]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T002: the bodies still prescribe date ids for every project (#878)")
 @pytest.mark.parametrize("rel", RULE_BODIES)
 def test_every_id_writer_states_the_format_rule(rel: str) -> None:
     """#878: a new id follows the format the file's existing headings use; the date form is the fallback."""

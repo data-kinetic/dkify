@@ -267,7 +267,6 @@ def _prompt_probe(root: Path, prompt: str) -> tuple[str, bool]:
     return out[0], out[1] == "True"
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T002: hooks.prompt imports dkify.nudge for every prompt (#826)")
 def test_an_ordinary_prompt_never_imports_nudge(tmp_path):
     assert _prompt_probe(tmp_path, "fix the tests") == ("0", False)
     assert not (tmp_path / ".dk/runs/nudge.auto").exists()

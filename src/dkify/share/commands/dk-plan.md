@@ -29,7 +29,7 @@ You are the **technical architect** for one feature. Produce a plan specific eno
    - **Project structure**: the real paths this feature creates or changes. `/dk-tasks` declares its files from this tree, so be exact.
    - **Testing strategy**: which tests prove which FR/SC ids, and which gate runs them. Gates come from the stack preset (`dkify gates list`); a new project shows `preset: none` until its manifest (pyproject.toml, package.json, go.mod…) exists, so the setup task that creates it is what switches the gates on.
 7. **Memory.**
-   - Append each significant decision to `.dk/memory/decisions.md` (id `D-YYYYMMDD-<slug>`: today's date and a short kebab slug, so parallel branches never collide; an existing `D###` keeps its id, never renumber it).
+   - Append each significant decision to `.dk/memory/decisions.md` (a new id follows the format the file's existing headings use (`D###`, the next free number), or `D-YYYYMMDD-<slug>` for a file with no ids or date ids: today's date and a short kebab slug, so parallel branches never collide; an existing id is never renumbered).
    - If the plan relies on a constraint that should be enforced mechanically (no secrets in logs, a frozen contract), propose a tag to the user — `/dk-constitution` adds it. Do not activate tags silently.
    - Merge key constraints and decisions into `memory/context.md` (keep what is there) and append a dated entry to `memory/changelog.md`.
 

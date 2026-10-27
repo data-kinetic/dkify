@@ -31,6 +31,7 @@ def cmd(name: str) -> str:
     return f"${name}" if AGENT == "codex" else f"/{name}"
 PRE_PLAN = {"spec.md", "plan.md", "research.md", "data-model.md", "quickstart.md", "clarify.md", "README.md"}
 PRE_PLAN_DIRS = {"checklists", "contracts", "memory"}
+BUILD_PROMPT = re.compile(r"\s*[/$]dk-build\b")  # `/dk-build` or `$dk-build`; nudge.on_prompt reads it too
 _PATCH_FILE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$", re.M)
 # Shell writes (#548), the same rules as the OMP extension's shellTargets (one test table holds both):
 # `> f`, `>> f`, `>| f`, `&> f`, `N> f`, `tee f…`, `sed|perl -i … f`, `cp|mv|install|ln … f`, `dd of=f`;
@@ -725,6 +726,8 @@ def stop(root: Path, payload: dict) -> int:
 
 
 def prompt(root: Path, payload: dict) -> int:
+    if not BUILD_PROMPT.match(str(payload.get("prompt") or "")):
+        return 0  # an ordinary prompt never imports nudge (#826)
     from dkify import nudge
 
     return nudge.on_prompt(root, payload)

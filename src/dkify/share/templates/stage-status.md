@@ -62,7 +62,7 @@ Stage 1 ⏳  Stage 2 ⏳
 
 ## New decisions by stage
 
-<!-- cite each by its id in .dk/memory/decisions.md: `D-YYYYMMDD-<slug>` (an old `D###` stays as it is) -->
+<!-- cite each by its id in .dk/memory/decisions.md: the format the file's existing headings use, else `D-YYYYMMDD-<slug>` (an old `D###` stays as it is) -->
 
 ## Replan history
 
