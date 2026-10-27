@@ -129,3 +129,61 @@ def test_unmapped_helper_output_is_not_silently_dropped(monkeypatch):
     monkeypatch.setattr(doctor, "_collect", surprise)
     with pytest.raises(ValueError, match="unmapped doctor collection event"):
         doctor.collect(None)
+
+
+def _pin_codes(project: Path) -> list[tuple[str, str]]:
+    return [(f.code, f[1]) for f in doctor.ci_findings(project) if f.code != "doctor.ci-missing"]
+
+
+def _installed(monkeypatch, sha: str) -> None:
+    import dkify
+
+    monkeypatch.setattr(doctor, "build_sha", lambda: sha)
+    monkeypatch.setattr(dkify, "build_sha", lambda: sha)
+
+
+def test_a_repo_pin_names_its_source_and_the_fix(project, monkeypatch):
+    """#901 (FR-011): the pin, where it came from, and `dkify versions add` when this machine cannot run it."""
+    _installed(monkeypatch, "a" * 40)
+    (project / ".dk/config.toml").write_text(f'agents = ["claude"]\n[dkify]\npin = "{"b" * 40}"\n')
+    [(code, what)] = _pin_codes(project)
+    assert code == "doctor.ci-pin-mismatch" and ".dk/config.toml pins dkify bbbbbbbbbbbb, this machine runs aaaaaaaaaaaa" in what
+    [finding] = [f for f in doctor.ci_findings(project) if f.code == code]
+    assert finding[2] == f"`dkify versions add {'b' * 40}`, or change the pin"
+
+
+def test_an_active_pin_raises_nothing(project, monkeypatch):
+    _installed(monkeypatch, "a" * 40)
+    (project / ".dk/config.toml").write_text(f'agents = ["claude"]\n[dkify]\npin = "{"a" * 40}"\n')
+    assert _pin_codes(project) == []  # the machine install is the pinned build
+    kept = Path(__import__("os").environ["DKIFY_HOME"]) / "versions" / ("c" * 40)
+    kept.mkdir(parents=True)
+    (kept / "receipt.json").write_text(json.dumps({"commit": "c" * 40, "tag": "v3.10.0"}))
+    for pin in ("c" * 40, "v3.10.0"):  # a kept build, by commit or by the tag its receipt names
+        (project / ".dk/config.toml").write_text(f'agents = ["claude"]\n[dkify]\npin = "{pin}"\n')
+        assert _pin_codes(project) == []
+
+
+def test_sources_that_disagree_are_named(project, monkeypatch):
+    _installed(monkeypatch, "a" * 40)
+    (project / ".dk/config.toml").write_text(f'agents = ["claude"]\n[dkify]\npin = "{"a" * 40}"\n')
+    (project / ".github").mkdir()
+    (project / ".github/dkify.pin").write_text("b" * 40)
+    [(code, what)] = _pin_codes(project)
+    assert code == "doctor.ci-pin-mismatch" and ".github/dkify.pin (bbbbbbbbbbbb)" in what and ".dk/config.toml wins" in what
+
+
+def test_a_malformed_pin_is_an_error_naming_its_file(project, monkeypatch):
+    _installed(monkeypatch, "a" * 40)
+    (project / ".dk/config.toml").write_text('agents = ["claude"]\n[dkify]\npin = "main"\n')
+    [finding] = [f for f in doctor.ci_findings(project) if f.code != "doctor.ci-missing"]
+    assert finding.code == "doctor.config-invalid" and finding.severity == "error" and ".dk/config.toml" in finding[1]
+
+
+def test_an_unpinned_repo_still_has_its_workflow_pins_checked(project, monkeypatch):
+    """No repo pin: a workflow naming a dkify commit is still compared, as before #901."""
+    _installed(monkeypatch, "a" * 40)
+    (project / ".github/workflows").mkdir(parents=True)
+    (project / ".github/workflows/ci.yml").write_text(f"run: dkify check\n# data-kinetic/dkify {'d' * 40}\n")
+    [(code, what)] = _pin_codes(project)
+    assert code == "doctor.ci-pin-mismatch" and "CI pins dkify dddddddddddd" in what
