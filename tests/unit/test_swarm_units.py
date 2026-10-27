@@ -122,9 +122,6 @@ def test_mirror_skips_nested_git_and_tolerates_read_only_files(tmp_path: Path) -
     assert (out / "ok.txt").read_text() == "1" and not (out / ".git").exists()
 
 
-RED_847 = pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T002: mirror dereferences links (#847)")
-
-
 def _lane_and_lead(tmp_path: Path) -> tuple[Path, Path, Path]:
     """A lead and a lane, both with `.dk/runs/`; returns them and the lane's T001 directory of run RUN."""
     lead, wt = tmp_path / "lead", tmp_path / "lane"
@@ -134,7 +131,6 @@ def _lane_and_lead(tmp_path: Path) -> tuple[Path, Path, Path]:
     return lead, wt, lane_task
 
 
-@RED_847
 def test_mirror_keeps_a_lane_link_a_link(tmp_path: Path) -> None:
     import os
 
@@ -149,7 +145,6 @@ def test_mirror_keeps_a_lane_link_a_link(tmp_path: Path) -> None:
     assert out.joinpath("dangling").is_symlink() and os.readlink(out / "dangling") == "gone"
 
 
-@RED_847
 def test_mirror_never_writes_through_a_lead_link(tmp_path: Path) -> None:
     import os
 
@@ -172,7 +167,6 @@ def test_mirror_never_writes_through_a_lead_link(tmp_path: Path) -> None:
     assert (lead_task / "logs" / "gate.log").read_text() == "lane log\n"
 
 
-@RED_847
 def test_mirror_copies_run_ids_only(tmp_path: Path) -> None:
     lead, wt, lane_task = _lane_and_lead(tmp_path)
     (lane_task / "attempt.json").write_text("{}")

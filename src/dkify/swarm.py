@@ -548,14 +548,25 @@ def prepare(project: Path, args: argparse.Namespace) -> int:
 # ----------------------------------------------------------------------------- mirror, cleanup
 
 
-def _copy_quiet(src, dst):
-    """`shutil.copy2`, except a file that is already there and cannot be replaced (0444) is left as it is."""
-    try:
-        return shutil.copy2(src, dst)
-    except PermissionError:
-        if Path(dst).exists():
-            return dst
-        raise
+def _mirror_tree(src: Path, dst: Path) -> None:
+    """Copy `src` into `dst` (#847): a link stays a link, dangling or not, and nothing is written through a link
+    the lead already has: each entry lands beside it and `os.replace` swaps the entry, never its target."""
+    if dst.is_symlink():  # a link where a directory goes: drop the link, never write into what it points at
+        dst.unlink()
+    dst.mkdir(parents=True, exist_ok=True)
+    for entry in os.scandir(src):
+        if entry.name == ".git":  # a nested repository is its own
+            continue
+        target, tmp = dst / entry.name, dst / f".{entry.name}.mirror"
+        try:
+            if entry.is_dir(follow_symlinks=False):
+                _mirror_tree(Path(entry.path), target)
+                continue
+            tmp.unlink(missing_ok=True)
+            os.symlink(os.readlink(entry.path), tmp) if entry.is_symlink() else shutil.copy2(entry.path, tmp)
+            os.replace(tmp, target)
+        except OSError:  # a read-only directory from an earlier mirror, or a lead directory where the lane has a file
+            continue
 
 
 def mirror(project: Path, m: dict, tid: str, wt: Path) -> None:
@@ -577,13 +588,9 @@ def mirror(project: Path, m: dict, tid: str, wt: Path) -> None:
             with (dst / name).open("a", encoding="utf-8") as fh:
                 fh.write("\n".join(fresh) + "\n")
         offsets[name] = len(lines)
-    for child in src.iterdir():  # never `ops/`: a lane has no connection of its own, the lead's is not replaced
-        if child.is_dir() and child.name not in ("current", "ops"):
-            try:  # a nested `.git` is a repo of its own; a read-only copy from the last mirror is not an error
-                shutil.copytree(child, dst / child.name, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git"),
-                                copy_function=_copy_quiet)
-            except shutil.Error:
-                pass
+    for child in src.iterdir():  # run ids only (#847): attempts and gate logs, never ops/, current, watch/ or scratch
+        if runlog.RUN_ID.fullmatch(child.name) and child.is_dir() and not child.is_symlink():
+            _mirror_tree(child, dst / child.name)
     runlog.write_json(marker, offsets)
 
 

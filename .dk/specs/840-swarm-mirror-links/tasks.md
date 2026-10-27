@@ -20,7 +20,7 @@ Gate: `uv run --frozen dkify task verify <T>` through the solo-run wrapper. Neve
 
 ## Phase 2 — Code
 
-- [ ] T002 [US1] [US2] [needs:T001] [kind:code] [model:mid] [fallback:premium] Mirror safely (plan.md, Design; D-20261027-mirror-links-as-links, D-20261027-mirror-run-ids-only): add `RUN_ID` to `runlog.py` next to `new_run_id`; replace `_copy_quiet` and the `copytree` loop in `swarm.mirror` with `_mirror_tree` and the run-id filter. Remove T001's markers. Record the core count in the commit message (FR-001–FR-004) — `src/dkify/runlog.py`, `src/dkify/swarm.py`, `tests/unit/test_swarm_units.py`
+- [x] T002 [US1] [US2] [needs:T001] [kind:code] [model:mid] [fallback:premium] Mirror safely (plan.md, Design; D-20261027-mirror-links-as-links, D-20261027-mirror-run-ids-only): add `RUN_ID` to `runlog.py` next to `new_run_id`; replace `_copy_quiet` and the `copytree` loop in `swarm.mirror` with `_mirror_tree` and the run-id filter. Remove T001's markers. Record the core count in the commit message (FR-001–FR-004) — `src/dkify/runlog.py`, `src/dkify/swarm.py`, `tests/unit/test_swarm_units.py`
 
 ## Phase 3 — Docs and proof
 

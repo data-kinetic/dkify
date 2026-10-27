@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import sys
 import time
@@ -55,6 +56,9 @@ def unjudged(gates: object) -> dict[str, tuple[str, str | None]]:
 
 def runs_dir(project: Path) -> Path:
     return project / ".dk" / "runs"
+
+
+RUN_ID = re.compile(r"\d{8}T\d{6}-[0-9a-f]{6}")  # new_run_id's form
 
 
 def new_run_id() -> str:
