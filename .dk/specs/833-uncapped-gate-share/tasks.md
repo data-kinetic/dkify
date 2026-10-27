@@ -20,7 +20,7 @@ Gate: `uv run --frozen dkify task verify <T>` (this checkout's dkify), with the 
 
 ## Phase 1 — Setup
 
-- [ ] T001 [kind:setup] [model:fast] [fallback:mid] [intent:verify] Record the baseline: `src/dkify`'s non-blank Python line count on this branch's head and at `git merge-base HEAD origin/main` (18,397 on f87126ed); that `uv run --frozen pytest tests/unit/test_gates.py tests/unit/test_budget.py tests/acceptance/test_gate_budget.py -q` passes; that `research/repro_uncapped.py` still prints the grant of 4 of 4 and the 1-slot gate's `TimeoutError` of `research/repro-uncapped.log`; whether origin/main already holds #906 (`budget._ancestor` exists); and that `uv run --frozen dkify --json gates list` gives this repository's pytest gate `"workers": null` — `.dk/specs/833-uncapped-gate-share/research/baseline.md`
+- [x] T001 [kind:setup] [model:fast] [fallback:mid] [intent:verify] Record the baseline: `src/dkify`'s non-blank Python line count on this branch's head and at `git merge-base HEAD origin/main` (18,397 on f87126ed); that `uv run --frozen pytest tests/unit/test_gates.py tests/unit/test_budget.py tests/acceptance/test_gate_budget.py -q` passes; that `research/repro_uncapped.py` still prints the grant of 4 of 4 and the 1-slot gate's `TimeoutError` of `research/repro-uncapped.log`; whether origin/main already holds #906 (`budget._ancestor` exists); and that `uv run --frozen dkify --json gates list` gives this repository's pytest gate `"workers": null` — `.dk/specs/833-uncapped-gate-share/research/baseline.md`
 
 ## Phase 2 — Red-first tests
 
