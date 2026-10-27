@@ -18,7 +18,7 @@ Gate: `uv run --frozen dkify task verify <T>` through the solo-run wrapper. Neve
 
 ## Phase 2 — Code
 
-- [ ] T002 [US1] [needs:T001] [kind:code] [model:mid] [fallback:premium] Turn the caches off (plan.md, Design; D-20261027-gate-caches-off, D-20261027-gate-caches-override): add `CACHE_OFF` next to `SCRUBBED_ENV` and `env.update(CACHE_OFF)` in `gates.gate_env`, nothing else in `gates.py`. Remove T001's markers. Record the core count in the commit message (FR-001, FR-002, FR-004) — `src/dkify/gates.py`, `tests/unit/test_gates.py`
+- [x] T002 [US1] [needs:T001] [kind:code] [model:mid] [fallback:premium] Turn the caches off (plan.md, Design; D-20261027-gate-caches-off, D-20261027-gate-caches-override): add `CACHE_OFF` next to `SCRUBBED_ENV` and `env.update(CACHE_OFF)` in `gates.gate_env`, nothing else in `gates.py`. Remove T001's markers. Record the core count in the commit message (FR-001, FR-002, FR-004) — `src/dkify/gates.py`, `tests/unit/test_gates.py`
 
 ## Phase 3 — Docs and proof
 

@@ -56,6 +56,7 @@ ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 PASSED = re.compile(r"(\d+) passed")
 SKIPPED = re.compile(r"(\d+) skipped")
 SCRUBBED_ENV = ("PYTHONPATH", "PYTHONHOME")  # dkify's own interpreter must not leak into the project's
+CACHE_OFF = {"TURBO_FORCE": "true", "NX_SKIP_NX_CACHE": "true"}  # a replayed pass proves nothing about the tree
 TOOL_TIMEOUT_MS = 600_000  # the longest call an agent's shell tool allows (Claude Code's Bash)
 # the shell's own words: no PATH lookup finds them on Linux (macOS ships /usr/bin/cd), and the gate runs in a shell
 TEST_NAMES = ("test_*", "*_test.*", "*.test.*", "*.spec.*")  # basename globs of a test file (`<gate>:affected`)
@@ -455,6 +456,7 @@ def gate_env(project: Path, context: dict[str, str], base: dict | None = None) -
     env = dict(base if base is not None else os.environ)
     for key in SCRUBBED_ENV:
         env.pop(key, None)
+    env.update(CACHE_OFF)
     env.update({k: v for k, v in context.items() if v is not None})
     return env
 

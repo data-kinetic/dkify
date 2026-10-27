@@ -211,21 +211,18 @@ def _fake_cache_tool(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tool: str,
     monkeypatch.delenv("NX_SKIP_NX_CACHE", raising=False)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T002: gate_env does not turn the turbo cache off")
 def test_a_turbo_gate_does_not_pass_on_a_cache_replay(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _fake_cache_tool(tmp_path, monkeypatch, "turbo", "TURBO_FORCE")
     result = _run(tmp_path, gates.Gate("test", "turbo run test"))
     assert (result.outcome, result.exit) == ("fail", 1)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T002: gate_env does not turn the nx cache off")
 def test_an_nx_gate_does_not_pass_on_a_cache_replay(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _fake_cache_tool(tmp_path, monkeypatch, "nx", "NX_SKIP_NX_CACHE")
     result = _run(tmp_path, gates.Gate("test", "nx run-many -t test"))
     assert (result.outcome, result.exit) == ("fail", 1)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T002: gate_env keeps an inherited TURBO_FORCE")
 def test_an_inherited_cache_setting_is_overridden(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _fake_cache_tool(tmp_path, monkeypatch, "turbo", "TURBO_FORCE")
     monkeypatch.setenv("TURBO_FORCE", "false")
