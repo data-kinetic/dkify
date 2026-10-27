@@ -1106,3 +1106,21 @@ tests = [
   "tests/unit/test_operator_signal_guidance.py::test_skills_name_the_stage_signals",
 ]
 notes = "`dkify stage status` reads due lines from verification notes and names the tasks the build plan or no stage covers; the stage, defer and build skills name these signals."
+
+[memory-id-format]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_memory_ids.py::test_every_id_writer_states_the_format_rule",
+  "tests/unit/test_memory_ids.py::test_the_seeds_keep_the_date_example",
+]
+notes = "A new decision or lesson id follows the format the file's existing headings use; the date form is the fallback for a file with no ids or date ids, and the seeds keep the date example (#878)."
+
+[prompt-hook-light]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/acceptance/test_hooks.py::test_an_ordinary_prompt_never_imports_nudge",
+  "tests/acceptance/test_hooks.py::test_prompt_p95_latency",
+]
+notes = "`hook prompt` tests the `/dk-build` pattern before importing `dkify.nudge`, so an ordinary prompt never pays for that import; the p95 test guards the 80 ms budget (#826)."
