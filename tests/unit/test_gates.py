@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -194,6 +195,47 @@ def test_gate_env_and_full_log(tmp_path: Path) -> None:
     log = (tmp_path / got.log).read_text()
     assert got.log == ".dk/runs/r1/gates/env.log"
     assert "T009 r1" in log and "supersecretvalue123" not in log and "===== stderr =====" in log
+
+
+def _fake_cache_tool(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tool: str, variable: str) -> None:
+    """#877: a build tool that replays its cache ("FULL TURBO", exit 0) unless `variable` is `true`, then really runs
+    and finds an error. Both variables are removed from the environment first, so the gate decides them."""
+    bin_dir = tmp_path / "fakebin"
+    bin_dir.mkdir()
+    script = bin_dir / tool
+    script.write_text(f'#!/bin/sh\nif [ "${variable}" = true ]; then echo "FAIL: a real run found an error"; exit 1; fi\n'
+                      'echo "FULL TURBO (30 cached)"; exit 0\n')
+    script.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.delenv("TURBO_FORCE", raising=False)
+    monkeypatch.delenv("NX_SKIP_NX_CACHE", raising=False)
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T002: gate_env does not turn the turbo cache off")
+def test_a_turbo_gate_does_not_pass_on_a_cache_replay(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _fake_cache_tool(tmp_path, monkeypatch, "turbo", "TURBO_FORCE")
+    result = _run(tmp_path, gates.Gate("test", "turbo run test"))
+    assert (result.outcome, result.exit) == ("fail", 1)
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T002: gate_env does not turn the nx cache off")
+def test_an_nx_gate_does_not_pass_on_a_cache_replay(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _fake_cache_tool(tmp_path, monkeypatch, "nx", "NX_SKIP_NX_CACHE")
+    result = _run(tmp_path, gates.Gate("test", "nx run-many -t test"))
+    assert (result.outcome, result.exit) == ("fail", 1)
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T002: gate_env keeps an inherited TURBO_FORCE")
+def test_an_inherited_cache_setting_is_overridden(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _fake_cache_tool(tmp_path, monkeypatch, "turbo", "TURBO_FORCE")
+    monkeypatch.setenv("TURBO_FORCE", "false")
+    assert _run(tmp_path, gates.Gate("test", "turbo run test")).outcome == "fail"
+
+
+def test_a_gate_can_turn_its_own_cache_back_on(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The control: a command's own assignment beats the environment, so a project opts back in where review sees it."""
+    _fake_cache_tool(tmp_path, monkeypatch, "turbo", "TURBO_FORCE")
+    assert _run(tmp_path, gates.Gate("test", "TURBO_FORCE=false turbo run test")).outcome == "pass"
 
 
 def test_run_all_stops_at_first_failure_and_preflights(tmp_path: Path) -> None:
