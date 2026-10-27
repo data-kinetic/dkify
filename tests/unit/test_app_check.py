@@ -62,6 +62,92 @@ def test_role_identifiers_validate_on_a_v1_1_0_pin_and_are_refused_on_a_v1_0_0_p
     assert app.check(planted, schema_for(v11), RELEASES) == []  # one schema for every case: why per pin is needed
 
 
+def _v1_1_app(project: Path, tag: str = "platform-v1.1.0", shas: dict[str, str] | None = None) -> bytes:
+    """The corpus's dk-os v1.1 app (role_identifiers) written to the project's app.toml, re-pinned to `tag` and, when
+    given, to those [platform.sha256] values. No .dk/platform/ is committed."""
+    text = (CORPUS / "valid" / "dk-os-v1.1.toml").read_text().replace('tag = "platform-v1.1.0"', f'tag = "{tag}"')
+    for name, sha in (shas or {}).items():
+        text = re.sub(rf'(?m)^"{re.escape(name)}" = ".*"$', f'"{name}" = "{sha}"', text)
+    (project / ".dk" / "app.toml").write_text(text)
+    return text.encode()
+
+
+def _release_index(tmp_path: Path, tag: str, schema: bytes, sums_schema: bytes) -> tuple[Path, dict[str, str]]:
+    """A --releases index holding `tag` with `schema` as its schema asset and a SHA256SUMS over `sums_schema`; returns
+    the index path and the [platform.sha256] values that match its SHA256SUMS."""
+    platform = (CORPUS / "valid" / "dk-os-v1.1.toml").read_text().split('"platform.json" = "')[1].split('"')[0]
+    shas = {app.SCHEMA_FILE: hashlib.sha256(sums_schema).hexdigest(), "platform.json": platform}
+    sums = "".join(f"{sha}  {name}\n" for name, sha in shas.items())
+    index = tmp_path / "index.json"
+    index.write_text(json.dumps({"releases": [{"tag_name": tag, "draft": False, "prerelease": False, "assets": {
+        "SHA256SUMS": sums, app.SCHEMA_FILE: schema.decode(), "platform.json": '{"channels":{},"schema":"dkav3.platform.v1"}\n'}}]}))
+    return index, shas
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T003: app check validates against the packaged v1.0.0 schema whatever the pin (#871)")
+def test_a_v1_1_0_app_is_accepted_without_committed_assets(project, capsys):
+    """US1: a platform-v1.1.0 pin with no .dk/platform/ is checked against the packaged v1.1.0 schema."""
+    _v1_1_app(project)
+    assert not (project / ".dk" / "platform").exists()
+    code, out = cli.main(["app", "check"]), capsys.readouterr().out
+    assert code == 0, out
+    assert "role_identifiers" not in out and "pin-published not checked" in out
+
+
+def test_the_same_bytes_pinned_to_v1_0_0_are_still_refused(project, capsys):
+    """Control: a v1.0.0 pin never gets the newer field, with or without per-pin schemas."""
+    _v1_1_app(project, "platform-v1.0.0")
+    assert cli.main(["--json", "app", "check"]) == 1
+    result = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert [(f["rule"], f["pointer"]) for f in result["findings"]] == [("schema", "/database/needs/0/role_identifiers")]
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T003: an unpackaged tag gets a false schema finding, not exit 2 (#871)")
+def test_an_unpackaged_tag_exits_2_and_says_how_to_pin(project, capsys):
+    """US1: platform-v9.9.9 is not a schema dkify packages: exit 2, no schema finding, the message names the tag and the
+    two ways out (dkify app pin, upgrade dkify)."""
+    _v1_1_app(project, "platform-v9.9.9")
+    code, captured = cli.main(["app", "check"]), capsys.readouterr()
+    text = captured.out + captured.err
+    assert code == 2, text
+    assert "platform-v9.9.9" in text and "dkify app pin" in text and "upgrade dkify" in text
+    assert "role_identifiers" not in text and "schema  " not in text
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T003: --releases supplies no schema, the packaged v1.0.0 one is used (#871)")
+def test_a_releases_asset_is_the_schema_after_its_sha256sums_check(project, tmp_path, capsys):
+    """US2: --releases lists platform-v9.9.9 with the real v1.1.0 schema, and its SHA256SUMS says so: that asset is the
+    schema, so the role_identifiers app is valid."""
+    index, shas = _release_index(tmp_path, "platform-v9.9.9", SCHEMA_V1_1.read_bytes(), SCHEMA_V1_1.read_bytes())
+    _v1_1_app(project, "platform-v9.9.9", shas)
+    code, out = cli.main(["app", "check", "--releases", str(index)]), capsys.readouterr().out
+    assert code == 0, out
+    assert "role_identifiers" not in out
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T003: an asset that misses its SHA256SUMS is not refused as a source, the v1.0.0 schema gives a false finding (#871)")
+def test_an_asset_that_misses_its_sha256sums_is_not_used(project, tmp_path, capsys):
+    """US2: the same index, but the schema asset is not what its SHA256SUMS lists: it is not used, and an unpackaged tag
+    then exits 2 (a finding from some schema would be false either way)."""
+    altered = SCHEMA_V1_1.read_bytes().replace(b'"title"', b'"title" ', 1)
+    assert altered != SCHEMA_V1_1.read_bytes()
+    index, shas = _release_index(tmp_path, "platform-v9.9.9", altered, SCHEMA_V1_1.read_bytes())
+    _v1_1_app(project, "platform-v9.9.9", shas)
+    code, captured = cli.main(["app", "check", "--releases", str(index)]), capsys.readouterr()
+    assert code == 2, captured.out + captured.err
+    assert "role_identifiers" not in captured.out + captured.err
+
+
+def test_a_committed_schema_still_wins(project, capsys):
+    """Control: .dk/platform/ holding the v1.0.0 schema decides, whatever the tag: the v1.1.0 app is refused."""
+    _pin_platform(project, {"schema": "dkav3.platform.v1", "channels": {}})
+    _v1_1_app(project)
+    assert cli.main(["--json", "app", "check"]) == 1
+    result = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert [(f["rule"], f["pointer"]) for f in result["findings"]] == [("schema", "/database/needs/0/role_identifiers")]
+    assert result["schema"].endswith(str(Path(".dk") / "platform" / app.SCHEMA_FILE))
+
+
 def test_the_corpus_is_whole():
     tomls, expects = {p.stem for p in (CORPUS / "invalid").glob("*.toml")}, {p.stem for p in (CORPUS / "invalid").glob("*.expect")}
     assert tomls == expects and {s.split("__")[0] for s in tomls} == {
