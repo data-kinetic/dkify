@@ -22,9 +22,10 @@ A gate is a shell command with a policy:
   128 + the signal).
 - Each gate runs inside the machine's gate budget (`dkify.budget`): it takes at least one worker
   slot, at most its `workers`, and its command reads the number from DK_GATE_WORKERS (its children
-  DK_GATE_SLOT_PID, so a nested verify runs inside the grant). A preset gate asks for 1 (lint,
-  typecheck) or min(4, budget) (tests); an `extra` gate for its own `workers`, unset = all. No slot
-  within `[gates] budget_timeout_s` is `unavailable`: the gate never ran.
+  DK_GATE_SLOT_PID, so a nested verify runs inside the grant). A preset's lint and typecheck ask for
+  1; any other gate without `workers` (the preset's tests, an `extra` gate) for the default share,
+  half the budget rounded up and at most 4, so it never holds every slot of a budget of two or more
+  (#870). No slot within `[gates] budget_timeout_s` is `unavailable`: the gate never ran.
 - Every run writes the FULL stdout/stderr, secrets redacted first, to
   `.dk/runs/<run_id>/gates/<name>.log`, capped at `[capture] max_mb` keeping head and tail.
 """
@@ -48,7 +49,7 @@ from pathlib import Path
 from dkify import emit, paths, proc
 
 OUTCOMES = ("pass", "fail", "unavailable", "timeout", "interrupted")
-SERIAL_PRESETS = {"ruff", "mypy", "lint", "tsc", "go-vet", "cargo-check"}  # 1 slot; the preset's tests get min(4, budget)
+SERIAL_PRESETS = {"ruff", "mypy", "lint", "tsc", "go-vet", "cargo-check"}  # 1 slot; preset tests get the default share
 GATE_KEYS = {"name", "run", "timeout_s", "must_exit", "min_tests", "max_skips", "forbid_output", "changed_only",
              "workers"}
 ALWAYS_EXCLUDED = ("vendor/*", "third_party/*", "*/vendor/*", "*/third_party/*")
@@ -78,7 +79,7 @@ class Gate:
     forbid_output: list[str] = field(default_factory=list)
     changed_only: list[str] | bool | str | None = None
     source: str = "preset"
-    workers: int | None = None  # slots asked of the machine's gate budget; None = all of it (preset gates: configured())
+    workers: int | None = None  # slots asked of the machine's gate budget; None only until configured() gives the share
 
     def as_dict(self) -> dict:
         return {k: getattr(self, k) for k in self.__dataclass_fields__}
@@ -210,9 +211,9 @@ def configured(project: Path, cfg: dict) -> tuple[str, list[Gate]]:
     config.refuse(cfg, "gates", "capture")  # a budget, timeout or log cap of another type is no number
     if chosen == "auto":
         chosen = stack.effective(project, own_stack)
-    share = min(4, budget.size(cfg))  # a preset gate never asks for the whole machine (#734)
+    share = min(4, (budget.size(cfg) + 1) // 2)  # no undeclared gate holds every slot of a budget of 2+ (#734, #870)
     gates = [replace(g, workers=1 if g.name in SERIAL_PRESETS else share) for g in preset(project, chosen)]
-    gates += _extra(section.get("extra", []))
+    gates += [replace(g, workers=g.workers or share) for g in _extra(section.get("extra", []))]
     names = [g.name for g in gates]
     dupes = sorted({n for n in names if names.count(n) > 1})
     if dupes:

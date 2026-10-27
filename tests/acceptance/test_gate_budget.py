@@ -90,7 +90,7 @@ def test_pytest_n_auto_starts_exactly_the_granted_workers(tmp_path: Path) -> Non
     out = tmp_path / "out"
     out.mkdir()
     run = f"{sys.executable} -m pytest -n auto -p no:cacheprovider -q suite"
-    repo = make_repo(tmp_path, GEN_TASKS, config=_gates(run, 3), files={
+    repo = make_repo(tmp_path, GEN_TASKS, config=_gates(run, 3, ", workers = 3"), files={
         "suite/conftest.py": XDIST_CONFTEST,
         "suite/test_many.py": "".join(f"def test_{i}():\n    pass\n" for i in range(12))})
     repo.env["DK_TEST_XDIST_OUT"] = str(out)
@@ -143,7 +143,6 @@ def test_two_sessions_share_the_budget(tmp_path: Path) -> None:
     _finish(b, mark_b)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T004: a gate without workers takes every slot")
 def test_two_sessions_whose_gates_declare_no_workers_run_side_by_side(tmp_path: Path) -> None:
     """#870, #846, #832: a gate that declares no `workers` held the whole budget for its run, and the next session's
     gate waited for all of it. Each now holds the default share, 2 of 4, so b runs and ends while a still holds. A busy
@@ -169,8 +168,6 @@ def test_two_sessions_whose_gates_declare_no_workers_run_side_by_side(tmp_path: 
                 proc.communicate()
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="red until T004: a nested gate without workers runs with the whole grant")
 def test_an_undeclared_gate_inside_a_larger_grant_runs_with_its_share(tmp_path: Path) -> None:
     """#730 with the default share: the outer gate declares the whole 4-slot budget and runs `dkify gates run` in a
     project whose gate declares no `workers`. That gate takes no slot and runs with the lesser of its share and the
@@ -191,8 +188,6 @@ def test_an_undeclared_gate_inside_a_larger_grant_runs_with_its_share(tmp_path: 
 
 
 @pytest.mark.skipif(not hasattr(dkify.budget, "_ancestor"), reason="needs #906's ancestor grant")
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="red until T004: a nested gate without workers runs with the whole grant")
 def test_an_undeclared_gate_in_another_home_runs_with_its_share_inside_its_ancestors_grant(tmp_path: Path) -> None:
     """#785 with the default share: the inner dkify has another DKIFY_HOME, all four of whose slots another process
     keeps. Its gate declares no `workers`; it takes none of those slots and runs with the lesser of its share and the
@@ -244,7 +239,7 @@ def test_gates_list_names_each_gates_slot_request(tmp_path: Path) -> None:
 
 
 def test_a_second_session_waits_visibly_until_the_first_gives_the_budget_back(tmp_path: Path) -> None:
-    (repo_a, mark_a), (repo_b, mark_b) = _session(tmp_path, "a", ""), _session(tmp_path, "b", "")
+    (repo_a, mark_a), (repo_b, mark_b) = _session(tmp_path, "a", ", workers = 4"), _session(tmp_path, "b", ", workers = 4")
     a = _start(repo_a, "gates", "run")
     _wait_for(mark_a.with_suffix(".workers").exists, "gate a to start")
     b = _start(repo_b, "gates", "run")
@@ -303,9 +298,9 @@ def test_a_dkify_run_inside_a_gate_runs_inside_that_gates_grant(tmp_path: Path) 
     its own parent held until budget_timeout_s. Another project, one machine: the inner gate runs in the outer grant."""
     (tmp_path / "inner").mkdir()
     (tmp_path / "outer").mkdir()
-    inner = make_repo(tmp_path / "inner", GEN_TASKS, config=_gates("echo inner got $DK_GATE_WORKERS", 2))
+    inner = make_repo(tmp_path / "inner", GEN_TASKS, config=_gates("echo inner got $DK_GATE_WORKERS", 2, ", workers = 2"))
     outer = make_repo(tmp_path / "outer", GEN_TASKS,
-                      config=_gates(f"cd {inner.root} && {sys.executable} -m dkify gates run", 2) + "budget_timeout_s = 5\n")
+                      config=_gates(f"cd {inner.root} && {sys.executable} -m dkify gates run", 2, ", workers = 2") + "budget_timeout_s = 5\n")
     gate = _start(outer, "gates", "run")
     out, err = gate.communicate(timeout=120)
     assert gate.returncode == 0 and "gates: pass" in out, out + err

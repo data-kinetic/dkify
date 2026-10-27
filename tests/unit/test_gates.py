@@ -52,19 +52,19 @@ def test_node_preset_uses_detected_runner_and_tsconfig(tmp_path: Path) -> None:
 
 def test_preset_gates_ask_for_a_bounded_share_of_the_budget_and_extra_gates_for_their_own(tmp_path: Path) -> None:
     """#734: a preset gate without `workers` asked for every slot on the machine, so one pytest gate starved a 1-slot
-    docs gate. Lint and typecheck now ask for 1, tests for min(4, budget); an extra gate keeps its own (unset = all)."""
+    docs gate. Lint and typecheck now ask for 1; tests, and an extra gate without `workers` (#870), for the default
+    share, half the budget rounded up and at most 4; an extra gate that declares `workers` keeps its own."""
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "x"\n[tool.ruff]\n[tool.mypy]\n')
     extra = [{"name": "docs", "run": "true", "workers": 2}, {"name": "e2e", "run": "true"}]
     _, gs = gates.configured(tmp_path, {"gates": {"preset": "python", "budget": 9, "extra": extra}})
-    assert {g.name: g.workers for g in gs} == {"ruff": 1, "mypy": 1, "pytest": 4, "docs": 2, "e2e": None}
-    assert [g.workers for g in gates.configured(tmp_path, {"gates": {"preset": "python", "budget": 2}})[1]] == [1, 1, 2]
+    assert {g.name: g.workers for g in gs} == {"ruff": 1, "mypy": 1, "pytest": 4, "docs": 2, "e2e": 4}
+    assert [g.workers for g in gates.configured(tmp_path, {"gates": {"preset": "python", "budget": 2}})[1]] == [1, 1, 1]
     for stack, serial, tests in (("node", "lint", "test"), ("go", "go-vet", "go-test"), ("rust", "cargo-check", "cargo-test")):
         by_name = {g.name: g.workers for g in gates.configured(tmp_path, {"gates": {"preset": stack, "budget": 8}})[1]}
         assert (by_name[serial], by_name[tests]) == (1, 4)
 
 
 @pytest.mark.parametrize("b", range(1, 17))
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T004: a gate without workers asks for the default share")
 def test_a_gate_without_workers_asks_for_a_bounded_share(tmp_path: Path, b: int) -> None:
     """#870: a gate that declares no `workers` asked for the whole budget (the preset's test gate min(4, budget), an extra
     gate every slot). Both now ask for the default share, half the budget rounded up and at most 4; lint and typecheck 1."""
