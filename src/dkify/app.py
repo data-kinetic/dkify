@@ -19,6 +19,10 @@ from dkify import emit, paths
 SCHEMA_ID = "dkav3.app.v1"
 SCHEMA_FILE = "dkav3.app.v1.schema.json"
 SCHEMA_SHA256 = "192b87b16b77d1f4f880840b67d4df6ea23f62e8066815b44a50e23ed50a6a18"  # platform-v1.0.0 (dk-alchemy-v3 f3f78f16)
+PACKAGED = {  # tag -> (path under share/contracts, sha256 of that release's schema asset)
+    "platform-v1.0.0": (SCHEMA_FILE, SCHEMA_SHA256),
+    "platform-v1.1.0": (f"platform-v1.1.0/{SCHEMA_FILE}", "2c9be4e5957da3e8951ee0f5d18c513618334f911f83126a6cd50ff85b38862b"),
+}
 COVERED = ("platform.json", SCHEMA_FILE)  # what a release's SHA256SUMS covers
 MAX_SECRET_NAME = 128
 
@@ -143,24 +147,58 @@ def release_index(project: Path, releases: str | None) -> dict | None:
     return {(pinned / "RELEASE").read_text().strip(): {"SHA256SUMS": sums}}
 
 
+def schema_source(project: Path, tag: str | None, releases: dict | None) -> tuple[bytes, str] | None:
+    """(bytes, where) of the schema for `tag`: the committed .dk/platform/ one, else the release index's asset when it
+    hashes to its SHA256SUMS entry, else the packaged one (no tag: the newest); None when none answers. A packaged file
+    that is not its hash raises ValueError."""
+    committed = project / ".dk" / "platform" / SCHEMA_FILE
+    if committed.is_file():
+        return committed.read_bytes(), str(committed)
+    assets = (releases or {}).get(tag) or {}
+    asset = assets.get(SCHEMA_FILE, "").encode()
+    if asset and f"{hashlib.sha256(asset).hexdigest()}  {SCHEMA_FILE}" in assets.get("SHA256SUMS", "").splitlines():
+        return asset, f"{tag} release asset"
+    if (entry := PACKAGED.get(tag or max(PACKAGED))) is None:
+        return None
+    file = paths.PACKAGE_SHARE / "contracts" / entry[0]
+    if hashlib.sha256(raw := file.read_bytes()).hexdigest() != entry[1]:
+        raise ValueError(f"vendored {entry[0]} is not sha256 {entry[1][:12]}")
+    return raw, str(file)
+
+
 def cmd_check(args: argparse.Namespace) -> int:
     project = paths.find_project() or Path.cwd()
     target = Path(args.file) if args.file else project / ".dk" / "app.toml"
     if not target.is_file():
         emit.event("error", f"no {target}: an app declares itself there (dkav3.app.v1)", log=False)
         return 2
-    committed = project / ".dk" / "platform" / SCHEMA_FILE
-    source = committed if committed.is_file() else paths.PACKAGE_SHARE / "contracts" / SCHEMA_FILE
-    raw = source.read_bytes()
-    if source != committed and hashlib.sha256(raw).hexdigest() != SCHEMA_SHA256:
-        emit.event("error", f"vendored {SCHEMA_FILE} is not sha256 {SCHEMA_SHA256[:12]}", log=False)
-        return 2
+    import tomllib
+
+    try:  # only the pin: a document that does not parse gets its own findings from the stages
+        tag = tomllib.loads(target.read_text()).get("platform", {}).get("tag")
+    except (OSError, ValueError, AttributeError):
+        tag = None
     try:
         releases = release_index(project, args.releases)
     except (OSError, ValueError, KeyError, TypeError) as exc:  # a usage error, never a traceback
         emit.event("error", f"--releases {args.releases}: {exc}", log=False)
         return 2
-    found = check(target.read_bytes(), json.loads(raw), releases)
+    try:
+        chosen = schema_source(project, tag if isinstance(tag, str) else None, releases)
+    except ValueError as exc:  # a packaged file that is not its hash
+        emit.event("error", str(exc), log=False)
+        return 2
+    if chosen is None and releases is not None and tag not in releases:  # FR-004: the pin finding, not exit 2
+        raw, source, found = b"{}", None, [("pin-published", "/platform/tag", f"{tag} is not a published release")]
+    elif chosen is None and args.only == "pin":  # the pin check needs no schema; the tag is in the index here
+        raw, source, found = b"{}", None, []
+    elif chosen is None:
+        emit.event("error", f"{tag} is not a schema this dkify packages and no verified .dk/platform/ or --releases asset "
+                   "supplies it: commit .dk/platform/ with `dkify app pin`, or upgrade dkify", log=False)
+        return 2
+    else:
+        raw, source = chosen
+        found = check(target.read_bytes(), json.loads(raw), releases)
     found = [f for f in found if f[0] == "pin-published"] if args.only == "pin" else found
     if args.only == "pin" and releases is None:
         emit.event("error", "no release to check the pin against: no .dk/platform/RELEASE and SHA256SUMS, no --releases", log=False)
@@ -169,7 +207,7 @@ def cmd_check(args: argparse.Namespace) -> int:
         emit.event("app.finding", f"{rule:<24} {pointer or '(document)'}: {message}", rule=rule, pointer=pointer,
                    message=message, log=False)
     pin_note = "" if releases is not None else "; pin-published not checked (no release index)"
-    emit.result({"file": str(target), "schema": str(source), "findings": [dict(zip(("rule", "pointer", "message"), f))
+    emit.result({"file": str(target), "schema": source, "findings": [dict(zip(("rule", "pointer", "message"), f))
                  for f in found]}, f"app check: {len(found)} finding(s){pin_note}" if found else f"app check: valid{pin_note}")
     return 1 if found else 0
 

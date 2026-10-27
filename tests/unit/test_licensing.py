@@ -82,7 +82,8 @@ def test_stale_or_duplicate_scaffold_entries_are_rejected() -> None:
 
 def test_dkav3_imports_have_an_explicit_owner_authorized_grant() -> None:
     row = annotations()[-1]
-    assert row["path"] == ["src/dkify/share/contracts/dkav3.app.v1.schema.json", "tests/fixtures/dkav3-conformance/**"]
+    assert row["path"] == ["src/dkify/share/contracts/dkav3.app.v1.schema.json",
+                           "src/dkify/share/contracts/platform-v1.1.0/dkav3.app.v1.schema.json", "tests/fixtures/dkav3-conformance/**"]
     assert row["SPDX-License-Identifier"] == "Apache-2.0"
     assert row["SPDX-FileCopyrightText"] == "2026 Data Kinetic Corp"
     assert "2026-10-22" in row["SPDX-FileComment"]

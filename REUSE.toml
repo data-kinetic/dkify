@@ -62,7 +62,7 @@ SPDX-License-Identifier = "MIT-0"
 
 # Nick confirmed Data Kinetic Corp's ownership and Apache-2.0 permission on 2026-10-22.
 [[annotations]]
-path = ["src/dkify/share/contracts/dkav3.app.v1.schema.json", "tests/fixtures/dkav3-conformance/**"]
+path = ["src/dkify/share/contracts/dkav3.app.v1.schema.json", "src/dkify/share/contracts/platform-v1.1.0/dkav3.app.v1.schema.json", "tests/fixtures/dkav3-conformance/**"]
 precedence = "closest"
 SPDX-FileCopyrightText = "2026 Data Kinetic Corp"
 SPDX-License-Identifier = "Apache-2.0"

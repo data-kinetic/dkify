@@ -84,7 +84,6 @@ def _release_index(tmp_path: Path, tag: str, schema: bytes, sums_schema: bytes) 
     return index, shas
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T003: app check validates against the packaged v1.0.0 schema whatever the pin (#871)")
 def test_a_v1_1_0_app_is_accepted_without_committed_assets(project, capsys):
     """US1: a platform-v1.1.0 pin with no .dk/platform/ is checked against the packaged v1.1.0 schema."""
     _v1_1_app(project)
@@ -102,7 +101,6 @@ def test_the_same_bytes_pinned_to_v1_0_0_are_still_refused(project, capsys):
     assert [(f["rule"], f["pointer"]) for f in result["findings"]] == [("schema", "/database/needs/0/role_identifiers")]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T003: an unpackaged tag gets a false schema finding, not exit 2 (#871)")
 def test_an_unpackaged_tag_exits_2_and_says_how_to_pin(project, capsys):
     """US1: platform-v9.9.9 is not a schema dkify packages: exit 2, no schema finding, the message names the tag and the
     two ways out (dkify app pin, upgrade dkify)."""
@@ -114,7 +112,6 @@ def test_an_unpackaged_tag_exits_2_and_says_how_to_pin(project, capsys):
     assert "role_identifiers" not in text and "schema  " not in text
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T003: --releases supplies no schema, the packaged v1.0.0 one is used (#871)")
 def test_a_releases_asset_is_the_schema_after_its_sha256sums_check(project, tmp_path, capsys):
     """US2: --releases lists platform-v9.9.9 with the real v1.1.0 schema, and its SHA256SUMS says so: that asset is the
     schema, so the role_identifiers app is valid."""
@@ -125,7 +122,6 @@ def test_a_releases_asset_is_the_schema_after_its_sha256sums_check(project, tmp_
     assert "role_identifiers" not in out
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T003: an asset that misses its SHA256SUMS is not refused as a source, the v1.0.0 schema gives a false finding (#871)")
 def test_an_asset_that_misses_its_sha256sums_is_not_used(project, tmp_path, capsys):
     """US2: the same index, but the schema asset is not what its SHA256SUMS lists: it is not used, and an unpackaged tag
     then exits 2 (a finding from some schema would be false either way)."""
@@ -249,6 +245,19 @@ def test_the_cli_reads_committed_platform_assets_and_checks_the_pin_only(project
     assert '"rule": "pin-published"' in capsys.readouterr().out
 
 
+def test_only_pin_needs_no_schema_for_a_published_unpackaged_tag(project, tmp_path, capsys):
+    """`--only pin` reports pin-published alone: a tag the index lists but dkify neither packages nor has a verified
+    schema asset for still exits 0 there, while the full check cannot choose a schema and exits 2."""
+    _v1_1_app(project, "platform-v9.9.9")
+    index = tmp_path / "index.json"
+    index.write_text(json.dumps({"releases": [{"tag_name": "platform-v9.9.9", "draft": False, "prerelease": False,
+                                               "assets": {"SHA256SUMS": ""}}]}))
+    assert cli.main(["app", "check", "--only", "pin", "--releases", str(index)]) == 0
+    capsys.readouterr()
+    code, captured = cli.main(["app", "check", "--releases", str(index)]), capsys.readouterr()
+    assert code == 2 and "not a schema this dkify packages" in captured.out + captured.err
+
+
 def test_a_bare_list_release_index_is_read_and_a_malformed_one_is_a_usage_error(project, tmp_path, capsys):
     """#848: dkav3's recorded index is a list or {"releases": [...]}, assets as text or {"base64": ...}; anything else,
     such as `gh api .../releases` (assets a list of objects), exits 2 with a message, never a traceback."""
@@ -270,3 +279,10 @@ def test_a_bare_list_release_index_is_read_and_a_malformed_one_is_a_usage_error(
         assert cli.main(["app", "check", "--releases", str(gh)]) == 2
         assert "Traceback" not in capsys.readouterr().err
     assert cli.main(["app", "check", "--releases", str(tmp_path / "missing.json")]) == 2
+
+
+def test_the_packaged_schemas_are_their_pinned_ones():
+    """FR-002: each PACKAGED entry's bytes are the sha256 the table holds, and v1.1.0 is the corpus's real asset."""
+    for tag, (name, sha) in app.PACKAGED.items():
+        assert hashlib.sha256((paths.PACKAGE_SHARE / "contracts" / name).read_bytes()).hexdigest() == sha, tag
+    assert (paths.PACKAGE_SHARE / "contracts" / app.PACKAGED["platform-v1.1.0"][0]).read_bytes() == SCHEMA_V1_1.read_bytes()
