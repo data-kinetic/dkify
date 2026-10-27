@@ -460,16 +460,17 @@ def activation_support(evidence: dict) -> dict:
     return {'supported': supported, 'reason': 'Measured live uv interruption and offline recovery' if supported
             else 'Unmeasured platform, uv, interpreter or dependency; manual activation required'}
 
-def prepare_candidate(evidence_path: Path, target: dict) -> None:
-    """Build the reviewed source in a separate private copy; build dependencies may need network."""
+def build_install(evidence: dict, target: dict, directory: Path, prefix: str = 'candidate') -> tuple[dict, Path]:
+    """Build the reviewed source (a staged target) in a private copy under `directory` and install it into
+    `<directory>/<prefix>-tools` with the recorded uv and Python: (its isolated environment, its site-packages).
+    The source must still match the target's digest and the installed stamp its commit. Build dependencies may need
+    network; the install itself is offline. Shared by the upgrade candidate and `dkify versions add` (#901)."""
     from dkify import upgrade
 
-    evidence = load_evidence(evidence_path)
     source = Path(target['environment'])
     if upgrade._content_digest(source) != target['artifact_digest']:
         raise ValueError('Reviewed candidate source changed')
-    directory = evidence_path.parent
-    work = directory / 'candidate-source'
+    work = directory / f'{prefix}-source'
     shutil.copytree(source, work)
     if upgrade._content_digest(work) != target['artifact_digest']:
         raise ValueError('Candidate source changed during copy')
@@ -477,9 +478,9 @@ def prepare_candidate(evidence_path: Path, target: dict) -> None:
     stamp = {'sha': target['source']['commit'], 'ref': target['source']['requested_ref'],
              'repository': target['source']['repository']}
     durable_write(work / 'src/dkify/_build.json', json.dumps(stamp).encode(), mode=0o644)
-    env = isolated_environment(directory / 'candidate-home', directory / 'candidate-tools',
-                               directory / 'candidate-bin', directory / 'candidate-cache')
-    output = directory / 'candidate-build'
+    env = isolated_environment(directory / f'{prefix}-home', directory / f'{prefix}-tools',
+                               directory / f'{prefix}-bin', directory / f'{prefix}-cache')
+    output = directory / f'{prefix}-build'
     private_directory(output)
     checked([evidence['uv']['path'], '--no-config', 'build', '--wheel', '--no-python-downloads',
              '--python', evidence['python']['path'], '--out-dir', str(output), str(work)], cwd=directory, env=env)
@@ -487,9 +488,19 @@ def prepare_candidate(evidence_path: Path, target: dict) -> None:
     if len(wheels) != 1 or upgrade._content_digest(source) != target['artifact_digest']:
         raise ValueError('Candidate build did not preserve reviewed source')
     checked(install_argv(evidence, str(wheels[0])), cwd=directory, env=env)
-    site = directory / 'candidate-tools/dkify' / evidence['site_relative']
+    site = directory / f'{prefix}-tools/dkify' / evidence['site_relative']
     if json.loads(installed_bytes(site / 'dkify/_build.json')) != stamp:
         raise ValueError('Built candidate source stamp differs')
+    return env, site
+
+
+def prepare_candidate(evidence_path: Path, target: dict) -> None:
+    """Build the reviewed source in a separate private copy; build dependencies may need network."""
+    from dkify import upgrade
+
+    evidence = load_evidence(evidence_path)
+    directory = evidence_path.parent
+    env, site = build_install(evidence, target, directory)
     candidate = dict(evidence, artifacts=retain_distributions(site, directory / 'candidate-wheels'))
     probe_runtime(directory / 'candidate-tools/dkify', candidate, env)
     receipt = dict(evidence['installed'], source=target['source'],
