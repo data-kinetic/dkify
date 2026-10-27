@@ -7,6 +7,8 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
+import time
 from pathlib import Path
 
 import pytest
@@ -26,6 +28,35 @@ FIX = """Mark app.py fixed so the test gate passes.
 """
 WRONG = FIX.replace("FIXED", "still broken")
 
+# A heal runs `task verify` twice; on a loaded machine that passes any fixed total cap. A hang is silence, so the
+# guard is the time without new output, larger than the longest silent phase dkify bounds itself (gate timeout_s = 60).
+SILENT_S = 300
+
+
+def run_bounded(argv, *, silent_s, **kw) -> subprocess.CompletedProcess:
+    """Run argv like `subprocess.run(capture_output=True, text=True)`; kill it and raise TimeoutExpired only when its
+    stdout+stderr has not grown for `silent_s` seconds."""
+    kw.pop("capture_output", None)
+    text = kw.pop("text", False)
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        child = subprocess.Popen(argv, stdout=out, stderr=err, **kw)
+        size, last = -1, time.monotonic()
+        while child.poll() is None:
+            now = os.fstat(out.fileno()).st_size + os.fstat(err.fileno()).st_size
+            if now != size:
+                size, last = now, time.monotonic()
+            elif time.monotonic() - last >= silent_s:
+                child.kill()
+                child.wait()
+                raise subprocess.TimeoutExpired(argv, silent_s)
+            time.sleep(0.1)
+        out.seek(0)
+        err.seek(0)
+        stdout, stderr = out.read(), err.read()
+    if text:
+        stdout, stderr = stdout.decode(errors="replace"), stderr.decode(errors="replace")
+    return subprocess.CompletedProcess(argv, child.returncode, stdout, stderr)
+
 
 def _git(root: Path, *argv: str) -> str:
     return subprocess.run(["git", *argv], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
@@ -41,8 +72,8 @@ def red(tmp_path):
         env.pop(key, None)
 
     def dk(*argv: str) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, "-m", "dkify", "--json", *argv], cwd=root, env=env,
-                              capture_output=True, text=True, timeout=120)
+        return run_bounded([sys.executable, "-m", "dkify", "--json", *argv], silent_s=SILENT_S, cwd=root, env=env,
+                           text=True)
 
     _git(root, "init", "-q", "-b", "main")
     for key, value in (("user.name", "Test"), ("user.email", "test@example.com"), ("commit.gpgsign", "false")):
@@ -148,24 +179,17 @@ def test_categories_and_redaction():
 
 # The heal flake (844 FR-005): a run is bounded by its silence, not its total time. The stubs plant the slowness, so
 # the outcome does not depend on machine load.
-_THIS = sys.modules[__name__]
 _EMITTING = "import time\nfor i in range(15):\n    print('tick', i, flush=True)\n    time.sleep(0.2)\n"
 _SILENT = "import time\ntime.sleep(5)\n"
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T005: run_bounded does not exist yet")
 def test_a_slow_run_that_keeps_emitting_is_no_failure():
-    assert hasattr(_THIS, "run_bounded"), "run_bounded is the silence-bounded runner the heal tests use"
-    done = _THIS.run_bounded([sys.executable, "-c", _EMITTING], silent_s=1, capture_output=True, text=True)
+    done = run_bounded([sys.executable, "-c", _EMITTING], silent_s=1, capture_output=True, text=True)
     assert done.returncode == 0 and "tick 14" in done.stdout
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red until T005: run_bounded does not exist yet")
 def test_a_silent_run_is_still_killed():
-    import time
-
-    assert hasattr(_THIS, "run_bounded"), "run_bounded is the silence-bounded runner the heal tests use"
     start = time.monotonic()
     with pytest.raises(subprocess.TimeoutExpired):
-        _THIS.run_bounded([sys.executable, "-c", _SILENT], silent_s=1, capture_output=True, text=True)
+        run_bounded([sys.executable, "-c", _SILENT], silent_s=1, capture_output=True, text=True)
     assert time.monotonic() - start < 4
