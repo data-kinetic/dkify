@@ -1106,3 +1106,14 @@ tests = [
   "tests/unit/test_operator_signal_guidance.py::test_skills_name_the_stage_signals",
 ]
 notes = "`dkify stage status` reads due lines from verification notes and names the tasks the build plan or no stage covers; the stage, defer and build skills name these signals."
+
+[uncapped-gate-share]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_gates.py::test_a_gate_without_workers_asks_for_a_bounded_share",
+  "tests/acceptance/test_gate_budget.py::test_two_sessions_whose_gates_declare_no_workers_run_side_by_side",
+  "tests/acceptance/test_gate_budget.py::test_an_undeclared_gate_inside_a_larger_grant_runs_with_its_share",
+  "tests/acceptance/test_gate_budget.py::test_gates_list_names_each_gates_slot_request",
+]
+notes = "A gate that declares no `workers` asks for `min(4, ⌈budget/2⌉)`, the preset's test gate included, so two projects' undeclared gates run side by side; `workers = N` keeps a wider request and `dkify gates list` names each gate's slots (and `--json` its request and the budget)."

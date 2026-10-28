@@ -205,6 +205,19 @@ Re-run the installer, then do this once in each project:
 
 - **Write a due line in a verification note.** `- [ ] Due <time> — <what>` in `verification/<TID>.md` (anywhere in the note) is listed by `dkify stage status` until it is ticked (`[x]`). `<time>` is ISO 8601 UTC (`2026-10-26T09:00Z`), with an offset, a naive date-time (read as UTC) or a bare date (due at the end of that day). A time dkify cannot read is listed as `UNREADABLE TIME`, so check it. Tasks the build plan or no stage names are reported under the same status command.
 
+### Next release: a gate without workers gets a share of the budget
+
+- **An undeclared gate no longer asks for the whole budget.** A gate that declares no `workers` — an `[gates] extra` gate, and the preset's test gate — asks for half the budget rounded up, at most 4, where the extra gate asked for every slot and the preset's tests for `min(4, budget)`. No undeclared gate holds every slot of a budget of two or more, so two projects' gates run side by side instead of one queueing behind the other's whole budget. The budget is `[gates] budget`, or half your CPU cores when it is 0 or unset.
+
+  | `[gates] budget` | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+  |---|---|---|---|---|---|---|---|---|---|
+  | what an undeclared gate asks for | 1 | 1 | 2 | 2 | 3 | 3 | 4 | 4 | 4 |
+
+- **Whose gates get narrower.** Every undeclared `[gates] extra` gate on a budget of two or more slots, and the preset's test gate on a budget of 2-6: an undeclared `pytest -n auto` gate on an 8-core machine (budget 4) asks for 2 workers, not 4. A budget of 1, or of 7 and more, declares the same request as before.
+- **Ask for what you need.** `workers = N` on the gate keeps a wider request, up to the budget, as it always did: an extra gate with `workers = 8` on a budget of 8 gets 8. To widen every undeclared gate, raise `[gates] budget`.
+- **A command that reads no worker variable should declare the workers it uses.** Slots bound how many gates run at once, not CPU. A gate whose command reads none of `DK_GATE_WORKERS`, `PYTEST_XDIST_AUTO_NUM_WORKERS` and `DK_GATE_SLOT_PID` — a build, a browser suite — still uses as many cores as it likes, and with the share it can now run beside another heavy gate; declare `workers = N` so its slots match what it uses.
+- **`dkify gates list` shows each gate's slots.** Each line ends with `<n> of <budget> slots`, `<n>` being what the budget can grant (`min(workers, budget)`, so a request above the budget shows the budget), and `--json` gives every gate's `workers` — its request, now a whole number for every gate — beside `budget`.
+
 ### 3.7.0: Jev is a connector
 
 Jev left dkify core. To keep it judging tasks:
