@@ -27,6 +27,18 @@ attribution = "none"
 # .github/dkify-tools.json, so a machine upgrade does not change a repo that pins another build.
 pin = ""
 
+# Why this repo holds the machine back: a non-empty reason makes `dkify upgrade --auto` apply nothing while this
+# repo is the one in effect (the reason is printed, never parsed), which is the per-repo opt-out of auto-forward.
+# Empty = no hold. The machine's own opt-out is `[upgrade] auto = false` in ~/.dk/config.toml.
+hold = ""
+
+[upgrade]
+# `dkify upgrade --auto` moves this machine to the newest build on its channel at most once a day, through the
+# reviewed upgrade (journal, rollback included), and defers while a row is open or a repo sets `dkify.hold`.
+# false = this machine never moves by itself: `dkify upgrade` stays manual. `dkify upgrade --status` names the
+# layer that set this, the next check, and the last applied or rolled-back build.
+auto = true
+
 [check]
 # `dkify check` fails when its tags leg runs no tag (no active error-severity tag): a CI run that enforced nothing is not a pass. false = this project has no tags on purpose: the leg is a SKIP and the check can pass.
 require_tags = true

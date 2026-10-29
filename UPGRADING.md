@@ -57,6 +57,33 @@ Use repeated `--project /absolute/registered/root` instead of `--all` to select 
 
 On a terminal, `dkify upgrade` offers project selection, review, back/cancel and explicit consent; curses has a numbered-prompt fallback. With redirected input/output or global `--json`, it defaults to check and never waits for a decision. Mutations require `--yes` in automation. That flag records consent to the exact immutable target, actions and shared impact; it bypasses no ownership, activity, stale-input or recovery check. Do not edit the original plan: changed inputs need a fresh plan and review.
 
+### Auto-forward
+
+A machine moves to the newest build on its channel by itself, at most once a day, through exactly the path above —
+there is no second updater. `dkify upgrade --auto` is the check; a scheduled job or a session start runs it, and it
+never prompts:
+
+```bash
+dkify upgrade --auto      # the once-a-day check: one line, and at most one build a day
+dkify upgrade --status    # the policy's one line, touching nothing
+```
+
+The check applies nothing, and says why, when:
+
+- a check already ran in the last 24 hours — the stamp `$DKIFY_HOME/auto-forward.json` is the gate, written before
+  the attempt, so a check that failed is not retried until tomorrow;
+- a row is open in any project this machine knows — a `task begin` no verify closed, a `task verify` running, or a
+  swarm run not merged;
+- the machine opted out: `[upgrade] auto = false` in `~/.dk/config.toml`;
+- the repo opted out: `[dkify] hold = "<reason>"` in its `.dk/config.toml` (a reason, printed and never parsed).
+
+`dkify upgrade --status` prints `auto-forward: on; next check at …; last applied …; rolled back … (reason)`, and names
+the layer that set an opt-out. `dkify config explain upgrade.auto` and `dkify config explain dkify.hold` document the
+two keys. After applying, the new build proves itself: `dkify --version` must run and `dkify doctor` at machine scope
+must report no **error** — a warning is not a reason to roll back, and a repo that was already red cannot roll back a
+good build. When either fails, the run's own run-root `recovery-command.txt` rolls the build back, the stamp records
+`rolled_back` with the reason, and the private run folder stays for inspection.
+
 ### Support matrix
 
 | Surface | Reviewed automatic support | Preserved/manual route |

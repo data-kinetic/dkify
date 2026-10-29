@@ -1,0 +1,21 @@
+{
+  "agent": "claude",
+  "attempt": 1,
+  "base": "bce4153487bb064b7c775c845bfc77307f0e9459",
+  "feature": "850-escalations-28oct",
+  "files": [
+    "CHANGELOG.md",
+    "UPGRADING.md",
+    "src/dkify/forward.py",
+    "src/dkify/share/config.defaults.toml",
+    "src/dkify/upgrade.py",
+    "tests/acceptance/test_upgrade_status.py",
+    "tests/unit/test_auto_forward.py"
+  ],
+  "lane": "mid",
+  "model": "mid",
+  "run_id": "20261029T151239-8a3aa5",
+  "schema": "dk.task-tick.v1",
+  "task": "T006",
+  "ts": "2026-10-29T15:33:43+0100"
+}

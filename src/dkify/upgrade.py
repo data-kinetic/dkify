@@ -947,6 +947,12 @@ def _run(args) -> int:
             if args.ref is not None or args.project or args.all:
                 raise DiscoveryError('Mutation modes do not accept target or project selectors')
             return mutate(args)
+        if args.status or args.auto:  # #916: the policy over the same reviewed mutation, not a second updater
+            from dkify import forward
+
+            if args.auto and (args.project or args.all):
+                raise DiscoveryError('Auto-forward covers every registered project; it takes no selector')
+            return forward.run(args.ref) if args.auto else forward.status()
         if args.yes:
             raise DiscoveryError('--yes requires a mutation mode')
         current, target = discover(args.ref or 'main')
@@ -999,6 +1005,10 @@ def register(sub) -> None:
     modes.add_argument('--plan', metavar='PATH', help='write a new private reviewed plan; no installation or project changes')
     for mode in ('apply', 'resume', 'rollback'):
         modes.add_argument('--' + mode, metavar='PATH' if mode == 'apply' else 'RUN_ID', help=mode + ' the exact reviewed upgrade; consent required')
+    modes.add_argument('--status', action='store_true', help='print the auto-forward policy: on or off, the opt-outs, '
+                       'the next check, the last applied and rolled-back build; changes nothing')
+    modes.add_argument('--auto', action='store_true', help='run the once-a-day auto-forward check: apply the newest '
+                       'build unless opted out, a row is open, or a check already ran today')
     parser.add_argument('--yes', action='store_true', help='consent to the exact reviewed plan, including shared impact; never waive checks')
     parser.add_argument('--ref', default=None, help='trusted branch, tag or full commit (default: main)')
     selection = parser.add_mutually_exclusive_group()
