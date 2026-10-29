@@ -6,15 +6,18 @@ Principle 2: the CLI emits, it never hides. Every event is also appended to
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sys
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 JSON = False  # set once by the CLI from --json
 _project: Path | None = None
 _warned = False  # one warning per process when events.jsonl cannot be appended
+_captured: list[list[dict]] = []  # the active `captured()` blocks; nothing is held back from a person
 
 
 def configure(*, json_mode: bool, project: Path | None) -> None:
@@ -32,6 +35,8 @@ def event(kind: str, message: str = "", /, *, log: bool = True, **data: object) 
     record = {"ts": _now(), "event": kind, **data}
     if message:
         record["message"] = message
+    for collector in _captured:
+        collector.append(record)
     if log:
         _append_event(record)  # before the print: a reader that left (`| head -1`) must not cost the record
     if JSON:
@@ -47,10 +52,25 @@ def say(message: str) -> None:
 
 
 def warn(message: str, **data: object) -> None:
+    record = {"ts": _now(), "event": "warning", "message": message, **data}
+    for collector in _captured:
+        collector.append(record)
     if JSON:
-        print(json.dumps({"ts": _now(), "event": "warning", "message": message, **data}), flush=True)
+        print(json.dumps(record), flush=True)
     else:
         print(f"warning: {message}", file=sys.stderr, flush=True)
+
+
+@contextlib.contextmanager
+def captured() -> Iterator[list[dict]]:
+    """Collect what is emitted inside the block (events, warnings), in order, without withholding any of it.
+    A caller that ran something else' work and must say why it failed reads this instead of guessing."""
+    records: list[dict] = []
+    _captured.append(records)
+    try:
+        yield records
+    finally:
+        _captured.pop()
 
 
 def result(payload: dict, human: str | None = None) -> None:

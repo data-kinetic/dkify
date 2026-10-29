@@ -52,7 +52,31 @@ PYTHON
 
   local bin
   bin="$(uv tool dir --bin 2>/dev/null || echo "$HOME/.local/bin")"
-  "$bin/dkify" setup --sync-all || die "dkify setup failed"
+
+  # #920: setup names every registered project's outcome and the ones that need attention, and the install
+  # carries that summary as its ending. A refused peer project is reported, never fatal, unless
+  # DKIFY_FAIL_ON_ATTENTION=1 asks for it: the install itself did work.
+  local -a setup_cmd=("$bin/dkify" setup --sync-all)
+  if [ "${DKIFY_FAIL_ON_ATTENTION:-0}" = "1" ]; then
+    setup_cmd+=(--fail-on-attention)
+  fi
+  # No `tee`, `sed`, `grep` or `tail`: install.sh also runs on a PATH that carries nothing but the tools it
+  # needs (tests/acceptance/test_public_install.py's isolated boundary), so the report is written to a file
+  # and replayed, and its summary read, with shell builtins only.
+  local report="$work/setup.log" status=0 line summary=""
+  "${setup_cmd[@]}" >"$report" 2>&1 && status=0 || status=$?
+  while IFS= read -r line; do
+    printf '%s\n' "$line"
+    case "$line" in
+      "dkify sync: "*) summary="${line#dkify sync: }" ;;
+    esac
+  done <"$report"
+  if [ "$status" -ne 0 ]; then
+    if [ "${DKIFY_FAIL_ON_ATTENTION:-0}" = "1" ]; then
+      die "dkify setup: registered projects need attention (DKIFY_FAIL_ON_ATTENTION=1; named above)"
+    fi
+    die "dkify setup failed"
+  fi
 
   local found
   found="$(command -v dkify 2>/dev/null || true)"
@@ -62,6 +86,9 @@ PYTHON
     echo "dkify install: warning: '$found' is first on PATH, not $bin/dkify." >&2
   fi
   echo "Installed dkify $("$bin/dkify" --version | cut -d' ' -f2-) — run 'dkify init' in a repo."
+  if [ -n "$summary" ]; then
+    echo "dkify install: $summary"
+  fi
 }
 
 main "$@"

@@ -17,6 +17,8 @@ import re
 import shutil
 import tempfile
 import time
+from collections import Counter
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from dkify import __version__, build_sha, config, context, emit, paths, render, stack
@@ -191,7 +193,7 @@ def publish_share(staging: Path, target: Path, backup: Path, *, expected_digest:
                path=str(target), version=prepared["version"])
 
 
-def setup(sync_all: bool = False) -> int:
+def setup(sync_all: bool = False, fail_on_attention: bool = False) -> int:
     from dkify import build_receipt
 
     home = paths.dk_home().resolve()
@@ -217,7 +219,7 @@ def setup(sync_all: bool = False) -> int:
         emit.event("setup.constitution", f"constitution: {own}", path=str(own))
     purge_legacy(home)
     if sync_all:
-        return sync_registered()
+        return setup_sync_all(fail_on_attention)
     return 0
 
 
@@ -294,12 +296,85 @@ def register(project: Path, quiet: bool = False) -> None:
                 fh.write(f"{project}\n")
 
 
+ATTENTION = ("refused", "held")  # the states a person has to act on (#920): a 3.x project and an open task are decided
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """What one registered project's sync came to. `state` is the word a person reads first; `reason` is the one
+    line that says why it did not sync (`refused`, `held`, `deferred`, `legacy`), and `code` is sync's own exit."""
+    project: Path
+    state: str  # synced | refused | held | deferred | legacy
+    reason: str = ""
+    code: int = 0
+
+
+@dataclass
+class SyncReport:
+    """Every registered project's outcome, in registry order, and the summary line install.sh reads (#920)."""
+    outcomes: list[Outcome] = field(default_factory=list)
+
+    @property
+    def attention(self) -> list[Outcome]:
+        return [o for o in self.outcomes if o.state in ATTENTION]
+
+    @property
+    def worst(self) -> int:
+        """The worst exit a project's sync gave: the answer `dkify sync --all` asked for."""
+        return max((o.code for o in self.outcomes), default=0)
+
+    @property
+    def summary(self) -> str:
+        """`dkify sync: 4 registered projects, 2 synced, 1 deferred, 1 needs attention: /a (refused: …)`; the
+        states that need attention are named once, with their reason. The line starts with `dkify sync: ` so
+        install.sh can carry it as its own ending."""
+        if not self.outcomes:
+            return "dkify sync: no registered projects"
+        counted = Counter(o.state for o in self.outcomes)
+        settled = {"synced": "synced", "deferred": "deferred", "legacy": "on dkify 3.x"}  # the rest need attention
+        tally = [f"{len(self.outcomes)} registered project{'' if len(self.outcomes) == 1 else 's'}",
+                 *[f"{counted[state]} {settled[state]}" for state in settled if counted[state]]]
+        attention = self.attention
+        if not attention:
+            tally.append("none need attention")
+        else:
+            named = ", ".join(f"{o.project} ({o.state}: {o.reason})" if o.reason else f"{o.project} ({o.state})"
+                              for o in attention)
+            tally.append(f"{len(attention)} need{'' if len(attention) > 1 else 's'} attention: {named}")
+        return "dkify sync: " + ", ".join(tally)
+
+
+def _refusal(said: list[dict]) -> str:
+    """Why a project's sync returned non-zero, from what it said while it ran: the one line a summary carries."""
+    for record in said:
+        if record.get("event") == "sync.failed":
+            return record.get("message", "").split("tree restored: ", 1)[-1].splitlines()[0]
+    blocked = [r.get("problem", "") for r in said if r.get("event") == "sync.blocked"]
+    if blocked:
+        return f"{len(blocked)} harness/plugin problem(s): {blocked[0]}"
+    return "nothing written; the lines above say why"
+
+
 def sync_registered() -> int:
+    """`dkify sync --all`: re-render every registered project, one outcome line each and a summary, and exit with
+    the worst project's status — the run was asked for, so its result is the answer."""
+    return _sync_registered().worst
+
+
+def setup_sync_all(fail_on_attention: bool = False) -> int:
+    """`dkify setup --sync-all` (install.sh): the same report and the same summary, but a project that refused does
+    not fail the install unless `fail_on_attention` asks for it (#920). An install that worked is not undone by one
+    peer project's state."""
+    report = _sync_registered()
+    return 1 if fail_on_attention and report.attention else 0
+
+
+def _sync_registered() -> SyncReport:
     """Re-render every registered project. An entry is dropped only when it is certainly no project: its directory
     is there without a .dk/, or it is a temp directory. One that cannot be reached (an unmounted volume, a share)
     or whose config.toml is missing for now is kept, said, and skipped. `dkify sync` there registers it again. A 3.x
     install is kept and named but not synced, and it does not fail the run."""
-    worst, live, dropped, held, legacy = 0, [], [], [], []
+    live, dropped, held, legacy = [], [], [], []
     with _registry() as registry:
         known = registered_projects()
         for p in known:
@@ -325,15 +400,26 @@ def sync_registered() -> int:
     if legacy:
         emit.event("registry.legacy", f"{len(legacy)} registered project(s) still on dkify 3.x, not synced (see "
                    "UPGRADING.md to migrate):" + "".join(f"\n  {p}" for p in legacy), legacy=[str(p) for p in legacy])
+    outcomes = {p: Outcome(p, "held", "unreachable right now, or its .dk/config.toml is missing") for p in held}
+    outcomes |= {p: Outcome(p, "legacy", "not synced; migrate it (UPGRADING.md)") for p in legacy}
     for project in live:
         open_tasks = sorted(p.stem for p in (project / ".dk" / "runs" / "current").glob("*.json"))
         if open_tasks:  # never re-render under an agent mid-task: its verify would see the change
             emit.event("sync.deferred", f"skip {project}: task {', '.join(open_tasks)} is open; "
                        "run `dkify sync` there when it is verified", project=str(project), tasks=open_tasks)
+            outcomes[project] = Outcome(project, "deferred", f"task {', '.join(open_tasks)} is open")
             continue
         emit.say(f"— {project}")
-        worst = max(worst, sync(project))
-    return worst
+        with emit.captured() as said:
+            code = sync(project)
+        outcomes[project] = Outcome(project, "refused", _refusal(said), code) if code else Outcome(project, "synced")
+    report = SyncReport([outcomes[p] for p in known if p in outcomes])  # registry order, dropped ones left out
+    emit.event("sync.summary", "\n".join(
+        ["", *[f"  {o.state:<8} {o.project}" + (f" — {o.reason}" if o.reason else "") for o in report.outcomes],
+         report.summary]),
+        projects=[{"project": str(o.project), "state": o.state, "reason": o.reason} for o in report.outcomes],
+        attention=[str(o.project) for o in report.attention])
+    return report
 
 
 # --------------------------------------------------------------------------- init
