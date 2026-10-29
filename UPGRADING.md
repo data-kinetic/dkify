@@ -60,8 +60,10 @@ On a terminal, `dkify upgrade` offers project selection, review, back/cancel and
 ### Auto-forward
 
 A machine moves to the newest build on its channel by itself, at most once a day, through exactly the path above —
-there is no second updater. `dkify upgrade --auto` is the check; a scheduled job or a session start runs it, and it
-never prompts:
+there is no second updater. `dkify upgrade --auto` is the check. The session start every agent fires first,
+`dkify hook brief`, starts it detached — its own session, its output in `$DKIFY_HOME/auto-forward.log`, under the
+lock `$DKIFY_HOME/auto-forward.lock` that the child keeps, so two sessions on one machine never race — and a
+scheduled job may run it too. It never prompts:
 
 ```bash
 dkify upgrade --auto      # the once-a-day check: one line, and at most one build a day
@@ -82,7 +84,9 @@ the layer that set an opt-out. `dkify config explain upgrade.auto` and `dkify co
 two keys. After applying, the new build proves itself: `dkify --version` must run and `dkify doctor` at machine scope
 must report no **error** — a warning is not a reason to roll back, and a repo that was already red cannot roll back a
 good build. When either fails, the run's own run-root `recovery-command.txt` rolls the build back, the stamp records
-`rolled_back` with the reason, and the private run folder stays for inspection.
+`rolled_back` with the reason, and the private run folder stays for inspection. The hook that starts the check says
+nothing and returns what it always returned: a child that cannot start, a config nobody can read and a rollback
+in the child are all the log's business.
 
 ### Support matrix
 

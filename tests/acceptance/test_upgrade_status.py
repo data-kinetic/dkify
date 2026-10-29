@@ -15,6 +15,7 @@ def _now() -> str:
 def test_status_names_the_policy_with_nothing_set(dk, make_repo):
     repo = make_repo("empty")
     dk.init(repo)
+    (dk.home / "auto-forward.json").unlink()  # a machine that has not checked yet; the harness home has
     res = dk.ok("upgrade", "--status", cwd=repo)
     assert res.stdout.startswith("auto-forward: on; next check: now"), res.stdout
     assert not (dk.home / "auto-forward.json").exists()  # status reads the policy, never writes it
@@ -49,6 +50,7 @@ def test_a_row_that_is_open_defers_the_check(dk, make_repo):
     current = repo / ".dk" / "runs" / "current"
     current.mkdir(parents=True)
     (current / "T006.json").write_text(json.dumps({"task": "T006", "feature": "850-escalations-28oct", "run_id": "r1"}))
+    (dk.home / "auto-forward.json").unlink()  # a check is due; the open row still stops it
     res = dk("upgrade", "--status", cwd=repo)
     assert res.returncode == 0
     assert "deferred while open: T006 in repo-empty" in res.stdout

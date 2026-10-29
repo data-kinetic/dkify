@@ -5,13 +5,15 @@ and the child process are stubs, and what is asserted is the decision and the li
 from __future__ import annotations
 
 import json
+import os
 import subprocess
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
-from dkify import forward, paths, upgrade
+from dkify import forward, hooks, paths, upgrade
 
 CURRENT = {"source": {"repository": upgrade.UPSTREAM, "commit": "a" * 40, "version": "3.10.1"}}
 TARGET = {"source": {"repository": upgrade.UPSTREAM, "commit": "b" * 40, "version": "3.10.2"}}
@@ -340,3 +342,128 @@ def test_status_reads_the_policy_and_changes_nothing(project, monkeypatch, capsy
     assert forward.status() == 0
     assert capsys.readouterr().out.startswith("auto-forward: on; ")
     assert sorted(path.relative_to(project) for path in project.rglob("*")) == before
+
+
+# ----------------------------------------------------------------------------- the session-start trigger
+
+@pytest.fixture
+def spawned(monkeypatch):
+    """The hook's one spawn, stubbed: it records the argv, the descriptor and the log, and keeps a duplicate of
+    the descriptor so the lock stays held exactly as a live child holds it."""
+    calls, held = [], []
+
+    def spawn(argv, descriptor, log):
+        calls.append({"argv": list(argv), "descriptor": descriptor, "log": log})
+        held.append(os.dup(descriptor))
+
+    monkeypatch.setattr(hooks, "_spawn", spawn)
+    yield calls, held
+    for descriptor in held:
+        os.close(descriptor)
+
+
+def session_start(project: Path) -> dict:
+    return {"cwd": str(project), "session_id": "s", "hook_event_name": "SessionStart"}
+
+
+def test_a_session_start_spawns_the_check_once_when_due(project, spawned):
+    calls, _ = spawned
+    assert hooks.brief(project, session_start(project)) == 0
+    assert len(calls) == 1
+    assert calls[0]["argv"][-2:] == ["upgrade", "--auto"]
+    assert calls[0]["log"] == paths.dk_home() / "auto-forward.log"
+
+
+def test_the_session_start_loads_no_upgrade_machinery(project, spawned):
+    """What the hook may pay is a stamp read, two config keys and three globs. Importing the upgrade, the
+    scaffold or taskrun here would be ~24 ms on every session start, so none of them may be new."""
+    before = set(sys.modules)
+    hooks.auto_forward(project)
+    loaded = {name for name in sys.modules if name not in before}
+    assert not {name for name in loaded
+                if name.startswith(("dkify.upgrade", "dkify.scaffold", "dkify.taskrun"))}, sorted(loaded)
+
+
+def test_two_sessions_start_one_check(project, spawned):
+    calls, _ = spawned
+    assert hooks.brief(project, session_start(project)) == 0
+    assert hooks.brief(project, session_start(project)) == 0  # the first child still holds the lock
+    assert len(calls) == 1
+
+
+def test_a_check_already_run_today_spawns_nothing(project, spawned):
+    calls, _ = spawned
+    stamp()
+    assert hooks.brief(project, session_start(project)) == 0
+    assert calls == []
+
+
+@pytest.mark.parametrize("setup", ["open row", "running verify", "machine opt-out", "repo hold"])
+def test_a_session_start_spawns_nothing_that_could_only_refuse(project, home, spawned, setup):
+    calls, _ = spawned
+    current = project / ".dk" / "runs" / "current"
+    if setup == "open row":
+        current.mkdir(parents=True)
+        (current / "T006.json").write_text(json.dumps({"task": "T006", "feature": "850-escalations-28oct"}))
+    elif setup == "running verify":
+        current.mkdir(parents=True)
+        (current / "T006.verifying").write_text("{}")
+    elif setup == "machine opt-out":
+        (home / "config.toml").write_text("[upgrade]\nauto = false\n")
+    else:
+        (project / ".dk" / "config.toml").write_text('[dkify]\nhold = "stays on 3.10.0"\n')
+    assert hooks.brief(project, session_start(project)) == 0
+    assert calls == []
+
+
+def test_the_session_start_says_and_returns_the_same_thing_whatever_it_spawns(project, spawned, capsys):
+    calls, _ = spawned
+    stamp()
+    assert hooks.brief(project, session_start(project)) == 0
+    quiet = capsys.readouterr()
+    forward.stamp_path().unlink()
+    assert hooks.brief(project, session_start(project)) == 0
+    loud = capsys.readouterr()
+    assert len(calls) == 1
+    assert (loud.out, loud.err) == (quiet.out, quiet.err) and "hookSpecificOutput" in loud.out
+
+
+def test_a_child_that_cannot_start_is_silent(project, monkeypatch, capsys):
+    def spawn(*args):
+        raise OSError("no such file or directory")
+
+    monkeypatch.setattr(hooks, "_spawn", spawn)
+    assert hooks.brief(project, session_start(project)) == 0
+    said = capsys.readouterr()
+    assert said.err == "" and "hookSpecificOutput" in said.out
+
+
+def test_a_config_nobody_can_read_is_silent(project, capsys):
+    (project / ".dk" / "config.toml").write_text('[upgrade]\nauto = "false"\n')
+    assert hooks.brief(project, session_start(project)) == 0
+    said = capsys.readouterr()
+    assert said.err == "" and "hookSpecificOutput" in said.out
+
+
+def test_the_spawn_is_one_detached_process(home, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(subprocess, "Popen", lambda argv, **kwargs: seen.update(argv=list(argv), **kwargs))
+    log = home / "auto-forward.log"
+    descriptor = os.open(home / "auto-forward.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        hooks._spawn(["/dkify/bin/dkify", "upgrade", "--auto"], descriptor, log)
+    finally:
+        os.close(descriptor)
+    assert seen["argv"] == ["/dkify/bin/dkify", "upgrade", "--auto"]
+    assert seen["stdin"] is subprocess.DEVNULL and seen["start_new_session"] is True
+    assert seen["pass_fds"] == (descriptor,) and seen["stdout"] is seen["stderr"]
+    assert log.exists()
+
+
+def test_the_lock_admits_one_session_at_a_time(home):
+    with forward.spawn_lock() as first:
+        assert first is not None
+        with forward.spawn_lock() as second:
+            assert second is None  # a second session starts nothing while the first check runs
+    with forward.spawn_lock() as third:
+        assert third is not None  # the lock is the child's, so it ends when the check does

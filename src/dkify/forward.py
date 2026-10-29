@@ -2,8 +2,9 @@
 through the one reviewed upgrade path, and only when nothing is in the way.
 
 `dkify upgrade --status` prints the decision as one line — `auto-forward: on; next check at …; last applied …;
-rolled back … (reason)` — and `dkify upgrade --auto` is the once-a-day check itself, which a scheduled job or a
-session start runs. It never prompts and applies at most one build a day.
+rolled back … (reason)` — and `dkify upgrade --auto` is the once-a-day check itself, which the session start
+(`dkify hook brief`, detached, under `spawn_lock`) or a scheduled job runs. It never prompts and applies at most
+one build a day.
 
 Three things stop it, and each is something a person can read instead of guess:
 - the machine opted out (`upgrade.auto = false`) or the repo did (`[dkify] hold = "<reason>"`);
@@ -18,9 +19,10 @@ says why.
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
 import os
-import shutil
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
@@ -95,12 +97,20 @@ def settings(project: Path | None) -> dict:
             "hold": config.choice(cfg, "dkify.hold", ""), "hold_layer": origin.get("dkify.hold", "packaged")}
 
 
+def registered() -> list[Path]:
+    """`$DKIFY_HOME/projects.txt`, the registry `dkify init` writes. Read here rather than through `scaffold`:
+    the session-start hook asks the same question and cannot afford a 22 ms import for one line per project."""
+    try:
+        lines = (paths.dk_home() / "projects.txt").read_text().splitlines()
+        return [Path(line) for line in dict.fromkeys(lines) if line.strip()]
+    except (OSError, ValueError):
+        return []
+
+
 def roots(project: Path | None) -> list[Path]:
     """Every tree this machine could have a row open in: the one the command runs in, and the registry's."""
-    from dkify import scaffold
-
     found: list[Path] = []
-    for candidate in ([project] if project is not None else []) + scaffold.registered_projects():
+    for candidate in ([project] if project is not None else []) + registered():
         try:
             name = Path(candidate).resolve()
         except OSError:
@@ -110,16 +120,32 @@ def roots(project: Path | None) -> list[Path]:
     return found
 
 
+def current_dir(root: Path) -> Path:
+    """Where `task begin` leaves its pointer and `task verify` its marker: the directory `task wait` reads."""
+    return root / ".dk" / "runs" / "current"
+
+
+def pointers(root: Path) -> dict[str, dict]:
+    """The open `task begin` pointers (`<T>.json`). One nobody can read still blocks: evidence that cannot be
+    read is not evidence that nothing is open (the policy's rule, and what `upgrade` treats as active work)."""
+    found: dict[str, dict] = {}
+    for path in sorted(current_dir(root).glob("T*.json")):
+        try:
+            pointer = json.loads(path.read_text())
+        except ValueError:
+            pointer = {}
+        found[path.stem] = pointer if isinstance(pointer, dict) else {}
+    return found
+
+
 def open_work(project: Path | None) -> list[dict]:
     """The rows open on this machine: a `task begin` no verify closed, a `task verify` running, a swarm run
     not merged. A tree whose row evidence cannot be read is named, never ignored: a row may be open in it."""
-    from dkify import taskrun
-
     found: list[dict] = []
     for root in roots(project):
-        current = taskrun.current_dir(root)
+        current = current_dir(root)
         try:
-            open_rows = taskrun.open_tasks(root)
+            open_rows = pointers(root)
         except OSError:
             found.append({"root": str(root)})
             continue
@@ -313,6 +339,33 @@ def _rolled_back(project: Path | None, stamp: dict, run_id: str, target: dict, r
                    "rolled-back", 1, changed=True, applied=True)
 
 
+# ----------------------------------------------------------------------------- the session-start trigger
+
+def check_command() -> list[str]:
+    """What a session start starts: the check itself, on the installed binary."""
+    return [*_binary(), "upgrade", "--auto"]
+
+
+@contextlib.contextmanager
+def spawn_lock():
+    """The lock a detached check holds: exclusive and non-blocking, so two sessions never race. The descriptor
+    is handed to the child, so the lock lives as long as the check, not as long as the hook that started it;
+    a caller that cannot take it gets None and starts nothing."""
+    path = paths.dk_home() / "auto-forward.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(descriptor)
+        yield None
+        return
+    try:
+        yield descriptor
+    finally:
+        os.close(descriptor)
+
+
 # ----------------------------------------------------------------------------- the reviewed upgrade, one path
 
 def _binary() -> list[str]:
@@ -320,6 +373,8 @@ def _binary() -> list[str]:
     shim = paths.dk_home() / "bin" / "dkify"
     if shim.is_file():
         return [str(shim)]
+    import shutil
+
     found = shutil.which("dkify")
     return [found] if found else [sys.executable, "-m", "dkify"]
 
@@ -400,7 +455,7 @@ def _rollback(run_id: str) -> tuple[bool, str]:
     command = directory / "recovery-command.txt"
     try:
         if command.is_file():
-            argv = [shutil.which("sh") or "/bin/sh", "-c", command.read_text().strip()]
+            argv = ["/bin/sh", "-c", command.read_text().strip()]
         else:
             argv = [*_binary(), "upgrade", "--rollback", run_id, "--yes"]
         done = subprocess.run(argv, capture_output=True, text=True, timeout=APPLY_TIMEOUT_S)

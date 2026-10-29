@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -84,6 +85,12 @@ class Dk:
         self.home = tmp / "dkhome"
         self.user_home = tmp / "userhome"
         self.user_home.mkdir()
+        # A session start starts the once-a-day auto-forward check (#916, `dkify hook brief`). A test home is a
+        # machine whose check already ran today, so no hook here starts a process; the trigger's own test deletes
+        # this stamp and points the shim at a stub.
+        self.home.mkdir(parents=True, exist_ok=True)
+        (self.home / "auto-forward.json").write_text(json.dumps(
+            {"schema": "dk.auto-forward.v1", "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}))
         guard_dir = tmp / "guard"
         guard_dir.mkdir()
         (guard_dir / "sitecustomize.py").write_text(SOCKET_GUARD)

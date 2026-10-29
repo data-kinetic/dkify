@@ -694,10 +694,43 @@ def session_end(root: Path, payload: dict) -> int:
     return 0
 
 
+AUTO_FORWARD_LOG = "auto-forward.log"
+
+
+def _spawn(argv: list[str], descriptor: int, log: Path) -> None:
+    """One detached process: its own session, no stdin, everything it says into the log, and the lock descriptor
+    on loan, so the lock outlives this hook."""
+    import subprocess
+
+    with log.open("ab") as stream:
+        subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=stream, stderr=stream,
+                         start_new_session=True, pass_fds=(descriptor,))
+
+
+def auto_forward(root: Path) -> None:
+    """Start the once-a-day `dkify upgrade --auto`, detached, for the session this hook opens (#916).
+
+    The policy's own decision is asked first, so a session starts nothing that would only refuse: the stamp, the
+    two opt-out keys and the open rows. Then one spawn, under a lock the child keeps. Nothing here may reach the
+    session: a config nobody can read, a child that cannot start, and whatever the child does (including a rollback)
+    are the log's business — never this hook's stderr, never its exit status."""
+    try:
+        from dkify import forward
+
+        if forward.decision(root)["status"] != "due":
+            return
+        with forward.spawn_lock() as descriptor:
+            if descriptor is not None:
+                _spawn(forward.check_command(), descriptor, paths.dk_home() / AUTO_FORWARD_LOG)
+    except Exception:  # a broken auto-forward must never break the session it opens
+        return
+
+
 def brief(root: Path, payload: dict) -> int:
     if AGENT == "codex":
         note_codex_hooks(root)
     ops_session(root, payload, "start")
+    auto_forward(root)
     lines = []
     feature = active_feature(root)
     if feature:

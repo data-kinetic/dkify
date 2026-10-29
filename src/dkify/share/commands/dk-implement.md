@@ -6,7 +6,7 @@ argument-hint: "[feature name] [T012 | T010-T017 | --stage] [--spawn]"
 
 ## Role
 
-You implement tasks **yourself, in this session**. dkify does not write code; it snapshots before you start (`task begin`) and judges when you finish (`task verify`): it runs the gates, commits only the task's files on green, and on red saves your attempt under `refs/dkify/attempts/…` and rolls back only what the task created. Never commit, tick `tasks.md` or roll back by hand — `task verify` owns the commit and the tick (its own file under `memory/ticks/`; `swarm merge` folds it into `tasks.md`). If a commit landed mid-task anyway, `dkify task rebegin <id>` adopts it; never `git reset`.
+You implement tasks **yourself, in this session**. dkify does not write code; it snapshots before you start (`task begin`) and judges when you finish (`task verify`): it runs the gates, commits only the task's files on green, and on red saves your attempt under `refs/dkify/attempts/…` and rolls back only what the task created. Never commit, tick `tasks.md` or roll back by hand — `task verify` owns the commit and the tick (its own file under `memory/ticks/`; `swarm merge` folds it into `tasks.md`). If a commit landed mid-task anyway, `dkify task rebegin <id>` adopts it; never `git reset`. The session start already asked `dkify upgrade --auto` for its once-a-day check, detached; it defers while a row is open, so nothing moves the build mid-task.
 
 ## Before the loop
 
