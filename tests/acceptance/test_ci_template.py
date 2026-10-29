@@ -133,6 +133,147 @@ def test_the_template_installs_the_repositorys_uv():
     assert w.get("enable-cache") is False
 
 
+AGENT_MINT = "actions/create-github-app-token@"
+TEMPLATES = REPO / "src" / "dkify" / "share" / "templates"
+
+
+def test_the_agent_mints_the_app_token_with_a_pinned_action():
+    """#899/#937: the seeded workflow's identity is the dkify App, minted by a commit-pinned action, never a moving tag."""
+    assert "DKIFY_COMMIT" in job_env()
+    mint = named("dkify agent token")
+    assert mint["uses"].startswith(AGENT_MINT) and HEX40.fullmatch(mint["uses"][len(AGENT_MINT):]), mint["uses"]
+    assert mint["if"] == "steps.dkify-agent-secrets.outputs.present == 'true'"
+    assert mint["with"]["app-id"] == "${{ secrets.DKIFY_APP_ID }}"
+    assert mint["with"]["private-key"] == "${{ secrets.DKIFY_APP_PRIVATE_KEY }}"
+    names = [s.get("name") for s in steps()]
+    for later in ("dkify pin", "dkify check"):
+        assert names.index("dkify agent token") < names.index(later), names  # selected before any step that uses gh
+    checkout = next(s for s in steps() if str(s.get("uses", "")).startswith("actions/checkout@")
+                    and (s.get("with") or {}).get("fetch-depth") == 0)
+    assert checkout["with"]["token"] == "${{ steps.dkify-agent.outputs.token || github.token }}"
+
+
+@pytest.mark.parametrize("app_id, app_key, said", [
+    ("123", "-----BEGIN PRIVATE KEY-----", "present=true"),
+    ("123", "", "present=false"),
+    ("", "-----BEGIN PRIVATE KEY-----", "present=false"),
+    ("", "", "present=false"),
+], ids=["both", "no key", "no id", "neither"])
+def test_the_agent_secrets_step_decides_from_what_the_repo_carries(tmp_path, app_id, app_key, said):
+    assert "DKIFY_COMMIT" in job_env()
+    r = run(named("dkify agent secrets")["run"], tmp_path, tmp_path / "runner", APP_ID=app_id, APP_PRIVATE_KEY=app_key)
+    assert r.returncode == 0, (r.stdout, r.stderr)
+    assert (tmp_path / "runner" / "output").read_text().strip() == said, r.stdout
+
+
+def test_the_agent_exports_the_app_token_for_this_jobs_steps(tmp_path):
+    assert "DKIFY_COMMIT" in job_env()
+    export = named("dkify agent identity")
+    assert export["if"] == "steps.dkify-agent-secrets.outputs.present == 'true'"
+    assert export["env"]["TOKEN"] == "${{ steps.dkify-agent.outputs.token }}"
+    env_file = tmp_path / "runner" / "env"
+    env_file.parent.mkdir(parents=True)
+    env_file.write_text("")
+    r = run(export["run"], tmp_path, tmp_path / "runner", TOKEN="ghs_the_app_token", GITHUB_ENV=str(env_file))
+    assert r.returncode == 0, (r.stdout, r.stderr)
+    assert env_file.read_text().splitlines() == ["GH_TOKEN=ghs_the_app_token", "GITHUB_TOKEN=ghs_the_app_token"]
+    r = run(export["run"], tmp_path, tmp_path / "empty", TOKEN="", GITHUB_ENV=str(tmp_path / "empty" / "env"))
+    assert r.returncode == 1 and "::error" in r.stdout and "DKIFY_APP_ID" in r.stdout, r.stdout
+
+
+def test_a_repo_without_the_app_secrets_falls_back_to_dkify_token_with_one_warning(tmp_path):
+    """The fallback branch a repo without the two App secrets takes: one warning line, DKIFY_TOKEN as the identity."""
+    assert "DKIFY_COMMIT" in job_env()
+    fallback = named("dkify agent identity (no App)")
+    assert fallback["if"] == "steps.dkify-agent-secrets.outputs.present != 'true'"
+    assert fallback["env"]["TOKEN"] == "${{ secrets.DKIFY_TOKEN }}"
+    env_file = tmp_path / "runner" / "env"
+    env_file.parent.mkdir(parents=True)
+    r = run(fallback["run"], tmp_path, tmp_path / "runner", TOKEN="ghp_a_persons_token", GITHUB_ENV=str(env_file))
+    assert r.returncode == 0, (r.stdout, r.stderr)
+    warnings = [l for l in r.stdout.splitlines() if l.startswith("::warning")]
+    assert len(warnings) == 1 and "DKIFY_TOKEN" in warnings[0] and "DKIFY_APP_ID" in warnings[0], r.stdout
+    assert env_file.read_text().splitlines() == ["GH_TOKEN=ghp_a_persons_token", "GITHUB_TOKEN=ghp_a_persons_token"]
+    r = run(fallback["run"], tmp_path, tmp_path / "plain", TOKEN="", GITHUB_ENV=str(tmp_path / "plain" / "env"))
+    assert r.returncode == 0 and r.stdout.count("::warning") == 1, r.stdout
+    assert not (tmp_path / "plain" / "env").exists(), "no token, so nothing to export"
+
+
+def test_no_step_calls_a_dkify_command_that_does_not_exist():
+    """A step's `name` is a label a person reads; its `run` block is what runs. Every dkify command a run block
+    invokes must be one this build registers, and the identity steps are shell, not a `dkify agent …` CLI."""
+    import argparse
+
+    from dkify import cli
+
+    parser = cli.build_parser()
+    sub = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction))
+    called = set()
+    for s in steps():
+        code = uncommented(str(s.get("run") or ""))
+        # a command position: `dkify <word> --…` (prose in an echo never has the flag) or `$(dkify …)`
+        called |= set(re.findall(r"(?<![\w./-])dkify\s+([a-z][a-z-]*)\s+--", code))
+        called |= set(re.findall(r"\$\(dkify\s+([a-z][a-z-]*)", code))
+    assert {"check", "path"} <= called, called
+    assert called <= set(sub.choices), f"not a registered command: {sorted(called - set(sub.choices))}"
+    identity = [s for s in steps() if str(s.get("name", "")).startswith("dkify agent")]
+    assert len(identity) == 4, [s.get("name") for s in identity]
+    for s in identity:
+        assert not re.search(r"(?<![\w./-])dkify\s+[a-z][a-z-]*", uncommented(str(s.get("run") or ""))), s["name"]
+
+
+def test_the_identity_steps_run_in_the_rendered_workflow(dk, make_repo, tmp_path):
+    """What a repo seeded by `init --ci` runs, in the YAML's own order: the guard, then either the pinned mint
+    (its token arrives as the step output) or the DKIFY_TOKEN fallback — no step needs a dkify subcommand."""
+    repo = make_repo("empty")
+    dk.ok("init", "--ci", "--agents", "claude", cwd=repo)
+    rendered = yaml.safe_load((repo / ".github" / "workflows" / "dk.yml").read_text())["jobs"]["check"]["steps"]
+    identity = [s for s in rendered if str(s.get("name", "")).startswith("dkify agent")]
+    assert [s.get("name") for s in identity] == ["dkify agent secrets", "dkify agent token",
+                                                 "dkify agent identity", "dkify agent identity (no App)"]
+    mint = identity[1]
+    assert mint.get("uses", "").startswith(AGENT_MINT) and "run" not in mint, mint  # the action, not a command
+
+    def as_github(work: Path, secrets: dict[str, str], token: str) -> tuple[list[str], str]:
+        """Each step as GitHub runs it: the guard sets the output, the action is not run here (its token is `token`)."""
+        work.mkdir(parents=True, exist_ok=True)
+        out, envf = work / "output", work / "env"
+        envf.write_text("")
+        ran: list[str] = []
+        present = "false"
+        for s in identity:
+            if "run" not in s:
+                continue
+            if "if" in s and s["if"].endswith("== 'true'") != (present == "true"):
+                continue
+            step_env = ({"APP_ID": secrets.get("APP_ID", ""), "APP_PRIVATE_KEY": secrets.get("APP_PRIVATE_KEY", "")}
+                        if s.get("id") == "dkify-agent-secrets" else {})
+            r = run(s["run"], work, work, GITHUB_ENV=str(envf), TOKEN=token, **step_env)
+            assert r.returncode == 0, (s["name"], r.stdout, r.stderr)
+            ran.append(s["name"])
+            if s.get("id") == "dkify-agent-secrets":
+                present = out.read_text().strip().split("=")[-1]
+        return ran, envf.read_text()
+
+    ran, exported = as_github(tmp_path / "app", {"APP_ID": "123", "APP_PRIVATE_KEY": "-----BEGIN-----"}, "ghs_installation_token")
+    assert ran == ["dkify agent secrets", "dkify agent identity"], ran
+    assert "GH_TOKEN=ghs_installation_token" in exported and "GITHUB_TOKEN=ghs_installation_token" in exported
+    ran, exported = as_github(tmp_path / "no-app", {}, "ghp_a_persons_token")
+    assert ran == ["dkify agent secrets", "dkify agent identity (no App)"], ran
+    assert "GH_TOKEN=ghp_a_persons_token" in exported and "GITHUB_TOKEN=ghp_a_persons_token" in exported
+
+
+def test_no_template_offers_an_admin_bypass_or_a_ruleset_exemption():
+    """#899/#937: a required approval comes from a human; the forbidden escapes never appear in a shipped template."""
+    banned = re.compile(r"--admin\b|bypass_actors|enforce_admins|\bbypass\b", re.IGNORECASE)
+    templates = sorted(TEMPLATES.glob("*.yml"))
+    assert templates, "no templates found"
+    for path in templates:
+        assert not banned.search(path.read_text()), path
+    header = "\n".join(l for l in TEMPLATE.read_text().splitlines() if l.startswith("#"))
+    assert "human" in header and "never" in header, header
+
+
 PIN_CASES = [
     ("no pin file", SHA, None, 0, []),
     ("moving ref", "main", None, 1, ["DKIFY_COMMIT"]),

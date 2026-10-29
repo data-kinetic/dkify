@@ -14,6 +14,16 @@
 # - "dkify check" passes only on a PASS for its tags leg: a run that enforced no tag is not a
 #   pass, even from a pinned dkify that reports it as SKIP. A project with no tags on purpose
 #   sets check.require_tags = false in .dk/config.toml.
+# - The agent's GitHub identity is the dkify App, selected here and never inherited from whatever
+#   `gh` happens to hold: when the repository (or its organisation) carries the secrets
+#   DKIFY_APP_ID and DKIFY_APP_PRIVATE_KEY, a step mints a short-lived installation token, exports
+#   it as GH_TOKEN and GITHUB_TOKEN for this job's steps and hands it to the first checkout, so a
+#   push, a PR or a comment made here is authored by the App. The token is minted per run and
+#   expires with it. Without those secrets the job says so once and falls back to DKIFY_TOKEN,
+#   which is a person's token, so a project seeded before the App existed keeps working.
+#   The approval that unblocks a PR comes from a human, never from the author. Never merge with
+#   admin rights and never exempt a ruleset: neither path is a dkify setup (dkify#899, #937).
+#   The App needs Contents and Pull requests: Read and write; see docs/dkify-agent-app.md.
 name: dkify
 
 on:
@@ -22,7 +32,7 @@ on:
     branches: [main]
 
 permissions:
-  contents: read
+  contents: read  # this workflow's own token stays read-only; the dkify App's token carries the App's grants
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -35,9 +45,54 @@ jobs:
     env:
       DKIFY_COMMIT: f87126edc81f9fc31cc3d2fceb76e8b1929f1d22  # the data-kinetic/dkify commit this job installs
     steps:
+      # One identity for this job's agent steps: the dkify App's installation token, minted per run.
+      # A PR pushed or opened with a person's token can never carry that person's approval, and no
+      # one can tell agent work from their own, so the token is selected here rather than inherited.
+      # The approval comes from a human, never the author; no admin merge, no ruleset exemption.
+      - name: dkify agent secrets
+        id: dkify-agent-secrets
+        env:
+          APP_ID: ${{ secrets.DKIFY_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.DKIFY_APP_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -n "$APP_ID" ] && [ -n "$APP_PRIVATE_KEY" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: dkify agent token
+        id: dkify-agent
+        if: steps.dkify-agent-secrets.outputs.present == 'true'
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510  # v3.3.0
+        with:
+          app-id: ${{ secrets.DKIFY_APP_ID }}
+          private-key: ${{ secrets.DKIFY_APP_PRIVATE_KEY }}
+
+      - name: dkify agent identity
+        if: steps.dkify-agent-secrets.outputs.present == 'true'
+        env:
+          TOKEN: ${{ steps.dkify-agent.outputs.token }}
+        run: |
+          set -euo pipefail
+          [ -n "$TOKEN" ] || { echo "::error title=dkify::the dkify App minted no token; set DKIFY_APP_ID and DKIFY_APP_PRIVATE_KEY or remove both"; exit 1; }
+          printf 'GH_TOKEN=%s\nGITHUB_TOKEN=%s\n' "$TOKEN" "$TOKEN" >> "$GITHUB_ENV"
+          echo "this job's steps run as the dkify App; its token expires with this run"
+
+      - name: dkify agent identity (no App)
+        if: steps.dkify-agent-secrets.outputs.present != 'true'
+        env:
+          TOKEN: ${{ secrets.DKIFY_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "::warning title=dkify::no DKIFY_APP_ID and DKIFY_APP_PRIVATE_KEY, so this job's steps fall back to DKIFY_TOKEN, a person's token; install the dkify App and set its two secrets so agent work is authored by the App"
+          if [ -n "$TOKEN" ]; then printf 'GH_TOKEN=%s\nGITHUB_TOKEN=%s\n' "$TOKEN" "$TOKEN" >> "$GITHUB_ENV"; fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
+          token: ${{ steps.dkify-agent.outputs.token || github.token }}
 
       - name: dkify pin
         run: |

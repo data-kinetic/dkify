@@ -1,0 +1,21 @@
+{
+  "agent": "claude",
+  "attempt": 1,
+  "base": "2cf0287aac8a91a5c791bfc3b1fb563fa6109308",
+  "feature": "850-escalations-28oct",
+  "files": [
+    ".dk/memory/decisions.md",
+    ".dk/specs/850-escalations-28oct/tasks.md",
+    "CHANGELOG.md",
+    "README.md",
+    "docs/dkify-agent-app.md",
+    "src/dkify/share/templates/github-ci.yml",
+    "tests/acceptance/test_ci_template.py"
+  ],
+  "lane": "mid",
+  "model": "mid",
+  "run_id": "20261029T145715-c717ef",
+  "schema": "dk.task-tick.v1",
+  "task": "T005",
+  "ts": "2026-10-29T15:05:06+0100"
+}

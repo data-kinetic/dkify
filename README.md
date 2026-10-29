@@ -73,7 +73,7 @@ Shortcuts and helpers:
   - `dkify marketplace` creates, validates and publishes marketplace repos.
 - **Offline by default.** Connecting to DK-OS (`dkify connect`) is opt-in.
 
-For the source layout, maintainer setup and checks, see [the development guide](docs/development.md). Standalone work briefs follow the [numbered intent convention](docs/intents.md); implementation plans live with their feature specs.
+For the source layout, maintainer setup and checks, see [the development guide](docs/development.md). Standalone work briefs follow the [numbered intent convention](docs/intents.md); implementation plans live with their feature specs. An agent's GitHub identity is the `dkify` App: [one-time setup](docs/dkify-agent-app.md).
 
 The [planning draft disposition](docs/planning-drafts.md) records retired design inputs; current implementation, tests and supported contracts define behavior.
 
