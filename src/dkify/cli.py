@@ -267,7 +267,7 @@ def main(argv: list[str] | None = None) -> int:
     and `git` end: nothing more is said, nothing is recorded, and the process dies of SIGPIPE (141 in a shell)."""
     try:
         try:
-            return _run(sys.argv[1:] if argv is None else argv)
+            status = _run(sys.argv[1:] if argv is None else argv)
         finally:
             try:
                 sys.stdout.flush()  # a reader that left is found here, not at interpreter exit (status 120)
@@ -275,15 +275,23 @@ def main(argv: list[str] | None = None) -> int:
                 raise
             except (AttributeError, OSError, ValueError):
                 pass  # no stdout, or another write error (a full disk): Python's own exit reports that, as before
+            if emit.reader_left():  # an answer shorter than the buffer never met EPIPE, and `emit` swallows it (#948)
+                _die_of_sigpipe()
+        return status
     except BrokenPipeError:
         if not emit.reader_left():
             raise
-        import os
-        import signal
+        _die_of_sigpipe()
 
-        signal.signal(signal.SIGPIPE, signal.SIG_DFL)
-        os.kill(os.getpid(), signal.SIGPIPE)
-        os._exit(128 + signal.SIGPIPE)  # only when SIGPIPE is blocked: the same status, and no exit flush to fail again
+
+def _die_of_sigpipe() -> None:
+    """End as `cat` and `git` end when the reader of a pipe has left (#655): by SIGPIPE, saying nothing."""
+    import os
+    import signal
+
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+    os.kill(os.getpid(), signal.SIGPIPE)
+    os._exit(128 + signal.SIGPIPE)  # only when SIGPIPE is blocked: the same status, and no exit flush to fail again
 
 
 def _run(argv: list[str]) -> int:

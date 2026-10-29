@@ -782,6 +782,8 @@ def run(name: str, agent: str | None = None) -> int:
     except Exception as exc:  # a broken hook must say so, not silently allow or block
         from dkify import emit, feedback
 
+        if isinstance(exc, BrokenPipeError) and emit.reader_left():
+            raise  # nobody is reading: main() ends quietly, and this is no hook error (#948)
         print(f"dkify hook {name} failed: {exc!r}", file=sys.stderr)
         emit._append_event({"ts": emit._now(), "event": "hook.error", "hook": name, "error": repr(exc)})
         feedback.record("hook_error", f"hook {name}", exc=exc, project=root, agent=agent)
