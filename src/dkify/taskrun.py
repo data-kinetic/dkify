@@ -29,6 +29,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import time
 from dataclasses import dataclass, field
 from fnmatch import fnmatch
@@ -503,6 +504,23 @@ def save_attempt(project: Path, snap: dict, run_id: str, task_id: str, files: li
         index.unlink(missing_ok=True)
 
 
+def bring_back_command(project: Path, run_id: str, attempt_ref: str, files: list[str],
+                       created: list[str]) -> str:
+    """The one command that brings an attempt back and nothing else (#918). `git restore --source` names the
+    attempt's own paths, so an unrelated uncommitted edit outside the task survives; the old `git checkout
+    <ref> -- .` restored the whole attempt tree (task base plus task files) and reverted it. A task file the
+    attempt deleted is not in the ref, so `git rm` re-applies that deletion. An attempt that created a file
+    uses the attempt's patch instead, which carries new files with their content (#902)."""
+    patch = runlog.run_dir(project, run_id) / runlog.DIFF
+    if created and patch.is_file():
+        return f"git apply {shlex.quote(str(patch.relative_to(project)))}"
+    carried = set(_z(str(git(project, "ls-tree", "-r", "--name-only", "-z", attempt_ref, "--", *files))))
+    restore = " ".join(shlex.quote(r) for r in files if r in carried)
+    remove = " ".join(shlex.quote(r) for r in files if r not in carried)
+    return " && ".join(filter(None, (f"git restore --source={attempt_ref} -- {restore}" if restore else "",
+                                     f"git rm -q -- {remove}" if remove else "")))
+
+
 def diff_text(project: Path, snap: dict, ch: Changes) -> str:
     """The task's diff at this moment (tracked changes plus the names of new files)."""
     try:
@@ -770,6 +788,8 @@ def _red(v: Verify, why: str, results: list, extra: dict | None = None) -> int:
     task_id = snap["task"]
     plan = plan_rollback(project, snap, ch, limits["protected"])
     diff = diff_text(project, snap, ch)
+    saveable = [r for r in ch.files if not is_protected(r, limits["protected"])]
+    created = [r for r in ch.new_untracked if r in saveable]
     refused = guard(plan, limits)
     attempt_ref = None
     if refused:
@@ -777,7 +797,6 @@ def _red(v: Verify, why: str, results: list, extra: dict | None = None) -> int:
                    task=task_id, run_id=run_id, remove=len(plan.remove), bytes=plan.remove_bytes)
     else:
         with v.spans("rollback"):
-            saveable = [r for r in ch.files if not is_protected(r, limits["protected"])]
             attempt_ref = save_attempt(project, snap, run_id, task_id, saveable, "gate_failed")
             if attempt_ref:  # #872: new files with their content, so applying the patch brings all of it back
                 diff = str(git(project, "diff", "--no-renames", snap["pre_sha"], attempt_ref))
@@ -800,8 +819,8 @@ def _red(v: Verify, why: str, results: list, extra: dict | None = None) -> int:
         nxt = (f"red: {why}" + (f" — see {log}" if log else "") + ".\n"
                f"The tree is back where {task_id} started; the attempt is kept at {attempt_ref or '(nothing to keep)'}"
                f" (`git diff {snap['pre_sha'][:12]} {attempt_ref}` shows it).\n"
-               + (f"next: `git checkout {attempt_ref} -- .` brings the attempt back; fix it and run "
-                  if attempt_ref else "next: fix and run ")
+               + (f"next: `{bring_back_command(project, run_id, attempt_ref, saveable, created)}` brings the "
+                  f"attempt back; fix it and run " if attempt_ref else "next: fix and run ")
                + f"`dkify task verify {task_id}` again, or `dkify task abandon {task_id}`")
     emit.result({"task": task_id, "outcome": "gate_failed", "run_id": run_id, "reason": why, "log": log,
                  "attempt_ref": attempt_ref, "rollback": "refused" if refused else "done", "diff": line.get("diff"),
