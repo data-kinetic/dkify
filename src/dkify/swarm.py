@@ -12,11 +12,12 @@ per task; dkify does what must not be left to a model:
              Each lane gets a brief; the board (.dk/runs/<run>/board.jsonl) gets a line.
     report   the lead appends a worker's final JSON line to the board.
     merge    serially, in wave order, every lane whose own attempt log says `done`:
-             `git merge --no-ff`, keeping the target's tasks.md (lanes branch from one tip,
-             so their ticks would conflict). Any other conflict → `git merge --abort`, keep
-             the branch, report the paths — never resolved automatically. git refuses a merge
-             over uncommitted work: that lane is kept, the work left alone. The ticks go in ONE
-             tasks.md-only commit; `[gates] lane`'s full gates run only on a clean tree (825).
+             `git merge --no-ff`, keeping the target's tasks.md (each lane writes only its own
+             `memory/ticks/<task>.json` — the shared ledger is the host's, #936). Any other
+             conflict → `git merge --abort`, keep the branch, report the paths — never resolved
+             automatically. git refuses a merge over uncommitted work: that lane is kept, the
+             work left alone. The lanes' ticks are folded into ONE tasks.md-only commit;
+             `[gates] lane`'s full gates run only on a clean tree (825).
     abort    remove unmerged lanes (branches with commits are kept unless --force).
 
 Workers record attempts in their worktree's `.dk/runs/`; that content is mirrored into the
@@ -723,7 +724,7 @@ def old_stash(m: dict) -> str | None:
 
 
 def merge(project: Path, m: dict) -> int:
-    from dkify import config, tasks
+    from dkify import config, ledger
 
     branch = git(project, "branch", "--show-current").stdout.strip()
     if branch != m["lead_branch"]:
@@ -804,7 +805,7 @@ def merge(project: Path, m: dict) -> int:
         verified = full_gates(project, m, cfg) if needs else None
     finally:
         tick_sha = None
-        ticked = [t for t in ticks if tasks.tick(tasks_md, t)]
+        ticked = ledger.fold(feature_dir, tasks_md, ticks)  # #936: every tick file, plus an older build's own ticks, once
         if ticked:
             message = _message(f"Swarm: tick {', '.join(ticked)} (wave {m['wave']})", m["run"], attrib)
             git(project, "add", "--", tasks_rel)

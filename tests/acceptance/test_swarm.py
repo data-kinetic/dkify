@@ -180,6 +180,34 @@ def test_two_waves_happy_path(repo: Repo) -> None:
     assert repo.dk("swarm", "prepare", expect=3).returncode == 3
 
 
+def test_each_lane_writes_only_its_own_tick_and_the_host_folds_them(repo: Repo) -> None:
+    """#936: two lanes of one wave share no file at all, so their commits merge without a conflict.
+    `swarm merge` folds their ticks into exactly the tasks.md lines the old in-lane tick wrote, and
+    leaves the session's own memory/build.json (which dkify never writes) byte for byte."""
+    build_rel = f".dk/specs/{FEATURE}/memory/build.json"
+    build = '{"feature": "001-demo", "open_tasks": ["T001", "T002"], "updated": "2026-10-29T00:00:00Z"}\n'
+    repo.write(build_rel, build)
+    repo.git("add", "-A")
+    repo.git("commit", "-q", "-m", "session checkpoint")
+    ledger_before = (repo.root / TASKS_REL).read_text()
+    prepared = repo.result("swarm", "prepare")
+    run = prepared["run"]
+    one, two = prepared["lanes"]
+    for lane, task, name in ((one, "T001", "a"), (two, "T002", "b")):
+        assert repo.work(lane, run, 1, {f"{name}.py": f"{name} = 1\n"})["outcome"] == "done"
+        wt = Path(lane["worktree"])
+        tick = json.loads((wt / f".dk/specs/{FEATURE}/memory/ticks/{task}.json").read_text())
+        assert tick["task"] == task and tick["feature"] == FEATURE and tick["lane"] == "mid"
+        assert (wt / TASKS_REL).read_text() == ledger_before  # the lane never wrote the shared ledger
+        committed = repo.git("show", "--name-only", "--format=", "HEAD", cwd=wt).split()
+        assert sorted(committed) == sorted([f".dk/specs/{FEATURE}/memory/ticks/{task}.json", f"{name}.py"])
+    repo.result("swarm", "merge", "--run", run)
+    assert repo.git("show", "--name-only", "--format=", "HEAD").split() == [TASKS_REL]  # one fold commit
+    expected = ledger_before.replace("- [ ] T001", "- [x] T001").replace("- [ ] T002", "- [x] T002")
+    assert (repo.root / TASKS_REL).read_text() == expected
+    assert (repo.root / build_rel).read_text() == build
+
+
 def test_conflict_aborts_that_lane_and_keeps_its_branch(repo: Repo) -> None:
     _user_change(repo)
     prepared = repo.result("swarm", "prepare")

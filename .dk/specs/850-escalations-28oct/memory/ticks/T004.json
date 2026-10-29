@@ -1,0 +1,25 @@
+{
+  "agent": "claude",
+  "attempt": 1,
+  "base": "c179c94890fa4ea4cd9b0e148891f8853d3685bc",
+  "feature": "850-escalations-28oct",
+  "files": [
+    "CHANGELOG.md",
+    "capabilities.toml",
+    "src/dkify/heal.py",
+    "src/dkify/ledger.py",
+    "src/dkify/runlog.py",
+    "src/dkify/share/commands/dk-implement.md",
+    "src/dkify/swarm.py",
+    "src/dkify/taskrun.py",
+    "tests/acceptance/test_swarm.py",
+    "tests/acceptance/test_task_loop.py",
+    "tests/unit/test_ledger.py"
+  ],
+  "lane": "mid",
+  "model": "mid",
+  "run_id": "20261029T143541-3d0a5f",
+  "schema": "dk.task-tick.v1",
+  "task": "T004",
+  "ts": "2026-10-29T14:54:19+0100"
+}

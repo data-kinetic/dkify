@@ -99,19 +99,29 @@ def pyrepo(tmp_path: Path) -> Repo:
     return repo
 
 
-def test_green_commits_only_task_paths_and_ticks(pyrepo: Repo) -> None:
+def test_green_commits_only_task_paths_and_writes_its_own_tick(pyrepo: Repo) -> None:
+    """#936: green commits the task's paths plus its own tick file; the shared tasks.md is never
+    written, so two lanes in two worktrees can no longer collide on it."""
+    tick_rel = f".dk/specs/{FEATURE}/memory/ticks/T001.json"
+    base = pyrepo.head()
+    ledger_before = (pyrepo.root / TASKS_REL).read_bytes()
     pyrepo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
     pyrepo.write("calc.py", "def add(a, b):\n    return a + b\n")
     pyrepo.write("test_calc.py", "from calc import add\n\ndef test_add():\n    assert add(2, 2) == 4\n")
     out = pyrepo.dk("task", "verify", "T001", expect=0)
-    assert "done: T001 committed" in out.stdout
+    assert "done: T001 committed" in out.stdout and tick_rel in out.stdout
     committed = pyrepo.git("show", "--name-only", "--format=", "HEAD").split()
-    assert sorted(committed) == sorted(["calc.py", "test_calc.py", TASKS_REL])
+    assert sorted(committed) == sorted(["calc.py", "test_calc.py", tick_rel])
     message = pyrepo.git("log", "-1", "--format=%B")
     assert message.startswith("T001: Add calc")
     run_id = pyrepo.git("log", "-1", "--format=%(trailers:key=Run-Id,valueonly)").strip()
     assert run_id
-    assert "- [x] T001" in (pyrepo.root / TASKS_REL).read_text()
+    assert (pyrepo.root / TASKS_REL).read_bytes() == ledger_before  # the lane wrote no row
+    assert "- [ ] T001" in (pyrepo.root / TASKS_REL).read_text()
+    tick = json.loads((pyrepo.root / tick_rel).read_text())
+    assert tick["schema"] == "dk.task-tick.v1" and tick["feature"] == FEATURE and tick["task"] == "T001"
+    assert tick["attempt"] == 1 and tick["run_id"] == run_id and tick["base"] == base and tick["ts"]
+    assert tick["files"] == ["calc.py", "test_calc.py"] and tick["lane"] == "mid" and tick["agent"] == "test-agent"
     assert (pyrepo.root / "notes.txt").exists()
     assert "notes.txt" in pyrepo.git("status", "--porcelain")
     [line] = pyrepo.attempts()
@@ -120,6 +130,37 @@ def test_green_commits_only_task_paths_and_ticks(pyrepo: Repo) -> None:
     log = pyrepo.root / line["gates"][0]["log"]
     assert log.is_file() and "1 passed" in log.read_text()
     assert not (pyrepo.root / ".dk/runs/current/T001.json").exists()
+
+
+def test_the_next_begin_folds_the_last_tick_in_a_tasks_md_only_commit(pyrepo: Repo) -> None:
+    """#936, the serial flow's host fold: green verify leaves tasks.md byte-identical, the next
+    `task begin` ticks that row in one commit that touches only tasks.md, and folds nothing twice."""
+    pyrepo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    pyrepo.write("calc.py", "def add(a, b):\n    return a + b\n")
+    pyrepo.write("test_calc.py", "from calc import add\n\ndef test_add():\n    assert add(2, 2) == 4\n")
+    pyrepo.dk("task", "verify", "T001", expect=0)
+    before = (pyrepo.root / TASKS_REL).read_text()
+    assert "- [ ] T001" in before  # verify wrote no row
+    verify_sha = pyrepo.head()
+    pyrepo.dk("task", "begin", "T002", "--feature", FEATURE, expect=0)
+    assert (pyrepo.root / TASKS_REL).read_text() == before.replace("- [ ] T001", "- [x] T001")
+    assert pyrepo.git("show", "--name-only", "--format=", "HEAD").split() == [TASKS_REL]  # the fold commit only
+    assert pyrepo.git("log", "-1", "--format=%s").strip() == "ledger: fold 1 tick(s) — T001"
+    assert pyrepo.git("rev-parse", "HEAD~1").strip() == verify_sha  # the task's own commit is untouched
+    head = pyrepo.head()
+    pyrepo.dk("task", "rebegin", "T002", expect=0)  # nothing unfolded: no commit, nothing adopted
+    assert pyrepo.head() == head
+
+
+def test_rebegin_folds_a_tick_that_reached_the_tree_without_its_row(pyrepo: Repo) -> None:
+    """A lane's tick that merged into this tree without its row is folded when the open task adopts HEAD."""
+    pyrepo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    pyrepo.write(f".dk/specs/{FEATURE}/memory/ticks/T001.json", '{"schema": "dk.task-tick.v1", "task": "T001"}\n')
+    pyrepo.commit_all("a lane's tick, merged")
+    pyrepo.dk("task", "rebegin", "T001", "--feature", FEATURE, expect=0)
+    assert "- [x] T001" in (pyrepo.root / TASKS_REL).read_text()
+    assert pyrepo.git("show", "--name-only", "--format=", "HEAD").split() == [TASKS_REL]
+    assert pyrepo.git("log", "-1", "--format=%s").strip() == "ledger: fold 1 tick(s) — T001"
 
 
 def sweep(repo: Repo) -> None:

@@ -14,7 +14,7 @@ import sys
 import time
 from pathlib import Path
 
-from dkify import __version__, config, emit, paths, proc, report, runlog, swarm, taskrun
+from dkify import __version__, config, emit, ledger, paths, proc, report, runlog, swarm, taskrun
 
 BUILTIN_RECIPES: tuple[dict, ...] = ()  # none ship yet: a fix is project-specific until DK-OS learns one
 CATEGORIES = ((r"^tag:", "tag_violation"), (r"lint|ruff|eslint|clippy|vet|fmt", "lint_failure"),
@@ -116,6 +116,15 @@ def heal(project: Path, run_id: str, patch_file: str | None, apply: bool, keep: 
                 f"Nothing was written and your checkout is untouched. next: fix the patch, `dkify heal {run_id} --patch FILE`")
             return 1
         commit, heal_run = out["commit"], out["run_id"]
+        feature_dir = wt / ".dk" / "specs" / feature
+        tasks_md = feature_dir / "tasks.md"
+        # #936: the verify wrote the tick file; heal is the host that folds it into the ledger row
+        if tasks_md.is_file() and ledger.fold(feature_dir, tasks_md, [task]):
+            attrib_h, env_h = swarm._attribution(project, cfg)
+            swarm.git(wt, "add", "--", f".dk/specs/{feature}/tasks.md")
+            swarm.git(wt, "commit", "-q", "-F", "-", env=env_h,
+                      input=swarm._message(f"heal: tick {task}", heal_run, attrib_h))
+            commit = swarm.git(wt, "rev-parse", "HEAD").stdout.strip()
         gates = json.loads(taskrun.marker(wt, task, "reported").read_text()).get("gates") or []
         doc = {"schema": "dk.heal.patch.v1", "run_id": heal_run, "healed_from_run_id": run_id, "task": task,
                "signature": sig, "category": category(gate), "failed_gate": gate,

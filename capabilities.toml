@@ -208,7 +208,10 @@ notes = "share/hooks/omp-dkify.ts renders to .omp/extensions/dkify.ts and forwar
 status = "green"
 stage = "L6"
 tests = [
-  "tests/acceptance/test_task_loop.py::test_green_commits_only_task_paths_and_ticks",
+  "tests/acceptance/test_task_loop.py::test_green_commits_only_task_paths_and_writes_its_own_tick",
+  "tests/unit/test_ledger.py::test_the_fold_writes_the_row_the_old_path_wrote",
+  "tests/unit/test_ledger.py::test_a_stale_duplicate_tick_folds_one_row",
+  "tests/acceptance/test_task_loop.py::test_the_next_begin_folds_the_last_tick_in_a_tasks_md_only_commit",
   "tests/acceptance/test_task_loop.py::test_red_rolls_back_keeps_attempt_untracked_and_protected",
   "tests/acceptance/test_task_loop.py::test_begin_refuses_held_and_unmet_needs",
   "tests/acceptance/test_task_loop.py::test_begin_waits_while_a_dependency_awaits_merge",
@@ -233,6 +236,7 @@ status = "green"
 stage = "L8"
 tests = [
   "tests/acceptance/test_swarm.py::test_two_waves_happy_path",
+  "tests/acceptance/test_swarm.py::test_each_lane_writes_only_its_own_tick_and_the_host_folds_them",
   "tests/acceptance/test_swarm.py::test_conflict_aborts_that_lane_and_keeps_its_branch",
   "tests/acceptance/test_swarm.py::test_setup_that_dirties_tracked_files_is_a_blocker",
   "tests/acceptance/test_swarm.py::test_merge_waits_for_unfinished_lanes_and_abort_leaves_the_tree_alone",

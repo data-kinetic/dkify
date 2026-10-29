@@ -1,10 +1,12 @@
 """The implement loop: `dkify task begin` → the agent works → `dkify task verify` (or `abandon`).
 
-    begin    refuse held rows and rows whose [needs:] have not landed; snapshot HEAD and
+    begin    fold any unfolded tick into tasks.md first (#936: the serial flow's host fold, its own
+             commit); refuse held rows and rows whose [needs:] have not landed; snapshot HEAD and
              the untracked set (plus a copy of any file already dirty) BEFORE the agent writes
     verify   reject an empty "done" or one that left every declared output untouched;
              preflight and run the gates;
-             GREEN → commit only the task's paths + the tick, trailer `Run-Id:`, attribution
+             GREEN → commit only the task's paths + its own tick (memory/ticks/<T>.json,
+                     never tasks.md: the host folds it, #936), trailer `Run-Id:`, attribution
              RED   → save the attempt to refs/dkify/attempts/<run_id>/<task> (HEAD untouched),
                      then roll back ONLY what the task changed. Pipeline and protected paths
                      are never touched, and a rollback that would remove > max_files files or
@@ -35,7 +37,7 @@ from dataclasses import dataclass, field
 from fnmatch import fnmatch
 from pathlib import Path
 
-from dkify import emit, gates, paths, proc, runlog
+from dkify import emit, gates, ledger, paths, proc, runlog
 
 # Never committed as task work, never saved to an attempt ref, never rolled back.
 LOCAL_ONLY = (".dk/runs/", ".dk/config.local.toml", ".dk/.sync.json")  # this machine's, never committed
@@ -306,6 +308,12 @@ def _restore(saved: dict[Path, bytes | None]) -> None:
             path.write_bytes(data)
 
 
+def _untick(project: Path, tick: Path, tick_rel: str) -> None:
+    """A commit that did not land leaves no tick: drop the file and its staged entry."""
+    tick.unlink(missing_ok=True)
+    git(project, "reset", "-q", "--", tick_rel, check=False)
+
+
 # ----------------------------------------------------------------------------- state
 
 
@@ -535,6 +543,31 @@ def diff_text(project: Path, snap: dict, ch: Changes) -> str:
 # ----------------------------------------------------------------------------- begin
 
 
+def fold_ticks(project: Path, spec_dir: Path, tasks_md: Path) -> str | None:
+    """Fold any unfolded tick into `tasks.md` as its own commit: the serial flow's host fold (#936).
+    `task begin` and `task rebegin` call it before recording a new base, so a row landed one after the
+    other is ticked as the next one opens. The tree that owns the feature is the only writer of the
+    file, so the ruling holds. Nothing to fold → no commit, no empty one."""
+    if not tasks_md.is_file():
+        return None
+    original = tasks_md.read_bytes()
+    if not (ticked := ledger.fold(spec_dir, tasks_md)):
+        return None
+    tasks_rel = str(tasks_md.relative_to(project))
+    message = f"ledger: fold {len(ticked)} tick(s) — {', '.join(ticked)}\n"
+    try:
+        _stage(project, [tasks_rel])
+        git(project, "commit", "-q", "-F", "-", "--", tasks_rel, input=message.encode())
+    except gates.GitError as exc:  # the row stays for the next begin (or host) fold; nothing half-done
+        tasks_md.write_bytes(original)
+        git(project, "reset", "-q", "--", tasks_rel, check=False)
+        emit.warn(f"could not fold {', '.join(ticked)} into {tasks_rel} ({exc}); the ticks stay for the next fold")
+        return None
+    sha = head(project)
+    emit.event("ledger.fold", f"folded {', '.join(ticked)} into {tasks_rel}", tasks=ticked, commit=sha)
+    return sha
+
+
 def begin(project: Path, task_id: str, feature: str | None) -> int:
     spec_dir, tasks_md, parsed, row = load_row(project, feature, task_id)
     feature_name = spec_dir.name
@@ -568,6 +601,7 @@ def begin(project: Path, task_id: str, feature: str | None) -> int:
         first = next((d for d in view.graph.deps[task_id] if view.tasks[d].state == state.RUNNABLE), None)
         raise TaskError(f"{task_id} waits: {why}; land those first"
                         + (f" (`dkify task begin {first}`)" if first else ""))
+    fold_ticks(project, spec_dir, tasks_md)  # #936: the serial flow's host fold, before the new base is snapshotted
     pre = head(project)
     dirty: dict[str, str | None] = {}
     feature_rel = f".dk/specs/{feature_name}/"
@@ -629,7 +663,7 @@ def _close(project: Path, task_id: str) -> None:
 
 
 def _record(project: Path, snap: dict, row, outcome: str, **extra: object) -> dict:
-    prior = max((a.get("attempt") or 0 for a in runlog.attempts(project, snap["feature"]) if a.get("task") == snap["task"]), default=0)
+    prior = runlog.next_attempt(project, snap["feature"], snap["task"]) - 1
     fields = {
         "feature": snap["feature"], "task": snap["task"], "attempt": prior + 1, "run_id": snap["run_id"],
         "agent": detect_agent() if detect_agent() != "unknown" else snap.get("agent", "unknown"),
@@ -840,7 +874,7 @@ def in_lane(project: Path, task_id: str) -> bool:
 
 
 def verify(project: Path, task_id: str, feature: str | None) -> int:
-    from dkify import config, tasks
+    from dkify import config
 
     pointer, snap = _open(project, task_id)
     if feature and features_name(project, feature) != snap["feature"]:
@@ -925,10 +959,8 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
     if plugin_block:
         return _red(v, plugin_block, results, {**extra, "failure": "plugin"})
 
-    # GREEN: commit only the task's paths plus the tick.
-    original = tasks_md.read_bytes()
-    ticked = tasks.tick(tasks_md, task_id)
-    tasks_rel = str(tasks_md.relative_to(project))
+    # GREEN: commit only the task's paths plus the task's own ledger tick (#936). `tasks.md` is
+    # the shared ledger two lanes would conflict on: verify never writes it, `swarm merge` folds.
     protected = settings(cfg)["protected"]
     # Pipeline paths are protected from rollback, not from this commit: ch.files holds one only when
     # the row declares it (an intent/work order), and then it lands with the task's code.
@@ -953,7 +985,11 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
     for rel in [r for r in spec_changes if r.endswith("/memory/blockers.md") and (project / r).is_file()]:
         for old, new in renumber_blockers(project / rel, task_id, str(git(project, "show", f"{snap['pre_sha']}:{rel}", check=False))):
             emit.warn(f"{rel}: blocker {old} renumbered to {new} (ids are task-scoped; never allocate them by hand)")
-    commit_paths = sorted({r for r in ch.files if r not in kept} | spec_changes | ({tasks_rel} if ticked else set()))
+    tick = ledger.write_tick(spec_dir, task_id, attempt=runlog.next_attempt(project, snap["feature"], task_id),
+                             run_id=run_id, base=snap["pre_sha"], lane=snap.get("lane"), model=row.model,
+                             agent=detect_agent(), files=ch.files)
+    tick_rel = str(tick.relative_to(project))
+    commit_paths = sorted({r for r in ch.files if r not in kept} | spec_changes | {tick_rel})
     attrib = attribution(project, cfg)
     message = commit_message(task_id, row.description, run_id, attrib)
     try:
@@ -966,12 +1002,12 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
             sha = head(project)
     except proc.Signalled as exc:  # git and its hooks are gone; untick unless the commit landed first
         if (sha := head(project)) == snap["pre_sha"]:
-            tasks_md.write_bytes(original)
+            _untick(project, tick, tick_rel)
             _restore(blocker_bytes)
             return _interrupted(v, f"the commit: interrupted by {exc.name}", exc.status)
         stopped = exc  # it landed (a post-commit hook was running): the task is done, and the exit says what stopped
     except gates.GitError as exc:
-        tasks_md.write_bytes(original)
+        _untick(project, tick, tick_rel)
         _restore(blocker_bytes)
         v.record("gate_failed", diff=diff_text(project, snap, ch), gates=[r.record() for r in results]
                  + [{"name": "git-commit", "exit": 1, "passed": False, "ms": 0, "log": None, "reason": str(exc)}],
@@ -986,11 +1022,11 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
     late = {"interrupted": stopped.name} if stopped else {}
     v.record("done", gates=[r.record() for r in results], files=ch.files, commit=sha, **extra, **late)
     _close(project, task_id)
-    emit.event("task.done", f"{task_id} green: committed {sha[:12]} ({len(ch.files)} file(s)"
-               + (", ticked" if ticked else "") + ")", task=task_id, commit=sha, files=ch.files, run_id=run_id)
+    emit.event("task.done", f"{task_id} green: committed {sha[:12]} ({len(ch.files)} file(s)), ticked in {tick_rel}",
+               task=task_id, commit=sha, files=ch.files, run_id=run_id, tick=tick_rel)
     unjudged = "".join(f"; plugin gate {n} did not judge it: {why}" for n, why in v.not_judged.items())
     emit.result({"task": task_id, "outcome": "done", "commit": sha, "run_id": run_id, "files": ch.files,
-                 "untouched_declared": untouched, "jev": v.jev, "not_judged": v.not_judged, **late},
+                 "tick": tick_rel, "untouched_declared": untouched, "jev": v.jev, "not_judged": v.not_judged, **late},
                 f"done: {task_id} committed as {sha[:12]}{unjudged}"
                 + (f"; {stopped.name} arrived after the commit landed (its post-commit hook was ended)" if stopped else "")
                 + ". next: `dkify task begin <next task>`")
@@ -1012,6 +1048,10 @@ def rebegin(project: Path, task_id: str, feature: str | None) -> int:
     pointer, snap = _open(project, task_id)
     if feature and features_name(project, feature) != snap["feature"]:
         raise TaskError(f"{task_id} was opened in {snap['feature']}, not {feature}")
+    from dkify import features
+
+    spec_dir = features.resolve(project, snap["feature"])
+    fold_ticks(project, spec_dir, spec_dir / "tasks.md")  # #936: the serial flow's host fold, then adopt its commit
     old, current = snap["pre_sha"], head(project)
     if current == old:
         emit.result({"task": task_id, "pre_sha": old, "adopted": []}, f"{task_id}: HEAD has not moved; nothing to do")

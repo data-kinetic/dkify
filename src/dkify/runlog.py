@@ -135,6 +135,11 @@ def latest_by_task(project: Path, feature: str) -> dict[str, dict]:
     return latest
 
 
+def next_attempt(project: Path, feature: str, task: str) -> int:
+    """The number this attempt gets: one past the task's highest, so a retry is attempt N+1."""
+    return max((a.get("attempt") or 0 for a in attempts(project, feature) if a.get("task") == task), default=0) + 1
+
+
 # ----------------------------------------------------------------------------- capture
 
 
