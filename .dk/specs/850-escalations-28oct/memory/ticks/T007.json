@@ -1,0 +1,13 @@
+{
+  "agent": "claude",
+  "attempt": 1,
+  "base": "14ee723eb0398d719bcd9932d13a836320cc37f6",
+  "feature": "850-escalations-28oct",
+  "files": [],
+  "lane": "fast",
+  "model": "fast",
+  "run_id": "20261029T153419-b0302e",
+  "schema": "dk.task-tick.v1",
+  "task": "T007",
+  "ts": "2026-10-29T15:37:03+0100"
+}
