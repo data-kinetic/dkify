@@ -152,6 +152,24 @@ def test_the_next_begin_folds_the_last_tick_in_a_tasks_md_only_commit(pyrepo: Re
     assert pyrepo.head() == head
 
 
+def test_the_fold_never_commits_a_third_partys_uncommitted_edit_to_tasks_md(pyrepo: Repo) -> None:
+    """A dirty tasks.md that the fold did not make is not staged or committed: the tick stays, the edit survives."""
+    tick = pyrepo.root / f".dk/specs/{FEATURE}/memory/ticks/T001.json"
+    pyrepo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    pyrepo.write("calc.py", "def add(a, b):\n    return a + b\n")
+    pyrepo.write("test_calc.py", "from calc import add\n\ndef test_add():\n    assert add(2, 2) == 4\n")
+    pyrepo.dk("task", "verify", "T001", expect=0)
+    verify_sha = pyrepo.head()
+    edited = (pyrepo.root / TASKS_REL).read_text() + "\n- [ ] T009 Someone else's row — `other.py`\n"
+    (pyrepo.root / TASKS_REL).write_text(edited)
+    out = pyrepo.dk("task", "begin", "T002", "--feature", FEATURE, expect=0)
+    assert TASKS_REL in out.stderr and "stays for the next fold" in out.stderr
+    assert pyrepo.head() == verify_sha  # no fold commit
+    assert tick.is_file()
+    assert (pyrepo.root / TASKS_REL).read_text() == edited  # their edit is byte-for-byte theirs, T001 not ticked
+    assert pyrepo.git("diff", "--cached", "--name-only").strip() == ""  # nothing staged
+
+
 def test_rebegin_folds_a_tick_that_reached_the_tree_without_its_row(pyrepo: Repo) -> None:
     """A lane's tick that merged into this tree without its row is folded when the open task adopts HEAD."""
     pyrepo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)

@@ -551,9 +551,15 @@ def fold_ticks(project: Path, spec_dir: Path, tasks_md: Path) -> str | None:
     if not tasks_md.is_file():
         return None
     original = tasks_md.read_bytes()
+    tasks_rel = str(tasks_md.relative_to(project))
+    dirty = bool(str(git(project, "status", "--porcelain", "--", tasks_rel)).strip())  # before the fold's own edit
     if not (ticked := ledger.fold(spec_dir, tasks_md)):
         return None
-    tasks_rel = str(tasks_md.relative_to(project))
+    if dirty:  # someone else's uncommitted edit: staging the file would commit it with the fold
+        tasks_md.write_bytes(original)
+        emit.warn(f"{tasks_rel} has uncommitted changes that are not the fold's; not folding "
+                  f"{', '.join(ticked)}: the tick stays for the next fold")
+        return None
     message = f"ledger: fold {len(ticked)} tick(s) — {', '.join(ticked)}\n"
     try:
         _stage(project, [tasks_rel])
