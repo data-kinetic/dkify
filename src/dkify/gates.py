@@ -46,6 +46,7 @@ from fnmatch import fnmatch
 from pathlib import Path
 
 from dkify import emit, paths, proc
+from dkify.gitsrc import LOCATING_ENV
 
 OUTCOMES = ("pass", "fail", "unavailable", "timeout", "interrupted")
 SERIAL_PRESETS = {"ruff", "mypy", "lint", "tsc", "go-vet", "cargo-check"}  # 1 slot; the preset's tests get min(4, budget)
@@ -453,8 +454,8 @@ def task_run(project: Path, cfg: dict, context: dict[str, str]):
 
 def gate_env(project: Path, context: dict[str, str], base: dict | None = None) -> dict:
     env = dict(base if base is not None else os.environ)
-    for key in SCRUBBED_ENV:
-        env.pop(key, None)
+    for key in (*SCRUBBED_ENV, *LOCATING_ENV):  # git exports GIT_DIR/GIT_INDEX_FILE to hooks in a linked worktree:
+        env.pop(key, None)  # a gate's `git init` or `git config` would land in this repository, not its own
     env.update({k: v for k, v in context.items() if v is not None})
     return env
 

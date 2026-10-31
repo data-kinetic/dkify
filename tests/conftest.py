@@ -41,6 +41,18 @@ def never_a_real_dk_home():
 
 
 @pytest.fixture(autouse=True)
+def never_in_the_callers_repository(monkeypatch):
+    """git exports GIT_DIR, GIT_INDEX_FILE and friends to its hooks (always in a linked worktree), and a test run
+    started from one inherits them: a fixture's `git init` + `git config user.name t` then wrote its fake identity
+    into the developer's real .git/config. No test locates a repository through the environment but its own."""
+    from dkify import gitsrc
+
+    for key in gitsrc.LOCAL_ENV:
+        monkeypatch.delenv(key, raising=False)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def never_in_this_checkout(tmp_path_factory, monkeypatch):
     """A test starts outside any dkify project: run from the checkout, `cli.main` found this repo and its events
     (clean.legacy, tag.add, setup.* of temp homes) landed in the real .dk/runs/events.jsonl. Emit forgets the
