@@ -16,13 +16,11 @@ repositories the App is installed on. Nothing long-lived is stored in a reposito
 
 ## What dkify already does
 
-The seeded `.github/workflows/dk.yml` selects the identity itself, and never inherits one:
+The seeded `.github/workflows/dk.yml` selects the identity itself, and never inherits one. `dkify` has no `agent` command: the three names below are steps inside that workflow, not dkify commands.
 
-1. `dkify agent secrets` reports whether the repository (or its organisation) carries `DKIFY_APP_ID` and
-   `DKIFY_APP_PRIVATE_KEY`.
-2. `dkify agent token` mints the App's installation token with `actions/create-github-app-token`, pinned to a commit.
-3. `dkify agent identity` exports it as `GH_TOKEN` and `GITHUB_TOKEN` for the job's steps, and the first checkout takes
-   it, so a branch pushed from that job is pushed as the App.
+1. The step `dkify agent secrets` reports whether the repository (or its organisation) carries `DKIFY_APP_ID` and `DKIFY_APP_PRIVATE_KEY`.
+2. The step `dkify agent token` mints the App's installation token with `actions/create-github-app-token`, pinned to a commit. The App's credentials come from that action inside the workflow, not from `gh`.
+3. The step `dkify agent identity` exports it as `GH_TOKEN` and `GITHUB_TOKEN` for the job's steps, and the first checkout takes it, so a branch pushed from that job is pushed as the App.
 4. Without the two secrets, one warning line says the job falls back to the `DKIFY_TOKEN` secret — a person's token —
    and existing projects keep working as before.
 
