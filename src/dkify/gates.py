@@ -496,10 +496,10 @@ def run_one(project: Path, gate: Gate, *, run_id: str, changed: list[str] | None
         return GateResult(gate.name, "interrupted", -exc.signum, int((time.monotonic() - started) * 1000), None,
                           command=command, reason=f"{gate.name}: interrupted by {exc.name}")
     ms = int((time.monotonic() - started) * 1000)
-    combined = out + ("\n" if out and err else "") + err
     if timed_out:
         code = -1
         err += f"\nTIMEOUT after {gate.timeout_s}s\n{budget.snapshot(cfg)}"
+    combined = out + ("\n" if out and err else "") + err  # after the timeout block: the log and the tail agree
     log = _write_log(project, run_id, gate, command, code, ms, out, err, cfg)
     tail = redact(ANSI.sub("", combined))[-1500:]
     if timed_out:

@@ -63,6 +63,9 @@ def test_a_timed_out_gate_logs_the_budget(tmp_path: Path, holder) -> None:  # no
     assert result.outcome == "timeout"
     tail = log.split("TIMEOUT after 1s", 1)[1]  # the block follows the timeout line, to the end of the log
     assert f"pid {other.pid} (T9 vitest)" in tail
+    # FR-006: the gate's log AND its tail
+    assert "TIMEOUT after 1s" in result.tail
+    assert f"pid {other.pid} (T9 vitest)" in result.tail.split("TIMEOUT after 1s", 1)[1]
 
 
 def test_a_failing_gate_logs_no_budget_block(tmp_path: Path, holder) -> None:  # noqa: F811
