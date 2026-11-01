@@ -126,14 +126,19 @@ def _strip_markers(text: str) -> str:
     return re.sub(r"\s{2,}", " ", "".join(out))
 
 
+def _declaration_cut(rest: str) -> re.Match | None:
+    """The LAST declaration separator outside a backticked span, in any form DECLARATION accepts."""
+    spans = _spans(rest)
+    matches = [m for m in DECLARATION.finditer(rest) if not any(a <= m.start() < b for a, b in spans)]
+    return matches[-1] if matches else None
+
+
 def declared_files(rest: str, rejected: list[str] | None = None) -> tuple[str, list[str]]:
     """Split a row into (description, declared files) at the LAST declaration separator.
     Backticked spans that look like paths but are not go to `rejected`, when given."""
-    spans = _spans(rest)
-    matches = [m for m in DECLARATION.finditer(rest) if not any(a <= m.start() < b for a, b in spans)]
-    if not matches:
+    cut = _declaration_cut(rest)
+    if cut is None:
         return rest, []
-    cut = matches[-1]
     clause = rest[cut.end():]
     files = [s.strip() for s in BACKTICK.findall(clause) if looks_like_path(s)]
     if rejected is not None:
@@ -274,12 +279,13 @@ def set_row(path: Path, task_id: str, text: str) -> bool:
 
 
 def add_files(path: Path, task_id: str, files: list[str]) -> list[str]:
-    """Declare paths on a row (clause after the last ' — '); returns those added, in input order."""
+    """Declare paths on a row (clause after the last declaration separator the parser reads: ' — ', ' – ' or ' -- ');
+    returns those added, in input order. A row with no clause gets a new ' — ' one."""
     def change(rest: str):
-        _, sep, clause = rest.rpartition(" — ")
-        have = set(re.findall(r"`([^`]+)`", clause if sep else ""))
+        cut = _declaration_cut(rest)
+        have = set(re.findall(r"`([^`]+)`", rest[cut.end():] if cut else ""))
         new = list(dict.fromkeys(f for f in files if f not in have))
         spans = ", ".join(f"`{f}`" for f in new)
-        return (rest if not new else f"{rest.rstrip()}, {spans}" if sep else f"{rest.rstrip()} — {spans}"), new
+        return (rest if not new else f"{rest.rstrip()}, {spans}" if cut else f"{rest.rstrip()} — {spans}"), new
 
     return _rewrite_row(path, task_id, change)

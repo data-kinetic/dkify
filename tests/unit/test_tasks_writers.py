@@ -107,3 +107,16 @@ def test_writers_are_atomic(tmp_path, monkeypatch):
     assert tasks.set_row(path, "T099", "T099 x") is False
     assert tasks.add_files(path, "T099", ["q.py"]) == []
     assert len(seen) == 2 and sorted(p.name for p in tmp_path.iterdir()) == ["tasks.md"]
+
+
+def test_add_files_extends_a_row_declared_with_a_double_hyphen_or_en_dash(tmp_path):
+    assert hasattr(tasks, "add_files")
+    for sep in ("--", "–"):
+        path = _tasks(tmp_path, f"- [ ] T001 Add x {sep} `a.py`\n")
+        assert tasks.add_files(path, "T001", ["b.py"]) == ["b.py"]
+        assert _line(path, "T001") == f"- [ ] T001 Add x {sep} `a.py`, `b.py`"
+        assert tasks.parse(path).by_id()["T001"].files == ["a.py", "b.py"]
+        before = path.read_bytes()
+        assert tasks.add_files(path, "T001", ["a.py"]) == []
+        assert tasks.add_files(path, "T001", ["b.py"]) == []
+        assert path.read_bytes() == before
