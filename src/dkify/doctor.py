@@ -8,7 +8,7 @@ from pathlib import Path
 
 from dkify import __version__, build_sha, config, emit, paths, runlog
 
-AGENT_BINARIES = {"claude": "claude", "codex": "codex", "omp": "omp"}
+AGENT_BINARIES = {"claude": "claude", "codex": "codex", "omp": "omp", "agy": "agy"}
 AGENTS_BLOCK_BUDGET = 8 * 1024
 TOOL_TIMEOUT_S = {"claude": 120}  # an agent's default shell-tool timeout: a longer call is moved to the background
 CODEX_EVENTS = ("pre_tool_use", "post_tool_use", "session_start", "stop", "session_end", "user_prompt_submit")

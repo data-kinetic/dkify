@@ -36,7 +36,8 @@ from pathlib import Path
 from dkify import __version__, build_sha, emit, paths
 
 SCHEMA = "dk.dkify-incident.v1"
-AGENTS = ("claude", "codex", "omp", "unknown")
+AGENTS = ("claude", "codex", "omp", "agy", "unknown")
+V2_AGENTS = ("claude", "codex", "omp")  # dk.incident.v2 is frozen at these and unknown; any other agent is exported as unknown
 PACKAGE = Path(__file__).resolve().parent
 HOST = (sys.platform, "%d.%d" % sys.version_info[:2])  # dk.incident.v1 `os` and `python`: this machine's
 _PATH = re.compile(r"(?:~|[A-Za-z]:)?[/\\]\S*")  # an absolute or ~ path, anywhere in a string
@@ -161,7 +162,9 @@ def incident(rec: dict) -> dict:
 
 
 def incident_v2(rec: dict) -> dict:
-    return {**incident(rec), "schema": "dk.incident.v2", "agent_counts": agent_counts(rec)}
+    counts = agent_counts(rec)
+    v2 = {a: counts[a] for a in V2_AGENTS}
+    return {**incident(rec), "schema": "dk.incident.v2", "agent_counts": {**v2, "unknown": sum(counts.values()) - sum(v2.values())}}
 
 
 def _load(fp: str) -> tuple[Path, dict] | None:

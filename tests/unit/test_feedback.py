@@ -193,10 +193,11 @@ def test_concurrent_agents_keep_counts_and_occurrence_identity(env):
     assert [child.wait(timeout=30) for child in children] == [0] * len(roles)
     [rec] = feedback.incidents()
     expected = {role: 30 for role in feedback.AGENTS}
-    assert rec["count"] == 120 and rec["agent_counts"] == expected
+    total = 30 * len(feedback.AGENTS)
+    assert rec["count"] == total and rec["agent_counts"] == expected
     occurrences = [json.loads(line) for line in (feedback.store() / "occurrences.jsonl").read_text().splitlines()]
-    assert len(occurrences) == 120 and Counter(row["agent"] for row in occurrences) == expected
-    assert feedback.incident_v2(rec)["agent_counts"] == expected
+    assert len(occurrences) == total and Counter(row["agent"] for row in occurrences) == expected
+    assert feedback.incident_v2(rec)["agent_counts"] == {**{a: 30 for a in feedback.V2_AGENTS}, "unknown": 60}  # agy folds into unknown
     assert "agent_counts" not in feedback.incident(rec)
 
 
@@ -293,7 +294,7 @@ def test_codex_manual_feedback_and_exception_have_durable_attribution(env, monke
     assert cli.main(["tasks"]) == 70
     for rec in feedback.incidents():
         assert rec["agent"] == "codex"
-        assert rec["agent_counts"] == {"claude": 0, "codex": 1, "omp": 0, "unknown": 0}
+        assert rec["agent_counts"] == {"claude": 0, "codex": 1, "omp": 0, "agy": 0, "unknown": 0}
     rows = [json.loads(line) for line in (feedback.store() / "occurrences.jsonl").read_text().splitlines()]
     assert [r["agent"] for r in rows] == ["codex", "codex"]
 
@@ -325,8 +326,20 @@ def test_agents_aggregate_without_overwriting_previous_counts(env, monkeypatch):
     assert len(set(fingerprints)) == 1
     [rec] = feedback.incidents()
     assert rec["count"] == 5 and rec["agent"] == "unknown"
-    assert rec["agent_counts"] == {"claude": 1, "codex": 2, "omp": 1, "unknown": 1}
+    assert rec["agent_counts"] == {"claude": 1, "codex": 2, "omp": 1, "agy": 0, "unknown": 1}
     assert "codex: 2" in feedback.draft(rec)[1]
+
+
+def test_agy_incidents_are_counted_as_agy_and_exported_in_the_frozen_v2_shape(env, monkeypatch):  # #946, #947
+    monkeypatch.setenv("DKIFY_AGENT", "agy")
+    assert feedback.record("friction", "check", message="agents=['agy'] rejected")
+    monkeypatch.setenv("DKIFY_AGENT", "codex")
+    feedback.record("friction", "check", message="agents=['agy'] rejected")
+    [rec] = feedback.incidents()
+    assert rec["agent_counts"] == {"claude": 0, "codex": 1, "omp": 0, "agy": 1, "unknown": 0}
+    assert "agy: 1" in feedback.draft(rec)[1]
+    # dk.incident.v2 is frozen at four names: agy is exported under unknown, and the counts still sum to count
+    assert feedback.incident_v2(rec)["agent_counts"] == {"claude": 0, "codex": 1, "omp": 0, "unknown": 1}
 
 
 def test_legacy_record_history_is_unknown_on_upgrade(env, monkeypatch):
@@ -342,7 +355,7 @@ def test_legacy_record_history_is_unknown_on_upgrade(env, monkeypatch):
     assert feedback.record("friction", "tasks", message="incorrect output", agent="codex") == fp
     [upgraded] = feedback.incidents()
     assert upgraded["count"] == 5 and upgraded["agent"] == "codex"
-    assert upgraded["agent_counts"] == {"claude": 0, "codex": 1, "omp": 0, "unknown": 4}
+    assert upgraded["agent_counts"] == {"claude": 0, "codex": 1, "omp": 0, "agy": 0, "unknown": 4}
 
 
 @pytest.mark.parametrize("setting", ["DKIFY_AGENT", "CODEX_THREAD_ID", "CLAUDECODE", "OMP_SESSION_ID"])

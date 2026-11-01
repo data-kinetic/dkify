@@ -129,3 +129,13 @@ def test_unmapped_helper_output_is_not_silently_dropped(monkeypatch):
     monkeypatch.setattr(doctor, "_collect", surprise)
     with pytest.raises(ValueError, match="unmapped doctor collection event"):
         doctor.collect(None)
+
+
+def test_agy_is_a_known_agent_binary_and_a_missing_one_is_named(project, monkeypatch):  # #946, #947
+    (project / ".dk/config.toml").write_text('agents = ["agy"]\n')
+    which = doctor.shutil.which
+    monkeypatch.setattr(doctor.shutil, "which", lambda name: None if name == "agy" else which(name))
+    missing = [f for f in doctor.collect(project, include_sync=False) if f.code == "doctor.agent-missing"]
+    assert [f[1] for f in missing] == ["agent `agy` is configured but `agy` is not on PATH"]
+    monkeypatch.setattr(doctor.shutil, "which", lambda name: "/bin/agy" if name == "agy" else which(name))
+    assert not any(f.code == "doctor.agent-missing" for f in doctor.collect(project, include_sync=False))

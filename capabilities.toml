@@ -1094,3 +1094,16 @@ tests = [
   "tests/unit/test_operator_signal_guidance.py::test_skills_name_the_stage_signals",
 ]
 notes = "`dkify stage status` reads due lines from verification notes and names the tasks the build plan or no stage covers; the stage, defer and build skills name these signals."
+
+[agy-agent-identity]
+status = "green"
+stage = "L13"
+tests = [
+  "tests/unit/test_agy_render.py::test_agy_skills_use_slash_commands_in_agents_skills",
+  "tests/unit/test_agy_render.py::test_agy_worker_is_an_antigravity_agent_markdown",
+  "tests/unit/test_agy_render.py::test_agy_implement_skill_names_invoke_subagent",
+  "tests/unit/test_config_enumerated.py::test_a_value_outside_the_set_is_named_with_the_set",
+  "tests/unit/test_upgrade_doctor.py::test_agy_is_a_known_agent_binary_and_a_missing_one_is_named",
+  "tests/unit/test_feedback.py::test_agy_incidents_are_counted_as_agy_and_exported_in_the_frozen_v2_shape",
+]
+notes = "Feature 851 (#946, #947, PR #903): `agy` (Antigravity) is an agent name in config, render, `--agent`, doctor's binary table and the incident recorder. Skills render to .agents/skills and workers to .agents/agents/<name>/agent.md; hooks, the plan gate and the tag gate are not wired for agy. dk.incident.v2 is unchanged: agy is exported as unknown. The live run of an agy session is not exercised."
