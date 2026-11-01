@@ -786,6 +786,18 @@ def test_the_carried_file_is_a_copy_never_a_link(tmp_path: Path) -> None:
     assert target.read_text() == LOCAL_GATES and (repo.root / LOCAL).is_symlink() and (repo.root / LOCAL).resolve() == target.resolve()
 
 
+def test_a_dangling_lead_config_is_skipped_with_a_warning_not_called_absent(tmp_path: Path) -> None:
+    # FR-003 / US2.3: a file that cannot be read warns and records `skipped: <why>`.
+    # A dangling link is not "the lead has no such file" — the brief must not say it has none.
+    repo = make_repo(tmp_path, TWO_WAVES, config=CARRY_CONFIG)
+    (repo.root / LOCAL).symlink_to(tmp_path / "gone.toml")  # the target does not exist
+    prepared, warnings, _ = _prepare(repo)
+    lane = prepared["lanes"][0]
+    assert str(lane["local_config"]).startswith("skipped:")  # main: "absent"
+    assert any("config.local.toml" in w.get("message", "") for w in warnings)  # warned, not silent
+    assert not (Path(lane["worktree"]) / LOCAL).exists()
+
+
 def test_a_link_tracked_in_head_is_replaced_by_the_copy_not_written_through(tmp_path: Path) -> None:
     # HEAD itself tracks a link at that path; the lane's copy replaces it and writes nothing through it
     (tmp_path / "outside").mkdir()

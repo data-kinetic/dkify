@@ -81,7 +81,10 @@ def _write_text(path: Path, text: str) -> None:
 def _carry_local_config(project: Path, wt: Path) -> str:
     """The lead's `.dk/config.local.toml` into a lane (#846, #832): content, never a link, once. `copied|absent|skipped: why`."""
     src = project / ".dk" / "config.local.toml"
-    if not src.is_file():  # follows a link; a dangling one is not a file
+    # `is_file` follows a link, so a dangling one would read as "absent" and the brief
+    # would tell the worker the lead has no such file. Only a path that is neither
+    # present nor a link is absent; an unreadable entry reaches the read and is skipped.
+    if not src.exists() and not src.is_symlink():
         return "absent"
     try:
         if (wt / ".dk").is_symlink():
