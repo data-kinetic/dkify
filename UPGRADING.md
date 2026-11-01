@@ -1,6 +1,6 @@
 # Installing and upgrading dkify
 
-There are no published wheels or GitHub Releases while the owner’s release freeze remains. **Versions are git tags** (`vX.Y.Z`, listed in [CHANGELOG.md](CHANGELOG.md)), and `main` is the default source for authorized installations. The repository is currently internal and restricted. The installer accepts branch/tag names (`DKIFY_REF=vX.Y.Z`), not arbitrary commit SHAs. A project's CI has its own pin: it runs the dkify commit in `.github/dkify.pin` (see [CI](#ci)).
+There are no published wheels or GitHub Releases while the owner’s release freeze remains. **Versions are git tags** (`vX.Y.Z`, listed in [CHANGELOG.md](CHANGELOG.md)), and `main` is the default source for authorized installations. The repository is currently internal and restricted. The installer accepts branch/tag names (`DKIFY_REF=vX.Y.Z`), not arbitrary commit SHAs. A project's CI has its own pin: it builds the dkify commit written in `.github/workflows/dk.yml` and `.github/dkify.pin` (see [CI](#ci)).
 
 ## Install, or update
 
@@ -109,17 +109,27 @@ Follow [the beta getting-started guide](GETTING_STARTED.md) to configure gates a
 `--ci` (or a repo that already has `.github/`) writes `.github/workflows/dk.yml` and `.github/dkify.pin`. Both are
 yours from then on; `sync` never rewrites them. The workflow never passes without having checked:
 
-- It installs the `data-kinetic/dkify` commit the pin names, the commit of the dkify that ran `init`. A branch would
-  change what checks your project without a change to it. Bump the pin (a 40-hex commit) to upgrade CI's dkify; a pin
-  that is not one fails the job. A dkify not installed by `install.sh` has no commit to write: `init` says so, and the
-  job fails until you write one.
+- It builds the `data-kinetic/dkify` commit that `init` wrote, the build commit of the dkify that ran it. A branch would
+  change what checks your project without a change to it. To upgrade CI's dkify, change that commit in three places:
+  `DKIFY_COMMIT` in `dk.yml`, the `ref:` of the dkify checkout in `dk.yml`, and `.github/dkify.pin`. A value that is
+  not a 40-hex commit, or places that disagree, fail the job. A dkify with no build commit (a source checkout) writes
+  the packaged template's commit and says so.
+- Every download is hash-checked (uv by checksum; dkify's build and runtime dependencies against that commit's
+  `containers/dkify/build-constraints.txt` and `uv.lock`) and every action is pinned to a commit. A commit older than
+  75c944f1 has no build constraints and cannot be installed this way; the job says to pin a newer one.
+- While `data-kinetic/dkify` is private, a repository outside data-kinetic needs the secret `DKIFY_TOKEN`: a
+  fine-grained token with Contents: read on it. Without it the checkout fails and the job names the token used.
+  Each client gets its own read-only token, so one can be revoked without touching the others. To create one: GitHub,
+  Settings, Developer settings, Fine-grained personal access tokens; resource owner `data-kinetic`; repository access
+  only `data-kinetic/dkify`; permission Contents read-only and nothing else; the longest expiry the organisation allows.
+  Store it as the `DKIFY_TOKEN` secret of the client's repository or organisation, and renew it before it expires.
 - `dkify check` fails by default when no error-severity tag is active. Add or activate an appropriate tag. Setting
   `check.require_tags = false` permits an intentional tagless local check, but the seeded workflow still requires
   a `PASS` for the tags leg; a tagless project must also deliberately review its CI policy. A pinned dkify older
   than this rule (3.7.2 and before reported no tag as `SKIP` and passed) cannot pass the seeded workflow either.
 
-A `dk.yml` seeded before the pin installs `main`'s tip and passes with no tag. To take the new one, delete it and run
-`dkify init --force --ci`.
+A `dk.yml` seeded before the pin installs `main`'s tip and passes with no tag. To take the new one, delete it and
+`.github/dkify.pin`, then run `dkify init --force --ci` with a dkify that has the hash-checked install.
 
 ## A project already on dkify 3.x (`.dk/config.yaml`, `.dk/manifest.json`)
 
@@ -164,7 +174,7 @@ From the first release after this change, every release `vX.Y.Z` also publishes 
 Re-run the installer, then do this once in each project:
 
 1. **`dkify doctor`.** 3.8.0 refuses config values that 3.7 read silently: a misspelt choice (`plan_gate = "brnch"`), the wrong type (`commit_renders = "false"`, `max_workers = "4"`) or a file that won't parse. Each refusal names the file and the `dkify config set`/`unset` that fixes it. Until it is fixed, the plan and tag gates block every edit except one to the config file itself.
-2. **`dkify check` fails when no error-severity tag is active.** Run `/dk-constitution` to add tags, or set `check.require_tags = false` if the project has none on purpose. A seeded `dk.yml` now installs the dkify commit in `.github/dkify.pin`, not `main`'s tip.
+2. **`dkify check` fails when no error-severity tag is active.** Run `/dk-constitution` to add tags, or set `check.require_tags = false` if the project has none on purpose. A seeded `dk.yml` now installs the dkify commit written in it and in `.github/dkify.pin`, not `main`'s tip, and checks every download against a hash (see [CI](#ci)).
 3. **Plugin gates time out.** A `[gates] plugins` judge that runs past `plugin_timeout_s` (300 s) fails the task. Raise the value if a judge needs longer.
 4. **Children have no controlling terminal.** A plugin or hook that opens `/dev/tty` now gets an error.
 5. **3.x trees:** `dkify init` refuses a tree holding a 3.x install and (3.9 retired `dkify adopt`; see the 3.x section above).

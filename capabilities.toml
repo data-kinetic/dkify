@@ -405,8 +405,20 @@ tests = [
   "tests/acceptance/test_ci_template.py::test_the_check_step_fails_closed",
   "tests/acceptance/test_ci_template.py::test_the_check_step_runs_the_real_check",
   "tests/acceptance/test_ci_template.py::test_init_pins_ci_to_its_own_commit",
+  "tests/acceptance/test_ci_template.py::test_every_dkify_reference_before_the_check_is_immutable",
+  "tests/acceptance/test_ci_template.py::test_every_action_is_pinned_to_a_commit",
+  "tests/acceptance/test_ci_template.py::test_nothing_is_installed_without_a_hash",
+  "tests/acceptance/test_ci_template.py::test_the_template_installs_the_repositorys_uv",
+  "tests/acceptance/test_ci_template.py::test_the_pin_step_refuses_a_disagreement",
+  "tests/acceptance/test_ci_template.py::test_a_failed_checkout_names_the_token",
+  "tests/acceptance/test_ci_template.py::test_the_install_refuses_an_unbuildable_commit",
+  "tests/acceptance/test_ci_template.py::test_the_template_commit_has_build_inputs",
+  "tests/acceptance/test_ci_template.py::test_init_writes_the_pin_or_says_why_not",
+  "tests/acceptance/test_ci_template.py::test_init_warns_when_the_pin_disagrees",
+  "tests/acceptance/test_ci_template.py::test_init_says_ci_needs_the_token",
+  "tests/acceptance/test_ci_template.py::test_doctor_reads_the_rendered_commit",
 ]
-notes = "init --ci (or ci = true, or an existing .github/) seeds the fail-closed dk.yml and .github/dkify.pin, the dkify commit it installs; its check step needs a PASS for the tags leg; doctor warns when it is missing."
+notes = "init --ci (or ci = true, or an existing .github/) seeds the fail-closed dk.yml and .github/dkify.pin; init renders the template's dkify commit to its own build commit in DKIFY_COMMIT and the checkout ref, and the job builds that commit with every download hash-checked (actions pinned, uv by checksum, dependencies by --require-hashes) and fails when the commit, ref and pin disagree; its check step needs a PASS for the tags leg; doctor warns when it is missing."
 
 [memory-hygiene]
 status = "green"

@@ -23,6 +23,12 @@ ci = false
 # (author line and trailer block from .dk/memory/attribution.md, else the packaged seed).
 attribution = "none"
 
+[dkify]
+# The dkify build this repo runs: a full 40-character commit or a release tag (vX.Y.Z), never a branch. "" follows the
+# machine install. Read from .dk/config.toml only (it travels with the repo), then from .github/dkify.pin or
+# .github/dkify-tools.json, so a machine upgrade does not change a repo that pins another build.
+pin = ""
+
 [check]
 # `dkify check` fails when its tags leg runs no tag (no active error-severity tag): a CI run that enforced nothing is not a pass. false = this project has no tags on purpose: the leg is a SKIP and the check can pass.
 require_tags = true

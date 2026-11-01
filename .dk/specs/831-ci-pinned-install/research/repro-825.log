@@ -1,0 +1,12 @@
+# origin/main f87126ed, 2026-10-25T10:41:30Z: uv run --frozen pytest -rA tests/acceptance/test_repro_825.py
+E       AssertionError: ['actions/checkout@v4', 'actions/checkout@v4', 'astral-sh/setup-uv@v6']
+E       assert not ['actions/checkout@v4', 'actions/checkout@v4', 'astral-sh/setup-uv@v6']
+E       assert 'uv tool install' not in '# dkify che...r-body.md"\n'
+E       AssertionError: no step names DKIFY_TOKEN when data-kinetic/dkify cannot be read
+E       assert []
+E       AssertionError: ["checkout ref '${{ steps.pin.outputs.sha }}'"]
+E       assert not ["checkout ref '${{ steps.pin.outputs.sha }}'"]
+FAILED tests/acceptance/test_repro_825.py::test_every_action_is_pinned_to_a_commit
+FAILED tests/acceptance/test_repro_825.py::test_nothing_is_installed_without_a_hash_or_the_index_switched_off
+FAILED tests/acceptance/test_repro_825.py::test_a_missing_token_is_named_before_the_checkout_fails
+FAILED tests/acceptance/test_repro_825.py::test_every_dkify_reference_before_the_check_is_immutable
