@@ -15,6 +15,13 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
   message is flushed inside the command, so EPIPE reaches the handler that already turns it into that exit.
 - **The `dk-upgrade` skill teaches the reinstall**, and both `AGENTS.md` lines say so: look with `--check`, reinstall
   on the person's word, then prove the identity and the doctor findings.
+- **The marketplace command group is gone.** `dkify marketplace` and its `new|validate|build|publish` subcommands
+  (560 lines) are deleted; authoring a marketplace repo is writing `marketplace.yaml` and `plugins|harnesses/<name>/`
+  by hand and tagging `<name>--v<version>`, which is what the verbs did. The `dk.marketplace.v1` schema and
+  `dkify validate`'s acceptance of such a document stay, because a project can carry one written by an earlier dkify;
+  the project lock (`.dk/dkify.lock`, `dk.lock.v1`) is untouched, and `dkify plugin add` / `dkify harness add` keep
+  resolving entries through `gitsrc` and `install` exactly as before. The leak rule and its network inventory moved to
+  `tests/unit/test_leak.py`; the capability ledger names them there.
 
 ## 3.20.1 (2026-11-02)
 

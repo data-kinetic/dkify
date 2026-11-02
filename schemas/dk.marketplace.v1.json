@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.datakinetic.com/dkify/dk.marketplace.v1.json",
   "title": "dkify marketplace index",
-  "description": "marketplace.yaml at the root of a marketplace git repo. Authoritative validation lives in dkify.validate; this projection lets a marketplace check the shape without importing dkify.",
+  "description": "marketplace.yaml at the root of a marketplace git repo. Authoritative validation lives in dkify.validate; this projection lets a marketplace check the shape without importing dkify. dkify 3.20 removed the commands that produced this file (dkify marketplace), so it describes a format with readers and no producer.",
   "type": "object",
   "required": [
     "entries",

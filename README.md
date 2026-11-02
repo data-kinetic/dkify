@@ -70,7 +70,7 @@ Shortcuts and helpers:
   - **Plugins:** external integrations, installed from a marketplace with `dkify plugin add <name>`. A connector is a plugin with `role: connector`. Jev and Plane are connectors.
   - **Harnesses:** app tooling. A harness is either repo-local in `harness/<name>/` or pinned from a marketplace with `dkify harness add`.
   - **Pins** live in `.dk/dkify.lock`.
-  - `dkify marketplace` creates, validates and publishes marketplace repos.
+  - A marketplace repo is written by hand: `marketplace.yaml` (schema `dk.marketplace.v1`) plus `plugins/<name>/` and `harnesses/<name>/`, tagged `<name>--v<version>`. `dkify plugin add` and `dkify harness add` install from it; the `dkify marketplace` verbs left in 3.20.
 - **Offline by default.** Connecting to DK-OS (`dkify connect`) is opt-in.
 
 For the source layout, maintainer setup and checks, see [the development guide](docs/development.md). Standalone work briefs follow the [numbered intent convention](docs/intents.md); implementation plans live with their feature specs.
