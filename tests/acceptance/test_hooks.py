@@ -79,6 +79,9 @@ def test_code_edit_allowed_once_plan_exists(dk, project, agent):
 
 def test_heredoc_and_quoted_text_is_not_a_write_but_its_target_is(dk, project):
     """#673: `Python >=3.11` in a heredoc read as a write to `=3.11`; the heredoc's own target still counts."""
+    with (project / ".dk" / "config.toml").open("a") as config:  # the PR offer has its own tests
+        config.write('\n[finalize]\noffer = "off"\n')
+
     def gate(command: str):
         bash = {"cwd": str(project), "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command}}
         return dk("hook", "plan-gate", cwd=project, stdin=json.dumps(bash))

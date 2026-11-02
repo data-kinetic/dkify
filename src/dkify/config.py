@@ -36,6 +36,7 @@ CHOICES: dict[str, tuple] = {
     "verify.undeclared": ("new", "leave", "commit"),
     "marketplace.dk_names": ("auto", True, False),
     "build.autoclose": ("ask", "local"),
+    "finalize.offer": ("ask", "off"),
     "build.pr": ("none", "stage"),
     "build.mode": ("auto", "self", "lane", "swarm"),
     "build.codex_sandbox": ("workspace-write", "danger-full-access"),

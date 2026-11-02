@@ -18,6 +18,7 @@ path = [
     "src/dkify/share/commands/dk-clarify.md",
     "src/dkify/share/commands/dk-constitution.md",
     "src/dkify/share/commands/dk-debug.md",
+    "src/dkify/share/commands/dk-finalize.md",
     "src/dkify/share/commands/dk-harness.md",
     "src/dkify/share/commands/dk-implement.md",
     "src/dkify/share/commands/dk-memory-audit.md",

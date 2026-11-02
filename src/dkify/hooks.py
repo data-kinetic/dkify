@@ -565,7 +565,43 @@ def not_judged(root: Path, payload: dict, why: str, rels: list[str]) -> None:
     print(json.dumps({"systemMessage": text, "hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": text}}))
 
 
+_PR_CREATE = re.compile(r"(?:^|[\s;&|(])gh\s+(?:-\S+\s+(?:[^\s-]\S*\s+)?)*pr\s+(?:create|new)(?![\w-])", re.A)
+FINALIZE_OFFER = Path("memory") / "finalize-offer"
+
+
+def finalize_offer_reason(root: Path, payload: dict) -> str | None:
+    """Why `gh pr create` waits: nobody has answered the /dk-finalize offer for this branch's work.
+    An answer stands until its commit reaches the default branch, so the next PR is offered again."""
+    if not is_shell(payload):
+        return None
+    t = payload.get("tool_input") or {}
+    command = t.get("command") or t.get("code") or "\n".join(map(str, t.get("commands") or []))
+    if "gh" not in str(command) or not _PR_CREATE.search(shell_code(str(command))[0]):
+        return None  # quoted text is blanked: `echo "gh pr create"` opens nothing
+    from dkify import config, tags  # only on the rare call that opens a PR
+
+    cwd = Path(payload.get("cwd") or ".")
+    owner = paths.find_project(cwd.resolve()) or root
+    if config.choice(config.load(owner)[0], "finalize.offer", "ask") == "off":
+        return None
+    feature, branch = active_feature(owner), tags.default_branch(owner)
+    if not feature or not branch or not (owner / ".dk" / "specs" / feature).is_dir():
+        return None  # nothing to finalize against, or no way to tell: never block on a guess
+    answer = owner / ".dk" / "specs" / feature / FINALIZE_OFFER
+    sha = answer.read_text().split()[0] if answer.is_file() and answer.read_text().split() else ""
+    if sha and paths.git(owner, "merge-base", "--is-ancestor", sha, "HEAD", ok=(0,)) is not None \
+            and paths.git(owner, "merge-base", "--is-ancestor", sha, branch, ok=(0,)) is None:
+        return None
+    return (f"before this PR, ask the developer one question: run /dk-finalize to add evidence (screenshots or recordings "
+            f"of the spec's key features), or skip it? Then record their answer and open the PR again: "
+            f'echo "$(git rev-parse HEAD) run" > .dk/specs/{feature}/{FINALIZE_OFFER.as_posix()} (or "skip"). '
+            f'Nobody to ask: record "skip unattended" and say so in the PR. Turn this off with [finalize] offer = "off".')
+
+
 def plan_gate(root: Path, payload: dict) -> int:
+    if reason := finalize_offer_reason(root, payload):
+        print(f"BLOCKED by dkify: {reason}", file=sys.stderr)
+        return BLOCK
     if not edited_paths(payload):
         return 0  # nothing written (most shell calls): no config, no git, within the hook budget
     from dkify import config  # tomllib only

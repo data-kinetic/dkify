@@ -31,7 +31,7 @@ You write the **pre-merge checklist**: the list a reviewer walks before the bran
 ```
 Checklist: <dir>/checklists/pre-merge.md — <t>/<n> items verified
 Blocking: <items, or none>
-Next: fix the blocking items; merge when every item is ticked or marked N/A with a reason
+Next: fix the blocking items, then ask the developer: run /dk-finalize for evidence before the PR, or skip? Merge when every item is ticked or marked N/A with a reason
 ```
 
 ## User input

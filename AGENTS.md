@@ -48,11 +48,15 @@ This repo uses dkify: spec-driven development where **the agent does the work an
 
 ### Workflow
 
-`/dk-specify` → `/dk-clarify` → `/dk-plan` → `/dk-tasks` → `/dk-analyze` → `/dk-stage` → `/dk-implement` (one task at a time) or `/dk-swarm` (parallel waves) → `/dk-checklist`. `/dk-auto` runs the planning half from a brief; `/dk-build` runs the rest — every stage implemented, reviewed and closed. Each feature lives in `.dk/specs/NNN-name/`.
+`/dk-specify` → `/dk-clarify` → `/dk-plan` → `/dk-tasks` → `/dk-analyze` → `/dk-stage` → `/dk-implement` (one task at a time) or `/dk-swarm` (parallel waves) → `/dk-checklist` → `/dk-finalize` (offered before each PR) → PR → deploy. `/dk-auto` runs the planning half from a brief; `/dk-build` runs the rest — every stage implemented, reviewed and closed. Each feature lives in `.dk/specs/NNN-name/`.
 
 `dkify tasks`, `dkify graph waves`, `dkify stage status` and `dkify task verify` tell you what is true; add `--json` to read them as data.
 
 If dkify itself misbehaves, record it: `dkify feedback add "<what it did, what you expected>"`; it stays on this machine.
+
+### Before every PR
+
+Ask the developer one question before opening any PR: run `/dk-finalize` to add evidence, or skip it? It is their choice each time, and small or invisible changes are good reasons to skip. Record the answer in the feature's `memory/finalize-offer` (`<HEAD sha> run` or `<HEAD sha> skip`), then open the PR, with the evidence in it if they chose to run. In Claude Code and Codex, `gh pr create` waits for that answer.
 
 ### Commands
 
@@ -65,6 +69,7 @@ In Codex, type `$dk-<name>` instead of `/dk-<name>` (Codex runs skills as `$name
 - `/dk-clarify` — Find the ambiguities in a feature spec that would cause rework, ask about them one at a time, and record the answers in the spec.
 - `/dk-constitution` — Establish the project's principles, conventions and quality bar, and turn its non-negotiables into enforced tags.
 - `/dk-debug` — Find and fix problems — a reported bug, a failed dkify run, or a whole-app audit — by reproducing first, fixing the cause, proving the fix, and drafting issues for what is left.
+- `/dk-finalize` — Prove a feature works on a running service before its PR or after its deploy — exercise every spec scenario and user-facing feature, capture screenshots or recordings, and publish the evidence to the PR or work item.
 - `/dk-harness` — Author or extend this app's harness — the repo-local skills (and optional CLI) that teach every agent how to operate this app — then verify it renders and its CLI contract holds.
 - `/dk-implement` — Implement a feature's pending tasks in this session, one at a time — begin, do exactly that task, verify. Green commits; red is rolled back and fixed or escalated.
 - `/dk-memory-audit` — Audit project memories, principles, constitution, decisions, lessons, grounding and agent instructions for contradictions, stale claims and enforcement gaps; return evidence-linked recommendations without editing sources.

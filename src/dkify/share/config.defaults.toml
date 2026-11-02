@@ -180,6 +180,10 @@ dk_names = "auto"
 # Set by `dkify connect`. Enables the DK-OS connector (dkify-ops).
 enabled = false
 
+[finalize]
+# `gh pr create` on a feature branch: ask (offer /dk-finalize's evidence first, and wait for the developer's answer) or off
+offer = "ask"
+
 [build]
 # /dk-build closing a stage: ask (the user answers the exit-gate question) or local (close on green gates + dkify check, recorded as not merged).
 autoclose = "ask"
