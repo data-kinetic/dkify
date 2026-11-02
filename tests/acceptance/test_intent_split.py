@@ -7,6 +7,7 @@ themselves, with `depends_on` set and the parent marked superseded.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -139,3 +140,70 @@ def test_workstreams_of_different_risk_land_in_different_children(project):
     assert len(children) == 2
     high = [p for p in children if "thing 4" in p.read_text()]
     assert len(high) == 1, "the high-risk workstream is alone in its child"
+
+
+def test_the_printed_apply_command_runs(project):
+    """The proposal's own next step is a command a person can run: a stem is not a target `resolve` accepts."""
+    root, run = project
+    done = run("intent", "split", "001")
+    assert done.returncode == 0, done.stdout + done.stderr
+    target = re.search(r"Apply with: dkify intent split (\S+) --apply", done.stdout)
+    assert target, done.stdout
+    applied = run("intent", "split", target.group(1), "--apply")
+    assert applied.returncode == 0, applied.stdout + applied.stderr
+
+
+def test_a_bugfix_parent_writes_children_that_pass_the_gate(project):
+    """A child of a bugfix is a bugfix: without the kind appendix every shard is red after the parent is superseded."""
+    root, run = project
+    path = root / ".dk" / "intents" / "001-six.md"
+    text = path.read_text().replace('kind: "feature"', 'kind: "bugfix"')
+    text += ("\n## Behaviour (kind: bugfix)\n\n- **Current:** it is broken\n- **Expected:** it is fixed\n"
+             "- **Unchanged:** everything else\n")
+    path.write_text(text)
+
+    done = run("intent", "split", "001", "--apply")
+    assert done.returncode == 0, done.stdout + done.stderr
+    children = [p for p in (root / ".dk" / "intents").glob("*.md") if not p.name.startswith("001-")]
+    assert children, "the split wrote no children"
+    for child in children:
+        assert "## Behaviour (kind: bugfix)" in child.read_text(), f"{child.name} lost the kind appendix"
+        checked = run("intent", "check", str(child))
+        assert checked.returncode == 0, child.name + checked.stdout + checked.stderr
+
+
+def test_an_over_budget_intent_with_no_workstreams_is_refused_not_crashed(project):
+    """The judge's `IndexError`: a plan with no groups wrote nothing and superseded nothing."""
+    root, run = project
+    path = root / ".dk" / "intents" / "001-six.md"
+    text = path.read_text()
+    for n in range(1, 7):
+        text = text.replace(workstream(n), "")
+    text = text.replace("- everything else", "- everything else\n- " + "filler words here " * 900)
+    path.write_text(text)
+    before = sorted(p.name for p in (root / ".dk" / "intents").iterdir())
+
+    done = run("intent", "split", "001", "--apply")
+    assert done.returncode == 2 and "no workstreams to group" in done.stdout, done.stdout + done.stderr
+    assert sorted(p.name for p in (root / ".dk" / "intents").iterdir()) == before
+
+
+def test_a_superseded_parent_is_refused(project):
+    """A second `--apply` used to write a duplicate pair and repoint `superseded_by`."""
+    root, run = project
+    assert run("intent", "split", "001", "--apply").returncode == 0
+    before = sorted(p.name for p in (root / ".dk" / "intents").iterdir())
+
+    again = run("intent", "split", "001", "--apply")
+    assert again.returncode == 2 and "already superseded" in again.stdout, again.stdout + again.stderr
+    assert sorted(p.name for p in (root / ".dk" / "intents").iterdir()) == before
+
+
+def test_a_shard_keeps_its_workstream_priority(project):
+    root, run = project
+    path = root / ".dk" / "intents" / "001-six.md"
+    path.write_text(path.read_text().replace("### W1. Do thing 1 (P1)", "### W1. Do thing 1 (P2)"))
+    assert run("intent", "split", "001", "--apply").returncode == 0
+    children = [p for p in (root / ".dk" / "intents").glob("*.md") if not p.name.startswith("001-")]
+    first = next(p for p in children if "thing 1" in p.read_text())
+    assert "(P2)" in first.read_text(), first.read_text()[:400]

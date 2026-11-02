@@ -68,9 +68,20 @@ class Document:
     def __init__(self, path: Path) -> None:
         self.path = path
         try:
-            self.text = path.read_text(encoding="utf-8")
+            self._load(path.read_text(encoding="utf-8"))
         except OSError as exc:
             raise IntentError(f"cannot read {path}: {exc.strerror or exc}") from None
+
+    @classmethod
+    def from_text(cls, path: Path, text: str) -> "Document":
+        """A document the caller already holds in memory: a child judged before it is written, a test fixture."""
+        document = cls.__new__(cls)
+        document.path = path
+        document._load(text)
+        return document
+
+    def _load(self, text: str) -> None:
+        self.text = text
         try:
             self.meta, self.body = render.split_frontmatter(self.text)
         except Exception:  # noqa: BLE001 — a `---` block that will not parse is rule 1's case, never a crash
@@ -678,6 +689,24 @@ def split_plan(doc: Document) -> list[dict]:
     return groups
 
 
+def priorities(parent: Document) -> dict[str, str]:
+    """Workstream number -> `(P1)`/`(P2)`/`(P3)` from its heading, so a shard never flattens a P2 to P1."""
+    section = parent.section("Workstreams")
+    out: dict[str, str] = {}
+    for line in (section[1] if section else []):
+        found = WORKSTREAM.match(line)
+        if found:
+            out[found["n"]] = f"({found['pri'] or 'P1'})"
+    return out
+
+
+def appendix_of(parent: Document) -> str | None:
+    """The parent's kind appendix, verbatim: a child of a bugfix is a bugfix, and the gate says so."""
+    name = APPENDICES.get(str(parent.meta.get("kind") or ""))
+    found = parent.section(name) if name else None
+    return f"## {name}\n" + "\n".join(found[1]).strip() if found else None
+
+
 def child_title(parent: Document, group: dict) -> str:
     first = group["titles"][0][1]
     return f"{first} (from `{parent.path.stem}`)"
@@ -685,7 +714,8 @@ def child_title(parent: Document, group: dict) -> str:
 
 def child_body(parent: Document, group: dict, *, index: int, total: int) -> str:
     """A child keeps the parent's context and takes its own workstreams: one thing to plan, not a copy of everything."""
-    shard = "\n\n".join(f"### W{n}. {title} (P1)\n" + "\n".join(block).strip()
+    pri = priorities(parent)
+    shard = "\n\n".join(f"### W{n}. {title} {pri.get(n, '(P1)')}\n" + "\n".join(block).strip()
                           for (n, title), (_line, block) in zip(group["titles"], group["workstreams"]))
     parts = [f"# Intent: {child_title(parent, group)}"]
     for name in ("Outcome", "Users and situation", "Current state (verified)"):
@@ -705,26 +735,48 @@ def child_body(parent: Document, group: dict, *, index: int, total: int) -> str:
     return "\n\n".join(parts) + "\n"
 
 
-def write_child(parent: Document, group: dict, *, number: int, index: int, total: int, dependency: str | None) -> Path:
+def render_child(parent: Document, group: dict, *, number: int, index: int, total: int,
+                 dependency: str | None) -> tuple[Path, str]:
+    """(path, text) for one child, unwritten: the caller judges it before anything reaches the disk."""
     title = child_title(parent, group)
     name = slugify(title) or "shard"
     fields = {**{k: parent.meta.get(k) for k in REQUIRED if k not in ("id", "title", "status", "features")},
               "id": f"{number:03d}", "title": title, "status": "draft", "appetite": "one stage", "features": []}
     if dependency:
         fields["depends_on"] = [dependency]
-    path = parent.path.parent / f"{number:03d}-{name}.md"
-    path.write_text(frontmatter(fields) + "\n" + child_body(parent, group, index=index, total=total))
-    return path
+    appendix = appendix_of(parent)
+    text = frontmatter(fields) + "\n" + child_body(parent, group, index=index, total=total)
+    if appendix:
+        text += "\n" + appendix + "\n"
+    return parent.path.parent / f"{number:03d}-{name}.md", text
 
 
 def apply_split(parent: Document, groups: list[dict]) -> list[Path]:
-    """Write the children, then mark the parent superseded — the order a reader sees: children first, parent last."""
-    written: list[Path] = []
+    """Write the children, then mark the parent superseded — but only once every child passes its own gate.
+
+    The failure this forbids: children of a `bugfix` parent lost the kind appendix, so `--apply` left a superseded
+    parent and shards that `check` refused, with no way back. A child that would be red means nothing is written.
+    """
+    if not groups:
+        raise IntentError(f"{parent.path.stem} has no workstreams to group: nothing a split can make of it")
+    base = next_number(parent.path.parent.parent.parent)
+    planned: list[tuple[Path, str]] = []
     dependency = None
     for index, group in enumerate(groups, 1):
-        number = next_number(parent.path.parent.parent.parent)
-        written.append(write_child(parent, group, number=number, index=index, total=len(groups), dependency=dependency))
-        dependency = written[-1].stem
+        path, text = render_child(parent, group, number=base + index - 1, index=index, total=len(groups),
+                                  dependency=dependency)
+        planned.append((path, text))
+        dependency = path.stem
+    for path, text in planned:
+        found = first_violation(Document.from_text(path, text))
+        if found is not None:
+            raise IntentError(f"{path.name} would fail the gate: {found.code}: {found.message} "
+                              f"(line {found.line}) — {found.fix}; nothing was written")
+    for path, text in planned:
+        if path.exists():
+            raise IntentError(f"{path.name} already exists; nothing was written")
+        path.write_text(text)
+    written = [path for path, _ in planned]
     text = parent.text
     meta_line = f"superseded_by: {json.dumps(written[0].stem)}"
     if "\nsuperseded_by:" in text:
@@ -748,11 +800,19 @@ def run_split(args) -> int:
     except IntentError as exc:
         emit.event("error", str(exc), log=False)
         return 2
+    if str(doc.meta.get("status") or "") == "superseded":
+        emit.event("error", f"{doc.path.stem} is already superseded by {doc.meta.get('superseded_by') or 'a child'}; "
+                            "nothing was written", log=False)
+        return 2
     reason = needs_split(doc)
     if reason is None:
-        emit.event("error", f"{doc.path.stem} needs no split: {reason or 'it fits its appetite and one risk class'}", log=False)
+        emit.event("error", f"{doc.path.stem} needs no split: it fits its appetite and one risk class", log=False)
         return 2
     groups = split_plan(doc)
+    if not groups:
+        emit.event("error", f"{doc.path.stem} has no workstreams to group ({reason}); run `dkify intent check` for the "
+                            "violation to fix; nothing was written", log=False)
+        return 2
     if args.apply:
         written = apply_split(doc, groups)
         emit.result({"parent": doc.path.stem, "children": [path.stem for path in written], "reason": reason},
@@ -765,7 +825,7 @@ def run_split(args) -> int:
                 f"{doc.path.stem} should be {len(groups)} intents ({reason}); nothing was written.\n"
                 + "\n".join(f"  {i}. {child_title(doc, group)} — W{[n for n, _ in group['titles']]} "
                              f"(risk {group['risk']})" for i, group in enumerate(groups, 1))
-                + f"\nApply with: dkify intent split {doc.path.stem} --apply")
+                + f"\nApply with: dkify intent split {doc.meta.get('id') or doc.path.stem} --apply")
     return 0
 
 # ----------------------------------------------------------------------------- submit
