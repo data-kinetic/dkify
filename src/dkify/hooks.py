@@ -777,8 +777,12 @@ def run(name: str, agent: str | None = None) -> int:
         emit.configure(json_mode=False, project=root)
         try:
             code = HANDLERS[name](root, payload)
+        except BrokenPipeError:  # the reader left (`dkify hook … | head -1`): not a hook failure, and not ours to report
+            raise
         except Exception as inner:  # a config that cannot be read fails closed; anything else is raised again
             code = config_stop(name, root, payload, inner)
+    except BrokenPipeError:  # ditto from _payload or a handler that did not catch it: `main` owns the SIGPIPE exit
+        raise
     except Exception as exc:  # a broken hook must say so, not silently allow or block
         from dkify import emit, feedback
 

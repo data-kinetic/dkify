@@ -190,8 +190,29 @@ PASSTHROUGH = ("connect", "disconnect", "ops")  # argv goes to the dkify-ops ext
 OPTIONS_FIRST = {"config": ({"--local", "--machine"}, set()), "feedback": ({"--all", "--yes"}, {"--command", "--sha"})}
 
 
+class Parser(argparse.ArgumentParser):
+    """Help, usage and errors go out through one explicit flush.
+
+    argparse writes into the stream's buffer and catches the OSError itself, so a reader that left (`dkify … --help |
+    head -1`) was found at interpreter exit instead — after `main`'s handler had gone. Flushing here puts EPIPE back
+    inside the command, where `main` turns it into the same quiet SIGPIPE death every other command gets.
+    """
+
+    def _print_message(self, message: str, file=None) -> None:  # type: ignore[override]
+        if not message:
+            return
+        stream = file or sys.stderr
+        try:
+            stream.write(message)
+            stream.flush()  # argparse writes into the buffer and stops there, which is why EPIPE used to arrive late
+        except BrokenPipeError:
+            raise  # the reader left: `main` ends it as SIGPIPE here rather than at interpreter exit
+        except (AttributeError, OSError):
+            pass  # argparse's own contract for a stream it cannot write to (a full disk, a closed fd)
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="dkify", description="The agent does the work; dkify reports and verifies.")
+    parser = Parser(prog="dkify", description="The agent does the work; dkify reports and verifies.")
     sha = build_sha()
     parser.add_argument("--version", action="version", version=f"dkify {__version__}" + (f" ({sha[:12]})" if sha else ""))
     parser.add_argument("--json", action="store_true", help="emit NDJSON events instead of human lines")
