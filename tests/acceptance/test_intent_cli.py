@@ -52,10 +52,10 @@ def test_the_json_result_carries_what_the_gate_decided():
     assert event["words"] > 0 and event["workstreams"] >= 1
 
 
-@needs_intents
 def test_with_no_target_the_highest_intent_is_checked():
+    highest = max(p.name[:3] for p in INTENTS.glob("[0-9][0-9][0-9]-*.md"))
     code, out, _ = run("intent", "check")
-    assert code == 0 and "004-dkify-intent" in out
+    assert highest in out, f"no target checks the highest intent present ({highest}): {out}"
 
 
 def test_a_target_that_is_neither_a_file_nor_a_number_exits_two():

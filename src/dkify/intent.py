@@ -444,11 +444,24 @@ def from_source(source: str) -> tuple[str, str]:
     return heading.strip(), first_paragraph(COMMENT.sub("", text))
 
 
+SEED_WORDS = 60
+SEED_CHARS = 400
+
+
+def cut(text: str, limit: int, *, words: bool = False) -> str:
+    """The text cut to the limit, saying where it was cut: a seed that stops mid-sentence must not look like a typo."""
+    if words and len(text.split()) > limit:
+        return " ".join(text.split()[:limit]).rstrip(",;: ") + " …"
+    if not words and len(text) > limit:
+        return text[:limit].rstrip(",;: ") + " …"
+    return text
+
+
 def first_paragraph(text: str) -> str:
-    """The first run of prose: enough to seed an Outcome without copying a document."""
+    """The first run of prose: enough to seed an Outcome without copying a document, marked where it was cut."""
     blocks = [block.strip() for block in re.split(r"\n\s*\n", text) if block.strip()]
     prose = next((block for block in blocks if not block.startswith(("#", "---", "|", "-"))), "")
-    return " ".join(prose.split()[:60])
+    return cut(" ".join(prose.split()), SEED_WORDS, words=True)
 
 
 def _relay(argv: list[str], failure: str) -> str:
@@ -468,7 +481,7 @@ def seed(source: str) -> tuple[str, str]:
     title, prose = from_source(source)
     said = prose or f"the text of {source}"
     outcome = f"{said}\n\n**Seed:** this came from `{source}`; replace it with the outcome in your words."
-    facts = (f"- `{source}` was read on {today()}: {said[:400]}\n"
+    facts = (f"- `{source}` was read on {today()}: {cut(said, SEED_CHARS)}\n"
              f"- the words above are the source's, not a check: re-check each before planning (`dkify intent check`)")
     return title, f"{outcome}\n\n## SEED_FACTS\n{facts}"
 

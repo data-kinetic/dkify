@@ -108,3 +108,15 @@ def test_a_seeded_file_passes_the_facts_rule(tmp_path):
     doc = intent.Document(intent.create(project(tmp_path), kind="bugfix", source=str(source), slug="seeded"))
     assert intent.rule_facts(doc) is None, "the tool must not write a fact its own gate refuses"
     assert intent.rule_budget(doc) is None or doc.meta["appetite"] not in intent.APPETITE
+
+
+def test_a_seed_is_marked_where_it_was_cut():
+    from dkify.intent import SEED_WORDS, cut, first_paragraph
+
+    long_paragraph = " ".join(f"word{i}" for i in range(SEED_WORDS + 40)) + ", and it goes on"
+    seeded = first_paragraph(long_paragraph)
+    assert seeded.endswith(" …"), seeded[-20:]
+    assert len(seeded.split()) == SEED_WORDS + 1, "the marker is one more word, not a truncation"
+    assert first_paragraph("Short enough to stand.") == "Short enough to stand."
+    assert cut("x" * 500, 400).endswith(" …") and len(cut("x" * 500, 400)) == 402
+    assert cut("short", 400) == "short"
