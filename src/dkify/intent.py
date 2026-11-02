@@ -556,6 +556,9 @@ def register(sub) -> None:
     split.add_argument("target", metavar="NNN", help="the intent to cut: a path, or its number")
     split.add_argument("--apply", action="store_true", help="write the children and supersede the parent")
     split.set_defaults(fn=run_split)
+    submit = actions.add_parser("submit", help="check it, set it ready, and commit it as one record")
+    submit.add_argument("target", metavar="NNN", help="the intent to submit: a path, or its number")
+    submit.set_defaults(fn=run_submit)
 
 
 # ----------------------------------------------------------------------------- check
@@ -741,4 +744,58 @@ def run_split(args) -> int:
                 + "\n".join(f"  {i}. {child_title(doc, group)} — W{[n for n, _ in group['titles']]} "
                              f"(risk {group['risk']})" for i, group in enumerate(groups, 1))
                 + f"\nApply with: dkify intent split {doc.path.stem} --apply")
+    return 0
+
+# ----------------------------------------------------------------------------- submit
+
+
+def _git(project: Path, *argv: str) -> str:
+    import subprocess
+
+    done = subprocess.run(["git", *argv], cwd=project, capture_output=True, text=True, timeout=120)
+    if done.returncode:
+        said = (done.stderr or done.stdout).strip().splitlines()
+        raise IntentError(f"git {argv[0]} failed: {said[-1] if said else 'no output'}")
+    return done.stdout
+
+
+def set_status(doc: Document, status: str) -> None:
+    """Rewrite the one frontmatter line: the rest of the file is the person's, and this verb edits nothing else."""
+    text = re.sub(r"^status: .*$", f'status: "{status}"', doc.path.read_text(encoding="utf-8"), count=1, flags=re.M)
+    doc.path.write_text(text, encoding="utf-8")
+
+
+def run_submit(args) -> int:
+    from dkify import emit
+
+    project = paths.find_project()
+    if project is None:
+        emit.event("error", "not a dkify project: run `dkify init` here first", log=False)
+        return 2
+    if paths.git_root(project) is None:
+        emit.event("error", "submit commits the intent, and this directory is not a git repository", log=False)
+        return 2
+    try:
+        doc = Document(resolve(project, args.target))
+    except IntentError as exc:
+        emit.event("error", str(exc), log=False)
+        return 2
+    found = first_violation(doc)
+    if found is not None:
+        emit.event("intent.violation", f"{found.code}: {found.message}\n  {doc.path.name}:{found.line} — {found.fix}")
+        return 1
+    try:
+        set_status(doc, "ready")
+        relative = str(doc.path.relative_to(project))
+        if not _git(project, "status", "--porcelain", "--", relative).strip():
+            emit.result({"intent": doc.path.stem, "path": str(doc.path), "status": "ready", "commit": None},
+                        f"{doc.path.stem} is already ready and committed. Next: /dk-auto {doc.path}")
+            return 0
+        _git(project, "add", "--", relative)
+        _git(project, "commit", "-q", "-m", f"docs({doc.path.stem}): submit the intent", "--", relative)
+    except (IntentError, ValueError) as exc:
+        emit.event("error", str(exc), log=False)
+        return 2
+    emit.result({"intent": doc.path.stem, "path": str(doc.path), "status": "ready", "commit": _git(project, "rev-parse", "--short", "HEAD").strip()},
+                f"{doc.path.stem} is ready and committed. Next: /dk-auto {doc.path}")
     return 0
