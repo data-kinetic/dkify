@@ -12,7 +12,9 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
   unknown arguments. `install.sh` is unchanged and needs no change.
 - **`dkify --help` and `dkify hook` obey the closed-pipe contract.** With a reader that has gone (`dkify … | head -1`)
   both now end as every other command does — quietly, by SIGPIPE — instead of exiting 0 and 1. argparse's buffered
-  message is flushed inside the command, so EPIPE reaches the handler that already turns it into that exit.
+  message is flushed inside the command, so EPIPE reaches the handler that already turns it into that exit; and a hook
+  that finishes after its reader left records no incident, so a slow hook on a busy machine stays silent, as the
+  contract says.
 - **The `dk-upgrade` skill teaches the reinstall**, and both `AGENTS.md` lines say so: look with `--check`, reinstall
   on the person's word, then prove the identity and the doctor findings.
 - **The marketplace command group is gone.** `dkify marketplace` and its `new|validate|build|publish` subcommands

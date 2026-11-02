@@ -794,7 +794,10 @@ def run(name: str, agent: str | None = None) -> int:
     # project's or the model's time, never a dkify incident.
     theirs, model = (_tag_command_s() - theirs) * 1000, (_generator_s() - model) * 1000
     elapsed = (time.perf_counter() - started) * 1000 - theirs - model
-    if elapsed > HOOK_BUDGET_MS:  # over budget in the handler alone (startup comes on top): record it
+    from dkify import emit
+
+    left = emit.reader_left()  # a reader that left is not a dkify bug: nothing more is said and nothing is recorded
+    if not left and elapsed > HOOK_BUDGET_MS:  # over budget in the handler alone (startup comes on top): record it
         from dkify import feedback
 
         feedback.record("hook_slow", f"hook {name}", message=f"hook {name} took over {HOOK_BUDGET_MS} ms",
