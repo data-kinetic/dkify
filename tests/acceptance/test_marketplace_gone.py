@@ -39,10 +39,12 @@ def test_a_marketplace_index_still_validates():
     assert "dk.marketplace.v1" in str(wrong[0])
 
 
-def test_the_lock_a_marketplace_project_carries_is_unchanged(tmp_path):
+def test_a_marketplace_project_lock_is_still_read(tmp_path):
     from dkify import lock
 
     path = tmp_path / ".dk/dkify.lock"
     path.parent.mkdir()
-    path.write_text(json.dumps({"schema": lock.SCHEMA, "entries": {}}))
-    assert lock.check(json.loads(path.read_text())) == []
+    path.write_text(json.dumps({"schema": "dk.lock.v1", "entries": {}}))
+    assert lock.check({"schema": "dk.lock.v1", "entries": {}}) == []
+    assert lock.load(tmp_path) == {}
+    assert lock.check({"schema": "dk.lock.v2", "entries": {}}), "a newer lock is refused, never rewritten"

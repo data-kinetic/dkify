@@ -84,7 +84,8 @@ def cmd_new(args: argparse.Namespace) -> int:
         emit.event("plugin.new", f"  create  {target}/{rel}", path=f"{target}/{rel}")
     emit.result({"name": name, "dir": str(target), "connector": args.connector, "files": sorted(files)},
                 f"plugin {name} created in {target}/. Next: fill in the SKILL.md files" +
-                (" and the runtime" if args.connector else "") + ", then `dkify marketplace validate`.")
+                (" and the runtime" if args.connector else "") +
+                ", then commit and tag `<name>--v<version>` so `dkify plugin add` can install it.")
     return 0
 
 
