@@ -163,7 +163,7 @@ def extension(name: str):
 
 # Each module exposes register(subparsers) and keeps its heavy imports inside functions.
 COMMAND_MODULES = (
-    "upgrade",         # upgrade --check|--plan (nonmutating)
+    "upgrade",         # upgrade --check|--ref|--path: reinstall, or report the difference
     "tasks_cli",       # tasks, graph
     "stage",           # stage status|next|close
     "taskrun",         # task begin|verify|abandon

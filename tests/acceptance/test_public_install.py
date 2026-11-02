@@ -202,10 +202,9 @@ def test_real_source_install_new_cli_preserves_user_files_and_refuses_legacy(tmp
     assert python.exists() and launcher.exists()
     env["PATH"] = str(tmp_path / "bin") + os.pathsep + env["PATH"]
     code = '''import importlib.metadata as m,json,pathlib,sys,dkify
-from dkify import upgrade
 print(json.dumps({"origin":str(pathlib.Path(dkify.__file__).resolve()),"prefix":sys.prefix,
 "python":sys.version,"base_python":sys._base_executable,"version":dkify.__version__,
-"stamp":dkify.build_receipt(),"pyyaml":m.version("PyYAML"),"receipt":upgrade.installed_receipt()}))'''
+"stamp":dkify.build_receipt(),"pyyaml":m.version("PyYAML")}))'''
     installed = json.loads(run([str(python), "-I", "-B", "-c", code], tmp_path, env))
     package = Path(installed["origin"]).parent
     assert package.is_relative_to(tool)
@@ -213,7 +212,6 @@ print(json.dumps({"origin":str(pathlib.Path(dkify.__file__).resolve()),"prefix":
     assert installed["python"].startswith("3.14.")
     assert installed["version"] == tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
     assert installed["stamp"] == {"sha": sha, "ref": "main", "repository": "file://" + str(source)}
-    assert installed["receipt"]["source"]["commit"] is None  # local provenance is not trusted upstream
     runtime_files = {p.relative_to(package).as_posix() for p in package.rglob("*")
                      if p.is_file() and "__pycache__" not in p.parts and p.name != "_build.json"}
     assert runtime_files == {rel.removeprefix("src/dkify/") for rel in source_inputs

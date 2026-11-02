@@ -201,8 +201,6 @@ class Transaction:
 
 def prepare_share(source: Path, staging: Path, *, version: str, build: dict | None) -> dict:
     """Prepare a private, complete publication; callers own its lifetime and recovery journal."""
-    from dkify.upgrade import share_digest
-
     if not staging.is_dir() or staging.is_symlink() or any(staging.iterdir()):
         raise ValueError("Share staging must be an empty private directory")
     share_digest(source, packaged=True)  # reject linked/special source files before copying
