@@ -249,21 +249,27 @@ def rule_done(doc: Document) -> Violation | None:
     return None
 
 
-def rule_questions(doc: Document) -> Violation | None:
+def questions(doc: Document) -> list[tuple[int, list[str]]]:
+    """(line, its lines) for every numbered open question, continuations folded in."""
     section = doc.section("Open questions")
     if section is None:
-        return None
+        return []
     heading_line, body = section
-    questions: list[tuple[int, list[str]]] = []
+    found: list[tuple[int, list[str]]] = []
     for offset, line in enumerate(body):
         if re.match(r"^\d+\. ", line):
-            questions.append((heading_line + offset + 1, [line]))
-        elif questions and line.strip():
-            questions[-1][1].append(line)
-    if len(questions) > 3:
-        return Violation("intent.questions", questions[3][0], f"{len(questions)} open questions; at most three",
+            found.append((heading_line + offset + 1, [line]))
+        elif found and line.strip():
+            found[-1][1].append(line)
+    return found
+
+
+def rule_questions(doc: Document) -> Violation | None:
+    found = questions(doc)
+    if len(found) > 3:
+        return Violation("intent.questions", found[3][0], f"{len(found)} open questions; at most three",
                          "answer the rest with a default, or split the intent")
-    for line, text in questions:
+    for line, text in found:
         if "Default:" not in " ".join(text):
             return Violation("intent.questions", line, "an open question carries no default",
                              "add `Default: <the answer if nobody decides>` to it")
@@ -536,3 +542,66 @@ def register(sub) -> None:
                      help="seed from an issue URL, a file, or a recorded finding id")
     new.add_argument("--slug", default=None, metavar="SLUG", help="the file's slug, when the title is not one")
     new.set_defaults(fn=run_create)
+    check = actions.add_parser("check", help="the shape gate: the first thing wrong, with its line and its fix")
+    check.add_argument("target", nargs="?", default=None, metavar="TARGET",
+                       help="a path, or a number in .dk/intents/ (default: the highest intent that is not superseded)")
+    check.set_defaults(fn=run_check)
+
+
+# ----------------------------------------------------------------------------- check
+
+
+def resolve(project: Path, target: str | None) -> Path:
+    """The file a target names: a path, a number, or — with no target — the highest intent that is not superseded."""
+    if target:
+        candidate = Path(target).expanduser()
+        if candidate.is_file():
+            return candidate
+        if target.isdigit():
+            matches = sorted((project / ".dk" / "intents").glob(f"{int(target):03d}-*.md"))
+            if len(matches) == 1:
+                return matches[0]
+            raise IntentError(f"no intent {target} in .dk/intents/")
+        raise IntentError(f"{target} is neither a file nor an intent number")
+    directory = project / ".dk" / "intents"
+    candidates = []
+    for path in sorted(directory.glob("*.md")):
+        try:
+            meta, _ = render.split_frontmatter(path.read_text(encoding="utf-8"))
+        except OSError:
+            continue
+        if str(meta.get("status") or "") != "superseded":
+            candidates.append((int(match[1]) if (match := NUMBER.match(path.name)) else 0, path))
+    if not candidates:
+        raise IntentError("no intent to check: .dk/intents/ holds nothing to read")
+    return max(candidates)[1]
+
+
+def result_for(doc: Document) -> dict:
+    """What `--json` reports: the identity of the document and the first thing wrong, if anything."""
+    found = first_violation(doc)
+    return {"intent": doc.path.stem, "kind": doc.meta.get("kind"), "appetite": doc.meta.get("appetite"),
+            "words": doc.body_words, "workstreams": len(doc.workstreams()), "questions": len(questions(doc)),
+            "violation": found.as_dict() if found else None}
+
+
+def run_check(args) -> int:
+    from dkify import emit
+
+    project = paths.find_project()
+    if project is None:
+        emit.event("error", "not a dkify project: run `dkify init` here first", log=False)
+        return 2
+    try:
+        doc = Document(resolve(project, args.target))
+    except IntentError as exc:
+        emit.event("error", str(exc), log=False)
+        return 2
+    report = result_for(doc)
+    if report["violation"] is None:
+        emit.result(report, f"{report['intent']}: {report['kind']}, {report['appetite']}, {report['words']:,} words, "
+                            f"{report['workstreams']} workstream(s) — pass")
+        return 0
+    found = report["violation"]
+    emit.result(report, f"{found['code']}: {found['message']}\n  {doc.path.name}:{found['line']} — {found['fix']}")
+    return 1
