@@ -82,6 +82,9 @@ def repo(tmp_path):
     (tmp_path / ".dk" / "config.toml").write_text('agents = ["claude"]\n')
     (tmp_path / ".dk" / "intents" / "001-small.md").write_text(PASSING)
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    # a runner has no global identity; the repository must carry one for `submit`'s commit to be possible at all
+    subprocess.run(["git", "config", "user.name", "T"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=tmp_path, check=True)
     subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
     subprocess.run(["git", "-c", "user.email=t@example.com", "-c", "user.name=T", "commit", "-qm", "base"],
                    cwd=tmp_path, check=True, capture_output=True)
@@ -130,3 +133,25 @@ def test_submit_outside_a_repository_refuses(tmp_path_factory):
                           env={**os.environ, "DKIFY_HOME": str(plain / "home")}, capture_output=True, text=True,
                           timeout=120)
     assert done.returncode == 2 and "not a git repository" in done.stdout
+
+
+def test_without_a_git_identity_nothing_is_committed(tmp_path):
+    """A CI runner has no user.name: the refusal must be a sentence, not `fatal: empty ident name`."""
+    (tmp_path / ".dk" / "intents").mkdir(parents=True)
+    (tmp_path / ".dk" / "config.toml").write_text('agents = ["claude"]\n')
+    (tmp_path / ".dk" / "intents" / "001-small.md").write_text(PASSING)
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "-c", "user.email=t@example.com", "-c", "user.name=T", "add", "-A"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "-c", "user.email=t@example.com", "-c", "user.name=T", "commit", "-qm", "base"],
+                   cwd=tmp_path, check=True, capture_output=True)
+    env = {**os.environ, "DKIFY_HOME": str(tmp_path / "home"), "GIT_CONFIG_GLOBAL": "/dev/null",
+           "GIT_CONFIG_SYSTEM": "/dev/null", "GIT_AUTHOR_NAME": "", "GIT_AUTHOR_EMAIL": "",
+           "GIT_COMMITTER_NAME": "", "GIT_COMMITTER_EMAIL": ""}
+    done = subprocess.run([sys.executable, "-m", "dkify", "intent", "submit", "001"], cwd=tmp_path, env=env,
+                          capture_output=True, text=True, timeout=120)
+    log = subprocess.run(["git", "log", "--format=%s"], cwd=tmp_path, capture_output=True, text=True).stdout.splitlines()
+
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert "git has no user.name/user.email" in done.stdout + done.stderr
+    assert len(log) == 1, "nothing may be committed"
+    assert 'status: "draft"' in (tmp_path / ".dk" / "intents" / "001-small.md").read_text()

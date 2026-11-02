@@ -867,6 +867,13 @@ def run_submit(args) -> int:
     if found is not None:
         emit.event("intent.violation", f"{found.code}: {found.message}\n  {doc.path.name}:{found.line} — {found.fix}")
         return 1
+    name = (paths.git(project, "config", "user.name") or "").strip()
+    email = (paths.git(project, "config", "user.email") or "").strip()
+    if not name or not email:
+        emit.event("error", "git has no user.name/user.email in this repository, so the commit cannot be made: set them "
+                            "(`git config user.name \"…\"`, `git config user.email \"…\"`) — nothing was committed",
+                   log=False)
+        return 2
     try:
         set_status(doc, "ready")
         relative = str(doc.path.relative_to(project))
