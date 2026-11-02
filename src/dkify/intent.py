@@ -12,6 +12,7 @@ is that property. Nothing here writes a file: `check` is a reader, and the verbs
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
 import re
@@ -331,8 +332,11 @@ def numbers(project: Path) -> int | None:
     Mirrors `features.taken_numbers`: the branch names here, the `.dk/intents` tree of every ref this clone has, and
     the live `origin` branch names — with a warning when origin cannot be listed or a branch is not fetched.
     """
-    if paths.git_root(project) is None:
-        return None
+    tree = project / ".dk" / "intents"
+    seen = [path.name for path in tree.glob("*.md")] if tree.is_dir() else []
+    if paths.git_root(project) is None:  # a project without git still has a tree, and its numbers are real
+        found = [int(match[1]) for name in seen if (match := NUMBER.match(name))]
+        return max(found) if found else None
     refs = (paths.git(project, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes") or "").split()
     names = [ref.split("/", 2)[-1] for ref in refs]
     remote = paths.git(project, "ls-remote", "--heads", "origin", timeout=10)
@@ -346,8 +350,6 @@ def numbers(project: Path) -> int | None:
             emit.warn(f"origin's branch {branch} is not fetched; its intents could not be read for the number")
         else:
             refs.append(sha)
-    trees = (project / ".dk" / "intents")
-    seen = [p.name for p in trees.glob("*.md")] if trees.is_dir() else []
     for ref in dict.fromkeys(refs):
         seen += (paths.git(project, "ls-tree", "--name-only", f"{ref}:.dk/intents") or "").split()
     found = [int(match[1]) for name in [*seen, *names] if (match := NUMBER.match(name))]
@@ -358,3 +360,179 @@ def next_number(project: Path) -> int:
     """One past the highest number anywhere this clone can see — never a hole, never a number already taken."""
     highest = numbers(project)
     return 1 if highest is None else highest + 1
+
+# ----------------------------------------------------------------------------- create
+
+
+APPETITE_PROMPT = "<the budget, not an estimate: one PR, one stage, two stages or three stages>"
+TITLE_PROMPT = "<the outcome in a few words>"
+FINDING = re.compile(r"^(?:dkfp)?(?P<fp>[0-9a-f]{8,})$")
+
+
+def template() -> str:
+    """The packaged template, comments stripped: one source of shape, so a template change reaches every kind at once."""
+    found = paths.resolve("templates/intent.md", None)
+    if found is None:
+        raise IntentError("the packaged intent template is missing: reinstall dkify (`dkify setup`)")
+    return COMMENT.sub("", found[1].read_text(encoding="utf-8"))
+
+
+def slugify(text: str) -> str:
+    return re.sub(r"-+", "-", re.sub(r"[^a-z0-9]+", "-", text.lower())).strip("-")
+
+
+def frontmatter(fields: dict) -> str:
+    """A YAML frontmatter block written by hand: JSON scalars are YAML scalars, and the order is the template's."""
+    lines = ["---"]
+    for key, value in fields.items():
+        if isinstance(value, list):
+            lines.append(f"{key}: [{', '.join(json.dumps(str(v)) for v in value)}]")
+        else:
+            lines.append(f"{key}: {json.dumps(str(value))}")
+    return "\n".join([*lines, "---"]) + "\n"
+
+
+def body_for(kind: str) -> str:
+    """The template's body with every appendix but the kind's removed (a kind that owns none keeps none)."""
+    kept: list[str] = []
+    dropping = False
+    for line in template().splitlines():
+        if line.startswith("## "):
+            title = line[3:].strip()
+            dropping = title in APPENDICES.values() and title != APPENDICES.get(kind)
+            if dropping:
+                continue
+        if not dropping:
+            kept.append(line)
+    return "\n".join(kept).strip() + "\n"
+
+
+def from_source(source: str) -> tuple[str, str]:
+    """(title, the first paragraph) from an issue URL, a file, or a recorded finding."""
+    if source.startswith(("http://", "https://")):
+        done = _relay(["gh", "issue", "view", source, "--json", "title,body"], f"gh could not read {source}")
+        try:
+            document = json.loads(done)
+        except ValueError:
+            raise IntentError(f"gh returned no issue for {source}") from None
+        return str(document.get("title") or ""), str(document.get("body") or "")
+    finding = FINDING.match(source.rsplit("/", 1)[-1].removesuffix(".json"))
+    if finding:
+        from dkify import feedback
+
+        for record in feedback.incidents():
+            if str(record.get("fp", "")).startswith(finding["fp"]):
+                return f"dkify incident {record['fp']}", str(record.get("text") or record.get("message") or "")
+        raise IntentError(f"no recorded finding starts with {finding['fp']!r} (`dkify feedback list`)")
+    path = Path(source).expanduser()
+    if not path.is_file():
+        raise IntentError(f"--from {source}: not an issue URL, a file, or a finding id")
+    text = path.read_text(encoding="utf-8")
+    heading = next((line[2:] for line in text.splitlines() if line.startswith("# ")), path.stem)
+    return heading.strip(), first_paragraph(COMMENT.sub("", text))
+
+
+def first_paragraph(text: str) -> str:
+    """The first run of prose: enough to seed an Outcome without copying a document."""
+    blocks = [block.strip() for block in re.split(r"\n\s*\n", text) if block.strip()]
+    prose = next((block for block in blocks if not block.startswith(("#", "---", "|", "-"))), "")
+    return " ".join(prose.split()[:60])
+
+
+def _relay(argv: list[str], failure: str) -> str:
+    import subprocess
+
+    try:
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=60)
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        raise IntentError(f"{failure}: {argv[0]} is not available") from None
+    if done.returncode:
+        raise IntentError(f"{failure}: {(done.stderr or done.stdout).strip().splitlines()[-1:] or 'no output'}")
+    return done.stdout
+
+
+def seed(source: str) -> tuple[str, str]:
+    """(title, an Outcome and a Current-state bullet seeded from the source, each marked with where it came from)."""
+    title, prose = from_source(source)
+    said = prose or f"the text of {source}"
+    outcome = f"{said}\n\n**Seed:** this came from `{source}`; replace it with the outcome in your words."
+    facts = (f"- `{source}` was read on {today()}: {said[:400]}\n"
+             f"- every fact above must be re-checked before planning: cite a command or a file for each")
+    return title, f"{outcome}\n\n## SEED_FACTS\n{facts}"
+
+
+def today() -> str:
+    import time
+
+    return time.strftime("%Y-%m-%d")
+
+
+def owner(project: Path) -> str:
+    name = (paths.git(project, "config", "user.name") or "").strip()
+    return name or "unknown owner"
+
+
+def repository(project: Path) -> str | None:
+    url = (paths.git(project, "remote", "get-url", "origin") or "").strip()
+    return url or None
+
+
+def create(project: Path, *, kind: str, source: str | None, slug: str | None) -> Path:
+    """Write the next numbered intent from the template: the number first, then the file it names."""
+    if kind not in KINDS:
+        raise IntentError(f"--kind {kind!r} is not one of {list(KINDS)}")
+    number = next_number(project)
+    title = TITLE_PROMPT
+    outcome = None
+    if source:
+        title, outcome = seed(source)
+    name = slugify(slug or "") or (slugify(title) if title != TITLE_PROMPT else "") or "intent"
+    directory = project / ".dk" / "intents"
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"{number:03d}-{name}.md"
+    fields = {"id": f"{number:03d}", "title": title, "kind": kind, "status": "draft", "owner": owner(project),
+              "created": today(), "updated": today(), "version": "1.0.0", "appetite": APPETITE_PROMPT, "features": []}
+    if remote := repository(project):
+        fields["repository"] = remote
+    body = body_for(kind)
+    if outcome:
+        head, _, rest = outcome.partition("\n\n## SEED_FACTS\n")
+        body = body.replace("## Outcome\n", f"## Outcome\n\n{head}\n", 1)
+        body = body.replace("## Current state (verified)\n\n", f"## Current state (verified)\n\n{rest}\n", 1)
+    text = frontmatter(fields) + "\n" + body
+    try:
+        with path.open("x", encoding="utf-8") as handle:
+            handle.write(text)
+    except FileExistsError:
+        raise IntentError(f"{path.name} already exists; nothing was written") from None
+    return path
+
+
+def run_create(args) -> int:
+    from dkify import emit
+
+    project = paths.find_project()
+    if project is None:
+        emit.event("error", "not a dkify project: run `dkify init` here first", log=False)
+        return 2
+    try:
+        path = create(project, kind=args.kind, source=args.source, slug=args.slug)
+    except IntentError as exc:
+        emit.event("error", str(exc), log=False)
+        return 2
+    emit.result({"intent": path.stem, "path": str(path), "kind": args.kind},
+                f"{path.relative_to(project)} written. Next: fill in the Outcome, the appetite and the workstreams, "
+                f"then `dkify intent check {path.stem}`")
+    return 0
+
+
+def register(sub) -> None:
+    """`dkify intent`: one group, four verbs; `create` here, `check`/`split`/`submit` below."""
+    parser = sub.add_parser("intent", help="create, check, split and submit intents: the door in, and the shape gate")
+    actions = parser.add_subparsers(dest="action", metavar="<intent>")
+    new = actions.add_parser("create", help="write the next numbered intent from the packaged template")
+    new.add_argument("--kind", default="feature", choices=KINDS, help="which appendix the brief keeps")
+    new.add_argument("--from", dest="source", default=None, metavar="SRC",
+                     help="seed from an issue URL, a file, or a recorded finding id")
+    new.add_argument("--slug", default=None, metavar="SLUG", help="the file's slug, when the title is not one")
+    new.set_defaults(fn=run_create)

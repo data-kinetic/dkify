@@ -1,0 +1,95 @@
+"""`intent create` writes the next numbered file from the packaged template, and says where it came from."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from dkify import intent, render
+
+REQUIRED_KEYS = ("id", "title", "kind", "status", "owner", "created", "updated", "version", "appetite", "features")
+
+
+def project(tmp_path: Path) -> Path:
+    (tmp_path / ".dk").mkdir()
+    (tmp_path / ".dk" / "config.toml").write_text('agents = ["claude"]\n')
+    return tmp_path
+
+
+def git(*argv: str, cwd: Path) -> None:
+    config = ["-c", "user.email=test@example.com", "-c", "user.name=Test"]
+    subprocess.run(["git", *config, *argv], cwd=cwd, check=True, capture_output=True, text=True)
+
+
+@pytest.mark.parametrize("kind", intent.KINDS)
+def test_each_kind_keeps_its_own_appendix(tmp_path, kind):
+    path = intent.create(project(tmp_path), kind=kind, source=None, slug="probe")
+    text = path.read_text()
+    meta, body = render.split_frontmatter(text)
+    assert tuple(meta) == REQUIRED_KEYS
+    assert meta["kind"] == kind and meta["status"] == "draft" and meta["features"] == []
+    assert "<!--" not in text, "the template's drafting comments are guidance for a person, not part of the file"
+    for name in intent.APPENDICES.values():
+        assert (f"## {name}" in body) is (intent.APPENDICES.get(kind) == name)
+
+
+def test_the_next_create_takes_the_next_number(tmp_path):
+    root = project(tmp_path)
+    first = intent.create(root, kind="feature", source=None, slug="one")
+    second = intent.create(root, kind="feature", source=None, slug="two")
+    assert first.name.startswith("001-") and second.name.startswith("002-")
+
+
+def test_a_number_on_another_branch_is_skipped(tmp_path):
+    root = project(tmp_path)
+    git("init", "-q", cwd=root)
+    (root / ".gitignore").write_text(".dk/runs/\n")
+    git("add", "-A", cwd=root)
+    git("commit", "-qm", "base", cwd=root)
+    git("checkout", "-q", "-b", "other", cwd=root)
+    (root / ".dk" / "intents").mkdir()
+    (root / ".dk" / "intents" / "009-other.md").write_text("---\nid: \"009\"\n---\n")
+    git("add", "-A", cwd=root)
+    git("commit", "-qm", "nine", cwd=root)
+    git("checkout", "-q", "-", cwd=root)
+    assert intent.create(root, kind="feature", source=None, slug="next").name.startswith("010-")
+
+
+def test_from_a_file_seeds_the_outcome_and_a_checked_fact(tmp_path):
+    source = tmp_path / "issue.md"
+    source.write_text("# The tracker export is broken\n\nIt drops the last page every time.\n")
+    path = intent.create(project(tmp_path), kind="bugfix", source=str(source), slug="tracker")
+    text = path.read_text()
+    assert "It drops the last page every time." in text
+    assert f"- `{source}` was read on" in text
+    meta, _ = render.split_frontmatter(text)
+    assert meta["title"] == "The tracker export is broken"
+
+
+def test_a_slug_is_chosen_or_derived(tmp_path):
+    root = project(tmp_path)
+    assert intent.create(root, kind="feature", source=None, slug="Chosen Slug").name.endswith("chosen-slug.md")
+    assert intent.create(root, kind="feature", source=None, slug=None).name.endswith("intent.md")
+
+
+def test_create_never_overwrites(tmp_path, monkeypatch):
+    root = project(tmp_path)
+    intent.create(root, kind="feature", source=None, slug="same")
+    monkeypatch.setattr(intent, "next_number", lambda project: 1)
+    with pytest.raises(intent.IntentError, match="already exists"):
+        intent.create(root, kind="feature", source=None, slug="same")
+
+
+def test_the_cli_creates_in_a_project(tmp_path):
+    env = {**os.environ, "DKIFY_HOME": str(tmp_path / "home")}
+    subprocess.run([sys.executable, "-m", "dkify", "init", "--agents", "claude"], cwd=tmp_path, env=env, check=True,
+                   capture_output=True, text=True)
+    done = subprocess.run([sys.executable, "-m", "dkify", "intent", "create", "--kind", "ops"], cwd=tmp_path,
+                          env=env, capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr
+    assert "001-" in done.stdout and "dkify intent check" in done.stdout
+    assert list((tmp_path / ".dk" / "intents").glob("001-*.md"))

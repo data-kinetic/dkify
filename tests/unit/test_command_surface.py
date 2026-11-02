@@ -13,7 +13,7 @@ from dkify import cli
 
 SURFACE = (
     "app", "check", "clean", "config", "connect", "constitution", "dashboard", "disconnect", "doctor", "feature",
-    "feedback", "gates", "graph", "ground", "harness", "heal", "hook", "init", "model", "nudge", "ops", "path",
+    "feedback", "gates", "graph", "ground", "harness", "heal", "hook", "init", "intent", "model", "nudge", "ops", "path",
     "plugin", "report", "setup", "stage", "swarm", "sync", "tag", "task", "tasks", "upgrade", "usage", "watch",
 )
 TESTS = Path(__file__).resolve().parents[1]
