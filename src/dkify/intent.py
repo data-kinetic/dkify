@@ -35,7 +35,9 @@ NUMBER = re.compile(r"^(\d{3,})-[a-z0-9]")
 FIELD = re.compile(r"^\s*-\s+\*\*(?P<name>[^*]+):\*\*\s*(?P<rest>.*)$")
 WORKSTREAM = re.compile(r"^### W(?P<n>\d+)\. (?P<title>.+?)(?: \((?P<pri>P\d)\))?\s*$")
 COMMENT = re.compile(r"<!--.*?-->", re.S)
-CITATION = re.compile(r"`[^`]+`|\[src:[^\]]+\]|\([^)]*\)\s*$")
+#: a fact cites a path or a command (a backticked token with a `/` or a space), an `[src: …]`, or a trailing
+#: parenthetical — a bare backticked word mid-sentence is prose, not a source
+CITATION = re.compile(r"`[^`]*(?:/| )[^`]*`|\[src:[^\]]+\]|\([^)]*\)[.;]?\s*$")
 
 
 @dataclass(frozen=True)
@@ -69,7 +71,10 @@ class Document:
             self.text = path.read_text(encoding="utf-8")
         except OSError as exc:
             raise IntentError(f"cannot read {path}: {exc.strerror or exc}") from None
-        self.meta, self.body = render.split_frontmatter(self.text)
+        try:
+            self.meta, self.body = render.split_frontmatter(self.text)
+        except Exception:  # noqa: BLE001 — a `---` block that will not parse is rule 1's case, never a crash
+            self.meta, self.body = {}, self.text
         self.lines = self.text.splitlines()
         self.sections = self._sections()
         self.body_words = len(COMMENT.sub("", self.body).split())
@@ -285,10 +290,10 @@ def rule_facts(doc: Document) -> Violation | None:
     for offset, line in enumerate(body):
         if not line.startswith("- "):
             continue
-        text, previous = line, offset - 1
-        while previous >= 0 and body[previous].startswith("  "):  # a fact wrapped onto the next line
-            text = body[previous] + " " + text
-            previous -= 1
+        text, following = line, offset + 1
+        while following < len(body) and body[following].startswith("  "):  # a fact wrapped onto the next line
+            text += " " + body[following].strip()
+            following += 1
         if not CITATION.search(text):
             return Violation("intent.facts", heading_line + offset + 1, "a Current state fact says how it was checked "
                              "nowhere", "end it with a backticked command, an `[src: …]` citation, or a `(reason)`")
@@ -400,9 +405,10 @@ def frontmatter(fields: dict) -> str:
 
 def body_for(kind: str) -> str:
     """The template's body with every appendix but the kind's removed (a kind that owns none keeps none)."""
+    _, body = render.split_frontmatter(template())  # the template's frontmatter is a form, not content
     kept: list[str] = []
     dropping = False
-    for line in template().splitlines():
+    for line in body.splitlines():
         if line.startswith("## "):
             title = line[3:].strip()
             dropping = title in APPENDICES.values() and title != APPENDICES.get(kind)
@@ -463,7 +469,7 @@ def seed(source: str) -> tuple[str, str]:
     said = prose or f"the text of {source}"
     outcome = f"{said}\n\n**Seed:** this came from `{source}`; replace it with the outcome in your words."
     facts = (f"- `{source}` was read on {today()}: {said[:400]}\n"
-             f"- every fact above must be re-checked before planning: cite a command or a file for each")
+             f"- the words above are the source's, not a check: re-check each before planning (`dkify intent check`)")
     return title, f"{outcome}\n\n## SEED_FACTS\n{facts}"
 
 
@@ -568,7 +574,7 @@ def resolve(project: Path, target: str | None) -> Path:
     for path in sorted(directory.glob("*.md")):
         try:
             meta, _ = render.split_frontmatter(path.read_text(encoding="utf-8"))
-        except OSError:
+        except Exception:  # noqa: BLE001 — a broken intent cannot be the default; name it to see why
             continue
         if str(meta.get("status") or "") != "superseded":
             candidates.append((int(match[1]) if (match := NUMBER.match(path.name)) else 0, path))

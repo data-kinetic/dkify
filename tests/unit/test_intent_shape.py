@@ -195,6 +195,22 @@ def test_a_question_without_a_default_is_refused(tmp_path):
     assert found.code == "intent.questions"
 
 
+def test_a_backtick_that_names_no_source_does_not_cite(tmp_path):
+    found = violation(tmp_path, GOOD.replace("- nothing exists yet (`ls`, 2026-11-02)",
+                                             "- we ran `ls` mid-sentence and saw it"))
+    assert found.code == "intent.facts"
+
+
+@pytest.mark.parametrize("fact", [
+    "- the run took 5 min (`dkify run log --tail`)",
+    "- it lives in `.dk/specs/004/plan.md` for now",
+    "- CI is green (gh run list, 2 Nov)",
+    "- a claim [src: src/dkify/intent.py @ a0c8e28]",
+])
+def test_four_forms_of_citation_are_accepted(tmp_path, fact):
+    assert intent.CITATION.search(fact)
+
+
 def test_an_unchecked_current_state_fact_is_refused(tmp_path):
     found = violation(tmp_path, GOOD.replace("- nothing exists yet (`ls`, 2026-11-02)", "- nothing exists yet"))
     assert found.code == "intent.facts" and found.line > 0
