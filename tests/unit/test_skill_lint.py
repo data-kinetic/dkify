@@ -20,6 +20,7 @@ CLI = {
     "upgrade": None, "setup": None, "clean": None, "init": None, "sync": None, "doctor": None, "check": None, "connect": None,
     "config": {"show", "get", "set", "unset", "explain"},
     "feature": {"new", "use", "rename", "show"},
+    "intent": {"create", "check", "split", "submit"},
     "ground": {"status"},
     "model": {"init", "render", "show"},
     "gates": {"list", "run"},
