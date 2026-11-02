@@ -207,3 +207,15 @@ def test_a_shard_keeps_its_workstream_priority(project):
     children = [p for p in (root / ".dk" / "intents").glob("*.md") if not p.name.startswith("001-")]
     first = next(p for p in children if "thing 1" in p.read_text())
     assert "(P2)" in first.read_text(), first.read_text()[:400]
+
+
+def test_an_unnamed_risk_is_not_a_risk_class(project):
+    """`Risk: it might break` names no class, so it must not be a reason to split a five-workstream intent."""
+    root, run = project
+    path = root / ".dk" / "intents" / "001-six.md"
+    text = path.read_text().replace(workstream(6), "")
+    text = text.replace(workstream(2), workstream(2, risk="it might break something"))
+    path.write_text(text)
+
+    done = run("intent", "split", "001")
+    assert done.returncode == 2 and "needs no split" in done.stdout, done.stdout + done.stderr

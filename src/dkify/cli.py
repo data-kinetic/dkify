@@ -108,6 +108,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 def cmd_feature(args: argparse.Namespace) -> int:
     from dkify import features, intent
 
+    if getattr(args, "brief", None) and args.action != "new":
+        emit.event("error", f"--brief belongs to `feature new`, not `feature {args.action}`; nothing was changed", log=False)
+        return 2
     project = paths.require_project()
     try:
         if args.action == "new":

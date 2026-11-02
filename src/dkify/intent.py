@@ -665,8 +665,9 @@ def needs_split(doc: Document) -> str | None:
     blocks = doc.workstreams()
     if len(blocks) > 5:
         return f"{len(blocks)} workstreams; an intent carries at most five"
-    risks = {risk_class(doc.fields(block).get("Risk", "")) for *_, block in blocks}
-    if len({risk for risk in risks if risk}) > 1:
+    named = {risk_class(doc.fields(block).get("Risk", "")) for *_, block in blocks}
+    named.discard("unknown")  # "it might break" names no class: it cannot be a reason to split
+    if len(named) > 1:
         return "the workstreams carry different risk classes"
     return None
 

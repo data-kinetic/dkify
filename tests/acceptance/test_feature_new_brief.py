@@ -91,3 +91,11 @@ def test_a_missing_brief_is_refused(tmp_path):
     assert done.returncode == 2, "the contract gives an unreadable brief exit 2, not a refusal's 1"
     assert "nope.md" in (done.stdout + done.stderr)
     assert not (project / ".dk" / "specs").exists()
+
+
+def test_brief_belongs_to_new_only(tmp_path):
+    project = _project(tmp_path)
+    (project / ".dk" / "specs" / "001-probe").mkdir(parents=True)
+
+    done = _run(project, "--json", "feature", "use", "001-probe", "--brief", "x.md")
+    assert done.returncode == 2 and "--brief belongs to `feature new`" in (done.stdout + done.stderr)
