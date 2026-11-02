@@ -1,6 +1,6 @@
 """Black-box: the `dkify` binary in a temp repo with DKIFY_HOME in a temp dir, against a
 local marketplace git repo. Harness new -> sync -> verify; plugin add/list/remove;
-marketplace new/validate/build/publish; --json everywhere."""
+a marketplace repo written by hand, then plugin add/list/remove and harness new/verify; --json everywhere."""
 
 from __future__ import annotations
 
@@ -41,25 +41,22 @@ def _result(proc) -> dict:
 
 def test_author_publish_install_verify(sandbox):
     tmp, run, git = sandbox
-    # a marketplace, authored and published with dkify
+    # a marketplace repo, authored by hand: the verbs that scaffolded it left in 3.20, the format they described did not
     market = tmp / "market"
-    run("marketplace", "new", str(market), "--name", "acme-tools", "--visibility", "private", cwd=tmp)
+    market.mkdir()
     git("init", "-q", cwd=market)
     entry = market / "plugins" / "echo"
     (entry / "skills" / "say").mkdir(parents=True)
     (entry / "plugin.yaml").write_text('schema: dk.plugin.v1\nname: echo\nversion: 0.1.0\ndescription: Echo\n'
                                        'requires:\n  dkify: ">=3.1.0rc1,<4"\n  env: [ECHO_TOKEN]\n')
     (entry / "skills" / "say" / "SKILL.md").write_text("---\ndescription: Say something back.\n---\n\nEcho it.\n")
-    index = market / "marketplace.yaml"
-    index.write_text(index.read_text().replace("entries: []", "entries:\n  - name: echo\n    kind: plugin\n"
-                                               "    path: plugins/echo\n    version: 0.1.0\n"
-                                               '    requires: {dkify: ">=3.1.0rc1,<4"}\n    description: Echo\n'))
+    (market / "marketplace.yaml").write_text(
+        "schema: dk.marketplace.v1\nname: acme-tools\nvisibility: private\nentries:\n"
+        "  - name: echo\n    kind: plugin\n    path: plugins/echo\n    version: 0.1.0\n"
+        '    requires: {dkify: ">=3.1.0rc1,<4"}\n    description: Echo\n')
     git("add", "-A", cwd=market)
     git("commit", "-qm", "echo", cwd=market)
-    run("marketplace", "publish", "echo", "--version", "0.1.0", "--dir", str(market), "--offline",
-        "--repo", "acme/tools", cwd=tmp)
-    report = _result(run("--json", "marketplace", "validate", str(market), "--offline", "--repo", "acme/tools", cwd=tmp))
-    assert report["findings"] == []
+    git("tag", "echo--v0.1.0", cwd=market)  # what `marketplace publish` used to write
 
     # an app repo: a local harness plus the plugin
     app = tmp / "app"

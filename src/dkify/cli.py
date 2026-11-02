@@ -176,7 +176,6 @@ COMMAND_MODULES = (
     "nudge",           # nudge
     "harness",         # harness new|verify|add|update|eject|list
     "plugin",          # plugin add|update|remove|list|exec
-    "marketplace",     # marketplace new|validate|build|publish
     "check",           # check (CI)
     "connect",         # connect|disconnect|ops (dkify-ops)
     "feedback",        # feedback add|list|show|fix|wontfix|reopen (#552)
