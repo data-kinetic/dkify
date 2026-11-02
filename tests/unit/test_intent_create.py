@@ -93,3 +93,18 @@ def test_the_cli_creates_in_a_project(tmp_path):
     assert done.returncode == 0, done.stderr
     assert "001-" in done.stdout and "dkify intent check" in done.stdout
     assert list((tmp_path / ".dk" / "intents").glob("001-*.md"))
+
+
+def test_a_created_file_carries_one_frontmatter_block(tmp_path):
+    path = intent.create(project(tmp_path), kind="feature", source=None, slug="once")
+    text = path.read_text()
+    assert text.count("\n---\n") == 1, "the template's own frontmatter is a form, not part of the body"
+    assert text.splitlines()[0] == "---" and text.count('id: "001"') == 1
+
+
+def test_a_seeded_file_passes_the_facts_rule(tmp_path):
+    source = tmp_path / "issue.md"
+    source.write_text("# Broken export\n\nIt drops the last page.\n")
+    doc = intent.Document(intent.create(project(tmp_path), kind="bugfix", source=str(source), slug="seeded"))
+    assert intent.rule_facts(doc) is None, "the tool must not write a fact its own gate refuses"
+    assert intent.rule_budget(doc) is None or doc.meta["appetite"] not in intent.APPETITE
