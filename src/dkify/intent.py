@@ -1,0 +1,360 @@
+"""`dkify intent`: one door in, and a gate that refuses a brief too big to plan.
+
+An intent is a markdown file: a frontmatter block the schema describes, and a fixed body a planner reads. `create`
+renders the packaged template into the next free number; `check` reads the file and names the first thing that is
+wrong, with the line and the fix; `split` proposes children when it is too big; `submit` is the moment it stops being
+a draft.
+
+The rules are one **ordered list** (`RULES`), because "the first violation" is a property of order and the whole gate
+is that property. Nothing here writes a file: `check` is a reader, and the verbs that write (`create`, `split --apply`,
+`submit`) say so in their own names.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+import re
+
+from dkify import emit, paths, render, usage
+
+KINDS = ("feature", "bugfix", "refactor", "ops", "spike", "improve")
+#: appetite -> the body word budget it allows (D-20261102-intent-budgets)
+APPETITE = {"one PR": 600, "one stage": 1500, "two stages": 3000, "three stages": 3000}
+REQUIRED = ("id", "title", "kind", "status", "owner", "created", "updated", "version", "appetite", "features")
+#: the appendix each kind keeps; `feature` and `improve` carry none at this template version
+APPENDICES = {
+    "bugfix": "Behaviour (kind: bugfix)",
+    "refactor": "Unchanged behaviour (kind: refactor)",
+    "ops": "Environments and access (kind: ops)",
+    "spike": "Question and exit (kind: spike)",
+}
+FIELDS = ("Problem", "Do", "Don't", "Done when", "Risk")
+NUMBER = re.compile(r"^(\d{3,})-[a-z0-9]")
+FIELD = re.compile(r"^\s*-\s+\*\*(?P<name>[^*]+):\*\*\s*(?P<rest>.*)$")
+WORKSTREAM = re.compile(r"^### W(?P<n>\d+)\. (?P<title>.+?)(?: \((?P<pri>P\d)\))?\s*$")
+COMMENT = re.compile(r"<!--.*?-->", re.S)
+CITATION = re.compile(r"`[^`]+`|\[src:[^\]]+\]|\([^)]*\)\s*$")
+
+
+@dataclass(frozen=True)
+class Violation:
+    """What `check` says first: the rule, where it fired, and the fix the reader should make."""
+
+    code: str
+    line: int
+    message: str
+    fix: str
+
+    def as_dict(self) -> dict:
+        return {"code": self.code, "line": self.line, "message": self.message, "fix": self.fix}
+
+
+class IntentError(Exception):
+    """A precondition that is not the document's fault: unreadable, unknown kind, no git, no gh."""
+
+
+def schema() -> dict:
+    """The shipped `dk.intent.v1` schema, the same bytes as the hub's copy (D-20261102-intent-schema-two-copies)."""
+    return paths.data("dk.intent.v1")
+
+
+class Document:
+    """One intent file read once: frontmatter, body, and every `##` section with the line it starts on."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        try:
+            self.text = path.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise IntentError(f"cannot read {path}: {exc.strerror or exc}") from None
+        self.meta, self.body = render.split_frontmatter(self.text)
+        self.lines = self.text.splitlines()
+        self.sections = self._sections()
+        self.body_words = len(COMMENT.sub("", self.body).split())
+
+    def _sections(self) -> dict[str, tuple[int, list[str]]]:
+        """Heading text -> (line number of the heading, the lines under it). Appendix headings keep their suffix."""
+        found: dict[str, tuple[int, list[str]]] = {}
+        current: str | None = None
+        start = 0
+        for number, line in enumerate(self.lines, 1):
+            if line.startswith("## "):
+                if current is not None:
+                    found[current] = (start, self.lines[start:number - 1])
+                current, start = line[3:].strip(), number
+        if current is not None:
+            found[current] = (start, self.lines[start:])
+        return found
+
+    def section(self, name: str) -> tuple[int, list[str]] | None:
+        return self.sections.get(name)
+
+    def appendix_present(self) -> bool:
+        """Does the body carry the appendix its kind owns? (A kind that owns none answers True.)"""
+        name = APPENDICES.get(str(self.meta.get("kind") or ""))
+        return True if name is None else name in self.sections
+
+    def stray_appendix(self) -> str | None:
+        """The first appendix section a kind that owns none is carrying, if any."""
+        if APPENDICES.get(str(self.meta.get("kind") or "")) is not None:
+            return None
+        return next((name for name in APPENDICES.values() if name in self.sections), None)
+
+    def line_of(self, needle: str) -> int:
+        for number, line in enumerate(self.lines, 1):
+            if needle in line:
+                return number
+        return 1
+
+    def workstreams(self) -> list[tuple[int, str, str, bool, list[str]]]:
+        """(line, number, title, priority given?, block lines) for every `### W<n>.` block under `## Workstreams`."""
+        section = self.section("Workstreams")
+        if section is None:
+            return []
+        heading_line, body = section
+        out: list[tuple[int, str, str, bool, list[str]]] = []
+        current: tuple[int, str, str, bool, list[str]] | None = None
+        for offset, line in enumerate(body):
+            found = WORKSTREAM.match(line)
+            if found:
+                if current is not None:
+                    out.append(current)
+                current = (heading_line + offset + 1, found["n"], found["title"], found["pri"] is not None, [])
+            elif current is not None:
+                current[4].append(line)
+        if current is not None:
+            out.append(current)
+        return out
+
+    def fields(self, block: list[str]) -> dict[str, str]:
+        """Field name -> its text, with the continuation lines an author wrapped onto the next one."""
+        found: dict[str, list[str]] = {}
+        current: str | None = None
+        for line in block:
+            match = FIELD.match(line)
+            if match:
+                current = match["name"].strip()
+                found[current] = [match["rest"].strip()]
+            elif current is not None and line.strip():
+                found[current].append(line.strip())
+        return {name: " ".join(text).strip() for name, text in found.items()}
+
+
+def checkable(done: str) -> bool:
+    """A `Done when` names something a machine or a person can decide.
+
+    Four accepted forms: a command in backticks, a test, a named person, or a measured threshold (a comparator with a
+    number, or a count with a unit) — the last one because calibration intent 002 states its acceptance as
+    "median ≤ 6 min and first-pass ≥ 90 %", which is checkable and is the data this rule exists to keep.
+    """
+    if re.search(r"`[^`]*(?:[ /])[^`]*`", done):  # a command in backticks
+        return True
+    if re.search(r"\btest|pytest|vitest|assert", done, re.I):
+        return True
+    if re.search(r"[<>≤≥=]\s*\d|\d+\s*(?:ms|s\b|min|minutes|words|verbs|%|MB|GB)", done):
+        return True
+    return bool(re.search(r"\b(?:Nick|the owner|the person|a person)\b", done))
+
+
+# ----------------------------------------------------------------------------- the rules, in order
+
+
+def rule_frontmatter(doc: Document) -> Violation | None:
+    if not doc.text.startswith("---\n") or not doc.meta:
+        return Violation("intent.frontmatter", 1, f"{doc.path.name} has no readable frontmatter block",
+                         "start the file with `---`, the keys, and a closing `---` (the packaged template does)")
+    return None
+
+
+def rule_keys(doc: Document) -> Violation | None:
+    for key in REQUIRED:
+        value = doc.meta.get(key)
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return Violation("intent.keys", doc.line_of(f"{key}:") if f"{key}:" in doc.text else 1,
+                             f"frontmatter has no {key!r}", f"add `{key}:` — the packaged template shows its shape")
+    return None
+
+
+def rule_kind(doc: Document) -> Violation | None:
+    kind = str(doc.meta.get("kind") or "")
+    if kind not in KINDS:
+        return Violation("intent.kind", doc.line_of("kind:"), f"kind {kind!r} is not one of {list(KINDS)}",
+                         f"set `kind:` to one of {list(KINDS)}")
+    expected = APPENDICES.get(kind)
+    if expected and not doc.appendix_present():
+        return Violation("intent.kind", doc.line_of("kind:"), f"kind {kind!r} needs its appendix",
+                         f"add the `## {expected}` section from the packaged template")
+    stray = doc.stray_appendix()
+    if stray is not None:
+        return Violation("intent.kind", doc.line_of(f"## {stray}"), f"kind {kind!r} carries no appendix",
+                         "delete the appendix section, or set the kind that owns it")
+    return None
+
+
+def rule_appetite(doc: Document) -> Violation | None:
+    value = str(doc.meta.get("appetite") or "")
+    if value in APPETITE:
+        return None
+    largest = max(APPETITE.values())
+    over = (f"; the body is {doc.body_words:,} words and the largest appetite allows {largest:,}"
+            if doc.body_words > largest else "")
+    return Violation("intent.appetite", doc.line_of("appetite:"), f"appetite {value!r} is not one of {list(APPETITE)}{over}",
+                     f"set `appetite:` to one of {list(APPETITE)}, or split the work until one fits")
+
+
+def rule_budget(doc: Document) -> Violation | None:
+    budget = APPETITE.get(str(doc.meta.get("appetite") or ""))
+    if budget is None or doc.body_words <= budget:
+        return None
+    return Violation("intent.budget", doc.line_of("appetite:"),
+                     f"{doc.meta['appetite']} allows {budget:,} words; the body is {doc.body_words:,}",
+                     f"cut {doc.body_words - budget:,} words, or raise the appetite and split the work")
+
+
+def rule_workstreams(doc: Document) -> Violation | None:
+    blocks = doc.workstreams()
+    if not blocks:
+        return Violation("intent.workstreams", doc.line_of("## Workstreams"), "no workstreams",
+                         "add one `### W1. <title> (P1)` block, with Problem, Do, Don't, Done when and Risk")
+    if len(blocks) > 5:
+        line = blocks[5][0]
+        return Violation("intent.workstreams", line, f"{len(blocks)} workstreams; an intent carries at most five",
+                         "move the rest to their own intent, or run `dkify intent split`")
+    for line, number, _title, has_priority, _ in blocks:
+        if not has_priority:
+            return Violation("intent.workstreams", line, f"workstream W{number} names no priority",
+                             "end its title with `(P1)`, `(P2)` or `(P3)`")
+    return None
+
+
+def rule_fields(doc: Document) -> Violation | None:
+    for line, number, _title, _pri, block in doc.workstreams():
+        present = doc.fields(block)
+        for name in FIELDS:
+            if not present.get(name):
+                return Violation("intent.workstream.fields", line, f"workstream W{number} has no {name!r}",
+                                 f"add `- **{name}:**` to W{number}")
+    return None
+
+
+def rule_done(doc: Document) -> Violation | None:
+    for line, number, _title, _pri, block in doc.workstreams():
+        done = doc.fields(block).get("Done when", "")
+        if done and not checkable(done):
+            return Violation("intent.workstream.done", line,
+                             f"workstream W{number}'s Done when names nothing checkable",
+                             "name a command in backticks, a test, or a person who signs off")
+    return None
+
+
+def rule_questions(doc: Document) -> Violation | None:
+    section = doc.section("Open questions")
+    if section is None:
+        return None
+    heading_line, body = section
+    questions: list[tuple[int, list[str]]] = []
+    for offset, line in enumerate(body):
+        if re.match(r"^\d+\. ", line):
+            questions.append((heading_line + offset + 1, [line]))
+        elif questions and line.strip():
+            questions[-1][1].append(line)
+    if len(questions) > 3:
+        return Violation("intent.questions", questions[3][0], f"{len(questions)} open questions; at most three",
+                         "answer the rest with a default, or split the intent")
+    for line, text in questions:
+        if "Default:" not in " ".join(text):
+            return Violation("intent.questions", line, "an open question carries no default",
+                             "add `Default: <the answer if nobody decides>` to it")
+    return None
+
+
+def rule_facts(doc: Document) -> Violation | None:
+    section = doc.section("Current state (verified)")
+    if section is None:
+        return Violation("intent.facts", doc.line_of("## Current state"), "no `## Current state (verified)` section",
+                         "add it: what is true now, each fact with how it was checked")
+    heading_line, body = section
+    for offset, line in enumerate(body):
+        if not line.startswith("- "):
+            continue
+        text, previous = line, offset - 1
+        while previous >= 0 and body[previous].startswith("  "):  # a fact wrapped onto the next line
+            text = body[previous] + " " + text
+            previous -= 1
+        if not CITATION.search(text):
+            return Violation("intent.facts", heading_line + offset + 1, "a Current state fact says how it was checked "
+                             "nowhere", "end it with a backticked command, an `[src: …]` citation, or a `(reason)`")
+    return None
+
+
+def rule_schema(doc: Document) -> Violation | None:
+    problems = usage.problems(doc.meta, schema())
+    if not problems:
+        return None
+    where, message = problems[0]
+    key = where.strip("/").split("/")[0] or "frontmatter"
+    return Violation("intent.schema", doc.line_of(f"{key}:"), f"{key}: {message}",
+                     f"fix {key} to the shape `dk.intent.v1` describes (schemas/dk.intent.v1.json)")
+
+
+RULES = (
+    ("intent.frontmatter", rule_frontmatter),
+    ("intent.keys", rule_keys),
+    ("intent.kind", rule_kind),
+    ("intent.appetite", rule_appetite),
+    ("intent.budget", rule_budget),
+    ("intent.workstreams", rule_workstreams),
+    ("intent.workstream.fields", rule_fields),
+    ("intent.workstream.done", rule_done),
+    ("intent.questions", rule_questions),
+    ("intent.facts", rule_facts),
+    ("intent.schema", rule_schema),
+)
+
+
+def first_violation(doc: Document) -> Violation | None:
+    """The first thing wrong, in the order `RULES` fixes."""
+    for _, rule in RULES:
+        found = rule(doc)
+        if found is not None:
+            return found
+    return None
+
+
+# ----------------------------------------------------------------------------- the number rule
+
+
+def numbers(project: Path) -> int | None:
+    """The highest intent number this clone can see, or None when there is nothing to scan.
+
+    Mirrors `features.taken_numbers`: the branch names here, the `.dk/intents` tree of every ref this clone has, and
+    the live `origin` branch names — with a warning when origin cannot be listed or a branch is not fetched.
+    """
+    if paths.git_root(project) is None:
+        return None
+    refs = (paths.git(project, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes") or "").split()
+    names = [ref.split("/", 2)[-1] for ref in refs]
+    remote = paths.git(project, "ls-remote", "--heads", "origin", timeout=10)
+    if remote is None and (paths.git(project, "remote") or "").strip():
+        emit.warn("could not list origin's branches; the intent number was checked against this clone only")
+    for line in (remote or "").splitlines():
+        sha, _, ref = line.partition("\t")
+        branch = ref.removeprefix("refs/heads/")
+        names.append(branch)
+        if paths.git(project, "cat-file", "-e", f"{sha}^{{commit}}") is None:
+            emit.warn(f"origin's branch {branch} is not fetched; its intents could not be read for the number")
+        else:
+            refs.append(sha)
+    trees = (project / ".dk" / "intents")
+    seen = [p.name for p in trees.glob("*.md")] if trees.is_dir() else []
+    for ref in dict.fromkeys(refs):
+        seen += (paths.git(project, "ls-tree", "--name-only", f"{ref}:.dk/intents") or "").split()
+    found = [int(match[1]) for name in [*seen, *names] if (match := NUMBER.match(name))]
+    return max(found) if found else None
+
+
+def next_number(project: Path) -> int:
+    """One past the highest number anywhere this clone can see — never a hole, never a number already taken."""
+    highest = numbers(project)
+    return 1 if highest is None else highest + 1
