@@ -419,6 +419,15 @@ def body_for(kind: str) -> str:
     return "\n".join(kept).strip() + "\n"
 
 
+def incident_text(record: dict) -> str:
+    """What a record says, for a seed: its own words when it has them, else the summary plus where it happened."""
+    said = str(record.get("text") or record.get("message") or "").strip()
+    if said:
+        return said
+    where = " in ".join(f"`{part}`" for part in (record.get("command"), record.get("frame")) if part)
+    return " ".join(filter(None, [str(record.get("summary") or "").strip(), f"(from {where})" if where else ""]))
+
+
 def from_source(source: str) -> tuple[str, str]:
     """(title, the first paragraph) from an issue URL, a file, or a recorded finding."""
     if source.startswith(("http://", "https://")):
@@ -434,7 +443,7 @@ def from_source(source: str) -> tuple[str, str]:
 
         for record in feedback.incidents():
             if str(record.get("fp", "")).startswith(finding["fp"]):
-                return f"dkify incident {record['fp']}", str(record.get("text") or record.get("message") or "")
+                return f"dkify incident {record['fp']}", incident_text(record)
         raise IntentError(f"no recorded finding starts with {finding['fp']!r} (`dkify feedback list`)")
     path = Path(source).expanduser()
     if not path.is_file():

@@ -120,3 +120,37 @@ def test_a_seed_is_marked_where_it_was_cut():
     assert first_paragraph("Short enough to stand.") == "Short enough to stand."
     assert cut("x" * 500, 400).endswith(" …") and len(cut("x" * 500, 400)) == 402
     assert cut("short", 400) == "short"
+
+
+def test_a_finding_seed_uses_the_incident_summary(tmp_path, monkeypatch):
+    import json
+
+    from dkify.intent import from_source
+
+    monkeypatch.setenv("DKIFY_HOME", str(tmp_path / "home"))
+    store = tmp_path / "home" / "feedback"
+    store.mkdir(parents=True)
+    (store / "abc12345.json").write_text(json.dumps({
+        "schema": "dk.dkify-incident.v1", "fp": "abc12345deadbeef", "kind": "exception",
+        "command": "intent check", "frame": "dkify/render.py:split_frontmatter",
+        "summary": "ParserError: while parsing a block mapping", "last": "2026-11-02T19:15:24Z"}))
+
+    title, said = from_source("abc12345")
+    assert title == "dkify incident abc12345deadbeef"
+    assert "while parsing a block mapping" in said and "intent check" in said and "render.py" in said
+
+
+def test_a_finding_seed_prefers_the_records_own_words(tmp_path, monkeypatch):
+    import json
+
+    from dkify.intent import from_source
+
+    monkeypatch.setenv("DKIFY_HOME", str(tmp_path / "home"))
+    store = tmp_path / "home" / "feedback"
+    store.mkdir(parents=True)
+    (store / "ffff0000.json").write_text(json.dumps({
+        "schema": "dk.dkify-incident.v1", "fp": "ffff000011112222", "kind": "report",
+        "text": "the graph leg refuses a cycle twice", "summary": "ignored", "last": "2026-11-02T19:15:24Z"}))
+
+    _, said = from_source("ffff0000")
+    assert said == "the graph leg refuses a cycle twice"
