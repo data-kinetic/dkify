@@ -122,3 +122,20 @@ def test_an_intent_that_fits_is_not_split(project):
     path.write_text(path.read_text().replace(workstream(6), "").replace(workstream(5), "").replace(workstream(4), ""))
     done = run("intent", "split", "001")
     assert done.returncode == 2 and "needs no split" in done.stdout
+
+
+def test_workstreams_of_different_risk_land_in_different_children(project):
+    root, run = project
+    path = root / ".dk" / "intents" / "001-six.md"
+    # three low-risk workstreams and one high-risk one: five workstreams fit the count, the risk classes do not
+    text = path.read_text()
+    for n in (5, 6):
+        text = text.replace(workstream(n), "")
+    text = text.replace(workstream(4), workstream(4, risk="high: it touches production"))
+    path.write_text(text)
+    done = run("intent", "split", "001", "--apply")
+    assert done.returncode == 0, done.stdout + done.stderr
+    children = sorted(p for p in (root / ".dk" / "intents").glob("*.md") if not p.name.startswith("001-"))
+    assert len(children) == 2
+    high = [p for p in children if "thing 4" in p.read_text()]
+    assert len(high) == 1, "the high-risk workstream is alone in its child"
