@@ -52,10 +52,25 @@ def test_the_json_result_carries_what_the_gate_decided():
     assert event["words"] > 0 and event["workstreams"] >= 1
 
 
+def highest_live() -> str:
+    """The highest intent `resolve` would pick: the number rule skips files marked superseded."""
+    best = ""
+    for path in INTENTS.glob("[0-9][0-9][0-9]-*.md"):
+        text = path.read_text(encoding="utf-8")
+        head = text.split("\n---", 1)[0] if text.startswith("---") else ""
+        if 'status: "superseded"' not in head:
+            best = max(best, path.name)
+    return best.removesuffix(".md")
+
+
+@needs_intents
 def test_with_no_target_the_highest_intent_is_checked():
-    highest = max(p.name[:3] for p in INTENTS.glob("[0-9][0-9][0-9]-*.md"))
-    code, out, _ = run("intent", "check")
-    assert highest in out, f"no target checks the highest intent present ({highest}): {out}"
+    expected = highest_live()
+    assert expected, "the hub holds no live intent to check"
+    code, out, err = run("--json", "intent", "check")
+    assert code in (0, 1), out + err
+    result = next(json.loads(line) for line in out.splitlines() if line.startswith("{"))
+    assert result.get("intent") == expected, f"no target must check {expected}: {result}"
 
 
 def test_a_target_that_is_neither_a_file_nor_a_number_exits_two():
