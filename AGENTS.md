@@ -75,7 +75,7 @@ In Codex, type `$dk-<name>` instead of `/dk-<name>` (Codex runs skills as `$name
 - `/dk-swarm` — Lead a coordinated swarm — run a feature's tasks in parallel waves, one dk-worker subagent per task in its own git worktree, then merge each wave back in order. Conflicts are never auto-resolved.
 - `/dk-tasks` — Break a feature's plan into a dependency-ordered tasks.md that declares every file each task touches, then check it with the graph.
 - `/dk-taskstoissues` — Turn a feature's open tasks into GitHub issues with their files, dependencies and acceptance criteria, linked in dependency order. Idempotent.
-- `/dk-upgrade` — Review unresolved dkify upgrade alignment findings in the current session, propose scoped repairs, and verify approved changes while preserving user choices and trust requirements.
+- `/dk-upgrade` — Move this machine's dkify to the build the pin names — check first, reinstall from the hub tree or a tag on the person's word, then prove what is running.
 - `/lessons-learned` — Record a lesson after something went wrong or a tricky task finished, or consult past lessons before work that resembles something already attempted.
 
 ### What is enforced, and where
