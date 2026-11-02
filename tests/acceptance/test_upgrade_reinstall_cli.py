@@ -58,7 +58,7 @@ def lines(calls: Path) -> list[str]:
 
 def source(tmp_path: Path) -> Path:
     root = tmp_path / "hub/packages/py/dkify"
-    root.mkdir(parents=True)
+    (root / "src/dkify").mkdir(parents=True)
     (root / "pyproject.toml").write_text('[project]\nname = "dkify"\nversion = "3.20.1"\n')
     return root
 
@@ -70,7 +70,8 @@ def test_apply_reinstalls_and_lets_the_new_binary_publish_the_share(stage):
     assert done.returncode == 0, done.stderr
     ran = lines(calls)
     install = next(line for line in ran if line.startswith("uv tool install"))
-    assert install == f"uv tool install --force --quiet --python 3.14 {tree}"
+    assert install.startswith("uv tool install --force --quiet --python 3.14 ")
+    assert install.endswith("/checkout"), "a reinstall comes from a stamped checkout, not from the source tree"
     assert "dkify setup --sync-all" in ran, "the share is published by the new binary, never by the old process"
     assert ran.index(install) < ran.index("dkify setup --sync-all")
 

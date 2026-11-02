@@ -6,16 +6,20 @@ transaction this module used to carry — a plan, an apply, a resume, a rollback
 left to do in a hub where dkify is a pinned subtree copy. `--check` keeps the one question that still has an answer:
 is the build I am running the build the pin names?
 
-The command writes nothing itself: `uv` owns the tool environment and the newly installed binary publishes the share
-(`setup --sync-all`), in the order `install.sh` runs them.
+The command writes nothing into this installation: it builds a stamped checkout in a temporary directory the way
+`install.sh` does (a build with no stamp cannot say what it is), hands it to `uv tool install`, and lets the newly
+installed binary publish the share with `setup --sync-all`.
 """
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
+import tempfile
 import tomllib
 
 from dkify.scaffold import UPSTREAM  # the one trusted source; a stamp without a repository is the hub's own
@@ -29,12 +33,18 @@ class UpgradeError(Exception):
 
 
 def installed_identity() -> dict | None:
-    """What this installation says it is: the stamp `install.sh` wrote, or None for an unstamped checkout."""
+    """What this installation says it is: the stamp `install.sh` wrote, `None` for an unstamped checkout.
+
+    An unreadable stamp is neither: it is the trace of an interrupted install, and refusing it is the only honest
+    answer, because reinstalling over it is the fix.
+    """
     from dkify import __version__, build_receipt
 
     stamp = build_receipt()
-    if not stamp:
+    if stamp is None:
         return None
+    if not stamp:
+        raise UpgradeError("the install stamp is unreadable (an interrupted install): reinstall with install.sh")
     return {"version": __version__, "commit": stamp.get("sha"), "ref": stamp.get("ref"),
             "repository": stamp.get("repository") or UPSTREAM}
 
@@ -55,11 +65,11 @@ def _run(argv: list[str], cwd: Path | None = None) -> str:
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     env.update(GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
     try:
-        done = subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True, timeout=300)
+        done = subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True, timeout=600)
     except FileNotFoundError:
         raise UpgradeError(f"{argv[0]} is not installed") from None
     except subprocess.TimeoutExpired:
-        raise UpgradeError(f"{' '.join(argv[:3])} … did not finish within 300 s") from None
+        raise UpgradeError(f"{' '.join(argv[:3])} … did not finish within 600 s") from None
     if done.returncode:
         said = (done.stderr or done.stdout).strip().splitlines()
         raise UpgradeError(said[-1] if said else f"{' '.join(argv[:3])} … failed")
@@ -82,6 +92,13 @@ def remote_commit(repository: str, ref: str) -> str | None:
     return None
 
 
+def _commit_of(tree: Path) -> str | None:
+    try:
+        return _run(["git", "-C", str(tree), "rev-parse", "HEAD"]).strip() or None
+    except UpgradeError:
+        return None
+
+
 def local_identity(directory: Path) -> dict:
     """A local tree's commit and the version its manifest declares; a plain directory has a version and no commit."""
     version = None
@@ -89,11 +106,7 @@ def local_identity(directory: Path) -> dict:
         version = tomllib.loads((directory / "pyproject.toml").read_text()).get("project", {}).get("version")
     except (OSError, ValueError):
         pass
-    try:
-        commit = _run(["git", "-C", str(directory), "rev-parse", "HEAD"]).strip() or None
-    except UpgradeError:
-        commit = None  # not a repository: a directory install has a version and nothing to compare by commit
-    return {"kind": "path", "source": str(directory), "version": version, "commit": commit, "ref": None}
+    return {"kind": "path", "source": str(directory), "version": version, "commit": _commit_of(directory), "ref": None}
 
 
 def target(source_path: str | None, ref: str | None) -> dict:
@@ -105,7 +118,8 @@ def target(source_path: str | None, ref: str | None) -> dict:
         return local_identity(directory)
     installed = installed_identity()
     if installed is None:
-        raise UpgradeError("no install stamp: this installation was not made by install.sh, so pass --ref or --path")
+        raise UpgradeError("no install stamp: this installation was not made by install.sh, so pass --path "
+                           "(or reinstall with install.sh, which stamps what it installs)")
     wanted_ref = ref or installed.get("ref")
     if not wanted_ref:
         raise UpgradeError(f"the stamp records no ref; pass --ref against {installed['repository']}")
@@ -115,20 +129,42 @@ def target(source_path: str | None, ref: str | None) -> dict:
     return {"kind": "ref", "source": installed["repository"], "version": None, "commit": commit, "ref": wanted_ref}
 
 
-def install_argv(wanted: dict) -> list[str]:
-    """The exact reinstall command, built from the target alone so `--check` can print it without running it."""
-    source = (wanted["source"] if wanted["kind"] == "path"
-              else f"git+{wanted['source']}@{wanted['commit']}")
-    return ["uv", "tool", "install", "--force", "--quiet", "--python", PYTHON, source]
-
-
 def same(installed: dict | None, wanted: dict) -> bool:
-    """Equal when the commits match, or — for a directory install, which has no commit — when the versions do."""
+    """Equal only when both sides name the same commit.
+
+    A version string is not evidence that the content matches — a directory export of another tree carries the same
+    version — so a target whose commit cannot be read compares unequal and is reinstalled.
+    """
     if installed is None:
         return False
-    if wanted.get("commit") and installed.get("commit"):
-        return wanted["commit"] == installed["commit"]
-    return bool(wanted.get("version")) and wanted["version"] == installed.get("version")
+    return bool(wanted.get("commit")) and wanted["commit"] == installed.get("commit")
+
+
+def checkout(wanted: dict, work: Path) -> Path:
+    """Build the target the way `install.sh` does: a checkout stamped with what it is, so the install can say so."""
+    tree = work / "checkout"
+    if wanted["kind"] == "path":
+        shutil.copytree(wanted["source"], tree, symlinks=True)
+        repository = Path(wanted["source"]).as_uri()
+    else:
+        _run(["git", "clone", "--quiet", wanted["source"], str(tree)])
+        _run(["git", "-C", str(tree), "checkout", "--quiet", wanted["commit"]])
+        repository = wanted["source"]
+    commit = _commit_of(tree)
+    if wanted.get("commit") and commit != wanted["commit"]:
+        raise UpgradeError(f"the checkout is at {commit or 'no commit'}, not {wanted['commit']}")
+    if commit is None:
+        return tree  # a plain directory: it installs unstamped, and `--check` will keep saying so
+    package = tree / "src/dkify"
+    if not package.is_dir():
+        raise UpgradeError(f"{wanted['source']} is not a dkify source tree: no src/dkify")
+    (package / "_build.json").write_text(json.dumps({"sha": commit, "ref": wanted.get("ref"), "repository": repository})
+                                        + "\n")
+    return tree
+
+
+def install_argv(tree: Path) -> list[str]:
+    return ["uv", "tool", "install", "--force", "--quiet", "--python", PYTHON, str(tree)]
 
 
 def tool_bin() -> Path:
@@ -143,26 +179,36 @@ def run(args) -> int:
 
     try:
         wanted = target(args.path, args.ref)
+        installed = installed_identity()
     except UpgradeError as exc:
         emit.event("upgrade.target", str(exc))
         return 2
-    installed = installed_identity()
     emit.event("upgrade.target", f"installed {describe(installed)}; target {describe(wanted)}")
     if same(installed, wanted):
         emit.event("upgrade.result", f"already at {describe(wanted)}")
         return 0
-    argv = install_argv(wanted)
     if args.check:
-        emit.event("upgrade.install", f"would run: {' '.join(argv)}")
+        emit.event("upgrade.install", f"would run: uv tool install --force --quiet --python {PYTHON} "
+                                      f"<stamped checkout of {wanted['source']}>")
         return 1
-    emit.event("upgrade.install", f"running: {' '.join(argv)}")
+    with tempfile.TemporaryDirectory(prefix="dkify-upgrade-") as work:
+        try:
+            tree = checkout(wanted, Path(work))
+        except UpgradeError as exc:
+            emit.event("upgrade.result", f"{exc}; nothing was installed")
+            return 2
+        emit.event("upgrade.install", f"running: {' '.join(install_argv(tree))}")
+        try:
+            _run(install_argv(tree))
+        except UpgradeError as exc:
+            emit.event("upgrade.result", f"{exc}; the previous installation is unchanged")
+            return 2
+    binary = tool_bin() / "dkify"
     try:
-        _run(argv)
-        binary = tool_bin() / "dkify"
         _run([str(binary), "setup", "--sync-all"])  # the new binary publishes the share; this process never does
         reported = _run([str(binary), "--version"]).strip()
     except UpgradeError as exc:
-        emit.event("upgrade.result", f"{exc}; the previous installation is unchanged")
+        emit.event("upgrade.result", f"the tool was installed but its share refresh failed: {exc}")
         return 2
     emit.event("upgrade.result", f"installed {reported}")
     return 0

@@ -37,8 +37,12 @@ def tree(tmp_path: Path, version: str = "3.20.1") -> Path:
 def test_an_unstamped_checkout_has_no_identity(monkeypatch):
     stamp(monkeypatch, None)
     assert upgrade.installed_identity() is None
+
+
+def test_an_unreadable_stamp_is_refused_not_confused_with_a_missing_one(monkeypatch):
     stamp(monkeypatch, {})
-    assert upgrade.installed_identity() is None
+    with pytest.raises(upgrade.UpgradeError, match="unreadable"):
+        upgrade.installed_identity()
 
 
 def test_the_stamp_is_the_identity_and_the_hub_is_the_default_repository(monkeypatch):
@@ -81,23 +85,51 @@ def test_a_plain_directory_has_a_version_and_no_commit(tmp_path, monkeypatch):
     assert identity["version"] == "3.20.1" and identity["commit"] is None
 
 
-def test_the_install_command_names_the_exact_build():
-    path = {"kind": "path", "source": "/hub/packages/py/dkify", "commit": None, "version": "3.20.1"}
-    assert upgrade.install_argv(path) == ["uv", "tool", "install", "--force", "--quiet", "--python", "3.14",
-                                          "/hub/packages/py/dkify"]
-    ref = {"kind": "ref", "source": upgrade.UPSTREAM, "commit": SHA, "version": None}
-    assert upgrade.install_argv(ref)[-1] == f"git+{upgrade.UPSTREAM}@{SHA}"
+def test_the_install_command_installs_a_stamped_checkout():
+    assert upgrade.install_argv(Path("/tmp/checkout")) == ["uv", "tool", "install", "--force", "--quiet",
+                                                           "--python", "3.14", "/tmp/checkout"]
 
 
 @pytest.mark.parametrize("installed, wanted, equal", [
     (None, {"commit": SHA}, False),
     ({"commit": SHA}, {"commit": SHA}, True),
     ({"commit": SHA}, {"commit": OTHER}, False),
-    ({"version": "3.20.1", "commit": None}, {"version": "3.20.1", "commit": None}, True),
-    ({"version": "3.20.1", "commit": None}, {"version": "3.20.0", "commit": None}, False),
+    ({"version": "3.20.1", "commit": None}, {"version": "3.20.1", "commit": None}, False),   # a version is not evidence
+    ({"version": "3.20.1", "commit": SHA}, {"version": "3.20.1", "commit": None}, False),     # fail closed
 ])
-def test_identity_equality_prefers_the_commit(installed, wanted, equal):
+def test_identity_equality_needs_the_commit(installed, wanted, equal):
     assert upgrade.same(installed, wanted) is equal
+
+
+def test_a_checkout_is_stamped_with_what_it_is(tmp_path, monkeypatch):
+    source = tree(tmp_path)
+    (source / "src/dkify").mkdir(parents=True)
+    monkeypatch.setattr(upgrade, "_run", lambda *a, **k: SHA + "\n")
+    wanted = {"kind": "path", "source": str(source), "commit": SHA, "ref": None, "version": "3.20.1"}
+    work = tmp_path / "work"
+    work.mkdir()
+    built = upgrade.checkout(wanted, work)
+    stamp = json.loads((built / "src/dkify/_build.json").read_text())
+    assert stamp == {"sha": SHA, "ref": None, "repository": source.as_uri()}
+
+
+def test_a_plain_directory_installs_unstamped(tmp_path, monkeypatch):
+    source = tree(tmp_path)
+    monkeypatch.setattr(upgrade, "_run", lambda *a, **k: (_ for _ in ()).throw(upgrade.UpgradeError("not a repository")))
+    work = tmp_path / "work"
+    work.mkdir()
+    built = upgrade.checkout({"kind": "path", "source": str(source), "commit": None, "ref": None}, work)
+    assert not (built / "src/dkify/_build.json").exists()
+
+
+def test_a_wrong_checkout_commit_is_refused(tmp_path, monkeypatch):
+    source = tree(tmp_path)
+    (source / "src/dkify").mkdir(parents=True)
+    monkeypatch.setattr(upgrade, "_run", lambda *a, **k: OTHER + "\n")
+    work = tmp_path / "work"
+    work.mkdir()
+    with pytest.raises(upgrade.UpgradeError, match="not"):
+        upgrade.checkout({"kind": "path", "source": str(source), "commit": SHA, "ref": None}, work)
 
 
 def test_check_reports_a_difference_and_installs_nothing(tmp_path, monkeypatch):
