@@ -106,7 +106,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
 
 def cmd_feature(args: argparse.Namespace) -> int:
-    from dkify import features
+    from dkify import features, intent
 
     project = paths.require_project()
     try:
@@ -128,6 +128,9 @@ def cmd_feature(args: argparse.Namespace) -> int:
         else:
             info = {"feature": features.active(project), "features": features.all_features(project)}
             emit.say(f"active: {info['feature'] or '(none)'}   all: {', '.join(info['features']) or '(none)'}")
+    except intent.IntentError as exc:  # the contract: a --brief that cannot be read exits 2, a refusal exits 1
+        emit.event("error", str(exc), log=False)
+        return 2
     except (features.FeatureError, FileExistsError) as exc:
         emit.event("error", str(exc), log=False)
         return 1

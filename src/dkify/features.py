@@ -101,10 +101,7 @@ def check_brief(brief: Path) -> None:
     """Refuse a brief that `dkify intent check` refuses, naming the same first violation."""
     from dkify import intent
 
-    try:
-        found = intent.first_violation(intent.Document(brief))
-    except intent.IntentError as exc:
-        raise FeatureError(str(exc)) from None
+    found = intent.first_violation(intent.Document(brief))  # an unreadable path stays an IntentError: exit 2
     if found is not None:
         raise FeatureError(f"{brief}: {found.code}: {found.message} (line {found.line}) — {found.fix}")
 

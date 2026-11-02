@@ -88,5 +88,6 @@ def test_a_missing_brief_is_refused(tmp_path):
     project = _project(tmp_path)
 
     done = _run(project, "--json", "feature", "new", "probe", "--brief", str(project / "nope.md"), "--no-branch")
-    assert done.returncode == 1 and "nope.md" in (done.stdout + done.stderr)
+    assert done.returncode == 2, "the contract gives an unreadable brief exit 2, not a refusal's 1"
+    assert "nope.md" in (done.stdout + done.stderr)
     assert not (project / ".dk" / "specs").exists()
