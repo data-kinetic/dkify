@@ -219,3 +219,28 @@ def test_an_unnamed_risk_is_not_a_risk_class(project):
 
     done = run("intent", "split", "001")
     assert done.returncode == 2 and "needs no split" in done.stdout, done.stdout + done.stderr
+
+
+def test_a_taken_destination_writes_no_earlier_child(tmp_path, monkeypatch):
+    """The collision is on the second child: the first must not be left on disk, and the parent stays as it was."""
+    from dkify import intent
+
+    directory = tmp_path / ".dk" / "intents"
+    directory.mkdir(parents=True)
+    parent = directory / "001-six.md"
+    parent.write_text(INTENT.format(workstreams="\n".join(workstream(n) for n in range(1, 7))))
+    doc = intent.Document(parent)
+    groups = intent.split_plan(doc)
+    assert len(groups) == 2
+
+    base = 50
+    monkeypatch.setattr(intent, "next_number", lambda project: base)
+    name = lambda group: intent.slugify(intent.child_title(doc, group)) or "shard"  # noqa: E731
+    second = directory / f"{base + 1:03d}-{name(groups[1])}.md"
+    second.write_text("occupied\n")
+
+    with pytest.raises(intent.IntentError, match="already exists"):
+        intent.apply_split(doc, groups)
+
+    assert not (directory / f"{base:03d}-{name(groups[0])}.md").exists(), "the first child must not be written"
+    assert 'status: "draft"' in parent.read_text(), "the parent must not be superseded"

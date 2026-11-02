@@ -154,3 +154,13 @@ def test_a_finding_seed_prefers_the_records_own_words(tmp_path, monkeypatch):
 
     _, said = from_source("ffff0000")
     assert said == "the graph leg refuses a cycle twice"
+
+
+def test_an_issue_body_is_seeded_like_a_file():
+    """One paragraph, marked where it was cut: the issue path used to insert the whole body."""
+    from dkify.intent import SEED_WORDS, seed_text
+
+    body = "# not a heading for the seed\n\n" + " ".join(f"word{i}" for i in range(SEED_WORDS + 30)) + "\n\n" + "second paragraph"
+    said = seed_text(body)
+    assert said.endswith(" …"), said[-20:]
+    assert "second paragraph" not in said

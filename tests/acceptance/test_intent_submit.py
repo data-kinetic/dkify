@@ -155,3 +155,19 @@ def test_without_a_git_identity_nothing_is_committed(tmp_path):
     assert "git has no user.name/user.email" in done.stdout + done.stderr
     assert len(log) == 1, "nothing may be committed"
     assert 'status: "draft"' in (tmp_path / ".dk" / "intents" / "001-small.md").read_text()
+
+
+def test_a_failing_commit_leaves_the_intent_draft(repo):
+    """A hook that rejects the commit must not leave `status: ready` behind with the change staged."""
+    root, run, log = repo
+    hook = root / ".git" / "hooks" / "pre-commit"
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
+
+    done = run("intent", "submit", "001")
+
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert len(log()) == 1, "the commit must not land"
+    assert 'status: "draft"' in (root / ".dk" / "intents" / "001-small.md").read_text()
+    assert "001-small" not in subprocess.run(["git", "diff", "--cached", "--name-only"], cwd=root,
+                                             capture_output=True, text=True).stdout

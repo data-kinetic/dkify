@@ -430,6 +430,11 @@ def body_for(kind: str) -> str:
     return "\n".join(kept).strip() + "\n"
 
 
+def seed_text(text: str) -> str:
+    """The one paragraph a seed takes, whichever source it came from: an issue body and a file behave the same."""
+    return first_paragraph(COMMENT.sub("", text))
+
+
 def incident_text(record: dict) -> str:
     """What a record says, for a seed: its own words when it has them, else the summary plus where it happened."""
     said = str(record.get("text") or record.get("message") or "").strip()
@@ -447,7 +452,7 @@ def from_source(source: str) -> tuple[str, str]:
             document = json.loads(done)
         except ValueError:
             raise IntentError(f"gh returned no issue for {source}") from None
-        return str(document.get("title") or ""), str(document.get("body") or "")
+        return str(document.get("title") or ""), seed_text(str(document.get("body") or ""))
     finding = FINDING.match(source.rsplit("/", 1)[-1].removesuffix(".json"))
     if finding:
         from dkify import feedback
@@ -461,7 +466,7 @@ def from_source(source: str) -> tuple[str, str]:
         raise IntentError(f"--from {source}: not an issue URL, a file, or a finding id")
     text = path.read_text(encoding="utf-8")
     heading = next((line[2:] for line in text.splitlines() if line.startswith("# ")), path.stem)
-    return heading.strip(), first_paragraph(COMMENT.sub("", text))
+    return heading.strip(), seed_text(text)
 
 
 SEED_WORDS = 60
@@ -773,9 +778,10 @@ def apply_split(parent: Document, groups: list[dict]) -> list[Path]:
         if found is not None:
             raise IntentError(f"{path.name} would fail the gate: {found.code}: {found.message} "
                               f"(line {found.line}) — {found.fix}; nothing was written")
-    for path, text in planned:
+    for path, _ in planned:  # every destination first: a collision on the second must not leave the first written
         if path.exists():
             raise IntentError(f"{path.name} already exists; nothing was written")
+    for path, text in planned:
         path.write_text(text)
     written = [path for path, _ in planned]
     text = parent.text
@@ -833,13 +839,15 @@ def run_split(args) -> int:
 
 
 def _git(project: Path, *argv: str) -> str:
-    import subprocess
+    """Run one git command the way the rest of dkify does: `proc.run` gives it a process group, so a hook it starts
+    cannot outlive the call, and a timeout ends the group rather than leaving orphans behind."""
+    from dkify import proc
 
-    done = subprocess.run(["git", *argv], cwd=project, capture_output=True, text=True, timeout=120)
-    if done.returncode:
-        said = (done.stderr or done.stdout).strip().splitlines()
+    code, out, err, _ = proc.run(["git", *argv], cwd=project, timeout=120)
+    if code:
+        said = (err or out).decode(errors="replace").strip().splitlines()
         raise IntentError(f"git {argv[0]} failed: {said[-1] if said else 'no output'}")
-    return done.stdout
+    return out.decode(errors="replace")
 
 
 def set_status(doc: Document, status: str) -> None:
@@ -874,9 +882,10 @@ def run_submit(args) -> int:
                             "(`git config user.name \"…\"`, `git config user.email \"…\"`) — nothing was committed",
                    log=False)
         return 2
+    relative = str(doc.path.relative_to(project))
+    original = doc.path.read_text(encoding="utf-8")
     try:
         set_status(doc, "ready")
-        relative = str(doc.path.relative_to(project))
         if not _git(project, "status", "--porcelain", "--", relative).strip():
             emit.result({"intent": doc.path.stem, "path": str(doc.path), "status": "ready", "commit": None},
                         f"{doc.path.stem} is already ready and committed. Next: /dk-auto {doc.path}")
@@ -884,6 +893,12 @@ def run_submit(args) -> int:
         _git(project, "add", "--", relative)
         _git(project, "commit", "-q", "-m", f"docs({doc.path.stem}): submit the intent", "--", relative)
     except (IntentError, ValueError) as exc:
+        if doc.path.read_text(encoding="utf-8") != original:
+            doc.path.write_text(original)  # a commit that failed must not leave the intent `ready`
+            try:
+                _git(project, "reset", "-q", "--", relative)
+            except IntentError:
+                pass
         emit.event("error", str(exc), log=False)
         return 2
     emit.result({"intent": doc.path.stem, "path": str(doc.path), "status": "ready", "commit": _git(project, "rev-parse", "--short", "HEAD").strip()},
