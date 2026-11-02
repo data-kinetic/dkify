@@ -2,7 +2,7 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
-## Unreleased
+## 3.20.1 (2026-11-02)
 
 - The seeded `dk.yml` builds dkify from a commit written in its text (`DKIFY_COMMIT` and the checkout's `ref:`, which `dkify init` renders from its own build commit), pins every action to a commit and checks every download against a hash; the job fails when the commit, the checkout and `.github/dkify.pin` disagree, and names `DKIFY_TOKEN` when the private checkout fails. To adopt it, delete `dk.yml` and `.github/dkify.pin` and run `dkify init --force --ci` (#825).
 - `task verify` no longer takes another session's work: an undeclared edit to an existing file, or any undeclared staged file, changed since `task begin` is named and left alone, neither committed nor rolled back (#752, #754). A new, unstaged undeclared file (a helper or test the task wrote) is committed with the task, but a red verify or abandon never removes it, since it may be another session's. `[verify] undeclared` is `new` (default), `leave` (every undeclared change left alone) or `commit` (the old sweep); a row with no declared files and a swarm lane's own worktree commit everything.
@@ -10,6 +10,12 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
 - `task verify`'s red path keeps the whole attempt: `diff-at-failure.patch` carries new files with their content, so `git apply` brings them back (#872). A green verify archives the `environment failure` blockers verify recorded for that task to `memory/archive/blockers-resolved.md`, leaving a pointer line (#796). A deleted tracked file under an ignored directory (`__pycache__/`) commits instead of failing `git add` (#888).
 - plan-gate judges a Codex shell call's relative writes in its `workdir` when the hook payload carries one (#889), and a `gh … --jq`/`-q`/`--template` filter is data, so a `>` in it is no write; a redirect after it still is.
 - `dkify stage status` lists open due lines from verification notes, and the tasks the build plan or no stage names (#757).
+- **3.20 is the hub line.** From this version dkify is developed at `packages/py/dkify` in `data-kinetic/dk`
+  (imported by `git subtree` with its full history on 2026-11-02); `data-kinetic/dkify` becomes a mirror at the
+  public split. The jump from 3.10 marks the break: 3.20.x keeps every `requires.dkify: ">=3.x,<4"` plugin and
+  harness manifest valid while the 3.20 series removes what the hub no longer needs (the self-upgrade and
+  recovery machinery, the release-image workflow, the marketplace commands) and adds `dkify intent`. Each removal
+  is its own entry below when it lands; nothing is removed in this version.
 
 ## 3.10.1 (2026-10-21)
 
