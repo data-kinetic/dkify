@@ -97,6 +97,18 @@ def slugify(text: str) -> str:
 FEATURE_REF = re.compile(r"(?:^|/)(\d{3})-[a-z0-9]")
 
 
+def check_brief(brief: Path) -> None:
+    """Refuse a brief that `dkify intent check` refuses, naming the same first violation."""
+    from dkify import intent
+
+    try:
+        found = intent.first_violation(intent.Document(brief))
+    except intent.IntentError as exc:
+        raise FeatureError(str(exc)) from None
+    if found is not None:
+        raise FeatureError(f"{brief}: {found.code}: {found.message} (line {found.line}) — {found.fix}")
+
+
 def taken_numbers(project: Path) -> list[int]:
     """Feature numbers other clones already use (#523, #704): the name of every local and remote-tracking branch,
     the `.dk/specs/NNN-*` directories in the tree of each of those refs and of the remote's live branches
@@ -120,7 +132,14 @@ def taken_numbers(project: Path) -> list[int]:
     return [int(m[1]) for n in names if (m := FEATURE_REF.search(n))]
 
 
-def create(project: Path, short_name: str, *, branch: bool = True) -> dict:
+def create(project: Path, short_name: str, *, branch: bool = True, brief: Path | None = None) -> dict:
+    """Write the feature directory. With a brief, the intent must pass `dkify intent check` first.
+
+    The gate lives here because every planning run calls this: `/dk-auto` and `/dk-specify` both create the feature
+    before reading the brief, so a brief that fails its shape check never gets a directory to be planned into.
+    """
+    if brief is not None:
+        check_brief(brief)
     slug = slugify(short_name)
     if not slug:
         raise FeatureError(f"{short_name!r} has no usable characters for a feature name")

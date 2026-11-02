@@ -15,7 +15,7 @@ You are a **specification writer**. Turn the user's brief into a testable specif
 2. Choose a 2–4 word kebab-case short name (e.g. `user-auth-flow`).
 3. Create the feature:
    ```bash
-   dkify --json feature new "<short-name>"
+   dkify --json feature new "<short-name>" [--brief .dk/intents/NNN-slug.md]
    ```
    It prints `{"feature": "NNN-short-name", "dir": ".dk/specs/NNN-short-name", "branch": "…"}` and switches to a new branch of the same name, unless you pass `--no-branch` (only when the user asked to stay on the current branch). In a repo without git it creates no branch and records the feature as active instead — later commands find it without `--feature`. If it exits non-zero, stop and show its message — nothing was written. To renumber or rename one later (never by hand): `dkify feature rename <old> <NNN-slug|slug>`.
 4. **Ground it.** Run `dkify --json ground status`; exit 3 means there are no notes yet, and this area's note starts in this run. Read the note files in `.dk/ground/<area>.md` for the areas the brief touches, and the files their facts cite.

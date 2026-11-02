@@ -111,7 +111,8 @@ def cmd_feature(args: argparse.Namespace) -> int:
     project = paths.require_project()
     try:
         if args.action == "new":
-            info = features.create(project, args.name, branch=not args.no_branch)
+            info = features.create(project, args.name, branch=not args.no_branch,
+                                   brief=Path(args.brief) if args.brief else None)
         elif args.action == "use":
             name = features.resolve(project, args.name).name
             features.set_active(project, name)
@@ -263,6 +264,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("new", nargs="?", help="`rename` only: NNN-slug, or a slug that keeps the number")
     p.add_argument("--no-branch", action="store_true",
                    help="stay on the current branch (automatic when the repo has no git)")
+    p.add_argument("--brief", metavar="PATH",
+                   help="an intent to plan: it must pass `dkify intent check` before anything is written")
     p.set_defaults(fn=cmd_feature)
 
     p = sub.add_parser("path", help="print the resolved path of a shared file (override > machine > central > packaged)")
