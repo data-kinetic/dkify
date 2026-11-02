@@ -42,57 +42,32 @@ A `sync` that fails on a dkify bug restores the tree and records an incident wit
 
 **A second dkify beside the default one.** `DKIFY_HOME` moves dkify's home (share, shim, project registry) away from `~/.dk`. A hooks file that git may track (`.codex/hooks.json`, and `.claude/settings.json` when `commit_renders = true`) then still holds no path of your machine. Its commands read `PATH="${DKIFY_HOME:-$HOME/.dk}/bin:$PATH" dkify hook …`, so the file works for everyone who has it: the shim of the session's `DKIFY_HOME` answers, else the one in `~/.dk`, else the `dkify` on `PATH`. Start your agent with the same `DKIFY_HOME`, or keep a `dkify` on `PATH` that reaches that install; if neither is true, a hook reaches another dkify or none. `.claude/settings.local.json` is yours alone and keeps the shim's full path. With dkify in `~/.dk` nothing changes: the hooks stay `"$HOME/.dk/bin/dkify" hook …`.
 
-## Reviewed upgrade
+## Moving the installation
 
-`dkify upgrade --check` compares the installed and trusted upstream identities, including a new commit with the same version. The default target is `main`; `--ref` accepts a branch, tag or full commit. Discovery requires trusted source evidence; cached staging is not a general offline discovery guarantee. Unknown provenance or missing source evidence is a precondition failure, never “up to date.”
+`dkify upgrade` moves this machine to another build by reinstalling it. An installation is reproducible from the
+source `install.sh` stamped into it (`_build.json`: commit, ref, repository), so there is no plan to review, nothing
+to resume and nothing to roll back — reinstalling the ref you came from is the recovery.
 
 ```bash
-dkify upgrade --check
-dkify upgrade --plan /private/path/upgrade.json --all
-# Review the private plan, findings, excluded roots and action_digest first.
-dkify upgrade --apply /private/path/upgrade.json --yes
+dkify upgrade --check                             # installed and target identity, and the exact command; changes nothing
+dkify upgrade --ref v3.20.1                       # reinstall that tag from the stamped repository
+dkify upgrade --path ~/Code/dk/packages/py/dkify  # reinstall from a local tree
 ```
 
-Use repeated `--project /absolute/registered/root` instead of `--all` to select roots. Omitting both selects no project migrations. Selection does not isolate the shared runtime: excluded, unreachable and unregistered consumers still use the changed installation, with compatibility unverified. Known active tasks, swarms and worktrees block activation; stop external agent sessions before the fresh check. No registry entry is silently pruned by this workflow.
+- No flag targets the source the installation was made from; `--ref` overrides the ref; `--path` replaces the source.
+  `--ref` accepts a branch, tag or full commit. An unknown ref, a missing path or an unstamped installation is a
+  precondition failure (exit 2), never "up to date".
+- The command runs `uv tool install` and then the newly installed binary's `setup --sync-all`, in the order
+  `install.sh` runs them. If the install fails, the previous installation is unchanged.
+- `install.sh` still works and is the answer when no dkify runs at all: `DKIFY_REF=<tag> bash install.sh`.
+- One runtime serves every registered project, so an upgrade changes all of them. A second dkify still needs its own
+  `DKIFY_HOME`; the shim rules above apply unchanged.
+- Check the result per project with `dkify --version` and `dkify --json doctor`. Doctor renders state and can hydrate
+  caches, so it is not a byte-for-byte audit.
 
-On a terminal, `dkify upgrade` offers project selection, review, back/cancel and explicit consent; curses has a numbered-prompt fallback. With redirected input/output or global `--json`, it defaults to check and never waits for a decision. Mutations require `--yes` in automation. That flag records consent to the exact immutable target, actions and shared impact; it bypasses no ownership, activity, stale-input or recovery check. Do not edit the original plan: changed inputs need a fresh plan and review.
-
-### Support matrix
-
-| Surface | Reviewed automatic support | Preserved/manual route |
-|---|---|---|
-| Shared activation | Verified noneditable `uv-tool` source install with complete artifact/ownership evidence; exact measured environment below | Editable, unknown-provenance, foreign/modified environments or unmeasured platforms: preview and manual installation after backup/review |
-| Modern `.dk/config.toml` project | Target-supported, ownership-proven generated files and managed AGENTS block; reversible `sync.preview.v1` actions | Edited/foreign files, dirty overlapping paths and malformed ownership stay unchanged for review |
-| TOML settings | Classify all layers/origins, inherited default changes, explicit choices and server locks; preserved known values can be verified | No automatic TOML key/value conversion in v1. Unknown/deprecated/unsupported choices require a reviewed `config set`/`unset` or manual patch and fresh plan |
-| Machine share and shim | Owned publication with additive build/share receipts; same-version commit changes are recognized; caches retained | Modified share/shim and unknown global folders remain for manual review; upgrade does not run setup’s legacy purge |
-| Agents, hooks, CI and policy | Render selected configured supported adapters; retain explicit agent/model choices | Missing binaries, exact hook trust, CI pins/workflows and memory repairs need separate action; no provider/credential installation |
-| Historical 3.x/YAML | No automatic conversion | Use the 3.8.x adoption bridge or manual route below; unrelated application manifests are ordinary files |
-
-Automatic activation is deliberately restricted to **macOS 26.5.1 arm64**, **uv 0.12.6 (`7938ca5d5`, aarch64-apple-darwin)**, **Python 3.12.14 or 3.14.7**, and **PyYAML 6.0.3**. Preparation must also prove the actual old installation reconstructs offline and matches its reviewed bytes/modes. A successful reconstruction on another combination does not expand this measured activation allowlist. Retained private reconstruction wheels are recovery artifacts, not published distribution wheels.
-
-### Recovery and completion
-
-Plans and run material are private: `$DKIFY_HOME/upgrades/<run-id>/` (default `~/.dk/upgrades/`), directories 0700 and sensitive files 0600. Keep the original plan, `run.json`, backups, recovery evidence/artifacts and controller until recovery is no longer needed. Preparation verifies offline reconstruction before activation and retains an external base-Python controller outside the replaced tool environment.
-
-If the CLI still runs, inspect the run’s findings, then use `dkify upgrade --resume RUN_ID --yes` to continue the pinned remaining scope, or `dkify upgrade --rollback RUN_ID --yes` to review/restore compatible surfaces in reverse order. Both require fresh operation-specific consent/checks. Reapplying a completed plan verifies postimages and reports no further changes; a restored run rejects forward apply/resume and needs a fresh plan.
-
-If `dkify` is unavailable, read the **run-root `recovery-command.txt`** and execute its exact retained command from a trusted shell after reviewing the paths. It includes the quoted `DKIFY_HOME` assignment and absolute base-Python invocation for the retained rollback controller; it does not require importing the failed tool environment. Keep its quoting intact. The nested `recovery/recovery-command.txt` is a lower-level runtime helper; prefer the run-root controller so project/share restoration precedes old-runtime restoration. Do not invent a recovery CLI command on a missing binary.
-
-Recovery automatically handles measured, image-compatible installer interruptions. It refuses an unrecognized existing zero-byte/partial file, a subsequent edit, a missing/corrupt artifact or incompatible restoration rather than overwriting it. This is not universal power-loss recovery. For a refusal: stop work, preserve/copy the private run and affected environment, compare the named path and recorded images/modes with recovery evidence, and resolve only the identified conflict after review. If ownership cannot be established, manually reinstall the reviewed prior source/runtime into a separately backed-up installation, restore only reviewed project/share backups in compatible order, then run doctor/sync checks. Never delete the environment or force a helper merely to bypass image checks; report recovery as unverified until fresh proof passes.
-
-Completion lists every selected root and retains exclusions, warnings, validation and next actions:
-
-| Outcome | Meaning / next action |
-|---|---|
-| `verified` | Required target postimages and doctor/sync proof passed; advisory CI/model warnings can remain visible |
-| `deferred` | A manual action remains; review it with `$dk-upgrade` and create a fresh plan for new repairs |
-| `blocked` | Prerequisite or proof is unavailable; repair the named issue, then resume after review |
-| `awaiting-trust` | Approve the current hooks in the agent UI (Codex `/hooks`), then revalidate |
-| `failed` | Required validation failed; inspect evidence, repair/review or roll back |
-
-Exit 0 means current/successful plan/verified selected scope or restoration; exit 1 means update available, actionable findings, partial completion or recovery conflict; exit 2 means usage/precondition/missing consent/stale or unsupported evidence. A plan with findings is still useful. Excluded-root uncertainty and advisory warnings can coexist with completion of the selected scope. Global `--json` emits NDJSON. Signals follow the process-group contract and leave durable evidence; inspect the journal before retrying.
-
-Use `$dk-upgrade <plan-or-run-path>` in the current agent session for scoped alignment repairs. Optionally use `$dk-memory-audit <scope and report destination>` for evidence-linked recommendations. The audit leaves source memories and policy unchanged; applying its recommendations needs separate authorization. In Claude use `/dk-upgrade` and `/dk-memory-audit`.
+The reviewed plan/apply/resume/rollback transaction and its private run material (`$DKIFY_HOME/upgrades/<run-id>/`,
+recovery-command controllers, the measured activation allowlist) left in 3.20 with no successor; 3.19 and older remain
+the route for anyone who still needs it.
 
 ## A new project
 

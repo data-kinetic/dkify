@@ -2,6 +2,20 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
+## Unreleased — the 3.20 clean break
+
+- **The self-upgrade machinery is gone.** `upgrade.py`, `upgrade_bootstrap.py` and `upgrade_ui.py` (2,982 lines), the
+  three `dk.upgrade.*` contract documents and the eighteen test files that proved them are deleted. `dkify upgrade` is
+  now a reinstall: `--check` reports the difference and prints the exact command, `--ref`/`--path` choose the target,
+  and the command runs `uv tool install` followed by the new binary's `setup --sync-all`. Nothing is planned, resumed
+  or rolled back; `--plan`, `--apply`, `--resume`, `--rollback`, `--yes`, `--project` and `--all` are refused as
+  unknown arguments. `install.sh` is unchanged and needs no change.
+- **`dkify --help` and `dkify hook` obey the closed-pipe contract.** With a reader that has gone (`dkify … | head -1`)
+  both now end as every other command does — quietly, by SIGPIPE — instead of exiting 0 and 1. argparse's buffered
+  message is flushed inside the command, so EPIPE reaches the handler that already turns it into that exit.
+- **The `dk-upgrade` skill teaches the reinstall**, and both `AGENTS.md` lines say so: look with `--check`, reinstall
+  on the person's word, then prove the identity and the doctor findings.
+
 ## 3.20.1 (2026-11-02)
 
 - The seeded `dk.yml` builds dkify from a commit written in its text (`DKIFY_COMMIT` and the checkout's `ref:`, which `dkify init` renders from its own build commit), pins every action to a commit and checks every download against a hash; the job fails when the commit, the checkout and `.github/dkify.pin` disagree, and names `DKIFY_TOKEN` when the private checkout fails. To adopt it, delete `dk.yml` and `.github/dkify.pin` and run `dkify init --force --ci` (#825).

@@ -28,9 +28,9 @@ dkify init --agents codex             # choose claude, codex, omp or a comma-sep
 dkify doctor
 ```
 
-- **Review an update:** `dkify upgrade --check`, then `dkify upgrade --plan /private/path/upgrade.json --all`. Review before applying; see [support, recovery and legacy routes](UPGRADING.md#reviewed-upgrade). A local `DKIFY_SOURCE` stamp is not trusted upstream provenance for automatic activation.
-- **Use local source:** `DKIFY_SOURCE="$PWD" bash install.sh` from a local Git checkout. This deliberately records local provenance; it does not qualify for reviewed automatic activation.
-- **Choose a branch or tag:** run `DKIFY_REF='<approved-tag>' bash install.sh` from the downloaded checkout. The installer does not accept arbitrary commit SHAs; reviewed upgrade and CI pins have separate contracts.
+- **Move to another build:** `dkify upgrade --check` reports the difference and prints the exact command; `dkify upgrade --ref <tag>` (or `--path <tree>`) reinstalls from that source and republishes the share. There is no plan to review — an installation is reproducible from its source, so a reinstall is the recovery. See [moving the installation](UPGRADING.md#moving-the-installation). A local `DKIFY_SOURCE` stamp is not trusted upstream provenance.
+- **Use local source:** `DKIFY_SOURCE="$PWD" bash install.sh` from a local Git checkout. This deliberately records local provenance; it is not trusted upstream provenance.
+- **Choose a branch or tag:** run `DKIFY_REF='<approved-tag>' bash install.sh` from the downloaded checkout. The installer does not accept arbitrary commit SHAs; CI pins have their own contract.
 - **Runtime:** uv supplies Python 3.14; dkify requires Python 3.12 or newer.
 - **Check it:** `dkify --version` prints the version and commit, and `dkify doctor` checks the install. Ordinary setup/init/sync needs no DK-OS, Context Mode or private integration.
 - **Container option:** image visibility is separate from repository visibility. Use the digest and proof from a successful release-image workflow, when available; retain its `release-image-record` artifact with your pin. Availability and owner steps: [containers/dkify/README.md](containers/dkify/README.md).
@@ -55,7 +55,7 @@ Shortcuts and helpers:
 - `/dk-stage` shows where a feature stands.
 - `/dk-debug` works a failure through.
 - `/dk-harness` authors a harness.
-- `/dk-upgrade` helps align unresolved upgrade findings; `/dk-memory-audit` recommends repairs to memories and principles without rewriting their sources.
+- `/dk-upgrade` moves this machine's dkify to the build the pin names and proves what is running; `/dk-memory-audit` recommends repairs to memories and principles without rewriting their sources.
 
 ## What you get
 

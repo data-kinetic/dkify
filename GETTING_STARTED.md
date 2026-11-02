@@ -121,7 +121,7 @@ The dashboard uses the browser viewport and serves on loopback. If the default p
 dkify upgrade --check
 ```
 
-On a terminal, `dkify upgrade` provides project selection and a review/consent flow. For a saved plan and automation, follow [reviewed upgrade](UPGRADING.md#reviewed-upgrade). Shared runtime changes affect every consumer, including projects excluded from migrations. Automatic activation has a **narrow measured platform/runtime allowlist**; unsupported installations need the documented manual route. Modern generated files can be migrated, while settings, edited files, older formats, CI pins and hook trust retain explicit review requirements.
+`dkify upgrade` reinstalls the tool from the source the installation came from, or from a `--ref` or `--path`; `--check` reports the difference first and changes nothing. See [moving the installation](UPGRADING.md#moving-the-installation). One runtime serves every registered project, so an upgrade changes all of them.
 
 After an upgrade, `$dk-upgrade` (Claude: `/dk-upgrade`) helps align unresolved findings. `$dk-memory-audit` (Claude: `/dk-memory-audit`) audits memories and principles and recommends repairs; it leaves their sources unchanged until repairs are authorized.
 
