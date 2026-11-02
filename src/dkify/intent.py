@@ -552,6 +552,10 @@ def register(sub) -> None:
     check.add_argument("target", nargs="?", default=None, metavar="TARGET",
                        help="a path, or a number in .dk/intents/ (default: the highest intent that is not superseded)")
     check.set_defaults(fn=run_check)
+    split = actions.add_parser("split", help="propose one child intent per shippable group; write them only with --apply")
+    split.add_argument("target", metavar="NNN", help="the intent to cut: a path, or its number")
+    split.add_argument("--apply", action="store_true", help="write the children and supersede the parent")
+    split.set_defaults(fn=run_split)
 
 
 # ----------------------------------------------------------------------------- check
@@ -611,3 +615,130 @@ def run_check(args) -> int:
     found = report["violation"]
     emit.result(report, f"{found['code']}: {found['message']}\n  {doc.path.name}:{found['line']} — {found['fix']}")
     return 1
+
+# ----------------------------------------------------------------------------- split
+
+
+SHARD = 3  # workstreams per child; three keeps a child inside `one stage`'s 1,500 words in practice
+
+
+def needs_split(doc: Document) -> str | None:
+    """Why this intent should be cut, or None when it fits: the same reasons `check` refuses, plus mixed risk."""
+    if doc.body_words > APPETITE.get(str(doc.meta.get("appetite") or ""), max(APPETITE.values())):
+        return "the body is over its appetite"
+    blocks = doc.workstreams()
+    if len(blocks) > 5:
+        return f"{len(blocks)} workstreams; an intent carries at most five"
+    risks = {risk_class(doc.fields(block).get("Risk", "")) for *_, block in blocks}
+    if len({risk for risk in risks if risk}) > 1:
+        return "the workstreams carry different risk classes"
+    return None
+
+
+def risk_class(text: str) -> str:
+    """The first word of a Risk field: `medium: …` is a medium risk, and the sentence after it is the reason."""
+    first = (text.strip().lower().split(" ")[0].rstrip(":,") if text.strip() else "")
+    return first if first in ("low", "medium", "high") else "unknown"
+
+
+def split_plan(doc: Document) -> list[dict]:
+    """One child per shippable group: workstreams of the same risk class, at most SHARD per child, in order."""
+    groups: list[dict] = []
+    for line, number, title, _pri, block in doc.workstreams():
+        risk = risk_class(doc.fields(block).get("Risk", ""))
+        if not groups or groups[-1]["risk"] != risk or len(groups[-1]["workstreams"]) >= SHARD:
+            groups.append({"risk": risk, "workstreams": [], "titles": []})
+        groups[-1]["workstreams"].append((line, block))
+        groups[-1]["titles"].append((number, title))
+    return groups
+
+
+def child_title(parent: Document, group: dict) -> str:
+    first = group["titles"][0][1]
+    return f"{first} (from `{parent.path.stem}`)"
+
+
+def child_body(parent: Document, group: dict, *, index: int, total: int) -> str:
+    """A child keeps the parent's context and takes its own workstreams: one thing to plan, not a copy of everything."""
+    shard = "\n\n".join(f"### W{n}. {title} (P1)\n" + "\n".join(block).strip()
+                          for (n, title), (_line, block) in zip(group["titles"], group["workstreams"]))
+    parts = [f"# Intent: {child_title(parent, group)}"]
+    for name in ("Outcome", "Users and situation", "Current state (verified)"):
+        found = parent.section(name)
+        if found:
+            parts.append(f"## {name}\n" + "\n".join(found[1]).strip())
+    parts[0] += (f"\n\nThis is shard {index} of {total} of `{parent.path.stem}`: it carries that intent's context and "
+                 f"its own workstreams.")
+    parts.append("## Workstreams\n\n" + shard)
+    for name in ("Constraints", "Out of scope", "Known answers", "Decisions only a person makes", "Verification"):
+        found = parent.section(name)
+        if found:
+            parts.append(f"## {name}\n" + "\n".join(found[1]).strip())
+    carried = questions(parent)[:3]
+    if carried:
+        parts.append("## Open questions\n\n" + "\n".join(" ".join(text) for _line, text in carried))
+    return "\n\n".join(parts) + "\n"
+
+
+def write_child(parent: Document, group: dict, *, number: int, index: int, total: int, dependency: str | None) -> Path:
+    title = child_title(parent, group)
+    name = slugify(title) or "shard"
+    fields = {**{k: parent.meta.get(k) for k in REQUIRED if k not in ("id", "title", "status", "features")},
+              "id": f"{number:03d}", "title": title, "status": "draft", "appetite": "one stage", "features": []}
+    if dependency:
+        fields["depends_on"] = [dependency]
+    path = parent.path.parent / f"{number:03d}-{name}.md"
+    path.write_text(frontmatter(fields) + "\n" + child_body(parent, group, index=index, total=total))
+    return path
+
+
+def apply_split(parent: Document, groups: list[dict]) -> list[Path]:
+    """Write the children, then mark the parent superseded — the order a reader sees: children first, parent last."""
+    written: list[Path] = []
+    dependency = None
+    for index, group in enumerate(groups, 1):
+        number = next_number(parent.path.parent.parent.parent)
+        written.append(write_child(parent, group, number=number, index=index, total=len(groups), dependency=dependency))
+        dependency = written[-1].stem
+    text = parent.text
+    meta_line = f"superseded_by: {json.dumps(written[0].stem)}"
+    if "\nsuperseded_by:" in text:
+        text = re.sub(r"^superseded_by:.*$", meta_line, text, flags=re.M)
+    else:
+        text = re.sub(r'^(status: .*)$', f'\\1\n{meta_line}', text, count=1, flags=re.M)
+    text = re.sub(r"^status: .*$", 'status: "superseded"', text, count=1, flags=re.M)
+    parent.path.write_text(text)
+    return written
+
+
+def run_split(args) -> int:
+    from dkify import emit
+
+    project = paths.find_project()
+    if project is None:
+        emit.event("error", "not a dkify project: run `dkify init` here first", log=False)
+        return 2
+    try:
+        doc = Document(resolve(project, args.target))
+    except IntentError as exc:
+        emit.event("error", str(exc), log=False)
+        return 2
+    reason = needs_split(doc)
+    if reason is None:
+        emit.event("error", f"{doc.path.stem} needs no split: {reason or 'it fits its appetite and one risk class'}", log=False)
+        return 2
+    groups = split_plan(doc)
+    if args.apply:
+        written = apply_split(doc, groups)
+        emit.result({"parent": doc.path.stem, "children": [path.stem for path in written], "reason": reason},
+                    f"{doc.path.stem} superseded by {len(written)} children:\n"
+                    + "\n".join(f"  {path.stem}" for path in written))
+        return 0
+    emit.result({"parent": doc.path.stem, "reason": reason,
+                 "children": [{"title": child_title(doc, group), "workstreams": [n for n, _ in group["titles"]]}
+                              for group in groups]},
+                f"{doc.path.stem} should be {len(groups)} intents ({reason}); nothing was written.\n"
+                + "\n".join(f"  {i}. {child_title(doc, group)} — W{[n for n, _ in group['titles']]} "
+                             f"(risk {group['risk']})" for i, group in enumerate(groups, 1))
+                + f"\nApply with: dkify intent split {doc.path.stem} --apply")
+    return 0

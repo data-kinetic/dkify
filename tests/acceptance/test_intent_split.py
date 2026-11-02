@@ -1,0 +1,124 @@
+"""`dkify intent split`: propose, then `--apply`, in a scratch project.
+
+The proposal writes nothing — that is the person's decision — and the children it writes have to pass `check`
+themselves, with `depends_on` set and the parent marked superseded.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+INTENT = '''---
+id: "001"
+title: "Six things get done together"
+kind: "feature"
+status: "draft"
+owner: "Test"
+created: "2026-11-02"
+updated: "2026-11-02"
+version: "1.0.0"
+appetite: "one stage"
+features: []
+---
+
+# Intent: six things get done together
+
+## Outcome
+
+Six things are done.
+
+## Users and situation
+
+Someone wants them.
+
+## Current state (verified)
+
+- nothing exists yet (`ls`, 2026-11-02)
+
+## Workstreams
+
+{workstreams}
+
+## Constraints
+
+- none
+
+## Out of scope
+
+- everything else
+
+## Known answers
+
+- the answer
+
+## Decisions only a person makes
+
+| Decision | Who | When |
+
+## Verification
+
+- `dkify intent check 001` exits 0
+
+## Open questions
+
+1. Which first? Default: the first.
+'''
+
+
+def workstream(n: int, risk: str = "low") -> str:
+    return (f"### W{n}. Do thing {n} (P1)\n\n- **Problem:** thing {n} is not done\n- **Do:** do thing {n}\n"
+            f"- **Don't:** skip it\n- **Done when:** `dkify intent check 001` exits 0\n- **Risk:** {risk}\n")
+
+
+@pytest.fixture
+def project(tmp_path):
+    (tmp_path / ".dk" / "intents").mkdir(parents=True)
+    (tmp_path / ".dk" / "config.toml").write_text('agents = ["claude"]\n')
+    path = tmp_path / ".dk" / "intents" / "001-six.md"
+    path.write_text(INTENT.format(workstreams="\n".join(workstream(n) for n in range(1, 7))))
+    env = {**os.environ, "DKIFY_HOME": str(tmp_path / "home")}
+
+    def run(*argv: str) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, "-m", "dkify", *argv], cwd=tmp_path, env=env, capture_output=True,
+                              text=True, timeout=120)
+
+    return tmp_path, run
+
+
+def test_a_proposal_writes_nothing(project):
+    root, run = project
+    before = sorted(p.name for p in (root / ".dk" / "intents").iterdir())
+    done = run("intent", "split", "001")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "nothing was written" in done.stdout and "--apply" in done.stdout
+    assert sorted(p.name for p in (root / ".dk" / "intents").iterdir()) == before
+
+
+def test_apply_writes_children_that_pass_and_supersede_the_parent(project):
+    root, run = project
+    done = run("intent", "split", "001", "--apply")
+    assert done.returncode == 0, done.stdout + done.stderr
+    names = sorted(p.name for p in (root / ".dk" / "intents").iterdir())
+    children = [name for name in names if not name.startswith("001-")]
+    assert len(children) == 2, names  # six workstreams, three per child
+    for name in children:
+        checked = run("intent", "check", str(root / ".dk" / "intents" / name))
+        assert checked.returncode == 0, name + checked.stdout + checked.stderr
+    parent = (root / ".dk" / "intents" / "001-six.md").read_text()
+    assert 'status: "superseded"' in parent
+    assert f"superseded_by: " in parent and children[0].removesuffix(".md") in parent
+    second = (root / ".dk" / "intents" / children[1]).read_text()
+    assert "depends_on:" in second and children[0].removesuffix(".md") in second
+
+
+def test_an_intent_that_fits_is_not_split(project):
+    root, run = project
+    path = root / ".dk" / "intents" / "001-six.md"
+    path.write_text(path.read_text().replace(workstream(6), "").replace(workstream(5), "").replace(workstream(4), ""))
+    done = run("intent", "split", "001")
+    assert done.returncode == 2 and "needs no split" in done.stdout
