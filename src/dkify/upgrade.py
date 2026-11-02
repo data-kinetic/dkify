@@ -16,17 +16,15 @@ from datetime import datetime, timezone
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from dkify import proc
-
-UPSTREAM = "https://github.com/data-kinetic/dkify"
-COMMIT = re.compile(r"[0-9a-f]{40}\Z")
-
-
-class DiscoveryError(ValueError):
-    """Unavailable or contradictory evidence; messages contain no upstream credentials."""
-
-    def __init__(self, message, code='upgrade.source-unavailable'):
-        super().__init__(message)
-        self.code = code
+from dkify.scaffold import (  # the share-byte helpers belong to the module that publishes the share (D-20261102-share-helpers-in-scaffold); re-exported here until this module goes
+    COMMIT,
+    UPSTREAM,
+    DiscoveryError,
+    _content_digest,
+    _trusted,
+    legacy_share_receipt,
+    share_digest,
+)
 
 
 def receipt(method="unknown") -> dict:
@@ -35,10 +33,6 @@ def receipt(method="unknown") -> dict:
             "python_version": None, "uv_version": None, "executable": None, "environment": None,
             "artifact_digest": None, "share": dict.fromkeys(("version", "commit", "content_digest")),
             "reconstruction": {"artifacts": [], "interpreter": None, "verified": False, "evidence": []}}
-
-
-def _trusted(url: str) -> bool:
-    return url in (UPSTREAM, UPSTREAM + ".git")
 
 
 def _git(*args: str, cwd: Path | None = None) -> str:
@@ -92,64 +86,6 @@ def resolve_target(ref: str = "main") -> dict:
         raise DiscoveryError("Upstream did not return a full commit identity")
     result["source"].update(repository=UPSTREAM, requested_ref=ref, commit=commit)
     return result
-
-
-def _content_digest(root: Path, *, exclude: tuple[str, ...] = (), bytecode: bool = False,
-                    allow_hardlinks: bool = False, overlay: dict | None = None) -> str:
-    if root.is_symlink() or not root.is_dir():
-        raise DiscoveryError("Content root is not a regular directory")
-    digest = hashlib.sha256(str(root.stat().st_mode & 0o7777).encode() + b"\0")
-    overlay = {path: value for path, value in (overlay or {}).items() if path.is_relative_to(root)}
-    for item in sorted(set(root.rglob("*")) | overlay.keys()):
-        rel = item.relative_to(root)
-        if item in overlay:
-            value = overlay[item]
-            if value is not None:
-                digest.update(b"f" + str(rel).encode() + b"\0" + str(value[1]).encode() + b"\0")
-                digest.update(hashlib.sha256(value[0]).digest())
-            continue
-        if rel.parts[0] in exclude or bytecode and ("__pycache__" in rel.parts or item.suffix == ".pyc"):
-            continue
-        if item.is_symlink():
-            raise DiscoveryError("Candidate contains a symlink; manual source review is required")
-        if not item.is_dir() and not item.is_file():
-            raise DiscoveryError("Candidate contains an unsupported file")
-        digest.update(("d" if item.is_dir() else "f").encode() + str(rel).encode()
-                      + b"\0" + str(item.stat().st_mode & 0o7777).encode() + b"\0")
-        if item.is_file():
-            if item.stat().st_nlink != 1 and not allow_hardlinks:
-                raise DiscoveryError("Candidate contains a linked file")
-            digest.update(hashlib.sha256(item.read_bytes()).digest())
-    return "sha256:" + digest.hexdigest()
-
-
-def share_digest(root: Path, *, packaged: bool = False) -> str:
-    """Stable share bytes/modes, excluding its receipt and reserved mutable entry cache."""
-    from dkify.paths import SHARE_RECEIPT
-
-    return _content_digest(root, exclude=(SHARE_RECEIPT, "entries"), bytecode=True, allow_hardlinks=packaged)
-
-
-def legacy_share_receipt(root: Path, packaged: Path, installed: dict) -> dict | None:
-    """Prove VERSION-only legacy ownership from the still-installed package; never adopt or write it."""
-    from dkify.paths import SHARE_RECEIPT
-
-    source = installed["source"]
-    if (installed["method"] != "uv-tool" or not _trusted(source.get("repository"))
-            or not COMMIT.fullmatch(source.get("commit") or "")
-            or not packaged.resolve().is_relative_to(Path(installed["environment"]).resolve())
-            or (root / SHARE_RECEIPT).exists() or (root / SHARE_RECEIPT).is_symlink()):
-        return None
-    try:
-        excluded = (SHARE_RECEIPT, "entries", "VERSION")
-        if ((root / "VERSION").read_text().strip() == source["version"]
-                and _content_digest(packaged.parent, bytecode=True, allow_hardlinks=True) == installed["artifact_digest"]
-                and _content_digest(root, exclude=excluded, bytecode=True) == _content_digest(packaged, exclude=excluded, bytecode=True, allow_hardlinks=True)):
-            return {"schema": "dk.share.v1", "version": source["version"], "commit": source["commit"],
-                    "repository": source["repository"], "content_digest": share_digest(root)}
-    except (OSError, DiscoveryError):
-        pass
-    return None
 
 
 def stage_target(target: dict, cache: Path) -> tuple[dict, Path]:

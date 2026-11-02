@@ -21,6 +21,77 @@ from pathlib import Path
 
 from dkify import __version__, build_sha, config, context, emit, paths, render, stack
 
+UPSTREAM = "https://github.com/data-kinetic/dkify"
+COMMIT = re.compile(r"[0-9a-f]{40}\Z")
+
+
+class DiscoveryError(ValueError):
+    """Unavailable or contradictory evidence; messages contain no upstream credentials."""
+
+    def __init__(self, message, code='upgrade.source-unavailable'):
+        super().__init__(message)
+        self.code = code
+
+
+def _trusted(url: str) -> bool:
+    return url in (UPSTREAM, UPSTREAM + ".git")
+
+
+def _content_digest(root: Path, *, exclude: tuple[str, ...] = (), bytecode: bool = False,
+                    allow_hardlinks: bool = False, overlay: dict | None = None) -> str:
+    """One digest over a tree's names, modes and file bytes: what a share receipt and its before-image are compared by."""
+    if root.is_symlink() or not root.is_dir():
+        raise DiscoveryError("Content root is not a regular directory")
+    digest = hashlib.sha256(str(root.stat().st_mode & 0o7777).encode() + b"\0")
+    overlay = {path: value for path, value in (overlay or {}).items() if path.is_relative_to(root)}
+    for item in sorted(set(root.rglob("*")) | overlay.keys()):
+        rel = item.relative_to(root)
+        if item in overlay:
+            value = overlay[item]
+            if value is not None:
+                digest.update(b"f" + str(rel).encode() + b"\0" + str(value[1]).encode() + b"\0")
+                digest.update(hashlib.sha256(value[0]).digest())
+            continue
+        if rel.parts[0] in exclude or bytecode and ("__pycache__" in rel.parts or item.suffix == ".pyc"):
+            continue
+        if item.is_symlink():
+            raise DiscoveryError("Candidate contains a symlink; manual source review is required")
+        if not item.is_dir() and not item.is_file():
+            raise DiscoveryError("Candidate contains an unsupported file")
+        digest.update(("d" if item.is_dir() else "f").encode() + str(rel).encode()
+                      + b"\0" + str(item.stat().st_mode & 0o7777).encode() + b"\0")
+        if item.is_file():
+            if item.stat().st_nlink != 1 and not allow_hardlinks:
+                raise DiscoveryError("Candidate contains a linked file")
+            digest.update(hashlib.sha256(item.read_bytes()).digest())
+    return "sha256:" + digest.hexdigest()
+
+
+def share_digest(root: Path, *, packaged: bool = False) -> str:
+    """Stable share bytes/modes, excluding its receipt and reserved mutable entry cache."""
+    return _content_digest(root, exclude=(paths.SHARE_RECEIPT, "entries"), bytecode=True, allow_hardlinks=packaged)
+
+
+def legacy_share_receipt(root: Path, packaged: Path, installed: dict) -> dict | None:
+    """Prove VERSION-only legacy ownership from the still-installed package; never adopt or write it."""
+    source = installed["source"]
+    if (installed["method"] != "uv-tool" or not _trusted(source.get("repository"))
+            or not COMMIT.fullmatch(source.get("commit") or "")
+            or not packaged.resolve().is_relative_to(Path(installed["environment"]).resolve())
+            or (root / paths.SHARE_RECEIPT).exists() or (root / paths.SHARE_RECEIPT).is_symlink()):
+        return None
+    try:
+        excluded = (paths.SHARE_RECEIPT, "entries", "VERSION")
+        if ((root / "VERSION").read_text().strip() == source["version"]
+                and _content_digest(packaged.parent, bytecode=True, allow_hardlinks=True) == installed["artifact_digest"]
+                and _content_digest(root, exclude=excluded, bytecode=True) == _content_digest(packaged, exclude=excluded, bytecode=True, allow_hardlinks=True)):
+            return {"schema": "dk.share.v1", "version": source["version"], "commit": source["commit"],
+                    "repository": source["repository"], "content_digest": share_digest(root)}
+    except (OSError, DiscoveryError):
+        pass
+    return None
+
+
 SYNC_RECORD = ".dk/.sync.json"
 CI_WORKFLOW = ".github/workflows/dk.yml"
 CI_PIN = ".github/dkify.pin"  # the data-kinetic/dkify commit CI_WORKFLOW installs (written with the commit dk.yml names)
@@ -155,8 +226,6 @@ def publish_share(staging: Path, target: Path, backup: Path, *, expected_digest:
     Upgrade must supply the reviewed digest and retain backup through journal completion. Normal setup
     explicitly opts into its historical overwrite policy. Neither path purges or syncs projects here.
     """
-    from dkify.upgrade import legacy_share_receipt, share_digest
-
     if len({p.absolute() for p in (staging, target, backup)}) != 3 or len({p.parent.resolve() for p in (staging, target, backup)}) != 1:
         raise ValueError("Share publication requires distinct sibling paths")
     if any(p.resolve() != p.absolute() for p in (staging, target, backup)) or backup.exists():

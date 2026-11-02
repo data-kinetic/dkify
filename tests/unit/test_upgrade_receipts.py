@@ -10,11 +10,11 @@ import sys
 import pytest
 
 import dkify
-from dkify import paths, scaffold, upgrade
+from dkify import paths, scaffold
 SHA = "a" * 40  # any 40-hex commit: the legacy proof and the installer stub only need the shape
 
 
-BUILD = {"sha": SHA, "ref": "main", "repository": upgrade.UPSTREAM}
+BUILD = {"sha": SHA, "ref": "main", "repository": scaffold.UPSTREAM}
 
 
 @pytest.fixture
@@ -49,7 +49,7 @@ def test_publication_retains_before_image_and_entry_cache(share_tree):
     cache.parent.mkdir(parents=True)
     cache.write_bytes(b"\x00mutable bytes")
     cache.chmod(0o640)
-    assert upgrade.share_digest(target) == original["content_digest"]
+    assert scaffold.share_digest(target) == original["content_digest"]
     (source / "template.md").write_text("new template\n")
     staging.mkdir()
     new = scaffold.prepare_share(source, staging, version=dkify.__version__, build={**BUILD, "sha": "b" * 40})
@@ -171,8 +171,8 @@ def legacy_installation(tmp_path, share_tree):
     (env / "bin").mkdir()
     shutil.copytree(share_tree[0], package / "share", dirs_exist_ok=True)
     installed = {"method": "uv-tool", "environment": str(env),
-                 "source": {"repository": upgrade.UPSTREAM, "commit": SHA, "version": "3.10.0"},
-                 "artifact_digest": upgrade._content_digest(package, bytecode=True, allow_hardlinks=True)}
+                 "source": {"repository": scaffold.UPSTREAM, "commit": SHA, "version": "3.10.0"},
+                 "artifact_digest": scaffold._content_digest(package, bytecode=True, allow_hardlinks=True)}
     return package / "share", installed
 
 
@@ -181,18 +181,18 @@ def test_legacy_share_requires_matching_installed_package_and_preserves_backup(l
     packaged, installed = legacy_installation
     (target / paths.SHARE_RECEIPT).unlink()
     (target / "VERSION").write_text(installed["source"]["version"] + "\n")
-    proof = upgrade.legacy_share_receipt(target, packaged, installed)
+    proof = scaffold.legacy_share_receipt(target, packaged, installed)
     assert proof["commit"] == SHA
     assert not (target / paths.SHARE_RECEIPT).exists()
     for changed in ({**installed, "method": "unknown"},
                     {**installed, "source": {**installed["source"], "commit": None}},
                     {**installed, "artifact_digest": "sha256:" + "0" * 64}):
-        assert upgrade.legacy_share_receipt(target, packaged, changed) is None
+        assert scaffold.legacy_share_receipt(target, packaged, changed) is None
     (target / "template.md").write_text("user edit")
-    assert upgrade.legacy_share_receipt(target, packaged, installed) is None
+    assert scaffold.legacy_share_receipt(target, packaged, installed) is None
     (target / "template.md").write_text("original\n")
     (target / "template.md").chmod(0o700)
-    assert upgrade.legacy_share_receipt(target, packaged, installed) is None
+    assert scaffold.legacy_share_receipt(target, packaged, installed) is None
     (target / "template.md").chmod((packaged / "template.md").stat().st_mode & 0o777)
     staging.mkdir()
     scaffold.prepare_share(source, staging, version=dkify.__version__, build=BUILD)
@@ -207,9 +207,9 @@ def test_share_bytecode_is_not_ownership(share_tree):
     cache = target / "__pycache__"
     cache.mkdir()
     (cache / "generated.pyc").write_bytes(b"new bytecode")
-    assert upgrade.share_digest(target) == original["content_digest"]
+    assert scaffold.share_digest(target) == original["content_digest"]
     (cache / "generated.pyc").write_bytes(b"changed bytecode")
-    assert upgrade.share_digest(target) == original["content_digest"]
+    assert scaffold.share_digest(target) == original["content_digest"]
 
 
 @pytest.mark.parametrize("linked", ["symlink", "hardlink"])
@@ -269,15 +269,15 @@ def test_receipt_special_file_fails_closed_without_opening(share_tree, tmp_path)
 
 
 def test_candidate_digest_keeps_bytecode_in_tamper_boundary(tmp_path):
-    before = upgrade._content_digest(tmp_path)
+    before = scaffold._content_digest(tmp_path)
     cache = tmp_path / "__pycache__"
     cache.mkdir()
     bytecode = cache / "module.pyc"
     bytecode.write_bytes(b"candidate bytecode")
-    added = upgrade._content_digest(tmp_path)
+    added = scaffold._content_digest(tmp_path)
     assert added != before
     bytecode.write_bytes(b"tampered bytecode")
-    assert upgrade._content_digest(tmp_path) != added
+    assert scaffold._content_digest(tmp_path) != added
 
 
 def test_uv_hardlinked_build_stamp_remains_supported(tmp_path):
