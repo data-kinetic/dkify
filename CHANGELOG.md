@@ -35,6 +35,15 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
   the project lock (`.dk/dkify.lock`, `dk.lock.v1`) is untouched, and `dkify plugin add` / `dkify harness add` keep
   resolving entries through `gitsrc` and `install` exactly as before. The leak rule and its network inventory moved to
   `tests/unit/test_leak.py`; the capability ledger names them there.
+- **A verdict is published, and an app declares itself.** The hub's `.github/workflows/publish.yml` writes
+  `verdict-<sha>` for a `ci` run that concluded success **from the merge queue** (`workflow_run` on `ci`, condition
+  `conclusion == 'success' && event == 'merge_group'`), never for a push or pull-request run: a push run carries only
+  the replay, so a verdict written from it would claim a proof that never ran. The artifact names the commit in its file
+  name and fails when the file is missing. `dkify app check` validates `.dk/app.toml` against `dkav3.app.v1` **v1.1.0**
+  (`role_identifiers`, `pg_role`) — re-vendored in this line, `SCHEMA_SHA256` moved from the 1.0.0 pin, and a
+  `platform-v1.0.0` pin is still judged by the published 1.0.0 asset, so an older pin keeps its older meaning.
+  `dkav3.verdict.v1` lands with that producer: exactly the eight fields it writes, all required, `additionalProperties:
+  false`.
 
 ## 3.20.1 (2026-11-02)
 

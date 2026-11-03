@@ -68,6 +68,12 @@ Shortcuts and helpers:
   `dkify gates run` reports a gate whose `changed_only` scope matched no changed file as **skipped**: green, never
   executed, still in the run's list and counted in its summary. CI publishes the list it ran as `checkset-<sha>`, and
   `dkify report review --ci` compares it with the local attempt's (exit 3 when nothing is comparable).
+- **The publish job writes a verdict; an app declares itself.** `.github/workflows/publish.yml` writes `verdict-<sha>`
+  only when the `ci` run that produced it concluded success **from the merge queue** (`merge_group`), never from a push,
+  so a verdict cannot claim a proof that never ran; it names the tree, the `checkset` and every image by digest.
+  `dkify app check` validates an app's `.dk/app.toml` against `dkav3.app.v1` **v1.1.0** (`role_identifiers` included),
+  which dkify vendors and pins by sha256; a file pinned to `platform-v1.0.0` is judged by that release's 1.0.0 schema,
+  so an older pin keeps its older meaning.
 - **A wave reaches the remote once.** `dkify swarm push` sends a merged wave's head in one push and refuses a dirty tree;
   `dkify swarm pr` opens the wave's PR as a draft, and `--ready` (or `dkify stage close --ready-pr`) marks it ready. Without
   `gh` the PR step is skipped, never fatal — the push stands.
