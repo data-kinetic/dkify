@@ -18,7 +18,7 @@ from dkify import emit, paths
 
 SCHEMA_ID = "dkav3.app.v1"
 SCHEMA_FILE = "dkav3.app.v1.schema.json"
-SCHEMA_SHA256 = "192b87b16b77d1f4f880840b67d4df6ea23f62e8066815b44a50e23ed50a6a18"  # platform-v1.0.0 (dk-alchemy-v3 f3f78f16)
+SCHEMA_SHA256 = "2c9be4e5957da3e8951ee0f5d18c513618334f911f83126a6cd50ff85b38862b"  # platform-v1.1.0 (role_identifiers; dk-alchemy-v3 platform-v1.1.0)
 COVERED = ("platform.json", SCHEMA_FILE)  # what a release's SHA256SUMS covers
 MAX_SECRET_NAME = 128
 
