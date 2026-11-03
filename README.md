@@ -63,6 +63,14 @@ Shortcuts and helpers:
 - **One config file.** `.dk/config.toml` is layered over `~/.dk/config.toml`. `dkify config` shows every value and where it came from, and `dkify config explain <key>` says what it does.
   - A value with the wrong type, a misspelled choice, or a file that won't parse is refused. The refusal names the file and the fix.
 - **Gates and tags.** `dkify gates run` runs your application checks; `dkify task verify` runs gates, then commits or rolls back. Principle tags (`dkify tag check`) and the agent hooks enforce configured constraints. `dkify check` validates configuration, sync, tags and configured contracts in CI; application tests/builds still need their own gates. `dkify tag add MEMHY` adds the shipped memory/context hygiene tag. Configure the project's quality bar before building; see [getting started](GETTING_STARTED.md#4-set-the-projects-quality-bar).
+- **A gate run says what it checked.** `dkify ci checkset` prints the hash of a gate run's inputs — the `[gates]` block,
+  both toolchain locks, the pinned interpreter and node, and dkify's own tree — the value a verdict carries as `checkset`.
+  `dkify gates run` reports a gate whose `changed_only` scope matched no changed file as **skipped**: green, never
+  executed, still in the run's list and counted in its summary. CI publishes the list it ran as `checkset-<sha>`, and
+  `dkify report review --ci` compares it with the local attempt's (exit 3 when nothing is comparable).
+- **A wave reaches the remote once.** `dkify swarm push` sends a merged wave's head in one push and refuses a dirty tree;
+  `dkify swarm pr` opens the wave's PR as a draft, and `--ready` (or `dkify stage close --ready-pr`) marks it ready. Without
+  `gh` the PR step is skipped, never fatal — the push stands.
 - **Intents before plans.** `dkify intent create [--kind feature|bugfix|refactor|ops|spike|improve]` writes `.dk/intents/NNN-slug.md` from the template; `dkify intent check` is its shape gate and names the first violation (appetite, a workstream field, an open question without a default, a fact with no citation) with the fix; `dkify intent split` proposes child intents when one is too big; `dkify intent submit` runs the check, sets `status: ready` and commits the intent.
   - The gate binds: `/dk-auto` and `/dk-specify` both call `dkify feature new <short-name> --brief .dk/intents/NNN-slug.md` where they create the feature — `/dk-auto` at its first step, `/dk-specify` at step 3, once it has read the brief. The call runs `intent check` and exits 1 before a directory exists, so a brief that would be reworked is refused instead of planned.
 - **Emits, never hides.** Every command prints what it did (`--json` for NDJSON), and every change is logged in `.dk/runs/events.jsonl`.

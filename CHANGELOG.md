@@ -4,6 +4,16 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
 
 ## Unreleased — the 3.20 clean break
 
+- **A gate run says what it checked, and a wave reaches the remote once.** `dkify ci checkset` is the one
+  implementation of "the inputs of a gate run" (the `[gates]` block, both locks, the pinned interpreter and node,
+  the dkify tree), and CI publishes the gate list it ran as `checkset-<sha>`. `dkify gates run` reports a gate whose
+  `changed_only` scope matched nothing as `skipped` — green, never executed, kept in the run's list and counted in its
+  summary — instead of a `pass` with "nothing to check". `dkify report review --ci` compares a commit's published
+  list with the local attempt's (0 equal, 1 differs, 3 nothing comparable), and the report shows the median, the
+  first-pass ratio and each pair. `dkify swarm push` sends a merged wave in one push and refuses a dirty tree;
+  `dkify swarm pr` opens its PR draft and `--ready` (or `dkify stage close --ready-pr`) marks it ready, with a
+  missing `gh` skipped rather than fatal. `merge_group` and `schedule` take no `paths:` filter, so a `changes` job
+  decides which `proof` jobs run and a docs-only change is exempt.
 - **Intents have verbs and a gate.** `dkify intent create|check|split|submit` allocates the next free number and writes `.dk/intents/NNN-slug.md` from the template with only the chosen kind's appendix, answers "is this brief plannable" with the first violation and its fix, proposes the split when one intent is too big, and commits a passing intent as `ready`. `dkify feature new --brief <intent>` runs the check before it writes anything, so `/dk-auto` and `/dk-specify` refuse an unshaped brief instead of planning it.
 - **The self-upgrade machinery is gone.** `upgrade.py`, `upgrade_bootstrap.py` and `upgrade_ui.py` (2,982 lines), the
   three `dk.upgrade.*` contract documents and the eighteen test files that proved them are deleted. `dkify upgrade` is
