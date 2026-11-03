@@ -20,6 +20,7 @@ SCHEMA_ID = "dkav3.app.v1"
 SCHEMA_FILE = "dkav3.app.v1.schema.json"
 SCHEMA_SHA256 = "2c9be4e5957da3e8951ee0f5d18c513618334f911f83126a6cd50ff85b38862b"  # platform-v1.1.0 (role_identifiers; dk-alchemy-v3 platform-v1.1.0)
 COVERED = ("platform.json", SCHEMA_FILE)  # what a release's SHA256SUMS covers
+INCOMPLETE = ""  # release_index's key for a half-committed .dk/platform/: no tag can be trusted
 MAX_SECRET_NAME = 128
 
 
@@ -107,18 +108,23 @@ def check(data: bytes, schema: dict, releases: dict | None) -> list[tuple[str, s
     if releases is None:
         return []
     pin = doc["platform"]
+    if missing := next((entry["missing"] for entry in releases.values() if entry.get("missing")), None):
+        return [("pin-published", "/platform", f"no .dk/platform/{missing}: the committed release is incomplete")]
     if pin["tag"] not in releases:
         return [("pin-published", "/platform/tag", f"{pin['tag']} is not a published release")]
-    sums = dict(reversed(line.split(None, 1)) for line in releases[pin["tag"]].get("SHA256SUMS", "").splitlines()
-                if line.strip())
+    entry = releases[pin["tag"]]
+    sums = dict(reversed(line.split(None, 1)) for line in entry.get("SHA256SUMS", "").splitlines() if line.strip())
+    untrusted = entry.get("mismatched", ())  # committed assets that are not what their SHA256SUMS says
+    bad = list(dict.fromkeys([*untrusted, *(name for name in COVERED if pin["sha256"][name] != sums.get(name))]))
     return [("pin-published", _ptr("platform", "sha256", name), f"does not match {pin['tag']} SHA256SUMS")
-            for name in COVERED if pin["sha256"][name] != sums.get(name)]
+            for name in bad]
 
 
 def release_index(project: Path, releases: str | None) -> dict | None:
     """--releases (dkav3's recorded index: a list, or `{"releases": [...]}`, of entries whose assets map each name to
     its text or `{"base64": ...}`; anything else is a ValueError), else the pin updater's committed `.dk/platform/`:
-    its RELEASE tag and SHA256SUMS, kept only when the committed assets hash to it. None: nothing to check against."""
+    its RELEASE tag and SHA256SUMS, with `mismatched` naming every committed asset that is not what those sums say
+    (or `missing` when RELEASE or SHA256SUMS itself is absent). None: nothing to check against."""
     if releases:
         import base64
 
@@ -134,13 +140,16 @@ def release_index(project: Path, releases: str | None) -> dict | None:
             raise ValueError("an asset is neither text nor {\"base64\": ...}")
         return index
     pinned = project / ".dk" / "platform"
-    if not (pinned / "RELEASE").is_file() or not (pinned / "SHA256SUMS").is_file():
+    release, manifest = pinned / "RELEASE", pinned / "SHA256SUMS"
+    if not release.is_file() and not manifest.is_file():
         return None
-    sums = (pinned / "SHA256SUMS").read_text()
-    for name in COVERED:  # a committed asset that is not what SHA256SUMS says: no release to trust
-        if f"{hashlib.sha256((pinned / name).read_bytes()).hexdigest()}  {name}" not in sums.splitlines():
-            return {}
-    return {(pinned / "RELEASE").read_text().strip(): {"SHA256SUMS": sums}}
+    if not release.is_file() or not manifest.is_file():  # half-committed: no release to trust, but not nothing
+        return {INCOMPLETE: {"SHA256SUMS": "", "missing": "RELEASE" if not release.is_file() else "SHA256SUMS"}}
+    sums = manifest.read_text()
+    mismatched = [name for name in COVERED
+                  if not (pinned / name).is_file()
+                  or f"{hashlib.sha256((pinned / name).read_bytes()).hexdigest()}  {name}" not in sums.splitlines()]
+    return {release.read_text().strip(): {"SHA256SUMS": sums, "mismatched": mismatched}}
 
 
 def cmd_check(args: argparse.Namespace) -> int:
@@ -181,7 +190,8 @@ def cmd_compat_plan(args: argparse.Namespace) -> int:
 
     project = paths.find_project() or Path.cwd()
     releases, pinned = release_index(project, None), project / ".dk" / "platform"
-    if not releases:  # None: nothing committed; {}: committed assets that do not hash to SHA256SUMS
+    # None: nothing committed; otherwise RELEASE and SHA256SUMS must both be there and the assets must hash to them
+    if not releases or any(entry.get("missing") or entry.get("mismatched") for entry in releases.values()):
         emit.event("error", "no verified .dk/platform/ (RELEASE, SHA256SUMS, platform.json): run the pin updater", log=False)
         return 2
     doc = tomllib.loads((project / ".dk" / "app.toml").read_text())
