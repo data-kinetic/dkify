@@ -24,6 +24,7 @@ def test_every_dictionary_tag_validates_and_has_fixtures(tag_id):
         assert any((paths.PACKAGE_SHARE / "data" / "tag-tests" / tag_id / kind).rglob("*")), (tag_id, kind)
 
 
+@pytest.mark.timing  # a wall-clock budget: CI runs it in the serial lane, not alongside -n auto workers
 def test_self_test_passes_for_every_tag_within_two_seconds():
     started = time.perf_counter()
     rows = tags.self_test()
