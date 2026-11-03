@@ -520,6 +520,26 @@ def review_markdown(data: dict) -> str:
                + "".join(f"\n  - {e['task']}: {e['from']} → {e['to']}" for e in data["escalations"]))
     out += ["", "### Gate failures", ""]
     out += [f"- `{name}` × {count}" for name, count in data["gate_failures"].items()] or ["- none"]
+    rows = data.get("gate_lists") or []
+    if rows:
+        block = data.get("ci") or {}
+        out += ["", "### Gate lists: local vs the commit's replay", ""]
+        for row in rows:
+            if row.get("equal") is True:
+                state = "equal"
+            elif row.get("equal") is False:
+                state = "**differs**"
+            else:
+                state = "not comparable"
+            out.append(f"- `{str(row.get('sha'))[:12]}`: {state}"
+                       + (f" — {row['why']}" if row.get("why") else ""))
+            if row.get("equal") is False:
+                out.append(f"  - local: {', '.join(row.get('local') or [])}")
+                out.append(f"  - replay: {', '.join(row.get('ci') or [])}")
+        if block.get("runs"):
+            out.append("")
+            out.append(f"- **Replay median**: {block.get('median_seconds')}s over {block['runs']} run(s) · "
+                       f"**first-pass green**: {_pct(block.get('first_pass_green'))}")
     j = data["jev"]
     out += ["", "### Jev vs gates", "",
             f"Agreement: **{_pct(j['agreement'])}** over {j['decisive']} decisive verdict(s) "

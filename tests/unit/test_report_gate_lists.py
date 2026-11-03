@@ -120,3 +120,24 @@ def test_the_cli_exits_on_the_comparison(project, tmp_path, monkeypatch):
     different = subprocess.run([sys.executable, "-m", "dkify", "--json", "report", "review", "--ci"], cwd=project,
                                env=env, capture_output=True, text=True, timeout=180)
     assert different.returncode == 1, "an unequal gate list is a finding, not a pass"
+
+
+def test_the_human_report_shows_the_comparison(project, tmp_path, monkeypatch):
+    proof(project, tmp_path, monkeypatch, ["lint"])
+    data = report.review(project, ci=True)
+
+    text = report.review_markdown(data)
+
+    assert "### Gate lists: local vs the commit's replay" in text
+    assert "**differs**" in text and "replay: lint" in text
+    assert "Replay median" in text and "600.0s" in text
+
+
+def test_the_human_report_says_not_comparable_when_there_is_nothing_to_compare(project, tmp_path, monkeypatch):
+    empty = tmp_path / "no-gh-human"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+
+    text = report.review_markdown(report.review(project, ci=True))
+
+    assert "not comparable — gh not available" in text
