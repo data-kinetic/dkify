@@ -98,6 +98,14 @@ def receipt_step(jobs: dict, needle: str) -> dict:
     return next(step for step in jobs["receipt"]["steps"] if needle in str(step.get("run", "")))
 
 
+def test_the_budget_lane_uses_the_slack_it_defines(jobs):
+    """`DKIFY_BUDGET_SLACK` exists for a slow runner; the lane that runs on one must set it, and not to a value that hides a regression."""
+    step = next(s for s in jobs["docker"]["steps"] if s.get("name") == "dkify wall-clock budgets")
+    slack = float((step.get("env") or {})["DKIFY_BUDGET_SLACK"])
+    assert 1.0 < slack <= 2.0, slack
+    assert "test:timing" in str(step["run"])
+
+
 def test_the_receipt_job_runs_on_the_queue_whatever_the_proofs_did(jobs):
     """`always()`: a failed or cancelled proof must still produce the receipt the publisher refuses on."""
     receipt = jobs["receipt"]
