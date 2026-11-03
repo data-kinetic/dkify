@@ -722,6 +722,32 @@ def old_stash(m: dict) -> str | None:
             ) if st and not m.get("stash_restored") else None
 
 
+def push(project: Path, m: dict) -> int:
+    """Send the merged wave's head to the remote, once (FR-007).
+
+    One push per wave is the point: a push per worker fills the queue with runs the next push cancels. The guard rails
+    are the ones that keep the remote honest — the run's lead branch must be checked out, the tree must be clean (the
+    remote receives the committed head the gates judged, never a half-finished edit), and the wave must have merged.
+    """
+    branch = git(project, "branch", "--show-current").stdout.strip()
+    if branch != m["lead_branch"]:
+        raise SwarmError(f"swarm {m['run']} pushes {m['lead_branch']}, but {branch or 'a detached HEAD'} is checked out; "
+                         f"`git switch {m['lead_branch']}` first")
+    if m.get("status") not in ("merged", "unverified"):
+        raise SwarmError(f"swarm {m['run']} is {m.get('status') or 'unknown'}; merge the wave first "
+                         "(`dkify swarm merge`), then push it once")
+    if _dirty(project):
+        raise SwarmError("the tree has uncommitted or untracked changes; a push sends the committed head the gates "
+                         "judged: commit or stash them first")
+    head = git(project, "rev-parse", "HEAD").stdout.strip()
+    git(project, "push", "--porcelain", "-u", "origin", branch)
+    m["pushed"] = {"branch": branch, "sha": head, "at": _now()}
+    save_manifest(project, m)
+    emit.result({"run": m["run"], "branch": branch, "sha": head},
+                f"swarm {m['run']}: pushed {branch} at {head[:12]} — one push for the wave")
+    return 0
+
+
 def merge(project: Path, m: dict) -> int:
     from dkify import config, tasks
 
@@ -946,7 +972,11 @@ def _handler(action: str):
                 if action == "prepare":
                     return prepare(project, args)
                 m = pick_run(project, args.run, getattr(args, "wave", None))
-                return merge(project, m) if action == "merge" else abort(project, m, args.force)
+                if action == "merge":
+                    return merge(project, m)
+                if action == "push":
+                    return push(project, m)
+                return abort(project, m, args.force)
         except SwarmError as exc:
             emit.event("error", str(exc), log=False)
             return 2
@@ -985,6 +1015,10 @@ def register(sub) -> None:
     q.add_argument("--blocker", help="why it is blocked")
     q.add_argument("--from-json", metavar="LINE", help="the worker's final JSON line; flags override its fields")
     q.set_defaults(fn=_handler("report"))
+
+    q = ssub.add_parser("push", help="push the merged wave's head once (one push per wave, not one per worker)")
+    common(q)
+    q.set_defaults(fn=_handler("push"))
 
     q = ssub.add_parser("merge", help="merge done lanes one at a time in wave order, tick them in one commit; a "
                                       "conflict, or uncommitted work in the way, keeps that lane's branch")
