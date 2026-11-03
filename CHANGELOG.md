@@ -53,8 +53,9 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
   `node tools/scripts/verdict.mjs --write|--verify` composes the document and resolves every image digest. The platform
   pin is written by `dkify app pin` from the released dkav3 bytes it installs as `.dk/platform/` and checked by
   `dkify app check`, which refuses a tag that is not a published release or a sha256 that is not in that release's
-  `SHA256SUMS`. The pinned reader runs in `tests/conformance/test_alchemy_reader.py` with `DK_ALCHEMY_REF` set, and
-  skips offline.
+  `SHA256SUMS`. The pinned reader is vendored with its provenance and digest in `tests/conformance/vendor/`, so
+  `tests/conformance/test_alchemy_reader.py` runs every case offline; with `DK_ALCHEMY_REF` set it fetches the same
+  file and refuses any byte that is not the vendored sha256.
 
 ## 3.20.1 (2026-11-02)
 

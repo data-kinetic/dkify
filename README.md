@@ -81,8 +81,10 @@ Shortcuts and helpers:
   (`role_identifiers` included), which dkify vendors and pins by sha256 — a pin that is not a published release, or
   whose sha256 is not in that release's `SHA256SUMS`, is refused; a file pinned to `platform-v1.0.0` is judged by that
   release's 1.0.0 schema, so an older pin keeps its older meaning. The pinned reader itself runs in
-  `tests/conformance/test_alchemy_reader.py` with `DK_ALCHEMY_REF` set
-  (`pytest tests/conformance/test_alchemy_reader.py`; unset, the lane skips).
+  `tests/conformance/test_alchemy_reader.py` against its vendored copy
+  (`tests/conformance/vendor/dkav3-ci-verdict-0570932.py`, sha256-pinned), so the lane runs offline
+  (`pytest tests/conformance/test_alchemy_reader.py`); with `DK_ALCHEMY_REF` set it fetches the same
+  file at that ref and refuses any byte that is not the vendored digest.
 - **A wave reaches the remote once.** `dkify swarm push` sends a merged wave's head in one push and refuses a dirty tree;
   `dkify swarm pr` opens the wave's PR as a draft, and `--ready` (or `dkify stage close --ready-pr`) marks it ready. Without
   `gh` the PR step is skipped, never fatal — the push stands.
