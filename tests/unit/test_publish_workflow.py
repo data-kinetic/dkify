@@ -129,6 +129,48 @@ def test_the_convergence_step_precedes_the_build(jobs):
     )
 
 
+def test_the_pending_refusal_is_retried_and_nothing_else_is(jobs):
+    """The receipt trails the landing, so one refusal is waited on — bounded, and only that one.
+
+    The merge queue merges as soon as `ci` (the required check) passes, but the queue writes `proof-receipt` at the end
+    of the same `merge_group` run, so the publisher can observe `queue_proof_pending` for many minutes after the
+    landing. The step must wait on that reason alone: retrying a real refusal would turn a red landing into a slow
+    failure, and an unbounded loop would hold the queue's verdict forever.
+    """
+    verify = steps(jobs["verify"])
+    converge = next(step for step in verify if "publish-subject.mjs" in run_of(step))
+    body = run_of(converge)
+
+    assert "set -euo pipefail" in body, "the step still stops on an unhandled error"
+    assert "secrets." not in body, "the retry prints no credential"
+
+    # A loop with a numeric cap, and a sleep between attempts: bounded by construction, not by the job timeout.
+    loop_at = body.index("while")
+    loop = body[loop_at : body.index("done", loop_at)]
+    cap = re.search(r"^attempts=(\d+)$", body, re.MULTILINE)
+    assert cap, "the retry cap is a number in the file, not an open loop"
+    assert int(cap.group(1)) >= 30, "the cap outlasts the observed proof run (~35 min at one attempt per minute)"
+    assert re.search(r"^retry_seconds=(\d+)$", body, re.MULTILINE), "the wait is named, not a bare sleep 60"
+    assert "sleep" in loop, "each retry waits before asking again"
+    assert "attempt=$((attempt + 1))" in loop, "the loop counts its attempts"
+
+    # The verifier runs inside the loop, so each attempt re-asks the queue rather than replaying a stale answer.
+    assert "publish-subject.mjs" in loop, "every attempt runs the verifier"
+    assert body.index("publish-subject.mjs") > loop_at, "the verifier is in the loop, not before it"
+
+    # Only the pending refusal is retried: the comparison names it and no other reason appears in the step.
+    assert 'if [ "${reason}" != "queue_proof_pending" ]' in body, (
+        "the retry keys on queue_proof_pending alone"
+    )
+    assert "queue_proof_pending" in loop
+    for reason in ("queue_proof_failed", "bypassed_push", "no_queue_proof", "unlinked_rewrite"):
+        assert reason not in body, f"{reason} must fail at once, never be waited on"
+
+    # Running out of attempts names what it last saw, so the failure is diagnosable without the transcript.
+    assert "attempt} attempts" in body, "the cap failure names how many attempts were spent"
+    assert "detail}" in body and ".detail" in body, "the cap failure names the last refusal's run ids"
+
+
 def test_the_digest_comes_from_the_build_metadata(jobs):
     build = next(step for step in steps(jobs["build"]) if "buildx build" in run_of(step))
     body = run_of(build)
