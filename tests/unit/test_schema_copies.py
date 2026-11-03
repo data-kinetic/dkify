@@ -142,8 +142,8 @@ def test_the_verdict_schema_names_every_field_the_producer_writes():
     assert "stage" not in properties, "a stage key is refused: it belongs to proof.json"
 
 
-def test_the_document_the_producer_writes_satisfies_the_schema(tmp_path: Path):
-    out = tmp_path / "verdict.json"
+def _verdict_subject(**overrides) -> dict:
+    """The subject the workflow holds: a pin naming the committed `.dk/platform/` snapshot, never an invented one."""
     subject = {
         "commit": "e" * 40,
         "tree": "a" * 40,
@@ -167,10 +167,26 @@ def test_the_document_the_producer_writes_satisfies_the_schema(tmp_path: Path):
         "runs": [{"workflow": "ci.yml", "run_id": 41, "result": "pass", "reason": None}],
         "images": {"os-api": f"ghcr.io/data-kinetic/os-api@sha256:{'c' * 64}"},
     }
+    subject.update(overrides)
+    return subject
+
+
+def _produced(tmp_path: Path, subject: dict) -> subprocess.CompletedProcess[str]:
+    """Run the producer's `--write` — the command the workflow runs — and hand back what it said."""
     env = {**os.environ, "DK_SUBJECT": json.dumps(subject), "DK_PROJECT_ROOT": str(HUB)}
-    done = subprocess.run(
-        ["node", str(PRODUCER), "--write", "--out", str(out)], env=env, capture_output=True, text=True, check=False
+    return subprocess.run(
+        ["node", str(PRODUCER), "--write", "--out", str(tmp_path / "verdict.json")],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
     )
+
+
+def test_the_document_the_producer_writes_satisfies_the_schema(tmp_path: Path):
+    out = tmp_path / "verdict.json"
+    subject = _verdict_subject()
+    done = _produced(tmp_path, subject)
     assert done.returncode == 0, done.stderr
     schema = json.loads(CANONICAL_VERDICT.read_text(encoding="utf-8"))
     document = json.loads(out.read_text(encoding="utf-8"))
@@ -195,3 +211,39 @@ def test_the_document_the_producer_writes_satisfies_the_schema(tmp_path: Path):
     assert _matches(schema, {**document, "images": {"os-api": digest + "\n"}}), (
         "an image digest followed by a newline is a different string"
     )
+
+
+def test_the_producer_refuses_an_impossible_date_the_pattern_cannot_see(tmp_path: Path):
+    """A pattern has no calendar: `format: date-time` is an annotation, and the producer's `instant()` is the enforcer."""
+    schema = json.loads(CANONICAL_VERDICT.read_text(encoding="utf-8"))
+    expires = schema["properties"]["posture_expires"]
+    assert expires.get("format") == "date-time", "the schema names the format it cannot enforce"
+    assert re.search(expires["pattern"], "2026-02-30T00:00:00Z"), "the pattern alone admits an impossible date"
+
+    subject = _verdict_subject(
+        posture="implementation", posture_set_by="nick", posture_expires="2026-02-30T00:00:00Z"
+    )
+    done = _produced(tmp_path, subject)
+
+    assert done.returncode == 1, f"an impossible date is not a verdict: {done.stdout}"
+    assert 'posture_expires: "2026-02-30T00:00:00Z" is not a real UTC instant' in done.stderr
+    assert not (tmp_path / "verdict.json").exists(), "a refused document is never written"
+
+
+def test_the_producer_refuses_an_unknown_compat_channel(tmp_path: Path):
+    """The channel list is the producer's; the schema refuses the same document through `additionalProperties: false`."""
+    compat = {"local": {"current": "pass", "next": "pass", "future": "pass"}}
+    platform = {
+        "tag": "platform-v1.1.0",
+        "sha256": hashlib.sha256(RELEASED_INDEX.read_bytes()).hexdigest(),
+        "compat": compat,
+    }
+    done = _produced(tmp_path, _verdict_subject(platform=platform))
+
+    assert done.returncode == 1, f"a channel nothing proves is not a verdict: {done.stdout}"
+    assert "platform.compat.local.future: not a channel — current or next" in done.stderr
+    assert not (tmp_path / "verdict.json").exists(), "a refused document is never written"
+
+    schema = json.loads(CANONICAL_VERDICT.read_text(encoding="utf-8"))
+    channels = schema["properties"]["platform"]["properties"]["compat"]
+    assert _matches(channels, compat), "a Python consumer of the schema refuses the same channel"
