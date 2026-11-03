@@ -21,6 +21,7 @@ FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "dkav3-conformance
 CANONICAL_APP = HUB / "schemas" / "dkav3.app.v1.json"
 CANONICAL_VERDICT = HUB / "schemas" / "dkav3.verdict.v1.json"
 VENDORED_APP = Path(app.__file__).resolve().parent / "share" / "contracts" / app.SCHEMA_FILE
+RELEASED_APP = HUB / ".dk" / "platform" / app.SCHEMA_FILE
 PRODUCER = HUB / "tools" / "scripts" / "verdict.mjs"
 
 
@@ -36,9 +37,12 @@ def test_the_app_schema_is_the_version_the_platform_released():
     assert "pg_role" in json.dumps(schema), "and the identifier rule it carries"
 
 
-def test_the_vendored_copy_is_the_canonical_file_byte_for_byte():
-    assert VENDORED_APP.is_file()
-    assert VENDORED_APP.read_bytes() == CANONICAL_APP.read_bytes()
+def test_every_copy_is_the_canonical_file_byte_for_byte():
+    """The canonical file, dkify's packaged copy and the released snapshot `.dk/platform/` commits are one document."""
+    canonical = CANONICAL_APP.read_bytes()
+    for label, copy in {"packaged": VENDORED_APP, "released": RELEASED_APP}.items():
+        assert copy.is_file(), f"the {label} copy is missing"
+        assert copy.read_bytes() == canonical, f"the {label} copy is not canonical"
 
 
 def test_the_pin_names_the_vendored_copy():
@@ -88,8 +92,13 @@ def _matches(schema: dict, value, path: str = "$") -> list[str]:
             if key not in value:
                 problems.append(f"{path}: missing {key}")
         properties = schema.get("properties") or {}
-        if schema.get("additionalProperties") is False:
+        additional = schema.get("additionalProperties")
+        if additional is False:
             problems += [f"{path}: unexpected {k}" for k in value if k not in properties]
+        elif isinstance(additional, dict):  # `images` types every component's digest here
+            for key, item in value.items():
+                if key not in properties:
+                    problems += _matches(additional, item, f"{path}/{key}")
         for key, sub in properties.items():
             if key in value:
                 problems += _matches(sub, value[key], f"{path}/{key}")
@@ -106,24 +115,56 @@ def _matches(schema: dict, value, path: str = "$") -> list[str]:
 
 def test_the_verdict_schema_names_every_field_the_producer_writes():
     schema = json.loads(CANONICAL_VERDICT.read_text(encoding="utf-8"))
-    produced = {"schema", "result", "mode", "runs", "tree", "checkset", "stage", "images"}
+    # The reader's FIELDS, hardcoded: the platform refuses a document that is one field off.
+    produced = {
+        "schema",
+        "commit",
+        "tree",
+        "checkset",
+        "mode",
+        "result",
+        "posture",
+        "posture_set_by",
+        "posture_expires",
+        "platform",
+        "run_id",
+        "event",
+        "reused_from",
+        "producer",
+        "runs",
+        "images",
+    }
     assert set((schema.get("properties") or {}).keys()) == produced
     assert set(schema.get("required") or ()) == produced, "a verdict with a hole is not a verdict"
     assert schema.get("additionalProperties") is False
+    properties = schema.get("properties") or {}
+    assert "stage" not in properties, "a stage key is refused: it belongs to proof.json"
 
 
 def test_the_document_the_producer_writes_satisfies_the_schema(tmp_path: Path):
-    tree, checkset = "a" * 40, "b" * 64
     out = tmp_path / "verdict.json"
-    env = {
-        **os.environ,
-        "DK_SHA": tree,
-        "DK_MODE": "full",
-        "DK_RUNS": json.dumps([{"workflow": "ci", "run_id": 41, "conclusion": "success"}]),
-        "DK_TREE": tree,
-        "DK_CHECKSET": checkset,
-        "DK_IMAGES": json.dumps({"os-api": f"ghcr.io/data-kinetic/os-api@sha256:{'c' * 64}"}),
+    subject = {
+        "commit": "e" * 40,
+        "tree": "a" * 40,
+        "checkset": "b" * 64,
+        "mode": "full",
+        "result": "pass",
+        "posture": "bau",
+        "posture_set_by": None,
+        "posture_expires": None,
+        "platform": {
+            "tag": "platform-v1.1.0",
+            "sha256": "f" * 64,
+            "compat": {"local": {"current": "pass", "next": "skipped"}},
+        },
+        "run_id": 4321,
+        "event": "push",
+        "reused_from": None,
+        "producer": "github-actions",
+        "runs": [{"workflow": "ci.yml", "run_id": 41, "result": "pass", "reason": None}],
+        "images": {"os-api": f"ghcr.io/data-kinetic/os-api@sha256:{'c' * 64}"},
     }
+    env = {**os.environ, "DK_SUBJECT": json.dumps(subject)}
     done = subprocess.run(
         ["node", str(PRODUCER), "--write", "--out", str(out)], env=env, capture_output=True, text=True, check=False
     )
@@ -131,4 +172,12 @@ def test_the_document_the_producer_writes_satisfies_the_schema(tmp_path: Path):
     schema = json.loads(CANONICAL_VERDICT.read_text(encoding="utf-8"))
     document = json.loads(out.read_text(encoding="utf-8"))
     assert _matches(schema, document) == [], "the schema and the producer cannot disagree"
-    assert document["stage"] is None, "a null stage is part of the contract, not an absence"
+    assert set(document) == set(subject) | {"schema"}
+    assert document["posture"] == "bau" and document["posture_set_by"] is None
+    assert document["event"] == "push" and document["reused_from"] is None
+    staged = {**document, "stage": None}
+    assert _matches(schema, staged), "a stage key is not a field the schema accepts"
+    tag = {**document, "images": {"os-api": "ghcr.io/data-kinetic/os-api:latest"}}
+    assert _matches(schema, tag), "a mutable tag is not a digest the schema accepts"
+    fused = {**document, "runs": [dict(document["runs"][0], conclusion="success")]}
+    assert _matches(schema, fused), "a run carries result and reason, not a conclusion"
