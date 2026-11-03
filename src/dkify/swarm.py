@@ -748,6 +748,82 @@ def push(project: Path, m: dict) -> int:
     return 0
 
 
+def _gh(project: Path, *argv: str, check: bool = True) -> tuple[int, str, str]:
+    code, out, err, _timed_out = proc.run(["gh", *argv], cwd=project, timeout=120)
+    text_out, text_err = out.decode(errors="replace"), err.decode(errors="replace")
+    if check and code:
+        said = (text_err or text_out).strip().splitlines()
+        raise SwarmError(f"gh {' '.join(argv[:2])} failed: {said[-1] if said else 'no output'}")
+    return code, text_out, text_err
+
+
+def mark_ready(project: Path, branch: str) -> tuple[str, str]:
+    """Mark the branch's PR ready: `already ready` counts as done, a missing `gh` as a skip (FR-008).
+
+    One implementation, two callers: `swarm pr --ready` and `stage close --ready-pr`.
+    """
+    import shutil
+
+    if not shutil.which("gh"):
+        return "skipped", "gh is not on PATH; the PR stays as it is"
+    code, out, err = _gh(project, "pr", "ready", branch, check=False)
+    said = (out + err).strip()
+    if code and "already ready" not in said.lower():
+        raise SwarmError(f"gh pr ready failed: {said.splitlines()[-1] if said else 'no output'}")
+    return ("already ready" if code else "ready"), said.splitlines()[0] if said else ""
+
+
+def pr(project: Path, m: dict, *, ready: bool = False) -> int:
+    """The wave's PR: created draft, made ready at `stage close` (FR-008).
+
+    Without `gh` the push already stands; this step reports itself skipped rather than failing a merge over a tool the
+    wave does not need.
+    """
+    import shutil
+
+    branch = m["lead_branch"]
+    if not shutil.which("gh"):
+        emit.result({"run": m["run"], "branch": branch, "status": "skipped", "reason": "gh not available"},
+                    f"swarm {m['run']}: the PR step is skipped — gh is not on PATH; the push stands")
+        return 0
+    if ready:
+        status, detail = mark_ready(project, branch)
+        if status == "skipped":
+            emit.result({"run": m["run"], "branch": branch, "status": "skipped", "reason": detail},
+                        f"swarm {m['run']}: the PR step is skipped — {detail}")
+            return 0
+        m["pr"] = {**m.get("pr", {}), "draft": False}
+        save_manifest(project, m)
+        emit.result({"run": m["run"], "branch": branch, "draft": False, "detail": detail},
+                    f"swarm {m['run']}: the PR for {branch} is ready for review")
+        return 0
+    code, out, _ = _gh(project, "pr", "view", branch, "--json", "number,url,isDraft", check=False)
+    if code == 0:
+        try:
+            found = json.loads(out)
+        except ValueError:
+            found = {}
+        m["pr"] = {"number": found.get("number"), "url": found.get("url"), "draft": bool(found.get("isDraft"))}
+        save_manifest(project, m)
+        emit.result({"run": m["run"], "branch": branch, **m["pr"]},
+                    f"swarm {m['run']}: {branch} already has PR #{found.get('number')} ({found.get('url')}); nothing to open")
+        return 0
+    title = f"{m.get('feature') or 'swarm'}: wave {m.get('wave') or '?'}"
+    body = (f"Draft until the stage closes (FR-008).\n\nSwarm run `{m['run']}`, wave `{m.get('wave')}`, tasks: "
+            f"{', '.join(m.get('tasks') or [])}.\n")
+    code, out, err = _gh(project, "pr", "create", "--draft", "--head", branch, "--title", title, "--body", body,
+                         check=False)
+    if code:
+        said = (err or out).strip().splitlines()
+        raise SwarmError(f"gh pr create failed: {said[-1] if said else 'no output'}")
+    url = out.strip()
+    m["pr"] = {"url": url, "draft": True}
+    save_manifest(project, m)
+    emit.result({"run": m["run"], "branch": branch, "url": url, "draft": True},
+                f"swarm {m['run']}: draft PR for {branch}: {url}")
+    return 0
+
+
 def merge(project: Path, m: dict) -> int:
     from dkify import config, tasks
 
@@ -976,6 +1052,8 @@ def _handler(action: str):
                     return merge(project, m)
                 if action == "push":
                     return push(project, m)
+                if action == "pr":
+                    return pr(project, m, ready=getattr(args, "pr_ready", False))
                 return abort(project, m, args.force)
         except SwarmError as exc:
             emit.event("error", str(exc), log=False)
@@ -1015,6 +1093,11 @@ def register(sub) -> None:
     q.add_argument("--blocker", help="why it is blocked")
     q.add_argument("--from-json", metavar="LINE", help="the worker's final JSON line; flags override its fields")
     q.set_defaults(fn=_handler("report"))
+
+    q = ssub.add_parser("pr", help="create the wave's draft PR, or --ready make it ready; without gh the step is skipped")
+    common(q)
+    q.add_argument("--ready", dest="pr_ready", action="store_true", help="mark the existing PR ready (`stage close` does)")
+    q.set_defaults(fn=_handler("pr"))
 
     q = ssub.add_parser("push", help="push the merged wave's head once (one push per wave, not one per worker)")
     common(q)

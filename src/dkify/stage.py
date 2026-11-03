@@ -214,6 +214,8 @@ def register(sub) -> None:
                                 f"'{SENTINEL}'")
             q.add_argument("--pr", help="record the stage's PR (URL or #number)")
             q.add_argument("--merge-sha", help="record the stage's merge commit")
+            q.add_argument("--ready-pr", action="store_true",
+                           help="mark the stage's PR ready after the close (skipped when gh is absent, never a failure)")
             q.add_argument("--no-evidence", action="store_true", help="close without a **Closed by** line: a claim")
 
 
@@ -396,6 +398,16 @@ def cmd_close(args) -> int:
         if pending := feedback.unsent():
             emit.warn(f"dkify recorded {len(pending)} problem(s) with itself on this machine: "
                       "`dkify feedback send` shows the draft (nothing is sent without --yes)")
+    if getattr(args, "ready_pr", False):
+        from dkify import swarm
+
+        branch = (paths.git(project, "branch", "--show-current") or "").strip()
+        try:
+            status, detail = swarm.mark_ready(project, branch)
+            if status == "skipped":
+                emit.warn(f"--ready-pr: {detail}")
+        except swarm.SwarmError as exc:  # the close stands; the PR is a convenience, not part of the record
+            emit.warn(f"--ready-pr: {exc}; run `gh pr ready {branch}` yourself")
     emit.result({"feature": feature_dir.name, "stage": stage.number, "closed": True, "pointer": new_pointer,
                  "pipeline_state": pipeline, "deferred": deferred, "next_action": next_action},
                 f"Next action: {next_action}")
