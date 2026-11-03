@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
+from typing import NoReturn
 
 from dkify import __version__, build_sha, emit, paths
 
@@ -262,28 +263,45 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _die_of_sigpipe() -> NoReturn:
+    """End as `cat` and `git` end when their reader has left: SIGPIPE, and no Python exit flush to fail again."""
+    import os
+    import signal
+
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGPIPE})
+    os.kill(os.getpid(), signal.SIGPIPE)
+    os._exit(128 + signal.SIGPIPE)  # only when SIGPIPE is blocked: the same status
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run one command. When the reader of stdout or stderr has left (`dkify … | head -1`) it ends as `cat`
     and `git` end: nothing more is said, nothing is recorded, and the process dies of SIGPIPE (141 in a shell)."""
     try:
         try:
-            return _run(sys.argv[1:] if argv is None else argv)
+            code = _run(sys.argv[1:] if argv is None else argv)
         finally:
             try:
                 sys.stdout.flush()  # a reader that left is found here, not at interpreter exit (status 120)
             except BrokenPipeError:
-                raise
+                if not emit.reader_left():
+                    raise
+                _die_of_sigpipe()
             except (AttributeError, OSError, ValueError):
                 pass  # no stdout, or another write error (a full disk): Python's own exit reports that, as before
+        # A hook catches BrokenPipeError and returns 1, and a short parser write can flush cleanly:
+        # neither is an exit yet. Ask the descriptors once, after the flush and _run's return.
+        if emit.reader_left():
+            _die_of_sigpipe()
+        return code
+    except SystemExit:
+        if emit.reader_left():  # argparse's own --help exits before _run returns
+            _die_of_sigpipe()
+        raise
     except BrokenPipeError:
         if not emit.reader_left():
             raise
-        import os
-        import signal
-
-        signal.signal(signal.SIGPIPE, signal.SIG_DFL)
-        os.kill(os.getpid(), signal.SIGPIPE)
-        os._exit(128 + signal.SIGPIPE)  # only when SIGPIPE is blocked: the same status, and no exit flush to fail again
+        _die_of_sigpipe()
 
 
 def _run(argv: list[str]) -> int:
