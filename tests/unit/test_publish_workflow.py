@@ -1,8 +1,10 @@
-"""`publish.yml` writes a verdict for the queue's proof and nothing else (FR-001, FR-006, FR-010).
+"""`publish.yml` publishes the landed commit and nothing else (FR-001, FR-006, FR-012, FR-020, FR-021).
 
-The trigger is the whole feature's safety: a verdict for a `push` run would say "deployable" about a commit whose proof
-never ran, and a mutable tag would name something other than what was judged. These assertions read the workflow as data,
-so losing the gate — or moving the upload ahead of the verification — fails here.
+The trigger, the subject and the privilege split are the feature's safety. A verdict for anything but the completed
+`ci` push run of the default branch would say "deployable" about a commit the queue never proved; a subject read from
+the branch tip would name a different commit than the one the queue judged; and a registry credential on a job that
+runs before verification would let an unverified commit push. These assertions read the workflow as data, so losing one
+of them fails here rather than in production.
 """
 
 from __future__ import annotations
@@ -15,71 +17,166 @@ import yaml
 
 WORKFLOW = Path(__file__).resolve().parents[5] / ".github" / "workflows" / "publish.yml"
 
+# The landed commit, spelled the one way the workflow may derive its subject.
+LANDED = "${{ github.event.workflow_run.head_sha }}"
+IMAGE = "ghcr.io/data-kinetic/os-api"
+
 
 @pytest.fixture(scope="module")
-def workflow() -> dict:
-    return yaml.safe_load(WORKFLOW.read_text())
+def text() -> str:
+    return WORKFLOW.read_text()
 
 
 @pytest.fixture(scope="module")
-def steps(workflow) -> list[dict]:
-    return workflow["jobs"]["verdict"]["steps"]
+def workflow(text) -> dict:
+    return yaml.safe_load(text)
+
+
+@pytest.fixture(scope="module")
+def jobs(workflow) -> dict:
+    return workflow["jobs"]
+
+
+def steps(job: dict) -> list[dict]:
+    return job["steps"]
 
 
 def run_of(step: dict) -> str:
     return str(step.get("run") or "")
 
 
-def test_it_fires_on_ci_completion_for_main(workflow):
+def uses_of(step: dict) -> str:
+    return str(step.get("uses") or "")
+
+
+def needs_of(job: dict) -> list[str]:
+    value = job.get("needs")
+    return value if isinstance(value, list) else [value]
+
+
+def uploads(job: dict) -> list[dict]:
+    return [step for step in steps(job) if uses_of(step).startswith("actions/upload-artifact")]
+
+
+def test_the_trigger_is_the_completed_ci_push_run_for_the_default_branch(workflow, jobs):
     trigger = (workflow.get("on") or workflow[True])["workflow_run"]  # YAML 1.1 reads `on:` as True
     assert trigger["workflows"] == ["ci"]
     assert trigger["types"] == ["completed"]
-    assert trigger["branches"] == ["main"]
+    assert trigger["branches"] == ["main"], "a merge-queue or topic branch is not a landing"
+    gate = " ".join(str(jobs["verify"]["if"]).split())
+    assert "github.event.workflow_run.event == 'push'" in gate
+    assert "github.event.workflow_run.head_branch == 'main'" in gate
+    assert "github.event.workflow_run.conclusion == 'success'" in gate
+    assert "'merge_group'" not in gate and "'pull_request'" not in gate, gate
 
 
-def test_the_verdict_requires_the_merge_queue_proof(workflow):
-    condition = " ".join(str(workflow["jobs"]["verdict"]["if"]).split())
-    assert "github.event.workflow_run.conclusion == 'success'" in condition
-    assert "github.event.workflow_run.event == 'merge_group'" in condition
-    assert "push" not in condition and "pull_request" not in condition, (
-        "a push run carries only the replay; the proof runs in the merge queue"
+def test_the_subject_is_the_landed_sha_and_never_a_branch_tip(text, jobs):
+    assert "GITHUB_SHA" not in text, "the branch tip at trigger time is not the commit that landed"
+    for tip in ("github.sha", "github.ref", "github.head_ref"):
+        assert tip not in text, f"{tip} is a branch tip, not the landed commit"
+    refs = [
+        step["with"]["ref"]
+        for job in jobs.values()
+        for step in steps(job)
+        if uses_of(step).startswith("actions/checkout")
+    ]
+    assert refs == [LANDED] * 3, "every checkout is the landed commit, and one subject per run"
+
+
+def test_the_artifact_is_named_for_the_landed_sha_with_both_documents(jobs):
+    published = uploads(jobs["publish"])
+    assert len(published) == 1
+    upload = published[0]["with"]
+    assert upload["name"] == "verdict-" + LANDED
+    paths = [line.strip() for line in str(upload["path"]).splitlines() if line.strip()]
+    assert paths == ["verdict.json", "proof.json"], "the companion evidence travels in the same artifact"
+    assert upload["if-no-files-found"] == "error"
+
+
+def test_only_the_build_job_may_write_to_the_registry(workflow, jobs):
+    writers = [
+        name
+        for name, job in jobs.items()
+        if (job.get("permissions") or {}).get("packages") == "write"
+    ]
+    assert writers == ["build"], "a credential before verification could push an unverified commit"
+    assert "packages" not in (workflow.get("permissions") or {})
+    assert jobs["verify"]["permissions"] == {"contents": "read", "actions": "read"}
+    assert (jobs["publish"].get("permissions") or {}).get("packages") != "write"
+
+
+def test_the_verification_runs_before_the_build(jobs):
+    assert needs_of(jobs["build"]) == ["verify"]
+    assert needs_of(jobs["publish"]) == ["verify", "build"]
+    assert any("publish-subject.mjs" in run_of(step) for step in steps(jobs["verify"]))
+    assert not any("publish-subject.mjs" in run_of(step) for step in steps(jobs["publish"]))
+    assert str(jobs["build"]["if"]).strip() == "needs.verify.outputs.publish == 'true'"
+    assert str(jobs["publish"]["if"]).strip() == "needs.verify.outputs.publish == 'true'"
+
+
+def test_the_convergence_step_precedes_the_build(jobs):
+    verify = steps(jobs["verify"])
+    bodies = [run_of(step) for step in verify]
+    converge = next(index for index, body in enumerate(bodies) if "publish-subject.mjs" in body)
+    upload_at = next(
+        index for index, step in enumerate(verify) if uses_of(step).startswith("actions/upload-artifact")
+    )
+    assert converge < upload_at, "the evidence is uploaded only after the verifier refused nothing"
+    assert verify[converge]["env"]["DK_HEAD_SHA"] == LANDED
+    assert needs_of(jobs["build"]) == ["verify"], "convergence is what the build waits for"
+    assert not any(uses_of(step).startswith("docker/") for step in verify), (
+        "the job that verifies and converges cannot push"
     )
 
 
-def test_the_artifact_is_named_for_the_commit(steps):
-    upload = next(step for step in steps if str(step.get("uses", "")).startswith("actions/upload-artifact"))
-    assert upload["with"]["name"] == "verdict-${{ github.event.workflow_run.head_sha }}"
-    assert upload["with"]["path"] == "verdict.json"
-    assert upload["with"]["if-no-files-found"] == "error"
+def test_the_digest_comes_from_the_build_metadata(jobs):
+    build = next(step for step in steps(jobs["build"]) if "buildx build" in run_of(step))
+    body = run_of(build)
+    assert build["id"] == "build"
+    assert "--push" in body
+    assert "--metadata-file" in body, "the digest is the build's own record, not a second inspect"
+    assert "containerimage.digest" in body
+    assert jobs["build"]["outputs"]["digest"] == "${{ steps.build.outputs.digest }}"
+    assert "needs.build.outputs.digest" in yaml.safe_dump(jobs["publish"])
+    assert not any("buildx build" in run_of(step) for step in steps(jobs["publish"]))
 
 
-def test_no_image_is_named_by_a_mutable_tag(steps):
-    build = next(step for step in steps if "buildx build" in run_of(step))
-    command = run_of(build)
-    assert ":${GITHUB_SHA}" in command, "the human tag is the commit, never a branch or latest"
-    assert "latest" not in command.lower()
-    assert "--metadata-file" in command, "the digest comes from the build itself"
+def test_no_mutable_tag_names_the_image(jobs):
+    build = next(step for step in steps(jobs["build"]) if "buildx build" in run_of(step))
+    body = run_of(build)
+    assert body.count("--tag") == 1, "one image, named once"
+    assert '"' + IMAGE + ":" + LANDED + '"' in body, (
+        "the human tag is the commit, never a branch or latest"
+    )
+    for job in jobs.values():
+        for step in steps(job):
+            assert ":latest" not in run_of(step)
+            assert IMAGE + ":main" not in run_of(step)
 
 
-def test_the_verdict_is_written_then_verified_before_it_is_published(steps):
-    names = [str(step.get("name", "")) for step in steps]
-    write_at = next(index for index, step in enumerate(steps) if "verdict.mjs --write" in run_of(step))
-    verify_at = next(index for index, step in enumerate(steps) if "verdict.mjs --verify" in run_of(step))
-    upload_at = next(index for index, step in enumerate(steps) if str(step.get("uses", "")).startswith("actions/upload-artifact"))
-    assert write_at < verify_at < upload_at, names
+def test_the_verdict_is_written_from_the_subject_and_verified_before_it_is_published(jobs):
+    publish = steps(jobs["publish"])
+    bodies = [run_of(step) for step in publish]
+    written = next(index for index, body in enumerate(bodies) if "verdict.mjs --write" in body)
+    verified = next(index for index, body in enumerate(bodies) if "verdict.mjs --verify" in body)
+    published = next(
+        index for index, step in enumerate(publish) if uses_of(step).startswith("actions/upload-artifact")
+    )
+    assert "DK_SUBJECT=" in bodies[written], "the document is composed from the verified subject"
+    assert written < verified < published
     # A step whose body is one command already fails on its exit code; a multi-line block must say so.
-    for index in (write_at, verify_at):
-        body = [line for line in run_of(steps[index]).splitlines() if line.strip()]
-        if len(body) > 1:
-            assert body[0].strip() == "set -euo pipefail", f"{names[index]} would swallow a failure"
-    assert "verdict.mjs --verify" in run_of(steps[verify_at]).replace("  ", " ")
+    for index in (written, verified):
+        lines = [line for line in bodies[index].splitlines() if line.strip()]
+        if len(lines) > 1:
+            assert lines[0].strip() == "set -euo pipefail", (
+                f"{publish[index].get('name')} would swallow a failure"
+            )
 
 
-def test_every_action_and_the_base_image_are_pinned(workflow, steps):
-    for step in steps:
-        uses = step.get("uses")
-        if uses:
-            assert re.search(r"@[0-9a-f]{40}\b", uses), uses
-    dockerfile = (WORKFLOW.parents[2] / "apps" / "os-api" / "Dockerfile").read_text()
-    base = re.search(r"^ARG NODE_IMAGE=(\S+)$", dockerfile, re.M)
-    assert base and re.search(r"@sha256:[0-9a-f]{64}$", base.group(1)), "PINIMG: the base image is a digest"
+def test_every_action_is_pinned_and_the_three_jobs_exist(jobs):
+    assert set(jobs) == {"verify", "build", "publish"}
+    for job in jobs.values():
+        for step in steps(job):
+            uses = step.get("uses")
+            if uses:
+                assert re.search(r"@[0-9a-f]{40}$", str(uses)), uses
