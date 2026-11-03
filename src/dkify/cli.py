@@ -141,6 +141,12 @@ def cmd_feature(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_ci(args: argparse.Namespace) -> int:
+    from dkify import checkset
+
+    return checkset.run_checkset(args)
+
+
 def cmd_path(args: argparse.Namespace) -> int:
     found = ("packaged", paths.PACKAGE_SHARE / args.rel) if args.packaged else paths.resolve(args.rel, paths.find_project())
     if not found or not found[1].is_file():
@@ -273,6 +279,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--brief", metavar="PATH",
                    help="an intent to plan: it must pass `dkify intent check` before anything is written")
     p.set_defaults(fn=cmd_feature)
+
+    p = sub.add_parser("ci", help="checkset: the hash of the inputs of a gate run (the verdict's `checkset`)")
+    p.add_argument("action", choices=["checkset"])
+    p.set_defaults(fn=cmd_ci)
 
     p = sub.add_parser("path", help="print the resolved path of a shared file (override > machine > central > packaged)")
     p.add_argument("rel", help="e.g. templates/spec.md")
