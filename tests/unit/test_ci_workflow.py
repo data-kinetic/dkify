@@ -74,6 +74,15 @@ def test_a_dkify_change_proves_compatibility_and_the_clean_clone_but_not_docker(
     assert not matches(found["docker"], [CODE]), "a Python CLI change needs no docker-marked suite"
 
 
+def test_a_change_to_the_compose_stack_proves_docker(jobs):
+    """The proof's own inputs: a change to the compose stack or its specs runs the compose proof."""
+    found = patterns(jobs)
+    stack = ["infra/compose/compose.yaml", "tests/e2e/j2-controls.spec.ts", "tests/e2e/support/harness.ts"]
+    assert matches(found["docker"], stack), found["docker"]
+    assert matches(found["clean"], stack), "the clean clone builds the same image"
+    assert not matches(found["compat"], stack), "and nothing of it is the dkify package"
+
+
 def test_a_tools_change_proves_only_the_clean_clone(jobs):
     found = patterns(jobs)
     assert matches(found["clean"], [TOOLS])
