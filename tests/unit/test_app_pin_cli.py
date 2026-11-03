@@ -24,6 +24,7 @@ CORPUS = HERE.parents[1] / "fixtures" / "dkav3-conformance"
 V1_0 = CORPUS / "releases" / "platform-v1.0.0"
 HUB_PLATFORM = ROOT / ".dk" / "platform"
 SRC = HERE.parents[2] / "src"
+SMOKE = ROOT / "tools" / "scripts" / "image-smoke.sh"
 SCHEMA_FILE = "dkav3.app.v1.schema.json"
 
 # The released digests, read from each release's own SHA256SUMS; never invented.
@@ -227,3 +228,31 @@ def test_a_declared_digest_that_is_not_the_released_one_fails_at_that_asset(tmp_
     assert _result(_check(project, "--json"))["findings"] == [
         {"rule": "pin-published", "pointer": "/platform/sha256/dkav3.app.v1.schema.json",
          "message": "does not match platform-v1.1.0 SHA256SUMS"}]
+
+
+def test_a_malformed_digest_is_a_schema_finding_the_pin_filter_drops(tmp_path):
+    """Case h: `[platform].sha256["platform.json"]` is not 64 hex. `app check` stops at the schema stage with that
+    one finding and exits 1; `--only pin` alone filters it away and exits 0 — the fail-open the smoke closes by
+    running the unfiltered check before it. So the smoke's pin step must invoke both, and dropping either guard must
+    fail this case."""
+    project = _project(tmp_path,
+                       _declaration("platform-v1.1.0", roles=False, schema_digest=SCHEMA_V1_1_SHA256)
+                       .replace(f'"platform.json" = "{PLATFORM_JSON_SHA256}"', '"platform.json" = "not-a-digest"'),
+                       HUB_PLATFORM, tag="platform-v1.1.0")
+    done = _check(project)
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert _result(_check(project, "--json"))["findings"] == [
+        {"rule": "schema", "pointer": "/platform/sha256/platform.json", "message": "does not match the allowed form"}]
+
+    filtered = _check(project, "--only", "pin")
+    assert filtered.returncode == 0, filtered.stdout + filtered.stderr
+    assert _result(_check(project, "--json", "--only", "pin"))["findings"] == [], \
+        "--only pin discards the schema finding: this is exactly what the smoke's first run must catch"
+
+    text = SMOKE.read_text()
+    pin_step = text[text.index('step "verify the declaration'):text.index("# --- preflight")]
+    invocations = [line for line in pin_step.splitlines() if "uv run --frozen dkify app check" in line]
+    assert any("--only" not in line for line in invocations), \
+        f"the pin step runs no unfiltered `dkify app check`:\n{pin_step}"
+    assert any("--only pin" in line for line in invocations), \
+        f"the pin step runs no `dkify app check --only pin`:\n{pin_step}"
