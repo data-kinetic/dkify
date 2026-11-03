@@ -214,10 +214,11 @@ def test_the_document_the_producer_writes_satisfies_the_schema(tmp_path: Path):
 
 
 def test_the_producer_refuses_an_impossible_date_the_pattern_cannot_see(tmp_path: Path):
-    """A pattern has no calendar: `format: date-time` is an annotation, and the producer's `instant()` is the enforcer."""
+    """A pattern has no calendar, and the schema names no `format` (AJV here has no ajv-formats), so the producer's
+    `instant()` is the enforcer."""
     schema = json.loads(CANONICAL_VERDICT.read_text(encoding="utf-8"))
     expires = schema["properties"]["posture_expires"]
-    assert expires.get("format") == "date-time", "the schema names the format it cannot enforce"
+    assert "format" not in expires, "an unregistered format stops the API at boot"
     assert re.search(expires["pattern"], "2026-02-30T00:00:00Z"), "the pattern alone admits an impossible date"
 
     subject = _verdict_subject(
