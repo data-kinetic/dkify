@@ -88,7 +88,7 @@ class Gate:
 @dataclass
 class GateResult:
     name: str
-    outcome: str  # pass | fail | unavailable | timeout | interrupted
+    outcome: str  # pass | skipped | fail | unavailable | timeout | interrupted
     exit: int | None
     ms: int
     log: str | None
@@ -100,7 +100,7 @@ class GateResult:
 
     @property
     def passed(self) -> bool:
-        return self.outcome == "pass"
+        return self.outcome in ("pass", "skipped")  # a skipped gate decided nothing, and green is the list
 
     def record(self) -> dict:
         """The dk.task-attempt.v1 `gates[]` entry (plus additive detail)."""
@@ -483,7 +483,9 @@ def run_one(project: Path, gate: Gate, *, run_id: str, changed: list[str] | None
                               reason="git could not list the changed files; refusing green")
         files = affected(project, changed) if gate.changed_only == "affected" else relevant(project, gate, changed)
         if files == []:
-            return GateResult(gate.name, "pass", 0, 0, None, command=command, reason="nothing to check")
+            scope = "any changed file" if gate.changed_only is True else " ".join(gate.changed_only or [])
+            return GateResult(gate.name, "skipped", None, 0, None, command=command,
+                              reason=f"no changed file matches {scope}")
         quoted = " ".join(shlex.quote(f) for f in files or [])  # None: a change with no test of its own, the whole gate
         command = command.replace("{files}", quoted) if "{files}" in command else f"{command} {quoted}".rstrip()
     try:
@@ -542,8 +544,8 @@ def _write_log(project: Path, run_id: str, gate: Gate, command: str, code: int, 
 
 
 def _describe(result: GateResult) -> str:
-    label = {"pass": "pass", "fail": "FAIL", "unavailable": "UNAVAILABLE", "timeout": "TIMEOUT",
-             "interrupted": "INTERRUPTED"}[result.outcome]
+    label = {"pass": "pass", "skipped": "SKIPPED", "fail": "FAIL", "unavailable": "UNAVAILABLE",
+             "timeout": "TIMEOUT", "interrupted": "INTERRUPTED"}[result.outcome]
     line = f"  gate {result.name:<12} {label:<11} {result.ms / 1000:6.1f}s"
     if result.reason and result.outcome != "pass":
         line += f"  {result.reason}"
@@ -577,7 +579,10 @@ def run_all(project: Path, gates: list[Gate], *, run_id: str, changed: list[str]
 
 
 def verdict(results: list[GateResult]) -> str:
-    """pass | fail | unavailable | timeout | interrupted — the first non-green outcome decides."""
+    """pass | fail | unavailable | timeout | interrupted — the first non-green outcome decides.
+
+    A skipped gate is green: its `changed_only` scope matched nothing, so it has no verdict to give. The run's own
+    record keeps the skip, which is what makes a short list honest (FR-010)."""
     for result in results:
         if not result.passed:
             return result.outcome
@@ -699,8 +704,10 @@ def cmd_run(args) -> int:
         failed = next((r for r in results if not r.passed), None)
         save_full(project, {"verdict": outcome, "failed": failed and failed.name, "reason": failed and failed.reason,
                             "exit": failed and failed.exit, "gates": [r.record() for r in results], "head": head})
-    emit.result({"verdict": outcome, "run_id": run_id, "gates": [r.record() for r in results]},
-                f"gates: {outcome}" + ("" if outcome == "pass" else f" — logs in .dk/runs/{run_id}/gates/"))
+    skipped = sum(1 for r in results if r.outcome == "skipped")
+    emit.result({"verdict": outcome, "run_id": run_id, "skipped": skipped, "gates": [r.record() for r in results]},
+                f"gates: {outcome}" + (f" ({skipped} skipped)" if skipped else "")
+                + ("" if outcome == "pass" else f" — logs in .dk/runs/{run_id}/gates/"))
     if outcome == "interrupted" or stopped:
         return stopped.status if stopped else 128 - results[-1].exit
     return 0 if outcome == "pass" else 1

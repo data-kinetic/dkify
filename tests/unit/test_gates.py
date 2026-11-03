@@ -137,7 +137,8 @@ def test_an_affected_gate_runs_on_its_tests_or_whole(tmp_path: Path) -> None:
     narrow = _run(root, gate, ["src/app/foo.py"])
     assert narrow.outcome == "pass" and narrow.record()["command"] == "echo ran tests/test_foo.py"
     assert _run(root, gate, ["tests/conftest.py"]).record()["command"] == "echo ran"  # whole: no file appended
-    assert _run(root, gate, ["tests/test_gone.py"]).reason == "nothing to check"
+    gone = _run(root, gate, ["tests/test_gone.py"])
+    assert gone.outcome == "skipped" and "no changed file matches" in gone.reason
 
 
 def test_outcomes_are_distinct(tmp_path: Path) -> None:
@@ -181,7 +182,7 @@ def test_changed_only_scoping(tmp_path: Path) -> None:
     assert got.passed and "checking a.py" in (tmp_path / got.log).read_text()
     assert "vendor" not in (tmp_path / got.log).read_text()
     nothing = _run(tmp_path, gate, ["b.md"])
-    assert nothing.passed and nothing.reason == "nothing to check" and nothing.log is None
+    assert nothing.passed and nothing.outcome == "skipped" and nothing.log is None
     refused = _run(tmp_path, gate, None)
     assert refused.outcome == "fail" and "refusing green" in refused.reason
 
@@ -231,7 +232,8 @@ def test_record_carries_the_redacted_command(tmp_path: Path) -> None:
     assert _run(tmp_path, gates.Gate("red", "sh -c 'exit 1'")).record()["command"] == "sh -c 'exit 1'"
     gate = gates.Gate("lint", "echo checking", changed_only=[".py"])
     nothing = _run(tmp_path, gate, ["b.md"])
-    assert nothing.reason == "nothing to check" and nothing.record()["command"] == "echo checking"
+    assert nothing.outcome == "skipped", "a gate whose scope matched nothing is skipped, not passed"
+    assert nothing.reason == "no changed file matches .py" and nothing.record()["command"] == "echo checking"
     gone = gates.run_all(tmp_path, [gates.Gate("y", "no-such-tool-dkify-xyz")], run_id="r", changed=[], context={}, cfg={})
     assert gone[0].outcome == "unavailable" and gone[0].record()["command"] == "no-such-tool-dkify-xyz"
 
