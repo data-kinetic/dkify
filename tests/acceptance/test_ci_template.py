@@ -53,6 +53,27 @@ def checkout_ref(path: Path = TEMPLATE) -> str:
     return str(s["with"].get("ref"))
 
 
+def pinned_commit_is_here(commit: str) -> bool:
+    """Whether this checkout's history carries the dkify commit the template pins."""
+    r = subprocess.run(["git", "cat-file", "-e", f"{commit}^{{commit}}"], cwd=REPO, capture_output=True)
+    return r.returncode == 0
+
+
+def require_the_pinned_commit(commit: str) -> None:
+    """A test of the pinned commit's tree needs that commit, and this checkout does not always have it.
+
+    data-kinetic/dkify's commits reach this repository only through the dkify subtree import, and a clone that is
+    shallow carries this repository's tip alone: the pin resolves in a full clone and not in the clean-clone lane.
+    data-kinetic/dkify's CI runs the same assertion against that commit with full history, so the pin's build inputs
+    stay enforced; skipping here says which checkout could not see them, rather than passing on a tree no one read."""
+    if not pinned_commit_is_here(commit):
+        pytest.skip(
+            f"this clone's history does not reach the pinned data-kinetic/dkify commit {commit}: the dkify subtree "
+            "import is the only route those commits take into this repository, and a shallow clone carries the tip "
+            "alone — the mirror's CI (data-kinetic/dkify) runs this test against that commit with full history"
+        )
+
+
 def run(script: str, cwd: Path, tmp: Path, bin_dir: Path | None = None, **env: str) -> subprocess.CompletedProcess:
     tmp.mkdir(parents=True, exist_ok=True)
     path = f"{bin_dir}:/usr/bin:/bin" if bin_dir else "/usr/bin:/bin"
@@ -195,6 +216,7 @@ def test_the_install_refuses_an_unbuildable_commit(tmp_path):
 
 def test_the_template_commit_has_build_inputs():
     commit = template_commit()
+    require_the_pinned_commit(commit)
     for path in ("containers/dkify/build-constraints.txt", "uv.lock"):
         r = subprocess.run(["git", "cat-file", "-e", f"{commit}:{path}"], cwd=REPO, capture_output=True, text=True)
         assert r.returncode == 0, (commit, path, r.stderr)
