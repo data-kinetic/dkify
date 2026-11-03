@@ -285,7 +285,81 @@ def jev_pairs(attempts: list[dict]) -> list[dict]:
     return pairs
 
 
-def review(project: Path, feature: str | None = None, since: datetime | None = None) -> dict:
+def compare_gate_lists(local: list[str], ci: list[str]) -> bool:
+    """FR-006: the run's gate list, in order, against the local attempt's. Order is part of the claim."""
+    return list(local) == list(ci)
+
+
+def _gh_json(project: Path, *argv: str) -> object | None:
+    import subprocess
+
+    done = subprocess.run(["gh", *argv], cwd=project, capture_output=True, timeout=120)
+    if done.returncode:
+        return None
+    try:
+        return json.loads(done.stdout.decode(errors="replace") or "null")
+    except ValueError:
+        return None
+
+
+def ci_gate_lists(project: Path, commits: list[str]) -> tuple[dict[str, dict], str | None]:
+    """{sha: {gates, seconds, run_attempt}} for the commits that have a published `checkset-<sha>` (FR-009).
+
+    The second value is why nothing could be read — no `gh`, no `origin`, a repo with no artifacts — so the caller can
+    say "not comparable" instead of "unequal".
+    """
+    import shutil
+    import subprocess
+    import tempfile
+    import zipfile
+
+    from dkify import gitsrc, paths
+
+    if not shutil.which("gh"):
+        return {}, "gh not available"  # the tool first: without it, nothing else about the origin can be read
+    url = (paths.git(project, "remote", "get-url", "origin") or "").strip()
+    ident = gitsrc.identity(url) if url else ""
+    if not ident.startswith("github.com/"):
+        return {}, "no GitHub origin to read artifacts from"
+    repo = ident.removeprefix("github.com/")
+    listing = _gh_json(project, "api", f"repos/{repo}/actions/artifacts?per_page=100")
+    if not isinstance(listing, dict):
+        return {}, "gh could not list artifacts"
+    wanted = set(commits)
+    found: dict[str, dict] = {}
+    for artifact in listing.get("artifacts") or []:
+        sha = str((artifact.get("workflow_run") or {}).get("head_sha") or "")
+        if sha in wanted and str(artifact.get("name") or "").startswith("checkset-"):
+            found[sha] = {"id": artifact.get("id"), "name": artifact.get("name"), "seconds": None, "run_attempt": None}
+    for sha, found_artifact in found.items():
+        runs = _gh_json(project, "api", f"repos/{repo}/actions/runs?head_sha={sha}")
+        run = ((runs or {}).get("workflow_runs") or [{}])[0] if isinstance(runs, dict) else {}
+        created, updated = parse_ts(run.get("created_at")), parse_ts(run.get("updated_at"))
+        if created and updated:
+            found_artifact["seconds"] = round((updated - created).total_seconds(), 1)
+        found_artifact["run_attempt"] = run.get("run_attempt")
+        found_artifact["conclusion"] = run.get("conclusion")
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "artifact.zip"
+            done = subprocess.run(["gh", "api", f"repos/{repo}/actions/artifacts/{found_artifact['id']}/zip"],
+                                  cwd=project, capture_output=True, timeout=120)
+            if done.returncode:
+                continue
+            target.write_bytes(done.stdout)
+            try:
+                with zipfile.ZipFile(target) as bundle:
+                    member = next(n for n in bundle.namelist() if n.endswith(".json"))
+                    payload = [json.loads(line) for line in bundle.read(member).decode().splitlines()
+                               if line.strip().startswith("{")]
+            except (zipfile.BadZipFile, StopIteration, ValueError):
+                continue
+        gates = (payload[-1] if payload else {}).get("gates") or []
+        found_artifact["gates"] = [str(g.get("name")) for g in gates]
+    return {sha: value for sha, value in found.items() if value.get("gates")}, (None if found else "no checkset artifact for these commits")
+
+
+def review(project: Path, feature: str | None = None, since: datetime | None = None,
+           ci: bool = False) -> dict:
     """Everything `report review` prints, as one dict (also the dashboard's metrics)."""
     attempts = load_attempts(project, feature, since)
     tries = attempt_lines(attempts)
@@ -351,9 +425,38 @@ def review(project: Path, feature: str | None = None, since: datetime | None = N
                  "last_outcome": rows[-1].get("outcome"), "lane": rows[-1].get("lane"),
                  "ms": sum(r.get("duration_ms") or 0 for r in rows), "commit": rows[-1].get("commit")}
                 for (feat, task), rows in sorted(by_task.items(), key=lambda kv: (str(kv[0][0]), str(kv[0][1])))]
+    gate_lists: list[dict] = []
+    ci_block: dict = {"runs": 0, "median_seconds": None, "first_pass_green": None, "not_comparable": None}
+    if ci:
+        local: dict[str, list[str]] = {}
+        for a in tries:  # the newest attempt per commit is the one a person ran
+            sha, names = a.get("commit"), [str(g.get("name")) for g in a.get("gates") or []]
+            if sha and names:
+                local[str(sha)] = names
+        published, why = ci_gate_lists(project, sorted(local))
+        for sha, names in local.items():
+            theirs = published.get(sha)
+            gate_lists.append({"sha": sha, "local": names, "ci": (theirs or {}).get("gates"),
+                               "equal": compare_gate_lists(names, theirs["gates"]) if theirs else None,
+                               "why": None if theirs else (why or "no published gate list for this commit")})
+        durations = [v["seconds"] for v in published.values() if v.get("seconds")]
+        if durations:
+            durations.sort()
+            middle = len(durations) // 2
+            ci_block["median_seconds"] = (durations[middle] if len(durations) % 2
+                                          else round((durations[middle - 1] + durations[middle]) / 2, 1))
+        first = [v for v in published.values() if v.get("run_attempt") == 1]
+        if first:
+            ci_block["first_pass_green"] = _rate(sum(1 for v in first if (v.get("conclusion") or "") == "success"),
+                                                 len(first))
+        ci_block["runs"] = len(published)
+        if not published:
+            ci_block["not_comparable"] = why
     return {
         "schema": "dk.review.v1",
         "feature": feature,
+        "ci": ci_block,
+        "gate_lists": gate_lists,
         "since": since.isoformat() if since else None,
         "tasks": len(by_task),
         "attempts": len(tries),
@@ -1021,11 +1124,18 @@ def _feature_name(project: Path, name: str | None) -> str | None:
 def cmd_review(args: argparse.Namespace) -> int:
     project = paths.require_project()
     try:
-        data = review(project, _feature_name(project, args.feature), since_cutoff(args.since))
+        data = review(project, _feature_name(project, args.feature), since_cutoff(args.since),
+                      ci=getattr(args, "ci", False))
     except Exception as exc:  # FeatureError / bad --since
         emit.event("error", str(exc), log=False)
         return 2
     emit.result(data, review_markdown(data))
+    if getattr(args, "ci", False):
+        rows = data.get("gate_lists") or []
+        comparable = [r for r in rows if r["equal"] is not None]
+        if not comparable:
+            return 3  # nothing to compare: no artifact, no gh, no GitHub origin
+        return 0 if all(r["equal"] for r in comparable) else 1
     return 0 if data["tasks"] else 3
 
 
@@ -1113,6 +1223,9 @@ def register(sub: argparse._SubParsersAction) -> None:
     r = rs.add_parser("review", help="first-pass rate, escalations, gate failures, Jev vs gates, lanes, nudges, blockers")
     r.add_argument("--feature", help="feature name, number or slug (default: this branch's feature, else all)")
     r.add_argument("--since", help="window: 24h, 7d, or an ISO date")
+    r.add_argument("--ci", action="store_true",
+                   help="compare each commit's published `checkset-<sha>` gate list with the local attempt's (exit 3: "
+                        "nothing comparable)")
     _format_flags(r)
     r.set_defaults(fn=cmd_review)
 
