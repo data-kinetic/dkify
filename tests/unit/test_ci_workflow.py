@@ -7,6 +7,10 @@ stops matching (or a job that loses its gate) fails here rather than costing an 
 The `receipt` job publishes those decisions for the publisher to bind a landed commit to (FR-013), so its exclusions
 must still quote the patterns this file applies: a pattern that moves leaves a reason behind that has stopped being
 true.
+
+The queue reads the required `ci` check on the merge group's own commit, so `replay` must run there too, and the
+`receipt` job's last step reads its uploaded receipt back through `--require-pass`: a queue run whose in-scope proof
+failed has to be a failing check, not a green one with a red receipt attached.
 """
 
 from __future__ import annotations
@@ -134,3 +138,47 @@ def test_each_documented_exclusion_quotes_its_pattern(jobs):
     found = patterns(jobs)
     for job, subject in RECEIPT_SUBJECT.items():
         assert found[subject] in exclusions[job], (job, exclusions[job])
+
+
+def test_replay_reports_a_result_on_every_ref_the_queue_reads(jobs):
+    """The queue evaluates the required `ci` check on the merge group's commit, so `replay` runs there too.
+
+    Drop `merge_group` (back to `pull_request || push`) and the required check is never reported on the merge group's
+    ref, so nothing the queue can read says the replay passed. Every other ref keeps its run: a pull request and a
+    push are still replayed, and the two runs a person starts on purpose stay out of it.
+    """
+    condition = str(jobs["replay"]["if"])
+    assert condition == "github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'", (
+        "replay must run for a pull request, a push and a merge group, and only for those: " + condition
+    )
+    serialised = json.dumps(jobs["replay"]["steps"])
+    assert "github.event.pull_request" not in serialised, (
+        "a merge-group run has no pull_request payload; a step reading it would fail on the queue's ref"
+    )
+
+
+def test_the_receipt_job_gates_itself_on_the_receipt(jobs):
+    """Upload first, then read the same file back: the evidence survives and the job fails with the receipt.
+
+    The gate is the last step, after `upload-artifact`: a receipt that records an in-scope proof as `failure` or
+    `cancelled` fails the job, and the artifact that records why is already published.
+    """
+    steps = jobs["receipt"]["steps"]
+    upload = next(
+        index
+        for index, step in enumerate(steps)
+        if str(step.get("uses", "")).startswith("actions/upload-artifact")
+    )
+    last = steps[-1]
+    run = str(last.get("run", ""))
+    assert "tools/scripts/proof-receipt.mjs --require-pass proof-receipt.json" in run, last
+    assert "actions/upload-artifact" not in str(last.get("uses", "")), "the gate reads a file, it uploads nothing"
+    assert upload == len(steps) - 2, "the gate is the step straight after the upload, and the job's last"
+
+
+def test_no_proof_job_runs_for_a_pull_request_or_a_push(jobs):
+    """The expensive proofs stay on the queue and the nightly run: widening `replay` must not widen these."""
+    for name in ("changes", "clean-proof", "compat", "docker", "verdict-reader"):
+        condition = str(jobs[name]["if"])
+        assert "github.event_name != 'pull_request'" in condition, f"{name} must not run per pull request"
+        assert "github.event_name != 'push'" in condition, f"{name} must not run per push"
