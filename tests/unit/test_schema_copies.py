@@ -22,6 +22,7 @@ CANONICAL_APP = HUB / "schemas" / "dkav3.app.v1.json"
 CANONICAL_VERDICT = HUB / "schemas" / "dkav3.verdict.v1.json"
 VENDORED_APP = Path(app.__file__).resolve().parent / "share" / "contracts" / app.SCHEMA_FILE
 RELEASED_APP = HUB / ".dk" / "platform" / app.SCHEMA_FILE
+RELEASED_INDEX = HUB / ".dk" / "platform" / "platform.json"
 PRODUCER = HUB / "tools" / "scripts" / "verdict.mjs"
 
 
@@ -154,7 +155,9 @@ def test_the_document_the_producer_writes_satisfies_the_schema(tmp_path: Path):
         "posture_expires": None,
         "platform": {
             "tag": "platform-v1.1.0",
-            "sha256": "f" * 64,
+            # The producer verifies a pin against the committed `.dk/platform/` snapshot, so this subject names the
+            # digest of the committed `platform.json` bytes rather than an invented one.
+            "sha256": hashlib.sha256(RELEASED_INDEX.read_bytes()).hexdigest(),
             "compat": {"local": {"current": "pass", "next": "skipped"}},
         },
         "run_id": 4321,
@@ -164,7 +167,7 @@ def test_the_document_the_producer_writes_satisfies_the_schema(tmp_path: Path):
         "runs": [{"workflow": "ci.yml", "run_id": 41, "result": "pass", "reason": None}],
         "images": {"os-api": f"ghcr.io/data-kinetic/os-api@sha256:{'c' * 64}"},
     }
-    env = {**os.environ, "DK_SUBJECT": json.dumps(subject)}
+    env = {**os.environ, "DK_SUBJECT": json.dumps(subject), "DK_PROJECT_ROOT": str(HUB)}
     done = subprocess.run(
         ["node", str(PRODUCER), "--write", "--out", str(out)], env=env, capture_output=True, text=True, check=False
     )
@@ -181,3 +184,14 @@ def test_the_document_the_producer_writes_satisfies_the_schema(tmp_path: Path):
     assert _matches(schema, tag), "a mutable tag is not a digest the schema accepts"
     fused = {**document, "runs": [dict(document["runs"][0], conclusion="success")]}
     assert _matches(schema, fused), "a run carries result and reason, not a conclusion"
+
+    # `$` is "end of line" to Python's `re`, so a bare `$` admits a trailing newline: every pattern carries the
+    # whole-input guard (`(?![\s\S])`) that the producer's own check states, and this is where a Python reader shows it.
+    for field in ("commit", "tree", "checkset"):
+        assert _matches(schema, {**document, field: document[field] + "\n"}), (
+            f"a {field} followed by a newline is a different string"
+        )
+    digest = document["images"]["os-api"]
+    assert _matches(schema, {**document, "images": {"os-api": digest + "\n"}}), (
+        "an image digest followed by a newline is a different string"
+    )
