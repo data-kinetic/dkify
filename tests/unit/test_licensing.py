@@ -87,9 +87,10 @@ def test_dkav3_imports_have_an_explicit_owner_authorized_grant() -> None:
     assert row["SPDX-FileCopyrightText"] == "2026 Data Kinetic Corp"
     assert "2026-10-22" in row["SPDX-FileComment"]
     assert "authorized" in row["SPDX-FileComment"]
-    # Adding licensing information must not mutate the pinned cross-repository schema.
+    # Adding licensing information must not mutate the pinned cross-repository schema. The pin moves only by
+    # re-vendoring on purpose (007/T005 took platform-v1.1.0, the version with role_identifiers).
     data = (ROOT / "src/dkify/share/contracts/dkav3.app.v1.schema.json").read_bytes()
-    assert hashlib.sha256(data).hexdigest() == "192b87b16b77d1f4f880840b67d4df6ea23f62e8066815b44a50e23ed50a6a18"
+    assert hashlib.sha256(data).hexdigest() == "2c9be4e5957da3e8951ee0f5d18c513618334f911f83126a6cd50ff85b38862b"
 
 
 def test_standard_texts_and_copyright_are_preserved() -> None:

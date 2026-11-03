@@ -19,20 +19,24 @@ from dkify import app, cli, paths
 CORPUS = Path(__file__).resolve().parents[1] / "fixtures" / "dkav3-conformance"
 SCHEMA = json.loads((paths.PACKAGE_SHARE / "contracts" / app.SCHEMA_FILE).read_text())
 SCHEMA_V1_1 = CORPUS / "releases" / "platform-v1.1.0" / app.SCHEMA_FILE
+SCHEMA_V1_0 = CORPUS / "releases" / "platform-v1.0.0" / app.SCHEMA_FILE
 SCHEMA_V1_1_SHA256 = "2c9be4e5957da3e8951ee0f5d18c513618334f911f83126a6cd50ff85b38862b"  # platform-v1.1.0 asset
+SCHEMA_V1_0_SHA256 = "192b87b16b77d1f4f880840b67d4df6ea23f62e8066815b44a50e23ed50a6a18"  # platform-v1.0.0 asset
 RELEASES = app.release_index(Path("."), str(CORPUS / "releases.json"))
 
 
 def schema_for(data: bytes) -> dict:
-    """The schema of the release a case pins: v1.0.0's for a platform-v1.0.0 pin, else v1.1.0's (also for a case that
-    never reaches a pin, such as one that is not TOML)."""
+    """The schema of the release a case pins: the published v1.0.0 asset for a platform-v1.0.0 pin, else the vendored
+    schema (v1.1.0, also for a case that never reaches a pin, such as one that is not TOML)."""
     pin = re.search(rb'^\[platform\]\s*\ntag\s*=\s*"([^"]*)"', data, re.M)
-    return SCHEMA if pin and pin[1] == b"platform-v1.0.0" else json.loads(SCHEMA_V1_1.read_text())
+    return json.loads(SCHEMA_V1_0.read_text()) if pin and pin[1] == b"platform-v1.0.0" else SCHEMA
 
 
 def test_the_vendored_schema_is_the_pinned_one():
     assert hashlib.sha256((paths.PACKAGE_SHARE / "contracts" / app.SCHEMA_FILE).read_bytes()).hexdigest() == app.SCHEMA_SHA256
     assert hashlib.sha256(SCHEMA_V1_1.read_bytes()).hexdigest() == SCHEMA_V1_1_SHA256
+    assert SCHEMA_V1_1.read_bytes() == (paths.PACKAGE_SHARE / "contracts" / app.SCHEMA_FILE).read_bytes()
+    assert hashlib.sha256(SCHEMA_V1_0.read_bytes()).hexdigest() == SCHEMA_V1_0_SHA256
 
 
 @pytest.mark.parametrize("case", sorted((CORPUS / "valid").glob("*.toml")), ids=lambda p: p.stem)
@@ -55,7 +59,7 @@ def test_role_identifiers_validate_on_a_v1_1_0_pin_and_are_refused_on_a_v1_0_0_p
     assert b'role_identifiers = { runtime = "dkos", owner = "dkos_migrator" }' in v11
     assert app.check(v11, schema_for(v11), RELEASES) == []
     v10 = re.sub(rb'(?m)^tag = "platform-v1.1.0"$', b'tag = "platform-v1.0.0"', v11)
-    assert v10 != v11 and schema_for(v10) is SCHEMA
+    assert v10 != v11 and schema_for(v10) is not SCHEMA
     assert app.check(v10, schema_for(v10), RELEASES) == [
         ("schema", "/database/needs/0/role_identifiers", "is not allowed here")]
     planted = (CORPUS / "invalid" / "schema__role-identifiers-v1-0-0-pin.toml").read_bytes()

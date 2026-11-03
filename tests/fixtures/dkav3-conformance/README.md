@@ -21,8 +21,9 @@ stage with findings (a later stage never sees a declaration an earlier one refus
 1. Load `releases.json` as the release index (no network). Validate each case against the schema
    of the release it pins (per pin): a `platform-v1.0.0` pin against the published v1.0.0 schema
    (dkav3 retains it as `platform/releases/platform-v1.0.0/dkav3.app.v1.schema.json`, sha256
-   `192b87b16b77d1f4f880840b67d4df6ea23f62e8066815b44a50e23ed50a6a18`), any other tag against
-   the source schema.
+   `192b87b16b77d1f4f880840b67d4df6ea23f62e8066815b44a50e23ed50a6a18`; the corpus mirrors it at
+   `releases/platform-v1.0.0/dkav3.app.v1.schema.json`), any other tag against the source schema (dkify vendors
+   `platform-v1.1.0`, so a v1.0.0 pin is the only one judged by an older asset).
 2. Every `valid/*.toml` MUST pass with no findings.
 3. Every `invalid/*.toml` MUST fail with findings that are exactly its `.expect`: every finding
    has `rule` equal to the expected rule, and the expected `pointer` is among them. The pointer
