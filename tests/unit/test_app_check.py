@@ -22,7 +22,7 @@ SCHEMA_V1_1 = CORPUS / "releases" / "platform-v1.1.0" / app.SCHEMA_FILE
 SCHEMA_V1_0 = CORPUS / "releases" / "platform-v1.0.0" / app.SCHEMA_FILE
 SCHEMA_V1_1_SHA256 = "2c9be4e5957da3e8951ee0f5d18c513618334f911f83126a6cd50ff85b38862b"  # platform-v1.1.0 asset
 SCHEMA_V1_0_SHA256 = "192b87b16b77d1f4f880840b67d4df6ea23f62e8066815b44a50e23ed50a6a18"  # platform-v1.0.0 asset
-RELEASES = app.release_index(Path("."), str(CORPUS / "releases.json"))
+RELEASES = app.release_index(Path("."), str(CORPUS / "releases.stub.json"))
 
 
 def schema_for(data: bytes) -> dict:
@@ -127,7 +127,7 @@ def test_pin_writes_verified_assets_and_only_the_platform_block(project, tmp_pat
     before = toml.read_text()
     release = tmp_path / "release"
     release.mkdir()
-    assets = json.loads((CORPUS / "releases.json").read_text())["releases"][0]["assets"]
+    assets = json.loads((CORPUS / "releases.stub.json").read_text())["releases"][0]["assets"]
     for name, text in assets.items():
         (release / name).write_text(text)
     assert cli.main(["app", "pin", "--tag", "platform-v1.0.1", "--from", str(release)]) == 0
@@ -157,7 +157,7 @@ def test_the_cli_reads_committed_platform_assets_and_checks_the_pin_only(project
     assert cli.main(["app", "check"]) == 0 and "pin-published not checked" in capsys.readouterr().out
     pinned = project / ".dk" / "platform"
     pinned.mkdir()
-    assets = json.loads((CORPUS / "releases.json").read_text())["releases"][0]["assets"]
+    assets = json.loads((CORPUS / "releases.stub.json").read_text())["releases"][0]["assets"]
     for name, text in assets.items():
         (pinned / name).write_text(text)
     (pinned / "RELEASE").write_text("platform-v1.0.0\n")
@@ -173,7 +173,7 @@ def test_a_bare_list_release_index_is_read_and_a_malformed_one_is_a_usage_error(
     import base64
 
     (project / ".dk" / "app.toml").write_text((CORPUS / "valid" / "dk-os.toml").read_text())
-    rows = json.loads((CORPUS / "releases.json").read_text())["releases"]
+    rows = json.loads((CORPUS / "releases.stub.json").read_text())["releases"]
     bare, encoded = tmp_path / "bare.json", tmp_path / "encoded.json"
     bare.write_text(json.dumps(rows))
     encoded.write_text(json.dumps([{**r, "assets": {n: {"base64": base64.b64encode(t.encode()).decode()}

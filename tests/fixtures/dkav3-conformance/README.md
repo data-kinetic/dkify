@@ -10,7 +10,7 @@ sha. Every file here is plain data; nothing in it is executed.
 | `valid/<name>.toml` | An app.toml a validator MUST accept (`dk-os.toml` is dk-os-shaped; `minimal.toml` has only the required fields; `dk-os-v1.1.toml` pins `platform-v1.1.0` and declares dk-os's existing roles in `role_identifiers`). |
 | `invalid/<rule>__<case>.toml` | An app.toml a validator MUST refuse. The file name starts with the rule that refuses it. |
 | `invalid/<rule>__<case>.expect` | JSON `{"rule": "<rule>", "pointer": "<RFC 6901 pointer>"}`: the finding the refusal must carry. |
-| `releases.json` | The recorded release index (planted `platform-v1.0.0` and `platform-v1.1.0`) the `pin-published` rule reads. Format: `{"releases": [{"tag_name", "draft", "prerelease", "assets": {name: text}}]}`, as `dkav3 app validate --releases` reads it. Every `valid/` pin and every `invalid/` pin other than the pin-published cases resolves against it. |
+| `releases.stub.json` | A **synthetic fixture, never a release index**: planted `platform-v1.0.0` and `platform-v1.1.0` entries whose `SHA256SUMS` hashes planted bytes, not any published asset. It exists only so the `pin-published` rule has something to resolve the corpus's pins against. Format: `{"releases": [{"tag_name", "draft", "prerelease", "assets": {name: text}}]}`, as `dkav3 app validate --releases` reads it. Every `valid/` pin and every `invalid/` pin other than the pin-published cases resolves against it; a real repo's pin is checked against its committed `.dk/platform/` snapshot, never this file. |
 
 Rules: `toml-parse`, `schema-major`, `schema`, `overlay-per-environment`, `unique-images`,
 `port-range`, `secret-names-only`, `pin-published`. Stages run in that order and stop at the first
@@ -18,7 +18,8 @@ stage with findings (a later stage never sees a declaration an earlier one refus
 
 ## How a validator uses it
 
-1. Load `releases.json` as the release index (no network). Validate each case against the schema
+1. Load `releases.stub.json`'s planted entries as the corpus's own index (no network, and not a published
+   release). Validate each case against the schema
    of the release it pins (per pin): a `platform-v1.0.0` pin against the published v1.0.0 schema
    (dkav3 retains it as `platform/releases/platform-v1.0.0/dkav3.app.v1.schema.json`, sha256
    `192b87b16b77d1f4f880840b67d4df6ea23f62e8066815b44a50e23ed50a6a18`; the corpus mirrors it at
