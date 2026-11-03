@@ -16,6 +16,8 @@ import pytest
 import yaml
 
 WORKFLOW = Path(__file__).resolve().parents[5] / ".github" / "workflows" / "publish.yml"
+SMOKE = Path(__file__).resolve().parents[5] / "tools" / "scripts" / "image-smoke.sh"
+SMOKE_NAME = "image-smoke.sh"
 
 # The landed commit, spelled the one way the workflow may derive its subject.
 LANDED = "${{ github.event.workflow_run.head_sha }}"
@@ -222,3 +224,101 @@ def test_every_action_is_pinned_and_the_three_jobs_exist(jobs):
             uses = step.get("uses")
             if uses:
                 assert re.search(r"@[0-9a-f]{40}$", str(uses)), uses
+
+
+def test_the_smoke_can_prove_an_existing_digest_and_refuses_a_tag():
+    """`--image repo@sha256:…` proves a manifest that already exists; a tag is never good enough to prove one.
+
+    The publish workflow smokes the digest it just pushed, so the smoke must be able to run without a build, and the
+    ref it is given must name bytes the record can name back: a tag is resolved by the registry at pull time.
+    """
+    script = SMOKE.read_text()
+
+    assert "--image)" in script and "--image=*)" in script, "both spellings of the one flag are parsed"
+    assert "--image <repository>@sha256:<64 hex>" in script, "the usage states the digest form it requires"
+    assert 'step "pull the given digest' in script, "the given digest is pulled, never rebuilt"
+    assert "a tag can be repointed after the proof" in script, "a tag-form ref is refused"
+    # The build, and only the build, lives in the branch the flag skips.
+    assert "if [ -n \"$IMAGE_REF\" ]" in script
+    assert 'else\n  step "build apps/os-api/Dockerfile"' in script, (
+        "the build is the mode the flag leaves behind, not something --image can also trigger"
+    )
+    assert "IMAGE_DIGEST=\"$IMAGE_MANIFEST\"" in script, (
+        "under --image the record names the digest that was smoked"
+    )
+
+
+def test_the_build_smokes_the_digest_it_pushed_without_a_rebuild(jobs):
+    build = steps(jobs["build"])
+    bodies = [run_of(step) for step in build]
+    pushed = next(index for index, body in enumerate(bodies) if "buildx build" in body)
+    smoked = next(index for index, body in enumerate(bodies) if SMOKE_NAME in body)
+    assert pushed < smoked, "the smoke runs on a digest the push produced, so it must follow the push"
+
+    step = build[smoked]
+    body = bodies[smoked]
+    assert step["id"] == "compat", "the job output is the smoke's own result"
+    assert step["env"]["DIGEST"] == "${{ steps.build.outputs.digest }}", (
+        "the smoke proves the digest the build recorded"
+    )
+    assert IMAGE + "@${DIGEST}" in body, "the ref is <image>@<the pushed digest>"
+    assert "--image" in body, "the smoke is told which manifest to prove"
+    assert "buildx" not in body and "--push" not in body, (
+        "a rebuild would prove a different manifest than the one the verdict names"
+    )
+    assert jobs["build"]["outputs"]["compat"] == "${{ steps.compat.outputs.compat }}"
+    assert any(uses_of(step).startswith("astral-sh/setup-uv") for step in build), (
+        "the smoke runs `dkify app check`, which needs the repo's uv environment"
+    )
+
+
+def test_a_failed_smoke_fails_the_job_instead_of_writing_a_compat(jobs):
+    smoke = next(step for step in steps(jobs["build"]) if SMOKE_NAME in run_of(step))
+    body = run_of(smoke)
+    lines = [line for line in body.splitlines() if line.strip()]
+    assert lines[0].strip() == "set -euo pipefail", "the step still stops on an unhandled error"
+
+    guard = body.index('[ "${result}" != "pass" ]')
+    exit_at = body.index("exit 1", guard)
+    compat_at = body.index("compat=$(jq")
+    written_at = body.index('>> "$GITHUB_OUTPUT"')
+    assert guard < exit_at < compat_at < written_at, (
+        "a non-pass result exits before a compat is composed or written"
+    )
+    assert "'{(.env): {(.channel): .result}}'" in body, (
+        "the compat is labelled by the record it came from, never typed here"
+    )
+    assert "the smoke proved ${smoked}, the build pushed ${DIGEST}" in body, (
+        "a record naming another digest cannot lend its compat to this one"
+    )
+    assert not any(step.get("continue-on-error") for step in steps(jobs["build"])), (
+        "a smoke that cannot boot the image stops the pipeline"
+    )
+
+
+def test_the_verdict_merges_the_proved_compat_before_it_is_written(jobs):
+    publish = steps(jobs["publish"])
+    written_at = next(
+        index for index, step in enumerate(publish) if "verdict.mjs --write" in run_of(step)
+    )
+    written = publish[written_at]
+    body = run_of(written)
+
+    assert written["env"]["COMPAT"] == "${{ needs.build.outputs.compat }}", (
+        "the compat is the build's smoke result, not a value publish can choose"
+    )
+    assert "needs.build.outputs.compat" in yaml.safe_dump(jobs["publish"])
+    assert '[ -n "${COMPAT}" ]' in body, "an absent smoke result fails, it is never defaulted"
+    assert ".platform.compat = $compat" in body, "the compat is merged into the subject"
+    assert body.index(".platform.compat = $compat") < body.index("verdict.mjs --write"), (
+        "the merge happens before the document is written"
+    )
+    assert "subject.json" in body, "the verified subject is the base the merge extends"
+    for literal in ('"pass"', "'pass'", '"fail"', '"skipped"'):
+        assert literal not in body, f"the verdict cannot carry an invented compat value ({literal})"
+
+    verified_at = next(
+        index for index, step in enumerate(publish) if "verdict.mjs --verify" in run_of(step)
+    )
+    assert written_at < verified_at, "the written document is what --verify reads back"
+
