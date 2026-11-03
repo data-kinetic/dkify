@@ -68,12 +68,21 @@ Shortcuts and helpers:
   `dkify gates run` reports a gate whose `changed_only` scope matched no changed file as **skipped**: green, never
   executed, still in the run's list and counted in its summary. CI publishes the list it ran as `checkset-<sha>`, and
   `dkify report review --ci` compares it with the local attempt's (exit 3 when nothing is comparable).
-- **The publish job writes a verdict; an app declares itself.** `.github/workflows/publish.yml` writes `verdict-<sha>`
-  only when the `ci` run that produced it concluded success **from the merge queue** (`merge_group`), never from a push,
-  so a verdict cannot claim a proof that never ran; it names the tree, the `checkset` and every image by digest.
-  `dkify app check` validates an app's `.dk/app.toml` against `dkav3.app.v1` **v1.1.0** (`role_identifiers` included),
-  which dkify vendors and pins by sha256; a file pinned to `platform-v1.0.0` is judged by that release's 1.0.0 schema,
-  so an older pin keeps its older meaning.
+- **The publish job writes a verdict; an app declares itself.** `.github/workflows/publish.yml` is notified by the
+  completed `ci` **push** run for protected `main`, and its subject is that run's head commit. The merge queue's proof of
+  the same landing is verified from the queue run's `proof-receipt-<queue head>` artifact — exact tree and `checkset`
+  equality, plus authenticated linkage when the merge method rewrote the SHA — so a verdict cannot claim a proof that
+  never ran. `verdict-<landed sha>` holds `verdict.json`, exactly the pinned reader's `dkav3.verdict.v1` field set
+  (there is no `stage`), and `proof.json` with the queue and stage linkage.
+  `node tools/scripts/publish-subject.mjs` resolves the subject and refuses what does not hold;
+  `node tools/scripts/verdict.mjs --write|--verify` composes the document and resolves every image digest.
+  `dkify app pin` installs a released dkav3 snapshot as `.dk/platform/` and writes `.dk/app.toml`'s `[platform]` pin
+  from those bytes; `dkify app check` validates an app's `.dk/app.toml` against `dkav3.app.v1` **v1.1.0**
+  (`role_identifiers` included), which dkify vendors and pins by sha256 — a pin that is not a published release, or
+  whose sha256 is not in that release's `SHA256SUMS`, is refused; a file pinned to `platform-v1.0.0` is judged by that
+  release's 1.0.0 schema, so an older pin keeps its older meaning. The pinned reader itself runs in
+  `tests/conformance/test_alchemy_reader.py` with `DK_ALCHEMY_REF` set
+  (`pytest tests/conformance/test_alchemy_reader.py`; unset, the lane skips).
 - **A wave reaches the remote once.** `dkify swarm push` sends a merged wave's head in one push and refuses a dirty tree;
   `dkify swarm pr` opens the wave's PR as a draft, and `--ready` (or `dkify stage close --ready-pr`) marks it ready. Without
   `gh` the PR step is skipped, never fatal — the push stands.

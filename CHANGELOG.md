@@ -36,14 +36,25 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
   resolving entries through `gitsrc` and `install` exactly as before. The leak rule and its network inventory moved to
   `tests/unit/test_leak.py`; the capability ledger names them there.
 - **A verdict is published, and an app declares itself.** The hub's `.github/workflows/publish.yml` writes
-  `verdict-<sha>` for a `ci` run that concluded success **from the merge queue** (`workflow_run` on `ci`, condition
-  `conclusion == 'success' && event == 'merge_group'`), never for a push or pull-request run: a push run carries only
-  the replay, so a verdict written from it would claim a proof that never ran. The artifact names the commit in its file
-  name and fails when the file is missing. `dkify app check` validates `.dk/app.toml` against `dkav3.app.v1` **v1.1.0**
+  `verdict-<sha>` when a `ci` **push** run for protected `main` concludes success, and only then: its subject is that
+  run's head commit, and the merge queue's proof for the same landing is checked separately, so a verdict cannot claim a
+  proof that never ran. The artifact names the commit in its file name and fails when the file is missing.
+  `dkify app check` validates `.dk/app.toml` against `dkav3.app.v1` **v1.1.0**
   (`role_identifiers`, `pg_role`) — re-vendored in this line, `SCHEMA_SHA256` moved from the 1.0.0 pin, and a
   `platform-v1.0.0` pin is still judged by the published 1.0.0 asset, so an older pin keeps its older meaning.
   `dkav3.verdict.v1` lands with that producer: exactly the eight fields it writes, all required, `additionalProperties:
   false`.
+- **The verdict's trigger is the landed push, and its proof is the queue's.** `publish.yml` is notified by the completed
+  `ci` **push** run for protected `main`; its subject is that run's head commit, and the merge queue's proof of the same
+  landing is verified from the queue run's `proof-receipt-<queue head>` artifact by exact tree and `checkset` equality,
+  plus authenticated linkage when the merge method rewrote the SHA. `verdict-<landed sha>` holds `verdict.json` — exactly
+  the pinned reader's `dkav3.verdict.v1` field set, with no `stage` — and `proof.json` with the queue and stage linkage.
+  `node tools/scripts/publish-subject.mjs` resolves the subject and refuses what does not hold, and
+  `node tools/scripts/verdict.mjs --write|--verify` composes the document and resolves every image digest. The platform
+  pin is written by `dkify app pin` from the released dkav3 bytes it installs as `.dk/platform/` and checked by
+  `dkify app check`, which refuses a tag that is not a published release or a sha256 that is not in that release's
+  `SHA256SUMS`. The pinned reader runs in `tests/conformance/test_alchemy_reader.py` with `DK_ALCHEMY_REF` set, and
+  skips offline.
 
 ## 3.20.1 (2026-11-02)
 
