@@ -15,6 +15,7 @@ import json
 import os
 import signal
 import subprocess
+import sys
 
 import pytest
 
@@ -49,12 +50,55 @@ def unread(dk, *argv: str, cwd, closed: str = "stdout", stdin: str | None = None
         os.close(write)
 
 
+#: dkify's own timing telemetry: `hooks.py` records it when a hook runs past HOOK_BUDGET_MS, and `nudge.py` leaves it out
+#: of the incidents it reports for the same reason. A slow host is not a reader that left, so this suite ignores it too,
+#: by kind and by nothing else: a hook that hit EPIPE records a different kind and still fails here.
+TELEMETRY = {"hook_slow"}
+
+
 def incidents(dk, repo) -> list[str]:
-    """What dkify recorded about itself: the feedback store's files, and `incident` events in the project."""
-    stored = sorted(path.name for path in (dk.home / "feedback").glob("*")) if (dk.home / "feedback").is_dir() else []
+    """What dkify recorded about itself, minus its telemetry: the feedback store's records (`<fp>.json`),
+    `occurrences.jsonl` when it holds an occurrence of another kind, and `incident` events in the project."""
+    found: list[str] = []
+    root = dk.home / "feedback"
+    for path in sorted(root.glob("*")) if root.is_dir() else []:
+        try:
+            if path.name == "occurrences.jsonl":
+                rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+                if all(row.get("kind") in TELEMETRY for row in rows):
+                    continue
+            elif path.suffix == ".json" and json.loads(path.read_text()).get("kind") in TELEMETRY:
+                continue
+        except ValueError:
+            pass  # something unreadable in the store is on record, whatever it is
+        found.append(path.name)
     events = repo / ".dk" / "runs" / "events.jsonl"
-    logged = [line for line in events.read_text().splitlines() if json.loads(line)["event"] == "incident"] if events.is_file() else []
-    return stored + logged
+    if events.is_file():
+        for line in events.read_text().splitlines():
+            event = json.loads(line)
+            if event.get("event") == "incident" and event.get("kind") not in TELEMETRY:
+                found.append(line)
+    return found
+
+
+#: Records one incident the way dkify itself does — through `feedback.record()` with the project bound — in the
+#: interpreter and DKIFY_HOME the suite runs dkify with, so the filter is proven against the store's real layout.
+PLANT = """
+import sys
+from pathlib import Path
+from dkify import emit, feedback
+kind, command, project = sys.argv[1], sys.argv[2], Path(sys.argv[3])
+emit.configure(json_mode=False, project=project)
+exc = BrokenPipeError(32, "Broken pipe") if kind == "exception" else None
+fp = feedback.record(kind, command, exc=exc, message="" if exc else f"{command} took over 80 ms", project=project)
+assert fp, "record() returned None: capture is off or it failed"
+"""
+
+
+def plant(dk, repo, kind: str, command: str) -> None:
+    done = subprocess.run([sys.executable, "-c", PLANT, kind, command, str(repo)], cwd=repo, env=dk.env,
+                          capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
 
 
 @pytest.mark.parametrize("argv", COMMANDS, ids=" ".join)
@@ -118,3 +162,22 @@ def test_what_was_done_before_the_reader_left_is_on_record(dk, project):
     assert "commit_renders = true" in (project / ".dk" / "config.toml").read_text()
     events = [json.loads(line) for line in (project / ".dk" / "runs" / "events.jsonl").read_text().splitlines()]
     assert [e["key"] for e in events if e["event"] == "config.set"] == ["commit_renders"]
+
+
+def test_dkifys_own_timing_telemetry_is_not_an_incident(dk, project):
+    """A `hook_slow` record is dkify measuring the host, not a reader that left: with one in all three places the
+    store writes (`<fp>.json`, `occurrences.jsonl`, the project's `incident` event), nothing is listed."""
+    plant(dk, project, "hook_slow", "hook plan-gate")
+    assert list((dk.home / "feedback").glob("*.json")), "the record was written"
+    assert "hook_slow" in (project / ".dk" / "runs" / "events.jsonl").read_text()
+    assert incidents(dk, project) == []
+
+
+def test_a_real_incident_still_counts(dk, project):
+    """The control at the same version: the kind `cli.py` records for an unhandled exception — here a BrokenPipeError,
+    the very defect this suite exists for — is listed from the record, the occurrence log and the project event."""
+    plant(dk, project, "exception", "plugin add")
+    found = incidents(dk, project)
+    assert [name for name in found if name.endswith(".json")], found
+    assert "occurrences.jsonl" in found, found
+    assert [line for line in found if '"event": "incident"' in line and '"kind": "exception"' in line], found
