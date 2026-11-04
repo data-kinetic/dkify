@@ -285,10 +285,16 @@ def test_a_failed_smoke_fails_the_job_instead_of_writing_a_compat(jobs):
     assert guard < exit_at < compat_at < written_at, (
         "a non-pass result exits before a compat is composed or written"
     )
-    assert "'{(.env): {(.channel): .result}}'" in body, (
+    assert "(.env) as $e | (.channel) as $c | (.result) as $r" in body, (
         "the compat is labelled by the record it came from, never typed here"
     )
-    assert "the smoke proved ${smoked}, the build pushed ${DIGEST}" in body, (
+    assert "for env in ${envs}" in body and '--environment "${env}"' in body, (
+        "one smoke per environment the app declares and the pin describes, each labelled by its own record"
+    )
+    assert '.env // ""' in body and '[ "${proved}" != "${env}" ]' in body, (
+        "a record labelled with another environment cannot lend its compat to this one"
+    )
+    assert "the ${env} smoke proved ${smoked}, the build pushed ${DIGEST}" in body, (
         "a record naming another digest cannot lend its compat to this one"
     )
     assert not any(step.get("continue-on-error") for step in steps(jobs["build"])), (
