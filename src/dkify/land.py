@@ -886,8 +886,29 @@ def _landed(project: Path, fdir: Path, view: dict, head: str, replay: dict | Non
     save_state(fdir, pr=number, head=head, state="merged", merged=merge_sha, run=run_id, queue_run=queue_id)
     emit.event("land.merged", f"#{number} merged as {merge_sha[:7]}; replay run {run_id}; merge-group run {queue_id}; "
                f"{ticked} checklist item(s) ticked", pr=number, merge_sha=merge_sha, run=run_id, queue_run=queue_id, ticked=ticked)
+    swept = sweep_after_landing(project)  # after the record is saved: whatever the sweep does, the landing stands
     return {"state": "merged", "pr": number, "head": head, "merge_sha": merge_sha, "run": run_id, "queue_run": queue_id,
-            "ticked": ticked, "context_line": line}
+            "ticked": ticked, "context_line": line, "sweep": swept}
+
+
+def sweep_after_landing(project: Path) -> dict:
+    """Feature 023, FR-009: a merge moves intents, so the sweep runs and the board is rewritten in the same invocation.
+    It runs after the landing record is saved and never undoes it: a failure is reported, not raised."""
+    if not (project / ".dk" / "intents").is_dir():
+        return {"skipped": "no .dk/intents in this project"}
+    try:
+        from dkify import intent_sweep
+
+        report = intent_sweep.sweep(project, dry_run=False)
+        path, changed = intent_sweep.write_board(project, intent_sweep.board(project, report))
+        rel = path.relative_to(project).as_posix()
+        changes = [{"intent": s.id, "from": s.status, "to": s.derived} for s in report.changes]
+        emit.event("land.sweep", f"intents swept after the merge: {len(changes)} status change(s); {rel} "
+                   f"{'written' if changed else 'unchanged'}", changes=changes, board=rel, board_changed=changed)
+        return {"changes": changes, "board": rel, "board_changed": changed}
+    except Exception as exc:  # noqa: BLE001 — the sweep is the follow-up, never the landing's verdict
+        emit.warn(f"the intent sweep after the merge failed: {exc}; the landing is recorded, run `dkify intent sweep` by hand")
+        return {"error": str(exc)}
 
 
 def pr(project: Path, fdir: Path, *, yes: bool, timeout_s: float | None, interval: float = 30.0) -> dict:

@@ -286,6 +286,42 @@ def test_a_merged_pr_behind_the_head_is_an_earlier_landing_so_a_new_pr_is_opened
     assert not [c for c in calls(log) if c[:2] == ["pr", "view"] and c[2] == "49"], "the earlier PR is not read as this one"
 
 
+def test_a_landing_sweeps_the_intents_and_writes_the_board_after_the_record(repo, fake_gh) -> None:
+    """Feature 023 FR-009 (T010): the merge moves intents, so `land pr` runs the sweep and rewrites the board once the
+    landing is recorded. Here 019 lists a feature with no tasks.md and a merge that main does not hold: in-progress."""
+    root, fdir, origin = repo
+    merged = view(root, state="MERGED", mergeCommit={"oid": "feedface" * 5})
+    fake_gh(scenario(root, views=[view(root), view(root), view(root), merged], checks=[PENDING, PASS], runs=[[run(root)], [QUEUE_RUN]]))
+    landing = land.pr(root, fdir, yes=True, timeout_s=60)
+    assert landing["state"] == "merged" and landing["sweep"]["changes"] == [{"intent": "019", "from": "draft", "to": "in-progress"}]
+    assert landing["sweep"]["board"] == ".dk/intents/STATUS.md" and landing["sweep"]["board_changed"] is True
+    intent_text = (root / ".dk" / "intents" / "019-open-work-closeout.md").read_text()
+    assert 'status: "in-progress"' in intent_text and "# Intent" in intent_text
+    board = (root / ".dk" / "intents" / "STATUS.md").read_text()
+    assert "## Resume" in board and "| 019 |" in board
+    state = json.loads((fdir / "memory" / "land.json").read_text())
+    assert state["state"] == "merged" and state["pr"] == 50, "the landing record was saved before the sweep"
+
+
+def test_a_sweep_that_fails_never_undoes_the_landing(repo, fake_gh, monkeypatch) -> None:
+    from dkify import intent_sweep
+
+    root, fdir, origin = repo
+    merged = view(root, state="MERGED", mergeCommit={"oid": "feedface" * 5})
+    fake_gh(scenario(root, views=[view(root), view(root), view(root), merged], checks=[PENDING, PASS], runs=[[run(root)], [QUEUE_RUN]]))
+
+    def boom(project, *, dry_run=True):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(intent_sweep, "sweep", boom)
+    landing = land.pr(root, fdir, yes=True, timeout_s=60)
+    assert landing["state"] == "merged" and landing["merge_sha"] == "feedface" * 5 and landing["sweep"] == {"error": "boom"}
+    assert json.loads((fdir / "memory" / "land.json").read_text())["state"] == "merged"
+    assert 'status: "draft"' in (root / ".dk" / "intents" / "019-open-work-closeout.md").read_text()
+    assert not (root / ".dk" / "intents" / "STATUS.md").exists()
+    assert "- Landing: PR #50 merged" in (fdir / "memory" / "context.md").read_text()
+
+
 def test_a_draft_is_marked_ready_and_without_yes_nobody_is_asked_off_a_terminal(repo, fake_gh, monkeypatch) -> None:
     root, fdir, origin = repo
     merged = view(root, state="MERGED", mergeCommit={"oid": "feedface" * 5})
