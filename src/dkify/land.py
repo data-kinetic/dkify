@@ -379,8 +379,21 @@ def leftovers(found: list[Row]) -> list[Row]:
 
 
 def cmd_issues(args: argparse.Namespace) -> int:
-    emit.event("error", "`land issues` is not built yet (feature 021-land-step, T003)", log=False)
-    return 2
+    from dkify import features, paths
+
+    project = paths.require_project()
+    try:
+        fdir = features.resolve(project, args.feature)
+        report = issues(project, fdir, dry_run=args.dry_run)
+    except (features.FeatureError, LandError) as exc:
+        emit.event("error", str(exc), log=False)
+        return 2
+    if args.dry_run:
+        for item in report["plan"]:
+            emit.say(f"--- {item['action']} {item.get('number') and '#' + str(item['number']) or ''} [{item['label']}] "
+                     f"{item.get('title') or ', '.join(item['rows'])}\n{item['body']}")
+    emit.result(report, summary(report))
+    return 0
 
 
 def cmd_pr(args: argparse.Namespace) -> int:
@@ -403,3 +416,253 @@ def register(sub: argparse._SubParsersAction) -> None:
     r.add_argument("--yes", action="store_true", help="the person's word: enqueue without asking")
     r.add_argument("--timeout", default="45m", help="give up waiting after this long (e.g. 45m, 2h; 0 = never); exit 4")
     r.set_defaults(fn=cmd_pr)
+
+
+# ----------------------------------------------------------------------------- issues
+
+LABELS = {"pre-launch": ("D93F0B", "Must be done before stage is called pre-production"),
+          "launch": ("FBCA04", "Done at launch, when stage follows the verdict end to end"),
+          "post-launch": ("0E8A16", "After launch; a trigger or a later intent brings it back")}
+MARKER = re.compile(r"<!-- dk-land:(?P<feature>[^:\s]+):(?P<row>[^\s]+) -->")
+FOOTER = ("Every command that changes a cluster, host, zone or credential is run by the named person; nothing here is "
+          "applied from CI. No secret value is ever pasted into this issue.")
+ISSUE_FIELDS = "number,title,body,labels,state"
+
+
+def marker(feature: str, row_id: str) -> str:
+    return f"<!-- dk-land:{feature}:{row_id} -->"
+
+
+def _gh(*args: str) -> object:
+    from dkify import watch
+
+    try:
+        return watch.gh(*args)
+    except watch.GhError as exc:
+        raise LandError(f"gh: {exc}") from None
+
+
+@dataclass
+class Repo:
+    name: str          # owner/repo
+    branch: str        # default branch, for blob links
+
+    def blob(self, rel: str) -> str:
+        return f"https://github.com/{self.name}/blob/{self.branch}/{rel}"
+
+    def issue(self, number: int) -> str:
+        return f"https://github.com/{self.name}/issues/{number}"
+
+
+def preflight() -> Repo:
+    """`gh` authenticated and the checkout on a GitHub repository, or a LandError naming which is not."""
+    try:
+        _gh("auth", "status")
+    except LandError as exc:
+        raise LandError(f"gh is not authenticated ({exc}); run `gh auth login`") from None
+    view = _gh("repo", "view", "--json", "nameWithOwner,defaultBranchRef")
+    if not isinstance(view, dict) or not view.get("nameWithOwner"):
+        raise LandError("no GitHub repository behind this checkout (`gh repo view` found none); set `origin` to one")
+    branch = (view.get("defaultBranchRef") or {}).get("name") or "main"
+    return Repo(str(view["nameWithOwner"]), str(branch))
+
+
+def intent_for(project: Path, feature: str) -> tuple[str, str, str] | None:
+    """(repo-relative path, version, owner) of the intent whose `features:` lists the feature."""
+    from dkify import intent
+
+    base = project / ".dk" / "intents"
+    for path in sorted(base.glob("*.md")) if base.is_dir() else []:
+        try:
+            doc = intent.Document(path)
+        except intent.IntentError:
+            continue
+        listed = doc.meta.get("features") or []
+        if isinstance(listed, list) and feature in [str(f) for f in listed]:
+            return path.relative_to(project).as_posix(), str(doc.meta.get("version") or ""), str(doc.meta.get("owner") or "")
+    return None
+
+
+def _where(row: Row) -> str:
+    kind = row.id.split(":", 1)[0]
+    key = row.id.split(":", 1)[1]
+    return f"item {key}" if kind == "pre-merge" else f"row {key}"
+
+
+def _demote(text: str) -> str:
+    return re.sub(r"^(#{1,4}) ", r"#\1 ", text, flags=re.M)
+
+
+def render(feature: str, rows_: list[Row], repo: Repo, intent_ref: tuple[str, str, str] | None) -> tuple[str, str, str]:
+    """(title, phase label, body) for the issue that tracks `rows_` (one row, or rows that share a link)."""
+    first = rows_[0]
+    title = f"{first.phase}: {first.title}"
+    if len(title) > 120:
+        title = title[:117].rsplit(" ", 1)[0] + "…"
+    person = first.person or (intent_ref[2] if intent_ref else "") or "unassigned"
+    refs: list[str] = []
+    if intent_ref:
+        path, version, _ = intent_ref
+        refs.append(f"Intent [`{path}`]({repo.blob(path)})" + (f" v{version}" if version else ""))
+    else:
+        refs.append("Intent: none lists this feature")
+    cites = list(dict.fromkeys(c for row in rows_ for c in row.cites))
+    spec = f".dk/specs/{feature}/spec.md"
+    refs.append(f"Spec [`{spec}`]({repo.blob(spec)})" + (" " + ", ".join(cites) if cites else ""))
+    for row in rows_:
+        refs.append(f"[`{row.source}`]({repo.blob(row.source)}) {_where(row)}")
+    for row in rows_:
+        for source in row.instruction_sources:
+            path, _, section = source.partition(" ")
+            refs.append(f"[`{path}`]({repo.blob(path)}) {section}")
+        for gap in row.missing:
+            refs.append(f"`{gap}` (not in the tree)")
+    refs = list(dict.fromkeys(refs))
+
+    def per_row(text_of) -> list[str]:
+        if len(rows_) == 1:
+            return [text_of(rows_[0])]
+        return [f"**{row.id}** — {text_of(row)}" for row in rows_]
+
+    def instructions(row: Row) -> str:
+        if row.instructions and row.instruction_sources:
+            quoted = "\n\n".join(f"From [`{s.partition(' ')[0]}`]({repo.blob(s.partition(' ')[0])}) {s.partition(' ')[2]}:"
+                                 for s in row.instruction_sources)
+            return quoted + "\n\n" + _demote(row.instructions)
+        if row.instructions:
+            return row.instructions
+        return f"none recorded; see `{row.source}` {_where(row)}" + (
+            f" (cited and not in the tree: {', '.join(row.missing)})" if row.missing else "")
+
+    def success(row: Row) -> str:
+        lines = [f"- [ ] {row.success}"] if row.success else []
+        lines.append(f"- [ ] `{row.source}` {_where(row)} ticked with the date and the evidence")
+        return "\n".join(lines)
+
+    success_lines = per_row(success) if len(rows_) > 1 else [success(first)]
+    body = [*(marker(feature, row.id) for row in rows_),
+            f"**Phase**: `{first.phase}`   **Owner**: {person}   **From**: feature `{feature}`", "",
+            "**References**: " + " · ".join(refs), "",
+            "## Rationale", "", *per_row(lambda r: r.rationale or r.title), "",
+            "## Instructions", "", *per_row(instructions), "",
+            "## Success criteria", "", *success_lines, "",
+            FOOTER]
+    return title, first.phase, "\n".join(body) + "\n"
+
+
+def _existing_phase(issue: dict) -> str | None:
+    names = [lab.get("name") if isinstance(lab, dict) else str(lab) for lab in issue.get("labels") or []]
+    return next((n for n in names if n in PHASES), None)
+
+
+def _row_names_phase(row: Row) -> bool:
+    return any(m["phase"] in PHASES for text in (row.title, row.rationale, row.tracked_in) for m in PHASE_TOKEN.finditer(text))
+
+
+def _link_back(project: Path, row: Row, number: int, url: str) -> None:
+    """The row's last cell (or the item's line) gains the issue link: write-temp-then-replace, one line changed."""
+    import os
+
+    path = project / row.source
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    line = lines[row.line - 1]
+    body, newline = line.rstrip("\r\n"), line[len(line.rstrip("\r\n")):]
+    if row.id.startswith("pre-merge:"):
+        body = f"{body} — tracked in [#{number}]({url})"
+    else:
+        stripped = body.rstrip()
+        trailing = body[len(stripped):]
+        if stripped.endswith("|"):
+            stripped = stripped[:-1].rstrip() + f" · [#{number}]({url}) |"
+        else:
+            stripped = stripped + f" · [#{number}]({url})"
+        body = stripped + trailing
+    lines[row.line - 1] = body + newline
+    tmp = path.with_name(path.name + ".dkify-tmp")
+    tmp.write_text("".join(lines), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def issues(project: Path, fdir: Path, *, dry_run: bool = False) -> dict:
+    """One issue per leftover row (rows sharing a link share an issue), idempotent by the body marker."""
+    feature = fdir.name
+    repo = preflight()
+    found = rows(project, fdir)
+    todo = leftovers(found)
+    skipped = [{"row": row.id, "owner": row.owned_by, "link": row.link} for row in found if row.owned_by]
+    for row in found:
+        if row.owned_by:
+            emit.event("land.issue", f"{row.id}: owned by {row.owned_by}, no issue", row=row.id, status="skipped_owned",
+                       owner=row.owned_by)
+    listed = _gh("issue", "list", "--state", "all", "--search", f"dk-land:{feature} in:body", "--json", ISSUE_FIELDS,
+                 "--limit", "500") or []
+    by_marker: dict[str, dict] = {}
+    for issue in listed if isinstance(listed, list) else []:
+        for m in MARKER.finditer(str(issue.get("body") or "")):
+            if m["feature"] == feature:
+                by_marker[m["row"]] = issue
+    fetched: dict[int, dict] = {int(i["number"]): i for i in by_marker.values() if i.get("number") is not None}
+    groups: dict[object, list[Row]] = {}
+    for row in todo:
+        issue = by_marker.get(row.id)
+        if issue is None and row.link is not None:
+            if row.link not in fetched:
+                view = _gh("issue", "view", str(row.link), "--json", ISSUE_FIELDS)
+                if isinstance(view, dict) and view.get("number") is not None:
+                    fetched[row.link] = view
+            issue = fetched.get(row.link)
+        key = int(issue["number"]) if issue else ("new", row.id)
+        groups.setdefault(key, []).append(row)
+    if not dry_run:
+        for name, (colour, description) in LABELS.items():
+            _gh("label", "create", name, "--color", colour, "--description", description, "--force")
+    intent_ref = intent_for(project, feature)
+    report = {"feature": feature, "dry_run": dry_run, "created": [], "updated": [], "existing": [], "skipped_owned": skipped,
+              "linked": [], "plan": []}
+    for key, group in groups.items():
+        title, phase, body = render(feature, group, repo, intent_ref)
+        ids = [row.id for row in group]
+        if isinstance(key, tuple):
+            report["plan"].append({"rows": ids, "title": title, "label": phase, "body": body, "action": "create"})
+            if dry_run:
+                emit.event("land.issue", f"would create: {title} [{phase}]", rows=ids, status="would_create", title=title,
+                           label=phase, body=body)
+                continue
+            url = str(_gh("issue", "create", "--title", title, "--label", phase, "--body", body) or "")
+            number = int(m[1]) if (m := re.search(r"/issues/(\d+)", url)) else None
+            report["created"].append({"rows": ids, "number": number, "title": title, "label": phase})
+            emit.event("land.issue", f"created #{number}: {title} [{phase}]", rows=ids, status="created", number=number,
+                       title=title, label=phase)
+            if number is not None:
+                for row in group:
+                    _link_back(project, row, number, repo.issue(number))
+                    report["linked"].append(f"{row.source}:{row.line}")
+            continue
+        issue = fetched[key]
+        current = str(issue.get("body") or "")
+        have, want = _existing_phase(issue), phase
+        keep_label = have is not None and not any(_row_names_phase(row) for row in group)
+        label_args: list[str] = []
+        if not keep_label and have != want:
+            label_args += ["--add-label", want] + (["--remove-label", have] if have else [])
+        if current == body and not label_args:
+            report["existing"].append({"rows": ids, "number": key})
+            emit.event("land.issue", f"#{key} existing: {', '.join(ids)}", rows=ids, status="existing", number=key)
+            continue
+        adopted = not any(MARKER.search(current) and m["row"] in ids for m in MARKER.finditer(current))
+        report["plan"].append({"rows": ids, "number": key, "label": phase, "body": body, "action": "update",
+                               "adopted": adopted})
+        if dry_run:
+            emit.event("land.issue", f"would update #{key}: {', '.join(ids)}", rows=ids, status="would_update", number=key,
+                       body=body)
+            continue
+        _gh("issue", "edit", str(key), "--body", body, *label_args)
+        report["updated"].append({"rows": ids, "number": key, "adopted": adopted, "label": have if keep_label else want})
+        emit.event("land.issue", f"updated #{key}: {', '.join(ids)}" + (" (adopted by link)" if adopted else ""),
+                   rows=ids, status="updated", number=key, adopted=adopted)
+    return report
+
+
+def summary(report: dict) -> str:
+    return (f"{len(report['existing'])} existing, {len(report['created'])} created, {len(report['updated'])} updated, "
+            f"{len(report['skipped_owned'])} owned elsewhere" + (" (dry run: nothing written)" if report["dry_run"] else ""))

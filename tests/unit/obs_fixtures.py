@@ -129,23 +129,32 @@ argv = sys.argv[1:]
 with open(os.environ["FAKE_GH_SCENARIO"] + ".calls", "a") as fh:
     fh.write(json.dumps(argv) + "\\n")
 def key():
+    # the four keys the watch tests were written against, then "<command> <verb>" for every other gh call
     if argv[:2] == ["pr", "view"]: return "view"
     if argv[:2] == ["pr", "checks"]: return "checks"
     if argv[:2] == ["run", "view"]: return "run"
     if argv[:2] == ["issue", "list"]: return "issues"
     if argv[0] == "api":
         path = [a for a in argv[1:] if not a.startswith("-")][0]
-        for k in ("compare", "comments", "reviews"):
+        for k in ("compare", "comments", "reviews", "graphql"):
             if k in path: return k
-    return "unknown"
+        return "api " + path
+    return " ".join(argv[:2])
 k = key()
 seq = scenario.get(k)
 if seq is None:
     sys.stderr.write("fake gh: no response for %s\\n" % argv); sys.exit(1)
-i = state.get(k, 0)
-resp = seq[min(i, len(seq) - 1)]
-state[k] = i + 1
-json.dump(state, open(state_path, "w"))
+if isinstance(seq, dict):
+    # answers by the call's first positional argument (an issue or PR number), "*" for the rest
+    arg = next((a for a in argv[2:] if not a.startswith("-")), "")
+    resp = seq.get(arg, seq.get("*"))
+    if resp is None:
+        sys.stderr.write("fake gh: no response for %s %r\\n" % (k, arg)); sys.exit(1)
+else:
+    i = state.get(k, 0)
+    resp = seq[min(i, len(seq) - 1)]
+    state[k] = i + 1
+    json.dump(state, open(state_path, "w"))
 if isinstance(resp, dict) and "__exit__" in resp:
     sys.stdout.write(json.dumps(resp.get("out", ""))); sys.exit(resp["__exit__"])
 sys.stdout.write(json.dumps(resp))
