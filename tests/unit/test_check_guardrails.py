@@ -108,7 +108,7 @@ def test_an_auto_merge_handed_to_the_queue_is_not_a_stale_head_merge(project: Pa
         "name: land\non:\n  workflow_dispatch:\njobs:\n  open:\n    runs-on: ubuntu-latest\n    steps:\n"
         "      - run: gh api -X PUT repos/o/r/pulls/${N}/merge\n")
     out = leg(project)
-    assert out["status"] == "FAIL" and out["findings"][0]["rule"] == "stale-head" and out["findings"][0]["line"] == 7
+    assert out["status"] == "FAIL" and out["findings"][0]["rule"] == "stale-head" and out["findings"][0]["line"] == 8
 
 
 # ----------------------------------------------------------------------------- quarantine markers (FR-005)

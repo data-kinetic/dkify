@@ -8,6 +8,10 @@
            check.require_tags = false (then a SKIP): a CI run that enforced nothing never passes
   graph    `graph check` for every feature, when the graph module is installed
   harness  `harness verify`, when the harness module is installed
+  guardrails  feature 022 (FR-005, FR-006): a workflow under .github/workflows that retries a job, marks a required job
+           continue-on-error, filters a gate workflow by path, or merges on a check that may not be the branch head fails
+           naming file and line (a `# ladder: <id>` on the line is an exception when .dk/ci/ladder.json has the id); a
+           quarantine marker in a test (`quarantine #<issue> until <date>`) past its date fails naming test and issue
   model    SKIP without .dk/model/; else ground.findings (#711): a stale INDEX.md or a node whose cited code
            changed without it or a **Tests** entry that is not there fails, another branch's spec citing a node this one cites is a warning
 
@@ -154,8 +158,145 @@ def leg_model(project: Path, state: dict) -> dict:
     return _leg("model", "FAIL" if fails else "PASS", "; ".join(fails or warns), failures=fails, warnings=warns)
 
 
+_TESTS = ("test_*.py", "*_test.py", "*.test.ts", "*.test.js", "*_test.go")
+_SKIP = {".git", ".dk", ".venv", "node_modules", "__pycache__"}
+
+
+# ----------------------------------------------------------------------------- guardrails (feature 022; research R4)
+
+REQUIRED_JOBS = ("replay",)   # the job the ruleset requires on every PR and queue entry
+RETRY_ACTIONS = re.compile(r"^\s*-?\s*uses:\s*[^\s#]*\b(retry|wretry)[^\s#]*", re.I)
+RETRY_KEY = re.compile(r"^\s+(retry|retries|attempts|max_attempts|max-attempts):\s*\S")
+CONTINUE = re.compile(r"^(\s+)continue-on-error:\s*true\b")
+PATHS = re.compile(r"^\s+paths(-ignore)?:")
+JOB = re.compile(r"^  ([A-Za-z_][\w-]*):\s*$")
+TOP = re.compile(r"^([A-Za-z_][\w-]*):")
+STALE_MERGE = re.compile(r"\bgh\s+pr\s+merge\b(?![^\n]*--auto)|/pulls/[^/\s]+/merge\b")
+LADDER_EXCEPTION = re.compile(r"#\s*ladder:\s*([\w-]+)")
+QUARANTINE = re.compile(r"quarantine #(\d+) until (\d{4}-\d{2}-\d{2})")
+TEST_NAME = re.compile(r"def (test\w*)\s*\(|\b(?:it|test|describe)(?:\.skip|\.only)?\(\s*['\"`]([^'\"`]+)")
+TEST_FILES = _TESTS + ("*.test.mjs", "*.test.cjs", "*.test.tsx", "*.spec.ts", "*.spec.js", "*.spec.mjs", "*_test.py")
+FIXTURE_DIRS = {"fixtures", "fixture", "__snapshots__", "vendor"}
+
+
+def _ladder_ids(project: Path) -> set[str]:
+    import json
+
+    path = project / ".dk" / "ci" / "ladder.json"
+    if not path.is_file():
+        return set()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        return set()
+    return {str(c.get("id")) for c in data.get("changes", []) if isinstance(c, dict) and c.get("id")}
+
+
+def _strip_comment(line: str) -> str:
+    """The line without a trailing `# …` (a `#` inside quotes is kept: good enough for the keys these rules read)."""
+    quoted = False
+    for i, ch in enumerate(line):
+        if ch in "\"'":
+            quoted = not quoted
+        elif ch == "#" and not quoted and (i == 0 or line[i - 1] in " \t"):
+            return line[:i]
+    return line
+
+
+def workflow_findings(rel: str, text: str, ladder: set[str], required: tuple[str, ...] = REQUIRED_JOBS) -> tuple[list[dict], list[dict]]:
+    """The four plants in one workflow, line-parsed (R4): findings and the ladder exceptions that waived a line."""
+    lines = text.splitlines()
+    section, job, retry_step = None, None, -100
+    carries_gate = any(JOB.match(ln) and JOB.match(ln).group(1) in required for ln in lines)
+    findings, exceptions = [], []
+
+    def flag(rule: str, number: int, raw: str, why: str) -> None:
+        m = LADDER_EXCEPTION.search(raw)
+        if m:
+            if m.group(1) in ladder:
+                exceptions.append({"file": rel, "line": number, "ladder": m.group(1)})
+                return
+            why += f" — `# ladder: {m.group(1)}` names no ladder entry in .dk/ci/ladder.json"
+        findings.append({"rule": rule, "file": rel, "line": number, "text": raw.strip(), "detail": why})
+
+    for number, raw in enumerate(lines, 1):
+        line = _strip_comment(raw).rstrip()
+        if not line.strip():
+            continue
+        if (m := TOP.match(line)) is not None:
+            section, job = m.group(1), None
+        elif section == "jobs" and (m := JOB.match(line)) is not None:
+            job = m.group(1)
+        if section in ("on", "true") and PATHS.match(line) and carries_gate:
+            flag("paths", number, raw, "a paths filter on a workflow that carries a gate: a docs-only change would skip the proof; the `changes` job decides, per job")
+        if section == "jobs":
+            if RETRY_ACTIONS.match(line):
+                retry_step = number
+                flag("retry", number, raw, "a retried job: a result that needed a second run is a flake to quarantine, never a green")
+            elif RETRY_KEY.match(line) and number - retry_step > 8:  # the action's own `with:` keys are the same finding
+                flag("retry", number, raw, "a retried job: a result that needed a second run is a flake to quarantine, never a green")
+            if (m := CONTINUE.match(line)) is not None and job in required:
+                flag("continue-on-error", number, raw, f"continue-on-error on the required job `{job}`: a red gate would report green")
+            if STALE_MERGE.search(line):
+                flag("stale-head", number, raw, "a merge on a check that may not be the branch head; hand the decision to the queue (`gh pr merge --auto`)")
+    return findings, exceptions
+
+
+def quarantine_findings(project: Path, today: str) -> tuple[list[dict], int]:
+    """Expired quarantine markers in test files (pytest `skip(reason=…)`, vitest `it.skip`, node:test `{ skip: … }`):
+    findings and the count of markers read. Fixture folders are inputs, not tests."""
+    import fnmatch
+
+    findings, seen = [], 0
+    for root, dirs, files in os.walk(project):
+        dirs[:] = [d for d in dirs if d not in _SKIP and d not in FIXTURE_DIRS]
+        for name in files:
+            if not any(fnmatch.fnmatch(name, g) for g in TEST_FILES):
+                continue
+            path = Path(root) / name
+            try:
+                lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+            except OSError:
+                continue
+            for number, line in enumerate(lines, 1):
+                m = QUARANTINE.search(line)
+                if m is None:
+                    continue
+                seen += 1
+                test = None
+                for probe in lines[number - 1:number + 3] + lines[max(0, number - 3):number - 1]:
+                    t = TEST_NAME.search(probe)
+                    if t:
+                        test = re.split(r"\s*\(?\s*quarantine #", t.group(1) or t.group(2))[0].strip() or None
+                        break
+                if m.group(2) < today:
+                    findings.append({"rule": "quarantine", "file": str(path.relative_to(project)), "line": number, "issue": int(m.group(1)),
+                                     "until": m.group(2), "test": test or "?", "text": line.strip(),
+                                     "detail": f"quarantine of {test or 'a test'} for #{m.group(1)} expired on {m.group(2)}: fix it, or move the date with the issue"})
+    return findings, seen
+
+
+def leg_guardrails(project: Path, state: dict) -> dict:
+    """FR-005, FR-006 (D-20261104-guardrails-are-a-check-leg): the workflow plants and expired quarantines, as findings
+    that name file and line. PASS when nothing is found; the counts say what was read."""
+    import datetime
+
+    ladder = _ladder_ids(project)
+    findings, exceptions = [], []
+    workflows = sorted((project / ".github" / "workflows").glob("*.y*ml")) if (project / ".github" / "workflows").is_dir() else []
+    for path in workflows:
+        found, waived = workflow_findings(str(path.relative_to(project)), path.read_text(encoding="utf-8", errors="replace"), ladder)
+        findings += found
+        exceptions += waived
+    expired, seen = quarantine_findings(project, datetime.date.today().isoformat())
+    findings += expired
+    detail = "; ".join(f"{f['file']}:{f['line']} {f['rule']}" + (f" #{f['issue']} {f['test']}" if f["rule"] == "quarantine" else "") for f in findings)
+    return _leg("guardrails", "FAIL" if findings else "PASS", detail, findings=findings, exceptions=exceptions,
+                scanned={"workflows": len(workflows), "quarantines": seen})
+
+
 LEGS = (("config", leg_config), ("sync", leg_sync), ("tags", leg_tags), ("graph", leg_graph), ("harness", leg_harness),
-        ("model", leg_model))
+        ("guardrails", leg_guardrails), ("model", leg_model))
 
 
 def run(project: Path) -> list[dict]:
@@ -175,8 +316,6 @@ def run(project: Path) -> list[dict]:
 
 _REQ = re.compile(r"\*\*((?:FR|SC)-\d+)\*\*")
 _CITE = re.compile(r"\b(FR|SC)-(\d+)(?:\s*(?:\u2013|-|\.\.)\s*\1-(\d+))?")
-_TESTS = ("test_*.py", "*_test.py", "*.test.ts", "*.test.js", "*_test.go")
-_SKIP = {".git", ".dk", ".venv", "node_modules", "__pycache__"}
 
 
 def trace(project: Path, feature: str | None = None) -> dict:
