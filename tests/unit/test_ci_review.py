@@ -499,3 +499,20 @@ def test_pull_request_runs_are_compared_only_with_pull_request_runs(project: Pro
     project.scenario.write_text(json.dumps(scenario))
     data = ci_review.review(project.root, since="7d", now=NOW)
     assert data["flakes"] == [] and data["metrics"]["flake_rate"]["value"] == "unmeasured"
+
+
+def test_the_jobs_read_is_an_explicit_get_with_its_filter_field(project: Project, monkeypatch: pytest.MonkeyPatch) -> None:
+    """T016: `gh api` posts once a field is given unless told otherwise; the first live run got 404 (run 42123186315)."""
+    from dkify import watch
+
+    seen = []
+    real = watch.gh
+
+    def spy(*args, repo=None):
+        seen.append(args)
+        return real(*args, repo=repo)
+
+    monkeypatch.setattr(watch, "gh", spy)
+    ci_review.jobs_of("data-kinetic/dk", 7001)
+    call = next(a for a in seen if "repos/data-kinetic/dk/actions/runs/7001/jobs" in a)
+    assert call[call.index("-X") + 1] == "GET" and "filter=all" in call and call.index("-X") < call.index("-F")

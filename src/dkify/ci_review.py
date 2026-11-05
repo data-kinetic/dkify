@@ -383,7 +383,8 @@ def job_log(repo: str, job_id: object) -> str:
 def jobs_of(repo: str, run_id: int) -> list[dict]:
     """Every job of every attempt of the run (`filter=all`): a re-run that turned red into green keeps the run id, and
     its first attempt is the evidence a flake needs."""
-    listing = gh_json("api", f"repos/{repo}/actions/runs/{run_id}/jobs", "-F", "filter=all")
+    # `-X GET`: with a field given, gh would POST, and GitHub answers 404 (the first live run, 2026-11-05)
+    listing = gh_json("api", f"repos/{repo}/actions/runs/{run_id}/jobs", "-X", "GET", "-F", "filter=all")
     jobs = listing.get("jobs") if isinstance(listing, dict) else None
     return [j for j in jobs or [] if isinstance(j, dict) and j.get("id") is not None]
 
